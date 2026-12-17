@@ -1,0 +1,13 @@
+{
+ "task": "t07-lexer-bug",
+ "variant": "braces",
+ "run": "1",
+ "written": [
+  "lexer.fdg"
+ ],
+ "leaked_braces": 0,
+ "compiles": true,
+ "visible_tests_ok": true,
+ "passed": true,
+ "why": []
+}

@@ -1,0 +1,159 @@
+// Text output: result tables and the final region report.
+use table
+use exec
+
+const MAX_SHOWN = 20
+
+fn _rtrim(s: str) -> str
+    var n = len(s)
+    while n > 0 && s[n - 1] == ' '
+        n -= 1
+    return slice(s, 0, n)
+
+fn _spaces(n: int) -> str
+    var s = ""
+    for i in 0..n
+        s += " "
+    return s
+
+fn _dashes(n: int) -> str
+    var s = ""
+    for i in 0..n
+        s += "-"
+    return s
+
+fn pad_right(s: str, w: int) -> str
+    return s + _spaces(w - len(s))
+
+fn pad_left(s: str, w: int) -> str
+    return _spaces(w - len(s)) + s
+
+// text of a cell of the result: column c of stored row r
+fn _cell(res: exec.Result, c: int, r: int) -> str
+    if res.is_text[c]
+        return res.texts[c][r]
+    return str(res.ints[c][r])
+
+// The lines printed for the result of a statement.
+fn format_result(res: exec.Result) -> [str]
+    if res.err != ""
+        return ["error: " + res.err]
+    if !res.is_table
+        return res.lines
+    let n = len(res.order)
+    let shown = min(n, MAX_SHOWN)
+    let nc = len(res.names)
+    let widths: [int] = []
+    for c in 0..nc
+        var w = len(res.names[c])
+        for i in 0..shown
+            w = max(w, len(_cell(res, c, res.order[i])))
+        push(widths, w)
+    let lines: [str] = []
+    let head: [str] = []
+    let rule: [str] = []
+    for c in 0..nc
+        push(head, pad_right(res.names[c], widths[c]))
+        push(rule, _dashes(widths[c]))
+    push(lines, _rtrim(join(head, " | ")))
+    push(lines, join(rule, "-+-"))
+    for i in 0..shown
+        let cells: [str] = []
+        for c in 0..nc
+            let s = _cell(res, c, res.order[i])
+            if res.is_text[c]
+                push(cells, pad_right(s, widths[c]))
+            else
+                push(cells, pad_left(s, widths[c]))
+        push(lines, _rtrim(join(cells, " | ")))
+    if n > MAX_SHOWN
+        push(lines, "...")
+    push(lines, "(" + exec.rows_text(n) + ")")
+    return lines
+
+// cents as dollars with two decimals: 123456 -> "1234.56", 5 -> "0.05"
+fn dollars(cents: long) -> str
+    var sign = ""
+    var v = cents
+    if v < 0
+        sign = "-"
+        v = -v
+    let frac = v % 100
+    var f = str(frac)
+    if frac < 10
+        f = "0" + f
+    return sign + str(v / 100) + "." + f
+
+fn _table(db: table.Db, name: str) -> table.Table
+    return db.tables[table.find_table(db, name)]
+
+// Customers and revenue per region, computed with the table functions directly.
+fn region_report(db: table.Db) -> [str]
+    let regions = ["north", "south", "east", "west", "center"]
+    let cities = _table(db, "cities")
+    let customers = _table(db, "customers")
+    let products = _table(db, "products")
+    let orders = _table(db, "orders")
+
+    // city id -> region number
+    let city_region: {long: int} = {}
+    let c_id = table.col_index(cities, "id")
+    let c_region = table.col_index(cities, "region")
+    for r in table.live_rows(cities)
+        let name = table.get_text(cities, r, c_region)
+        for i in 0..len(regions)
+            if regions[i] == name
+                city_region[table.get_int(cities, r, c_id)] = i
+
+    // customer id -> region number, and customers per region
+    let cust_region: {long: int} = {}
+    let counts = array(len(regions), 0)
+    let k_id = table.col_index(customers, "id")
+    let k_city = table.col_index(customers, "city")
+    for r in table.live_rows(customers)
+        let city = table.get_int(customers, r, k_city)
+        if has(city_region, city)
+            let reg = city_region[city]
+            cust_region[table.get_int(customers, r, k_id)] = reg
+            counts[reg] += 1
+
+    // product id -> price
+    let price: {long: long} = {}
+    let p_id = table.col_index(products, "id")
+    let p_price = table.col_index(products, "price")
+    for r in table.live_rows(products)
+        price[table.get_int(products, r, p_id)] = table.get_int(products, r, p_price)
+
+    let revenue: [long] = array(len(regions), long(0))
+    let o_cust = table.col_index(orders, "cust")
+    let o_product = table.col_index(orders, "product")
+    let o_qty = table.col_index(orders, "qty")
+    let o_status = table.col_index(orders, "status")
+    for r in table.live_rows(orders)
+        if table.get_text(orders, r, o_status) == "returned"
+            continue
+        let cust = table.get_int(orders, r, o_cust)
+        let product = table.get_int(orders, r, o_product)
+        if has(cust_region, cust) && has(price, product)
+            revenue[cust_region[cust]] += price[product] * table.get_int(orders, r, o_qty)
+
+    let lines = ["== report"]
+    for i in 0..len(regions)
+        push(lines, regions[i] + ": customers=" + str(counts[i]) + " revenue=" + dollars(revenue[i]))
+    return lines
+
+test "dollars"
+    assert dollars(123456) == "1234.56"
+    assert dollars(5) == "0.05"
+    assert dollars(100) == "1.00"
+    assert dollars(-250) == "-2.50"
+
+test "padding"
+    assert pad_left("7", 3) == "  7"
+    assert pad_right("ab", 4) == "ab  "
+    assert _rtrim("a b  ") == "a b"
+
+test "row word"
+    assert exec.rows_text(1) == "1 row"
+    assert exec.rows_text(0) == "0 rows"
+    assert exec.rows_text(2) == "2 rows"
