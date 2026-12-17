@@ -65,6 +65,15 @@ void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, i
         for (int64_t i = 0, n = (f1 - f0) * dch; i < n; i++) d[i] += s[i] * g;
         return;
     }
+    if (sch == 1 && dch == 2) {
+        float *d = dst + (at + f0) * 2;
+        for (int64_t f = f0; f < f1; f++, d += 2) {
+            float v = src[f] * g;
+            d[0] += v;
+            d[1] += v;
+        }
+        return;
+    }
     for (int64_t f = f0; f < f1; f++)
         for (int c = 0; c < dch; c++) dst[(at + f) * dch + c] += src[f * sch + (c < sch ? c : sch - 1)] * g;
 }
