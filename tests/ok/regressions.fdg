@@ -51,3 +51,92 @@ test "assert with a negated bracket" {
 fn main() {
     print("ok")
 }
+
+struct Cell {
+    n: int
+    up: float
+}
+
+test "struct literals in one array literal are separate structs" {
+    let cells = [Cell { n: 1, up: 0.5 }, Cell { n: 2, up: 1.5 }, Cell { n: ident(3), up: 2.5 }]
+    let a = cells[0]
+    for i in 1..len(cells) {
+        let b = cells[i]
+        a.n += b.n
+        b.up -= a.up
+    }
+    assert a.n == 6
+    assert cells[1].up == 1.0
+    assert cells[2].up == 2.0
+    let same = [a, cells[0], Cell { n: 7, up: 0.0 }]
+    same[1].n = 9
+    assert a.n == 9
+    assert same[2].n == 7
+    push(cells, Cell { n: 4, up: 0.0 })
+    assert cells[3].n + cells[0].n == 13
+}
+
+struct Acc {
+    n: int
+    m: float
+    hits: [int]
+}
+
+test "a struct changed in a loop, also through another variable that holds the same struct" {
+    let p = Acc { n: 1, m: 0.5, hits: [] }
+    let q = Acc { n: 10, m: 1.0, hits: [] }
+    let all = [p, q, p, q, p]
+    let a = all[0]
+    for j in 0..len(all) {
+        let b = all[j]
+        a.n += b.n
+        b.m += float(a.n)
+        a.m = a.m * 0.5
+    }
+    // rounds: a.n 2 (b=a), 12, 24 (b=a), 34, 68 (b=a)
+    assert a.n == 68
+    assert q.n == 10
+    assert all[1].m == 1.0 + 12.0 + 34.0
+    let c = a
+    var k = 0
+    while k < 3 {
+        a.n += 1
+        c.n += 10
+        for i in 0..a.n % 4 {
+            c.m += 1.0
+        }
+        k += 1
+    }
+    assert a.n == 101
+    assert c.m == a.m
+}
+
+test "a struct kept in locals while the loop reads it in other ways" {
+    let a = Acc { n: 0, m: 0.0, hits: [1, 2, 3] }
+    let others = [Acc { n: 5, m: 0.0, hits: [] }, a]
+    var seen = 0
+    for i in 0..10 {
+        a.n += i
+        let o = others[i % 2]
+        seen += o.n
+        a.hits[i % 3] += a.n
+        if a.n > 20 {
+            a.m -= 1.5
+        }
+    }
+    assert a.n == 45
+    assert seen == 5 * 5 + 1 + 6 + 15 + 28 + 45
+    assert a.m == -6.0
+    assert a.hits[0] == 1 + 0 + 6 + 21 + 45
+}
+
+test "multiplying by 3, 5, 9 and 17 also wraps a long" {
+    var x: long = 6148914691236517206
+    assert x * 3 == 2
+    for k in 0..4 {
+        let small = k + 1
+        assert small * 3 + small * 5 + 9 * small + small * 17 == 34 * small
+    }
+    let n: u64 = 18446744073709551615
+    assert n * 5 == n - 4
+}

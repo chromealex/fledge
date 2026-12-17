@@ -1243,6 +1243,18 @@ impl<'a> G<'_, 'a> {
             self.stop(bad, OVERFLOW, ln);
             return v;
         }
+        // x * 3, 5, 9 or 17 as x + (x << k): one shifted add instead of a slower multiply
+        if op == Op::Mul && !t.is_128() {
+            let (k, x) = match (self.constant(a), self.constant(b)) {
+                (_, Some(k)) => (k, a),
+                (Some(k), _) => (k, b),
+                _ => (0, a),
+            };
+            if matches!(k, 3 | 5 | 9 | 17) {
+                let s = self.b.ins().ishl_imm_u(x, (k - 1).trailing_zeros() as i64);
+                return self.b.ins().iadd(x, s);
+            }
+        }
         let i = self.b.ins();
         match op {
             Op::Add => i.iadd(a, b),

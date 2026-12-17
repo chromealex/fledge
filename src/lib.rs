@@ -1,6 +1,7 @@
 //! Fledge as a library: the front end, the interpreter and the C embedding API (see spec/embedding.md and
 //! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
 pub mod ast;
+pub mod cache;
 pub mod cgen;
 pub mod check;
 pub mod diag;

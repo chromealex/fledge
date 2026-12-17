@@ -51,6 +51,7 @@ const HELP: &str = "Fledge 0.5
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
+  fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -103,7 +104,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     use std::os::unix::ffi::OsStringExt;
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if args[i] == "-o" {
+        if args[i] == "-o" || args[i] == "--emit-c" {
             i += 1;
         } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
@@ -144,16 +145,21 @@ fn main() {
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
     }
-    let mut out = None;
-    if let Some(i) = args.iter().position(|a| a == "-o") {
+    let mut value = |n: &str| {
+        let i = args.iter().position(|a| a == n)?;
         if i + 1 >= args.len() {
-            die("-o needs a file name".into());
+            die(format!("{n} needs a file name"));
         }
-        out = Some(args.remove(i + 1));
         args.remove(i);
-    }
+        Some(args.remove(i))
+    };
+    let out = value("-o");
+    let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     if native && !release {
         die("--native works only with --release".into());
+    }
+    if emit_c.is_some() && !release {
+        die("--emit-c works only with --release".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -303,7 +309,7 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out, native) } else { build_fast(&prog, &dir, &out) };
+            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref()) } else { build_fast(&prog, &dir, &out) };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 match e.strip_prefix("FDG0009: ") {
@@ -474,15 +480,15 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     cc(&["cc", "clang", "gcc"], &args)
 }
 
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool) -> Result<(), String> {
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>) -> Result<(), String> {
     let c = dir.join("out.c");
     let mut runtime = RUNTIME_C.to_string();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         runtime += &format!("\n// std/{name}.c\n{code}");
     }
     std::fs::write(&c, cgen::emit(p, &runtime)).map_err(|e| e.to_string())?;
-    if let Ok(keep) = std::env::var("FLEDGE_EMIT_C") {
-        std::fs::copy(&c, keep).map_err(|e| e.to_string())?;
+    if let Some(keep) = keep {
+        std::fs::copy(&c, keep).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
     let mut a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm", "-pthread"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
