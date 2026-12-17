@@ -1,26 +1,12 @@
 #!/bin/bash
-# Tests of the standard modules (tests/std/*_test.fdg): fledge test, and the same tests through both builds.
+# Errors of the standard modules that only the compiler finds. Their other tests are tests/ok/std_*.fdg.
 # Usage: tests/std.sh [path to fledge]
-here=$(realpath "$(dirname "$0")")
-fledge=$(realpath "${1:-$here/../target/release/fledge}")
+fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-# until `use NAME` finds the standard modules by itself, they stand next to the tests
-cp "$here"/../std/*.fdg "$here"/std/*.fdg "$dir"
 cd "$dir" || exit 1
-for t in "$here"/std/*_test.fdg; do
-    n=$(basename "$t" .fdg)
-    out=$("$fledge" test "$n.fdg") || fail "test $n: $out"
-    python3 "$here/../tools/tests_to_main.py" "$n.fdg" all.fdg
-    grep -q '^fn main' all.fdg || { echo 'fn main() {' >> all.fdg; grep -o '^fn t[0-9]*' all.fdg | sed 's/^fn \(.*\)/    \1()/' >> all.fdg; echo '}' >> all.fdg; }
-    "$fledge" run all.fdg > run.txt 2>&1 || fail "run $n: $(cat run.txt)"
-    for mode in "" --release; do
-        "$fledge" build $mode all.fdg -o all > log 2>&1 && ./all > out.txt 2>&1 || fail "build $mode $n: $(head -c 600 log out.txt)"
-        cmp -s run.txt out.txt || fail "build $mode $n: output differs from run"
-    done
-done
 
 # json.read and json.write of types they cannot handle are compile errors
 cat > bad.fdg <<'X'
@@ -42,4 +28,8 @@ echo "$out" | grep -qF 'json cannot reach `_x` of `P`' || fail "private field: $
 echo "$out" | grep -qF '`E` has values' || fail "enum with values: $out"
 printf 'use json\nfn main() {\n    let z = json.read(5, "")\n}\n' > bad.fdg
 "$fledge" check bad.fdg | grep -qF 'the first argument of `json.read` is a type' || fail "not a type"
+# a file json.fdg of the program is no standard module: no json.read there
+printf 'fn write(x: int) -> str {\n    return "mine"\n}\n' > json.fdg
+printf 'use json\nfn main() {\n    print(json.write(1))\n}\n' > mine.fdg
+[ "$("$fledge" run mine.fdg)" = mine ] || fail "own json.fdg"
 exit $bad

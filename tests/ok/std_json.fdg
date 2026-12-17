@@ -126,3 +126,8 @@ test "other types" {
     let v = json.read(json.Value, "[null]")
     assert json.write(v) == "[null]"
 }
+
+fn main() {
+    let u = json.read(Address, "{\"city\": \"Oslo\", \"zip\": \"0150\"}")
+    print(json.write(u))
+}

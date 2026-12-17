@@ -386,6 +386,9 @@ impl<'a> Checker<'a> {
     /// derive.rs makes. Until they exist, note what is needed.
     fn derived(&mut self, n: &str, args: &mut Vec<Expr>, callee: &mut Callee, sp: Span) -> Option<Ty> {
         let (file, f) = self.funcs.place(n)?;
+        if !self.files.all[file].std {
+            return None;
+        }
         let kind = match (self.files.all[file].path.as_str(), f) {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,

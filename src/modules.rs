@@ -546,7 +546,7 @@ impl Files {
         }
         let head = self.head(&text);
         self.derived = Some(self.all.len());
-        self.add(crate::derive::PATH.into(), "(made by json)".into(), text, head);
+        self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
         let f = self.all.last_mut().unwrap();
         for u in &mut f.uses {
             u.file = self.by_path.get(&u.path).copied().or_else(|| paths.iter().position(|p| *p == u.path));

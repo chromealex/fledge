@@ -1,4 +1,5 @@
-// json: read and write JSON (RFC 8259). See spec/modules/json.md.
+// Standard module `json`: read and write JSON (RFC 8259). Page: fledge spec json
+// json.read(Type, text), json.write(x) and json.pretty(x) for other types than Value are made by the compiler (src/derive.rs).
 
 enum Value { Null, Bool(bool), Num(float), Str(str), Arr([Value]), Obj({str: Value}) }
 
@@ -376,6 +377,15 @@ fn bool_of(r: Reader) -> bool {
     }
     _expected(r, "true or false")
     return false
+}
+
+// The value of a whole JSON text.
+fn parse(text: str) -> Value {
+    let r = reader(text)
+    let v = value(r)
+    done(r)
+    check(r)
+    return v
 }
 
 // Reads the next value of any kind.
