@@ -747,7 +747,7 @@ impl C<'_> {
                     p.steps.push(Step { filter: *b == B::Filter, var: ps[0].2, body, to: items_of(&e.ty).filter(|_| *b == B::Map) });
                     return p;
                 }
-                (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], e.sp.line)), steps: vec![] },
+                (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], self.ln(e.sp.line))), steps: vec![] },
                 _ => {}
             }
         }
