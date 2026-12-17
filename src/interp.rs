@@ -54,6 +54,7 @@ extern "C" {
     fn tn_write_file(p: P, t: P, line: i64);
     fn tn_file_exists(p: P, line: i64) -> i64;
     fn tn_exit(code: i64, line: i64);
+    fn tn_unhandled(m: P, line: i64);
     fn tn_parse_int(s: P, t: i64, line: i64) -> i64;
     fn tn_parse_float(s: P, line: i64) -> f64;
     fn tn_is_int(s: P, t: i64) -> i64;
@@ -739,12 +740,44 @@ fn load_field<K: Kd>(x: O, off: usize) -> E {
     }
 }
 
+/// A `return`, `break` or `continue` from a `match` inside an expression, which unwinds.
+struct Leave(Flow);
+
+/// Run `body`, which may leave by unwinding.
+fn caught(m: &mut M, body: &S) -> Flow {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let old = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |i| {
+            if !i.payload().is::<Leave>() {
+                old(i)
+            }
+        }));
+    });
+    let (base, n, depth) = (m.base, m.stack.len(), m.depth);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(m))) {
+        Ok(f) => f,
+        Err(p) => match p.downcast::<Leave>() {
+            Ok(l) => {
+                (m.base, m.depth) = (base, depth);
+                m.stack.truncate(n);
+                l.0
+            }
+            Err(p) => std::panic::resume_unwind(p),
+        },
+    }
+}
+
 /// Turns the checked program into closures.
 struct C<'a> {
     p: &'a Prog,
     facts: Facts,
     lits: HashMap<String, usize>,
     tags: HashMap<usize, usize>,
+    /// the value of the statement being compiled, where a `match` may leave through `pend`
+    top: *const Expr,
+    /// number of `match` expressions so far that leave by unwinding
+    leaves: usize,
     /// texts that grow in a loop, and the slot that is 1 while nothing else refers to the text, see `tn_append`
     own: HashMap<usize, usize>,
 }
@@ -800,7 +833,9 @@ impl<'a> C<'a> {
         let n = f.locals.len().max(f.nparams);
         self.own = grow.iter().enumerate().map(|(k, id)| (*id, n + k)).collect();
         let nlocals = n + grow.len();
+        let before = self.leaves;
         let body = self.block(&f.body);
+        let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
         let body: S = if self.facts.tidy[i] {
             // frees what the call made when it returns
             Box::new(move |m| {
@@ -903,6 +938,7 @@ impl<'a> C<'a> {
     fn stmt(&mut self, s: &Stmt) -> S {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) if self.own.contains_key(id) => {
+                self.top = e;
                 let (x, id, own) = (self.expr(e), *id, self.own[id]);
                 Box::new(move |m| {
                     let v = x(m);
@@ -912,6 +948,7 @@ impl<'a> C<'a> {
                 })
             }
             SK::Let(_, _, _, _, _, e, id) => {
+                self.top = e;
                 let (x, id) = (self.expr(e), *id);
                 if matches!(e.k, EK::Match(_)) {
                     return Box::new(move |m| {
@@ -942,8 +979,10 @@ impl<'a> C<'a> {
                 Box::new(move |m| if c(m) != 0 { x(m) } else { y(m) })
             }
             SK::While(c, body) => {
+                let before = self.leaves;
                 let clean = self.cleans(Some(c), body);
                 let (c, body) = (self.expr(c), self.block(body));
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     while c(m) != 0 {
@@ -963,9 +1002,11 @@ impl<'a> C<'a> {
                 })
             }
             SK::For(_, _, from, z, body, id) => {
+                let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let (mut i, z) = (a(m), z(m));
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
@@ -989,12 +1030,14 @@ impl<'a> C<'a> {
                 })
             }
             SK::Each(_, _, a, body, id) => {
+                let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let t = match &a.ty {
                     Ty::Arr(t) => Some((**t).clone()),
                     _ => None,
                 };
                 let (x, body, id) = (self.expr(a), self.block(body), *id);
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
                     let x = x(m);
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
@@ -1024,6 +1067,7 @@ impl<'a> C<'a> {
                 })
             }
             SK::Return(Some(e)) => {
+                self.top = e;
                 let x = self.expr(e);
                 Box::new(move |m| {
                     let v = x(m);
@@ -1068,6 +1112,7 @@ impl<'a> C<'a> {
     }
 
     fn assign(&mut self, l: &Expr, op: Option<Op>, r: &Expr) -> S {
+        self.top = r;
         let ln = l.sp.line as i64;
         // a `match` may leave instead of giving a value
         let left = matches!(r.k, EK::Match(_));
@@ -1095,6 +1140,7 @@ impl<'a> C<'a> {
                 let parts: Vec<E> = x.iter().map(|x| self.peek(x)).collect();
                 Box::new(move |m| {
                     let v: Vec<P> = parts.iter().map(|x| ptr(x(m))).collect();
+                    leave!(m);
                     let x = if v.len() == 1 { v[0] } else { unsafe { tn_concat_n(v.as_ptr(), v.len() as i64) } };
                     let s = unsafe { tn_append(ptr(m.var(id)), m.var(own) as i64, x) };
                     m.put(id, s as usize as V);
@@ -1375,12 +1421,25 @@ impl<'a> C<'a> {
                     }
                 })
             }
-            EK::Match(mt) => {
+            EK::Match(mt) if std::ptr::eq(e, self.top) => {
+                // the whole value of a statement, which checks `pend`
                 let f = self.matching(mt, true);
                 Box::new(move |m| {
                     let (fl, v) = f(m);
                     if fl != Flow::Next {
                         m.pend = fl;
+                    }
+                    v
+                })
+            }
+            EK::Match(mt) => {
+                // inside an expression, as `x?` becomes: leaving unwinds to the loop or call around it
+                let f = self.matching(mt, true);
+                self.leaves += 1;
+                Box::new(move |m| {
+                    let (fl, v) = f(m);
+                    if fl != Flow::Next {
+                        std::panic::panic_any(Leave(fl));
                     }
                     v
                 })
@@ -1844,6 +1903,10 @@ impl<'a> C<'a> {
                 tn_exit(c as i64, ln);
                 0
             }),
+            B::Unhandled => one!(|x| {
+                tn_unhandled(ptr(x), ln);
+                0
+            }),
             B::Abs if ty == Ty::Float => one!(|x| fv(fl(x).abs())),
             B::Abs if ty == Ty::Int => one!(|x| match (x as i32).checked_abs() {
                 Some(v) => v as V,
@@ -1988,7 +2051,7 @@ pub struct Program {
 }
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
-        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new() };
+        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         let funcs = (0..p.funcs.len())
             .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next) } } else { c.func(i) })
             .collect();
