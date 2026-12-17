@@ -1,4 +1,4 @@
-//! Standard modules: `use NAME` without a NAME.fdg next to the program gives std/NAME.fdg, built into the
+//! Standard modules: `use NAME` without a NAME.fdg next to the program (and always inside std) gives std/NAME.fdg, built into the
 //! compiler. Their C code, std/NAME.c, is part of the runtime (see build.rs). How to add one: std/README.md.
 
 pub struct Module {
@@ -23,7 +23,10 @@ pub const MODULES: &[Module] = &[
     module!("csv"),
     module!("encoding"),
     module!("html"),
+    module!("http"),
     module!("image"),
+    module!("jobs"),
+    module!("mail"),
     module!("math"),
     module!("postgres"),
     module!("random"),
@@ -34,6 +37,7 @@ pub const MODULES: &[Module] = &[
     module!("unicode"),
     module!("url"),
     module!("vector"),
+    module!("websocket"),
     module!("window"),
     module!("zip"),
 ];

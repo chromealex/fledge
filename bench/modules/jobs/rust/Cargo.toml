@@ -1,0 +1,15 @@
+[package]
+name = "jobsbench"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "timers"
+path = "src/timers.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+
+[profile.release]
+codegen-units = 1
+lto = true

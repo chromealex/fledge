@@ -248,8 +248,9 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test.
+Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name.
 
 ## Limits of version 0.5
 
-Memory is freed without a collector or pauses, by regions: a loop round frees what it made when the rest is only stored into older data (then moved there), and a function that returns a number frees what it made (spec/memory.md). Other memory, and values replaced in a long-lived array or map, stay until an outer region or the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
+Memory is freed without a collector or pauses, by regions: a loop round frees what it made when the rest is only stored into older data (then moved there), and a function that returns a number frees what it made (spec/memory.md). Other memory, and values replaced in a long-lived array or map, stay until an outer region or the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Network and threads only through modules: `fledge spec http`, spec/concurrency.md. Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.

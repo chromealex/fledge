@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Differential fuzzer: random valid, terminating programs, run by both backends.
 
-  tools/fuzz.py --seed 1 --count 300 [--fledge PATH] [--dir DIR] [--jobs 2] [--aot] [--max-seconds N]
+  tools/fuzz.py --seed 1 --count 300 [--fledge PATH] [--dir DIR] [--jobs 2] [--aot] [--interpret] [--no-release] [--max-seconds N]
   tools/fuzz.py --seed 1 --show 17        print program 17 and stop
 
 Program N of seed S depends only on S and N. Compares stdout, exit code and the
@@ -785,9 +785,12 @@ def main():
     a.add_argument("--max-seconds", type=float, default=600)
     a.add_argument("--dir", default="/tmp/fledge-fuzz")
     a.add_argument("--aot", action="store_true", help="also compare `fledge build`")
+    a.add_argument("--interpret", action="store_true", help="also compare `fledge run --interpret`")
+    a.add_argument("--no-release", action="store_true", help="do not compare `fledge build --release`")
     a.add_argument("--show", type=int)
     a.add_argument("--fledge", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../target/release/fledge"))
     o = a.parse_args()
+    o.fdg = os.path.abspath(o.fledge)
     make = lambda i: Gen(f"{o.seed}/{i}").program()
     if o.show is not None:
         print(make(o.show), end="")
@@ -801,13 +804,17 @@ def main():
         base = os.path.join(o.dir, f"p{o.seed}_{i}")
         with open(base + ".fdg", "w") as f:
             f.write(make(i))
-        first = run([o.fledge, "run", base + ".fdg"], 20)
+        first = run([o.fdg, "run", base + ".fdg"], 20)
         bad = None
         if first[0] not in (0, 101):
             bad = f"fledge run: {first[0]} {(first[1] + first[2])[-400:]!r}"
         else:
-            for flags in [["--release"]] + ([[]] if o.aot else []):
-                b = run([o.fledge, "build", *flags, base + ".fdg", "-o", base + ".bin"], 120)
+            if o.interpret:
+                other = run([o.fdg, "run", "--interpret", base + ".fdg"], 60)
+                if other != first:
+                    bad = f"run --interpret differs: exit {first[0]} / {other[0]}, stdout {len(first[1])} / {len(other[1])} bytes, stderr {first[2][-200:]!r} / {other[2][-200:]!r}"
+            for flags in ([] if o.no_release or bad else [["--release"]]) + ([[]] if o.aot and not bad else []):
+                b = run([o.fdg, "build", *flags, base + ".fdg", "-o", base + ".bin"], 120)
                 if b[0] != 0:
                     bad = f"build {flags}: {b[0]} {(b[1] + b[2])[-400:]!r}"
                     break

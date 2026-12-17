@@ -1,0 +1,13 @@
+#!/bin/bash
+# The repository holds sources only: no build output and no file over 5 MB.
+cd "$(dirname "$0")/.." || exit 1
+bad=0
+while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$f" in
+        target/*|*/target/*|*/node_modules/*|*.o|*.a|*.dylib|*.so|*.exe) echo "build output in git: $f"; bad=1 ;;
+    esac
+    size=$(wc -c < "$f")
+    [ "$size" -gt 5242880 ] && { echo "file over 5 MB in git: $f ($size bytes)"; bad=1; }
+done < <(git ls-files 2>/dev/null)
+exit $bad

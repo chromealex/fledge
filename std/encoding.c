@@ -3,6 +3,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+// fdg: inline
+// Copied into each unit of a release build that may call it (src/inline.rs); its state is in one place.
+#if defined(FDG_HOME)
+#define FDG_SHARED
+#elif defined(TN_UNIT)
+#define FDG_SHARED extern
+#else
+#define FDG_SHARED static
+#endif
 
 static const char en_b64[2][65] = {
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
@@ -124,8 +133,8 @@ static int en_is_utf8(const uint8_t *s, size_t n) {
     return 1;
 }
 
-static __thread uint8_t *en_buf;
-static __thread size_t en_cap;
+FDG_SHARED __thread uint8_t *en_buf;
+FDG_SHARED __thread size_t en_cap;
 
 /* The buffer, with room for n bytes and a zero byte. A big one is given back when much less is needed. */
 static uint8_t *en_room(size_t n) {

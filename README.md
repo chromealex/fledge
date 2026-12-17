@@ -99,7 +99,7 @@ Apple M3 Ultra, macOS 15.6, median of 7 runs, other jobs running (load 10 to 20)
 
 The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
-Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 14), 18 December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 14 to 20), 18 December 2026; rustc 1.99, Apple clang 17. Fledge rows for words and text are from the run after regions. Run time in seconds:
 
 <!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
@@ -111,11 +111,30 @@ Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jo
 | matrix multiply, 800x800 | 0.0798 | 0.0795 | 🔴 0.302 | 0.0798 | 0.0779 | 0.0801 | 0.158 | 🟢 **0.0376** |
 | n-body, 5M steps | 0.131 | 0.127 | 🔴 0.217 | 0.136 | 0.13 | 0.129 | 0.21 | 🟢 **0.122** |
 | collatz, 5M | 0.662 | 0.666 | 🔴 0.914 | 0.67 | 0.661 | 0.662 | 🔴 0.899 | 🟢 **0.435** |
-| words | 0.175 | 0.177 | 0.217 | 🔴 0.261 | 🟢 **0.0894** | 0.202 | – | – |
+| words | 0.17 | 0.167 | 0.217 | 🔴 0.261 | 🟢 **0.0894** | 0.202 | – | – |
 | trees | 🟢 **0.0291** | 🟢 **0.0291** | 0.0652 | 0.19 | 🔴 0.351 | 0.338 | – | – |
 | sort | 🟢 **0.0593** | 0.0863 | 0.0815 | 0.312 | 🔴 0.368 | 0.245 | – | – |
-| text | 0.105 | 🟢 **0.101** | 0.15 | 0.169 | 0.143 | 🔴 0.25 | – | – |
+| text | 🟢 **0.081** | 🟢 **0.0815** | 0.15 | 0.169 | 0.143 | 🔴 0.25 | – | – |
 | pipeline | 🟢 **0.0137** | 0.0611 | 🔴 0.126 | 0.0502 | 0.0481 | 0.0699 | – | – |
+
+Peak memory in MB, same runs. "before regions" is Fledge release just before loops that store into older data
+got their own arena for each round (spec/memory.md): words and text now free each round's words and cells.
+
+<!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
+![Peak memory, Apple M3 Ultra](bench/charts/memory-m3.svg)
+
+| | Fledge release | Fledge release, before regions | Fledge fast | Rust | C | C++ |
+|---|---:|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **1.19** | 🟢 **1.16** | 🟢 **1.17** | 🔴 1.38 | 🟢 **1.16** | 🟢 **1.17** |
+| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 |
+| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 |
+| n-body, 5M steps | 1.23 | 1.2 | 1.23 | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** |
+| collatz, 5M | 🟢 **1.19** | 🟢 **1.16** | 🟢 **1.17** | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** |
+| words | 110 | 🔴 179 | 110 | 🔴 180 | 🟢 **25** | 🔴 181 |
+| trees | 🟢 **9.23** | 🟢 **9.2** | 🟢 **9.22** | 11.5 | 13.8 | 🔴 16 |
+| sort | 83.3 | 83.4 | 🔴 98.6 | 71.8 | 🟢 **24.1** | 94.3 |
+| text | 105 | 🔴 202 | 157 | 81.1 | 🟢 **44** | 112 |
+| pipeline | 21.2 | 21.2 | 🔴 57.7 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.

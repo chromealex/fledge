@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 110" width="700" height="110" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">mail (interpreters): size</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<line class="ax" x1="170.0" y1="42" x2="170.0" y2="68"/><text class="m" x="170.0" y="82" text-anchor="middle">0x</text>
+<line class="ax" x1="610.0" y1="42" x2="610.0" y2="68"/><text class="m" x="610.0" y="82" text-anchor="middle">1x</text>
+<text x="160" y="51.0" text-anchor="end" font-weight="600">source: lines / tokens</text>
+<text class="m" x="700" y="104" text-anchor="end" font-size="10">Apple M3 Ultra, 2026-12-18, load 18</text>
+</svg>
