@@ -119,7 +119,19 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Res
             let kind = match io_attr(p, *sp) {
                 Some(PKind::Builtin(b)) => {
                     let Some(&(_, at)) = BUILTINS_IN.iter().find(|x| x.0 == b) else {
-                        bad = Some(e15(*sp, format!("there is no builtin `{b}` for an input; there are {}", BUILTINS_IN.iter().filter(|x| x.1 == st).map(|x| x.0).collect::<Vec<_>>().join(", "))));
+                        let d = Diag::new("FDG0015", *sp, format!("there is no builtin `{b}` for an input; there are {}", BUILTINS_IN.iter().filter(|x| x.1 == st).map(|x| x.0).collect::<Vec<_>>().join(", ")));
+                        // names of other shader languages
+                        let right = match b.as_str() {
+                            "global_id" | "thread_id" | "thread_position_in_grid" | "SV_DispatchThreadID" | "gl_GlobalInvocationID" => "global_invocation_id",
+                            "local_id" | "thread_position_in_threadgroup" | "SV_GroupThreadID" | "gl_LocalInvocationID" => "local_invocation_id",
+                            "group_id" | "threadgroup_position_in_grid" | "SV_GroupID" | "gl_WorkGroupID" => "workgroup_id",
+                            "vertex_id" | "SV_VertexID" | "gl_VertexID" | "gl_VertexIndex" => "vertex_index",
+                            "instance_id" | "SV_InstanceID" | "gl_InstanceID" | "gl_InstanceIndex" => "instance_index",
+                            "frag_coord" | "FragCoord" | "gl_FragCoord" | "SV_Position" => "position",
+                            _ => "",
+                        };
+                        let a = p.attrs.iter().find(|a| a.on == *sp && a.name == "builtin").map_or(*sp, |a| a.sp);
+                        bad = Some(Err(if right.is_empty() { d } else { d.fix(a.s, a.e, format!("@builtin({right})")) }));
                         break;
                     };
                     if at != st {

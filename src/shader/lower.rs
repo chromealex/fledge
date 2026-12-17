@@ -222,6 +222,8 @@ pub struct Lower {
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
+    /// where the entry points start
+    entries: HashSet<usize>,
     ret: G,
     pub need: BTreeSet<String>,
     pub errs: Vec<Diag>,
@@ -245,6 +247,7 @@ pub fn lower(p: &mut Prog) -> Vec<Diag> {
         scopes: vec![],
         params: HashSet::new(),
         gpu: false,
+        entries: p.funcs.iter().filter(|f| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|f| f.sp.s).collect(),
         ret: G::Void,
         need: BTreeSet::new(),
         errs: vec![],
@@ -284,16 +287,6 @@ pub fn lower(p: &mut Prog) -> Vec<Diag> {
     l.errs.extend(super::layout::check(p, &l.structs));
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.func(f, gpu.contains(&i));
-    }
-    for s in &mut p.structs {
-        for f in &mut s.fields {
-            // a field holds compact data, so a u32 stays one
-            if let TyEx::Name(n, sp) = &f.2 {
-                if n == "long" && false {
-                    f.2 = TyEx::Name(n.clone(), *sp);
-                }
-            }
-        }
     }
     let src = super::prelude::source(&l.need, &l.structs);
     match crate::lexer::lex_from(&src, 0, 1) {
@@ -362,7 +355,8 @@ impl Lower {
         if gpu && f.ext.is_some() {
             self.err("FDG0013", f.sp, "a C function cannot run on the GPU");
         }
-        let entry = gpu; // buffers only as parameters, checked again by emit::entries
+        // buffers only as parameters of entry points
+        let entry = gpu && self.entries.contains(&f.sp.s);
         for i in 0..f.params.len() {
             let g = self.ty(&mut f.params[i].2, entry);
             self.params.insert(f.params[i].0.clone());
@@ -655,7 +649,7 @@ impl Lower {
         }
         if op.is_cmp() {
             self.err("FDG0006", sp, format!("`{}` does not compare vectors; compare their lanes: a.x {} b.x", op_sym(op), op_sym(op)));
-            return (mk(EK::Bool(false), sp), B1);
+            return (mk(EK::Known, sp), G::Other);
         }
         let r = match vec_op(op, &ta, &tb) {
             Ok(r) => r,
@@ -668,12 +662,12 @@ impl Lower {
                     }
                 }
                 self.errs.push(d);
-                return (mk(EK::Bool(false), sp), G::Other);
+                return (mk(EK::Known, sp), G::Other);
             }
         };
         let Some(name) = op_name(op) else {
             self.err("FDG0006", sp, format!("`{}` does not work on {} and {}", op_sym(op), ta.name(), tb.name()));
-            return (mk(EK::Bool(false), sp), G::Other);
+            return (mk(EK::Known, sp), G::Other);
         };
         (self.call(format!("shader_{name}_{}_{}", ta.name(), tb.name()), sp, vec![a, b]), r)
     }
@@ -759,6 +753,7 @@ impl Lower {
                         None => {
                             let (name, nsp) = (name.clone(), *nsp);
                             self.bad_lane(&t, &name, nsp);
+                            *e = mk(EK::Known, sp);
                             G::Other
                         }
                     },
@@ -793,7 +788,7 @@ impl Lower {
                     let t = self.ex(&mut x.val);
                     self.copy(&mut x.val, &t);
                 }
-                if let G::V(s, k) = g {
+                if let G::V(_, k) = g {
                     // vec3 { x: 1.0, ... }: same as vec3(1.0, ...)
                     let mut args = vec![];
                     for lane in "xyzw".chars().take(k as usize) {
@@ -805,9 +800,6 @@ impl Lower {
                             }
                         }
                     }
-                    let _ = s;
-                    let tys = vec![g.with(g.kind().unwrap()); 0];
-                    let _ = tys;
                     let names: Vec<String> = (0..k).map(|_| G::V(g.kind().unwrap(), 1).name()).collect();
                     *e = self.call(format!("shader_new_{}_{}", g.name(), names.join("_")), sp, args);
                 }
@@ -933,7 +925,8 @@ impl Lower {
                 Some(r) => r,
                 None => return G::Other,
             };
-            let plain = ["sqrt", "floor", "abs", "min", "max"].contains(&name.as_str()) && ts.iter().all(|t| t.is_scalar()) && !(name == "sqrt" || name == "floor") || (matches!(name.as_str(), "sqrt" | "floor") && ts[0] == F1);
+            // Fledge's own built-ins do these
+            let plain = ts.iter().all(|t| t.is_scalar()) && matches!(name.as_str(), "abs" | "min" | "max" | "sqrt" | "floor");
             if plain {
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;

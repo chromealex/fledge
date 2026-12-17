@@ -1,0 +1,208 @@
+#!/bin/bash
+# Shaders (spec/shaders.md). Every sample in tests/shaders checks, runs the same on the CPU in all modes, and
+# gives valid code for every target: MSL (xcrun metal), WGSL (naga), SPIR-V (spirv-val), HLSL (glslang's HLSL
+# front end); a validator that is not installed is skipped. On macOS each sample with a NAME.gpu file runs on
+# the GPU through Metal and must agree with the CPU (tests/shaders/gpu.py). Then the errors of shader code.
+# Usage: tests/shaders.sh [path to fledge]
+fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+here=$(cd "$(dirname "$0")/shaders" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+bad=0
+fail() { echo "FAIL $*"; bad=1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+naga=$(command -v naga || ls "$HOME/.cargo/bin/naga" 2>/dev/null)
+metal=0
+xcrun -f metal >/dev/null 2>&1 && metal=1
+if [ $metal = 1 ]; then
+    clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
+fi
+
+for f in "$here"/*.fdg; do
+    n=$(basename "$f" .fdg)
+    out=$("$fledge" check "$f") || fail "check $n: $out"
+    out=$("$fledge" test "$f") || fail "test $n: $out"
+    "$fledge" run "$f" >"$dir/$n.run" 2>&1 || fail "run $n: $(head -c 400 "$dir/$n.run")"
+    "$fledge" run --interpret "$f" >"$dir/$n.int" 2>&1 || fail "run --interpret $n: $(head -c 400 "$dir/$n.int")"
+    cmp -s "$dir/$n.run" "$dir/$n.int" || fail "run --interpret $n: output differs from run"
+    if "$fledge" build "$f" -o "$dir/$n.bin" >"$dir/log" 2>&1; then
+        "$dir/$n.bin" >"$dir/$n.out" 2>&1 && cmp -s "$dir/$n.run" "$dir/$n.out" || fail "build $n: output differs from run"
+    else
+        fail "build $n: $(head -c 400 "$dir/log")"
+    fi
+    for t in msl:metal wgsl:wgsl spirv:spv hlsl:hlsl; do
+        out=$("$fledge" shader "$f" --target "${t%%:*}" -o "$dir/$n.${t##*:}") || fail "shader $n ${t%%:*}: $(echo "$out" | head -c 600)"
+    done
+    if [ $metal = 1 ]; then
+        xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"
+    fi
+    if [ -n "$naga" ]; then
+        "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"
+    fi
+    if have spirv-val; then
+        spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
+    fi
+    if have glslangValidator; then
+        # every entry point, with its stage
+        awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
+            case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
+            glslangValidator -D -V -S $st -e "$e" "$dir/$n.hlsl" -o "$dir/$n.$e.spv" >"$dir/log" 2>&1 || echo "FAIL glslang $n $e: $(head -c 600 "$dir/log")"
+        done >"$dir/hlsl.log"
+        [ -s "$dir/hlsl.log" ] && fail "$(cat "$dir/hlsl.log")"
+    fi
+    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
+        python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
+    fi
+done
+
+# Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
+expect() {
+    local code=$1 part=$2
+    cat >"$dir/e.fdg"
+    out=$("$fledge" check "$dir/e.fdg")
+    case $out in
+        *"\"$code\""*"$part"*) ;;
+        *) fail "expected $code ($part): $out" ;;
+    esac
+}
+fixes() {
+    cat >"$dir/f.fdg"
+    "$fledge" fix "$dir/f.fdg" >/dev/null
+    out=$("$fledge" check "$dir/f.fdg")
+    [ "$out" = '{"ok":true}' ] || fail "after fix: $out: $(cat "$dir/f.fdg")"
+}
+expect FDG0013 "a str cannot run on the GPU" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let s = "x"
+    out[0] = 1.0
+}
+F
+expect FDG0013 "no recursion" <<'F'
+fn f(n: int) -> int {
+    if n < 1 {
+        return 0
+    }
+    return f(n - 1)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    out[0] = float(f(3))
+}
+F
+expect FDG0013 '`print` cannot run' <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3) {
+    print(1)
+}
+F
+expect FDG0013 "an array, except a parameter" <<'F'
+fn sum(xs: [float]) -> float {
+    return xs[0]
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    out[0] = sum(out)
+}
+F
+expect FDG0013 "a long" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    let x: long = 5
+    out[0] = float(x)
+}
+F
+expect FDG0006 "does not work on vec3 and vec2" <<'F'
+fn main() {
+    let v = vec3(1.0) + vec2(1.0)
+}
+F
+expect FDG0006 "vec3 needs 3 numbers" <<'F'
+fn main() {
+    let v = vec3(1.0, 2.0)
+}
+F
+expect FDG0005 'has no `xq`' <<'F'
+fn main() {
+    let v = vec3(1.0)
+    let w = v.xq
+}
+F
+expect FDG0006 "compare their lanes" <<'F'
+fn main() {
+    let ok = vec2(1.0) == vec2(1.0)
+}
+F
+expect FDG0007 "read-only, also its parts" <<'F'
+struct P {
+    a: float
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    p.a = 2.0
+}
+F
+expect FDG0015 "workgroup size" <<'F'
+@compute
+fn k(@builtin(global_invocation_id) id: uvec3) {
+}
+F
+expect FDG0015 "no attribute @group" <<'F'
+@compute(64)
+fn k(@group(0) id: uvec3) {
+}
+F
+expect FDG0015 "a vertex shader returns" <<'F'
+@vertex
+fn v(@builtin(vertex_index) i: int) -> float {
+    return 1.0
+}
+F
+expect FDG0014 "starts at a multiple of 16" <<'F'
+struct P {
+    a: float
+    v: vec3
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = p.a
+}
+F
+expect FDG0014 "a bool cannot be in a GPU buffer" <<'F'
+struct P {
+    on: bool
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, p: P, out: [float]) {
+    out[0] = 1.0
+}
+F
+fixes <<'F'
+struct P {
+    a: float
+    v: vec3
+    b: float
+}
+@compute
+fn k(@builtin(global_id) id: uvec3, p: P, out: [vec4]) {
+    out[int(id.x)] = vec4(p.v * 2, p.a + p.b)
+}
+F
+# vector code also runs on the CPU alone, with value semantics
+cat >"$dir/v.fdg" <<'F'
+fn main() {
+    var a = vec3(1.0, 2.0, 3.0)
+    let b = a
+    a.x = 10.0
+    a.yz += vec2(1.0)
+    let m = mat2(vec2(1.0, 2.0), vec2(3.0, 4.0))
+    let v = m * vec2(1.0, 1.0)
+    print(b.x)
+    print(a.x + a.y + a.z)
+    print(v.x + v.y * 10.0)
+    print(dot(a.zyx, vec3(1.0)))
+}
+F
+out=$("$fledge" run "$dir/v.fdg" | tr '\n' ' ')
+[ "$out" = "1.0 17.0 64.0 17.0 " ] || fail "vectors on the CPU: $out"
+exit $bad

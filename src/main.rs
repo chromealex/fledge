@@ -170,6 +170,7 @@ fn main() {
     if args[0] == "spec" {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
+            Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {
