@@ -15,7 +15,9 @@ ARGS = [a for a in sys.argv[1:] if a != "--native"]
 RUNS = int(ARGS[0]) if ARGS else 7
 # the assembly programs are x86-64 for Linux
 ASM = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
-TMP = tempfile.mkdtemp()
+# under target/, where no cleaner of the system temporary folder removes it during a long run
+os.makedirs(os.path.join(HERE, "..", "target"), exist_ok=True)
+TMP = tempfile.mkdtemp(dir=os.path.join(HERE, "..", "target"))
 BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 ONE = "fledge --release, 1 thread"
 COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "asm"]
@@ -170,3 +172,4 @@ for m, ls in modes.items():
         if len(o) != 1:
             sys.exit(f"big program: outputs differ: {o}")
 table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000)
+shutil.rmtree(TMP, ignore_errors=True)
