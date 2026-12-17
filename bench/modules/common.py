@@ -5,6 +5,9 @@ Run one with `python3 bench/run.py --modules NAME [runs]`, all with `python3 ben
 """
 import os, platform, re, statistics, subprocess, sys, tempfile, time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from marks import mark_row  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
 RUNS = int(next((a for a in sys.argv[1:] if a.isdigit()), 5))
@@ -50,11 +53,17 @@ def measure(cmds, runs=RUNS, same=None):
     return {v: statistics.median(x) for v, x in t.items()}, {v: statistics.median(x) for v, x in mb.items()}
 
 
-def table(title, rows, cols, fmt="{:.3g}"):
-    """rows: (name, {column: value}); a missing value is shown as –"""
-    print(f"\n### {title}\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+def table(title, rows, cols, fmt="{:.3g}", chart=None, unit="", higher=False):
+    """rows: (name, {column: value}); a missing value is shown as –. Best and worst of each row are marked
+    (bench/marks.py). chart: a name; the line for bench/charts.py is written above the table, so that running
+    `bench/marks.py bench/modules/README.md && bench/charts.py bench/modules/README.md` after pasting draws it."""
+    print(f"\n### {title}\n")
+    if chart:
+        print(f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{machine()}"{" higher" if higher else ""} -->')
+    print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
-        print(f"| {name} | " + " | ".join(fmt.format(vals[c]) if c in vals else "–" for c in cols) + " |")
+        cells = mark_row([fmt.format(vals[c]) if c in vals else "–" for c in cols], higher_better=higher)
+        print(f"| {name} | " + " | ".join(cells) + " |")
 
 
 def lines(path):

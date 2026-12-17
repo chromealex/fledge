@@ -41,13 +41,13 @@ for w, n in N.items():
     print(f"{w}: done", file=sys.stderr, flush=True)
 
 print(f"\n## c\n\n{machine()}; median of {RUNS} runs. Python ran {PY_N['add'] // 1_000_000}M and {PY_N['text'] // 1_000_000}M calls, scaled up.")
-table("Run time, seconds", times, cols)
-table("Time per call, nanoseconds (the loop included)", per_call, cols, "{:.2f}")
-table("Peak memory, MB", memory, cols, "{:.1f}")
+table("Run time, seconds", times, cols, chart="c-run-time", unit=" s")
+table("Time per call, nanoseconds (the loop included)", per_call, cols, "{:.2f}", chart="c-per-call", unit=" ns")
+table("Peak memory, MB", memory, cols, "{:.1f}", chart="c-memory", unit=" MB")
 size = {v: os.path.getsize(x) / 1024 for v, x in exe.items()}
-table("Size of the program, KB", [("calls", size)], ["fledge --release", "fledge", "c", "rust"], "{:.0f}")
+table("Size of the program, KB", [("calls", size)], ["fledge --release", "fledge", "c", "rust"], "{:.0f}", chart="c-size", unit=" KB")
 src = {"fledge --release": "calls.fdg", "c": "calls.c", "rust": "rust/src/main.rs", "python": "calls.py"}
 table("Size of the source: lines / tokens", [("lines", {v: lines(os.path.join(HERE, f)) for v, f in src.items()}),
                                              ("tokens", {v: tokens(os.path.join(HERE, f)) for v, f in src.items()})],
-      list(src), "{:.0f}")
+      list(src), "{:.0f}", chart="c-source")
 shutil.rmtree(TMP, ignore_errors=True)
