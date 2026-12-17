@@ -98,7 +98,7 @@ enum {
     C_FOLLOWLOCATION = 52, C_MAXREDIRS = 68, C_HEADERFUNCTION = 20079, C_HTTPGET = 80, C_NOSIGNAL = 99,
     C_ACCEPT_ENCODING = 10102, C_INFILESIZE_LARGE = 30115, C_USE_SSL = 119, C_POSTFIELDSIZE_LARGE = 30120,
     C_TIMEOUT_MS = 155, C_CONNECTTIMEOUT_MS = 156, C_USERNAME = 10173, C_PASSWORD = 10174, C_MAIL_FROM = 10186,
-    C_MAIL_RCPT = 10187,
+    C_MAIL_RCPT = 10187, C_BUFFERSIZE = 98,
     CI_RESPONSE_CODE = 0x200000 + 2,
     CM_DONE = 1,
 };
@@ -180,6 +180,14 @@ static size_t h_on_header(char *p, size_t size, size_t n, void *u) {
     n *= size;
     if (n >= 5 && memcmp(p, "HTTP/", 5) == 0) c->head.n = 0; // a new answer: after a redirect, or 100 Continue
     else if (!h_put(&c->head, p, n)) return 0;
+    // room for the whole body at once, when its length is known (not for streams, whose parts are read early)
+    if (!c->multi && n > 16 && strncasecmp(p, "content-length:", 15) == 0) {
+        long long len = atoll(p + 15);
+        if (len > 0 && len < ((long long)1 << 31) && (size_t)len > c->data.cap) {
+            char *q = realloc(c->data.p, (size_t)len + 1);
+            if (q) { c->data.p = q; c->data.cap = (size_t)len + 1; }
+        }
+    }
     return n;
 }
 static void h_call_free(h_call *c) {
@@ -205,6 +213,7 @@ static int h_prepare(h_call *c, void *r, int stream) {
     curl.setopt(e, C_MAXREDIRS, 10L);
     curl.setopt(e, C_ACCEPT_ENCODING, ""); // gzip and the others that libcurl knows, unpacked
     curl.setopt(e, C_USERAGENT, "fledge-http/0.5");
+    curl.setopt(e, C_BUFFERSIZE, 512L * 1024); // fewer calls of h_on_data for large bodies
     curl.setopt(e, C_ERRORBUFFER, c->err);
     curl.setopt(e, C_WRITEFUNCTION, h_on_data);
     curl.setopt(e, C_WRITEDATA, c);
@@ -866,8 +875,10 @@ static void h_readable(h_worker *w, h_conn *c) {
     if (!h_flush(w, c)) { h_close(w, c); return; }
     if (c->in.n == 0 && c->in.cap > (1 << 20)) { free(c->in.p); c->in.p = 0; c->in.cap = 0; }
 }
+// Takes one new connection: the listening socket stays ready while more wait, so the other threads take theirs,
+// and connections spread over the threads.
 static void h_accept(h_worker *w) {
-    for (;;) {
+    for (int once = 0; !once; once = 1) {
         int fd = accept(w->srv->fd, 0, 0);
         if (fd < 0) return; // EAGAIN: another thread took it, or there is none
         h_conn *c = calloc(1, sizeof *c);
