@@ -129,3 +129,14 @@ test "a struct kept in locals while the loop reads it in other ways" {
     assert a.m == -6.0
     assert a.hits[0] == 1 + 0 + 6 + 21 + 45
 }
+
+test "multiplying by 3, 5, 9 and 17 also wraps a long" {
+    var x: long = 6148914691236517206
+    assert x * 3 == 2
+    for k in 0..4 {
+        let small = k + 1
+        assert small * 3 + small * 5 + 9 * small + small * 17 == 34 * small
+    }
+    let n: u64 = 18446744073709551615
+    assert n * 5 == n - 4
+}
