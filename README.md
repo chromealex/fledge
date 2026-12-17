@@ -23,6 +23,7 @@ test "total adds prices" {
 
 - **The whole language fits in one prompt.** `fledge spec` prints [SPEC.md](SPEC.md).
 - **Errors are JSON with ready fixes.** `fledge fix` applies them, including habits from other languages such as `let mut`, `;`, `i32` or a missing `return`.
+- **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
 - **Tests are part of the language.** A failed `assert` reports both values.
 
@@ -45,19 +46,21 @@ Run time in seconds:
 
 | | Fledge release | Fledge fast | Rust | C | C++ | Assembly |
 |---|---:|---:|---:|---:|---:|---:|
-| fib(42) | 0.84 | 1.48 | 0.84 | 0.66 | 0.78 | 1.38 |
-| sieve, 50M | 0.28 | 0.31 | 0.30 | 0.30 | 0.29 | 0.29 |
-| matrix multiply, 800x800 | 0.19 | 0.55 | 0.18 | 0.20 | 0.17 | 0.18 |
-| n-body, 5M steps | 0.33 | 0.31 | 0.23 | 0.32 | 0.32 | 0.27 |
-| collatz, 5M | 0.93 | 1.18 | 0.97 | 0.95 | 0.92 | 0.93 |
+| fib(42) | 1.64 | 1.77 | 1.12 | 1.02 | 1.11 | 1.54 |
+| sieve, 50M | 0.29 | 0.32 | 0.36 | 0.31 | 0.30 | 0.34 |
+| matrix multiply, 800x800 | 0.19 | 0.49 | 0.18 | 0.19 | 0.17 | 0.20 |
+| n-body, 5M steps | 0.40 | 0.33 | 0.27 | 0.35 | 0.35 | 0.30 |
+| collatz, 5M | 1.01 | 1.40 | 1.06 | 0.99 | 1.02 | 1.01 |
+
+Only Fledge checks for overflow here, which costs up to 1.8 times the run time in fib and little in the others.
 
 Build time in milliseconds for a generated program of 2,000 functions (32,003 lines of Fledge):
 
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 50 | 843 | 134 | 358 |
-| debug build | 186 | 1590 | 498 | 775 |
-| optimised build | 3140 | 3180 | 2470 | 2850 |
+| check only | 67 | 948 | 132 | 436 |
+| debug build | 385 | 2240 | 586 | 912 |
+| optimised build | 6080 | 3480 | 2540 | 2840 |
 
 The assembly is straightforward hand-written baseline x86-64, not the fastest possible.
 Five small programs do not describe a language; treat these numbers as a first look.

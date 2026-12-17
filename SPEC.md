@@ -55,6 +55,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 |---|---|
 | `int` | 32-bit signed integer; overflow of `+ - *` stops the program (R017) |
 | `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
+| `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
 | `float` | 64-bit floating point |
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
