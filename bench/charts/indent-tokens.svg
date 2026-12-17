@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 610" width="700" height="610" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">Tokens of all Fledge code, o200k_base</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#8e9aaf"/><text x="18" y="60">braces, 4 spaces</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#b5838d"/><text x="193" y="60">braces, tabs</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#6d9886"/><text x="368" y="60">indent, 4 spaces</text>
+<rect x="525" y="50" width="12" height="12" rx="2" fill="#a68a64"/><text x="543" y="60">indent, tabs</text>
+<rect x="0" y="72" width="12" height="12" rx="2" fill="#7b8cde"/><text x="18" y="82">indent + colon, 4 spaces</text>
+<line class="ax" x1="170.0" y1="86" x2="170.0" y2="568"/><text class="m" x="170.0" y="582" text-anchor="middle">0x</text>
+<line class="ax" x1="575.2" y1="86" x2="575.2" y2="568"/><text class="m" x="575.2" y="582" text-anchor="middle">1x</text>
+<text x="160" y="135.0" text-anchor="end" font-weight="600">tests (32 files)</text>
+<rect x="170" y="90" width="437.8" height="13" rx="2" fill="#8e9aaf"/><text x="612.8" y="101">41724 tok</text>
+<rect x="170" y="106" width="418.6" height="13" rx="2" fill="#b5838d"/><text x="593.6" y="117">39895 tok</text>
+<rect x="170" y="122" width="425.4" height="13" rx="2" fill="#6d9886"/><text x="600.4" y="133">40550 tok</text>
+<rect x="170" y="138" width="405.2" height="13" rx="2" fill="#a68a64"/><text x="580.2" y="149" font-weight="600">38625 tok</text>
+<rect x="170" y="154" width="425.8" height="13" rx="2" fill="#7b8cde"/><text x="600.8" y="165">40582 tok</text>
+<text x="160" y="229.0" text-anchor="end" font-weight="600">bench (18 files)</text>
+<rect x="170" y="184" width="440.0" height="13" rx="2" fill="#8e9aaf"/><text x="615.0" y="195">3076 tok</text>
+<rect x="170" y="200" width="428.1" height="13" rx="2" fill="#b5838d"/><text x="603.1" y="211">2993 tok</text>
+<rect x="170" y="216" width="419.7" height="13" rx="2" fill="#6d9886"/><text x="594.7" y="227">2934 tok</text>
+<rect x="170" y="232" width="405.2" height="13" rx="2" fill="#a68a64"/><text x="580.2" y="243" font-weight="600">2833 tok</text>
+<rect x="170" y="248" width="419.8" height="13" rx="2" fill="#7b8cde"/><text x="594.8" y="259">2935 tok</text>
+<text x="160" y="323.0" text-anchor="end" font-weight="600">std (5 files)</text>
+<rect x="170" y="278" width="435.5" height="13" rx="2" fill="#8e9aaf"/><text x="610.5" y="289">8094 tok</text>
+<rect x="170" y="294" width="426.9" height="13" rx="2" fill="#b5838d"/><text x="601.9" y="305">7933 tok</text>
+<rect x="170" y="310" width="418.1" height="13" rx="2" fill="#6d9886"/><text x="593.1" y="321">7770 tok</text>
+<rect x="170" y="326" width="405.2" height="13" rx="2" fill="#a68a64"/><text x="580.2" y="337" font-weight="600">7531 tok</text>
+<rect x="170" y="342" width="418.7" height="13" rx="2" fill="#7b8cde"/><text x="593.7" y="353">7782 tok</text>
+<text x="160" y="417.0" text-anchor="end" font-weight="600">minidb (9 files)</text>
+<rect x="170" y="372" width="436.6" height="13" rx="2" fill="#8e9aaf"/><text x="611.6" y="383">23836 tok</text>
+<rect x="170" y="388" width="428.4" height="13" rx="2" fill="#b5838d"/><text x="603.4" y="399">23390 tok</text>
+<rect x="170" y="404" width="416.9" height="13" rx="2" fill="#6d9886"/><text x="591.9" y="415" font-weight="600">22757 tok</text>
+<rect x="170" y="420" width="405.2" height="13" rx="2" fill="#a68a64"/><text x="580.2" y="431" font-weight="600">22123 tok</text>
+<rect x="170" y="436" width="417.3" height="13" rx="2" fill="#7b8cde"/><text x="592.3" y="447" font-weight="600">22781 tok</text>
+<text x="160" y="511.0" text-anchor="end" font-weight="600">all 64 files</text>
+<rect x="170" y="466" width="437.3" height="13" rx="2" fill="#8e9aaf"/><text x="612.3" y="477">76730 tok</text>
+<rect x="170" y="482" width="422.9" height="13" rx="2" fill="#b5838d"/><text x="597.9" y="493">74211 tok</text>
+<rect x="170" y="498" width="421.8" height="13" rx="2" fill="#6d9886"/><text x="596.8" y="509">74011 tok</text>
+<rect x="170" y="514" width="405.2" height="13" rx="2" fill="#a68a64"/><text x="580.2" y="525" font-weight="600">71112 tok</text>
+<rect x="170" y="530" width="422.2" height="13" rx="2" fill="#7b8cde"/><text x="597.2" y="541">74080 tok</text>
+<text class="m" x="700" y="604" text-anchor="end" font-size="10">64 files, 18 December 2026</text>
+</svg>

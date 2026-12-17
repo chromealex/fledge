@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 1038" width="700" height="1038" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">Agent tokens per task</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#8e9aaf"/><text x="18" y="60">braces</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#b5838d"/><text x="193" y="60">indentation</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="996"/><text class="m" x="170.0" y="1010" text-anchor="middle">0x</text>
+<line class="ax" x1="547.4" y1="64" x2="547.4" y2="996"/><text class="m" x="547.4" y="1010" text-anchor="middle">1x</text>
+<text x="160" y="89.0" text-anchor="end" font-weight="600">t01 OFFSET</text>
+<rect x="170" y="68" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="79" font-weight="600">125414 tok</text>
+<rect x="170" y="84" width="382.3" height="13" rx="2" fill="#b5838d"/><text x="557.3" y="95" font-weight="600">127025 tok</text>
+<text x="160" y="135.0" text-anchor="end" font-weight="600">t02 BETWEEN</text>
+<rect x="170" y="114" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="125" font-weight="600">117880 tok</text>
+<rect x="170" y="130" width="391.1" height="13" rx="2" fill="#b5838d"/><text x="566.1" y="141">122133 tok</text>
+<text x="160" y="181.0" text-anchor="end" font-weight="600">t03 ENDS</text>
+<rect x="170" y="160" width="390.6" height="13" rx="2" fill="#8e9aaf"/><text x="565.6" y="171">124536 tok</text>
+<rect x="170" y="176" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="187" font-weight="600">120339 tok</text>
+<text x="160" y="227.0" text-anchor="end" font-weight="600">t04 &quot;1 row&quot;</text>
+<rect x="170" y="206" width="382.7" height="13" rx="2" fill="#8e9aaf"/><text x="557.7" y="217" font-weight="600">87077 tok</text>
+<rect x="170" y="222" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="233" font-weight="600">85871 tok</text>
+<text x="160" y="273.0" text-anchor="end" font-weight="600">t05 LIMIT bug</text>
+<rect x="170" y="252" width="382.2" height="13" rx="2" fill="#8e9aaf"/><text x="557.2" y="263" font-weight="600">81655 tok</text>
+<rect x="170" y="268" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="279" font-weight="600">80635 tok</text>
+<text x="160" y="319.0" text-anchor="end" font-weight="600">t06 MAX bug</text>
+<rect x="170" y="298" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="309" font-weight="600">81686 tok</text>
+<rect x="170" y="314" width="401.1" height="13" rx="2" fill="#b5838d"/><text x="576.1" y="325">86815 tok</text>
+<text x="160" y="365.0" text-anchor="end" font-weight="600">t07 lexer bug</text>
+<rect x="170" y="344" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="355" font-weight="600">74531 tok</text>
+<rect x="170" y="360" width="440.0" height="13" rx="2" fill="#b5838d"/><text x="615.0" y="371">86885 tok</text>
+<text x="160" y="411.0" text-anchor="end" font-weight="600">t08 dollars bug</text>
+<rect x="170" y="390" width="378.9" height="13" rx="2" fill="#8e9aaf"/><text x="553.9" y="401" font-weight="600">73706 tok</text>
+<rect x="170" y="406" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="417" font-weight="600">73419 tok</text>
+<text x="160" y="457.0" text-anchor="end" font-weight="600">t09 join bug</text>
+<rect x="170" y="436" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="447" font-weight="600">76170 tok</text>
+<rect x="170" y="452" width="400.3" height="13" rx="2" fill="#b5838d"/><text x="575.3" y="463">80788 tok</text>
+<text x="160" y="503.0" text-anchor="end" font-weight="600">t10 merge helpers</text>
+<rect x="170" y="482" width="380.4" height="13" rx="2" fill="#8e9aaf"/><text x="555.4" y="493" font-weight="600">73974 tok</text>
+<rect x="170" y="498" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="509" font-weight="600">73406 tok</text>
+<text x="160" y="549.0" text-anchor="end" font-weight="600">t11 extract fn</text>
+<rect x="170" y="528" width="382.0" height="13" rx="2" fill="#8e9aaf"/><text x="557.0" y="539" font-weight="600">76579 tok</text>
+<rect x="170" y="544" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="555" font-weight="600">75664 tok</text>
+<text x="160" y="595.0" text-anchor="end" font-weight="600">t12 rename field</text>
+<rect x="170" y="574" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="585" font-weight="600">84457 tok</text>
+<rect x="170" y="590" width="397.3" height="13" rx="2" fill="#b5838d"/><text x="572.3" y="601">88902 tok</text>
+<text x="160" y="641.0" text-anchor="end" font-weight="600">t13 AVG rounding</text>
+<rect x="170" y="620" width="380.7" height="13" rx="2" fill="#8e9aaf"/><text x="555.7" y="631" font-weight="600">82060 tok</text>
+<rect x="170" y="636" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="647" font-weight="600">81355 tok</text>
+<text x="160" y="687.0" text-anchor="end" font-weight="600">t14 doubled quotes</text>
+<rect x="170" y="666" width="384.0" height="13" rx="2" fill="#8e9aaf"/><text x="559.0" y="677" font-weight="600">91549 tok</text>
+<rect x="170" y="682" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="693" font-weight="600">89982 tok</text>
+<text x="160" y="733.0" text-anchor="end" font-weight="600">t15 diff explain</text>
+<rect x="170" y="712" width="377.4" height="13" rx="2" fill="#8e9aaf"/><text x="552.4" y="723" font-weight="600">73754 tok</text>
+<rect x="170" y="728" width="427.5" height="13" rx="2" fill="#b5838d"/><text x="602.5" y="739">83532 tok</text>
+<text x="160" y="779.0" text-anchor="end" font-weight="600">t16 diff report</text>
+<rect x="170" y="758" width="379.9" height="13" rx="2" fill="#8e9aaf"/><text x="554.9" y="769" font-weight="600">63070 tok</text>
+<rect x="170" y="774" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="785" font-weight="600">62665 tok</text>
+<text x="160" y="825.0" text-anchor="end" font-weight="600">t17 move</text>
+<rect x="170" y="804" width="384.1" height="13" rx="2" fill="#8e9aaf"/><text x="559.1" y="815" font-weight="600">80970 tok</text>
+<rect x="170" y="820" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="831" font-weight="600">79564 tok</text>
+<text x="160" y="871.0" text-anchor="end" font-weight="600">t18 test plan</text>
+<rect x="170" y="850" width="409.5" height="13" rx="2" fill="#8e9aaf"/><text x="584.5" y="861">108329 tok</text>
+<rect x="170" y="866" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="877" font-weight="600">99850 tok</text>
+<text x="160" y="917.0" text-anchor="end" font-weight="600">t19 test exec</text>
+<rect x="170" y="896" width="384.9" height="13" rx="2" fill="#8e9aaf"/><text x="559.9" y="907" font-weight="600">87716 tok</text>
+<rect x="170" y="912" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="923" font-weight="600">86008 tok</text>
+<text x="160" y="963.0" text-anchor="end" font-weight="600">t20 table hint</text>
+<rect x="170" y="942" width="388.1" height="13" rx="2" fill="#8e9aaf"/><text x="563.1" y="953" font-weight="600">105267 tok</text>
+<rect x="170" y="958" width="377.4" height="13" rx="2" fill="#b5838d"/><text x="552.4" y="969" font-weight="600">102369 tok</text>
+<text class="m" x="700" y="1032" text-anchor="end" font-size="10">Claude Opus 5.5 subagents, 1 run each, 18 December 2026</text>
+</svg>

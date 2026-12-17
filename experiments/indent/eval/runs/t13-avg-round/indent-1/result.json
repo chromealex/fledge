@@ -1,0 +1,13 @@
+{
+ "task": "t13-avg-round",
+ "variant": "indent",
+ "run": "1",
+ "written": [
+  "exec.fdg"
+ ],
+ "leaked_braces": 0,
+ "compiles": true,
+ "visible_tests_ok": true,
+ "passed": true,
+ "why": []
+}

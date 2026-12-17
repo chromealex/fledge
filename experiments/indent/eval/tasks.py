@@ -250,7 +250,7 @@ In exec._join, table.build_index runs for every join, even when the joined table
 on the column (j.index >= 0) and the built one is thrown away. Restructure the code so build_index is
 only called when j.index < 0. The output must not change.""",
          grep=[("exec.fdg", r"(?m)^    var ix = table\.build_index", False),
-               ("exec.fdg", r"(?m)^ {8,}\S.*table\.build_index\(", True)],
+               ("exec.fdg", r"j\.index\s*(<|>=)\s*0[^\n]*\{\n(?:[^\n]*\n){0,6}[^\n]*table\.build_index\(", True)],
          hidden=""),
     dict(id="t18-test-plan", kind="test", golden=True, text="""\
 Add a test named "explain of a join" to plan.fdg. In the test, build a small database with the table
