@@ -11,6 +11,8 @@ in lines and tokens (tokens need `npm install --no-save gpt-tokenizer`).
 import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+from marks import LEGEND, TOL, mark_row  # 🟢 best and 🔴 worst of each row; charts: bench/charts.py README.md
 FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
 TMP = tempfile.mkdtemp()
 LANGS = ["fledge", "rust", "c", "python"]
@@ -122,6 +124,8 @@ def bench(module, runs):
             else:
                 exe[lang] = [x, data]
                 size[lang] = os.path.getsize(x)
+        for cmd in exe.values():  # macOS checks a new program on its first start, which takes up to a second
+            run(cmd)
         for _ in range(runs):  # interleaved, so slow moments hit everyone
             for lang, cmd in exe.items():
                 s, m, o = run(cmd)
@@ -130,25 +134,38 @@ def bench(module, runs):
                 out[lang] = o
         if len(set(out.values())) != 1:
             sys.exit(f"{module}/{w}: outputs differ: {out}")
-        rows.append((w, {k: statistics.median(v) for k, v in t.items()}, {k: statistics.median(v) for k, v in kb.items()}, size, src))
+        spread = max([TOL] + [noise(v) for v in t.values()])
+        rows.append((w, {k: statistics.median(v) for k, v in t.items()}, {k: statistics.median(v) for k, v in kb.items()}, size, src, spread))
         print(f"{module}/{w}: " + ", ".join(f"{k} {statistics.median(v):.3f} s" for k, v in t.items()), file=sys.stderr, flush=True)
     return rows
 
 
+def noise(runs):
+    """spread between the quartiles of repeated runs, relative to their median"""
+    if len(runs) < 2:
+        return 0
+    q = statistics.quantiles(runs, n=4)
+    return (q[2] - q[0]) / statistics.median(runs)
+
+
 def table(module, rows, runs):
+    """four tables per module, each with a chart line for bench/charts.py: time, memory, size, tokens"""
     langs = [l for l in LANGS if any(l in r[1] for r in rows)]
-    cell = lambda v, f: f(v) if v is not None else "–"
-    print(f"\n### {module}\n\nRun time in seconds (median of {runs}), peak memory in MB, program size in KB, source lines / tokens.\n")
-    print("| workload | " + " | ".join(f"{l} s" for l in langs) + " | " + " | ".join(f"{l} MB" for l in langs) + " |")
-    print("|---|" + "---:|" * (2 * len(langs)))
-    for w, t, kb, size, src in rows:
-        print(f"| {w} | " + " | ".join(cell(t.get(l), lambda v: f"{v:.3g}") for l in langs) + " | "
-              + " | ".join(cell(kb.get(l), lambda v: f"{v / 1024:.3g}") for l in langs) + " |")
-    print("\n| workload | " + " | ".join(f"{l} KB" for l in langs if l != "python") + " | " + " | ".join(f"{l} lines/tokens" for l in langs) + " |")
-    print("|---|" + "---:|" * (2 * len(langs) - 1))
-    for w, t, kb, size, src in rows:
-        print(f"| {w} | " + " | ".join(cell(size.get(l), lambda v: f"{v / 1024:.0f}") for l in langs if l != "python") + " | "
-              + " | ".join(cell(src.get(l), lambda v: f"{v[0]} / {v[1] if v[1] is not None else '?'}") for l in langs) + " |")
+    built = [l for l in langs if l != "python"]
+    cap = f"{platform.machine()} {platform.system()}, {time.strftime('%Y-%m-%d')}"
+    parts = [
+        ("time", "Run time", " s", langs, lambda r, l: r[1].get(l), lambda v: f"{v:.3g}", lambda r: r[5]),
+        ("memory", "Peak memory", " MB", langs, lambda r, l: r[2].get(l), lambda v: f"{v / 1024:.3g}", lambda r: TOL),
+        ("size", "Size of the program", " KB", built, lambda r, l: r[3].get(l), lambda v: f"{v / 1024:.0f}", lambda r: TOL),
+        ("tokens", "Source tokens", "", langs, lambda r, l: (r[4].get(l) or (None, None))[1], lambda v: f"{v}", lambda r: 0),
+    ]
+    print(f"\n### {module}\n\n{LEGEND} Run time is the median of {runs} runs.")
+    for key, title, unit, cols, get, fmt, tol in parts:
+        print(f'\n<!-- chart: modules-{module}-{key} unit="{unit}" title="{module}: {title.lower()}{"," + unit if unit else ""}" caption="{cap}" -->')
+        print(f"| {title} | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+        for r in rows:
+            cells = [fmt(get(r, l)) if get(r, l) is not None else "–" for l in cols]
+            print(f"| {r[0]} | " + " | ".join(mark_row(cells, tol=tol(r))) + " |")
 
 
 def main(argv):
