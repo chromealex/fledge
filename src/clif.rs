@@ -2,10 +2,14 @@
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
 use crate::cgen::{size, sort_kind};
-use cranelift::codegen::ir::{BlockArg, FuncRef};
+use cranelift::codegen::ir::{
+    AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
+};
+use cranelift::codegen::{isa::TargetIsa, Context};
 use cranelift::prelude::*;
-use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
+use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, ModuleDeclarations, ModuleReloc, ModuleRelocTarget};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Sig = (&'static str, &'static [Type], Option<Type>);
 const I: Type = types::I64;
@@ -40,6 +44,28 @@ pub struct Compiled {
     pub ids: Vec<Option<FuncId>>,
 }
 
+/// Everything the code generator reads. Shared by all worker threads.
+struct Env<'a> {
+    isa: &'a dyn TargetIsa,
+    decls: &'a ModuleDeclarations,
+    rt: HashMap<&'static str, FuncId>,
+    ids: &'a [Option<FuncId>],
+}
+
+/// Machine code of one function, ready to be placed in a module.
+struct Code<'a> {
+    bytes: Vec<u8>,
+    align: u64,
+    relocs: Vec<ModuleReloc>,
+    /// String literals in order of first use. Relocations name them by position, in namespace `STR`.
+    strs: Vec<&'a str>,
+}
+/// Cranelift uses namespace 0 for functions and 1 for data.
+const STR: u32 = 2;
+
+/// Below this many functions, starting threads costs more than it saves.
+const MIN_PARALLEL: usize = 16;
+
 /// Compile everything into `m`. Tests are included only when `tests` is set.
 pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     let mut rt = HashMap::new();
@@ -60,28 +86,180 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
             let main = f.name == "main" && !f.is_test;
             let name = if main { "fledge_main".to_string() } else { format!("fn{i}") };
             let link = if main { Linkage::Export } else { Linkage::Local };
-            Some(m.declare_function(&name, link, &sig(m, f)).unwrap())
+            Some(m.declare_function(&name, link, &sig(m.isa(), f)).unwrap())
         })
         .collect();
-    let mut ctx = m.make_context();
-    let mut fb = FunctionBuilderContext::new();
-    let mut strs = HashMap::new();
-    for (i, f) in p.funcs.iter().enumerate() {
-        let Some(id) = ids[i] else { continue };
-        ctx.func.signature = sig(m, f);
-        let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-        let mut g = G { b, m, p, rt: &rt, ids: &ids, strs: &mut strs, refs: HashMap::new(), vars: vec![], loops: vec![] };
-        g.func(f);
-        let cfg = g.m.target_config();
-        g.b.finalize(cfg);
-        m.define_function(id, &mut ctx).unwrap_or_else(|e| panic!("internal compiler error in `{}`: {e:?}", f.name));
-        m.clear_context(&mut ctx);
+    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids });
+
+    // The module is filled on one thread and in source order, so the output does not depend on timing.
+    let mut strs: HashMap<&str, DataId> = HashMap::new();
+    for (i, mut code) in codes {
+        let data: Vec<DataId> = code.strs.iter().map(|s| *strs.entry(s).or_insert_with(|| define_str(m, s))).collect();
+        for r in &mut code.relocs {
+            if let ModuleRelocTarget::User { namespace: STR, index } = r.name {
+                r.name = data[index as usize].into();
+            }
+        }
+        m.define_function_bytes(ids[i].unwrap(), code.align, &code.bytes, &code.relocs).unwrap();
     }
     Compiled { ids }
 }
 
-fn sig<M: Module>(m: &M, f: &Func) -> Signature {
-    let mut s = m.make_signature();
+fn define_str<M: Module>(m: &mut M, s: &str) -> DataId {
+    let id = m.declare_anonymous_data(false, false).unwrap();
+    let mut d = DataDescription::new();
+    let mut v = (s.len() as i64).to_ne_bytes().to_vec();
+    v.extend(s.bytes());
+    d.define(v.into());
+    d.set_align(8);
+    m.define_data(id, &d).unwrap();
+    id
+}
+
+/// Code of at most this many operations is cheaper to run than to jump around.
+const SHORT: usize = 6;
+
+/// True when `e` cannot fail, has no effects and fits in `budget`, so it may run even if its value is not needed.
+fn short(e: &Expr, budget: &mut usize) -> bool {
+    let ops = match &e.k {
+        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Var(..) => return true,
+        EK::Neg(_) | EK::Not(_) | EK::Bin(..) => 1,
+        _ => return false,
+    };
+    if *budget < ops {
+        return false;
+    }
+    *budget -= ops;
+    match &e.k {
+        EK::Neg(x) | EK::Not(x) => short(x, budget),
+        EK::Bin(op, l, r) => !matches!(op, Op::Div | Op::Rem) && l.ty != Ty::Str && short(l, budget) && short(r, budget),
+        _ => unreachable!(),
+    }
+}
+
+/// True when an arm of an `if` only assigns short expressions to local variables. Collects the variables.
+fn short_arm(b: &[Stmt], vars: &mut Vec<usize>, budget: &mut usize) -> bool {
+    b.iter().all(|s| {
+        let SK::Assign(l, op, r) = &s.k else { return false };
+        let EK::Var(_, id) = l.k else { return false };
+        // choosing between floats needs a jump on x86 anyway
+        let ok = match l.ty {
+            Ty::Float => false,
+            Ty::Str => op.is_none(),
+            _ => !matches!(op, Some(Op::Div | Op::Rem)),
+        };
+        if !vars.contains(&id) {
+            vars.push(id);
+        }
+        let ops = 1 + op.is_some() as usize;
+        ok && *budget >= ops && {
+            *budget -= ops;
+            short(r, budget)
+        }
+    })
+}
+
+/// Looks through a loop body for arrays whose length and data pointer stay the same in every round.
+#[derive(Default)]
+struct Scan {
+    arrays: Vec<usize>,
+    /// variables that are assigned or declared inside the loop
+    changed: Vec<usize>,
+}
+impl Scan {
+    /// False when something in `b` may resize an array, as far as Cranelift can tell.
+    fn block(&mut self, b: &[Stmt]) -> bool {
+        b.iter().all(|s| match &s.k {
+            SK::Let(_, _, _, _, _, e, id) => {
+                self.changed.push(*id);
+                self.expr(e)
+            }
+            SK::Assign(l, op, r) => {
+                if let EK::Var(_, id) = l.k {
+                    self.changed.push(id);
+                }
+                !(op.is_some() && l.ty == Ty::Str) && self.expr(l) && self.expr(r)
+            }
+            SK::If(c, x, y) => self.expr(c) && self.block(x) && self.block(y),
+            SK::While(c, x) => self.expr(c) && self.block(x),
+            SK::For(_, _, a, z, x, _) => self.expr(a) && self.expr(z) && self.block(x),
+            SK::Each(_, _, a, x, id) => {
+                self.changed.push(*id);
+                self.expr(a) && self.block(x)
+            }
+            SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => self.expr(e),
+            SK::Return(None) | SK::Break | SK::Continue => true,
+        })
+    }
+    fn expr(&mut self, e: &Expr) -> bool {
+        match &e.k {
+            EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) => true,
+            EK::Var(_, id) => {
+                if matches!(e.ty, Ty::Arr(_)) && !self.arrays.contains(id) {
+                    self.arrays.push(*id);
+                }
+                true
+            }
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => self.expr(x),
+            EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
+            EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
+            EK::Index(l, r) => self.expr(l) && self.expr(r),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) => false,
+        }
+    }
+}
+
+/// Compile all functions, on several threads when there are enough of them. The result is in source order.
+fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
+    let todo: Vec<usize> = (0..env.ids.len()).filter(|i| env.ids[*i].is_some()).collect();
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+        let mut done = vec![];
+        while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+            done.push((*i, function(env, &p.funcs[*i], &mut ctx, &mut fb)));
+        }
+        done
+    };
+    let threads = if todo.len() < MIN_PARALLEL { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+    let mut codes = std::thread::scope(|s| {
+        // This thread works too. The stack is as large as the usual main one: nested expressions need it.
+        let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
+        let others: Vec<_> = (1..threads).filter_map(spawn).collect();
+        let mut codes = work();
+        for t in others {
+            codes.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        }
+        codes
+    });
+    codes.sort_unstable_by_key(|c| c.0);
+    codes
+}
+
+fn function<'a>(env: &Env, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
+    ctx.clear();
+    ctx.func.signature = sig(env.isa, f);
+    let b = FunctionBuilder::new(&mut ctx.func, fb);
+    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
+    g.func(f);
+    let strs = g.strs;
+    g.b.finalize(env.isa.frontend_config());
+    if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
+        panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);
+    }
+    let buf = &ctx.compiled_code().unwrap().buffer;
+    let id = FuncId::from_u32(0); // only used for relocations against a label, which we never create
+    Code {
+        bytes: buf.data().to_vec(),
+        align: buf.min_alignment as u64,
+        relocs: buf.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &ctx.func, id)).collect(),
+        strs,
+    }
+}
+
+fn sig(isa: &dyn TargetIsa, f: &Func) -> Signature {
+    let mut s = Signature::new(isa.default_call_conv());
     s.params.extend(f.locals[..f.nparams].iter().map(|t| AbiParam::new(ct(t))));
     if f.ret_ty != Ty::Void {
         s.returns.push(AbiParam::new(ct(&f.ret_ty)));
@@ -89,25 +267,45 @@ fn sig<M: Module>(m: &M, f: &Func) -> Signature {
     s
 }
 
-struct G<'a, M: Module> {
-    b: FunctionBuilder<'a>,
-    m: &'a mut M,
-    p: &'a Prog,
-    rt: &'a HashMap<&'static str, FuncId>,
-    ids: &'a [Option<FuncId>],
-    strs: &'a mut HashMap<String, DataId>,
+/// Kinds of memory that never overlap, so that writing an item does not make Cranelift reload a length.
+#[derive(Clone, Copy)]
+enum Mem {
+    Header,
+    Item,
+    Field,
+    StrLen,
+}
+impl Mem {
+    fn flags(self) -> MemFlagsData {
+        let f = MemFlagsData::trusted();
+        match self {
+            Mem::StrLen => f.with_readonly(true).with_can_move(true), // strings never change
+            _ => f.with_alias_region(Some(AliasRegion::from_u32(self as u32))),
+        }
+    }
+}
+
+struct G<'b, 'a> {
+    b: FunctionBuilder<'b>,
+    env: &'b Env<'b>,
+    strs: Vec<&'a str>,
+    str_refs: HashMap<&'a str, GlobalValue>,
     refs: HashMap<FuncId, FuncRef>,
     vars: Vec<Variable>,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
 }
 
-impl<M: Module> G<'_, M> {
-    fn func(&mut self, f: &Func) {
+impl<'a> G<'_, 'a> {
+    fn func(&mut self, f: &'a Func) {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.b.seal_block(entry);
+        for (m, name) in [(Mem::Header, "header"), (Mem::Item, "item"), (Mem::Field, "field")] {
+            let r = self.b.func.dfg.alias_regions.insert(AliasRegionData { user_id: m as u32, description: name.into() });
+            debug_assert_eq!(r.as_u32(), m as u32);
+        }
         for t in &f.locals {
             let v = self.b.declare_var(ct(t));
             self.vars.push(v);
@@ -136,20 +334,28 @@ impl<M: Module> G<'_, M> {
         if let Some(r) = self.refs.get(&id) {
             return *r;
         }
-        let r = self.m.declare_func_in_func(id, self.b.func);
+        let r = self.declare(id);
         self.refs.insert(id, r);
         r
     }
+    /// Same as `Module::declare_func_in_func`, which needs the module itself.
+    fn declare(&mut self, id: FuncId) -> FuncRef {
+        let d = self.env.decls.get_function_decl(id);
+        let signature = self.b.func.import_signature(d.signature.clone());
+        let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: 0, index: id.as_u32() });
+        let name = ExternalName::user(name);
+        self.b.func.import_function(ExtFuncData { name, signature, colocated: d.linkage.is_final(), patchable: false })
+    }
     fn rt(&mut self, n: &str, a: &[Value]) -> Option<Value> {
-        let r = self.fref(self.rt[n]);
+        let r = self.fref(self.env.rt[n]);
         let c = self.b.ins().call(r, a);
         self.b.inst_results(c).first().copied()
     }
-    fn load(&mut self, t: Type, p: Value, off: i32) -> Value {
-        self.b.ins().load(t, MemFlagsData::trusted(), p, off)
+    fn load(&mut self, m: Mem, t: Type, p: Value, off: i32) -> Value {
+        self.b.ins().load(t, m.flags(), p, off)
     }
-    fn store(&mut self, v: Value, p: Value, off: i32) {
-        self.b.ins().store(MemFlagsData::trusted(), v, p, off);
+    fn store(&mut self, m: Mem, v: Value, p: Value, off: i32) {
+        self.b.ins().store(m.flags(), v, p, off);
     }
     /// Stop with a runtime error when `bad` is true.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
@@ -165,13 +371,13 @@ impl<M: Module> G<'_, M> {
         self.b.seal_block(ok);
     }
     fn item(&mut self, a: Value, i: Value, t: &Ty, line: usize) -> Value {
-        let len = self.load(I, a, 0);
+        let len = self.load(Mem::Header, I, a, 0);
         let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
         self.guard(bad, 1, line, Some(i), Some(len));
         self.slot(a, i, t)
     }
     fn slot(&mut self, a: Value, i: Value, t: &Ty) -> Value {
-        let data = self.load(I, a, 16);
+        let data = self.load(Mem::Header, I, a, 16);
         let off = if size(t) == 1 { i } else { self.b.ins().ishl_imm_s(i, 3) };
         self.b.ins().iadd(data, off)
     }
@@ -184,15 +390,15 @@ impl<M: Module> G<'_, M> {
     fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value) {
         let s = self.int((*kt == Ty::Str) as i64);
         let p = self.rt("tn_map_put", &[m, k, s]).unwrap();
-        self.store(v, p, 0);
+        self.store(Mem::Item, v, p, 0);
     }
 
-    fn block(&mut self, b: &[Stmt]) {
+    fn block(&mut self, b: &'a [Stmt]) {
         for s in b {
             self.stmt(s);
         }
     }
-    fn stmt(&mut self, s: &Stmt) {
+    fn stmt(&mut self, s: &'a Stmt) {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
@@ -217,13 +423,13 @@ impl<M: Module> G<'_, M> {
                         let off = *i as i32 * 8;
                         let v = match op {
                             Some(op) => {
-                                let old = self.load(ct(&l.ty), x, off);
+                                let old = self.load(Mem::Field, ct(&l.ty), x, off);
                                 let r = self.expr(r);
                                 self.arith(*op, &l.ty, old, r, ln)
                             }
                             None => self.expr(r),
                         };
-                        self.store(v, x, off);
+                        self.store(Mem::Field, v, x, off);
                     }
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
@@ -234,14 +440,14 @@ impl<M: Module> G<'_, M> {
                             return;
                         };
                         let mut p = self.map_at(m, kv, &k.ty, ln);
-                        let old = self.load(ct(&l.ty), p, 0);
+                        let old = self.load(Mem::Item, ct(&l.ty), p, 0);
                         let rv = self.expr(r);
                         let v = self.arith(*op, &l.ty, old, rv, ln);
                         if !r.is_simple() {
                             // the map may have changed in between
                             p = self.map_at(m, kv, &k.ty, ln);
                         }
-                        self.store(v, p, 0);
+                        self.store(Mem::Item, v, p, 0);
                     }
                     EK::Index(a, i) => {
                         let a = self.expr(a);
@@ -249,13 +455,13 @@ impl<M: Module> G<'_, M> {
                         let v = match op {
                             Some(op) => {
                                 let p = self.item(a, i, &l.ty, ln);
-                                let old = self.load(ct(&l.ty), p, 0);
+                                let old = self.load(Mem::Item, ct(&l.ty), p, 0);
                                 let simple = r.is_simple();
                                 let r = self.expr(r);
                                 let v = self.arith(*op, &l.ty, old, r, ln);
                                 if simple {
                                     // nothing ran in between, so the array did not move
-                                    self.store(v, p, 0);
+                                    self.store(Mem::Item, v, p, 0);
                                     return;
                                 }
                                 v
@@ -263,7 +469,7 @@ impl<M: Module> G<'_, M> {
                             None => self.expr(r),
                         };
                         let p = self.item(a, i, &l.ty, ln);
-                        self.store(v, p, 0);
+                        self.store(Mem::Item, v, p, 0);
                     }
                     _ => unreachable!(),
                 }
@@ -273,6 +479,12 @@ impl<M: Module> G<'_, M> {
             }
             SK::If(c, x, y) => {
                 let c = self.expr(c);
+                let mut vars = vec![];
+                let budget = &mut { SHORT };
+                if short_arm(x, &mut vars, budget) && short_arm(y, &mut vars, budget) {
+                    self.select(c, x, y, &vars);
+                    return;
+                }
                 let (t, e, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
                 self.b.ins().brif(c, t, &[], e, &[]);
                 for (blk, body) in [(t, x), (e, y)] {
@@ -285,34 +497,44 @@ impl<M: Module> G<'_, M> {
                 self.b.seal_block(end);
             }
             SK::While(c, body) => {
-                let (head, inner, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-                self.b.ins().jump(head, &[]);
-                self.b.switch_to_block(head);
-                let c = self.expr(c);
-                self.b.ins().brif(c, inner, &[], end, &[]);
+                self.preload(body);
+                let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                // A short condition is tested before the loop and again at its end, which saves a jump per round.
+                let twice = short(c, &mut { SHORT });
+                if !twice {
+                    self.b.ins().jump(next, &[]);
+                    self.b.switch_to_block(next);
+                }
+                let v = self.expr(c);
+                self.b.ins().brif(v, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
-                self.b.seal_block(inner);
-                self.loops.push((head, end));
+                if !twice {
+                    self.b.seal_block(inner);
+                }
+                self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
-                self.b.ins().jump(head, &[]);
-                self.b.seal_block(head);
+                self.b.ins().jump(next, &[]);
+                self.b.seal_block(next);
+                if twice {
+                    self.b.switch_to_block(next);
+                    let v = self.expr(c);
+                    self.b.ins().brif(v, inner, &[], end, &[]);
+                    self.b.seal_block(inner);
+                }
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
             }
             SK::For(_, _, a, z, body, id) => {
                 let a = self.expr(a);
                 let z = self.expr(z);
+                self.preload(body);
                 let var = self.vars[*id];
                 self.b.def_var(var, a);
-                let (head, inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block(), self.b.create_block());
-                self.b.ins().jump(head, &[]);
-                self.b.switch_to_block(head);
-                let i = self.b.use_var(var);
-                let c = self.b.ins().icmp(IntCC::SignedLessThan, i, z);
+                let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                let c = self.b.ins().icmp(IntCC::SignedLessThan, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
-                self.b.seal_block(inner);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -322,13 +544,15 @@ impl<M: Module> G<'_, M> {
                 let i = self.b.use_var(var);
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
-                self.b.ins().jump(head, &[]);
-                self.b.seal_block(head);
+                let c = self.b.ins().icmp(IntCC::SignedLessThan, i, z);
+                self.b.ins().brif(c, inner, &[], end, &[]);
+                self.b.seal_block(inner);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
             }
             SK::Each(_, _, a, body, id) => {
                 let x = self.expr(a);
+                self.preload(body);
                 let i = self.b.declare_var(I);
                 let z = self.int(0);
                 self.b.def_var(i, z);
@@ -336,7 +560,7 @@ impl<M: Module> G<'_, M> {
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(head);
                 let iv = self.b.use_var(i);
-                let len = self.load(I, x, 0); // again on every round: the body may push
+                let len = self.load(Mem::Header, I, x, 0); // again on every round: the body may push
                 let c = self.b.ins().icmp(IntCC::SignedLessThan, iv, len);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
@@ -344,7 +568,7 @@ impl<M: Module> G<'_, M> {
                 let v = match &a.ty {
                     Ty::Arr(t) => {
                         let p = self.slot(x, iv, t);
-                        self.load(ct(t), p, 0)
+                        self.load(Mem::Item, ct(t), p, 0)
                     }
                     _ => {
                         let p = self.b.ins().iadd(x, iv);
@@ -410,6 +634,37 @@ impl<M: Module> G<'_, M> {
         }
     }
 
+    /// Read array headers before a loop, so that Cranelift can reuse them inside it.
+    /// This is only a hint: a load that turns out to be useless is removed.
+    fn preload(&mut self, body: &[Stmt]) {
+        let mut s = Scan::default();
+        if s.block(body) {
+            for id in s.arrays.iter().filter(|id| !s.changed.contains(id)) {
+                let a = self.b.use_var(self.vars[*id]);
+                self.load(Mem::Header, I, a, 0);
+                self.load(Mem::Header, I, a, 16);
+            }
+        }
+    }
+    /// `if` without a jump: run both arms, then pick the values of the variables they assign.
+    fn select(&mut self, c: Value, x: &'a [Stmt], y: &'a [Stmt], vars: &[usize]) {
+        let before = self.read(vars);
+        self.block(x);
+        let then = self.read(vars);
+        for (id, v) in vars.iter().zip(before) {
+            self.b.def_var(self.vars[*id], v);
+        }
+        self.block(y);
+        let other = self.read(vars);
+        for (id, (t, e)) in vars.iter().zip(then.into_iter().zip(other)) {
+            let v = self.b.ins().select(c, t, e);
+            self.b.def_var(self.vars[*id], v);
+        }
+    }
+    fn read(&mut self, vars: &[usize]) -> Vec<Value> {
+        vars.iter().map(|id| self.b.use_var(self.vars[*id])).collect()
+    }
+
     fn to_str(&mut self, t: &Ty, v: Value) -> Value {
         match t {
             Ty::Int => self.rt("tn_str_int", &[v]).unwrap(),
@@ -456,6 +711,13 @@ impl<M: Module> G<'_, M> {
             }
         }
     }
+    fn constant(&self, v: Value) -> Option<i64> {
+        let dfg = &self.b.func.dfg;
+        match dfg.insts[dfg.value_def(v).inst()?] {
+            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits()),
+            _ => None,
+        }
+    }
     fn arith(&mut self, op: Op, t: &Ty, a: Value, b: Value, ln: usize) -> Value {
         match t {
             Ty::Str => return self.rt("tn_concat", &[a, b]).unwrap(),
@@ -471,12 +733,18 @@ impl<M: Module> G<'_, M> {
             _ => {}
         }
         if matches!(op, Op::Div | Op::Rem) {
-            let z = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
-            self.guard(z, 2, ln, None, None);
-            let m = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
-            let n = self.b.ins().icmp_imm_s(IntCC::Equal, a, i64::MIN);
-            let o = self.b.ins().band(m, n);
-            self.guard(o, 3, ln, None, None);
+            // most divisors are literals, which need no check
+            let known = self.constant(b);
+            if known.is_none_or(|d| d == 0) {
+                let z = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
+                self.guard(z, 2, ln, None, None);
+            }
+            if known.is_none_or(|d| d == -1) {
+                let m = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
+                let n = self.b.ins().icmp_imm_s(IntCC::Equal, a, i64::MIN);
+                let o = self.b.ins().band(m, n);
+                self.guard(o, 3, ln, None, None);
+            }
         }
         let i = self.b.ins();
         match op {
@@ -494,31 +762,28 @@ impl<M: Module> G<'_, M> {
         }
     }
 
-    fn expr(&mut self, e: &Expr) -> Value {
+    fn expr(&mut self, e: &'a Expr) -> Value {
         self.expr_opt(e).expect("value")
     }
-    fn expr_opt(&mut self, e: &Expr) -> Option<Value> {
+    fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         let ln = e.sp.line;
         Some(match &e.k {
             EK::Int(v) => self.int(*v),
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
             EK::Str(s) => {
-                let id = match self.strs.get(s) {
-                    Some(id) => *id,
+                let g = match self.str_refs.get(s.as_str()) {
+                    Some(g) => *g,
                     None => {
-                        let id = self.m.declare_anonymous_data(false, false).unwrap();
-                        let mut d = DataDescription::new();
-                        let mut v = (s.len() as i64).to_ne_bytes().to_vec();
-                        v.extend(s.bytes());
-                        d.define(v.into());
-                        d.set_align(8);
-                        self.m.define_data(id, &d).unwrap();
-                        self.strs.insert(s.clone(), id);
-                        id
+                        let index = self.strs.len() as u32;
+                        self.strs.push(s);
+                        let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: STR, index });
+                        let name = ExternalName::user(name);
+                        let g = self.b.create_global_value(GlobalValueData::Symbol { name, offset: 0.into(), colocated: true, tls: false });
+                        self.str_refs.insert(s, g);
+                        g
                     }
                 };
-                let g = self.m.declare_data_in_func(id, self.b.func);
                 self.b.ins().symbol_value(I, g)
             }
             EK::Var(_, id) => self.b.use_var(self.vars[*id]),
@@ -532,6 +797,10 @@ impl<M: Module> G<'_, M> {
             }
             EK::Bin(op @ (Op::And | Op::Or), l, r) => {
                 let l = self.expr(l);
+                if short(r, &mut { SHORT }) {
+                    let r = self.expr(r);
+                    return Some(if *op == Op::And { self.b.ins().band(l, r) } else { self.b.ins().bor(l, r) });
+                }
                 let (rhs, end) = (self.b.create_block(), self.b.create_block());
                 let out = self.b.append_block_param(end, types::I8);
                 if *op == Op::And {
@@ -555,7 +824,7 @@ impl<M: Module> G<'_, M> {
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.expr(a);
                 let i = self.expr(i);
-                let len = self.load(I, a, 0);
+                let len = self.load(Mem::StrLen, I, a, 0);
                 let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
                 self.guard(bad, 1, ln, Some(i), Some(len));
                 let p = self.b.ins().iadd(a, i);
@@ -565,7 +834,7 @@ impl<M: Module> G<'_, M> {
                 let m = self.expr(a);
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, ln);
-                self.load(ct(&e.ty), p, 0)
+                self.load(Mem::Item, ct(&e.ty), p, 0)
             }
             EK::Map(v) => {
                 let Ty::Map(kt, _) = &e.ty else { unreachable!() };
@@ -578,7 +847,7 @@ impl<M: Module> G<'_, M> {
                 m
             }
             EK::Func(f) => {
-                let r = self.fref(self.ids[*f].unwrap());
+                let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
             EK::Inv(_) => unreachable!(),
@@ -586,11 +855,11 @@ impl<M: Module> G<'_, M> {
                 let a = self.expr(a);
                 let i = self.expr(i);
                 let p = self.item(a, i, &e.ty, ln);
-                self.load(ct(&e.ty), p, 0)
+                self.load(Mem::Item, ct(&e.ty), p, 0)
             }
             EK::Field(x, _, _, i) => {
                 let x = self.expr(x);
-                self.load(ct(&e.ty), x, *i as i32 * 8)
+                self.load(Mem::Field, ct(&e.ty), x, *i as i32 * 8)
             }
             EK::Array(v) => {
                 let vs: Vec<Value> = v.iter().map(|x| self.expr(x)).collect();
@@ -598,9 +867,9 @@ impl<M: Module> G<'_, M> {
                 let (n, s, l) = (self.int(vs.len() as i64), self.int(size(t)), self.int(ln as i64));
                 let a = self.rt("tn_arr_new", &[n, s, l]).unwrap();
                 if !vs.is_empty() {
-                    let d = self.load(I, a, 16);
+                    let d = self.load(Mem::Header, I, a, 16);
                     for (i, v) in vs.iter().enumerate() {
-                        self.store(*v, d, (i as i64 * size(t)) as i32);
+                        self.store(Mem::Item, *v, d, (i as i64 * size(t)) as i32);
                     }
                 }
                 a
@@ -610,13 +879,13 @@ impl<M: Module> G<'_, M> {
                 let n = self.int(8 * vs.len().max(1) as i64);
                 let p = self.rt("tn_alloc", &[n]).unwrap();
                 for (i, v) in vs {
-                    self.store(v, p, i as i32 * 8);
+                    self.store(Mem::Field, v, p, i as i32 * 8);
                 }
                 p
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
-                let r = self.fref(self.ids[*f].unwrap());
+                let r = self.fref(self.env.ids[*f].unwrap());
                 let c = self.b.ins().call(r, &a);
                 return self.b.inst_results(c).first().copied();
             }
@@ -629,7 +898,6 @@ impl<M: Module> G<'_, M> {
     }
 
     fn builtin(&mut self, b: B, args: &[Expr], a: &[Value], ty: &Ty, ln: usize) -> Option<Value> {
-        let _ = self.p;
         Some(match b {
             B::Print => {
                 let (f, v) = match args[0].ty {
@@ -641,12 +909,12 @@ impl<M: Module> G<'_, M> {
                 return self.rt(f, &[v]);
             }
             B::Str => self.to_str(&args[0].ty, a[0]),
-            B::Len => self.load(I, a[0], 0),
+            B::Len => self.load(if args[0].ty == Ty::Str { Mem::StrLen } else { Mem::Header }, I, a[0], 0),
             B::Push => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let x = a[0];
-                let len = self.load(I, x, 0);
-                let cap = self.load(I, x, 8);
+                let len = self.load(Mem::Header, I, x, 0);
+                let cap = self.load(Mem::Header, I, x, 8);
                 let (grow, ok) = (self.b.create_block(), self.b.create_block());
                 self.b.set_cold_block(grow);
                 let full = self.b.ins().icmp(IntCC::Equal, len, cap);
@@ -659,19 +927,19 @@ impl<M: Module> G<'_, M> {
                 self.b.switch_to_block(ok);
                 self.b.seal_block(ok);
                 let p = self.slot(x, len, t);
-                self.store(a[1], p, 0);
+                self.store(Mem::Item, a[1], p, 0);
                 let n = self.b.ins().iadd_imm_s(len, 1);
-                self.store(n, x, 0);
+                self.store(Mem::Header, n, x, 0);
                 return None;
             }
             B::Pop => {
-                let len = self.load(I, a[0], 0);
+                let len = self.load(Mem::Header, I, a[0], 0);
                 let bad = self.b.ins().icmp_imm_s(IntCC::Equal, len, 0);
                 self.guard(bad, 4, ln, None, None);
                 let n = self.b.ins().iadd_imm_s(len, -1);
-                self.store(n, a[0], 0);
+                self.store(Mem::Header, n, a[0], 0);
                 let p = self.slot(a[0], n, ty);
-                self.load(ct(ty), p, 0)
+                self.load(Mem::Item, ct(ty), p, 0)
             }
             B::Array => {
                 let Ty::Arr(t) = ty else { unreachable!() };
@@ -757,7 +1025,7 @@ impl<M: Module> G<'_, M> {
                 self.b.ins().brif(p, hit, &[], end, &[BlockArg::from(a[2])]);
                 self.b.switch_to_block(hit);
                 self.b.seal_block(hit);
-                let v = self.load(ct(ty), p, 0);
+                let v = self.load(Mem::Item, ct(ty), p, 0);
                 self.b.ins().jump(end, &[BlockArg::from(v)]);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
