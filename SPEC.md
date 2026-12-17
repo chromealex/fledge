@@ -11,9 +11,11 @@ fledge fix file.fdg      # apply those fixes to the file
 fledge test file.fdg     # JSON: result of each test
 fledge run file.fdg a b  # run main; a and b go to the program
 fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge
+fledge eval 'len("ab")'  # print the value of the last statement; `fledge repl` keeps definitions
+fledge watch file.fdg test  # run again whenever a file of the program changes
 ```
 
-Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error.
+Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
 
 ## Program
 

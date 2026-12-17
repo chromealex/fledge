@@ -9,6 +9,7 @@ mod modules;
 mod names;
 mod outline;
 mod parser;
+mod repl;
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -56,6 +57,9 @@ const HELP: &str = "Fledge 0.5
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
+  fledge eval CODE [ARGS]         run statements and print the value of the last one
+  fledge repl                     read code from standard input; definitions stay
+  fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge spec                     print the language reference (give it to your agent)
 
 FILE is the main file of a program; the files it uses are found from there.
@@ -89,7 +93,7 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     (m, c)
 }
 
-fn die(m: String) -> ! {
+pub fn die(m: String) -> ! {
     println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&m));
     exit(2)
 }
@@ -132,6 +136,9 @@ fn is_script(a: &std::ffi::OsStr) -> bool {
 
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
+        return tools(cmd, &args[1..]);
+    }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
@@ -238,26 +245,7 @@ fn main() {
             println!("{{\"ok\":true}}");
             exit(0) // freeing the memory would take longer
         }
-        "run" => {
-            let i = need_main(&prog);
-            let t = Instant::now();
-            let (m, c) = jit(&prog, false);
-            tick("codegen", t);
-            let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-            // like in a built binary: program name first, null last
-            let mut argv = vec![c"fledge".as_ptr()];
-            argv.extend(prog_args.iter().map(|a| a.as_ptr()));
-            argv.push(std::ptr::null());
-            let t = Instant::now();
-            unsafe {
-                tn_init();
-                set_files(&prog);
-                tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
-                f();
-                tn_flush();
-            }
-            tick("run", t);
-        }
+        "run" => run_jit(&prog, &prog_args, time),
         "test" => {
             let t = Instant::now();
             let (m, c) = jit(&prog, true);
@@ -301,6 +289,57 @@ fn main() {
             tick("build", t);
             println!("{{\"ok\":true,\"output\":{}}}", esc(&out));
         }
+    }
+}
+
+/// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program.
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
+    let i = need_main(prog);
+    let t = Instant::now();
+    let (m, c) = jit(prog, false);
+    if time {
+        eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+    // like in a built binary: program name first, null last
+    let mut argv = vec![c"fledge".as_ptr()];
+    argv.extend(prog_args.iter().map(|a| a.as_ptr()));
+    argv.push(std::ptr::null());
+    let t = Instant::now();
+    unsafe {
+        tn_init();
+        set_files(prog);
+        tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+        f();
+        tn_flush();
+    }
+    if time {
+        eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
+/// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
+fn tools(cmd: &str, args: &[std::ffi::OsString]) {
+    use std::os::unix::ffi::OsStrExt;
+    let interpret = false;
+    let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
+    let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(a.as_bytes()).unwrap()).collect() };
+    match cmd {
+        "eval" => match args.first() {
+            Some(code) => repl::eval(&text(code), &rest(1), interpret),
+            None => die("usage: fledge eval CODE [ARGS]".into()),
+        },
+        "repl" if args.is_empty() => repl::repl(interpret),
+        "watch" if !args.is_empty() => {
+            let what = args.get(1).map(text);
+            let what = what.as_deref().unwrap_or("run");
+            if !["run", "test", "check"].contains(&what) {
+                die(format!("fledge watch runs run, test or check, not {what}"));
+            }
+            let more: Vec<String> = args.iter().skip(2).map(text).collect();
+            repl::watch(&text(&args[0]), what, &more)
+        }
+        _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
     }
 }
 
