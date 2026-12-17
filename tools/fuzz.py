@@ -801,13 +801,13 @@ def main():
         base = os.path.join(o.dir, f"p{o.seed}_{i}")
         with open(base + ".fdg", "w") as f:
             f.write(make(i))
-        first = run([o.fdg, "run", base + ".fdg"], 20)
+        first = run([o.fledge, "run", base + ".fdg"], 20)
         bad = None
         if first[0] not in (0, 101):
             bad = f"fledge run: {first[0]} {(first[1] + first[2])[-400:]!r}"
         else:
             for flags in [["--release"]] + ([[]] if o.aot else []):
-                b = run([o.fdg, "build", *flags, base + ".fdg", "-o", base + ".bin"], 120)
+                b = run([o.fledge, "build", *flags, base + ".fdg", "-o", base + ".bin"], 120)
                 if b[0] != 0:
                     bad = f"build {flags}: {b[0]} {(b[1] + b[2])[-400:]!r}"
                     break
