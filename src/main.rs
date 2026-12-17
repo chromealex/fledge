@@ -2,6 +2,7 @@ mod ast;
 mod cgen;
 mod check;
 mod clif;
+mod derive;
 mod diag;
 mod fast;
 mod lexer;
@@ -291,7 +292,7 @@ fn main() {
             need_main(&prog);
             let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
             let real = |p: &str| std::fs::canonicalize(p).ok();
-            if let Some(f) = files.all.iter().find(|f| !f.std && real(&out) == real(&f.shown)) {
+            if let Some(f) = files.all.iter().find(|f| !f.std && real(&f.shown).is_some_and(|r| real(&out) == Some(r))) {
                 die(format!("the output would overwrite {}; choose another name with -o", f.shown));
             }
             let dir = temp_dir(t0);

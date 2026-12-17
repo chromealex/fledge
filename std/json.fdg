@@ -59,6 +59,14 @@ fn done(r: Reader) {
     if r.i < r.n { fail(r, "unexpected `" + chr(r.s[r.i]) + "` after the value") }
 }
 
+// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
+fn check(r: Reader) {
+    if r.err != "" {
+        print(r.err)
+        exit(1)
+    }
+}
+
 // Skips whitespace and `c`; false (and an error) if `c` is not there.
 fn take(r: Reader, c: int) -> bool {
     space(r)
@@ -200,7 +208,7 @@ fn string(r: Reader) -> str {
                     return ""
                 }
             } else {
-                r.i = i - 1
+                r.i = i - 2
                 fail(r, "bad escape `\\" + chr(e) + "`")
                 return ""
             }
@@ -300,6 +308,60 @@ fn long_of(r: Reader) -> long {
         return 0
     }
     return long(t)
+}
+
+// A whole number in range, for the small types.
+fn int_in(r: Reader, lo: int, hi: int) -> int {
+    let x = int_of(r)
+    if x < lo || x > hi { fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+    return x
+}
+
+fn long_in(r: Reader, lo: long, hi: long) -> long {
+    let x = long_of(r)
+    if x < lo || x > hi { fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+    return x
+}
+
+// The text of a whole number from 0 to the largest u64.
+fn whole(r: Reader) -> str {
+    let t = number_text(r)
+    for i in 0..len(t) {
+        if t[i] < '0' || t[i] > '9' {
+            fail(r, "`" + t + "` is not a u64")
+            return "0"
+        }
+    }
+    if len(t) > 20 || len(t) == 20 && t > "18446744073709551615" {
+        fail(r, "`" + t + "` is not a u64")
+        return "0"
+    }
+    return t
+}
+
+// The key just read, as a number.
+fn key_int(r: Reader) -> int {
+    if !is_int(r.key) {
+        fail(r, "key `" + r.key + "` is not an int")
+        return 0
+    }
+    return int(r.key)
+}
+
+fn key_long(r: Reader) -> long {
+    if !is_long(r.key) {
+        fail(r, "key `" + r.key + "` is not a long")
+        return 0
+    }
+    return long(r.key)
+}
+
+fn missing(r: Reader, key: str, type: str) {
+    fail(r, "missing field `" + key + "` of " + type)
+}
+
+fn bad(r: Reader, name: str, type: str) {
+    fail(r, "`" + name + "` is not a variant of " + type)
 }
 
 fn bool_of(r: Reader) -> bool {
@@ -408,28 +470,19 @@ fn num(f: float) -> str {
 // One line, no spaces.
 fn write(v: Value) -> str {
     let out: [str] = []
-    _write(v, out, -1)
+    put(v, out, -1)
     return join(out, "")
 }
 
 // Two spaces of indent, one item per line.
 fn pretty(v: Value) -> str {
     let out: [str] = []
-    _write(v, out, 0)
+    put(v, out, 0)
     return join(out, "")
 }
 
-fn _newline(out: [str], indent: int) {
-    if indent >= 0 { push(out, "\n" + _pad(indent)) }
-}
-
-fn _pad(indent: int) -> str {
-    var s = ""
-    for i in 0..indent { s += "  " }
-    return s
-}
-
-fn _write(v: Value, out: [str], indent: int) {
+// The parts of the text of `v` go to `out`. `indent` is the depth, or -1 for one line.
+fn put(v: Value, out: [str], indent: int) {
     match v {
         Null => push(out, "null")
         Bool(b) => push(out, str(b))
@@ -441,14 +494,12 @@ fn _write(v: Value, out: [str], indent: int) {
                 return
             }
             push(out, "[")
-            let inner = if_more(indent)
+            let inner = deeper(indent)
             for i in 0..len(a) {
-                if i > 0 { push(out, ",") }
-                _newline(out, inner)
-                _write(a[i], out, inner)
+                item(out, indent, i)
+                put(a[i], out, inner)
             }
-            _newline(out, indent)
-            push(out, "]")
+            close(out, indent, "]")
         }
         Obj(m) => {
             let ks = keys(m)
@@ -457,28 +508,49 @@ fn _write(v: Value, out: [str], indent: int) {
                 return
             }
             push(out, "{")
-            let inner = if_more(indent)
+            let inner = deeper(indent)
             for i in 0..len(ks) {
-                if i > 0 { push(out, ",") }
-                _newline(out, inner)
-                push(out, quote(ks[i]))
-                push(out, if_space(indent))
-                _write(m[ks[i]], out, inner)
+                field(out, indent, i, ks[i])
+                put(m[ks[i]], out, inner)
             }
-            _newline(out, indent)
-            push(out, "}")
+            close(out, indent, "}")
         }
     }
 }
 
-fn if_more(indent: int) -> int {
+fn deeper(indent: int) -> int {
     if indent < 0 { return -1 }
     return indent + 1
 }
 
-fn if_space(indent: int) -> str {
-    if indent < 0 { return ":" }
-    return ": "
+fn _line(out: [str], indent: int) {
+    if indent < 0 { return }
+    var s = "\n"
+    for i in 0..indent { s += "  " }
+    push(out, s)
+}
+
+// Before item `i` of an array.
+fn item(out: [str], indent: int, i: int) {
+    if i > 0 { push(out, ",") }
+    _line(out, deeper(indent))
+}
+
+// Before value `i` of an object: its key.
+fn field(out: [str], indent: int, i: int, key: str) {
+    item(out, indent, i)
+    push(out, quote(key))
+    if indent < 0 {
+        push(out, ":")
+    } else {
+        push(out, ": ")
+    }
+}
+
+// After the last item: `]` or `}`.
+fn close(out: [str], indent: int, end: str) {
+    _line(out, indent)
+    push(out, end)
 }
 
 // ---------- values ----------
