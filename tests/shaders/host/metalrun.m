@@ -2,7 +2,8 @@
 //
 //   metalrun FILE.metal compute ENTRY GX GY GZ  RES...    dispatch GX*GY*GZ invocations (threadgroup size from
 //                                                        the "// workgroup size" line above the kernel)
-//   metalrun FILE.metal render VS FS W H OUT  RES...      draw 3 vertices into a W x H rgba32float target, write OUT
+//   metalrun FILE.metal render VS FS W H OUT  RES...      draw 3 vertices into a W x H rgba32float target, write OUT;
+//                                                        VS may be NAME@OTHER.metal
 //
 // RES, in parameter order (Metal counts buffers, textures and samplers apart, as the compiler does):
 //   buf:PATH          a buffer with the bytes of PATH; written back to PATH.out after the run
@@ -92,7 +93,17 @@ int main(int argc, char **argv) {
         } else {
             W = atoi(argv[a + 4]); H = atoi(argv[a + 5]);
             MTLRenderPipelineDescriptor *rd = [MTLRenderPipelineDescriptor new];
-            rd.vertexFunction = [lib newFunctionWithName:[NSString stringWithUTF8String:argv[a + 2]]];
+            // VS may be NAME@FILE.metal: a vertex function of another file
+            NSString *vs = [NSString stringWithUTF8String:argv[a + 2]];
+            id<MTLLibrary> vlib = lib;
+            NSRange at = [vs rangeOfString:@"@"];
+            if (at.location != NSNotFound) {
+                NSString *vsrc = [NSString stringWithContentsOfFile:[vs substringFromIndex:at.location + 1] encoding:NSUTF8StringEncoding error:&err];
+                vlib = vsrc ? [dev newLibraryWithSource:vsrc options:opt error:&err] : nil;
+                if (!vlib) { fprintf(stderr, "metalrun: %s\n", vsrc ? err.localizedDescription.UTF8String : "cannot read the vertex file"); return 1; }
+                vs = [vs substringToIndex:at.location];
+            }
+            rd.vertexFunction = [vlib newFunctionWithName:vs];
             rd.fragmentFunction = [lib newFunctionWithName:[NSString stringWithUTF8String:argv[a + 3]]];
             if (!rd.vertexFunction || !rd.fragmentFunction) { fprintf(stderr, "metalrun: no vertex or fragment function\n"); return 2; }
             rd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
