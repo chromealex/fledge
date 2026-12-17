@@ -2289,8 +2289,10 @@ fn load(p: &Prog) {
     }
 }
 
-/// Integer and float parameters that go in registers, which is all the interpreter passes.
-const INT_REGS: usize = if cfg!(target_arch = "x86_64") { 6 } else { 8 };
+/// Integer and float parameters the interpreter passes: 8 of each, in registers, and on x86-64 the 7th and 8th
+/// integer on the stack, where C finds them as long as there are at most 8 floats.
+/// Windows: 8 parameters in all, by position (see win_call).
+const INT_REGS: usize = 8;
 const FLOAT_REGS: usize = 8;
 
 /// Make ready the C functions of the program, before Program::new.
@@ -2302,6 +2304,9 @@ pub fn prepare(p: &Prog) -> Result<(), String> {
     for f in &p.funcs {
         let Some(x) = &f.ext else { continue };
         let floats = x.params.iter().filter(|t| matches!(t, Ty::Float | Ty::F32)).count();
+        if cfg!(windows) && x.params.len() > 8 {
+            return Err(format!("the interpreter calls C functions with at most 8 parameters on Windows; `extern fn {}` has more", f.name));
+        }
         if floats > FLOAT_REGS || x.params.len() - floats > INT_REGS {
             return Err(format!("the interpreter calls C functions with at most {INT_REGS} integer and {FLOAT_REGS} float parameters; `extern fn {}` has more", f.name));
         }
