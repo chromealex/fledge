@@ -138,6 +138,11 @@ def continues(code):
 
 
 def to_braces(text):
+    return to_braces_map(text)[0]
+
+
+def to_braces_map(text):
+    """Like to_braces; also gives, for each output line, the input line (1-based) it comes from."""
     lines = text.split("\n")
     nxt = [None] * len(lines)  # index of the next non-blank line
     last = None
@@ -146,11 +151,13 @@ def to_braces(text):
         if lines[i].strip():
             last = i
     out = []
+    orig = []
     stack = []  # (indent, indent string) of open blocks
     brackets = []  # open ( [ { of expressions, carried over line ends
     for i, line in enumerate(lines):
         if not line.strip():
             out.append(line)
+            orig.append(i + 1)
             continue
         ind = indent_of(line)
         code, comment, marks = scan(line)
@@ -174,9 +181,11 @@ def to_braces(text):
         if closers and (s == "else" or s.startswith("else ")) and closers[-1][0] == ind:
             inner = closers[:-1]
             out[k:k] = [ws + "}" for _, ws in inner]
+            orig[k:k] = [orig[k - 1] if k else 1] * len(inner)
             merged = True
         else:
             out[k:k] = [ws + "}" for _, ws in closers]
+            orig[k:k] = [orig[k - 1] if k else 1] * len(closers)
         is_head = nxt[i] is not None and indent_of(lines[nxt[i]]) > ind and not continues(code) \
             and not s.startswith("//") and not in_expr
         if is_head:
@@ -187,11 +196,13 @@ def to_braces(text):
         if merged:
             code = line[:ind] + "} " + code.lstrip(" \t")
         out.append(code + comment)
+        orig.append(i + 1)
     k = len(out)
     while k > 0 and not out[k - 1].strip():
         k -= 1
     out[k:k] = [ws + "}" for _, ws in reversed(stack)]
-    return "\n".join(out)
+    orig[k:k] = [orig[k - 1] if k else 1] * len(stack)
+    return "\n".join(out), orig
 
 
 def reindent(text, style):
