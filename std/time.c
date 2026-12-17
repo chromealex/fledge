@@ -1,5 +1,8 @@
 // C side of the standard module `time` (std/time.fdg). A time is milliseconds since 1970-01-01 00:00 UTC; dates use the
 // proleptic Gregorian calendar (algorithms of Howard Hinnant) and know no leap seconds.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // tm_gmtoff, getrandom on Linux
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

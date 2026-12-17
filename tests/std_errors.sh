@@ -30,5 +30,8 @@ runtime $'use random\nfn main() {\n    let e: [str] = []\n    print(random.pick(
 compile $'use random\nfn f() -> [int] {\n    return [1]\n}\nfn main() {\n    print(random.pick(f()))\n}' 'so it takes a name'
 compile $'use random\nfn main() {\n    random.shuffle("abc")\n}' '`random.shuffle` needs an array, found str'
 compile $'use random\nfn main() {\n    random.shuffle([1], [2])\n}' 'FDG0006'
+runtime $'use unicode\nfn main() {\n    print(unicode.char(0xD800))\n}' '"code":"FDG1007"'
+runtime $'use encoding\nfn main() {\n    print(encoding.from_u32_le("abc", 0))\n}' '"code":"FDG1001"'
+runtime $'use time\nfn main() {\n    print(time.parse("x", "%Y")?)\n}' '"code":"FDG1018","message":"unhandled error: `text does not match the format at position 0'
 [ $bad = 0 ] && echo "std module errors passed"
 exit $bad

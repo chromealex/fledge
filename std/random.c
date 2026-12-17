@@ -1,5 +1,8 @@
 // Native part of the module random: xoshiro256** seeded through splitmix64, one sequence per program.
 // The same seed gives the same numbers on every machine.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // tm_gmtoff, getrandom on Linux
+#endif
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
