@@ -95,12 +95,33 @@ def run(exe, threads=None):
     t, kb = open(LAUNCH + ".out").read().split()
     return float(t), int(kb), r.stdout.strip()
 
-def table(title, rows, cols, unit):
-    print(f"\n### {title}\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
-    for name, vals in rows:
-        print(f"| {name} | " + " | ".join(f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols) + " |")
+from marks import LEGEND, mark_row  # 🟢 best and 🔴 worst value of each row
 
-times, memory, sizes = [], [], []
+from marks import TOL
+import charts
+
+def noise(runs):
+    """spread between the quartiles of repeated runs, relative to their median"""
+    q = statistics.quantiles(runs, n=4) if len(runs) >= 2 else [0, 1, 0]
+    m = statistics.median(runs)
+    return (q[2] - q[0]) / m if m else 0
+
+def table(title, rows, cols, unit, spread=None, chart=None, unit_name=""):
+    """spread: {row name: {col: relative noise}}; values within max(3%, noise) of each other are a tie.
+    chart: a file name; then bench/charts/<chart>.svg is written too."""
+    print(f"\n### {title}\n\n{LEGEND}\n")
+    if chart:
+        os.makedirs(os.path.join(HERE, "charts"), exist_ok=True)
+        cap = f"{platform.machine()} {platform.system()}, {time.strftime('%Y-%m-%d')}"
+        open(os.path.join(HERE, "charts", chart + ".svg"), "w").write(
+            charts.svg(title, [(n, {c: v[c] * unit for c in v}) for n, v in rows], cols, unit_name, cap))
+        print(f"![{title}](bench/charts/{chart}.svg)\n")
+    print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    for name, vals in rows:
+        tol = max([TOL] + [x for x in (spread or {}).get(name, {}).values()])
+        print(f"| {name} | " + " | ".join(mark_row([f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols], tol=tol)) + " |")
+
+times, memory, sizes, spreads = [], [], [], {}
 for b in BENCH:
     src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
     for lang in cmds("", ""):
@@ -118,6 +139,7 @@ for b in BENCH:
             out[lang] = o
     if len(set(out.values())) != 1:
         sys.exit(f"{b}: outputs differ: {out}")
+    spread = {k: noise(v) for k, v in t.items()}
     t = {k: statistics.median(v) for k, v in t.items()}
     kb = {k: statistics.median(v) for k, v in kb.items()}
     size = {k: os.path.getsize(x) for k, x in exe.items()}
@@ -125,12 +147,14 @@ for b in BENCH:
     print(f"{b}: C with clang {t['c clang']:.3g} s, with gcc {t['c gcc']:.3g} s", file=sys.stderr, flush=True)
     for d in (t, kb, size):
         d["c"] = d[best]
+    spread["c"] = spread[best]
     times.append((b, t))
+    spreads[b] = spread
     memory.append((b, kb))
     sizes.append((b, size))
-table(f"Run time, seconds (median of {RUNS})", times, COLS, 1)
-table("Peak memory, MB", memory, COLS, 1 / 1024)
-table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024)
+table(f"Run time, seconds (median of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
+table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
+table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024, chart="size", unit_name=" KB")
 
 # compile time on a generated program: N small functions with loops and branches
 def big(n):
@@ -187,4 +211,4 @@ for m, ls in modes.items():
         o = {sh([out + x])[1] for x in "trcp"}
         if len(o) != 1:
             sys.exit(f"big program: outputs differ: {o}")
-table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000)
+table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
