@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks `fledge fmt`: tabs per block level, strings untouched, idempotent, and every .fdg of the repo formatted.
 # Usage: tests/fmt.sh [path to fledge]
+repo=$(cd "$(dirname "$0")/.." && pwd)
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -33,5 +34,8 @@ cmp -s v.fdg once.fdg || fail "fmt of v.fdg is not idempotent"
 printf 'fn main() {\n\tlet\tx =\t1\n\tprint(x +\t"a")\n}\n' > t.fdg
 "$fledge" check t.fdg | grep -qF '"line":3,"col":8,' || { fail "column after tabs"; "$fledge" check t.fdg; }
 
+# every .fdg of the repository is formatted
+cd "$repo" || exit 1
+out=$(git ls-files -z '*.fdg' | xargs -0 "$fledge" fmt --check) || fail "files not formatted (run fledge fmt): $out"
 [ $bad = 0 ] && echo "fmt tests passed"
 exit $bad
