@@ -77,7 +77,17 @@ pub fn report(files: &Files, ds: &[Diag]) -> String {
 }
 /// The same, with `map` applied to the lines of the main file: for a program that `fledge eval` made.
 pub fn report_lines(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> String {
-    let items: Vec<String> = ds
+    format!("{{\"ok\":false,\"file\":{},\"errors\":[{}]{}}}", esc(&files.all[0].shown), items(files, ds, map).join(","), warnings(files))
+}
+/// `,"warnings":[...]` for the FDG2xxx of the program, or nothing.
+pub fn warnings(files: &Files) -> String {
+    if files.warns.is_empty() {
+        return String::new();
+    }
+    format!(",\"warnings\":[{}]", items(files, &files.warns, &|l| l).join(","))
+}
+fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String> {
+    ds
         .iter()
         .map(|d| {
             let k = files.at(d.span.s);
@@ -99,6 +109,5 @@ pub fn report_lines(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) ->
                 fix
             )
         })
-        .collect();
-    format!("{{\"ok\":false,\"file\":{},\"errors\":[{}]}}", esc(&files.all[0].shown), items.join(","))
+        .collect()
 }

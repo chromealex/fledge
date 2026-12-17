@@ -12,6 +12,7 @@ How a module is made: std/README.md.
 - Functions that can fail return `T!`. Missing values are `T?`. No module stops the program.
 - Names that models know from other languages. One way to do each thing.
 - A module needs a use in real programs, tests, and an owner before it is added.
+- A file of the program, NAME.fdg, comes before the standard module NAME, with warning FDG2001; inside standard modules `use` always means a standard module. The file wins because an agent that wrote crypto.fdg and `use crypto` means its own file, and old programs keep working.
 
 ## First: almost every program
 

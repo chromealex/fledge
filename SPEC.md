@@ -248,6 +248,7 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test.
+Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name.
 
 ## Limits of version 0.5
 

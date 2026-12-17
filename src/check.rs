@@ -511,7 +511,7 @@ impl<'a> Checker<'a> {
     }
     fn no_file_name(&mut self, n: &str, sp: Span) {
         if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
-            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path);
+            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("./"));
             self.err("FDG0004", sp, m);
         }
     }
