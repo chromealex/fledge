@@ -170,8 +170,20 @@ int64_t fdg_encoding_from_hex(const char *s, int64_t n) {
     if (k >= 0) o[k] = 0;
     return k;
 }
-/* The bytes of the buffer from at up to the next zero byte. */
-const char *fdg_encoding_part(int64_t at) { return (const char *)en_buf + at; }
+/* The first n bytes of the buffer into the items of a [u8], which Fledge then turns into a str. */
+void fdg_encoding_take(uint8_t *out, int64_t n) { if (n > 0) memcpy(out, en_buf, (size_t)n); }
+
+/* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
+void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {
+    for (int32_t i = 0; i < size; i++) b[at + i] = (uint8_t)(x >> 8 * (big ? size - 1 - i : i));
+}
+uint64_t fdg_encoding_get(const char *s, int64_t n, int64_t at, int32_t size, _Bool big) {
+    (void)n;
+    const uint8_t *p = (const uint8_t *)s + at;
+    uint64_t v = 0;
+    for (int32_t i = 0; i < size; i++) v |= (uint64_t)p[i] << 8 * (big ? size - 1 - i : i);
+    return v;
+}
 _Bool fdg_encoding_is_utf8(const char *s, int64_t n) { return en_is_utf8((const uint8_t *)s, (size_t)n); }
 
 double fdg_encoding_f32_from(uint64_t b) { uint32_t u = (uint32_t)b; float f; memcpy(&f, &u, 4); return f; }

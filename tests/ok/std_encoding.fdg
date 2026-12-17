@@ -79,5 +79,25 @@ test "errors of base64 and hex" {
     assert encoding.from_base64_url("+/8") ?? "bad" == "bad"
 }
 
+test "numbers into a buffer" {
+    var b: [u8] = array(16, 0)
+    encoding.put_le(b, 0, u64(258), 4)
+    encoding.put_be(b, 4, encoding.f64_bits(-0.5), 8)
+    encoding.put_le(b, 12, encoding.f32_bits(2.5), 4)
+    let s = str(b)
+    assert encoding.from_u32_le(s, 0) == 258
+    assert encoding.from_f64_be(s, 4) == -0.5
+    assert encoding.from_f32_le(s, 12) == 2.5
+    assert s == encoding.u32_le(258) + encoding.f64_be(-0.5) + encoding.f32_le(2.5)
+}
+
+test "binary results keep zero bytes" {
+    let d = encoding.from_hex("00ff000041") ?? "bad"
+    assert len(d) == 5
+    assert d[0] == 0 && d[1] == 255 && d[4] == 65
+    assert encoding.from_base64(encoding.base64(d)) ?? "bad" == d
+    assert encoding.from_hex(encoding.hex("a" + chr(0) + "b")) ?? "" == "a" + chr(0) + "b"
+}
+
 fn main() {
 }

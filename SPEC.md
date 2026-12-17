@@ -59,6 +59,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
 Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`.
+GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.
@@ -222,7 +223,8 @@ Release builds run long loops of this kind without side effects on all cores, an
 
 A function of yours with the name of a built-in replaces it.
 
-There are no methods, generics, exceptions or macros.
+Generic functions and structs take types in `[ ]`: `fn first[T](a: [T]) -> T?`, `struct Pair[A, B]`, `fn top[T: ord]`; see spec/generics.md.
+There are no methods, exceptions or macros.
 
 ## Errors
 
@@ -241,6 +243,8 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 | FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
 | FDG0010 | a literal argument that its module rejects, such as a regex pattern |
+| FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
+| FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

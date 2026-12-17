@@ -18,6 +18,7 @@ pub mod native;
 pub mod outline;
 pub mod own;
 pub mod parser;
+pub mod shader;
 pub mod stdlib;
 
 #[allow(clashing_extern_declarations)]

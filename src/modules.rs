@@ -604,7 +604,10 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            prog.gfuncs.extend(gfuncs);
+            prog.gstructs.extend(gstructs);
+            prog.attrs.extend(attrs);
             prog.links.extend(links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);
@@ -612,6 +615,10 @@ impl Files {
             prog.enums.extend(enums);
             errs.extend(e);
             good.push(ok);
+        }
+        // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
+        if crate::shader::wanted(&prog) {
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s)));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

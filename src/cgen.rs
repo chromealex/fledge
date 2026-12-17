@@ -298,9 +298,10 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
-    let first_str = x.params.iter().position(|t| *t == Ty::Str);
+    let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
+            Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
                 if Some(k) == first_str {
                     o.push_str("tn_cstr_reset(); "); // the buffers of large texts are free again (see tn_cstr)
@@ -492,7 +493,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err => unreachable!(),
+            Ty::Err | Ty::Param(..) => unreachable!(),
         }
     }
     /// The type of an array item in memory.
@@ -1251,7 +1252,7 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less_{}", self.names[*f])
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             // a function value: the address of the code, then the captured values
             EK::Closure(f, caps) if caps.is_empty() => {
                 self.n += 1;
