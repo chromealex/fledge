@@ -21,17 +21,37 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <ucontext.h>
 
 #ifndef TN
 #define TN
+#define TN_INLINE
+#else
+#define TN_INLINE TN __attribute__((always_inline)) inline
 #endif
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
-// Lengths have a type of their own, so that C compilers know that storing an int in an array does not change them.
-typedef long long tn_len;
+// Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
+#if defined(__clang__) && __clang_major__ >= 14
+typedef _BitInt(32) tn_len;
+#else
+typedef int32_t tn_len;
+#endif
+// No text or array is longer than INT32_MAX, so that its length is an int in Fledge.
 typedef struct { tn_len len; char d[]; } tn_str;
 typedef struct { tn_len len, cap; void *p; } tn_arr;
+
+// How the items of an array are stored; `kind` below is a number from this list, as given by Ty::kind().
+// The functions that end in _NAME work on items of that kind. Generated C calls them directly.
+#define TN_INTS(X) X(i8, int8_t, 0) X(u8, uint8_t, 1) X(i16, int16_t, 2) X(u16, uint16_t, 3) \
+    X(i32, int32_t, 4) X(u32, uint32_t, 5) X(i64, int64_t, 6) X(u64, uint64_t, 7)
+#define TN_FLOATS(X) X(f32, float, 8) X(f64, double, 9)
+#define TN_STR 10
+typedef __int128 tn_i128 __attribute__((aligned(8)));
+typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
+#define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
+#define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
 static jmp_buf tn_jmp;
 static int tn_catching = 0;
@@ -88,6 +108,11 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     case 106: snprintf(m, sizeof m, "slice start %lld is out of range for end %lld", (long long)a, (long long)b); code = 6; break;
     case 7: snprintf(m, sizeof m, "chr needs a byte from 0 to 255, got %lld", (long long)a); break;
     case 10: snprintf(m, sizeof m, "out of memory"); break;
+    case 17: case 117: {
+        static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
+        snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
+    }
+    case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
     case 112: snprintf(m, sizeof m, "replace needs a text to look for that is not empty"); code = 12; break;
     case 12: snprintf(m, sizeof m, "split needs a separator that is not empty"); break;
@@ -122,6 +147,31 @@ static void tn_segv(int s) {
     _exit(101);
 }
 static void tn_bytes_init(void);
+// Generated machine code stops with an illegal instruction when an int overflows and for other errors whose
+// message needs no values. The compiler gives a table of these places, see trap_table in clif.rs.
+typedef struct { char *start; uint32_t n, first; } tn_fn;
+static const char *tn_traps;
+TN void tn_set_traps(const char *t) { tn_traps = t; }
+static void tn_ill(int s, siginfo_t *i, void *u) {
+#if defined(__x86_64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
+#elif defined(__aarch64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext.pc;
+#else
+    char *pc = i->si_addr;
+#endif
+    int64_t n = 0;
+    if (tn_traps) memcpy(&n, tn_traps, 8);
+    const tn_fn *f = (const tn_fn *)(tn_traps + 8);
+    const uint32_t *t = (const uint32_t *)(f + n);
+    for (; n--; f++)
+        for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
+            const uint32_t *x = t + 2 * (f->first + k);
+            if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+        }
+    (void)i;
+    signal(s, SIG_DFL); // not ours: happens again and kills the program
+}
 TN void tn_init(void) {
     tn_bytes_init();
     setvbuf(stdout, tn_buf, isatty(1) ? _IOLBF : _IOFBF, sizeof tn_buf);
@@ -133,6 +183,8 @@ TN void tn_init(void) {
     sa.sa_handler = tn_segv; sa.sa_flags = SA_ONSTACK | SA_NODEFER; // NODEFER: a test may overflow after another did
     sigaction(SIGSEGV, &sa, 0);
     sigaction(SIGBUS, &sa, 0);
+    sa.sa_sigaction = tn_ill; sa.sa_flags |= SA_SIGINFO;
+    sigaction(SIGILL, &sa, 0);
 }
 
 TN const char *tn_try(void (*f)(void)) {
@@ -263,22 +315,25 @@ static inline int tn_same(const char *a, const char *b, int64_t n) {
     return tn_u64(a + n - 8) == tn_u64(b + n - 8);
 }
 
-static struct { tn_len len; char d[8]; } tn_bytes[257]; // every text of one byte, and the empty one; set by tn_init
+static inline tn_str *tn_text(int64_t n) {
+    if (__builtin_expect(n > INT32_MAX, 0)) tn_panic(10, 0, 0, 0);
+    tn_str *r = tn_alloc(4 + n); r->len = (int32_t)n; return r;
+}
+static struct { tn_len len; char d[4]; } tn_bytes[257]; // every text of one byte, and the empty one; set by tn_init
 static void tn_bytes_init(void) { for (int i = 0; i < 256; i++) { tn_bytes[i].len = 1; tn_bytes[i].d[0] = (char)i; } }
 static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
-    tn_str *r = tn_alloc(8 + n); r->len = n; tn_cp(r->d, s, n); return r;
+    tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
-    tn_str *r = tn_alloc(8 + a->len + b->len); r->len = a->len + b->len;
+    tn_str *r = tn_text((int64_t)a->len + b->len);
     tn_cp(r->d, a->d, a->len); tn_cp(r->d + a->len, b->d, b->len); return r;
 }
 // a + b + ... in one step
 TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
     int64_t len = 0;
     for (int64_t i = 0; i < n; i++) len += v[i]->len;
-    tn_str *r = tn_alloc(8 + len);
-    r->len = len;
+    tn_str *r = tn_text(len);
     char *o = r->d;
     for (int64_t i = 0; i < n; i++) { tn_cp(o, v[i]->d, v[i]->len); o += v[i]->len; }
     return r;
@@ -287,28 +342,31 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 // variable was not used as a value since. Such a text has free space behind it, and its capacity stands before it.
 TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
     int64_t n = s->len, k = x->len, need = n + k;
-    size_t cap = (size_t)(need < 16 ? 24 : own ? 2 * need : need + need / 8);
-    tn_len *b;
-    if (own) { // x may be s itself
-        tn_len *p = (tn_len *)s - 1;
+    if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
+    int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
+    if (cap > INT32_MAX) cap = INT32_MAX;
+    // 8 bytes for the capacity, 4 for the length, then the text
+    int64_t *b;
+    if (own) {
+        int64_t *p = (int64_t *)s - 1;
         int self = x == s;
-        b = tn_resize(p, (size_t)*p + 16, cap + 16);
+        b = tn_resize(p, (size_t)*p + 12, (size_t)cap + 12);
         if (self) x = (tn_str *)(b + 1);
     } else {
-        b = tn_data(cap + 16, 0);
-        tn_cp((char *)(b + 2), s->d, n);
+        b = tn_data((size_t)cap + 12, 0);
+        tn_cp((char *)b + 12, s->d, n);
     }
-    *b = (tn_len)cap;
+    *b = cap;
     tn_str *r = (tn_str *)(b + 1);
     tn_cp(r->d + n, x->d, k);
-    r->len = need;
+    r->len = (int32_t)need;
     return r;
 }
 TN tn_str *tn_append(tn_str *s, int64_t own, tn_str *x) {
     int64_t n = s->len, k = x->len;
-    if (!own || n + k > ((tn_len *)s)[-1]) return tn_append_slow(s, own, x);
+    if (!own || n + k > ((int64_t *)s)[-1]) return tn_append_slow(s, own, x);
     tn_cp(s->d + n, x->d, k);
-    s->len = n + k;
+    s->len = (int32_t)(n + k);
     return s;
 }
 TN int64_t tn_streq(tn_str *a, tn_str *b) { return a->len == b->len && tn_same(a->d, b->d, a->len); }
@@ -318,6 +376,14 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
     return tn_mk(s->d + a, b - a);
 }
 TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); return (tn_str *)&tn_bytes[c]; }
+
+// word number i of names with spaces in between: the name of a variant
+TN tn_str *tn_name(tn_str *names, int64_t i) {
+    const char *s = names->d, *end = s + names->len;
+    while (i--) s = (const char *)memchr(s, ' ', (size_t)(end - s)) + 1;
+    const char *z = memchr(s, ' ', (size_t)(end - s));
+    return tn_mk(s, (z ? z : end) - s);
+}
 
 // Digits of x at b, without a closing NUL; returns how many.
 static int tn_digits_of(char *b, uint64_t x) {
@@ -414,6 +480,7 @@ static int tn_fmt(char *b, double x) {
     return (int)(o - b);
 }
 TN tn_str *tn_str_int(int64_t x) { char b[32]; return tn_mk(b, tn_fmt_int(b, x)); }
+TN tn_str *tn_str_u64(uint64_t x) { char b[32]; return tn_mk(b, tn_digits_of(b, x)); }
 // the same in memory of the caller, for a text that is copied at once
 TN tn_str *tn_str_int_at(char *b, int64_t x) { tn_str *r = (tn_str *)b; r->len = tn_fmt_int(r->d, x); return r; }
 TN tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
@@ -423,29 +490,72 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 TN void tn_print(tn_str *s) { FILE *o = tn_o(); fwrite_unlocked(s->d, 1, (size_t)s->len, o); putc_unlocked('\n', o); }
 static void tn_put(char *b, int n) { b[n] = '\n'; fwrite_unlocked(b, 1, (size_t)n + 1, tn_o()); }
 TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
+TN void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
 TN void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
 TN void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
 
+static int tn_fmt_128(char *b, tn_u128 x, int neg) {
+    char t[40];
+    int n = 0, k = 0;
+    if (neg) { b[k++] = '-'; x = 0 - x; }
+    do t[n++] = (char)('0' + (int)(x % 10)); while (x /= 10);
+    while (n) b[k++] = t[--n];
+    b[k] = 0;
+    return k;
+}
+TN tn_str *tn_str_i128(tn_i128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, (tn_u128)x, x < 0)); }
+TN tn_str *tn_str_u128(tn_u128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, x, 0)); }
+// int(x) and long(x) of an i128 or u128 that does not fit
+__attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t neg, int64_t kind, int64_t line) {
+    TN_IN_PART();
+    char b[48];
+    tn_fmt_128(b, x, (int)neg);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : "long", (long long)line);
+    tn_raise();
+}
+// a map entry has 8 bytes for the value, so it points to one of these
+TN tn_i128 *tn_box(tn_i128 x) { tn_i128 *p = tn_alloc(16); *p = x; return p; }
+TN double tn_i128_f(tn_i128 x) { return (double)x; }
+TN double tn_u128_f(tn_u128 x) { return (double)x; }
+// op: 0 division, 1 remainder
+TN tn_i128 tn_div_i128(tn_i128 a, tn_i128 b, int64_t op, int64_t line) {
+    if (b == 0) tn_panic(2, line, 0, 0);
+    if (b == -1 && a == TN_I128_MIN) tn_panic(3, line, 0, 0);
+    return op ? a % b : a / b;
+}
+TN tn_u128 tn_div_u128(tn_u128 a, tn_u128 b, int64_t op, int64_t line) {
+    if (b == 0) tn_panic(2, line, 0, 0);
+    return op ? a % b : a / b;
+}
+
 TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
-    if (n < 0 || n > ((int64_t)1 << 40)) tn_panic(5, line, n, 0);
+    if (n < 0 || n > INT32_MAX) tn_panic(5, line, n, 0);
     int64_t b = n * size, in = b <= TN_SMALL ? b : 0; // a small array is one block
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
-    a->len = a->cap = n;
+    a->len = a->cap = (int32_t)n;
     a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
     return a;
 }
-// array(n, value); value is passed as raw bits
-TN tn_arr *tn_arr_fill(int64_t n, int64_t bits, int64_t size, int64_t line) {
-    if (bits == 0 && n * size > TN_SMALL && n <= ((int64_t)1 << 40)) {
-        size_t b = (size_t)(n * size);
-        tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = n;
-        a->p = b < TN_BIG ? calloc(1, b) : tn_big(b); // the same source as in tn_data
-        if (!a->p) tn_panic(10, line, 0, 0);
-        return a;
-    }
+__attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
-    if (size == 1) { if (n) memset(a->p, (int)bits, (size_t)n); }
-    else for (int64_t i = 0; i < n; i++) memcpy((char *)a->p + i * 8, &bits, 8);
+    if (n) memcpy(a->p, x, (size_t)size);
+    // copies what is there, up to 4 KB at a time
+    for (int64_t k = size, end = n * size; k < end;) {
+        int64_t m = k < 4096 ? k : 4096 / size * size;
+        if (m > end - k) m = end - k;
+        memcpy((char *)a->p + k, a->p, (size_t)m); k += m;
+    }
+    return a;
+}
+// array(n, value); x is the address of one item. Inlined, so that clang knows the length and can leave out checks.
+TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
+    uint64_t b[2] = { 0, 0 };
+    memcpy(b, x, (size_t)size);
+    if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
+    tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
+    size_t all = (size_t)(n * size);
+    a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
+    if (!a->p) tn_panic(10, line, 0, 0);
     return a;
 }
 // whether c + i is an index for all i from a to b-1
@@ -453,9 +563,12 @@ __attribute__((unused)) static inline int tn_fits(int64_t c, int64_t a, int64_t 
     int64_t x, y;
     return !__builtin_add_overflow(c, a, &x) && !__builtin_add_overflow(c, b, &y) && x >= 0 && y <= len;
 }
+// whether c + i is an int for all i from a to b-1
+__attribute__((unused)) static inline int tn_fits_int(int64_t c, int64_t a, int64_t b) { return c + a >= INT32_MIN && c + b - 1 <= INT32_MAX; }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
-    int64_t old = a->cap, cap = old ? old * 2 : 4;
-    a->p = old ? tn_resize(a->p, (size_t)(old * size), (size_t)(cap * size)) : tn_data((size_t)(cap * size), 0);
+    int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
+    if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+    a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
     a->cap = cap;
 }
 
@@ -501,9 +614,10 @@ static tn_str *tn_slurp(int fd, int64_t line) {
     if (fd != 0) close(fd);
     if (!r) tn_panic(10, line, 0, 0);
     if (k < 0) { free(r); errno = e; return 0; }
+    if (n > INT32_MAX) tn_panic(10, line, 0, 0);
     tn_str *q = realloc(r, 8 + n);
     if (q) r = q;
-    r->len = (int64_t)n;
+    r->len = (int32_t)n;
     return r;
 }
 TN tn_str *tn_read_input(int64_t line) {
@@ -568,22 +682,19 @@ static void tn_trim(tn_str *s, const char **a, const char **z) {
 }
 static const char *tn_digits(const char *a, const char *z) { while (a < z && *a >= '0' && *a <= '9') a++; return a; }
 // both return 0 when fine, 1 when the text is not a number, 2 when out of range
-static int tn_scan_int(tn_str *s, int64_t *out) {
+// type: 0 int, 1 long, 2 u64
+static int tn_scan_int(tn_str *s, int64_t type, int64_t *out) {
     const char *a, *z;
     tn_trim(s, &a, &z);
     int neg = a < z && *a == '-', big = 0;
     if (a < z && (*a == '-' || *a == '+')) a++;
     if (a == z || tn_digits(a, z) != z) return 1;
-    if (z - a <= 18) { // cannot be out of range
-        uint64_t u = 0;
-        for (; a < z; a++) u = u * 10 + (uint64_t)(*a - '0');
-        *out = neg ? -(int64_t)u : (int64_t)u;
-        return 0;
-    }
-    int64_t v = 0; // counts down, because the smallest int has no positive twin
-    for (; a < z; a++) big |= __builtin_mul_overflow(v, 10, &v) | __builtin_sub_overflow(v, *a - '0', &v);
-    if (big || (!neg && v == INT64_MIN)) return 2;
-    *out = neg ? v : -v;
+    uint64_t v = 0;
+    if (z - a <= 18) for (; a < z; a++) v = v * 10 + (uint64_t)(*a - '0'); // cannot be out of range for 64 bits
+    for (; a < z; a++) big |= __builtin_mul_overflow(v, 10, &v) | __builtin_add_overflow(v, (uint64_t)(*a - '0'), &v);
+    uint64_t most = type == 0 ? INT32_MAX : type == 1 ? INT64_MAX : UINT64_MAX;
+    if (big || v > (neg ? type == 2 ? 0 : most + 1 : most)) return 2;
+    *out = (int64_t)(neg ? 0 - v : v);
     return 0;
 }
 static int tn_scan_float(tn_str *s, double *out, int64_t line) {
@@ -621,10 +732,14 @@ static int tn_scan_float(tn_str *s, double *out, int64_t line) {
     if (b != small) free(b);
     return *out - *out != 0 ? 2 : 0;
 }
-TN int64_t tn_parse_int(tn_str *s, int64_t line) {
+TN int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
     int64_t v = 0;
-    int r = tn_scan_int(s, &v);
-    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid int" : " is out of range for int");
+    int r = tn_scan_int(s, type, &v);
+    if (r) {
+        char why[32];
+        sprintf(why, " is %s %s", r == 1 ? "not a valid" : "out of range for", type == 0 ? "int" : type == 1 ? "long" : "u64");
+        tn_fail(15, line, "", s, why);
+    }
     return v;
 }
 TN double tn_parse_float(tn_str *s, int64_t line) {
@@ -633,7 +748,7 @@ TN double tn_parse_float(tn_str *s, int64_t line) {
     if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid float" : " is out of range for float");
     return v;
 }
-TN int64_t tn_is_int(tn_str *s) { int64_t v; return tn_scan_int(s, &v) == 0; }
+TN int64_t tn_is_int(tn_str *s, int64_t type) { int64_t v; return tn_scan_int(s, type, &v) == 0; }
 TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float(s, &v, line) == 0; }
 
 __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
@@ -668,8 +783,8 @@ TN tn_arr *tn_split(tn_str *s, tn_str *sep, int64_t line) {
 TN tn_str *tn_join(tn_arr *a, tn_str *sep) {
     tn_str **v = a->p;
     int64_t n = 0;
-    for (int64_t i = 0; i < a->len; i++) n += v[i]->len + (i ? sep->len : 0);
-    tn_str *r = tn_alloc(8 + n); r->len = n;
+    for (int64_t i = 0; i < a->len; i++) n += (int64_t)v[i]->len + (i ? sep->len : 0);
+    tn_str *r = tn_text(n);
     char *o = r->d;
     for (int64_t i = 0; i < a->len; i++) {
         if (i) { tn_cp(o, sep->d, sep->len); o += sep->len; }
@@ -709,8 +824,14 @@ static void NAME(T *v, int64_t n, uint8_t (*f)(int64_t, int64_t)) { \
 #define TN_LTF(a, b) ((a) < (b) || ((b) != (b) && (a) == (a)))
 #define TN_LTS(a, b) (tn_strcmp(a, b) < 0)
 #define TN_LTU(a, b) (f(a, b) != 0)
-TN_SORT(tn_sort_f, double, TN_LTF)
-TN_SORT(tn_sort_u, int64_t, TN_LTU)
+#define TN_X(N, T, K) TN_SORT(tn_sort_##N, T, TN_LTF)
+TN_FLOATS(TN_X)
+#undef TN_X
+#define TN_X(N, T, K) TN_SORT(tn_sort_##N, T, TN_LT)
+TN_WIDE(TN_X)
+#undef TN_X
+TN_SORT(tn_sort_by4, int32_t, TN_LTU)
+TN_SORT(tn_sort_by8, int64_t, TN_LTU)
 
 // ---- parallel loops ----
 // A loop is cut into parts, which the main thread and a few helpers take one after the other. Only loops without
@@ -894,6 +1015,26 @@ __attribute__((unused)) static int64_t tn_par_pack(void *data, int64_t size) {
     return n;
 }
 
+// integer or string i of p as a map key
+static inline int64_t tn_get(const void *p, int64_t i, int64_t kind) {
+    switch (kind) {
+#define TN_X(N, T, K) case K: return (int64_t)((const T *)p)[i];
+    TN_INTS(TN_X)
+#undef TN_X
+    default: return (int64_t)((tn_str *const *)p)[i];
+    }
+}
+static inline int64_t tn_size(int64_t kind) { return kind < 2 ? 1 : kind < 4 ? 2 : kind < 6 || kind == 8 ? 4 : 8; }
+// copies one item
+static inline void tn_move(void *to, const void *from, int64_t size) {
+    switch (size) {
+    case 1: memcpy(to, from, 1); break;
+    case 2: memcpy(to, from, 2); break;
+    case 4: memcpy(to, from, 4); break;
+    case 8: memcpy(to, from, 8); break;
+    default: memcpy(to, from, 16);
+    }
+}
 // ---- sort ----
 // Ints, floats and the first bytes of strings become unsigned keys. Many keys are sorted by digits (radix sort),
 // few by merging; both are stable. Long arrays are sorted in pieces on several threads, then merged.
@@ -903,6 +1044,7 @@ typedef struct { uint64_t k; int64_t v; } tn_pair; // v: the value, or what the 
 #define TN_KEY(x) (x)
 #define TN_KEYP(x) ((x).k)
 TN_SORT(tn_merge_k, uint64_t, TN_LT)
+TN_SORT(tn_merge_k32, uint32_t, TN_LT)
 TN_SORT(tn_merge_p, tn_pair, TN_LTP)
 // sorts v; t is as long as v
 #define TN_RADIX(NAME, T, KEY, MERGE) \
@@ -928,6 +1070,7 @@ static void NAME(T *v, T *t, int64_t n) { \
     if (a != v) memcpy(v, a, (size_t)n * sizeof(T)); \
 }
 TN_RADIX(tn_radix_k, uint64_t, TN_KEY, tn_merge_k)
+TN_RADIX(tn_radix_k32, uint32_t, TN_KEY, tn_merge_k32)
 TN_RADIX(tn_radix_p, tn_pair, TN_KEYP, tn_merge_p)
 
 // string behind a pair: keys[v], or v itself when there are no keys
@@ -974,41 +1117,76 @@ static void tn_sort_text(tn_pair *v, tn_pair *t, int64_t n, tn_str **keys, int64
     }
 }
 
+enum { TN_PAIRS, TN_TEXTS, TN_KEYS, TN_KEYS32 };
 typedef struct {
-    int64_t kind, n, width; // kind: 0 and 1 pairs by k, 2 pairs by text, 3 keys only
+    int64_t mode, n, width;
     void *v, *t;
-    void *from;             // unsorted: keys of `kind`
-    int64_t *vals;          // what belongs to them, or null
+    const void *from;       // unsorted: keys of `kind`
+    int64_t kind;
+    const char *vals;       // what belongs to them, `size` bytes each; null when that does not fit in a pair
+    int64_t size;
     tn_str **keys;
     int64_t at;             // all texts are equal before this byte
     int64_t *cut;           // where the parts of step 3 start
     int tasks;
 } tn_sort_job;
-static inline uint64_t tn_float_key(double x) {
+// Number i of p as an unsigned number with the same order: 0.0 equals -0.0, and NaN comes last.
+static inline uint64_t tn_order(const void *p, int64_t i, int64_t kind) {
+    const uint64_t top = (uint64_t)1 << 63;
+    switch (kind) {
+#define TN_X(N, T, K) case K: return (uint64_t)(int64_t)((const T *)p)[i] ^ (K == 7 ? 0 : top);
+    TN_INTS(TN_X)
+#undef TN_X
+    }
+    double x = kind == 8 ? (double)((const float *)p)[i] : ((const double *)p)[i];
     uint64_t b;
-    if (x != x) return UINT64_MAX; // NaN last
-    x += 0.0; // -0.0 equals 0.0
+    if (x != x) return UINT64_MAX;
+    x += 0.0;
     memcpy(&b, &x, 8);
-    return b >> 63 ? ~b : b | (uint64_t)1 << 63;
+    return b & top ? ~b : b | top;
 }
-// step 1: turn a piece into pairs and sort it
+// the same with 32 bits, for items of up to 4 bytes
+static inline uint32_t tn_order32(const void *p, int64_t i, int64_t kind) {
+    const uint32_t top = (uint32_t)1 << 31;
+    if (kind == 5) return ((const uint32_t *)p)[i];
+    if (kind != 8) return (uint32_t)tn_get(p, i, kind) ^ top;
+    uint32_t b;
+    memcpy(&b, (const float *)p + i, 4);
+    return b & top ? ~b : b | top;
+}
+// step 1: turn a piece into pairs or keys and sort it
+#define TN_EACH_KIND(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9)
 static void tn_sort_piece(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) {
     (void)acc; (void)base; (void)e;
     tn_sort_job *q = ctx;
     int64_t lo = q->n * p / q->tasks, hi = q->n * (p + 1) / q->tasks;
-    const char *from = q->from;
-    if (q->kind == 3) {
+    const void *from = q->from;
+    if (q->mode == TN_KEYS32) {
+        uint32_t *v = q->v;
+        switch (q->kind) { // a loop per kind is much faster
+#define TN_X(K) case K: for (int64_t i = lo; i < hi; i++) v[i] = tn_order32(from, i, K); break;
+        TN_EACH_KIND(TN_X)
+#undef TN_X
+        }
+        tn_radix_k32(v + lo, (uint32_t *)q->t + lo, hi - lo);
+        return;
+    }
+    if (q->mode == TN_KEYS) {
         uint64_t *v = q->v;
-        for (int64_t i = lo; i < hi; i++) { int64_t x; memcpy(&x, from + 8 * i, 8); v[i] = (uint64_t)x ^ (uint64_t)1 << 63; }
+        for (int64_t i = lo; i < hi; i++) v[i] = tn_order(from, i, q->kind);
         tn_radix_k(v + lo, (uint64_t *)q->t + lo, hi - lo);
         return;
     }
     tn_pair *v = q->v;
-    for (int64_t i = lo; i < hi; i++) {
-        int64_t x;
-        memcpy(&x, from + 8 * i, 8);
-        if (q->kind == 2) { v[i].k = tn_prefix((tn_str *)x, q->at); v[i].v = q->keys ? i : x; }
-        else { v[i].k = q->kind == 1 ? tn_float_key(tn_f(x)) : (uint64_t)x ^ (uint64_t)1 << 63; v[i].v = q->vals ? q->vals[i] : x; }
+    if (q->mode == TN_TEXTS) {
+        tn_str *const *s = from;
+        for (int64_t i = lo; i < hi; i++) { v[i].k = tn_prefix(s[i], q->at); v[i].v = q->keys ? i : (int64_t)s[i]; }
+    } else {
+        for (int64_t i = lo; i < hi; i++) {
+            v[i].k = tn_order(from, i, q->kind);
+            v[i].v = i;
+            if (q->vals) tn_move(&v[i].v, q->vals + i * q->size, q->size);
+        }
     }
     tn_radix_p(v + lo, (tn_pair *)q->t + lo, hi - lo);
 }
@@ -1029,6 +1207,7 @@ static void NAME(tn_sort_job *q, int64_t lo, int64_t mid, int64_t hi, int64_t fr
     while (j < je) o[k++] = r[j++]; \
 }
 TN_MERGE(tn_join_k, uint64_t, TN_LT)
+TN_MERGE(tn_join_k32, uint32_t, TN_LT)
 TN_MERGE(tn_join_p, tn_pair, TN_LTP)
 static void tn_sort_merge(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t base) {
     (void)acc; (void)base; (void)e;
@@ -1036,7 +1215,8 @@ static void tn_sort_merge(void *ctx, int64_t p, int64_t e, int64_t *acc, int64_t
     int64_t w = q->width, g = p / (2 * w) * 2 * w; // this group of 2w pieces has 2w tasks
     int64_t lo = q->n * g / q->tasks, mid = q->n * (g + w) / q->tasks, hi = q->n * (g + 2 * w) / q->tasks;
     int64_t from = (hi - lo) * (p - g) / (2 * w), to = (hi - lo) * (p - g + 1) / (2 * w);
-    if (q->kind == 3) tn_join_k(q, lo, mid, hi, from, to);
+    if (q->mode == TN_KEYS32) tn_join_k32(q, lo, mid, hi, from, to);
+    else if (q->mode == TN_KEYS) tn_join_k(q, lo, mid, hi, from, to);
     else tn_join_p(q, lo, mid, hi, from, to);
 }
 // step 3, for strings: order the texts whose k is equal
@@ -1056,8 +1236,8 @@ static void tn_sort_step(tn_sort_job *q, tn_work *f) {
 }
 static void tn_sort_all(tn_sort_job *q) {
     q->tasks = 1;
-    if (q->kind == 2) {
-        tn_str **s = q->from, *a = s[0];
+    if (q->mode == TN_TEXTS) {
+        tn_str *const *s = q->from, *a = s[0];
         int64_t at = a->len;
         for (int64_t i = 1; i < q->n && at; i++) {
             int64_t l = at < s[i]->len ? at : s[i]->len, k = 0;
@@ -1067,14 +1247,14 @@ static void tn_sort_all(tn_sort_job *q) {
         }
         q->at = at;
     }
-    if (q->n >= (q->kind == 3 ? 200000 : q->kind == 2 ? 20000 : 100000))
+    if (q->n >= (q->mode >= TN_KEYS ? 200000 : q->mode == TN_TEXTS ? 20000 : 100000))
         while (q->tasks * 2 <= tn_threads()) q->tasks *= 2;
     tn_sort_step(q, tn_sort_piece);
     for (q->width = 1; q->width < q->tasks; q->width *= 2) {
         tn_sort_step(q, tn_sort_merge);
         void *x = q->v; q->v = q->t; q->t = x;
     }
-    if (q->kind == 2) {
+    if (q->mode == TN_TEXTS) {
         if (q->tasks > 1) q->tasks = q->tasks * 4 > TN_PARTS ? TN_PARTS : q->tasks * 4;
         int64_t cut[TN_PARTS + 1];
         tn_pair *v = q->v;
@@ -1087,43 +1267,52 @@ static void tn_sort_all(tn_sort_job *q) {
         tn_sort_step(q, tn_sort_rest);
     }
 }
-// kind: 0 int, 1 float, 2 str
 TN void tn_sort(tn_arr *a, int64_t kind) {
     int64_t n = a->len;
     if (n < 2) return;
-    if (kind == 1) { // keys do not tell -0.0 from 0.0, nor one NaN from another
-        double *p = a->p;
-        int odd = 0;
-        for (int64_t i = 0; i < n; i++) odd |= p[i] != p[i] || (p[i] == 0 && signbit(p[i]));
-        if (odd || n < 200) { tn_sort_f(p, n, 0); return; }
-        for (int64_t i = 0; i < n; i++) { uint64_t k = tn_float_key(p[i]) ^ (uint64_t)1 << 63; memcpy(&p[i], &k, 8); }
+    switch (kind) {
+#define TN_X(N, T, K) case K: tn_sort_##N(a->p, n, 0); return;
+    TN_WIDE(TN_X)
+#undef TN_X
+#define TN_X(N, T, K) case K: { /* keys do not tell -0.0 from 0.0, nor one NaN from another */ \
+        T *p = a->p; \
+        int odd = n < 200; \
+        for (int64_t i = 0; i < n; i++) odd |= p[i] != p[i] || (p[i] == 0 && signbit(p[i])); \
+        if (odd) { tn_sort_##N(p, n, 0); return; } \
+        break; \
     }
-    size_t size = (size_t)n * 2 * (kind == 2 ? sizeof(tn_pair) : 8);
+    TN_FLOATS(TN_X)
+#undef TN_X
+    }
+    int64_t width = kind == TN_STR ? (int64_t)sizeof(tn_pair) : tn_size(kind) == 8 ? 8 : 4;
+    size_t size = (size_t)(n * 2 * width);
     char *m = tn_tmp(size);
-    tn_sort_job q = { .kind = kind == 2 ? 2 : 3, .n = n, .v = m, .t = m + size / 2, .from = a->p };
+    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : width == 8 ? TN_KEYS : TN_KEYS32, .n = n, .v = m, .t = m + size / 2, .from = a->p, .kind = kind };
     tn_sort_all(&q);
-    char *out = a->p;
-    if (kind == 2) { tn_pair *v = q.v; for (int64_t i = 0; i < n; i++) memcpy(out + 8 * i, &v[i].v, 8); }
-    else {
-        uint64_t *v = q.v;
-        for (int64_t i = 0; i < n; i++) {
-            uint64_t k = v[i];
-            if (kind == 0) k ^= (uint64_t)1 << 63; else k = k >> 63 ? k ^ (uint64_t)1 << 63 : ~k;
-            memcpy(out + 8 * i, &k, 8);
-        }
+    uint64_t *v = q.v;
+    uint32_t *w = q.v;
+    const uint32_t top = (uint32_t)1 << 31;
+    const uint64_t top8 = (uint64_t)1 << 63;
+    switch (kind) {
+#define TN_X(N, T, K) case K: for (int64_t i = 0; i < n; i++) ((T *)a->p)[i] = (T)(K == 7 ? v[i] : K == 6 ? v[i] ^ top8 : K == 5 ? w[i] : w[i] ^ top); break;
+    TN_INTS(TN_X)
+#undef TN_X
+    case 8: for (int64_t i = 0; i < n; i++) { uint32_t k = w[i] & top ? w[i] ^ top : ~w[i]; memcpy((float *)a->p + i, &k, 4); } break;
+    case 9: for (int64_t i = 0; i < n; i++) { uint64_t k = v[i] & top8 ? v[i] ^ top8 : ~v[i]; memcpy((double *)a->p + i, &k, 8); } break;
+    default: for (int64_t i = 0; i < n; i++) ((tn_str **)a->p)[i] = (tn_str *)((tn_pair *)q.v)[i].v;
     }
     tn_tmp_free(m, size);
 }
-// Sorts a copy, because f is Fledge code that may change the array.
-TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t)) {
+// Sorts a copy, because f is Fledge code that may change the array. Items have 4 or 8 bytes.
+TN void tn_sort_by(tn_arr *a, uint8_t (*f)(int64_t, int64_t), int64_t size) {
     int64_t n = a->len;
     if (n < 2) return;
-    int64_t *v = malloc((size_t)n * 8);
+    void *v = malloc((size_t)(n * size));
     if (!v) tn_panic(10, 0, 0, 0);
-    memcpy(v, a->p, (size_t)n * 8);
-    tn_sort_u(v, n, f);
+    memcpy(v, a->p, (size_t)(n * size));
+    if (size == 4) tn_sort_by4(v, n, f); else tn_sort_by8(v, n, f);
     if (a->len < n) n = a->len;
-    memcpy(a->p, v, (size_t)n * 8);
+    memcpy(a->p, v, (size_t)(n * size));
     free(v);
 }
 
@@ -1142,21 +1331,21 @@ typedef struct {
 __attribute__((noreturn, noinline, cold)) static void tn_no_key(int64_t k, int64_t s, int64_t line) {
     TN_IN_PART();
     char b[1200];
-    if (s) {
+    if (s == 1) {
         tn_str *x = (tn_str *)k;
         int64_t n = x->len;
         if (n > 180) for (n = 180; n > 0 && (x->d[n] & 0xC0) == 0x80;) n--;
         tn_json_str(b, sizeof b, x->d, n);
         if (n < x->len) strcat(b, "...");
-    } else sprintf(b, "%lld", (long long)k);
-    const char *q = s ? "\\\"" : "";
+    } else sprintf(b, s == 2 ? "%llu" : "%lld", (long long)k);
+    const char *q = s == 1 ? "\\\"" : "";
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"R011\",\"message\":\"key %s%s%s is not in the map\",\"line\":%lld}", q, b, q, (long long)line);
     tn_raise();
 }
 static inline uint64_t tn_mix(uint64_t a, uint64_t b) { unsigned __int128 r = (unsigned __int128)a * b; return (uint64_t)r ^ (uint64_t)(r >> 64); }
 static inline uint32_t tn_hash(int64_t k, int64_t s) {
     const uint64_t c = 0x9E3779B97F4A7C15u;
-    if (!s) { uint64_t x = (uint64_t)k; return (uint32_t)(((x ^ x >> 32) * c) >> 32); }
+    if (s != 1) { uint64_t x = (uint64_t)k; return (uint32_t)(((x ^ x >> 32) * c) >> 32); }
     tn_str *x = (tn_str *)k;
     const char *p = x->d;
     int64_t n = x->len;
@@ -1171,7 +1360,7 @@ static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
     for (; (x = m->idx[i]); i = (i + 1) & mask)
         if ((uint32_t)(x >> 32) == h) {
             int64_t q = m->e[(uint32_t)x - 1].key;
-            if (q == k || (s && tn_streq((tn_str *)q, (tn_str *)k))) return (int64_t)i;
+            if (q == k || (s == 1 && tn_streq((tn_str *)q, (tn_str *)k))) return (int64_t)i;
         }
     return ~(int64_t)i;
 }
@@ -1189,7 +1378,7 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
         free(to);
         return;
     }
-    if (cap > (int64_t)1 << 31) tn_panic(10, 0, 0, 0);
+    if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
     size_t size = (size_t)cap * sizeof(tn_ent), old = (size_t)m->cap * sizeof(tn_ent); // of the entries, and of the index
     m->e = old ? tn_resize(m->e, old, size) : tn_data(size, 0);
     if (m->dead) {
@@ -1209,7 +1398,7 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
     m->idx = idx;
     m->cap = cap;
 }
-// s in these functions: 1 when keys are strings
+// s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
     tn_map *m = tn_alloc(sizeof(tn_map));
     memset(m, 0, sizeof *m);
@@ -1267,86 +1456,122 @@ TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     m->n--;
     while (m->dead && m->n && m->dead[m->n - 1]) m->dead[--m->n] = 0;
 }
-TN tn_arr *tn_map_keys(tn_map *m, int64_t line) {
-    tn_arr *a = tn_arr_new(m->len, 8, line);
+TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
     int64_t j = 0;
-    for (int64_t i = 0; i < m->n; i++)
-        if (!m->dead || !m->dead[i]) memcpy((char *)a->p + 8 * j++, &m->e[i].key, 8);
+    tn_arr *a = tn_arr_new(m->len, tn_size(kind), line);
+    for (int64_t i = 0; i < m->n; i++) {
+        if (m->dead && m->dead[i]) continue;
+        int64_t k = m->e[i].key;
+        switch (kind) {
+#define TN_X(N, T, K) case K: ((T *)a->p)[j++] = (T)k; break;
+        TN_INTS(TN_X)
+#undef TN_X
+        default: ((tn_str **)a->p)[j++] = (tn_str *)k;
+        }
+    }
     return a;
 }
 
 // ---- more array and string functions ----
 
-TN void tn_push(tn_arr *a, int64_t bits, int64_t size) {
-    if (a->len == a->cap) tn_grow(a, size);
-    if (size == 1) ((uint8_t *)a->p)[a->len++] = (uint8_t)bits;
-    else memcpy((char *)a->p + 8 * a->len++, &bits, 8);
+// op: 0 sum, 1 min, 2 max. The result is raw bits: a long, a u64 or a double.
+#define TN_X(N, T, SUM, OUT, BITS) \
+TN OUT tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
+    int64_t n = a->len; T *p = a->p; \
+    if (op == 0) { SUM s = 0; for (int64_t i = 0; i < n; i++) s += (SUM)p[i]; return BITS(s); } \
+    if (n == 0) tn_panic(13, line, 0, 0); \
+    T r = p[0]; \
+    if (op == 1) { for (int64_t i = 1; i < n; i++) r = p[i] < r ? p[i] : r; } \
+    else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r; \
+    return BITS(r); \
 }
-// op: 0 sum, 2 min, 4 max; 1 more for float. The result is raw bits.
-TN int64_t tn_fold(tn_arr *a, int64_t op, int64_t line) {
-    int64_t n = a->len;
-    if (op > 1 && n == 0) tn_panic(13, line, 0, 0);
-    if (op & 1) {
-        double *p = a->p, r = op > 1 ? p[0] : 0;
-        if (op == 1) for (int64_t i = 0; i < n; i++) r += p[i];
-        else if (op == 3) { for (int64_t i = 1; i < n; i++) r = p[i] < r ? p[i] : r; }
-        else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r;
-        return tn_bits(r);
+#define TN_Y(N, T, K) TN_X(N, T, uint64_t, int64_t, (int64_t))
+TN_INTS(TN_Y)
+#undef TN_Y
+#define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T))
+TN_WIDE(TN_Y)
+#undef TN_Y
+#define TN_Y(N, T, K) TN_X(N, T, double, int64_t, tn_bits)
+TN_FLOATS(TN_Y)
+#undef TN_Y
+#undef TN_X
+TN int64_t tn_fold(tn_arr *a, int64_t op, int64_t kind, int64_t line) {
+    switch (kind) {
+#define TN_X(N, T, K) case K: return tn_fold_##N(a, op, line);
+    TN_INTS(TN_X) TN_FLOATS(TN_X)
+#undef TN_X
+    default: __builtin_unreachable();
     }
-    int64_t *p = a->p, r = op > 1 ? p[0] : 0;
-    if (op == 0) { uint64_t s = 0; for (int64_t i = 0; i < n; i++) s += (uint64_t)p[i]; r = (int64_t)s; }
-    else if (op == 2) { for (int64_t i = 1; i < n; i++) r = p[i] < r ? p[i] : r; }
-    else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r;
-    return r;
 }
+// how many ints range(a, b) has
 TN int64_t tn_range_len(int64_t a, int64_t b, int64_t line) {
-    uint64_t n = b > a ? (uint64_t)b - (uint64_t)a : 0;
-    if (n > (uint64_t)1 << 40) tn_panic(5, line, n > INT64_MAX ? INT64_MAX : (int64_t)n, 0);
-    return (int64_t)n;
+    int64_t n = b > a ? b - a : 0;
+    if (n > INT32_MAX) tn_panic(5, line, n, 0);
+    return n;
 }
 TN tn_arr *tn_range(int64_t a, int64_t b, int64_t line) {
     int64_t n = tn_range_len(a, b, line);
-    tn_arr *r = tn_arr_new(n, 8, line);
-    for (int64_t i = 0, *p = r->p; i < n; i++) p[i] = a + i;
+    tn_arr *r = tn_arr_new(n, 4, line);
+    for (int32_t i = 0, *p = r->p; i < n; i++) p[i] = (int32_t)(a + i);
     return r;
 }
 TN void tn_reverse(tn_arr *a, int64_t size) {
-    char *p = a->p;
-    for (int64_t i = 0, j = a->len - 1; i < j; i++, j--) {
-        if (size == 1) { char x = p[i]; p[i] = p[j]; p[j] = x; }
-        else { int64_t x, y; memcpy(&x, p + 8 * i, 8); memcpy(&y, p + 8 * j, 8); memcpy(p + 8 * i, &y, 8); memcpy(p + 8 * j, &x, 8); }
-    }
+    char *p = a->p, *q = p + (int64_t)a->len * size, x[16];
+    if (a->len > 1) while ((q -= size) > p) { tn_move(x, p, size); tn_move(p, q, size); tn_move(q, x, size); p += size; }
 }
-TN tn_arr *tn_unique(tn_arr *a, int64_t s, int64_t line) {
+TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
     tn_map *m = tn_map_new(0);
-    for (int64_t i = 0; i < a->len; i++) {
-        int64_t k;
-        memcpy(&k, (char *)a->p + 8 * i, 8);
-        tn_map_put(m, k, s);
-    }
-    tn_arr *r = tn_map_keys(m, line);
+    for (int64_t i = 0; i < a->len; i++) tn_map_put(m, tn_get(a->p, i, kind), kind == TN_STR);
+    tn_arr *r = tn_map_keys(m, kind, line);
     if (m->cap) {
         tn_tmp_free(m->idx, (size_t)m->cap * 16);
         if (m->cap * 16 > TN_SMALL) tn_tmp_free(m->e, (size_t)m->cap * 16);
     }
     return r;
 }
-// kind: 0 int, 1 float, 2 str, 3 bool; x is raw bits
-TN int64_t tn_contains(tn_arr *a, int64_t x, int64_t kind) {
-    int64_t n = a->len;
-    if (kind == 0) { for (int64_t i = 0, *p = a->p; i < n; i++) if (p[i] == x) return 1; }
-    else if (kind == 1) { double f = tn_f(x), *p = a->p; for (int64_t i = 0; i < n; i++) if (p[i] == f) return 1; }
-    else if (kind == 2) { tn_str **p = a->p; for (int64_t i = 0; i < n; i++) if (tn_streq(p[i], (tn_str *)x)) return 1; }
-    else return n && memchr(a->p, (int)x, (size_t)n);
+// x is raw bits: a long, a u64, a double or a string
+#define TN_X(N, T, K) \
+TN int64_t tn_contains_##N(tn_arr *a, int64_t x) { \
+    T y = (T)x, *p = a->p; \
+    if ((int64_t)y != x) return 0; \
+    if (sizeof(T) == 1) return a->len && memchr(p, (int)x, (size_t)a->len); \
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return 1; \
+    return 0; \
+}
+TN_INTS(TN_X)
+#undef TN_X
+#define TN_X(N, T, K) \
+TN int64_t tn_contains_##N(tn_arr *a, int64_t x) { \
+    double y = tn_f(x); T *p = a->p; \
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return 1; \
+    return 0; \
+}
+TN_FLOATS(TN_X)
+#undef TN_X
+TN int64_t tn_contains_i128(tn_arr *a, tn_i128 x) {
+    tn_i128 *p = a->p;
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == x) return 1;
     return 0;
+}
+TN int64_t tn_contains_str(tn_arr *a, int64_t x) {
+    tn_str **p = a->p;
+    for (int64_t i = 0; i < a->len; i++) if (tn_streq(p[i], (tn_str *)x)) return 1;
+    return 0;
+}
+TN int64_t tn_contains(tn_arr *a, int64_t x, int64_t kind) {
+    switch (kind) {
+#define TN_X(N, T, K) case K: return tn_contains_##N(a, x);
+    TN_INTS(TN_X) TN_FLOATS(TN_X)
+#undef TN_X
+    default: return tn_contains_str(a, x);
+    }
 }
 TN tn_str *tn_replace(tn_str *s, tn_str *from, tn_str *to, int64_t line) {
     if (from->len == 0) tn_panic(112, line, 0, 0);
     int64_t n = 0, i = 0, k;
     for (; (k = tn_find_from(s, i, from)) >= 0; i = k + from->len) n++;
     if (!n) return s;
-    tn_str *r = tn_alloc(8 + s->len + n * (to->len - from->len));
-    r->len = s->len + n * (to->len - from->len);
+    tn_str *r = tn_text(s->len + n * ((int64_t)to->len - from->len));
     char *o = r->d;
     for (i = 0; (k = tn_find_from(s, i, from)) >= 0; i = k + from->len) {
         memcpy(o, s->d + i, (size_t)(k - i)); o += k - i;
@@ -1357,8 +1582,7 @@ TN tn_str *tn_replace(tn_str *s, tn_str *from, tn_str *to, int64_t line) {
 }
 TN tn_str *tn_strip(tn_str *s) { const char *a, *z; tn_trim(s, &a, &z); return z - a == s->len ? s : tn_mk(a, z - a); }
 TN tn_str *tn_case(tn_str *s, int64_t up) {
-    tn_str *r = tn_alloc(8 + s->len);
-    r->len = s->len;
+    tn_str *r = tn_text(s->len);
     tn_cp(r->d, s->d, s->len);
     char a = up ? 'a' : 'A';
     for (int64_t i = 0; i < r->len; i++) if ((unsigned char)(r->d[i] - a) < 26) r->d[i] ^= 32;
@@ -1378,23 +1602,23 @@ TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
     return r;
 }
 
-// sort_by with keys[i] as the key of a[i]; kind as in tn_sort
-TN void tn_sort_keys(tn_arr *a, tn_arr *keys, int64_t kind) {
+// sort_by with keys[i] as the key of a[i]: int, long, u64, float or str, stored as `kind`. An item has `size` bytes.
+TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     int64_t n = a->len < keys->len ? a->len : keys->len; // the key function may have changed the array
     if (n < 2) return;
-    size_t size = (size_t)n * 2 * sizeof(tn_pair);
-    char *m = tn_tmp(size);
-    tn_sort_job q = { .kind = kind, .n = n, .v = m, .t = m + size / 2, .from = keys->p, .vals = a->p, .keys = kind == 2 ? keys->p : 0 };
+    int far = kind == TN_STR || size > 8; // pairs hold positions, not items
+    size_t space = (size_t)n * 2 * sizeof(tn_pair);
+    char *m = tn_tmp(space), *p = a->p;
+    tn_sort_job q = { .mode = kind == TN_STR ? TN_TEXTS : TN_PAIRS, .n = n, .v = m, .t = m + space / 2, .from = keys->p, .kind = kind,
+                      .vals = far ? 0 : p, .size = size, .keys = kind == TN_STR ? keys->p : 0 };
     tn_sort_all(&q);
     tn_pair *v = q.v;
-    char *out = a->p;
-    if (kind == 2) {
-        int64_t *t = q.t; // a place for the values in their old order
-        memcpy(t, out, (size_t)n * 8);
-        for (int64_t i = 0; i < n; i++) v[i].v = t[v[i].v];
-    }
-    for (int64_t i = 0; i < n; i++) memcpy(out + 8 * i, &v[i].v, 8);
-    tn_tmp_free(m, size);
+    if (far) {
+        char *old = q.t; // a place for the items in their old order
+        memcpy(old, p, (size_t)(n * size));
+        for (int64_t i = 0; i < n; i++) tn_move(p + i * size, old + v[i].v * size, size);
+    } else for (int64_t i = 0; i < n; i++) tn_move(p + i * size, &v[i].v, size);
+    tn_tmp_free(m, space);
 }
 
 // sort_by with a pure (a, b) => bool in generated C. LESS(c, x, y) compares the same pairs in the same order as
@@ -1447,32 +1671,33 @@ static void NAME(C *c, tn_arr *a, int par) { \
 
 // sort_by with an inline (a, b) => bool. Generated code asks for the next pair and answers whether x comes
 // before y, so the function needs no closure. It sorts a copy, because the function may change the array.
-typedef struct { int64_t x, y; tn_arr *a; int64_t *v, *t, n, w, l, m, r, e, k; } tn_sorter;
-TN tn_sorter *tn_sorter_new(tn_arr *a) {
+typedef struct { char *x, *y, *v, *t; tn_arr *a; int64_t size, n, w, l, m, r, e, k; } tn_sorter;
+TN tn_sorter *tn_sorter_new(tn_arr *a, int64_t size) {
     tn_sorter *q = tn_alloc(sizeof *q);
     memset(q, 0, sizeof *q);
-    q->a = a; q->n = a->len; q->w = 1;
+    q->a = a; q->n = a->len; q->w = 1; q->size = size;
     if (q->n < 2) return q;
-    q->v = malloc((size_t)q->n * 16);
+    q->v = malloc((size_t)(q->n * size) * 2);
     if (!q->v) tn_panic(10, 0, 0, 0);
-    q->t = q->v + q->n;
-    memcpy(q->v, a->p, (size_t)q->n * 8);
+    q->t = q->v + q->n * size;
+    memcpy(q->v, a->p, (size_t)(q->n * size));
     return q;
 }
-// merges v[l..m] and v[m..e] into t from k on; returns 0 when everything is sorted
+// merges v[l..m] and v[m..e] into t from k on; returns 0 when everything is sorted. x and y point to items.
 TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
+    int64_t z = q->size;
     if (q->n < 2) return 0;
     if (q->l < q->m) { // an answer is due; no branch on it, because it is hard to predict
         yes = yes != 0;
-        q->t[q->k++] = q->v[q->l + (q->r - q->l) * yes];
+        tn_move(q->t + z * q->k++, q->v + z * (q->l + (q->r - q->l) * yes), z);
         q->r += yes; q->l += !yes;
     }
     for (;;) {
-        if (q->l < q->m && q->r < q->e) { q->x = q->v[q->r]; q->y = q->v[q->l]; return 1; }
-        while (q->l < q->m) q->t[q->k++] = q->v[q->l++];
-        while (q->r < q->e) q->t[q->k++] = q->v[q->r++];
+        if (q->l < q->m && q->r < q->e) { q->x = q->v + z * q->r; q->y = q->v + z * q->l; return 1; }
+        while (q->l < q->m) tn_move(q->t + z * q->k++, q->v + z * q->l++, z);
+        while (q->r < q->e) tn_move(q->t + z * q->k++, q->v + z * q->r++, z);
         if (q->e == q->n) {
-            int64_t *x = q->v; q->v = q->t; q->t = x;
+            char *x = q->v; q->v = q->t; q->t = x;
             q->w *= 2; q->e = 0;
             if (q->w >= q->n) break;
         }
@@ -1481,7 +1706,7 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
         q->e = q->m + q->w < q->n ? q->m + q->w : q->n;
     }
     if (q->a->len < q->n) q->n = q->a->len;
-    memcpy(q->a->p, q->v, (size_t)q->n * 8);
+    if (q->n) memcpy(q->a->p, q->v, (size_t)(q->n * z));
     free(q->v < q->t ? q->v : q->t);
     q->n = 0;
     return 0;

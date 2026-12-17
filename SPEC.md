@@ -1,4 +1,4 @@
-# Fledge 0.3 language reference
+# Fledge 0.5 language reference
 
 Fledge is a small, statically typed, compiled language meant to be written by AI agents.
 This file is the whole language: what is not described here does not exist.
@@ -16,7 +16,7 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime erro
 
 ## Program
 
-One file, with `fn`, `struct`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
+One file, with `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
 const TAX = 0.2
@@ -53,18 +53,22 @@ A `const` is a literal or an expression of literals, operators and earlier const
 
 | Type | Meaning |
 |---|---|
-| `int` | 64-bit signed integer; wraps on overflow |
+| `int` | 32-bit signed integer; overflow of `+ - *` stops the program (R017) |
+| `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
+| `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
 | `float` | 64-bit floating point |
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
 | `[T]` | growable array |
-| `{K: V}` | map; `K` is `int` or `str` |
-| `Name` | a struct |
+| `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
+| `Name` | a struct or enum |
 
-- No null and no implicit conversions. Convert with `int(x)`, `float(x)`, `str(x)`.
-- Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
+- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (R017).
+- An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
+- No null and no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
+- Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
-- Arrays, maps and structs are shared: `let b = a` makes a second name for the same data.
+- Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
 ## Statements
@@ -79,7 +83,7 @@ point.x = 1.5              // same for fields
 m["a"] = 1                 // adds the key or replaces its value
 if a < b { ... } else if a == b { ... } else { ... }
 while cond { ... }
-for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only
+for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only, and a long if n is
 for x in items { ... }     // items of an array, also those pushed meanwhile; or bytes of a str
 break
 continue
@@ -91,30 +95,53 @@ assert x == 4              // stops with both values if false
 - `if` is a statement, not a value. A block may be on one line: `if x { return 1 }`.
 - A name may be reused in an inner block, not twice in the same block.
 - Only calls can stand alone as a statement.
-- A struct or map literal in an `if`, `while` or `for` header must be in `( )`.
+- A struct or map literal in an `if`, `while`, `for` or `match` header must be in `( )`.
+
+## Enums and match
+
+```
+enum Expr { Num(int), Add(Expr, Expr), Nil }  // or one per line, without commas
+let e = Add(Num(1), Nil)
+match e {
+    Num(n) => print(n)     // one statement or a block
+    Add(a, _) => { work(a) }
+    Nil => {}
+}
+let kind = match c {       // a value only after `=` or `return`; each arm is an expression
+    '+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
+    0 => return            // or leaves with return, break, continue or exit, also in { }
+    _ => 2                 // everything else
+}
+```
+
+- A match must cover every case. Patterns have no nesting, conditions or ranges.
+- `break` and `continue` in a match act on the loop around it.
+- Write `Expr.Nil` if another enum also has `Nil` and the context gives no type, or if a variable, constant, function or built-in has that name. Patterns never need it.
+- An enum without any values also works with `==`, `contains`, `unique`, as a map key, and with `str` and `print`, which give the variant's name.
 
 ## Operators, loosest first
 
 `||`, `&&`, comparisons `== != < <= > >=`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
 
-- Both sides must have the same type.
-- `+` also joins strings. `==` and `!=` work on int, float, bool and str, not on arrays, maps or structs.
-- `< <= > >=` work on int, float and str (by bytes). `% & | ^ << >> ~` work on int only.
+- Both sides must have the same type, except int with long. A shift takes any int or long on the right.
+- `+` also joins strings. `==` and `!=` work on numbers, bool and str, not on arrays, maps, structs or enums with values.
+- `< <= > >=` work on numbers and str (by bytes). `% & | ^ << >> ~` work on integers only.
 - Integer `/` rounds towards zero; `%` takes the sign of the left side.
 - `&&` and `||` skip the right side when the left side decides. Everything else runs left to right.
-- Shifts use the low 6 bits of the right side.
+- Shifts use the low 5 bits of the right side, 6 for long and u64.
 - Comparisons do not chain.
 
 ## Built-in functions
 
 | Call | Result |
 |---|---|
-| `print(x)` | writes an int, float, bool or str and a line break |
-| `str(x)` | text of an int, float, bool or str |
-| `int(x)` | float (rounds towards zero, limited to the int range) or decimal str to int |
-| `float(x)` | int or decimal str to float |
-| `is_int(s)`, `is_float(s)` | whether `int(s)`, `float(s)` accept it; outer whitespace is fine |
-| `len(x)` | items in an array, keys in a map, or bytes in a str |
+| `print(x)` | writes a number, bool or str and a line break |
+| `str(x)` | text of a number, bool or str |
+| `int(x)` | long or u64 (R017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
+| `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
+| `float(x)` | any number or decimal str to float |
+| `is_int(s)`, `is_long(s)`, `is_float(s)` | whether `int(s)`, `long(s)`, `float(s)` accept it; outer whitespace is fine |
+| `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
 | `array(n, x)` | new array with n copies of x (a struct or array x is shared, not copied) |
@@ -124,17 +151,17 @@ assert x == 4              // stops with both values if false
 | `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
 | `join(parts, sep)` | one str from a [str] |
 | `find(s, sub)` | first position of `sub` in `s`, or -1 |
-| `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of int, float, bool or str |
+| `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of numbers, bool or str |
 | `replace(s, from, to)` | every `from` replaced; `from` must not be empty |
 | `trim(s)`, `upper(s)`, `lower(s)` | without outer whitespace; ASCII letters in that case |
 | `starts_with(s, p)`, `ends_with(s, p)` | bool |
-| `abs(x)`, `min(a, b)`, `max(a, b)` | int or float, same type as the arguments |
-| `min(a)`, `max(a)`, `sum(a)` | of an [int] or [float]; min and max need an item |
+| `abs(x)`, `min(a, b)`, `max(a, b)` | a number of the same type |
+| `min(a)`, `max(a)`, `sum(a)` | of an array of numbers; min and max need an item; the sum of ints is a long |
 | `sqrt(x)`, `floor(x)` | float to float |
 | `range(a, b)` | [int] from a to b-1 |
-| `sort(a)` | sorts [int], [float] (NaN last) or [str] in place, ascending |
+| `sort(a)` | sorts numbers (NaN last) or str in place, ascending |
 | `reverse(a)` | in place |
-| `unique(a)` | new array without repeated items, for [int] and [str] |
+| `unique(a)` | new array without repeated items, for integers and str |
 | `copy(x)` | new array or map with the same items (not copies of them) |
 | `args()` | program arguments as `[str]`, without the program name |
 | `read_input()` | all of standard input as str |
@@ -160,8 +187,8 @@ These take a function `f`, written inline as `x => value` or `(x, y) => value`, 
 | `map(a, f)` | new array of `f(x)` for each item x |
 | `filter(a, f)` | new array of the items for which `f` gives true |
 | `any(a, f)`, `all(a, f)` | bool; stops at the first item that decides |
-| `count(a, f)`, `sum(a, f)` | how many items give true; sum of the int or float values |
-| `sort_by(a, f)` | stable sort in place, not of [bool]; `f` gives an int, float or str key per item, or takes two items and is true when the first comes first |
+| `count(a, f)`, `sum(a, f)` | how many items give true; sum of the values, a long for ints |
+| `sort_by(a, f)` | stable sort in place; `f` gives a number or str key per item, or takes two items and is true when the first comes first |
 
 `sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
 
@@ -184,16 +211,16 @@ There are no methods, closures, generics, modules, exceptions or macros.
 | E005 | unknown name, type, field or function |
 | E006 | wrong type or number of arguments |
 | E007 | assignment to something read-only |
-| E008 | missing `return`, unused value, misplaced `break` |
+| E008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 
 Runtime errors stop the program, or fail the current test:
 R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,
 R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stack overflow,
 R010 out of memory, R011 missing map key, R012 empty `sep` in `split` or `from` in `replace`, R013 `min` or `max` of an empty array, R014 file or input error,
-R015 text is not a number or out of range, R016 `exit` in a test.
+R015 text is not a number or out of range, R016 `exit` in a test, R017 int overflow or number too large for its type.
 
-## Limits of version 0.3
+## Limits of version 0.5
 
-Memory is never freed before the program ends. There is no network access,
+Memory is never freed before the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access,
 and a program is a single file. Only Linux has been tested.
 Endless recursion is R009, except in release builds, where it may become an endless loop.

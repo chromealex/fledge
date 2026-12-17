@@ -13,10 +13,10 @@ fn word(k: int) -> str {
 
 fn main() {
     var words: [str] = []
-    var x = 42
+    var x: long = 42
     for i in 0..3000000 {
         x = (x * 1103515245 + 12345) % 2147483648
-        push(words, word((x / 64 % 300) * (x / 65536 % 300)))
+        push(words, word(int((x / 64 % 300) * (x / 65536 % 300))))
     }
     let text = join(words, " ")
 

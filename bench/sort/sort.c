@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { int64_t id, score; char name[16]; } Person;
+typedef struct { int32_t id, score; char name[16]; } Person;
 
 // qsort is not stable, so ties are decided by the earlier order
 static int by_score(const void *x, const void *y) {
@@ -28,8 +28,8 @@ int main(void) {
     int64_t x = 42;
     for (size_t i = 0; i < n; i++) {
         x = (x * 1103515245 + 12345) % 2147483648;
-        people[i].id = (int64_t)i;
-        people[i].score = x / 1024 % 100000;
+        people[i].id = (int32_t)i;
+        people[i].score = (int32_t)(x / 1024 % 100000);
         snprintf(people[i].name, sizeof people[i].name, "user%lld", (long long)(x % 900000));
     }
     qsort(people, n, sizeof *people, by_score);

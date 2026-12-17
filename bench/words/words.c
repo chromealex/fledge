@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { const char *s; size_t len; int64_t n; } Entry;
+typedef struct { const char *s; size_t len; int32_t n; } Entry;
 typedef struct { Entry *slots; size_t cap, len; } Map;
 
 static uint64_t hash(const char *s, size_t n) {
@@ -42,7 +42,7 @@ int main(void) {
     int64_t x = 42;
     for (int i = 0; i < 3000000; i++) {
         x = (x * 1103515245 + 12345) % 2147483648;
-        int64_t n = (x / 64 % 300) * (x / 65536 % 300);
+        int32_t n = (int32_t)((x / 64 % 300) * (x / 65536 % 300));
         if (cap - len < 16) text = realloc(text, cap *= 2);
         if (i) text[len++] = ' ';
         do { text[len++] = (char)('a' + n % 26); n /= 26; } while (n);
@@ -60,5 +60,5 @@ int main(void) {
         if (counts.slots[i].s) counts.slots[k++] = counts.slots[i];
     qsort(counts.slots, k, sizeof(Entry), by_count);
     printf("%zu\n", k);
-    for (int i = 0; i < 10; i++) printf("%.*s %lld\n", (int)counts.slots[i].len, counts.slots[i].s, (long long)counts.slots[i].n);
+    for (int i = 0; i < 10; i++) printf("%.*s %d\n", (int)counts.slots[i].len, counts.slots[i].s, counts.slots[i].n);
 }

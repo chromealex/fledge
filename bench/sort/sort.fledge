@@ -5,8 +5,8 @@ struct Person {
     name: str
 }
 
-fn check(people: [Person]) -> int {
-    var h = 0
+fn check(people: [Person]) -> long {
+    var h: long = 0
     for p in people {
         h = (h * 31 + p.id) % 1000000007
     }
@@ -15,10 +15,10 @@ fn check(people: [Person]) -> int {
 
 fn main() {
     let people: [Person] = []
-    var x = 42
+    var x: long = 42
     for i in 0..1000000 {
         x = (x * 1103515245 + 12345) % 2147483648
-        push(people, Person { id: i, score: x / 1024 % 100000, name: "user" + str(x % 900000) })
+        push(people, Person { id: i, score: int(x / 1024 % 100000), name: "user" + str(x % 900000) })
     }
     sort_by(people, p => -p.score)
     print(check(people))

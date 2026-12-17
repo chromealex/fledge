@@ -5,7 +5,7 @@ fn main() {
     for i in 2..n + 1 {
         if !composite[i] {
             count += 1
-            var j = i * i
+            var j: long = i * i
             while j <= n {
                 composite[j] = true
                 j += i

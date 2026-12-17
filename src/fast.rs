@@ -2,7 +2,7 @@
 //! which may run on several threads; texts grow in place; small recursive functions are unrolled.
 //! None of it may change what a program does, so most of this file finds out what code cannot do.
 use crate::ast::*;
-use crate::cgen::{size, sort_kind, C};
+use crate::cgen::C;
 use std::collections::HashSet;
 
 /// What is known about a function or an expression.
@@ -38,25 +38,70 @@ impl Info {
 /// Calls `f` for every direct part of an expression.
 pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     match &e.k {
-        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known => {}
-        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) | EK::Fun(_, x) => f(x),
+        EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known => {}
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Fun(_, x) => f(x),
         EK::Bin(_, l, r) | EK::Index(l, r) => {
             f(l);
             f(r)
         }
-        EK::Call(_, _, a, _) | EK::Array(a) => a.iter().for_each(f),
+        EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) => a.iter().for_each(f),
         EK::Struct(_, v) => v.iter().for_each(|i| f(&i.val)),
         EK::Map(v) => v.iter().for_each(|(k, x)| {
             f(k);
             f(x)
         }),
+        EK::Match(m) => {
+            f(&m.on);
+            m.arms.iter().filter_map(|a| a.value.as_ref()).for_each(f);
+        }
     }
+}
+/// The match in a statement; as an expression it is always the whole value.
+fn match_of(s: &Stmt) -> Option<&Match> {
+    match &s.k {
+        SK::Match(m) => Some(m),
+        SK::Let(.., e, _) | SK::Return(Some(e)) | SK::Assign(_, _, e) => if let EK::Match(m) = &e.k { Some(m) } else { None },
+        _ => None,
+    }
+}
+/// The blocks directly inside a statement
+fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
+    match &s.k {
+        SK::If(_, x, y) => vec![x, y],
+        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => vec![x],
+        _ => match_of(s).map_or(vec![], |m| m.arms.iter().map(|a| &a.body[..]).collect()),
+    }
+}
+/// The variables that a statement declares, not those in its blocks
+fn declares(s: &Stmt) -> Vec<usize> {
+    let mut v: Vec<usize> = match_of(s).map_or(vec![], |m| m.arms.iter().flat_map(|a| a.binds.iter().map(|b| b.1)).collect());
+    if let SK::Let(.., id) | SK::For(.., id) | SK::Each(.., id) = &s.k {
+        v.push(*id);
+    }
+    v
+}
+/// The expressions of a statement, not those in its blocks, and whether they are always computed
+fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
+    let mut v = match &s.k {
+        SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, _) | SK::Each(_, _, e, ..) => vec![e],
+        SK::Assign(l, _, r) => vec![l, r],
+        SK::For(_, _, a, b, ..) => vec![a, b],
+        SK::Return(None) | SK::Break | SK::Continue => vec![],
+        SK::Match(m) => vec![&m.on],
+    };
+    if let (Some(m), false) = (match_of(s), matches!(s.k, SK::Match(_))) {
+        v.pop();
+        v.push(&m.on);
+    }
+    let values = match_of(s).into_iter().flat_map(|m| m.arms.iter().filter_map(|a| a.value.as_ref()));
+    v.into_iter().map(|e| (e, true)).chain(values.map(|e| (e, false))).collect()
 }
 
 /// An array, map or struct that was just made, so that nothing else knows it.
 fn fresh(e: &Expr) -> bool {
     match &e.k {
         EK::Array(_) | EK::Map(_) | EK::Struct(..) => true,
+        EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_none_or(fresh)),
         EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Array | B::Split | B::Range | B::Keys | B::Unique | B::Copy | B::Map | B::Filter),
         _ => false,
     }
@@ -68,21 +113,20 @@ fn var(e: &Expr) -> Option<usize> {
 /// Variables whose every value was made by this run of the function.
 fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
     for s in b {
+        bad.extend(declares(s));
         match &s.k {
-            SK::Let(.., e, id) => drop(if fresh(e) { good.insert(*id) } else { bad.insert(*id) }),
-            SK::Assign(l, None, r) if !fresh(r) => bad.extend(var(l)),
-            SK::If(_, x, y) => {
-                own_data(x, good, bad);
-                own_data(y, good, bad);
+            SK::Let(.., e, id) if fresh(e) => {
+                good.insert(*id);
+                bad.remove(id); // declared only once
             }
-            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => own_data(x, good, bad),
+            SK::Assign(l, None, r) if !fresh(r) => bad.extend(var(l)),
             _ => {}
         }
+        blocks(s).into_iter().for_each(|b| own_data(b, good, bad));
     }
 }
-
 pub fn scalar(t: &Ty) -> bool {
-    matches!(t, Ty::Int | Ty::Float | Ty::Bool | Ty::Void)
+    t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Void)
 }
 
 pub struct Facts {
@@ -107,7 +151,10 @@ impl Look<'_> {
             SK::Let(.., e, _) | SK::Expr(e) => self.expr(e),
             SK::Assign(l, op, r) => {
                 let i = self.expr(l).and(self.expr(r));
-                let i = if op.is_some() { i.and(divides(op.unwrap(), r)) } else { i };
+                // the checks of `l op= r`, and those for storing in less than an int
+                let risky = !matches!(l.k, EK::Var(..)) || op.is_some_and(|op| overflows(op, &r.ty, l.ty.rg(), r.rg));
+                let i = if let Some(op) = op { i.and(divides(*op, r)) } else { i };
+                let i = Info { fails: i.fails || risky, ..i };
                 let mine = match &l.k {
                     EK::Var(..) => true,
                     EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)),
@@ -124,21 +171,35 @@ impl Look<'_> {
             SK::Return(Some(e)) => self.expr(e),
             SK::Return(None) | SK::Break | SK::Continue => NOTHING,
             SK::Assert(e) => Info { fails: true, ..self.expr(e) },
+            SK::Match(m) => self.matching(m),
         }
     }
+    fn matching(&mut self, m: &Match) -> Info {
+        let i = self.expr(&m.on).and(cost(2));
+        m.arms.iter().fold(i, |i, a| {
+            let i = i.and(self.block(&a.body));
+            a.value.as_ref().map_or(i, |e| i.and(self.expr(e)))
+        })
+    }
     fn expr(&mut self, e: &Expr) -> Info {
+        if let EK::Match(m) = &e.k {
+            return self.matching(m);
+        }
         let mut i = NOTHING;
         parts(e, &mut |x| i = i.and(self.expr(x)));
         i.and(match &e.k {
             EK::Bin(Op::Add, ..) if e.ty == Ty::Str => made(80),
             EK::Bin(op, l, r) => {
-                let i = cost(if op.is_cmp() && l.ty == Ty::Str { 20 } else { 1 });
-                if e.ty == Ty::Int { i.and(divides(*op, r)) } else { i }
+                let i = cost(if op.is_cmp() && l.ty == Ty::Str { 20 } else if l.ty.is_128() { 8 } else { 1 });
+                Info { fails: overflows(*op, &e.ty, l.rg, r.rg), ..i }.and(divides(*op, r))
             }
+            EK::Neg(x) => Info { fails: overflows(Op::Sub, &e.ty, (0, 0), x.rg), ..cost(1) },
             EK::Index(a, _) => Info { fails: true, ..cost(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }) },
             EK::Field(..) => cost(2),
-            EK::Array(_) | EK::Struct(..) => made(20),
-            EK::Map(_) => made(400),
+            EK::Variant(_, _, a) if a.is_empty() => NOTHING,
+            // storing in less than an int may fail
+            EK::Array(_) | EK::Struct(..) | EK::Variant(..) => Info { fails: true, ..made(20) },
+            EK::Map(_) => Info { fails: true, ..made(400) },
             EK::Call(_, _, _, Callee::User(f)) => {
                 self.calls.push(*f);
                 (self.known)(*f).and(cost(8))
@@ -147,7 +208,10 @@ impl Look<'_> {
                 self.calls.push(*f);
                 (self.known)(*f)
             }
-            EK::Call(_, _, a, Callee::Builtin(b)) => self.builtin(*b, a),
+            EK::Call(_, _, a, Callee::Builtin(b)) => {
+                let i = self.builtin(*b, a);
+                Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
+            }
             EK::Call(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
             _ => NOTHING,
         })
@@ -156,14 +220,23 @@ impl Look<'_> {
         let mine = a.first().and_then(var).is_some_and(|v| self.own.contains(&v));
         let full = |x: &Expr| matches!(&x.k, EK::Str(s) if !s.is_empty());
         let (pure, fails, cost) = match b {
-            B::Len | B::Abs => (true, false, Some(1)),
+            B::Len => (true, false, Some(1)),
+            B::Abs => (true, overflows(Op::Sub, &a[0].ty, (0, 0), a[0].rg), Some(1)),
             B::Min | B::Max if a.len() == 2 => (true, false, Some(1)),
             B::Sqrt => (true, false, Some(16)),
             B::Floor => (true, false, Some(4)),
-            B::Int | B::Float => (true, a[0].ty == Ty::Str, Some(if a[0].ty == Ty::Str { 60 } else { 2 })),
+            B::Int | B::Long | B::Float | B::U64 | B::I128 | B::U128 => {
+                let x = &a[0];
+                let large = match b {
+                    B::Int => x.ty == Ty::U64 || x.ty.is_128() || x.ty == Ty::Long && !within(x.rg, Ty::Int.rg()),
+                    B::Long => x.ty.is_128(),
+                    _ => false,
+                };
+                (true, large || x.ty == Ty::Str, Some(if x.ty == Ty::Str { 60 } else { 2 }))
+            }
             B::Str => (true, false, Some(80)),
             B::Slice | B::Chr => (true, true, Some(40)),
-            B::IsInt | B::IsFloat | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => (true, false, Some(40)),
+            B::IsInt | B::IsLong | B::IsFloat | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => (true, false, Some(40)),
             B::Find => (true, false, Some(60)),
             B::Contains => (true, false, if a[0].ty == Ty::Str { Some(60) } else { None }),
             B::Has | B::Get => (true, false, Some(60)),
@@ -173,13 +246,13 @@ impl Look<'_> {
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Keys | B::Unique | B::Copy => (true, false, None),
             B::Sum => (true, false, None),
             B::Min | B::Max | B::Array | B::Range => (true, true, None),
-            B::Push => (mine, false, Some(10)),
+            B::Push => (mine, matches!(&a[0].ty, Ty::Arr(t) if t.small()), Some(10)),
             B::Pop => (mine, true, Some(4)),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit => (false, true, None),
         };
-        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Float | B::Chr | B::Print | B::Exit | B::WriteFile | B::FileExists)
-            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
+        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::WriteFile | B::FileExists)
+            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         Info { pure, fails, cost, makes, keeps: b == B::Push && !mine, resizes: matches!(b, B::Push | B::Pop) && !mine }
     }
@@ -190,13 +263,13 @@ fn made(n: i64) -> Info {
 fn cost(n: i64) -> Info {
     Info { cost: Some(n), ..NOTHING }
 }
-/// The risk of dividing by `r`
+/// The risk and time of an `op r` that is a division
 fn divides(op: Op, r: &Expr) -> Info {
-    if r.ty != Ty::Int || !matches!(op, Op::Div | Op::Rem) {
+    if !r.ty.is_integer() || !matches!(op, Op::Div | Op::Rem) {
         return NOTHING;
     }
-    let sure = matches!(r.k, EK::Int(v) if v != 0 && v != -1);
-    Info { fails: !sure, ..cost(if sure { 3 } else { 12 }) }
+    let fails = within((0, 0), r.rg) || within((-1, -1), r.rg) && !r.ty.unsigned();
+    Info { fails, ..cost(if r.rg.0 == r.rg.1 { 3 } else { 12 }) }
 }
 
 impl Facts {
@@ -326,33 +399,13 @@ fn count_calls(b: &[Stmt], i: usize, calls: &mut usize, size: &mut usize) {
     fn expr(e: &Expr, i: usize, calls: &mut usize, size: &mut usize) {
         *size += 1;
         *calls += matches!(e.k, EK::Call(_, _, _, Callee::User(f)) if f == i) as usize;
+        *size += matches!(e.k, EK::Fun(..)) as usize * 1000; // has a loop, so calls cost little in comparison
         parts(e, &mut |x| expr(x, i, calls, size));
     }
     for s in b {
         *size += 1;
-        let mut ex = |e: &Expr| expr(e, i, calls, size);
-        match &s.k {
-            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => ex(e),
-            SK::Assign(l, _, r) => {
-                ex(l);
-                ex(r);
-            }
-            SK::If(c, x, y) => {
-                ex(c);
-                count_calls(x, i, calls, size);
-                count_calls(y, i, calls, size);
-            }
-            SK::While(c, x) | SK::Each(_, _, c, x, _) => {
-                ex(c);
-                count_calls(x, i, calls, size);
-            }
-            SK::For(_, _, a, b, x, _) => {
-                ex(a);
-                ex(b);
-                count_calls(x, i, calls, size);
-            }
-            SK::Return(None) | SK::Break | SK::Continue => {}
-        }
+        exprs(s).into_iter().for_each(|e| expr(e.0, i, calls, size));
+        blocks(s).into_iter().for_each(|b| count_calls(b, i, calls, size));
     }
 }
 
@@ -369,37 +422,17 @@ pub struct Steady {
 impl Steady {
     fn block(&mut self, b: &[Stmt]) {
         for s in b {
-            match &s.k {
-                SK::Let(.., e, id) => {
-                    self.changed.insert(*id);
-                    self.expr(e);
+            self.changed.extend(declares(s));
+            if let SK::Assign(l, ..) = &s.k {
+                if let EK::Var(_, id) = l.k {
+                    self.changed.insert(id);
+                } else if matches!(l.ty, Ty::Arr(_)) {
+                    self.rows = false;
                 }
-                SK::Assign(l, _, r) => {
-                    if let EK::Var(_, id) = l.k {
-                        self.changed.insert(id);
-                    } else if matches!(l.ty, Ty::Arr(_)) {
-                        self.rows = false;
-                    }
-                    self.expr(l);
-                    self.expr(r);
-                }
-                SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => self.expr(e),
-                SK::If(c, x, y) => {
-                    self.expr(c);
-                    self.block(x);
-                    self.block(y);
-                }
-                SK::While(_, x) => {
-                    self.inner = false;
-                    self.block(x);
-                }
-                SK::For(.., x, id) | SK::Each(.., x, id) => {
-                    self.inner = false;
-                    self.changed.insert(*id);
-                    self.block(x);
-                }
-                SK::Return(None) | SK::Break | SK::Continue => {}
             }
+            self.inner &= !matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..));
+            exprs(s).into_iter().for_each(|e| self.expr(e.0));
+            blocks(s).into_iter().for_each(|b| self.block(b));
         }
     }
     fn expr(&mut self, e: &Expr) {
@@ -425,41 +458,26 @@ fn items<'e>(b: &'e [Stmt], always: bool, f: &mut dyn FnMut(&'e Expr, bool)) {
         }
     }
     for s in b {
-        match &s.k {
-            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => expr(e, always, f),
-            SK::Assign(l, _, r) => {
-                expr(l, always, f);
-                expr(r, always, f);
-            }
-            SK::If(c, x, y) => {
-                expr(c, always, f);
-                items(x, false, f);
-                items(y, false, f);
-            }
-            SK::While(c, x) => {
-                expr(c, always, f);
-                items(x, false, f);
-            }
-            SK::For(_, _, a, b, x, _) => {
-                expr(a, always, f);
-                expr(b, always, f);
-                items(x, false, f);
-            }
-            SK::Each(_, _, a, x, _) => {
-                expr(a, always, f);
-                items(x, false, f);
-            }
-            SK::Return(None) | SK::Break | SK::Continue => {}
-        }
+        exprs(s).into_iter().for_each(|(e, sure)| expr(e, always && sure, f));
+        blocks(s).into_iter().for_each(|b| items(b, false, f));
     }
 }
-/// An int that is the same in every round and cannot fail
+/// An int or long that is the same in every round, made of variables, literals, + - and *
 fn constant(e: &Expr, changed: &HashSet<usize>) -> bool {
+    matches!(e.ty, Ty::Int | Ty::Long)
+        && match &e.k {
+            EK::Int(_) => true,
+            EK::Var(_, v) => !changed.contains(v),
+            EK::Neg(x) | EK::Widen(x) => constant(x, changed),
+            EK::Bin(Op::Add | Op::Sub | Op::Mul, l, r) => constant(l, changed) && constant(r, changed),
+            _ => false,
+        }
+}
+fn has_literal(e: &Expr) -> bool {
     match &e.k {
         EK::Int(_) => true,
-        EK::Var(_, v) => !changed.contains(v),
-        EK::Neg(x) => constant(x, changed),
-        EK::Bin(Op::Add | Op::Sub | Op::Mul, l, r) => constant(l, changed) && constant(r, changed),
+        EK::Widen(x) => has_literal(x),
+        EK::Bin(Op::Add | Op::Sub, l, r) => has_literal(l) || has_literal(r),
         _ => false,
     }
 }
@@ -502,31 +520,12 @@ impl C<'_> {
         let mut tests: Vec<String> = vec![];
         for (e, always) in found {
             let EK::Index(x, i) = &e.k else { unreachable!() };
-            // the index is v + plus - minus
-            let (mut plus, mut minus, mut at) = (vec![], vec![], &**i);
-            let is_v = loop {
-                match &at.k {
-                    EK::Var(_, id) if *id == v => break true,
-                    EK::Bin(Op::Add, l, r) if constant(r, &changed) => {
-                        plus.push(&**r);
-                        at = l;
-                    }
-                    EK::Bin(Op::Add, l, r) if constant(l, &changed) => {
-                        plus.push(&**l);
-                        at = r;
-                    }
-                    EK::Bin(Op::Sub, l, r) if constant(r, &changed) => {
-                        minus.push(&**r);
-                        at = l;
-                    }
-                    _ => break false,
-                }
-            };
             // `if i > 0 { x[i - 1] }` would only spoil the case for the others
-            let near = plus.iter().chain(&minus).any(|e| matches!(e.k, EK::Int(_)));
-            if !is_v || !always && near {
+            if !always && has_literal(i) {
                 continue;
             }
+            let mut need = vec![];
+            let Some(c) = self.offset(i, v, (a, b), &changed, &mut need) else { continue };
             let (len, data) = match &x.k {
                 EK::Var(_, a) if !changed.contains(a) => match self.head(&format!("v{a}")) {
                     Some(h) => (format!("l{h}"), format!("d{h}")),
@@ -535,24 +534,88 @@ impl C<'_> {
                 EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => self.row(format!("v{}->f{k}", var(p).unwrap())),
                 EK::Index(g, r) if s.rows && constant(r, &changed) && var(g).is_some_and(|g| self.head(&format!("v{g}")).is_some()) => {
                     let h = self.head(&format!("v{}", var(g).unwrap())).unwrap();
-                    let r = self.expr(r);
+                    let r = self.fixed(r, &mut need);
                     self.row(format!("(uint64_t){r} < (uint64_t)l{h} ? ((tn_arr **)d{h})[{r}] : 0"))
                 }
                 _ => continue,
             };
-            let mut c = "0L".to_string();
-            for (xs, o) in [(plus, "+"), (minus, "-")] {
-                for x in xs {
-                    c = format!("{c} {o} {}", self.expr(x));
+            need.push(format!("tn_fits({c}, {a}, {b}, {len})"));
+            for t in need {
+                if !tests.contains(&t) {
+                    tests.push(t);
                 }
-            }
-            let t = format!("tn_fits({c}, {a}, {b}, {len})");
-            if !tests.contains(&t) {
-                tests.push(t);
             }
             sure.insert(e, data);
         }
         (!sure.is_empty()).then(|| (tests.join(" && "), sure))
+    }
+    /// The c in `v + c`, as 64 bits. `need` gets the conditions for no overflow in between for v from a to b-1.
+    fn offset(&mut self, e: &Expr, v: usize, (a, b): (&str, &str), changed: &HashSet<usize>, need: &mut Vec<String>) -> Option<String> {
+        if !matches!(e.ty, Ty::Int | Ty::Long) {
+            return None;
+        }
+        let (op, x, c, l, r) = match &e.k {
+            EK::Var(_, id) if *id == v => return Some("INT64_C(0)".into()),
+            EK::Widen(x) => return self.offset(x, v, (a, b), changed, need),
+            EK::Bin(op @ (Op::Add | Op::Sub), l, r) if constant(r, changed) => (*op, l, r, l, r),
+            EK::Bin(Op::Add, l, r) if constant(l, changed) => (Op::Add, r, l, l, r),
+            _ => return None,
+        };
+        let x = self.offset(x, v, (a, b), changed, need)?;
+        let c = self.fixed(c, need);
+        let t = self.tmp(&Ty::Long, format!("{x} {} {c}", if op == Op::Add { "+" } else { "-" }));
+        if overflows(op, &e.ty, l.rg, r.rg) {
+            need.push(format!("tn_fits_int({t}, {a}, {b})"));
+        }
+        Some(t)
+    }
+    /// The value of a `constant`, as 64 bits. `need` gets the conditions for no overflow.
+    fn fixed(&mut self, e: &Expr, need: &mut Vec<String>) -> String {
+        let (op, l, r) = match &e.k {
+            EK::Widen(x) => return self.fixed(x, need),
+            EK::Neg(x) => {
+                let v = self.fixed(x, need);
+                let t = self.tmp(&Ty::Long, format!("-{v}"));
+                if overflows(Op::Sub, &e.ty, (0, 0), x.rg) {
+                    need.push(format!("{t} == (int32_t){t}"));
+                }
+                return t;
+            }
+            EK::Bin(op, l, r) => (op, l, r),
+            _ => {
+                let v = self.expr(e);
+                return self.tmp(&Ty::Long, v);
+            }
+        };
+        let (a, b) = (self.fixed(l, need), self.fixed(r, need));
+        let o = match op {
+            Op::Add => "+",
+            Op::Sub => "-",
+            _ => "*",
+        };
+        let t = self.tmp(&Ty::Long, format!("{a} {o} {b}"));
+        if overflows(*op, &e.ty, l.rg, r.rg) {
+            need.push(format!("{t} == (int32_t){t}"));
+        }
+        t
+    }
+    /// An index for which `in_range` has shown that nothing overflows
+    pub fn plain(&mut self, e: &Expr) -> String {
+        match &e.k {
+            EK::Widen(x) => self.plain(x),
+            EK::Neg(x) => {
+                let v = self.plain(x);
+                format!("(- {v})")
+            }
+            EK::Bin(op, l, r) => {
+                let (a, b) = (self.plain(l), self.plain(r));
+                format!("({a} {} {b})", if *op == Op::Add { "+" } else if *op == Op::Sub { "-" } else { "*" })
+            }
+            _ => {
+                let v = self.expr(e);
+                format!("(int64_t){v}")
+            }
+        }
     }
     fn row(&mut self, a: String) -> (String, String) {
         self.n += 1;
@@ -567,45 +630,28 @@ pub type Sure = std::collections::HashMap<*const Expr, String>;
 /// True when `b` gives a text, array, map or struct to a variable from outside. `inside`: the other variables,
 /// as far as they are already known.
 fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>) -> bool {
-    b.iter().any(|s| match &s.k {
-        SK::Let(.., id) => {
-            inside.insert(*id);
-            false
-        }
-        SK::Assign(l, ..) => !scalar(&l.ty) && var(l).is_some_and(|v| !inside.contains(&v)),
-        SK::If(_, x, y) => sets_outer(x, inside) || sets_outer(y, inside),
-        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => sets_outer(x, inside),
-        _ => false,
+    b.iter().any(|s| {
+        inside.extend(declares(s));
+        matches!(&s.k, SK::Assign(l, ..) if !scalar(&l.ty) && var(l).is_some_and(|v| !inside.contains(&v)))
+            || blocks(s).into_iter().any(|b| sets_outer(b, inside))
     })
 }
 /// A `return f(x)` is a jump in release builds, if nothing is left to do after the call.
 fn ends_in_call(b: &[Stmt]) -> bool {
-    b.iter().any(|s| match &s.k {
-        SK::Return(Some(e)) => matches!(e.k, EK::Call(_, _, _, Callee::User(_))),
-        SK::If(_, x, y) => ends_in_call(x) || ends_in_call(y),
-        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => ends_in_call(x),
-        _ => false,
-    })
+    let call = |e: &Expr| matches!(e.k, EK::Call(_, _, _, Callee::User(_)));
+    b.iter().any(|s| matches!(s.k, SK::Return(_)) && exprs(s).iter().any(|e| call(e.0)) || blocks(s).into_iter().any(ends_in_call))
 }
 
 /// Text variables that get longer in a loop. They keep free space behind the text, see `tn_append`.
 pub fn growing(b: &[Stmt], in_loop: bool, out: &mut HashSet<usize>) {
     for s in b {
-        match &s.k {
-            SK::Assign(l, op, r) if in_loop && l.ty == Ty::Str => {
-                if let Some(v) = var(l) {
-                    if op.is_some() || starts_with_var(r, v) {
-                        out.insert(v);
-                    }
-                }
+        if let SK::Assign(l, op, r) = &s.k {
+            if let Some(v) = var(l).filter(|v| in_loop && l.ty == Ty::Str && (op.is_some() || starts_with_var(r, *v))) {
+                out.insert(v);
             }
-            SK::If(_, x, y) => {
-                growing(x, in_loop, out);
-                growing(y, in_loop, out);
-            }
-            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => growing(x, true, out),
-            _ => {}
         }
+        let in_loop = in_loop || matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..));
+        blocks(s).into_iter().for_each(|b| growing(b, in_loop, out));
     }
 }
 /// `v + ...`
@@ -638,7 +684,7 @@ pub fn appended<'a>(v: usize, op: Option<Op>, r: &'a Expr) -> Option<Vec<&'a Exp
 /// Arguments of which nothing is kept, so a growing text may go there as it is
 pub fn only_reads(b: B, i: usize, args: &[Expr]) -> bool {
     match b {
-        B::Print | B::Len | B::Slice | B::IsInt | B::IsFloat | B::Int | B::Float | B::Split | B::Find | B::Contains | B::Upper | B::Lower => true,
+        B::Print | B::Len | B::Slice | B::IsInt | B::IsLong | B::IsFloat | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Split | B::Find | B::Contains | B::Upper | B::Lower => true,
         B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Join => true,
         B::Has | B::Remove | B::Replace => i > 0,
         B::Get => i == 1,
@@ -658,6 +704,15 @@ struct Step<'a> {
     filter: bool,
     var: usize,
     body: &'a Expr,
+    /// for `map`: how the items of its result are stored
+    to: Option<&'a Ty>,
+}
+/// Can a value of `e` be stored as a `t` without a check?
+fn fits(e: &Expr, t: &Ty) -> bool {
+    !t.small() || *t == Ty::F32 || within(e.rg, t.rg())
+}
+fn items_of(t: &Ty) -> Option<&Ty> {
+    if let Ty::Arr(t) = t { Some(t) } else { None }
 }
 /// what the loop makes of the items
 #[derive(Clone, Copy, PartialEq)]
@@ -674,9 +729,9 @@ impl C<'_> {
         if let EK::Call(_, _, a, Callee::Builtin(b)) = &e.k {
             match (b, a.get(1).map(|f| &f.k)) {
                 // The steps now alternate, so an earlier one must not fail: its error would come too late.
-                (B::Map | B::Filter, Some(EK::Fun(ps, body))) if { let i = self.facts.expr(body); i.pure && !i.fails } => {
+                (B::Map | B::Filter, Some(EK::Fun(ps, body))) if { let i = self.facts.expr(body); i.pure && !i.fails && (*b == B::Filter || items_of(&e.ty).is_some_and(|t| fits(body, t))) } => {
                     let mut p = self.pipe(&a[0]);
-                    p.steps.push(Step { filter: *b == B::Filter, var: ps[0].2, body });
+                    p.steps.push(Step { filter: *b == B::Filter, var: ps[0].2, body, to: items_of(&e.ty).filter(|_| *b == B::Map) });
                     return p;
                 }
                 (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], e.sp.line)), steps: vec![] },
@@ -707,7 +762,7 @@ impl C<'_> {
             return None;
         }
         if let Some((var, body)) = last {
-            p.steps.push(Step { filter: matches!(b, B::Filter | B::Count), var, body });
+            p.steps.push(Step { filter: matches!(b, B::Filter | B::Count), var, body, to: items_of(ty).filter(|_| b == B::Map) });
         }
         let sink = match b {
             B::Map | B::Filter | B::SortBy => Sink::Items,
@@ -715,15 +770,11 @@ impl C<'_> {
             B::All => Sink::All,
             _ => Sink::Sum,
         };
-        // the type of an item after the last step; `count` adds ones
-        let item = |g: &Self, p: &Pipe| match p.steps.iter().rev().find(|s| !s.filter) {
-            Some(s) => s.body.ty.clone(),
-            None => match &p.from.ty {
-                Ty::Arr(t) => (**t).clone(),
-                _ => unreachable!("{}", g.n),
-            },
+        // how an item is stored after the last step
+        let out = match p.steps.iter().rev().find(|s| !s.filter) {
+            Some(s) => s.to.unwrap_or(&s.body.ty).clone(),
+            None => items_of(&p.from.ty).unwrap().clone(),
         };
-        let out = item(self, &p);
 
         self.n += 1;
         let n = self.n;
@@ -737,12 +788,12 @@ impl C<'_> {
             None => {
                 let x = self.expr(p.from);
                 let Ty::Arr(t) = &p.from.ty else { unreachable!() };
-                let t = self.ty(t);
+                let t = self.item_ty(t);
                 self.line(format!("tn_arr *x{n} = {x};\nint64_t n{n} = x{n}->len;\n{t} *p{n} = x{n}->p;"));
                 format!("p{n}[i{n}]")
             }
         };
-        let (oct, os) = (self.ty(&out), size(&out));
+        let (oct, os) = (self.item_ty(&out), out.size());
         let packed = p.steps.iter().any(|s| s.filter) && b != B::Count;
         let rt = self.ty(ty);
         if sink == Sink::Items {
@@ -760,7 +811,7 @@ impl C<'_> {
         // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
         let floats = sink == Sink::Sum && *ty == Ty::Float;
         let short = matches!(sink, Sink::Any | Sink::All);
-        let par = !self.part && (!short || info.cost.is_some()) && (!floats || info.cost.is_none());
+        let par = !self.part && !ty.is_128() && (!short || info.cost.is_some()) && (!floats || info.cost.is_none());
         if par {
             let mut used = vec![];
             for s in &p.steps {
@@ -831,7 +882,7 @@ impl C<'_> {
                 Sink::Items if packed => self.line(format!("t{n}->len = tn_par_pack(o{n}, {os});")),
                 Sink::Items => {}
                 Sink::Sum if floats => {
-                    let k = if packed { format!("tn_par_pack(f{n}, 8)") } else { format!("n{n}") };
+                    let k = if packed { format!("tn_par_pack(f{n}, {os})") } else { format!("n{n}") };
                     self.line(format!("int64_t k{n} = {k};\nfor (int64_t i = 0; i < k{n}; i++) t{n} += f{n}[i];"));
                 }
                 Sink::Sum => self.line(format!("t{n} = tn_par_sum();")),
@@ -865,7 +916,7 @@ impl C<'_> {
             }
         }
         if b == B::SortBy {
-            self.line(format!("tn_sort_keys(x{n}, t{n}, {});", sort_kind(&out)));
+            self.line(format!("tn_sort_keys(x{n}, {}, t{n}, {});", items_of(&a.ty).unwrap().size(), out.kind()));
             return Some(String::new());
         }
         Some(format!("t{n}"))
@@ -885,7 +936,13 @@ impl C<'_> {
                 self.line(format!("if ({c}) {{"));
                 open += 1;
             } else {
-                x = self.expr(s.body);
+                x = match s.to {
+                    Some(t) => self.stored(s.body, t),
+                    None => self.expr(s.body),
+                };
+                if let Some(t) = s.to.filter(|t| t.small()) {
+                    x = format!("(({}){x})", self.ty(t)); // an f32 has fewer digits
+                }
             }
         }
         let tail = p.steps.last().filter(|s| s.filter);
@@ -904,8 +961,7 @@ impl C<'_> {
     /// sort_by with (x, y) => bool, as a sort of its own with the function inside
     fn sort_by_pure(&mut self, a: &Expr, ps: &[(String, crate::diag::Span, usize)], body: &Expr) {
         let x = self.expr(a);
-        let Ty::Arr(t) = &a.ty else { unreachable!() };
-        let t = self.ty(t);
+        let t = self.item_ty(items_of(&a.ty).unwrap());
         self.n += 1;
         let n = self.n;
         let (mut used, mut bound) = (vec![], vec![]);
@@ -914,7 +970,7 @@ impl C<'_> {
         bound_vars(body, &mut bound);
         let locals = self.locals;
         let mut c = "typedef struct { int64_t none; ".to_string();
-        let mut w = format!("static inline uint8_t l{n}(c{n} *c, {t} v{}, {t} v{}) {{\n", ps[0].2, ps[1].2);
+        let mut w = format!("static inline uint8_t l{n}(c{n} *c, {} v{}, {} v{}) {{\n", self.ty(&locals[ps[0].2]), ps[0].2, self.ty(&locals[ps[1].2]), ps[1].2);
         let mut init = "0".to_string();
         for v in &used {
             let t = self.ty(&locals[*v]);
@@ -944,8 +1000,7 @@ impl C<'_> {
 }
 
 fn first_type(c: &C, p: &Pipe) -> String {
-    let Ty::Arr(t) = &p.from.ty else { unreachable!() };
-    format!("{} *", c.ty(t))
+    format!("{} *", c.item_ty(items_of(&p.from.ty).unwrap()))
 }
 /// Variables that `e` reads and does not declare itself
 fn free_vars(e: &Expr, bound: &mut Vec<usize>, out: &mut Vec<usize>) {

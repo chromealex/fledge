@@ -1,7 +1,7 @@
 // Writes a million lines of CSV into one text, then splits, changes and joins them.
 fn main() {
     var csv = ""
-    var x = 42
+    var x: long = 42
     for i in 0..1000000 {
         x = (x * 1103515245 + 12345) % 2147483648
         csv += str(i) + ",item" + str(x % 5000) + "," + str(x / 5000 % 1000) + "\n"

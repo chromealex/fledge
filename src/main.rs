@@ -22,22 +22,23 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
-    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_float,
-    tn_str_bool, tn_print, tn_print_int, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
+    tn_str_bool, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_push, tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
+    tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next,
 );
 
-const HELP: &str = "Fledge 0.3
+const HELP: &str = "Fledge 0.5
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to the file
@@ -67,6 +68,7 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     let mut f = settings::builder();
     f.set("opt_level", "speed").unwrap();
     f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
+    f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
     f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
@@ -81,6 +83,7 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
     m.finalize_definitions().unwrap();
+    unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
 }
 
@@ -272,8 +275,8 @@ fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    clif::compile(&mut m, p, false);
-    // int main(int argc, char **argv) { tn_init(); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
+    let c = clif::compile(&mut m, p, false);
+    // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();
     let void = m.make_signature();
@@ -297,6 +300,12 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             let f = m.declare_function("tn_set_args", cranelift_module::Linkage::Import, &args_sig).unwrap();
             let r = m.declare_func_in_func(f, b.func);
             b.ins().call(r, &argv);
+            let mut sig = m.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            let f = m.declare_function("tn_set_traps", cranelift_module::Linkage::Import, &sig).unwrap();
+            let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(c.traps, b.func));
+            let t = b.ins().symbol_value(types::I64, t);
+            b.ins().call(r, &[t]);
         }
     }
     let z = b.ins().iconst(types::I32, 0);

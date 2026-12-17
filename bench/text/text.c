@@ -22,12 +22,12 @@ int main(void) {
     }
     printf("%zu\n", csv.len);
 
-    int64_t total = 0;
+    int32_t total = 0;
     for (char *line = csv.p, *end = csv.p + csv.len; line < end;) {
         char *stop = memchr(line, '\n', (size_t)(end - line));
         char *name = (char *)memchr(line, ',', (size_t)(stop - line)) + 1;
         char *num = (char *)memchr(name, ',', (size_t)(stop - name)) + 1;
-        int64_t price = strtoll(num, NULL, 10);
+        int32_t price = (int32_t)strtol(num, NULL, 10);
         if (price >= 100) {
             total += price;
             need(&out, (size_t)(stop - name) + 2);
@@ -39,7 +39,7 @@ int main(void) {
         }
         line = stop + 1;
     }
-    printf("%lld\n%zu\n%.60s\n", (long long)total, out.len, out.p);
+    printf("%d\n%zu\n%.60s\n", total, out.len, out.p);
     free(csv.p);
     free(out.p);
 }

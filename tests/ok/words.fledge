@@ -17,7 +17,7 @@ test "sum, min and max of an array" {
     let f: [float] = []
     assert sum(e) == 0
     assert sum(f) == 0.0
-    assert sum([9223372036854775807, 1]) == -9223372036854775807 - 1
+    assert sum([9223372036854775807, 1]) == -9223372036854775807 - 1 && sum([2147483647, 1]) == 2147483648
     assert min([3, -1, 2]) == -1
     assert max([3, -1, 2]) == 3
     assert min([3.5]) == 3.5
@@ -34,7 +34,7 @@ test "range" {
     assert ints(range(-2, 1)) == "-2,-1,0"
     assert len(range(3, 3)) == 0
     assert len(range(5, -5)) == 0
-    assert ints(range(9223372036854775805, 9223372036854775807)) == "9223372036854775805,9223372036854775806"
+    assert ints(range(2147483645, 2147483647)) == "2147483645,2147483646"
     var n = 0
     for i in range(2, 5) {
         n = n * 10 + i

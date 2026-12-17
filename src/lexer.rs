@@ -2,9 +2,7 @@ use crate::diag::{Diag, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum T {
-    Int(i64),
-    /// 9223372036854775808, which is valid only after a unary `-`
-    MinInt,
+    Int(u128),
     Float(f64),
     Str(String),
     Id(String),
@@ -22,10 +20,10 @@ pub struct Tok {
 
 pub const KEYWORDS: &[&str] = &[
     "fn", "struct", "test", "let", "var", "if", "else", "while", "for", "in", "return", "break",
-    "continue", "assert", "true", "false",
+    "continue", "assert", "true", "false", "match",
 ];
 const PUNCT: &[&str] = &[
-    "<<=", ">>=", "&=", "|=", "^=", "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->", "=>", "..", "+",
+    "<<=", ">>=", "&=", "|=", "^=", "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->", "=>", "..", "::", "+",
     "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "(", ")", "{", "}", "[", "]", ",", ":",
     ".", ";", "~",
 ];
@@ -68,6 +66,21 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
                     *i += 1;
                 }
             };
+            let base = if c == b'0' { b.get(i + 1).map_or(10, |x| match x { b'x' => 16, b'b' => 2, _ => 10 }) } else { 10 };
+            if base != 10 {
+                i += 2;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                let (sp, txt) = (Span { s, e: i, line }, src[s + 2..i].replace('_', ""));
+                if txt.is_empty() || !txt.chars().all(|c| c.is_digit(base)) {
+                    return Err(Diag::new("E001", sp, if base == 2 { "invalid binary number; write 0b and then digits 0 and 1" } else { "invalid hexadecimal number; write 0x and then digits 0-9 and a-f" }));
+                }
+                let v = u128::from_str_radix(&txt, base).map_err(|_| Diag::new("E001", sp, "this number is too large for every type"))?;
+                out.push(Tok { t: T::Int(v), sp, nl });
+                nl = false;
+                continue;
+            }
             digits(&mut i);
             let mut fl = false;
             if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
@@ -96,10 +109,8 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
             let txt = src[s..i].replace('_', "");
             if fl {
                 T::Float(txt.parse().unwrap())
-            } else if txt.trim_start_matches('0') == "9223372036854775808" {
-                T::MinInt
             } else {
-                T::Int(txt.parse().map_err(|_| Diag::new("E001", sp, "integer does not fit in 64 bits"))?)
+                T::Int(txt.parse().map_err(|_| Diag::new("E001", sp, "this number is too large for every type"))?)
             }
         } else if c == b'"' {
             i += 1;
@@ -143,7 +154,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
                 }
             })?;
             i += n;
-            T::Int(v as i64)
+            T::Int(v as u128)
         } else if let Some(p) = PUNCT.iter().find(|p| src[i..].starts_with(**p)) {
             i += p.len();
             T::P(p)

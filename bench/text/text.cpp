@@ -30,11 +30,11 @@ int main() {
     }
     std::cout << csv.size() << "\n";
 
-    int64_t total = 0;
+    int32_t total = 0;
     std::vector<std::string> out;
     for (auto line : split(std::string_view(csv).substr(0, csv.size() - 1), '\n')) {
         auto cells = split(line, ',');
-        int64_t price = 0;
+        int32_t price = 0;
         std::from_chars(cells[2].data(), cells[2].data() + cells[2].size(), price);
         if (price >= 100) {
             total += price;

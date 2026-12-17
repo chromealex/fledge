@@ -13,7 +13,7 @@ fn main() {
     let mut out: Vec<String> = Vec::new();
     for line in csv.trim().split('\n') {
         let cells: Vec<&str> = line.split(',').collect();
-        let price: i64 = cells[2].parse().unwrap();
+        let price: i32 = cells[2].parse().unwrap();
         if price >= 100 {
             total += price;
             out.push(cells[1].to_ascii_uppercase() + "=" + cells[2]);
