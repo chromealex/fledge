@@ -76,6 +76,8 @@ struct Env<'a> {
     /// bodies of functions that calls inline (see `bodies`), and the program function of each FuncId
     inl: Vec<Option<cranelift::codegen::ir::Function>>,
     by_id: HashMap<u32, usize>,
+    /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
+    rnd: Option<(DataId, FuncId, FuncId)>,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -131,7 +133,16 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
     let facts = Facts::new(p);
     let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id };
+    let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
+    let rnd = uses.then(|| {
+        let s = m.declare_data("fdg_random_s", Linkage::Import, true, false).unwrap();
+        let mut sig = m.make_signature();
+        sig.params.extend([AbiParam::new(I); 3]);
+        sig.returns.push(AbiParam::new(I));
+        let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
+        (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
+    });
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
     env.inl = bodies(p, &env);
     let codes = generate(p, &env);
 
@@ -495,6 +506,10 @@ impl<'a> G<'_, 'a> {
             let v = self.b.declare_var(ct(t));
             self.vars.push(v);
         }
+        if let (Some((_, start, _)), true) = (self.env.rnd, f.is_test || f.name == "main") {
+            let r = self.fref(start); // the generator of `random`, see `random`
+            self.b.ins().call(r, &[]);
+        }
         for i in 0..f.nparams {
             let v = self.b.block_params(entry)[i];
             self.b.def_var(self.vars[i], v);
@@ -532,10 +547,11 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
-        let first_str = x.params.iter().position(|t| *t == Ty::Str);
+        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
+                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
                     if Some(k) == first_str {
                         self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
@@ -554,6 +570,9 @@ impl<'a> G<'_, 'a> {
                 _ => v,
             });
         }
+        if let Some(v) = self.random(&x.sym, &c) {
+            return v;
+        }
         let r = self.fref(self.env.ext[i].unwrap());
         let call = self.b.ins().call(r, &c);
         let v = self.b.inst_results(call).first().copied()?;
@@ -566,6 +585,71 @@ impl<'a> G<'_, 'a> {
             Ty::F32 => self.b.ins().fpromote(F, v),
             _ => v,
         })
+    }
+    /// random.bits, random.float and random.int as code here instead of a call of std/random.c: one step of
+    /// xoshiro256** on the state in std/random.c, the same numbers. The state is seeded when main or a test starts
+    /// (see `func`); C draws again for random.int, which is rare (Lemire's method). No call in the common case keeps
+    /// Cranelift from saving the variables of a loop around it.
+    fn random(&mut self, sym: &str, a: &[Value]) -> Option<Option<Value>> {
+        let what = ["fdg_random_bits", "fdg_random_float", "fdg_random_int"].iter().position(|x| *x == sym)?;
+        let (sd, _, again_fn) = self.env.rnd?;
+        let fl = MemFlagsData::trusted();
+        let gs = self.data_gv(sd);
+        let st = self.b.ins().symbol_value(I, gs);
+        let s: Vec<Value> = (0..4).map(|k| self.b.ins().load(I, fl, st, 8 * k)).collect();
+        let x = self.b.ins().imul_imm_u(s[1], 5);
+        let x = self.b.ins().rotl_imm_u(x, 7);
+        let r = self.b.ins().imul_imm_u(x, 9);
+        let t = self.b.ins().ishl_imm_u(s[1], 17);
+        let s2 = self.b.ins().bxor(s[2], s[0]);
+        let s3 = self.b.ins().bxor(s[3], s[1]);
+        let s1 = self.b.ins().bxor(s[1], s2);
+        let s0 = self.b.ins().bxor(s[0], s3);
+        let s2 = self.b.ins().bxor(s2, t);
+        let s3 = self.b.ins().rotl_imm_u(s3, 45);
+        for (k, v) in [s0, s1, s2, s3].into_iter().enumerate() {
+            self.b.ins().store(fl, v, st, 8 * k as i32);
+        }
+        let v = match what {
+            0 => r,
+            1 => {
+                let x = self.b.ins().ushr_imm_u(r, 11);
+                let x = self.b.ins().fcvt_from_uint(F, x);
+                let k = self.b.ins().f64const(1.0 / (1u64 << 53) as f64);
+                self.b.ins().fmul(x, k)
+            }
+            _ => {
+                let (lo, hi) = (self.b.ins().sextend(I, a[0]), self.b.ins().sextend(I, a[1]));
+                let n = self.b.ins().isub(hi, lo);
+                let n = self.b.ins().iadd_imm_s(n, 1); // 1 to 2^32: never 0
+                let (again, ok) = (self.b.create_block(), self.b.create_block());
+                let m = self.b.ins().imul(r, n);
+                let h = self.b.ins().umulhi(r, n);
+                let low = self.b.ins().icmp(IntCC::UnsignedLessThan, m, n);
+                let res = self.b.append_block_param(ok, I);
+                self.b.ins().brif(low, again, &[], ok, &[BlockArg::Value(h)]);
+                // m below 2^64 mod n would make some numbers more likely: C checks and draws again
+                self.b.switch_to_block(again);
+                self.b.seal_block(again);
+                self.b.set_cold_block(again);
+                let f = self.fref(again_fn);
+                let c = self.b.ins().call(f, &[m, h, n]);
+                let h2 = self.b.inst_results(c)[0];
+                self.b.ins().jump(ok, &[BlockArg::Value(h2)]);
+                self.b.switch_to_block(ok);
+                self.b.seal_block(ok);
+                let v = self.b.ins().iadd(lo, res);
+                self.b.ins().ireduce(types::I32, v)
+            }
+        };
+        Some(Some(v))
+    }
+    /// The address of data of another object file, as `Module::declare_data_in_func` gives it.
+    fn data_gv(&mut self, id: DataId) -> GlobalValue {
+        let d = self.env.decls.get_data_decl(id);
+        let (colocated, tls) = (d.linkage.is_final(), d.tls);
+        let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: 1, index: id.as_u32() });
+        self.b.create_global_value(GlobalValueData::Symbol { name: ExternalName::user(name), offset: 0.into(), colocated, tls })
     }
     /// After a terminator: following code is unreachable but still needs a block.
     fn dead(&mut self) {

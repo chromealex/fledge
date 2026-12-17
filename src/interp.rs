@@ -2403,6 +2403,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
             Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
             _ => {
                 i[ni] = match t {
+                    Ty::Str if crate::inline::in_place(x, k) => ptr(v) as i64 + 4, // the bytes after the length
                     Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
                     Ty::Arr(_) => unsafe { data(v) as i64 },
                     Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {

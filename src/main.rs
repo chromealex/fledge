@@ -87,6 +87,11 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
         b.symbol(*n, *f as *const u8);
     }
+    // the state of std/random.c, which code from clif.rs reads and changes
+    extern "C" {
+        static fdg_random_s: u64;
+    }
+    b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);

@@ -7,7 +7,9 @@
 //!   Big modules (unicode's tables, regex) are not copied: every unit would compile them again.
 //! - With one file (`--emit-c`) all module C is in it, `static inline` as well.
 //! - `fledge run` and `fledge build` (Cranelift) inline calls of `leaf` functions of standard modules, such as
-//!   random.int, which checks its arguments and calls C: see `inline` in clif.rs.
+//!   random.int, which checks its arguments and calls C: see `inline` in clif.rs. random's generator step itself
+//!   is code there (`random` in clif.rs), on the state of std/random.c.
+//! - Module C that takes a str and its length gets the bytes in place (`in_place`): no copy, nothing to free.
 //! - An `extern fn` of a function of C's libm (sin, pow, ceil, ...) with the types of <math.h> calls it by its
 //!   own name, so clang knows it: it computes `sin(x)` once for two calls, `sin` and `cos` together, and
 //!   `ceil` or `trunc` in one instruction.
@@ -96,6 +98,13 @@ fn expr(p: &Prog, e: &Expr, size: &mut usize) -> bool {
     let mut all = ok;
     crate::fast::parts(e, &mut |x| all = all && expr(p, x, size));
     all
+}
+
+/// Does parameter `k` of this C function get the bytes of a str in place, without a copy and a zero byte?
+/// Only for the C of standard modules (named `fdg_...`), where a str is followed by its length as a long:
+/// that C reads n bytes and keeps no pointer. Elsewhere C gets a copy that ends in a zero byte.
+pub fn in_place(x: &Ext, k: usize) -> bool {
+    x.sym.starts_with("fdg_") && x.params[k] == Ty::Str && x.params.get(k + 1) == Some(&Ty::Long)
 }
 
 /// Is C function `sym` defined in this C text by `private`, so that callers may use it by its name?
