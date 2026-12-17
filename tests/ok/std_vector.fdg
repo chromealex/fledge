@@ -44,6 +44,15 @@ test "functions return new values and keep their arguments" {
     let a = vector.vec3(1.0, 2.0, 3.0)
     let b = vector.scale3(a, 2.0)
     assert a.x == 1.0 && b.x == 2.0
+    let keep = [vector.vec3(0.0, 0.0, 0.0)]
+    let first = keep[0]
+    vector.set3(keep[0], b)
+    assert first.x == 2.0 && first.z == 6.0 && b.x == 2.0
+    let c = vector.vec2(1.0, 1.0)
+    vector.set2(c, vector.vec2(3.0, 4.0))
+    let d = vector.vec4(0.0, 0.0, 0.0, 0.0)
+    vector.set4(d, vector.vec4(1.0, 2.0, 3.0, 4.0))
+    assert c.y == 4.0 && d.w == 4.0
 }
 
 test "cross product follows the right hand" {

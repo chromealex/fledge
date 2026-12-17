@@ -1,6 +1,6 @@
 # vector: vectors, matrices, quaternions
 
-For graphics and games. Numbers are `float`. Functions return new values, never change arguments.
+For graphics and games. Numbers are `float`. Functions return new values.
 
 Types: `Vec2 {x, y}`, `Vec3 {x, y, z}`, `Vec4 {x, y, z, w}`, `Quat {x, y, z, w}`,
 `Mat4 {xx, xy, xz, xw, yx, ..., ww}`: column-major as in OpenGL, translation in `wx, wy, wz`.
@@ -32,4 +32,4 @@ fn main() {
 }
 ```
 
-Each result is a new struct: a loop that keeps millions should set fields, `p.x += v.x`.
+Each result is a new struct; a loop that keeps millions copies into old ones: `set3(a, b)` sets a to b.

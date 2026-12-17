@@ -1,5 +1,6 @@
 // Standard module `vector`: vectors, matrices and quaternions for graphics and games. Page: fledge spec vector
-// Every function returns a new value and changes none of its arguments, so vectors act as values.
+// Every function returns a new value and changes none of its arguments, so vectors act as values; only set2,
+// set3 and set4 change their first argument.
 // Matrices are column-major as in OpenGL and glam: column x is (xx, xy, xz, xw), the translation is (wx, wy, wz).
 
 struct Vec2 {
@@ -185,6 +186,25 @@ fn normalize4(a: Vec4) -> Vec4 {
 
 fn lerp4(a: Vec4, b: Vec4, t: float) -> Vec4 {
     return Vec4 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, w: a.w + (b.w - a.w) * t }
+}
+
+// copies the items of b into a: in loops that keep many vectors this makes no new struct
+fn set2(a: Vec2, b: Vec2) {
+    a.x = b.x
+    a.y = b.y
+}
+
+fn set3(a: Vec3, b: Vec3) {
+    a.x = b.x
+    a.y = b.y
+    a.z = b.z
+}
+
+fn set4(a: Vec4, b: Vec4) {
+    a.x = b.x
+    a.y = b.y
+    a.z = b.z
+    a.w = b.w
 }
 
 fn cross(a: Vec3, b: Vec3) -> Vec3 {
