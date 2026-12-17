@@ -22,6 +22,7 @@ pub const MODULES: &[Module] = &[
     module!("config"),
     module!("fs"),
     module!("json"),
+    module!("log"),
     module!("process"),
 ];
 
