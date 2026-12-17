@@ -37,9 +37,9 @@ runtime!(
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
-    tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
+    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
+    tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
 );
 
 const HELP: &str = "Fledge 0.5
@@ -260,9 +260,13 @@ fn main() {
         exit(1)
     });
     tick("check", t0);
+    let warns = diag::warnings(&files);
+    if !warns.is_empty() && matches!(cmd, "run" | "test") {
+        eprintln!("{{\"ok\":true{warns}}}");
+    }
     match cmd {
         "check" => {
-            println!("{{\"ok\":true}}");
+            println!("{{\"ok\":true{warns}}}");
             exit(0) // freeing the memory would take longer
         }
         "shader" => {
@@ -340,7 +344,7 @@ fn main() {
                 }
             }
             tick("build", t);
-            println!("{{\"ok\":true,\"output\":{}}}", esc(&out));
+            println!("{{\"ok\":true,\"output\":{}{warns}}}", esc(&out));
         }
     }
 }

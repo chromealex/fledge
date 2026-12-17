@@ -190,6 +190,33 @@ Python 3.10, PHP 8.6, Node 22, Bun 1.4, Lua 5.5, LuaJIT 2.1, Ruby 4.0), each wit
 A language without what a task needs has no version there (–). Median of 3 runs after one unmeasured run, only 3 because
 the load average was about 20 (other agents on the machine). Tokens here are rough: words, numbers and other characters.
 
+## Inlining across `use`
+
+Calls into modules were 1.5 to 2.5 times slower than in C. The cause was not freeing memory per round (no
+loop here does), but calls the C compiler could not inline: since release builds compile in units, a module's
+Fledge functions and its C were in other units; libm was called under a name of its own, so clang did not know
+`sin` (two `sin(x)` were two calls, `ceil` a call instead of an instruction); random.int was three calls deep.
+Now each unit gets copies of the small functions of the modules it calls and of their C (src/inline.rs), libm is
+called by its own name, and Cranelift (`fledge build`, `fledge run`) inlines small module functions.
+"before" is the compiler of claude/project-thread-40oem9 at 18b715c, "after" this branch; same runs.
+The tables of math, random and encoding further down were measured before. encoding/numbers stays slow: each number becomes a small str, built a byte at a time, then appended.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+<!-- chart: modules-inline-time unit=" s" title="Calls into modules: run time before and after inlining" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 20; median of 7 interleaved runs" -->
+![Calls into modules: run time before and after inlining](../charts/modules-inline-time.svg)
+
+| Run time, s | fledge release before | fledge release after | fledge before | fledge after | rust | c |
+|---|---:|---:|---:|---:|---:|---:|
+| random/ints | 🔴 0.147 | 🟢 **0.0616** | 🔴 0.150 | 0.113 | 🔴 0.151 | 🟢 **0.0614** |
+| random/floats | 🔴 0.140 | 0.0561 | 0.112 | 0.105 | 🟢 **0.0515** | 0.0618 |
+| random/shuffle | 0.509 | 🟢 **0.222** | 🔴 0.623 | 🟢 **0.224** | 0.528 | 0.230 |
+| math/trig | 🔴 0.140 | 0.0946 | 🔴 0.139 | 🔴 0.139 | 🟢 **0.0897** | 0.0927 |
+| math/explog | 🔴 0.100 | 0.0948 | 🔴 0.0983 | 🔴 0.0976 | 🟢 **0.0865** | 0.0912 |
+| encoding/numbers | 0.247 | 0.258 | 🔴 0.345 | 🔴 0.344 | 🟢 **0.0170** | 0.0187 |
+
+### math
+
 ## math
 
 Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs. 5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.

@@ -83,7 +83,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         base: (0, 0),
         starts: starts(p),
     };
-    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{std}")) } else { c.front("#define TN_UNIT\n", runtime) };
+    // the C of standard modules that units may inline, see inline.rs
+    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let sizes: Vec<usize> = fs
@@ -96,12 +97,34 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
     let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let mut home = vec![usize::MAX; p.funcs.len()];
+    for (u, g) in groups.iter().enumerate() {
+        for i in g {
+            home[*i] = u;
+        }
+    }
+    // small functions of standard modules that each unit gets a copy of, see inline.rs
+    let small: Vec<bool> = (0..p.funcs.len()).map(|i| fs.iter().position(|f| *f == i).is_some_and(|k| crate::inline::copied(p, &c.starts, i, sizes[k]))).collect();
+    let mut copies: Vec<HashSet<usize>> = vec![];
     let mut texts = vec![];
-    for g in &groups {
+    for (u, g) in groups.iter().enumerate() {
         c.reset();
         for i in g {
             c.func(*i);
         }
+        let mut mine = HashSet::new();
+        let mut seen = 0;
+        while seen < c.o.len() {
+            let new: Vec<usize> = idents(&c.o[seen..]).filter_map(|x| by_name.get(x).copied()).filter(|j| small[*j] && home[*j] != u && !mine.contains(j)).collect();
+            seen = c.o.len();
+            for j in new {
+                if mine.insert(j) {
+                    c.func(j);
+                }
+            }
+        }
+        copies.push(mine);
         if g.contains(&main) {
             let mut files = String::new();
             if !p.files.is_empty() {
@@ -122,36 +145,31 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         texts.push(w + &c.top + &c.o);
     }
     // which units use each function
-    let by_name: std::collections::HashMap<&str, usize> = fs.iter().map(|i| (c.names[*i].as_str(), *i)).collect();
     let used: Vec<Vec<usize>> = texts.iter().map(|t| idents(t).filter_map(|x| by_name.get(x).copied()).collect()).collect();
-    let mut home = vec![usize::MAX; p.funcs.len()];
-    for (u, g) in groups.iter().enumerate() {
-        for i in g {
-            home[*i] = u;
-        }
-    }
     let mut shared = vec![false; p.funcs.len()];
     for (u, l) in used.iter().enumerate() {
         for i in l {
-            shared[*i] |= home[*i] != u;
+            shared[*i] |= home[*i] != u && !copies[u].contains(i);
         }
     }
     let mut units = texts
         .into_iter()
         .zip(used)
-        .map(|(t, mut l)| {
+        .zip(copies)
+        .map(|((t, mut l), mine)| {
             l.sort();
             l.dedup();
             let mut u = head.clone();
+            let open = |i: usize| shared[i] && !mine.contains(&i);
             for i in l {
                 let s = c.sig(i, &p.funcs[i]);
-                let _ = writeln!(u, "{}{s};", if shared[i] { "" } else { "static " });
+                let _ = writeln!(u, "{}{s};", if open(i) { "" } else { "static " });
             }
             // a definition is marked with DEF, its function number, DEF
             let mut parts = t.split(DEF);
             u.push_str(parts.next().unwrap());
             while let (Some(i), Some(rest)) = (parts.next(), parts.next()) {
-                u.push_str(if shared[i.parse::<usize>().unwrap()] { "" } else { "static " });
+                u.push_str(if open(i.parse::<usize>().unwrap()) { "" } else { "static " });
                 u.push_str(rest);
             }
             u
@@ -161,7 +179,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
     }
     if !std.is_empty() && !one {
-        units.push(format!("#define TN_UNIT\n{runtime}\n{std}"));
+        units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
     Units { units }
 }
@@ -315,7 +333,6 @@ fn c_str(s: &str) -> String {
 impl<'a> C<'a> {
     /// Front of every unit: the runtime, helpers, types and C functions of `extern fn`.
     fn front(&self, mode: &str, runtime: &str) -> String {
-        let one = mode.contains("TN_ONE");
         let p = self.p;
         let mut o = String::from(mode);
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
@@ -368,8 +385,9 @@ impl<'a> C<'a> {
             if syms.is_empty() {
                 o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
             }
-            // with one file the C code of the standard modules is in it, so the C compiler can inline it
-            let pasted = one && self.p.native.std.iter().any(|m| x.sym.starts_with(&format!("fdg_{m}_")));
+            // the C code of standard modules that is in the unit, which the C compiler can inline, and
+            // libm's functions, which clang knows by their names: see inline.rs
+            let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             if pasted && syms.insert(&x.sym) {
                 let _ = writeln!(o, "#define x_{} {}", x.sym, x.sym);
             } else if syms.insert(&x.sym) {
@@ -464,6 +482,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 1) => "uint8_t".into(),
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
+            Ty::Fn(..) => "void *".into(),
             Ty::Err => unreachable!(),
         }
     }
@@ -1165,7 +1184,40 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less_{}", self.names[*f])
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            // a function value: the address of the code, then the captured values
+            EK::Closure(f, caps) if caps.is_empty() => {
+                self.n += 1;
+                let _ = writeln!(self.o, "static void *const k{} = (void *){};", self.n, self.names[*f]);
+                format!("((void *)&k{})", self.n)
+            }
+            EK::Closure(f, caps) => {
+                let vs: Vec<String> = caps.iter().map(|x| self.expr(x)).collect();
+                let off = self.p.funcs[*f].env.off.clone();
+                let t = self.tmp(&e.ty, format!("tn_alloc({})", self.p.funcs[*f].env.size));
+                self.line(format!("*(void **){t} = (void *){};", self.names[*f]));
+                for (i, v) in vs.iter().enumerate() {
+                    self.line(format!("*({} *)((char *){t} + {}) = {v};", self.ty(&caps[i].ty), off[i]));
+                }
+                t
+            }
+            EK::Cap(x, off) => {
+                let x = self.expr(x);
+                self.tmp(&e.ty, format!("*({} *)((char *){x} + {off})", self.ty(&e.ty)))
+            }
+            EK::CallFn(g, args) => {
+                let Ty::Fn(ps, r) = &g.ty else { unreachable!() };
+                let f = self.expr(g);
+                let f = self.atom(&g.ty, &f);
+                let a: String = args.iter().map(|x| format!(", {}", self.expr(x))).collect();
+                let pt: String = ps.iter().map(|t| format!(", {}", self.ty(t))).collect();
+                let call = format!("(({} (*)(void *{pt}))*(void **){f})({f}{a})", self.ty(r));
+                if **r == Ty::Void {
+                    self.line(format!("{call};"));
+                    return String::new();
+                }
+                self.tmp(r, call)
+            }
             EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
                 let d = self.sure[&(e as *const Expr)].clone();
                 let i = self.plain(i);
@@ -1276,6 +1328,11 @@ impl<'a> C<'a> {
         }
     }
 
+    /// Position of `x` in the array `a`, or -1
+    fn index_of(&self, at: &Ty, xt: &Ty, a: &str, x: &str) -> String {
+        let Ty::Arr(t) = at else { unreachable!() };
+        if t.is_128() { format!("tn_index_i128({a}, {x})") } else { format!("tn_index_{}({a}, {})", kind_name(t), self.bits(xt, x)) }
+    }
     /// A value as the runtime takes values of any type.
     fn bits(&self, t: &Ty, v: &str) -> String {
         if *t == Ty::Float { format!("tn_bits({v})") } else { format!("(int64_t){v}") }
@@ -1415,7 +1472,28 @@ impl<'a> C<'a> {
             B::Long | B::U64 | B::I128 | B::U128 => return format!("(({}){})", self.ty(ty), a[0]),
             B::Sqrt => format!("sqrt({})", a[0]),
             B::Floor => format!("floor({})", a[0]),
-            B::Slice => format!("tn_slice({}, {}, {}, {ln})", a[0], a[1], a[2]),
+            B::Slice => {
+                let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
+                match &args[0].ty {
+                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], t.size()),
+                    _ => format!("tn_slice({}, {}, {end}, {ln})", a[0], a[1]),
+                }
+            }
+            B::Insert => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let v = if t.small() { self.fit(&a[2], &args[2].ty, args[2].rg, t, args[2].sp.line) } else { a[2].clone() };
+                self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], t.size()));
+                return String::new();
+            }
+            B::Remove if matches!(args[0].ty, Ty::Arr(_)) => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let (x, i) = (self.atom(&args[0].ty, &a[0]), self.atom(&Ty::Long, &format!("(int64_t){}", a[1])));
+                let p = self.item_at(&x, &i, t, ln);
+                let v = self.tmp(ty, p);
+                self.line(format!("tn_remove_at({x}, {i}, {});", t.size()));
+                return v;
+            }
+            B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
             B::ReadInput => format!("tn_read_input({ln})"),
@@ -1459,10 +1537,7 @@ impl<'a> C<'a> {
                 format!("{}({}, {}, {ln})", if b == B::Keys { "tn_map_keys" } else { "tn_unique" }, a[0], t.kind())
             }
             B::Contains => match &args[0].ty {
-                Ty::Arr(t) => match t.is_128() {
-                    true => format!("tn_contains_i128({}, {})", a[0], a[1]),
-                    _ => format!("tn_contains_{}({}, {})", kind_name(t), a[0], self.bits(&args[1].ty, &a[1])),
-                },
+                Ty::Arr(_) => format!("{} >= 0", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
                 _ => format!("tn_find({}, {}) >= 0", a[0], a[1]),
             },
             B::StartsWith => format!("tn_starts({}, {})", a[0], a[1]),

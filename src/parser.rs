@@ -24,7 +24,7 @@ fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
         T::Float(v) => format!("`{v}`"),
-        T::Str(_) => "a string".into(),
+        T::Str(_) | T::Fmt(..) | T::FmtEnd(_) => "a string".into(),
         T::Id(s) => format!("`{s}`"),
         T::Kw(k) | T::P(k) => format!("`{k}`"),
         T::Eof => "end of file".into(),
@@ -59,7 +59,7 @@ fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
         EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
-        EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Call(_, _, v, _) | EK::Array(v) | EK::Fmt(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
     };
@@ -81,6 +81,7 @@ pub fn show_ty(t: &TyEx) -> String {
         TyEx::Arr(t) => format!("[{}]", show_ty(t)),
         TyEx::Map(k, _, v) => format!("{{{}: {}}}", show_ty(k), show_ty(v)),
         TyEx::Opt(t, _) => format!("{}?", show_ty(t)),
+        TyEx::Fn(ps, r) => format!("fn({}){}", ps.iter().map(show_ty).collect::<Vec<_>>().join(", "), r.as_ref().map_or(String::new(), |r| format!(" -> {}", show_ty(r)))),
         TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_ty(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
     }
 }
@@ -245,7 +246,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, "an `extern fn` has no body: its code is in C"));
             }
             let ext = Some(Ext { sym, ..Ext::default() });
-            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -254,7 +255,7 @@ impl Parser {
             self.attach(sp);
             let (params, ret) = self.signature()?;
             let body = self.block()?;
-            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
         } else if self.eat("struct") {
             let (name, sp) = self.ident("a struct name")?;
             self.expect("{", "after the struct name")?;
@@ -279,10 +280,11 @@ impl Parser {
         } else if self.eat("test") {
             let t = self.bump();
             let T::Str(name) = t.t else {
-                return Err(Diag::new("FDG0002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
+                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write {{ and }} for braces" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
+                return Err(Diag::new("FDG0002", t.sp, m));
             };
             let body = self.block()?;
-            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
         } else if self.at_const() {
             self.bump();
             let (name, sp) = self.ident("a constant name")?;
@@ -422,6 +424,22 @@ impl Parser {
             self.nest -= 1;
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));
+        }
+        if self.eat("fn") {
+            // fn(int, str) -> bool
+            self.deeper()?;
+            self.expect("(", "after `fn` in a function type, as in fn(int) -> int")?;
+            let mut ps = vec![];
+            while !self.at(")") {
+                ps.push(self.ty()?);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.expect(")", "after the parameter types")?;
+            let r = if self.eat("->") { Some(Box::new(self.ty()?)) } else { None };
+            self.nest -= 1;
+            return Ok(TyEx::Fn(ps, r));
         }
         let (n, s) = self.ident("a type")?;
         if matches!(n.as_str(), "Box" | "Rc" | "Arc") && self.at("<") {
@@ -1028,11 +1046,31 @@ impl Parser {
                 let sp = e.sp.to(q);
                 e = ex(EK::Call("?".into(), q, vec![e], Callee::Unresolved), sp);
             } else if self.at("[") {
-                self.bump();
-                let i = self.inside(|p| p.expr())?;
-                let end = self.expect("]", "after the index")?;
+                let open = self.bump().sp;
+                // `a[i]`, or a slice `a[i..j]`, `a[i..]`, `a[..j]`; Python's `a[i:j]` gets a fix
+                let (i, range, j) = self.inside(|p| {
+                    let i = if p.at("..") || p.at(":") { None } else { Some(p.expr()?) };
+                    let c = p.cur().sp;
+                    let range = p.at("..") || p.at(":");
+                    if p.at(":") {
+                        p.errs.push(Diag::new("FDG0003", c, "a slice is written a[i..j]").fix(c.s, c.e, ".."));
+                    }
+                    if range {
+                        p.bump();
+                    }
+                    let j = if range && !p.at("]") { Some(p.expr()?) } else { None };
+                    Ok((i, range, j))
+                })?;
+                let end = self.expect("]", if range { "after the slice" } else { "after the index" })?;
                 let sp = e.sp.to(end);
-                e = ex(EK::Index(Box::new(e), Box::new(i)), sp);
+                e = match (i, range) {
+                    (Some(i), false) => ex(EK::Index(Box::new(e), Box::new(i)), sp),
+                    (i, _) => {
+                        let mut v = vec![e, i.unwrap_or_else(|| ex(EK::Int(0), open))];
+                        v.extend(j);
+                        ex(EK::Call("slice".into(), open.to(end), v, Callee::Builtin(B::Slice)), sp)
+                    }
+                };
             } else if self.eat(".") {
                 let (n, s) = self.ident("a field name")?;
                 if self.at("(") && !self.cur().nl {
@@ -1087,6 +1125,7 @@ impl Parser {
             T::Id(_) if next(self, 1, &["=>", "->"]) => "",
             T::Id(l) if l == "lambda" && id(self.t.get(self.i + 1)) && next(self, 2, &[",", ":"]) => ":",
             T::P("|") => "|",
+            T::P("(") if next(self, 1, &[")"]) && next(self, 2, &["=>", "->"]) => "()", // no parameters
             T::P("(") if id(self.t.get(self.i + 1)) => {
                 let mut k = 2;
                 while next(self, k, &[","]) && id(self.t.get(self.i + k + 1)) {
@@ -1103,7 +1142,10 @@ impl Parser {
             self.bump();
         }
         let mut ps = vec![];
-        loop {
+        if close == "()" {
+            self.bump();
+        }
+        while close != "()" {
             if close == "|" {
                 self.eat("&");
             }
@@ -1121,10 +1163,10 @@ impl Parser {
                 break;
             }
         }
-        if close != "" {
+        if !matches!(close, "" | "()") {
             self.expect(close, "after the parameters")?;
         }
-        if matches!(close, "" | ")") {
+        if matches!(close, "" | ")" | "()") {
             let a = self.cur().sp;
             if self.eat("->") {
                 self.errs.push(Diag::new("FDG0003", a, "an inline function is written x => value").fix(a.s, a.e, "=>"));
@@ -1156,6 +1198,46 @@ impl Parser {
         Ok(Some(e))
     }
 
+    /// A string with values in it, after its first part.
+    fn format(&mut self, mut text: String, mut inner: String, mut dollar: bool, mut sp: Span) -> R<Expr> {
+        let start = Span { s: sp.s - 1, ..sp };
+        let mut parts = vec![];
+        loop {
+            if dollar {
+                let d = sp.e - 1;
+                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; for the text ${x}, as in a regex, write ${{x}}").fix(d, d + 1, ""));
+            }
+            // the text, at its place in the source
+            let at = Span { e: sp.e - dollar as usize, ..sp };
+            parts.push(ex(EK::Str(text), at));
+            let open = sp.e;
+            let close = open + 1 + inner.len();
+            let t = inner.trim();
+            if t.is_empty() || t.starts_with(':') {
+                parts.push(ex(EK::Fmt(vec![]), Span { s: open, e: close + 1, ..sp })); // `{}` of another language
+            } else {
+                let e = self.inside(|p| p.expr());
+                match (e, &self.cur().t) {
+                    (Ok(e), T::Fmt(..) | T::FmtEnd(_)) => parts.push(e),
+                    _ => return Err(crate::lexer::braces(open, close, &inner, sp.line)),
+                }
+            }
+            let t = self.bump();
+            sp = t.sp;
+            match t.t {
+                T::Fmt(a, b, c, _) => (text, inner, dollar) = (a, b, c),
+                T::FmtEnd(a) => {
+                    parts.push(ex(EK::Str(a), Span { e: sp.e - 1, ..sp }));
+                    break;
+                }
+                _ => unreachable!(),
+            }
+        }
+        let e = ex(EK::Fmt(parts), start.to(sp));
+        tall(&e)?;
+        Ok(e)
+    }
+
     fn primary(&mut self) -> R<Expr> {
         if matches!(self.cur().t, T::Id(_) | T::P("(" | "|")) {
             if let Some(e) = self.arrow()? {
@@ -1168,6 +1250,7 @@ impl Parser {
             T::Int(v) => ex(int(v, false, sp)?, sp),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
+            T::Fmt(text, inner, dollar, _) => return self.format(text, inner, dollar, sp),
             T::Kw("true") => ex(EK::Bool(true), sp),
             T::Kw("false") => ex(EK::Bool(false), sp),
             T::P("(") => {
@@ -1209,6 +1292,24 @@ impl Parser {
                 ex(EK::Call("?".into(), e.sp, vec![e], Callee::Unresolved), all)
             }
             T::Id(n) => {
+                let quote = match self.cur().t {
+                    T::Str(_) => self.cur().sp.s,
+                    T::Fmt(.., true) => self.cur().sp.s - 1,
+                    _ => 0,
+                };
+                if matches!(n.as_str(), "f" | "F") && quote == sp.e {
+                    // Python's f"..."
+                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as \"n = {n}\" without `f`").fix(sp.s, sp.e, ""));
+                    return self.primary();
+                }
+                if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.t[self.i + 1].t, T::P("(")) {
+                    // Rust's format!("{}", x): the checker gives the fix, because it needs the text of x
+                    self.bump();
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    return Ok(ex(EK::Call(format!("{n}!"), sp, v, Callee::Unresolved), sp.to(end)));
+                }
                 if self.at("(") && !self.cur().nl {
                     self.bump();
                     let v = self.list(")")?;
