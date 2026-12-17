@@ -36,7 +36,7 @@ runtime!(
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next,
 );
 
-const HELP: &str = "Fledge 0.3
+const HELP: &str = "Fledge 0.4
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to the file

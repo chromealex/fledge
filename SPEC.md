@@ -1,4 +1,4 @@
-# Fledge 0.3 language reference
+# Fledge 0.4 language reference
 
 Fledge is a small, statically typed, compiled language meant to be written by AI agents.
 This file is the whole language: what is not described here does not exist.
@@ -214,7 +214,7 @@ R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stac
 R010 out of memory, R011 missing map key, R012 empty `sep` in `split` or `from` in `replace`, R013 `min` or `max` of an empty array, R014 file or input error,
 R015 text is not a number or out of range, R016 `exit` in a test.
 
-## Limits of version 0.3
+## Limits of version 0.4
 
 Memory is never freed before the program ends. There is no network access,
 and a program is a single file. Only Linux has been tested.
