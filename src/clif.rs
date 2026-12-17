@@ -23,7 +23,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
@@ -42,7 +42,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
-    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -471,10 +471,14 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
+        let first_str = x.params.iter().position(|t| *t == Ty::Str);
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
                 Ty::Str => {
+                    if Some(k) == first_str {
+                        self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
+                    }
                     let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
                     let b = self.b.ins().stack_addr(I, slot, 0);
                     self.rt("tn_cstr_in", &[v, b]).unwrap()
@@ -1138,6 +1142,7 @@ impl<'a> G<'_, 'a> {
                 let v = self.b.ins().uextend(I, v);
                 self.rt("tn_str_bool", &[v]).unwrap()
             }
+            Ty::Arr(_) => self.rt("tn_str_bytes", &[v]).unwrap(),
             Ty::Enum(i, _) => {
                 let names = self.literal(Lit::Str(&self.p.enums[*i].names));
                 let v = self.bits(t, v);

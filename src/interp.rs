@@ -26,6 +26,8 @@ enum Flow {
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
+    fn tn_cstr_reset();
+    fn tn_str_bytes(a: P) -> P;
     fn tn_from_cstr(p: P) -> P;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_assert_cmp(line: i64, l: P, r: P) -> !;
@@ -225,6 +227,7 @@ fn to_str(t: &Ty, v: V, names: P) -> P {
             Ty::Float => tn_str_float(fl(v)),
             Ty::Bool => tn_str_bool(v as i64),
             Ty::Enum(..) => tn_name(names, v as i64),
+            Ty::Arr(_) => tn_str_bytes(ptr(v)),
             _ => ptr(v),
         }
     }
@@ -2280,6 +2283,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
     let (mut ni, mut nf) = (0, 0);
     let mut bufs = [[0u8; 64]; 8];
+    unsafe { tn_cstr_reset() }; // the buffers of large texts are free again (see tn_cstr)
     for (k, t) in x.params.iter().enumerate() {
         let v = args[k];
         match t {
