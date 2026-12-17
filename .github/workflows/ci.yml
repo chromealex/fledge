@@ -52,4 +52,7 @@ jobs:
         run: bash tests/run.sh
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
-        run: for s in tests/*.sh; do [ $s = tests/run.sh ] || bash $s | grep -A12 FAIL | head -60; done
+        run: |
+          set +e +o pipefail
+          for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge 2>&1 | grep -B30 -A12 FAIL | head -150; done
+          true
