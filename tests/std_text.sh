@@ -16,7 +16,7 @@ for m in $mods; do
     n=${m}_test
     out=$("$fledge" test "$n.fdg") || fail "test $n: $out"
     python3 "$here/../tools/tests_to_main.py" "$n.fdg" all.fdg
-    grep -q '^fn main' all.fdg || { echo 'fn main() {' >> all.fdg; grep -o '^fn t[0-9]*' all.fdg | sed 's/^fn \(.*\)/    \1()/' >> all.fdg; echo '}' >> all.fdg; }
+    grep -q '^fn main' all.fdg || { echo 'fn main() {' >> all.fdg; grep -o '^fn t[0-9]*' all.fdg | sed 's/^fn \(.*\)/    \1()?/' >> all.fdg; echo '}' >> all.fdg; }
     "$fledge" run all.fdg > run.txt 2>&1 || fail "run $n: $(cat run.txt)"
     for mode in "" --release; do
         "$fledge" build $mode all.fdg -o all > log 2>&1 && ./all > out.txt 2>&1 || fail "build $mode $n: $(head -c 600 log out.txt)"
