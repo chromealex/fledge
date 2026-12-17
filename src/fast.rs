@@ -304,6 +304,58 @@ impl Facts {
     }
 }
 
+/// How many copies of a small recursive function to put into itself: a call costs more than the rest of its work.
+pub fn unroll(i: usize, f: &Func) -> usize {
+    let (mut calls, mut size) = (0, 0);
+    count_calls(&f.body, i, &mut calls, &mut size);
+    if calls == 0 || calls > 3 {
+        return 0;
+    }
+    let (mut k, mut copies, mut total) = (0, 1, 1);
+    while k < 6 {
+        copies *= calls;
+        total += copies;
+        if total * size > 800 {
+            break;
+        }
+        k += 1;
+    }
+    k
+}
+fn count_calls(b: &[Stmt], i: usize, calls: &mut usize, size: &mut usize) {
+    fn expr(e: &Expr, i: usize, calls: &mut usize, size: &mut usize) {
+        *size += 1;
+        *calls += matches!(e.k, EK::Call(_, _, _, Callee::User(f)) if f == i) as usize;
+        parts(e, &mut |x| expr(x, i, calls, size));
+    }
+    for s in b {
+        *size += 1;
+        let mut ex = |e: &Expr| expr(e, i, calls, size);
+        match &s.k {
+            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => ex(e),
+            SK::Assign(l, _, r) => {
+                ex(l);
+                ex(r);
+            }
+            SK::If(c, x, y) => {
+                ex(c);
+                count_calls(x, i, calls, size);
+                count_calls(y, i, calls, size);
+            }
+            SK::While(c, x) | SK::Each(_, _, c, x, _) => {
+                ex(c);
+                count_calls(x, i, calls, size);
+            }
+            SK::For(_, _, a, b, x, _) => {
+                ex(a);
+                ex(b);
+                count_calls(x, i, calls, size);
+            }
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+    }
+}
+
 pub struct Steady {
     /// variables that are set in the loop
     pub changed: HashSet<usize>,

@@ -1,7 +1,7 @@
 //! Release backend: lowers the checked program to C, one temporary per step so
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
-use crate::fast::{appended, chain, growing, only_reads, Facts, Sure};
+use crate::fast::{unroll, appended, chain, growing, only_reads, Facts, Sure};
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -22,6 +22,8 @@ pub struct C<'a> {
     /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
     pub heads: Vec<(String, usize)>,
     sure: Sure,
+    /// the current function, and the end of the name that calls to itself use
+    next: (usize, String),
     /// type of what the current function returns, if it frees what it made
     tidy: Option<&'a Ty>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
@@ -40,6 +42,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         locals: &[],
         grow: HashSet::new(),
         heads: vec![],
+        next: (0, String::new()),
         sure: Sure::new(),
         tidy: None,
         found: None,
@@ -65,8 +68,14 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let _ = writeln!(c.o, "{s};");
     }
     let top = c.o.len();
-    for (i, f) in &fs {
+    for (i, f, k) in fs.iter().flat_map(|(i, f)| (0..=unroll(*i, f)).rev().map(move |k| (i, f, k))) {
+        // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
         let s = c.sig(*i, f);
+        let (s, next) = (s.replacen(&format!("fn{i}("), &format!("fn{i}{}(", copy(k)), 1), copy(k + 1));
+        if k > 0 {
+            c.o.push_str("__attribute__((always_inline)) inline ");
+        }
+        c.next = (*i, if k < unroll(*i, f) { next } else { String::new() });
         let _ = writeln!(c.o, "{s} {{");
         for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
             let t = c.ty(t);
@@ -606,7 +615,7 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
-                let call = format!("fn{f}({})", a.join(", "));
+                let call = format!("fn{f}{}({})", if *f == self.next.0 { &self.next.1 } else { "" }, a.join(", "));
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));
                     String::new()
@@ -821,6 +830,9 @@ impl<'a> C<'a> {
     }
 }
 
+fn copy(k: usize) -> String {
+    if k == 0 { String::new() } else { format!("_{k}") }
+}
 fn var(e: &Expr) -> Option<usize> {
     if let EK::Var(_, id) = e.k { Some(id) } else { None }
 }
