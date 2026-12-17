@@ -40,6 +40,8 @@ pub struct Checker<'a> {
     locals: Vec<Ty>,
     /// the values each local can have
     ranges: Vec<Rg>,
+    /// per block: ranges narrowed by an `if` that leaves the block, with their old values
+    narrowed: Vec<Vec<(usize, Rg)>>,
     scopes: Vec<Vec<Local>>,
     ret: Ty,
     loops: usize,
@@ -260,6 +262,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         consts: Names::new(&links),
         locals: vec![],
         ranges: vec![],
+        narrowed: vec![],
         scopes: vec![],
         ret: Ty::Void,
         loops: 0,
@@ -667,10 +670,72 @@ impl<'a> Checker<'a> {
 
     fn block(&mut self, b: &mut [Stmt]) {
         self.scopes.push(vec![]);
+        self.narrowed.push(vec![]);
         for s in b.iter_mut() {
             self.stmt(s);
         }
+        let old = self.narrowed.pop().unwrap();
+        self.restore(old);
         self.scopes.pop();
+    }
+
+    /// What `c` being `truth` says about the values of locals that never change.
+    fn facts(&self, c: &Expr, truth: bool, out: &mut Vec<(usize, Rg)>) {
+        match &c.k {
+            EK::Not(x) => self.facts(x, !truth, out),
+            EK::Bin(Op::And, l, r) if truth => {
+                self.facts(l, true, out);
+                self.facts(r, true, out);
+            }
+            EK::Bin(Op::Or, l, r) if !truth => {
+                self.facts(l, false, out);
+                self.facts(r, false, out);
+            }
+            EK::Bin(op, l, r) if op.is_cmp() => {
+                let flip = |o: Op| match o {
+                    Op::Lt => Op::Gt, Op::Le => Op::Ge, Op::Gt => Op::Lt, Op::Ge => Op::Le, o => o,
+                };
+                let not = |o: Op| match o {
+                    Op::Lt => Op::Ge, Op::Le => Op::Gt, Op::Gt => Op::Le, Op::Ge => Op::Lt, Op::Eq => Op::Ne, _ => Op::Eq,
+                };
+                for (x, y, op) in [(l, r, *op), (r, l, flip(*op))] {
+                    let EK::Var(_, id) = x.k else { continue };
+                    if !matches!(x.ty, Ty::Int | Ty::Long) || !self.scopes.iter().flatten().any(|v| v.id == id && !v.mutable) {
+                        continue;
+                    }
+                    let (lo, hi) = y.rg;
+                    let (min, max) = (i64::MIN, i64::MAX);
+                    let rg = match if truth { op } else { not(op) } {
+                        Op::Lt => (min, hi.saturating_sub(1)),
+                        Op::Le => (min, hi),
+                        Op::Gt => (lo.saturating_add(1), max),
+                        Op::Ge => (lo, max),
+                        Op::Eq => (lo, hi),
+                        _ => continue,
+                    };
+                    out.push((id, rg));
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Narrow the ranges of locals by `facts`; gives the old values.
+    fn narrow(&mut self, facts: &[(usize, Rg)]) -> Vec<(usize, Rg)> {
+        let mut old = vec![];
+        for &(id, (lo, hi)) in facts {
+            let r = self.ranges[id];
+            let n = (r.0.max(lo), r.1.min(hi));
+            if n.0 <= n.1 {
+                old.push((id, r));
+                self.ranges[id] = n;
+            }
+        }
+        old
+    }
+    fn restore(&mut self, old: Vec<(usize, Rg)>) {
+        for (id, r) in old.into_iter().rev() {
+            self.ranges[id] = r;
+        }
     }
 
     /// Check `e` and require type `want`.
@@ -848,8 +913,23 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 self.want(c, &Ty::Bool, "a condition");
+                // `if n < 2 { return n }`: n is at least 2 in the else branch and after the if
+                let (mut yes, mut no) = (vec![], vec![]);
+                self.facts(c, true, &mut yes);
+                self.facts(c, false, &mut no);
+                let old = self.narrow(&yes);
                 self.block(a);
+                self.restore(old);
+                let old = self.narrow(&no);
                 self.block(b);
+                self.restore(old);
+                let after = if stops(a, true) { no } else if stops(b, true) { yes } else { vec![] };
+                let old = self.narrow(&after);
+                if let Some(top) = self.narrowed.last_mut() {
+                    top.extend(old);
+                } else {
+                    self.restore(old);
+                }
             }
             SK::While(c, b) => {
                 self.want(c, &Ty::Bool, "a condition");
