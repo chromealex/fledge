@@ -1,6 +1,7 @@
 # Modules
 
-**Status: plan. Built so far: `c`. The calls of the others are sketches.**
+**Status: plan. Built so far: `c`, `http`, `jobs`, `mail`, `websocket`. The calls of the others are sketches.**
+Threads of servers and jobs: spec/concurrency.md.
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 
@@ -82,3 +83,4 @@ the usual folders (Linux); no headers are needed, only the library.
 |---|---|---|
 | zlib (`link "z"`) | part of macOS | zlib1g, always there |
 | sqlite3 | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` |
+| libcurl (`http` client, `mail`; opened when first used) | part of macOS | `apt install libcurl4` |

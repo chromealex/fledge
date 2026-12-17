@@ -39,7 +39,9 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
    - Only the C library and libm: the compiler itself links this code. A module for a system library
      (zlib, sqlite3) declares that library's functions with `extern fn` in its .fdg and adds `link "z"`.
    - Keep Linux working: guard platform code with `#ifdef __APPLE__` / `#ifdef __linux__`.
-   - Types at the boundary are those of `extern fn`: see `fledge spec c`. A C function cannot return arrays,
+   - Types at the boundary are those of `extern fn`: see `fledge spec c`. A standard module may also pass its
+     structs (the address of the fields, placed as `Layout::new` says) and take `fn(...)` parameters to give on
+     to its C code; the runtime functions for this are at the end of src/runtime.c, see spec/concurrency.md. A C function cannot return arrays,
      maps or structs; fill an array that the Fledge side made (`array(n, 0)`) and passes in.
 3. Write `spec/modules/NAME.md` and add `module!("NAME"),` to `src/stdlib.rs`, in alphabetical order.
 4. Build with `cargo build --release`; `fledge spec NAME` shows the page; `bash tests/run.sh` must pass.
