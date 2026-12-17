@@ -17,14 +17,24 @@ macro_rules! module {
 
 /// One line per module, in alphabetical order.
 pub const MODULES: &[Module] = &[
+    module!("audio"),
     module!("c"),
     module!("crypto"),
     module!("csv"),
+    module!("encoding"),
     module!("html"),
+    module!("image"),
+    module!("math"),
     module!("postgres"),
+    module!("random"),
     module!("regex"),
     module!("sqlite"),
+    module!("terminal"),
+    module!("time"),
+    module!("unicode"),
     module!("url"),
+    module!("vector"),
+    module!("window"),
     module!("zip"),
 ];
 

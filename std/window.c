@@ -1,0 +1,295 @@
+// C side of the standard module `window` (std/window.fdg): drawing on RGBA pixels, and a real window through
+// SDL2, which is loaded with dlopen when a window opens. Drawing and offscreen windows need no SDL.
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <dlfcn.h>
+#include <time.h>
+#endif
+
+// ---- drawing; colours are 0xRRGGBB, opaque ----
+static inline void fdg_window_put(unsigned char *p, uint32_t c) {
+    p[0] = (unsigned char)(c >> 16); p[1] = (unsigned char)(c >> 8); p[2] = (unsigned char)c; p[3] = 255;
+}
+static inline uint32_t fdg_window_word(int32_t color) {
+    unsigned char q[4];
+    uint32_t v;
+    fdg_window_put(q, (uint32_t)color);
+    memcpy(&v, q, 4);
+    return v;
+}
+void fdg_window_rect(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t rw, int32_t rh, int32_t color) {
+    int64_t x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = (int64_t)x + rw, y1 = (int64_t)y + rh;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x0 >= x1 || y0 >= y1) return;
+    uint32_t v = fdg_window_word(color);
+    uint32_t *row = malloc(sizeof(uint32_t) * (size_t)(x1 - x0));
+    for (int64_t i = 0; i < x1 - x0; i++) row[i] = v;
+    for (int64_t r = y0; r < y1; r++) memcpy(px + ((size_t)r * w + x0) * 4, row, (size_t)(x1 - x0) * 4);
+    free(row);
+}
+void fdg_window_clear(unsigned char *px, int32_t w, int32_t h, int32_t color) { fdg_window_rect(px, w, h, 0, 0, w, h, color); }
+void fdg_window_pixel(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t color) {
+    if (x >= 0 && y >= 0 && x < w && y < h) fdg_window_put(px + ((size_t)y * w + x) * 4, (uint32_t)color);
+}
+void fdg_window_line(unsigned char *px, int32_t w, int32_t h, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t color) {
+    int64_t dx = llabs((int64_t)x1 - x0), dy = -llabs((int64_t)y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy;
+    int64_t x = x0, y = y0;
+    for (;;) {
+        if (x >= 0 && y >= 0 && x < w && y < h) fdg_window_put(px + ((size_t)y * w + x) * 4, (uint32_t)color);
+        if (x == x1 && y == y1) break;
+        int64_t e2 = 2 * e;
+        if (e2 >= dy) { e += dy; x += sx; }
+        if (e2 <= dx) { e += dx; y += sy; }
+    }
+}
+void fdg_window_circle(unsigned char *px, int32_t w, int32_t h, int32_t cx, int32_t cy, int32_t r, int32_t color) {
+    if (r < 0) return;
+    for (int64_t dy = -r; dy <= r; dy++) {
+        int64_t y = cy + dy;
+        if (y < 0 || y >= h) continue;
+        int64_t dx = 0;
+        while ((dx + 1) * (dx + 1) + dy * dy <= (int64_t)r * r) dx++;
+        fdg_window_rect(px, w, h, (int32_t)(cx - dx), (int32_t)y, (int32_t)(2 * dx + 1), 1, color);
+    }
+}
+static const unsigned char fdg_window_font[95][7] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, {0x0a,0x0a,0x00,0x00,0x00,0x00,0x00}, {0x0a,0x1f,0x0a,0x0a,0x0a,0x1f,0x0a}, {0x04,0x0f,0x14,0x0e,0x05,0x1e,0x04}, {0x18,0x19,0x02,0x04,0x08,0x13,0x03},
+    {0x0c,0x12,0x14,0x08,0x15,0x12,0x0d}, {0x04,0x04,0x00,0x00,0x00,0x00,0x00}, {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, {0x00,0x04,0x15,0x0e,0x15,0x04,0x00}, {0x00,0x04,0x04,0x1f,0x04,0x04,0x00},
+    {0x00,0x00,0x00,0x00,0x04,0x04,0x08}, {0x00,0x00,0x00,0x1f,0x00,0x00,0x00}, {0x00,0x00,0x00,0x00,0x00,0x00,0x04}, {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, {0x0e,0x11,0x13,0x15,0x19,0x11,0x0e}, {0x04,0x0c,0x04,0x04,0x04,0x04,0x0e},
+    {0x0e,0x11,0x01,0x02,0x04,0x08,0x1f}, {0x1f,0x02,0x04,0x02,0x01,0x11,0x0e}, {0x02,0x06,0x0a,0x12,0x1f,0x02,0x02}, {0x1f,0x10,0x1e,0x01,0x01,0x11,0x0e}, {0x06,0x08,0x10,0x1e,0x11,0x11,0x0e}, {0x1f,0x01,0x02,0x04,0x08,0x08,0x08},
+    {0x0e,0x11,0x11,0x0e,0x11,0x11,0x0e}, {0x0e,0x11,0x11,0x0f,0x01,0x02,0x0c}, {0x00,0x04,0x00,0x00,0x00,0x04,0x00}, {0x00,0x04,0x00,0x00,0x04,0x04,0x08}, {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, {0x00,0x00,0x1f,0x00,0x1f,0x00,0x00},
+    {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, {0x0e,0x11,0x01,0x02,0x04,0x00,0x04}, {0x0e,0x11,0x01,0x0d,0x15,0x15,0x0e}, {0x0e,0x11,0x11,0x1f,0x11,0x11,0x11}, {0x1e,0x11,0x11,0x1e,0x11,0x11,0x1e}, {0x0e,0x11,0x10,0x10,0x10,0x11,0x0e},
+    {0x1c,0x12,0x11,0x11,0x11,0x12,0x1c}, {0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f}, {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10}, {0x0e,0x11,0x10,0x17,0x11,0x11,0x0f}, {0x11,0x11,0x11,0x1f,0x11,0x11,0x11}, {0x0e,0x04,0x04,0x04,0x04,0x04,0x0e},
+    {0x07,0x02,0x02,0x02,0x02,0x12,0x0c}, {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, {0x10,0x10,0x10,0x10,0x10,0x10,0x1f}, {0x11,0x1b,0x15,0x15,0x11,0x11,0x11}, {0x11,0x11,0x19,0x15,0x13,0x11,0x11}, {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e},
+    {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}, {0x0e,0x11,0x11,0x11,0x15,0x12,0x0d}, {0x1e,0x11,0x11,0x1e,0x14,0x12,0x11}, {0x0f,0x10,0x10,0x0e,0x01,0x01,0x1e}, {0x1f,0x04,0x04,0x04,0x04,0x04,0x04}, {0x11,0x11,0x11,0x11,0x11,0x11,0x0e},
+    {0x11,0x11,0x11,0x11,0x11,0x0a,0x04}, {0x11,0x11,0x11,0x15,0x15,0x15,0x0a}, {0x11,0x11,0x0a,0x04,0x0a,0x11,0x11}, {0x11,0x11,0x0a,0x04,0x04,0x04,0x04}, {0x1f,0x01,0x02,0x04,0x08,0x10,0x1f}, {0x0e,0x08,0x08,0x08,0x08,0x08,0x0e},
+    {0x00,0x10,0x08,0x04,0x02,0x01,0x00}, {0x0e,0x02,0x02,0x02,0x02,0x02,0x0e}, {0x04,0x0a,0x11,0x00,0x00,0x00,0x00}, {0x00,0x00,0x00,0x00,0x00,0x00,0x1f}, {0x08,0x04,0x00,0x00,0x00,0x00,0x00}, {0x00,0x00,0x0e,0x01,0x0f,0x11,0x0f},
+    {0x10,0x10,0x16,0x19,0x11,0x11,0x1e}, {0x00,0x00,0x0e,0x10,0x10,0x11,0x0e}, {0x01,0x01,0x0d,0x13,0x11,0x11,0x0f}, {0x00,0x00,0x0e,0x11,0x1f,0x10,0x0e}, {0x06,0x09,0x08,0x1c,0x08,0x08,0x08}, {0x00,0x0f,0x11,0x11,0x0f,0x01,0x0e},
+    {0x10,0x10,0x16,0x19,0x11,0x11,0x11}, {0x04,0x00,0x0c,0x04,0x04,0x04,0x0e}, {0x02,0x00,0x06,0x02,0x02,0x12,0x0c}, {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, {0x0c,0x04,0x04,0x04,0x04,0x04,0x0e}, {0x00,0x00,0x1a,0x15,0x15,0x11,0x11},
+    {0x00,0x00,0x16,0x19,0x11,0x11,0x11}, {0x00,0x00,0x0e,0x11,0x11,0x11,0x0e}, {0x00,0x00,0x1e,0x11,0x1e,0x10,0x10}, {0x00,0x00,0x0d,0x13,0x0f,0x01,0x01}, {0x00,0x00,0x16,0x19,0x10,0x10,0x10}, {0x00,0x00,0x0e,0x10,0x0e,0x01,0x1e},
+    {0x08,0x08,0x1c,0x08,0x08,0x09,0x06}, {0x00,0x00,0x11,0x11,0x11,0x13,0x0d}, {0x00,0x00,0x11,0x11,0x11,0x0a,0x04}, {0x00,0x00,0x11,0x11,0x15,0x15,0x0a}, {0x00,0x00,0x11,0x0a,0x04,0x0a,0x11}, {0x00,0x00,0x11,0x11,0x0f,0x01,0x0e},
+    {0x00,0x00,0x1f,0x02,0x04,0x08,0x1f}, {0x02,0x04,0x04,0x08,0x04,0x04,0x02}, {0x04,0x04,0x04,0x04,0x04,0x04,0x04}, {0x08,0x04,0x04,0x02,0x04,0x04,0x08}, {0x00,0x00,0x08,0x15,0x02,0x00,0x00}
+};
+// text in a 5x7 font, cells of 6x8 pixels times size; returns the width drawn. Bytes outside ASCII show as '?'.
+int32_t fdg_window_text(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, const char *s, int32_t size, int32_t color) {
+    if (size < 1) size = 1;
+    int32_t cx = x;
+    for (const unsigned char *c = (const unsigned char *)s; *c; c++) {
+        if ((*c & 0xC0) == 0x80) continue; // rest of a UTF-8 character
+        int g = *c >= 32 && *c < 127 ? *c - 32 : '?' - 32;
+        for (int r = 0; r < 7; r++)
+            for (int k = 0; k < 5; k++)
+                if (fdg_window_font[g][r] >> (4 - k) & 1) fdg_window_rect(px, w, h, cx + k * size, y + r * size, size, size, color);
+        cx += 6 * size;
+    }
+    return cx - x;
+}
+
+// ---- windows ----
+typedef struct {
+    void *win, *ren, *tex;
+    int32_t w, h, closed, mx, my, wheel;
+    uint32_t buttons, clicked;
+    unsigned char down[512], pressed[512];
+    double last;
+} fdg_window_t;
+
+typedef struct {
+    int (*Init)(uint32_t);
+    const char *(*GetError)(void);
+    void *(*CreateWindow)(const char *, int, int, int, int, uint32_t);
+    void *(*CreateRenderer)(void *, int, uint32_t);
+    void *(*CreateTexture)(void *, uint32_t, int, int, int);
+    int (*RenderSetLogicalSize)(void *, int, int);
+    int (*UpdateTexture)(void *, const void *, const void *, int);
+    int (*RenderClear)(void *);
+    int (*RenderCopy)(void *, void *, const void *, const void *);
+    void (*RenderPresent)(void *);
+    int (*PollEvent)(void *);
+    void (*DestroyTexture)(void *);
+    void (*DestroyRenderer)(void *);
+    void (*DestroyWindow)(void *);
+    void (*Delay)(uint32_t);
+} fdg_window_sdl_t;
+static fdg_window_sdl_t fdg_window_sdl;
+static _Thread_local char fdg_window_err[300];
+const char *fdg_window_error(void) { return fdg_window_err; }
+
+static double fdg_window_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+static int fdg_window_load(void) {
+    static int done = 0;
+    if (done) return done > 0;
+    const char *names[] = {
+        getenv("FLEDGE_SDL2"),
+#ifdef __APPLE__
+        "libSDL2-2.0.0.dylib", "/opt/homebrew/lib/libSDL2-2.0.0.dylib", "/usr/local/lib/libSDL2-2.0.0.dylib",
+        "/opt/homebrew/lib/libSDL2.dylib", "/usr/local/lib/libSDL2.dylib",
+#else
+        "libSDL2-2.0.so.0", "libSDL2.so",
+#endif
+    };
+    void *lib = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names && !lib; i++)
+        if (names[i] && *names[i]) lib = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+    if (!lib) {
+        strcpy(fdg_window_err, "SDL2 was not found; install it (macOS: brew install sdl2; Linux: apt install libsdl2-2.0-0) or set FLEDGE_SDL2 to its path");
+        done = -1;
+        return 0;
+    }
+    void **f = (void **)&fdg_window_sdl;
+    const char *syms[] = { "SDL_Init", "SDL_GetError", "SDL_CreateWindow", "SDL_CreateRenderer", "SDL_CreateTexture",
+        "SDL_RenderSetLogicalSize", "SDL_UpdateTexture", "SDL_RenderClear", "SDL_RenderCopy", "SDL_RenderPresent",
+        "SDL_PollEvent", "SDL_DestroyTexture", "SDL_DestroyRenderer", "SDL_DestroyWindow", "SDL_Delay" };
+    for (size_t i = 0; i < sizeof syms / sizeof *syms; i++) {
+        f[i] = dlsym(lib, syms[i]);
+        if (!f[i]) {
+            strcpy(fdg_window_err, "SDL2 lacks ");
+            strncat(fdg_window_err, syms[i], 100);
+            done = -1;
+            return 0;
+        }
+    }
+    if (fdg_window_sdl.Init(0x20) != 0) { // SDL_INIT_VIDEO
+        strcpy(fdg_window_err, "SDL2 cannot start video: ");
+        strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
+        done = -1;
+        return 0;
+    }
+    done = 1;
+    return 1;
+}
+
+// A window of w x h pixels, or an offscreen one (real false). NULL when it cannot open, see fdg_window_error.
+void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
+    if (w <= 0 || h <= 0) { strcpy(fdg_window_err, "width and height must be above 0"); return 0; }
+    fdg_window_t *x = calloc(1, sizeof *x);
+    x->w = w; x->h = h; x->last = fdg_window_now();
+    if (!real) { fdg_window_err[0] = 0; return x; }
+    if (!fdg_window_load()) { free(x); return 0; }
+    // centred (0x2FFF0000), shown (0x4) and resizable (0x20); the picture scales with the window
+    x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, 0x4 | 0x20);
+    if (x->win) x->ren = fdg_window_sdl.CreateRenderer(x->win, -1, 0x2 | 0x4); // accelerated, vsync
+    if (x->win && !x->ren) x->ren = fdg_window_sdl.CreateRenderer(x->win, -1, 0);
+    // SDL_PIXELFORMAT_ABGR8888: the bytes R, G, B, A on little-endian machines; streaming access
+    if (x->ren) x->tex = fdg_window_sdl.CreateTexture(x->ren, 0x16762004, 1, w, h);
+    if (!x->tex) {
+        strcpy(fdg_window_err, "SDL2 cannot open a window: ");
+        strncat(fdg_window_err, fdg_window_sdl.GetError(), 200);
+        if (x->ren) fdg_window_sdl.DestroyRenderer(x->ren);
+        if (x->win) fdg_window_sdl.DestroyWindow(x->win);
+        free(x);
+        return 0;
+    }
+    fdg_window_sdl.RenderSetLogicalSize(x->ren, w, h);
+    fdg_window_err[0] = 0;
+    return x;
+}
+
+static int fdg_window_scancode(const char *k) {
+    size_t n = strlen(k);
+    if (n == 1 && k[0] >= 'a' && k[0] <= 'z') return 4 + k[0] - 'a';
+    if (n == 1 && k[0] >= '1' && k[0] <= '9') return 30 + k[0] - '1';
+    if (n == 1 && k[0] == '0') return 39;
+    if (k[0] == 'f' && n >= 2 && n <= 3 && k[1] >= '1' && k[1] <= '9') {
+        int f = atoi(k + 1);
+        if (f >= 1 && f <= 12) return 57 + f;
+    }
+    static const struct { const char *name; int code; } t[] = {
+        {"enter", 40}, {"escape", 41}, {"backspace", 42}, {"tab", 43}, {"space", 44}, {"right", 79}, {"left", 80},
+        {"down", 81}, {"up", 82}, {"ctrl", 224}, {"shift", 225}, {"alt", 226}, {"right ctrl", 228},
+        {"right shift", 229}, {"right alt", 230}, {"minus", 45}, {"equals", 46}, {"delete", 76}, {"home", 74},
+        {"end", 77}, {"pageup", 75}, {"pagedown", 78} };
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++)
+        if (strcmp(t[i].name, k) == 0) return t[i].code;
+    return -1;
+}
+// whether key k is held (what 0) or went down since the last frame (what 1); "shift", "ctrl", "alt" mean either side
+_Bool fdg_window_key(fdg_window_t *x, const char *k, int32_t what) {
+    int c = fdg_window_scancode(k);
+    if (c < 0) return 0;
+    const unsigned char *s = what ? x->pressed : x->down;
+    return s[c] || (c >= 224 && c <= 226 && s[c + 4]);
+}
+// mouse: 0 x, 1 y, 2 wheel steps since the last frame
+int32_t fdg_window_mouse(fdg_window_t *x, int32_t what) { return what == 0 ? x->mx : what == 1 ? x->my : x->wheel; }
+// button 1 left, 2 middle, 3 right: held (what 0) or clicked since the last frame (what 1)
+_Bool fdg_window_button(fdg_window_t *x, int32_t b, int32_t what) {
+    return b >= 1 && b <= 31 && ((what ? x->clicked : x->buttons) >> b & 1);
+}
+
+// Shows the pixels, reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
+_Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
+    memset(x->pressed, 0, sizeof x->pressed);
+    x->clicked = 0;
+    x->wheel = 0;
+    if (x->closed) return 0;
+    if (!x->win) return 1;
+    fdg_window_sdl.UpdateTexture(x->tex, 0, px, x->w * 4);
+    fdg_window_sdl.RenderClear(x->ren);
+    fdg_window_sdl.RenderCopy(x->ren, x->tex, 0, 0);
+    fdg_window_sdl.RenderPresent(x->ren);
+    union { uint32_t type; unsigned char b[64]; int32_t i[16]; } e; // SDL_Event, 56 bytes
+    while (fdg_window_sdl.PollEvent(&e)) {
+        switch (e.type) {
+        case 0x100: x->closed = 1; break; // SDL_QUIT
+        case 0x300: case 0x301: {          // SDL_KEYDOWN, SDL_KEYUP: keysym.scancode at byte 16, repeat at 13
+            int32_t sc = e.i[4];
+            if (sc >= 0 && sc < 512) {
+                if (e.type == 0x300 && !x->down[sc] && !e.b[13]) x->pressed[sc] = 1;
+                x->down[sc] = e.type == 0x300;
+            }
+            break;
+        }
+        case 0x400: x->mx = e.i[5]; x->my = e.i[6]; break; // SDL_MOUSEMOTION: x, y at bytes 20, 24
+        case 0x401: case 0x402: {                          // SDL_MOUSEBUTTONDOWN / UP: button at byte 16
+            int b = e.b[16];
+            x->mx = e.i[5]; x->my = e.i[6];
+            if (b < 32) {
+                if (e.type == 0x401) { x->buttons |= 1u << b; x->clicked |= 1u << b; }
+                else x->buttons &= ~(1u << b);
+            }
+            break;
+        }
+        case 0x403: x->wheel += e.i[5]; break; // SDL_MOUSEWHEEL: y at byte 20
+        }
+    }
+    // without vsync, keep to about 60 frames a second
+    double now = fdg_window_now(), wait = 1.0 / 60 - (now - x->last);
+    if (wait > 0.002) fdg_window_sdl.Delay((uint32_t)(wait * 1000));
+    x->last = fdg_window_now();
+    return !x->closed;
+}
+
+void fdg_window_close(fdg_window_t *x) {
+    if (!x || x->closed == 2) return;
+    if (x->win) {
+        fdg_window_sdl.DestroyTexture(x->tex);
+        fdg_window_sdl.DestroyRenderer(x->ren);
+        fdg_window_sdl.DestroyWindow(x->win);
+        x->win = 0;
+    }
+    x->closed = 2;
+}
+// For tests of input offscreen: key k goes down (1) or up (0); a button the same; and the mouse moves.
+void fdg_window_feed_key(fdg_window_t *x, const char *k, _Bool down) {
+    int c = fdg_window_scancode(k);
+    if (c < 0) return;
+    if (down && !x->down[c]) x->pressed[c] = 1;
+    x->down[c] = down;
+}
+void fdg_window_feed_mouse(fdg_window_t *x, int32_t mx, int32_t my, int32_t button, _Bool down) {
+    x->mx = mx; x->my = my;
+    if (button >= 1 && button < 32) {
+        if (down) { x->buttons |= 1u << button; x->clicked |= 1u << button; }
+        else x->buttons &= ~(1u << button);
+    }
+}
+double fdg_window_time(void) { return fdg_window_now(); }

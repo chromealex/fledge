@@ -32,11 +32,33 @@
 #include <sys/sysctl.h>
 #endif
 
-#ifndef TN
+// How the runtime is compiled. TN marks functions that generated code and the compiler call, TN_VAR state
+// that all of them share, TN_INIT the start value of such state.
+// - as a library (fledge run/test, fledge build): plain functions, private state;
+// - TN_UNIT_RT: as the runtime unit of a release build, which compiles generated C in several units;
+// - TN_UNIT: pasted in front of such a unit of generated C. The unit gets its own copies of the functions
+//   it uses, so clang can inline and specialise them; all state is in the runtime unit;
+// - TN_ONE: the whole program in one file of C.
+#if defined(TN_UNIT_RT)
+#define TN __attribute__((visibility("hidden")))
+#define TN_INLINE TN
+#define TN_VAR
+#define TN_INIT(...) = __VA_ARGS__
+#elif defined(TN_ONE) // everything in one file (--emit-c)
+#define TN static __attribute__((unused))
+#define TN_INLINE TN __attribute__((always_inline)) inline
+#define TN_VAR static
+#define TN_INIT(...) = __VA_ARGS__
+#elif defined(TN_UNIT)
+#define TN static __attribute__((unused))
+#define TN_INLINE TN __attribute__((always_inline)) inline
+#define TN_VAR extern
+#define TN_INIT(...)
+#else
 #define TN
 #define TN_INLINE
-#else
-#define TN_INLINE TN __attribute__((always_inline)) inline
+#define TN_VAR static
+#define TN_INIT(...) = __VA_ARGS__
 #endif
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -62,16 +84,16 @@ typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
 #define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
-static jmp_buf tn_jmp;
-static char tn_buf[1 << 16]; // buffer of stdout
+TN_VAR jmp_buf tn_jmp;
+TN_VAR char tn_buf[1 << 16]; // buffer of stdout
 #define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
-static int tn_catching = 0;
-static char tn_err[4096];
+TN_VAR int tn_catching;
+TN_VAR char tn_err[4096];
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
 // the loop then runs again from the start on the main thread, which reports the first error.
-static __thread jmp_buf *tn_part;
+TN_VAR __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
-static FILE *tn_out;
+TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
 /* Length of the valid UTF-8 character at s, or 0. */
@@ -102,20 +124,23 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // In a program of several files, lines count through all of them. This table has a line of text for each file:
 // the number of lines before it and its name in quotes. Generated code and the functions below know only the
 // line, and its file is looked up here when there is an error.
-static const char *tn_files;
+TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
 static void tn_place(void) {
     char *at = strstr(tn_err, "\"line\":"), *end; // quotes inside of texts have a backslash
     if (!tn_files || !at) return;
     long long line = strtoll(at + 7, &end, 10), first = 0;
+    // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
+    long long file = line >> 24, i = 0;
     const char *name = 0;
-    for (const char *p = tn_files; *p;) {
+    for (const char *p = tn_files; *p; i++) {
         char *q;
         long long n = strtoll(p, &q, 10);
-        if (n >= line) break;
+        if (file ? i == file : n >= line) break;
         first = n; name = q + 1;
         p = strchr(q, '\n') + 1;
     }
+    if (file) line = (line & 0xFFFFFF) + first;
     char rest[sizeof tn_err], new[sizeof tn_err];
     strcpy(rest, end);
     if (!name) return;
@@ -189,7 +214,7 @@ static void tn_bytes_init(void);
 // Generated machine code stops with an illegal instruction when an int overflows and for other errors whose
 // message needs no values. The compiler gives a table of these places, see trap_table in clif.rs.
 typedef struct { char *start; uint32_t n, first; } tn_fn;
-static const char *tn_traps;
+TN_VAR const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
 static void tn_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -243,7 +268,7 @@ TN void tn_flush(void) { fflush(tn_o()); }
 
 // For a program embedded in another one (see embed.rs): no signal handlers and no change to stdout. Errors
 // come back from tn_catch like from tn_try, but output stays on stdout.
-static int tn_embedded = 0;
+TN_VAR int tn_embedded;
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
 TN const char *tn_catch(void (*f)(void)) {
     tn_catching = 1;
@@ -273,8 +298,8 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
     return p + skip;
 }
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
-static __thread char *tn_cur, *tn_end;
-static __thread tn_chunk *tn_now_chunk, *tn_spare;
+TN_VAR __thread char *tn_cur, *tn_end;
+TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
 TN_COLD static void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
@@ -381,7 +406,7 @@ static inline tn_str *tn_text(int64_t n) {
     if (__builtin_expect(n > INT32_MAX, 0)) tn_panic(10, 0, 0, 0);
     tn_str *r = tn_alloc(4 + n); r->len = (int32_t)n; return r;
 }
-static struct { tn_len len; char d[4]; } tn_bytes[257]; // every text of one byte, and the empty one; set by tn_init
+TN_VAR struct { tn_len len; char d[4]; } tn_bytes[257]; // every text of one byte, and the empty one; set by tn_init
 static void tn_bytes_init(void) { for (int i = 0; i < 256; i++) { tn_bytes[i].len = 1; tn_bytes[i].d[0] = (char)i; } }
 static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
@@ -691,8 +716,8 @@ __attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_
     tn_fail(18, line, "unhandled error: ", m, "");
 }
 
-static int tn_argc;
-static char **tn_argv;
+TN_VAR int tn_argc;
+TN_VAR char **tn_argv;
 TN void tn_set_args(int argc, char **argv) { if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; } }
 TN tn_arr *tn_args(void) {
     tn_arr *a = tn_arr_new(tn_argc, 8, 0);
@@ -729,15 +754,16 @@ static tn_str *tn_slurp(int fd, int64_t line) {
     r->len = (int32_t)n;
     return r;
 }
+TN_VAR tn_str *tn_input; // kept, so that a second call gives the same text
 TN tn_str *tn_read_input(int64_t line) {
-    static tn_str *all; // kept, so that a second call gives the same text
+    tn_str *all = tn_input;
     if (!all) all = tn_slurp(0, line);
     if (!all && errno == EBADF) all = tn_mk("", 0); // started without standard input
     if (!all) {
         snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1014\",\"message\":\"cannot read standard input: %s\",\"line\":%lld}", strerror(errno), (long long)line);
         tn_raise();
     }
-    return all;
+    return tn_input = all;
 }
 
 // path as a C string; the caller frees it
@@ -954,7 +980,7 @@ typedef void tn_work(void *ctx, int64_t lo, int64_t hi, int64_t *acc, int64_t ba
 // FIRST: later parts are not needed once *acc is not 0. AWAY: an item may take forever and another may fail. Then the
 // main thread only waits, so that it can report the failure.
 enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY };
-static struct {
+TN_VAR struct {
     pthread_mutex_t lock;
     pthread_cond_t go, ended;
     int threads, helpers, busy; // threads: 0 is not known yet; busy: helpers that work now
@@ -967,7 +993,7 @@ static struct {
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
-} tn_pool = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER };
+} tn_pool TN_INIT({ .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER });
 
 static int tn_threads(void) {
     if (!tn_pool.threads) {

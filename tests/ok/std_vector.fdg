@@ -1,0 +1,143 @@
+// Standard module vector: Vec2/3/4, Mat4, Quat. Run with: fledge test tests/ok/vector.fdg
+use vector
+
+const PI = 3.141592653589793
+
+fn near(a: float, b: float) -> bool {
+    return abs(a - b) < 1e-9
+}
+
+fn near3(a: vector.Vec3, x: float, y: float, z: float) -> bool {
+    return near(a.x, x) && near(a.y, y) && near(a.z, z)
+}
+
+fn same(a: vector.Mat4, b: vector.Mat4) -> bool {
+    return near(a.xx, b.xx) && near(a.xy, b.xy) && near(a.xz, b.xz) && near(a.xw, b.xw) &&
+        near(a.yx, b.yx) && near(a.yy, b.yy) && near(a.yz, b.yz) && near(a.yw, b.yw) &&
+        near(a.zx, b.zx) && near(a.zy, b.zy) && near(a.zz, b.zz) && near(a.zw, b.zw) &&
+        near(a.wx, b.wx) && near(a.wy, b.wy) && near(a.wz, b.wz) && near(a.ww, b.ww)
+}
+
+test "vectors of 2, 3 and 4 items" {
+    let a = vector.vec2(3.0, 4.0)
+    assert vector.length2(a) == 5.0
+    assert vector.dot2(a, vector.vec2(1.0, 2.0)) == 11.0
+    let n = vector.normalize2(a)
+    assert near(n.x, 0.6) && near(n.y, 0.8)
+    let z = vector.normalize2(vector.vec2(0.0, 0.0))
+    assert z.x == 0.0 && z.y == 0.0
+    let b = vector.add3(vector.vec3(1.0, 2.0, 3.0), vector.vec3(10.0, 20.0, 30.0))
+    assert near3(b, 11.0, 22.0, 33.0)
+    assert near3(vector.sub3(b, vector.vec3(1.0, 2.0, 3.0)), 10.0, 20.0, 30.0)
+    assert near3(vector.mul3(b, vector.vec3(2.0, 0.5, -1.0)), 22.0, 11.0, -33.0)
+    assert near3(vector.scale3(b, 2.0), 22.0, 44.0, 66.0)
+    assert near3(vector.lerp3(vector.vec3(0.0, 0.0, 0.0), b, 0.5), 5.5, 11.0, 16.5)
+    assert vector.distance3(vector.vec3(1.0, 1.0, 1.0), vector.vec3(1.0, 4.0, 5.0)) == 5.0
+    let c = vector.vec4(1.0, 2.0, 3.0, 4.0)
+    assert vector.dot4(c, c) == 30.0
+    assert near(vector.length4(vector.normalize4(c)), 1.0)
+    let d = vector.add4(c, vector.scale4(c, -1.0))
+    assert d.x == 0.0 && d.w == 0.0
+}
+
+test "functions return new values and keep their arguments" {
+    let a = vector.vec3(1.0, 2.0, 3.0)
+    let b = vector.scale3(a, 2.0)
+    assert a.x == 1.0 && b.x == 2.0
+    let keep = [vector.vec3(0.0, 0.0, 0.0)]
+    let first = keep[0]
+    vector.set3(keep[0], b)
+    assert first.x == 2.0 && first.z == 6.0 && b.x == 2.0
+    let c = vector.vec2(1.0, 1.0)
+    vector.set2(c, vector.vec2(3.0, 4.0))
+    let d = vector.vec4(0.0, 0.0, 0.0, 0.0)
+    vector.set4(d, vector.vec4(1.0, 2.0, 3.0, 4.0))
+    assert c.y == 4.0 && d.w == 4.0
+}
+
+test "cross product follows the right hand" {
+    let x = vector.vec3(1.0, 0.0, 0.0)
+    let y = vector.vec3(0.0, 1.0, 0.0)
+    assert near3(vector.cross(x, y), 0.0, 0.0, 1.0)
+    assert near3(vector.cross(y, x), 0.0, 0.0, -1.0)
+}
+
+test "matrices: translation, scaling, product, inverse" {
+    let t = vector.translation(vector.vec3(1.0, 2.0, 3.0))
+    assert near3(vector.transform_point(t, vector.vec3(1.0, 1.0, 1.0)), 2.0, 3.0, 4.0)
+    assert near3(vector.transform_dir(t, vector.vec3(1.0, 1.0, 1.0)), 1.0, 1.0, 1.0)
+    let s = vector.scaling(vector.vec3(2.0, 3.0, 4.0))
+    let ts = vector.matmul(t, s)
+    assert near3(vector.transform_point(ts, vector.vec3(1.0, 1.0, 1.0)), 3.0, 5.0, 7.0)
+    let st = vector.matmul(s, t)
+    assert near3(vector.transform_point(st, vector.vec3(1.0, 1.0, 1.0)), 4.0, 9.0, 16.0)
+    assert same(vector.matmul(ts, vector.inverse(ts)), vector.identity())
+    assert same(vector.matmul(vector.identity(), st), st)
+    assert same(vector.transpose(vector.transpose(st)), st)
+    let tt = vector.transpose(t)
+    assert tt.xw == 1.0 && tt.wx == 0.0
+    let zero = vector.inverse(vector.scaling(vector.vec3(1.0, 0.0, 1.0)))
+    assert zero.xx == 0.0 && zero.ww == 0.0
+    let v = vector.transform(ts, vector.vec4(1.0, 1.0, 1.0, 0.0))
+    assert near(v.x, 2.0) && near(v.y, 3.0) && near(v.z, 4.0) && v.w == 0.0
+}
+
+test "quaternions turn vectors as their matrices do" {
+    let q = vector.quat_axis_angle(vector.vec3(0.0, 0.0, 2.0), PI / 2.0)
+    assert near3(vector.rotate(q, vector.vec3(1.0, 0.0, 0.0)), 0.0, 1.0, 0.0)
+    let m = vector.rotation(q)
+    assert near3(vector.transform_point(m, vector.vec3(1.0, 0.0, 0.0)), 0.0, 1.0, 0.0)
+    let p = vector.quat_axis_angle(vector.vec3(1.0, 0.0, 0.0), 0.7)
+    let both = vector.quat_mul(q, p)
+    let v = vector.vec3(0.3, -1.2, 2.5)
+    let a = vector.rotate(both, v)
+    let b = vector.rotate(q, vector.rotate(p, v))
+    assert near3(a, b.x, b.y, b.z)
+    let c = vector.transform_point(vector.matmul(vector.rotation(q), vector.rotation(p)), v)
+    assert near3(a, c.x, c.y, c.z)
+    let back = vector.rotate(vector.quat_inverse(both), a)
+    assert near3(back, v.x, v.y, v.z)
+    let i = vector.quat_identity()
+    assert near3(vector.rotate(i, v), v.x, v.y, v.z)
+    let n = vector.quat_normalize(vector.Quat { x: 0.0, y: 0.0, z: 0.0, w: 2.0 })
+    assert n.w == 1.0
+}
+
+test "slerp goes the short way at even speed" {
+    let a = vector.quat_identity()
+    let b = vector.quat_axis_angle(vector.vec3(0.0, 1.0, 0.0), PI / 2.0)
+    let h = vector.slerp(a, b, 0.5)
+    let want = vector.quat_axis_angle(vector.vec3(0.0, 1.0, 0.0), PI / 4.0)
+    assert near(h.x, want.x) && near(h.y, want.y) && near(h.z, want.z) && near(h.w, want.w)
+    let e = vector.slerp(a, b, 1.0)
+    assert near(e.y, b.y) && near(e.w, b.w)
+    let flipped = vector.Quat { x: -b.x, y: -b.y, z: -b.z, w: -b.w }
+    let h2 = vector.slerp(a, flipped, 0.5)
+    assert near(abs(h2.y), want.y) && near(abs(h2.w), want.w)
+    let close = vector.slerp(a, a, 0.3)
+    assert near(close.w, 1.0)
+}
+
+test "camera matrices" {
+    let view = vector.look_at(vector.vec3(0.0, 0.0, 5.0), vector.vec3(0.0, 0.0, 0.0), vector.vec3(0.0, 1.0, 0.0))
+    assert near3(vector.transform_point(view, vector.vec3(0.0, 0.0, 0.0)), 0.0, 0.0, -5.0)
+    assert near3(vector.transform_point(view, vector.vec3(1.0, 2.0, 0.0)), 1.0, 2.0, -5.0)
+    let proj = vector.perspective(PI / 2.0, 2.0, 1.0, 100.0)
+    let p = vector.transform_point(proj, vector.vec3(0.0, 0.0, -1.0))
+    assert near(p.z, -1.0)
+    let f = vector.transform_point(proj, vector.vec3(0.0, 0.0, -100.0))
+    assert near(f.z, 1.0)
+    let side = vector.transform_point(proj, vector.vec3(2.0, 1.0, -1.0))
+    assert near(side.x, 1.0) && near(side.y, 1.0)
+    let o = vector.ortho(0.0, 800.0, 0.0, 600.0, -1.0, 1.0)
+    let c = vector.transform_point(o, vector.vec3(400.0, 300.0, 0.0))
+    assert near3(c, 0.0, 0.0, 0.0)
+    let tr = vector.transform_point(o, vector.vec3(800.0, 600.0, 1.0))
+    assert near3(tr, 1.0, 1.0, -1.0)
+}
+
+fn main() {
+    let q = vector.quat_axis_angle(vector.vec3(0.0, 0.0, 1.0), PI / 2.0)
+    let p = vector.rotate(q, vector.vec3(2.0, 0.0, 0.0))
+    print(str(int(floor(p.y + 0.5))) + " " + str(vector.length3(vector.vec3(2.0, 3.0, 6.0))))
+}

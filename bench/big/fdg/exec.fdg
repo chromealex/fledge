@@ -1,0 +1,533 @@
+// Runs statements: evaluates expressions, joins, filters, groups, sorts and changes tables.
+use ast
+use table
+use plan
+use parser
+
+// The result of one statement.
+struct Result {
+    err: str          // "" when the statement worked
+    is_table: bool    // SELECT: names, columns and order are set; else lines
+    lines: [str]
+    names: [str]
+    is_text: [bool]
+    ints: [[long]]    // per output column, used for integer columns
+    texts: [[str]]    // per output column, used for text columns
+    order: [int]      // the rows of the result, after ORDER BY and LIMIT
+}
+
+// What an expression is evaluated on: one combination of rows, and the aggregates of a group.
+struct Ctx {
+    tables: [table.Table]
+    rows: [int]       // combinations, one row number per table, one after the other
+    base: int         // where the current combination starts in rows; -1 for none
+    aggs: [long]
+    agg_base: int
+}
+
+fn _new_result() -> Result {
+    let lines: [str] = []
+    let names: [str] = []
+    let is_text: [bool] = []
+    let ints: [[long]] = []
+    let texts: [[str]] = []
+    let order: [int] = []
+    return Result { err: "", is_table: false, lines: lines, names: names, is_text: is_text, ints: ints,
+        texts: texts, order: order }
+}
+
+fn _error(msg: str) -> Result {
+    let r = _new_result()
+    r.err = msg
+    return r
+}
+
+fn _message(line: str) -> Result {
+    let r = _new_result()
+    push(r.lines, line)
+    return r
+}
+
+fn row_count(r: Result) -> int {
+    return len(r.order)
+}
+
+// ---- expressions ----
+
+fn _flag(b: bool) -> long {
+    if b {
+        return 1
+    }
+    return 0
+}
+
+fn _arith(op: int, a: long, b: long) -> long {
+    return match op {
+        ast.OP_ADD => a + b
+        ast.OP_SUB => a - b
+        ast.OP_MUL => a * b
+        ast.OP_DIV => {
+            if b == 0 {
+                return 0
+            }
+            return a / b
+        }
+        _ => {
+            if b == 0 {
+                return 0
+            }
+            return a % b
+        }
+    }
+}
+
+// -1, 0 or 1
+fn _compare_long(a: long, b: long) -> int {
+    if a < b {
+        return -1
+    }
+    if a > b {
+        return 1
+    }
+    return 0
+}
+
+fn _compare_text(a: str, b: str) -> int {
+    if a < b {
+        return -1
+    }
+    if a > b {
+        return 1
+    }
+    return 0
+}
+
+fn _test(op: int, c: int) -> long {
+    return match op {
+        ast.OP_EQ => _flag(c == 0)
+        ast.OP_NE => _flag(c != 0)
+        ast.OP_LT => _flag(c < 0)
+        ast.OP_LE => _flag(c <= 0)
+        ast.OP_GT => _flag(c > 0)
+        _ => _flag(c >= 0)
+    }
+}
+
+fn eval_int(c: plan.Code, x: Ctx) -> long {
+    return match c {
+        IntLit(v) => v
+        IntCol(slot, col) => {
+            if x.base < 0 {
+                return 0
+            }
+            return x.tables[slot].cols[col].ints[x.rows[x.base + slot]]
+        }
+        AggVal(i) => x.aggs[x.agg_base + i]
+        Neg(a) => -eval_int(a, x)
+        Not(a) => _flag(eval_int(a, x) == 0)
+        And(a, b) => _flag(eval_int(a, x) != 0 && eval_int(b, x) != 0)
+        Or(a, b) => _flag(eval_int(a, x) != 0 || eval_int(b, x) != 0)
+        Arith(op, a, b) => _arith(op, eval_int(a, x), eval_int(b, x))
+        CmpInt(op, a, b) => _test(op, _compare_long(eval_int(a, x), eval_int(b, x)))
+        CmpText(op, a, b) => _test(op, _compare_text(eval_text(a, x), eval_text(b, x)))
+        Contains(a, b) => _flag(contains(eval_text(a, x), eval_text(b, x)))
+        Starts(a, b) => _flag(starts_with(eval_text(a, x), eval_text(b, x)))
+        _ => 0
+    }
+}
+
+fn eval_text(c: plan.Code, x: Ctx) -> str {
+    return match c {
+        TextLit(s) => s
+        TextCol(slot, col) => {
+            if x.base < 0 {
+                return ""
+            }
+            return x.tables[slot].cols[col].texts[x.rows[x.base + slot]]
+        }
+        _ => ""
+    }
+}
+
+// ---- rows ----
+
+// rows of the first table: the rows of the chosen index key, or all live rows
+fn _candidates(q: plan.Query) -> [int] {
+    let t = q.tables[0]
+    if !q.access.use_index {
+        return table.live_rows(t)
+    }
+    let ix = t.indexes[q.access.index]
+    if q.access.is_text {
+        return copy(table.rows_of_text(ix, q.access.key_text))
+    }
+    return copy(table.rows_of_int(ix, q.access.key_int))
+}
+
+fn _new_ctx(q: plan.Query, rows: [int]) -> Ctx {
+    let aggs: [long] = []
+    return Ctx { tables: q.tables, rows: rows, base: 0, aggs: aggs, agg_base: 0 }
+}
+
+// Extends every combination of width w by the matching rows of the joined table.
+fn _join(q: plan.Query, rows: [int], w: int, j: plan.JoinPlan) -> [int] {
+    let t = q.tables[j.slot]
+    var ix = table.build_index(t, j.col)
+    if j.index >= 0 {
+        ix = t.indexes[j.index]
+    }
+    let other = q.tables[j.other_slot].cols[j.other_col]
+    let out: [int] = []
+    let n = len(rows) / w
+    for c in 0..n {
+        let base = c * w
+        let row = rows[base + j.other_slot]
+        var matches: [int] = []
+        if j.is_text {
+            matches = table.rows_of_text(ix, other.texts[row])
+        } else {
+            matches = table.rows_of_int(ix, other.ints[row])
+        }
+        for m in matches {
+            for i in 0..w {
+                push(out, rows[base + i])
+            }
+            push(out, m)
+        }
+    }
+    return out
+}
+
+// Rows of a one-table statement (UPDATE, DELETE) that pass the WHERE.
+fn _matching_rows(q: plan.Query) -> [int] {
+    let rows = _candidates(q)
+    if !q.has_filter {
+        return rows
+    }
+    let x = _new_ctx(q, rows)
+    let out: [int] = []
+    for i in 0..len(rows) {
+        x.base = i
+        if eval_int(q.filter, x) != 0 {
+            push(out, rows[i])
+        }
+    }
+    return out
+}
+
+// ---- SELECT ----
+
+fn _add_columns(q: plan.Query, r: Result) {
+    r.is_table = true
+    for o in q.outs {
+        push(r.names, o.name)
+        push(r.is_text, o.is_text)
+        let ints: [long] = []
+        let texts: [str] = []
+        push(r.ints, ints)
+        push(r.texts, texts)
+    }
+}
+
+fn _emit_row(q: plan.Query, r: Result, x: Ctx) {
+    for i in 0..len(q.outs) {
+        let o = q.outs[i]
+        if o.is_text {
+            push(r.texts[i], eval_text(o.code, x))
+        } else {
+            push(r.ints[i], eval_int(o.code, x))
+        }
+    }
+}
+
+// the GROUP BY values of the current combination as one text
+fn _group_key(q: plan.Query, x: Ctx) -> str {
+    var key = ""
+    for i in 0..len(q.group) {
+        if q.group_text[i] {
+            let s = eval_text(q.group[i], x)
+            key += str(len(s)) + ":" + s + ";"
+        } else {
+            key += str(eval_int(q.group[i], x)) + ";"
+        }
+    }
+    return key
+}
+
+// Groups the combinations at bases and emits one output row per group; returns the number of groups.
+fn _grouped(q: plan.Query, r: Result, x: Ctx, bases: [int]) -> int {
+    let na = len(q.aggs)
+    let firsts: [int] = []
+    let ids: {str: int} = {}
+    let cnt: [long] = []
+    let total: [long] = []
+    let low: [long] = []
+    let high: [long] = []
+    if len(q.group) == 0 {
+        if len(bases) > 0 {
+            push(firsts, bases[0])
+        } else {
+            push(firsts, -1)
+        }
+        for a in 0..na {
+            push(cnt, 0)
+            push(total, 0)
+            push(low, 0)
+            push(high, 0)
+        }
+    }
+    for b in bases {
+        x.base = b
+        var g = 0
+        if len(q.group) > 0 {
+            let key = _group_key(q, x)
+            if has(ids, key) {
+                g = ids[key]
+            } else {
+                g = len(firsts)
+                ids[key] = g
+                push(firsts, b)
+                for a in 0..na {
+                    push(cnt, 0)
+                    push(total, 0)
+                    push(low, 0)
+                    push(high, 0)
+                }
+            }
+        }
+        for a in 0..na {
+            let at = g * na + a
+            let spec = q.aggs[a]
+            cnt[at] += 1
+            if spec.func != ast.AGG_COUNT {
+                let v = eval_int(spec.arg, x)
+                total[at] += v
+                if cnt[at] == 1 || v < low[at] {
+                    low[at] = v
+                }
+                if cnt[at] == 1 || v > high[at] {
+                    high[at] = v
+                }
+            }
+        }
+    }
+    let values: [long] = []
+    for at in 0..len(cnt) {
+        let f = q.aggs[at % na].func
+        var v: long = 0
+        if f == ast.AGG_COUNT {
+            v = cnt[at]
+        } else if f == ast.AGG_SUM {
+            v = total[at]
+        } else if f == ast.AGG_MIN {
+            v = low[at]
+        } else if f == ast.AGG_MAX {
+            v = high[at]
+        } else if cnt[at] > 0 {
+            v = total[at] / cnt[at]
+        }
+        push(values, v)
+    }
+    x.aggs = values
+    for g in 0..len(firsts) {
+        x.base = firsts[g]
+        x.agg_base = g * na
+        _emit_row(q, r, x)
+    }
+    return len(firsts)
+}
+
+// true when output row a comes before row b
+fn _before(r: Result, keys: [plan.SortKey], a: int, b: int) -> bool {
+    for k in keys {
+        var c = 0
+        if r.is_text[k.col] {
+            c = _compare_text(r.texts[k.col][a], r.texts[k.col][b])
+        } else {
+            c = _compare_long(r.ints[k.col][a], r.ints[k.col][b])
+        }
+        if c != 0 {
+            if k.desc {
+                return c > 0
+            }
+            return c < 0
+        }
+    }
+    return false
+}
+
+fn run_select(q: plan.Query) -> Result {
+    let r = _new_result()
+    _add_columns(q, r)
+    var rows = _candidates(q)
+    var w = 1
+    for j in q.joins {
+        rows = _join(q, rows, w, j)
+        w += 1
+    }
+    let x = _new_ctx(q, rows)
+    let bases: [int] = []
+    for c in 0..len(rows) / w {
+        x.base = c * w
+        if !q.has_filter || eval_int(q.filter, x) != 0 {
+            push(bases, c * w)
+        }
+    }
+    var n = 0
+    if q.grouped {
+        n = _grouped(q, r, x, bases)
+    } else {
+        for b in bases {
+            x.base = b
+            _emit_row(q, r, x)
+        }
+        n = len(bases)
+    }
+    let order = range(0, n)
+    if len(q.keys) > 0 {
+        sort_by(order, (a, b) => _before(r, q.keys, a, b))
+    }
+    if q.has_limit && long(n) > q.limit {
+        let kept: [int] = []
+        for i in 0..int(q.limit) {
+            push(kept, order[i])
+        }
+        r.order = kept
+    } else {
+        r.order = order
+    }
+    return r
+}
+
+// ---- changes ----
+
+fn _insert(db: table.Db, ins: ast.Insert, src: str) -> Result {
+    let at = table.find_table(db, ins.table)
+    if at < 0 {
+        return _error("unknown table " + ins.table)
+    }
+    let t = db.tables[at]
+    let n = len(t.cols)
+    if len(ins.values) != n {
+        return _error("wrong number of values")
+    }
+    let ints: [long] = array(n, long(0))
+    let texts: [str] = array(n, "")
+    for i in 0..n {
+        let v = ins.values[i]
+        var ok = false
+        match v.e {
+            Num(k) => {
+                ok = !t.cols[i].is_text
+                ints[i] = k
+            }
+            Str(s) => {
+                ok = t.cols[i].is_text
+                texts[i] = s
+            }
+            _ => {}
+        }
+        if !ok {
+            return _error("type mismatch in " + slice(src, v.start, v.end))
+        }
+    }
+    table.add_row(t, ints, texts)
+    return _message("(1 rows inserted)")
+}
+
+fn _update(q: plan.Query) -> Result {
+    let t = q.tables[0]
+    let rows = _matching_rows(q)
+    let one = [0]
+    let x = _new_ctx(q, one)
+    let ns = len(q.outs)
+    let ints: [long] = array(ns, long(0))
+    let texts: [str] = array(ns, "")
+    for row in rows {
+        one[0] = row
+        x.base = 0
+        for i in 0..ns {
+            if q.outs[i].is_text {
+                texts[i] = eval_text(q.outs[i].code, x)
+            } else {
+                ints[i] = eval_int(q.outs[i].code, x)
+            }
+        }
+        for i in 0..ns {
+            if q.outs[i].is_text {
+                table.set_text(t, row, q.set_cols[i], texts[i])
+            } else {
+                table.set_int(t, row, q.set_cols[i], ints[i])
+            }
+        }
+    }
+    return _message("(" + str(len(rows)) + " rows updated)")
+}
+
+fn _delete(q: plan.Query) -> Result {
+    let t = q.tables[0]
+    let rows = _matching_rows(q)
+    for row in rows {
+        table.delete_row(t, row)
+    }
+    return _message("(" + str(len(rows)) + " rows deleted)")
+}
+
+fn _create_index(db: table.Db, c: ast.CreateIndex) -> Result {
+    let at = table.find_table(db, c.table)
+    if at < 0 {
+        return _error("unknown table " + c.table)
+    }
+    let t = db.tables[at]
+    let col = table.col_index(t, c.col)
+    if col < 0 {
+        return _error("unknown column " + c.col)
+    }
+    if !table.create_index(t, col) {
+        return _error("duplicate index")
+    }
+    return _message("(index created)")
+}
+
+// Parses, plans and runs one statement.
+fn execute(db: table.Db, src: str) -> Result {
+    let parsed = parser.parse(src)
+    if parsed.err != "" {
+        return _error(parsed.err)
+    }
+    match parsed.stmt {
+        SelectStmt(s) => {
+            let q = plan.plan_select(db, s, src)
+            if q.err != "" {
+                return _error(q.err)
+            }
+            return run_select(q)
+        }
+        ExplainStmt(s) => {
+            let q = plan.plan_select(db, s, src)
+            if q.err != "" {
+                return _error(q.err)
+            }
+            let r = _new_result()
+            r.lines = plan.explain(q)
+            return r
+        }
+        InsertStmt(i) => return _insert(db, i, src)
+        UpdateStmt(u) => {
+            let q = plan.plan_update(db, u, src)
+            if q.err != "" {
+                return _error(q.err)
+            }
+            return _update(q)
+        }
+        DeleteStmt(d) => {
+            let q = plan.plan_delete(db, d, src)
+            if q.err != "" {
+                return _error(q.err)
+            }
+            return _delete(q)
+        }
+        IndexStmt(c) => return _create_index(db, c)
+        NoStmt => return _error("empty statement")
+    }
+}
