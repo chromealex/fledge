@@ -155,6 +155,14 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
 }
 TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); char x = (char)c; return tn_mk(&x, 1); }
 
+// word number i of names with spaces in between: the name of a variant
+TN tn_str *tn_name(tn_str *names, int64_t i) {
+    const char *s = names->d, *end = s + names->len;
+    while (i--) s = (const char *)memchr(s, ' ', (size_t)(end - s)) + 1;
+    const char *z = memchr(s, ' ', (size_t)(end - s));
+    return tn_mk(s, (z ? z : end) - s);
+}
+
 static int tn_fmt(char *b, double x) {
     if (x != x) return sprintf(b, "nan");
     if (x - x != 0) return sprintf(b, x > 0 ? "inf" : "-inf");

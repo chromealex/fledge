@@ -10,6 +10,8 @@ pub enum Ty {
     Arr(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Struct(usize),
+    /// index, and whether no variant has values: then it is stored as an int, else as a pointer to a tag and the values
+    Enum(usize, bool),
     /// type of an expression that already produced an error
     Err,
 }
@@ -105,6 +107,10 @@ pub enum EK {
     /// inline function: parameters as name, span and local id, then the body. After checking it
     /// stands only as the second argument of a built-in, also for a function given by name.
     Fun(Vec<(String, Span, usize)>, Box<Expr>),
+    /// enum, variant and values; set by the checker
+    Variant(usize, usize, Vec<Expr>),
+    /// only as the whole value of a `let`, an assignment or a `return`
+    Match(Box<Match>),
     /// already checked, in a program that has an error
     Known,
 }
@@ -129,6 +135,46 @@ pub enum SK {
     Break,
     Continue,
     Assert(Expr),
+    Match(Match),
+}
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub on: Expr,
+    pub arms: Vec<Arm>,
+}
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pats: Vec<Pat>,
+    pub body: Vec<Stmt>,
+    /// The value of this arm. Without one in a match that gives a value, the end of `body` is never reached.
+    pub value: Option<Expr>,
+    /// with a comma that follows
+    pub sp: Span,
+    // filled in by the checker
+    /// what the arm accepts: numbers (int, bool or tag) or strings
+    pub keys: Vec<Key>,
+    /// accepts all that is left
+    pub rest: bool,
+    /// position among the values of the variant in `keys`, and local id
+    pub binds: Vec<(usize, usize)>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    Int(i64),
+    Str(String),
+}
+#[derive(Clone, Debug)]
+pub struct Pat {
+    pub k: PK,
+    pub sp: Span,
+}
+#[derive(Clone, Debug)]
+pub enum PK {
+    /// `_`
+    Rest,
+    Lit(Expr),
+    /// enum, name with its span, and names for the values; `..` as a name stands for all values
+    Name(Option<(String, Span)>, String, Span, Option<Vec<(String, Span)>>),
 }
 
 #[derive(Clone, Debug)]
@@ -152,6 +198,21 @@ pub struct Struct {
     pub tys: Vec<Ty>,
 }
 #[derive(Clone, Debug)]
+pub struct Enum {
+    pub name: String,
+    pub sp: Span,
+    pub variants: Vec<Variant>,
+    /// names of the variants, with spaces in between
+    pub names: String,
+}
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub sp: Span,
+    pub args: Vec<TyEx>,
+    pub tys: Vec<Ty>,
+}
+#[derive(Clone, Debug)]
 pub struct Const {
     pub name: String,
     pub sp: Span,
@@ -164,6 +225,7 @@ pub struct Prog {
     pub consts: Vec<Const>,
     pub funcs: Vec<Func>,
     pub structs: Vec<Struct>,
+    pub enums: Vec<Enum>,
 }
 
 impl Expr {
@@ -173,7 +235,8 @@ impl Expr {
             EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
             EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => x.is_simple(),
-            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Known => false,
+            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known => false,
+            EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),
             EK::Fun(_, body) => body.is_simple(),
             // a whitelist: a new built-in counts as harmful until it is added here
             EK::Call(_, _, a, Callee::Builtin(b)) => {

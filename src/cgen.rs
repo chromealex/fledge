@@ -9,15 +9,22 @@ pub struct C<'a> {
     n: usize,
     /// functions passed to `sort_by`
     less: Vec<usize>,
+    /// the loops around the current statement: a label after each, and whether it is used
+    loops: Vec<(usize, bool)>,
+    /// inside a C `switch` of the innermost loop, where `break` would leave only the switch
+    in_switch: bool,
 }
 
 pub fn emit(p: &Prog, runtime: &str) -> String {
-    let mut c = C { p, o: String::new(), n: 0, less: vec![] };
+    let mut c = C { p, o: String::new(), n: 0, less: vec![], loops: vec![], in_switch: false };
     c.o.push_str("#define TN static __attribute__((unused))\n");
     c.o.push_str(runtime);
     c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
     for s in &p.structs {
         let _ = writeln!(c.o, "typedef struct S_{0} S_{0};", s.name);
+    }
+    if !p.enums.is_empty() {
+        c.o.push_str("typedef struct { int64_t tag; } tn_enum;\n");
     }
     for s in &p.structs {
         let _ = write!(c.o, "struct S_{} {{ ", s.name);
@@ -27,6 +34,26 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
             let _ = write!(c.o, "{t} f{i} __attribute__((aligned(8))); ");
         }
         c.o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
+    }
+    // A variant is an int in an enum without values, else a tn_enum with the values behind it. The tag is
+    // always accessed as a tn_enum, the values as a V_. One without values is the same constant for all enums.
+    let mut most = 0;
+    for (i, e) in p.enums.iter().enumerate() {
+        let name = c_str(&e.names);
+        let _ = writeln!(c.o, "static const struct {{ int64_t len; char d[{}]; }} names{i} = {{ {}, {{ {name}0 }} }};", e.names.len() + 1, e.names.len());
+        most = most.max(e.variants.len());
+        for (k, v) in e.variants.iter().enumerate().filter(|v| !v.1.tys.is_empty()) {
+            let _ = write!(c.o, "typedef struct {{ int64_t tag; ");
+            for (j, t) in v.tys.iter().enumerate() {
+                let t = c.ty(t);
+                let _ = write!(c.o, "{t} f{j} __attribute__((aligned(8))); ");
+            }
+            let _ = writeln!(c.o, "}} V{i}_{k};");
+        }
+    }
+    if most > 0 {
+        let tags: Vec<String> = (0..most).map(|i| format!("{{{i}}}")).collect();
+        let _ = writeln!(c.o, "static const tn_enum tags[] = {{ {} }};", tags.join(", "));
     }
     let fs: Vec<(usize, &Func)> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).collect();
     for (i, f) in &fs {
@@ -58,6 +85,15 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     c.o
 }
 
+/// The bytes of a string as C integers, each with a comma.
+fn c_str(s: &str) -> String {
+    let mut b = String::new();
+    for c in s.bytes() {
+        let _ = write!(b, "{},", c as i8);
+    }
+    b
+}
+
 impl<'a> C<'a> {
     fn ty(&self, t: &Ty) -> String {
         match t {
@@ -69,6 +105,8 @@ impl<'a> C<'a> {
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
             Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
+            Ty::Enum(_, true) => "int64_t".into(),
+            Ty::Enum(..) => "tn_enum *".into(),
             Ty::Err => unreachable!(),
         }
     }
@@ -222,8 +260,7 @@ impl<'a> C<'a> {
                 self.line("for (;;) {".into());
                 let c = self.expr(c);
                 self.line(format!("if (!{c}) break;"));
-                self.block(b);
-                self.line("}".into());
+                self.body(b);
             }
             SK::For(_, _, a, b, body, id) => {
                 let a = self.expr(a);
@@ -231,8 +268,7 @@ impl<'a> C<'a> {
                 // the body may change variables used in the bound, so read it once
                 let b = self.tmp(&Ty::Int, b);
                 self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{"));
-                self.block(body);
-                self.line("}".into());
+                self.body(body);
             }
             SK::Each(_, _, a, body, id) => {
                 let v = self.expr(a);
@@ -243,8 +279,7 @@ impl<'a> C<'a> {
                     _ => format!("(uint8_t){x}->d[i{x}]"),
                 };
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{\nv{id} = {item};"));
-                self.block(body);
-                self.line("}".into());
+                self.body(body);
             }
             SK::Return(e) => match e {
                 Some(e) => {
@@ -253,6 +288,12 @@ impl<'a> C<'a> {
                 }
                 None => self.line("return;".into()),
             },
+            SK::Break if self.in_switch => {
+                let l = self.loops.last_mut().unwrap();
+                l.1 = true;
+                let n = l.0;
+                self.line(format!("goto end{n};"));
+            }
             SK::Break => self.line("break;".into()),
             SK::Continue => self.line("continue;".into()),
             SK::Assert(e) => {
@@ -272,6 +313,77 @@ impl<'a> C<'a> {
                 let c = self.expr(e);
                 self.line(format!("if (__builtin_expect(!{c}, 0)) tn_panic(8, {ln}, 0, 0);"));
             }
+            SK::Match(m) => self.matching(m, ""),
+        }
+    }
+    /// The body of a loop and its closing brace.
+    fn body(&mut self, b: &[Stmt]) {
+        self.n += 1;
+        self.loops.push((self.n, false));
+        let old = std::mem::replace(&mut self.in_switch, false);
+        self.block(b);
+        self.in_switch = old;
+        self.line("}".into());
+        if let Some((n, true)) = self.loops.pop() {
+            self.line(format!("end{n}:;"));
+        }
+    }
+    /// `out` is the variable that gets the value, or empty.
+    fn matching(&mut self, m: &Match, out: &str) {
+        let x = self.expr(&m.on);
+        // a copy: an arm may assign to the variable that held the value
+        let x = self.tmp(&m.on.ty, x);
+        if m.on.ty == Ty::Str {
+            // all literals first, then one chain of comparisons
+            let tests: Vec<String> = m
+                .arms
+                .iter()
+                .map(|a| {
+                    let lit = |k: &Key| if let Key::Str(s) = k { self.expr(&Expr { k: EK::Str(s.clone()), sp: a.sp, ty: Ty::Str, paren: false, height: 0 }) } else { unreachable!() };
+                    let keys: Vec<String> = a.keys.iter().map(lit).collect();
+                    if a.rest { "1".into() } else { keys.iter().map(|k| format!("tn_streq({x}, {k})")).collect::<Vec<_>>().join(" || ") }
+                })
+                .collect();
+            for (a, t) in m.arms.iter().zip(tests) {
+                self.line(format!("if ({t}) {{"));
+                self.arm(a, out);
+                self.line("} else".into());
+            }
+            self.line("__builtin_unreachable();".into());
+            return;
+        }
+        let of = match m.on.ty {
+            Ty::Enum(i, false) => Some(i),
+            _ => None,
+        };
+        self.line(format!("switch ({x}{}) {{", if of.is_some() { "->tag" } else { "" }));
+        let old = std::mem::replace(&mut self.in_switch, true);
+        for a in &m.arms {
+            for k in &a.keys {
+                let Key::Int(v) = k else { unreachable!() };
+                self.line(if *v == i64::MIN { "case INT64_MIN:".into() } else { format!("case INT64_C({v}):") });
+            }
+            self.line(if a.rest { "default: {" } else { "{" }.into());
+            for (i, id) in &a.binds {
+                let Key::Int(v) = a.keys[0] else { unreachable!() };
+                self.line(format!("v{id} = ((V{}_{v} *){x})->f{i};", of.unwrap()));
+            }
+            self.arm(a, out);
+            self.line("break;\n}".into());
+        }
+        if !m.arms.iter().any(|a| a.rest) {
+            self.line("default: __builtin_unreachable();".into());
+        }
+        self.in_switch = old;
+        self.line("}".into());
+    }
+    fn arm(&mut self, a: &Arm, out: &str) {
+        self.block(&a.body);
+        if let Some(e) = &a.value {
+            let v = self.expr(e);
+            self.line(format!("{out} = {v};"));
+        } else if out != "" {
+            self.line("__builtin_unreachable();".into()); // the checker proved it
         }
     }
     fn to_str(&self, t: &Ty, v: &str) -> String {
@@ -279,6 +391,7 @@ impl<'a> C<'a> {
             Ty::Int => format!("tn_str_int({v})"),
             Ty::Float => format!("tn_str_float({v})"),
             Ty::Bool => format!("tn_str_bool({v})"),
+            Ty::Enum(i, _) => format!("tn_name((tn_str *)&names{i}, {v})"),
             _ => v.into(),
         }
     }
@@ -314,10 +427,7 @@ impl<'a> C<'a> {
             EK::Str(s) => {
                 self.n += 1;
                 let n = self.n;
-                let mut b = String::new();
-                for c in s.bytes() {
-                    let _ = write!(b, "{},", c as i8);
-                }
+                let b = c_str(s);
                 let _ = writeln!(self.o, "static const struct {{ int64_t len; char d[{}]; }} s{n} = {{ {}, {{ {b}0 }} }};", s.len() + 1, s.len());
                 format!("((tn_str *)&s{n})")
             }
@@ -403,6 +513,24 @@ impl<'a> C<'a> {
                     self.line(format!("{s}->f{i} = {v};"));
                 }
                 s
+            }
+            EK::Variant(_, v, _) if matches!(e.ty, Ty::Enum(_, true)) => format!("INT64_C({v})"),
+            EK::Variant(_, v, args) if args.is_empty() => format!("((tn_enum *)&tags[{v}])"),
+            EK::Variant(i, v, args) => {
+                let vs: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                let p = self.tmp(&e.ty, format!("tn_alloc(sizeof(V{i}_{v}))"));
+                self.line(format!("{p}->tag = {v};"));
+                for (k, x) in vs.iter().enumerate() {
+                    self.line(format!("((V{i}_{v} *){p})->f{k} = {x};"));
+                }
+                p
+            }
+            EK::Match(m) => {
+                self.n += 1;
+                let (o, t) = (format!("t{}", self.n), self.ty(&e.ty));
+                self.line(format!("{t} {o};"));
+                self.matching(m, &o);
+                o
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
@@ -498,7 +626,8 @@ impl<'a> C<'a> {
                 let f = match args[0].ty {
                     Ty::Int => "_int", Ty::Float => "_float", Ty::Bool => "_bool", _ => "",
                 };
-                self.line(format!("tn_print{f}({});", a[0]));
+                let v = if let Ty::Enum(..) = args[0].ty { self.to_str(&args[0].ty, &a[0]) } else { a[0].clone() };
+                self.line(format!("tn_print{f}({v});"));
                 return String::new();
             }
             B::Str => self.to_str(&args[0].ty, &a[0]),
@@ -616,7 +745,7 @@ impl<'a> C<'a> {
 /// The `kind` argument of tn_sort
 pub fn sort_kind(t: &Ty) -> i64 {
     match t {
-        Ty::Int => 0,
+        Ty::Int | Ty::Enum(_, true) => 0,
         Ty::Float => 1,
         _ => 2,
     }

@@ -6,6 +6,7 @@ use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
 };
 use cranelift::codegen::{isa::TargetIsa, Context};
+use cranelift::frontend::Switch;
 use cranelift::prelude::*;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, ModuleDeclarations, ModuleReloc, ModuleRelocTarget};
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
@@ -62,11 +63,18 @@ struct Code<'a> {
     bytes: Vec<u8>,
     align: u64,
     relocs: Vec<ModuleReloc>,
-    /// String literals in order of first use. Relocations name them by position, in namespace `STR`.
-    strs: Vec<&'a str>,
+    /// Literals in order of first use. Relocations name them by position, in namespace `DATA`.
+    data: Vec<Lit<'a>>,
+}
+/// Constant data in memory.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Lit<'a> {
+    Str(&'a str),
+    /// a variant without values, of an enum in which others have some
+    Tag(usize),
 }
 /// Cranelift uses namespace 0 for functions and 1 for data.
-const STR: u32 = 2;
+const DATA: u32 = 2;
 
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
@@ -97,11 +105,11 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids });
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
-    let mut strs: HashMap<&str, DataId> = HashMap::new();
+    let mut lits: HashMap<Lit, DataId> = HashMap::new();
     for (i, mut code) in codes {
-        let data: Vec<DataId> = code.strs.iter().map(|s| *strs.entry(s).or_insert_with(|| define_str(m, s))).collect();
+        let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l))).collect();
         for r in &mut code.relocs {
-            if let ModuleRelocTarget::User { namespace: STR, index } = r.name {
+            if let ModuleRelocTarget::User { namespace: DATA, index } = r.name {
                 r.name = data[index as usize].into();
             }
         }
@@ -110,11 +118,13 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     Compiled { ids }
 }
 
-fn define_str<M: Module>(m: &mut M, s: &str) -> DataId {
+fn define<M: Module>(m: &mut M, l: Lit) -> DataId {
     let id = m.declare_anonymous_data(false, false).unwrap();
     let mut d = DataDescription::new();
-    let mut v = (s.len() as i64).to_ne_bytes().to_vec();
-    v.extend(s.bytes());
+    let v = match l {
+        Lit::Str(s) => [&(s.len() as i64).to_ne_bytes(), s.as_bytes()].concat(),
+        Lit::Tag(t) => (t as i64).to_ne_bytes().to_vec(),
+    };
     d.define(v.into());
     d.set_align(8);
     m.define_data(id, &d).unwrap();
@@ -194,7 +204,17 @@ impl Scan {
             }
             SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => self.expr(e),
             SK::Return(None) | SK::Break | SK::Continue => true,
+            SK::Match(m) => self.matching(m),
         })
+    }
+    fn matching(&mut self, m: &Match) -> bool {
+        // comparing strings is a call
+        m.on.ty != Ty::Str
+            && self.expr(&m.on)
+            && m.arms.iter().all(|a| {
+                self.changed.extend(a.binds.iter().map(|b| b.1));
+                self.block(&a.body) && a.value.as_ref().is_none_or(|v| self.expr(v))
+            })
     }
     fn expr(&mut self, e: &Expr) -> bool {
         match &e.k {
@@ -210,6 +230,8 @@ impl Scan {
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Variant(_, _, a) => a.is_empty(), // others allocate
+            EK::Match(m) => self.matching(m),
             EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known => false,
         }
     }
@@ -223,7 +245,7 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
         let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
         let mut done = vec![];
         while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-            done.push((*i, function(env, &p.funcs[*i], &mut ctx, &mut fb)));
+            done.push((*i, function(env, p, &p.funcs[*i], &mut ctx, &mut fb)));
         }
         done
     };
@@ -242,13 +264,13 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     codes
 }
 
-fn function<'a>(env: &Env, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
+fn function<'a>(env: &Env, p: &'a Prog, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
     g.func(f);
-    let strs = g.strs;
+    let data = g.data;
     g.b.finalize(env.isa.frontend_config());
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
         panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);
@@ -259,7 +281,7 @@ fn function<'a>(env: &Env, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuil
         bytes: buf.data().to_vec(),
         align: buf.min_alignment as u64,
         relocs: buf.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &ctx.func, id)).collect(),
-        strs,
+        data,
     }
 }
 
@@ -278,6 +300,8 @@ enum Mem {
     Header,
     Item,
     Field,
+    /// tag and values of a variant, which are written only when it is created
+    Variant,
     StrLen,
 }
 impl Mem {
@@ -293,8 +317,9 @@ impl Mem {
 struct G<'b, 'a> {
     b: FunctionBuilder<'b>,
     env: &'b Env<'b>,
-    strs: Vec<&'a str>,
-    str_refs: HashMap<&'a str, GlobalValue>,
+    p: &'a Prog,
+    data: Vec<Lit<'a>>,
+    data_refs: HashMap<Lit<'a>, GlobalValue>,
     refs: HashMap<FuncId, FuncRef>,
     vars: Vec<Variable>,
     /// (continue target, break target)
@@ -307,7 +332,7 @@ impl<'a> G<'_, 'a> {
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
         self.b.seal_block(entry);
-        for (m, name) in [(Mem::Header, "header"), (Mem::Item, "item"), (Mem::Field, "field")] {
+        for (m, name) in [(Mem::Header, "header"), (Mem::Item, "item"), (Mem::Field, "field"), (Mem::Variant, "variant")] {
             let r = self.b.func.dfg.alias_regions.insert(AliasRegionData { user_id: m as u32, description: name.into() });
             debug_assert_eq!(r.as_u32(), m as u32);
         }
@@ -636,7 +661,96 @@ impl<'a> G<'_, 'a> {
                 let bad = self.b.ins().icmp_imm_s(IntCC::Equal, c, 0);
                 self.guard(bad, 8, ln, None, None);
             }
+            SK::Match(m) => {
+                self.matching(m, None);
+            }
         }
+    }
+
+    /// Returns the value of the arm that ran when `ty` is the type of the value.
+    fn matching(&mut self, m: &'a Match, ty: Option<&Ty>) -> Option<Value> {
+        let x = self.expr(&m.on);
+        let end = self.b.create_block();
+        let out = ty.map(|t| self.b.append_block_param(end, ct(t)));
+        let blocks: Vec<Block> = m.arms.iter().map(|_| self.b.create_block()).collect();
+        if m.on.ty == Ty::Str {
+            for (a, to) in m.arms.iter().zip(&blocks) {
+                for k in a.keys.iter().filter(|_| !a.rest) {
+                    let Key::Str(s) = k else { unreachable!() };
+                    let s = self.literal(Lit::Str(s));
+                    let same = self.rt("tn_streq", &[x, s]).unwrap();
+                    let next = self.b.create_block();
+                    self.b.ins().brif(same, *to, &[], next, &[]);
+                    self.b.switch_to_block(next);
+                    self.b.seal_block(next);
+                }
+                if a.rest {
+                    self.b.ins().jump(*to, &[]);
+                }
+            }
+        } else {
+            let v = match m.on.ty {
+                // 32 bits are enough for a tag and save a check before the jump table
+                Ty::Enum(_, plain) => {
+                    let t = if plain { x } else { self.load(Mem::Variant, I, x, 0) };
+                    self.b.ins().ireduce(types::I32, t)
+                }
+                _ => x,
+            };
+            // all cases are covered, so without `_` the last arm needs no test
+            let last = m.arms.iter().position(|a| a.rest).unwrap_or(m.arms.len() - 1);
+            let mut s = Switch::new();
+            for (a, to) in m.arms.iter().zip(&blocks).filter(|x| *x.1 != blocks[last]) {
+                for k in &a.keys {
+                    let Key::Int(k) = k else { unreachable!() };
+                    s.set_entry(*k as u64 as u128, *to);
+                }
+            }
+            s.emit(&mut self.b, v, blocks[last]);
+        }
+        for (a, blk) in m.arms.iter().zip(blocks) {
+            self.b.switch_to_block(blk);
+            self.b.seal_block(blk);
+            for (i, id) in &a.binds {
+                let var = self.vars[*id];
+                let Ty::Enum(e, _) = m.on.ty else { unreachable!() };
+                let Key::Int(k) = a.keys[0] else { unreachable!() };
+                let v = self.load(Mem::Variant, ct(&self.p.enums[e].variants[k as usize].tys[*i]), x, 8 + 8 * *i as i32);
+                self.b.def_var(var, v);
+            }
+            self.block(&a.body);
+            match (&a.value, ty) {
+                (Some(e), _) => {
+                    let v = self.expr(e);
+                    self.b.ins().jump(end, &[BlockArg::from(v)]);
+                }
+                (None, None) => {
+                    self.b.ins().jump(end, &[]);
+                }
+                (None, Some(_)) => {
+                    self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
+                }
+            }
+        }
+        self.b.switch_to_block(end);
+        self.b.seal_block(end);
+        out
+    }
+    /// Address of constant data.
+    fn literal(&mut self, l: Lit<'a>) -> Value {
+        let g = match self.data_refs.get(&l) {
+            Some(g) => *g,
+            None => {
+                let index = self.data.len() as u32;
+                self.data.push(l);
+                let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: DATA, index });
+                let name = ExternalName::user(name);
+                let g = self.b.create_global_value(GlobalValueData::Symbol { name, offset: 0.into(), colocated: true, tls: false });
+                self.data_refs.insert(l, g);
+                g
+            }
+        };
+        self.b.ins().symbol_value(I, g)
     }
 
     /// Read array headers before a loop, so that Cranelift can reuse them inside it.
@@ -677,6 +791,10 @@ impl<'a> G<'_, 'a> {
             Ty::Bool => {
                 let v = self.b.ins().uextend(I, v);
                 self.rt("tn_str_bool", &[v]).unwrap()
+            }
+            Ty::Enum(i, _) => {
+                let names = self.literal(Lit::Str(&self.p.enums[*i].names));
+                self.rt("tn_name", &[names, v]).unwrap()
             }
             _ => v,
         }
@@ -776,21 +894,20 @@ impl<'a> G<'_, 'a> {
             EK::Int(v) => self.int(*v),
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
-            EK::Str(s) => {
-                let g = match self.str_refs.get(s.as_str()) {
-                    Some(g) => *g,
-                    None => {
-                        let index = self.strs.len() as u32;
-                        self.strs.push(s);
-                        let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: STR, index });
-                        let name = ExternalName::user(name);
-                        let g = self.b.create_global_value(GlobalValueData::Symbol { name, offset: 0.into(), colocated: true, tls: false });
-                        self.str_refs.insert(s, g);
-                        g
-                    }
-                };
-                self.b.ins().symbol_value(I, g)
+            EK::Str(s) => self.literal(Lit::Str(s)),
+            EK::Variant(_, v, _) if matches!(e.ty, Ty::Enum(_, true)) => self.int(*v as i64),
+            EK::Variant(_, v, a) if a.is_empty() => self.literal(Lit::Tag(*v)),
+            EK::Variant(_, v, args) => {
+                let vs: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let (n, tag) = (self.int(8 + 8 * vs.len() as i64), self.int(*v as i64));
+                let p = self.rt("tn_alloc", &[n]).unwrap();
+                self.store(Mem::Variant, tag, p, 0);
+                for (i, v) in vs.into_iter().enumerate() {
+                    self.store(Mem::Variant, v, p, 8 + 8 * i as i32);
+                }
+                p
             }
+            EK::Match(m) => return self.matching(m, Some(&e.ty)),
             EK::Var(_, id) => self.b.use_var(self.vars[*id]),
             EK::Neg(x) => {
                 let v = self.expr(x);
@@ -1063,7 +1180,7 @@ impl<'a> G<'_, 'a> {
                     Ty::Int => ("tn_print_int", a[0]),
                     Ty::Float => ("tn_print_float", a[0]),
                     Ty::Bool => ("tn_print_bool", self.b.ins().uextend(I, a[0])),
-                    _ => ("tn_print", a[0]),
+                    _ => ("tn_print", self.to_str(&args[0].ty, a[0])),
                 };
                 return self.rt(f, &[v]);
             }

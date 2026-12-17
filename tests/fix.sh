@@ -72,6 +72,74 @@ wrong 'let b = contains(ps, p)' E006 'use any(items, x => ...)'
 wrong 'let b = copy(p)' E006 '`copy` takes an array or a map, found P'
 wrong 'let b = map(a, x => { let y = x })' E002 'expected a value'
 
+# enums: the same checks after an enum, with e: E, c: C and n: int in scope
+plain=$(declare -f prog)
+prog() {
+    printf 'enum E {\n    Num(int)\n    Pair(int, str)\n    Nothing\n}\nenum C { Red, Green, Blue }\nconst K = 3\nfn twice(x: int) -> int {\n    return x * 2\n}\nfn use(e: E, c: C, n: int, s: str) -> int {\n    %s\n    return 0\n}\nfn main() {\n}\n' "$1"
+}
+fixed 'switch n { case 1: return 1; case -2 -> return 2; default: return 3 }' 'match n { 1 => return 1, -2 => return 2, _ => return 3 }'
+fixed 'switch (c) { case Red: return 1; default: return 3; }' 'match (c) { Red => return 1, _ => return 3 }'
+fixed 'match c { Red -> print(1); Green|Blue => {}; }' 'match c { Red => print(1), Green|Blue => {} }'
+fixed 'match c { Red => print(1), else => {} }' 'match c { Red => print(1), _ => {} }'
+fixed 'match c { Red, Green => print(1), Blue => {} }' 'match c { Red | Green => print(1), Blue => {} }'
+fixed 'match c { C::Red => print(1), Gren => {}, _ => {} }' 'match c { C.Red => print(1), Green => {}, _ => {} }'
+fixed 'match e { E::Pair(..) => print(1), Num => {}, Nothing() => {} }' 'match e { E.Pair(_, _) => print(1), Num(_) => {}, Nothing => {} }'
+fixed 'match s[0] { "a" => print(1), _ => {} }' "match s[0] { 'a' => print(1), _ => {} }"
+fixed "match s { 'a' => print(1), _ => {} }" 'match s { "a" => print(1), _ => {} }'
+fixed 'match c { Red | Green | Blue => print(1), _ => {} }' 'match c { Red | Green | Blue => print(1),  }'
+fixed 'let x = [E::Num(1), Nothin, E.Nothing()]' 'let x = [E.Num(1), Nothing, E.Nothing]'
+fixed 'let x = "c" + c' 'let x = "c" + str(c)'
+fixed 'let x = map([1], Num)' 'let x = map([1], x => Num(x))'
+fixed 'let x = switch n { 1 => 2, _ => 3 };' 'let x = match n { 1 => 2, _ => 3 }'
+wrong 'match e { Num(_) => {} }' E008 'this `match` does not cover: Pair(int, str), Nothing'
+wrong 'match n == 1 { true => {} }' E008 'does not cover: false'
+wrong 'match n { 1 => {} }' E008 'does not cover: `_ => ...` for all other values'
+wrong 'match n { 3 => {}, K => {}, _ => {} }' E008 '`K` is already matched above'
+wrong 'match c { Red => {}, Red | Blue => {}, _ => {} }' E008 '`Red` is already matched above'
+wrong 'match c { _ => {}, Red => {} }' E008 'this arm is never reached'
+wrong 'match c { Red | _ => {} }' E008 'write it alone'
+wrong 'match e { Num(x) | Pair(x, _) => {}, _ => {} }' E002 'alternatives with `|` cannot give names'
+wrong 'match e { Num(x, y) => {}, _ => {} }' E006 '`Num` has 1 value(s), but the pattern has 2'
+wrong 'match e { Num(1) => {}, _ => {} }' E002 'a value in a pattern gets a name or `_`'
+wrong 'match e { Pair(Num(a), _) => {}, _ => {} }' E002 'patterns cannot be nested'
+wrong 'match n { 1 if c == Red => {}, _ => {} }' E002 'a pattern has no condition'
+wrong 'match n { 1..5 => {}, _ => {} }' E002 'a pattern cannot be a range'
+wrong 'match n { x => {} }' E005 'a pattern for int is a literal, a constant or `_`, found `x`'
+wrong 'match 1.5 { _ => {} }' E006 '`match` works on an enum, int, str or bool, found float'
+wrong 'match e { C.Red => {}, _ => {} }' E006 'this value is of type E, not `C`'
+wrong 'match e { Num(x) => x = 1, _ => {} }' E007 'is a parameter, loop or pattern variable'
+wrong 'if e == Nothing { return 1 }' E006 'which has variants with values; use `match`'
+wrong 'print(e)' E006 '`print` takes int, float, bool or str, found E'
+wrong 'let x = Num(1, 2)' E006 '`Num` has 1 value(s), got 2; write Num(int)'
+wrong 'let x = Num' E006 '`Num` has 1 value(s), got 0; write Num(int)'
+wrong 'let x = E.Foo' E005 'E has no variant `Foo`; variants: Num, Pair, Nothing'
+wrong 'let x = 1 + match n { _ => 1 }' E002 '`match` can be a value only right after'
+wrong 'let x = match n { 1 => 1, _ => "a" }' E006 'the value of this arm must be int, found str'
+wrong 'let x = match n { 1 => 1, _ => { print(1) } }' E008 'this arm must be one expression, or end with'
+wrong 'let x = match n { 1 => return 1, _ => return 2 }' E006 'no arm of this `match` gives a value'
+wrong 'let x = match n { 1 => 1, _ => print(1) }' E006 'this call returns nothing'
+# whole files
+file() { # BEFORE AFTER
+    printf "$1" > a.fledge; printf "$2" > b.fledge
+    "$fledge" fix a.fledge > out; cmp -s a.fledge b.fledge && "$fledge" check a.fledge > /dev/null || { echo "FAIL $1"; cat out; diff a.fledge b.fledge; bad=1; }
+}
+file 'enum E { A(x: int, y: [E]), B(Box<E>) }\nfn f(e: E) -> int {\n    match e {\n        E::A(x, _) => x,\n        B(b) => f(b),\n    }\n}\n' 'enum E { A(int, [E]), B(E) }\nfn f(e: E) -> int {\n    return match e {\n        E.A(x, _) => x,\n        B(b) => f(b),\n    }\n}\n'
+file 'fn f(n: int) -> int {\n    match n {\n        1 => { print(n)\n            5 }\n        _ => n\n    }\n}\n' 'fn f(n: int) -> int {\n    match n {\n        1 => { print(n)\n            return 5 }\n        _ => return n\n    }\n}\n'
+bad_file() { # TEXT CODE MESSAGE
+    printf "$1" > a.fledge
+    "$fledge" check a.fledge > out && { echo "FAIL accepted: $1"; bad=1; }
+    grep -q "\"code\":\"$2\"" out && grep -qF -- "$3" out && ! grep -q '"fix"' out || { echo "FAIL $1"; cat out; bad=1; }
+}
+bad_file 'enum A { X, X }' E004 'variant `X` is already defined'
+bad_file 'struct A { x: int }\nenum A { X }' E004 'type `A` is already defined'
+bad_file 'enum A { X { r: int } }' E002 'the values of a variant have no names'
+bad_file 'enum A { }' E002 'an enum needs at least one variant'
+bad_file 'enum A { X }\nenum B { X, Y }\nfn f() {\n    let a = X\n}' E005 'several enums have a variant `X`; write A.X or B.X'
+bad_file 'enum A { X(int) }\nfn f(m: {A: int}) {\n}' E006 'a map key must be int, str or an enum without values, found A'
+bad_file 'enum A { X(int) }\nfn f(a: A) -> int {\n    while true {\n        let x = match a { X(n) => break }\n    }\n}' E008 'can end without returning'
+bad_file 'fn f() {\n    i64::max(1, 2)\n}' E002 'there is no `::`'
+eval "$plain"
+
 # runtime errors are the same in all modes
 panics() {
     printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    %s\n}\n' "$1" > r.fledge

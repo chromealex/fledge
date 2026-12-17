@@ -2,7 +2,7 @@
 //! attaches a ready-to-apply fix when there is one obvious repair.
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 struct Local {
     name: String,
@@ -17,6 +17,11 @@ pub struct Checker<'a> {
     pub errs: Vec<Diag>,
     structs: Vec<(String, Vec<(String, Ty)>)>,
     snames: HashMap<String, usize>,
+    /// name and variants
+    enums: Vec<(String, Vec<(String, Vec<Ty>)>)>,
+    enames: HashMap<String, Ty>,
+    /// the enums that have a variant of this name
+    variants: HashMap<String, Vec<usize>>,
     funcs: HashMap<String, (usize, Vec<Ty>, Ty)>,
     /// a literal per constant; None until its definition is reached
     consts: HashMap<String, Option<Expr>>,
@@ -93,10 +98,16 @@ fn divides(e: &Expr) -> bool {
 }
 
 fn returns(b: &[Stmt]) -> bool {
+    stops(b, false)
+}
+/// Is the end of `b` never reached? With `jumps`, also because of `break` and `continue`.
+fn stops(b: &[Stmt], jumps: bool) -> bool {
     b.iter().any(|s| match &s.k {
         SK::Return(_) => true,
+        SK::Break | SK::Continue => jumps,
+        SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
         SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit))), // never comes back
-        SK::If(_, a, b) => returns(a) && returns(b),
+        SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
     })
@@ -105,6 +116,11 @@ fn breaks(b: &[Stmt]) -> bool {
     b.iter().any(|s| match &s.k {
         SK::Break => true,
         SK::If(_, a, b) => breaks(a) || breaks(b),
+        SK::Match(m) => m.arms.iter().any(|a| breaks(&a.body)),
+        SK::Let(_, _, _, _, _, e, _) | SK::Assign(_, _, e) | SK::Return(Some(e)) => match &e.k {
+            EK::Match(m) => m.arms.iter().any(|a| breaks(&a.body)),
+            _ => false,
+        },
         _ => false,
     })
 }
@@ -115,6 +131,9 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         errs: vec![],
         structs: vec![],
         snames: HashMap::new(),
+        enums: vec![],
+        enames: HashMap::new(),
+        variants: HashMap::new(),
         funcs: HashMap::new(),
         consts: HashMap::new(),
         locals: vec![],
@@ -127,6 +146,27 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
             c.err("E004", s.sp, format!("type `{}` is already defined", s.name));
         }
         c.structs.push((s.name.clone(), vec![]));
+    }
+    for (i, e) in p.enums.iter().enumerate() {
+        let plain = e.variants.iter().all(|v| v.args.is_empty());
+        let known = matches!(e.name.as_str(), "int" | "float" | "bool" | "str") || c.snames.contains_key(&e.name);
+        if c.enames.insert(e.name.clone(), Ty::Enum(i, plain)).is_some() || known {
+            c.err("E004", e.sp, format!("type `{}` is already defined", e.name));
+        }
+        for v in &e.variants {
+            let of = c.variants.entry(v.name.clone()).or_default();
+            if of.contains(&i) {
+                c.err("E004", v.sp, format!("variant `{}` is already defined", v.name));
+            } else {
+                of.push(i);
+            }
+        }
+    }
+    for e in p.enums.iter_mut() {
+        for v in e.variants.iter_mut() {
+            v.tys = v.args.iter().map(|t| c.ty(t)).collect();
+        }
+        c.enums.push((e.name.clone(), e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect()));
     }
     for (i, s) in p.structs.iter_mut().enumerate() {
         for (n, sp, t) in &s.fields {
@@ -187,6 +227,7 @@ impl<'a> Checker<'a> {
             Ty::Arr(t) => format!("[{}]", self.name(t)),
             Ty::Map(k, v) => format!("{{{}: {}}}", self.name(k), self.name(v)),
             Ty::Struct(i) => self.structs[*i].0.clone(),
+            Ty::Enum(i, _) => self.enums[*i].0.clone(),
             Ty::Err => "unknown".into(),
         }
     }
@@ -207,6 +248,9 @@ impl<'a> Checker<'a> {
                     if let Some(i) = self.snames.get(n) {
                         return Ty::Struct(*i);
                     }
+                    if let Some(t) = self.enames.get(n) {
+                        return t.clone();
+                    }
                     let mut sure = true;
                     let alias = match n.as_str() {
                         "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "usize" | "isize" | "Int" | "integer" | "long" => Some("int".to_string()),
@@ -214,7 +258,7 @@ impl<'a> Checker<'a> {
                         "String" | "string" | "Str" => Some("str".into()),
                         "boolean" | "Bool" => Some("bool".into()),
                         _ => {
-                            let x = nearest(n, self.snames.keys().map(|s| s.as_str()).chain(["int", "float", "bool", "str"]));
+                            let x = nearest(n, self.snames.keys().chain(self.enames.keys()).map(|s| s.as_str()).chain(["int", "float", "bool", "str"]));
                             sure = x.as_ref().is_some_and(|x| misspelt(n, x));
                             x
                         }
@@ -234,10 +278,10 @@ impl<'a> Checker<'a> {
     }
 
     fn map_key(&mut self, k: Ty, sp: Span) -> Ty {
-        if matches!(k, Ty::Int | Ty::Str | Ty::Err) {
+        if matches!(k, Ty::Int | Ty::Str | Ty::Enum(_, true) | Ty::Err) {
             return k;
         }
-        self.err("E006", sp, format!("a map key must be int or str, found {}", self.name(&k)));
+        self.err("E006", sp, format!("a map key must be int, str or an enum without values, found {}", self.name(&k)));
         Ty::Err
     }
 
@@ -283,12 +327,14 @@ impl<'a> Checker<'a> {
         for (i, (n, sp, _)) in f.params.iter().enumerate() {
             self.declare(n, *sp, f.locals[i].clone(), false, None);
         }
+        if f.ret_ty != Ty::Void {
+            self.return_match(f);
+        }
         // `fn f() -> int { x + 1 }`: the Rust habit of leaving out `return`
         if f.ret_ty != Ty::Void {
             let last = match f.body.last() {
                 // a call that cannot be the result, such as print(x), is an ordinary statement
-                Some(Stmt { k: SK::Expr(Expr { k: EK::Call(n, ..), .. }), .. })
-                    if self.funcs.get(n).map_or(matches!(n.as_str(), "print" | "push" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove"), |x| x.2 != f.ret_ty) => None,
+                Some(Stmt { k: SK::Expr(e), .. }) if self.no_result(e, &f.ret_ty) => None,
                 Some(Stmt { k: SK::Expr(e), .. }) => Some(e.sp),
                 _ => None,
             };
@@ -369,7 +415,7 @@ impl<'a> Checker<'a> {
                 "'\\''" => d.fix(e.sp.s, e.sp.e, "\"'\""),
                 _ => d.fix(e.sp.s, e.sp.e, format!("\"{}\"", &t[1..t.len() - 1])),
             },
-            (Ty::Int | Ty::Float | Ty::Bool, Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
+            (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
         }
     }
@@ -425,7 +471,7 @@ impl<'a> Checker<'a> {
                                     }
                                     d = d.fix(k.s, k.e, "var");
                                 }
-                                None => d.msg = format!("`{n}` is a parameter or loop variable and cannot be changed; copy it into a `var`"),
+                                None => d.msg = format!("`{n}` is a parameter, loop or pattern variable and cannot be changed; copy it into a `var`"),
                             }
                             self.errs.push(d);
                         }
@@ -509,7 +555,307 @@ impl<'a> Checker<'a> {
                 }
             }
             SK::Assert(e) => self.want(e, &Ty::Bool, "an assertion"),
+            SK::Match(m) => {
+                self.matching(m, sp, None, false);
+            }
         }
+    }
+
+    /// `match` as the last statement of a function that gives a value: Rust returns the values of its arms.
+    fn return_match(&mut self, f: &mut Func) {
+        let Some(Stmt { k: SK::Match(m), sp }) = f.body.last_mut() else { return };
+        let is_value = |c: &Self, b: &[Stmt]| matches!(b.last(), Some(Stmt { k: SK::Expr(e), .. }) if !c.no_result(e, &f.ret_ty));
+        let values = m.arms.iter().filter(|a| is_value(self, &a.body)).count();
+        if values == 0 {
+            return;
+        }
+        let msg = "the last value is not returned automatically; write `return`";
+        if m.arms.iter().all(|a| if is_value(self, &a.body) { a.body.len() == 1 && !self.braced(a) } else { returns(&a.body) }) {
+            self.errs.push(Diag::new("E008", Span { e: sp.s + 5, ..*sp }, msg).fix(sp.s, sp.s, "return "));
+        } else {
+            let at: Vec<Span> = m.arms.iter().filter(|a| is_value(self, &a.body)).map(|a| a.body.last().unwrap().sp).collect();
+            for sp in at {
+                self.errs.push(Diag::new("E008", sp, msg).fix(sp.s, sp.s, "return "));
+            }
+        }
+        for a in m.arms.iter_mut() {
+            if is_value(self, &a.body) {
+                let Some(Stmt { k: SK::Expr(e), sp }) = a.body.pop() else { unreachable!() };
+                a.body.push(Stmt { k: SK::Return(Some(e)), sp });
+            }
+        }
+    }
+    /// Is this a call that does not give `ret`?
+    fn no_result(&self, e: &Expr, ret: &Ty) -> bool {
+        let EK::Call(n, ..) = &e.k else { return false };
+        let void = matches!(n.as_str(), "print" | "push" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove");
+        self.funcs.get(n).map_or(void, |x| x.2 != *ret)
+    }
+    /// Is the body of this arm in { }?
+    fn braced(&self, a: &Arm) -> bool {
+        self.src[..a.body[0].sp.s].trim_end().ends_with('{')
+    }
+
+    fn is_local(&self, n: &str) -> bool {
+        self.scopes.iter().flatten().any(|l| l.name == n)
+    }
+    /// `Circle(float, int)`, as a variant is declared
+    fn show(&self, en: usize, v: usize) -> String {
+        let (n, ts) = &self.enums[en].1[v];
+        if ts.is_empty() {
+            return n.clone();
+        }
+        format!("{n}({})", ts.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", "))
+    }
+    fn no_variant(&mut self, en: usize, n: &str, sp: Span) {
+        let vs: Vec<&str> = self.enums[en].1.iter().map(|v| v.0.as_str()).collect();
+        let mut d = Diag::new("E005", sp, format!("{} has no variant `{n}`; variants: {}", self.enums[en].0, vs.join(", ")));
+        if let Some(x) = nearest(n, vs.into_iter()).filter(|x| misspelt(n, x)) {
+            d = d.fix(sp.s, sp.e, x);
+        }
+        self.errs.push(d);
+    }
+
+    /// Turn `Circle(x)`, `Empty`, `Shape.Circle(x)` or `Shape.Empty` into a variant. None when `e` is something else.
+    fn variant(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Option<Ty> {
+        if self.enums.is_empty() {
+            return None;
+        }
+        let of = |x: &Expr| match &x.k {
+            EK::Var(q, _) if !self.is_local(q) && !self.consts.contains_key(q) => self.enames.get(q).cloned(),
+            _ => None,
+        };
+        // where its values start among the arguments
+        let (ty, n, nsp, skip) = match &e.k {
+            EK::Field(x, n, sp, _) => (Some(of(x)?), n.clone(), *sp, None),
+            EK::Call(n, sp, a, Callee::Method) => (Some(of(&a[0])?), n.clone(), *sp, Some(1)),
+            EK::Var(n, _) if self.variants.contains_key(n) && !self.is_local(n) && !self.consts.contains_key(n) => (None, n.clone(), e.sp, None),
+            EK::Call(n, sp, _, Callee::Unresolved) if !self.funcs.contains_key(n) => (None, n.clone(), *sp, Some(0)),
+            _ => return None,
+        };
+        let mut args = vec![];
+        let en = match ty {
+            Some(Ty::Enum(i, _)) => i,
+            _ => {
+                let of = self.variants.get(&n)?;
+                match hint {
+                    Some(Ty::Enum(i, _)) if of.contains(i) => *i,
+                    _ if skip.is_some() && BUILTINS.iter().any(|b| b.0 == n) => return None,
+                    _ if of.len() == 1 => of[0],
+                    _ => {
+                        let all: Vec<String> = of.iter().map(|i| format!("{}.{n}", self.enums[*i].0)).collect();
+                        self.err("E005", nsp, format!("several enums have a variant `{n}`; write {}", all.join(" or ")));
+                        return Some(Ty::Err);
+                    }
+                }
+            }
+        };
+        if let (EK::Call(_, _, a, _), Some(k)) = (&mut e.k, skip) {
+            args = a.split_off(k);
+        }
+        let Some(v) = self.enums[en].1.iter().position(|v| v.0 == n) else {
+            self.no_variant(en, &n, nsp);
+            for a in &mut args {
+                self.expr(a, None);
+            }
+            return Some(Ty::Err);
+        };
+        let tys = self.enums[en].1[v].1.clone();
+        if tys.len() != args.len() || (skip.is_some() && tys.is_empty()) {
+            let mut d = Diag::new("E006", e.sp, format!("`{n}` has {} value(s), got {}; write {}", tys.len(), args.len(), self.show(en, v)));
+            if tys.is_empty() && args.is_empty() {
+                d = d.fix(nsp.e, e.sp.e, "");
+            }
+            self.errs.push(d);
+        }
+        for (k, a) in args.iter_mut().enumerate() {
+            match tys.get(k) {
+                Some(t) => self.want(a, t, &format!("value {} of `{n}`", k + 1)),
+                None => self.expr(a, None),
+            }
+        }
+        let plain = self.enums[en].1.iter().all(|v| v.1.is_empty());
+        e.k = EK::Variant(en, v, args);
+        Some(Ty::Enum(en, plain))
+    }
+
+    /// Check a match and return the type of its value, if it gives one.
+    fn matching(&mut self, m: &mut Match, sp: Span, hint: Option<&Ty>, value: bool) -> Ty {
+        self.expr(&mut m.on, None);
+        let on = m.on.ty.clone();
+        if !matches!(on, Ty::Int | Ty::Str | Ty::Bool | Ty::Enum(..)) && !has_err(&on) {
+            self.err("E006", m.on.sp, format!("`match` works on an enum, int, str or bool, found {}", self.name(&on)));
+        }
+        let known = matches!(on, Ty::Int | Ty::Str | Ty::Bool | Ty::Enum(..));
+        let mut seen: HashSet<Key> = HashSet::new();
+        let total = match on {
+            Ty::Enum(i, _) => self.enums[i].1.len(),
+            Ty::Bool => 2,
+            _ => usize::MAX,
+        };
+        // after a wrong pattern, a missing case is no news
+        let (mut rest, mut sure) = (false, known);
+        let mut out = hint.cloned();
+        for a in m.arms.iter_mut() {
+            self.scopes.push(vec![]);
+            let many = a.pats.len() > 1;
+            for p in &mut a.pats {
+                if known && (rest || seen.len() == total) {
+                    let d = Diag::new("E008", p.sp, "this arm is never reached: the arms above match everything");
+                    self.errs.push(if many || !matches!(p.k, PK::Rest) { d } else { d.fix(a.sp.s, a.sp.e, "") });
+                    sure = false;
+                }
+                let n = self.errs.len();
+                match self.pattern(p, &on, many, &mut a.binds) {
+                    Some(k) => {
+                        if !seen.insert(k.clone()) && sure {
+                            self.err("E008", p.sp, format!("`{}` is already matched above", self.text(p.sp)));
+                        }
+                        a.keys.push(k);
+                    }
+                    None if matches!(p.k, PK::Rest) => {
+                        if many {
+                            self.err("E008", p.sp, "`_` already matches everything; write it alone");
+                        }
+                        rest = true;
+                        a.rest = true;
+                    }
+                    None => {}
+                }
+                sure &= self.errs.len() == n;
+            }
+            self.block(&mut a.body);
+            if let Some(v) = &mut a.value {
+                match out.clone() {
+                    Some(t) => self.want(v, &t, "the value of this arm"),
+                    None => self.expr(v, None),
+                }
+                if matches!(v.k, EK::Call(_, _, _, Callee::Builtin(B::Exit))) {
+                    let v = a.value.take().unwrap();
+                    a.body.push(Stmt { sp: v.sp, k: SK::Expr(v) });
+                } else if v.ty == Ty::Void {
+                    self.err("E006", v.sp, "this call returns nothing, so it cannot be the value of an arm");
+                } else if out.is_none() {
+                    out = Some(v.ty.clone());
+                }
+            } else if value && !stops(&a.body, true) {
+                self.err("E008", a.sp, "this arm must be one expression, or end with `return`, `break`, `continue` or `exit`");
+                sure = false;
+            }
+            self.scopes.pop();
+        }
+        if sure && !rest && seen.len() < total {
+            let missing: Vec<String> = match on {
+                Ty::Enum(i, _) => (0..total).filter(|v| !seen.contains(&Key::Int(*v as i64))).map(|v| self.show(i, v)).collect(),
+                Ty::Bool => [0, 1].iter().filter(|v| !seen.contains(&Key::Int(**v))).map(|v| (*v == 1).to_string()).collect(),
+                _ => vec!["`_ => ...` for all other values".into()],
+            };
+            self.err("E008", sp.to(m.on.sp), format!("this `match` does not cover: {}", missing.join(", ")));
+        }
+        match out {
+            Some(t) => t,
+            None => {
+                if value && !m.arms.is_empty() {
+                    self.err("E006", sp.to(m.on.sp), "no arm of this `match` gives a value");
+                }
+                Ty::Err
+            }
+        }
+    }
+
+    /// What the pattern accepts. None for `_` and after an error.
+    fn pattern(&mut self, p: &mut Pat, on: &Ty, many: bool, binds: &mut Vec<(usize, usize)>) -> Option<Key> {
+        let sp = p.sp;
+        let (of, n, nsp, names) = match &mut p.k {
+            PK::Rest => return None,
+            PK::Lit(e) => {
+                self.expr(e, None);
+                if e.ty == *on {
+                    return Some(match &e.k {
+                        EK::Int(v) => Key::Int(*v),
+                        EK::Bool(v) => Key::Int(*v as i64),
+                        EK::Str(s) => Key::Str(s.clone()),
+                        _ => unreachable!(),
+                    });
+                }
+                if !has_err(on) {
+                    let d = Diag::new("E006", sp, format!("the pattern must be {}, found {}", self.name(on), self.name(&e.ty)));
+                    let d = match (on, &e.ty) {
+                        (Ty::Int, Ty::Str) => self.as_char(d, e),
+                        (Ty::Str, Ty::Int) if self.text(sp).starts_with('\'') => self.conv(d, e, &Ty::Str),
+                        _ => d,
+                    };
+                    self.errs.push(d);
+                }
+                return None;
+            }
+            PK::Name(of, n, nsp, names) => (of, n, *nsp, names),
+        };
+        let Ty::Enum(en, _) = on else {
+            for (x, xsp) in names.iter().flatten().filter(|x| x.0 != "_" && x.0 != "..") {
+                self.declare(x, *xsp, Ty::Err, false, None);
+            }
+            if has_err(on) {
+                return None;
+            }
+            let lit = match self.consts.get(n.as_str()) {
+                Some(Some(c)) if of.is_none() && names.is_none() => c.clone(),
+                _ => {
+                    let mut d = Diag::new("E005", sp, format!("a pattern for {} is a literal, a constant or `_`, found `{}`", self.name(on), self.text(sp)));
+                    if n == "default" && of.is_none() && names.is_none() {
+                        d = Diag::new("E003", sp, "the pattern for everything else is `_`").fix(sp.s, sp.e, "_");
+                    }
+                    self.errs.push(d);
+                    return None;
+                }
+            };
+            p.k = PK::Lit(Expr { sp, ..lit });
+            return self.pattern(p, on, many, binds);
+        };
+        let en = *en;
+        if let Some((q, qsp)) = of {
+            match self.enames.get(q) {
+                Some(t) if t == on => {}
+                _ => {
+                    self.err("E006", *qsp, format!("this value is of type {}, not `{q}`", self.enums[en].0));
+                    return None;
+                }
+            }
+        }
+        let Some(v) = self.enums[en].1.iter().position(|v| v.0 == *n) else {
+            if n == "default" {
+                self.errs.push(Diag::new("E003", sp, "the pattern for everything else is `_`").fix(sp.s, sp.e, "_"));
+            } else {
+                self.no_variant(en, n, nsp);
+            }
+            for (x, xsp) in names.iter().flatten().filter(|x| x.0 != "_" && x.0 != "..") {
+                self.declare(x, *xsp, Ty::Err, false, None);
+            }
+            return None;
+        };
+        let tys = self.enums[en].1[v].1.clone();
+        let blanks = format!("({})", vec!["_"; tys.len()].join(", "));
+        match names {
+            Some(ns) if ns.len() == 1 && ns[0].0 == ".." && !tys.is_empty() => {
+                self.errs.push(Diag::new("E003", ns[0].1, "write `_` for each value").fix(nsp.e, sp.e, blanks));
+            }
+            None if tys.is_empty() => {}
+            None => self.errs.push(Diag::new("E006", sp, format!("`{n}` has {} value(s); name them or write `_` for each", tys.len())).fix(nsp.e, nsp.e, blanks)),
+            Some(ns) => {
+                if ns.len() != tys.len() || tys.is_empty() {
+                    let d = Diag::new("E006", sp, format!("`{n}` has {} value(s), but the pattern has {}", tys.len(), ns.len()));
+                    self.errs.push(if tys.is_empty() && ns.iter().all(|x| x.0 == "_" || x.0 == "..") { d.fix(nsp.e, sp.e, "") } else { d });
+                }
+                for (i, (x, xsp)) in ns.iter().enumerate().filter(|x| x.1 .0 != "_" && x.1 .0 != "..") {
+                    if many {
+                        self.err("E002", *xsp, "alternatives with `|` cannot give names; write `_` or separate arms");
+                    }
+                    let id = self.declare(x, *xsp, tys.get(i).cloned().unwrap_or(Ty::Err), false, None);
+                    binds.push((i, id));
+                }
+            }
+        }
+        Some(Key::Int(v as i64))
     }
 
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
@@ -538,6 +884,9 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if let Some(t) = self.variant(e, hint) {
+            return t;
+        }
         if let EK::Inv(x) = &mut e.k {
             self.want(x, &Ty::Int, "the value after `~`");
             let x = std::mem::replace(&mut **x, Expr { k: EK::Int(0), sp, ty: Ty::Int, paren: false, height: 0 });
@@ -546,7 +895,8 @@ impl<'a> Checker<'a> {
         }
         match &mut e.k {
             EK::Inv(_) | EK::Func(_) => unreachable!(),
-            EK::Known => e.ty.clone(),
+            EK::Known | EK::Variant(..) => e.ty.clone(),
+            EK::Match(m) => self.matching(m, sp, hint, true),
             EK::Fun(..) => {
                 self.err("E006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
                 Ty::Err
@@ -563,7 +913,7 @@ impl<'a> Checker<'a> {
                 let near = match n.as_str() {
                     "True" => Some("true".to_string()),
                     "False" => Some("false".into()),
-                    _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str()).chain(self.consts.iter().filter(|c| c.1.is_some()).map(|c| c.0.as_str()))),
+                    _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str()).chain(self.consts.iter().filter(|c| c.1.is_some()).map(|c| c.0.as_str())).chain(self.variants.keys().map(|v| v.as_str()))),
                 };
                 let mut d = Diag::new("E005", sp, format!("unknown name `{n}`"));
                 if matches!(n.as_str(), "None" | "null" | "nil") {
@@ -694,7 +1044,9 @@ impl<'a> Checker<'a> {
             EK::Struct(n, inits) => {
                 let Some(&si) = self.snames.get(n.as_str()) else {
                     let mut d = Diag::new("E005", sp, format!("unknown struct `{n}`"));
-                    if let Some(x) = nearest(n, self.snames.keys().map(|s| s.as_str())) {
+                    if self.variants.contains_key(n) {
+                        d.msg = format!("`{n}` is a variant; its values have no names: {n}(...)");
+                    } else if let Some(x) = nearest(n, self.snames.keys().map(|s| s.as_str())) {
                         d.msg += &format!("; did you mean `{x}`?");
                         if misspelt(n, &x) {
                             d = d.fix(sp.s, sp.s + n.len(), x);
@@ -792,7 +1144,7 @@ impl<'a> Checker<'a> {
                     None => {
                         // `hash` is not a misspelt `has`, nor `set` a misspelt `get`
                         let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get | B::Map | B::Any | B::All | B::Sum) || b.0.eq_ignore_ascii_case(n));
-                        let x = nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
+                        let x = nearest(n, self.funcs.keys().chain(self.variants.keys()).map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
                         sure = x.as_ref().is_some_and(|x| misspelt(n, x) || x.eq_ignore_ascii_case(n));
                         x
                     }
@@ -878,6 +1230,10 @@ impl<'a> Checker<'a> {
                     let x = args.join(", ");
                     d.msg = format!("`{name}` is a built-in and cannot be passed by name; call it in an inline function");
                     d = d.fix(sp.s, sp.e, if args.len() == 1 { format!("{x} => {name}({x})") } else { format!("({x}) => {name}({x})") });
+                } else if self.variants.contains_key(name) {
+                    let x = args.join(", ");
+                    d.msg = format!("`{name}` is a variant; create it in an inline function");
+                    d = d.fix(sp.s, sp.e, if args.len() == 1 { format!("{x} => {name}({x})") } else { format!("({x}) => {name}({x})") });
                 } else if let Some(x) = nearest(name, self.funcs.keys().map(|s| s.as_str())) {
                     d.msg += &format!("; did you mean `{x}`?");
                     if misspelt(name, &x) {
@@ -938,7 +1294,8 @@ impl<'a> Checker<'a> {
             return Ty::Bool;
         }
         self.expr(l, None);
-        self.expr(r, None);
+        let of = l.ty.clone();
+        self.expr(r, Some(&of).filter(|t| matches!(t, Ty::Enum(..))));
         let out = |t: &Ty| if op.is_cmp() { Ty::Bool } else { t.clone() };
         if has_err(&l.ty) || has_err(&r.ty) {
             return if op.is_cmp() { Ty::Bool } else { Ty::Err };
@@ -955,8 +1312,8 @@ impl<'a> Checker<'a> {
                 // s[i] == "a"
                 (Ty::Int, Ty::Str) if op.is_cmp() && is_byte(l) => self.as_char(d, r),
                 (Ty::Str, Ty::Int) if op.is_cmp() && is_byte(r) => self.as_char(d, l),
-                (Ty::Str, Ty::Int | Ty::Float | Ty::Bool) if op == Op::Add => self.conv(d, r, &Ty::Str),
-                (Ty::Int | Ty::Float | Ty::Bool, Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
+                (Ty::Str, Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true)) if op == Op::Add => self.conv(d, r, &Ty::Str),
+                (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
                 _ => d,
             };
             self.errs.push(d);
@@ -966,11 +1323,14 @@ impl<'a> Checker<'a> {
             Op::Add => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str),
             Op::Lt | Op::Le | Op::Gt | Op::Ge if l.ty == Ty::Str => true,
             Op::Sub | Op::Mul | Op::Div | Op::Lt | Op::Le | Op::Gt | Op::Ge => matches!(l.ty, Ty::Int | Ty::Float),
-            Op::Eq | Op::Ne => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool),
+            Op::Eq | Op::Ne => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool | Ty::Enum(_, true)),
             _ => l.ty == Ty::Int,
         };
         if !ok {
-            let m = format!("this operator does not work on {}", self.name(&l.ty));
+            let mut m = format!("this operator does not work on {}", self.name(&l.ty));
+            if matches!((op, &l.ty), (Op::Eq | Op::Ne, Ty::Enum(..))) {
+                m += ", which has variants with values; use `match`";
+            }
             self.err("E006", sp, m);
             return if op.is_cmp() { Ty::Bool } else { Ty::Err };
         }
@@ -982,7 +1342,7 @@ impl<'a> Checker<'a> {
         match b {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Void) {
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, false) | Ty::Void) {
                     self.err("E006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
@@ -1186,7 +1546,7 @@ impl<'a> Checker<'a> {
             }
             B::Unique => {
                 let t = self.items(n, a);
-                if !matches!(t, Ty::Int | Ty::Str) && !has_err(&t) {
+                if !matches!(t, Ty::Int | Ty::Str | Ty::Enum(_, true)) && !has_err(&t) {
                     self.err("E006", a[0].sp, format!("`unique` takes [int] or [str], found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
@@ -1196,7 +1556,7 @@ impl<'a> Checker<'a> {
                 self.expr(&mut a[0], None);
                 match a[0].ty.clone() {
                     Ty::Str => self.want(&mut a[1], &Ty::Str, &arg(2)),
-                    Ty::Arr(t) if matches!(*t, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Err) => self.want(&mut a[1], &t, &arg(2)),
+                    Ty::Arr(t) if matches!(*t, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, true) | Ty::Err) => self.want(&mut a[1], &t, &arg(2)),
                     t => {
                         self.expr(&mut a[1], None);
                         if !has_err(&t) {
@@ -1286,6 +1646,7 @@ fn not_const(e: &Expr) -> Option<Span> {
         EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
         EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
+        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty
         _ => Some(e.sp),
     }
 }
@@ -1322,6 +1683,7 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
     Ok(match (l, fold(r)?) {
         (EK::Int(a), EK::Int(b)) if op.is_cmp() => cmp(op, a, b),
         (EK::Float(a), EK::Float(b)) if op.is_cmp() => cmp(op, a, b),
+        (EK::Variant(_, a, _), EK::Variant(_, b, _)) => cmp(op, a, b),
         (EK::Str(a), EK::Str(b)) if op.is_cmp() => cmp(op, a, b),
         (EK::Bool(a), EK::Bool(b)) => cmp(op, a, b),
         (EK::Str(a), EK::Str(b)) => EK::Str(a + &b),
