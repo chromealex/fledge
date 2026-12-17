@@ -55,6 +55,8 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// inside a function value: the first local id of it; the variables before it are copies there
+    fence: usize,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -339,6 +341,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             let file = &files.all[files.at(f.sp.s)];
             file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
         }).map(|(i, _)| i).collect(),
+        fence: 0,
     };
     for (i, s) in p.structs.iter().enumerate() {
         c.define(&s.name, s.sp);
@@ -927,6 +930,7 @@ impl<'a> Checker<'a> {
         self.ret = f.ret_ty.clone();
         self.loops = 0;
         self.in_main = f.is_test || f.name == "main";
+        self.fence = 0;
         for (i, (n, sp, _)) in f.params.iter().enumerate() {
             self.declare(n, *sp, f.locals[i].clone(), false, None);
         }
@@ -1220,7 +1224,9 @@ impl<'a> Checker<'a> {
                 match &l.k {
                     EK::Var(n, _) => {
                         let hit = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n);
-                        if let Some(v) = hit.filter(|v| !v.mutable) {
+                        if hit.is_some_and(|v| v.id < self.fence) {
+                            self.err("FDG0007", l.sp, format!("this function has its own copy of `{n}`, made when the function was made, and cannot change it"));
+                        } else if let Some(v) = hit.filter(|v| !v.mutable) {
                             let mut d = Diag::new("FDG0007", l.sp, format!("`{n}` cannot be changed; declare it with `var`"));
                             match v.kw {
                                 Some(k) => {
@@ -1254,7 +1260,7 @@ impl<'a> Checker<'a> {
                     s.k = SK::Match(*m);
                     return;
                 }
-                if !matches!(e.k, EK::Call(..)) {
+                if !matches!(e.k, EK::Call(..) | EK::CallFn(..)) {
                     let m = if matches!(e.k, EK::Bin(Op::Eq, ..)) { "this comparison is unused; use `=` to assign" } else { "this value is unused; only calls can stand alone" };
                     self.err("FDG0008", e.sp, m);
                 } else if let Some((_, Wrap { err: Some(err), .. })) = self.wrap_of(&e.ty) {
@@ -1872,6 +1878,9 @@ impl<'a> Checker<'a> {
             let parts = std::mem::take(parts);
             return self.interpolate(e, parts);
         }
+        if let Some(t) = self.call_value(e) {
+            return t;
+        }
         match &mut e.k {
             EK::Func(_) | EK::Widen(_) => unreachable!(),
             EK::Inv(x) => {
@@ -1886,7 +1895,14 @@ impl<'a> Checker<'a> {
             EK::Fmt(_) => unreachable!(), // see `interpolate`
             EK::Match(m) => self.matching(m, sp, hint, true),
             EK::Fun(..) => {
-                self.err("FDG0006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
+                if let Some(Ty::Fn(ps, r)) = hint {
+                    return self.lambda(e, ps, r);
+                }
+                let m = match hint {
+                    None => "the parameter types of this function are not known here; write them in a type, as in let f: fn(int) -> int = x => x * 2".to_string(),
+                    Some(t) => format!("this is a function, but {} is wanted here (a comparison is written `>=`)", self.name(t)),
+                };
+                self.err("FDG0006", sp, m);
                 Ty::Err
             }
             EK::Huge(v) => {
@@ -1935,6 +1951,11 @@ impl<'a> Checker<'a> {
                     "False" => Some("false".into()),
                     _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str()).chain(self.consts.iter().filter(|c| c.1.is_some()).map(|c| c.0.as_str())).chain(self.variants.keys().map(|v| v.as_str()))),
                 };
+                if let (Some((i, ps, ret)), None | Some(Ty::Fn(..))) = (self.funcs.get(n.as_str()).cloned(), hint) {
+                    self.used(n, sp);
+                    let name = n.clone();
+                    return self.named(e, &name, i, &ps, &ret);
+                }
                 let mut d = Diag::new("FDG0005", sp, format!("unknown name `{n}`"));
                 if self.funcs.contains_key(n) {
                     d.msg = format!("`{n}` is a function; call it with ( )");
@@ -2396,6 +2417,95 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// A call of a function value: `f(x)` for a variable f, or `s.f(x)` for a field. Also checks the receiver of
+    /// other `x.f(...)`.
+    fn call_value(&mut self, e: &mut Expr) -> Option<Ty> {
+        let EK::Call(n, nsp, args, callee) = &mut e.k else { return None };
+        let g = match callee {
+            Callee::Unresolved => {
+                let l = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n)?;
+                if !matches!(self.locals[l.id], Ty::Fn(..)) {
+                    return None;
+                }
+                Expr { k: EK::Var(n.clone(), l.id), sp: *nsp, ty: self.locals[l.id].clone(), paren: false, height: 0, rg: ANY }
+            }
+            Callee::Method if !(n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_))) => {
+                self.expr(&mut args[0], None);
+                let Ty::Struct(s) = args[0].ty else { return None };
+                let k = self.structs[s].1.iter().position(|f| f.0 == *n && matches!(f.1, Ty::Fn(..)))?;
+                if n.starts_with('_') && self.homes.0[s] != self.at {
+                    return None;
+                }
+                let x = args.remove(0);
+                let (sp, ty) = (x.sp.to(*nsp), self.structs[s].1[k].1.clone());
+                Expr { k: EK::Field(Box::new(x), n.clone(), *nsp, k), sp, ty, paren: false, height: 1, rg: ANY }
+            }
+            _ => return None,
+        };
+        let Ty::Fn(ps, r) = g.ty.clone() else { unreachable!() };
+        let mut args = std::mem::take(args);
+        if ps.len() != args.len() {
+            self.err("FDG0006", e.sp, format!("`{n}` is a {} and takes {} argument(s), got {}", self.name(&g.ty), ps.len(), args.len()));
+        }
+        for (k, a) in args.iter_mut().enumerate() {
+            match ps.get(k) {
+                Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
+                None => self.expr(a, None),
+            }
+        }
+        e.k = EK::CallFn(Box::new(g), args);
+        Some(*r)
+    }
+    /// An inline function as a value, such as `x => x * 2` as an argument of type fn(int) -> int. It becomes a
+    /// function of its own in `lift`.
+    fn lambda(&mut self, e: &mut Expr, ps: &[Ty], r: &Ty) -> Ty {
+        let EK::Fun(names, body) = &mut e.k else { unreachable!() };
+        let ty = Ty::Fn(ps.to_vec(), Box::new(r.clone()));
+        if names.len() != ps.len() {
+            self.err("FDG0006", e.sp, format!("a {} takes {} parameter(s), and this function takes {}", self.name(&ty), ps.len(), names.len()));
+        }
+        let start = self.locals.len();
+        self.scopes.push(vec![]);
+        for (i, (x, xsp, id)) in names.iter_mut().enumerate() {
+            let t = ps.get(i).unwrap_or(&Ty::Err);
+            *id = self.declare(x, *xsp, t.clone(), false, None);
+        }
+        let saved = (std::mem::replace(&mut self.ret, r.clone()), std::mem::take(&mut self.loops), std::mem::replace(&mut self.fence, start));
+        // `?` returns from this function
+        let saved2 = (std::mem::take(&mut self.funs), std::mem::take(&mut self.in_main), std::mem::take(&mut self.top));
+        if *r == Ty::Void {
+            self.expr(body, None);
+            if !matches!(body.k, EK::Call(..) | EK::CallFn(..)) && !has_err(&body.ty) {
+                self.err("FDG0006", body.sp, format!("a {} gives nothing, so this function must be a call, such as print(x)", self.name(&ty)));
+            }
+        } else {
+            self.want(body, r, "the value of this function");
+        }
+        (self.ret, self.loops, self.fence) = saved;
+        (self.funs, self.in_main, self.top) = saved2;
+        self.scopes.pop();
+        self.lambda_done(e, start);
+        ty
+    }
+    /// Mark a checked inline function as a value, see EK::Closure
+    fn lambda_done(&mut self, e: &mut Expr, start: usize) {
+        let int = |v: usize| Expr { k: EK::Int(v as i128), sp: e.sp, ty: Ty::Int, paren: false, height: 0, rg: ANY };
+        let fun = Expr { k: std::mem::replace(&mut e.k, EK::Known), ..e.clone() };
+        e.k = EK::Closure(LAMBDA, vec![fun, int(start), int(self.locals.len())]);
+    }
+    /// The function `name` as a value: an inline function that calls it.
+    fn named(&mut self, e: &mut Expr, name: &str, i: usize, ps: &[Ty], ret: &Ty) -> Ty {
+        let (sp, start) = (e.sp, self.locals.len());
+        let names: Vec<(String, Span, usize)> = (0..ps.len()).map(|k| (format!("x{k}"), sp, start + k)).collect();
+        let vars = names.iter().zip(ps).map(|((n, _, id), t)| Expr { k: EK::Var(n.clone(), *id), sp, ty: t.clone(), paren: false, height: 0, rg: t.rg() }).collect();
+        self.ranges.extend(ps.iter().map(|t| t.rg()));
+        self.locals.extend(ps.iter().cloned());
+        let body = Expr { k: EK::Call(name.into(), sp, vars, Callee::User(i)), sp, rg: ret.rg(), ty: ret.clone(), paren: false, height: 1 };
+        e.k = EK::Fun(names, Box::new(body));
+        self.lambda_done(e, start);
+        Ty::Fn(ps.to_vec(), Box::new(ret.clone()))
+    }
+
     /// A checked `"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
@@ -2407,7 +2517,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             self.expr(p, None);
-            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..)) {
+            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr) {
                 let mut m = format!("only int, float, bool, str and enums without values go into a string, found {}", self.name(&p.ty));
                 if p.ty == Ty::Arr(Box::new(Ty::Str)) {
                     m += "; join(items, \", \") makes one str";
@@ -2482,7 +2592,6 @@ impl<'a> Checker<'a> {
         if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
             return self.formats(n, sp, args);
         }
-        self.expr(&mut args[0], None);
         let (recv, argc) = (args[0].ty.clone(), args.len());
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
@@ -2544,6 +2653,40 @@ impl<'a> Checker<'a> {
     /// its value. The name of a function becomes an inline function that calls it.
     fn inline(&mut self, n: &str, f: &mut Expr, ps: &[Ty], hint: Option<&Ty>) -> Ty {
         let sp = f.sp;
+        let value = match &f.k {
+            EK::Fun(..) => false,
+            EK::Var(name, _) => self.is_local(name),
+            _ => true,
+        };
+        if value {
+            // a function value: call it for each item
+            self.expr(f, None);
+            let Ty::Fn(want, ret) = f.ty.clone() else {
+                if !has_err(&f.ty) {
+                    self.err("FDG0006", sp, format!("`{n}` needs a function here: {} => value, or the name of one; found {}", if ps.len() == 1 { "x" } else { "(a, b)" }, self.name(&f.ty)));
+                }
+                return Ty::Err;
+            };
+            let vals: Vec<Ty> = ps.iter().map(|t| t.val()).collect();
+            if want != vals {
+                let show = |c: &Self, v: &[Ty]| v.iter().map(|t| c.name(t)).collect::<Vec<_>>().join(", ");
+                self.err("FDG0006", sp, format!("`{n}` needs a function of ({}) here, found {}", show(self, &vals), self.name(&f.ty)));
+                return Ty::Err;
+            }
+            if !matches!(f.k, EK::Var(..)) {
+                self.err("FDG0006", sp, format!("`{n}` takes an inline function or a variable here; store this function in a `let` first"));
+                return Ty::Err;
+            }
+            let start = self.locals.len();
+            let names: Vec<(String, Span, usize)> = (0..ps.len()).map(|k| (format!("x{k}"), sp, start + k)).collect();
+            let vars = names.iter().zip(&vals).map(|((n, _, id), t)| Expr { k: EK::Var(n.clone(), *id), sp, ty: t.clone(), paren: false, height: 0, rg: t.rg() }).collect();
+            self.ranges.extend(ps.iter().map(|t| t.rg()));
+            self.locals.extend(vals);
+            let g = std::mem::replace(f, Expr { k: EK::Known, sp, ty: Ty::Err, paren: false, height: 0, rg: ANY });
+            let body = Expr { k: EK::CallFn(Box::new(g), vars), sp, rg: ret.rg(), ty: (*ret).clone(), paren: false, height: 1 };
+            f.k = EK::Fun(names, Box::new(body));
+            return *ret;
+        }
         if let EK::Var(name, _) = &f.k {
             let args: Vec<String> = ["x", "y"][..ps.len()].iter().map(|x| x.to_string()).collect();
             let var = |(i, t): (usize, &Ty)| Expr { k: EK::Var(args[i].clone(), self.locals.len() + i), sp, ty: t.val(), paren: false, height: 0, rg: t.rg() };
@@ -2755,7 +2898,7 @@ impl<'a> Checker<'a> {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
                 let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
-                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr) {
+                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Fn(..)) {
                     let also = if b == B::Str { " (or [u8], for its bytes)" } else { "" };
                     let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
                     let m = format!("`{n}` takes int, float, bool or str{also}, found {}{hint}", self.name(&a[0].ty));
@@ -2936,6 +3079,10 @@ impl<'a> Checker<'a> {
                 let f = &mut a[1];
                 let (two, user) = match &f.k {
                     EK::Fun(ps, _) => (ps.len() == 2, None),
+                    EK::Var(g, _) if self.is_local(g) => {
+                        let l = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *g).unwrap();
+                        (matches!(&self.locals[l.id], Ty::Fn(ps, _) if ps.len() == 2), None)
+                    }
                     EK::Var(g, _) => self.funcs.get(g).map_or((false, None), |g| (g.1.len() == 2, Some(g.0))),
                     _ => (false, None),
                 };

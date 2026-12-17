@@ -77,8 +77,28 @@ wrong 'let t = remove(s, 1)' FDG0006 '`remove` needs a map or an array, found st
 wrong 'let t = find(ps, p)' FDG0006 '`find` takes a str or an array of int, float, bool or str, found [P]'
 wrong 'insert(a, 0, "x")' FDG0006 'the inserted value must be int, found str'
 wrong 'm.push(1)' FDG0005 'there are no methods'
-wrong 'let f = x => x + 1' FDG0006 'an inline function can be written only as'
-wrong 'twice(x => x)' FDG0006 'an inline function can be written only as'
+wrong 'let f = x => x + 1' FDG0006 'the parameter types of this function are not known here; write them in a type, as in let f: fn(int) -> int'
+wrong 'twice(x => x)' FDG0006 'this is a function, but int is wanted here'
+wrong 'let f: fn(int) -> int = x => x > 1' FDG0006 'the value of this function must be int, found bool'
+wrong 'let f: fn(int) -> int = (x, y) => x' FDG0006 'a fn(int) -> int takes 1 parameter(s), and this function takes 2'
+wrong 'let f: fn(int) = x => x + 1' FDG0006 'a fn(int) gives nothing, so this function must be a call, such as print(x)'
+wrong 'let f: fn(long) -> int = twice' FDG0006 'must be fn(long) -> int, found fn(int) -> int'
+wrong 'let f = twice
+    print(f)' FDG0006 'found fn(int) -> int'
+wrong 'let f = twice
+    let t = f("a")' FDG0006 'argument 1 of `f` must be int, found str'
+wrong 'let f = twice
+    let t = f(1, 2)' FDG0006 '`f` is a fn(int) -> int and takes 1 argument(s), got 2'
+fixed 'let f: fn(u8) -> int = twice' 'let f: fn(int) -> int = twice'
+wrong 'let f = twice
+    let t = f == twice' FDG0006 'this operator does not work on fn(int) -> int'
+wrong 'let f = twice
+    let t = {f: 1}' FDG0006 'found fn(int) -> int'
+wrong 'let f = twice
+    let t = contains([f], f)' FDG0006 'found [fn(int) -> int]'
+wrong 'let f = twice
+    let b = map(w, f)' FDG0006 '`map` needs a function of (str) here, found fn(int) -> int'
+wrong 'let b = map(a, name)' FDG0006 '`map` needs a function of (int) here, but `name` takes (P)'
 wrong 'let b = filter(a, x => x + 1)' FDG0006 '`filter` needs a function that gives bool, found int'
 wrong 'let b = map(a, (x, y) => x)' FDG0006 '`map` needs a function with 1 parameter(s), got 2'
 wrong 'let b = map(a, name)' FDG0006 '`map` needs a function of (int) here, but `name` takes (P)'

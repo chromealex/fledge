@@ -116,6 +116,8 @@ pub struct Init {
     pub idx: usize,
     pub val: Expr,
 }
+/// see EK::Closure
+pub const LAMBDA: usize = usize::MAX;
 #[derive(Clone, Debug)]
 pub enum EK {
     /// the bits for a u128
@@ -145,6 +147,7 @@ pub enum EK {
     Fun(Vec<(String, Span, usize)>, Box<Expr>),
     /// a function value made by the checker from an inline function or the name of a function: the function that
     /// runs, and the values it captures, in the order of `Func::env`
+    /// Before `lift`, with the function LAMBDA: the checked EK::Fun, and the first and the end of its local ids.
     Closure(usize, Vec<Expr>),
     /// captured value at this offset of the closure, which is the first parameter of the current function
     Cap(Box<Expr>, i32),

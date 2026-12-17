@@ -9,6 +9,7 @@ pub mod embed;
 pub mod fast;
 pub mod interp;
 pub mod lexer;
+pub mod lift;
 pub mod modules;
 pub mod names;
 pub mod native;

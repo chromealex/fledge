@@ -379,6 +379,22 @@ impl Parser {
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));
         }
+        if self.eat("fn") {
+            // fn(int, str) -> bool
+            self.deeper()?;
+            self.expect("(", "after `fn` in a function type, as in fn(int) -> int")?;
+            let mut ps = vec![];
+            while !self.at(")") {
+                ps.push(self.ty()?);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.expect(")", "after the parameter types")?;
+            let r = if self.eat("->") { Some(Box::new(self.ty()?)) } else { None };
+            self.nest -= 1;
+            return Ok(TyEx::Fn(ps, r));
+        }
         let (n, s) = self.ident("a type")?;
         if matches!(n.as_str(), "Box" | "Rc" | "Arc") && self.at("<") {
             let open = s.to(self.bump().sp);
@@ -1063,6 +1079,7 @@ impl Parser {
             T::Id(_) if next(self, 1, &["=>", "->"]) => "",
             T::Id(l) if l == "lambda" && id(self.t.get(self.i + 1)) && next(self, 2, &[",", ":"]) => ":",
             T::P("|") => "|",
+            T::P("(") if next(self, 1, &[")"]) && next(self, 2, &["=>", "->"]) => "()", // no parameters
             T::P("(") if id(self.t.get(self.i + 1)) => {
                 let mut k = 2;
                 while next(self, k, &[","]) && id(self.t.get(self.i + k + 1)) {
@@ -1079,7 +1096,10 @@ impl Parser {
             self.bump();
         }
         let mut ps = vec![];
-        loop {
+        if close == "()" {
+            self.bump();
+        }
+        while close != "()" {
             if close == "|" {
                 self.eat("&");
             }
@@ -1097,10 +1117,10 @@ impl Parser {
                 break;
             }
         }
-        if close != "" {
+        if !matches!(close, "" | "()") {
             self.expect(close, "after the parameters")?;
         }
-        if matches!(close, "" | ")") {
+        if matches!(close, "" | ")" | "()") {
             let a = self.cur().sp;
             if self.eat("->") {
                 self.errs.push(Diag::new("FDG0003", a, "an inline function is written x => value").fix(a.s, a.e, "=>"));
