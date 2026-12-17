@@ -5,17 +5,33 @@
 # Usage: tests/data.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=$(realpath "${1:-target/release/fledge}")
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d)
 bad=0
+# A PostgreSQL server of our own, without root: initdb into a temporary folder, a Unix socket there, a free port.
+url_file=/tmp/fledge-postgres-url
+rm -f "$url_file"
+pgbin=$(dirname "$(command -v pg_ctl 2>/dev/null || ls /opt/homebrew/opt/postgresql@*/bin/pg_ctl /usr/local/opt/postgresql@*/bin/pg_ctl /usr/lib/postgresql/*/bin/pg_ctl 2>/dev/null | tail -1)" 2>/dev/null)
+pgdir=$(mktemp -d /tmp/fdgpg.XXXXXX)
+stop_pg() { [ -f "$pgdir/data/postmaster.pid" ] && LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -m immediate stop >/dev/null 2>&1; rm -rf "$pgdir" "$url_file"; }
+trap 'stop_pg; rm -rf "$tmp"' EXIT
+if [ -x "$pgbin/initdb" ] && [ "$(id -u)" != 0 ]; then
+    port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+    if LC_ALL=C "$pgbin/initdb" -D "$pgdir/data" -A trust -U fledge -E UTF8 --no-locale >"$pgdir/initdb.log" 2>&1 &&
+       LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -o "-p $port -k $pgdir -c listen_addresses=''" -l "$pgdir/log" -w start >/dev/null 2>&1; then
+        echo "host=$pgdir port=$port user=fledge dbname=postgres" > "$url_file"
+        echo "postgres: a test server in $pgdir, port $port"
+    else
+        echo "SKIP tests/data/postgres_test.fdg: the PostgreSQL server did not start (see initdb and pg_ctl)"
+    fi
+else
+    echo "SKIP tests/data/postgres_test.fdg: no PostgreSQL server programs (initdb, pg_ctl) found, or running as root"
+fi
 fail() { echo "FAIL $*"; bad=1; }
 for f in tests/data/*_test.fdg; do
     out=$("$fledge" test "$f" 2>&1)
     if grep -q 'FDG0009\|was not found' <<<"$out"; then
         echo "SKIP $f: $(grep -o 'C library `[a-z0-9_]*`[^;]*' <<<"$out" | head -1)"
         continue
-    fi
-    if grep -q '"skipped"' <<<"$out" || grep -q 'SKIP:' <<<"$out"; then
-        echo "SKIP $f: $(grep -o 'SKIP:[^"]*' <<<"$out" | head -1)"
     fi
     grep -q '"ok":true' <<<"$out" || { fail "test $f: $out"; continue; }
     python3 tools/tests_to_main.py "$f" "$tmp/all.fdg"

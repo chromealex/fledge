@@ -1,4 +1,4 @@
-# crypto: hashes, passwords, tokens, signatures, encryption
+# crypto: hashes, passwords, tokens, signing, encryption
 
 `use crypto`. Everything comes from libsodium; nothing here is new cryptography. Calls that can fail return `T!`.
 Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
@@ -15,14 +15,14 @@ Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
 | `crypto.equal(a, b)` | bool in constant time: compare tokens and MACs with it |
 | `crypto.sign_keys()` | a new `crypto.KeyPair { public, secret }` for Ed25519 (32 and 64 bytes) |
 | `crypto.sign(secret, message)` | `str!`: 64-byte Ed25519 signature |
-| `crypto.verify(public, message, signature)` | bool |
+| `crypto.verify(public, message, sig)` | bool |
 | `crypto.key()` | a new random 32-byte key for `encrypt` |
 | `crypto.encrypt(key, data)` | `str!`: XChaCha20-Poly1305 with a random nonce: nonce (24 bytes), then data and tag (16 bytes) |
 | `crypto.decrypt(key, box)` | `str!`: the data again; an error if the key is wrong or box was changed |
 
-- Hash passwords only with `hash_password`, never with `sha256`. It takes about 0.1 s and 64 MB on purpose.
+- Hash passwords only with `hash_password`, never `sha256`; it is slow (0.1 s, 64 MB) on purpose.
 - Keep keys out of the source: read them from a file or the environment.
-- Errors start with `crypto:`: a key of the wrong length, a box that was changed.
+- Errors start with `crypto:`.
 
 ```
 use crypto
@@ -35,7 +35,7 @@ fn main() {
     let me = crypto.sign_keys()
     let sig = crypto.sign(me.secret, "hello")?
     print(crypto.verify(me.public, "hello", sig))   // true
-    print(crypto.sha256("abc"))                     // ba7816bf...
+    print(crypto.sha256("abc"))
 }
 ```
 
