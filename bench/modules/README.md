@@ -400,3 +400,425 @@ What each workload does, and where the comparison is not like for like:
 | case | 49 | 🔴 71 | 🟢 **44** |
 | count | 🟢 **52** | 🔴 83 | 70 |
 | nfc | 🟢 **28** | 🔴 70 | 44 |
+
+## json, config, fs, process, log, cli
+
+Each module has a compiled table (Fledge `build --release`, Fledge `build`, Rust with the usual crate) and an
+interpreters table (`fledge run --interpret`, `fledge run` as the reference, Python 3.15, PHP 8.6, Node 22,
+Bun 1.4, Lua 5.5, LuaJIT 2.1, Ruby 3.4), each language with its usual library. A dash: no such library comes
+with it (no JSON or TOML in Lua, no folders in Lua, no TOML in Python before 3.11 or in PHP, Node, Ruby, no help
+text in Node). Ruby here is an x86-64 build that runs through Rosetta, so its times are too high by a part.
+Machine: Apple M3 Ultra, 96 GB, macOS 15.6; rustc 1.99.1. Load average 16–23 during the runs (other agents were
+building), so the times are medians of 3 runs and differences under ~10% mean little.
+
+- **json** (`gen.py`: 10.5 MB, an array of 32,000 user records). `parse`: into dynamic values, then sums
+  (`json.parse`, `serde_json::Value`, `json.load`, `JSON.parse`, `json_decode`, `JSON.parse` in Ruby). `read`:
+  straight into structs (`json.read([User], text)`, `#[derive(Deserialize)]`; dataclasses, classes and Structs
+  filled from the parsed values). `write`: read into structs, then write compact JSON.
+- **config**. `toml`: 2.5 MB of TOML, 20,000 `[[servers]]` tables, into structs (`config.read`, the `toml` crate
+  with serde, `tomllib`, `Bun.TOML`). `env`: a .env file of 200,000 variables (`config.parse_env`, `dotenvy`;
+  the others have no .env reader that returns the values, so a loop of 15 lines).
+- **fs** (a tree of 20,000 files of 0–2,000 bytes in 200 folders). `walk`: every file and its size (`fs.walk` and
+  `fs.info`, `walkdir`, `os.walk`, `readdirSync` with `recursive`, `RecursiveDirectoryIterator`, `Find`).
+  `copy`: copy the tree, count the copies, remove them (`fs.copy` and `fs.remove`, `walkdir` with `std::fs`,
+  `shutil`, `cpSync`, by hand in PHP, `FileUtils`).
+- **process**. `spawn`: run `echo` 1,000 times and keep its output. `capture`: run `cat` on a 20 MB file 10
+  times and keep the output (`process.run`, `std::process::Command`, `subprocess`, `spawnSync`, `proc_open`,
+  `io.popen`, `Open3`). Starting a process costs about 2 ms on macOS, the same for all.
+- **log**. `text`: 200,000 messages with a field to a file, a quarter of them below the level. `jsonl`: 200,000
+  messages as JSON lines (`log`, `log` with `simplelog` and with a small serde_json logger, `logging`, `error_log`,
+  `Logger`; Node has no logger: a write per line). Fledge writes each line at once, unbuffered, as the others do.
+  simplelog spends most of its time finding the local time zone for each line.
+- **cli**. `parse`: 100,000 command lines against 8 options (`cli.parse_args`, `clap` with derive, `argparse`,
+  `util.parseArgs`, `OptionParser`). `help`: declare the options and make the --help text, 20,000 times.
+
+### json
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### json: compiled
+
+<!-- chart: modules-json-time unit=" s" title="json, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![json, compiled: run time, s](../charts/modules-json-time.svg)
+
+| Run time | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 🟢 **0.0363** | 0.0562 | 🔴 0.073 |
+| read | 🟢 **0.0255** | 🔴 0.0485 | 0.0313 |
+| write | 0.0551 | 🔴 0.0918 | 🟢 **0.0407** |
+
+<!-- chart: modules-json-memory unit=" MB" title="json, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![json, compiled: peak memory, MB](../charts/modules-json-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 67 | 67.1 | 68.1 |
+| read | 🔴 33.4 | 🔴 33.4 | 🟢 **26.2** |
+| write | 🔴 77.5 | 🔴 77.5 | 🟢 **34.2** |
+
+<!-- chart: modules-json-size unit=" KB" title="json, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![json, compiled: size of the program, KB](../charts/modules-json-size.svg)
+
+| Size of the program | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| parse | 🟢 **88** | 145 | 🔴 485 |
+| read | 🟢 **91** | 162 | 🔴 545 |
+| write | 🟢 **108** | 162 | 🔴 546 |
+
+<!-- chart: modules-json-tokens unit="" title="json, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![json, compiled: source tokens](../charts/modules-json-tokens.svg)
+
+| Source tokens | fledge | rust |
+|---|---:|---:|
+| parse | 🔴 149 | 🟢 **138** |
+| read | 🟢 **145** | 🔴 211 |
+| write | 🟢 **106** | 🔴 168 |
+
+#### json: interpreters
+
+<!-- chart: modules-json-interp-time unit=" s" title="json, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![json, interpreters: run time, s](../charts/modules-json-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| parse | 🔴 0.45 | 0.0654 | 0.11 | 0.107 | 0.103 | 🟢 **0.0365** | 0.27 |
+| read | 🔴 0.411 | 0.0563 | 0.212 | 0.127 | 0.113 | 🟢 **0.0408** | 0.337 |
+| write | 🔴 0.655 | 0.105 | 0.38 | 0.141 | 0.138 | 🟢 **0.0503** | 0.469 |
+
+<!-- chart: modules-json-interp-memory unit=" MB" title="json, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![json, interpreters: peak memory, MB](../charts/modules-json-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| parse | 70.4 | 78 | 66.9 | 93.3 | 🔴 102 | 🟢 **61.8** | 73.9 |
+| read | 🟢 **38.3** | 45.8 | 75.7 | 94 | 🔴 105 | 72.4 | 98.2 |
+| write | 🟢 **82.8** | 91.1 | 92.6 | 103 | 🔴 118 | 87.7 | 🔴 119 |
+
+<!-- chart: modules-json-interp-tokens unit="" title="json, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![json, interpreters: source tokens](../charts/modules-json-interp-tokens.svg)
+
+| Source tokens | fledge | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|
+| parse | 🔴 149 | 🟢 **58** | 89 | 72 | 🟢 **57** |
+| read | 145 | 165 | 🔴 212 | 189 | 🟢 **134** |
+| write | 🟢 **106** | 174 | 🔴 186 | 156 | 135 |
+
+### config
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### config: compiled
+
+<!-- chart: modules-config-time unit=" s" title="config, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![config, compiled: run time, s](../charts/modules-config-time.svg)
+
+| Run time | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 🟢 **0.0248** | 0.038 | 🔴 0.143 |
+| toml | 🟢 **0.0408** | 🔴 0.0621 | 0.0601 |
+
+<!-- chart: modules-config-memory unit=" MB" title="config, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![config, compiled: peak memory, MB](../charts/modules-config-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 🔴 38 | 🔴 38 | 🟢 **36.2** |
+| toml | 🟢 **63.5** | 🟢 **63.7** | 🔴 137 |
+
+<!-- chart: modules-config-size unit=" KB" title="config, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![config, compiled: size of the program, KB](../charts/modules-config-size.svg)
+
+| Size of the program | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| env | 🟢 **69** | 178 | 🔴 467 |
+| toml | 🟢 **129** | 179 | 🔴 668 |
+
+<!-- chart: modules-config-tokens unit="" title="config, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![config, compiled: source tokens](../charts/modules-config-tokens.svg)
+
+| Source tokens | fledge | rust |
+|---|---:|---:|
+| env | 🟢 **62** | 🔴 89 |
+| toml | 🟢 **157** | 🔴 240 |
+
+#### config: interpreters
+
+<!-- chart: modules-config-interp-time unit=" s" title="config, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![config, interpreters: run time, s](../charts/modules-config-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| env | 0.272 | 🟢 **0.0481** | 0.151 | 0.104 | 0.162 | 0.0733 | 0.645 | 0.594 | 🔴 0.76 |
+| toml | 🔴 0.505 | 0.073 | 0.446 | – | – | 🟢 **0.0475** | – | – | – |
+
+<!-- chart: modules-config-interp-memory unit=" MB" title="config, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![config, interpreters: peak memory, MB](../charts/modules-config-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| env | 🟢 **42.3** | 53.6 | 50.9 | 69.7 | 🔴 136 | 103 | 46.2 | 🟢 **41.3** | 83.1 |
+| toml | 70.3 | 81.4 | 🟢 **44.7** | – | – | 🔴 92.1 | – | – | – |
+
+<!-- chart: modules-config-interp-tokens unit="" title="config, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![config, interpreters: source tokens](../charts/modules-config-interp-tokens.svg)
+
+| Source tokens | fledge | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| env | 🟢 **62** | 141 | 215 | 191 | 🔴 243 | 145 |
+| toml | 🔴 157 | 🟢 **66** | – | – | – | – |
+
+### fs
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### fs: compiled
+
+<!-- chart: modules-fs-time unit=" s" title="fs, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![fs, compiled: run time, s](../charts/modules-fs-time.svg)
+
+| Run time | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 🟢 **4.09** | 🟢 **3.99** | 🔴 4.16 | – |
+| walk | 0.0831 | 0.0817 | 🔴 0.0886 | 🟢 **0.0382** |
+
+<!-- chart: modules-fs-memory unit=" MB" title="fs, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![fs, compiled: peak memory, MB](../charts/modules-fs-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 🔴 7.25 | 🔴 7.39 | 🟢 **3.2** | – |
+| walk | 🔴 6.61 | 6.06 | 2.91 | 🟢 **2.33** |
+
+<!-- chart: modules-fs-size unit=" KB" title="fs, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![fs, compiled: size of the program, KB](../charts/modules-fs-size.svg)
+
+| Size of the program | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| copy | 🟢 **71** | 145 | 🔴 488 | – |
+| walk | 54 | 145 | 🔴 469 | 🟢 **33** |
+
+<!-- chart: modules-fs-tokens unit="" title="fs, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![fs, compiled: source tokens](../charts/modules-fs-tokens.svg)
+
+| Source tokens | fledge | rust | c |
+|---|---:|---:|---:|
+| copy | 🟢 **46** | 🔴 190 | – |
+| walk | 🟢 **62** | 103 | 🔴 155 |
+
+#### fs: interpreters
+
+<!-- chart: modules-fs-interp-time unit=" s" title="fs, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![fs, interpreters: run time, s](../charts/modules-fs-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| copy | 3.83 | 3.72 | 🔴 5.73 | 4.36 | 4.77 | 🟢 **1.3** | 🔴 5.58 |
+| walk | 🟢 **0.0869** | 🟢 **0.0851** | 0.119 | 0.151 | 0.256 | 0.1 | 🔴 0.326 |
+
+<!-- chart: modules-fs-interp-memory unit=" MB" title="fs, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![fs, interpreters: peak memory, MB](../charts/modules-fs-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| copy | 🟢 **9.8** | 14.7 | 15.3 | 27.9 | 🔴 55.5 | 36.1 | 24.7 |
+| walk | 🟢 **9.16** | 14.6 | 11.4 | 23.5 | 🔴 51.2 | 34.5 | 20.5 |
+
+<!-- chart: modules-fs-interp-tokens unit="" title="fs, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![fs, interpreters: source tokens](../charts/modules-fs-interp-tokens.svg)
+
+| Source tokens | fledge | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|
+| copy | 🟢 **46** | 53 | 🔴 223 | 78 | 57 |
+| walk | 62 | 🟢 **60** | 88 | 🔴 97 | 🟢 **61** |
+
+### process
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### process: compiled
+
+<!-- chart: modules-process-time unit=" s" title="process, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![process, compiled: run time, s](../charts/modules-process-time.svg)
+
+| Run time | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| capture | 🟢 **0.158** | 🟢 **0.158** | 🔴 0.178 |
+| spawn | 2.56 | 2.51 | 2.49 |
+
+<!-- chart: modules-process-memory unit=" MB" title="process, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![process, compiled: peak memory, MB](../charts/modules-process-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| capture | 🔴 278 | 🔴 278 | 🟢 **90.1** |
+| spawn | 🔴 3.06 | 🔴 3.09 | 🟢 **2.95** |
+
+<!-- chart: modules-process-size unit=" KB" title="process, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![process, compiled: size of the program, KB](../charts/modules-process-size.svg)
+
+| Size of the program | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| capture | 🟢 **54** | 145 | 🔴 468 |
+| spawn | 🟢 **54** | 145 | 🔴 466 |
+
+<!-- chart: modules-process-tokens unit="" title="process, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![process, compiled: source tokens](../charts/modules-process-tokens.svg)
+
+| Source tokens | fledge | rust |
+|---|---:|---:|
+| capture | 🟢 **52** | 🔴 78 |
+| spawn | 🟢 **49** | 🔴 63 |
+
+#### process: interpreters
+
+<!-- chart: modules-process-interp-time unit=" s" title="process, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![process, interpreters: run time, s](../charts/modules-process-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| capture | 0.166 | 0.163 | 0.257 | 0.194 | 0.184 | 🟢 **0.0987** | 0.148 | 0.218 | 🔴 0.998 |
+| spawn | 2.35 | 2.32 | 3.24 | 2.37 | 2.67 | 🟢 **1.55** | 3.12 | 3.18 | 🔴 31.4 |
+
+<!-- chart: modules-process-interp-memory unit=" MB" title="process, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![process, interpreters: peak memory, MB](../charts/modules-process-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| capture | 🔴 280 | 🔴 277 | 109 | 🟢 **49.9** | 203 | 251 | 239 | 65.1 | 106 |
+| spawn | 5.16 | 9.39 | 17.4 | 23.4 | 🔴 47.6 | 39.6 | 🟢 **3.17** | 3.39 | 19.9 |
+
+<!-- chart: modules-process-interp-tokens unit="" title="process, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![process, interpreters: source tokens](../charts/modules-process-interp-tokens.svg)
+
+| Source tokens | fledge | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| capture | 52 | 37 | 🔴 125 | 67 | 58 | 🟢 **35** |
+| spawn | 49 | 🟢 **32** | 🔴 123 | 54 | 52 | 36 |
+
+### log
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### log: compiled
+
+<!-- chart: modules-log-time unit=" s" title="log, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![log, compiled: run time, s](../charts/modules-log-time.svg)
+
+| Run time | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| jsonl | 🟢 **0.372** | 🟢 **0.377** | 🔴 0.631 |
+| text | 🟢 **0.27** | 🟢 **0.267** | 🔴 2.15 |
+
+<!-- chart: modules-log-memory unit=" MB" title="log, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![log, compiled: peak memory, MB](../charts/modules-log-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| jsonl | 🔴 64.6 | 🔴 64.7 | 🟢 **15.9** |
+| text | 🔴 38.2 | 🔴 38.3 | 🟢 **7.69** |
+
+<!-- chart: modules-log-size unit=" KB" title="log, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![log, compiled: size of the program, KB](../charts/modules-log-size.svg)
+
+| Size of the program | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| jsonl | 🟢 **70** | 162 | 🔴 486 |
+| text | 🟢 **70** | 162 | 🔴 487 |
+
+<!-- chart: modules-log-tokens unit="" title="log, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![log, compiled: source tokens](../charts/modules-log-tokens.svg)
+
+| Source tokens | fledge | rust |
+|---|---:|---:|
+| jsonl | 🟢 **83** | 🔴 290 |
+| text | 🟢 **103** | 🔴 145 |
+
+#### log: interpreters
+
+<!-- chart: modules-log-interp-time unit=" s" title="log, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![log, interpreters: run time, s](../charts/modules-log-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| jsonl | 0.604 | 🟢 **0.395** | 1.83 | 🔴 7.54 | 0.597 | 0.416 | 1.34 |
+| text | 0.364 | 🟢 **0.276** | 1.18 | 🔴 4.86 | 0.424 | 0.288 | 1.12 |
+
+<!-- chart: modules-log-interp-memory unit=" MB" title="log, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![log, interpreters: peak memory, MB](../charts/modules-log-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| jsonl | 68 | 75.7 | 🟢 **16.4** | 67.5 | 🔴 128 | 75.4 | 22 |
+| text | 41.9 | 49.1 | 🟢 **16** | 44.8 | 🔴 83.7 | 59 | 23.1 |
+
+<!-- chart: modules-log-interp-tokens unit="" title="log, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![log, interpreters: source tokens](../charts/modules-log-interp-tokens.svg)
+
+| Source tokens | fledge | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|
+| jsonl | 🟢 **83** | 🔴 133 | 🔴 134 | 114 | 116 |
+| text | 103 | 112 | 🔴 202 | 163 | 🟢 **86** |
+
+### cli
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Run time is the median of 3 runs.
+
+#### cli: compiled
+
+<!-- chart: modules-cli-time unit=" s" title="cli, compiled: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![cli, compiled: run time, s](../charts/modules-cli-time.svg)
+
+| Run time | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 🟢 **0.0247** | 0.0313 | 🔴 0.454 |
+| parse | 🟢 **0.0296** | 0.0467 | 🔴 1.05 |
+
+<!-- chart: modules-cli-memory unit=" MB" title="cli, compiled: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![cli, compiled: peak memory, MB](../charts/modules-cli-memory.svg)
+
+| Peak memory | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 🔴 62 | 🔴 62.6 | 🟢 **3.59** |
+| parse | 🔴 88.8 | 🔴 89 | 🟢 **3.69** |
+
+<!-- chart: modules-cli-size unit=" KB" title="cli, compiled: size of the program, KB" caption="arm64 Darwin, 2026-12-18" -->
+![cli, compiled: size of the program, KB](../charts/modules-cli-size.svg)
+
+| Size of the program | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| help | 🟢 **70** | 144 | 🔴 629 |
+| parse | 🟢 **72** | 144 | 🔴 787 |
+
+<!-- chart: modules-cli-tokens unit="" title="cli, compiled: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![cli, compiled: source tokens](../charts/modules-cli-tokens.svg)
+
+| Source tokens | fledge | rust |
+|---|---:|---:|
+| help | 190 | 191 |
+| parse | 🔴 331 | 🟢 **306** |
+
+#### cli: interpreters
+
+<!-- chart: modules-cli-interp-time unit=" s" title="cli, interpreters: run time, s" caption="arm64 Darwin, 2026-12-18" -->
+![cli, interpreters: run time, s](../charts/modules-cli-interp-time.svg)
+
+| Run time | fledge interp | fledge run | python | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| help | 0.126 | 🟢 **0.0357** | 🔴 3.94 | – | – | 2.72 |
+| parse | 0.207 | 🟢 **0.0557** | 1.35 | 0.339 | 0.188 | 🔴 2.38 |
+
+<!-- chart: modules-cli-interp-memory unit=" MB" title="cli, interpreters: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
+![cli, interpreters: peak memory, MB](../charts/modules-cli-interp-memory.svg)
+
+| Peak memory | fledge interp | fledge run | python | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| help | 66 | 🔴 72.9 | 🟢 **19** | – | – | 20.5 |
+| parse | 91.9 | 🔴 98.3 | 🟢 **14.6** | 48.4 | 36.1 | 19.8 |
+
+<!-- chart: modules-cli-interp-tokens unit="" title="cli, interpreters: source tokens" caption="arm64 Darwin, 2026-12-18" -->
+![cli, interpreters: source tokens](../charts/modules-cli-interp-tokens.svg)
+
+| Source tokens | fledge | python | js | ruby |
+|---|---:|---:|---:|---:|
+| help | 190 | 🔴 200 | – | 🟢 **159** |
+| parse | 331 | 🟢 **280** | 🟢 **273** | 🔴 349 |

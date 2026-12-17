@@ -19,7 +19,7 @@ from marks import LEGEND, TOL, mark_row  # 🟢 best and 🔴 worst of each row;
 FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
 TMP = tempfile.mkdtemp()
 COMPILED = ["fledge --release", "fledge", "rust", "c", "c++"]
-INTERP = ["fledge --interpret", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
+INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
 # source files whose tokens are counted, per table
 SRC = {"compiled": {"fledge": "fdg", "rust": "rs", "c": "c", "c++": "cpp"},
        "interp": {"fledge": "fdg", "python": "py", "php": "php", "js": "js", "lua": "lua", "ruby": "rb"}}
@@ -38,7 +38,7 @@ def interpreters(d, w, data):
     """interpreter name -> command for workload w in folder d, for those installed"""
     f = lambda ext: os.path.join(d, f"{w}.{ext}")
     have = lambda ext: os.path.exists(f(ext))
-    cmds = {"fledge --interpret": [FLEDGE, "run", "--interpret", f("fdg"), data], "fledge run": [FLEDGE, "run", f("fdg"), data]}
+    cmds = {"fledge interp": [FLEDGE, "run", "--interpret", f("fdg"), data], "fledge run": [FLEDGE, "run", f("fdg"), data]}
     if have("py"):
         cmds["python"] = [python(), "-I", f("py"), data]
     if have("php") and shutil.which("php"):
