@@ -4,6 +4,7 @@ mod check;
 mod clif;
 mod diag;
 mod fast;
+mod interp;
 mod lexer;
 mod modules;
 mod names;
@@ -28,6 +29,7 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
+        #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
         extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_files(t: *const std::ffi::c_char); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
@@ -109,7 +111,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if args[i] == "-o" {
             i += 1;
-        } else if args[i] != "--release" && args[i] != "--native" && args[i] != "--time" && args[i] != "--help" {
+        } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -144,6 +146,10 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let interpret = flag("--interpret");
+    if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
+        die("--interpret works only with run, test, eval, repl and watch".into());
+    }
     let mut out = None;
     if let Some(i) = args.iter().position(|a| a == "-o") {
         if i + 1 >= args.len() {
@@ -245,28 +251,42 @@ fn main() {
             println!("{{\"ok\":true}}");
             exit(0) // freeing the memory would take longer
         }
+        "run" if interpret => interp::run(&prog, &prog_args, time),
         "run" => run_jit(&prog, &prog_args, time),
         "test" => {
             let t = Instant::now();
-            let (m, c) = jit(&prog, true);
-            tick("codegen", t);
-            unsafe { tn_init() };
-            set_files(&prog);
-            let (mut pass, mut fail, mut items) = (0, 0, vec![]);
-            for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test) {
-                let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
-                let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-                let r = unsafe { tn_try(p) };
-                if r.is_null() {
-                    pass += 1;
-                    items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
-                } else {
-                    fail += 1;
-                    let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                    items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+            // each test: its number in prog.funcs, and what it gives: an error or null
+            let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
+                let (mut pass, mut fail, mut items) = (0, 0, vec![]);
+                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test) {
+                    let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
+                    let r = run(i);
+                    if r.is_null() {
+                        pass += 1;
+                        items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                    } else {
+                        fail += 1;
+                        let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
+                        items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                    }
                 }
-            }
-            println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                fail
+            };
+            let fail = if interpret {
+                let mut fail = 0;
+                interp::test(&prog, &mut |run| fail = report(run));
+                fail
+            } else {
+                let (m, c) = jit(&prog, true);
+                tick("codegen", t);
+                unsafe { tn_init() };
+                set_files(&prog);
+                report(&mut |i| {
+                    let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+                    unsafe { tn_try(p) }
+                })
+            };
             if fail > 0 {
                 exit(1);
             }
