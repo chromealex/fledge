@@ -45,19 +45,19 @@ Run time in seconds:
 
 | | Fledge release | Fledge fast | Rust | C | C++ | Assembly |
 |---|---:|---:|---:|---:|---:|---:|
-| fib(42) | 1.07 | 1.6 | 0.95 | 0.82 | 0.91 | 1.54 |
-| sieve, 50M | 0.31 | 0.37 | 0.33 | 0.30 | 0.32 | 0.32 |
-| matrix multiply, 800x800 | 0.19 | 0.75 | 0.19 | 0.19 | 0.18 | 0.18 |
-| n-body, 5M steps | 0.30 | 0.54 | 0.24 | 0.33 | 0.32 | 0.28 |
-| collatz, 5M | 0.95 | 2.50 | 1.01 | 0.97 | 0.96 | 0.95 |
+| fib(42) | 0.84 | 1.48 | 0.84 | 0.66 | 0.78 | 1.38 |
+| sieve, 50M | 0.28 | 0.31 | 0.30 | 0.30 | 0.29 | 0.29 |
+| matrix multiply, 800x800 | 0.19 | 0.55 | 0.18 | 0.20 | 0.17 | 0.18 |
+| n-body, 5M steps | 0.33 | 0.31 | 0.23 | 0.32 | 0.32 | 0.27 |
+| collatz, 5M | 0.93 | 1.18 | 0.97 | 0.95 | 0.92 | 0.93 |
 
 Build time in milliseconds for a generated program of 2,000 functions (32,003 lines of Fledge):
 
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 46 | 881 | 152 | 381 |
-| debug build | 416 | 1780 | 520 | 830 |
-| optimised build | 2940 | 3180 | 2350 | 2650 |
+| check only | 50 | 843 | 134 | 358 |
+| debug build | 186 | 1590 | 498 | 775 |
+| optimised build | 3140 | 3180 | 2470 | 2850 |
 
 The assembly is straightforward hand-written baseline x86-64, not the fastest possible.
 Five small programs do not describe a language; treat these numbers as a first look.
