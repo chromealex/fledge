@@ -1,0 +1,10 @@
+// Filters, changes and adds up five million numbers, 20 times with another limit.
+fn main() {
+    let xs = map(range(0, 5000000), i => int(long(i) * 7919 % 1000003))
+    var total: long = 0
+    for r in 1..21 {
+        let low = r * 40000
+        total += sum(map(filter(xs, x => x > low), x => x * r % 1000))
+    }
+    print(total)
+}

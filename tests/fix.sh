@@ -196,7 +196,7 @@ eval "$plain"
 
 # runtime errors are the same in all modes
 panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\n' "$1" > r.fledge
+    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fledge
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":8}}"
     "$fledge" build r.fledge -o fast > /dev/null; "$fledge" build --release r.fledge -o release > /dev/null
     for c in "$fledge run r.fledge" ./fast ./release; do
@@ -209,6 +209,10 @@ panics 'print(replace("a", "", "b"))' R012 'replace needs a text to look for tha
 panics 'print(len(range(-2147483648, 2147483647)))' R005 'array size 4294967295 is negative or too large'
 panics 'print(sum([2, 1, 0], x => 4 / x))' R002 'division by zero'
 panics 'print(len(map([0, 5], x => [1, 2][x])))' R001 'index 5 is out of range for length 2'
+# also when a later item fails first on another thread, or never ends
+panics 'print(sum(range(0, 3000000), i => 10 / (i - 2999999) + 10 / (i - 1500000)))' R002 'division by zero'
+panics 'print(len(map(range(0, 3000000), i => [1, 2, 3][max(i - 2000000, 0)])))' R001 'index 3 is out of range for length 3'
+panics 'print(count(range(0, 40000), i => [spin(i)][i / 20000] == 0))' R001 'index 1 is out of range for length 1'
 over='int overflow: the result does not fit in 32 bits; use long'
 for e in 'n + 1' 'm - 1' 'n * 2' 'm * -1' '-m' 'abs(m)' 'n - m'; do panics "print($e)" R017 "$over"; done
 panics 'push(u, n)' R017 '2147483647 does not fit in u8'
@@ -239,4 +243,7 @@ panics 'print(i128(n) / (n - n))' R002 'division by zero'
 panics 'print(u128(n) % u128(n - n))' R002 'division by zero'
 panics 'print((i128(1) << 127) / (n - n - 1))' R003 'division overflow: smallest int divided by -1'
 panics 'print(long("x"))' R015 '`x` is not a valid long'
+panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' R017 "$over"
+panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 2900000))))' R017 "$over"
+panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' R017 '256 does not fit in u8'
 exit $bad

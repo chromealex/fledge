@@ -3,6 +3,7 @@ mod cgen;
 mod check;
 mod clif;
 mod diag;
+mod fast;
 mod lexer;
 mod parser;
 
@@ -26,7 +27,7 @@ macro_rules! runtime {
     };
 }
 runtime!(
-    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
+    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
@@ -45,6 +46,7 @@ const HELP: &str = "Fledge 0.5
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
+  fledge build --release --native FILE   the same for the processor of this machine only
   fledge spec                     print the language reference (give it to your agent)
 
 Add --time before FILE to see how long each step took (on stderr).";
@@ -101,7 +103,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if args[i] == "-o" {
             i += 1;
-        } else if args[i] != "--release" && args[i] != "--time" && args[i] != "--help" {
+        } else if args[i] != "--release" && args[i] != "--native" && args[i] != "--time" && args[i] != "--help" {
             if words == 0 && args[i] != "run" {
                 return vec![];
             }
@@ -118,6 +120,7 @@ fn main() {
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
+    let native = flag("--native");
     let mut out = None;
     if let Some(i) = args.iter().position(|a| a == "-o") {
         if i + 1 >= args.len() {
@@ -125,6 +128,9 @@ fn main() {
         }
         out = Some(args.remove(i + 1));
         args.remove(i);
+    }
+    if native && !release {
+        die("--native works only with --release".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -245,7 +251,7 @@ fn main() {
             let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
             std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out) } else { build_fast(&prog, &dir, &out) };
+            let ok = if release { build_release(&prog, &dir, &out, native) } else { build_fast(&prog, &dir, &out) };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 die(e);
@@ -310,15 +316,20 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     std::fs::write(&o, m.finish().emit().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
     let s = |p: &std::path::Path| p.to_string_lossy().to_string();
-    cc(&["cc", "clang", "gcc"], &[s(&o), s(&a), "-lm".into(), "-o".into(), out.into()])
+    cc(&["cc", "clang", "gcc"], &[s(&o), s(&a), "-lm".into(), "-pthread".into(), "-o".into(), out.into()])
 }
 
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool) -> Result<(), String> {
     let c = dir.join("out.c");
     std::fs::write(&c, cgen::emit(p, RUNTIME_C)).map_err(|e| e.to_string())?;
     if let Ok(keep) = std::env::var("FLEDGE_EMIT_C") {
         std::fs::copy(&c, keep).map_err(|e| e.to_string())?;
     }
-    let a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm"].map(String::from);
+    let mut a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm", "-pthread"].map(String::from).to_vec();
+    // nothing unwinds through Fledge code
+    a.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    if native {
+        a.push("-march=native".into());
+    }
     cc(&["clang", "gcc", "cc"], &a)
 }

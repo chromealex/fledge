@@ -37,10 +37,23 @@ target/release/fledge test tests/ok/language.fledge
 target/release/fledge build --release bench/nbody/nbody.fledge -o nbody
 ```
 
+`--release --native` builds for the processor of this machine only. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
+
 ## Benchmarks
 
-Median of 7 runs on a 2-core Intel Xeon at 2.1 GHz; rustc 1.97 (LLVM 22), clang 18 with -O3, NASM 2.16.
-Every version prints the same answer. Reproduce with `python3 bench/run.py`.
+Ten small programs, each written as usual in its language with the standard library: five that only compute, and five that count words, build trees, sort records, take text apart and filter numbers.
+`python3 bench/run.py` prints run time, peak memory, size of the program and build time, and checks that all versions print the same answer. It takes medians of 7 runs, builds everything with -O3 (or with `--native` for this machine in every language), and shows the faster of clang and gcc for C.
+
+Where the comparison is not like for like:
+
+- Only Fledge checks for int overflow here; Rust does so only in debug builds.
+- Fledge may use several cores (sort, pipeline); the others do as they are written. The column with one thread shows Fledge without that.
+- fib: Fledge puts small recursive functions into themselves a few times. Then the C compiler sees equal calls and computes them once, so this measures the optimiser more than the cost of a call.
+- trees: C, C++ and Rust free every node by itself. Fledge frees everything a loop round made at once.
+- words and text: C reads and writes one buffer, the others make a text per word or cell.
+
+**The numbers below are older than the last changes to Fledge and cover only the first five programs; new ones for all ten, with memory and size, will follow.**
+Median of 7 runs on a 2-core Intel Xeon at 2.1 GHz; rustc 1.97 (LLVM 22), clang 18, NASM 2.16.
 
 Run time in seconds:
 
@@ -52,8 +65,6 @@ Run time in seconds:
 | n-body, 5M steps | 0.40 | 0.33 | 0.27 | 0.35 | 0.35 | 0.30 |
 | collatz, 5M | 1.01 | 1.40 | 1.06 | 0.99 | 1.02 | 1.01 |
 
-Only Fledge checks for overflow here, which costs up to 1.8 times the run time in fib and little in the others.
-
 Build time in milliseconds for a generated program of 2,000 functions (32,003 lines of Fledge):
 
 | | Fledge | Rust | C | C++ |
@@ -63,8 +74,25 @@ Build time in milliseconds for a generated program of 2,000 functions (32,003 li
 | optimised build | 6080 | 3480 | 2540 | 2840 |
 
 The assembly is straightforward hand-written baseline x86-64, not the fastest possible.
-Five small programs do not describe a language; treat these numbers as a first look.
+
+Size of the source code in tokens, without comments (`node bench/tokens.cjs`, tokenizer o200k_base):
+
+| | Fledge | Rust | C | C++ | Assembly |
+|---|---:|---:|---:|---:|---:|
+| collatz | 122 | 144 | 152 | 148 | 279 |
+| fib | 50 | 55 | 66 | 67 | 225 |
+| matmul | 184 | 207 | 243 | 217 | 869 |
+| nbody | 905 | 904 | 899 | 897 | 1573 |
+| pipeline | 93 | 127 | 187 | 160 | – |
+| sieve | 97 | 128 | 139 | 134 | 254 |
+| sort | 203 | 222 | 441 | 283 | – |
+| text | 205 | 238 | 542 | 489 | – |
+| trees | 214 | 221 | 317 | 267 | – |
+| words | 265 | 303 | 889 | 410 | – |
+| **total** | 2338 | 2549 | 3875 | 3072 | – |
+
+Ten small programs do not describe a language; treat these numbers as a first look.
 
 ## Status
 
-Version 0.5, experimental. Memory is never freed before exit and programs are single files.
+Version 0.5, experimental. Memory is freed only where the compiler sees that it is safe, else at exit, and programs are single files.

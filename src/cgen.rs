@@ -2,14 +2,33 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::clif::{fold_op, text_type};
+use crate::fast::{appended, chain, growing, only_reads, unroll, Facts, Sure};
+use std::collections::HashSet;
 use std::fmt::Write;
 
 pub struct C<'a> {
     p: &'a Prog,
-    o: String,
-    n: usize,
+    pub o: String,
+    pub n: usize,
     /// functions passed to `sort_by`
     less: Vec<usize>,
+    pub facts: Facts,
+    /// C functions made for inline functions; they stand before the others
+    pub top: String,
+    /// true while one of these is made
+    pub part: bool,
+    /// of the current function: types of its variables, and the ones that hold a growing text
+    pub locals: &'a [Ty],
+    pub grow: HashSet<usize>,
+    /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
+    pub heads: Vec<(String, usize)>,
+    sure: Sure,
+    /// the current function, and the end of the name that calls to itself use
+    next: (usize, String),
+    /// type of what the current function returns, if it frees what it made
+    tidy: Option<&'a Ty>,
+    /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
+    found: Option<(usize, usize, String)>,
     /// the loops around the current statement: a label after each, and whether it is used
     loops: Vec<(usize, bool)>,
     /// inside a C `switch` of the innermost loop, where `break` would leave only the switch
@@ -17,7 +36,24 @@ pub struct C<'a> {
 }
 
 pub fn emit(p: &Prog, runtime: &str) -> String {
-    let mut c = C { p, o: String::new(), n: 0, less: vec![], loops: vec![], in_switch: false };
+    let mut c = C {
+        p,
+        o: String::new(),
+        n: 0,
+        less: vec![],
+        facts: Facts::new(p),
+        top: String::new(),
+        part: false,
+        locals: &[],
+        grow: HashSet::new(),
+        heads: vec![],
+        next: (0, String::new()),
+        sure: Sure::new(),
+        tidy: None,
+        found: None,
+        loops: vec![],
+        in_switch: false,
+    };
     c.o.push_str("#define TN static __attribute__((unused))\n");
     c.o.push_str(runtime);
     c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
@@ -67,14 +103,35 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let _ = writeln!(c.o, "{s};");
     }
     let top = c.o.len();
-    for (i, f) in &fs {
+    for (i, f, k) in fs.iter().flat_map(|(i, f)| (0..=unroll(*i, f)).rev().map(move |k| (i, f, k))) {
+        // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
         let s = c.sig(*i, f);
+        let (s, next) = (s.replacen(&format!("fn{i}("), &format!("fn{i}{}(", copy(k)), 1), copy(k + 1));
+        if k > 0 {
+            c.o.push_str("__attribute__((always_inline)) inline ");
+        }
+        c.next = (*i, if k < unroll(*i, f) { next } else { String::new() });
         let _ = writeln!(c.o, "{s} {{");
         for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
             let t = c.ty(t);
             let _ = writeln!(c.o, "{t} v{k};");
         }
+        c.locals = &f.locals;
+        c.grow.clear();
+        growing(&f.body, false, &mut c.grow);
+        let mut own: Vec<_> = c.grow.iter().collect();
+        own.sort();
+        for k in own {
+            let _ = writeln!(c.o, "int own{k} = 0;");
+        }
+        c.tidy = c.facts.tidy[*i].then_some(&f.ret_ty);
+        if c.tidy.is_some() {
+            c.line("char *mark = tn_mark();".into());
+        }
         c.block(&f.body);
+        if c.tidy == Some(&Ty::Void) {
+            c.line("tn_release(mark);".into());
+        }
         c.o.push_str("}\n");
     }
     c.less.sort();
@@ -85,6 +142,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let l = &p.funcs[*i].locals;
         let _ = writeln!(w, "static uint8_t less{i}(int64_t a, int64_t b) {{ return fn{i}(({})a, ({})b); }}", c.ty(&l[0]), c.ty(&l[1]));
     }
+    w += &c.top;
     c.o.insert_str(top, &w);
     let m = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
     let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); tn_set_args(argc, argv); fn{m}(); tn_flush(); return 0; }}");
@@ -101,7 +159,7 @@ fn c_str(s: &str) -> String {
 }
 
 impl<'a> C<'a> {
-    fn ty(&self, t: &Ty) -> String {
+    pub fn ty(&self, t: &Ty) -> String {
         match t {
             Ty::Int | Ty::Enum(_, 4) => "int32_t".into(),
             Ty::Long => "int64_t".into(),
@@ -128,7 +186,7 @@ impl<'a> C<'a> {
         }
     }
     /// The type of an array item in memory.
-    fn item_ty(&self, t: &Ty) -> String {
+    pub fn item_ty(&self, t: &Ty) -> String {
         match t.kind() {
             0 => "tn_i8".into(),
             1 => "tn_u8".into(),
@@ -139,7 +197,7 @@ impl<'a> C<'a> {
         let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.ty(&f.locals[k]))).collect();
         format!("static {} fn{i}({})", self.ty(&f.ret_ty), if ps.is_empty() { "void".into() } else { ps.join(", ") })
     }
-    fn tmp(&mut self, t: &Ty, v: String) -> String {
+    pub fn tmp(&mut self, t: &Ty, v: String) -> String {
         self.n += 1;
         let t = self.ty(t);
         let _ = writeln!(self.o, "{t} t{} = {v};", self.n);
@@ -153,13 +211,43 @@ impl<'a> C<'a> {
     fn inline(&mut self, t: &Ty, v: String) -> String {
         if v.len() < 120 { format!("({v})") } else { self.tmp(t, v) }
     }
-    fn line(&mut self, s: String) {
+    pub fn line(&mut self, s: String) {
         self.o.push_str(&s);
         self.o.push('\n');
     }
     fn block(&mut self, b: &[Stmt]) {
         for s in b {
             self.stmt(s);
+        }
+    }
+    /// The value of an expression that is only read, not kept: a growing text needs no copy there.
+    fn peek(&mut self, e: &Expr) -> String {
+        match e.k {
+            EK::Var(_, id) => format!("v{id}"),
+            _ => self.expr(e),
+        }
+    }
+    /// The same for a text that is copied at once, so numbers need no memory of their own.
+    fn piece(&mut self, e: &Expr) -> String {
+        if let EK::Call(_, _, a, Callee::Builtin(B::Str)) = &e.k {
+            let f = match a[0].ty {
+                Ty::Int | Ty::Long => "int",
+                Ty::Float => "float",
+                _ => return self.peek(e),
+            };
+            let x = self.expr(&a[0]);
+            self.n += 1;
+            let n = self.n;
+            self.line(format!("_Alignas(8) char b{n}[72];"));
+            return self.tmp(&Ty::Str, format!("tn_str_{f}_at(b{n}, {x})"));
+        }
+        self.peek(e)
+    }
+    fn concat(&mut self, v: &[String]) -> String {
+        match v {
+            [x] => x.clone(),
+            [a, b] => self.tmp(&Ty::Str, format!("tn_concat({a}, {b})")),
+            _ => self.tmp(&Ty::Str, format!("tn_concat_n((tn_str *[]){{ {} }}, {})", v.join(", "), v.len())),
         }
     }
     /// Stop when `v`, with values in `rg`, does not fit in a `to`. The result is safe to repeat.
@@ -173,7 +261,7 @@ impl<'a> C<'a> {
         v
     }
     /// The value of `e`, which will be stored as a `t`.
-    fn stored(&mut self, e: &Expr, t: &Ty) -> String {
+    pub fn stored(&mut self, e: &Expr, t: &Ty) -> String {
         let v = self.expr(e);
         if t.small() { self.fit(&v, &e.ty, e.rg, t, e.sp.line) } else { v }
     }
@@ -253,6 +341,10 @@ impl<'a> C<'a> {
         self.item_at(&av, &iv, t, line)
     }
     fn item_at(&mut self, av: &str, iv: &str, t: &Ty, line: usize) -> String {
+        if let Some(h) = self.head(av) {
+            self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t)l{h}, 0)) tn_panic(1, {line}, {iv}, l{h});"));
+            return format!("(({} *)d{h})[{iv}]", self.item_ty(t));
+        }
         self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){av}->len, 0)) tn_panic(1, {line}, {iv}, {av}->len);"));
         format!("(({} *){av}->p)[{iv}]", self.item_ty(t))
     }
@@ -272,16 +364,48 @@ impl<'a> C<'a> {
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
 
+    /// For a loop that can free what each round made: sets the mark, and gives the code for the start of a round
+    /// and after the loop.
+    fn cleaner(&mut self, cond: Option<&Expr>, body: &[Stmt]) -> String {
+        if !self.facts.cleans(cond, body) {
+            return String::new();
+        }
+        self.n += 1;
+        let n = self.n;
+        self.line(format!("char *m{n} = tn_mark();"));
+        format!("tn_release(m{n});")
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
                 self.line(format!("v{id} = {v};"));
+                if self.grow.contains(id) {
+                    self.line(format!("own{id} = 0;"));
+                }
             }
             SK::Assign(l, op, r) => {
                 // left side first, then the value, then the bounds check and store
                 let ln = l.sp.line;
                 let pt = self.p.place(l);
+                if let EK::Var(_, id) = l.k {
+                    if self.grow.contains(&id) {
+                        if let Some(x) = appended(id, *op, r) {
+                            let mut v: Vec<String> = x.iter().map(|x| self.piece(x)).collect();
+                            if v.len() > 1 && v.contains(&format!("v{id}")) {
+                                v = vec![self.concat(&v)]; // the variable changes with the first piece
+                            }
+                            for x in v {
+                                self.line(format!("v{id} = tn_append(v{id}, own{id}, {x}); own{id} = 1;"));
+                            }
+                        } else {
+                            let v = self.expr(r);
+                            self.line(format!("v{id} = {v}; own{id} = 0;"));
+                        }
+                        return;
+                    }
+                }
                 let place = match &l.k {
                     EK::Var(_, id) => format!("v{id}"),
                     EK::Field(x, _, _, i) => {
@@ -293,7 +417,15 @@ impl<'a> C<'a> {
                         let kv = self.expr(k);
                         let key = self.key(&k.ty, &kv);
                         let Some(op) = op else {
-                            let rv = self.stored(r, pt);
+                            self.found = None;
+                            let rv = match (var(a), var(k)) {
+                                (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() => self.value_of_get(r, m, k),
+                                _ => self.stored(r, pt),
+                            };
+                            if let Some((_, _, p)) = self.found.take() {
+                                // `get` found the place of the value, and nothing changed the map since
+                                self.line(format!("if ({p}) *{p} = {rv}; else"));
+                            }
                             self.map_put(&m, &key, pt, &rv);
                             return;
                         };
@@ -311,6 +443,19 @@ impl<'a> C<'a> {
                         return;
                     }
                     EK::Index(a, i) => {
+                        if let Some(d) = self.sure.get(&(l as *const Expr)).cloned() {
+                            let iv = self.plain(i);
+                            let iv = self.atom(&Ty::Long, &iv);
+                            let p = format!("(({} *){d})[{iv}]", self.item_ty(pt));
+                            let v = if let Some(op) = op {
+                                let old = self.tmp(&l.ty, p.clone());
+                                self.update(*op, pt, &old, r, ln)
+                            } else {
+                                self.stored(r, pt)
+                            };
+                            self.line(format!("{p} = {v};"));
+                            return;
+                        }
                         let av = self.expr(a);
                         let iv = self.index(i);
                         if let Some(op) = op {
@@ -330,7 +475,16 @@ impl<'a> C<'a> {
                 };
                 let v = match op {
                     Some(op) => {
-                        let old = self.tmp(&l.ty, place.clone());
+                        // only this statement sets a variable, so it needs no copy of the old value
+                        let old = if matches!(l.k, EK::Var(..)) { place.clone() } else { self.tmp(&l.ty, place.clone()) };
+                        if l.ty == Ty::Str {
+                            let mut v = vec![];
+                            chain(r, &mut v);
+                            let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
+                            let v = self.concat(&v);
+                            self.line(format!("{place} = {v};"));
+                            return;
+                        }
                         self.update(*op, pt, &old, r, ln)
                     }
                     None => self.stored(r, pt),
@@ -351,19 +505,40 @@ impl<'a> C<'a> {
                 self.line("}".into());
             }
             SK::While(c, b) => {
-                self.line("for (;;) {".into());
+                let steady = if self.facts.expr(c).resizes { None } else { self.facts.steady(b) };
+                let heads = steady.map(|s| self.read_heads(b, &s)).unwrap_or(self.heads.len());
+                let free = self.cleaner(Some(c), b);
+                self.line(format!("for (;;) {{ {free}"));
                 let c = self.expr(c);
                 self.line(format!("if (!{c}) break;"));
                 self.body(b);
+                self.line(free);
+                self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
                 let a = self.expr(a);
                 let of = &b.ty;
                 let b = self.expr(b);
                 // the body may change variables used in the bound, so read it once
-                let b = self.tmp(of, b);
-                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{"));
+                let b = if b.bytes().all(|c| c.is_ascii_digit()) { b } else { self.tmp(of, b) };
+                let steady = self.facts.steady(body);
+                let heads = steady.as_ref().map(|s| self.read_heads(body, s)).unwrap_or(self.heads.len());
+                let free = self.cleaner(None, body);
+                let a = self.atom(of, &a);
+                let quick = steady.filter(|_| *of != Ty::U64).and_then(|s| self.in_range(*id, &a, &b, body, &s));
+                if let Some((test, sure)) = quick {
+                    self.line(format!("if ({test}) {{\nfor (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                    self.sure = sure;
+                    self.body(body);
+                    self.sure.clear();
+                    self.line("} else {".into());
+                } else {
+                    self.line("{".into());
+                }
+                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
                 self.body(body);
+                self.line(format!("{free}\n}}"));
+                self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
                 let v = self.expr(a);
@@ -373,14 +548,30 @@ impl<'a> C<'a> {
                     Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.item_ty(t)),
                     _ => format!("(uint8_t){x}->d[i{x}]"),
                 };
-                self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{\nv{id} = {item};"));
+                let steady = self.facts.steady(body);
+                let len = if steady.is_some() || a.ty == Ty::Str { self.tmp(&Ty::Int, format!("{x}->len")) } else { format!("{x}->len") };
+                let mut heads = self.heads.len();
+                if let Some(mut s) = steady {
+                    s.changed.insert(*id);
+                    heads = self.read_heads(body, &s);
+                }
+                let free = self.cleaner(None, body);
+                self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
+                self.line(free);
+                self.heads.truncate(heads);
             }
             SK::Return(e) => match e {
                 Some(e) => {
                     let v = self.expr(e);
-                    self.line(format!("return {v};"));
+                    if self.tidy.is_some() {
+                        let v = self.tmp(&e.ty, v);
+                        self.line(format!("tn_release(mark); return {v};"));
+                    } else {
+                        self.line(format!("return {v};"));
+                    }
                 }
+                None if self.tidy.is_some() => self.line("{ tn_release(mark); return; }".into()),
                 None => self.line("return;".into()),
             },
             SK::Break if self.in_switch => {
@@ -395,9 +586,9 @@ impl<'a> C<'a> {
                 let ln = s.sp.line;
                 if let EK::Bin(op, l, r) = &e.k {
                     if op.is_cmp() {
-                        let a = self.expr(l);
+                        let a = self.peek(l);
                         let a = self.atom(&l.ty, &a);
-                        let b = self.expr(r);
+                        let b = self.peek(r);
                         let b = self.atom(&l.ty, &b);
                         let c = self.cmp(*op, &l.ty, &a, &b);
                         let (a, b) = (self.to_str(&l.ty, &a), self.to_str(&l.ty, &b));
@@ -481,6 +672,22 @@ impl<'a> C<'a> {
             self.line("__builtin_unreachable();".into()); // the checker proved it
         }
     }
+    /// The new value in `m[k] = r`. Keeps the place that `get(m, k, ...)` finds if it runs in any case.
+    fn value_of_get(&mut self, r: &Expr, m: usize, k: usize) -> String {
+        match &r.k {
+            EK::Call(_, _, a, Callee::Builtin(B::Get)) if var(&a[0]) == Some(m) && var(&a[1]) == Some(k) => {
+                let v = self.expr(r);
+                self.found = Some((m, k, format!("p{}", self.n - 1)));
+                v
+            }
+            EK::Bin(op, l, x) if *op != Op::And && *op != Op::Or && !op.is_cmp() && r.ty != Ty::Str => {
+                let a = self.value_of_get(l, m, k);
+                let b = self.expr(x);
+                self.arith(*op, &r.ty, &a, &b, l.rg, x.rg, r.sp.line)
+            }
+            _ => self.expr(r),
+        }
+    }
     fn to_str(&self, t: &Ty, v: &str) -> String {
         match t {
             Ty::Int | Ty::Long => format!("tn_str_int({v})"),
@@ -513,7 +720,7 @@ impl<'a> C<'a> {
         self.inline(&Ty::Bool, v)
     }
 
-    fn expr(&mut self, e: &Expr) -> String {
+    pub fn expr(&mut self, e: &Expr) -> String {
         let ln = e.sp.line;
         match &e.k {
             EK::Int(v) => match e.ty {
@@ -541,7 +748,12 @@ impl<'a> C<'a> {
                 format!("((tn_str *)&s{n})")
             }
             // locals change only in statements, never in the middle of an expression
-            EK::Var(_, id) => format!("v{id}"),
+            EK::Var(_, id) => {
+                if !self.part && self.grow.contains(id) {
+                    self.line(format!("own{id} = 0;")); // the text may be kept, so it must not change any more
+                }
+                format!("v{id}")
+            }
             EK::Neg(x) => {
                 let v = self.expr(x);
                 if overflows(Op::Sub, &e.ty, (0, 0), x.rg) {
@@ -565,9 +777,15 @@ impl<'a> C<'a> {
                 self.line(format!("{t} = {r};\n}}"));
                 t
             }
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => {
+                let mut v = vec![];
+                chain(e, &mut v);
+                let v: Vec<String> = v.iter().map(|x| self.piece(x)).collect();
+                self.concat(&v)
+            }
             EK::Bin(op, l, r) => {
-                let a = self.expr(l);
-                let b = self.expr(r);
+                let a = self.peek(l);
+                let b = self.peek(r);
                 if op.is_cmp() {
                     self.cmp(*op, &l.ty, &a, &b)
                 } else {
@@ -575,7 +793,7 @@ impl<'a> C<'a> {
                 }
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
-                let a = self.expr(a);
+                let a = self.peek(a);
                 let i = self.index(i);
                 self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
                 self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
@@ -602,6 +820,11 @@ impl<'a> C<'a> {
                 format!("less{f}")
             }
             EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
+                let d = self.sure[&(e as *const Expr)].clone();
+                let i = self.plain(i);
+                self.tmp(&e.ty, format!("(({} *){d})[{i}]", self.item_ty(self.p.place(e))))
+            }
             EK::Index(a, i) => {
                 let p = self.item(a, i, self.p.place(e), ln);
                 self.tmp(&e.ty, p)
@@ -650,7 +873,7 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
-                let call = format!("fn{f}({})", a.join(", "));
+                let call = format!("fn{f}{}({})", if *f == self.next.0 && !self.part { &self.next.1 } else { "" }, a.join(", "));
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));
                     String::new()
@@ -659,10 +882,18 @@ impl<'a> C<'a> {
                 }
             }
             EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
+                if let Some(v) = self.with_pure_fun(*b, &args[0], Some(&args[1]), &e.ty, ln) {
+                    return v;
+                }
                 self.with_fun(*b, &args[0], &args[1], &e.ty, ln)
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
-                let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                if *b == B::Sum {
+                    if let Some(v) = self.with_pure_fun(*b, &args[0], None, &e.ty, ln) {
+                        return v;
+                    }
+                }
+                let a: Vec<String> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 self.builtin(*b, args, &a, &e.ty, ln)
             }
             EK::Call(..) => unreachable!(),
@@ -871,7 +1102,7 @@ impl<'a> C<'a> {
             }
             B::Sort => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                self.line(format!("tn_sort_{}({1}->p, {1}->len, 0);", kind_name(t), a[0]));
+                self.line(format!("tn_sort({}, {});", a[0], t.kind()));
                 return String::new();
             }
             B::SortBy => {
@@ -886,7 +1117,7 @@ impl<'a> C<'a> {
             B::Get => {
                 self.n += 1;
                 let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
-                let (p, t) = (format!("t{}", self.n), self.map_ty(t));
+                let (p, t) = (format!("p{}", self.n), self.map_ty(t));
                 self.line(format!("{t} *{p} = tn_map_find({}, {});", a[0], self.key(&args[1].ty, &a[1])));
                 format!("{p} ? {}*{p} : {}", if ty.is_128() { "*" } else { "" }, a[2])
             }
@@ -897,6 +1128,13 @@ impl<'a> C<'a> {
         };
         self.tmp(ty, v)
     }
+}
+
+fn copy(k: usize) -> String {
+    if k == 0 { String::new() } else { format!("_{k}") }
+}
+fn var(e: &Expr) -> Option<usize> {
+    if let EK::Var(_, id) = e.k { Some(id) } else { None }
 }
 
 /// The `s` argument of the tn_map functions, for a key of this type
