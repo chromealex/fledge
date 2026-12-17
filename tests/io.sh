@@ -48,7 +48,7 @@ FLEDGE
 check() {
     local name=$1 code=$2 out=$3 err=$4; shift 4
     "${cmd[@]}" "$@" < in > out 2> err; local got=$?
-    if [ $got != "$code" ] || [ "$(tr '\0' '@' < out)" != "$out" ] || [ "$(cat err)" != "$err" ]; then
+    if [ $got != "$code" ] || [ "$(LC_ALL=C tr '\0' '@' < out)" != "$out" ] || [ "$(cat err)" != "$err" ]; then
         echo "FAIL [$mode] $name: exit code $got"; head -c 600 out err; bad=1
     fi
 }
