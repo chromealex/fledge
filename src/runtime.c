@@ -638,6 +638,11 @@ __attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t 
     tn_raise();
 }
 
+// An error that `main` or a test did not handle, with its message.
+__attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_t line) {
+    tn_fail(18, line, "unhandled error: ", m, "");
+}
+
 static int tn_argc;
 static char **tn_argv;
 TN void tn_set_args(int argc, char **argv) { if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; } }
