@@ -1,7 +1,7 @@
-# Fledge 0.2 language reference
+# Fledge 0.3 language reference
 
 Fledge is a small, statically typed, compiled language meant to be written by AI agents.
-This file is the whole language. If something is not described here, it does not exist.
+This file is the whole language: what is not described here does not exist.
 
 ## Workflow
 
@@ -44,7 +44,7 @@ fn main() {
 ```
 
 Comments start with `//`. There are no semicolons: a statement ends at the line break.
-To continue on the next line, end the line with an operator, or be inside `( )`, `[ ]` or a literal's `{ }`.
+To go on in the next line, end with an operator, or be inside `( )`, `[ ]` or a literal's `{ }`.
 Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants. There are no global variables.
@@ -111,9 +111,9 @@ assert x == 4              // stops with both values if false
 |---|---|
 | `print(x)` | writes an int, float, bool or str and a line break |
 | `str(x)` | text of an int, float, bool or str |
-| `int(x)` | float to int, rounding towards zero, limited to the int range; or decimal str to int |
+| `int(x)` | float (rounds towards zero, limited to the int range) or decimal str to int |
 | `float(x)` | int or decimal str to float |
-| `is_int(s)`, `is_float(s)` | whether `int(s)`, `float(s)` accept this str; outer whitespace is fine |
+| `is_int(s)`, `is_float(s)` | whether `int(s)`, `float(s)` accept it; outer whitespace is fine |
 | `len(x)` | items in an array, keys in a map, or bytes in a str |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
@@ -124,10 +124,18 @@ assert x == 4              // stops with both values if false
 | `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
 | `join(parts, sep)` | one str from a [str] |
 | `find(s, sub)` | first position of `sub` in `s`, or -1 |
+| `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of int, float, bool or str |
+| `replace(s, from, to)` | every `from` replaced; `from` must not be empty |
+| `trim(s)`, `upper(s)`, `lower(s)` | without outer whitespace; ASCII letters in that case |
+| `starts_with(s, p)`, `ends_with(s, p)` | bool |
 | `abs(x)`, `min(a, b)`, `max(a, b)` | int or float, same type as the arguments |
+| `min(a)`, `max(a)`, `sum(a)` | of an [int] or [float]; min and max need an item |
 | `sqrt(x)`, `floor(x)` | float to float |
+| `range(a, b)` | [int] from a to b-1 |
 | `sort(a)` | sorts [int], [float] (NaN last) or [str] in place, ascending |
-| `sort_by(a, less)` | stable sort in place of int, str, struct or array items; `less` is the name of a function `(T, T) -> bool`, true when the first comes first |
+| `reverse(a)` | in place |
+| `unique(a)` | new array without repeated items, for [int] and [str] |
+| `copy(x)` | new array or map with the same items (not copies of them) |
 | `args()` | program arguments as `[str]`, without the program name |
 | `read_input()` | all of standard input as str |
 | `read_file(path)` | whole file as str |
@@ -145,6 +153,21 @@ Maps: `let m = {"a": 1, "b": 2}`
 | `remove(m, k)` | removes the key if it is there |
 | `keys(m)` | new array of the keys, in the order they were added; loop with `for k in keys(m)` |
 
+These take a function `f`, written inline as `x => value` or `(x, y) => value`, or the name of one of yours:
+
+| Call | Result |
+|---|---|
+| `map(a, f)` | new array of `f(x)` for each item x |
+| `filter(a, f)` | new array of the items for which `f` gives true |
+| `any(a, f)`, `all(a, f)` | bool; stops at the first item that decides |
+| `count(a, f)`, `sum(a, f)` | how many items give true; sum of the int or float values |
+| `sort_by(a, f)` | stable sort in place, not of [bool]; `f` gives an int, float or str key per item, or takes two items and is true when the first comes first |
+
+`sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
+
+An inline function is one expression, may read all visible names, costs no more than a loop, and works only here.
+`f` should not change the array in `sort_by`; elsewhere items it pushes are visited too, as in `for`.
+
 A function of yours with the name of a built-in replaces it.
 
 There are no methods, closures, generics, modules, exceptions or macros.
@@ -156,7 +179,7 @@ There are no methods, closures, generics, modules, exceptions or macros.
 | E000 | the command itself failed (missing file, no main, no C compiler) |
 | E001 | invalid character, number, string or character literal |
 | E002 | syntax error, or a `const` that cannot be computed |
-| E003 | habit from another language (`;`, `let mut`); always has a fix |
+| E003 | habit from another language (`;`, `let mut`, `s.trim()`); always has a fix |
 | E004 | name defined twice |
 | E005 | unknown name, type, field or function |
 | E006 | wrong type or number of arguments |
@@ -166,10 +189,10 @@ There are no methods, closures, generics, modules, exceptions or macros.
 Runtime errors stop the program, or fail the current test:
 R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,
 R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stack overflow,
-R010 out of memory, R011 missing map key, R012 empty separator in `split`, R014 file or input error,
+R010 out of memory, R011 missing map key, R012 empty `sep` in `split` or `from` in `replace`, R013 `min` or `max` of an empty array, R014 file or input error,
 R015 text is not a number or out of range, R016 `exit` in a test.
 
-## Limits of version 0.2
+## Limits of version 0.3
 
 Memory is never freed before the program ends. There is no network access,
 and a program is a single file. Only Linux has been tested.

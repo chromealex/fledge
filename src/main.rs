@@ -32,9 +32,11 @@ runtime!(
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
+    tn_push, tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next,
 );
 
-const HELP: &str = "Fledge 0.2
+const HELP: &str = "Fledge 0.3
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to the file

@@ -37,6 +37,8 @@ pub enum B {
     Print, Str, Len, Push, Pop, Array, Int, Float, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
+    Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
+    StartsWith, EndsWith, Copy,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
@@ -47,11 +49,18 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
     ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
     ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
+    ("filter", B::Filter, 2), ("map", B::Map, 2), ("any", B::Any, 2), ("all", B::All, 2),
+    ("count", B::Count, 2), ("sum", B::Sum, 1), ("range", B::Range, 2), ("reverse", B::Reverse, 1),
+    ("unique", B::Unique, 1), ("contains", B::Contains, 2), ("replace", B::Replace, 3), ("trim", B::Trim, 1),
+    ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
+    ("copy", B::Copy, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
 pub enum Callee {
     Unresolved,
+    /// written `x.f(...)`, with x as the first argument; always an error
+    Method,
     User(usize),
     Builtin(B),
 }
@@ -93,6 +102,11 @@ pub enum EK {
     Map(Vec<(Expr, Expr)>),
     /// a function name as the second argument of `sort_by`; set by the checker
     Func(usize),
+    /// inline function: parameters as name, span and local id, then the body. After checking it
+    /// stands only as the second argument of a built-in, also for a function given by name.
+    Fun(Vec<(String, Span, usize)>, Box<Expr>),
+    /// already checked, in a program that has an error
+    Known,
 }
 
 #[derive(Clone, Debug)]
@@ -159,13 +173,16 @@ impl Expr {
             EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
             EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => x.is_simple(),
-            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) => false,
+            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Known => false,
+            EK::Fun(_, body) => body.is_simple(),
             // a whitelist: a new built-in counts as harmful until it is added here
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 matches!(
                     b,
                     B::Str | B::Len | B::Array | B::Int | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
+                        | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
+                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy
                         | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsFloat
                 ) && a.iter().all(|x| x.is_simple())
             }

@@ -377,7 +377,7 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less{f}")
             }
-            EK::Inv(_) => unreachable!(),
+            EK::Inv(_) | EK::Fun(..) | EK::Known => unreachable!(),
             EK::Index(a, i) => {
                 let p = self.item(a, i, &e.ty, ln);
                 self.tmp(&e.ty, p)
@@ -414,12 +414,82 @@ impl<'a> C<'a> {
                     self.tmp(&e.ty, call)
                 }
             }
+            EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
+                self.with_fun(*b, &args[0], &args[1], &e.ty, ln)
+            }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
                 self.builtin(*b, args, &a, &e.ty, ln)
             }
             EK::Call(..) => unreachable!(),
         }
+    }
+
+    /// A value as the runtime takes values of any type.
+    fn bits(&self, t: &Ty, v: &str) -> String {
+        if *t == Ty::Float { format!("tn_bits({v})") } else { format!("(int64_t){v}") }
+    }
+    /// A built-in with an inline function, as a loop over the array `a`. Works like the same function in clif.rs.
+    fn with_fun(&mut self, b: B, a: &Expr, f: &Expr, ty: &Ty, ln: usize) -> String {
+        let EK::Fun(ps, body) = &f.k else { unreachable!() };
+        let Ty::Arr(t) = &a.ty else { unreachable!() };
+        let x = self.expr(a);
+        let x = self.atom(&a.ty, &x);
+        self.n += 1;
+        let (n, var, ct) = (self.n, ps[0].2, self.ty(t));
+        if ps.len() == 2 {
+            self.line(format!("tn_sorter *q{n} = tn_sorter_new({x});\nfor (int64_t y{n} = 0; tn_sorter_next(q{n}, y{n});) {{"));
+            for (p, v) in ps.iter().zip(["x", "y"]) {
+                let v = if **t == Ty::Float { format!("tn_f(q{n}->{v})") } else { format!("({ct})q{n}->{v}") };
+                self.line(format!("v{} = {v};", p.2));
+            }
+            let r = self.expr(body);
+            self.line(format!("y{n} = {r};\n}}"));
+            return String::new();
+        }
+        let rt = &body.ty;
+        let fixed = body.is_simple();
+        let o = format!("t{n}");
+        let ot = if b == B::Filter { &**t } else { rt };
+        let (oct, os) = (self.ty(ot), size(ot));
+        if matches!(b, B::Map | B::Filter | B::SortBy) {
+            self.line(format!("tn_arr *{o} = tn_arr_new({x}->len, {os}, {ln});"));
+            if !fixed {
+                self.line(format!("{o}->len = 0;"));
+            } else {
+                self.line(format!("{oct} *o{n} = {o}->p;"));
+                if b == B::Filter {
+                    self.line(format!("int64_t k{n} = 0;"));
+                }
+            }
+        } else {
+            let rt = self.ty(ty);
+            self.line(format!("{rt} {o} = {};", (b == B::All) as i32));
+        }
+        if fixed {
+            self.line(format!("{ct} *p{n} = {x}->p;\nfor (int64_t i{n} = 0, n{n} = {x}->len; i{n} < n{n}; i{n}++) {{\nv{var} = p{n}[i{n}];"));
+        } else {
+            self.line(format!("for (int64_t i{n} = 0; i{n} < {x}->len; i{n}++) {{\nv{var} = (({ct} *){x}->p)[i{n}];"));
+        }
+        let r = self.expr(body);
+        self.line(match b {
+            B::Map | B::SortBy if fixed => format!("o{n}[i{n}] = {r};"),
+            B::Map | B::SortBy => format!("tn_push({o}, {}, {os});", self.bits(rt, &r)),
+            B::Filter if fixed => format!("o{n}[k{n}] = v{var}; k{n} += {r};"),
+            B::Filter => format!("if ({r}) tn_push({o}, {}, {os});", self.bits(t, &format!("v{var}"))),
+            B::Any => format!("if (({o} = {r})) break;"),
+            B::All => format!("if (!({o} = {r})) break;"),
+            _ => format!("{o} += {r};"),
+        });
+        self.line("}".into());
+        if b == B::SortBy {
+            self.line(format!("tn_sort_keys({x}, {o}, {});", sort_kind(rt)));
+            return String::new();
+        }
+        if b == B::Filter && fixed {
+            self.line(format!("{o}->len = k{n};"));
+        }
+        o
     }
 
     fn builtin(&mut self, b: B, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
@@ -479,6 +549,36 @@ impl<'a> C<'a> {
                 let x = self.atom(ty, &a[0]);
                 if *ty == Ty::Float { format!("fabs({x})") } else { format!("{x} < 0 ? -{x} : {x}") }
             }
+            B::Sum | B::Min | B::Max if args.len() == 1 => {
+                let op = match b {
+                    B::Sum => 0,
+                    B::Min => 2,
+                    _ => 4,
+                };
+                if *ty == Ty::Float { format!("tn_f(tn_fold({}, {}, {ln}))", a[0], op + 1) } else { format!("tn_fold({}, {op}, {ln})", a[0]) }
+            }
+            B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum => unreachable!(),
+            B::Range => format!("tn_range({}, {}, {ln})", a[0], a[1]),
+            B::Reverse => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                self.line(format!("tn_reverse({}, {});", a[0], size(t)));
+                return String::new();
+            }
+            B::Unique => format!("tn_unique({}, {}, {ln})", a[0], matches!(ty, Ty::Arr(t) if **t == Ty::Str) as i32),
+            B::Contains => match &args[0].ty {
+                Ty::Arr(t) => format!("tn_contains({}, {}, {})", a[0], self.bits(t, &a[1]), if **t == Ty::Bool { 3 } else { sort_kind(t) }),
+                _ => format!("tn_find({}, {}) >= 0", a[0], a[1]),
+            },
+            B::StartsWith => format!("tn_starts({}, {})", a[0], a[1]),
+            B::EndsWith => format!("tn_ends({}, {})", a[0], a[1]),
+            B::Replace => format!("tn_replace({}, {}, {}, {ln})", a[0], a[1], a[2]),
+            B::Trim => format!("tn_strip({})", a[0]),
+            B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
+            B::Copy => match ty {
+                Ty::Map(k, _) => format!("tn_map_copy({}, {})", a[0], (**k == Ty::Str) as i32),
+                Ty::Arr(t) => format!("tn_arr_copy({}, {}, {ln})", a[0], size(t)),
+                _ => unreachable!(),
+            },
             // like the Cranelift backend: the first value unless the second is really smaller or larger
             B::Min | B::Max => {
                 let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));

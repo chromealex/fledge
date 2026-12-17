@@ -26,6 +26,7 @@ class Gen:
         self.r = random.Random(seed)
         self.out, self.ind, self.n = [], 0, 0
         self.in_index = False
+        self.inner = 0     # inline functions around the current expression
         self.structs = {}  # name -> [(field, type)]
         self.funcs = []    # (name, params, ret, cost)
 
@@ -49,6 +50,8 @@ class Gen:
             return "[" + self.type(depth - 1) + "]"
         if x < 0.45 and self.structs:
             return self.pick(list(self.structs))
+        if x < 0.53 and depth:
+            return "{" + self.pick([INT, STR]) + ": " + self.pick(SCALARS + ["[int]"]) + "}"
         return self.pick([INT, INT, FLOAT, BOOL, STR])
 
     # ---- expressions ----
@@ -78,6 +81,80 @@ class Gen:
         f = self.pick(fs)
         self.cost += f[3] * self.mult
         return f"{f[0]}({', '.join(self.expr(p, d) for p in f[1])})"
+
+    def some(self, start):
+        """A variable whose type begins with `start` and its type, or a literal."""
+        vs = [(n, t) for n, t in self.all_vars() if t[0] == start]
+        if vs:
+            return self.pick(vs)
+        return ("[4, 1, 3, 2]", "[int]") if start == "[" else ("{7: 1, 5: 2}", "{int: int}")
+
+    def fun(self, ps, ret, d):
+        """A function argument: inline, or the name of a function that fits."""
+        old = self.mult
+        self.mult *= 8
+        fs = [f for f in self.funcs if f[1] == ps and f[2] == ret and f[3] * self.mult <= BUDGET - self.cost]
+        if fs and self.chance(0.4):
+            f = self.pick(fs)
+            self.cost += f[3] * self.mult
+            self.mult = old
+            return f[0]
+        names = [self.name("x") if self.chance(0.8) or not self.visible() else self.pick(list(self.visible())) for _ in ps]
+        if len(set(names)) < len(names):
+            names = [self.name("x") for _ in ps]
+        self.inner += 1
+        self.scopes.append({n: (t, False) for n, t in zip(names, ps)})
+        e = self.wrap(ret, self.expr(ret, d if self.inner < 3 else 0))
+        self.scopes.pop()
+        self.inner -= 1
+        self.mult = old
+        return (names[0] if len(ps) == 1 else f"({', '.join(names)})") + " => " + e
+
+    def word(self, t, d):
+        """A call of an array, map or text built-in that gives t, or None."""
+        e = lambda ty: self.expr(ty, d - 1)
+        a, at = self.some("[")
+        el = at[1:-1]
+        m, mt = self.some("{")
+        k, v = mt[1:-1].split(": ", 1)
+        c = []
+        if v == t:
+            c += [lambda: f"get({m}, {e(k)}, {e(v)})"] * 2
+            if self.chance(0.05):
+                c.append(lambda: f"{m}[{e(k)}]")
+        if t in (INT, FLOAT):
+            c += [lambda: f"sum({a}, {self.fun([el], t, d - 1)})", lambda: f"abs({e(t)})",
+                  lambda: f"{self.pick(['min', 'max'])}({e(t)}, {e(t)})"]
+            if el == t:
+                c += [lambda: f"sum({a})", lambda: f"{self.pick(['min', 'max'])}({a})"]
+            c.append(lambda: f"sum(map({a}, {self.fun([el], t, d - 1)}))")
+        if t == INT:
+            c += [lambda: f"len({m})", lambda: f"find({e(STR)}, {e(STR)})", lambda: f"count({a}, {self.fun([el], BOOL, d - 1)})",
+                  lambda: f"len(filter({a}, {self.fun([el], BOOL, d - 1)}))"]
+        if t == BOOL:
+            c += [lambda: f"has({m}, {e(k)})", lambda: f"{self.pick(['contains', 'starts_with', 'ends_with'])}({e(STR)}, {e(STR)})"]
+            c += [lambda: f"{self.pick(['any', 'all'])}({a}, {self.fun([el], BOOL, d - 1)})"] * 3
+            if el in SCALARS:
+                c.append(lambda: f"contains({a}, {e(el)})")
+        if t == STR:
+            c += [lambda: f"{self.pick(['trim', 'upper', 'lower'])}({e(STR)})", lambda: f"cut(replace({e(STR)}, {self.pick(STRS[1:])}, cut({e(STR)})))",
+                  lambda: f"cut(join(map({a}, {self.fun([el], STR, d - 1)}), {self.pick(STRS)}))"]
+        if t[0] == "[":
+            u = t[1:-1]
+            c += [lambda: f"map({a}, {self.fun([el], u, d - 1)})"] * 4
+            if el == u:
+                c += [lambda: f"filter({a}, {self.fun([el], BOOL, d - 1)})"] * 3 + [lambda: f"copy({a})"]
+                if u in (INT, STR):
+                    c.append(lambda: f"unique({a})")
+            if k == u:
+                c.append(lambda: f"keys({m})")
+            if u == INT:
+                c.append(lambda: f"range({self.r.randrange(-2, 3)}, {e(INT)} & 7)")
+            if u == STR:
+                c.append(lambda: f"split(cut({e(STR)}), {self.pick(STRS[1:])})")
+        if t == mt:
+            c.append(lambda: f"copy({m})")
+        return self.pick(c)() if c else None
 
     def path(self, t):
         """A read through an array item or a field of type t, or None."""
@@ -120,6 +197,9 @@ class Gen:
             if self.chance(0.3):
                 return f"array({self.r.randrange(4, 7)}, {self.expr(el, d)})"
             return "[" + ", ".join(self.expr(el, d) for _ in range(self.r.randrange(4, 6))) + "]"
+        if t[0] == "{":
+            k, v = t[1:-1].split(": ", 1)
+            return "{" + ", ".join(f"{self.expr(k, d)}: {self.expr(v, d)}" for _ in range(self.r.randrange(1, 5))) + "}"
         fs = list(self.structs[t])
         self.r.shuffle(fs)  # values are evaluated in the written order
         return t + " { " + ", ".join(f"{f}: {self.expr(ft, d)}" for f, ft in fs) + " }"
@@ -129,6 +209,10 @@ class Gen:
             return self.leaf(t)
         if self.chance(0.22):
             c = self.call(t, d - 1)
+            if c:
+                return c
+        if self.chance(0.25 if t in SCALARS else 0.6):
+            c = self.word(t, d)
             if c:
                 return c
         e = lambda ty: self.expr(ty, d - 1)
@@ -144,7 +228,7 @@ class Gen:
             if k == 7:
                 return f"int({e(self.pick([FLOAT, FLOAT, INT]))})"
             if k == 8:
-                vs = [n for n, ty in self.all_vars() if ty[0] == "[" or ty == STR]
+                vs = [n for n, ty in self.all_vars() if ty[0] in "[{" or ty == STR]
                 return f"len({self.pick(vs) if vs else e(STR)})"
             if k == 9:
                 s = e(STR)
@@ -240,7 +324,7 @@ class Gen:
     def stmt(self):
         self.cost += self.mult
         deep = len(self.scopes) > 5 or self.cost > BUDGET // 2
-        k = self.r.randrange(22)
+        k = self.r.randrange(29)
         if k < 5 or (deep and 12 <= k < 18):
             self.let()
         elif k < 10:
@@ -275,8 +359,10 @@ class Gen:
             vs = [(n, t) for n, t in self.all_vars() if t[0] == "["]
             if vs:
                 n, t = self.pick(vs)
-                if self.chance(0.7):
-                    self.line(f"push({n}, {self.wrap(t[1:-1], self.expr(t[1:-1], 2))})")
+                if self.chance(0.7):  # the limit ends loops over the array
+                    self.line(f"if len({n}) < 24 {{")
+                    self.line(f"    push({n}, {self.wrap(t[1:-1], self.expr(t[1:-1], 2))})")
+                    self.line("}")
                 elif self.chance(0.05):
                     self.line(f"pop({n})")
                 else:
@@ -298,6 +384,47 @@ class Gen:
                 self.line(f"let {v} = {self.wrap(t, e)}")
                 self.declare(v, t, False)
                 self.line(f"assert {v} == {v}")
+        elif k == 21:
+            n, t = self.some("{")
+            k, v = t[1:-1].split(": ", 1)
+            if n[0] != "{":
+                x = self.r.random()
+                if x < 0.6:
+                    self.line(f"{n}[{self.wrap(k, self.expr(k, 2))}] = {self.wrap(v, self.expr(v, 2))}")
+                elif x < 0.8:
+                    self.line(f"remove({n}, {self.expr(k, 2)})")
+                elif v in (INT, FLOAT):
+                    key = self.pick(INTS[:6]) if k == INT else self.pick(STRS)
+                    self.line(f"{n}[{key}] = {self.expr(v, 1)}")
+                    self.line(f"{n}[{key}] {self.pick('+-*')}= {self.expr(v, 2)}")
+        elif k in (22, 26, 27, 28):
+            n, t = self.some("[")
+            el = t[1:-1]
+            x = self.r.random()
+            if n[0] == "[":
+                return
+            if x < 0.2:
+                self.line(f"reverse({n})")
+            elif el in (INT, FLOAT, STR) and x < 0.5:
+                self.line(f"sort({n})")
+            elif el != BOOL:
+                f = self.fun([el, el], BOOL, 2) if self.chance(0.4) else self.fun([el], self.pick([INT, FLOAT, STR]), 2)
+                self.line(f"sort_by({n}, {f})")
+        elif k == 23 and not deep:
+            i = self.name("i")
+            x = self.r.random()
+            n, t = self.some("[") if x < 0.75 else self.some("{")
+            if t[0] == "{":
+                n, t = f"keys({n})", "[" + t[1:-1].split(": ", 1)[0] + "]"
+            elif x < 0.2:
+                n, t = f"cut({self.expr(STR, 2)})", "[int]"
+            self.line(f"for {i} in {n} {{")
+            self.scopes.append({i: (t[1:-1], False)})
+            self.loop_body(8)
+            self.scopes.pop()
+            self.line("}")
+        elif k == 24:
+            self.let()
         elif self.ret is not False and len(self.scopes) > 2 and self.chance(0.4):
             self.line("return" + (f" {self.wrap(self.ret, self.expr(self.ret, 2))}" if self.ret else ""))
         else:
@@ -358,6 +485,14 @@ class Gen:
                 self.show(f"{e}[{i}]", t[1:-1], depth - 1)
                 self.ind -= 1
                 self.line("}")
+        elif t[0] == "{":
+            k = self.name("k")
+            self.line(f"for {k} in keys({e}) {{")
+            self.ind += 1
+            self.line(f"print({k})")
+            self.show(f"{e}[{k}]", t[1:-1].split(": ", 1)[1], depth - 1)
+            self.ind -= 1
+            self.line("}")
         elif depth:
             for f, ft in self.structs[t]:
                 self.show(f"{e}.{f}", ft, depth - 1)
@@ -393,7 +528,7 @@ class Gen:
                 self.line(f"    {f}: {t}")
             self.line("}")
         self.out += ["fn cut(s: str) -> str {", "    if len(s) > 40 {", "        return slice(s, 0, 40)", "    }", "    return s", "}",
-                     "fn tick(a: [int]) -> int {", "    push(a, len(a))", "    a[0] += 1", "    return a[0]", "}"]
+                     "fn tick(a: [int]) -> int {", "    if len(a) < 24 {", "        push(a, len(a))", "    }", "    a[0] += 1", "    return a[0]", "}"]
         for _ in range(self.r.randrange(1, 6)):
             ps = [self.type() for _ in range(self.r.randrange(0, 9 if self.chance(0.2) else 4))]
             self.func(self.name("f"), ps, self.type() if self.chance(0.85) else None, self.r.randrange(1, 7))

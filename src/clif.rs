@@ -29,6 +29,11 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I], Some(I)),
+    ("tn_push", &[I, I, I], None), ("tn_fold", &[I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
+    ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
+    ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I], None),
+    ("tn_sorter_new", &[I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -205,7 +210,7 @@ impl Scan {
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
-            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) => false,
+            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known => false,
         }
     }
 }
@@ -850,7 +855,7 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Inv(_) => unreachable!(),
+            EK::Inv(_) | EK::Fun(..) | EK::Known => unreachable!(),
             EK::Index(a, i) => {
                 let a = self.expr(a);
                 let i = self.expr(i);
@@ -889,12 +894,166 @@ impl<'a> G<'_, 'a> {
                 let c = self.b.ins().call(r, &a);
                 return self.b.inst_results(c).first().copied();
             }
+            EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
+                return self.with_fun(*b, &args[0], &args[1], &e.ty, ln);
+            }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
                 return self.builtin(*b, args, &a, &e.ty, ln);
             }
             EK::Call(..) => unreachable!(),
         })
+    }
+
+    /// A value as the runtime takes values of any type.
+    fn bits(&mut self, t: &Ty, v: Value) -> Value {
+        match t {
+            Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), v),
+            Ty::Bool => self.b.ins().uextend(I, v),
+            _ => v,
+        }
+    }
+    /// A built-in with an inline function, as a loop over the array `a`.
+    fn with_fun(&mut self, b: B, a: &'a Expr, f: &'a Expr, ty: &Ty, ln: usize) -> Option<Value> {
+        let EK::Fun(ps, body) = &f.k else { unreachable!() };
+        let Ty::Arr(t) = &a.ty else { unreachable!() };
+        let x = self.expr(a);
+        let var = self.vars[ps[0].2];
+        let (zero, one) = (self.int(0), self.int(1));
+        let (head, inner, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+        if ps.len() == 2 {
+            // sort_by with (a, b) => bool: the runtime gives the pairs to compare
+            let q = self.rt("tn_sorter_new", &[x]).unwrap();
+            let yes = self.b.append_block_param(head, I);
+            self.b.ins().jump(head, &[BlockArg::from(zero)]);
+            self.b.switch_to_block(head);
+            let more = self.rt("tn_sorter_next", &[q, yes]).unwrap();
+            self.b.ins().brif(more, inner, &[], end, &[]);
+            self.b.switch_to_block(inner);
+            self.b.seal_block(inner);
+            for (k, p) in ps.iter().enumerate() {
+                let v = self.load(Mem::Item, ct(t), q, k as i32 * 8);
+                self.b.def_var(self.vars[p.2], v);
+            }
+            let r = self.expr(body);
+            let r = self.b.ins().uextend(I, r);
+            self.b.ins().jump(head, &[BlockArg::from(r)]);
+            self.b.seal_block(head);
+            self.b.switch_to_block(end);
+            self.b.seal_block(end);
+            return None;
+        }
+        let rt = &body.ty;
+        // A simple body cannot change the array, so its length and data are read only once,
+        // and the result needs no checks for free space.
+        let fixed = body.is_simple().then(|| (self.load(Mem::Header, I, x, 0), self.load(Mem::Header, I, x, 16)));
+        // the result: an array, a number or a bool
+        let out = matches!(b, B::Map | B::Filter | B::SortBy).then(|| {
+            let (s, l) = (self.int(size(if b == B::Filter { t } else { rt })), self.int(ln as i64));
+            let n = self.load(Mem::Header, I, x, 0);
+            let o = self.rt("tn_arr_new", &[n, s, l]).unwrap();
+            if fixed.is_none() || b == B::Filter {
+                self.store(Mem::Header, zero, o, 0);
+            }
+            (o, s)
+        });
+        let data = out.map(|o| self.load(Mem::Header, I, o.0, 16)); // moves when the array grows, so only for `fixed`
+        let acc = self.b.declare_var(if b == B::Sum { ct(rt) } else if matches!(b, B::Any | B::All) { types::I8 } else { I });
+        let v = match b {
+            B::Sum if *rt == Ty::Float => self.b.ins().f64const(0.0),
+            B::Any | B::All => self.b.ins().iconst(types::I8, (b == B::All) as i64),
+            _ => zero,
+        };
+        self.b.def_var(acc, v);
+
+        let i = self.b.append_block_param(head, I);
+        self.b.ins().jump(head, &[BlockArg::from(zero)]);
+        self.b.switch_to_block(head);
+        let len = match fixed {
+            Some(f) => f.0,
+            None => self.load(Mem::Header, I, x, 0),
+        };
+        let c = self.b.ins().icmp(IntCC::SignedLessThan, i, len);
+        self.b.ins().brif(c, inner, &[], end, &[]);
+        self.b.switch_to_block(inner);
+        self.b.seal_block(inner);
+        let place = |g: &mut Self, p: Value, i: Value, t: &Ty| {
+            let off = if size(t) == 1 { i } else { g.b.ins().ishl_imm_s(i, 3) };
+            g.b.ins().iadd(p, off)
+        };
+        let p = match fixed {
+            Some(f) => place(self, f.1, i, t),
+            None => self.slot(x, i, t),
+        };
+        let item = self.load(Mem::Item, ct(t), p, 0);
+        self.b.def_var(var, item);
+        let r = self.expr(body);
+        match b {
+            B::Map | B::SortBy => {
+                let (o, s) = out.unwrap();
+                if fixed.is_some() {
+                    let p = place(self, data.unwrap(), i, rt);
+                    self.store(Mem::Item, r, p, 0);
+                } else {
+                    let r = self.bits(rt, r);
+                    self.rt("tn_push", &[o, r, s]);
+                }
+            }
+            B::Filter => {
+                let (o, s) = out.unwrap();
+                if fixed.is_some() {
+                    let n = self.b.use_var(acc);
+                    let p = place(self, data.unwrap(), n, t);
+                    self.store(Mem::Item, item, p, 0);
+                    let r = self.b.ins().uextend(I, r);
+                    let n = self.b.ins().iadd(n, r);
+                    self.b.def_var(acc, n);
+                } else {
+                    let (keep, next) = (self.b.create_block(), self.b.create_block());
+                    self.b.ins().brif(r, keep, &[], next, &[]);
+                    self.b.switch_to_block(keep);
+                    self.b.seal_block(keep);
+                    let v = self.bits(t, item);
+                    self.rt("tn_push", &[o, v, s]);
+                    self.b.ins().jump(next, &[]);
+                    self.b.switch_to_block(next);
+                    self.b.seal_block(next);
+                }
+            }
+            B::Any | B::All => {
+                self.b.def_var(acc, r);
+                let next = self.b.create_block();
+                let (yes, no) = if b == B::Any { (end, next) } else { (next, end) };
+                self.b.ins().brif(r, yes, &[], no, &[]);
+                self.b.switch_to_block(next);
+                self.b.seal_block(next);
+            }
+            _ => {
+                let old = self.b.use_var(acc);
+                let r = if b == B::Count { self.b.ins().uextend(I, r) } else { r };
+                let v = self.arith(Op::Add, ty, old, r, ln);
+                self.b.def_var(acc, v);
+            }
+        }
+        let i = self.b.ins().iadd(i, one);
+        self.b.ins().jump(head, &[BlockArg::from(i)]);
+        self.b.seal_block(head);
+        self.b.switch_to_block(end);
+        self.b.seal_block(end);
+        match (b, out) {
+            (B::SortBy, Some((o, _))) => {
+                let k = self.int(sort_kind(rt));
+                self.rt("tn_sort_keys", &[x, o, k])
+            }
+            (_, Some((o, _))) => {
+                if b == B::Filter && fixed.is_some() {
+                    let n = self.b.use_var(acc);
+                    self.store(Mem::Header, n, o, 0);
+                }
+                Some(o)
+            }
+            _ => Some(self.b.use_var(acc)),
+        }
     }
 
     fn builtin(&mut self, b: B, args: &[Expr], a: &[Value], ty: &Ty, ln: usize) -> Option<Value> {
@@ -995,6 +1154,65 @@ impl<'a> G<'_, 'a> {
                 return self.rt("tn_exit", &[a[0], l]);
             }
             B::Abs => if *ty == Ty::Float { self.b.ins().fabs(a[0]) } else { self.b.ins().iabs(a[0]) },
+            B::Sum | B::Min | B::Max if args.len() == 1 => {
+                let op = match b {
+                    B::Sum => 0,
+                    B::Min => 2,
+                    _ => 4,
+                };
+                let (op, l) = (self.int(op + (*ty == Ty::Float) as i64), self.int(ln as i64));
+                let r = self.rt("tn_fold", &[a[0], op, l]).unwrap();
+                if *ty == Ty::Float { self.b.ins().bitcast(F, MemFlagsData::new(), r) } else { r }
+            }
+            B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum => unreachable!(),
+            B::Range => {
+                let l = self.int(ln as i64);
+                self.rt("tn_range", &[a[0], a[1], l]).unwrap()
+            }
+            B::Reverse => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let s = self.int(size(t));
+                return self.rt("tn_reverse", &[a[0], s]);
+            }
+            B::Unique => {
+                let (s, l) = (self.int(matches!(ty, Ty::Arr(t) if **t == Ty::Str) as i64), self.int(ln as i64));
+                self.rt("tn_unique", &[a[0], s, l]).unwrap()
+            }
+            B::Contains | B::StartsWith | B::EndsWith => {
+                let r = match (b, &args[0].ty) {
+                    (B::Contains, Ty::Arr(t)) => {
+                        let (x, k) = (self.bits(t, a[1]), self.int(if **t == Ty::Bool { 3 } else { sort_kind(t) }));
+                        self.rt("tn_contains", &[a[0], x, k])
+                    }
+                    (B::Contains, _) => {
+                        let p = self.rt("tn_find", a).unwrap();
+                        return Some(self.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, p, 0));
+                    }
+                    (B::StartsWith, _) => self.rt("tn_starts", a),
+                    _ => self.rt("tn_ends", a),
+                };
+                self.b.ins().icmp_imm_s(IntCC::NotEqual, r.unwrap(), 0)
+            }
+            B::Replace => {
+                let l = self.int(ln as i64);
+                self.rt("tn_replace", &[a[0], a[1], a[2], l]).unwrap()
+            }
+            B::Trim => self.rt("tn_strip", a).unwrap(),
+            B::Upper | B::Lower => {
+                let up = self.int((b == B::Upper) as i64);
+                self.rt("tn_case", &[a[0], up]).unwrap()
+            }
+            B::Copy => match ty {
+                Ty::Map(k, _) => {
+                    let s = self.int((**k == Ty::Str) as i64);
+                    self.rt("tn_map_copy", &[a[0], s]).unwrap()
+                }
+                Ty::Arr(t) => {
+                    let (s, l) = (self.int(size(t)), self.int(ln as i64));
+                    self.rt("tn_arr_copy", &[a[0], s, l]).unwrap()
+                }
+                _ => unreachable!(),
+            },
             B::Min | B::Max => {
                 let c = self.cmp(if b == B::Min { Op::Lt } else { Op::Gt }, ty, a[1], a[0]);
                 self.b.ins().select(c, a[1], a[0])

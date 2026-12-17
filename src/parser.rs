@@ -54,7 +54,7 @@ fn binop(p: &str) -> Option<(u8, Op)> {
 fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
-        EK::Neg(a) | EK::Not(a) | EK::Field(a, ..) => 1 + a.height,
+        EK::Neg(a) | EK::Not(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
         EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
@@ -456,7 +456,14 @@ impl Parser {
             } else if self.eat(".") {
                 let (n, s) = self.ident("a field name")?;
                 if self.at("(") && !self.cur().nl {
-                    return Err(Diag::new("E002", s, format!("Fledge has no methods; call a function: {n}(value, ...)")));
+                    // the checker reports it, because the fix depends on types
+                    self.bump();
+                    let mut v = vec![e];
+                    v.extend(self.list(")")?);
+                    let sp = v[0].sp.to(self.expect(")", "after the arguments")?);
+                    e = ex(EK::Call(n, s, v, Callee::Method), sp);
+                    tall(&e)?;
+                    continue;
                 }
                 let sp = e.sp.to(s);
                 e = ex(EK::Field(Box::new(e), n, s, 0), sp);
@@ -491,7 +498,90 @@ impl Parser {
         })
     }
 
+    /// Inline function, when one starts here: `x => e`, `(a, b) => e`, or the same in the style of another language.
+    fn arrow(&mut self) -> R<Option<Expr>> {
+        let st = self.cur().sp;
+        let id = |t: Option<&Tok>| t.is_some_and(|t| matches!(t.t, T::Id(_)));
+        let next = |p: &Self, k: usize, s: &[&str]| p.t.get(p.i + k).is_some_and(|t| matches!(t.t, T::P(q) if s.contains(&q)));
+        let close = match &self.cur().t {
+            T::Id(_) if next(self, 1, &["=>", "->"]) => "",
+            T::Id(l) if l == "lambda" && id(self.t.get(self.i + 1)) && next(self, 2, &[",", ":"]) => ":",
+            T::P("|") => "|",
+            T::P("(") if id(self.t.get(self.i + 1)) => {
+                let mut k = 2;
+                while next(self, k, &[","]) && id(self.t.get(self.i + k + 1)) {
+                    k += 2;
+                }
+                if !next(self, k, &[":"]) && !(next(self, k, &[")"]) && next(self, k + 1, &["=>", "->"])) {
+                    return Ok(None);
+                }
+                ")"
+            }
+            _ => return Ok(None),
+        };
+        if close != "" {
+            self.bump();
+        }
+        let mut ps = vec![];
+        loop {
+            if close == "|" {
+                self.eat("&");
+            }
+            let (n, s) = self.ident("a parameter name")?;
+            ps.push((n, s, 0));
+            if matches!(close, ")" | "|") && self.at(":") {
+                let c = self.bump().sp;
+                self.eat("&");
+                self.ty()?;
+                if close == ")" {
+                    self.errs.push(Diag::new("E003", c, "parameters of an inline function have no types").fix(c.s, self.prev().e, ""));
+                }
+            }
+            if close == "" || !self.eat(",") {
+                break;
+            }
+        }
+        if close != "" {
+            self.expect(close, "after the parameters")?;
+        }
+        if matches!(close, "" | ")") {
+            let a = self.cur().sp;
+            if self.eat("->") {
+                self.errs.push(Diag::new("E003", a, "an inline function is written x => value").fix(a.s, a.e, "=>"));
+            } else {
+                self.expect("=>", "after the parameters")?;
+            }
+        } else {
+            let names: Vec<&str> = ps.iter().map(|p| p.0.as_str()).collect();
+            let names = if ps.len() == 1 { names[0].to_string() } else { format!("({})", names.join(", ")) };
+            let sp = st.to(self.prev());
+            self.errs.push(Diag::new("E003", sp, "an inline function is written x => value").fix(sp.s, sp.e, format!("{names} =>")));
+        }
+        let open = self.cur().sp;
+        let block = self.at("{") && self.t.get(self.i + 1).is_some_and(|t| matches!(t.t, T::Kw("return")));
+        if block {
+            self.bump();
+            let sp = open.to(self.bump().sp);
+            self.errs.push(Diag::new("E003", sp, "the body of an inline function is one expression, without { } and `return`").fix(sp.s, sp.e, ""));
+        }
+        let e = self.expr()?;
+        if block {
+            self.semicolons("");
+            let sp = self.expect("}", "after the value; an inline function holds one expression")?;
+            self.errs.push(Diag::new("E003", sp, "the body of an inline function is one expression, without { }").fix(sp.s, sp.e, ""));
+        }
+        let sp = st.to(self.prev());
+        let e = ex(EK::Fun(ps, Box::new(e)), sp);
+        tall(&e)?;
+        Ok(Some(e))
+    }
+
     fn primary(&mut self) -> R<Expr> {
+        if matches!(self.cur().t, T::Id(_) | T::P("(" | "|")) {
+            if let Some(e) = self.arrow()? {
+                return Ok(e);
+            }
+        }
         let t = self.bump();
         let sp = t.sp;
         Ok(match t.t {

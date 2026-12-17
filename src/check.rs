@@ -62,6 +62,27 @@ fn misspelt(n: &str, x: &str) -> bool {
     let words = if a.len() == b.len() { a.iter().zip(&b).all(|(a, b)| a == b || a.len() > 3) } else { n.len() > 3 };
     words && digits(n) == digits(x)
 }
+/// The built-in that a name from another language stands for.
+fn alias(n: &str) -> Option<&'static str> {
+    Some(match n {
+        "println" | "printf" | "echo" => "print",
+        "to_string" | "toString" | "string" | "String" => "str",
+        "length" | "size" => "len",
+        "append" => "push",
+        "contains_key" | "containsKey" | "has_key" => "has",
+        "fabs" => "abs",
+        "includes" => "contains",
+        "strip" => "trim",
+        "to_upper" | "to_uppercase" | "toUpperCase" | "to_ascii_uppercase" => "upper",
+        "to_lower" | "to_lowercase" | "toLowerCase" | "to_ascii_lowercase" => "lower",
+        "startswith" | "startsWith" => "starts_with",
+        "endswith" | "endsWith" => "ends_with",
+        "replace_all" | "replaceAll" => "replace",
+        "index_of" | "indexOf" => "find",
+        "substring" => "slice",
+        _ => return None,
+    })
+}
 /// Does this int expression divide? Then `float(...)` around it would hide a lost fraction.
 fn divides(e: &Expr) -> bool {
     match &e.k {
@@ -267,7 +288,7 @@ impl<'a> Checker<'a> {
             let last = match f.body.last() {
                 // a call that cannot be the result, such as print(x), is an ordinary statement
                 Some(Stmt { k: SK::Expr(Expr { k: EK::Call(n, ..), .. }), .. })
-                    if self.funcs.get(n).map_or(matches!(n.as_str(), "print" | "push" | "write_file" | "exit" | "sort" | "sort_by" | "remove"), |x| x.2 != f.ret_ty) => None,
+                    if self.funcs.get(n).map_or(matches!(n.as_str(), "print" | "push" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove"), |x| x.2 != f.ret_ty) => None,
                 Some(Stmt { k: SK::Expr(e), .. }) => Some(e.sp),
                 _ => None,
             };
@@ -355,6 +376,13 @@ impl<'a> Checker<'a> {
 
     fn stmt(&mut self, s: &mut Stmt) {
         let sp = s.sp;
+        if let SK::Each(n, nsp, Expr { k: EK::Call(f, _, v, Callee::Unresolved), .. }, body, _) = &mut s.k {
+            if f == "range" && v.len() == 2 && !self.funcs.contains_key("range") {
+                // the same as `for i in a..b`, which needs no array
+                let (b, a) = (v.pop().unwrap(), v.pop().unwrap());
+                s.k = SK::For(std::mem::take(n), *nsp, a, b, std::mem::take(body), 0);
+            }
+        }
         match &mut s.k {
             SK::Let(n, nsp, kw, mutable, t, e, id) => {
                 let ty = match t {
@@ -518,6 +546,11 @@ impl<'a> Checker<'a> {
         }
         match &mut e.k {
             EK::Inv(_) | EK::Func(_) => unreachable!(),
+            EK::Known => e.ty.clone(),
+            EK::Fun(..) => {
+                self.err("E006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
+                Ty::Err
+            }
             EK::Int(_) => Ty::Int,
             EK::Float(_) => Ty::Float,
             EK::Bool(_) => Ty::Bool,
@@ -703,6 +736,9 @@ impl<'a> Checker<'a> {
                 Ty::Struct(si)
             }
             EK::Call(n, nsp, args, callee) => {
+                if matches!(callee, Callee::Method) {
+                    return self.method(n, *nsp, args, sp, hint);
+                }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
                     *callee = Callee::User(i);
                     if ps.len() != args.len() {
@@ -720,29 +756,42 @@ impl<'a> Checker<'a> {
                 let argc = args.len();
                 if let Some(&(_, b, cnt)) = BUILTINS.iter().find(|b| b.0 == n) {
                     *callee = Callee::Builtin(b);
-                    if cnt != args.len() {
+                    let other = match b {
+                        B::Min | B::Max => 1,
+                        B::Sum => 2,
+                        _ => cnt,
+                    };
+                    if cnt != argc && other != argc {
                         for a in args.iter_mut() {
                             self.expr(a, None);
                         }
-                        self.err("E006", sp, format!("`{n}` takes {cnt} argument(s), got {}", args.len()));
+                        let many = if other == cnt { cnt.to_string() } else { "1 or 2".into() };
+                        let mut d = Diag::new("E006", sp, format!("`{n}` takes {many} argument(s), got {argc}"));
+                        if b == B::Range && argc == 1 && args[0].ty == Ty::Int {
+                            d = d.fix(args[0].sp.s, args[0].sp.s, "0, ");
+                        }
+                        self.errs.push(d);
                         return Ty::Err;
                     }
-                    return self.builtin(b, n, args, hint);
+                    let ty = self.builtin(b, n, *nsp, args, hint);
+                    if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
+                        // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
+                        if (b, *b2) == (B::Sum, B::Map) || (b, *b2) == (B::Len, B::Filter) {
+                            *callee = Callee::Builtin(if b == B::Len { B::Count } else { b });
+                            *args = std::mem::take(inner);
+                        }
+                    }
+                    return ty;
                 }
                 for a in args.iter_mut() {
                     self.expr(a, None);
                 }
                 let mut sure = true;
-                let near = match n.as_str() {
-                    "println" | "printf" | "echo" => Some("print".to_string()),
-                    "to_string" | "string" | "String" => Some("str".into()),
-                    "length" | "size" => Some("len".into()),
-                    "append" => Some("push".into()),
-                    "contains_key" | "has_key" => Some("has".into()),
-                    "fabs" => Some("abs".into()),
-                    _ => {
+                let near = match alias(n) {
+                    Some(x) => Some(x.to_string()),
+                    None => {
                         // `hash` is not a misspelt `has`, nor `set` a misspelt `get`
-                        let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get) || b.0.eq_ignore_ascii_case(n));
+                        let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get | B::Map | B::Any | B::All | B::Sum) || b.0.eq_ignore_ascii_case(n));
                         let x = nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)));
                         sure = x.as_ref().is_some_and(|x| misspelt(n, x) || x.eq_ignore_ascii_case(n));
                         x
@@ -756,6 +805,127 @@ impl<'a> Checker<'a> {
                     }
                 }
                 self.errs.push(d);
+                Ty::Err
+            }
+        }
+    }
+
+    /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
+    fn method(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Ty {
+        self.expr(&mut args[0], None);
+        let (recv, argc) = (args[0].ty.clone(), args.len());
+        let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
+        let f = match (n, &recv) {
+            _ if self.funcs.contains_key(n) => Some(n),
+            ("contains" | "includes", Ty::Map(..)) => Some("has"),
+            ("some", Ty::Arr(_)) => Some("any"),
+            ("every", Ty::Arr(_)) => Some("all"),
+            _ if known(n) => Some(n),
+            _ => alias(n),
+        };
+        let text = |e: &Expr| {
+            let t = self.text(e.sp);
+            if e.paren { t[1..t.len() - 1].trim() } else { t }
+        };
+        let mut list: Vec<&str> = vec![text(&args[0])];
+        if argc > 1 {
+            list.push(self.text(args[1].sp.to(args[argc - 1].sp)));
+        }
+        let mut swap = false;
+        if n == "join" && recv == Ty::Str && argc == 2 {
+            list.swap(0, 1); // ",".join(parts)
+            swap = true;
+        }
+        let d = Diag::new("E005", nsp, format!("there are no methods; call a function: {}(value, ...)", f.unwrap_or(n)));
+        let glued = self.src[..sp.s].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let fix = format!("{}{}({})", if glued { " " } else { "" }, f.unwrap_or(n), list.join(", "));
+        let at = self.errs.len();
+        self.errs.push(d);
+        let Some(f) = f else {
+            for a in &mut args[1..] {
+                self.expr(a, None);
+            }
+            return Ty::Err;
+        };
+        // check the call that the fix would make, to see whether the types fit
+        args[0].k = EK::Known;
+        let rsp = args[0].sp;
+        let mut list = std::mem::take(args);
+        if swap {
+            list.swap(0, 1);
+        }
+        let mut call = Expr { k: EK::Call(f.to_string(), nsp, list, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0 };
+        self.expr(&mut call, hint);
+        if !has_err(&recv) && !self.errs[at + 1..].iter().any(|e| e.span == rsp || e.span == sp) {
+            let d = &mut self.errs[at];
+            d.code = "E003";
+            d.fix = Some(crate::diag::Fix { s: sp.s, e: sp.e, text: fix });
+        }
+        call.ty
+    }
+
+    /// Check the function argument of a built-in, whose parameters get the types `ps`, and return the type of
+    /// its value. The name of a function becomes an inline function that calls it.
+    fn inline(&mut self, n: &str, f: &mut Expr, ps: &[Ty], hint: Option<&Ty>) -> Ty {
+        let sp = f.sp;
+        if let EK::Var(name, _) = &f.k {
+            let args: Vec<String> = ["x", "y"][..ps.len()].iter().map(|x| x.to_string()).collect();
+            let var = |(i, t): (usize, &Ty)| Expr { k: EK::Var(args[i].clone(), self.locals.len() + i), sp, ty: t.clone(), paren: false, height: 0 };
+            let vars: Vec<Expr> = ps.iter().enumerate().map(var).collect();
+            let Some((i, want, ret)) = self.funcs.get(name).cloned() else {
+                let mut d = Diag::new("E005", sp, format!("unknown function `{name}`"));
+                if BUILTINS.iter().any(|b| b.0 == name && b.2 == ps.len()) {
+                    let x = args.join(", ");
+                    d.msg = format!("`{name}` is a built-in and cannot be passed by name; call it in an inline function");
+                    d = d.fix(sp.s, sp.e, if args.len() == 1 { format!("{x} => {name}({x})") } else { format!("({x}) => {name}({x})") });
+                } else if let Some(x) = nearest(name, self.funcs.keys().map(|s| s.as_str())) {
+                    d.msg += &format!("; did you mean `{x}`?");
+                    if misspelt(name, &x) {
+                        d = d.fix(sp.s, sp.e, x);
+                    }
+                }
+                self.errs.push(d);
+                return Ty::Err;
+            };
+            if want.iter().chain(ps).any(has_err) {
+                return Ty::Err;
+            }
+            if want != ps {
+                let show = |c: &Self, v: &[Ty]| v.iter().map(|t| c.name(t)).collect::<Vec<_>>().join(", ");
+                self.err("E006", sp, format!("`{n}` needs a function of ({}) here, but `{name}` takes ({})", show(self, ps), show(self, &want)));
+                return Ty::Err;
+            }
+            let body = Expr { k: EK::Call(name.clone(), sp, vars, Callee::User(i)), sp, ty: ret.clone(), paren: false, height: 1 };
+            let names = args.into_iter().enumerate().map(|(i, a)| (a, sp, self.locals.len() + i)).collect();
+            f.k = EK::Fun(names, Box::new(body));
+            self.locals.extend_from_slice(ps);
+            return ret;
+        }
+        let EK::Fun(names, body) = &mut f.k else {
+            self.err("E006", sp, format!("`{n}` needs a function here: {} => value, or the name of one", if ps.len() == 1 { "x" } else { "(a, b)" }));
+            return Ty::Err;
+        };
+        if names.len() != ps.len() {
+            self.err("E006", sp, format!("`{n}` needs a function with {} parameter(s), got {}", ps.len(), names.len()));
+        }
+        self.scopes.push(vec![]);
+        for (i, (x, xsp, id)) in names.iter_mut().enumerate() {
+            *id = self.declare(x, *xsp, ps.get(i).cloned().unwrap_or(Ty::Err), false, None);
+        }
+        self.expr(body, hint);
+        self.scopes.pop();
+        body.ty.clone()
+    }
+
+    /// The item type of the array in a[0].
+    fn items(&mut self, n: &str, a: &mut [Expr]) -> Ty {
+        self.expr(&mut a[0], None);
+        match &a[0].ty {
+            Ty::Arr(t) => (**t).clone(),
+            t => {
+                if !has_err(t) {
+                    self.err("E006", a[0].sp, format!("`{n}` needs an array, found {}", self.name(t)));
+                }
                 Ty::Err
             }
         }
@@ -807,7 +977,7 @@ impl<'a> Checker<'a> {
         out(&l.ty)
     }
 
-    fn builtin(&mut self, b: B, n: &str, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
+    fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
             B::Print | B::Str => {
@@ -904,6 +1074,14 @@ impl<'a> Checker<'a> {
                 }
                 a[0].ty.clone()
             }
+            B::Min | B::Max | B::Sum if a.len() == 1 => {
+                let t = self.items(n, a);
+                if !matches!(t, Ty::Int | Ty::Float | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`{n}` takes [int] or [float], found {}", self.name(&a[0].ty)));
+                    return Ty::Err;
+                }
+                t
+            }
             B::Min | B::Max => {
                 let (x, y) = a.split_at_mut(1);
                 let (x, y) = (&mut x[0], &mut y[0]);
@@ -924,44 +1102,133 @@ impl<'a> Checker<'a> {
             B::Sort => {
                 self.expr(&mut a[0], None);
                 if !matches!(&a[0].ty, Ty::Arr(t) if matches!(**t, Ty::Int | Ty::Float | Ty::Str)) && !has_err(&a[0].ty) {
-                    self.err("E006", a[0].sp, format!("`sort` takes [int], [float] or [str], found {}; for other arrays use sort_by(items, less)", self.name(&a[0].ty)));
+                    self.err("E006", a[0].sp, format!("`sort` takes [int], [float] or [str], found {}; for other arrays use sort_by(items, x => key)", self.name(&a[0].ty)));
                 }
                 Ty::Void
             }
             B::SortBy => {
-                self.expr(&mut a[0], None);
-                let t = match &a[0].ty {
-                    Ty::Arr(t) if matches!(**t, Ty::Int | Ty::Str | Ty::Struct(_) | Ty::Arr(_)) => (**t).clone(),
-                    t => {
-                        if !has_err(t) {
-                            self.err("E006", a[0].sp, format!("`sort_by` takes an array of int, str, structs or arrays, found {}", self.name(t)));
-                        }
-                        Ty::Err
-                    }
-                };
-                let EK::Var(f, _) = &a[1].k else {
-                    self.err("E006", a[1].sp, "the second argument of `sort_by` is the name of a function (a: T, b: T) -> bool that says if a comes before b");
-                    return Ty::Void;
-                };
-                let Some((i, ps, ret)) = self.funcs.get(f).cloned() else {
-                    let mut d = Diag::new("E005", a[1].sp, format!("unknown function `{f}`"));
-                    if let Some(x) = nearest(f, self.funcs.keys().map(|s| s.as_str())) {
-                        d.msg += &format!("; did you mean `{x}`?");
-                        if misspelt(f, &x) {
-                            d = d.fix(a[1].sp.s, a[1].sp.e, x);
-                        }
-                    }
-                    self.errs.push(d);
-                    return Ty::Void;
-                };
-                if !has_err(&t) && !ps.iter().any(has_err) && (ps != [t.clone(), t.clone()] || ret != Ty::Bool) {
-                    let t = self.name(&t);
-                    let ps: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
-                    let ret = if ret == Ty::Void { String::new() } else { format!(" -> {}", self.name(&ret)) };
-                    self.err("E006", a[1].sp, format!("`sort_by` needs a function ({t}, {t}) -> bool here, but `{f}` is ({}){ret}", ps.join(", ")));
+                let mut t = self.items(n, a);
+                if t == Ty::Bool {
+                    self.err("E006", a[0].sp, "`sort_by` does not work on [bool]");
+                    t = Ty::Err;
                 }
-                a[1].k = EK::Func(i);
+                let f = &mut a[1];
+                let (two, user) = match &f.k {
+                    EK::Fun(ps, _) => (ps.len() == 2, None),
+                    EK::Var(g, _) => self.funcs.get(g).map_or((false, None), |g| (g.1.len() == 2, Some(g.0))),
+                    _ => (false, None),
+                };
+                let float = t == Ty::Float;
+                let ps = if two { vec![t.clone(), t] } else { vec![t] };
+                let r = self.inline(n, f, &ps, None);
+                let ok = if two { r == Ty::Bool } else { matches!(r, Ty::Int | Ty::Float | Ty::Str) };
+                if !ok && !has_err(&r) {
+                    let what = if two { "(a, b) => bool, true when a comes before b" } else { "x => key, where the key is int, float or str" };
+                    self.err("E006", f.sp, format!("`sort_by` needs {what}; this function gives {}", self.name(&r)));
+                }
+                if let (true, Some(i), false) = (two, user, float) {
+                    f.k = EK::Func(i); // the runtime can call this one itself
+                }
                 Ty::Void
+            }
+            B::Filter | B::Any | B::All | B::Count | B::Map | B::Sum => {
+                if matches!(a[0].k, EK::Fun(..)) && !matches!(a[1].k, EK::Fun(..)) {
+                    // Python's order
+                    let sp = a[0].sp.to(a[1].sp);
+                    let fix = format!("{}, {}", self.text(a[1].sp), self.text(a[0].sp));
+                    self.errs.push(Diag::new("E003", sp, format!("`{n}` takes the array first: {n}(items, x => ...)")).fix(sp.s, sp.e, fix));
+                    a.swap(0, 1);
+                }
+                let t = self.items(n, a);
+                let hint = match hint {
+                    Some(Ty::Arr(h)) if b == B::Map => Some(&**h),
+                    _ => None,
+                };
+                let r = self.inline(n, &mut a[1], &[t], hint);
+                let at = match &a[1].k {
+                    EK::Fun(_, body) => body.sp,
+                    _ => a[1].sp,
+                };
+                match b {
+                    B::Map => {
+                        if r == Ty::Void {
+                            self.err("E006", at, "this call returns nothing; use a `for` loop");
+                            return Ty::Err;
+                        }
+                        return if r == Ty::Err { Ty::Err } else { Ty::Arr(Box::new(r)) };
+                    }
+                    B::Sum => {
+                        if !matches!(r, Ty::Int | Ty::Float) && !has_err(&r) {
+                            self.err("E006", at, format!("`sum` adds int or float values, found {}", self.name(&r)));
+                            return Ty::Err;
+                        }
+                        return r;
+                    }
+                    _ => {}
+                }
+                if r != Ty::Bool && !has_err(&r) {
+                    self.err("E006", at, format!("`{n}` needs a function that gives bool, found {}", self.name(&r)));
+                }
+                match b {
+                    B::Filter => a[0].ty.clone(),
+                    B::Count => Ty::Int,
+                    _ => Ty::Bool,
+                }
+            }
+            B::Range => {
+                self.want(&mut a[0], &Ty::Int, &arg(1));
+                self.want(&mut a[1], &Ty::Int, &arg(2));
+                Ty::Arr(Box::new(Ty::Int))
+            }
+            B::Reverse => {
+                self.items(n, a);
+                Ty::Void
+            }
+            B::Unique => {
+                let t = self.items(n, a);
+                if !matches!(t, Ty::Int | Ty::Str) && !has_err(&t) {
+                    self.err("E006", a[0].sp, format!("`unique` takes [int] or [str], found {}", self.name(&a[0].ty)));
+                    return Ty::Err;
+                }
+                a[0].ty.clone()
+            }
+            B::Contains => {
+                self.expr(&mut a[0], None);
+                match a[0].ty.clone() {
+                    Ty::Str => self.want(&mut a[1], &Ty::Str, &arg(2)),
+                    Ty::Arr(t) if matches!(*t, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Err) => self.want(&mut a[1], &t, &arg(2)),
+                    t => {
+                        self.expr(&mut a[1], None);
+                        if !has_err(&t) {
+                            let mut d = Diag::new("E006", a[0].sp, format!("`contains` takes a str or an array of int, float, bool or str, found {}", self.name(&t)));
+                            match t {
+                                Ty::Map(..) => {
+                                    d.msg = "`contains` does not take a map; use has(m, key)".into();
+                                    let sp = a[0].sp.to(a[1].sp);
+                                    d = d.fix(nsp.s, sp.e, format!("has({}", self.text(sp)));
+                                }
+                                Ty::Arr(_) => d.msg += "; use any(items, x => ...)",
+                                _ => {}
+                            }
+                            self.errs.push(d);
+                        }
+                    }
+                }
+                Ty::Bool
+            }
+            B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => {
+                for (k, x) in a.iter_mut().enumerate() {
+                    self.want(x, &Ty::Str, &arg(k + 1));
+                }
+                if matches!(b, B::StartsWith | B::EndsWith) { Ty::Bool } else { Ty::Str }
+            }
+            B::Copy => {
+                self.expr(&mut a[0], None);
+                if !matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`copy` takes an array or a map, found {}", self.name(&a[0].ty)));
+                    return Ty::Err;
+                }
+                a[0].ty.clone()
             }
             B::Split | B::Find => {
                 self.want(&mut a[0], &Ty::Str, &arg(1));
