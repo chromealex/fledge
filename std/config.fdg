@@ -446,13 +446,14 @@ fn _env(text: str, m: {str: str}) -> str {
         _space(t, false)
         if t.i < t.n && (t.s[t.i] == '"' || t.s[t.i] == '\'') {
             if t.s[t.i] == '\'' {
-                let e = find(slice(t.s, t.i + 1, t.n), "'")
-                if e < 0 {
+                var e = t.i + 1
+                while e < t.n && t.s[e] != '\'' { e += 1 }
+                if e >= t.n {
                     _fail(t, "string without its closing quote")
                     break
                 }
-                m[name] = slice(t.s, t.i + 1, t.i + 1 + e)
-                t.i += e + 2
+                m[name] = slice(t.s, t.i + 1, e)
+                t.i = e + 1
             } else {
                 m[name] = _env_string(t)
             }
