@@ -193,9 +193,15 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
+    let first_str = x.params.iter().position(|t| *t == Ty::Str);
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
-            Ty::Str => format!("tn_cstr(v{k})"),
+            Ty::Str => {
+                // in order: the first one starts the reuse of the buffers of large texts (see tn_cstr)
+                let f = if Some(k) == first_str { "tn_cstr_first" } else { "tn_cstr" };
+                let _ = write!(o, "char *s{k} = {f}(v{k}); ");
+                format!("s{k}")
+            }
             Ty::Arr(_) => format!("v{k}->p"),
             Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
                 let (lo, hi) = t.rg();

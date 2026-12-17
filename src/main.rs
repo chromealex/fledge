@@ -42,7 +42,7 @@ runtime!(
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_from_cstr,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_first, tn_from_cstr,
 );
 
 const HELP: &str = "Fledge 0.5

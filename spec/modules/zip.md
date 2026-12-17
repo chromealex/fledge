@@ -9,6 +9,7 @@ Every call can fail and returns `T!`; errors start with `zip:`.
 | `zip.decompress(data)` | `str!`: the data of gzip (also several members) or zlib data |
 | `zip.list(path)` | `[zip.Entry]!` of the archive, in its order; folders end in `/` |
 | `zip.read(path, name)` | `str!`: the data of one file of the archive |
+| `zip.read_all(path)` | `[zip.File]!`: every file with its data, without folders |
 | `zip.extract(path, dir)` | `int!`: writes all files into dir, making folders; returns how many files |
 | `zip.write(path, files)` | `!`: makes the archive (or replaces it) from `[zip.File]`, with deflate |
 

@@ -43,6 +43,8 @@ test "archives" {
     assert zip.read(path, "css/main.css")? == text
     assert zip.read(path, "bin")? == "a" + chr(0) + "b"
     assert (zip.read(path, "nope") ?? "missing") == "missing"
+    let all = zip.read_all(path)?
+    assert len(all) == 3 && all[1].name == "css/main.css" && all[1].data == text && all[2].data == "a" + chr(0) + "b"
     let dir = "/tmp/fledge-zip-test-out"
     assert zip.extract(path, dir)? == 3
     assert read_file(dir + "/css/main.css") == text

@@ -188,6 +188,24 @@ fn read(path: str, name: str) -> str! {
     return data?
 }
 
+// Every file of the archive at path with its data, in the order there; folders are left out.
+fn read_all(path: str) -> [File]! {
+    let z = _open(path, 16)?
+    var out: [File] = []
+    for i in 0..zip_get_num_entries(z, 0) {
+        let name = zip_get_name(z, u64(i), 0)
+        if ends_with(name, "/") { continue }
+        if let data = _read(z, i) {
+            push(out, File { name: name, data: data })
+        } else m {
+            zip_discard(z)
+            fail(m)
+        }
+    }
+    zip_discard(z)
+    return out
+}
+
 // A name that stays inside the target folder: relative, without `..` parts.
 fn _safe(name: str) -> bool {
     if name == "" || starts_with(name, "/") || contains(name, "\\") || contains(name, ":") {
