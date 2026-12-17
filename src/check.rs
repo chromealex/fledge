@@ -40,6 +40,8 @@ pub struct Checker<'a> {
     locals: Vec<Ty>,
     /// the values each local can have
     ranges: Vec<Rg>,
+    /// per block: ranges narrowed by an `if` that leaves the block, with their old values
+    narrowed: Vec<Vec<(usize, Rg)>>,
     scopes: Vec<Vec<Local>>,
     ret: Ty,
     loops: usize,
@@ -51,6 +53,8 @@ pub struct Checker<'a> {
     top: bool,
     /// inside so many inline functions, where `?` cannot return
     funs: usize,
+    /// the functions of the standard module regex that take a pattern first
+    regex: Vec<usize>,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -323,6 +327,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         consts: Names::new(&links),
         locals: vec![],
         ranges: vec![],
+        narrowed: vec![],
         scopes: vec![],
         ret: Ty::Void,
         loops: 0,
@@ -330,6 +335,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         in_main: false,
         top: false,
         funs: 0,
+        regex: p.funcs.iter().enumerate().filter(|(_, f)| {
+            let file = &files.all[files.at(f.sp.s)];
+            file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
+        }).map(|(i, _)| i).collect(),
     };
     for (i, s) in p.structs.iter().enumerate() {
         c.define(&s.name, s.sp);
@@ -940,10 +949,72 @@ impl<'a> Checker<'a> {
 
     fn block(&mut self, b: &mut [Stmt]) {
         self.scopes.push(vec![]);
+        self.narrowed.push(vec![]);
         for s in b.iter_mut() {
             self.stmt(s);
         }
+        let old = self.narrowed.pop().unwrap();
+        self.restore(old);
         self.scopes.pop();
+    }
+
+    /// What `c` being `truth` says about the values of locals that never change.
+    fn facts(&self, c: &Expr, truth: bool, out: &mut Vec<(usize, Rg)>) {
+        match &c.k {
+            EK::Not(x) => self.facts(x, !truth, out),
+            EK::Bin(Op::And, l, r) if truth => {
+                self.facts(l, true, out);
+                self.facts(r, true, out);
+            }
+            EK::Bin(Op::Or, l, r) if !truth => {
+                self.facts(l, false, out);
+                self.facts(r, false, out);
+            }
+            EK::Bin(op, l, r) if op.is_cmp() => {
+                let flip = |o: Op| match o {
+                    Op::Lt => Op::Gt, Op::Le => Op::Ge, Op::Gt => Op::Lt, Op::Ge => Op::Le, o => o,
+                };
+                let not = |o: Op| match o {
+                    Op::Lt => Op::Ge, Op::Le => Op::Gt, Op::Gt => Op::Le, Op::Ge => Op::Lt, Op::Eq => Op::Ne, _ => Op::Eq,
+                };
+                for (x, y, op) in [(l, r, *op), (r, l, flip(*op))] {
+                    let EK::Var(_, id) = x.k else { continue };
+                    if !matches!(x.ty, Ty::Int | Ty::Long) || !self.scopes.iter().flatten().any(|v| v.id == id && !v.mutable) {
+                        continue;
+                    }
+                    let (lo, hi) = y.rg;
+                    let (min, max) = (i64::MIN, i64::MAX);
+                    let rg = match if truth { op } else { not(op) } {
+                        Op::Lt => (min, hi.saturating_sub(1)),
+                        Op::Le => (min, hi),
+                        Op::Gt => (lo.saturating_add(1), max),
+                        Op::Ge => (lo, max),
+                        Op::Eq => (lo, hi),
+                        _ => continue,
+                    };
+                    out.push((id, rg));
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Narrow the ranges of locals by `facts`; gives the old values.
+    fn narrow(&mut self, facts: &[(usize, Rg)]) -> Vec<(usize, Rg)> {
+        let mut old = vec![];
+        for &(id, (lo, hi)) in facts {
+            let r = self.ranges[id];
+            let n = (r.0.max(lo), r.1.min(hi));
+            if n.0 <= n.1 {
+                old.push((id, r));
+                self.ranges[id] = n;
+            }
+        }
+        old
+    }
+    fn restore(&mut self, old: Vec<(usize, Rg)>) {
+        for (id, r) in old.into_iter().rev() {
+            self.ranges[id] = r;
+        }
     }
 
     /// Check `e` and require type `want`.
@@ -1183,8 +1254,23 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 self.want(c, &Ty::Bool, "a condition");
+                // `if n < 2 { return n }`: n is at least 2 in the else branch and after the if
+                let (mut yes, mut no) = (vec![], vec![]);
+                self.facts(c, true, &mut yes);
+                self.facts(c, false, &mut no);
+                let old = self.narrow(&yes);
                 self.block(a);
+                self.restore(old);
+                let old = self.narrow(&no);
                 self.block(b);
+                self.restore(old);
+                let after = if stops(a, true) { no } else if stops(b, true) { yes } else { vec![] };
+                let old = self.narrow(&after);
+                if let Some(top) = self.narrowed.last_mut() {
+                    top.extend(old);
+                } else {
+                    self.restore(old);
+                }
             }
             SK::While(c, b) => {
                 self.want(c, &Ty::Bool, "a condition");
@@ -1557,6 +1643,9 @@ impl<'a> Checker<'a> {
             if !ok && w.err.is_none() && names.is_some() {
                 self.err("FDG0006", sp, format!("{} has no error to name, only none; write `else {{`", self.name(on)));
                 *names = None;
+            }
+            if !ok && w.err.is_some() && names.is_none() {
+                *names = Some(vec![("_".into(), sp)]);
             }
         }
         let Ty::Enum(en, _) = on else {
@@ -2069,6 +2158,13 @@ impl<'a> Checker<'a> {
                             None => self.expr(a, None),
                         }
                     }
+                    if self.regex.contains(&i) {
+                        if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
+                            if let Some(e) = regex_error(pat) {
+                                self.err("FDG0010", *psp, format!("not a valid pattern: {e}"));
+                            }
+                        }
+                    }
                     return ret;
                 }
                 let argc = args.len();
@@ -2542,8 +2638,10 @@ impl<'a> Checker<'a> {
             B::Unhandled => unreachable!("made by the checker"),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr) {
+                    let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
+                    let m = format!("`{n}` takes int, float, bool or str, found {}{hint}", self.name(&a[0].ty));
+                    self.err("FDG0006", a[0].sp, m);
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
             }
@@ -2994,4 +3092,16 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
         }
         _ => unreachable!(),
     })
+}
+
+/// What is wrong with a regex pattern, by the engine of the module (std/regex.c), or None.
+fn regex_error(p: &str) -> Option<String> {
+    type F = unsafe extern "C" fn(*const std::os::raw::c_char, i64) -> *const std::os::raw::c_char;
+    let f = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == "fdg_regex_error")?.1;
+    let c = std::ffi::CString::new(p).ok()?;
+    // SAFETY: f is `const char *fdg_regex_error(const char *, int64_t)`; c ends in a zero byte, and so does the
+    // static or thread-local text that it returns.
+    let e = unsafe { std::ffi::CStr::from_ptr(std::mem::transmute::<unsafe extern "C" fn(), F>(f)(c.as_ptr(), p.len() as i64)) };
+    let e = e.to_string_lossy();
+    (!e.is_empty()).then(|| e.into_owned())
 }

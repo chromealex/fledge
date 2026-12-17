@@ -238,6 +238,23 @@ test "results in structs and arrays" {
     assert count(rs, r => (r ?? -1) < 0) == 1
 }
 
+test "if let without else" {
+    var n = 0
+    if let h = half(8) {
+        n = h
+    }
+    if let h = half(3) {
+        n = h
+    }
+    assert n == 4
+    if let h = half(3) {
+        n = h
+    } else if n == 4 {
+        n = 40
+    }
+    assert n == 40
+}
+
 test "fail as the value of an arm" {
     assert (sign(-5) ?? 9) == -1
     assert (sign(0) ?? 9) == 9

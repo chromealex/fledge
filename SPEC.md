@@ -73,10 +73,11 @@ Without such a file, `use json` gives the standard module json; `fledge spec jso
 | `[T]` | growable array |
 | `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
 | `Name` | a struct or enum |
+| `T?`, `T!`, `T!E` | a T or `none`; a T or an error, which is a str or your enum E. See spec/errors.md |
 
 - Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (FDG1017).
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
-- No null and no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
+- A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
@@ -100,6 +101,9 @@ break
 continue
 return value               // always explicit
 assert x == 4              // stops with both values if false
+if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error
+fail("bad input")          // returns the error from a function that returns T! (or `-> !`)
+let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the right side
 ```
 
 - Parameters and loop variables are read-only. Copy into a `var` to change them.
@@ -132,7 +136,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 
 ## Operators, loosest first
 
-`||`, `&&`, comparisons `== != < <= > >=`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
+`||`, `&&`, comparisons `== != < <= > >=`, `??`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
 
 - Both sides must have the same type, except int with long. A shift takes any int or long on the right.
 - `+` also joins strings. `==` and `!=` work on numbers, bool and str, not on arrays, maps, structs or enums with values.
@@ -220,19 +224,21 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0000 | the command itself failed (missing file, no main, no C compiler) |
 | FDG0001 | invalid character, number, string or character literal |
 | FDG0002 | syntax error, or a `const` that cannot be computed |
-| FDG0003 | habit from another language (`;`, `let mut`, `s.trim()`); always has a fix |
+| FDG0003 | habit from another language (`;`, `let mut`, `s.trim()`, `null`); nearly always has a fix |
 | FDG0004 | name defined twice |
 | FDG0005 | unknown name, type, field or function |
 | FDG0006 | wrong type or number of arguments |
 | FDG0007 | assignment to something read-only |
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 | FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
+| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
-FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type.
+FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
+FDG1018 error not handled in `main` or a test.
 
 ## Limits of version 0.5
 
