@@ -326,6 +326,12 @@ impl Parser {
                 return Ok(TyEx::Name(if more == "" { right } else { "?" }.into(), sp));
             }
         }
+        if self.at(".") && matches!(self.t[self.i + 1].t, T::Id(_)) {
+            // a name of a file without `use`, so the checker will not know it
+            self.bump();
+            let (x, end) = self.ident("a type")?;
+            return Ok(TyEx::Name(format!("{n}.{x}"), s.to(end)));
+        }
         Ok(TyEx::Name(n, s))
     }
 

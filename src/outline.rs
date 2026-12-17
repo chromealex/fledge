@@ -34,6 +34,11 @@ pub fn outline(src: &str) -> Result<String, Diag> {
         }
     };
     let mut out = String::new();
+    // what the file is about, unless it belongs to the first item
+    let first: Vec<&str> = src.lines().map(str::trim).skip_while(|l| l.is_empty()).take_while(|l| l.starts_with("//")).collect();
+    if !first.is_empty() && !comment_above(src, t[0].sp.s).starts_with(first[0]) {
+        out = first.join("\n") + "\n";
+    }
     let mut k = 0;
     while t[k].t != T::Eof {
         let start = k;

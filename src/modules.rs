@@ -513,7 +513,7 @@ impl Files {
         if n.starts_with('_') && defines_kind(&self.src[file.base..file.end], n, &["fn", "struct", "enum", "const"]) {
             d.msg = format!("`{n}` is private to {}, because its name begins with `_`", file.shown);
             d.fix = None;
-        } else if d.msg.ends_with('`') {
+        } else if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
             d.msg += &format!("; `fledge outline {}` shows what there is", file.shown);
         }
         Some(d)
