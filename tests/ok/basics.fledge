@@ -167,6 +167,22 @@ test "strings are ordered by bytes" {
     assert "10" < "9"
 }
 
+test "bit operators with assignment" {
+    var x = 6
+    x &= 3
+    assert x == 2
+    x |= 5
+    assert x == 7
+    x ^= 2
+    assert x == 5
+    x <<= 4
+    assert x == 80
+    let a = [x]
+    a[0] >>= 3
+    if a[0] == 10 { a[0] = -1 }
+    assert a[0] == -1
+}
+
 test "bitwise not" {
     assert ~5 == -6
     let x = 6

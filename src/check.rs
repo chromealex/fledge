@@ -517,8 +517,8 @@ impl<'a> Checker<'a> {
             let ok = matches!(l.ty, Ty::Int | Ty::Float | Ty::Err) || (l.ty == Ty::Str && op == Op::Add);
             if !ok {
                 self.err("E006", l.sp, format!("this operator does not work on {}", self.name(&l.ty)));
-            } else if l.ty == Ty::Float && op == Op::Rem {
-                self.err("E006", l.sp, "`%` works only on int");
+            } else if l.ty == Ty::Float && matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) {
+                self.err("E006", l.sp, "this operator works only on int");
             }
         }
         self.want(r, &l.ty.clone(), "the assigned value");

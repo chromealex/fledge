@@ -73,7 +73,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 let x = 1                  // cannot be reassigned
 var y: int = 2             // can be reassigned
 y = 3
-y += 1                     // also -= *= /= %=
+y += 1                     // also -= *= /= %= &= |= ^= <<= >>=
 items[0] = 5               // allowed even when items is declared with let
 point.x = 1.5              // same for fields
 m["a"] = 1                 // adds the key or replaces its value
@@ -88,7 +88,7 @@ assert x == 4              // stops with both values if false
 ```
 
 - Parameters and loop variables are read-only. Copy into a `var` to change them.
-- `if` is a statement, not a value.
+- `if` is a statement, not a value. A block may be on one line: `if x { return 1 }`.
 - A name may be reused in an inner block, not twice in the same block.
 - Only calls can stand alone as a statement.
 - A struct or map literal in an `if`, `while` or `for` header must be in `( )`.

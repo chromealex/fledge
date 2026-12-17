@@ -366,6 +366,11 @@ impl Parser {
                 let op = match self.cur().t {
                     T::P("=") => Some(None),
                     T::P("+=") => Some(Some(Op::Add)),
+                    T::P("&=") => Some(Some(Op::BitAnd)),
+                    T::P("|=") => Some(Some(Op::BitOr)),
+                    T::P("^=") => Some(Some(Op::BitXor)),
+                    T::P("<<=") => Some(Some(Op::Shl)),
+                    T::P(">>=") => Some(Some(Op::Shr)),
                     T::P("-=") => Some(Some(Op::Sub)),
                     T::P("*=") => Some(Some(Op::Mul)),
                     T::P("/=") => Some(Some(Op::Div)),
