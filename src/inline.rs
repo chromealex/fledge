@@ -7,7 +7,8 @@
 //!   Big modules (unicode's tables, regex) are not copied: every unit would compile them again.
 //! - With one file (`--emit-c`) all module C is in it, `static inline` as well.
 //! - `fledge run` and `fledge build` (Cranelift) inline calls of `leaf` functions of standard modules, such as
-//!   random.int, which checks its arguments and calls C: see `inline` in clif.rs.
+//!   random.int, which checks its arguments and calls C: see `inline` in clif.rs. random's generator step itself
+//!   is code there (`random` in clif.rs), on the state of std/random.c.
 //! - Module C that takes a str and its length gets the bytes in place (`in_place`): no copy, nothing to free.
 //! - An `extern fn` of a function of C's libm (sin, pow, ceil, ...) with the types of <math.h> calls it by its
 //!   own name, so clang knows it: it computes `sin(x)` once for two calls, `sin` and `cos` together, and
