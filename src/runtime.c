@@ -886,7 +886,7 @@ TN int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
 TN double tn_parse_float(tn_str *s, int64_t line) {
     double v = 0;
     int r = tn_scan_float(s, &v, line);
-    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid float" : " is out of range for float");
+    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid f64" : " is out of range for f64");
     return v;
 }
 TN int64_t tn_is_int(tn_str *s, int64_t type) { int64_t v; return tn_scan_int(s, type, &v) == 0; }

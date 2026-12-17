@@ -71,11 +71,11 @@ pub enum B {
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
-    ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
+    ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("f64", B::Float, 1),
     ("long", B::Long, 1), ("u64", B::U64, 1), ("i128", B::I128, 1), ("u128", B::U128, 1), ("is_long", B::IsLong, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
-    ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_float", B::IsFloat, 1), ("exit", B::Exit, 1),
+    ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_f64", B::IsFloat, 1), ("exit", B::Exit, 1),
     ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
     ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
     ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
@@ -84,6 +84,8 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("unique", B::Unique, 1), ("contains", B::Contains, 2), ("replace", B::Replace, 3), ("trim", B::Trim, 1),
     ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
     ("copy", B::Copy, 1), ("insert", B::Insert, 3),
+    // conversions by the synonyms of type names, see check::TYPE_NAMES
+    ("i32", B::Int, 1), ("i64", B::Long, 1), ("ulong", B::U64, 1), ("double", B::Float, 1), ("float", B::Float, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
