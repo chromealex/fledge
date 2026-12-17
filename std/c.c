@@ -3,6 +3,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+// fdg: inline
+// Copied into each unit of a release build that may call it (src/inline.rs); its state is in one place.
+#if defined(FDG_HOME)
+#define FDG_SHARED
+#elif defined(TN_UNIT)
+#define FDG_SHARED extern
+#else
+#define FDG_SHARED static
+#endif
 
 void *fdg_c_null(void) { return 0; }
 _Bool fdg_c_is_null(const void *p) { return p == 0; }

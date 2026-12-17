@@ -1,0 +1,93 @@
+//! Calls into standard modules as cheap as calls in C (release builds).
+//! - A release build cuts the program's C into units (cgen.rs). The C of the standard modules, std/*.c, is a
+//!   unit of its own, whose functions other units can only call. A module whose C has the line `// fdg: inline`
+//!   is also copied into every unit, with its `fdg_` functions `static inline`: clang drops what a unit does not
+//!   use and inlines the rest, as within one C program. Such a module keeps its state in variables declared
+//!   `FDG_SHARED`: defined in the module's own unit (FDG_HOME), `extern` in the copies, `static` elsewhere.
+//!   Big modules (unicode's tables, regex) are not copied: every unit would compile them again.
+//! - With one file (`--emit-c`) all module C is in it, `static inline` as well.
+//! - An `extern fn` of a function of C's libm (sin, pow, ceil, ...) with the types of <math.h> calls it by its
+//!   own name, so clang knows it: it computes `sin(x)` once for two calls, `sin` and `cos` together, and
+//!   `ceil` or `trunc` in one instruction.
+use crate::ast::{Ext, Prog, Ty};
+
+/// Functions of <math.h> on doubles, and their float versions with `f` at the end.
+const LIBM: &[(&str, usize)] = &[
+    ("sin", 1), ("cos", 1), ("tan", 1), ("asin", 1), ("acos", 1), ("atan", 1), ("atan2", 2),
+    ("sinh", 1), ("cosh", 1), ("tanh", 1), ("asinh", 1), ("acosh", 1), ("atanh", 1),
+    ("exp", 1), ("exp2", 1), ("expm1", 1), ("log", 1), ("log2", 1), ("log10", 1), ("log1p", 1),
+    ("pow", 2), ("sqrt", 1), ("cbrt", 1), ("hypot", 2), ("fabs", 1), ("fmod", 2), ("fmin", 2), ("fmax", 2),
+    ("ceil", 1), ("floor", 1), ("trunc", 1), ("round", 1), ("rint", 1), ("nearbyint", 1), ("copysign", 2),
+    ("erf", 1), ("erfc", 1), ("tgamma", 1), ("lgamma", 1),
+];
+
+/// Is this the libm function of the same name, with the same types? Then C code may call it as declared by <math.h>.
+pub fn libm(x: &Ext) -> bool {
+    let (name, t) = match x.sym.strip_suffix('f') {
+        Some(n) if LIBM.iter().any(|m| m.0 == n) => (n, Ty::F32),
+        _ => (x.sym.as_str(), Ty::Float),
+    };
+    LIBM.iter().any(|m| m.0 == name && m.1 == x.params.len()) && x.ret == t && x.params.iter().all(|p| *p == t)
+}
+
+/// The C of a standard module for the program's C file: every `fdg_` function (found as build.rs finds them:
+/// a line that starts with its return type) becomes `static inline`.
+pub fn private(code: &str) -> String {
+    let mut o = String::with_capacity(code.len() + 1024);
+    for l in code.lines() {
+        if names_fdg(l) {
+            o.push_str("static inline ");
+        }
+        o.push_str(l);
+        o.push('\n');
+    }
+    o
+}
+
+/// The C for the front of each unit: copies of the modules of the program marked `// fdg: inline`.
+pub fn copies(p: &Prog) -> String {
+    let mut o = String::new();
+    for (name, code) in crate::stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
+        if code.lines().any(|l| l.trim_end() == "// fdg: inline") {
+            o += &format!("// std/{name}.c, a copy\n{}", private(code));
+        }
+    }
+    o
+}
+
+/// Is C function `sym` defined in this C text by `private`, so that callers may use it by its name?
+pub fn defines(c: &str, sym: &str) -> bool {
+    c.contains(&format!(" {sym}(")) || c.contains(&format!("*{sym}("))
+}
+
+/// Does the line declare or define a function whose name starts with `fdg_`?
+fn names_fdg(l: &str) -> bool {
+    if l.starts_with(|c: char| c.is_whitespace() || "#/*}".contains(c)) || l.starts_with("static") || l.starts_with("typedef") || l.starts_with("extern") {
+        return false;
+    }
+    let Some(open) = l.find('(') else { return false };
+    let head = l[..open].trim_end();
+    let name = &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..];
+    // a return type before the name: not a call such as `fdg_x(1);` at the start of a line
+    name.starts_with("fdg_") && head.len() > name.len() && !head.contains('=')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finds_functions() {
+        let c = "int64_t fdg_a_b(int x) {\nstatic int rn(void) { return 0; }\nvoid fdg_a_c(void);\n    fdg_a_c();\nconst char *fdg_a_d(void) {\n";
+        assert_eq!(private(c), "static inline int64_t fdg_a_b(int x) {\nstatic int rn(void) { return 0; }\nstatic inline void fdg_a_c(void);\n    fdg_a_c();\nstatic inline const char *fdg_a_d(void) {\n");
+    }
+    #[test]
+    fn knows_libm() {
+        let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r };
+        assert!(libm(&x("sin", vec![Ty::Float], Ty::Float)));
+        assert!(libm(&x("atan2", vec![Ty::Float, Ty::Float], Ty::Float)));
+        assert!(libm(&x("sinf", vec![Ty::F32], Ty::F32)));
+        assert!(!libm(&x("sin", vec![Ty::Long], Ty::Float)));
+        assert!(!libm(&x("pow", vec![Ty::Float], Ty::Float)));
+        assert!(!libm(&x("fdg_random_int", vec![], Ty::Int)));
+    }
+}

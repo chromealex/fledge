@@ -10,9 +10,18 @@
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
+// fdg: inline
+// Copied into each unit of a release build that may call it (src/inline.rs); its state is in one place.
+#if defined(FDG_HOME)
+#define FDG_SHARED
+#elif defined(TN_UNIT)
+#define FDG_SHARED extern
+#else
+#define FDG_SHARED static
+#endif
 
-static uint64_t rn_s[4]; // one sequence for the whole program
-static int rn_ready;
+FDG_SHARED uint64_t rn_s[4]; // one sequence for the whole program
+FDG_SHARED int rn_ready;
 
 static uint64_t rn_mix(uint64_t *x) {
     uint64_t z = (*x += 0x9e3779b97f4a7c15ull);

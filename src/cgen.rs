@@ -83,7 +83,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         base: (0, 0),
         starts: starts(p),
     };
-    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{std}")) } else { c.front("#define TN_UNIT\n", runtime) };
+    // the C of standard modules that units may inline, see inline.rs
+    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let sizes: Vec<usize> = fs
@@ -161,7 +162,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
     }
     if !std.is_empty() && !one {
-        units.push(format!("#define TN_UNIT\n{runtime}\n{std}"));
+        units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
     Units { units }
 }
@@ -315,7 +316,6 @@ fn c_str(s: &str) -> String {
 impl<'a> C<'a> {
     /// Front of every unit: the runtime, helpers, types and C functions of `extern fn`.
     fn front(&self, mode: &str, runtime: &str) -> String {
-        let one = mode.contains("TN_ONE");
         let p = self.p;
         let mut o = String::from(mode);
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
@@ -368,8 +368,9 @@ impl<'a> C<'a> {
             if syms.is_empty() {
                 o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
             }
-            // with one file the C code of the standard modules is in it, so the C compiler can inline it
-            let pasted = one && self.p.native.std.iter().any(|m| x.sym.starts_with(&format!("fdg_{m}_")));
+            // the C code of standard modules that is in the unit, which the C compiler can inline, and
+            // libm's functions, which clang knows by their names: see inline.rs
+            let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             if pasted && syms.insert(&x.sym) {
                 let _ = writeln!(o, "#define x_{} {}", x.sym, x.sym);
             } else if syms.insert(&x.sym) {
