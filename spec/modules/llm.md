@@ -11,7 +11,8 @@ struct Reply { text: str, calls: [ToolCall], stop: str, usage: Usage, model: str
 
 `usage`: `input_tokens`, `output_tokens`. `stop`: "end", "tools", "length", "refusal".
 `llm.options()`: `provider` ("anthropic", "openai"), `model`, `key`, `base_url`, `system`, `max_tokens`, `effort`,
-`schema` (JSON Schema of the reply text), `tools`, `timeout` (s), `retries` (2), `max_turns` (20), `headers`.
+`schema` (JSON Schema of the reply text), `tools`, `timeout` (s), `retries` (2), `max_turns` (20), `headers`,
+`fallback` (Anthropic; "" is off; "default" or a model name answers a refusal again with another model).
 Defaults: ANTHROPIC_API_KEY, OPENAI_API_KEY, ANTHROPIC_BASE_URL, OPENAI_BASE_URL (ollama: `http://localhost:11434/v1`), LLM_MODEL.
 
 | Call | Result |

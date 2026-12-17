@@ -51,8 +51,28 @@ test "request body: system, max_tokens, defaults" {
 	assert llm.field(b, "messages.0.role") == "user"
 	assert llm.field(b, "messages.0.content") == "echo"
 	assert llm.field(b, "output_config.effort") == "low"
-	assert llm.field(b, "fallbacks") == "default"
+	assert llm.field(b, "fallbacks") == ""
+	assert llm.field(b, "_beta") == ""
 	assert llm.field(b, "stream") == ""
+}
+
+test "refusal fallback: off by default, opt-in" {
+	let r = llm.chat([llm.user("refuse")], llm.options())?
+	assert r.stop == "refusal"
+	assert r.text == ""
+	let o = llm.options()
+	o.fallback = "default"
+	let b = llm.chat([llm.user("echo")], o)?.text
+	assert llm.field(b, "fallbacks") == "default"
+	assert llm.field(b, "_beta") == "server-side-fallback-2026-07-01"
+	o.fallback = "claude-opus-4-8"
+	let m = llm.chat([llm.user("echo")], o)?.text
+	assert llm.field(m, "fallbacks.0.model") == "claude-opus-4-8"
+	assert llm.field(m, "_beta") == "server-side-fallback-2026-07-01"
+	let p = openai()
+	p.fallback = "default"
+	let q = llm.chat([llm.user("echo")], p)?.text
+	assert llm.field(q, "fallbacks") == ""
 }
 
 test "texts with quotes, newlines and unicode survive the trip" {

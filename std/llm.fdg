@@ -56,6 +56,7 @@ struct Options {
 	retries: int         // tries again on 429, 5xx and lost connections, waiting longer each time
 	max_turns: int       // llm.run: rounds of tool calls before it gives up
 	headers: {str: str}  // more headers for each request
+	fallback: str        // Anthropic: "" off; "default", or a model, answers a refusal again with another model
 }
 
 struct _Conf {
@@ -81,7 +82,7 @@ fn options() -> Options {
 	let tools: [Tool] = []
 	let h: {str: str} = {}
 	return Options { provider: "", model: "", key: "", base_url: "", system: "", max_tokens: 0, effort: "", schema: "",
-		tools: tools, timeout: 0.0, retries: 2, max_turns: 20, headers: h }
+		tools: tools, timeout: 0.0, retries: 2, max_turns: 20, headers: h, fallback: "" }
 }
 
 fn _msg(role: str, content: str) -> Message {
@@ -253,7 +254,7 @@ fn _conf(o: Options) -> _Conf! {
 		if ends_with(base, "/v1") { url = base + "/messages" }
 		h["anthropic-version"] = _VERSION
 		if key != "" { h["x-api-key"] = key }
-		if _fallbacks(model) { h["anthropic-beta"] = "server-side-fallback-2026-07-01" }
+		if o.fallback != "" { h["anthropic-beta"] = "server-side-fallback-2026-07-01" }
 	} else {
 		url = base + "/chat/completions"
 		if key != "" { h["authorization"] = "Bearer " + key }
@@ -262,11 +263,6 @@ fn _conf(o: Options) -> _Conf! {
 		h[lower(k)] = o.headers[k]
 	}
 	return _Conf { provider: p, url: url, model: model, headers: h }
-}
-
-// models whose refusals the API can answer again with another model ("fallbacks": "default")
-fn _fallbacks(model: str) -> bool {
-	return contains(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"], model)
 }
 
 // ---- request bodies ----
@@ -348,7 +344,11 @@ fn _anthropic_body(c: _Conf, msgs: [Message], o: Options, streaming: bool) -> st
 	if o.effort != "" { push(cfg, "\"effort\":" + _q(o.effort)) }
 	if o.schema != "" { push(cfg, "\"format\":{\"type\":\"json_schema\",\"schema\":" + o.schema + "}") }
 	if len(cfg) > 0 { b += ",\"output_config\":{" + join(cfg, ",") + "}" }
-	if _fallbacks(c.model) { b += ",\"fallbacks\":\"default\"" }
+	if o.fallback == "default" {
+		b += ",\"fallbacks\":\"default\""
+	} else if o.fallback != "" {
+		b += ",\"fallbacks\":[{\"model\":" + _q(o.fallback) + "}]"
+	}
 	if streaming { b += ",\"stream\":true" }
 	return b + "}"
 }
