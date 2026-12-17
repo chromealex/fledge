@@ -1729,8 +1729,12 @@ impl<'a> Checker<'a> {
             }
             B::Int | B::Long | B::U64 | B::Float => {
                 // u64(-1) keeps the bits, like u64(x)
-                let t = if b == B::Long || matches!(a[0].k, EK::Int(v) if v < 0) { Ty::Long } else { Ty::U64 };
-                self.expr(&mut a[0], Some(&t).filter(|_| matches!(b, B::Long | B::U64)));
+                let t = match (b, &a[0].k) {
+                    (B::U64, EK::Int(0..)) => Some(Ty::U64),
+                    (B::U64 | B::Long, _) => Some(Ty::Long),
+                    _ => None,
+                };
+                self.expr(&mut a[0], t.as_ref());
                 if matches!(b, B::Long | B::U64) {
                     widen(&mut a[0], &Ty::Long);
                 }
