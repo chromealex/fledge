@@ -442,11 +442,17 @@ TN_INLINE int tn_young(const void *p, tn_side *s) {
         if (c == s->bottom) return 0;
     }
 }
-__attribute__((malloc)) TN void *tn_alloc_in(tn_side *s, int64_t n) {
+TN_COLD static void *tn_alloc_in_slow(tn_side *s, int64_t n) {
     tn_use(s);
     void *p = tn_alloc(n);
     tn_unuse(s);
     return p;
+}
+// tn_alloc in the arena below the side arena of s
+__attribute__((malloc)) TN_INLINE void *tn_alloc_in(tn_side *s, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (TN_LIKELY(n <= s->end - s->cur)) { void *p = s->cur; s->cur += n; TN_UNPOISON(p, n); return p; }
+    return tn_alloc_in_slow(s, n);
 }
 static tn_bigrec *tn_own_big(void *owner, int64_t size) {
     tn_bigrec *r = tn_alloc(sizeof *r);
@@ -523,10 +529,12 @@ static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
-TN_COLD static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
-    tn_use(s);
-    tn_str *r = tn_mk(x->d, x->len);
-    tn_unuse(s);
+static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
+    int64_t n = x->len;
+    if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)x->d[0] : 256];
+    tn_str *r = tn_alloc_in(s, 4 + n);
+    r->len = (int32_t)n;
+    tn_cp(r->d, x->d, n);
     return r;
 }
 // x itself, or a copy in the arena below the side arena of s when x is younger
@@ -537,6 +545,8 @@ TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
     return 0;
 }
 TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
+    // most young texts are in the first chunk of the side arena
+    if ((char *)x > (char *)s->bottom && (char *)x < s->bottom->end) return tn_keep_str_slow(x, s);
     return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) ? tn_keep_str_slow(x, s) : x;
 }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {

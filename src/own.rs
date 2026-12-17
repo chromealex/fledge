@@ -9,7 +9,7 @@
 //! Anything else (a young array in a variable, a call that keeps what it gets) leaves the loop as it was.
 //! The backends ask `Keep` at three places: the loop (enter, reset per round, exit), each store, each push.
 use crate::ast::*;
-use crate::fast::{blocks, declares, exprs, own_data, parts, scalar, var, Facts};
+use crate::fast::{blocks, chain, declares, exprs, own_data, parts, scalar, var, Facts};
 use std::collections::{HashMap, HashSet};
 
 /// Where a kept value goes: the arena below the side arena of keep loop number `0`.
@@ -234,6 +234,12 @@ impl<'a> Walk<'a> {
             EK::Struct(_, v) => v.iter().any(|i| self.junk(&i.val)),
             EK::Array(v) | EK::Variant(_, _, v) => v.iter().any(|x| self.junk(x)),
             EK::Call(_, _, _, Callee::User(f)) if self.facts.makes(*f) => true,
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => {
+                // one text made of pieces; numbers turned into text there need no memory of their own in release builds
+                let mut v = vec![];
+                chain(e, &mut v);
+                v.iter().any(|p| !number_text(p) && (self.facts.expr(p).makes || self.junk(p)))
+            }
             _ => {
                 let mut m = false;
                 parts(e, &mut |x| m |= self.facts.expr(x).makes);
@@ -241,4 +247,9 @@ impl<'a> Walk<'a> {
             }
         }
     }
+}
+
+/// `str(x)` of a number
+fn number_text(e: &Expr) -> bool {
+    matches!(&e.k, EK::Call(_, _, a, Callee::Builtin(B::Str)) if a.len() == 1 && scalar(&a[0].ty))
 }
