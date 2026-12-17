@@ -272,6 +272,25 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 #endif
     return p + skip;
 }
+// With -fsanitize=address, memory that a release gave back is poisoned, so a later use of it is reported
+// (tests/memory.sh). Without it these do nothing.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TN_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(TN_ASAN)
+#define TN_ASAN 1
+#endif
+#ifdef TN_ASAN
+void __asan_poison_memory_region(void const volatile *addr, size_t size);
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+#define TN_POISON(p, n) __asan_poison_memory_region((p), (size_t)(n))
+#define TN_UNPOISON(p, n) __asan_unpoison_memory_region((p), (size_t)(n))
+#else
+#define TN_POISON(p, n) ((void)0)
+#define TN_UNPOISON(p, n) ((void)0)
+#endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 static __thread char *tn_cur, *tn_end;
 static __thread tn_chunk *tn_now_chunk, *tn_spare;
@@ -293,6 +312,8 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
+    TN_POISON(p, c->end - p);
+    TN_UNPOISON(p, n);
     tn_cur = p + n;
     tn_end = c->end;
     return p;
@@ -302,20 +323,78 @@ TN char *tn_mark(void) { return tn_cur; }
 TN_COLD static void tn_release_slow(char *m) {
     while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
         tn_chunk *c = tn_now_chunk;
+        TN_POISON(c + 1, c->end - (char *)(c + 1));
         tn_now_chunk = c->before;
         c->before = tn_spare;
         tn_spare = c;
     }
+    if (tn_now_chunk) TN_POISON(m, tn_now_chunk->end - m);
     tn_cur = tn_now_chunk ? m : 0;
     tn_end = tn_now_chunk ? tn_now_chunk->end : 0;
 }
 TN void tn_release(char *m) {
-    if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) tn_cur = m; else tn_release_slow(m);
+    if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) { TN_POISON(m, tn_cur - m); tn_cur = m; } else tn_release_slow(m);
 }
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
     n = (n + 7) & ~(int64_t)7;
-    if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; return p; }
+    if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_slow(n);
+}
+// Loops that keep (see spec/memory.md): each round allocates in a side arena of its own, a chain of chunks on top
+// of the arena that was current when the loop began. A value that the round stores in older data is made in, or
+// copied to, that older arena; at the start of the next round the side arena is emptied, and after the loop its
+// chunks go back to the spare list. The chain stays linked, so a `return` or a runtime error in the loop leaves a
+// normal stack of chunks behind. The compiler (src/own.rs) decides which loops and which stores do this.
+typedef struct { char *cur, *end; tn_chunk *chunk, *bottom; } tn_side;
+TN void tn_side_enter(tn_side *s) {
+    s->cur = tn_cur; s->end = tn_end; s->chunk = tn_now_chunk;
+    tn_chunk *c = tn_spare;
+    if (c) tn_spare = c->before;
+    else {
+        size_t size = (size_t)1 << 20;
+        if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
+        c->end = (char *)c + size;
+    }
+    c->before = tn_now_chunk;
+    tn_now_chunk = s->bottom = c;
+    TN_POISON(c + 1, c->end - (char *)(c + 1));
+    tn_cur = (char *)(c + 1);
+    tn_end = c->end;
+}
+TN void tn_side_exit(tn_side *s) {
+    for (;;) {
+        tn_chunk *c = tn_now_chunk;
+        TN_POISON(c + 1, c->end - (char *)(c + 1));
+        tn_now_chunk = c->before;
+        c->before = tn_spare;
+        tn_spare = c;
+        if (c == s->bottom) break;
+    }
+    tn_cur = s->cur; tn_end = s->end; tn_now_chunk = s->chunk;
+}
+// tn_use(s) makes the arena below the side arena of s current, tn_unuse(s) goes back.
+TN_INLINE void tn_use(tn_side *s) {
+    char *c = tn_cur, *e = tn_end;
+    tn_chunk *k = tn_now_chunk;
+    tn_cur = s->cur; tn_end = s->end; tn_now_chunk = s->chunk;
+    s->cur = c; s->end = e; s->chunk = k;
+}
+TN_INLINE void tn_unuse(tn_side *s) {
+    tn_use(s);
+    s->bottom->before = s->chunk; // the arena below may have a new chunk now
+}
+// whether p was made in the side arena of s or in a later one
+TN_INLINE int tn_young(const void *p, tn_side *s) {
+    for (tn_chunk *c = tn_now_chunk;; c = c->before) {
+        if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
+        if (c == s->bottom) return 0;
+    }
+}
+__attribute__((malloc)) TN void *tn_alloc_in(tn_side *s, int64_t n) {
+    tn_use(s);
+    void *p = tn_alloc(n);
+    tn_unuse(s);
+    return p;
 }
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static void *tn_data(size_t n, int64_t line) {
@@ -387,6 +466,14 @@ static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
+TN_COLD static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
+    tn_use(s);
+    tn_str *r = tn_mk(x->d, x->len);
+    tn_unuse(s);
+    return r;
+}
+// x itself, or a copy in the arena below the side arena of s when x is younger
+TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) { return tn_young(x, s) ? tn_keep_str_slow(x, s) : x; }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
     tn_str *r = tn_text((int64_t)a->len + b->len);
     tn_cp(r->d, a->d, a->len); tn_cp(r->d + a->len, b->d, b->len); return r;
@@ -430,6 +517,15 @@ TN tn_str *tn_append(tn_str *s, int64_t own, tn_str *x) {
     tn_cp(s->d + n, x->d, k);
     s->len = (int32_t)(n + k);
     return s;
+}
+// s += x for a variable older than the loop round
+TN tn_str *tn_append_in(tn_str *s, int64_t own, tn_str *x, tn_side *a) {
+    int64_t n = s->len, k = x->len;
+    if (own && n + k <= ((int64_t *)s)[-1]) { tn_cp(s->d + n, x->d, k); s->len = (int32_t)(n + k); return s; }
+    tn_use(a);
+    tn_str *r = tn_append_slow(s, own, x);
+    tn_unuse(a);
+    return r;
 }
 TN int64_t tn_streq(tn_str *a, tn_str *b) { return a->len == b->len && tn_same(a->d, b->d, a->len); }
 TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
@@ -610,6 +706,7 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
     return a;
 }
+TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) { tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a; }
 __attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
     if (n) memcpy(a->p, x, (size_t)size);
@@ -645,6 +742,9 @@ __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
     a->cap = cap;
 }
+
+// push to an array older than the loop round
+TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) { tn_use(s); tn_grow(a, size); tn_unuse(s); }
 
 // ---- program arguments, files, standard input, text to number, exit ----
 
@@ -1530,6 +1630,8 @@ TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) {
     e->key = k;
     return &e->val;
 }
+// the same for a map older than the loop round
+TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) { tn_use(a); void *p = tn_map_put(m, k, s); tn_unuse(a); return p; }
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
     int64_t at = tn_probe(m, k, s, tn_hash(k, s));

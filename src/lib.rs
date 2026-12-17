@@ -13,6 +13,7 @@ pub mod modules;
 pub mod names;
 pub mod native;
 pub mod outline;
+pub mod own;
 pub mod parser;
 pub mod stdlib;
 
