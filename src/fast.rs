@@ -537,7 +537,7 @@ impl C<'_> {
                 }
                 _ => continue,
             };
-            let mut c = "INT64_C(0)".to_string();
+            let mut c = "0L".to_string();
             for (xs, o) in [(plus, "+"), (minus, "-")] {
                 for x in xs {
                     c = format!("{c} {o} {}", self.expr(x));

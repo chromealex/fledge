@@ -188,6 +188,7 @@ impl<'a> C<'a> {
     fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, line: usize) -> String {
         let v = match (op, ty) {
             (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
+            (Op::Div | Op::Rem, Ty::Int) if divisor(r) => format!("{l} {} {r}", if op == Op::Div { "/" } else { "%" }),
             (Op::Div | Op::Rem, Ty::Int) => {
                 let (l, r) = (self.atom(ty, l), self.atom(ty, r));
                 self.line(format!("if (__builtin_expect({r} == 0, 0)) tn_panic(2, {line}, 0, 0);"));
@@ -338,7 +339,8 @@ impl<'a> C<'a> {
                 };
                 let v = match op {
                     Some(op) => {
-                        let old = self.tmp(&l.ty, place.clone());
+                        // only this statement sets a variable, so it needs no copy of the old value
+                        let old = if matches!(l.k, EK::Var(..)) { place.clone() } else { self.tmp(&l.ty, place.clone()) };
                         if l.ty == Ty::Str {
                             let mut v = vec![];
                             chain(r, &mut v);
@@ -382,7 +384,7 @@ impl<'a> C<'a> {
                 let a = self.expr(a);
                 let b = self.expr(b);
                 // the body may change variables used in the bound, so read it once
-                let b = self.tmp(&Ty::Int, b);
+                let b = if b.bytes().all(|c| c.is_ascii_digit() || c == b'L') { b } else { self.tmp(&Ty::Int, b) };
                 let steady = self.facts.steady(body);
                 let heads = steady.as_ref().map(|s| self.read_heads(body, s)).unwrap_or(self.heads.len());
                 let free = self.cleaner(None, body);
@@ -499,7 +501,8 @@ impl<'a> C<'a> {
         let ln = e.sp.line;
         match &e.k {
             EK::Int(v) if *v == i64::MIN => "INT64_MIN".into(),
-            EK::Int(v) => format!("INT64_C({v})"),
+            EK::Int(v) if *v < 0 => format!("({v}L)"),
+            EK::Int(v) => format!("{v}L"),
             EK::Float(v) if v.is_infinite() => format!("({}INFINITY)", if *v < 0.0 { "-" } else { "" }),
             EK::Float(v) if v.is_nan() => "((double)NAN)".into(),
             EK::Float(v) => format!("({v:?})"),
@@ -830,6 +833,10 @@ impl<'a> C<'a> {
     }
 }
 
+/// An int literal that a number can be divided by without checks
+fn divisor(v: &str) -> bool {
+    v.strip_suffix('L').is_some_and(|d| d != "0" && d.bytes().all(|c| c.is_ascii_digit()))
+}
 fn copy(k: usize) -> String {
     if k == 0 { String::new() } else { format!("_{k}") }
 }
