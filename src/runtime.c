@@ -426,6 +426,11 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
 TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); return (tn_str *)&tn_bytes[c]; }
 // For `extern fn`: a copy of a str that ends in a zero byte, as C texts do, and a str from such a C text.
 TN char *tn_cstr(tn_str *s) { char *p = tn_alloc((int64_t)s->len + 1); memcpy(p, s->d, (size_t)s->len); p[s->len] = 0; return p; }
+// The same into b, which has room for 64 bytes, when the text fits: no memory to free.
+TN char *tn_cstr_in(tn_str *s, char *b) {
+    if (s->len >= 64) return tn_cstr(s);
+    memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
+}
 TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
 
 // word number i of names with spaces in between: the name of a variant
