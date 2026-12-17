@@ -20,6 +20,8 @@ The compiler makes sure of it; there is nothing to remember:
 
 So there are no data races, and `parallel` gives the same results as the same code without it.
 There are no global variables and no closures in Fledge, which is what makes this cheap to check.
+`parallel`, `spawn` and `lock` are keywords; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
 
@@ -38,7 +40,7 @@ fn main() {
 ```
 
 - `parallel for i in a..b` and `parallel for x in items`. Items are spread over all cores; small loops stay
-  on one thread. Long loops in `map`, `filter`, `sum`, `count`, `any`, `all` and `sort` already run this way.
+  on one thread. Release builds already run long loops of `map`, `filter`, `sum` and the like this way.
 - The body may read every visible name. It may change only its own `let`/`var` names and what it makes itself.
 - `out[i] = v`: `i` must be the loop variable of a range, and `out` an array made in this function (by
   `array`, `[]`, a literal, `map` or `copy`) that was not given to anything before the loop: no `let b = out`,
