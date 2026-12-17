@@ -8,6 +8,7 @@ This file is the whole language: what is not described here does not exist.
 ```
 fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fdg      # apply those fixes to the file
+fledge fmt file.fdg      # indent with tabs, one per block level
 fledge test file.fdg     # JSON: result of each test
 fledge run file.fdg a b  # run main; a and b go to the program
 fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge

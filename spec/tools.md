@@ -6,6 +6,16 @@
 after `chmod +x` it runs as `./FILE ARGS`. The file need not end in `.fdg` then, but files it uses do.
 Lines count from the first line of the file, that one too. `fix` and `outline` keep it.
 
+## fmt
+
+`fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one
+line count once, a line after an operator gets one more), removes blanks at line ends and empty lines at the
+end, and ends the file with one newline. Nothing else changes: lines are not joined or split, and the text of
+strings, also of @"..." strings over several lines, stays as it is. Running it twice changes nothing.
+`fledge fmt --check FILE...` changes no file; it prints `{"ok":false,"unformatted":[...]}` and exits with 1
+if some file would change. Tabs are blanks everywhere, and error columns count a tab as one character.
+`.editorconfig` sets tabs for editors.
+
 ## eval
 
 `fledge eval CODE [ARGS]` runs CODE and prints the value of its last statement, if it has one.
