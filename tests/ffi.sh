@@ -44,6 +44,9 @@ err 'fn main() { print(c.is_null(c.null())) }\n' check '"replace_with":"use c\n"
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' run '"message":"300 does not fit in u8","line":2'
 printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\n' > e.fdg
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'
+err 'extern fn f() -> ptr = "fdg_c_null"\nfn main() { print(f()) }\n' check '`print` takes int, float, bool or str, found ptr'
+printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nextern fn _hidden() -> int\nfn main() {}\n' > e.fdg
+[ "$("$fledge" outline e.fdg)" = "$(printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nfn main()')" ] || fail "outline: $("$fledge" outline e.fdg)"
 # fix never writes a standard module, and builds never call it an output
 printf 'use c\nfn main() { let x = 1; print(c.is_null(c.null())) }\n' > e.fdg
 "$fledge" fix e.fdg > out && [ ! -e '<std>' ] && [ "$("$fledge" run e.fdg)" = true ] || fail "fix with std: $(cat out)"
