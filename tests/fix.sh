@@ -74,7 +74,7 @@ wrong 'let b = map(a, x => { let y = x })' E002 'expected a value'
 
 # runtime errors are the same in all modes
 panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    %s\n}\n' "$1" > r.fledge
+    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fledge
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":4}}"
     "$fledge" build r.fledge -o fast > /dev/null; "$fledge" build --release r.fledge -o release > /dev/null
     for c in "$fledge run r.fledge" ./fast ./release; do
@@ -87,4 +87,8 @@ panics 'print(replace("a", "", "b"))' R012 'replace needs a text to look for tha
 panics 'print(len(range(-9223372036854775807, 9223372036854775807)))' R005 'array size 9223372036854775807 is negative or too large'
 panics 'print(sum([2, 1, 0], x => 4 / x))' R002 'division by zero'
 panics 'print(len(map([0, 5], x => [1, 2][x])))' R001 'index 5 is out of range for length 2'
+# also when a later item fails first on another thread, or never ends
+panics 'print(sum(range(0, 3000000), i => 10 / (i - 2999999) + 10 / (i - 1500000)))' R002 'division by zero'
+panics 'print(len(map(range(0, 3000000), i => [1, 2, 3][max(i - 2000000, 0)])))' R001 'index 3 is out of range for length 3'
+panics 'print(count(range(0, 40000), i => [spin(i)][i / 20000] == 0))' R001 'index 1 is out of range for length 1'
 exit $bad
