@@ -1,5 +1,6 @@
 //! Interpreter for `--interpret`: runs a checked program without making machine code, for systems where a JIT
-//! may not run. Each expression and statement becomes a Rust closure once, before the program starts.
+//! may not run. Most functions become bytecode (vm.rs, run by vm.c). The rest, and what bytecode leaves out,
+//! becomes Rust closures here: each expression and statement once, before the program starts.
 //! Data is laid out in memory as in compiled code, and the built-in functions are those of the runtime in
 //! runtime.c, so results, texts of numbers and errors are the same as with `fledge run`.
 use crate::ast::*;
