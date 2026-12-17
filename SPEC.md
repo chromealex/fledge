@@ -28,24 +28,24 @@ A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main`
 const TAX = 0.2
 
 struct Item {
-    name: str
-    price: float
+	name: str
+	price: float
 }
 
 fn total(items: [Item]) -> float {
-    var sum = 0.0
-    for x in items {
-        sum += x.price
-    }
-    return sum * (1.0 + TAX)
+	var sum = 0.0
+	for x in items {
+		sum += x.price
+	}
+	return sum * (1.0 + TAX)
 }
 
 test "total adds prices" {
-    assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
+	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
 }
 
 fn main() {
-    print("total: " + str(total([])))
+	print("total: " + str(total([])))
 }
 ```
 
@@ -127,14 +127,14 @@ let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the rig
 enum Expr { Num(int), Add(Expr, Expr), Nil }  // or one per line, without commas
 let e = Add(Num(1), Nil)
 match e {
-    Num(n) => print(n)     // one statement or a block
-    Add(a, _) => { work(a) }
-    Nil => {}
+	Num(n) => print(n)     // one statement or a block
+	Add(a, _) => { work(a) }
+	Nil => {}
 }
 let kind = match c {       // a value only after `=` or `return`; each arm is an expression
-    '+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
-    0 => return            // or leaves with return, break, continue or exit, also in { }
-    _ => 2                 // everything else
+	'+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
+	0 => return            // or leaves with return, break, continue or exit, also in { }
+	_ => 2                 // everything else
 }
 ```
 

@@ -2,25 +2,25 @@
 const R = 2
 
 fn weight(d: int) -> float {
-    let x = float(d)
-    return exp(-x * x / 2.0)
+	let x = float(d)
+	return exp(-x * x / 2.0)
 }
 
 @compute(8, 8)
 fn blur(@builtin(global_invocation_id) id: uvec3, src: texture2d, dst: image2d) {
-    let dim = size(src)
-    let p = ivec2(int(id.x), int(id.y))
-    if p.x >= dim.x || p.y >= dim.y {
-        return
-    }
-    var sum = vec4(0.0)
-    var total = 0.0
-    for dy in -R..R + 1 {
-        for dx in -R..R + 1 {
-            let w = weight(dx) * weight(dy)
-            sum += load(src, clamp(p + ivec2(dx, dy), ivec2(0), dim - 1)) * w
-            total += w
-        }
-    }
-    store(dst, p, sum / total)
+	let dim = size(src)
+	let p = ivec2(int(id.x), int(id.y))
+	if p.x >= dim.x || p.y >= dim.y {
+		return
+	}
+	var sum = vec4(0.0)
+	var total = 0.0
+	for dy in -R..R + 1 {
+		for dx in -R..R + 1 {
+			let w = weight(dx) * weight(dy)
+			sum += load(src, clamp(p + ivec2(dx, dy), ivec2(0), dim - 1)) * w
+			total += w
+		}
+	}
+	store(dst, p, sum / total)
 }

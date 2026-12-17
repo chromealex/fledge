@@ -3,23 +3,23 @@
 use image
 
 fn main() {
-    let a = args()
-    let dir = a[1]
-    if a[0] == "png-read" {
-        let img = image.read(dir + "/big.png")?
-        print(str(img.width) + "x" + str(img.height))
-        return
-    }
-    let img = image.read(dir + "/big.jpg")?
-    if a[0] == "resize" {
-        let s = image.resize(img, 1000, 750)
-        let m = image.resize(img, 2000, 1500)
-        print(str(s.width) + "x" + str(s.height) + " " + str(m.width) + "x" + str(m.height))
-    } else if a[0] == "png-write" {
-        print(len(image.encode(img, "png", 0)?) > 0)
-    } else if a[0] == "jpeg-write" {
-        print(len(image.encode(img, "jpg", 90)?) > 0)
-    } else {
-        print(str(img.width) + "x" + str(img.height))
-    }
+	let a = args()
+	let dir = a[1]
+	if a[0] == "png-read" {
+		let img = image.read(dir + "/big.png")?
+		print(str(img.width) + "x" + str(img.height))
+		return
+	}
+	let img = image.read(dir + "/big.jpg")?
+	if a[0] == "resize" {
+		let s = image.resize(img, 1000, 750)
+		let m = image.resize(img, 2000, 1500)
+		print(str(s.width) + "x" + str(s.height) + " " + str(m.width) + "x" + str(m.height))
+	} else if a[0] == "png-write" {
+		print(len(image.encode(img, "png", 0)?) > 0)
+	} else if a[0] == "jpeg-write" {
+		print(len(image.encode(img, "jpg", 90)?) > 0)
+	} else {
+		print(str(img.width) + "x" + str(img.height))
+	}
 }

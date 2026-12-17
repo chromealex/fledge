@@ -16,79 +16,79 @@ enum Level { Debug, Info, Warn, Error }
 const _NAMES = "debug info  warn  error"
 
 fn debug(text: str) {
-    _log(0, text, {})
+	_log(0, text, {})
 }
 
 fn info(text: str) {
-    _log(1, text, {})
+	_log(1, text, {})
 }
 
 fn warn(text: str) {
-    _log(2, text, {})
+	_log(2, text, {})
 }
 
 fn error(text: str) {
-    _log(3, text, {})
+	_log(3, text, {})
 }
 
 // A message with fields: `key=value` after the text, or keys of their own in JSON.
 fn with(level: Level, text: str, fields: {str: str}) {
-    _log(_num(level), text, fields)
+	_log(_num(level), text, fields)
 }
 
 // Messages below this level are left out; at the start it is Info.
 fn set_level(level: Level) {
-    _set_level(_num(level))
+	_set_level(_num(level))
 }
 
 // Messages are added to the end of this file from now on, instead of going to stderr.
 fn to_file(path: str) -> ! {
-    if _to(path) != 0 {
-        fail("log: cannot open " + path + ": " + _why())
-    }
+	if _to(path) != 0 {
+		fail("log: cannot open " + path + ": " + _why())
+	}
 }
 
 fn to_stderr() {
-    _to("")
+	_to("")
 }
 
 // One JSON object per line: {"time":"…","level":"info","msg":"…", fields…}
 fn json_lines(on: bool) {
-    if on {
-        _set_json(1)
-    } else {
-        _set_json(0)
-    }
+	if on {
+		_set_json(1)
+	} else {
+		_set_json(0)
+	}
 }
 
 fn _num(level: Level) -> int {
-    return match level {
-        Debug => 0
-        Info => 1
-        Warn => 2
-        Error => 3
-    }
+	return match level {
+		Debug => 0
+		Info => 1
+		Warn => 2
+		Error => 3
+	}
 }
 
 fn _log(level: int, text: str, fields: {str: str}) {
-    if _enabled(level) == 0 { return }
-    let name = trim(slice(_NAMES, level * 6, level * 6 + 5))
-    var line = ""
-    if _is_json() != 0 {
-        line = "{\"time\":\"" + _time() + "\",\"level\":\"" + name + "\",\"msg\":" + json.quote(text)
-        for k in keys(fields) { line += "," + json.quote(k) + ":" + json.quote(fields[k]) }
-        line += "}\n"
-    } else {
-        line = _time() + " " + upper(slice(_NAMES, level * 6, level * 6 + 5)) + " " + text
-        for k in keys(fields) {
-            let v = fields[k]
-            if v == "" || contains(v, " ") || contains(v, "\"") || contains(v, "=") {
-                line += " " + k + "=" + json.quote(v)
-            } else {
-                line += " " + k + "=" + v
-            }
-        }
-        line += "\n"
-    }
-    _line(line, long(len(line)))
+	if _enabled(level) == 0 { return }
+	let name = trim(slice(_NAMES, level * 6, level * 6 + 5))
+	var line = ""
+	if _is_json() != 0 {
+		line = "{\"time\":\"" + _time() + "\",\"level\":\"" + name + "\",\"msg\":" + json.quote(text)
+		for k in keys(fields) { line += "," + json.quote(k) + ":" + json.quote(fields[k]) }
+		line += "}\n"
+	} else {
+		line = _time() + " " + upper(slice(_NAMES, level * 6, level * 6 + 5)) + " " + text
+		for k in keys(fields) {
+			let v = fields[k]
+			if v == "" || contains(v, " ") || contains(v, "\"") || contains(v, "=") {
+				line += " " + k + "=" + json.quote(v)
+			} else {
+				line += " " + k + "=" + v
+			}
+		}
+		line += "\n"
+	}
+	_line(line, long(len(line)))
 }

@@ -5,10 +5,10 @@ fn task() {
 }
 
 fn main() {
-    let n = int(args()[0])
-    for i in 0..n {
-        jobs.after(float(i % 100) / 1000.0, task)
-    }
-    jobs.wait()
-    print(n)
+	let n = int(args()[0])
+	for i in 0..n {
+		jobs.after(float(i % 100) / 1000.0, task)
+	}
+	jobs.wait()
+	print(n)
 }

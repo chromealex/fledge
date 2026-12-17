@@ -4,20 +4,20 @@ A small compiled language designed for AI coding agents: quick to check, quick t
 
 ```
 struct Item {
-    name: str
-    price: float
+	name: str
+	price: float
 }
 
 fn total(items: [Item]) -> float {
-    var sum = 0.0
-    for i in 0..len(items) {
-        sum += items[i].price
-    }
-    return sum
+	var sum = 0.0
+	for i in 0..len(items) {
+		sum += items[i].price
+	}
+	return sum
 }
 
 test "total adds prices" {
-    assert total([Item { name: "tea", price: 1.5 }]) == 1.5
+	assert total([Item { name: "tea", price: 1.5 }]) == 1.5
 }
 ```
 

@@ -2,22 +2,22 @@
 use encoding
 
 fn main() {
-    let n = 4_000_000
-    var buf: [u8] = array(n * 12, 0)
-    for i in 0..n {
-        let at = i * 12
-        encoding.put_le(buf, at, u64(i) * 2654435761 & 0xFFFFFFFF, 4)
-        encoding.put_be(buf, at + 4, encoding.f64_bits(float(i) * 0.5), 8)
-    }
-    let data = str(buf)
-    var ints: long = 0
-    var floats = 0.0
-    for k in 0..n {
-        let at = k * 12
-        ints += encoding.from_u32_le(data, at)
-        floats += encoding.from_f64_be(data, at + 4)
-    }
-    print(len(data))
-    print(ints)
-    print(long(floats))
+	let n = 4_000_000
+	var buf: [u8] = array(n * 12, 0)
+	for i in 0..n {
+		let at = i * 12
+		encoding.put_le(buf, at, u64(i) * 2654435761 & 0xFFFFFFFF, 4)
+		encoding.put_be(buf, at + 4, encoding.f64_bits(float(i) * 0.5), 8)
+	}
+	let data = str(buf)
+	var ints: long = 0
+	var floats = 0.0
+	for k in 0..n {
+		let at = k * 12
+		ints += encoding.from_u32_le(data, at)
+		floats += encoding.from_f64_be(data, at + 4)
+	}
+	print(len(data))
+	print(ints)
+	print(long(floats))
 }

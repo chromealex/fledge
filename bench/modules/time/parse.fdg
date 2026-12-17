@@ -2,9 +2,9 @@
 use time
 
 fn main() {
-    var sum: long = 0
-    for line in split(trim(read_file(args()[0] + "/times.txt")), "\n") {
-        sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")? / 1000
-    }
-    print(sum)
+	var sum: long = 0
+	for line in split(trim(read_file(args()[0] + "/times.txt")), "\n") {
+		sum += time.parse(line, "%Y-%m-%dT%H:%M:%S%z")? / 1000
+	}
+	print(sum)
 }

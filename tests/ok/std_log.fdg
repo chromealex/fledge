@@ -1,53 +1,53 @@
 use log
 
 fn lines(path: str) -> [str] {
-    let all = split(read_file(path), "\n")
-    pop(all)
-    // without the time, which is 24 bytes and a space
-    return map(all, l => slice(l, 25, len(l)))
+	let all = split(read_file(path), "\n")
+	pop(all)
+	// without the time, which is 24 bytes and a space
+	return map(all, l => slice(l, 25, len(l)))
 }
 
 test "text lines, levels and fields" {
-    let path = "/tmp/fledge_std_log_text.txt"
-    write_file(path, "")
-    log.to_file(path)?
-    log.set_level(log.Info)
-    log.json_lines(false)
-    log.info("started")
-    log.debug("hidden")
-    log.set_level(log.Debug)
-    log.debug("shown")
-    log.with(log.Warn, "slow", {"path": "/a b", "ms": "120", "empty": ""})
-    log.error("bad")
-    log.set_level(log.Error)
-    log.warn("hidden too")
-    log.set_level(log.Info)
-    log.to_stderr()
-    assert join(lines(path), "|") == "INFO  started|DEBUG shown|WARN  slow path=\"/a b\" ms=120 empty=\"\"|ERROR bad"
-    let t = read_file(path)
-    assert t[4] == '-' && t[10] == 'T' && t[23] == 'Z' && t[24] == ' '
+	let path = "/tmp/fledge_std_log_text.txt"
+	write_file(path, "")
+	log.to_file(path)?
+	log.set_level(log.Info)
+	log.json_lines(false)
+	log.info("started")
+	log.debug("hidden")
+	log.set_level(log.Debug)
+	log.debug("shown")
+	log.with(log.Warn, "slow", {"path": "/a b", "ms": "120", "empty": ""})
+	log.error("bad")
+	log.set_level(log.Error)
+	log.warn("hidden too")
+	log.set_level(log.Info)
+	log.to_stderr()
+	assert join(lines(path), "|") == "INFO  started|DEBUG shown|WARN  slow path=\"/a b\" ms=120 empty=\"\"|ERROR bad"
+	let t = read_file(path)
+	assert t[4] == '-' && t[10] == 'T' && t[23] == 'Z' && t[24] == ' '
 }
 
 test "json lines" {
-    let path = "/tmp/fledge_std_log_json.txt"
-    write_file(path, "")
-    log.to_file(path)?
-    log.json_lines(true)
-    log.with(log.Error, "bad \"x\"", {"n": "3"})
-    log.json_lines(false)
-    log.to_stderr()
-    let l = split(read_file(path), "\n")[0]
-    assert starts_with(l, "{\"time\":\"20") && ends_with(l, "Z\",\"level\":\"error\",\"msg\":\"bad \\\"x\\\"\",\"n\":\"3\"}")
+	let path = "/tmp/fledge_std_log_json.txt"
+	write_file(path, "")
+	log.to_file(path)?
+	log.json_lines(true)
+	log.with(log.Error, "bad \"x\"", {"n": "3"})
+	log.json_lines(false)
+	log.to_stderr()
+	let l = split(read_file(path), "\n")[0]
+	assert starts_with(l, "{\"time\":\"20") && ends_with(l, "Z\",\"level\":\"error\",\"msg\":\"bad \\\"x\\\"\",\"n\":\"3\"}")
 }
 
 test "a file that cannot be opened" {
-    if let _ = log.to_file("/no/such/dir/x.log") {
-        assert false
-    } else e {
-        assert e == "log: cannot open /no/such/dir/x.log: No such file or directory"
-    }
+	if let _ = log.to_file("/no/such/dir/x.log") {
+		assert false
+	} else e {
+		assert e == "log: cannot open /no/such/dir/x.log: No such file or directory"
+	}
 }
 
 fn main() {
-    log.debug("not shown at the start")
+	log.debug("not shown at the start")
 }

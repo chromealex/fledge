@@ -1,163 +1,163 @@
 // functions as values: fn types, named functions, inline functions with captured values
 struct Op {
-    name: str
-    f: fn(int, int) -> int
+	name: str
+	f: fn(int, int) -> int
 }
 struct P {
-    name: str
-    n: int
+	name: str
+	n: int
 }
 enum Color { Red, Green }
 
 fn twice(f: fn(int) -> int, x: int) -> int {
-    return f(f(x))
+	return f(f(x))
 }
 fn double(x: int) -> int {
-    return x * 2
+	return x * 2
 }
 fn adder(n: int) -> fn(int) -> int {
-    return x => x + n
+	return x => x + n
 }
 fn compose(f: fn(int) -> int, g: fn(int) -> int) -> fn(int) -> int {
-    return x => g(f(x))
+	return x => g(f(x))
 }
 fn each(a: [int], f: fn(int)) {
-    for x in a {
-        f(x)
-    }
+	for x in a {
+		f(x)
+	}
 }
 fn fold(a: [int], start: long, f: fn(long, int) -> long) -> long {
-    var acc = start
-    for x in a {
-        acc = f(acc, x)
-    }
-    return acc
+	var acc = start
+	for x in a {
+		acc = f(acc, x)
+	}
+	return acc
 }
 fn fact(n: int, self_: fn(int) -> int) -> int {
-    if n <= 1 {
-        return 1
-    }
-    return n * self_(n - 1)
+	if n <= 1 {
+		return 1
+	}
+	return n * self_(n - 1)
 }
 fn rec(n: int) -> int {
-    return fact(n, rec)
+	return fact(n, rec)
 }
 fn answer() -> int {
-    return 42
+	return 42
 }
 
 test "named functions and inline functions" {
-    assert twice(double, 5) == 20
-    assert twice(x => x + 3, 1) == 7
-    let g = double
-    assert g(21) == 42
-    let h: fn(int) -> int = double
-    assert h(1) == 2
-    let k: fn() -> int = answer
-    assert k() == 42
-    let z: fn() -> int = () => 7
-    assert z() == 7
-    assert rec(5) == 120
+	assert twice(double, 5) == 20
+	assert twice(x => x + 3, 1) == 7
+	let g = double
+	assert g(21) == 42
+	let h: fn(int) -> int = double
+	assert h(1) == 2
+	let k: fn() -> int = answer
+	assert k() == 42
+	let z: fn() -> int = () => 7
+	assert z() == 7
+	assert rec(5) == 120
 }
 
 test "captured values" {
-    let k = 10
-    assert twice(x => x * k, 2) == 200
-    let add5 = adder(5)
-    assert add5(1) == 6
-    let c = compose(add5, double)
-    assert c(1) == 12
-    let s = "pre"
-    let f = 1.5
-    let b = true
-    let col = Color.Green
-    let p = P { name: "ann", n: 3 }
-    let w: i128 = i128(1) << 100
-    let u: u64 = 18446744073709551615
-    let all: fn(int) -> str = x => $"{s} {f} {b} {col} {p.name} {p.n + x} {w} {u}"
-    assert all(1) == "pre 1.5 true Green ann 4 1267650600228229401496703205376 18446744073709551615"
-    // values are copied when the function is made
-    var n = 1
-    let get: fn() -> int = () => n
-    n = 2
-    assert get() == 1
-    // arrays are shared, as with parameters
-    let seen: [int] = []
-    each([1, 2, 3], x => push(seen, x * 10))
-    assert len(seen) == 3 && seen[2] == 30
-    assert fold([1, 2, 3], 100, (acc, x) => acc + long(x) * k) == 160
+	let k = 10
+	assert twice(x => x * k, 2) == 200
+	let add5 = adder(5)
+	assert add5(1) == 6
+	let c = compose(add5, double)
+	assert c(1) == 12
+	let s = "pre"
+	let f = 1.5
+	let b = true
+	let col = Color.Green
+	let p = P { name: "ann", n: 3 }
+	let w: i128 = i128(1) << 100
+	let u: u64 = 18446744073709551615
+	let all: fn(int) -> str = x => $"{s} {f} {b} {col} {p.name} {p.n + x} {w} {u}"
+	assert all(1) == "pre 1.5 true Green ann 4 1267650600228229401496703205376 18446744073709551615"
+	// values are copied when the function is made
+	var n = 1
+	let get: fn() -> int = () => n
+	n = 2
+	assert get() == 1
+	// arrays are shared, as with parameters
+	let seen: [int] = []
+	each([1, 2, 3], x => push(seen, x * 10))
+	assert len(seen) == 3 && seen[2] == 30
+	assert fold([1, 2, 3], 100, (acc, x) => acc + long(x) * k) == 160
 }
 
 test "function values in data" {
-    let ops = [Op { name: "add", f: (a, b) => a + b }, Op { name: "mul", f: (a, b) => a * b }]
-    var out = ""
-    for o in ops {
-        out += $"{o.name}={o.f(3, 4)} "
-    }
-    assert out == "add=7 mul=12 "
-    let fs: [fn(int) -> int] = [double, adder(100), x => x - 1]
-    assert sum(map(fs, f => f(1))) == 103
-    let byname: {str: fn(int) -> int} = {"double": double, "inc": x => x + 1}
-    let inc = byname["inc"]
-    assert inc(1) == 2
-    // made in a loop, each with its own value
-    var made: [fn() -> int] = []
-    for i in 0..1000 {
-        let t = $"v{i}"
-        push(made, () => i + len(t))
-    }
-    let first = made[0]
-    let last = made[999]
-    assert first() == 2 && last() == 1003
-    let curried: fn(int) -> fn(int) -> int = a => adder(a)
-    let a3 = curried(3)
-    assert a3(4) == 7
+	let ops = [Op { name: "add", f: (a, b) => a + b }, Op { name: "mul", f: (a, b) => a * b }]
+	var out = ""
+	for o in ops {
+		out += $"{o.name}={o.f(3, 4)} "
+	}
+	assert out == "add=7 mul=12 "
+	let fs: [fn(int) -> int] = [double, adder(100), x => x - 1]
+	assert sum(map(fs, f => f(1))) == 103
+	let byname: {str: fn(int) -> int} = {"double": double, "inc": x => x + 1}
+	let inc = byname["inc"]
+	assert inc(1) == 2
+	// made in a loop, each with its own value
+	var made: [fn() -> int] = []
+	for i in 0..1000 {
+		let t = $"v{i}"
+		push(made, () => i + len(t))
+	}
+	let first = made[0]
+	let last = made[999]
+	assert first() == 2 && last() == 1003
+	let curried: fn(int) -> fn(int) -> int = a => adder(a)
+	let a3 = curried(3)
+	assert a3(4) == 7
 }
 
 test "function values in built-ins" {
-    let add5 = adder(5)
-    assert sum(map([1, 2, 3], add5)) == 21
-    let big: fn(int) -> bool = x => x > 1
-    assert len(filter([1, 2, 3], big)) == 2
-    assert count([1, 2, 3], big) == 2 && any([1, 5], big) && !all([1, 5], big)
-    assert sum([1, 2, 3], add5) == 21
-    let less: fn(int, int) -> bool = (a, b) => a > b
-    let arr = [3, 1, 2]
-    sort_by(arr, less)
-    assert arr[0] == 3 && arr[2] == 1
-    let key: fn(str) -> int = s => len(s)
-    let ws = ["ccc", "a", "bb"]
-    sort_by(ws, key)
-    assert join(ws, ",") == "a,bb,ccc"
-    // many items
-    let m = 7
-    let sq: fn(int) -> long = x => long(x) * long(x) % long(m)
-    assert sum(range(0, 1000000), sq) == sum(range(0, 1000000), x => long(x) * long(x) % 7)
+	let add5 = adder(5)
+	assert sum(map([1, 2, 3], add5)) == 21
+	let big: fn(int) -> bool = x => x > 1
+	assert len(filter([1, 2, 3], big)) == 2
+	assert count([1, 2, 3], big) == 2 && any([1, 5], big) && !all([1, 5], big)
+	assert sum([1, 2, 3], add5) == 21
+	let less: fn(int, int) -> bool = (a, b) => a > b
+	let arr = [3, 1, 2]
+	sort_by(arr, less)
+	assert arr[0] == 3 && arr[2] == 1
+	let key: fn(str) -> int = s => len(s)
+	let ws = ["ccc", "a", "bb"]
+	sort_by(ws, key)
+	assert join(ws, ",") == "a,bb,ccc"
+	// many items
+	let m = 7
+	let sq: fn(int) -> long = x => long(x) * long(x) % long(m)
+	assert sum(range(0, 1000000), sq) == sum(range(0, 1000000), x => long(x) * long(x) % 7)
 }
 
 fn half(x: int) -> int? {
-    if x % 2 == 1 {
-        return none
-    }
-    return x / 2
+	if x % 2 == 1 {
+		return none
+	}
+	return x / 2
 }
 
 test "optional values" {
-    // `?` in a function value returns from it
-    let q: fn(int) -> int? = x => half(half(x)?)
-    let g: fn(int) -> int = x => half(x) ?? -1
-    assert (q(8) ?? -1) == 2 && (q(6) ?? -1) == -1
-    assert g(3) == -1 && g(4) == 2
-    let h = half
-    if let v = h(10) {
-        assert v == 5
-    } else {
-        assert false
-    }
+	// `?` in a function value returns from it
+	let q: fn(int) -> int? = x => half(half(x)?)
+	let g: fn(int) -> int = x => half(x) ?? -1
+	assert (q(8) ?? -1) == 2 && (q(6) ?? -1) == -1
+	assert g(3) == -1 && g(4) == 2
+	let h = half
+	if let v = h(10) {
+		assert v == 5
+	} else {
+		assert false
+	}
 }
 
 fn main() {
-    let scale = 3
-    let f: fn(int) -> int = x => x * scale
-    print($"{f(14)} {twice(double, 5)}")
+	let scale = 3
+	let f: fn(int) -> int = x => x * scale
+	print($"{f(14)} {twice(double, 5)}")
 }

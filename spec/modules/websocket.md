@@ -26,19 +26,19 @@ function of yours for each connection, on a thread of its own, as long as the co
 use websocket
 
 fn echo(ws: websocket.Socket) {
-    while websocket.is_open(ws) {
-        if let m = websocket.receive(ws) {
-            if let _ = websocket.send(ws, "echo: " + m) {} else { return }
-        }
-    }
+	while websocket.is_open(ws) {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, "echo: " + m) {} else { return }
+		}
+	}
 }
 
 fn main() {
-    let s = websocket.start(0, echo)?
-    let c = websocket.connect("ws://127.0.0.1:" + str(s.port) + "/")?
-    websocket.send(c, "hi")?
-    print(websocket.receive(c)?)     // echo: hi
-    websocket.close(c)
-    websocket.stop(s)
+	let s = websocket.start(0, echo)?
+	let c = websocket.connect("ws://127.0.0.1:" + str(s.port) + "/")?
+	websocket.send(c, "hi")?
+	print(websocket.receive(c)?)     // echo: hi
+	websocket.close(c)
+	websocket.stop(s)
 }
 ```

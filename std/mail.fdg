@@ -2,23 +2,23 @@
 use http
 
 struct Server {
-    url: str          // "smtps://smtp.example.com:465", or "smtp://host:587" (STARTTLS when offered)
-    user: str         // "" for no login
-    password: str
+	url: str          // "smtps://smtp.example.com:465", or "smtp://host:587" (STARTTLS when offered)
+	user: str         // "" for no login
+	password: str
 }
 
 struct Message {
-    from: str
-    to: [str]
-    subject: str
-    body: str         // plain text, UTF-8
+	from: str
+	to: [str]
+	subject: str
+	body: str         // plain text, UTF-8
 }
 
 extern fn _send(server: str, user: str, password: str, from: str, to: str, subject: str, body: str, timeout_ms: int) -> str = "fdg_http_mail_send"
 
 fn send(s: Server, m: Message) -> ! {
-    let e = _send(s.url, s.user, s.password, m.from, join(m.to, "\n"), m.subject, m.body, 30000)
-    if e != "" {
-        fail(e)
-    }
+	let e = _send(s.url, s.user, s.password, m.from, join(m.to, "\n"), m.subject, m.body, 30000)
+	if e != "" {
+		fail(e)
+	}
 }

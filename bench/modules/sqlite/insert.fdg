@@ -2,16 +2,16 @@
 use sqlite
 
 fn main() {
-    let path = args()[0] + "/insert-fledge.db"
-    write_file(path, "")
-    let db = sqlite.open(path)?
-    sqlite.run(db, "create table users(id integer primary key, name text not null, age int not null, score real not null)", [])?
-    sqlite.begin(db)?
-    for i in 0..200000 {
-        sqlite.run(db, "insert into users(name, age, score) values(?, ?, ?)",
-                   [sqlite.Text("user" + str(i)), sqlite.Int(long(18 + i % 72)), sqlite.Float(float(i % 10000) / 100.0)])?
-    }
-    sqlite.commit(db)?
-    print(sqlite.as_int(sqlite.rows(db, "select count(*) from users", [])?[0][0]))
-    sqlite.close(db)
+	let path = args()[0] + "/insert-fledge.db"
+	write_file(path, "")
+	let db = sqlite.open(path)?
+	sqlite.run(db, "create table users(id integer primary key, name text not null, age int not null, score real not null)", [])?
+	sqlite.begin(db)?
+	for i in 0..200000 {
+		sqlite.run(db, "insert into users(name, age, score) values(?, ?, ?)",
+			[sqlite.Text("user" + str(i)), sqlite.Int(long(18 + i % 72)), sqlite.Float(float(i % 10000) / 100.0)])?
+	}
+	sqlite.commit(db)?
+	print(sqlite.as_int(sqlite.rows(db, "select count(*) from users", [])?[0][0]))
+	sqlite.close(db)
 }

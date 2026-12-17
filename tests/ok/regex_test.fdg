@@ -2,112 +2,112 @@ use regex
 
 // the first match, which must be there
 fn first(p: str, s: str) -> regex.Match {
-    if let m = regex.find(p, s) {
-        return m
-    }
-    assert false
-    return regex.find_all("", "")[0]
+	if let m = regex.find(p, s) {
+		return m
+	}
+	assert false
+	return regex.find_all("", "")[0]
 }
 
 test "is_match finds a match anywhere" {
-    assert regex.is_match("\\d+", "abc 123")
-    assert !regex.is_match("^\\d+$", "abc 123")
-    assert regex.is_match("(?i)HELLO", "say hello")
-    assert regex.is_match("", "")
-    assert !regex.is_match("x", "")
+	assert regex.is_match("\\d+", "abc 123")
+	assert !regex.is_match("^\\d+$", "abc 123")
+	assert regex.is_match("(?i)HELLO", "say hello")
+	assert regex.is_match("", "")
+	assert !regex.is_match("x", "")
 }
 
 test "find gives the first match with its groups" {
-    let m = first("(\\w+)@(?P<host>\\w+)\\.com", "mail: joe@example.com, ann@b.com")
-    assert m.start == 6
-    assert m.end == 21
-    assert m.text == "joe@example.com"
-    assert len(m.groups) == 3
-    assert m.groups[1] == "joe"
-    assert regex.group(m, "host") == "example"
-    if let x = regex.find("z", "abc") {
-        assert false
-    }
-    let opt = first("a(b)?c", "ac")
-    assert opt.groups[1] == ""
+	let m = first("(\\w+)@(?P<host>\\w+)\\.com", "mail: joe@example.com, ann@b.com")
+	assert m.start == 6
+	assert m.end == 21
+	assert m.text == "joe@example.com"
+	assert len(m.groups) == 3
+	assert m.groups[1] == "joe"
+	assert regex.group(m, "host") == "example"
+	if let x = regex.find("z", "abc") {
+		assert false
+	}
+	let opt = first("a(b)?c", "ac")
+	assert opt.groups[1] == ""
 }
 
 test "find_all goes left to right without overlap" {
-    let all = regex.find_all("a+", "baaab a")
-    assert len(all) == 2
-    assert all[0].start == 1
-    assert all[0].text == "aaa"
-    assert all[1].start == 6
-    let empty = regex.find_all("a*", "baaab")
-    assert len(empty) == 3
-    assert empty[1].text == "aaa"
-    assert len(regex.find_all("x", "abc")) == 0
-    let lines = regex.find_all("(?m)^(\\w+)=(\\d+)$", "a=1\nbb=22\nc=x\n")
-    assert len(lines) == 2
-    assert lines[1].groups[1] == "bb"
-    assert lines[1].groups[2] == "22"
+	let all = regex.find_all("a+", "baaab a")
+	assert len(all) == 2
+	assert all[0].start == 1
+	assert all[0].text == "aaa"
+	assert all[1].start == 6
+	let empty = regex.find_all("a*", "baaab")
+	assert len(empty) == 3
+	assert empty[1].text == "aaa"
+	assert len(regex.find_all("x", "abc")) == 0
+	let lines = regex.find_all("(?m)^(\\w+)=(\\d+)$", "a=1\nbb=22\nc=x\n")
+	assert len(lines) == 2
+	assert lines[1].groups[1] == "bb"
+	assert lines[1].groups[2] == "22"
 }
 
 test "leftmost first, as in Perl and Rust" {
-    let m = first("abcd|c", "abcd")
-    assert m.text == "abcd"
-    let lazy = first("a+?", "aaa")
-    assert lazy.text == "a"
-    let alt = first("sam|samwise", "samwise")
-    assert alt.text == "sam"
+	let m = first("abcd|c", "abcd")
+	assert m.text == "abcd"
+	let lazy = first("a+?", "aaa")
+	assert lazy.text == "a"
+	let alt = first("sam|samwise", "samwise")
+	assert alt.text == "sam"
 }
 
 test "replace with groups" {
-    assert regex.replace("\\d+", "a1b22c333", "#") == "a#b#c#"
-    assert regex.replace("(\\w+)@(\\w+)", "joe@ex ann@b", "$2 at $1") == "ex at joe b at ann"
-    assert regex.replace("(?P<y>\\d{4})-(?P<m>\\d\\d)", "2026-12", "${m}/${y}") == "12/2026"
-    assert regex.replace("x", "axb", "$$") == "a$b"
-    assert regex.replace("x", "axb", "$9") == "ab"
-    assert regex.replace("x", "abc", "y") == "abc"
-    assert regex.replace("", "ab", "-") == "-a-b-"
-    assert regex.replace("(a)", "ab", "${1}1") == "a1b"
+	assert regex.replace("\\d+", "a1b22c333", "#") == "a#b#c#"
+	assert regex.replace("(\\w+)@(\\w+)", "joe@ex ann@b", "$2 at $1") == "ex at joe b at ann"
+	assert regex.replace("(?P<y>\\d{4})-(?P<m>\\d\\d)", "2026-12", "${m}/${y}") == "12/2026"
+	assert regex.replace("x", "axb", "$$") == "a$b"
+	assert regex.replace("x", "axb", "$9") == "ab"
+	assert regex.replace("x", "abc", "y") == "abc"
+	assert regex.replace("", "ab", "-") == "-a-b-"
+	assert regex.replace("(a)", "ab", "${1}1") == "a1b"
 }
 
 test "split" {
-    assert join(regex.split(" +", "a  b c"), ",") == "a,b,c"
-    assert join(regex.split(",", ",a,,b,"), "|") == "|a||b|"
-    assert len(regex.split(",", "")) == 1
-    assert join(regex.split("\\s*;\\s*", "x ; y;z"), "|") == "x|y|z"
+	assert join(regex.split(" +", "a  b c"), ",") == "a,b,c"
+	assert join(regex.split(",", ",a,,b,"), "|") == "|a||b|"
+	assert len(regex.split(",", "")) == 1
+	assert join(regex.split("\\s*;\\s*", "x ; y;z"), "|") == "x|y|z"
 }
 
 test "classes, UTF-8 and word edges" {
-    let u = first("é.", "aébéc")
-    assert u.text == "éb"
-    assert u.start == 1
-    assert len(regex.find_all("[α-ω]+", "abc αβγ δ")) == 2
-    assert len(regex.find_all("\\bfoo\\b", "foo foobar barfoo foo")) == 2
-    let w = first("[[:upper:]][a-z]*", "hello World")
-    assert w.text == "World"
-    assert regex.is_match("^.$", "日")
-    assert !regex.is_match("^.$", "\n")
-    assert regex.is_match("(?s)^.$", "\n")
+	let u = first("é.", "aébéc")
+	assert u.text == "éb"
+	assert u.start == 1
+	assert len(regex.find_all("[α-ω]+", "abc αβγ δ")) == 2
+	assert len(regex.find_all("\\bfoo\\b", "foo foobar barfoo foo")) == 2
+	let w = first("[[:upper:]][a-z]*", "hello World")
+	assert w.text == "World"
+	assert regex.is_match("^.$", "日")
+	assert !regex.is_match("^.$", "\n")
+	assert regex.is_match("(?s)^.$", "\n")
 }
 
 test "escape and error" {
-    assert regex.escape("a.b*c") == "a\\.b\\*c"
-    assert regex.escape("plain") == "plain"
-    assert regex.is_match(regex.escape("1+1=2?"), "is 1+1=2?")
-    assert regex.error("a(b") != ""
-    assert regex.error("[z-a]") != ""
-    assert regex.error("a{2,1}") != ""
-    assert regex.error("(?P<n>a)(?P<n>b)") != ""
-    assert regex.error("a\\q") != ""
-    assert regex.error("(a|b)*c{2,5}?") == ""
+	assert regex.escape("a.b*c") == "a\\.b\\*c"
+	assert regex.escape("plain") == "plain"
+	assert regex.is_match(regex.escape("1+1=2?"), "is 1+1=2?")
+	assert regex.error("a(b") != ""
+	assert regex.error("[z-a]") != ""
+	assert regex.error("a{2,1}") != ""
+	assert regex.error("(?P<n>a)(?P<n>b)") != ""
+	assert regex.error("a\\q") != ""
+	assert regex.error("(a|b)*c{2,5}?") == ""
 }
 
 test "linear time where backtracking is not" {
-    var s = ""
-    for i in 0..15 {
-        s = s + s + "a"
-    }
-    assert len(s) == 32767
-    assert !regex.is_match("(a*)*b", s)
-    assert !regex.is_match("(a|aa)+$b", s)
+	var s = ""
+	for i in 0..15 {
+		s = s + s + "a"
+	}
+	assert len(s) == 32767
+	assert !regex.is_match("(a*)*b", s)
+	assert !regex.is_match("(a|aa)+$b", s)
 }
 
 

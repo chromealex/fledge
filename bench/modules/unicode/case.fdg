@@ -2,9 +2,9 @@
 use unicode
 
 fn main() {
-    let text = read_file(args()[0] + "/text.txt")
-    let up = unicode.upper(text)
-    let lo = unicode.lower(text)
-    print(len(up))
-    print(len(lo))
+	let text = read_file(args()[0] + "/text.txt")
+	let up = unicode.upper(text)
+	let lo = unicode.lower(text)
+	print(len(up))
+	print(len(lo))
 }

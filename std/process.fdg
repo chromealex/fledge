@@ -15,62 +15,62 @@ extern fn pid() -> int = "fdg_process_pid"
 extern fn cwd() -> str = "fdg_process_cwd"
 
 struct Output {
-    // exit code; 128 + the signal number if a signal ended it
-    code: int
-    // what it wrote to stdout and stderr
-    out: str
-    err: str
+	// exit code; 128 + the signal number if a signal ended it
+	code: int
+	// what it wrote to stdout and stderr
+	out: str
+	err: str
 }
 
 // Runs a program, found in PATH if `command` has no `/`, and waits for it. Its stdin is empty.
 // An error only when it cannot start; check `code` for its own failure.
 fn run(command: str, args: [str]) -> Output! {
-    return pipe(command, args, "")
+	return pipe(command, args, "")
 }
 
 // The same, with `input` as its stdin.
 fn pipe(command: str, args: [str], input: str) -> Output! {
-    var all = ""
-    for a in args {
-        if contains(a, chr(0)) {
-            fail("process: an argument of " + command + " has a zero byte")
-        }
-        all += a + chr(0)
-    }
-    let code = _run(command, all, len(args), input, long(len(input)))
-    if code < 0 {
-        fail("process: cannot run " + command + ": " + _why())
-    }
-    return Output { code: code, out: _out(), err: _err() }
+	var all = ""
+	for a in args {
+		if contains(a, chr(0)) {
+			fail("process: an argument of " + command + " has a zero byte")
+		}
+		all += a + chr(0)
+	}
+	let code = _run(command, all, len(args), input, long(len(input)))
+	if code < 0 {
+		fail("process: cannot run " + command + ": " + _why())
+	}
+	return Output { code: code, out: _out(), err: _err() }
 }
 
 // Runs a command line with /bin/sh -c: pipes, redirection and quotes as in a terminal.
 fn shell(line: str) -> Output! {
-    return run("/bin/sh", ["-c", line])
+	return run("/bin/sh", ["-c", line])
 }
 
 // The value of an environment variable, or none if it is not set.
 fn env(name: str) -> str? {
-    if _has_env(name) == 0 {
-        return none
-    }
-    return _env(name)
+	if _has_env(name) == 0 {
+		return none
+	}
+	return _env(name)
 }
 
 // Sets an environment variable for this process and the programs it runs.
 fn set_env(name: str, value: str) -> ! {
-    if name == "" || contains(name, "=") || _set_env(name, value) != 0 {
-        fail("process: cannot set the environment variable `" + name + "`")
-    }
+	if name == "" || contains(name, "=") || _set_env(name, value) != 0 {
+		fail("process: cannot set the environment variable `" + name + "`")
+	}
 }
 
 fn unset_env(name: str) {
-    _unset_env(name)
+	_unset_env(name)
 }
 
 // Changes the current folder.
 fn cd(dir: str) -> ! {
-    if _cd(dir) != 0 {
-        fail("process: cannot change to " + dir + ": " + _why())
-    }
+	if _cd(dir) != 0 {
+		fail("process: cannot change to " + dir + ": " + _why())
+	}
 }

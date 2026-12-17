@@ -32,10 +32,10 @@ Defaults: ANTHROPIC_API_KEY, OPENAI_API_KEY, ANTHROPIC_BASE_URL, OPENAI_BASE_URL
 use llm
 
 fn main() {
-    let o = llm.options()
-    o.tools = [llm.tool("get_weather", "Weather of a city", "{\"type\":\"object\"}", x => "sunny")]
-    let r = llm.run([llm.user("Weather in Paris?")], o)?
-    print(r.text)
-    llm.stream([llm.user("A haiku")], llm.options(), t => print(t))?
+	let o = llm.options()
+	o.tools = [llm.tool("get_weather", "Weather of a city", "{\"type\":\"object\"}", x => "sunny")]
+	let r = llm.run([llm.user("Weather in Paris?")], o)?
+	print(r.text)
+	llm.stream([llm.user("A haiku")], llm.options(), t => print(t))?
 }
 ```

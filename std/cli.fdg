@@ -3,286 +3,286 @@
 extern fn _eprint(s: str) = "fdg_cli_eprint"
 
 struct Opt {
-    name: str
-    short: str
-    // 0 flag, 1 value, 2 argument, 3 the rest
-    kind: int
-    default: str
-    help: str
+	name: str
+	short: str
+	// 0 flag, 1 value, 2 argument, 3 the rest
+	kind: int
+	default: str
+	help: str
 }
 
 struct Options {
-    program: str
-    about: str
-    opts: [Opt]
+	program: str
+	about: str
+	opts: [Opt]
 }
 
 struct Parsed {
-    // every flag: true if given
-    flags: {str: bool}
-    // every value and argument by name, with its default if not given
-    values: {str: str}
-    // the arguments of `cli.rest`
-    rest: [str]
-    // --help or -h was given
-    help: bool
+	// every flag: true if given
+	flags: {str: bool}
+	// every value and argument by name, with its default if not given
+	values: {str: str}
+	// the arguments of `cli.rest`
+	rest: [str]
+	// --help or -h was given
+	help: bool
 }
 
 fn options(program: str, about: str) -> Options {
-    return Options { program: program, about: about, opts: [] }
+	return Options { program: program, about: about, opts: [] }
 }
 
 // `--name` or `-s`, true when given. `short` is one letter or "".
 fn flag(o: Options, name: str, short: str, help: str) {
-    push(o.opts, Opt { name: name, short: short, kind: 0, default: "", help: help })
+	push(o.opts, Opt { name: name, short: short, kind: 0, default: "", help: help })
 }
 
 // `--name VALUE`, `--name=VALUE` or `-s VALUE`; `default` when not given.
 fn value(o: Options, name: str, short: str, default: str, help: str) {
-    push(o.opts, Opt { name: name, short: short, kind: 1, default: default, help: help })
+	push(o.opts, Opt { name: name, short: short, kind: 1, default: default, help: help })
 }
 
 // The next argument that is no option; required.
 fn arg(o: Options, name: str, help: str) {
-    push(o.opts, Opt { name: name, short: "", kind: 2, default: "", help: help })
+	push(o.opts, Opt { name: name, short: "", kind: 2, default: "", help: help })
 }
 
 // All arguments after those of `arg`; zero or more.
 fn rest(o: Options, name: str, help: str) {
-    push(o.opts, Opt { name: name, short: "", kind: 3, default: "", help: help })
+	push(o.opts, Opt { name: name, short: "", kind: 3, default: "", help: help })
 }
 
 // Reads the arguments of the program. Prints the help and ends the program with code 0 on --help,
 // or prints the error and the usage to stderr and ends with code 2 when they are wrong.
 fn parse(o: Options) -> Parsed {
-    let p = _empty(o)
-    let err = _parse(o, args(), p)
-    if err != "" {
-        _eprint(o.program + ": " + err + "\n" + usage(o) + "\nTry `" + o.program + " --help`.\n")
-        exit(2)
-    }
-    if p.help {
-        print(help(o))
-        exit(0)
-    }
-    return p
+	let p = _empty(o)
+	let err = _parse(o, args(), p)
+	if err != "" {
+		_eprint(o.program + ": " + err + "\n" + usage(o) + "\nTry `" + o.program + " --help`.\n")
+		exit(2)
+	}
+	if p.help {
+		print(help(o))
+		exit(0)
+	}
+	return p
 }
 
 // The same for the given words, without ending the program: wrong words are an error; --help sets `help`.
 fn parse_args(o: Options, words: [str]) -> Parsed! {
-    let p = _empty(o)
-    let err = _parse(o, words, p)
-    if err != "" {
-        fail(err)
-    }
-    return p
+	let p = _empty(o)
+	let err = _parse(o, words, p)
+	if err != "" {
+		fail(err)
+	}
+	return p
 }
 
 fn _empty(o: Options) -> Parsed {
-    let p = Parsed { flags: {}, values: {}, rest: [], help: false }
-    for x in o.opts {
-        if x.kind == 0 {
-            p.flags[x.name] = false
-        } else if x.kind == 1 {
-            p.values[x.name] = x.default
-        }
-    }
-    return p
+	let p = Parsed { flags: {}, values: {}, rest: [], help: false }
+	for x in o.opts {
+		if x.kind == 0 {
+			p.flags[x.name] = false
+		} else if x.kind == 1 {
+			p.values[x.name] = x.default
+		}
+	}
+	return p
 }
 
 fn _find(o: Options, long: str, short: str) -> int {
-    for i in 0..len(o.opts) {
-        let x = o.opts[i]
-        if x.kind < 2 && (long != "" && x.name == long || short != "" && x.short == short) { return i }
-    }
-    return -1
+	for i in 0..len(o.opts) {
+		let x = o.opts[i]
+		if x.kind < 2 && (long != "" && x.name == long || short != "" && x.short == short) { return i }
+	}
+	return -1
 }
 
 fn _unknown(o: Options, word: str) -> str {
-    var best = ""
-    var score = 3
-    let name = _trim(word)
-    for x in o.opts {
-        if x.kind < 2 {
-            let d = _distance(name, x.name)
-            if d < score {
-                score = d
-                best = x.name
-            }
-        }
-    }
-    if best != "" { return "unknown option " + word + "; did you mean --" + best + "?" }
-    return "unknown option " + word
+	var best = ""
+	var score = 3
+	let name = _trim(word)
+	for x in o.opts {
+		if x.kind < 2 {
+			let d = _distance(name, x.name)
+			if d < score {
+				score = d
+				best = x.name
+			}
+		}
+	}
+	if best != "" { return "unknown option " + word + "; did you mean --" + best + "?" }
+	return "unknown option " + word
 }
 
 fn _trim(s: str) -> str {
-    var i = 0
-    while i < len(s) && s[i] == '-' { i += 1 }
-    return slice(s, i, len(s))
+	var i = 0
+	while i < len(s) && s[i] == '-' { i += 1 }
+	return slice(s, i, len(s))
 }
 
 // Edits between two short words.
 fn _distance(a: str, b: str) -> int {
-    var row = range(0, len(b) + 1)
-    for i in 1..len(a) + 1 {
-        let next = [i]
-        for j in 1..len(b) + 1 {
-            var cost = 1
-            if a[i - 1] == b[j - 1] { cost = 0 }
-            push(next, min(min(row[j] + 1, next[j - 1] + 1), row[j - 1] + cost))
-        }
-        row = next
-    }
-    return row[len(b)]
+	var row = range(0, len(b) + 1)
+	for i in 1..len(a) + 1 {
+		let next = [i]
+		for j in 1..len(b) + 1 {
+			var cost = 1
+			if a[i - 1] == b[j - 1] { cost = 0 }
+			push(next, min(min(row[j] + 1, next[j - 1] + 1), row[j - 1] + cost))
+		}
+		row = next
+	}
+	return row[len(b)]
 }
 
 fn _parse(o: Options, words: [str], p: Parsed) -> str {
-    let free: [str] = []
-    var i = 0
-    var only = false
-    while i < len(words) {
-        let w = words[i]
-        i += 1
-        if only || w == "-" || !starts_with(w, "-") {
-            push(free, w)
-            continue
-        }
-        if w == "--" {
-            only = true
-            continue
-        }
-        if w == "--help" && _find(o, "help", "") < 0 {
-            p.help = true
-            continue
-        }
-        if starts_with(w, "--") {
-            var name = slice(w, 2, len(w))
-            var given = ""
-            var has = false
-            let eq = find(name, "=")
-            if eq >= 0 {
-                given = slice(name, eq + 1, len(name))
-                name = slice(name, 0, eq)
-                has = true
-            }
-            let k = _find(o, name, "")
-            if k < 0 { return _unknown(o, "--" + name) }
-            let x = o.opts[k]
-            if x.kind == 0 {
-                if has { return "--" + name + " takes no value" }
-                p.flags[name] = true
-            } else if has {
-                p.values[name] = given
-            } else {
-                if i >= len(words) { return "--" + name + " needs a value" }
-                p.values[name] = words[i]
-                i += 1
-            }
-            continue
-        }
-        // -abc: flags, and the last one may take a value: -n5 or -n 5
-        var j = 1
-        while j < len(w) {
-            let c = chr(w[j])
-            let k = _find(o, "", c)
-            if k < 0 {
-                if c == "h" {
-                    p.help = true
-                    j += 1
-                    continue
-                }
-                return _unknown(o, "-" + c)
-            }
-            let x = o.opts[k]
-            j += 1
-            if x.kind == 0 {
-                p.flags[x.name] = true
-            } else {
-                if j < len(w) {
-                    p.values[x.name] = slice(w, j, len(w))
-                } else {
-                    if i >= len(words) { return "-" + c + " needs a value" }
-                    p.values[x.name] = words[i]
-                    i += 1
-                }
-                j = len(w)
-            }
-        }
-    }
-    if p.help { return "" }
-    var f = 0
-    for x in o.opts {
-        if x.kind == 2 {
-            if f >= len(free) { return "missing " + upper(x.name) }
-            p.values[x.name] = free[f]
-            f += 1
-        }
-    }
-    let takes_rest = any(o.opts, x => x.kind == 3)
-    while f < len(free) {
-        if !takes_rest { return "unexpected argument " + free[f] }
-        push(p.rest, free[f])
-        f += 1
-    }
-    return ""
+	let free: [str] = []
+	var i = 0
+	var only = false
+	while i < len(words) {
+		let w = words[i]
+		i += 1
+		if only || w == "-" || !starts_with(w, "-") {
+			push(free, w)
+			continue
+		}
+		if w == "--" {
+			only = true
+			continue
+		}
+		if w == "--help" && _find(o, "help", "") < 0 {
+			p.help = true
+			continue
+		}
+		if starts_with(w, "--") {
+			var name = slice(w, 2, len(w))
+			var given = ""
+			var has = false
+			let eq = find(name, "=")
+			if eq >= 0 {
+				given = slice(name, eq + 1, len(name))
+				name = slice(name, 0, eq)
+				has = true
+			}
+			let k = _find(o, name, "")
+			if k < 0 { return _unknown(o, "--" + name) }
+			let x = o.opts[k]
+			if x.kind == 0 {
+				if has { return "--" + name + " takes no value" }
+				p.flags[name] = true
+			} else if has {
+				p.values[name] = given
+			} else {
+				if i >= len(words) { return "--" + name + " needs a value" }
+				p.values[name] = words[i]
+				i += 1
+			}
+			continue
+		}
+		// -abc: flags, and the last one may take a value: -n5 or -n 5
+		var j = 1
+		while j < len(w) {
+			let c = chr(w[j])
+			let k = _find(o, "", c)
+			if k < 0 {
+				if c == "h" {
+					p.help = true
+					j += 1
+					continue
+				}
+				return _unknown(o, "-" + c)
+			}
+			let x = o.opts[k]
+			j += 1
+			if x.kind == 0 {
+				p.flags[x.name] = true
+			} else {
+				if j < len(w) {
+					p.values[x.name] = slice(w, j, len(w))
+				} else {
+					if i >= len(words) { return "-" + c + " needs a value" }
+					p.values[x.name] = words[i]
+					i += 1
+				}
+				j = len(w)
+			}
+		}
+	}
+	if p.help { return "" }
+	var f = 0
+	for x in o.opts {
+		if x.kind == 2 {
+			if f >= len(free) { return "missing " + upper(x.name) }
+			p.values[x.name] = free[f]
+			f += 1
+		}
+	}
+	let takes_rest = any(o.opts, x => x.kind == 3)
+	while f < len(free) {
+		if !takes_rest { return "unexpected argument " + free[f] }
+		push(p.rest, free[f])
+		f += 1
+	}
+	return ""
 }
 
 // One line: how to call the program.
 fn usage(o: Options) -> str {
-    var s = "usage: " + o.program
-    if any(o.opts, x => x.kind < 2) { s += " [options]" }
-    for x in o.opts {
-        if x.kind == 2 { s += " " + upper(x.name) }
-        if x.kind == 3 { s += " [" + upper(x.name) + "...]" }
-    }
-    return s
+	var s = "usage: " + o.program
+	if any(o.opts, x => x.kind < 2) { s += " [options]" }
+	for x in o.opts {
+		if x.kind == 2 { s += " " + upper(x.name) }
+		if x.kind == 3 { s += " [" + upper(x.name) + "...]" }
+	}
+	return s
 }
 
 // The text that --help prints.
 fn help(o: Options) -> str {
-    let lines = [usage(o)]
-    if o.about != "" {
-        push(lines, "")
-        push(lines, o.about)
-    }
-    let names: [str] = []
-    let helps: [str] = []
-    for x in o.opts {
-        if x.kind >= 2 {
-            push(names, upper(x.name))
-            push(helps, x.help)
-        }
-    }
-    let first_opt = len(names)
-    for x in o.opts {
-        if x.kind < 2 {
-            var n = "    --" + x.name
-            if x.short != "" { n = "-" + x.short + ", --" + x.name }
-            if x.kind == 1 { n += " " + upper(x.name) }
-            push(names, n)
-            var h = x.help
-            if x.kind == 1 && x.default != "" { h += " (default: " + x.default + ")" }
-            push(helps, h)
-        }
-    }
-    if _find(o, "help", "") < 0 {
-        push(names, "-h, --help")
-        push(helps, "show this help")
-    }
-    var width = 0
-    for n in names { width = max(width, len(n)) }
-    for i in 0..len(names) {
-        if i == 0 && first_opt > 0 {
-            push(lines, "")
-            push(lines, "arguments:")
-        }
-        if i == first_opt {
-            push(lines, "")
-            push(lines, "options:")
-        }
-        var pad = ""
-        for k in len(names[i])..width + 2 { pad += " " }
-        push(lines, "  " + names[i] + pad + helps[i])
-    }
-    return join(lines, "\n")
+	let lines = [usage(o)]
+	if o.about != "" {
+		push(lines, "")
+		push(lines, o.about)
+	}
+	let names: [str] = []
+	let helps: [str] = []
+	for x in o.opts {
+		if x.kind >= 2 {
+			push(names, upper(x.name))
+			push(helps, x.help)
+		}
+	}
+	let first_opt = len(names)
+	for x in o.opts {
+		if x.kind < 2 {
+			var n = "    --" + x.name
+			if x.short != "" { n = "-" + x.short + ", --" + x.name }
+			if x.kind == 1 { n += " " + upper(x.name) }
+			push(names, n)
+			var h = x.help
+			if x.kind == 1 && x.default != "" { h += " (default: " + x.default + ")" }
+			push(helps, h)
+		}
+	}
+	if _find(o, "help", "") < 0 {
+		push(names, "-h, --help")
+		push(helps, "show this help")
+	}
+	var width = 0
+	for n in names { width = max(width, len(n)) }
+	for i in 0..len(names) {
+		if i == 0 && first_opt > 0 {
+			push(lines, "")
+			push(lines, "arguments:")
+		}
+		if i == first_opt {
+			push(lines, "")
+			push(lines, "options:")
+		}
+		var pad = ""
+		for k in len(names[i])..width + 2 { pad += " " }
+		push(lines, "  " + names[i] + pad + helps[i])
+	}
+	return join(lines, "\n")
 }
