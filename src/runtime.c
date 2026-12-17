@@ -457,7 +457,9 @@ TN tn_str *tn_append(tn_str *s, int64_t own, tn_str *x) {
     return s;
 }
 TN int64_t tn_streq(tn_str *a, tn_str *b) { return a->len == b->len && tn_same(a->d, b->d, a->len); }
+// s[a..b]; b is INT64_MAX for s[a..]
 TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
+    if (b == INT64_MAX) b = s->len;
     if (b < 0 || b > s->len) tn_panic(6, line, b, s->len);
     if (a < 0 || a > b) tn_panic(106, line, a, b);
     return tn_mk(s->d + a, b - a);
@@ -1675,41 +1677,41 @@ TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
     }
     return r;
 }
-// x is raw bits: a long, a u64, a double or a string
+// Position of x in the array, or -1. x is raw bits: a long, a u64, a double or a string.
 #define TN_X(N, T, K) \
-TN int64_t tn_contains_##N(tn_arr *a, int64_t x) { \
+TN int64_t tn_index_##N(tn_arr *a, int64_t x) { \
     T y = (T)x, *p = a->p; \
-    if ((int64_t)y != x) return 0; \
-    if (sizeof(T) == 1) return a->len && memchr(p, (int)x, (size_t)a->len); \
-    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return 1; \
-    return 0; \
+    if ((int64_t)y != x) return -1; \
+    if (sizeof(T) == 1) { const void *q = a->len ? memchr(p, (int)x, (size_t)a->len) : 0; return q ? (const T *)q - p : -1; } \
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return i; \
+    return -1; \
 }
 TN_INTS(TN_X)
 #undef TN_X
 #define TN_X(N, T, K) \
-TN int64_t tn_contains_##N(tn_arr *a, int64_t x) { \
+TN int64_t tn_index_##N(tn_arr *a, int64_t x) { \
     double y = tn_f(x); T *p = a->p; \
-    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return 1; \
-    return 0; \
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == y) return i; \
+    return -1; \
 }
 TN_FLOATS(TN_X)
 #undef TN_X
-TN int64_t tn_contains_i128(tn_arr *a, tn_i128 x) {
+TN int64_t tn_index_i128(tn_arr *a, tn_i128 x) {
     tn_i128 *p = a->p;
-    for (int64_t i = 0; i < a->len; i++) if (p[i] == x) return 1;
-    return 0;
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == x) return i;
+    return -1;
 }
-TN int64_t tn_contains_str(tn_arr *a, int64_t x) {
+TN int64_t tn_index_str(tn_arr *a, int64_t x) {
     tn_str **p = a->p;
-    for (int64_t i = 0; i < a->len; i++) if (tn_streq(p[i], (tn_str *)x)) return 1;
-    return 0;
+    for (int64_t i = 0; i < a->len; i++) if (tn_streq(p[i], (tn_str *)x)) return i;
+    return -1;
 }
-TN int64_t tn_contains(tn_arr *a, int64_t x, int64_t kind) {
+TN int64_t tn_index(tn_arr *a, int64_t x, int64_t kind) {
     switch (kind) {
-#define TN_X(N, T, K) case K: return tn_contains_##N(a, x);
+#define TN_X(N, T, K) case K: return tn_index_##N(a, x);
     TN_INTS(TN_X) TN_FLOATS(TN_X)
 #undef TN_X
-    default: return tn_contains_str(a, x);
+    default: return tn_index_str(a, x);
     }
 }
 TN tn_str *tn_replace(tn_str *s, tn_str *from, tn_str *to, int64_t line) {
@@ -1736,6 +1738,30 @@ TN tn_str *tn_case(tn_str *s, int64_t up) {
 }
 TN int64_t tn_starts(tn_str *s, tn_str *p) { return p->len <= s->len && memcmp(s->d, p->d, (size_t)p->len) == 0; }
 TN int64_t tn_ends(tn_str *s, tn_str *p) { return p->len <= s->len && memcmp(s->d + s->len - p->len, p->d, (size_t)p->len) == 0; }
+// a[i..j] as a new array; j is INT64_MAX for a[i..]
+TN tn_arr *tn_arr_slice(tn_arr *a, int64_t i, int64_t j, int64_t size, int64_t line) {
+    if (j == INT64_MAX) j = a->len;
+    if (j < 0 || j > a->len) tn_panic(6, line, j, a->len);
+    if (i < 0 || i > j) tn_panic(106, line, i, j);
+    tn_arr *r = tn_arr_new(j - i, size, line);
+    if (j > i) memcpy(r->p, (char *)a->p + i * size, (size_t)((j - i) * size));
+    return r;
+}
+// insert(a, i, x): makes room for an item at i, which may be the length, and returns its address
+TN void *tn_insert(tn_arr *a, int64_t i, int64_t size, int64_t line) {
+    if ((uint64_t)i > (uint64_t)a->len) tn_panic(1, line, i, a->len);
+    if (a->len == a->cap) tn_grow(a, size);
+    char *p = (char *)a->p + i * size;
+    memmove(p + size, p, (size_t)((a->len - i) * size));
+    a->len++;
+    return p;
+}
+// remove(a, i) after the caller has checked i and read the item
+TN void tn_remove_at(tn_arr *a, int64_t i, int64_t size) {
+    char *p = (char *)a->p + i * size;
+    memmove(p, p + size, (size_t)((a->len - i - 1) * size));
+    a->len--;
+}
 TN tn_arr *tn_arr_copy(tn_arr *a, int64_t size, int64_t line) {
     tn_arr *r = tn_arr_new(a->len, size, line);
     if (a->len) memcpy(r->p, a->p, (size_t)(a->len * size));

@@ -164,13 +164,14 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
+| `insert(a, i, x)`, `remove(a, i)` | puts x at index i (0 to len), moving later items; removes and returns item i |
 | `array(n, x)` | new array with n copies of x (a struct or array x is shared, not copied) |
-| `slice(s, a, b)` | bytes a to b-1 of a str |
+| `x[a..b]` | new array of items a to b-1, or str of those bytes; `x[a..]` to the end, `x[..b]` from 0 |
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |
 | `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
 | `join(parts, sep)` | one str from a [str] |
-| `find(s, sub)` | first position of `sub` in `s`, or -1 |
+| `find(x, y)` | first position of `y` in `x` (str, or array as for `contains`), or -1 |
 | `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of numbers, bool or str |
 | `replace(s, from, to)` | every `from` replaced; `from` must not be empty |
 | `trim(s)`, `upper(s)`, `lower(s)` | without outer whitespace; ASCII letters in that case |

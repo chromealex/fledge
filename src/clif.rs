@@ -35,14 +35,15 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
-    ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_contains_i128", &[I, W], Some(I)),
+    ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_index_i128", &[I, W], Some(I)),
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
-    ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
+    ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -90,6 +91,8 @@ enum Lit<'a> {
     Str(&'a str),
     /// a variant without values, of an enum in which others have some
     Tag(usize),
+    /// a function value without captures: the address of a function
+    Fn(usize),
 }
 /// Cranelift uses namespace 0 for functions and 1 for data.
 const DATA: u32 = 2;
@@ -130,7 +133,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
     let mut traps: Vec<(FuncId, Vec<(u32, u32)>)> = vec![];
     for (i, mut code) in codes {
-        let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l))).collect();
+        let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l, &ids))).collect();
         for r in &mut code.relocs {
             if let ModuleRelocTarget::User { namespace: DATA, index } = r.name {
                 r.name = data[index as usize].into();
@@ -171,15 +174,20 @@ fn trap_table<M: Module>(m: &mut M, all: &[(FuncId, Vec<(u32, u32)>)]) -> DataId
     id
 }
 
-fn define<M: Module>(m: &mut M, l: Lit) -> DataId {
+fn define<M: Module>(m: &mut M, l: Lit, ids: &[Option<FuncId>]) -> DataId {
     let id = m.declare_anonymous_data(false, false).unwrap();
     let mut d = DataDescription::new();
     let v = match l {
         Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
         Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
+        Lit::Fn(_) => vec![0; 8], // filled in by the relocation below
     };
     d.define(v.into());
     d.set_align(8);
+    if let Lit::Fn(f) = l {
+        let f = m.declare_func_in_data(ids[f].unwrap(), &mut d);
+        d.write_function_addr(0, f);
+    }
     m.define_data(id, &d).unwrap();
     id
 }
@@ -281,7 +289,8 @@ impl Scan {
                 }
                 true
             }
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => self.expr(x),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) => self.expr(x),
+            EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
@@ -1396,7 +1405,41 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Closure(f, caps) if caps.is_empty() => self.literal(Lit::Fn(*f)),
+            EK::Closure(f, caps) => {
+                let env = &self.p.funcs[*f].env;
+                let vs: Vec<Value> = caps.iter().map(|x| self.expr(x)).collect();
+                let n = self.int(env.size);
+                let p = self.rt("tn_alloc", &[n]).unwrap();
+                let r = self.fref(self.env.ids[*f].unwrap());
+                let code = self.b.ins().func_addr(I, r);
+                self.store(Mem::Field, code, p, 0);
+                for (i, v) in vs.into_iter().enumerate() {
+                    self.set(Mem::Field, &caps[i].ty, v, p, env.off[i]);
+                }
+                p
+            }
+            EK::Cap(x, off) => {
+                let p = self.expr(x);
+                self.get(Mem::Field, &e.ty, p, *off)
+            }
+            EK::CallFn(g, args) => {
+                let Ty::Fn(ps, r) = &g.ty else { unreachable!() };
+                let p = self.expr(g);
+                let mut a = vec![p];
+                a.extend(args.iter().map(|x| self.expr(x)));
+                let code = self.load(Mem::Field, I, p, 0);
+                let mut s = Signature::new(self.env.isa.default_call_conv());
+                s.params.push(AbiParam::new(I));
+                s.params.extend(ps.iter().map(|t| AbiParam::new(ct(t))));
+                if **r != Ty::Void {
+                    s.returns.push(AbiParam::new(ct(r)));
+                }
+                let s = self.b.import_signature(s);
+                let c = self.b.ins().call_indirect(s, code, &a);
+                return self.b.inst_results(c).first().copied();
+            }
             EK::Index(a, i) => {
                 let t = self.p.place(e);
                 let a = self.expr(a);
@@ -1455,6 +1498,15 @@ impl<'a> G<'_, 'a> {
         })
     }
 
+    /// Position of a[1] in the array a[0], or -1, as 64 bits.
+    fn index_of(&mut self, at: &Ty, xt: &Ty, a: &[Value]) -> Value {
+        let Ty::Arr(t) = at else { unreachable!() };
+        if t.is_128() {
+            return self.rt("tn_index_i128", a).unwrap();
+        }
+        let (x, k) = (self.bits(xt, a[1]), self.int(t.kind()));
+        self.rt("tn_index", &[a[0], x, k]).unwrap()
+    }
     /// A value as the runtime takes values of any type.
     fn bits(&mut self, t: &Ty, v: Value) -> Value {
         match t {
@@ -1731,8 +1783,38 @@ impl<'a> G<'_, 'a> {
             B::Floor => self.b.ins().floor(a[0]),
             B::Slice => {
                 let l = self.int(ln as i64);
-                let (x, y) = (self.wide(a[1]), self.wide(a[2]));
-                self.rt("tn_slice", &[a[0], x, y, l]).unwrap()
+                let x = self.wide(a[1]);
+                let y = if a.len() > 2 { self.wide(a[2]) } else { self.int(i64::MAX) }; // a[i..]
+                match &args[0].ty {
+                    Ty::Arr(t) => {
+                        let s = self.int(t.size());
+                        self.rt("tn_arr_slice", &[a[0], x, y, s, l]).unwrap()
+                    }
+                    _ => self.rt("tn_slice", &[a[0], x, y, l]).unwrap(),
+                }
+            }
+            B::Insert => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                if t.small() {
+                    self.fit(a[2], args[2].rg, t, args[2].sp.line);
+                }
+                let (i, s, l) = (self.wide(a[1]), self.int(t.size()), self.int(ln as i64));
+                let p = self.rt("tn_insert", &[a[0], i, s, l]).unwrap();
+                self.set(Mem::Item, t, a[2], p, 0);
+                return None;
+            }
+            B::Remove if matches!(args[0].ty, Ty::Arr(_)) => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let i = self.index(Mem::Header, a[0], a[1], ln);
+                let p = self.slot(a[0], i, t);
+                let v = self.get(Mem::Item, t, p, 0);
+                let s = self.int(t.size());
+                self.rt("tn_remove_at", &[a[0], i, s]);
+                v
+            }
+            B::Find if matches!(args[0].ty, Ty::Arr(_)) => {
+                let p = self.index_of(&args[0].ty, &args[1].ty, a);
+                self.b.ins().ireduce(types::I32, p)
             }
             B::Chr => {
                 let l = self.int(ln as i64);
@@ -1818,10 +1900,9 @@ impl<'a> G<'_, 'a> {
             }
             B::Contains | B::StartsWith | B::EndsWith => {
                 let r = match (b, &args[0].ty) {
-                    (B::Contains, Ty::Arr(t)) if t.is_128() => self.rt("tn_contains_i128", a),
-                    (B::Contains, Ty::Arr(t)) => {
-                        let (x, k) = (self.bits(&args[1].ty, a[1]), self.int(t.kind()));
-                        self.rt("tn_contains", &[a[0], x, k])
+                    (B::Contains, Ty::Arr(_)) => {
+                        let p = self.index_of(&args[0].ty, &args[1].ty, a);
+                        return Some(self.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, p, 0));
                     }
                     (B::Contains, _) => {
                         let p = self.rt("tn_find", a).unwrap();

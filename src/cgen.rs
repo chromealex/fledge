@@ -464,6 +464,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 1) => "uint8_t".into(),
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
+            Ty::Fn(..) => "void *".into(),
             Ty::Err => unreachable!(),
         }
     }
@@ -1165,7 +1166,40 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less_{}", self.names[*f])
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            // a function value: the address of the code, then the captured values
+            EK::Closure(f, caps) if caps.is_empty() => {
+                self.n += 1;
+                let _ = writeln!(self.o, "static void *const k{} = (void *)fn{f};", self.n);
+                format!("((void *)&k{})", self.n)
+            }
+            EK::Closure(f, caps) => {
+                let vs: Vec<String> = caps.iter().map(|x| self.expr(x)).collect();
+                let off = self.p.funcs[*f].env.off.clone();
+                let t = self.tmp(&e.ty, format!("tn_alloc({})", self.p.funcs[*f].env.size));
+                self.line(format!("*(void **){t} = (void *)fn{f};"));
+                for (i, v) in vs.iter().enumerate() {
+                    self.line(format!("*({} *)((char *){t} + {}) = {v};", self.ty(&caps[i].ty), off[i]));
+                }
+                t
+            }
+            EK::Cap(x, off) => {
+                let x = self.expr(x);
+                self.tmp(&e.ty, format!("*({} *)((char *){x} + {off})", self.ty(&e.ty)))
+            }
+            EK::CallFn(g, args) => {
+                let Ty::Fn(ps, r) = &g.ty else { unreachable!() };
+                let f = self.expr(g);
+                let f = self.atom(&g.ty, &f);
+                let a: String = args.iter().map(|x| format!(", {}", self.expr(x))).collect();
+                let pt: String = ps.iter().map(|t| format!(", {}", self.ty(t))).collect();
+                let call = format!("(({} (*)(void *{pt}))*(void **){f})({f}{a})", self.ty(r));
+                if **r == Ty::Void {
+                    self.line(format!("{call};"));
+                    return String::new();
+                }
+                self.tmp(r, call)
+            }
             EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
                 let d = self.sure[&(e as *const Expr)].clone();
                 let i = self.plain(i);
@@ -1276,6 +1310,11 @@ impl<'a> C<'a> {
         }
     }
 
+    /// Position of `x` in the array `a`, or -1
+    fn index_of(&self, at: &Ty, xt: &Ty, a: &str, x: &str) -> String {
+        let Ty::Arr(t) = at else { unreachable!() };
+        if t.is_128() { format!("tn_index_i128({a}, {x})") } else { format!("tn_index_{}({a}, {})", kind_name(t), self.bits(xt, x)) }
+    }
     /// A value as the runtime takes values of any type.
     fn bits(&self, t: &Ty, v: &str) -> String {
         if *t == Ty::Float { format!("tn_bits({v})") } else { format!("(int64_t){v}") }
@@ -1415,7 +1454,28 @@ impl<'a> C<'a> {
             B::Long | B::U64 | B::I128 | B::U128 => return format!("(({}){})", self.ty(ty), a[0]),
             B::Sqrt => format!("sqrt({})", a[0]),
             B::Floor => format!("floor({})", a[0]),
-            B::Slice => format!("tn_slice({}, {}, {}, {ln})", a[0], a[1], a[2]),
+            B::Slice => {
+                let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
+                match &args[0].ty {
+                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], t.size()),
+                    _ => format!("tn_slice({}, {}, {end}, {ln})", a[0], a[1]),
+                }
+            }
+            B::Insert => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let v = if t.small() { self.fit(&a[2], &args[2].ty, args[2].rg, t, args[2].sp.line) } else { a[2].clone() };
+                self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], t.size()));
+                return String::new();
+            }
+            B::Remove if matches!(args[0].ty, Ty::Arr(_)) => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let (x, i) = (self.atom(&args[0].ty, &a[0]), self.atom(&Ty::Long, &format!("(int64_t){}", a[1])));
+                let p = self.item_at(&x, &i, t, ln);
+                let v = self.tmp(ty, p);
+                self.line(format!("tn_remove_at({x}, {i}, {});", t.size()));
+                return v;
+            }
+            B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
             B::ReadInput => format!("tn_read_input({ln})"),
@@ -1459,10 +1519,7 @@ impl<'a> C<'a> {
                 format!("{}({}, {}, {ln})", if b == B::Keys { "tn_map_keys" } else { "tn_unique" }, a[0], t.kind())
             }
             B::Contains => match &args[0].ty {
-                Ty::Arr(t) => match t.is_128() {
-                    true => format!("tn_contains_i128({}, {})", a[0], a[1]),
-                    _ => format!("tn_contains_{}({}, {})", kind_name(t), a[0], self.bits(&args[1].ty, &a[1])),
-                },
+                Ty::Arr(_) => format!("{} >= 0", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
                 _ => format!("tn_find({}, {}) >= 0", a[0], a[1]),
             },
             B::StartsWith => format!("tn_starts({}, {})", a[0], a[1]),

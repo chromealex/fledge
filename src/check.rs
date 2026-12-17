@@ -186,7 +186,7 @@ fn alias(n: &str) -> Option<&'static str> {
         "startswith" | "startsWith" => "starts_with",
         "endswith" | "endsWith" => "ends_with",
         "replace_all" | "replaceAll" => "replace",
-        "index_of" | "indexOf" => "find",
+        "index_of" | "indexOf" | "index" => "find",
         "substring" => "slice",
         "i32" => "int",
         "i64" | "isize" | "usize" => "long",
@@ -625,6 +625,11 @@ impl<'a> Checker<'a> {
                 // names of enums are known before all their types, which errors in between may show
                 _ => self.called(self.enums.get(*i).map_or("?", |e| e.0.as_str()), self.homes.1.get(*i).copied().unwrap_or(0)),
             },
+            Ty::Fn(ps, r) => {
+                let ps: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+                let r = if **r == Ty::Void { String::new() } else { format!(" -> {}", self.name(r)) };
+                format!("fn({}){r}", ps.join(", "))
+            }
             Ty::Err => "unknown".into(),
         }
     }
@@ -640,6 +645,10 @@ impl<'a> Checker<'a> {
         let w = match t {
             TyEx::Name(..) => return,
             TyEx::Arr(x) => return self.make_wraps(x, p),
+            TyEx::Fn(ps, r) => {
+                ps.iter().chain(r.iter().map(|r| &**r)).for_each(|x| self.make_wraps(x, p));
+                return;
+            }
             TyEx::Map(k, _, v) => {
                 self.make_wraps(k, p);
                 return self.make_wraps(v, p);
@@ -793,6 +802,10 @@ impl<'a> Checker<'a> {
                     return Ty::Err;
                 }
                 self.wrap_ty(Wrap { val, err: Some(err) }, *sp)
+            }
+            TyEx::Fn(ps, r) => {
+                let ps = ps.iter().map(|t| self.ty(t)).collect();
+                Ty::Fn(ps, Box::new(r.as_ref().map_or(Ty::Void, |t| self.ty(t))))
             }
             TyEx::Arr(t) => Ty::Arr(Box::new(self.stored(t))),
             TyEx::Map(k, sp, v) => {
@@ -1386,7 +1399,7 @@ impl<'a> Checker<'a> {
     /// Is this a call that does not give `ret`?
     fn no_result(&self, e: &Expr, ret: &Ty) -> bool {
         let EK::Call(n, ..) = &e.k else { return false };
-        let void = matches!(n.as_str(), "print" | "push" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?");
+        let void = matches!(n.as_str(), "print" | "push" | "insert" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?");
         self.funcs.get(n).map_or(void, |x| x.2 != *ret)
     }
     /// Is the body of this arm in { }?
@@ -1865,7 +1878,8 @@ impl<'a> Checker<'a> {
                 }
                 x.ty.clone()
             }
-            EK::Known | EK::Variant(..) => e.ty.clone(),
+            EK::Known | EK::Variant(..) | EK::Closure(..) | EK::Cap(..) | EK::CallFn(..) => e.ty.clone(),
+            EK::Fmt(_) => unreachable!(),
             EK::Match(m) => self.matching(m, sp, hint, true),
             EK::Fun(..) => {
                 self.err("FDG0006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
@@ -1955,10 +1969,7 @@ impl<'a> Checker<'a> {
                     self.want(i, &k, "the map key");
                     return v.val();
                 }
-                self.expr(i, None);
-                if i.ty != Ty::Long {
-                    self.same(i, &Ty::Int, "an index");
-                }
+                self.index(i);
                 match &a.ty {
                     Ty::Arr(t) => t.val(),
                     Ty::Str => Ty::Int,
@@ -2144,6 +2155,9 @@ impl<'a> Checker<'a> {
             EK::Call(n, nsp, args, callee) => {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
+                }
+                if let Callee::Builtin(b) = *callee {
+                    return self.builtin(b, n, *nsp, args, hint); // written another way, such as a[i..j]
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
                     *callee = Callee::User(i);
@@ -2406,7 +2420,10 @@ impl<'a> Checker<'a> {
         }
         let d = Diag::new("FDG0005", nsp, format!("there are no methods; call a function: {}(value, ...)", f.unwrap_or(n)));
         let glued = self.src[..sp.s].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
-        let fix = format!("{}{}({})", if glued { " " } else { "" }, f.unwrap_or(n), list.join(", "));
+        let mut fix = format!("{}{}({})", if glued { " " } else { "" }, f.unwrap_or(n), list.join(", "));
+        if f == Some("slice") && argc == 3 {
+            fix = format!("{}[{}..{}]", self.text(args[0].sp), text(&args[1]), text(&args[2])); // s.slice(a, b)
+        }
         let at = self.errs.len();
         self.errs.push(d);
         let Some(f) = f else {
@@ -2495,6 +2512,14 @@ impl<'a> Checker<'a> {
         self.funs -= 1;
         self.scopes.pop();
         body.ty.clone()
+    }
+
+    /// Check an index of an array or str: an int or a long.
+    fn index(&mut self, i: &mut Expr) {
+        self.expr(i, None);
+        if i.ty != Ty::Long {
+            self.same(i, &Ty::Int, "an index");
+        }
     }
 
     /// The item type of the array in a[0].
@@ -2731,10 +2756,23 @@ impl<'a> Checker<'a> {
                 Ty::Float
             }
             B::Slice => {
-                self.want(&mut a[0], &Ty::Str, &arg(1));
-                self.want(&mut a[1], &Ty::Int, &arg(2));
-                self.want(&mut a[2], &Ty::Int, &arg(3));
-                Ty::Str
+                self.expr(&mut a[0], None);
+                for x in a[1..].iter_mut() {
+                    self.index(x);
+                }
+                match &a[0].ty {
+                    Ty::Str | Ty::Arr(_) | Ty::Err => a[0].ty.clone(),
+                    t => {
+                        self.err("FDG0006", a[0].sp, format!("only a str or an array can be sliced, found {}", self.name(t)));
+                        Ty::Err
+                    }
+                }
+            }
+            B::Insert => {
+                let t = self.items(n, a);
+                self.index(&mut a[1]);
+                self.want(&mut a[2], &t, "the inserted value");
+                Ty::Void
             }
             B::Chr => {
                 self.want(&mut a[0], &Ty::Int, &arg(1));
@@ -2899,7 +2937,7 @@ impl<'a> Checker<'a> {
                 }
                 a[0].ty.clone()
             }
-            B::Contains => {
+            B::Contains | B::Find => {
                 self.expr(&mut a[0], None);
                 match a[0].ty.clone() {
                     Ty::Str => self.want(&mut a[1], &Ty::Str, &arg(2)),
@@ -2910,21 +2948,21 @@ impl<'a> Checker<'a> {
                     t => {
                         self.expr(&mut a[1], None);
                         if !has_err(&t) {
-                            let mut d = Diag::new("FDG0006", a[0].sp, format!("`contains` takes a str or an array of int, float, bool or str, found {}", self.name(&t)));
+                            let mut d = Diag::new("FDG0006", a[0].sp, format!("`{n}` takes a str or an array of int, float, bool or str, found {}", self.name(&t)));
                             match t {
-                                Ty::Map(..) => {
+                                Ty::Map(..) if b == B::Contains => {
                                     d.msg = "`contains` does not take a map; use has(m, key)".into();
                                     let sp = a[0].sp.to(a[1].sp);
                                     d = d.fix(nsp.s, sp.e, format!("has({}", self.text(sp)));
                                 }
-                                Ty::Arr(_) => d.msg += "; use any(items, x => ...)",
+                                Ty::Arr(_) if b == B::Contains => d.msg += "; use any(items, x => ...)",
                                 _ => {}
                             }
                             self.errs.push(d);
                         }
                     }
                 }
-                Ty::Bool
+                if b == B::Find { Ty::Int } else { Ty::Bool }
             }
             B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => {
                 for (k, x) in a.iter_mut().enumerate() {
@@ -2940,10 +2978,10 @@ impl<'a> Checker<'a> {
                 }
                 a[0].ty.clone()
             }
-            B::Split | B::Find => {
+            B::Split => {
                 self.want(&mut a[0], &Ty::Str, &arg(1));
                 self.want(&mut a[1], &Ty::Str, &arg(2));
-                if b == B::Find { Ty::Int } else { Ty::Arr(Box::new(Ty::Str)) }
+                Ty::Arr(Box::new(Ty::Str))
             }
             B::Join => {
                 self.want(&mut a[0], &Ty::Arr(Box::new(Ty::Str)), &arg(1));
@@ -2952,9 +2990,15 @@ impl<'a> Checker<'a> {
             }
             B::Has | B::Get | B::Remove | B::Keys => {
                 self.expr(&mut a[0], None);
+                if let (B::Remove, Ty::Arr(t)) = (b, &a[0].ty) {
+                    let t = t.val();
+                    self.index(&mut a[1]);
+                    return t;
+                }
                 let Ty::Map(k, v) = a[0].ty.clone() else {
                     if !has_err(&a[0].ty) {
-                        self.err("FDG0006", a[0].sp, format!("`{n}` needs a map, found {}", self.name(&a[0].ty)));
+                        let what = if b == B::Remove { "a map or an array" } else { "a map" };
+                        self.err("FDG0006", a[0].sp, format!("`{n}` needs {what}, found {}", self.name(&a[0].ty)));
                     }
                     for x in &mut a[1..] {
                         self.expr(x, None);
@@ -2992,6 +3036,7 @@ fn has_err(t: &Ty) -> bool {
     match t {
         Ty::Err => true,
         Ty::Arr(t) => has_err(t),
+        Ty::Fn(ps, r) => ps.iter().any(has_err) || has_err(r),
         Ty::Map(k, v) => has_err(k) || has_err(v),
         _ => false,
     }

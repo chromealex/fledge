@@ -18,6 +18,8 @@ pub enum Ty {
     Arr(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Struct(usize),
+    /// a function value: parameter types and result (Void for none). A pointer to the function and its captures.
+    Fn(Vec<Ty>, Box<Ty>),
     /// index, and how it is stored: 1, 2 or 4 is an int of that many bytes, for an enum without any values;
     /// 0 is a pointer to a tag and the values
     Enum(usize, u8),
@@ -43,6 +45,8 @@ pub enum TyEx {
     Opt(Box<TyEx>, Span),
     /// `T!E`: the value (none for `!E` alone, which gives nothing), the error (none for a str), the span
     Res(Option<Box<TyEx>>, Option<Box<TyEx>>, Span),
+    /// `fn(int, str) -> bool`; no result for none
+    Fn(Vec<TyEx>, Option<Box<TyEx>>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,7 +65,7 @@ pub enum B {
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
-    StartsWith, EndsWith, Copy,
+    StartsWith, EndsWith, Copy, Insert,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
 }
@@ -79,7 +83,7 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("count", B::Count, 2), ("sum", B::Sum, 1), ("range", B::Range, 2), ("reverse", B::Reverse, 1),
     ("unique", B::Unique, 1), ("contains", B::Contains, 2), ("replace", B::Replace, 3), ("trim", B::Trim, 1),
     ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
-    ("copy", B::Copy, 1),
+    ("copy", B::Copy, 1), ("insert", B::Insert, 3),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -139,6 +143,16 @@ pub enum EK {
     /// inline function: parameters as name, span and local id, then the body. After checking it
     /// stands only as the second argument of a built-in, also for a function given by name.
     Fun(Vec<(String, Span, usize)>, Box<Expr>),
+    /// a function value made by the checker from an inline function or the name of a function: the function that
+    /// runs, and the values it captures, in the order of `Func::env`
+    Closure(usize, Vec<Expr>),
+    /// captured value at this offset of the closure, which is the first parameter of the current function
+    Cap(Box<Expr>, i32),
+    /// call of a function value
+    CallFn(Box<Expr>, Vec<Expr>),
+    /// a string with values in it: the texts and values in order; an empty one stands for `{}`. The checker
+    /// turns it into `+` and `str()`.
+    Fmt(Vec<Expr>),
     /// enum, variant and values; set by the checker
     Variant(usize, usize, Vec<Expr>),
     /// only as the whole value of a `let`, an assignment or a `return`
@@ -223,6 +237,8 @@ pub struct Func {
     pub nparams: usize,
     pub locals: Vec<Ty>,
     pub ret_ty: Ty,
+    /// of a function made from an inline function: where its captured values are, behind the address of the code
+    pub env: Layout,
 }
 /// A C function: its symbol, and the types C sees, filled in by the checker. Parameters of the Fledge function
 /// have their `val()`; a `[T]` gives C the address of the items, a `str` a copy that ends in a zero byte.
@@ -475,6 +491,8 @@ impl Expr {
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
             EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
             EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known => false,
+            EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
+            EK::Cap(x, _) => x.is_simple(),
             EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),
             EK::Fun(_, body) => body.is_simple(),
             // a whitelist: a new built-in counts as harmful until it is added here

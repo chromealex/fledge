@@ -78,6 +78,7 @@ pub fn show_ty(t: &TyEx) -> String {
         TyEx::Arr(t) => format!("[{}]", show_ty(t)),
         TyEx::Map(k, _, v) => format!("{{{}: {}}}", show_ty(k), show_ty(v)),
         TyEx::Opt(t, _) => format!("{}?", show_ty(t)),
+        TyEx::Fn(ps, r) => format!("fn({}){}", ps.iter().map(show_ty).collect::<Vec<_>>().join(", "), r.as_ref().map_or(String::new(), |r| format!(" -> {}", show_ty(r)))),
         TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_ty(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
     }
 }
@@ -204,7 +205,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, "an `extern fn` has no body: its code is in C"));
             }
             let ext = Some(Ext { sym, ..Ext::default() });
-            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
@@ -212,7 +213,7 @@ impl Parser {
             let (name, sp) = self.ident("a function name")?;
             let (params, ret) = self.signature()?;
             let body = self.block()?;
-            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
         } else if self.eat("struct") {
             let (name, sp) = self.ident("a struct name")?;
             self.expect("{", "after the struct name")?;
@@ -238,7 +239,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
             };
             let body = self.block()?;
-            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
         } else if self.at_const() {
             self.bump();
             let (name, sp) = self.ident("a constant name")?;
@@ -982,11 +983,31 @@ impl Parser {
                 let sp = e.sp.to(q);
                 e = ex(EK::Call("?".into(), q, vec![e], Callee::Unresolved), sp);
             } else if self.at("[") {
-                self.bump();
-                let i = self.inside(|p| p.expr())?;
-                let end = self.expect("]", "after the index")?;
+                let open = self.bump().sp;
+                // `a[i]`, or a slice `a[i..j]`, `a[i..]`, `a[..j]`; Python's `a[i:j]` gets a fix
+                let (i, range, j) = self.inside(|p| {
+                    let i = if p.at("..") || p.at(":") { None } else { Some(p.expr()?) };
+                    let c = p.cur().sp;
+                    let range = p.at("..") || p.at(":");
+                    if p.at(":") {
+                        p.errs.push(Diag::new("FDG0003", c, "a slice is written a[i..j]").fix(c.s, c.e, ".."));
+                    }
+                    if range {
+                        p.bump();
+                    }
+                    let j = if range && !p.at("]") { Some(p.expr()?) } else { None };
+                    Ok((i, range, j))
+                })?;
+                let end = self.expect("]", if range { "after the slice" } else { "after the index" })?;
                 let sp = e.sp.to(end);
-                e = ex(EK::Index(Box::new(e), Box::new(i)), sp);
+                e = match (i, range) {
+                    (Some(i), false) => ex(EK::Index(Box::new(e), Box::new(i)), sp),
+                    (i, _) => {
+                        let mut v = vec![e, i.unwrap_or_else(|| ex(EK::Int(0), open))];
+                        v.extend(j);
+                        ex(EK::Call("slice".into(), open.to(end), v, Callee::Builtin(B::Slice)), sp)
+                    }
+                };
             } else if self.eat(".") {
                 let (n, s) = self.ident("a field name")?;
                 if self.at("(") && !self.cur().nl {
