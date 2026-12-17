@@ -23,7 +23,9 @@ RUNS = int(ARGS[0]) if ARGS else 7
 ASM_X86 = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
 ASM_ARM = platform.machine() in ("arm64", "aarch64")
 ASM_SRC = {"ASM x86": ".asm", "ASM ARM": ".arm64.s", "ASM ARM opt": ".arm64.opt.s"}
-TMP = tempfile.mkdtemp()
+# under target/, where no cleaner of the system temporary folder removes it during a long run
+os.makedirs(os.path.join(HERE, "..", "target"), exist_ok=True)
+TMP = tempfile.mkdtemp(dir=os.path.join(HERE, "..", "target"))
 BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 ONE = "fledge --release, 1 thread"
 COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "ASM x86", "ASM ARM", "ASM ARM opt"]
@@ -217,3 +219,4 @@ for m, ls in modes.items():
         if len(o) != 1:
             sys.exit(f"big program: outputs differ: {o}")
 table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
+shutil.rmtree(TMP, ignore_errors=True)
