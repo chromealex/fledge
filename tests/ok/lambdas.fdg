@@ -135,6 +135,27 @@ test "function values in built-ins" {
     assert sum(range(0, 1000000), sq) == sum(range(0, 1000000), x => long(x) * long(x) % 7)
 }
 
+fn half(x: int) -> int? {
+    if x % 2 == 1 {
+        return none
+    }
+    return x / 2
+}
+
+test "optional values" {
+    // `?` in a function value returns from it
+    let q: fn(int) -> int? = x => half(half(x)?)
+    let g: fn(int) -> int = x => half(x) ?? -1
+    assert (q(8) ?? -1) == 2 && (q(6) ?? -1) == -1
+    assert g(3) == -1 && g(4) == 2
+    let h = half
+    if let v = h(10) {
+        assert v == 5
+    } else {
+        assert false
+    }
+}
+
 fn main() {
     let scale = 3
     let f: fn(int) -> int = x => x * scale
