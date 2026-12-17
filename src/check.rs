@@ -564,8 +564,11 @@ impl<'a> Checker<'a> {
         }
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Ptr | Ty::Bool) || t.small();
+        // the C code of a standard module knows the runtime: a struct is the address of its fields
+        let std = self.files.all[self.at].std;
         let ok = match &ty {
             Ty::Err => true,
+            Ty::Struct(_) => std,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,
         };

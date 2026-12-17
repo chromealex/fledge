@@ -1,0 +1,131 @@
+// Standard module `http`: a client (libcurl) and an HTTP/1.1 server. Page: fledge spec http
+// Threads and memory of the server: spec/concurrency.md. Native part: std/http.c.
+
+// A request: made by http.request for the client, given to the handler by the server.
+// The fields of 8 bytes come first: std/http.c reads and writes them at fixed places.
+struct Request {
+    method: str
+    url: str              // client: the whole URL; server: the target as sent, "/items?id=3"
+    path: str             // server: the url without the query, "/items"
+    headers: {str: str}   // names in lower case
+    body: str
+    timeout: float        // client: seconds; 0 is 30
+}
+
+// An answer: from the client, or what a handler gives back.
+struct Response {
+    status: int           // 0 when there is no answer; then `error` says why
+    headers: {str: str}   // names in lower case
+    body: str
+    error: str
+}
+
+// An answer that comes in parts: http.open, http.read, http.close.
+struct Stream {
+    _id: long
+    status: int
+    headers: {str: str}
+    error: str
+}
+struct _Part {
+    data: str
+}
+
+extern fn send(r: Request) -> Response = "fdg_http_send"
+extern fn open(r: Request) -> Stream = "fdg_http_open"
+extern fn _read(id: long) -> _Part = "fdg_http_read"
+extern fn _stream_error(id: long) -> str = "fdg_http_stream_error"
+extern fn _close(id: long) = "fdg_http_close"
+extern fn serve(port: int, handler: fn(Request) -> Response) -> str = "fdg_http_serve"
+extern fn start(port: int, handler: fn(Request) -> Response) -> long = "fdg_http_start"
+extern fn port(server: long) -> int = "fdg_http_port"
+extern fn stop(server: long) = "fdg_http_stop"
+
+fn request(method: str, url: str) -> Request {
+    let h: {str: str} = {}
+    return Request { method: upper(method), url: url, path: "", headers: h, body: "", timeout: 0.0 }
+}
+
+fn get(url: str) -> Response {
+    return send(request("GET", url))
+}
+
+fn post(url: str, body: str, content_type: str) -> Response {
+    let r = request("POST", url)
+    r.headers["content-type"] = content_type
+    r.body = body
+    return send(r)
+}
+
+// the next part of the body; "" at the end
+fn read(s: Stream) -> str {
+    return _read(s._id).data
+}
+
+// why the body ended early, or ""
+fn stream_error(s: Stream) -> str {
+    return _stream_error(s._id)
+}
+
+fn close(s: Stream) {
+    _close(s._id)
+}
+
+fn response(status: int, body: str, content_type: str) -> Response {
+    let h = {"content-type": content_type}
+    return Response { status: status, headers: h, body: body, error: "" }
+}
+
+fn text(status: int, body: str) -> Response {
+    return response(status, body, "text/plain; charset=utf-8")
+}
+
+fn json(status: int, body: str) -> Response {
+    return response(status, body, "application/json")
+}
+
+fn html(status: int, body: str) -> Response {
+    return response(status, body, "text/html; charset=utf-8")
+}
+
+fn _hex(c: int) -> int {
+    if c >= '0' && c <= '9' { return c - '0' }
+    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+    return -1
+}
+
+// %XX and + of a query or form value
+fn decode(s: str) -> str {
+    if find(s, "%") < 0 && find(s, "+") < 0 { return s }
+    var out = ""
+    var i = 0
+    while i < len(s) {
+        let c = s[i]
+        if c == '+' {
+            out += " "
+        } else if c == '%' && i + 2 < len(s) && _hex(s[i + 1]) >= 0 && _hex(s[i + 2]) >= 0 {
+            out += chr(_hex(s[i + 1]) * 16 + _hex(s[i + 2]))
+            i += 2
+        } else {
+            out += chr(c)
+        }
+        i += 1
+    }
+    return out
+}
+
+// value of `name` in the query of the url, decoded; "" when it is missing
+fn query(r: Request, name: str) -> str {
+    let q = find(r.url, "?")
+    if q < 0 { return "" }
+    for part in split(slice(r.url, q + 1, len(r.url)), "&") {
+        let eq = find(part, "=")
+        if eq < 0 {
+            if decode(part) == name { return "" }
+        } else if decode(slice(part, 0, eq)) == name {
+            return decode(slice(part, eq + 1, len(part)))
+        }
+    }
+    return ""
+}
