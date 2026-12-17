@@ -7,6 +7,9 @@ type R<X> = Result<X, Diag>;
 pub struct Parser {
     t: Vec<Tok>,
     i: usize,
+    /// attributes read, not yet given to the name that follows
+    attrs: Vec<Attr>,
+    done_attrs: Vec<Attr>,
     /// > 0 inside ( ) or [ ], where line breaks are ignored
     depth: usize,
     /// struct literals are not allowed directly in if/while/for headers
@@ -92,7 +95,7 @@ fn tall(e: &Expr) -> R<()> {
 
 impl Parser {
     pub fn new(t: Vec<Tok>) -> Parser {
-        Parser { t, i: 0, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![] }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![] }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -150,12 +153,13 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
                 {
                     self.bump();
                 }
             }
         }
+        p.attrs = std::mem::take(&mut self.done_attrs);
         for (n, sp) in std::mem::take(&mut self.paths) {
             let d = Diag::new("FDG0003", sp, format!("write `{n}.` before a variant"));
             self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("FDG0002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
@@ -168,7 +172,44 @@ impl Parser {
         matches!(&self.cur().t, T::Id(s) if s == w) && self.t.get(self.i + 1).is_some_and(|t| !t.nl)
     }
 
+    /// `@name` or `@name(a, b)`, any number of them, kept until the next name.
+    fn attributes(&mut self) -> R<()> {
+        while self.at("@") {
+            let st = self.bump().sp;
+            let (name, _) = self.ident("an attribute name after `@`")?;
+            let mut args = vec![];
+            if self.eat("(") {
+                while !self.at(")") {
+                    let t = self.bump();
+                    args.push(match t.t {
+                        T::Int(v) => v.to_string(),
+                        T::Id(s) => s,
+                        x => return Err(Diag::new("FDG0002", t.sp, format!("expected a number or a name in the attribute, found {}", show(&x)))),
+                    });
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.expect(")", "after the arguments of the attribute")?;
+            }
+            self.attrs.push(Attr { name, args, sp: st.to(self.prev()), on: Span::default() });
+        }
+        Ok(())
+    }
+    /// Gives the attributes read to the name at `on`.
+    fn attach(&mut self, on: Span) {
+        for mut a in self.attrs.drain(..) {
+            a.on = on;
+            self.done_attrs.push(a);
+        }
+    }
+
     fn item(&mut self, p: &mut Prog) -> R<()> {
+        self.attrs.clear();
+        self.attributes()?;
+        if !self.attrs.is_empty() && !self.at("fn") {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn` after the attribute, found {}", show(&self.cur().t))));
+        }
         if self.at_item_word("link") {
             let at = self.bump().sp;
             let t = self.bump();
@@ -210,6 +251,7 @@ impl Parser {
             }
         } else if self.eat("fn") {
             let (name, sp) = self.ident("a function name")?;
+            self.attach(sp);
             let (params, ret) = self.signature()?;
             let body = self.block()?;
             p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
@@ -218,7 +260,9 @@ impl Parser {
             self.expect("{", "after the struct name")?;
             let mut fields = vec![];
             while !self.at("}") {
+                self.attributes()?;
                 let (n, s) = self.ident("a field name")?;
+                self.attach(s);
                 self.expect(":", "and a type after the field name")?;
                 fields.push((n, s, self.ty()?));
                 if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
@@ -270,7 +314,9 @@ impl Parser {
         let mut params = vec![];
         self.expect("(", "after the function name")?;
         while !self.at(")") {
+            self.attributes()?;
             let (n, s) = self.ident("a parameter name")?;
+            self.attach(s);
             self.expect(":", "and a type after the parameter name")?;
             params.push((n, s, self.ty()?));
             if !self.eat(",") {

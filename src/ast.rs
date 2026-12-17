@@ -318,6 +318,16 @@ pub struct Prog {
     pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
     pub files: String,
+    /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
+    pub attrs: Vec<Attr>,
+}
+/// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
+#[derive(Clone, Debug)]
+pub struct Attr {
+    pub name: String,
+    pub args: Vec<String>,
+    pub sp: Span,
+    pub on: Span,
 }
 
 impl Ty {
