@@ -142,7 +142,7 @@ def big(n):
     c = gen("static int32_t f{}(int32_t x)", "", "int32_t", "int32_t", ";", "for (int32_t k = 0; k < 10; k++)", "")
     c = c.replace("if (k + a) % 3 == 0 {", "if ((k + a) % 3 == 0) {").replace("if s > x {", "if (s > x) {")
     return {
-        "fledge": gen("fn f{}(x: int) -> int", "", "let", "var", "", "for k in 0..10", f"fn main() {{\n    print(f{last}(5))\n}}\n"),
+        "fdg": gen("fn f{}(x: int) -> int", "", "let", "var", "", "for k in 0..10", f"fn main() {{\n    print(f{last}(5))\n}}\n"),
         "rs": gen("fn f{}(x: i32) -> i32", "", "let", "let mut", ";", "for k in 0..10i32", f"fn main() {{\n    println!(\"{{}}\", f{last}(5));\n}}\n"),
         "c": "#include <stdint.h>\n#include <stdio.h>\n" + c + f"int main(void) {{ printf(\"%lld\\n\", (long long)f{last}(5)); }}\n",
         "cpp": "#include <cstdint>\n#include <iostream>\n" + c + f"int main() {{ std::cout << f{last}(5) << \"\\n\"; }}\n",
@@ -153,7 +153,7 @@ src, out = os.path.join(TMP, "big"), os.path.join(TMP, "bigout")
 texts = big(N)
 for ext, t in texts.items():
     open(f"{src}.{ext}", "w").write(t)
-lines = texts["fledge"].count("\n")
+lines = texts["fdg"].count("\n")
 R = ["rustc", "--edition=2021"]
 modes = {
     "check only": {"fledge": [FLEDGE, "check", src + ".fdg"], "rust": R + ["--emit=metadata", src + ".rs", "-o", out + ".rmeta"],
