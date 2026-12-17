@@ -299,7 +299,7 @@ impl Facts {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
                 Some(x) => {
-                    let texts = x.ret == Ty::Str || x.params.contains(&Ty::Str);
+                    let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
                     Info { pure: false, fails, cost: None, makes: texts, keeps: false, resizes: false }
                 }

@@ -532,10 +532,11 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
-        let first_str = x.params.iter().position(|t| *t == Ty::Str);
+        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
+                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
                     if Some(k) == first_str {
                         self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)

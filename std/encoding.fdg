@@ -1,11 +1,13 @@
 // Standard module `encoding`: base64, hex, UTF-8, numbers as bytes. Page: fledge spec encoding
-// Bytes are kept in a str. Base64, hex and the UTF-8 check are in std/encoding.c; numbers are plain Fledge.
+// Bytes are kept in a str. The work is in std/encoding.c; binary results come back through a [u8], see _decoded.
 
 extern fn _base64(data: str, n: long, url: int) -> str = "fdg_encoding_base64"
 extern fn _hex(data: str, n: long) -> str = "fdg_encoding_hex"
 extern fn _from_base64(s: str, n: long, url: int) -> long = "fdg_encoding_from_base64"
 extern fn _from_hex(s: str, n: long) -> long = "fdg_encoding_from_hex"
-extern fn _part(at: long) -> str = "fdg_encoding_part"
+extern fn _take(out: [u8], n: long) = "fdg_encoding_take"
+extern fn _put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
+extern fn _cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
 extern fn _is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
 extern fn _f32_bits(x: float) -> u64 = "fdg_encoding_f32_bits"
 extern fn _f64_bits(x: float) -> u64 = "fdg_encoding_f64_bits"
@@ -45,18 +47,9 @@ fn _decoded(n: long, s: str, what: str) -> str! {
         let at = int(-1 - n)
         fail("not " + what + " at position " + str(at) + ": " + _shown(slice(s, at, min(at + 8, len(s)))))
     }
-    var out = ""
-    var at: long = 0
-    while at < n {
-        let part = _part(at) // up to the next zero byte
-        out += part
-        at += len(part)
-        if at < n {
-            out += chr(0)
-            at += 1
-        }
-    }
-    return out
+    let out: [u8] = array(int(n), 0)
+    _take(out, n)
+    return str(out)
 }
 fn _shown(s: str) -> str {
     var out = "\""
@@ -72,32 +65,39 @@ fn _shown(s: str) -> str {
 
 // Numbers to bytes: lowest byte first (le) or last (be).
 fn _le(x: u64, size: int) -> str {
-    var s = ""
-    var v = x
-    for i in 0..size {
-        s += chr(int(v & u64(255)))
-        v = v >> 8
-    }
-    return s
+    let b: [u8] = array(size, 0)
+    _put(b, 0, x, size, 0)
+    return str(b)
 }
 fn _be(x: u64, size: int) -> str {
-    var s = ""
-    for i in 0..size {
-        s += chr(int(x >> (8 * (size - 1 - i)) & u64(255)))
-    }
-    return s
+    let b: [u8] = array(size, 0)
+    _put(b, 0, x, size, 1)
+    return str(b)
 }
 fn _get(data: str, at: int, size: int, big: bool) -> u64 {
-    let _end = data[at + size - 1] // FDG1001 past the end
-    var v = u64(data[at])
-    for i in 1..size {
-        if big {
-            v = v << 8 | u64(data[at + i])
-        } else {
-            v = v | u64(data[at + i]) << (8 * i)
-        }
-    }
-    return v
+    let _first = data[at] // FDG1001 outside of data
+    let _end = data[at + size - 1]
+    return _cget(data, len(data), long(at), size, big)
+}
+
+// Numbers into bytes that exist, such as a buffer from array(n, 0): no new str for each number.
+fn put_le(buf: [u8], at: int, x: u64, size: int) {
+    assert size >= 1 && size <= 8
+    let _first = buf[at] // FDG1001 outside of buf
+    let _end = buf[at + size - 1]
+    _put(buf, long(at), x, size, 0)
+}
+fn put_be(buf: [u8], at: int, x: u64, size: int) {
+    assert size >= 1 && size <= 8
+    let _first = buf[at]
+    let _end = buf[at + size - 1]
+    _put(buf, long(at), x, size, 1)
+}
+fn f64_bits(x: float) -> u64 {
+    return _f64_bits(x)
+}
+fn f32_bits(x: float) -> u64 {
+    return _f32_bits(x)
 }
 
 fn u16_le(n: int) -> str {
