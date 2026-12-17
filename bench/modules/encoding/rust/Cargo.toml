@@ -1,0 +1,23 @@
+[package]
+name = "bench-encoding"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+
+[[bin]]
+name = "base64"
+path = "../base64.rs"
+
+[[bin]]
+name = "hex"
+path = "../hex.rs"
+
+[[bin]]
+name = "numbers"
+path = "../numbers.rs"
+
+[profile.release]
+codegen-units = 1
