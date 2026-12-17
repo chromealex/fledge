@@ -531,6 +531,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
     }
+    // the generics as written, for `fledge outline --calls`
+    if let Ok(g) = Arc::try_unwrap(std::mem::replace(&mut c.gen, Arc::new(Generics { funcs: vec![], structs: vec![] }))) {
+        (p.gfuncs, p.gstructs) = (g.funcs, g.structs);
+    }
     c.errs
 }
 
@@ -1828,7 +1832,14 @@ impl<'a> Checker<'a> {
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
         if let Some(op) = op {
             let ok = l.ty.is_integer() || matches!(l.ty, Ty::Float | Ty::Err) || (l.ty == Ty::Str && op == Op::Add);
-            if !ok {
+            if let Ty::Param(..) = l.ty {
+                if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
+                    self.err("FDG0006", l.sp, format!("this operator works on integers only, and {} may be another type", self.name(&l.ty)));
+                } else {
+                    let t = l.ty.clone();
+                    self.need(&t, "num", "this operator", l.sp);
+                }
+            } else if !ok {
                 self.err("FDG0006", l.sp, format!("this operator does not work on {}", self.name(&l.ty)));
             } else if l.ty == Ty::Float && matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) {
                 self.err("FDG0006", l.sp, "this operator works only on integers");

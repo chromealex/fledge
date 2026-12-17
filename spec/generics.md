@@ -77,6 +77,7 @@ free: a type that is an array starts with `[`, as in `[T]`; `a[i]` and `a[i..j]`
 `{`; and `fn(int) -> bool` has no name. Go and Python 3.12 write generics the same way. Code in the style of
 Rust, TypeScript, Java or C# gets a fix (FDG0003): `fn f<T: Ord>`, `where T: Ord`, `<T extends Comparable<T>>`,
 `Vec<T>` and `List<T>` (to `[T]`), `HashMap<K, V>` (to `{K: V}`), `Pair<int, str>`, `first<int>(x)`.
+Python's `list[int]`, `dict[str, int]` and `Optional[int]` get one too.
 
 ## Errors
 

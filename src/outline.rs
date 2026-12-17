@@ -189,9 +189,12 @@ fn comment_above(src: &str, at: usize) -> String {
 pub fn calls(files: &Files, p: &Prog, used: &[(Span, usize, String)], name: &str) -> Result<String, String> {
     let last = |p: &str| p.rsplit('/').next().unwrap().to_string();
     let (file, item) = name.rsplit_once('.').unwrap_or(("", name));
-    let items = p.funcs.iter().filter(|f| !f.is_test).map(|f| f.sp).chain(p.gfuncs.iter().map(|f| f.1.sp)).chain(p.gstructs.iter().map(|s| s.1.sp));
+    // instances of generics, such as `first[int]`, have the place of the generic itself
+    let items = p.funcs.iter().filter(|f| !f.is_test && !f.name.contains('[')).map(|f| f.sp).chain(p.gfuncs.iter().map(|f| f.1.sp)).chain(p.gstructs.iter().map(|s| s.1.sp));
     let items = items.chain(p.structs.iter().map(|s| s.sp)).chain(p.enums.iter().map(|e| e.sp)).chain(p.consts.iter().map(|c| c.sp));
-    let all: Vec<(usize, &str, Span)> = items.map(|sp| (files.at(sp.s), &files.src[sp.s..sp.e], sp)).collect();
+    let mut all: Vec<(usize, &str, Span)> = items.map(|sp| (files.at(sp.s), &files.src[sp.s..sp.e], sp)).collect();
+    all.sort_by_key(|x| x.2.s);
+    all.dedup_by_key(|x| x.2.s);
     let full = |f: usize, n: &str| if f == 0 { n.to_string() } else { format!("{}.{n}", files.all[f].path.trim_start_matches("./")) };
     let fits = |f: usize| {
         let path = files.all[f].path.trim_start_matches("./");

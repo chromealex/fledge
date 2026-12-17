@@ -702,8 +702,21 @@ impl Parser {
                 return Ok(TyEx::Arr(Box::new(TyEx::Name(n, s))));
             }
             self.bump();
-            let (args, end) = self.type_list("]")?;
-            return Ok(TyEx::Gen(n, s.to(end), args));
+            let (mut args, end) = self.type_list("]")?;
+            let sp = s.to(end);
+            // Python's list[int], dict[str, int], Optional[int]
+            let t = match (n.as_str(), args.len()) {
+                ("list" | "set" | "tuple", 1) => TyEx::Arr(Box::new(args.pop().unwrap())),
+                ("dict", 2) => {
+                    let v = args.pop().unwrap();
+                    TyEx::Map(Box::new(args.pop().unwrap()), sp, Box::new(v))
+                }
+                ("Optional", 1) => TyEx::Opt(Box::new(args.pop().unwrap()), sp),
+                _ => return Ok(TyEx::Gen(n, sp, args)),
+            };
+            let text = show_ty(&t);
+            self.errs.push(Diag::new("FDG0003", sp, format!("this type is written {text}")).fix(sp.s, sp.e, text));
+            return Ok(t);
         }
         if self.at("<") && !self.cur().nl {
             // Vec<int>, HashMap<str, int>, Pair<int, str>
