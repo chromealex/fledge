@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 256" width="700" height="256" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">json: size of the built program</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="193" y="60">rust</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="214"/><text class="m" x="170.0" y="228" text-anchor="middle">0x</text>
+<line class="ax" x1="235.3" y1="64" x2="235.3" y2="214"/><text class="m" x="235.3" y="228" text-anchor="middle">1x</text>
+<line class="ax" x1="300.6" y1="64" x2="300.6" y2="214"/><text class="m" x="300.6" y="228" text-anchor="middle">2x</text>
+<line class="ax" x1="366.0" y1="64" x2="366.0" y2="214"/><text class="m" x="366.0" y="228" text-anchor="middle">3x</text>
+<line class="ax" x1="431.3" y1="64" x2="431.3" y2="214"/><text class="m" x="431.3" y="228" text-anchor="middle">4x</text>
+<line class="ax" x1="496.6" y1="64" x2="496.6" y2="214"/><text class="m" x="496.6" y="228" text-anchor="middle">5x</text>
+<line class="ax" x1="561.9" y1="64" x2="561.9" y2="214"/><text class="m" x="561.9" y="228" text-anchor="middle">6x</text>
+<text x="160" y="89.0" text-anchor="end" font-weight="600">parse</text>
+<rect x="170" y="68" width="65.3" height="13" rx="2" fill="#f76707"/><text x="240.3" y="79" font-weight="600">72 KB</text>
+<rect x="170" y="84" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="95">485 KB</text>
+<text x="160" y="135.0" text-anchor="end" font-weight="600">read</text>
+<rect x="170" y="114" width="65.3" height="13" rx="2" fill="#f76707"/><text x="240.3" y="125" font-weight="600">90 KB</text>
+<rect x="170" y="130" width="395.5" height="13" rx="2" fill="#9c7b6b"/><text x="570.5" y="141">545 KB</text>
+<text x="160" y="181.0" text-anchor="end" font-weight="600">write</text>
+<rect x="170" y="160" width="65.3" height="13" rx="2" fill="#f76707"/><text x="240.3" y="171" font-weight="600">107 KB</text>
+<rect x="170" y="176" width="333.3" height="13" rx="2" fill="#9c7b6b"/><text x="508.3" y="187">546 KB</text>
+<text class="m" x="700" y="250" text-anchor="end" font-size="10">M3 Ultra, macOS 15.6, 2026-12-18</text>
+</svg>
