@@ -1,0 +1,21 @@
+// The server of tests/net.sh: serves on the port given as argument until it is killed.
+use http
+
+fn handle(r: http.Request) -> http.Response {
+    if r.path == "/crash" {
+        let xs: [int] = []
+        return http.text(200, str(xs[0]))
+    }
+    if r.path == "/deep" {
+        return http.text(200, str(deep(0)))
+    }
+    return http.text(200, r.method + " " + r.url + " " + str(len(r.body)) + " " + get(r.headers, "x-a", "-"))
+}
+
+fn deep(n: int) -> int {
+    return deep(n + 1) + 1
+}
+
+fn main() {
+    http.serve(int(args()[0]), handle)?
+}
