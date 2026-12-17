@@ -194,6 +194,66 @@ fixed 'let q: u128 = a[0]' 'let q: u128 = u128(a[0])'
 fixed 'let q: [__int128] = [1]' 'let q: [i128] = [1]'
 eval "$plain"
 
+# optional values and results, with o: int?, r: int!, k: str!Kind and s: str in a function that returns int!
+prog() {
+    printf 'enum Kind {\n    Missing\n    Bad(int)\n}\nfn find(a: [int], x: int) -> int? {\n    return none\n}\nfn half(n: int) -> int! {\n    return n / 2\n}\nfn save(s: str) -> ! {\n}\nfn use(a: [int], o: int?, r: int!, k: str!Kind, s: str) -> int! {\n    %s\n    return 0\n}\nfn main() {\n}\n' "$1"
+}
+fixed 'let v: Option<int> = none' 'let v: int? = none'
+fixed 'let v: Optional<[str]> = none' 'let v: [str]? = none'
+fixed 'let v: Result<int, String> = r' 'let v: int! = r'
+fixed 'let v: Result<str, Kind> = k' 'let v: str!Kind = k'
+fixed 'let v: [Result<(), Kind>] = []' 'let v: [!Kind] = []'
+fixed 'let v: int? = null' 'let v: int? = none'
+fixed 'let v: int? = nil' 'let v: int? = none'
+fixed 'let v: int? = None' 'let v: int? = none'
+fixed 'let v: int? = Some(3)' 'let v: int? = 3'
+fixed 'return Ok(1)' 'return 1'
+fixed 'return Err("bad")' 'fail("bad")'
+fixed 'return Err(s + "!")' 'fail(s + "!")'
+fixed 'let v = r.unwrap()' 'let v = r?'
+fixed 'let v = r.expect("x")' 'let v = r?'
+fixed 'let v = r.unwrap_or(0)' 'let v = r ?? 0'
+fixed 'let v = o.unwrap_or(0) + 1' 'let v = (o ?? 0) + 1'
+fixed 'throw "bad"' 'fail("bad")'
+fixed 'throw s + "!"' 'fail(s + "!")'
+fixed 'throw new Error("bad")' 'fail("bad")'
+fixed 'raise ValueError(s)' 'fail(s)'
+fixed 'half(2)' 'half(2)?'
+fixed 'save(s)' 'save(s)?'
+fixed 'let v = try half(2)' 'let v = half(2)?'
+fixed 'if let Some(v) = o { print(v) }' 'if let v = o { print(v) }'
+fixed 'if let Ok(v) = r { print(v) }' 'if let v = r { print(v) }'
+fixed 'fail(1)' 'fail(str(1))'
+wrong 'let v = o + 1' FDG0006 'found int? and int; it may be none: use `if let x = value'
+wrong 'let v: int = r' FDG0006 '`v` must be int, found int!; it may be an error: `f()?` passes it on'
+wrong 'let v = twice(r)' FDG0005 'unknown function'
+wrong 'let v = none' FDG0006 '`none` needs a known type'
+wrong 'let v: int = none' FDG0006 'here a int is expected; declare it as int?'
+wrong 'let v = o?' FDG0006 '`?` returns the none from this function, but the function returns int!'
+wrong 'let v = s?' FDG0006 '`?` takes a T! or T?'
+wrong 'let v = s ?? 1' FDG0006 'the left side must be a T? or T!, found str'
+wrong 'let v = save(s) ?? 1' FDG0006 'this result has no value'
+wrong 'let v = o ?? "x"' FDG0006 'the value after `??` must be int, found str'
+wrong 'let v = map(a, x => half(x)?)' FDG0006 '`?` cannot return from an inline function'
+wrong 'if let v = s { print(v) }' FDG0006 '`if let` takes a T? or T!'
+wrong 'if let v = o { print(v) } else e { print(e) }' FDG0006 'int? has no error to name'
+wrong 'if let v = save(s) { print(1) }' FDG0006 'this result has no value to name'
+wrong 'let v = fail("x")' FDG0002 '`fail(...)` is a statement'
+wrong 'if o == none { print(1) }' FDG0006 'this operator does not work on int?; it may be none'
+wrong 'let v: int?? = 1' FDG0002 'expected'
+wrong 'let v: [int]!s = []' FDG0005 'unknown type `s`'
+wrong 'try { half(1) }' FDG0003 'Fledge has no exceptions'
+wrong 'let v = Err("x")' FDG0005 'an error is returned with `fail(...)`'
+eval "$plain"
+prog() {
+    printf 'fn half(n: int) -> int! {\n    return n / 2\n}\nfn use(o: int?) -> int {\n    %s\n    return 0\n}\nfn main() {\n}\n' "$1"
+}
+wrong 'half(2)' FDG0008 'this call can fail, and its error is not handled'
+wrong 'fail("x")' FDG0006 'write `-> int!` in its header'
+wrong 'let v = half(2)?' FDG0006 'so it must return a T! or T?, not int'
+wrong 'return o' FDG0006 'the returned value must be int, found int?; it may be none'
+eval "$plain"
+
 # runtime errors are the same in all modes
 panics() {
     printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
