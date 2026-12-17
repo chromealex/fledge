@@ -83,7 +83,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         base: (0, 0),
         starts: starts(p),
     };
-    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{std}")) } else { c.front("#define TN_UNIT\n", runtime) };
+    // the C of standard modules that units may inline, see inline.rs
+    let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let sizes: Vec<usize> = fs
@@ -96,12 +97,34 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
     let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let mut home = vec![usize::MAX; p.funcs.len()];
+    for (u, g) in groups.iter().enumerate() {
+        for i in g {
+            home[*i] = u;
+        }
+    }
+    // small functions of standard modules that each unit gets a copy of, see inline.rs
+    let small: Vec<bool> = (0..p.funcs.len()).map(|i| fs.iter().position(|f| *f == i).is_some_and(|k| crate::inline::copied(p, &c.starts, i, sizes[k]))).collect();
+    let mut copies: Vec<HashSet<usize>> = vec![];
     let mut texts = vec![];
-    for g in &groups {
+    for (u, g) in groups.iter().enumerate() {
         c.reset();
         for i in g {
             c.func(*i);
         }
+        let mut mine = HashSet::new();
+        let mut seen = 0;
+        while seen < c.o.len() {
+            let new: Vec<usize> = idents(&c.o[seen..]).filter_map(|x| by_name.get(x).copied()).filter(|j| small[*j] && home[*j] != u && !mine.contains(j)).collect();
+            seen = c.o.len();
+            for j in new {
+                if mine.insert(j) {
+                    c.func(j);
+                }
+            }
+        }
+        copies.push(mine);
         if g.contains(&main) {
             let mut files = String::new();
             if !p.files.is_empty() {
@@ -122,36 +145,31 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         texts.push(w + &c.top + &c.o);
     }
     // which units use each function
-    let by_name: std::collections::HashMap<&str, usize> = fs.iter().map(|i| (c.names[*i].as_str(), *i)).collect();
     let used: Vec<Vec<usize>> = texts.iter().map(|t| idents(t).filter_map(|x| by_name.get(x).copied()).collect()).collect();
-    let mut home = vec![usize::MAX; p.funcs.len()];
-    for (u, g) in groups.iter().enumerate() {
-        for i in g {
-            home[*i] = u;
-        }
-    }
     let mut shared = vec![false; p.funcs.len()];
     for (u, l) in used.iter().enumerate() {
         for i in l {
-            shared[*i] |= home[*i] != u;
+            shared[*i] |= home[*i] != u && !copies[u].contains(i);
         }
     }
     let mut units = texts
         .into_iter()
         .zip(used)
-        .map(|(t, mut l)| {
+        .zip(copies)
+        .map(|((t, mut l), mine)| {
             l.sort();
             l.dedup();
             let mut u = head.clone();
+            let open = |i: usize| shared[i] && !mine.contains(&i);
             for i in l {
                 let s = c.sig(i, &p.funcs[i]);
-                let _ = writeln!(u, "{}{s};", if shared[i] { "" } else { "static " });
+                let _ = writeln!(u, "{}{s};", if open(i) { "" } else { "static " });
             }
             // a definition is marked with DEF, its function number, DEF
             let mut parts = t.split(DEF);
             u.push_str(parts.next().unwrap());
             while let (Some(i), Some(rest)) = (parts.next(), parts.next()) {
-                u.push_str(if shared[i.parse::<usize>().unwrap()] { "" } else { "static " });
+                u.push_str(if open(i.parse::<usize>().unwrap()) { "" } else { "static " });
                 u.push_str(rest);
             }
             u
@@ -161,7 +179,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
     }
     if !std.is_empty() && !one {
-        units.push(format!("#define TN_UNIT\n{runtime}\n{std}"));
+        units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
     Units { units }
 }
@@ -315,7 +333,6 @@ fn c_str(s: &str) -> String {
 impl<'a> C<'a> {
     /// Front of every unit: the runtime, helpers, types and C functions of `extern fn`.
     fn front(&self, mode: &str, runtime: &str) -> String {
-        let one = mode.contains("TN_ONE");
         let p = self.p;
         let mut o = String::from(mode);
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
@@ -368,8 +385,9 @@ impl<'a> C<'a> {
             if syms.is_empty() {
                 o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
             }
-            // with one file the C code of the standard modules is in it, so the C compiler can inline it
-            let pasted = one && self.p.native.std.iter().any(|m| x.sym.starts_with(&format!("fdg_{m}_")));
+            // the C code of standard modules that is in the unit, which the C compiler can inline, and
+            // libm's functions, which clang knows by their names: see inline.rs
+            let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
             if pasted && syms.insert(&x.sym) {
                 let _ = writeln!(o, "#define x_{} {}", x.sym, x.sym);
             } else if syms.insert(&x.sym) {
