@@ -732,7 +732,7 @@ impl Parser {
             self.nest -= 1;
             let sp = st.to(e.sp);
             return Ok(match (neg, &e.k) {
-                (true, EK::Int(v)) => ex(EK::Int(v.wrapping_neg()), sp),
+                (true, EK::Int(v)) if *v >= 0 => ex(EK::Int(v.wrapping_neg()), sp),
                 (true, EK::Float(v)) => ex(EK::Float(-v), sp),
                 (true, _) => ex(EK::Neg(Box::new(e)), sp),
                 _ if inv => ex(EK::Inv(Box::new(e)), sp),

@@ -1752,8 +1752,8 @@ impl<'a> Checker<'a> {
             }
             B::I128 | B::U128 => {
                 let t = if b == B::I128 { Ty::I128 } else { Ty::U128 };
-                let neg = matches!(a[0].k, EK::Int(v) if v < 0);
-                self.expr(&mut a[0], Some(if neg { &Ty::I128 } else { &t }));
+                let number = matches!(a[0].k, EK::Int(0..) | EK::Huge(_));
+                self.expr(&mut a[0], Some(if number { &t } else { &Ty::I128 }));
                 // u128(x) of a negative number keeps the bits
                 let to = if a[0].ty == Ty::U64 { &t } else { &Ty::I128 };
                 widen(&mut a[0], to);

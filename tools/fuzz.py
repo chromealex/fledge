@@ -11,9 +11,10 @@ runtime error JSON of `fledge run` and `fledge build --release` (with --aot also
 import argparse, os, random, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
-INT, LONG, U64, FLOAT, BOOL, STR = "int", "long", "u64", "float", "bool", "str"
+INT, LONG, U64, I128, U128, FLOAT, BOOL, STR = "int", "long", "u64", "i128", "u128", "float", "bool", "str"
 WHOLE = [INT, LONG, U64]
-NUMBERS = WHOLE + [FLOAT]
+WIDE = [I128, U128]  # not for keys, patterns and ranges
+NUMBERS = WHOLE + WIDE + [FLOAT]
 SCALARS = NUMBERS + [BOOL, STR]
 # only for stored data -> type of a value that is read, and how to make an int fit
 SMALL = {"u8": INT, "i8": INT, "u16": INT, "i16": INT, "u32": LONG, "f32": FLOAT}
@@ -21,6 +22,8 @@ FIT = {"u8": "({}) & 255", "i8": "(({}) & 255) - 128", "u16": "({}) & 65535", "i
 INTS = [0, 1, 2, 3, 5, 7, 10, 31, 32, 63, 255, 256, 1000003, 65535, 2**30, 2**31 - 1, 2**31 - 2, -1, -2, -7, -8, -128, -32768, -2**31, -2**31 + 1]
 LONGS = INTS + [64, 2**31, 2**32, 2**53, 2**53 + 1, 2**63 - 1, 2**63 - 2, -2**31 - 1, -2**63 + 1]
 U64S = [x for x in LONGS if x >= 0] + [2**63, 2**64 - 1, 2**64 - 2]
+I128S = LONGS + U64S + [2**64, 10**30, 2**127 - 1, -2**127, -2**127 + 1, -2**64]
+U128S = U64S + [2**64, 10**30, 2**127, 2**128 - 1, 2**128 - 2]
 FLOATS = ["0.0", "1.0", "0.1", "0.5", "2.5", "3.0", "1e9", "1e15", "1e16", "1e300", "1e-300", "5e-324",
           "123456.789", "9.2233720368547758e18", "-0.0", "-1.0", "-1.5", "-2.0", "-1e19", "0.3333333333333333"]
 STRS = ['""', '"a"', '"b"', '"abc"', '"fledge"', r'"q\"\\"', r'"l\n\t."', '"héé"', r'"z\0z"']
@@ -65,7 +68,7 @@ class Gen:
             return self.pick(list(self.structs) + 2 * list(self.enums))
         if x < 0.53 and depth:
             return "{" + self.pick([INT, STR, LONG, U64] + self.plain()) + ": " + self.pick(SCALARS + list(SMALL) + ["[int]", "[u8]"] + self.plain()) + "}"
-        return self.pick([INT, INT, INT, LONG, U64, FLOAT, BOOL, STR])
+        return self.pick([INT, INT, INT, INT, LONG, LONG, U64, self.pick(WIDE), FLOAT, BOOL, STR])
 
     def item(self, depth):
         """The type of an array item, a field, or a value of an enum."""
@@ -156,7 +159,7 @@ class Gen:
                 c.append(lambda: f"{m}[{e(k)}]")
         if t in NUMBERS:
             c += [lambda: f"{self.pick(['min', 'max'])}({e(t)}, {e(t)})"]
-            if t != U64:
+            if t not in (U64, U128):
                 c.append(lambda: f"abs({e(t)})")
             if t != INT:
                 c += [lambda: f"sum({a}, {self.fun([el], self.pick([INT, t]) if t == LONG else t, d - 1)})"]
@@ -225,9 +228,11 @@ class Gen:
             return str(self.pick(INTS) if self.chance(0.2) else self.r.randrange(-9, 20))
         if t == LONG:
             return f"long({self.pick(LONGS) if self.chance(0.5) else self.r.randrange(-9, 20)})"
-        if t == U64:
-            n = self.pick(U64S) if self.chance(0.5) else self.r.randrange(20)
-            return f"u64({n if self.chance(0.5) else hex(n)})"
+        if t == I128:
+            return f"i128({self.pick(I128S) if self.chance(0.5) else self.r.randrange(-9, 20)})"
+        if t in (U64, U128):
+            n = self.pick(U64S if t == U64 else U128S) if self.chance(0.5) else self.r.randrange(20)
+            return f"{t}({n if self.chance(0.5) else hex(n)})"
         if t == FLOAT:
             return self.pick(FLOATS)
         if t == BOOL:
@@ -272,10 +277,10 @@ class Gen:
             if c:
                 return c
         e = lambda ty: self.expr(ty, d - 1)
-        if t in (LONG, U64):
+        if t in [LONG, U64] + WIDE:
             k = self.r.randrange(12)
             # the other side may be an int for a long; a number needs no type next to one
-            side = lambda: str(self.r.randrange(20)) if self.chance(0.2) else e(INT) if t == LONG and self.chance(0.3) else e(t)
+            side = lambda: str(self.r.randrange(20)) if self.chance(0.2) else e(self.pick({LONG: [INT], I128: WHOLE, U128: [U64]}[t])) if t != U64 and self.chance(0.3) else e(t)
             if k < 6:
                 op = self.pick("+ - * + - * & | ^ << >>".split())
                 l, r = (e(t), e(self.pick([INT, LONG, t]))) if op in ("<<", ">>") else (side(), e(t)) if self.chance(0.4) else (e(t), side())
@@ -287,7 +292,7 @@ class Gen:
                 return self.pick(["-{}", "~{}"]).format(f"({e(t)})")
             if k < 11:
                 # an int expression in here is computed as a long
-                return f"{t}({e(self.pick([INT, INT, INT, FLOAT, LONG, U64]))})"
+                return f"{t}({e(self.pick([INT, INT, INT, LONG, U64] + (WIDE if t in WIDE or self.chance(0.1) and t == U64 else [FLOAT])))})"
             return self.leaf(t)
         if t == INT:
             k = self.r.randrange(14)
@@ -303,7 +308,7 @@ class Gen:
             if k == 6:
                 return self.pick(["-{}", "- -{}", "~{}"]).format(f"({e(INT)})")
             if k == 13:
-                x = self.pick([LONG, U64])
+                x = self.pick([LONG, U64] + WIDE)
                 return f"int({e(x)})" if self.chance(0.05) else f"int({e(x)} {self.pick(['& 2147483647', '% 1000003'])})"
             if k == 7:
                 return f"int({e(self.pick([FLOAT, FLOAT, INT]))})"
@@ -392,7 +397,7 @@ class Gen:
         kept = self.kept
         if not p:
             return self.let()
-        if t in WHOLE and self.chance(0.5):
+        if t in WHOLE + WIDE and self.chance(0.5):
             op = self.pick("+ - * / % & | ^ << >>".split())
             # most sums of an int or smaller type would not fit
             if (t == INT or kept != t) and op not in "&/%>>" and self.chance(0.95):
@@ -501,7 +506,7 @@ class Gen:
                 self.line(f"return match {e} {{")
             elif p or vs:
                 p = p or self.pick(vs)
-                op = self.pick(["", "+", "-", "*"]) if t in (LONG, U64, FLOAT) else ""
+                op = self.pick(["", "+", "-", "*"]) if t in [LONG, U64, FLOAT] + WIDE else ""
                 self.line(f"{p} {op}= match {e} {{")
             else:
                 v = self.name("v")
@@ -599,7 +604,7 @@ class Gen:
             elif val(el) in NUMBERS + [STR] and x < 0.5:
                 self.line(f"sort({n})")
             else:
-                f = self.fun([el, el], BOOL, 2) if self.chance(0.4) else self.fun([el], self.pick(NUMBERS + [STR]), 2)
+                f = self.fun([el, el], BOOL, 2) if self.chance(0.4) else self.fun([el], self.pick(WHOLE + [FLOAT, STR]), 2)
                 self.line(f"sort_by({n}, {f})")
         elif k == 23 and not deep:
             i = self.name("i")
