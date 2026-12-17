@@ -1,0 +1,73 @@
+// The llm module without a network: JSON helpers, messages, options. Requests: tests/llm.sh with a mock server.
+use llm
+
+test "field reads JSON by path" {
+    let j = "{\"a\": {\"b\": [1, \"x\\u00e9\\n\\\"q\\\"\", {\"c\": null}]}, \"n\": -2.5e3, \"t\": true, \"e\": \"\\ud83c\\udf89\"}"
+    assert llm.field(j, "a.b.0") == "1"
+    assert llm.field(j, "a.b.1") == "xé\n\"q\""
+    assert llm.field(j, "a.b.2.c") == ""
+    assert llm.field(j, "a.b.2") == "{\"c\": null}"
+    assert llm.field(j, "n") == "-2.5e3"
+    assert llm.field(j, "t") == "true"
+    assert llm.field(j, "e") == "🎉"
+    assert llm.field(j, "a.b.9") == ""
+    assert llm.field(j, "missing.x") == ""
+    assert llm.field("[]", "0") == ""
+    assert llm.field("not json", "a") == ""
+}
+
+test "is_json" {
+    assert llm.is_json("{\"a\":[1,2,{}],\"b\":\"\\\"\"}")
+    assert llm.is_json(" 12 ")
+    assert !llm.is_json("{\"a\":1")
+    assert !llm.is_json("{\"a\":1} x")
+    assert !llm.is_json("")
+    assert !llm.is_json("{a:1}")
+}
+
+test "messages" {
+    let m = llm.user("hi")
+    assert m.role == "user"
+    assert m.content == "hi"
+    assert llm.system("s").role == "system"
+    assert llm.assistant("a").role == "assistant"
+    let c = llm.ToolCall { id: "toolu_1", name: "add", input: "{\"a\":1}" }
+    let r = llm.result(c, "2")
+    assert r.role == "tool"
+    assert r.call_id == "toolu_1"
+    assert !r.error
+    let u = llm.Usage { input_tokens: 1, output_tokens: 2 }
+    let reply = llm.Reply { text: "x", calls: [c], stop: "tools", usage: u, model: "m", raw: "[{\"type\":\"text\",\"text\":\"x\"}]" }
+    let back = llm.message(reply)
+    assert back.role == "assistant"
+    assert back.calls[0].name == "add"
+    assert starts_with(back.raw, "[")
+}
+
+test "options and errors before any request" {
+    let o = llm.options()
+    assert o.retries == 2
+    assert o.max_turns == 20
+    o.provider = "gemini"
+    if let r = llm.chat([llm.user("hi")], o) { assert false } else e {
+        assert starts_with(e, "llm: unknown provider \"gemini\"")
+    }
+    let p = llm.options()
+    p.provider = "openai"
+    p.base_url = "http://127.0.0.1:1/v1"
+    if let r = llm.chat([llm.user("hi")], p) { assert false } else e {
+        assert starts_with(e, "llm: options.model is empty")
+    }
+    p.model = "m"
+    let none: [llm.Message] = []
+    if let r = llm.chat(none, p) { assert false } else e {
+        assert e == "llm: no messages"
+    }
+    p.tools = [llm.tool("t", "d", "{bad", s => s)]
+    if let r = llm.chat([llm.user("hi")], p) { assert false } else e {
+        assert e == "llm: the schema of tool t is not valid JSON"
+    }
+}
+
+fn main() {
+}

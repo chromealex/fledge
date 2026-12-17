@@ -14,7 +14,7 @@ Floating-point functions and constants: `use math`. All take and give `float`, a
 | `math.ceil(x)`, `math.trunc(x)` | up; towards zero |
 | `math.round(x)` | to the nearest whole number, halves away from zero: `math.round(-2.5) == -3.0` |
 | `math.hypot(x, y)` | sqrt(x\*x + y\*y) without overflow |
-| `math.clamp(x, lo, hi)` | x limited to lo..hi |
+| `math.clamp(x, lo, hi)` | x limited to lo..hi; also for int, long and str (generic: `T: ord`) |
 | `math.is_nan(x)` | bool; `x != x` is the same |
 
 Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowest float.

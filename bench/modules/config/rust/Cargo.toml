@@ -1,0 +1,20 @@
+[package]
+name = "bench-config"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+dotenvy = "0.15"
+
+[[bin]]
+name = "toml"
+path = "../toml.rs"
+
+[[bin]]
+name = "env"
+path = "../env.rs"
+
+[profile.release]
+codegen-units = 1

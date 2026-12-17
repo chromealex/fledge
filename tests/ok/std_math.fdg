@@ -33,6 +33,10 @@ test "rounding" {
 }
 test "clamp" {
     assert math.clamp(5.0, 0.0, 1.0) == 1.0 && math.clamp(-5.0, 0.0, 1.0) == 0.0 && math.clamp(0.5, 0.0, 1.0) == 0.5
+    assert math.clamp(15, 0, 10) == 10 && math.clamp(-3, 0, 10) == 0 && math.clamp("m", "a", "k") == "k"
+    let big: long = 5000000000
+    assert math.clamp(big, 0, 10) == 10
+    assert math.is_nan(math.clamp(math.NAN, 0.0, 1.0))
 }
 
 fn main() {

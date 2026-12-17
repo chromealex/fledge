@@ -14,7 +14,12 @@ from common import FLEDGE, RUNS, sh, measure, lines, tokens, machine
 COMPILED = ["fledge --release", "fledge", "rust", "c"]
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
 # interpreter -> (file extension, command); a missing program is left out
-TOOLS = {"python": ("py", [sys.executable, "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
+def newest_python():
+    """the newest Python 3 on PATH: 3.11 and later have tomllib"""
+    return next((p for v in range(20, 10, -1) if (p := shutil.which(f"python3.{v}"))), sys.executable)
+
+
+TOOLS = {"python": ("py", [newest_python(), "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
          "lua": ("lua", ["lua"]), "luajit": ("lua", ["luajit"]),
          "ruby": ("rb", ["/opt/homebrew/bin/ruby" if os.path.exists("/opt/homebrew/bin/ruby") else "ruby"])}
 SRC = ["fledge", "rust", "c", "python", "php", "js", "lua", "ruby"]

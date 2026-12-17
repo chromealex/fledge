@@ -1,0 +1,15 @@
+[package]
+name = "bench-process"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "spawn"
+path = "../spawn.rs"
+
+[[bin]]
+name = "capture"
+path = "../capture.rs"
+
+[profile.release]
+codegen-units = 1

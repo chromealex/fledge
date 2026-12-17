@@ -31,8 +31,30 @@ pub enum Ty {
     U16,
     U32,
     F32,
+    /// a type parameter while a generic function is checked for itself: its number, and the constraints it
+    /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
+    Param(usize, u8),
     /// type of an expression that already produced an error
     Err,
+}
+
+/// Constraints of type parameters, see spec/generics.md: name, bits it gives, the types that have it.
+pub const EQ: u8 = 1;
+pub const ORD: u8 = 2;
+pub const NUM: u8 = 4;
+pub const KEY: u8 = 8;
+pub const CONS: &[(&str, u8, &str)] = &[
+    ("eq", EQ, "numbers, bool, str and enums without values"),
+    ("ord", ORD | EQ, "numbers and str"),
+    ("num", NUM | ORD | EQ, "int, long, u64, i128, u128 and float"),
+    ("key", KEY | EQ, "int, long, u64, str and enums without values"),
+];
+/// A type parameter of a generic function or struct: name, span, and its constraints as written.
+#[derive(Clone, Debug)]
+pub struct TParam {
+    pub name: String,
+    pub sp: Span,
+    pub cons: Vec<(String, Span)>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +69,8 @@ pub enum TyEx {
     Res(Option<Box<TyEx>>, Option<Box<TyEx>>, Span),
     /// `fn(int, str) -> bool`; no result for none
     Fn(Vec<TyEx>, Option<Box<TyEx>>),
+    /// a generic struct with its type arguments: `Pair[int, str]`
+    Gen(String, Span, Vec<TyEx>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +186,9 @@ pub enum EK {
     Match(Box<Match>),
     /// already checked, in a program that has an error
     Known,
+    /// type arguments written for a call or struct literal: `first[int](a)`, `Pair[int, str] { ... }`.
+    /// The checker removes it.
+    Generic(Vec<TyEx>, Box<Expr>),
 }
 
 #[derive(Clone, Debug)]
@@ -337,6 +364,20 @@ pub struct Prog {
     pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
     pub files: String,
+    /// generic functions and structs as written; the checker adds an instance per list of type arguments to
+    /// `funcs` and `structs`, and backends ignore these
+    pub gfuncs: Vec<(Vec<TParam>, Func)>,
+    pub gstructs: Vec<(Vec<TParam>, Struct)>,
+    /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
+    pub attrs: Vec<Attr>,
+}
+/// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
+#[derive(Clone, Debug)]
+pub struct Attr {
+    pub name: String,
+    pub args: Vec<String>,
+    pub sp: Span,
+    pub on: Span,
 }
 
 impl Ty {
@@ -493,7 +534,7 @@ impl Expr {
             EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
             EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
-            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known => false,
+            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known | EK::Generic(..) => false,
             EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
             EK::Cap(x, _) => x.is_simple(),
             EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),

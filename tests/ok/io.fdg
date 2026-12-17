@@ -86,6 +86,7 @@ test "text to float" {
     assert float("+1.5E-1") == 0.15
     assert float("1e-999") == 0.0
     assert float("0.1") == 0.1
+    assert float("1e5") == 100000.0 && float("-2E1") == -20.0
     assert float("1.7976931348623157e308") == 1.7976931348623157e308
     assert float("1.00000000000000000000000000000000000000000000000000000000000000000000000000") == 1.0
     assert float(str(0.1 + 0.2)) == 0.1 + 0.2

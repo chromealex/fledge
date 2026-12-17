@@ -68,6 +68,29 @@ filler >> two.fdg
 "$fledge" build --release two.fdg -o two > /dev/null || fail "build two"
 "$fledge" run two.fdg > want2 || fail "run two"
 ./two > got2 && cmp -s want2 got2 || fail "units do not share the generator: $(cat got2) / $(cat want2)"
+# fledge run and fledge build step the generator in their own code (clif.rs): the same numbers in every mode
+cat > seq.fdg <<'EOF'
+use random
+
+fn main() {
+    random.seed(3)
+    var s = ""
+    for i in 0..50 {
+        s += str(random.int(-5, 1000000)) + " " + str(random.bits() % u64(1000)) + " " + str(int(random.float() * 1000.0)) + " "
+    }
+    s += str(random.int(-2147483648, 2147483647))
+    print(s)
+}
+test "unseeded numbers differ" {
+    assert random.bits() != random.bits()
+}
+EOF
+"$fledge" run seq.fdg > s1
+"$fledge" build seq.fdg -o seq1 > /dev/null && ./seq1 > s2
+"$fledge" build --release seq.fdg -o seq2 > /dev/null && ./seq2 > s3
+"$fledge" run --interpret seq.fdg > s4
+cmp -s s1 s2 && cmp -s s1 s3 && cmp -s s1 s4 || fail "random sequences differ between modes"
+"$fledge" test seq.fdg | grep -q '"failed":0' || fail "unseeded generator"
 # an extern fn with other types than libm's keeps a name of its own
 cat > q.fdg <<'EOF'
 extern fn labs(x: long) -> long
