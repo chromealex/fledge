@@ -19,8 +19,12 @@ macro_rules! module {
 pub const MODULES: &[Module] = &[
     module!("audio"),
     module!("c"),
+    module!("csv"),
+    module!("html"),
     module!("image"),
+    module!("regex"),
     module!("terminal"),
+    module!("url"),
     module!("vector"),
     module!("window"),
 ];

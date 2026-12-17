@@ -1,0 +1,40 @@
+// Reading files in pieces for csv.open and csv.next (std/csv.fdg).
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CSV_PIECE (1 << 20)
+static _Thread_local char *csv_buf;
+
+void *fdg_csv_open(const char *path) {
+    return fopen(path, "rb");
+}
+
+const char *fdg_csv_error(void) {
+    return strerror(errno);
+}
+
+// Reads the next piece of up to 1 MB; it waits for fdg_csv_piece. 0 at the end, when the file is closed too;
+// -1 for a zero byte in the file, -2 for a read error.
+int64_t fdg_csv_read(void *f) {
+    if (!csv_buf && !(csv_buf = malloc(CSV_PIECE + 1))) return -2;
+    size_t n = fread(csv_buf, 1, CSV_PIECE, (FILE *)f);
+    csv_buf[n] = 0;
+    if (n == 0) {
+        int bad = ferror((FILE *)f);
+        fclose((FILE *)f);
+        return bad ? -2 : 0;
+    }
+    if (memchr(csv_buf, 0, n)) return -1;
+    return (int64_t)n;
+}
+
+const char *fdg_csv_piece(void) {
+    return csv_buf;
+}
+
+_Bool fdg_csv_is_null(void *p) {
+    return p == 0;
+}
