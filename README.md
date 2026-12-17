@@ -39,7 +39,7 @@ target/release/fledge test tests/ok/language.fdg
 target/release/fledge build --release bench/nbody/nbody.fdg -o nbody
 ```
 
-`--release --native` builds for the processor of this machine only. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
+`--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
 
 ## Benchmarks
 
