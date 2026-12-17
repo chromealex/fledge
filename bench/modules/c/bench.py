@@ -50,17 +50,17 @@ for w, n in N.items():
     print(f"{w}: done", file=sys.stderr, flush=True)
 
 print(f"\n## c\n\n{machine()}; median of {RUNS} runs.")
-table("Run time, seconds", times, cols, chart="c-run-time", unit=" s")
-table("Time per call, nanoseconds (the loop included)", per_call, cols, "{:.2f}", chart="c-per-call", unit=" ns")
-table("Peak memory, MB", memory, cols, "{:.1f}", chart="c-memory", unit=" MB")
+table("c, compiled: run time, seconds", times, cols, chart="c-run-time", unit=" s")
+table("c, compiled: time per call, nanoseconds (the loop included)", per_call, cols, "{:.2f}", chart="c-per-call", unit=" ns")
+table("c, compiled: peak memory, MB", memory, cols, "{:.1f}", chart="c-memory", unit=" MB")
 table(f"c, interpreters: time per call, nanoseconds ({N_I['add'] // 1_000_000}M and {N_I['text'] // 1_000_000}M calls, less start-up)",
       i_per_call, INTERP, "{:.1f}", chart="c-interp-per-call", unit=" ns")
 table("c, interpreters: peak memory, MB", i_memory, INTERP, "{:.1f}", chart="c-interp-memory", unit=" MB")
 size = {v: os.path.getsize(x) / 1024 for v, x in exe.items()}
-table("Size of the program, KB", [("calls", size)], ["fledge --release", "fledge", "c", "rust"], "{:.0f}", chart="c-size", unit=" KB")
+table("c, compiled: size of the program, KB", [("calls", size)], ["fledge --release", "fledge", "c", "rust"], "{:.0f}", chart="c-size", unit=" KB")
 for name, src in ("", {"fledge": "calls.fdg", "c": "calls.c", "rust": "rust/src/main.rs"}), \
                  ("-interp", {"fledge": "calls.fdg", "python": "calls.py", "php": "calls.php", "bun": "calls.js", "ruby": "calls.rb", "luajit": "calls.lua"}):
-    table(f"Size of the source{', run from source' if name else ''}: lines / tokens",
+    table(f"c, {'interpreters' if name else 'compiled'}: size of the source, lines / tokens",
           [("lines", {v: lines(os.path.join(HERE, f)) for v, f in src.items()}),
            ("tokens", {v: tokens(os.path.join(HERE, f)) for v, f in src.items()})], list(src), "{:.0f}", chart=f"c-source{name}")
 shutil.rmtree(TMP, ignore_errors=True)

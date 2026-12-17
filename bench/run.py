@@ -3,7 +3,7 @@
 
 Every program computes the same answer; the script stops if any output differs.
 Usage: bench/run.py [runs] [--native] [--build-time]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
-       bench/run.py [runs] --scripting   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
+       bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine. --build-time: only the build times of bench/big.
@@ -20,7 +20,7 @@ NATIVE = "--native" in sys.argv
 BUILD_ONLY = "--build-time" in sys.argv
 SCRIPTING = "--scripting" in sys.argv
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-RUNS = int(ARGS[0]) if ARGS else 5 if SCRIPTING else 7
+RUNS = int(ARGS[0]) if ARGS and ARGS[0].isdigit() else 5 if SCRIPTING else 7
 # assembly: <name>.asm is x86-64 for Linux (nasm); <name>.arm64.s (baseline) and <name>.arm64.opt.s (optimised)
 # are AArch64 for macOS, turned into ELF syntax on Linux
 ASM_X86 = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
@@ -156,7 +156,8 @@ def scripting():
     rts = {k: v for k, v in rts.items() if shutil.which(v[0][0])
            and subprocess.run(hello(*v), capture_output=True, text=True).stdout.strip() == "hello"}
     times, memory, spreads = [], [], {}
-    for b in [*BENCH, "hello"]:
+    names = [a for a in ARGS if not a.isdigit()]
+    for b in names or [*BENCH, "hello"]:
         runs = 20 if b == "hello" else RUNS
         t, kb, out = {}, {}, {}
         for _ in range(runs):        # interleaved, so slow moments hit everyone
@@ -172,8 +173,9 @@ def scripting():
         spreads[name] = {k: noise(v) for k, v in t.items()}
         times.append((name, {k: statistics.median(v) for k, v in t.items()}))
         memory.append((name, {k: statistics.median(v) for k, v in kb.items()}))
-    table(f"Run time from source, seconds (median of {RUNS})", times[:-1], cols, 1, spreads, "scripting-run-time", " s")
-    table("Start-up: hello world, milliseconds (median of 20)", times[-1:], cols, 1000, spreads, "scripting-startup", " ms")
+    hello = [r for r in times if r[0] == "hello world"]
+    table(f"Run time from source, seconds (median of {RUNS})", [r for r in times if r not in hello], cols, 1, spreads, "scripting-run-time", " s")
+    table("Start-up: hello world, milliseconds (median of 20)", hello, cols, 1000, spreads, "scripting-startup", " ms")
     table("Peak memory, MB", memory, cols, 1 / 1024, chart="scripting-memory", unit_name=" MB")
 
 if SCRIPTING:
