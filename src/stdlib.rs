@@ -23,7 +23,10 @@ pub const MODULES: &[Module] = &[
     module!("csv"),
     module!("encoding"),
     module!("html"),
+    module!("http"),
     module!("image"),
+    module!("jobs"),
+    module!("mail"),
     module!("math"),
     module!("postgres"),
     module!("random"),
@@ -34,6 +37,7 @@ pub const MODULES: &[Module] = &[
     module!("unicode"),
     module!("url"),
     module!("vector"),
+    module!("websocket"),
     module!("window"),
     module!("zip"),
 ];

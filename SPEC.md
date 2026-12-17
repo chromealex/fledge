@@ -252,5 +252,5 @@ Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file o
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
+Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Network and threads only through modules: `fledge spec http`, spec/concurrency.md. Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.
