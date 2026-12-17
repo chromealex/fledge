@@ -4,10 +4,15 @@
 Every program computes the same answer; the script stops if any output differs.
 Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
+       bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
+
+if "--modules" in sys.argv:  # benchmarks of standard modules: bench/run.py --modules [NAME...] [runs]
+    sys.exit(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules", "run.py"),
+                             *[a for a in sys.argv[1:] if a != "--modules"]]).returncode)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
@@ -20,7 +25,9 @@ RUNS = int(ARGS[0]) if ARGS else 5 if SCRIPTING else 7
 ASM_X86 = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
 ASM_ARM = platform.machine() in ("arm64", "aarch64")
 ASM_SRC = {"ASM x86": ".asm", "ASM ARM": ".arm64.s", "ASM ARM opt": ".arm64.opt.s"}
-TMP = tempfile.mkdtemp()
+# under target/, where no cleaner of the system temporary folder removes it during a long run
+os.makedirs(os.path.join(HERE, "..", "target"), exist_ok=True)
+TMP = tempfile.mkdtemp(dir=os.path.join(HERE, "..", "target"))
 BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 ONE = "fledge --release, 1 thread"
 COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "ASM x86", "ASM ARM", "ASM ARM opt"]
@@ -263,3 +270,4 @@ for m, ls in modes.items():
         if len(o) != 1:
             sys.exit(f"big program: outputs differ: {o}")
 table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
+shutil.rmtree(TMP, ignore_errors=True)

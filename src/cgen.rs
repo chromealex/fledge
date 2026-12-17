@@ -1,7 +1,7 @@
 //! Release backend: lowers the checked program to C, one temporary per step so
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
-use crate::clif::{fold_op, text_type};
+use crate::cache;
 use crate::fast::{appended, chain, growing, only_reads, unroll, Facts, Sure};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -33,6 +33,12 @@ pub struct C<'a> {
     loops: Vec<(usize, bool)>,
     /// inside a C `switch` of the innermost loop, where `break` would leave only the switch
     in_switch: bool,
+    /// the place for the next struct literal, in a block made for all items of an array literal
+    slot: Option<String>,
+    /// a struct variable whose fields are in C locals now (see cache.rs), with field and local
+    cached: Option<(usize, Vec<(usize, String)>)>,
+    /// inside a loop that has such a plan, where inner loops get none
+    caching: bool,
 }
 
 pub fn emit(p: &Prog, runtime: &str) -> String {
@@ -53,8 +59,13 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         found: None,
         loops: vec![],
         in_switch: false,
+        slot: None,
+        cached: None,
+        caching: false,
     };
     c.o.push_str("#define TN static __attribute__((unused))\n");
+    // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
+    c.o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
     c.o.push_str(runtime);
     c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
     c.o.push_str("static inline int32_t tn_f2i32(double x) { if (x != x) return 0; if (x >= 2147483648.0) return INT32_MAX; if (x < -2147483648.0) return INT32_MIN; return (int32_t)x; }\n");
@@ -98,6 +109,18 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let _ = writeln!(c.o, "static const tn_enum tags[] = {{ {} }};", tags.join(", "));
     }
     let fs: Vec<(usize, &Func)> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).collect();
+    // C functions of `extern fn`, under names of their own: a header of the system may declare them with other types
+    let mut syms = HashSet::new();
+    for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
+        if syms.is_empty() {
+            c.o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
+        }
+        if syms.insert(&x.sym) {
+            let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+            let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+            let _ = writeln!(c.o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);
+        }
+    }
     for (i, f) in &fs {
         let s = c.sig(*i, f);
         let _ = writeln!(c.o, "{s};");
@@ -106,6 +129,10 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     for (i, f, k) in fs.iter().flat_map(|(i, f)| (0..=unroll(*i, f)).rev().map(move |k| (i, f, k))) {
         // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
         let s = c.sig(*i, f);
+        if let Some(x) = &f.ext {
+            let _ = writeln!(c.o, "{s} {{ {} }}", c_call(x, f.sp.line));
+            continue;
+        }
         let (s, next) = (s.replacen(&format!("fn{i}("), &format!("fn{i}{}(", copy(k)), 1), copy(k + 1));
         if k > 0 {
             c.o.push_str("__attribute__((always_inline)) inline ");
@@ -154,6 +181,54 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     c.o
 }
 
+/// How C sees a type of an `extern fn`.
+fn c_ty(t: &Ty) -> &'static str {
+    match t {
+        Ty::Int => "int32_t",
+        Ty::U32 => "uint32_t",
+        Ty::Long => "int64_t",
+        Ty::U64 => "uint64_t",
+        Ty::Float => "double",
+        Ty::F32 => "float",
+        Ty::Bool => "_Bool",
+        Ty::I8 => "int8_t",
+        Ty::U8 => "uint8_t",
+        Ty::I16 => "int16_t",
+        Ty::U16 => "uint16_t",
+        Ty::Void => "void",
+        Ty::Str => "const char *",
+        _ => "void *",
+    }
+}
+/// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
+fn c_call(x: &Ext, line: usize) -> String {
+    let mut o = String::new();
+    let mut a = vec![];
+    for (k, t) in x.params.iter().enumerate() {
+        a.push(match t {
+            Ty::Str => {
+                let _ = write!(o, "char b{k}[64]; ");
+                format!("tn_cstr_in(v{k}, b{k})")
+            }
+            Ty::Arr(_) => format!("v{k}->p"),
+            Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
+                let (lo, hi) = t.rg();
+                let _ = write!(o, "if (v{k} < {lo}LL || v{k} > {hi}LL) tn_panic(17, {line}, v{k}, {}); ", t.kind());
+                format!("({})v{k}", c_ty(t))
+            }
+            _ => format!("v{k}"),
+        });
+    }
+    let call = format!("x_{}({})", x.sym, a.join(", "));
+    o += &match x.ret {
+        Ty::Void => format!("{call};"),
+        Ty::Str => format!("return tn_from_cstr({call});"),
+        Ty::Bool => format!("return {call} != 0;"),
+        _ => format!("return {call};"),
+    };
+    o
+}
+
 /// The bytes of a string as C integers, each with a comma.
 fn c_str(s: &str) -> String {
     let mut b = String::new();
@@ -180,6 +255,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
+            Ty::Ptr => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -413,10 +489,13 @@ impl<'a> C<'a> {
                 }
                 let place = match &l.k {
                     EK::Var(_, id) => format!("v{id}"),
-                    EK::Field(x, _, _, i) => {
-                        let x = self.expr(x);
-                        format!("{x}->f{i}")
-                    }
+                    EK::Field(x, _, _, i) => match self.cached_field(x, *i) {
+                        Some(c) => c,
+                        None => {
+                            let x = self.expr(x);
+                            format!("{x}->f{i}")
+                        }
+                    },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
                         let kv = self.expr(k);
@@ -521,6 +600,10 @@ impl<'a> C<'a> {
                 self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
+                let by_len = matches!(b.k, EK::Call(_, _, _, Callee::Builtin(B::Len)));
+                let plan = if self.caching { None } else { cache::plan(body, self.locals, &self.p.structs) };
+                let unroll = by_len && !self.caching && (plan.is_some() || cache::inside(body, self.locals, &self.p.structs));
+                let unroll = if unroll { "TN_UNROLL\n" } else { "" };
                 let a = self.expr(a);
                 let of = &b.ty;
                 let b = self.expr(b);
@@ -531,18 +614,23 @@ impl<'a> C<'a> {
                 let free = self.cleaner(None, body);
                 let a = self.atom(of, &a);
                 let quick = steady.filter(|_| *of != Ty::U64).and_then(|s| self.in_range(*id, &a, &b, body, &s));
+                let keep = plan.as_ref().map(|p| self.keep(p));
+                let plan = plan.as_ref().zip(keep.as_ref());
                 if let Some((test, sure)) = quick {
-                    self.line(format!("if ({test}) {{\nfor (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                    self.line(format!("if ({test}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
                     self.sure = sure;
-                    self.body(body);
+                    self.loop_body(body, plan);
                     self.sure.clear();
                     self.line("} else {".into());
                 } else {
                     self.line("{".into());
                 }
-                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
-                self.body(body);
+                self.line(format!("{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                self.loop_body(body, plan);
                 self.line(format!("{free}\n}}"));
+                if let Some((p, k)) = plan {
+                    self.line(Self::store_kept(p.a, k));
+                }
                 self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
@@ -609,10 +697,61 @@ impl<'a> C<'a> {
     }
     /// The body of a loop and its closing brace.
     fn body(&mut self, b: &[Stmt]) {
+        self.loop_body(b, None);
+    }
+    /// Locals for the fields of a plan, read before the loop
+    fn keep(&mut self, p: &cache::Plan) -> Vec<(usize, String)> {
+        let Ty::Struct(s) = self.locals[p.a] else { unreachable!() };
+        self.n += 1;
+        let n = self.n;
+        p.fields
+            .iter()
+            .map(|f| {
+                let t = self.ty(&self.p.structs[s].tys[*f]);
+                self.line(format!("{t} k{n}_{f} = v{}->f{f};", p.a));
+                (*f, format!("k{n}_{f}"))
+            })
+            .collect()
+    }
+    fn store_kept(a: usize, k: &[(usize, String)]) -> String {
+        k.iter().map(|(f, c)| format!("v{a}->f{f} = {c};")).collect::<Vec<_>>().join(" ")
+    }
+    fn load_kept(a: usize, k: &[(usize, String)]) -> String {
+        k.iter().map(|(f, c)| format!("{c} = v{a}->f{f};")).collect::<Vec<_>>().join(" ")
+    }
+    /// The local that holds field `f` of `x` now, if one does.
+    fn cached_field(&self, x: &Expr, f: usize) -> Option<String> {
+        let (a, k) = self.cached.as_ref()?;
+        if var(x) != Some(*a) {
+            return None;
+        }
+        k.iter().find(|c| c.0 == f).map(|c| c.1.clone())
+    }
+    /// The statements of a loop body, with the fields of a plan in locals where that is safe.
+    fn plan_body(&mut self, b: &[Stmt], plan: Option<(&cache::Plan, &Vec<(usize, String)>)>) {
+        let Some((p, k)) = plan else { return self.block(b) };
+        let was = std::mem::replace(&mut self.caching, true);
+        self.block(&b[..p.lead]);
+        let rest = &b[p.lead..];
+        if !p.others.is_empty() {
+            let same: Vec<String> = p.others.iter().map(|v| format!("v{v} == v{}", p.a)).collect();
+            self.line(format!("if (__builtin_expect({}, 0)) {{ {}", same.join(" || "), Self::store_kept(p.a, k)));
+            self.block(rest);
+            self.line(format!("{} }} else {{", Self::load_kept(p.a, k)));
+        }
+        self.cached = Some((p.a, k.clone()));
+        self.block(rest);
+        self.cached = None;
+        if !p.others.is_empty() {
+            self.line("}".into());
+        }
+        self.caching = was;
+    }
+    fn loop_body(&mut self, b: &[Stmt], plan: Option<(&cache::Plan, &Vec<(usize, String)>)>) {
         self.n += 1;
         self.loops.push((self.n, false));
         let old = std::mem::replace(&mut self.in_switch, false);
-        self.block(b);
+        self.plan_body(b, plan);
         self.in_switch = old;
         self.line("}".into());
         if let Some((n, true)) = self.loops.pop() {
@@ -835,12 +974,32 @@ impl<'a> C<'a> {
                 self.tmp(&e.ty, p)
             }
             EK::Field(x, _, _, i) => {
+                if let Some(c) = self.cached_field(x, *i) {
+                    return self.tmp(&e.ty, c);
+                }
                 let x = self.expr(x);
                 self.tmp(&e.ty, format!("{x}->f{i}"))
             }
             EK::Array(v) => {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
-                let vs: Vec<String> = v.iter().map(|x| self.stored(x, t)).collect();
+                // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
+                let block = match &**t {
+                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) => {
+                        let n = &self.p.structs[*si].name;
+                        Some(self.tmp(t, format!("tn_alloc({} * sizeof(S_{n}))", v.len())))
+                    }
+                    _ => None,
+                };
+                let vs: Vec<String> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        self.slot = block.as_ref().map(|b| format!("{b} + {i}"));
+                        let v = self.stored(x, t);
+                        self.slot = None;
+                        v
+                    })
+                    .collect();
                 let ct = self.item_ty(t);
                 let a = self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size()));
                 for (i, v) in vs.iter().enumerate() {
@@ -850,8 +1009,9 @@ impl<'a> C<'a> {
             }
             EK::Struct(_, inits) => {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
+                let slot = self.slot.take();
                 let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
-                let s = self.tmp(&e.ty, format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name));
+                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->f{i} = {v};"));
                 }
@@ -878,6 +1038,15 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                if let Some(x) = &self.p.funcs[*f].ext {
+                    // a number out of range for C is reported where the call is; the check in fn{f} is then left out
+                    for ((t, v), arg) in x.params.iter().zip(&a).zip(args) {
+                        if t.small() && *t != Ty::F32 && !within(arg.rg, t.rg()) {
+                            let (lo, hi) = t.rg();
+                            self.line(format!("if ({v} < {lo}LL || {v} > {hi}LL) tn_panic(17, {ln}, {v}, {});", t.kind()));
+                        }
+                    }
+                }
                 let call = format!("fn{f}{}({})", if *f == self.next.0 && !self.part { &self.next.1 } else { "" }, a.join(", "));
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));
@@ -1158,4 +1327,21 @@ pub fn key_str(t: &Ty) -> i64 {
 /// The end of the name of a runtime function for arrays of `t`
 fn kind_name(t: &Ty) -> &'static str {
     ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "str", "i128", "u128"][t.kind() as usize]
+}
+
+/// Which number tn_parse_int and tn_is_int look for.
+pub fn text_type(b: B) -> i64 {
+    match b {
+        B::Int | B::IsInt => 0,
+        B::Long | B::IsLong => 1,
+        _ => 2,
+    }
+}
+/// The `op` argument of tn_fold
+pub fn fold_op(b: B) -> i64 {
+    match b {
+        B::Sum => 0,
+        B::Min => 1,
+        _ => 2,
+    }
 }

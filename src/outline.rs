@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 /// The headers of a source text. Works on tokens, so the file need not be complete.
 pub fn outline(src: &str) -> Result<String, Diag> {
+    // `#!/usr/bin/env fledge` stays, so that the outline shows how the file is run
+    let bang = if src.starts_with("#!") { src.lines().next().unwrap_or("").to_string() + "\n" } else { String::new() };
     // `#include` and the like would stop the lexer; blank such lines
     let clean: String = src.split_inclusive('\n').map(|l| if l.starts_with('#') { " ".repeat(l.len() - 1) + "\n" } else { l.into() }).collect();
     let src = if src.contains("\n#") || src.starts_with('#') { clean.as_str() } else { src };
@@ -33,17 +35,17 @@ pub fn outline(src: &str) -> Result<String, Diag> {
             }
         }
     };
-    let mut out = String::new();
+    let mut out = bang;
     // what the file is about, unless it belongs to the first item
     let first: Vec<&str> = src.lines().map(str::trim).skip_while(|l| l.is_empty()).take_while(|l| l.starts_with("//")).collect();
     if !first.is_empty() && !comment_above(src, t[0].sp.s).starts_with(first[0]) {
-        out = first.join("\n") + "\n";
+        out += &(first.join("\n") + "\n");
     }
     let mut k = 0;
     while t[k].t != T::Eof {
         let start = k;
         let word = if p(k, "fn") { "fn" } else if p(k, "struct") { "struct" } else { id(k) };
-        let private = id(k + 1).starts_with('_');
+        let private = id(k + 1).starts_with('_') || word == "extern" && id(k + 2).starts_with('_');
         let mut text = None;
         match word {
             "use" => {
@@ -64,6 +66,18 @@ pub fn outline(src: &str) -> Result<String, Diag> {
                 if p(k, "{") {
                     k = close(k);
                 }
+            }
+            "link" if matches!(t[k + 1].t, T::Str(_)) => {
+                text = Some(tidy(src, &t[k..k + 2]));
+                k += 2;
+            }
+            // to the end of the line: it has no body
+            "extern" if p(k + 1, "fn") => {
+                k += 2;
+                while t[k].t != T::Eof && !t[k].nl {
+                    k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 };
+                }
+                text = Some(tidy(src, &t[start..k]));
             }
             "const" if id(k + 1) != "" => {
                 k += 2;

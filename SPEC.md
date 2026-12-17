@@ -10,9 +10,14 @@ fledge check file.fdg    # JSON: every error, with a ready fix where one is obvi
 fledge fix file.fdg      # apply those fixes to the file
 fledge test file.fdg     # JSON: result of each test
 fledge run file.fdg a b  # run main; a and b go to the program
+fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge
+fledge eval 'len("ab")'  # print the value of the last statement; `fledge repl` keeps definitions
+fledge watch file.fdg test  # run again whenever a file of the program changes
+fledge run --interpret file.fdg  # no machine code: an interpreter; also for test, eval, repl
 ```
 
-Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error.
+Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
+C programs run Fledge code with libfledge: spec/embedding.md.
 
 ## Program
 
@@ -53,6 +58,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
+Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`.
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.
@@ -68,6 +74,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 | `float` | 64-bit floating point |
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
+| `ptr` | a C pointer, only for `extern fn` |
 | `[T]` | growable array |
 | `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
 | `Name` | a struct or enum |
@@ -228,6 +235,8 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0006 | wrong type or number of arguments |
 | FDG0007 | assignment to something read-only |
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
+| FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
+| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

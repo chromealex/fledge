@@ -32,6 +32,8 @@ pub struct File {
     /// lines of the files before it
     pub line: usize,
     pub uses: Vec<Use>,
+    /// a standard module, built into the compiler
+    pub std: bool,
     /// end of the `use` lines at its top: offset and line
     head: (usize, usize),
     /// where a new `use` line goes: offset, and whether it follows another one
@@ -109,7 +111,9 @@ fn defines(src: &str, name: &str) -> bool {
 }
 fn defines_kind(src: &str, name: &str, kinds: &[&str]) -> bool {
     src.lines().any(|l| {
-        let rest = l.trim_start().split_once(' ').filter(|x| kinds.contains(&x.0)).map(|x| x.1.trim_start());
+        let l = l.trim_start();
+        let l = if kinds.contains(&"fn") { l.strip_prefix("extern ").map_or(l, |r| r.trim_start()) } else { l };
+        let rest = l.split_once(' ').filter(|x| kinds.contains(&x.0)).map(|x| x.1.trim_start());
         rest.and_then(|r| r.strip_prefix(name)).is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
     })
 }
@@ -228,9 +232,22 @@ impl Files {
         Ok(f)
     }
     fn shown(&self, path: &str) -> String {
+        match self.standard(path) {
+            Some(m) => format!("<std>/{}.fdg", m.name),
+            None => self.local(path),
+        }
+    }
+    fn local(&self, path: &str) -> String {
         self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned()
     }
+    /// The standard module for `use path`, when there is no such file of the program.
+    fn standard(&self, path: &str) -> Option<&'static crate::stdlib::Module> {
+        crate::stdlib::get(path).filter(|_| !Path::new(&self.local(path)).is_file())
+    }
     fn text(&self, path: &str) -> std::io::Result<String> {
+        if let Some(m) = self.standard(path) {
+            return Ok(m.src.to_string());
+        }
         let f = self.shown(path);
         match self.changed.get(&f) {
             Some(t) => Ok(t.clone()),
@@ -238,7 +255,7 @@ impl Files {
         }
     }
     fn exists(&self, path: &str) -> bool {
-        is_path(path) && Path::new(&self.shown(path)).is_file()
+        is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
     }
 
     fn add(&mut self, path: String, shown: String, text: String, mut h: Head) {
@@ -256,7 +273,8 @@ impl Files {
         let uses = h.uses.into_iter().map(|(name, path)| Use { name: name.unwrap_or_else(|| last(&path).to_string()), path, file: None }).collect();
         self.src.push_str(&text);
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
-        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, head, room, errs: h.errs });
+        let std = shown.starts_with("<std>/");
+        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs });
     }
 
     /// Read what the files from number `from` on use, until nothing is missing.
@@ -295,6 +313,13 @@ impl Files {
     fn head(&self, text: &str) -> Head {
         let mut h = Head { uses: vec![], errs: vec![], end: (0, 1), room: (0, false) };
         let (mut at, mut no) = (0, 0);
+        if text.starts_with("#!") {
+            // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
+            at = text.find('\n').map_or(text.len(), |i| i + 1);
+            no = 1;
+            h.end = (at, 2);
+            h.room = (at, false);
+        }
         let mut top = true;
         while at < text.len() {
             let rest = &text[at..];
@@ -382,7 +407,8 @@ impl Files {
             return h.uses.extend(files.iter().map(|(p, n)| (n.clone(), p.clone())));
         }
         if line.starts_with("#include <") || line.starts_with("use std::") {
-            return h.errs.push(Diag::new("FDG0003", sp, "built-in functions need no `use`; there is no other library").fix(sp.s, next, ""));
+            let m = if line.starts_with('#') { "built-in functions need no `use`; C functions need no header, declare them with `extern fn` (fledge spec c)" } else { "built-in functions need no `use`; standard modules are `use NAME`" };
+            return h.errs.push(Diag::new("FDG0003", sp, m).fix(sp.s, next, ""));
         }
         h.errs.push(match meanings.first().and_then(|m| m.0.iter().find(|f| !self.exists(&f.0))) {
             Some((p, _)) => Diag::new("FDG0005", sp, format!("there is no file {}; `use NAME` is for your own files, built-in functions need none", self.shown(p))),
@@ -447,6 +473,7 @@ impl Files {
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs) = self.join(None);
         let (mut prog, errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
+        let errs = if errs.is_empty() { self.native(&mut prog) } else { errs };
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -463,6 +490,39 @@ impl Files {
         }
         Ok(prog)
     }
+    /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
+    fn native(&self, p: &mut Prog) -> Vec<Diag> {
+        let mut errs = vec![];
+        for (name, sp) in &p.links {
+            let f = &self.all[self.at(sp.s)];
+            if let Some(c) = name.strip_suffix(".c").filter(|_| !f.std) {
+                let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+                let full = dir.join(format!("{c}.c"));
+                match std::fs::canonicalize(&full) {
+                    Ok(full) if full.is_file() => {
+                        let full = full.to_string_lossy().into_owned();
+                        if !p.native.cfiles.contains(&full) {
+                            p.native.cfiles.push(full);
+                        }
+                    }
+                    _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                }
+            } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
+                errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
+            } else {
+                let lib = name.strip_prefix("lib").filter(|_| name.len() > 3).unwrap_or(name).to_string();
+                if !p.native.libs.contains(&lib) && !["c", "m", "pthread", "dl"].contains(&lib.as_str()) {
+                    p.native.libs.push(lib);
+                }
+            }
+        }
+        for f in self.all.iter().filter(|f| f.std) {
+            if crate::stdlib::STD_C.iter().any(|c| c.0 == f.path) {
+                p.native.std.push(f.path.clone());
+            }
+        }
+        errs
+    }
     /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
     pub fn calls(&self, name: &str) -> Result<String, String> {
         let mut used = vec![];
@@ -477,7 +537,8 @@ impl Files {
         let (mut errs, mut good) = (vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, files: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _ } = p;
+            prog.links.extend(links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);
             prog.structs.extend(structs);
@@ -572,8 +633,8 @@ fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
     let main = Path::new(main);
     let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
     let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fdg"));
-    let uses: Vec<&str> = text.lines().map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
-    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file());
+    let uses: Vec<&str> = text.lines().skip(text.starts_with("#!") as usize).map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
+    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file() || crate::stdlib::get(p).is_some());
     let first = (folder.clone(), stem.map(String::from));
     if all(&folder) {
         return first;

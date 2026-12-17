@@ -63,6 +63,8 @@ typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
 static jmp_buf tn_jmp;
+static char tn_buf[1 << 16]; // buffer of stdout
+#define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 static int tn_catching = 0;
 static char tn_err[4096];
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
@@ -148,6 +150,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     }
     case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
+    case 9: memcpy(tn_err, TN_R009, sizeof TN_R009); tn_raise(); // from the interpreter, which counts its calls
     case 112: snprintf(m, sizeof m, "replace needs a text to look for that is not empty"); code = 12; break;
     case 12: snprintf(m, sizeof m, "split needs a separator that is not empty"); break;
     default: snprintf(m, sizeof m, "assertion failed"); break;
@@ -167,8 +170,6 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
     tn_raise();
 }
 
-static char tn_buf[1 << 16]; // buffer of stdout
-#define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
@@ -239,6 +240,19 @@ TN const char *tn_try(void (*f)(void)) {
     return r;
 }
 TN void tn_flush(void) { fflush(tn_o()); }
+
+// For a program embedded in another one (see embed.rs): no signal handlers and no change to stdout. Errors
+// come back from tn_catch like from tn_try, but output stays on stdout.
+static int tn_embedded = 0;
+TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
+TN const char *tn_catch(void (*f)(void)) {
+    tn_catching = 1;
+    const char *volatile r = 0;
+    if (setjmp(tn_jmp) == 0) f(); else r = tn_err;
+    tn_catching = 0;
+    fflush(tn_o());
+    return r;
+}
 
 // Bump allocator, one per thread. Nothing is freed by itself, but the compiler finds loops and functions after
 // which nothing made in them can be reached any more, and then goes back to a mark set before.
@@ -424,6 +438,14 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
     return tn_mk(s->d + a, b - a);
 }
 TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); return (tn_str *)&tn_bytes[c]; }
+// For `extern fn`: a copy of a str that ends in a zero byte, as C texts do, and a str from such a C text.
+TN char *tn_cstr(tn_str *s) { char *p = tn_alloc((int64_t)s->len + 1); memcpy(p, s->d, (size_t)s->len); p[s->len] = 0; return p; }
+// The same into b, which has room for 64 bytes, when the text fits: no memory to free.
+TN char *tn_cstr_in(tn_str *s, char *b) {
+    if (s->len >= 64) return tn_cstr(s);
+    memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
+}
+TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
 
 // word number i of names with spaces in between: the name of a variant
 TN tn_str *tn_name(tn_str *names, int64_t i) {
@@ -814,7 +836,8 @@ TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float
 
 __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
     if (tn_catching) {
-        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1016\",\"message\":\"exit(%lld) was called inside a test\",\"line\":%lld}", (long long)code, (long long)line);
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1016\",\"message\":\"exit(%lld) was called inside a %s\",\"line\":%lld}", (long long)code,
+                 tn_embedded ? "program embedded in another one" : "test", (long long)line);
         tn_raise();
     }
     tn_flush();

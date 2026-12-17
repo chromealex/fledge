@@ -1,0 +1,4 @@
+use c
+fn main() {
+    print(c.null())
+}
