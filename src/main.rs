@@ -21,7 +21,7 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
@@ -79,6 +79,7 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
     m.finalize_definitions().unwrap();
+    unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
 }
 
@@ -266,8 +267,8 @@ fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    clif::compile(&mut m, p, false);
-    // int main(int argc, char **argv) { tn_init(); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
+    let c = clif::compile(&mut m, p, false);
+    // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();
     let void = m.make_signature();
@@ -291,6 +292,12 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             let f = m.declare_function("tn_set_args", cranelift_module::Linkage::Import, &args_sig).unwrap();
             let r = m.declare_func_in_func(f, b.func);
             b.ins().call(r, &argv);
+            let mut sig = m.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            let f = m.declare_function("tn_set_traps", cranelift_module::Linkage::Import, &sig).unwrap();
+            let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(c.traps, b.func));
+            let t = b.ins().symbol_value(types::I64, t);
+            b.ins().call(r, &[t]);
         }
     }
     let z = b.ins().iconst(types::I32, 0);

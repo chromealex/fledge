@@ -19,5 +19,5 @@ fn main() {
     for i in 0..n * n {
         sum += c[i]
     }
-    print(int(sum))
+    print(long(sum))
 }

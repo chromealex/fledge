@@ -2,7 +2,7 @@ fn main() {
     var best = 0
     var best_n = 0
     for i in 1..5000000 {
-        var n = i
+        var n: long = i
         var steps = 0
         while n != 1 {
             if n & 1 == 0 {

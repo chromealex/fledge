@@ -3,7 +3,8 @@
 use crate::ast::*;
 use crate::cgen::key_str;
 use cranelift::codegen::ir::{
-    AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
+    AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
+    UserExternalName,
 };
 use cranelift::codegen::{isa::TargetIsa, Context};
 use cranelift::frontend::Switch;
@@ -50,6 +51,8 @@ fn ct(t: &Ty) -> Type {
 pub struct Compiled {
     /// Cranelift id per program function (None when skipped)
     pub ids: Vec<Option<FuncId>>,
+    /// table for `tn_set_traps`
+    pub traps: DataId,
 }
 
 /// Everything the code generator reads. Shared by all worker threads.
@@ -67,6 +70,8 @@ struct Code<'a> {
     relocs: Vec<ModuleReloc>,
     /// Literals in order of first use. Relocations name them by position, in namespace `DATA`.
     data: Vec<Lit<'a>>,
+    /// where the code can stop: offset, then line and error code
+    traps: Vec<(u32, u32)>,
 }
 /// Constant data in memory.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,6 +82,8 @@ enum Lit<'a> {
 }
 /// Cranelift uses namespace 0 for functions and 1 for data.
 const DATA: u32 = 2;
+/// Code of an int overflow, for `stop`. Others are the number of the error.
+const OVERFLOW: u8 = 217;
 
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
@@ -108,6 +115,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
+    let mut traps: Vec<(FuncId, Vec<(u32, u32)>)> = vec![];
     for (i, mut code) in codes {
         let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l))).collect();
         for r in &mut code.relocs {
@@ -116,8 +124,38 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
             }
         }
         m.define_function_bytes(ids[i].unwrap(), code.align, &code.bytes, &code.relocs).unwrap();
+        if !code.traps.is_empty() {
+            traps.push((ids[i].unwrap(), code.traps));
+        }
     }
-    Compiled { ids }
+    Compiled { ids, traps: trap_table(m, &traps) }
+}
+
+/// The table of all traps: the number of functions; address, number of traps and first trap of each function;
+/// then all traps as in `Code`. Read by `tn_trap` in runtime.c.
+fn trap_table<M: Module>(m: &mut M, all: &[(FuncId, Vec<(u32, u32)>)]) -> DataId {
+    let id = m.declare_anonymous_data(false, false).unwrap();
+    let mut d = DataDescription::new();
+    let mut v = (all.len() as u64).to_ne_bytes().to_vec();
+    let mut first = 0;
+    for (_, t) in all {
+        v.extend([0; 8]); // filled in by the relocation below
+        v.extend((t.len() as u32).to_ne_bytes());
+        v.extend((first as u32).to_ne_bytes());
+        first += t.len();
+    }
+    for (at, what) in all.iter().flat_map(|x| &x.1) {
+        v.extend(at.to_ne_bytes());
+        v.extend(what.to_ne_bytes());
+    }
+    d.define(v.into());
+    d.set_align(8);
+    for (i, (f, _)) in all.iter().enumerate() {
+        let f = m.declare_func_in_data(*f, &mut d);
+        d.write_function_addr(8 + 16 * i as u32, f);
+    }
+    m.define_data(id, &d).unwrap();
+    id
 }
 
 fn define<M: Module>(m: &mut M, l: Lit) -> DataId {
@@ -273,7 +311,7 @@ fn function<'a>(env: &Env, p: &'a Prog, f: &'a Func, ctx: &mut Context, fb: &mut
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![], fails: vec![] };
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
     g.func(f);
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
@@ -281,10 +319,17 @@ fn function<'a>(env: &Env, p: &'a Prog, f: &'a Func, ctx: &mut Context, fb: &mut
         panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);
     }
     let buf = &ctx.compiled_code().unwrap().buffer;
+    let lines = buf.get_srclocs_sorted();
+    let trap = |t: &cranelift::codegen::MachTrap| {
+        let code = t.code.as_raw().get() as u32;
+        let l = lines[..lines.partition_point(|l| l.start <= t.offset)].last()?;
+        (code > 1).then(|| (t.offset, l.loc.as_abs().bits() & 0xFF_FFFF | code << 24))
+    };
     let id = FuncId::from_u32(0); // only used for relocations against a label, which we never create
     Code {
         bytes: buf.data().to_vec(),
         align: buf.min_alignment as u64,
+        traps: buf.traps().iter().filter_map(trap).collect(),
         relocs: buf.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &ctx.func, id)).collect(),
         data,
     }
@@ -329,8 +374,6 @@ struct G<'b, 'a> {
     vars: Vec<Variable>,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
-    /// where errors without details are raised: code, line, block
-    fails: Vec<(i64, usize, Block)>,
 }
 
 impl<'a> G<'_, 'a> {
@@ -356,14 +399,6 @@ impl<'a> G<'_, 'a> {
             self.b.ins().return_(&[]);
         } else {
             self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
-        }
-        for (code, line, b) in std::mem::take(&mut self.fails) {
-            self.b.set_cold_block(b);
-            self.b.switch_to_block(b);
-            self.b.seal_block(b);
-            let (c, l, z) = (self.int(code), self.int(line as i64), self.int(0));
-            self.rt("tn_panic", &[c, l, z, z]);
-            self.b.ins().trap(TrapCode::unwrap_user(1));
         }
     }
     /// After a terminator: following code is unreachable but still needs a block.
@@ -467,20 +502,11 @@ impl<'a> G<'_, 'a> {
         let n = self.b.ins().ireduce(types::I32, n);
         self.store(Mem::Header, n, x, 0);
     }
-    /// Stop with a runtime error when `bad` is true. All of the same kind in a line share their code.
-    fn stop(&mut self, bad: Value, code: i64, line: usize) {
-        let fail = match self.fails.iter().rev().take(8).find(|f| (f.0, f.1) == (code, line)) {
-            Some(f) => f.2,
-            None => {
-                let b = self.b.create_block();
-                self.fails.push((code, line, b));
-                b
-            }
-        };
-        let ok = self.b.create_block();
-        self.b.ins().brif(bad, fail, &[], ok, &[]);
-        self.b.switch_to_block(ok);
-        self.b.seal_block(ok);
+    /// Stop with a runtime error when `bad` is true. This is a trap, which costs less than a call:
+    /// the signal handler of the runtime finds the code and line in a table, see `trap_table`.
+    fn stop(&mut self, bad: Value, code: u8, line: usize) {
+        self.b.set_srcloc(SourceLoc::new(line as u32));
+        self.b.ins().trapnz(bad, TrapCode::unwrap_user(code));
     }
     /// The same with values for the message.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
@@ -1024,7 +1050,7 @@ impl<'a> G<'_, 'a> {
                 Op::Sub => i.ssub_overflow(a, b),
                 _ => i.smul_overflow(a, b),
             };
-            self.stop(bad, 217, ln);
+            self.stop(bad, OVERFLOW, ln);
             return v;
         }
         let i = self.b.ins();
@@ -1481,7 +1507,7 @@ impl<'a> G<'_, 'a> {
             B::Abs => {
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
                     let bad = self.b.ins().icmp_imm_s(IntCC::Equal, a[0], i32::MIN as i64);
-                    self.stop(bad, 217, ln);
+                    self.stop(bad, OVERFLOW, ln);
                 }
                 self.b.ins().iabs(a[0])
             }
