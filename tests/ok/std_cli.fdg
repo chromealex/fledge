@@ -1,0 +1,69 @@
+use cli
+
+fn spec() -> cli.Options {
+    let o = cli.options("tool", "does things")
+    cli.flag(o, "verbose", "v", "say more")
+    cli.flag(o, "quiet", "q", "say less")
+    cli.value(o, "count", "n", "10", "how many")
+    cli.value(o, "name", "", "", "who")
+    cli.arg(o, "input", "file to read")
+    cli.rest(o, "more", "other files")
+    return o
+}
+
+fn run(words: [str]) -> cli.Parsed {
+    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
+    let err = cli.check_args(spec(), words, p)
+    assert err == ""
+    return p
+}
+
+fn error_of(words: [str]) -> str {
+    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
+    return cli.check_args(spec(), words, p)
+}
+
+test "defaults" {
+    let p = run(["in.txt"])
+    assert !p.flags["verbose"] && !p.flags["quiet"]
+    assert p.values["count"] == "10" && p.values["name"] == "" && p.values["input"] == "in.txt"
+    assert len(p.rest) == 0 && !p.help
+}
+
+test "long and short forms" {
+    let p = run(["--verbose", "--count", "3", "--name=Ann", "a", "b", "c"])
+    assert p.flags["verbose"] && p.values["count"] == "3" && p.values["name"] == "Ann"
+    assert p.values["input"] == "a" && join(p.rest, ",") == "b,c"
+    let q = run(["-vq", "-n5", "x"])
+    assert q.flags["verbose"] && q.flags["quiet"] && q.values["count"] == "5"
+    let r = run(["-qn", "7", "x", "--", "--verbose", "-"])
+    assert r.values["count"] == "7" && !r.flags["verbose"] && join(r.rest, ",") == "--verbose,-"
+}
+
+test "help" {
+    assert run(["--help"]).help
+    assert run(["-vh"]).help
+    let h = cli.help(spec())
+    assert starts_with(h, "usage: tool [options] INPUT [MORE...]\n\ndoes things\n\narguments:\n  INPUT  ")
+    assert contains(h, "  -n, --count COUNT  how many (default: 10)\n")
+    assert contains(h, "      --name NAME    who\n")
+    assert ends_with(h, "  -h, --help         show this help")
+}
+
+test "errors" {
+    assert error_of([]) == "missing INPUT"
+    assert error_of(["--cout", "1", "x"]) == "unknown option --cout; did you mean --count?"
+    assert error_of(["-x", "a"]) == "unknown option -x"
+    assert error_of(["a", "--count"]) == "--count needs a value"
+    assert error_of(["a", "-n"]) == "-n needs a value"
+    assert error_of(["--verbose=yes", "a"]) == "--verbose takes no value"
+    let o = cli.options("t", "")
+    cli.arg(o, "one", "")
+    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
+    assert cli.check_args(o, ["a", "b"], p) == "unexpected argument b"
+    assert cli.usage(o) == "usage: t ONE"
+}
+
+fn main() {
+    print(cli.usage(spec()))
+}

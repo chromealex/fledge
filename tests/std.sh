@@ -32,4 +32,11 @@ printf 'use json\nfn main() {\n    let z = json.read(5, "")\n}\n' > bad.fdg
 printf 'fn write(x: int) -> str {\n    return "mine"\n}\n' > json.fdg
 printf 'use json\nfn main() {\n    print(json.write(1))\n}\n' > mine.fdg
 [ "$("$fledge" run mine.fdg)" = mine ] || fail "own json.fdg"
+
+# cli.parse prints the help, or the error to stderr, and exits
+printf 'use cli\nfn main() {\n    let o = cli.options("t", "about")\n    cli.arg(o, "x", "")\n    print(cli.parse(o).values["x"])\n}\n' > c.fdg
+"$fledge" build c.fdg -o c > /dev/null || fail "build cli"
+[ "$(./c a)" = a ] || fail "cli arg"
+./c --help > out 2> err; [ $? = 0 ] && grep -q '^about$' out && [ ! -s err ] || fail "cli help"
+./c > out 2> err; [ $? = 2 ] && [ ! -s out ] && grep -q '^t: missing X$' err || fail "cli error"
 exit $bad
