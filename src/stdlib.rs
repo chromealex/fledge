@@ -22,6 +22,7 @@ pub const MODULES: &[Module] = &[
     module!("config"),
     module!("fs"),
     module!("json"),
+    module!("process"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {
