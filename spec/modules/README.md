@@ -1,6 +1,6 @@
 # Modules
 
-**Status: plan. Built so far: `c`, `sqlite`, `postgres`, `zip`, `crypto`. The calls of the others are sketches.**
+**Status: plan. Built so far: `c`, `crypto`, `csv`, `html`, `postgres`, `regex`, `sqlite`, `url`, `zip`. The calls of the others are sketches.**
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 

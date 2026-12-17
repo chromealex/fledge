@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 304" width="700" height="304" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
 <style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
-<text class="t" x="0" y="18" font-size="15">postgres: source lines</text>
+<text class="t" x="0" y="18" font-size="15">postgres: Compiled: source lines</text>
 <text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
-<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">Fledge</text>
-<rect x="175" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="193" y="60">Rust</text>
-<rect x="350" y="50" width="12" height="12" rx="2" fill="#6c86c4"/><text x="368" y="60">C</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="193" y="60">rust</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#6c86c4"/><text x="368" y="60">c</text>
 <line class="ax" x1="170.0" y1="64" x2="170.0" y2="262"/><text class="m" x="170.0" y="276" text-anchor="middle">0x</text>
 <line class="ax" x1="320.5" y1="64" x2="320.5" y2="262"/><text class="m" x="320.5" y="276" text-anchor="middle">1x</text>
 <line class="ax" x1="471.1" y1="64" x2="471.1" y2="262"/><text class="m" x="471.1" y="276" text-anchor="middle">2x</text>
@@ -20,5 +20,5 @@
 <rect x="170" y="192" width="150.5" height="13" rx="2" fill="#f76707"/><text x="325.5" y="203" font-weight="600">17</text>
 <rect x="170" y="208" width="168.2" height="13" rx="2" fill="#9c7b6b"/><text x="343.2" y="219">19</text>
 <rect x="170" y="224" width="265.6" height="13" rx="2" fill="#6c86c4"/><text x="440.6" y="235">30</text>
-<text class="m" x="700" y="298" text-anchor="end" font-size="10">arm64 Darwin, 2026-12-18</text>
+<text class="m" x="700" y="298" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs</text>
 </svg>

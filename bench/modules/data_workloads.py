@@ -171,7 +171,7 @@ def tables(module, rows, runs, notes):
     tok = lambda r, c: r["src"][c][1] if c in r["src"] else None
     lin = lambda r, c: r["src"][c][0] if c in r["src"] else None
     for kind, cols in (("Compiled", langs[:3]), ("Interpreters", ["fledge --release"] + langs[3:])):
-        k = kind.lower()[:6]
+        k = "compiled" if kind == "Compiled" else "interp"
         one(f"{k}-tokens", f"{kind}: source tokens", "", cols, tok, str, label=name)
         one(f"{k}-lines", f"{kind}: source lines", "", cols, lin, str, label=name)
     return "\n".join(out)
