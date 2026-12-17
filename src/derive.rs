@@ -85,7 +85,7 @@ impl<'a> Gen<'a> {
         }
         let mut head = String::new();
         for (f, name) in &self.uses {
-            let _ = writeln!(head, "use {} as {name}", paths[*f].trim_start_matches("std:"));
+            let _ = writeln!(head, "use {} as {name}", paths[*f].trim_start_matches("./"));
         }
         Ok((head + &self.out, self.uses.into_iter().map(|(f, n)| (n, f)).collect()))
     }

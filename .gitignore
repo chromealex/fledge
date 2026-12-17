@@ -4,3 +4,17 @@ node_modules
 bench/modules/*/rust/target
 __pycache__
 bench/modules/*/rust/target
+# build output anywhere in the tree: never commit it
+target/
+/build/
+**/build/
+*.a
+*.so
+*.dylib
+*.dSYM/
+*.exe
+*.obj
+*.pdb
+bench/**/out/
+bench/**/bin/
+.DS_Store

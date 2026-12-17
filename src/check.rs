@@ -343,7 +343,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         funs: 0,
         regex: p.funcs.iter().enumerate().filter(|(_, f)| {
             let file = &files.all[files.at(f.sp.s)];
-            file.std && file.path.trim_start_matches("std:") == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
+            file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
         }).map(|(i, _)| i).collect(),
         fence: 0,
     };
@@ -431,8 +431,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enter(f.sp);
         let ps: Vec<Ty> = match &mut f.ext {
             Some(x) => {
-                x.params = f.params.iter().map(|p| c.c_type(&p.2, false)).collect();
-                x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true));
+                x.params = f.params.iter().map(|p| c.c_type(&p.2, false, p.1)).collect();
+                x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true, f.sp));
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
                 x.params.iter().map(|t| t.val()).collect()
@@ -498,7 +498,7 @@ impl<'a> Checker<'a> {
         if !self.files.all[file].std {
             return None;
         }
-        let kind = match (self.files.all[file].path.trim_start_matches("std:"), f) {
+        let kind = match (self.files.all[file].path.as_str(), f) {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,
             ("config", "read") => Kind::Config,
@@ -587,7 +587,7 @@ impl<'a> Checker<'a> {
     }
     fn no_file_name(&mut self, n: &str, sp: Span) {
         if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
-            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("std:"));
+            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("./"));
             self.err("FDG0004", sp, m);
         }
     }
@@ -610,7 +610,7 @@ impl<'a> Checker<'a> {
         let f = &self.files.all[home];
         match self.files.all[self.at].uses.iter().find(|u| u.file == Some(home)) {
             Some(u) => format!("{}.{n}", u.name),
-            None => format!("{}.{n}", f.path.trim_start_matches("std:").rsplit('/').next().unwrap()),
+            None => format!("{}.{n}", f.path.rsplit('/').next().unwrap()),
         }
     }
     /// The order in which constants get their values: as written, but those of other files before they are used.
@@ -797,11 +797,17 @@ impl<'a> Checker<'a> {
         ty.val()
     }
     /// A type that C sees in an `extern fn`: numbers, bool, str, ptr, and arrays of numbers or ptr as parameters.
-    fn c_type(&mut self, t: &TyEx, ret: bool) -> Ty {
+    /// `at`: where to point when the type has no place of its own (a fn type)
+    fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Ptr | Ty::Bool) || t.small();
+        // the C code of a standard module knows the runtime: a struct is the address of its fields
+        let std = self.files.all[self.at].std;
         let ok = match &ty {
             Ty::Err => true,
+            Ty::Struct(_) => std,
+            // a function value: C gets its address and calls it as spec/functions.md says
+            Ty::Fn(..) => !ret,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,
         };
@@ -810,9 +816,11 @@ impl<'a> Checker<'a> {
             while let TyEx::Arr(i) = x {
                 x = i;
             }
-            let (TyEx::Name(_, sp) | TyEx::Map(_, sp, _)) = x else { unreachable!() };
-            let sp = *sp;
-            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, and arrays of numbers or ptr" };
+            let sp = match x {
+                TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
+                _ => at,
+            };
+            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -2843,7 +2851,7 @@ impl<'a> Checker<'a> {
         let EK::Call(n, nsp, args, Callee::Unresolved) = &mut e.k else { return None };
         let (file, f) = self.funcs.place(n)?;
         let home = &self.files.all[file];
-        if !home.std || home.path.trim_start_matches("std:") != "random" || !matches!(f, "pick" | "shuffle") || args.len() != 1 {
+        if !home.std || home.path != "random" || !matches!(f, "pick" | "shuffle") || args.len() != 1 {
             return None;
         }
         let (n, nsp, shuffle) = (n.clone(), *nsp, f == "shuffle");

@@ -1,0 +1,34 @@
+# mail: sending messages
+
+Sends plain-text mail through an SMTP server, with TLS and login (libcurl from the system: part of macOS; Linux
+`apt install libcurl4`).
+
+```
+struct Server { url: str, user: str, password: str }
+struct Message { from: str, to: [str], subject: str, body: str }
+```
+
+| Call | Result |
+|---|---|
+| `mail.send(server, message)` | `!`: fails with the reason, such as a wrong password or an unknown recipient |
+
+- `url`: `smtps://host:465` is TLS from the start; `smtp://host:587` switches to TLS when the server offers it
+  (STARTTLS); `smtp://localhost:25` for a local server. `user` "" sends without login.
+- The message gets `Date`, `Message-ID`, `From`, `To` and `Subject` headers; a subject that is not plain ASCII is
+  encoded, and lines of the body end in `\r\n`. The body is UTF-8 text. Line breaks in addresses are refused.
+- Keep passwords out of the source: read them from the environment or a file.
+- One message per call, with a timeout of 30 seconds. HTML, attachments and Cc are not there yet.
+
+```
+use mail
+
+fn main() {
+    let s = mail.Server { url: "smtps://smtp.example.com:465", user: "me@example.com", password: read_file("smtp.key") }
+    let m = mail.Message { from: "me@example.com", to: ["you@example.com"], subject: "Report", body: "All done.\n" }
+    if let _ = mail.send(s, m) {
+        print("sent")
+    } else e {
+        print("not sent: " + e)
+    }
+}
+```

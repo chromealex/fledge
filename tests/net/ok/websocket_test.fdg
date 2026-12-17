@@ -1,0 +1,96 @@
+// The websocket module: a server of its own on a free local port and clients of it.
+use websocket
+
+fn echo(ws: websocket.Socket) {
+    while true {
+        if let m = websocket.receive(ws) {
+            if m == "bye" {
+                return
+            }
+            if m == "crash" {
+                let xs: [int] = []
+                print(xs[1])
+            }
+            if starts_with(m, "bin") {
+                if let _ = websocket.send_bytes(ws, m) {} else { return }
+            } else if let _ = websocket.send(ws, "echo: " + m) {} else {
+                return
+            }
+        } else {
+            return
+        }
+    }
+}
+
+fn url(s: websocket.Server) -> str {
+    return "ws://127.0.0.1:" + str(s.port) + "/chat?room=1"
+}
+
+test "echo, long and binary messages" {
+    let s = websocket.start(0, echo)?
+    let c = websocket.connect(url(s))?
+    websocket.send(c, "hello")?
+    assert websocket.receive(c)? == "echo: hello"
+    let long = join(array(100000, "abcdefghij"), "")
+    websocket.send(c, long)?
+    assert websocket.receive(c)? == "echo: " + long
+    let b = "bin" + chr(0) + chr(255)
+    websocket.send_bytes(c, b)?
+    assert websocket.receive(c)? == b
+    for i in 0..200 {
+        websocket.send(c, str(i))?
+    }
+    var ok = 0
+    for i in 0..200 {
+        if websocket.receive(c)? == "echo: " + str(i) {
+            ok += 1
+        }
+    }
+    assert ok == 200
+    websocket.close(c)
+    websocket.stop(s)
+}
+
+test "the server ends a connection by returning" {
+    let s = websocket.start(0, echo)?
+    let c = websocket.connect(url(s))?
+    websocket.send(c, "bye")?
+    if let m = websocket.receive(c) {
+        assert m == "never"
+    } else e {
+        assert e == "closed"
+    }
+    assert !websocket.is_open(c)
+    websocket.close(c)
+    websocket.stop(s)
+}
+
+test "many clients at once, and a crash in one handler" {
+    let s = websocket.start(0, echo)?
+    let cs: [websocket.Socket] = []
+    for i in 0..20 {
+        push(cs, websocket.connect(url(s))?)
+    }
+    let bad = websocket.connect(url(s))?
+    websocket.send(bad, "crash")?
+    assert (websocket.receive(bad) ?? "gone") == "gone"
+    for i in 0..20 {
+        websocket.send(cs[i], "n" + str(i))?
+    }
+    for i in 0..20 {
+        assert websocket.receive(cs[i])? == "echo: n" + str(i)
+        websocket.close(cs[i])
+    }
+    websocket.close(bad)
+    websocket.stop(s)
+}
+
+test "errors" {
+    if let c = websocket.connect("wss://example.com/") { assert false } else e { assert starts_with(e, "wss://") }
+    if let c = websocket.connect("http://x/") { assert false } else e { assert starts_with(e, "a websocket URL") }
+    if let c = websocket.connect("ws://127.0.0.1:1/") { assert false } else e { assert starts_with(e, "cannot connect") }
+}
+
+fn main() {
+    print("websocket")
+}

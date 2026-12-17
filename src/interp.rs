@@ -2350,6 +2350,10 @@ fn ext(x: Ext, n: usize, line: i64) -> Fun {
 
 /// Call C function `x` at `addr` with Fledge values `args`.
 fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
+    if x.params.iter().any(|t| matches!(t, Ty::Fn(..))) {
+        // C would call machine code at the start of the function value; the interpreter has none
+        crate::die(format!("`fledge run --interpret` cannot give a function value to C (`{}`; http.serve, jobs, websocket); use `fledge run` or `fledge build`", x.sym));
+    }
     if addr == 0 {
         fail(0, line, 0, 0);
     }
