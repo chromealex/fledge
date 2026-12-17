@@ -368,6 +368,16 @@ pub struct Prog {
     /// `funcs` and `structs`, and backends ignore these
     pub gfuncs: Vec<(Vec<TParam>, Func)>,
     pub gstructs: Vec<(Vec<TParam>, Struct)>,
+    /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
+    pub attrs: Vec<Attr>,
+}
+/// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
+#[derive(Clone, Debug)]
+pub struct Attr {
+    pub name: String,
+    pub args: Vec<String>,
+    pub sp: Span,
+    pub on: Span,
 }
 
 impl Ty {

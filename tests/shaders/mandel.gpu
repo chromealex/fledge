@@ -1,0 +1,5 @@
+compute mandel 3072 1 1
+buf p i32 64 48 100
+buf out f32 zeros 3072
+# f32 on the GPU, f64 on the CPU: points at the edge of the set may take another number of steps
+compare out tol=0.001 frac=0.01

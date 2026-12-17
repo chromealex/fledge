@@ -3,8 +3,7 @@
 Compiled: Fledge, C (structs by value), Rust (glam, f64). Interpreters (bench/modules/interpreters.py): Fledge's
 interpreter and JIT, Python, PHP, Node.js, Bun, Lua, LuaJIT and Ruby with a small vector class each, on 1/5
 of the points and 1/5 of the steps or frames.
-Workloads: `particles` moves 200k particles 100 steps (add, scale, normalize, dot, a bounce; Fledge keeps them
-with set3); `transform` builds model, view and projection matrices each frame and projects 1M points, 100
+Workloads: `particles` moves 200k particles 100 steps (add, scale, normalize, dot, a bounce); `transform` builds model, view and projection matrices each frame and projects 1M points, 100
 frames. All print the same numbers.
 """
 import os, shutil, sys, tempfile

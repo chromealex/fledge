@@ -57,7 +57,8 @@ impl<V> Names<V> {
     }
     pub fn get(&self, n: &str) -> Option<&V> {
         let (f, n) = self.place(n)?;
-        self.all[f].get(n)
+        // the vector types and their functions (src/shader/prelude.rs) are in the main file, for all files
+        self.all[f].get(n).or_else(|| if f > 0 && crate::shader::everywhere(n) { self.all[0].get(n) } else { None })
     }
     pub fn contains_key(&self, n: &str) -> bool {
         self.get(n).is_some()

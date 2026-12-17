@@ -1,0 +1,30 @@
+#version 450
+// Gaussian blur, 5 x 5 pixels, of a texture into an image.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgba32f) uniform writeonly image2D dst;
+
+const int R = 2;
+
+float weight(int d) {
+    float x = float(d);
+    return exp(-x * x / 2.0);
+}
+
+void main() {
+    ivec2 dim = textureSize(src, 0);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= dim.x || p.y >= dim.y) {
+        return;
+    }
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int dy = -R; dy <= R; dy++) {
+        for (int dx = -R; dx <= R; dx++) {
+            float w = weight(dx) * weight(dy);
+            sum += texelFetch(src, clamp(p + ivec2(dx, dy), ivec2(0), dim - 1), 0) * w;
+            total += w;
+        }
+    }
+    imageStore(dst, p, sum / total);
+}
