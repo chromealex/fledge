@@ -1,0 +1,25 @@
+// Writes a million lines of CSV into one text, then splits, changes and joins them.
+fn main() {
+    var csv = ""
+    var x = 42
+    for i in 0..1000000 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        csv += str(i) + ",item" + str(x % 5000) + "," + str(x / 5000 % 1000) + "\n"
+    }
+    print(len(csv))
+
+    var total = 0
+    let out: [str] = []
+    for line in split(trim(csv), "\n") {
+        let cells = split(line, ",")
+        let price = int(cells[2])
+        if price >= 100 {
+            total += price
+            push(out, upper(cells[1]) + "=" + cells[2])
+        }
+    }
+    let result = join(out, ";")
+    print(total)
+    print(len(result))
+    print(slice(result, 0, 60))
+}
