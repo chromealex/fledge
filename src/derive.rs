@@ -74,7 +74,8 @@ impl<'a> Gen<'a> {
     }
 
     /// The source of the made file, with its `use` lines; `paths` gives the path of each file.
-    pub fn source(mut self, needs: &[Need], paths: &[String]) -> Result<String, Vec<Diag>> {
+    /// The files it uses come with their names in it.
+    pub fn source(mut self, needs: &[Need], paths: &[String]) -> Result<(String, Vec<(String, usize)>), Vec<Diag>> {
         for n in needs {
             self.sp = n.sp;
             self.top(n.kind, &n.ty);
@@ -84,9 +85,9 @@ impl<'a> Gen<'a> {
         }
         let mut head = String::new();
         for (f, name) in &self.uses {
-            let _ = writeln!(head, "use {} as {name}", paths[*f]);
+            let _ = writeln!(head, "use {} as {name}", paths[*f].trim_start_matches("std:"));
         }
-        Ok(head + &self.out)
+        Ok((head + &self.out, self.uses.into_iter().map(|(f, n)| (n, f)).collect()))
     }
 
     fn fail(&mut self, m: String) {
@@ -167,7 +168,7 @@ impl<'a> Gen<'a> {
             }
             Kind::Config => {
                 let rd = self.rd(t);
-                let _ = write!(self.out, "\nfn {name}(path: str) -> {tn} {{\n    let r = json.reader(config.json_of(path))\n    let x = {rd}\n    json.done(r)\n    json.check(r)\n    return x\n}}\n");
+                let _ = write!(self.out, "\nfn {name}(path: str) -> {tn} {{\n    let r = config.reader(path)\n    let x = {rd}\n    json.done(r)\n    json.check(r)\n    return x\n}}\n");
             }
             Kind::Write => {
                 let w = self.wr(t, "x", "indent");

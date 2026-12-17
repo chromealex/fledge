@@ -177,14 +177,14 @@ pub fn calls(files: &Files, p: &Prog, used: &[(Span, usize, String)], name: &str
     let items = p.funcs.iter().filter(|f| !f.is_test).map(|f| f.sp);
     let items = items.chain(p.structs.iter().map(|s| s.sp)).chain(p.enums.iter().map(|e| e.sp)).chain(p.consts.iter().map(|c| c.sp));
     let all: Vec<(usize, &str, Span)> = items.map(|sp| (files.at(sp.s), &files.src[sp.s..sp.e], sp)).collect();
-    let full = |f: usize, n: &str| if f == 0 { n.to_string() } else { format!("{}.{n}", files.all[f].path) };
+    let full = |f: usize, n: &str| if f == 0 { n.to_string() } else { format!("{}.{n}", files.all[f].path.trim_start_matches("std:")) };
     let fits = |f: usize| {
-        let path = &files.all[f].path;
+        let path = files.all[f].path.trim_start_matches("std:");
         if file.is_empty() { true } else { path == file || last(path) == file }
     };
     let mut found: Vec<&(usize, &str, Span)> = all.iter().filter(|x| x.1 == item && fits(x.0)).collect();
     // `x` is the one of the main file, if it has one
-    if let Some(x) = found.iter().position(|x| if file.is_empty() { x.0 == 0 } else { files.all[x.0].path == file }) {
+    if let Some(x) = found.iter().position(|x| if file.is_empty() { x.0 == 0 } else { files.all[x.0].path.trim_start_matches("std:") == file }) {
         found = vec![found[x]];
     }
     let (home, _, sp) = match found[..] {

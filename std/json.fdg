@@ -12,15 +12,22 @@ struct Reader {
     depth: int
     first: bool
     key: str
+    // for config: numbers and bools may also stand in strings, and errors name this instead of a place
+    from: str
 }
 
 fn reader(text: str) -> Reader {
-    return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "" }
+    return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "" }
 }
 
 // Stops reading: keeps the first error with its line and column.
 fn fail(r: Reader, what: str) {
     if r.err != "" { return }
+    if r.from != "" {
+        r.err = r.from + ": " + what
+        r.i = r.n
+        return
+    }
     var line = 1
     var col = 1
     for k in 0..min(r.i, r.n) {
@@ -289,12 +296,24 @@ fn number_text(r: Reader) -> str {
     return slice(s, start, i)
 }
 
+// The text of a number; for config also one in a string.
+fn _num(r: Reader) -> str {
+    space(r)
+    if r.from != "" && r.i < r.n && r.s[r.i] == '"' { return trim(string(r)) }
+    return number_text(r)
+}
+
 fn number(r: Reader) -> float {
-    return float(number_text(r))
+    let t = _num(r)
+    if !is_float(t) {
+        fail(r, "`" + t + "` is not a number")
+        return 0.0
+    }
+    return float(t)
 }
 
 fn int_of(r: Reader) -> int {
-    let t = number_text(r)
+    let t = _num(r)
     if !is_int(t) {
         fail(r, "`" + t + "` is not an int")
         return 0
@@ -303,7 +322,7 @@ fn int_of(r: Reader) -> int {
 }
 
 fn long_of(r: Reader) -> long {
-    let t = number_text(r)
+    let t = _num(r)
     if !is_long(t) {
         fail(r, "`" + t + "` is not a long")
         return 0
@@ -326,7 +345,11 @@ fn long_in(r: Reader, lo: long, hi: long) -> long {
 
 // The text of a whole number from 0 to the largest u64.
 fn whole(r: Reader) -> str {
-    let t = number_text(r)
+    let t = _num(r)
+    if t == "" {
+        fail(r, "expected a u64")
+        return "0"
+    }
     for i in 0..len(t) {
         if t[i] < '0' || t[i] > '9' {
             fail(r, "`" + t + "` is not a u64")
@@ -367,6 +390,13 @@ fn bad(r: Reader, name: str, type: str) {
 
 fn bool_of(r: Reader) -> bool {
     space(r)
+    if r.from != "" && r.i < r.n && r.s[r.i] == '"' {
+        let t = lower(trim(string(r)))
+        if t == "true" || t == "1" || t == "yes" { return true }
+        if t == "false" || t == "0" || t == "no" || t == "" { return false }
+        fail(r, "`" + t + "` is not true or false")
+        return false
+    }
     if r.i + 4 <= r.n && slice(r.s, r.i, r.i + 4) == "true" {
         r.i += 4
         return true

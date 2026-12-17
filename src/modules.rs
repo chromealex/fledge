@@ -91,7 +91,7 @@ fn is_path(s: &str) -> bool {
     s.split('/').all(|p| p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
 }
 fn last(path: &str) -> &str {
-    path.rsplit('/').next().unwrap()
+    path.trim_start_matches("std:").rsplit('/').next().unwrap()
 }
 
 /// `use PATH` or `use PATH as NAME`
@@ -242,8 +242,13 @@ impl Files {
     fn local(&self, path: &str) -> String {
         self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned()
     }
-    /// The standard module for `use path`, when there is no such file of the program.
+    /// The standard module for `use path`, when there is no such file of the program. A `use` in a standard
+    /// module always means another standard module; such paths start with `std:` once read (see `add`), so that
+    /// a file json.fdg of the program cannot stand in for the json that config uses.
     fn standard(&self, path: &str) -> Option<&'static crate::stdlib::Module> {
+        if let Some(n) = path.strip_prefix("std:") {
+            return crate::stdlib::get(n);
+        }
         crate::stdlib::get(path).filter(|_| !Path::new(&self.local(path)).is_file())
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
@@ -272,10 +277,19 @@ impl Files {
                 *f = Fix { s: f.s + base, e: f.e + base, text: std::mem::take(&mut f.text) };
             }
         }
-        let uses = h.uses.into_iter().map(|(name, path)| Use { name: name.unwrap_or_else(|| last(&path).to_string()), path, file: None }).collect();
+        let std = shown.starts_with("<std>/");
+        let uses = h
+            .uses
+            .into_iter()
+            .map(|(name, path)| {
+                let name = name.unwrap_or_else(|| last(&path).to_string());
+                let mine = !std && self.standard(&path).is_none();
+                let path = if mine || crate::stdlib::get(&path).is_none() { path } else { format!("std:{path}") };
+                Use { name, path, file: None }
+            })
+            .collect();
         self.src.push_str(&text);
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
-        let std = shown.starts_with("<std>/");
         self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs });
     }
 
@@ -518,8 +532,9 @@ impl Files {
             }
         }
         for f in self.all.iter().filter(|f| f.std) {
-            if crate::stdlib::STD_C.iter().any(|c| c.0 == f.path) {
-                p.native.std.push(f.path.clone());
+            let name = f.path.trim_start_matches("std:");
+            if crate::stdlib::STD_C.iter().any(|c| c.0 == name) {
+                p.native.std.push(name.to_string());
             }
         }
         errs
@@ -532,12 +547,12 @@ impl Files {
     }
     /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
     fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<Prog, Vec<Diag>> {
-        let file = |path: &str| self.all.iter().position(|f| f.path == path);
+        let file = |path: &str| self.all.iter().position(|f| f.std && f.path == format!("std:{path}"));
         let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
         let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
         let gen = crate::derive::Gen::new(p, homes, json, file("config"));
         let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
-        let text = gen.source(needs, &paths)?;
+        let (text, files) = gen.source(needs, &paths)?;
         if let Some(d) = self.derived {
             // made before, by an earlier `front`: drop it
             let f = &self.all[d];
@@ -549,7 +564,7 @@ impl Files {
         self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
         let f = self.all.last_mut().unwrap();
         for u in &mut f.uses {
-            u.file = self.by_path.get(&u.path).copied().or_else(|| paths.iter().position(|p| *p == u.path));
+            u.file = files.iter().find(|x| x.0 == u.name).map(|x| x.1);
         }
         let (prog, errs, _) = self.join(None);
         if errs.is_empty() { Ok(prog) } else { Err(errs) }

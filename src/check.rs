@@ -389,7 +389,7 @@ impl<'a> Checker<'a> {
         if !self.files.all[file].std {
             return None;
         }
-        let kind = match (self.files.all[file].path.as_str(), f) {
+        let kind = match (self.files.all[file].path.trim_start_matches("std:"), f) {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,
             ("config", "read") => Kind::Config,
@@ -469,7 +469,7 @@ impl<'a> Checker<'a> {
     }
     fn no_file_name(&mut self, n: &str, sp: Span) {
         if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
-            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path);
+            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path.trim_start_matches("std:"));
             self.err("FDG0004", sp, m);
         }
     }
@@ -492,7 +492,7 @@ impl<'a> Checker<'a> {
         let f = &self.files.all[home];
         match self.files.all[self.at].uses.iter().find(|u| u.file == Some(home)) {
             Some(u) => format!("{}.{n}", u.name),
-            None => format!("{}.{n}", f.path.rsplit('/').next().unwrap()),
+            None => format!("{}.{n}", f.path.trim_start_matches("std:").rsplit('/').next().unwrap()),
         }
     }
     /// The order in which constants get their values: as written, but those of other files before they are used.

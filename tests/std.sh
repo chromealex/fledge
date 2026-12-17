@@ -39,4 +39,16 @@ printf 'use cli\nfn main() {\n    let o = cli.options("t", "about")\n    cli.arg
 [ "$(./c a)" = a ] || fail "cli arg"
 ./c --help > out 2> err; [ $? = 0 ] && grep -q '^about$' out && [ ! -s err ] || fail "cli help"
 ./c > out 2> err; [ $? = 2 ] && [ ! -s out ] && grep -q '^t: missing X$' err || fail "cli error"
+
+# config: errors name the file, or the line of the TOML text
+printf 'use config\nstruct S {\n    port: int\n    name: str\n}\nfn main() {\n    let s = config.read(S, args()[0])\n    print(s.name)\n}\n' > cfg.fdg
+printf 'port = 1\n' > a.toml; printf 'PORT=x\nNAME=n\n' > .env; printf 'port = \n' > bad.toml; printf 'x' > a.ini
+want() { out=$("$fledge" run cfg.fdg "$1"); [ "$out" = "$2" ] || fail "config $1: $out"; }
+want a.toml 'config a.toml: missing field `name` of S'
+want .env 'config .env: `x` is not an int'
+want bad.toml 'config bad.toml: toml: expected a value at line 1'
+want a.ini 'config a.ini: config reads *.toml and .env files, not a.ini'
+want none.toml 'config none.toml: no file none.toml'
+printf 'use config\nfn main() {\n    config.parse_toml("a = 1\\n[t]\\nb = [1, 2")\n}\n' > t.fdg
+[ "$("$fledge" run t.fdg)" = 'toml: expected `,` or `]` in an array at line 3' ] || fail "toml error: $("$fledge" run t.fdg)"
 exit $bad
