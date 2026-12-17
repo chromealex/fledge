@@ -52,6 +52,7 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
+  fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
   fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
@@ -341,7 +342,8 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
 /// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
 fn tools(cmd: &str, args: &[std::ffi::OsString]) {
     use std::os::unix::ffi::OsStrExt;
-    let interpret = false;
+    let interpret = args.first().is_some_and(|a| a == "--interpret");
+    let args = &args[interpret as usize..];
     let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
     let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(a.as_bytes()).unwrap()).collect() };
     match cmd {
@@ -357,7 +359,10 @@ fn tools(cmd: &str, args: &[std::ffi::OsString]) {
                 die(format!("fledge watch runs run, test or check, not {what}"));
             }
             let more: Vec<String> = args.iter().skip(2).map(text).collect();
-            repl::watch(&text(&args[0]), what, &more)
+            if what == "check" && interpret {
+                die("--interpret works only with run and test".into());
+            }
+            repl::watch(&text(&args[0]), what, &more, interpret)
         }
         _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
     }

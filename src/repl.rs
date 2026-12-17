@@ -245,8 +245,11 @@ fn run_child(p: &Prog, capture: bool, stdin_null: bool, args: &[CString], interp
             if let (true, Some(n)) = (stdin_null, &null) {
                 dup2(n.as_raw_fd(), 0);
             }
-            let _ = interpret;
-            crate::run_jit(p, args, false);
+            if interpret {
+                crate::interp::run(p, args, false);
+            } else {
+                crate::run_jit(p, args, false);
+            }
             _exit(0);
         }
         let mut o = vec![];
@@ -412,7 +415,7 @@ pub fn repl(interpret: bool) {
 
 /// `fledge watch FILE [CMD] [ARGS]`: run the command again whenever a file of the program changes.
 /// Looks at the times of change every 100 ms, which works on every system and costs next to nothing.
-pub fn watch(file: &str, cmd: &str, rest: &[String]) -> ! {
+pub fn watch(file: &str, cmd: &str, rest: &[String], interpret: bool) -> ! {
     let exe = std::env::current_exe().unwrap_or_else(|e| crate::die(format!("cannot find fledge itself: {e}")));
     let stamp = || -> Vec<(String, Option<std::time::SystemTime>, u64)> {
         let names = match Files::read(file, HashMap::new()) {
@@ -430,7 +433,7 @@ pub fn watch(file: &str, cmd: &str, rest: &[String]) -> ! {
     };
     loop {
         let before = stamp();
-        let mut child = std::process::Command::new(&exe).arg(cmd).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
+        let mut child = std::process::Command::new(&exe).arg(cmd).args(interpret.then_some("--interpret")).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
         let mut done = false;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(100));

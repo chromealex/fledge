@@ -84,6 +84,11 @@ P { x: 3 }
 OUT
 )"
 
+# the same through the interpreter
+same "eval --interpret" "$("$fledge" eval --interpret "$(printf 'let a = [1]\nprint(0)\na[5]')" 2>&1)" \
+    "$(printf '0\n{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 1","line":3}}')"
+same "repl --interpret" "$("$fledge" repl --interpret < in 2>&1)" "$("$fledge" repl < in 2>&1)"
+
 # watch: runs again when the main file or a file it uses changes, also when the program has not ended
 printf 'fn main() {\n    write_file("started", "")\n    while len(args()) == 0 {\n    }\n}\n' > w.fdg
 "$fledge" watch w.fdg > out 2> err &
