@@ -150,7 +150,7 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_word("extern") || self.at_word("link")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
                 {
                     self.bump();
                 }
@@ -164,12 +164,12 @@ impl Parser {
     }
 
     /// `extern` and `link` are no keywords: only at the start of an item
-    fn at_word(&self, w: &str) -> bool {
+    fn at_item_word(&self, w: &str) -> bool {
         matches!(&self.cur().t, T::Id(s) if s == w) && self.t.get(self.i + 1).is_some_and(|t| !t.nl)
     }
 
     fn item(&mut self, p: &mut Prog) -> R<()> {
-        if self.at_word("link") {
+        if self.at_item_word("link") {
             let at = self.bump().sp;
             let t = self.bump();
             let T::Str(name) = t.t else {
@@ -179,7 +179,7 @@ impl Parser {
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
-        } else if self.at_word("extern") {
+        } else if self.at_item_word("extern") {
             let at = self.bump().sp;
             if let T::Str(abi) = &self.cur().t {
                 let sp = self.cur().sp;

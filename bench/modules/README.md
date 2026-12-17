@@ -10,7 +10,8 @@ python3 bench/run.py --modules c 7      # one module, median of 7 runs
 ```
 
 Columns: `fledge --release` is `fledge build --release`, `fledge` is `fledge build`, `fledge run` compiles in
-memory and runs (its time includes compiling). Run benchmarks when `uptime` shows a load below ~16.
+memory and runs (its time includes compiling). 🟢 best in row, 🔴 worst in row; values within 3% (or within
+run-to-run noise) of each other count as a tie. Run benchmarks when `uptime` shows a load below ~16.
 
 ## c
 
@@ -23,12 +24,18 @@ Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, load about 13 (other age
 rustc 1.99.1, Apple clang 17.0.0, Python 3.10.
 ### Run time, seconds
 
+<!-- chart: c-run-time unit=" s" title="c: Run time" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Run time](../charts/c-run-time.svg)
+
 | | fledge --release | fledge | fledge run | c | rust | python |
 |---|---:|---:|---:|---:|---:|---:|
 | add, 300M calls | 🟢 **0.259** | 🟢 **0.261** | 0.349 | 🟢 **0.262** | 🟢 **0.263** | 🔴 116 |
 | text, 50M calls | 🟢 **0.284** | 0.64 | 0.678 | 🟢 **0.282** | 1.64 | 🔴 10.4 |
 
 ### Time per call, nanoseconds (the loop included)
+
+<!-- chart: c-per-call unit=" ns" title="c: Time per call" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Time per call](../charts/c-per-call.svg)
 
 | | fledge --release | fledge | fledge run | c | rust | python |
 |---|---:|---:|---:|---:|---:|---:|
@@ -37,6 +44,9 @@ rustc 1.99.1, Apple clang 17.0.0, Python 3.10.
 
 ### Peak memory, MB
 
+<!-- chart: c-memory unit=" MB" title="c: Peak memory" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Peak memory](../charts/c-memory.svg)
+
 | | fledge --release | fledge | fledge run | c | rust | python |
 |---|---:|---:|---:|---:|---:|---:|
 | add | 🟢 **1.2** | 🟢 **1.2** | 4.5 | 🟢 **1.2** | 1.4 | 🔴 9.6 |
@@ -44,11 +54,17 @@ rustc 1.99.1, Apple clang 17.0.0, Python 3.10.
 
 ### Size of the program, KB
 
+<!-- chart: c-size unit=" KB" title="c: Size of the program" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the program](../charts/c-size.svg)
+
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
 | calls | 51 | 126 | 🟢 **33** | 🔴 444 |
 
 ### Size of the source: lines / tokens
+
+<!-- chart: c-source unit="" title="c: Size of the source" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the source](../charts/c-source.svg)
 
 | | fledge --release | c | rust | python |
 |---|---:|---:|---:|---:|
