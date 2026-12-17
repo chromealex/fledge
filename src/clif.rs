@@ -2,13 +2,14 @@
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
 use crate::cgen::{size, sort_kind};
+use crate::fast::{appended, chain, growing, only_reads};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
 };
 use cranelift::codegen::{isa::TargetIsa, Context};
 use cranelift::prelude::*;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module, ModuleDeclarations, ModuleReloc, ModuleRelocTarget};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Sig = (&'static str, &'static [Type], Option<Type>);
@@ -33,6 +34,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I], None),
+    ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)),
     ("tn_sorter_new", &[I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
 ];
 
@@ -246,7 +248,7 @@ fn function<'a>(env: &Env, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuil
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
+    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), loops: vec![] };
     g.func(f);
     let strs = g.strs;
     g.b.finalize(env.isa.frontend_config());
@@ -297,6 +299,8 @@ struct G<'b, 'a> {
     str_refs: HashMap<&'a str, GlobalValue>,
     refs: HashMap<FuncId, FuncRef>,
     vars: Vec<Variable>,
+    /// for texts that grow in a loop: 1 while nothing else refers to the text, see `tn_append`
+    own: HashMap<usize, Variable>,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
 }
@@ -319,6 +323,13 @@ impl<'a> G<'_, 'a> {
             let v = self.b.block_params(entry)[i];
             self.b.def_var(self.vars[i], v);
         }
+        let mut grow = HashSet::new();
+        growing(&f.body, false, &mut grow);
+        for id in grow {
+            let v = self.b.declare_var(I);
+            self.own.insert(id, v);
+            self.set_own(id, 0);
+        }
         self.block(&f.body);
         if f.ret_ty == Ty::Void {
             self.b.ins().return_(&[]);
@@ -331,6 +342,34 @@ impl<'a> G<'_, 'a> {
         let n = self.b.create_block();
         self.b.switch_to_block(n);
         self.b.seal_block(n);
+    }
+    fn set_own(&mut self, id: usize, v: i64) {
+        if let Some(o) = self.own.get(&id).copied() {
+            let v = self.int(v);
+            self.b.def_var(o, v);
+        }
+    }
+    /// The value of an expression that is only read, not kept: a growing text needs no copy there.
+    fn peek(&mut self, e: &'a Expr) -> Value {
+        match e.k {
+            EK::Var(_, id) => self.b.use_var(self.vars[id]),
+            _ => self.expr(e),
+        }
+    }
+    fn concat(&mut self, v: &[Value]) -> Value {
+        match v {
+            [x] => *x,
+            [a, b] => self.rt("tn_concat", &[*a, *b]).unwrap(),
+            _ => {
+                let s = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8 * v.len() as u32, 3));
+                let p = self.b.ins().stack_addr(I, s, 0);
+                for (i, x) in v.iter().enumerate() {
+                    self.b.ins().store(MemFlagsData::trusted(), *x, p, 8 * i as i32);
+                }
+                let n = self.int(v.len() as i64);
+                self.rt("tn_concat_n", &[p, n]).unwrap()
+            }
+        }
     }
     fn int(&mut self, v: i64) -> Value {
         self.b.ins().iconst(I, v)
@@ -408,10 +447,27 @@ impl<'a> G<'_, 'a> {
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
                 self.b.def_var(self.vars[*id], v);
+                self.set_own(*id, 0);
             }
             SK::Assign(l, op, r) => {
                 let ln = l.sp.line;
                 match &l.k {
+                    EK::Var(_, id) if self.own.contains_key(id) => {
+                        let Some(x) = appended(*id, *op, r) else {
+                            let v = self.expr(r);
+                            self.b.def_var(self.vars[*id], v);
+                            self.set_own(*id, 0);
+                            return;
+                        };
+                        let mut v: Vec<Value> = x.iter().map(|x| self.peek(x)).collect();
+                        if v.len() > 1 {
+                            v = vec![self.concat(&v)]; // one call for the variable, which may also be one of the pieces
+                        }
+                        let (old, own) = (self.b.use_var(self.vars[*id]), self.b.use_var(self.own[id]));
+                        let v = self.rt("tn_append", &[old, own, v[0]]).unwrap();
+                        self.b.def_var(self.vars[*id], v);
+                        self.set_own(*id, 1);
+                    }
                     EK::Var(_, id) => {
                         let v = match op {
                             Some(op) => {
@@ -616,7 +672,7 @@ impl<'a> G<'_, 'a> {
                 let ln = s.sp.line;
                 if let EK::Bin(op, l, r) = &e.k {
                     if op.is_cmp() {
-                        let (a, b) = (self.expr(l), self.expr(r));
+                        let (a, b) = (self.peek(l), self.peek(r));
                         let c = self.cmp(*op, &l.ty, a, b);
                         let (fail, ok) = (self.b.create_block(), self.b.create_block());
                         self.b.set_cold_block(fail);
@@ -791,7 +847,10 @@ impl<'a> G<'_, 'a> {
                 };
                 self.b.ins().symbol_value(I, g)
             }
-            EK::Var(_, id) => self.b.use_var(self.vars[*id]),
+            EK::Var(_, id) => {
+                self.set_own(*id, 0); // the text may be kept, so it must not change any more
+                self.b.use_var(self.vars[*id])
+            }
             EK::Neg(x) => {
                 let v = self.expr(x);
                 if x.ty == Ty::Float { self.b.ins().fneg(v) } else { self.b.ins().ineg(v) }
@@ -821,13 +880,19 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(end);
                 out
             }
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => {
+                let mut v = vec![];
+                chain(e, &mut v);
+                let v: Vec<Value> = v.iter().map(|x| self.peek(x)).collect();
+                self.concat(&v)
+            }
             EK::Bin(op, l, r) => {
-                let a = self.expr(l);
-                let b = self.expr(r);
+                let a = self.peek(l);
+                let b = self.peek(r);
                 if op.is_cmp() { self.cmp(*op, &l.ty, a, b) } else { self.arith(*op, &e.ty, a, b, ln) }
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
-                let a = self.expr(a);
+                let a = self.peek(a);
                 let i = self.expr(i);
                 let len = self.load(Mem::StrLen, I, a, 0);
                 let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
@@ -898,7 +963,7 @@ impl<'a> G<'_, 'a> {
                 return self.with_fun(*b, &args[0], &args[1], &e.ty, ln);
             }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
-                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 return self.builtin(*b, args, &a, &e.ty, ln);
             }
             EK::Call(..) => unreachable!(),
