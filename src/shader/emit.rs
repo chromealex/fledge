@@ -55,7 +55,8 @@ pub fn io_attr(p: &Prog, on: Span) -> Option<PKind> {
 }
 
 /// The entry points of `p`, or an error for each that is wrong. Also checks every attribute.
-pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Result<Entry, Diag>> {
+/// `lowered`: after lower.rs, which writes u32 as long.
+pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool) -> Vec<Result<Entry, Diag>> {
     let mut out = vec![];
     let e15 = |sp: Span, m: String| Err(Diag::new("FDG0015", sp, m));
     // what each attribute stands before
@@ -115,7 +116,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Res
         let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
         let mut bad = None;
         for (name, sp, t) in &f.params {
-            let g = lower::g_of(t, structs);
+            let g = lower::g_in(t, structs, lowered);
             let kind = match io_attr(p, *sp) {
                 Some(PKind::Builtin(b)) => {
                     let Some(&(_, at)) = BUILTINS_IN.iter().find(|x| x.0 == b) else {
@@ -204,7 +205,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Res
             out.push(b);
             continue;
         }
-        let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_of(t, structs));
+        let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
         let ret_ok = match (stage, &ret) {
             (Stage::Compute, G::Void) => Ok(()),
             (Stage::Compute, _) => Err("a compute shader returns nothing; it writes to buffers or images".to_string()),
@@ -271,16 +272,16 @@ struct E<'a> {
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
-    let structs = struct_map(p);
+    let structs = struct_map(p, true);
     let mut es = vec![];
-    for e in entries(p, &structs) {
+    for e in entries(p, &structs, true) {
         es.push(e.map_err(|d| d.msg)?);
     }
     if es.is_empty() {
         return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
     }
     let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void };
-    let buf = layout::buffer_structs(p, &structs);
+    let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
             e.packed.insert(i);
@@ -357,11 +358,22 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     Ok(e.out)
 }
 
-pub fn struct_map(p: &Prog) -> HashMap<String, Vec<(String, G)>> {
+/// Fields of the structs by name. A name of structs in several files with other fields gets no fields, which
+/// lower.rs treats as unknown types.
+pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> {
     let mut m: HashMap<String, Vec<(String, G)>> = p.structs.iter().map(|s| (s.name.clone(), vec![])).collect();
+    let mut seen: HashMap<String, Vec<(String, G)>> = HashMap::new();
     for s in &p.structs {
-        let f = s.fields.iter().map(|f| (f.0.clone(), lower::g_of(&f.2, &m))).collect();
-        m.insert(s.name.clone(), f);
+        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), lower::g_in(&f.2, &m, lowered))).collect();
+        match seen.get(&s.name) {
+            Some(old) if *old != f => {
+                m.insert(s.name.clone(), vec![]);
+            }
+            _ => {
+                seen.insert(s.name.clone(), f.clone());
+                m.insert(s.name.clone(), f);
+            }
+        }
     }
     m
 }
@@ -764,6 +776,11 @@ impl E<'_> {
                     s
                 }
             }
+            "assign" => {
+                let base = self.place(&args[0]);
+                let v = self.ex(&args[1]);
+                format!("{pad}{base} = {};\n", strip(&v))
+            }
             "put" => {
                 let base = self.place(&args[0]);
                 let (i, v) = (self.ex(&args[1]), self.ex(&args[2]));
@@ -784,6 +801,7 @@ impl E<'_> {
     /// A variable, field or item to assign to.
     fn place(&mut self, e: &Expr) -> String {
         match &e.k {
+            EK::Field(x, f, ..) if matches!(self.gty(&x.ty), G::M(_)) => format!("{}[{}]", self.place(x), "xyzw".find(f.as_str()).unwrap_or(0)),
             EK::Field(x, f, ..) => format!("{}.{}", self.place(x), self.id(f)),
             EK::Index(a, i) => {
                 let i = self.ex(i);
@@ -845,6 +863,10 @@ impl E<'_> {
             EK::Inv(x) => format!("(~{})", self.ex(x)),
             EK::Field(x, f, _, k) => {
                 let base = self.ex(x);
+                // a column of a matrix
+                if let G::M(_) = self.gty(&x.ty) {
+                    return format!("{base}[{}]", "xyzw".find(f.as_str()).unwrap_or(0));
+                }
                 let s = format!("{base}.{}", self.id(f));
                 if m {
                     if let Ty::Struct(i) = x.ty {
@@ -1026,7 +1048,7 @@ fn mark_written(s: &Stmt, out: &mut HashSet<String>) {
                 out.insert(r.to_string());
             }
         }
-        SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if n.starts_with("shader_set") || n.starts_with("shader_put") => {
+        SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if n.starts_with("shader_set") || n.starts_with("shader_put") || n.starts_with("shader_assign") => {
             if let Some(r) = a.first().and_then(root) {
                 out.insert(r.to_string());
             }

@@ -83,8 +83,7 @@ impl G {
         Some(match n {
             "float" => F1,
             "int" => I1,
-            // inside the GPU part, a long is always a u32 (lower.rs writes u32 variables as long)
-            "u32" | "long" => U1,
+            "u32" => U1,
             "bool" => B1,
             "texture2d" => G::Tex,
             "image2d" => G::Img,
@@ -141,6 +140,11 @@ impl G {
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "image2d", "sampler",
 ];
+
+/// A name of the prelude, which every file sees.
+pub fn everywhere(n: &str) -> bool {
+    n.starts_with("shader_") || VEC_NAMES.contains(&n)
+}
 
 /// Does this program use shaders or vector types, so that it needs `lower::lower`? Looks at the types written
 /// and at the names called, which is cheap.

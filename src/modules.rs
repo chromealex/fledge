@@ -549,7 +549,7 @@ impl Files {
         }
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
-            errs.extend(crate::shader::lower::lower(&mut prog));
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s)));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

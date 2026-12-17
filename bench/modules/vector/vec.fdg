@@ -1,53 +1,53 @@
 // vector workloads: `particles N STEPS` moves N particles under gravity with drag and bounces;
-// new vectors are copied into the old ones with set3, so that memory stays flat.
 // `transform N FRAMES` builds a camera and model matrix each frame and projects N points.
+// vec3 and mat4 are built in, with operators; `use vector` adds the camera and quaternions.
 use vector
 
 fn particles(n: int, steps: int) {
-    var pos: [vector.Vec3] = []
-    var vel: [vector.Vec3] = []
+    let pos: [vec3] = []
+    let vel: [vec3] = []
     for i in 0..n {
         let f = float(i)
-        push(pos, vector.vec3(f * 0.001, 1.0 + f * 0.0001, -f * 0.002))
-        push(vel, vector.vec3(1.0, f * 0.0003, 0.5))
+        push(pos, vec3(f * 0.001, 1.0 + f * 0.0001, -f * 0.002))
+        push(vel, vec3(1.0, f * 0.0003, 0.5))
     }
-    let g = vector.vec3(0.0, -9.81, 0.0)
+    let g = vec3(0.0, -9.81, 0.0)
     let dt = 0.001
     for s in 0..steps {
         for i in 0..n {
-            var v = vector.add3(vel[i], vector.scale3(g, dt))
-            v = vector.sub3(v, vector.scale3(vector.normalize3(v), 0.01 * dt * vector.dot3(v, v)))
-            var p = vector.add3(pos[i], vector.scale3(v, dt))
+            var v = vel[i] + g * dt
+            v -= normalize(v) * (0.01 * dt * dot(v, v))
+            var p = pos[i] + v * dt
             if p.y < 0.0 {
-                p = vector.vec3(p.x, -p.y, p.z)
-                v = vector.vec3(v.x, -v.y * 0.9, v.z)
+                p.y = -p.y
+                v.y = -v.y * 0.9
             }
-            vector.set3(vel[i], v)
-            vector.set3(pos[i], p)
+            vel[i] = v
+            pos[i] = p
         }
     }
-    var sum = vector.vec3(0.0, 0.0, 0.0)
+    var sum = vec3(0.0)
     for p in pos {
-        sum = vector.add3(sum, p)
+        sum += p
     }
     print(str(long(sum.x * 1000.0)) + " " + str(long(sum.y * 1000.0)) + " " + str(long(sum.z * 1000.0)))
 }
 
 fn transform(n: int, frames: int) {
-    var pts: [vector.Vec3] = []
+    let pts: [vec3] = []
     for i in 0..n {
         let f = float(i)
-        push(pts, vector.vec3(f * 0.0001 - 5.0, float(i % 100) * 0.1 - 5.0, float(i % 37) * 0.2 - 3.0))
+        push(pts, vec3(f * 0.0001 - 5.0, float(i % 100) * 0.1 - 5.0, float(i % 37) * 0.2 - 3.0))
     }
-    let axis = vector.normalize3(vector.vec3(0.3, 1.0, 0.2))
+    let axis = normalize(vec3(0.3, 1.0, 0.2))
     let proj = vector.perspective(1.0, 16.0 / 9.0, 0.1, 100.0)
     var acc = 0.0
     for fr in 0..frames {
         let t = float(fr) * 0.01
         let q = vector.quat_axis_angle(axis, t)
-        let model = vector.matmul(vector.translation(vector.vec3(0.0, 0.0, -10.0 - t)), vector.rotation(q))
-        let view = vector.look_at(vector.vec3(t, 2.0, 5.0), vector.vec3(0.0, 0.0, -10.0), vector.vec3(0.0, 1.0, 0.0))
-        let mvp = vector.matmul(proj, vector.matmul(view, model))
+        let model = vector.translation(vec3(0.0, 0.0, -10.0 - t)) * vector.rotation(q)
+        let view = vector.look_at(vec3(t, 2.0, 5.0), vec3(0.0, 0.0, -10.0), vec3(0.0, 1.0, 0.0))
+        let mvp = proj * view * model
         for p in pts {
             let r = vector.transform_point(mvp, p)
             acc += r.x + r.y + r.z

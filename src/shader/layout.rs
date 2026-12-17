@@ -30,7 +30,7 @@ pub fn size_align(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> Result<
 }
 
 /// Structs used as uniforms or in storage buffers, with the structs inside them.
-pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> HashSet<String> {
+pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool) -> HashSet<String> {
     let mut out = HashSet::new();
     fn add(n: &str, structs: &HashMap<String, Vec<(String, G)>>, out: &mut HashSet<String>) {
         if out.insert(n.to_string()) {
@@ -41,7 +41,7 @@ pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> 
             }
         }
     }
-    for e in emit::entries(p, structs).into_iter().flatten() {
+    for e in emit::entries(p, structs, lowered).into_iter().flatten() {
         for x in &e.params {
             match (&x.kind, &x.g) {
                 (emit::PKind::Uniform, G::St(n)) => add(n, structs, &mut out),
@@ -59,7 +59,7 @@ pub fn buffer_structs(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> 
 
 pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag> {
     let mut errs = vec![];
-    let used = buffer_structs(p, structs);
+    let used = buffer_structs(p, structs, false);
     // a struct inside another one: std140 rounds its size up to 16
     let inner: HashSet<&String> = used.iter().flat_map(|n| structs[n].iter()).filter_map(|f| if let G::St(m) = &f.1 { Some(m) } else { None }).collect();
     for s in p.structs.iter().filter(|s| used.contains(&s.name)) {

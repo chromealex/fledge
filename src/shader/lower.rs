@@ -217,7 +217,10 @@ enum Place {
 
 pub struct Lower {
     pub structs: HashMap<String, Vec<(String, G)>>,
-    funcs: HashMap<String, (Vec<G>, G, bool)>,
+    /// by file and name
+    funcs: HashMap<(usize, String), (Vec<G>, G, bool)>,
+    /// file of each function
+    file: usize,
     consts: HashMap<String, G>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
@@ -231,18 +234,32 @@ pub struct Lower {
 
 /// The type a written type stands for; user structs by name.
 pub fn g_of(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>) -> G {
+    g_in(t, structs, false)
+}
+/// The same after `lower`, which writes u32 variables as long: in GPU code a long is a u32.
+pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool) -> G {
+    if let (TyEx::Name(n, _), true) = (t, lowered) {
+        if n == "long" {
+            return U1;
+        }
+    }
     match t {
-        TyEx::Name(n, _) => G::builtin(n).or_else(|| structs.contains_key(n).then(|| G::St(n.clone()))).unwrap_or(G::Other),
-        TyEx::Arr(t) => G::Buf(Box::new(g_of(t, structs))),
+        TyEx::Name(n, _) => {
+            // a struct of another file: shapes.Circle
+            let n = n.rsplit('.').next().unwrap();
+            G::builtin(n).or_else(|| structs.contains_key(n).then(|| G::St(n.to_string()))).unwrap_or(G::Other)
+        }
+        TyEx::Arr(t) => G::Buf(Box::new(g_in(t, structs, lowered))),
         _ => G::Other,
     }
 }
 
 /// Lowers `p` in place. Gives the errors found.
-pub fn lower(p: &mut Prog) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Diag> {
     let mut l = Lower {
         structs: HashMap::new(),
         funcs: HashMap::new(),
+        file: 0,
         consts: HashMap::new(),
         scopes: vec![],
         params: HashSet::new(),
@@ -258,15 +275,11 @@ pub fn lower(p: &mut Prog) -> Vec<Diag> {
         }
         l.structs.insert(s.name.clone(), vec![]);
     }
-    let names: Vec<String> = p.structs.iter().map(|s| s.name.clone()).collect();
-    for (i, s) in p.structs.iter().enumerate() {
-        let f = s.fields.iter().map(|f| (f.0.clone(), g_of(&f.2, &l.structs))).collect();
-        l.structs.insert(names[i].clone(), f);
-    }
+    l.structs = emit::struct_map(p, false);
     for f in p.funcs.iter().filter(|f| !f.is_test) {
         let ps = f.params.iter().map(|x| g_of(&x.2, &l.structs)).collect();
         let r = f.ret.as_ref().map_or(G::Void, |t| g_of(t, &l.structs));
-        l.funcs.insert(f.name.clone(), (ps, r, f.ext.is_some()));
+        l.funcs.entry((file_of(f.sp.s), f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
     for c in &p.consts {
         let g = match (&c.ty, &c.val.k) {
@@ -278,23 +291,28 @@ pub fn lower(p: &mut Prog) -> Vec<Diag> {
         };
         l.consts.insert(c.name.clone(), g);
     }
-    let gpu = l.reachable(p);
-    for e in crate::shader::emit::entries(p, &l.structs) {
+    let gpu = l.reachable(p, file_of);
+    for e in crate::shader::emit::entries(p, &l.structs, false) {
         if let Err(d) = e {
             l.errs.push(d);
         }
     }
     l.errs.extend(super::layout::check(p, &l.structs));
     for (i, f) in p.funcs.iter_mut().enumerate() {
+        l.file = file_of(f.sp.s);
         l.func(f, gpu.contains(&i));
     }
     let src = super::prelude::source(&l.need, &l.structs);
     match crate::lexer::lex_from(&src, 0, 1) {
-        Ok(t) => {
+        Ok(mut t) => {
+            // the prelude belongs to the main file, which starts at 0 (names.rs lets all files see it)
+            for x in &mut t {
+                x.sp = Span { s: 0, e: 0, line: 1 };
+            }
             let mut ps = crate::parser::Parser::new(t);
             let pre = ps.program();
             if let Some(d) = ps.errs.first() {
-                panic!("shader prelude: {} at {}: {}", d.msg, d.span.s, &src[d.span.s..(d.span.s + 80).min(src.len())]);
+                panic!("shader prelude: {}\n{src}", d.msg);
             }
             p.structs.extend(pre.structs);
             p.funcs.extend(pre.funcs);
@@ -316,18 +334,19 @@ impl Lower {
     }
 
     /// Functions that run on the GPU: the entry points and all they call. Reports recursion.
-    fn reachable(&mut self, p: &Prog) -> HashSet<usize> {
-        let idx: HashMap<&str, usize> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| (f.name.as_str(), i)).collect();
+    fn reachable(&mut self, p: &Prog, file_of: &dyn Fn(usize) -> usize) -> HashSet<usize> {
+        let idx: HashMap<(usize, &str), usize> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect();
         let mut out = HashSet::new();
         let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
-        fn visit(p: &Prog, i: usize, idx: &HashMap<&str, usize>, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
+        fn visit(p: &Prog, i: usize, idx: &HashMap<(usize, &str), usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
             stack.push(i);
             out.insert(i);
             let mut calls = vec![];
+            let file = file_of(p.funcs[i].sp.s);
             for s in &p.funcs[i].body {
                 walk_stmt(s, &mut |e| {
                     if let EK::Call(n, sp, ..) = &e.k {
-                        if let Some(&j) = idx.get(n.as_str()) {
+                        if let Some(&j) = idx.get(&(file, n.as_str())) {
                             calls.push((j, *sp));
                         }
                     }
@@ -337,13 +356,13 @@ impl Lower {
                 if stack.contains(&j) {
                     errs.push(Diag::new("FDG0013", sp, format!("`{}` calls itself through this call; a GPU has no recursion: use a loop", p.funcs[j].name)));
                 } else if !out.contains(&j) {
-                    visit(p, j, idx, stack, out, errs);
+                    visit(p, j, idx, file_of, stack, out, errs);
                 }
             }
             stack.pop();
         }
         for e in entries {
-            visit(p, e, &idx, &mut vec![], &mut out, &mut self.errs);
+            visit(p, e, &idx, file_of, &mut vec![], &mut out, &mut self.errs);
         }
         out
     }
@@ -400,6 +419,18 @@ impl Lower {
         g
     }
 
+    /// Return type of the function `n` seen from the current file, and whether it is C. A function of another
+    /// file (shapes.area) is found by its name if all functions of that name in other files agree.
+    fn func_of(&self, n: &str) -> Option<(G, bool)> {
+        if let Some(f) = self.funcs.get(&(self.file, n.to_string())) {
+            return Some((f.1.clone(), f.2));
+        }
+        let (_, short) = n.split_once('.')?;
+        let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short).map(|(_, v)| v).collect();
+        let first = all.first()?;
+        all.iter().all(|v| v.1 == first.1).then(|| (first.1.clone(), first.2))
+    }
+
     fn look(&self, n: &str) -> G {
         for s in self.scopes.iter().rev() {
             if let Some(g) = s.get(n) {
@@ -454,10 +485,12 @@ impl Lower {
             }
             SK::Assign(place, op, val) => {
                 let tv = self.ex(val);
-                if self.gpu && !matches!(place.k, EK::Var(..)) {
+                if !matches!(place.k, EK::Var(..)) {
                     if let Some(r) = root(place) {
-                        if self.params.contains(r) && !matches!(self.look(r), G::Buf(_)) {
-                            self.err("FDG0007", place.sp, format!("`{r}` is a parameter: read-only, also its parts, in GPU code; copy it into a var"));
+                        let t = self.look(r);
+                        if self.params.contains(r) && ((self.gpu && !matches!(t, G::Buf(_))) || t.is_value()) {
+                            let m = if t.is_value() { "a vector or matrix" } else { "read-only, also its parts, in GPU code" };
+                            self.err("FDG0007", place.sp, format!("`{r}` is a parameter: {m}; copy it into a var"));
                         }
                     }
                 }
@@ -472,6 +505,18 @@ impl Lower {
                         } else {
                             if (t.is_value() || tv.is_value()) && t != tv && t != G::Other && tv != G::Other {
                                 self.err("FDG0006", val.sp, format!("this is a {}, not a {}", tv.name(), t.name()));
+                            }
+                            // a vector is copied into the one there, which belongs to this place only
+                            let into = match &place.k {
+                                EK::Var(..) | EK::Field(..) => true,
+                                EK::Index(a, _) => matches!(root(a).map(|r| self.look(r)), Some(G::Buf(_))) && matches!(a.k, EK::Var(..)),
+                                _ => false,
+                            };
+                            if t.is_value() && t == tv && into {
+                                let (pl, v) = (take(place), take(val));
+                                let c = self.call(format!("shader_assign_{}", t.name()), s.sp, vec![pl, v]);
+                                s.k = SK::Expr(c);
+                                return;
                             }
                             self.copy(val, &t);
                         }
@@ -606,6 +651,13 @@ impl Lower {
                 self.ex(i);
                 match t {
                     G::Buf(t) => Place::Plain(*t),
+                    t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
+                        let k = lit_index(i, t.lanes()).unwrap();
+                        let EK::Index(a, _) = take(e).k else { unreachable!() };
+                        let sp = e.sp;
+                        *e = mk(EK::Field(a, LANES[k].into(), sp, 0), sp);
+                        Place::Plain(item(&t))
+                    }
                     t @ (G::V(_, 2..) | G::M(_)) => Place::At(t),
                     _ => Place::Plain(G::Other),
                 }
@@ -686,7 +738,7 @@ impl Lower {
             EK::Var(n, _) => {
                 let g = self.look(n);
                 if self.gpu && g == G::Other {
-                    if self.funcs.contains_key(n.as_str()) {
+                    if self.func_of(n).is_some() {
                         self.no_gpu(sp, "a function as a value");
                     }
                 }
@@ -720,6 +772,13 @@ impl Lower {
                 self.ex(i);
                 match t {
                     G::Buf(t) => *t,
+                    // v[1] is v.y, m[3] the field of the column
+                    G::V(_, 2..) | G::M(_) if lit_index(i, t.lanes()).is_some() => {
+                        let k = lit_index(i, t.lanes()).unwrap();
+                        let EK::Index(a, _) = take(e).k else { unreachable!() };
+                        *e = mk(EK::Field(a, LANES[k].into(), sp, 0), sp);
+                        item(&t)
+                    }
                     G::V(_, 2..) | G::M(_) => {
                         let EK::Index(a, i) = take(e).k else { unreachable!() };
                         *e = self.call(format!("shader_at_{}", t.name()), sp, vec![*a, *i]);
@@ -831,13 +890,23 @@ impl Lower {
     }
 
     fn call_ex(&mut self, e: &mut Expr) -> G {
+        let before = self.errs.len();
+        let had = matches!(&e.k, EK::Call(_, _, a, _) if !a.is_empty());
+        let g = self.call_inner(e);
+        // after an error, the checker should not report the same call again
+        if self.errs.len() > before && had && matches!(&e.k, EK::Call(_, _, a, _) if a.is_empty()) {
+            *e = mk(EK::Known, e.sp);
+        }
+        g
+    }
+
+    fn call_inner(&mut self, e: &mut Expr) -> G {
         let sp = e.sp;
         let EK::Call(name, nsp, args, _) = &mut e.k else { unreachable!() };
         let (name, nsp) = (name.clone(), *nsp);
         let mut ts: Vec<G> = args.iter_mut().map(|a| self.ex(a)).collect();
-        if let Some((_, r, ext)) = self.funcs.get(&name) {
-            let r = r.clone();
-            if *ext {
+        if let Some((r, ext)) = self.func_of(&name) {
+            if ext {
                 self.no_gpu(nsp, "a C function");
             }
             return r;
@@ -847,7 +916,7 @@ impl Lower {
         let mut rewrite = |l: &mut Self, helper: String, args: Vec<Expr>| {
             *e = l.call(helper, sp, args);
         };
-        if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || *g == U1) {
+        if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || name == "u32") {
             match &g {
                 G::Tex | G::Img | G::Smp => {
                     self.no_gpu(nsp, "making a texture or sampler");
@@ -910,6 +979,13 @@ impl Lower {
             }
         }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
+            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_))) {
+                // not shader types, as max(array): Fledge's built-in, or the checker reports it
+                if let EK::Call(_, _, a, _) = &mut e.k {
+                    *a = args;
+                }
+                return if ts.iter().all(|t| t.is_scalar()) && !ts.is_empty() { ts[0].clone() } else { G::Other };
+            }
             if args.len() != n {
                 self.err("FDG0006", sp, format!("{name} takes {n} argument{}", if n == 1 { "" } else { "s" }));
                 return G::Other;
@@ -960,6 +1036,18 @@ impl Lower {
                 "size" => G::V(S::I, 2),
                 _ => G::V(S::F, 4),
             };
+        }
+        // copies of a vector for each item
+        if name == "array" && args.len() == 2 && ts[1].is_value() {
+            let t = ts[1].clone();
+            rewrite(self, format!("shader_fill_{}", t.name()), args);
+            self.no_gpu(nsp, "`array`");
+            return G::Buf(Box::new(t));
+        }
+        let mut args = args;
+        if name == "push" && args.len() == 2 {
+            let t = ts[1].clone();
+            self.copy(&mut args[1], &t);
         }
         // Fledge's own built-ins
         if self.gpu && !GPU_BUILTINS.contains(&name.as_str()) {
@@ -1046,6 +1134,22 @@ impl Lower {
                 Some(ts[0].clone())
             }
         }
+    }
+}
+
+const LANES: [&str; 4] = ["x", "y", "z", "w"];
+/// The index `i` if it is a literal below `n`.
+fn lit_index(i: &Expr, n: u8) -> Option<usize> {
+    match i.k {
+        EK::Int(k) if (0..n as i128).contains(&k) => Some(k as usize),
+        _ => None,
+    }
+}
+/// The type of an item of a vector, or of a column of a matrix.
+fn item(t: &G) -> G {
+    match t {
+        G::M(n) => G::V(S::F, *n),
+        t => G::V(t.kind().unwrap(), 1),
     }
 }
 

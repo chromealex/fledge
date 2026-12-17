@@ -255,6 +255,26 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             let st: Vec<String> = l.chars().enumerate().map(|(i, c)| format!("    a.{c} = b.{}", L[i])).collect();
             format!("{} {{\n{}\n}}", sig(&[t, v], &G::Void), st.join("\n"))
         }
+        "assign" => {
+            let t = G::builtin(parts[1]).unwrap();
+            let n = t.lanes() as usize;
+            let st: Vec<String> = (0..n)
+                .map(|i| match &t {
+                    G::M(_) => {
+                        let v = G::V(S::F, n as u8);
+                        more.push(format!("shader_assign_{}", v.name()));
+                        format!("    shader_assign_{}(a.{}, b.{})", v.name(), L[i], L[i])
+                    }
+                    _ => format!("    a.{} = b.{}", L[i], L[i]),
+                })
+                .collect();
+            format!("{} {{\n{}\n}}", sig(&[t.clone(), t], &G::Void), st.join("\n"))
+        }
+        "fill" => {
+            let t = parts[1];
+            more.push(format!("shader_copy_{t}"));
+            format!("fn {name}(n: int, v: {t}) -> [{t}] {{\n    let out: [{t}] = []\n    for i in 0..n {{\n        push(out, shader_copy_{t}(v))\n    }}\n    return out\n}}")
+        }
         "at" | "put" => {
             let t = G::builtin(parts[1]).unwrap();
             let n = t.lanes() as usize;
