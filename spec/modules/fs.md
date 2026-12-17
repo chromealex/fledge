@@ -1,0 +1,49 @@
+# fs: folders, paths, copies, file details
+
+`use fs`. Reading and writing whole files stays with the built-ins `read_file`, `write_file` and `file_exists`.
+
+| Call | Result |
+|---|---|
+| `fs.list(dir)` | `[str]!`: the names in a folder, sorted, without `.` and `..` |
+| `fs.walk(dir)` | `[str]!`: the paths of all files below a folder, at any depth, sorted; no folders |
+| `fs.info(path)` | `fs.Info!`: size, time of the last change, kind and permissions |
+| `fs.exists(path)`, `fs.is_dir(path)` | bool |
+| `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |
+| `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
+| `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it |
+| `fs.rename(from, to)` | `!`: moves or renames |
+| `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |
+| `fs.join(a, b)` | `a/b`, with one `/`; `b` alone if it starts with `/` |
+| `fs.dir(p)`, `fs.base(p)`, `fs.ext(p)` | `a/b.txt` gives `a`, `b.txt`, `.txt`; a path without folder has dir `.` |
+
+```
+struct Info {
+    size: long
+    modified: float    // seconds since 1970-01-01 UTC
+    is_dir: bool
+    is_file: bool
+    mode: int          // permission bits: 0o644 is 420
+}
+```
+
+Errors name the action, the path and the reason from the system: `fs: cannot list logs: No such file or directory`.
+Links to folders are not followed by `walk` and `remove`. Paths are text as the system takes it: `/` between folders.
+
+```
+use fs
+
+fn main() {
+    let out = "build/pages"
+    fs.make_dir(out)?
+    var total: long = 0
+    for p in fs.walk("pages")? {
+        if fs.ext(p) == ".md" {
+            total += fs.info(p)?.size
+            fs.copy(p, fs.join(out, fs.base(p)))?
+        }
+    }
+    print("copied " + str(total) + " bytes")
+    let tmp = fs.temp_dir()?
+    fs.remove(tmp)?
+}
+```
