@@ -49,6 +49,7 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
+  fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
@@ -106,13 +107,27 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
             i += 1;
         } else if args[i] != "--release" && args[i] != "--native" && args[i] != "--time" && args[i] != "--help" {
             if words == 0 && args[i] != "run" {
-                return vec![];
+                if !is_script(&args[i]) {
+                    return vec![];
+                }
+                // `fledge FILE ARGS` is `fledge run FILE ARGS`, also from a `#!/usr/bin/env fledge` line
+                args.insert(i, "run".into());
+                words += 1;
+                i += 1;
             }
             words += 1;
         }
         i += 1;
     }
     args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
+}
+
+/// Commands of `fledge`; any other first word that names a file runs it.
+const COMMANDS: &[&str] = &["check", "fix", "test", "run", "build", "outline", "spec"];
+
+fn is_script(a: &std::ffi::OsStr) -> bool {
+    let s = a.to_string_lossy();
+    !COMMANDS.contains(&s.as_ref()) && !s.starts_with('-') && (s.ends_with(".fdg") || std::path::Path::new(a).is_file())
 }
 
 fn main() {

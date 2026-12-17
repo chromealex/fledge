@@ -295,6 +295,13 @@ impl Files {
     fn head(&self, text: &str) -> Head {
         let mut h = Head { uses: vec![], errs: vec![], end: (0, 1), room: (0, false) };
         let (mut at, mut no) = (0, 0);
+        if text.starts_with("#!") {
+            // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
+            at = text.find('\n').map_or(text.len(), |i| i + 1);
+            no = 1;
+            h.end = (at, 2);
+            h.room = (at, false);
+        }
         let mut top = true;
         while at < text.len() {
             let rest = &text[at..];
@@ -572,7 +579,7 @@ fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
     let main = Path::new(main);
     let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
     let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fdg"));
-    let uses: Vec<&str> = text.lines().map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
+    let uses: Vec<&str> = text.lines().skip(text.starts_with("#!") as usize).map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
     let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file());
     let first = (folder.clone(), stem.map(String::from));
     if all(&folder) {

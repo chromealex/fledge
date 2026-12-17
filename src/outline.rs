@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 /// The headers of a source text. Works on tokens, so the file need not be complete.
 pub fn outline(src: &str) -> Result<String, Diag> {
+    // `#!/usr/bin/env fledge` stays, so that the outline shows how the file is run
+    let bang = if src.starts_with("#!") { src.lines().next().unwrap_or("").to_string() + "\n" } else { String::new() };
     // `#include` and the like would stop the lexer; blank such lines
     let clean: String = src.split_inclusive('\n').map(|l| if l.starts_with('#') { " ".repeat(l.len() - 1) + "\n" } else { l.into() }).collect();
     let src = if src.contains("\n#") || src.starts_with('#') { clean.as_str() } else { src };
@@ -33,11 +35,11 @@ pub fn outline(src: &str) -> Result<String, Diag> {
             }
         }
     };
-    let mut out = String::new();
+    let mut out = bang;
     // what the file is about, unless it belongs to the first item
     let first: Vec<&str> = src.lines().map(str::trim).skip_while(|l| l.is_empty()).take_while(|l| l.starts_with("//")).collect();
     if !first.is_empty() && !comment_above(src, t[0].sp.s).starts_with(first[0]) {
-        out = first.join("\n") + "\n";
+        out += &(first.join("\n") + "\n");
     }
     let mut k = 0;
     while t[k].t != T::Eof {
