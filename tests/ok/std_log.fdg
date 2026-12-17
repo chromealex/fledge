@@ -37,7 +37,7 @@ test "json lines" {
     log.json_lines(false)
     log.to_stderr()
     let l = split(read_file(path), "\n")[0]
-    assert starts_with(l, "{\"time\":\"20") && ends_with(l, "Z\",\"level\":\"error\",\"msg\":\"bad \\\"x\\\"\",\"n\":\"3\"}")
+    assert starts_with(l, "{{\"time\":\"20") && ends_with(l, "Z\",\"level\":\"error\",\"msg\":\"bad \\\"x\\\"\",\"n\":\"3\"}}")
 }
 
 test "a file that cannot be opened" {

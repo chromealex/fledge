@@ -230,7 +230,7 @@ fn _value(t: _T, depth: int) -> json.Value {
                 t.i += 1
                 return json.Obj(m)
             } else {
-                _fail(t, "expected `,` or `}` in an inline table")
+                _fail(t, "expected `,` or `}}` in an inline table")
             }
         }
         return json.Obj(m)

@@ -275,7 +275,7 @@ impl<'a> Gen<'a> {
                 let inits: Vec<String> = fields.iter().enumerate().map(|(k, (n, _))| format!("{n}: f{k}")).collect();
                 let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
             }
-            _ => unreachable!(),
+            _ => return, // a type that did not check: its error is reported elsewhere
         }
         let _ = write!(self.out, "\nfn {f}(r: json.Reader) -> {tn} {{\n{b}}}\n");
     }
@@ -336,23 +336,23 @@ impl<'a> Gen<'a> {
             Ty::Map(k, v) => {
                 let key = if **k == Ty::Str { "ks[i]" } else { "str(ks[i])" };
                 let w = self.wr(v, "x[ks[i]]", "json.deeper(indent)");
-                let _ = write!(b, "    let ks = keys(x)\n    if len(ks) == 0 {{\n        push(out, \"{{}}\")\n        return\n    }}\n    push(out, \"{{\")\n    for i in 0..len(ks) {{\n        json.field(out, indent, i, {key})\n        {w}\n    }}\n    json.close(out, indent, \"}}\")\n");
+                let _ = write!(b, "    let ks = keys(x)\n    if len(ks) == 0 {{\n        push(out, \"{{{{}}}}\")\n        return\n    }}\n    push(out, \"{{{{\")\n    for i in 0..len(ks) {{\n        json.field(out, indent, i, {key})\n        {w}\n    }}\n    json.close(out, indent, \"}}}}\")\n");
             }
             Ty::Struct(i) => {
                 let s = &self.p.structs[*i];
                 let fields: Vec<(String, Ty)> = s.fields.iter().map(|f| f.0.clone()).zip(s.tys.iter().cloned()).collect();
                 if fields.is_empty() {
-                    b.push_str("    push(out, \"{}\")\n");
+                    b.push_str("    push(out, \"{{}}\")\n");
                 } else {
-                    b.push_str("    push(out, \"{\")\n");
+                    b.push_str("    push(out, \"{{\")\n");
                     for (k, (n, ft)) in fields.iter().enumerate() {
                         let w = self.wr(ft, &format!("x.{n}"), "json.deeper(indent)");
                         let _ = write!(b, "    json.field(out, indent, {k}, \"{n}\")\n    {w}\n");
                     }
-                    b.push_str("    json.close(out, indent, \"}\")\n");
+                    b.push_str("    json.close(out, indent, \"}}\")\n");
                 }
             }
-            _ => unreachable!(),
+            _ => return, // a type that did not check: its error is reported elsewhere
         }
         let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str], indent: int) {{\n{b}}}\n");
     }

@@ -1,0 +1,43 @@
+# postgres: a PostgreSQL server
+
+`use postgres`. Through libpq, with the calls of `sqlite`. Every call that can fail returns `T!`.
+
+| Call | Result |
+|---|---|
+| `postgres.open(url)` | `postgres.Db!`: a pool of up to 8 connections; url as libpq takes it |
+| `postgres.run(db, sql, values)` | `long!`: rows changed. Without values, sql may be a script of several statements |
+| `postgres.rows(db, sql, values)` | `[[postgres.Value]]!`: each row's columns in the order of the SELECT |
+| `postgres.columns(db, sql)` | `[str]!`: the column names of a SELECT |
+| `postgres.begin(db)`, `postgres.commit(db)`, `postgres.rollback(db)` | `!`: a transaction on one connection |
+| `postgres.close(db)` | closes all connections |
+| `postgres.as_int(v)`, `postgres.as_float(v)`, `postgres.as_text(v)`, `postgres.is_null(v)` | as in sqlite |
+| `postgres.version()` | libpq's version as int: 170012 |
+
+```
+enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
+```
+
+- Parameters are `$1`, `$2`, ... Never build SQL with `+`.
+- Columns of int types are `Int`, float4/float8 `Float`, bool `Int` 1 or 0, bytea `Blob`; everything else
+  (numeric, dates, json, uuid) is `Text` as the server writes it. Give such values as `Text("2026-12-18")`.
+- Each SQL text is prepared once per connection. A broken connection is opened again on the next call.
+- There is no last_id: write `INSERT ... RETURNING id` and use `rows`.
+- Errors carry the server's message and the SQL.
+
+```
+use postgres
+
+fn main() {
+    let db = postgres.open("postgres://app:secret@localhost:5432/shop")?
+    postgres.run(db, "create table if not exists items(id serial primary key, name text, price float8)", [])?
+    let ids = postgres.rows(db, "insert into items(name, price) values($1, $2) returning id",
+                            [postgres.Text("tea"), postgres.Float(1.5)])?
+    print(postgres.as_int(ids[0][0]))
+    for r in postgres.rows(db, "select name, price from items where price < $1", [postgres.Float(10.0)])? {
+        print(postgres.as_text(r[0]) + ": " + str(postgres.as_float(r[1])))
+    }
+    postgres.close(db)
+}
+```
+
+Needs libpq: macOS `brew install libpq`, Linux `apt install libpq-dev`.

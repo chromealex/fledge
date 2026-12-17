@@ -97,7 +97,7 @@ test "replace" {
 test "trim and case" {
     assert trim("  a b \t\r\n") == "a b"
     assert trim("") == "" && trim(" \n ") == "" && trim("x") == "x"
-    assert upper("aZ z{`é1") == "AZ Z{`é1"
+    assert upper("aZ z{{`é1") == "AZ Z{{`é1"
     assert lower("AZ[@aÉ") == "az[@aÉ"
     let s = "Ab"
     assert upper(s) + lower(s) + s == "ABabAb"

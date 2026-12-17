@@ -43,7 +43,7 @@ const TOML = "# settings\n" +
     "c\\\n" +
     "   d\"\"\", ]\n" +
     "nested = [[1, 2], [3]]\n" +
-    "point = { x = 1, y = -2.5 }\n" +
+    "point = {{ x = 1, y = -2.5 }}\n" +
     "a.b.c = \"dotted\"\n" +
     "\"quoted key\" = '\\u00e9'\n" +
     "esc = \"\\u00e9\\t\"\n" +
@@ -75,10 +75,10 @@ const ENV = "# comment\n" +
 
 test "toml values" {
     let v = config.parse_toml(TOML)?
-    let want = "{\"title\":\"My app\",\"port\":8080,\"ratio\":1500,\"debug\":true,\"hex\":255,\"oct\":15,\"bin\":-5,\"big\":1000000,\"when\":\"1979-05-27T07:32:00Z\",\"day\":\"1979-05-27 07:32:00\",\"tags\":[\"a\",\"b\\\\n\",\"cd\"],\"nested\":[[1,2],[3]],\"point\":{\"x\":1,\"y\":-2.5},\"a\":{\"b\":{\"c\":\"dotted\"}},\"quoted key\":\"\\\\u00e9\",\"esc\":\"é\\t\",\"database\":{\"url\":\"postgres://x\",\"pool\":5,\"replica\":{\"url\":\"r\"}},\"servers\":[{\"name\":\"alpha\",\"ip\":\"10.0.0.1\"},{\"name\":\"beta\",\"ip\":\"10.0.0.2\"}]}"
+    let want = "{{\"title\":\"My app\",\"port\":8080,\"ratio\":1500,\"debug\":true,\"hex\":255,\"oct\":15,\"bin\":-5,\"big\":1000000,\"when\":\"1979-05-27T07:32:00Z\",\"day\":\"1979-05-27 07:32:00\",\"tags\":[\"a\",\"b\\\\n\",\"cd\"],\"nested\":[[1,2],[3]],\"point\":{{\"x\":1,\"y\":-2.5}},\"a\":{{\"b\":{{\"c\":\"dotted\"}}}},\"quoted key\":\"\\\\u00e9\",\"esc\":\"é\\t\",\"database\":{{\"url\":\"postgres://x\",\"pool\":5,\"replica\":{{\"url\":\"r\"}}}},\"servers\":[{{\"name\":\"alpha\",\"ip\":\"10.0.0.1\"}},{{\"name\":\"beta\",\"ip\":\"10.0.0.2\"}}]}}"
     assert json.write(v) == want
-    assert json.write(config.parse_toml("")?) == "{}"
-    assert json.write(config.parse_toml("x = inf\ny = -inf")?) == "{\"x\":null,\"y\":null}"
+    assert json.write(config.parse_toml("")?) == "{{}}"
+    assert json.write(config.parse_toml("x = inf\ny = -inf")?) == "{{\"x\":null,\"y\":null}}"
 }
 
 test "env values" {

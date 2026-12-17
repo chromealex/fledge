@@ -19,7 +19,7 @@ struct Q {
     e: E
 }
 fn main() {
-    let q = json.read(P, "{}")?
+    let q = json.read(P, "{{}}")?
     let w = json.write(Q { e: B })
 }
 X

@@ -1,0 +1,11 @@
+[package]
+name = "vec"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+glam = "0.29"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1

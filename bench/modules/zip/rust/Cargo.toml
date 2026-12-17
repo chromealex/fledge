@@ -1,0 +1,23 @@
+[package]
+name = "bench-zip"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[[bin]]
+name = "compress"
+path = "../compress.rs"
+
+[[bin]]
+name = "decompress"
+path = "../decompress.rs"
+
+[[bin]]
+name = "archive"
+path = "../archive.rs"
+
+[profile.release]
+codegen-units = 1

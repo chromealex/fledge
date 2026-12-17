@@ -38,7 +38,7 @@ fn error_of(text: str) -> str {
 }
 
 test "values round trip" {
-    let t = "{\"a\":[1,2.5,-300,true,false,null,\"x\"],\"b\":{},\"c\":[],\"d\":{\"e\":\"\"}}"
+    let t = "{{\"a\":[1,2.5,-300,true,false,null,\"x\"],\"b\":{{}},\"c\":[],\"d\":{{\"e\":\"\"}}}}"
     assert json.write(parsed(t)) == t
     assert json.write(parsed(" [ 1 , 2 ] ")) == "[1,2]"
 }
@@ -60,16 +60,16 @@ test "strings and escapes" {
 }
 
 test "pretty" {
-    let v = parsed("{\"a\":[1,{\"b\":null}],\"c\":{}}")
-    assert json.pretty(v) == "{\n  \"a\": [\n    1,\n    {\n      \"b\": null\n    }\n  ],\n  \"c\": {}\n}"
+    let v = parsed("{{\"a\":[1,{{\"b\":null}}],\"c\":{{}}}}")
+    assert json.pretty(v) == "{{\n  \"a\": [\n    1,\n    {{\n      \"b\": null\n    }}\n  ],\n  \"c\": {{}}\n}}"
 }
 
 test "keys keep their order" {
-    assert json.write(parsed("{\"z\":1,\"a\":2,\"m\":3}")) == "{\"z\":1,\"a\":2,\"m\":3}"
+    assert json.write(parsed("{{\"z\":1,\"a\":2,\"m\":3}}")) == "{{\"z\":1,\"a\":2,\"m\":3}}"
 }
 
 test "get and at" {
-    let v = parsed("{\"a\":[10,20],\"b\":\"x\"}")
+    let v = parsed("{{\"a\":[10,20],\"b\":\"x\"}}")
     match json.at(json.get(v, "a"), 1) {
         json.Num(n) => assert n == 20.0
         _ => assert false
@@ -81,13 +81,13 @@ test "get and at" {
 }
 
 test "errors of read and parse" {
-    if let u = json.read(Address, "{\"city\": 1}") {
+    if let u = json.read(Address, "{{\"city\": 1}}") {
         assert false
     } else e {
         assert e == "json: expected a string, found `1` at line 1, column 10"
     }
     assert json.write(json.parse("[1") ?? json.Str("bad")) == "\"bad\""
-    let missing = json.read(Address, "{\"city\": \"x\"}")
+    let missing = json.read(Address, "{{\"city\": \"x\"}}")
     match missing {
         ok(a) => assert false
         err(e) => assert e == "json: missing field `zip` of Address at line 1, column 14"
@@ -95,15 +95,15 @@ test "errors of read and parse" {
 }
 
 test "errors have line and column" {
-    assert error_of("{\"a\": [1 2]}") == "json: expected `,` or `]`, found `2` at line 1, column 10"
+    assert error_of("{{\"a\": [1 2]}}") == "json: expected `,` or `]`, found `2` at line 1, column 10"
     assert error_of("[1,\n 2,\n x]") == "json: expected a value, found `x` at line 3, column 2"
     assert error_of("") == "json: expected a value, found the end at line 1, column 1"
     assert error_of("[1] 2") == "json: unexpected `2` after the value at line 1, column 5"
     assert error_of("\"abc") == "json: string without its closing quote at line 1, column 5"
     assert error_of("01") == "json: expected a value, found `0` at line 1, column 1"
     assert error_of("1.") == "json: digits must follow `.` at line 1, column 3"
-    assert error_of("{\"a\" 1}") == "json: expected `:`, found `1` at line 1, column 6"
-    assert error_of("{\"a\":1,}") == "json: expected a key in quotes, found `}` at line 1, column 8"
+    assert error_of("{{\"a\" 1}}") == "json: expected `:`, found `1` at line 1, column 6"
+    assert error_of("{{\"a\":1,}}") == "json: expected a key in quotes, found `}}` at line 1, column 8"
     assert error_of("[1,]") == "json: expected a value, found `]` at line 1, column 4"
     assert error_of("\"\\x\"") == "json: bad escape `\\x` at line 1, column 2"
     assert error_of("tru") == "json: expected true or false, found `t` at line 1, column 1"
@@ -118,8 +118,8 @@ test "deep nesting is an error, not a crash" {
 }
 
 test "structs" {
-    let t = "{\"name\":\"Ann\",\"age\":31,\"score\":2.5,\"active\":true,\"tags\":[\"a\",\"b\"],\"address\":{\"city\":\"Oslo\",\"zip\":\"0150\"},\"color\":\"Green\",\"extra\":{\"x\":[1,null]},\"counts\":{\"a\":1},\"small\":[1,255],\"big\":18446744073709551615,\"ids\":{\"-5\":\"x\"}}"
-    let u = json.read(User, " {\"unknown\": [1, {\"z\": 2}], " + slice(t, 1, len(t)))?
+    let t = "{{\"name\":\"Ann\",\"age\":31,\"score\":2.5,\"active\":true,\"tags\":[\"a\",\"b\"],\"address\":{{\"city\":\"Oslo\",\"zip\":\"0150\"}},\"color\":\"Green\",\"extra\":{{\"x\":[1,null]}},\"counts\":{{\"a\":1}},\"small\":[1,255],\"big\":18446744073709551615,\"ids\":{{\"-5\":\"x\"}}}}"
+    let u = json.read(User, " {{\"unknown\": [1, {{\"z\": 2}}], " + slice(t, 1, len(t)))?
     assert u.name == "Ann" && u.age == 31 && u.score == 2.5 && u.active
     assert len(u.tags) == 2 && u.tags[1] == "b"
     assert u.address.city == "Oslo" && u.color == Green
@@ -132,9 +132,9 @@ test "other types" {
     let xs = json.read([int], "[1, 2, 3]")?
     assert len(xs) == 3 && xs[2] == 3
     assert json.write(xs) == "[1,2,3]"
-    let m = json.read({str: [float]}, "{\"a\": [1.5], \"b\": []}")?
-    assert json.write(m) == "{\"a\":[1.5],\"b\":[]}"
-    assert json.pretty(Address { city: "A", zip: "1" }) == "{\n  \"city\": \"A\",\n  \"zip\": \"1\"\n}"
+    let m = json.read({str: [float]}, "{{\"a\": [1.5], \"b\": []}}")?
+    assert json.write(m) == "{{\"a\":[1.5],\"b\":[]}}"
+    assert json.pretty(Address { city: "A", zip: "1" }) == "{{\n  \"city\": \"A\",\n  \"zip\": \"1\"\n}}"
     assert json.read(str, "\"x\"")? == "x"
     assert json.write(Color.Red) == "\"Red\""
     let v = json.read(json.Value, "[null]")?
@@ -142,6 +142,6 @@ test "other types" {
 }
 
 fn main() {
-    let u = json.read(Address, "{\"city\": \"Oslo\", \"zip\": \"0150\"}")?
+    let u = json.read(Address, "{{\"city\": \"Oslo\", \"zip\": \"0150\"}}")?
     print(json.write(u))
 }

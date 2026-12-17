@@ -66,9 +66,14 @@ def table(title, rows, cols, fmt="{:.3g}", chart=None, unit="", higher=False):
         print(f"| {name} | " + " | ".join(cells) + " |")
 
 
+def comment(path):
+    """how a line comment starts in the language of path"""
+    return "#" if path.endswith((".py", ".rb")) else "--" if path.endswith(".lua") else "//"
+
+
 def lines(path):
     """lines of code without comments and blank lines"""
-    mark = "#" if path.endswith(".py") else "//"
+    mark = comment(path)
     n = 0
     for l in open(path):
         l = l.strip()
@@ -79,7 +84,7 @@ def lines(path):
 
 def tokens(path):
     """rough count of tokens: words, numbers and each other character"""
-    text = "\n".join(l for l in open(path) if not l.strip().startswith("#" if path.endswith(".py") else "//"))
+    text = "\n".join(l for l in open(path) if not l.strip().startswith(comment(path)))
     return len(re.findall(r"[A-Za-z_][A-Za-z_0-9]*|\d+|\S", text))
 
 

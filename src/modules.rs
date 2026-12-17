@@ -512,6 +512,7 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
+        crate::lift::lift(&mut prog);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();

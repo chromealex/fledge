@@ -125,7 +125,7 @@ fn next_key(r: Reader) -> bool {
     if r.i < r.n && r.s[r.i] == '}' { return _close(r) }
     if !r.first {
         if r.i >= r.n || r.s[r.i] != ',' {
-            _expected(r, "`,` or `}`")
+            _expected(r, "`,` or `}}`")
             return false
         }
         r.i += 1
@@ -538,16 +538,16 @@ fn put(v: Value, out: [str], indent: int) {
         Obj(m) => {
             let ks = keys(m)
             if len(ks) == 0 {
-                push(out, "{}")
+                push(out, "{{}}")
                 return
             }
-            push(out, "{")
+            push(out, "{{")
             let inner = deeper(indent)
             for i in 0..len(ks) {
                 field(out, indent, i, ks[i])
                 put(m[ks[i]], out, inner)
             }
-            close(out, indent, "}")
+            close(out, indent, "}}")
         }
     }
 }
