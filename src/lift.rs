@@ -1,0 +1,149 @@
+//! Turns each inline function used as a value into a function of its own, after checking. Such a function
+//! gets the closure as its first parameter, reads the values it captured from there (EK::Cap), and the place
+//! where it was written makes the closure (EK::Closure).
+use crate::ast::*;
+
+pub fn lift(p: &mut Prog) {
+    for i in 0..p.funcs.len() {
+        let mut body = std::mem::take(&mut p.funcs[i].body);
+        let mut made = vec![];
+        let at = p.funcs.len();
+        for s in body.iter_mut() {
+            stmt(s, &mut |e| lambda(e, &p.funcs[i], at, &mut made), &mut |_| {});
+        }
+        p.funcs[i].body = body;
+        p.funcs.extend(made);
+    }
+}
+
+/// Lift the inline function `e` of `parent`, if it is one; the new function gets index `at + made.len()`.
+fn lambda(e: &mut Expr, parent: &Func, at: usize, made: &mut Vec<Func>) {
+    let EK::Closure(LAMBDA, v) = &mut e.k else { return };
+    let num = |x: &Expr| match x.k {
+        EK::Int(v) => v as usize,
+        _ => unreachable!(),
+    };
+    let (start, end) = (num(&v[1]), num(&v[2]));
+    let EK::Fun(names, mut body) = std::mem::replace(&mut v[0].k, EK::Known) else { unreachable!() };
+    let ty = e.ty.clone();
+    let Ty::Fn(_, ret) = &ty else { unreachable!() };
+    // the variables of the function around it, by first use
+    let mut caps: Vec<Expr> = vec![];
+    let mut found = |x: &mut Expr| {
+        let EK::Var(_, id) = x.k else { return };
+        if id >= start {
+            x.k = match &x.k {
+                EK::Var(n, _) => EK::Var(n.clone(), id - start + 1),
+                _ => unreachable!(),
+            };
+            return;
+        }
+        let k = caps.iter().position(|c| matches!(c.k, EK::Var(_, i) if i == id)).unwrap_or_else(|| {
+            caps.push(x.clone());
+            caps.len() - 1
+        });
+        x.k = EK::Cap(Box::new(Expr { k: EK::Var("closure".into(), 0), ty: ty.clone(), ..x.clone() }), k as i32);
+    };
+    expr(&mut body, &mut found, &mut |id| *id = *id - start + 1);
+    let env = Layout::new(&caps.iter().map(|c| c.ty.clone()).collect::<Vec<_>>(), 8);
+    // offsets are known now
+    expr(&mut body, &mut |x| {
+        if let EK::Cap(_, k) = &mut x.k {
+            *k = env.off[*k as usize];
+        }
+    }, &mut |_| {});
+    let sp = body.sp;
+    let s = if **ret == Ty::Void { SK::Expr(*body) } else { SK::Return(Some(*body)) };
+    let mut locals = vec![ty.clone()];
+    locals.extend_from_slice(&parent.locals[start..end]);
+    made.push(Func {
+        name: format!("{} lambda", parent.name),
+        sp,
+        params: vec![],
+        ret: None,
+        body: vec![Stmt { k: s, sp }],
+        is_test: false,
+        ext: None,
+        nparams: 1 + names.len(),
+        locals,
+        ret_ty: (**ret).clone(),
+        env,
+    });
+    e.k = EK::Closure(at + made.len() - 1, caps);
+}
+
+/// Calls `f` for every expression, inner ones first, and `id` for every local that is declared.
+fn stmt(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    let block = |b: &mut Vec<Stmt>, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)| b.iter_mut().for_each(|s| stmt(s, f, id));
+    match &mut s.k {
+        SK::Let(.., e, i) => {
+            expr(e, f, id);
+            id(i);
+        }
+        SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => expr(e, f, id),
+        SK::Assign(l, _, r) => {
+            expr(l, f, id);
+            expr(r, f, id);
+        }
+        SK::If(c, a, b) => {
+            expr(c, f, id);
+            block(a, f, id);
+            block(b, f, id);
+        }
+        SK::While(c, b) => {
+            expr(c, f, id);
+            block(b, f, id);
+        }
+        SK::For(_, _, a, b, body, i) => {
+            expr(a, f, id);
+            expr(b, f, id);
+            id(i);
+            block(body, f, id);
+        }
+        SK::Each(_, _, e, body, i) => {
+            expr(e, f, id);
+            id(i);
+            block(body, f, id);
+        }
+        SK::Match(m) => matching(m, f, id),
+        SK::Return(None) | SK::Break | SK::Continue => {}
+    }
+}
+fn matching(m: &mut Match, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    expr(&mut m.on, f, id);
+    for a in m.arms.iter_mut() {
+        a.binds.iter_mut().for_each(|b| id(&mut b.1));
+        a.body.iter_mut().for_each(|s| stmt(s, f, id));
+        if let Some(v) = &mut a.value {
+            expr(v, f, id);
+        }
+    }
+}
+fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    match &mut e.k {
+        EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known => {}
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) => expr(x, f, id),
+        EK::Fun(names, x) => {
+            names.iter_mut().for_each(|n| id(&mut n.2));
+            expr(x, f, id);
+        }
+        EK::Bin(_, l, r) | EK::Index(l, r) => {
+            expr(l, f, id);
+            expr(r, f, id);
+        }
+        EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Fmt(a) => a.iter_mut().for_each(|x| expr(x, f, id)),
+        EK::Closure(LAMBDA, a) => expr(&mut a[0], f, id), // not lifted yet: only in `lambda`, where this comes first
+        EK::Closure(_, a) => a.iter_mut().for_each(|x| expr(x, f, id)),
+        EK::CallFn(g, a) => {
+            expr(g, f, id);
+            a.iter_mut().for_each(|x| expr(x, f, id));
+        }
+        EK::Struct(_, v) => v.iter_mut().for_each(|i| expr(&mut i.val, f, id)),
+        EK::Map(v) => v.iter_mut().for_each(|(k, x)| {
+            expr(k, f, id);
+            expr(x, f, id);
+        }),
+        EK::Match(m) => matching(m, f, id),
+    }
+    f(e);
+}

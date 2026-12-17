@@ -19,6 +19,15 @@ san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 leak_opt=detect_leaks=0
 [ "$(uname)" = Linux ] && leak_opt=detect_leaks=1
 
+# vendored libraries of standard modules, as in the runtime library (build.rs)
+libs=()
+for c in std/lib/*.c; do
+    [ -f "$c" ] || continue
+    $cc -O1 -Ivendor -w -c "$c" -o "$tmp/lib_$(basename "$c" .c).o" || fail "cc $c"
+    libs+=("$tmp/lib_$(basename "$c" .c).o")
+done
+[ "$(uname)" = Linux ] && libs+=(-ldl)
+
 files=()
 for f in tests/ok/*.fdg; do
     grep -q '^link \|extern fn' "$f" && continue # needs C files of its own; tests/ffi.sh covers it
@@ -32,7 +41,7 @@ for f in "${files[@]}"; do
     n=$(basename "$f" .fdg)
     "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; continue; }
     "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/log")"; continue; }
-    $cc -O1 -g $san -fwrapv -fno-math-errno -w "$tmp/$n.c" -o "$tmp/$n.asan" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
+    $cc -O1 -g $san -fwrapv -fno-math-errno -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
         { fail "asan $f: $(head -c 1500 "$tmp/$n.err")"; continue; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"

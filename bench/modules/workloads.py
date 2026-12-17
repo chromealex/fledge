@@ -1,181 +1,116 @@
-#!/usr/bin/env python3
-"""Benchmarks of the standard modules: the same workloads in Fledge, Rust (with well-known crates), C and Python.
+"""Benchmarks of a module whose folder has, per workload W, W.fdg and versions in other languages.
 
-Used by bench/modules/NAME/bench.py of math, random, encoding, time and unicode: bench/run.py --modules NAME [runs].
-Each folder bench/modules/<module>/ has, per workload W, W.fdg, W.rs, W.c and W.py (C and Python where natural),
-a Cargo project rust/ whose binaries are the W.rs files, and optionally gen.py, which writes the input files
-into a folder; every program gets that folder as its argument. All versions of a workload must print the same.
-Prints a Markdown table per module: run time, peak memory, size of the built program, and size of the source
-in lines and tokens (tokens need `npm install --no-save gpt-tokenizer`).
+Compiled: W.rs (rust/Cargo.toml has one binary per W.rs), W.c. Interpreted: W.py, W.php, W.js (Node and Bun),
+W.lua (Lua and LuaJIT), W.rb, and the Fledge source through `fledge run --interpret` and `fledge run` (JIT).
+A bench.py calls run(folder, title). gen.py in the folder (if any) writes the input files into a temporary folder,
+which every program gets as its argument. A C file whose first line is `// pkg-config: lib` is built with that
+library, and left out without it. All versions of a workload must print the same; one that fails or prints
+something else is left out with a message. Prints Markdown tables, compiled and interpreters apart, each with a
+<!-- chart: ... --> line for bench/marks.py and bench/charts.py.
 """
-import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
+import os, platform, shutil, subprocess, sys, tempfile
+from common import FLEDGE, RUNS, sh, measure, lines, tokens, machine
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, ".."))
-from marks import LEGEND, TOL, mark_row  # 🟢 best and 🔴 worst of each row; charts: bench/charts.py README.md
-FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
-TMP = tempfile.mkdtemp()
-LANGS = ["fledge", "rust", "c", "python"]
-EXT = {"fledge": "fdg", "rust": "rs", "c": "c", "python": "py"}
+COMPILED = ["fledge --release", "fledge", "rust", "c"]
+INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
+# interpreter -> (file extension, command); a missing program is left out
+TOOLS = {"python": ("py", [sys.executable, "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
+         "lua": ("lua", ["lua"]), "luajit": ("lua", ["luajit"]),
+         "ruby": ("rb", ["/opt/homebrew/bin/ruby" if os.path.exists("/opt/homebrew/bin/ruby") else "ruby"])}
+SRC = ["fledge", "rust", "c", "python", "php", "js", "lua", "ruby"]
 
 
-def sh(c, **kw):
-    r = subprocess.run(c, capture_output=True, text=True, **kw)
+def c_flags(path):
+    """flags for a C file whose first line is `// pkg-config: lib`; None when that library is missing"""
+    first = open(path).readline()
+    if not first.startswith("// pkg-config:"):
+        return []
+    lib = first.split(":", 1)[1].strip()
+    env = dict(os.environ)
+    if os.path.isdir("/opt/homebrew/lib/pkgconfig"):  # Homebrew on arm64, before an older one in /usr/local
+        env["PKG_CONFIG_PATH"] = "/opt/homebrew/lib/pkgconfig" + os.pathsep + env.get("PKG_CONFIG_PATH", "")
+    r = subprocess.run(["pkg-config", "--cflags", "--libs", lib], capture_output=True, text=True, env=env)
     if r.returncode:
-        sys.exit(f"{' '.join(c)}\n{r.stdout}{r.stderr}")
-    return r.stdout
+        print(f"{path}: left out, pkg-config finds no {lib}", file=sys.stderr)
+        return None
+    return r.stdout.split()
 
 
-LAUNCH = os.path.join(TMP, "launch")
-open(LAUNCH + ".c", "w").write(r"""
-#include <stdio.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-    struct timespec a, b;
-    struct rusage r;
-    int status;
-    clock_gettime(CLOCK_MONOTONIC, &a);
-    pid_t p = fork();
-    if (p == 0) { execvp(argv[2], argv + 2); _exit(127); }
-    wait4(p, &status, 0, &r);
-    clock_gettime(CLOCK_MONOTONIC, &b);
-    FILE *f = fopen(argv[1], "w");
-#ifdef __APPLE__
-    r.ru_maxrss /= 1024;
-#endif
-    fprintf(f, "%.6f %ld\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss);
-    fclose(f);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-}""")
-sh(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH])
+def table(name, title, unit, rows, caption, fmt="{:.3g}", cols=COMPILED):
+    cols = [c for c in cols if any(c in v for _, v in rows)]
+    print(f'\n<!-- chart: {name} unit="{unit}" title="{title}" caption="{caption}" -->')
+    print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    for w, v in rows:
+        print(f"| {w} | " + " | ".join(fmt.format(v[c]) if c in v else "–" for c in cols) + " |")
 
 
-def run(cmd):
-    r = subprocess.run([LAUNCH, LAUNCH + ".out", *cmd], capture_output=True, text=True)
-    if r.returncode:
-        sys.exit(f"{' '.join(cmd)}: exit code {r.returncode}\n{r.stderr}")
-    t, kb = open(LAUNCH + ".out").read().split()
-    return float(t), int(kb), r.stdout.strip()
-
-
-def strip(line, mark):
-    """the line without a comment; a mark inside quotes is text"""
-    q = None
-    for i, c in enumerate(line):
-        if q:
-            q = None if c == q and line[i - 1] != "\\" else q
-        elif c in "\"'" and mark == "#" or c == '"':
-            q = c
-        elif line.startswith(mark, i):
-            return line[:i].rstrip()
-    return line.rstrip()
-
-
-def tokens(path):
-    """lines and o200k tokens of the source without comments, docstrings and blank lines"""
-    text = open(path).read()
-    mark = "#" if path.endswith(".py") else "//"
-    text = re.sub(r"/\*.*?\*/" if mark == "//" else r'""".*?"""', "", text, flags=re.S)
-    lines = [l for l in (strip(l, mark) for l in text.split("\n")) if l.strip()]
-    body = "\n".join(lines)
-    try:
-        r = subprocess.run(["node", "-e", "process.stdout.write(String(require('gpt-tokenizer/encoding/o200k_base').encode(require('fs').readFileSync(0,'utf8')).length))"],
-                           input=body, capture_output=True, text=True, cwd=os.path.join(HERE, "..", ".."))
-        tok = int(r.stdout) if r.returncode == 0 else None
-    except (OSError, ValueError):
-        tok = None
-    return len(lines), tok
-
-
-def workloads(d):
-    return sorted({f[:-4] for f in os.listdir(d) if f.endswith(".fdg")})
-
-
-def bench(module, runs):
-    d = os.path.join(HERE, module)
-    data = os.path.join(TMP, module + "-data")
-    os.makedirs(data, exist_ok=True)
-    if os.path.exists(os.path.join(d, "gen.py")):
-        sh([sys.executable, os.path.join(d, "gen.py"), data])
-    if shutil.which("cargo") and os.path.exists(os.path.join(d, "rust", "Cargo.toml")):
-        sh(["cargo", "build", "--release", "-q", "--manifest-path", os.path.join(d, "rust", "Cargo.toml")])
-    rows = []
-    for w in workloads(d):
-        exe, out, t, kb, size, src = {}, {}, {}, {}, {}, {}
-        for lang in LANGS:
-            p = os.path.join(d, f"{w}.{EXT[lang]}")
-            if not os.path.exists(p):
-                continue
-            src[lang] = tokens(p)
-            x = os.path.join(TMP, f"{module}-{w}-{lang}")
-            if lang == "fledge":
-                sh([FLEDGE, "build", "--release", p, "-o", x])
-            elif lang == "c":
-                sh(["clang", "-O3", p, "-o", x, "-lm"])
-            elif lang == "rust":
-                x = os.path.join(d, "rust", "target", "release", w)
-                if not os.path.exists(x):
-                    continue
-            if lang == "python":
-                exe[lang] = [sys.executable, "-I", p, data]
-            else:
-                exe[lang] = [x, data]
-                size[lang] = os.path.getsize(x)
-        for cmd in exe.values():  # macOS checks a new program on its first start, which takes up to a second
-            run(cmd)
-        for _ in range(runs):  # interleaved, so slow moments hit everyone
-            for lang, cmd in exe.items():
-                s, m, o = run(cmd)
-                t.setdefault(lang, []).append(s)
-                kb.setdefault(lang, []).append(m)
-                out[lang] = o
-        if len(set(out.values())) != 1:
-            sys.exit(f"{module}/{w}: outputs differ: {out}")
-        spread = max([TOL] + [noise(v) for v in t.values()])
-        rows.append((w, {k: statistics.median(v) for k, v in t.items()}, {k: statistics.median(v) for k, v in kb.items()}, size, src, spread))
-        print(f"{module}/{w}: " + ", ".join(f"{k} {statistics.median(v):.3f} s" for k, v in t.items()), file=sys.stderr, flush=True)
-    return rows
-
-
-def noise(runs):
-    """spread between the quartiles of repeated runs, relative to their median"""
-    if len(runs) < 2:
-        return 0
-    q = statistics.quantiles(runs, n=4)
-    return (q[2] - q[0]) / statistics.median(runs)
-
-
-def table(module, rows, runs):
-    """four tables per module, each with a chart line for bench/charts.py: time, memory, size, tokens"""
-    langs = [l for l in LANGS if any(l in r[1] for r in rows)]
-    built = [l for l in langs if l != "python"]
-    cap = f"{platform.machine()} {platform.system()}, {time.strftime('%Y-%m-%d')}"
-    parts = [
-        ("time", "Run time", " s", langs, lambda r, l: r[1].get(l), lambda v: f"{v:.3g}", lambda r: r[5]),
-        ("memory", "Peak memory", " MB", langs, lambda r, l: r[2].get(l), lambda v: f"{v / 1024:.3g}", lambda r: TOL),
-        ("size", "Size of the program", " KB", built, lambda r, l: r[3].get(l), lambda v: f"{v / 1024:.0f}", lambda r: TOL),
-        ("tokens", "Source tokens", "", langs, lambda r, l: (r[4].get(l) or (None, None))[1], lambda v: f"{v}", lambda r: 0),
-    ]
-    print(f"\n### {module}\n\n{LEGEND} Run time is the median of {runs} runs.")
-    for key, title, unit, cols, get, fmt, tol in parts:
-        print(f'\n<!-- chart: modules-{module}-{key} unit="{unit}" title="{module}: {title.lower()}{"," + unit if unit else ""}" caption="{cap}" -->')
-        print(f"| {title} | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
-        for r in rows:
-            cells = [fmt(get(r, l)) if get(r, l) is not None else "–" for l in cols]
-            print(f"| {r[0]} | " + " | ".join(mark_row(cells, tol=tol(r))) + " |")
-
-
-def main(argv):
-    runs = int(next((a for a in argv if a.isdigit()), 5))
-    names = [a for a in argv if not a.isdigit()]
-    load = os.getloadavg()[0]
-    print(f"{platform.platform()}, {platform.machine()}, {os.cpu_count()} cores, {time.strftime('%Y-%m-%d')}, load {load:.1f}", file=sys.stderr)
-    for n in names:
-        table(n, bench(n, runs), runs)
-
-
-if __name__ == "__main__":
-    main(sys.argv[1:])
+def run(folder, module, notes=""):
+    tmp = tempfile.mkdtemp()
+    data = os.path.join(tmp, "data")
+    os.makedirs(data)
+    if os.path.exists(os.path.join(folder, "gen.py")):
+        sh([sys.executable, os.path.join(folder, "gen.py"), data])
+    rust = os.path.join(tmp, "rust")
+    if shutil.which("cargo") and os.path.exists(os.path.join(folder, "rust", "Cargo.toml")):
+        sh(["cargo", "build", "--release", "-q", "--target-dir", rust], cwd=os.path.join(folder, "rust"))
+    exts = (".fdg", ".rs", ".c", ".py", ".php", ".js", ".lua", ".rb")
+    work = sorted({f.rsplit(".", 1)[0] for f in os.listdir(folder) if f.endswith(exts) and f != "gen.py"} - {"bench"})
+    rows = {k: [] for k in ("time", "mem", "size", "itime", "imem", "src")}
+    for w in work:
+        exe, src = {}, {}
+        p = os.path.join(folder, w)
+        if os.path.exists(p + ".fdg"):
+            for mode, col in (["--release"], "fledge --release"), ([], "fledge"):
+                exe[col] = os.path.join(tmp, f"{w}-{col.replace(' ', '')}")
+                sh([FLEDGE, "build", *mode, p + ".fdg", "-o", exe[col]])
+            src["fledge"] = p + ".fdg"
+        if os.path.exists(os.path.join(rust, "release", w)) and os.path.exists(p + ".rs"):
+            exe["rust"] = os.path.join(rust, "release", w)
+            src["rust"] = p + ".rs"
+        if os.path.exists(p + ".c") and (flags := c_flags(p + ".c")) is not None:
+            exe["c"] = os.path.join(tmp, w + "-c")
+            sh(["clang", "-O3", p + ".c", "-o", exe["c"], *flags, "-lm"])
+            src["c"] = p + ".c"
+        cmds = {v: [x, data] for v, x in exe.items()}
+        if os.path.exists(p + ".fdg"):
+            cmds["fledge interp"] = [FLEDGE, "run", "--interpret", p + ".fdg", data]
+            cmds["fledge run"] = [FLEDGE, "run", p + ".fdg", data]
+        for v, (ext, cmd) in TOOLS.items():
+            if os.path.exists(f"{p}.{ext}") and shutil.which(cmd[0]):
+                cmds[v] = [*cmd, f"{p}.{ext}", data]
+                src[{"py": "python"}.get(ext, ext) if ext != "rb" else "ruby"] = f"{p}.{ext}"
+        want = None
+        for v, c in list(cmds.items()):  # one run each first: macOS checks a new program on its first start
+            r = subprocess.run(c, capture_output=True, text=True)
+            want = want if want is not None else (r.stdout.strip() if r.returncode == 0 else None)
+            if r.returncode or r.stdout.strip() != want:
+                print(f"{module}/{w}: {v} left out: {'exit code ' + str(r.returncode) if r.returncode else 'other output'}"
+                      f" {(r.stderr or r.stdout).strip()[:300]}", file=sys.stderr)
+                del cmds[v]
+        t, mb = measure(cmds)
+        part = lambda d, cols: {v: x for v, x in d.items() if v in cols}
+        rows["time"].append((w, part(t, COMPILED)))
+        rows["mem"].append((w, part(mb, COMPILED)))
+        rows["itime"].append((w, part(t, INTERP)))
+        rows["imem"].append((w, part(mb, INTERP)))
+        rows["size"].append((w, {v: os.path.getsize(x) / 1024 for v, x in exe.items()}))
+        rows["src"].append((w, {v: f"{lines(f)} / {tokens(f)}" for v, f in src.items()}))
+        print(f"{module}/{w}: " + ", ".join(f"{v} {s:.3f} s" for v, s in t.items()), file=sys.stderr, flush=True)
+    cap = f"{machine()}; median of {RUNS} runs"
+    print(f"\n## {module}\n\n{cap}.{(' ' + notes) if notes else ''}")
+    print("\n### Compiled: run time, seconds")
+    table(f"{module}-time", f"{module}: run time, compiled", " s", rows["time"], cap)
+    print("\n### Compiled: peak memory, MB")
+    table(f"{module}-memory", f"{module}: peak memory, compiled", " MB", rows["mem"], cap, "{:.1f}")
+    print("\n### Compiled: size of the program, KB")
+    table(f"{module}-size", f"{module}: program size", " KB", rows["size"], cap, "{:.0f}")
+    print("\n### Interpreters: run time, seconds (fledge run includes compiling to machine code)")
+    table(f"{module}-interp-time", f"{module}: run time, interpreters", " s", rows["itime"], cap, cols=INTERP)
+    print("\n### Interpreters: peak memory, MB")
+    table(f"{module}-interp-memory", f"{module}: peak memory, interpreters", " MB", rows["imem"], cap, "{:.1f}", cols=INTERP)
+    print("\n### Size of the source: lines / tokens\n")
+    cols = [c for c in SRC if any(c in v for _, v in rows["src"])]
+    print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    for w, v in rows["src"]:
+        print(f"| {w} | " + " | ".join(v.get(c, "–") for c in cols) + " |")
+    shutil.rmtree(tmp, ignore_errors=True)

@@ -1,0 +1,18 @@
+// XChaCha20-Poly1305: 64 MB encrypted and decrypted in pieces of 1 MB; prints the bytes that came back.
+use crypto
+
+fn main() {
+    let data = read_file(args()[0] + "/data.bin")
+    let k = crypto.key()
+    let piece = 1 << 20
+    var back: long = 0
+    var at = 0
+    while at < len(data) {
+        let part = slice(data, at, at + piece)
+        if crypto.decrypt(k, crypto.encrypt(k, part)?)? == part {
+            back += len(part)
+        }
+        at += piece
+    }
+    print(back)
+}
