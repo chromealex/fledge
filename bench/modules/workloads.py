@@ -1,17 +1,23 @@
-"""Benchmarks of a module whose folder has, per workload W, W.fdg, W.rs and W.c (C where natural), and versions that
-run from source: W.py, W.php, W.js (Node.js and Bun), W.rb, W.lua (Lua 5.4 and LuaJIT), where the language has a
-usual library for the task. Compiled versions and those run from source get separate tables ("interpreters").
+"""Benchmarks of a module whose folder has, per workload W, W.fdg and versions in other languages.
 
+Compiled: W.rs (rust/Cargo.toml has one binary per W.rs), W.c. Interpreted: W.py, W.php, W.js (Node and Bun),
+W.lua (Lua and LuaJIT), W.rb, and the Fledge source through `fledge run --interpret` and `fledge run` (JIT).
 A bench.py calls run(folder, title). gen.py in the folder (if any) writes the input files into a temporary folder,
-which every program gets as its argument. rust/Cargo.toml has one binary per W.rs. A C file whose first line is
-`// pkg-config: lib` is built with that library, and left out without it. All versions of a workload must print
-the same. Prints Markdown tables, each with a <!-- chart: ... --> line for bench/marks.py and bench/charts.py.
+which every program gets as its argument. A C file whose first line is `// pkg-config: lib` is built with that
+library, and left out without it. All versions of a workload must print the same; one that fails or prints
+something else is left out with a message. Prints Markdown tables, compiled and interpreters apart, each with a
+<!-- chart: ... --> line for bench/marks.py and bench/charts.py.
 """
 import os, platform, shutil, subprocess, sys, tempfile
-from common import FLEDGE, RUNS, INTERP, sh, measure, lines, tokens, machine, interpreters
+from common import FLEDGE, RUNS, sh, measure, lines, tokens, machine
 
-COLS = ["fledge --release", "fledge", "rust", "c"]
-SRC = {".fdg": "fledge", ".rs": "rust", ".c": "c", ".py": "python", ".php": "php", ".js": "js", ".rb": "ruby", ".lua": "lua"}
+COMPILED = ["fledge --release", "fledge", "rust", "c"]
+INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
+# interpreter -> (file extension, command); a missing program is left out
+TOOLS = {"python": ("py", [sys.executable, "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
+         "lua": ("lua", ["lua"]), "luajit": ("lua", ["luajit"]),
+         "ruby": ("rb", ["/opt/homebrew/bin/ruby" if os.path.exists("/opt/homebrew/bin/ruby") else "ruby"])}
+SRC = ["fledge", "rust", "c", "python", "php", "js", "lua", "ruby"]
 
 
 def c_flags(path):
@@ -30,7 +36,7 @@ def c_flags(path):
     return r.stdout.split()
 
 
-def table(name, title, unit, rows, caption, fmt="{:.3g}", cols=COLS):
+def table(name, title, unit, rows, caption, fmt="{:.3g}", cols=COMPILED):
     cols = [c for c in cols if any(c in v for _, v in rows)]
     print(f'\n<!-- chart: {name} unit="{unit}" title="{title}" caption="{caption}" -->')
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
@@ -47,8 +53,9 @@ def run(folder, module, notes=""):
     rust = os.path.join(tmp, "rust")
     if shutil.which("cargo") and os.path.exists(os.path.join(folder, "rust", "Cargo.toml")):
         sh(["cargo", "build", "--release", "-q", "--target-dir", rust], cwd=os.path.join(folder, "rust"))
-    work = sorted({f.rsplit(".", 1)[0] for f in os.listdir(folder) if f.endswith(tuple(SRC)) and f != "gen.py"} - {"bench"})
-    times, mems, sizes, srcs = [], [], [], []
+    exts = (".fdg", ".rs", ".c", ".py", ".php", ".js", ".lua", ".rb")
+    work = sorted({f.rsplit(".", 1)[0] for f in os.listdir(folder) if f.endswith(exts) and f != "gen.py"} - {"bench"})
+    rows = {k: [] for k in ("time", "mem", "size", "itime", "imem", "src")}
     for w in work:
         exe, src = {}, {}
         p = os.path.join(folder, w)
@@ -56,7 +63,7 @@ def run(folder, module, notes=""):
             for mode, col in (["--release"], "fledge --release"), ([], "fledge"):
                 exe[col] = os.path.join(tmp, f"{w}-{col.replace(' ', '')}")
                 sh([FLEDGE, "build", *mode, p + ".fdg", "-o", exe[col]])
-            src["fledge --release"] = p + ".fdg"
+            src["fledge"] = p + ".fdg"
         if os.path.exists(os.path.join(rust, "release", w)) and os.path.exists(p + ".rs"):
             exe["rust"] = os.path.join(rust, "release", w)
             src["rust"] = p + ".rs"
@@ -65,30 +72,45 @@ def run(folder, module, notes=""):
             sh(["clang", "-O3", p + ".c", "-o", exe["c"], *flags, "-lm"])
             src["c"] = p + ".c"
         cmds = {v: [x, data] for v, x in exe.items()}
-        cmds.update(interpreters(p, data))
-        for v, c in cmds.items():  # one run each first: macOS checks a new program on its first start
-            subprocess.run(c, capture_output=True)
+        if os.path.exists(p + ".fdg"):
+            cmds["fledge interp"] = [FLEDGE, "run", "--interpret", p + ".fdg", data]
+            cmds["fledge run"] = [FLEDGE, "run", p + ".fdg", data]
+        for v, (ext, cmd) in TOOLS.items():
+            if os.path.exists(f"{p}.{ext}") and shutil.which(cmd[0]):
+                cmds[v] = [*cmd, f"{p}.{ext}", data]
+                src[{"py": "python"}.get(ext, ext) if ext != "rb" else "ruby"] = f"{p}.{ext}"
+        want = None
+        for v, c in list(cmds.items()):  # one run each first: macOS checks a new program on its first start
+            r = subprocess.run(c, capture_output=True, text=True)
+            want = want if want is not None else (r.stdout.strip() if r.returncode == 0 else None)
+            if r.returncode or r.stdout.strip() != want:
+                print(f"{module}/{w}: {v} left out: {'exit code ' + str(r.returncode) if r.returncode else 'other output'}"
+                      f" {(r.stderr or r.stdout).strip()[:300]}", file=sys.stderr)
+                del cmds[v]
         t, mb = measure(cmds)
-        times.append((w, t))
-        mems.append((w, mb))
-        sizes.append((w, {v: os.path.getsize(x) / 1024 for v, x in exe.items()}))
-        srcs.append((w, {SRC[e]: f"{lines(p + e)} / {tokens(p + e)}" for e in SRC if os.path.exists(p + e)}))
+        part = lambda d, cols: {v: x for v, x in d.items() if v in cols}
+        rows["time"].append((w, part(t, COMPILED)))
+        rows["mem"].append((w, part(mb, COMPILED)))
+        rows["itime"].append((w, part(t, INTERP)))
+        rows["imem"].append((w, part(mb, INTERP)))
+        rows["size"].append((w, {v: os.path.getsize(x) / 1024 for v, x in exe.items()}))
+        rows["src"].append((w, {v: f"{lines(f)} / {tokens(f)}" for v, f in src.items()}))
         print(f"{module}/{w}: " + ", ".join(f"{v} {s:.3f} s" for v, s in t.items()), file=sys.stderr, flush=True)
     cap = f"{machine()}; median of {RUNS} runs"
-    print(f"\n## {module}\n\n{cap}.{(' ' + notes) if notes else ''}\n\n### Run time, seconds")
-    table(f"{module}-time", f"{module}: run time", " s", times, cap)
-    print("\n### Peak memory, MB")
-    table(f"{module}-memory", f"{module}: peak memory", " MB", mems, cap, "{:.1f}")
-    print("\n### Size of the program, KB")
-    table(f"{module}-size", f"{module}: program size", " KB", sizes, cap, "{:.0f}")
-    print("\n### Interpreters: run time from source, seconds (Fledge run, the JIT, for reference)")
-    table(f"{module}-interp-time", f"{module}: run time from source", " s", times, cap, cols=INTERP)
+    print(f"\n## {module}\n\n{cap}.{(' ' + notes) if notes else ''}")
+    print("\n### Compiled: run time, seconds")
+    table(f"{module}-time", f"{module}: run time, compiled", " s", rows["time"], cap)
+    print("\n### Compiled: peak memory, MB")
+    table(f"{module}-memory", f"{module}: peak memory, compiled", " MB", rows["mem"], cap, "{:.1f}")
+    print("\n### Compiled: size of the program, KB")
+    table(f"{module}-size", f"{module}: program size", " KB", rows["size"], cap, "{:.0f}")
+    print("\n### Interpreters: run time, seconds (fledge run includes compiling to machine code)")
+    table(f"{module}-interp-time", f"{module}: run time, interpreters", " s", rows["itime"], cap, cols=INTERP)
     print("\n### Interpreters: peak memory, MB")
-    table(f"{module}-interp-memory", f"{module}: peak memory, from source", " MB", mems, cap, "{:.1f}", cols=INTERP)
-    for title, langs in ("", ["fledge", "rust", "c"]), (", run from source", ["fledge", "python", "php", "js", "ruby", "lua"]):
-        print(f"\n### Size of the source{title}: lines / tokens\n")
-        cols = [c for c in langs if any(c in v for _, v in srcs)]
-        print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
-        for w, v in srcs:
-            print(f"| {w} | " + " | ".join(v.get(c, "–") for c in cols) + " |")
+    table(f"{module}-interp-memory", f"{module}: peak memory, interpreters", " MB", rows["imem"], cap, "{:.1f}", cols=INTERP)
+    print("\n### Size of the source: lines / tokens\n")
+    cols = [c for c in SRC if any(c in v for _, v in rows["src"])]
+    print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    for w, v in rows["src"]:
+        print(f"| {w} | " + " | ".join(v.get(c, "–") for c in cols) + " |")
     shutil.rmtree(tmp, ignore_errors=True)

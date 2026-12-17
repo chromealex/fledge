@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 580" width="700" height="580" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">crypto: Interpreters: run time, seconds</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#ffd8a8"/><text x="18" y="60">fledge interp</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge run</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#c9b458"/><text x="368" y="60">python</text>
+<rect x="525" y="50" width="12" height="12" rx="2" fill="#a68a64"/><text x="543" y="60">php</text>
+<rect x="0" y="72" width="12" height="12" rx="2" fill="#7fa36b"/><text x="18" y="82">node</text>
+<rect x="175" y="72" width="12" height="12" rx="2" fill="#8e9aaf"/><text x="193" y="82">ruby</text>
+<line class="ax" x1="170.0" y1="86" x2="170.0" y2="538"/><text class="m" x="170.0" y="552" text-anchor="middle">0x</text>
+<line class="ax" x1="326.4" y1="86" x2="326.4" y2="538"/><text class="m" x="326.4" y="552" text-anchor="middle">1x</text>
+<line class="ax" x1="482.8" y1="86" x2="482.8" y2="538"/><text class="m" x="482.8" y="552" text-anchor="middle">2x</text>
+<text x="160" y="143.0" text-anchor="end" font-weight="600">encrypt</text>
+<rect x="170" y="90" width="175.6" height="13" rx="2" fill="#ffd8a8"/><text x="350.6" y="101">0.402 s</text>
+<rect x="170" y="106" width="176.5" height="13" rx="2" fill="#f76707"/><text x="351.5" y="117">0.404 s</text>
+<rect x="170" y="138" width="156.4" height="13" rx="2" fill="#a68a64"/><text x="331.4" y="149" font-weight="600">0.358 s</text>
+<text x="160" y="253.0" text-anchor="end" font-weight="600">hash</text>
+<rect x="170" y="200" width="384.5" height="13" rx="2" fill="#ffd8a8"/><text x="559.5" y="211">1.04 s</text>
+<rect x="170" y="216" width="391.9" height="13" rx="2" fill="#f76707"/><text x="566.9" y="227">1.06 s</text>
+<rect x="170" y="232" width="156.4" height="13" rx="2" fill="#c9b458"/><text x="331.4" y="243" font-weight="600">0.423 s</text>
+<rect x="170" y="248" width="440.0" height="13" rx="2" fill="#a68a64"/><text x="615.0" y="259">1.19 s</text>
+<text x="160" y="363.0" text-anchor="end" font-weight="600">password</text>
+<rect x="170" y="310" width="156.4" height="13" rx="2" fill="#ffd8a8"/><text x="331.4" y="321" font-weight="600">1.47 s</text>
+<rect x="170" y="326" width="159.6" height="13" rx="2" fill="#f76707"/><text x="334.6" y="337" font-weight="600">1.5 s</text>
+<rect x="170" y="358" width="156.4" height="13" rx="2" fill="#a68a64"/><text x="331.4" y="369" font-weight="600">1.47 s</text>
+<text x="160" y="473.0" text-anchor="end" font-weight="600">sign</text>
+<rect x="170" y="420" width="160.9" height="13" rx="2" fill="#ffd8a8"/><text x="335.9" y="431" font-weight="600">1.8 s</text>
+<rect x="170" y="436" width="160.0" height="13" rx="2" fill="#f76707"/><text x="335.0" y="447" font-weight="600">1.79 s</text>
+<rect x="170" y="468" width="156.4" height="13" rx="2" fill="#a68a64"/><text x="331.4" y="479" font-weight="600">1.75 s</text>
+<rect x="170" y="484" width="353.9" height="13" rx="2" fill="#7fa36b"/><text x="528.9" y="495">3.96 s</text>
+<rect x="170" y="500" width="336.9" height="13" rx="2" fill="#8e9aaf"/><text x="511.9" y="511">3.77 s</text>
+<text class="m" x="700" y="574" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs</text>
+</svg>

@@ -9,7 +9,10 @@ call is that of N_I calls less that of none (start-up and compiling).
 """
 import os, platform, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from common import FLEDGE, RUNS, INTERP, sh, measure, table, lines, tokens, machine, interpreters
+from common import FLEDGE, RUNS, sh, measure, table, lines, tokens, machine
+from interpreters import LANGS, versions
+
+INTERP = [c for c, _, _ in LANGS]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = tempfile.mkdtemp()
@@ -37,9 +40,9 @@ for w, n in N.items():
     times.append((f"{w}, {n // 1_000_000}M calls", t))
     per_call.append((w, {v: s / n * 1e9 for v, s in t.items()}))
     memory.append((w, mb))
-    def calls(k):  # Fledge links add.c itself; the others load the library so; no FFI in Node.js and Lua 5.4
-        lib = interpreters(os.path.join(HERE, "calls"), so, w, str(k), skip=["node", "lua 5.4", "fledge run", "fledge interp"])
-        return {**interpreters(os.path.join(HERE, "calls"), w, str(k), skip=INTERP[2:]), **lib}
+    def calls(k):  # Fledge links add.c itself; the others load the library so; Node.js and Lua have no FFI
+        return {v: c + ([] if v.startswith("fledge") else [so]) + [w, str(k)]
+                for v, c in versions(HERE, "calls").items() if v not in ("node", "lua")}
     t, mb = measure(calls(N_I[w]))
     t0, _ = measure(calls(0))
     i_per_call.append((w, {v: (s - t0[v]) / N_I[w] * 1e9 for v, s in t.items()}))
@@ -50,9 +53,9 @@ print(f"\n## c\n\n{machine()}; median of {RUNS} runs.")
 table("Run time, seconds", times, cols, chart="c-run-time", unit=" s")
 table("Time per call, nanoseconds (the loop included)", per_call, cols, "{:.2f}", chart="c-per-call", unit=" ns")
 table("Peak memory, MB", memory, cols, "{:.1f}", chart="c-memory", unit=" MB")
-table(f"Interpreters: time per call, nanoseconds ({N_I['add'] // 1_000_000}M and {N_I['text'] // 1_000_000}M calls, less start-up)",
+table(f"c, interpreters: time per call, nanoseconds ({N_I['add'] // 1_000_000}M and {N_I['text'] // 1_000_000}M calls, less start-up)",
       i_per_call, INTERP, "{:.1f}", chart="c-interp-per-call", unit=" ns")
-table("Interpreters: peak memory, MB", i_memory, INTERP, "{:.1f}", chart="c-interp-memory", unit=" MB")
+table("c, interpreters: peak memory, MB", i_memory, INTERP, "{:.1f}", chart="c-interp-memory", unit=" MB")
 size = {v: os.path.getsize(x) / 1024 for v, x in exe.items()}
 table("Size of the program, KB", [("calls", size)], ["fledge --release", "fledge", "c", "rust"], "{:.0f}", chart="c-size", unit=" KB")
 for name, src in ("", {"fledge": "calls.fdg", "c": "calls.c", "rust": "rust/src/main.rs"}), \

@@ -1,0 +1,105 @@
+// Standard module image: new, get, set, encode, decode, resize, crop, gray, paste, errors.
+use image
+
+fn sum(img: image.Image) -> long {
+    var s: long = 0
+    for b in img.pixels {
+        s += b
+    }
+    return s
+}
+
+test "new, get and set work on RGBA pixels" {
+    let a = image.new(4, 3, 0x11223344)
+    assert len(a.pixels) == 48
+    assert a.pixels[0] == 0x11 && a.pixels[3] == 0x44
+    assert image.get(a, 3, 2) == 0x11223344
+    image.set(a, 1, 2, 0xFF00807F)
+    assert image.get(a, 1, 2) == 0xFF00807F
+    assert a.pixels[(2 * 4 + 1) * 4 + 2] == 0x80
+    let z = image.new(2, 2, 0)
+    assert sum(z) == 0
+}
+
+test "PNG keeps every pixel; JPEG comes close" {
+    let a = image.new(16, 8, 0x336699FF)
+    image.set(a, 5, 5, 0xFF0000FF)
+    let png = image.encode(a, "png", 0)?
+    assert png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
+    let b = image.decode(png)?
+    assert b.width == 16 && b.height == 8
+    assert image.get(b, 5, 5) == 0xFF0000FF
+    assert sum(b) == sum(a)
+    let jpg = image.encode(a, "jpg", 95)?
+    assert jpg[0] == 255 && jpg[1] == 0xD8
+    let c = image.decode(jpg)?
+    assert c.width == 16
+    assert abs(c.pixels[0] - 0x33) < 6 && abs(c.pixels[2] - 0x99) < 6 && c.pixels[3] == 255
+    let bmp = image.decode(image.encode(a, "bmp", 0)?)?
+    assert image.get(bmp, 5, 5) == 0xFF0000FF
+}
+
+test "files: write and read again" {
+    let a = image.new(3, 2, 0x0A0B0CFF)
+    image.write("/tmp/fledge_std_image_test.png", a)?
+    let b = image.read("/tmp/fledge_std_image_test.png")?
+    assert b.width == 3 && b.height == 2 && image.get(b, 2, 1) == 0x0A0B0CFF
+}
+
+test "errors carry the reason" {
+    if let _ = image.read("there/is/no.png") {
+        assert false
+    } else e {
+        assert starts_with(e, "there/is/no.png: ")
+    }
+    let junk: [u8] = [1, 2, 3, 4, 5]
+    assert (image.decode(junk) ?? image.new(1, 1, 0)).width == 1
+    if let _ = image.write("x.gif", image.new(1, 1, 0)) {
+        assert false
+    } else e {
+        assert contains(e, "unknown format")
+    }
+    if let _ = image.encode(image.new(0, 0, 0), "png", 0) {
+        assert false
+    } else e {
+        assert contains(e, "empty")
+    }
+}
+
+test "resize averages what it covers" {
+    let a = image.new(8, 8, 0x000000FF)
+    for y in 0..8 {
+        for x in 4..8 {
+            image.set(a, x, y, 0xFFFFFFFF)
+        }
+    }
+    let s = image.resize(a, 2, 2)
+    assert s.width == 2 && s.height == 2
+    assert s.pixels[0] < 64 && s.pixels[4] > 191 && s.pixels[3] == 255
+    assert image.get(image.resize(a, 8, 8), 6, 6) == 0xFFFFFFFF
+    let one = image.resize(a, 1, 1)
+    assert abs(one.pixels[0] - 128) <= 1
+    let big = image.resize(image.new(2, 2, 0x204060FF), 5, 7)
+    assert big.width == 5 && image.get(big, 4, 6) == 0x204060FF
+}
+
+test "crop, gray and paste" {
+    let a = image.new(10, 10, 0xFF0000FF)
+    image.set(a, 9, 9, 0x00FF00FF)
+    let c = image.crop(a, 8, 8, 5, 5)
+    assert c.width == 2 && c.height == 2 && image.get(c, 1, 1) == 0x00FF00FF
+    let g = image.gray(a)
+    assert image.get(g, 0, 0) == 0x4C4C4CFF
+    assert image.get(a, 0, 0) == 0xFF0000FF
+    let dst = image.new(4, 4, 0x000000FF)
+    image.paste(dst, image.new(2, 2, 0xFFFFFF80), 3, 3)
+    assert image.get(dst, 3, 3) == 0x808080FF
+    assert image.get(dst, 2, 2) == 0x000000FF
+    image.paste(dst, image.new(2, 2, 0x0000FFFF), -1, -1)
+    assert image.get(dst, 0, 0) == 0x0000FFFF && image.get(dst, 1, 1) == 0x000000FF
+}
+
+fn main() {
+    let a = image.resize(image.new(10, 10, 0x102030FF), 3, 3)
+    print(str(a.width) + " " + str(image.get(a, 1, 1)))
+}

@@ -1,0 +1,456 @@
+// Standard module `vector`: vectors, matrices and quaternions for graphics and games. Page: fledge spec vector
+// Every function returns a new value and changes none of its arguments, so vectors act as values; only set2,
+// set3 and set4 change their first argument.
+// Matrices are column-major as in OpenGL and glam: column x is (xx, xy, xz, xw), the translation is (wx, wy, wz).
+
+struct Vec2 {
+    x: float
+    y: float
+}
+
+struct Vec3 {
+    x: float
+    y: float
+    z: float
+}
+
+struct Vec4 {
+    x: float
+    y: float
+    z: float
+    w: float
+}
+
+// rotation as a unit quaternion: (x, y, z) is the axis times sin(angle / 2), w is cos(angle / 2)
+struct Quat {
+    x: float
+    y: float
+    z: float
+    w: float
+}
+
+struct Mat4 {
+    xx: float
+    xy: float
+    xz: float
+    xw: float
+    yx: float
+    yy: float
+    yz: float
+    yw: float
+    zx: float
+    zy: float
+    zz: float
+    zw: float
+    wx: float
+    wy: float
+    wz: float
+    ww: float
+}
+
+extern fn _sin(x: float) -> float = "sin"
+extern fn _cos(x: float) -> float = "cos"
+extern fn _tan(x: float) -> float = "tan"
+extern fn _acos(x: float) -> float = "acos"
+
+fn vec2(x: float, y: float) -> Vec2 {
+    return Vec2 { x: x, y: y }
+}
+
+fn add2(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 { x: a.x + b.x, y: a.y + b.y }
+}
+
+fn sub2(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 { x: a.x - b.x, y: a.y - b.y }
+}
+
+// item by item
+fn mul2(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 { x: a.x * b.x, y: a.y * b.y }
+}
+
+fn scale2(a: Vec2, s: float) -> Vec2 {
+    return Vec2 { x: a.x * s, y: a.y * s }
+}
+
+fn dot2(a: Vec2, b: Vec2) -> float {
+    return a.x * b.x + a.y * b.y
+}
+
+fn length2(a: Vec2) -> float {
+    return sqrt(a.x * a.x + a.y * a.y)
+}
+
+fn distance2(a: Vec2, b: Vec2) -> float {
+    return length2(sub2(a, b))
+}
+
+// length 1 in the same direction; the zero vector stays zero
+fn normalize2(a: Vec2) -> Vec2 {
+    let l = length2(a)
+    if l == 0.0 {
+        return a
+    }
+    return scale2(a, 1.0 / l)
+}
+
+// a + (b - a) * t
+fn lerp2(a: Vec2, b: Vec2, t: float) -> Vec2 {
+    return Vec2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+fn vec3(x: float, y: float, z: float) -> Vec3 {
+    return Vec3 { x: x, y: y, z: z }
+}
+
+fn add3(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+fn sub3(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+fn mul3(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z }
+}
+
+fn scale3(a: Vec3, s: float) -> Vec3 {
+    return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+}
+
+fn dot3(a: Vec3, b: Vec3) -> float {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn length3(a: Vec3) -> float {
+    return sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+}
+
+fn distance3(a: Vec3, b: Vec3) -> float {
+    return length3(sub3(a, b))
+}
+
+fn normalize3(a: Vec3) -> Vec3 {
+    let l = length3(a)
+    if l == 0.0 {
+        return a
+    }
+    return scale3(a, 1.0 / l)
+}
+
+fn lerp3(a: Vec3, b: Vec3, t: float) -> Vec3 {
+    return Vec3 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }
+}
+
+fn vec4(x: float, y: float, z: float, w: float) -> Vec4 {
+    return Vec4 { x: x, y: y, z: z, w: w }
+}
+
+fn add4(a: Vec4, b: Vec4) -> Vec4 {
+    return Vec4 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, w: a.w + b.w }
+}
+
+fn sub4(a: Vec4, b: Vec4) -> Vec4 {
+    return Vec4 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z, w: a.w - b.w }
+}
+
+fn mul4(a: Vec4, b: Vec4) -> Vec4 {
+    return Vec4 { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z, w: a.w * b.w }
+}
+
+fn scale4(a: Vec4, s: float) -> Vec4 {
+    return Vec4 { x: a.x * s, y: a.y * s, z: a.z * s, w: a.w * s }
+}
+
+fn dot4(a: Vec4, b: Vec4) -> float {
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+}
+
+fn length4(a: Vec4) -> float {
+    return sqrt(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w)
+}
+
+fn distance4(a: Vec4, b: Vec4) -> float {
+    return length4(sub4(a, b))
+}
+
+fn normalize4(a: Vec4) -> Vec4 {
+    let l = length4(a)
+    if l == 0.0 {
+        return a
+    }
+    return scale4(a, 1.0 / l)
+}
+
+fn lerp4(a: Vec4, b: Vec4, t: float) -> Vec4 {
+    return Vec4 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, w: a.w + (b.w - a.w) * t }
+}
+
+// copies the items of b into a: in loops that keep many vectors this makes no new struct
+fn set2(a: Vec2, b: Vec2) {
+    a.x = b.x
+    a.y = b.y
+}
+
+fn set3(a: Vec3, b: Vec3) {
+    a.x = b.x
+    a.y = b.y
+    a.z = b.z
+}
+
+fn set4(a: Vec4, b: Vec4) {
+    a.x = b.x
+    a.y = b.y
+    a.z = b.z
+    a.w = b.w
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+fn identity() -> Mat4 {
+    return Mat4 {
+        xx: 1.0, xy: 0.0, xz: 0.0, xw: 0.0,
+        yx: 0.0, yy: 1.0, yz: 0.0, yw: 0.0,
+        zx: 0.0, zy: 0.0, zz: 1.0, zw: 0.0,
+        wx: 0.0, wy: 0.0, wz: 0.0, ww: 1.0
+    }
+}
+
+// a * b: applies b first, then a
+fn matmul(a: Mat4, b: Mat4) -> Mat4 {
+    return Mat4 {
+        xx: a.xx * b.xx + a.yx * b.xy + a.zx * b.xz + a.wx * b.xw, xy: a.xy * b.xx + a.yy * b.xy + a.zy * b.xz + a.wy * b.xw, xz: a.xz * b.xx + a.yz * b.xy + a.zz * b.xz + a.wz * b.xw, xw: a.xw * b.xx + a.yw * b.xy + a.zw * b.xz + a.ww * b.xw,
+        yx: a.xx * b.yx + a.yx * b.yy + a.zx * b.yz + a.wx * b.yw, yy: a.xy * b.yx + a.yy * b.yy + a.zy * b.yz + a.wy * b.yw, yz: a.xz * b.yx + a.yz * b.yy + a.zz * b.yz + a.wz * b.yw, yw: a.xw * b.yx + a.yw * b.yy + a.zw * b.yz + a.ww * b.yw,
+        zx: a.xx * b.zx + a.yx * b.zy + a.zx * b.zz + a.wx * b.zw, zy: a.xy * b.zx + a.yy * b.zy + a.zy * b.zz + a.wy * b.zw, zz: a.xz * b.zx + a.yz * b.zy + a.zz * b.zz + a.wz * b.zw, zw: a.xw * b.zx + a.yw * b.zy + a.zw * b.zz + a.ww * b.zw,
+        wx: a.xx * b.wx + a.yx * b.wy + a.zx * b.wz + a.wx * b.ww, wy: a.xy * b.wx + a.yy * b.wy + a.zy * b.wz + a.wy * b.ww, wz: a.xz * b.wx + a.yz * b.wy + a.zz * b.wz + a.wz * b.ww, ww: a.xw * b.wx + a.yw * b.wy + a.zw * b.wz + a.ww * b.ww
+    }
+}
+
+fn transpose(m: Mat4) -> Mat4 {
+    return Mat4 {
+        xx: m.xx, xy: m.yx, xz: m.zx, xw: m.wx,
+        yx: m.xy, yy: m.yy, yz: m.zy, yw: m.wy,
+        zx: m.xz, zy: m.yz, zz: m.zz, zw: m.wz,
+        wx: m.xw, wy: m.yw, wz: m.zw, ww: m.ww
+    }
+}
+
+// the inverse; a matrix without one gives all zeros
+fn inverse(m: Mat4) -> Mat4 {
+    let b00 = m.xx * m.yy - m.xy * m.yx
+    let b01 = m.xx * m.yz - m.xz * m.yx
+    let b02 = m.xx * m.yw - m.xw * m.yx
+    let b03 = m.xy * m.yz - m.xz * m.yy
+    let b04 = m.xy * m.yw - m.xw * m.yy
+    let b05 = m.xz * m.yw - m.xw * m.yz
+    let b06 = m.zx * m.wy - m.zy * m.wx
+    let b07 = m.zx * m.wz - m.zz * m.wx
+    let b08 = m.zx * m.ww - m.zw * m.wx
+    let b09 = m.zy * m.wz - m.zz * m.wy
+    let b10 = m.zy * m.ww - m.zw * m.wy
+    let b11 = m.zz * m.ww - m.zw * m.wz
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+    if det == 0.0 {
+        return Mat4 {
+            xx: 0.0, xy: 0.0, xz: 0.0, xw: 0.0,
+            yx: 0.0, yy: 0.0, yz: 0.0, yw: 0.0,
+            zx: 0.0, zy: 0.0, zz: 0.0, zw: 0.0,
+            wx: 0.0, wy: 0.0, wz: 0.0, ww: 0.0
+        }
+    }
+    let d = 1.0 / det
+    return Mat4 {
+        xx: (m.yy * b11 - m.yz * b10 + m.yw * b09) * d, xy: (m.xz * b10 - m.xy * b11 - m.xw * b09) * d, xz: (m.wy * b05 - m.wz * b04 + m.ww * b03) * d, xw: (m.zz * b04 - m.zy * b05 - m.zw * b03) * d,
+        yx: (m.yz * b08 - m.yx * b11 - m.yw * b07) * d, yy: (m.xx * b11 - m.xz * b08 + m.xw * b07) * d, yz: (m.wz * b02 - m.wx * b05 - m.ww * b01) * d, yw: (m.zx * b05 - m.zz * b02 + m.zw * b01) * d,
+        zx: (m.yx * b10 - m.yy * b08 + m.yw * b06) * d, zy: (m.xy * b08 - m.xx * b10 - m.xw * b06) * d, zz: (m.wx * b04 - m.wy * b02 + m.ww * b00) * d, zw: (m.zy * b02 - m.zx * b04 - m.zw * b00) * d,
+        wx: (m.yy * b07 - m.yx * b09 - m.yz * b06) * d, wy: (m.xx * b09 - m.xy * b07 + m.xz * b06) * d, wz: (m.wy * b01 - m.wx * b03 - m.wz * b00) * d, ww: (m.zx * b03 - m.zy * b01 + m.zz * b00) * d
+    }
+}
+
+fn translation(v: Vec3) -> Mat4 {
+    return Mat4 {
+        xx: 1.0, xy: 0.0, xz: 0.0, xw: 0.0,
+        yx: 0.0, yy: 1.0, yz: 0.0, yw: 0.0,
+        zx: 0.0, zy: 0.0, zz: 1.0, zw: 0.0,
+        wx: v.x, wy: v.y, wz: v.z, ww: 1.0
+    }
+}
+
+fn scaling(v: Vec3) -> Mat4 {
+    return Mat4 {
+        xx: v.x, xy: 0.0, xz: 0.0, xw: 0.0,
+        yx: 0.0, yy: v.y, yz: 0.0, yw: 0.0,
+        zx: 0.0, zy: 0.0, zz: v.z, zw: 0.0,
+        wx: 0.0, wy: 0.0, wz: 0.0, ww: 1.0
+    }
+}
+
+// the rotation of a unit quaternion as a matrix
+fn rotation(q: Quat) -> Mat4 {
+    let x2 = q.x + q.x
+    let y2 = q.y + q.y
+    let z2 = q.z + q.z
+    let xx = q.x * x2
+    let xy = q.x * y2
+    let xz = q.x * z2
+    let yy = q.y * y2
+    let yz = q.y * z2
+    let zz = q.z * z2
+    let wx = q.w * x2
+    let wy = q.w * y2
+    let wz = q.w * z2
+    return Mat4 {
+        xx: 1.0 - (yy + zz), xy: xy + wz, xz: xz - wy, xw: 0.0,
+        yx: xy - wz, yy: 1.0 - (xx + zz), yz: yz + wx, yw: 0.0,
+        zx: xz + wy, zy: yz - wx, zz: 1.0 - (xx + yy), zw: 0.0,
+        wx: 0.0, wy: 0.0, wz: 0.0, ww: 1.0
+    }
+}
+
+// projection for OpenGL, right-handed: fov_y in radians, depth -1 to 1
+fn perspective(fov_y: float, aspect: float, near: float, far: float) -> Mat4 {
+    let f = 1.0 / _tan(fov_y * 0.5)
+    let r = 1.0 / (near - far)
+    return Mat4 {
+        xx: f / aspect, xy: 0.0, xz: 0.0, xw: 0.0,
+        yx: 0.0, yy: f, yz: 0.0, yw: 0.0,
+        zx: 0.0, zy: 0.0, zz: (near + far) * r, zw: -1.0,
+        wx: 0.0, wy: 0.0, wz: 2.0 * near * far * r, ww: 0.0
+    }
+}
+
+// orthographic projection for OpenGL, right-handed
+fn ortho(left: float, right: float, bottom: float, top: float, near: float, far: float) -> Mat4 {
+    let a = 1.0 / (right - left)
+    let b = 1.0 / (top - bottom)
+    let c = 1.0 / (far - near)
+    return Mat4 {
+        xx: 2.0 * a, xy: 0.0, xz: 0.0, xw: 0.0,
+        yx: 0.0, yy: 2.0 * b, yz: 0.0, yw: 0.0,
+        zx: 0.0, zy: 0.0, zz: -2.0 * c, zw: 0.0,
+        wx: -(right + left) * a, wy: -(top + bottom) * b, wz: -(far + near) * c, ww: 1.0
+    }
+}
+
+// view matrix of a camera at eye looking at target, right-handed
+fn look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
+    let f = normalize3(sub3(target, eye))
+    let s = normalize3(cross(f, up))
+    let u = cross(s, f)
+    return Mat4 {
+        xx: s.x, xy: u.x, xz: -f.x, xw: 0.0,
+        yx: s.y, yy: u.y, yz: -f.y, yw: 0.0,
+        zx: s.z, zy: u.z, zz: -f.z, zw: 0.0,
+        wx: -dot3(s, eye), wy: -dot3(u, eye), wz: dot3(f, eye), ww: 1.0
+    }
+}
+
+// m * v
+fn transform(m: Mat4, v: Vec4) -> Vec4 {
+    return Vec4 {
+        x: m.xx * v.x + m.yx * v.y + m.zx * v.z + m.wx * v.w,
+        y: m.xy * v.x + m.yy * v.y + m.zy * v.z + m.wy * v.w,
+        z: m.xz * v.x + m.yz * v.y + m.zz * v.z + m.wz * v.w,
+        w: m.xw * v.x + m.yw * v.y + m.zw * v.z + m.ww * v.w
+    }
+}
+
+// m * (p, 1), divided by its w when that is not 1, as after a projection
+fn transform_point(m: Mat4, p: Vec3) -> Vec3 {
+    let x = m.xx * p.x + m.yx * p.y + m.zx * p.z + m.wx
+    let y = m.xy * p.x + m.yy * p.y + m.zy * p.z + m.wy
+    let z = m.xz * p.x + m.yz * p.y + m.zz * p.z + m.wz
+    let w = m.xw * p.x + m.yw * p.y + m.zw * p.z + m.ww
+    if w == 1.0 || w == 0.0 {
+        return Vec3 { x: x, y: y, z: z }
+    }
+    return Vec3 { x: x / w, y: y / w, z: z / w }
+}
+
+// m * (d, 0): turns and scales a direction, without the translation
+fn transform_dir(m: Mat4, d: Vec3) -> Vec3 {
+    return Vec3 {
+        x: m.xx * d.x + m.yx * d.y + m.zx * d.z,
+        y: m.xy * d.x + m.yy * d.y + m.zy * d.z,
+        z: m.xz * d.x + m.yz * d.y + m.zz * d.z
+    }
+}
+
+fn quat_identity() -> Quat {
+    return Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+}
+
+// turn by angle radians around axis, counterclockwise when the axis points at you
+fn quat_axis_angle(axis: Vec3, angle: float) -> Quat {
+    let a = normalize3(axis)
+    let s = _sin(angle * 0.5)
+    return Quat { x: a.x * s, y: a.y * s, z: a.z * s, w: _cos(angle * 0.5) }
+}
+
+// a * b: turns by b first, then by a
+fn quat_mul(a: Quat, b: Quat) -> Quat {
+    return Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+fn quat_normalize(q: Quat) -> Quat {
+    let l = sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    if l == 0.0 {
+        return quat_identity()
+    }
+    let k = 1.0 / l
+    return Quat { x: q.x * k, y: q.y * k, z: q.z * k, w: q.w * k }
+}
+
+// the opposite turn
+fn quat_inverse(q: Quat) -> Quat {
+    let n = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if n == 0.0 {
+        return quat_identity()
+    }
+    let k = 1.0 / n
+    return Quat { x: -q.x * k, y: -q.y * k, z: -q.z * k, w: q.w * k }
+}
+
+// v turned by the unit quaternion q
+fn rotate(q: Quat, v: Vec3) -> Vec3 {
+    let tx = 2.0 * (q.y * v.z - q.z * v.y)
+    let ty = 2.0 * (q.z * v.x - q.x * v.z)
+    let tz = 2.0 * (q.x * v.y - q.y * v.x)
+    return Vec3 {
+        x: v.x + q.w * tx + q.y * tz - q.z * ty,
+        y: v.y + q.w * ty + q.z * tx - q.x * tz,
+        z: v.z + q.w * tz + q.x * ty - q.y * tx
+    }
+}
+
+// the turn between a (t = 0) and b (t = 1) along the shortest way, at even speed
+fn slerp(a: Quat, b: Quat, t: float) -> Quat {
+    var d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    var s = 1.0
+    if d < 0.0 {
+        d = -d
+        s = -1.0
+    }
+    if d > 0.9995 {
+        return quat_normalize(Quat {
+            x: a.x + (s * b.x - a.x) * t,
+            y: a.y + (s * b.y - a.y) * t,
+            z: a.z + (s * b.z - a.z) * t,
+            w: a.w + (s * b.w - a.w) * t
+        })
+    }
+    let th = _acos(d)
+    let k = 1.0 / _sin(th)
+    let ka = _sin((1.0 - t) * th) * k
+    let kb = _sin(t * th) * k * s
+    return Quat { x: a.x * ka + b.x * kb, y: a.y * ka + b.y * kb, z: a.z * ka + b.z * kb, w: a.w * ka + b.w * kb }
+}

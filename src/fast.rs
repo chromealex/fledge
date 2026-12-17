@@ -46,6 +46,12 @@ pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
         }
         EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) => a.iter().for_each(f),
         EK::Struct(_, v) => v.iter().for_each(|i| f(&i.val)),
+        EK::Cap(x, _) => f(x),
+        EK::Closure(_, a) | EK::Fmt(a) => a.iter().for_each(f),
+        EK::CallFn(g, a) => {
+            f(g);
+            a.iter().for_each(f)
+        }
         EK::Map(v) => v.iter().for_each(|(k, x)| {
             f(k);
             f(x)
@@ -212,7 +218,11 @@ impl Look<'_> {
                 let i = self.builtin(*b, a);
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
-            EK::Call(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            // what a function value does is not known here
+            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            EK::Closure(_, a) if a.is_empty() => NOTHING,
+            EK::Closure(..) => made(20),
+            EK::Cap(..) => cost(2),
             _ => NOTHING,
         })
     }
@@ -247,14 +257,16 @@ impl Look<'_> {
             B::Sum => (true, false, None),
             B::Min | B::Max | B::Array | B::Range => (true, true, None),
             B::Push => (mine, matches!(&a[0].ty, Ty::Arr(t) if t.small()), Some(10)),
+            B::Insert => (mine, true, None),
             B::Pop => (mine, true, Some(4)),
+            B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
         };
         let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
-        Info { pure, fails, cost, makes, keeps: b == B::Push && !mine, resizes: matches!(b, B::Push | B::Pop) && !mine }
+        Info { pure, fails, cost, makes, keeps: matches!(b, B::Push | B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
     }
 }
 fn made(n: i64) -> Info {
@@ -747,7 +759,7 @@ impl C<'_> {
                     p.steps.push(Step { filter: *b == B::Filter, var: ps[0].2, body, to: items_of(&e.ty).filter(|_| *b == B::Map) });
                     return p;
                 }
-                (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], e.sp.line)), steps: vec![] },
+                (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], self.ln(e.sp.line))), steps: vec![] },
                 _ => {}
             }
         }

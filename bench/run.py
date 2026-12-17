@@ -2,11 +2,11 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+Usage: bench/run.py [runs] [--native] [--build-time]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
-all instructions of this machine.
+all instructions of this machine. --build-time: only the build times of bench/big.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -17,6 +17,7 @@ if "--modules" in sys.argv:  # benchmarks of standard modules: bench/run.py --mo
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
+BUILD_ONLY = "--build-time" in sys.argv
 SCRIPTING = "--scripting" in sys.argv
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 RUNS = int(ARGS[0]) if ARGS else 5 if SCRIPTING else 7
@@ -180,7 +181,7 @@ if SCRIPTING:
     sys.exit()
 
 times, memory, sizes, spreads = [], [], [], {}
-for b in BENCH:
+for b in [] if BUILD_ONLY else BENCH:
     src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
     for lang in cmds("", ""):
         x = os.path.join(TMP, b + lang.replace(" ", ""))
@@ -210,64 +211,95 @@ for b in BENCH:
     spreads[b] = spread
     memory.append((b, kb))
     sizes.append((b, size))
-table(f"Run time, seconds (median of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
-table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
-table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024, chart="size", unit_name=" KB")
+if not BUILD_ONLY:
+    table(f"Run time, seconds (median of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
+if not BUILD_ONLY:
+    table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
+if not BUILD_ONLY:
+    table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024, chart="size", unit_name=" KB")
 
-# compile time on a generated program: N small functions with loops and branches
-def big(n):
-    def gen(sig, arg, let, var, semi, loop, main):
-        o = []
-        for i in range(n):
-            call = f"f{i-1}(x - 1)" if i else "x"
-            o.append(sig.format(i) + f""" {{
-    {let} a = x * {i % 13 + 2} + {i}{semi}
-    {var} s = 0{semi}
-    {loop} {{
-        if (k + a) % 3 == 0 {{
-            s += k * {i % 7 + 1}{semi}
-        }} else {{
-            s -= a{semi}
-        }}
-    }}
-    if s > x {{
-        return s - {call}{semi}
-    }}
-    return s + a{semi}
-}}""")
-        return "\n\n".join(o) + "\n\n" + main
-    last = n - 1
-    c = gen("static int32_t f{}(int32_t x)", "", "int32_t", "int32_t", ";", "for (int32_t k = 0; k < 10; k++)", "")
-    c = c.replace("if (k + a) % 3 == 0 {", "if ((k + a) % 3 == 0) {").replace("if s > x {", "if (s > x) {")
-    return {
-        "fdg": gen("fn f{}(x: int) -> int", "", "let", "var", "", "for k in 0..10", f"fn main() {{\n    print(f{last}(5))\n}}\n"),
-        "rs": gen("fn f{}(x: i32) -> i32", "", "let", "let mut", ";", "for k in 0..10i32", f"fn main() {{\n    println!(\"{{}}\", f{last}(5));\n}}\n"),
-        "c": "#include <stdint.h>\n#include <stdio.h>\n" + c + f"int main(void) {{ printf(\"%lld\\n\", (long long)f{last}(5)); }}\n",
-        "cpp": "#include <cstdint>\n#include <iostream>\n" + c + f"int main() {{ std::cout << f{last}(5) << \"\\n\"; }}\n",
+# Compile time of bench/big: minidb, a small in-memory database of about 3000 lines in several files, the same
+# program in every language. C and C++ compile (or check) their files at the same time, as `make -j` would,
+# then link. Fledge: the first optimised build starts with an empty cache of object files.
+BIG = os.path.join(HERE, "big")
+EXT = {"fledge": "fdg", "rust": "rs", "c": "c", "c++": "cpp"}
+
+def parallel(cmds):
+    ps = [subprocess.Popen(c, stderr=subprocess.PIPE) for c in cmds]
+    for p in ps:
+        if p.wait():
+            sys.exit(p.stderr.read().decode())
+
+def compile_parallel(cc, files, flags, out):
+    """compile each file at the same time, then link; like make -j"""
+    parallel([[cc, *flags, "-c", f, "-o", f + ".o"] for f in files])
+    subprocess.run([cc, *[f + ".o" for f in files], "-o", out], check=True)
+
+def big_bench():
+    work = os.path.join(TMP, "big")
+    shutil.copytree(BIG, work)
+    d = {l: os.path.join(work, e) for l, e in EXT.items()}
+    files = {l: sorted(os.path.join(d[l], f) for f in os.listdir(d[l]) if f.endswith("." + EXT[l])) for l in d}
+    lines = {l: sum(open(f).read().count("\n") for f in files[l] + [f for f in (os.path.join(d[l], x) for x in os.listdir(d[l])) if f.endswith((".h", ".hpp"))]) for l in d}
+    out = {l: os.path.join(TMP, "big-" + e) for l, e in EXT.items()}
+    main = {"fledge": os.path.join(d["fledge"], "main.fdg"), "rust": os.path.join(d["rust"], "main.rs")}
+    cache = os.path.join(TMP, "fledge-cache")
+    R = ["rustc", "--edition=2021"]
+    C, CPP = ["-std=c11", "-w"], ["-std=c++17", "-w"]
+    fl = lambda *a, cache=cache: (lambda: subprocess.run([FLEDGE, *a], check=True, capture_output=True, env={**os.environ, "FLEDGE_CACHE": cache}))
+    def cold():
+        shutil.rmtree(cache, ignore_errors=True)
+        fl("build", "--release", main["fledge"], "-o", out["fledge"])()
+    run = lambda c: (lambda: subprocess.run(c, check=True, capture_output=True))
+    edits = [0]
+    def edit(l):
+        """a new function at the end of the report file, so that one file must be compiled again"""
+        edits[0] += 1
+        n = edits[0]
+        f = os.path.join(d[l], "report." + EXT[l])
+        add = {"fledge": f"\nfn edit{n}() -> int {{\n    return {n}\n}}\n", "rust": f"\n#[allow(dead_code)]\npub fn edit{n}() -> i32 {{\n    {n}\n}}\n",
+               "c": f"\nint report_edit{n}(void) {{ return {n}; }}\n", "c++": f"\nint report_edit{n}() {{ return {n}; }}\n"}[l]
+        open(f, "a").write(add)
+        return f
+    inc = os.path.join(TMP, "rust-inc")
+    modes = {
+        "check only": {"fledge": run([FLEDGE, "check", main["fledge"]]), "rust": run(R + ["--emit=metadata", main["rust"], "-o", out["rust"] + ".rmeta"]),
+                       "c": lambda: parallel([["clang", *C, "-fsyntax-only", f] for f in files["c"]]),
+                       "c++": lambda: parallel([["clang++", *CPP, "-fsyntax-only", f] for f in files["c++"]])},
+        "debug build": {"fledge": run([FLEDGE, "build", main["fledge"], "-o", out["fledge"]]), "rust": run(R + [main["rust"], "-o", out["rust"]]),
+                        "c": lambda: compile_parallel("clang", files["c"], C + ["-O0"], out["c"]),
+                        "c++": lambda: compile_parallel("clang++", files["c++"], CPP + ["-O0"], out["c++"])},
+        "optimised build": {"fledge": cold, "rust": run(R + ["-Copt-level=3", main["rust"], "-o", out["rust"]]),
+                            "c": lambda: compile_parallel("clang", files["c"], C + ["-O3"], out["c"]),
+                            "c++": lambda: compile_parallel("clang++", files["c++"], CPP + ["-O3"], out["c++"])},
+        "optimised build again, nothing changed": {"fledge": fl("build", "--release", main["fledge"], "-o", out["fledge"]),
+                            "rust": run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])},
+        "optimised build after a change in one file": {
+            "fledge": lambda: (edit("fledge"), fl("build", "--release", main["fledge"], "-o", out["fledge"])()),
+            "rust": lambda: (edit("rust"), run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]])()),
+            "c": lambda: (lambda f: (run(["clang", *C, "-O3", "-c", f, "-o", f + ".o"])(), run(["clang", *[x + ".o" for x in files["c"]], "-o", out["c"]])()))(edit("c")),
+            "c++": lambda: (lambda f: (run(["clang++", *CPP, "-O3", "-c", f, "-o", f + ".o"])(), run(["clang++", *[x + ".o" for x in files["c++"]], "-o", out["c++"]])()))(edit("c++"))},
     }
+    def timed(f):
+        t = time.perf_counter()
+        f()
+        return time.perf_counter() - t
+    rows = []
+    for m, ls in modes.items():
+        vals = {}
+        for l, f in ls.items():
+            if "nothing changed" in m or "one file" in m:
+                (fl("build", "--release", main["fledge"], "-o", out["fledge"]) if l == "fledge" else
+                 run(R + ["-Copt-level=3", "-Cincremental=" + inc, main["rust"], "-o", out["rust"]]) if l == "rust" else (lambda: None))()
+            vals[l] = statistics.median(timed(f) for _ in range(RUNS))
+        rows.append((m, vals))
+        if m == "optimised build":
+            o = {sh([out[l]])[1] for l in out}
+            if len(o) != 1:
+                sys.exit("big program: outputs differ")
+            rows.append(("run time of the optimised program", {l: statistics.median(timed(run([out[l]])) for _ in range(RUNS)) for l in out}))
+    note = ", ".join(f"{lines[l]} lines of {l}" for l in out)
+    table(f"Build time of bench/big, milliseconds ({note}; median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
 
-N = 2000
-src, out = os.path.join(TMP, "big"), os.path.join(TMP, "bigout")
-texts = big(N)
-for ext, t in texts.items():
-    open(f"{src}.{ext}", "w").write(t)
-lines = texts["fdg"].count("\n")
-R = ["rustc", "--edition=2021"]
-modes = {
-    "check only": {"fledge": [FLEDGE, "check", src + ".fdg"], "rust": R + ["--emit=metadata", src + ".rs", "-o", out + ".rmeta"],
-                   "c": ["clang", "-fsyntax-only", src + ".c"], "c++": ["clang++", "-std=c++17", "-fsyntax-only", src + ".cpp"]},
-    "debug build": {"fledge": [FLEDGE, "build", src + ".fdg", "-o", out + "t"], "rust": R + [src + ".rs", "-o", out + "r"],
-                    "c": ["clang", "-O0", src + ".c", "-o", out + "c"], "c++": ["clang++", "-std=c++17", "-O0", src + ".cpp", "-o", out + "p"]},
-    "optimised build": {"fledge": [FLEDGE, "build", "--release", src + ".fdg", "-o", out + "t"], "rust": R + ["-Copt-level=3", src + ".rs", "-o", out + "r"],
-                        "c": ["clang", "-O3", src + ".c", "-o", out + "c"], "c++": ["clang++", "-std=c++17", "-O3", src + ".cpp", "-o", out + "p"]},
-    "compile in memory and run": {"fledge": [FLEDGE, "run", src + ".fdg"]},
-}
-rows = []
-for m, ls in modes.items():
-    rows.append((m, {l: statistics.median(sh(c)[0] for _ in range(RUNS)) for l, c in ls.items()}))
-    if "build" in m:
-        o = {sh([out + x])[1] for x in "trcp"}
-        if len(o) != 1:
-            sys.exit(f"big program: outputs differ: {o}")
-table(f"Compile time, milliseconds ({N} functions, {lines} lines of Fledge, median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
+big_bench()
 shutil.rmtree(TMP, ignore_errors=True)

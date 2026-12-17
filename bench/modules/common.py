@@ -59,37 +59,16 @@ def table(title, rows, cols, fmt="{:.3g}", chart=None, unit="", higher=False):
     `bench/marks.py bench/modules/README.md && bench/charts.py bench/modules/README.md` after pasting draws it."""
     print(f"\n### {title}\n")
     if chart:
-        name = f"{chart.split('-')[0]}: {title}"  # the module first, as charts of all modules sit in one folder
-        print(f'<!-- chart: {chart} unit="{unit}" title="{name}" caption="{machine()}"{" higher" if higher else ""} -->')
+        print(f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{machine()}"{" higher" if higher else ""} -->')
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
         cells = mark_row([fmt.format(vals[c]) if c in vals else "–" for c in cols], higher_better=higher)
         print(f"| {name} | " + " | ".join(cells) + " |")
 
 
-# Columns of the "interpreters" tables: the same workload run from source. W.js runs on Node.js and Bun, W.lua on
-# Lua 5.4 and LuaJIT. PYTHON, RUBY and LUA (5.4) pick other executables than python3, ruby and lua5.4.
-INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "ruby", "lua 5.4", "luajit"]
-PHP = ["php", "-d", "memory_limit=-1", "-d", "opcache.enable_cli=1", "-d", "opcache.jit=tracing", "-d", "opcache.jit_buffer_size=64M"]
-
-
-def interpreters(p, *args, skip=()):
-    """column -> command for each version of p (a path without extension) that runs from source and whose
-    runtime is installed; columns in skip are left out"""
-    import shutil
-    cmds = {
-        "fledge interp": ([FLEDGE, "run", "--interpret"], ".fdg"),
-        "fledge run": ([FLEDGE, "run"], ".fdg"),
-        "python": ([os.environ.get("PYTHON", sys.executable), "-I"], ".py"),
-        "php": (PHP, ".php"),
-        "node": (["node"], ".js"),
-        "bun": (["bun"], ".js"),
-        "ruby": ([os.environ.get("RUBY", "ruby"), "--yjit"], ".rb"),
-        "lua 5.4": ([os.environ.get("LUA", "lua5.4")], ".lua"),
-        "luajit": (["luajit"], ".lua"),
-    }
-    return {v: [shutil.which(c[0]) or c[0], *c[1:], p + ext, *args] for v, (c, ext) in cmds.items()
-            if v not in skip and os.path.exists(p + ext) and shutil.which(c[0])}
+def comment(path):
+    """how a line comment starts in the language of path"""
+    return "#" if path.endswith((".py", ".rb")) else "--" if path.endswith(".lua") else "//"
 
 
 def lines(path):
@@ -101,11 +80,6 @@ def lines(path):
         if l and not l.startswith(mark):
             n += 1
     return n
-
-
-def comment(path):
-    """the mark of a line comment in the language of path"""
-    return {".py": "#", ".rb": "#", ".lua": "--"}.get(os.path.splitext(path)[1], "//")
 
 
 def tokens(path):

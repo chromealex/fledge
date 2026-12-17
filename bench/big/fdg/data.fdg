@@ -1,0 +1,211 @@
+// Test data: pseudo random numbers, generation of the four tables as CSV text, and the CSV loader.
+use table
+
+// ---- random numbers and words ----
+struct Rng {
+    state: long
+    syllables: [str]
+}
+
+// a generator with the fixed start state of the benchmark
+fn new_rng() -> Rng {
+    let syl = split("ka lo mi ra to ne su vi de po ri an el or us ix", " ")
+    return Rng { state: 12345, syllables: syl }
+}
+
+// next raw value, 0 .. 2^31-1
+fn next(r: Rng) -> long {
+    r.state = (r.state * 1103515245 + 12345) % 2147483648
+    return r.state
+}
+
+// a value in 0 .. n-1
+fn rand(r: Rng, n: int) -> int {
+    return int(next(r) / 256 % long(n))
+}
+
+// k random syllables, the first letter in upper case
+fn word(r: Rng, k: int) -> str {
+    var w = ""
+    for i in 0..k {
+        w += r.syllables[rand(r, 16)]
+    }
+    return upper(slice(w, 0, 1)) + slice(w, 1, len(w))
+}
+
+// one item of a list of choices
+fn pick(r: Rng, choices: [str]) -> str {
+    return choices[rand(r, len(choices))]
+}
+
+test "rng sequence" {
+    let r = new_rng()
+    let a = next(r)
+    assert a == (12345 * 1103515245 + 12345) % 2147483648
+    assert rand(r, 10) >= 0
+}
+
+test "word is capitalised" {
+    let r = new_rng()
+    let w = word(r, 3)
+    assert len(w) == 6
+    assert w[0] >= 'A' && w[0] <= 'Z'
+}
+
+// ---- generation ----
+const N_CITIES = 40
+const N_CUSTOMERS = 30000
+const N_PRODUCTS = 3000
+const N_ORDERS = 300000
+
+struct Dataset {
+    cities: str
+    customers: str
+    products: str
+    orders: str
+}
+
+fn regions() -> [str] {
+    return ["north", "south", "east", "west", "center"]
+}
+
+fn tiers() -> [str] {
+    return ["bronze", "silver", "gold", "platinum"]
+}
+
+fn categories() -> [str] {
+    return ["books", "games", "garden", "tools", "music", "food", "toys", "sport", "home", "office",
+        "pets", "beauty"]
+}
+
+fn statuses() -> [str] {
+    return ["new", "paid", "shipped", "returned"]
+}
+
+fn _cities(r: Rng) -> str {
+    let lines = ["id:int,name:text,region:text,pop:int\n"]
+    let reg = regions()
+    for i in 1..N_CITIES + 1 {
+        let name = word(r, 2 + rand(r, 2))
+        let region = pick(r, reg)
+        let pop = 1000 + rand(r, 900000)
+        push(lines, str(i) + "," + name + "," + region + "," + str(pop) + "\n")
+    }
+    return join(lines, "")
+}
+
+fn _customers(r: Rng) -> str {
+    let lines = ["id:int,name:text,city:int,age:int,tier:text\n"]
+    let tier = tiers()
+    for i in 1..N_CUSTOMERS + 1 {
+        let first = word(r, 2)
+        let last = word(r, 3)
+        let city = 1 + rand(r, N_CITIES)
+        let age = 18 + rand(r, 60)
+        let t = pick(r, tier)
+        push(lines, str(i) + "," + first + " " + last + "," + str(city) + "," + str(age) + "," + t + "\n")
+    }
+    return join(lines, "")
+}
+
+fn _products(r: Rng) -> str {
+    let lines = ["id:int,name:text,category:text,price:int,stock:int\n"]
+    let cats = categories()
+    for i in 1..N_PRODUCTS + 1 {
+        let name = word(r, 3)
+        let cat = pick(r, cats)
+        let price = 100 + rand(r, 50000)
+        let stock = rand(r, 1000)
+        push(lines, str(i) + "," + name + "," + cat + "," + str(price) + "," + str(stock) + "\n")
+    }
+    return join(lines, "")
+}
+
+fn _orders(r: Rng) -> str {
+    let lines = ["id:int,cust:int,product:int,qty:int,day:int,status:text\n"]
+    let st = statuses()
+    for i in 1..N_ORDERS + 1 {
+        let cust = 1 + rand(r, N_CUSTOMERS)
+        let product = 1 + rand(r, N_PRODUCTS)
+        let qty = 1 + rand(r, 10)
+        let day = rand(r, 365)
+        let status = pick(r, st)
+        push(lines, str(i) + "," + str(cust) + "," + str(product) + "," + str(qty) + "," + str(day) + "," +
+            status + "\n")
+    }
+    return join(lines, "")
+}
+
+// all four CSV texts, generated in the fixed order cities, customers, products, orders
+fn generate() -> Dataset {
+    let r = new_rng()
+    let cities = _cities(r)
+    let customers = _customers(r)
+    let products = _products(r)
+    let orders = _orders(r)
+    return Dataset { cities: cities, customers: customers, products: products, orders: orders }
+}
+
+// ---- CSV loading: the first line is the schema "name:type,...", type int or text ----
+// parses a decimal integer with an optional leading minus sign
+fn parse_long(s: str) -> long {
+    var neg = false
+    var i = 0
+    if len(s) > 0 && s[0] == '-' {
+        neg = true
+        i = 1
+    }
+    var v: long = 0
+    while i < len(s) {
+        v = v * 10 + long(s[i] - '0')
+        i += 1
+    }
+    if neg {
+        return -v
+    }
+    return v
+}
+
+// Creates a table from CSV text. Empty lines are skipped.
+fn load(name: str, text: str) -> table.Table {
+    let t = table.new_table(name)
+    let lines = split(text, "\n")
+    for part in split(lines[0], ",") {
+        let nt = split(part, ":")
+        table.add_column(t, nt[0], nt[1] == "text")
+    }
+    let n = len(t.cols)
+    let ints: [long] = array(n, long(0))
+    let texts: [str] = array(n, "")
+    for li in 1..len(lines) {
+        let line = lines[li]
+        if len(line) == 0 {
+            continue
+        }
+        let fields = split(line, ",")
+        for i in 0..n {
+            if t.cols[i].is_text {
+                texts[i] = fields[i]
+            } else {
+                ints[i] = parse_long(fields[i])
+            }
+        }
+        table.add_row(t, ints, texts)
+    }
+    return t
+}
+
+test "parse numbers" {
+    assert parse_long("0") == 0
+    assert parse_long("123456789012") == 123456789012
+    assert parse_long("-42") == -42
+}
+
+test "load csv" {
+    let t = load("t", "id:int,name:text\n1,Ann\n2,Bob\n")
+    assert len(t.cols) == 2
+    assert t.cols[1].is_text
+    assert table.row_count(t) == 2
+    assert table.get_text(t, 1, 1) == "Bob"
+    assert table.get_int(t, 0, 0) == 1
+}

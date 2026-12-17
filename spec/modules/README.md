@@ -1,6 +1,6 @@
 # Modules
 
-**Status: plan. Built so far: `c`. The calls of the others are sketches.**
+**Status: plan. Built so far: `audio`, `c`, `crypto`, `csv`, `encoding`, `html`, `image`, `math`, `postgres`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `window`, `zip`. The calls of the others are sketches.**
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 
@@ -12,13 +12,14 @@ How a module is made: std/README.md.
 - Functions that can fail return `T!`. Missing values are `T?`. No module stops the program.
 - Names that models know from other languages. One way to do each thing.
 - A module needs a use in real programs, tests, and an owner before it is added.
+- A file of the program, NAME.fdg, comes before the standard module NAME, with warning FDG2001; inside standard modules `use` always means a standard module. The file wins because an agent that wrote crypto.fdg and `use crypto` means its own file, and old programs keep working.
 
 ## First: almost every program
 
 | Module | For | Main calls |
 |---|---|---|
 | `json` | reading and writing JSON, also straight into structs | `json.parse(text)`, `json.read(User, text)`, `json.write(user)` |
-| `time` | now, dates, durations, formats | `time.now()`, `time.parse(s, format)`, `time.format(t, format)`, `time.sleep(ms)` |
+| `time` | now, dates, durations, formats | `time.now()`, `time.parse(s, format)`, `time.format(t, format)`, `time.utc(t)`, `time.sleep(ms)` |
 | `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
 | `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
 | `process` | running programs, environment | `process.run(command, args)`, `process.env(name)` |
@@ -32,7 +33,7 @@ How a module is made: std/README.md.
 | `http` | client and server | `http.get(url)`, `http.post(url, body)`, `http.serve(port, handler)` |
 | `url` | parts, query strings, escaping | `url.parse(s)`, `url.encode(s)` |
 | `html` | pages from templates, with safe escaping | `html.render(template, data)`, `html.escape(s)` |
-| `sqlite` | database in a file | `db.run(sql, values)`, `db.query(Row, sql, values)` |
+| `sqlite` | database in a file | `sqlite.run(db, sql, values)`, `sqlite.rows(db, sql, values)`; planned: `sqlite.query(db, Row, sql, values)` |
 | `postgres` | database server, with a pool of connections | same calls as `sqlite` |
 | `websocket` | live connections | `socket.send(text)`, `socket.receive()` |
 | `crypto` | hashes, passwords, random tokens, signatures | `crypto.sha256(data)`, `crypto.hash_password(s)`, `crypto.token(n)` |
@@ -44,8 +45,8 @@ How a module is made: std/README.md.
 |---|---|---|
 | `regex` | patterns in text, in linear time | `regex.find(pattern, s)`, `regex.replace(pattern, s, to)` |
 | `csv` | tables as text | `csv.read(Row, text)`, `csv.write(rows)` |
-| `encoding` | base64, hex, bytes to numbers | `encoding.base64(data)`, `encoding.from_hex(s)` |
-| `unicode` | characters, width, upper and lower case beyond ASCII | `unicode.chars(s)`, `unicode.upper(s)` |
+| `encoding` | base64, hex, bytes to numbers | `encoding.base64(data)`, `encoding.from_hex(s)`, `encoding.u32_le(n)` |
+| `unicode` | characters, width, upper and lower case beyond ASCII, NFC | `unicode.chars(s)`, `unicode.upper(s)`, `unicode.nfc(s)` |
 | `math` | sin, cos, pow, log, rounding, constants | `math.sin(x)`, `math.pow(x, y)`, `math.PI` |
 | `zip` | gzip, zip archives | `zip.compress(data)`, `zip.extract(path, dir)` |
 | `config` | TOML and .env files | `config.read(Settings, path)` |
@@ -59,7 +60,7 @@ How a module is made: std/README.md.
 | `window` | window, keyboard, mouse, 2D drawing |
 | `audio` | playing and recording |
 | `vector` | vectors and matrices for graphics and games |
-| `terminal` | colours, tables, progress, key presses |
+| `terminal` | colours, cursor, size, progress, key presses |
 | `mail` | sending messages |
 | `llm` | requests to language models, tools, streaming |
 | `c` | calling libraries written in C |
@@ -81,4 +82,14 @@ the usual folders (Linux); no headers are needed, only the library.
 | Library | macOS | Debian, Ubuntu |
 |---|---|---|
 | zlib (`link "z"`) | part of macOS | zlib1g, always there |
-| sqlite3 | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` |
+| sqlite3 (`sqlite`) | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` (`libsqlite3-dev` for C) |
+| libpq (`postgres`) | `brew install libpq` | `apt install libpq5` (`libpq-dev`); a server: `postgresql` |
+| libzip (`zip`) | `brew install libzip` | `apt install libzip4` (`libzip-dev`) |
+| libsodium (`crypto`) | `brew install libsodium` | `apt install libsodium23` (`libsodium-dev`) |
+| SDL2, for `window.open` only (loaded then) | `brew install sdl2` (sdl2-compat on SDL3) | `apt install libsdl2-2.0-0` |
+
+Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and stb_image_write 1.16 (`image`),
+miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
+
+tests/data.sh skips the tests of a module whose library is missing, and starts a PostgreSQL server of its own
+(initdb into a temporary folder, no root) when `initdb` and `pg_ctl` are installed.

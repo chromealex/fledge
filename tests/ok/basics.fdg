@@ -218,3 +218,14 @@ test "split, join and find" {
 fn main() {
     print("ok")
 }
+
+test "str of a [u8] keeps every byte" {
+    let b: [u8] = [104, 105, 0, 255]
+    let s = str(b)
+    assert len(s) == 4
+    assert s[2] == 0
+    assert s[3] == 255
+    assert "<" + str(b) + ">" == "<hi" + chr(0) + chr(255) + ">"
+    let e: [u8] = []
+    assert str(e) == ""
+}
