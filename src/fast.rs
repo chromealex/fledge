@@ -1,0 +1,582 @@
+//! What the release backend does beyond a plain translation: built-ins with inline functions become one loop,
+//! which may run on several threads; texts grow in place; small recursive functions are unrolled.
+//! None of it may change what a program does, so most of this file finds out what code cannot do.
+use crate::ast::*;
+use crate::cgen::{size, sort_kind, C};
+use std::collections::HashSet;
+
+/// What is known about a function or an expression.
+#[derive(Clone, Copy)]
+pub struct Info {
+    /// changes nothing that existed before, reads no input and prints nothing
+    pub pure: bool,
+    /// may stop with a runtime error
+    pub fails: bool,
+    /// about the time of one run in quarters of a nanosecond; None when it has loops or recursion
+    pub cost: Option<i64>,
+}
+const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0) };
+impl Info {
+    fn and(self, o: Info) -> Info {
+        Info { pure: self.pure && o.pure, fails: self.fails || o.fails, cost: self.cost.zip(o.cost).map(|(a, b)| a + b) }
+    }
+}
+
+/// Calls `f` for every direct part of an expression.
+pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
+    match &e.k {
+        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known => {}
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) | EK::Fun(_, x) => f(x),
+        EK::Bin(_, l, r) | EK::Index(l, r) => {
+            f(l);
+            f(r)
+        }
+        EK::Call(_, _, a, _) | EK::Array(a) => a.iter().for_each(f),
+        EK::Struct(_, v) => v.iter().for_each(|i| f(&i.val)),
+        EK::Map(v) => v.iter().for_each(|(k, x)| {
+            f(k);
+            f(x)
+        }),
+    }
+}
+
+/// An array, map or struct that was just made, so that nothing else knows it.
+fn fresh(e: &Expr) -> bool {
+    match &e.k {
+        EK::Array(_) | EK::Map(_) | EK::Struct(..) => true,
+        EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Array | B::Split | B::Range | B::Keys | B::Unique | B::Copy | B::Map | B::Filter),
+        _ => false,
+    }
+}
+fn var(e: &Expr) -> Option<usize> {
+    if let EK::Var(_, id) = e.k { Some(id) } else { None }
+}
+
+/// Variables whose every value was made by this run of the function.
+fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
+    for s in b {
+        match &s.k {
+            SK::Let(.., e, id) => drop(if fresh(e) { good.insert(*id) } else { bad.insert(*id) }),
+            SK::Assign(l, None, r) if !fresh(r) => bad.extend(var(l)),
+            SK::If(_, x, y) => {
+                own_data(x, good, bad);
+                own_data(y, good, bad);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => own_data(x, good, bad),
+            _ => {}
+        }
+    }
+}
+
+pub struct Facts {
+    funcs: Vec<Info>,
+}
+/// Looks at one function body; `calls` collects the functions it calls.
+struct Look<'a> {
+    own: HashSet<usize>,
+    calls: Vec<usize>,
+    /// infos of functions that are already known, else None
+    known: &'a dyn Fn(usize) -> Info,
+}
+impl Look<'_> {
+    fn block(&mut self, b: &[Stmt]) -> Info {
+        b.iter().fold(NOTHING, |i, s| i.and(self.stmt(s)))
+    }
+    fn stmt(&mut self, s: &Stmt) -> Info {
+        let looped = |i: Info| Info { cost: None, ..i };
+        match &s.k {
+            SK::Let(.., e, _) | SK::Expr(e) => self.expr(e),
+            SK::Assign(l, op, r) => {
+                let i = self.expr(l).and(self.expr(r));
+                let i = if op.is_some() { i.and(divides(op.unwrap(), r)) } else { i };
+                let mine = match &l.k {
+                    EK::Var(..) => true,
+                    EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)),
+                    _ => false,
+                };
+                Info { pure: i.pure && mine, ..i }
+            }
+            SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
+            SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
+            SK::For(_, _, a, b, x, _) => looped(self.expr(a).and(self.expr(b)).and(self.block(x))),
+            SK::Each(_, _, a, x, _) => looped(self.expr(a).and(self.block(x))),
+            SK::Return(Some(e)) => self.expr(e),
+            SK::Return(None) | SK::Break | SK::Continue => NOTHING,
+            SK::Assert(e) => Info { fails: true, ..self.expr(e) },
+        }
+    }
+    fn expr(&mut self, e: &Expr) -> Info {
+        let mut i = NOTHING;
+        parts(e, &mut |x| i = i.and(self.expr(x)));
+        i.and(match &e.k {
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => cost(80),
+            EK::Bin(op, l, r) => {
+                let i = cost(if op.is_cmp() && l.ty == Ty::Str { 20 } else { 1 });
+                if e.ty == Ty::Int { i.and(divides(*op, r)) } else { i }
+            }
+            EK::Index(a, _) => Info { fails: true, cost: Some(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }), pure: true },
+            EK::Field(..) => cost(2),
+            EK::Array(_) | EK::Struct(..) => cost(20),
+            EK::Map(_) => cost(400),
+            EK::Call(_, _, _, Callee::User(f)) => {
+                self.calls.push(*f);
+                (self.known)(*f).and(cost(8))
+            }
+            EK::Call(_, _, a, Callee::Builtin(b)) => self.builtin(*b, a),
+            EK::Call(..) => Info { pure: false, fails: true, cost: None },
+            _ => NOTHING,
+        })
+    }
+    fn builtin(&mut self, b: B, a: &[Expr]) -> Info {
+        let mine = a.first().and_then(var).is_some_and(|v| self.own.contains(&v));
+        let full = |x: &Expr| matches!(&x.k, EK::Str(s) if !s.is_empty());
+        let (pure, fails, cost) = match b {
+            B::Len | B::Abs => (true, false, Some(1)),
+            B::Min | B::Max if a.len() == 2 => (true, false, Some(1)),
+            B::Sqrt => (true, false, Some(16)),
+            B::Floor => (true, false, Some(4)),
+            B::Int | B::Float => (true, a[0].ty == Ty::Str, Some(if a[0].ty == Ty::Str { 60 } else { 2 })),
+            B::Str => (true, false, Some(80)),
+            B::Slice | B::Chr => (true, true, Some(40)),
+            B::IsInt | B::IsFloat | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => (true, false, Some(40)),
+            B::Find => (true, false, Some(60)),
+            B::Contains => (true, false, if a[0].ty == Ty::Str { Some(60) } else { None }),
+            B::Has | B::Get => (true, false, Some(60)),
+            B::Split | B::Replace => (true, !full(&a[1]), Some(200)),
+            B::Join => (true, false, Some(200)),
+            // these take as long as their array; a loop over it counts like one in the source
+            B::Filter | B::Map | B::Any | B::All | B::Count | B::Keys | B::Unique | B::Copy => (true, false, None),
+            B::Sum => (true, false, None),
+            B::Min | B::Max | B::Array | B::Range => (true, true, None),
+            B::Push => (mine, false, Some(10)),
+            B::Pop => (mine, true, Some(4)),
+            B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
+            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit => (false, true, None),
+        };
+        Info { pure, fails, cost }
+    }
+}
+fn cost(n: i64) -> Info {
+    Info { cost: Some(n), ..NOTHING }
+}
+/// The risk of dividing by `r`
+fn divides(op: Op, r: &Expr) -> Info {
+    if r.ty != Ty::Int || !matches!(op, Op::Div | Op::Rem) {
+        return NOTHING;
+    }
+    let sure = matches!(r.k, EK::Int(v) if v != 0 && v != -1);
+    Info { pure: true, fails: !sure, cost: Some(if sure { 3 } else { 12 }) }
+}
+
+impl Facts {
+    pub fn new(p: &Prog) -> Facts {
+        // every function by itself, then what the functions it calls add
+        let n = p.funcs.len();
+        let mut calls = vec![vec![]; n];
+        let mut funcs: Vec<Info> = vec![];
+        for (i, f) in p.funcs.iter().enumerate() {
+            let (mut own, mut bad) = (HashSet::new(), HashSet::new());
+            own_data(&f.body, &mut own, &mut bad);
+            own.retain(|v| !bad.contains(v));
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING };
+            funcs.push(l.block(&f.body));
+            calls[i] = l.calls;
+        }
+        let mut callers = vec![vec![]; n];
+        let mut open = vec![0; n]; // calls whose cost is not known yet
+        for (i, c) in calls.iter().enumerate() {
+            open[i] = c.len();
+            c.iter().for_each(|f| callers[*f].push(i));
+        }
+        // a cost is final when those of all called functions are; functions in a circle never get there
+        let mut todo: Vec<usize> = (0..n).filter(|i| open[*i] == 0).collect();
+        while let Some(f) = todo.pop() {
+            for c in &callers[f] {
+                funcs[*c].cost = funcs[*c].cost.zip(funcs[f].cost).map(|(a, b)| (a + b).min(1 << 40));
+                open[*c] -= 1;
+                if open[*c] == 0 {
+                    todo.push(*c);
+                }
+            }
+        }
+        for i in 0..n {
+            if open[i] > 0 {
+                funcs[i].cost = None;
+                funcs[i].fails = true; // recursion may be too deep
+            }
+        }
+        for what in 0..2 {
+            let bad = |i: &Info| if what == 0 { !i.pure } else { i.fails };
+            let mut todo: Vec<usize> = (0..n).filter(|i| bad(&funcs[*i])).collect();
+            while let Some(f) = todo.pop() {
+                for c in &callers[f] {
+                    if !bad(&funcs[*c]) {
+                        if what == 0 { funcs[*c].pure = false } else { funcs[*c].fails = true }
+                        todo.push(*c);
+                    }
+                }
+            }
+        }
+        Facts { funcs }
+    }
+    /// For an expression in a place where no local array may be changed, such as an inline function.
+    pub fn expr(&self, e: &Expr) -> Info {
+        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f] }.expr(e)
+    }
+}
+
+/// Text variables that get longer in a loop. They keep free space behind the text, see `tn_append`.
+pub fn growing(b: &[Stmt], in_loop: bool, out: &mut HashSet<usize>) {
+    for s in b {
+        match &s.k {
+            SK::Assign(l, op, r) if in_loop && l.ty == Ty::Str => {
+                if let Some(v) = var(l) {
+                    if op.is_some() || starts_with_var(r, v) {
+                        out.insert(v);
+                    }
+                }
+            }
+            SK::If(_, x, y) => {
+                growing(x, in_loop, out);
+                growing(y, in_loop, out);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => growing(x, true, out),
+            _ => {}
+        }
+    }
+}
+/// `v + ...`
+fn starts_with_var(e: &Expr, v: usize) -> bool {
+    matches!(&e.k, EK::Bin(Op::Add, l, _) if var(l) == Some(v) || starts_with_var(l, v))
+}
+/// The texts that a chain of `+` joins, in order
+pub fn chain<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    match &e.k {
+        EK::Bin(Op::Add, l, r) if e.ty == Ty::Str => {
+            chain(l, out);
+            chain(r, out);
+        }
+        _ => out.push(e),
+    }
+}
+/// For `s = s + a + b` the texts after s, for `s += a + b` all of them
+pub fn appended<'a>(v: usize, op: Option<Op>, r: &'a Expr) -> Option<Vec<&'a Expr>> {
+    let mut x = vec![];
+    if op.is_some() {
+        chain(r, &mut x);
+        return Some(x);
+    }
+    starts_with_var(r, v).then(|| {
+        chain(r, &mut x);
+        x.remove(0);
+        x
+    })
+}
+/// Arguments of which nothing is kept, so a growing text may go there as it is
+pub fn only_reads(b: B, i: usize, args: &[Expr]) -> bool {
+    match b {
+        B::Print | B::Len | B::Slice | B::IsInt | B::IsFloat | B::Int | B::Float | B::Split | B::Find | B::Contains | B::Upper | B::Lower => true,
+        B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Join => true,
+        B::Has | B::Remove | B::Replace => i > 0,
+        B::Get => i == 1,
+        B::Str => args[i].ty != Ty::Str,
+        _ => false,
+    }
+}
+
+/// `map(filter(a, f), g)` and so on: where the items come from, and what happens to each one
+pub struct Pipe<'a> {
+    from: &'a Expr,
+    /// start, end and line of a `range`
+    range: Option<(&'a Expr, &'a Expr, usize)>,
+    steps: Vec<Step<'a>>,
+}
+struct Step<'a> {
+    filter: bool,
+    var: usize,
+    body: &'a Expr,
+}
+/// what the loop makes of the items
+#[derive(Clone, Copy, PartialEq)]
+enum Sink {
+    /// an array
+    Items,
+    Sum,
+    Any,
+    All,
+}
+
+impl C<'_> {
+    fn pipe<'e>(&self, e: &'e Expr) -> Pipe<'e> {
+        if let EK::Call(_, _, a, Callee::Builtin(b)) = &e.k {
+            match (b, a.get(1).map(|f| &f.k)) {
+                // The steps now alternate, so an earlier one must not fail: its error would come too late.
+                (B::Map | B::Filter, Some(EK::Fun(ps, body))) if { let i = self.facts.expr(body); i.pure && !i.fails } => {
+                    let mut p = self.pipe(&a[0]);
+                    p.steps.push(Step { filter: *b == B::Filter, var: ps[0].2, body });
+                    return p;
+                }
+                (B::Range, _) => return Pipe { from: e, range: Some((&a[0], &a[1], e.sp.line)), steps: vec![] },
+                _ => {}
+            }
+        }
+        Pipe { from: e, range: None, steps: vec![] }
+    }
+
+    /// A built-in with an inline function without effects, or `sum` of what such a built-in gives.
+    pub fn with_pure_fun(&mut self, b: B, a: &Expr, f: Option<&Expr>, ty: &Ty, ln: usize) -> Option<String> {
+        let last = match f.map(|f| &f.k) {
+            Some(EK::Fun(ps, body)) => {
+                if !self.facts.expr(body).pure {
+                    return None;
+                }
+                if ps.len() == 2 {
+                    self.sort_by_pure(a, ps, body);
+                    return Some(String::new());
+                }
+                Some((ps[0].2, &**body))
+            }
+            _ => None,
+        };
+        // the array to sort has to exist anyway
+        let mut p = if b == B::SortBy { Pipe { from: a, range: None, steps: vec![] } } else { self.pipe(a) };
+        if last.is_none() && p.steps.is_empty() && p.range.is_none() {
+            return None;
+        }
+        if let Some((var, body)) = last {
+            p.steps.push(Step { filter: matches!(b, B::Filter | B::Count), var, body });
+        }
+        let sink = match b {
+            B::Map | B::Filter | B::SortBy => Sink::Items,
+            B::Any => Sink::Any,
+            B::All => Sink::All,
+            _ => Sink::Sum,
+        };
+        // the type of an item after the last step; `count` adds ones
+        let item = |g: &Self, p: &Pipe| match p.steps.iter().rev().find(|s| !s.filter) {
+            Some(s) => s.body.ty.clone(),
+            None => match &p.from.ty {
+                Ty::Arr(t) => (**t).clone(),
+                _ => unreachable!("{}", g.n),
+            },
+        };
+        let out = item(self, &p);
+
+        self.n += 1;
+        let n = self.n;
+        // where the items come from
+        let first = match p.range {
+            Some((a, b, line)) => {
+                let (a, b) = (self.expr(a), self.expr(b));
+                self.line(format!("int64_t a{n} = {a}, n{n} = tn_range_len(a{n}, {b}, {line});"));
+                format!("a{n} + i{n}")
+            }
+            None => {
+                let x = self.expr(p.from);
+                let Ty::Arr(t) = &p.from.ty else { unreachable!() };
+                let t = self.ty(t);
+                self.line(format!("tn_arr *x{n} = {x};\nint64_t n{n} = x{n}->len;\n{t} *p{n} = x{n}->p;"));
+                format!("p{n}[i{n}]")
+            }
+        };
+        let (oct, os) = (self.ty(&out), size(&out));
+        let packed = p.steps.iter().any(|s| s.filter) && b != B::Count;
+        let rt = self.ty(ty);
+        if sink == Sink::Items {
+            self.line(format!("tn_arr *t{n} = tn_arr_new(n{n}, {os}, {ln});\n{oct} *o{n} = t{n}->p;"));
+        } else {
+            self.line(format!("{rt} t{n} = {};", (sink == Sink::All) as i32));
+        }
+
+        let mut info = p.steps.iter().fold(cost(2), |i, s| i.and(self.facts.expr(s.body)));
+        if sink == Sink::Items {
+            info = info.and(cost(2));
+        }
+        // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
+        let floats = sink == Sink::Sum && *ty == Ty::Float;
+        let short = matches!(sink, Sink::Any | Sink::All);
+        let par = !self.part && (!short || info.cost.is_some()) && (!floats || info.cost.is_none());
+        if par {
+            let mut used = vec![];
+            for s in &p.steps {
+                free_vars(s.body, &mut vec![], &mut used);
+            }
+            let inner: Vec<usize> = p.steps.iter().map(|s| s.var).collect();
+            let mut bound = inner.clone();
+            p.steps.iter().for_each(|s| bound_vars(s.body, &mut bound));
+            used.retain(|v| !inner.contains(v));
+            let locals = self.locals;
+            let src = if p.range.is_some() { ("int64_t".to_string(), format!("a{n}")) } else { (first_type(self, &p), format!("p{n}")) };
+            // a function that does items lo to hi-1
+            let mut c = format!("struct c{n} {{ {} {}; {oct} *o{n}; ", src.0, src.1);
+            let mut w = format!("static void w{n}(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {{\nstruct c{n} *c = c_;\n");
+            w += &format!("{} {} = c->{}; {oct} *o{n} = c->o{n};\n", src.0, src.1, src.1);
+            let to = if sink == Sink::Items { format!("o{n}") } else if floats { format!("f{n}") } else { "0".into() };
+            let mut init = format!("{}, {to}", src.1);
+            for v in &used {
+                let t = self.ty(&locals[*v]);
+                c += &format!("{t} v{v}; ");
+                w += &format!("{t} v{v} = c->v{v};\n");
+                init += &format!(", v{v}");
+                if self.grow.contains(v) {
+                    self.line(format!("own{v} = 0;"));
+                }
+            }
+            for v in &bound {
+                w += &format!("{} v{v};\n", self.ty(&locals[*v]));
+            }
+            let body = std::mem::take(&mut self.o);
+            self.part = true;
+            let kept = if sink == Sink::Items || floats { Sink::Items } else { sink };
+            match kept {
+                Sink::Items if packed => self.line(format!("int64_t k{n} = base + *acc;")),
+                Sink::Sum => self.line(format!("{rt} t{n} = *acc;")),
+                _ => {}
+            }
+            self.line(format!("for (int64_t i{n} = lo; i{n} < hi; i{n}++) {{"));
+            self.steps(&p, b, kept, n, &first, packed, "{ *acc = 1; return; }");
+            match kept {
+                Sink::Items if packed => self.line(format!("*acc = k{n} - base;")),
+                Sink::Sum => self.line(format!("*acc = t{n};")),
+                _ => {}
+            }
+            self.part = false;
+            let work = std::mem::replace(&mut self.o, body);
+            self.top += &format!("{c}}};\n{w}{work}}}\n");
+
+            let mode = short as i32 + 2 * (info.cost.is_none() && info.fails) as i32;
+            let call = format!("tn_par(w{n}, &c{n}, sizeof c{n}, n{n}, {}, {mode})", info.cost.map_or(0, |c| c.max(1)));
+            if floats {
+                self.line(format!("{oct} *f{n} = n{n} > 1 && tn_threads() > 1 ? tn_tmp((size_t)n{n} * 8) : 0;"));
+            }
+            self.line(format!("struct c{n} c{n} = {{ {init} }};"));
+            self.line(format!("if ({}{call}) {{", if floats { format!("f{n} && ") } else { String::new() }));
+            match sink {
+                Sink::Items if packed => self.line(format!("t{n}->len = tn_par_pack(o{n}, {os});")),
+                Sink::Items => {}
+                Sink::Sum if floats => {
+                    let k = if packed { format!("tn_par_pack(f{n}, 8)") } else { format!("n{n}") };
+                    self.line(format!("int64_t k{n} = {k};\nfor (int64_t i = 0; i < k{n}; i++) t{n} += f{n}[i];"));
+                }
+                Sink::Sum => self.line(format!("t{n} = tn_par_sum();")),
+                Sink::Any => self.line(format!("t{n} = tn_par_any();")),
+                Sink::All => self.line(format!("t{n} = !tn_par_any();")),
+            }
+            self.line("} else {".into());
+        }
+        if packed && sink == Sink::Items {
+            self.line(format!("int64_t k{n} = 0;"));
+        }
+        self.line(format!("for (int64_t i{n} = 0; i{n} < n{n}; i{n}++) {{"));
+        let found = format!("{{ t{n} = {}; break; }}", (sink == Sink::Any) as i32);
+        self.steps(&p, b, sink, n, &first, packed, &found);
+        if packed && sink == Sink::Items {
+            self.line(format!("t{n}->len = k{n};"));
+        }
+        if par {
+            self.line("}".into());
+            if floats {
+                self.line(format!("if (f{n}) tn_tmp_free(f{n}, (size_t)n{n} * 8);"));
+            }
+        }
+        if b == B::SortBy {
+            self.line(format!("tn_sort_keys(x{n}, t{n}, {});", sort_kind(&out)));
+            return Some(String::new());
+        }
+        Some(format!("t{n}"))
+    }
+
+    /// The body of the loop and its closing bracket. `found` is what `any` and `all` do at the item that decides.
+    fn steps(&mut self, p: &Pipe, b: B, sink: Sink, n: usize, first: &str, packed: bool, found: &str) {
+        let mut x = first.to_string();
+        let mut open = 0;
+        let last = p.steps.len();
+        for (k, s) in p.steps.iter().enumerate() {
+            self.line(format!("v{} = {x};", s.var));
+            x = format!("v{}", s.var);
+            // a filter at the end needs no jump
+            if s.filter && !(k + 1 == last && (sink == Sink::Items || b == B::Count)) {
+                let c = self.expr(s.body);
+                self.line(format!("if ({c}) {{"));
+                open += 1;
+            } else {
+                x = self.expr(s.body);
+            }
+        }
+        let tail = p.steps.last().filter(|s| s.filter);
+        let end = match (sink, tail) {
+            (Sink::Items, Some(s)) => format!("o{n}[k{n}] = v{}; k{n} += {x};", s.var),
+            (Sink::Items, None) if packed => format!("o{n}[k{n}++] = {x};"),
+            (Sink::Items, None) => format!("o{n}[i{n}] = {x};"),
+            (Sink::Any, _) => format!("if ({x}) {found}"),
+            (Sink::All, _) => format!("if (!{x}) {found}"),
+            (Sink::Sum, _) => format!("t{n} += {x};"),
+        };
+        self.line(end);
+        self.line("}".repeat(open + 1));
+    }
+
+    /// sort_by with (x, y) => bool, as a sort of its own with the function inside
+    fn sort_by_pure(&mut self, a: &Expr, ps: &[(String, crate::diag::Span, usize)], body: &Expr) {
+        let x = self.expr(a);
+        let Ty::Arr(t) = &a.ty else { unreachable!() };
+        let t = self.ty(t);
+        self.n += 1;
+        let n = self.n;
+        let (mut used, mut bound) = (vec![], vec![]);
+        free_vars(body, &mut vec![], &mut used);
+        used.retain(|v| !ps.iter().any(|p| p.2 == *v));
+        bound_vars(body, &mut bound);
+        let locals = self.locals;
+        let mut c = "typedef struct { int64_t none; ".to_string();
+        let mut w = format!("static inline uint8_t l{n}(c{n} *c, {t} v{}, {t} v{}) {{\n", ps[0].2, ps[1].2);
+        let mut init = "0".to_string();
+        for v in &used {
+            let t = self.ty(&locals[*v]);
+            c += &format!("{t} v{v}; ");
+            w += &format!("{t} v{v} = c->v{v};\n");
+            init += &format!(", v{v}");
+            if self.grow.contains(v) {
+                self.line(format!("own{v} = 0;"));
+            }
+        }
+        for v in &bound {
+            w += &format!("{} v{v};\n", self.ty(&locals[*v]));
+        }
+        let before = std::mem::take(&mut self.o);
+        let part = std::mem::replace(&mut self.part, true);
+        let r = self.expr(body);
+        self.part = part;
+        let work = std::mem::replace(&mut self.o, before);
+        self.top += &format!("{c}}} c{n};\n{w}{work}return {r};\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
+        let i = self.facts.expr(body);
+        let par = !i.fails && i.cost.is_some();
+        self.line(format!("c{n} q{n} = {{ {init} }};\ns{n}(&q{n}, {x}, {});", par as i32));
+    }
+}
+
+fn first_type(c: &C, p: &Pipe) -> String {
+    let Ty::Arr(t) = &p.from.ty else { unreachable!() };
+    format!("{} *", c.ty(t))
+}
+/// Variables that `e` reads and does not declare itself
+fn free_vars(e: &Expr, bound: &mut Vec<usize>, out: &mut Vec<usize>) {
+    if let EK::Var(_, v) = e.k {
+        if !bound.contains(&v) && !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    let n = bound.len();
+    if let EK::Fun(ps, _) = &e.k {
+        bound.extend(ps.iter().map(|p| p.2));
+    }
+    parts(e, &mut |x| free_vars(x, bound, out));
+    bound.truncate(n);
+}
+/// Parameters of inline functions inside `e`
+fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
+    if let EK::Fun(ps, _) = &e.k {
+        out.extend(ps.iter().map(|p| p.2));
+    }
+    parts(e, &mut |x| bound_vars(x, out));
+}

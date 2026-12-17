@@ -121,7 +121,9 @@ static void tn_segv(int s) {
     ssize_t r = write(2, m, sizeof m - 1); (void)r;
     _exit(101);
 }
+static void tn_bytes_init(void);
 TN void tn_init(void) {
+    tn_bytes_init();
     setvbuf(stdout, tn_buf, isatty(1) ? _IOLBF : _IOFBF, sizeof tn_buf);
     static char alt[65536];
     stack_t ss; memset(&ss, 0, sizeof ss);
@@ -235,7 +237,10 @@ static inline int tn_same(const char *a, const char *b, int64_t n) {
     return tn_u64(a + n - 8) == tn_u64(b + n - 8);
 }
 
+static struct { tn_len len; char d[8]; } tn_bytes[257]; // every text of one byte, and the empty one; set by tn_init
+static void tn_bytes_init(void) { for (int i = 0; i < 256; i++) { tn_bytes[i].len = 1; tn_bytes[i].d[0] = (char)i; } }
 static tn_str *tn_mk(const char *s, int64_t n) {
+    if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_alloc(8 + n); r->len = n; tn_cp(r->d, s, n); return r;
 }
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
@@ -286,7 +291,7 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
     if (a < 0 || a > b) tn_panic(106, line, a, b);
     return tn_mk(s->d + a, b - a);
 }
-TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); char x = (char)c; return tn_mk(&x, 1); }
+TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); return (tn_str *)&tn_bytes[c]; }
 
 // Digits of x at b, without a closing NUL; returns how many.
 static int tn_digits_of(char *b, uint64_t x) {
@@ -386,7 +391,9 @@ TN tn_str *tn_str_int(int64_t x) { char b[32]; return tn_mk(b, tn_fmt_int(b, x))
 // the same in memory of the caller, for a text that is copied at once
 TN tn_str *tn_str_int_at(char *b, int64_t x) { tn_str *r = (tn_str *)b; r->len = tn_fmt_int(r->d, x); return r; }
 TN tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
-TN tn_str *tn_str_bool(int64_t x) { return x ? tn_mk("true", 4) : tn_mk("false", 5); }
+TN tn_str *tn_str_float_at(char *b, double x) { tn_str *r = (tn_str *)b; r->len = tn_fmt(r->d, x); return r; }
+static const struct { tn_len len; char d[8]; } tn_bools[] = { { 5, "false" }, { 4, "true" } };
+TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 TN void tn_print(tn_str *s) { FILE *o = tn_o(); fwrite_unlocked(s->d, 1, (size_t)s->len, o); putc_unlocked('\n', o); }
 static void tn_put(char *b, int n) { b[n] = '\n'; fwrite_unlocked(b, 1, (size_t)n + 1, tn_o()); }
 TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
@@ -687,7 +694,7 @@ typedef void tn_work(void *ctx, int64_t lo, int64_t hi, int64_t *acc, int64_t ba
 enum { TN_PAR_ALL, TN_PAR_FIRST, TN_PAR_AWAY };
 static struct {
     pthread_mutex_t lock;
-    pthread_cond_t go, done;
+    pthread_cond_t go, ended;
     int threads, helpers, busy; // threads: 0 is not known yet; busy: helpers that work now
     uint64_t job;
     // the job
@@ -697,7 +704,8 @@ static struct {
     int parts, mode, failed;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
-} tn_pool = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER };
+    int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
+} tn_pool = { .lock = PTHREAD_MUTEX_INITIALIZER, .go = PTHREAD_COND_INITIALIZER, .ended = PTHREAD_COND_INITIALIZER };
 
 static int tn_threads(void) {
     if (!tn_pool.threads) {
@@ -723,7 +731,7 @@ static void tn_part_run(int p) {
     pthread_mutex_lock(&q->lock);
     q->ready[p] = 1;
     if (cut && p < q->stop) { __atomic_store_n(&q->stop, p + 1, __ATOMIC_RELAXED); q->failed = bad; }
-    pthread_cond_signal(&q->done);
+    pthread_cond_signal(&q->ended);
     pthread_mutex_unlock(&q->lock);
 }
 static void tn_part_loop(void) {
@@ -745,7 +753,7 @@ static void *tn_helper(void *alt) {
         tn_part_loop();
         pthread_mutex_lock(&tn_pool.lock);
         tn_pool.busy--;
-        pthread_cond_signal(&tn_pool.done);
+        pthread_cond_signal(&tn_pool.ended);
     }
     return 0;
 }
@@ -773,7 +781,7 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
     while (tn_pool.busy) {
         // After an error (caught by a test) helpers may still be in an endless loop.
         if (tn_pool.failed) { pthread_mutex_unlock(&tn_pool.lock); return 0; }
-        pthread_cond_wait(&tn_pool.done, &tn_pool.lock);
+        pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     }
     tn_pool.f = f;
     memcpy(tn_pool.ctx, ctx, size);
@@ -793,8 +801,8 @@ static int64_t tn_par_go(void) {
     if (!(tn_pool.mode & TN_PAR_AWAY)) tn_part_loop();
     pthread_mutex_lock(&tn_pool.lock);
     for (int p = 0; p < tn_pool.parts && p < tn_pool.stop;) // stop may become smaller meanwhile
-        if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.done, &tn_pool.lock);
-    while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.done, &tn_pool.lock); // parts after `stop`
+        if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
+    while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.ended, &tn_pool.lock); // parts after `stop`
     int ok = !tn_pool.failed;
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
@@ -802,11 +810,11 @@ static int64_t tn_par_go(void) {
 static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 // Runs n items in parallel if that pays. `cost` is about the time of one item in quarters of a nanosecond, or 0
 // when it is not known; then the first items are timed. After 1, tn_pool.acc[] holds the results of the parts.
-TN int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
+__attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
     const int64_t worth = 400000; // ns: a loop that takes less runs on one thread
     if (cost ? n < worth * 4 / cost : n < 2) return 0;
     if (tn_part || tn_threads() < 2) return 0;
-    int64_t at = 0, acc = 0, rest = worth;
+    int64_t at = 0, acc = 0, rest = worth; // rest: time that is left
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
@@ -823,33 +831,36 @@ TN int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, 
         if (!cost) cost = t * 4 / at + 1;
         rest = cost / 4 * (n - at);
     }
-    int parts = 4 * tn_threads(), p = at > 0, all = at == n || (mode & TN_PAR_FIRST && acc) || rest < worth;
+    if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
+    if (rest < worth) return 0; // no more than 50 us are lost
+    if (!tn_par_open(f, ctx, (size_t)size, (int)mode)) return 0;
+    int parts = 4 * tn_pool.threads, p = at > 0;
     if (parts > TN_PARTS - 1) parts = TN_PARTS - 1;
     if (parts > n - at) parts = (int)(n - at);
-    if (all) {
-        if (at < n && !(mode & TN_PAR_FIRST && acc)) return 0; // too little is left, and no more than 50 us are lost
-        parts = 0;
-    }
-    if (!tn_par_open(f, ctx, (size_t)size, (int)mode)) return 0;
     for (int i = 0; i <= parts; i++) tn_pool.lo[p + i] = i == parts ? n : at + (int64_t)((double)(n - at) * i / parts);
     tn_pool.lo[0] = 0;
     tn_pool.parts = p + parts;
     tn_pool.grain = 200000 / cost + 1;
     if (p) { tn_pool.acc[0] = acc; tn_pool.ready[0] = 1; tn_pool.next = 1; }
-    if (parts) return tn_par_go();
-    pthread_mutex_unlock(&tn_pool.lock);
-    return 1;
+    tn_pool.done = tn_pool.acc;
+    return tn_par_go();
 }
-TN int64_t tn_par_sum(void) { uint64_t r = 0; for (int p = 0; p < tn_pool.parts; p++) r += (uint64_t)tn_pool.acc[p]; return (int64_t)r; }
-TN int64_t tn_par_any(void) { return tn_pool.acc[(tn_pool.parts < tn_pool.stop ? tn_pool.parts : tn_pool.stop) - 1] != 0; }
-// the parts of a filter wrote acc[p] items from lo[p] on; closes the gaps
-TN void tn_par_pack(tn_arr *a, int64_t size) {
+static int64_t tn_par_sum(void) {
+    if (tn_pool.done == &tn_pool.one) return tn_pool.one;
+    uint64_t r = 0;
+    for (int p = 0; p < tn_pool.parts; p++) r += (uint64_t)tn_pool.acc[p];
+    return (int64_t)r;
+}
+__attribute__((unused)) static int64_t tn_par_any(void) { return tn_par_sum() != 0; }
+// The parts of a filter wrote acc[p] items from lo[p] on. Closes the gaps and returns how many there are.
+__attribute__((unused)) static int64_t tn_par_pack(void *data, int64_t size) {
+    if (tn_pool.done == &tn_pool.one) return tn_pool.one;
     int64_t n = 0;
     for (int p = 0; p < tn_pool.parts; p++) {
-        if (n != tn_pool.lo[p]) memmove((char *)a->p + n * size, (char *)a->p + tn_pool.lo[p] * size, (size_t)(tn_pool.acc[p] * size));
+        if (n != tn_pool.lo[p]) memmove((char *)data + n * size, (char *)data + tn_pool.lo[p] * size, (size_t)(tn_pool.acc[p] * size));
         n += tn_pool.acc[p];
     }
-    a->len = n;
+    return n;
 }
 
 // ---- sort ----
@@ -1257,10 +1268,15 @@ TN int64_t tn_fold(tn_arr *a, int64_t op, int64_t line) {
     else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r;
     return r;
 }
-TN tn_arr *tn_range(int64_t a, int64_t b, int64_t line) {
+TN int64_t tn_range_len(int64_t a, int64_t b, int64_t line) {
     uint64_t n = b > a ? (uint64_t)b - (uint64_t)a : 0;
-    tn_arr *r = tn_arr_new(n > INT64_MAX ? INT64_MAX : (int64_t)n, 8, line);
-    for (int64_t i = 0, *p = r->p; i < (int64_t)n; i++) p[i] = a + i;
+    if (n > (uint64_t)1 << 40) tn_panic(5, line, n > INT64_MAX ? INT64_MAX : (int64_t)n, 0);
+    return (int64_t)n;
+}
+TN tn_arr *tn_range(int64_t a, int64_t b, int64_t line) {
+    int64_t n = tn_range_len(a, b, line);
+    tn_arr *r = tn_arr_new(n, 8, line);
+    for (int64_t i = 0, *p = r->p; i < n; i++) p[i] = a + i;
     return r;
 }
 TN void tn_reverse(tn_arr *a, int64_t size) {
@@ -1310,7 +1326,9 @@ TN tn_str *tn_replace(tn_str *s, tn_str *from, tn_str *to, int64_t line) {
 }
 TN tn_str *tn_strip(tn_str *s) { const char *a, *z; tn_trim(s, &a, &z); return z - a == s->len ? s : tn_mk(a, z - a); }
 TN tn_str *tn_case(tn_str *s, int64_t up) {
-    tn_str *r = tn_mk(s->d, s->len);
+    tn_str *r = tn_alloc(8 + s->len);
+    r->len = s->len;
+    tn_cp(r->d, s->d, s->len);
     char a = up ? 'a' : 'A';
     for (int64_t i = 0; i < r->len; i++) if ((unsigned char)(r->d[i] - a) < 26) r->d[i] ^= 32;
     return r;
@@ -1346,6 +1364,54 @@ TN void tn_sort_keys(tn_arr *a, tn_arr *keys, int64_t kind) {
     }
     for (int64_t i = 0; i < n; i++) memcpy(out + 8 * i, &v[i].v, 8);
     tn_tmp_free(m, size);
+}
+
+// sort_by with a pure (a, b) => bool in generated C. LESS(c, x, y) compares the same pairs in the same order as
+// tn_sorter below, so errors and contradictory functions give the same result. With `par`, which is for functions
+// that cannot fail, pieces are sorted by helpers; the pieces are the ones the order has anyway.
+#define TN_SORT_BY(NAME, T, C, LESS) \
+typedef T NAME##_t; \
+typedef struct { C c; NAME##_t *v, *t; int64_t n, w, z; } NAME##_job; \
+static void NAME##_run(NAME##_job *q, int64_t lo, int64_t hi, int64_t w, int64_t z) { \
+    for (; w < z; w *= 2) { \
+        NAME##_t *v = q->v, *t = q->t; \
+        for (int64_t s = lo; s < hi; s += 2 * w) { \
+            int64_t l = s, m = s + w < hi ? s + w : hi, r = m, e = m + w < hi ? m + w : hi, k = s; \
+            while (l < m && r < e) { NAME##_t a = v[r], b = v[l]; int y = LESS(&q->c, a, b) != 0; t[k++] = y ? a : b; r += y; l += !y; } \
+            while (l < m) t[k++] = v[l++]; \
+            while (r < e) t[k++] = v[r++]; \
+        } \
+        q->v = t; q->t = v; \
+    } \
+} \
+static void NAME##_part(void *c, int64_t i, int64_t e, int64_t *acc, int64_t base) { \
+    (void)acc; (void)base; (void)e; \
+    NAME##_job q = *(NAME##_job *)c; \
+    int64_t hi = (i + 1) * q.z; \
+    NAME##_run(&q, i * q.z, hi < q.n ? hi : q.n, q.w, q.z); \
+} \
+static void NAME(C *c, tn_arr *a, int par) { \
+    int64_t n = a->len; \
+    if (n < 2) return; \
+    size_t size = (size_t)n * 2 * sizeof(NAME##_t); \
+    NAME##_t *m = tn_tmp(size); \
+    NAME##_job q = { .c = *c, .v = m, .t = m + n, .n = n, .w = 1, .z = 1 }; \
+    memcpy(m, a->p, (size_t)n * sizeof *m); \
+    if (par && n >= 20000 && tn_threads() > 1) { \
+        int64_t steps = 0; \
+        while (q.z * 16 < n || steps % 2) { q.z *= 2; steps++; } /* an even number of steps leaves the result in v */ \
+        while (q.z < n && tn_par_open(NAME##_part, &q, sizeof q, TN_PAR_ALL)) { \
+            tn_pool.parts = (int)((n + q.z - 1) / q.z); \
+            for (int i = 0; i <= tn_pool.parts; i++) tn_pool.lo[i] = i; \
+            tn_par_go(); \
+            q.w = q.z; \
+            q.z *= 4; \
+        } \
+        q.z = q.w; \
+    } \
+    NAME##_run(&q, 0, n, q.z, n); \
+    memcpy(a->p, q.v, (size_t)n * sizeof *m); \
+    tn_tmp_free(m, size); \
 }
 
 // sort_by with an inline (a, b) => bool. Generated code asks for the next pair and answers whether x comes

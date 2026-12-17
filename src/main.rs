@@ -3,6 +3,7 @@ mod cgen;
 mod check;
 mod clif;
 mod diag;
+mod fast;
 mod lexer;
 mod parser;
 
@@ -301,7 +302,7 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     std::fs::write(&o, m.finish().emit().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
     let s = |p: &std::path::Path| p.to_string_lossy().to_string();
-    cc(&["cc", "clang", "gcc"], &[s(&o), s(&a), "-lm".into(), "-o".into(), out.into()])
+    cc(&["cc", "clang", "gcc"], &[s(&o), s(&a), "-lm".into(), "-pthread".into(), "-o".into(), out.into()])
 }
 
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
@@ -310,6 +311,6 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), 
     if let Ok(keep) = std::env::var("FLEDGE_EMIT_C") {
         std::fs::copy(&c, keep).map_err(|e| e.to_string())?;
     }
-    let a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm"].map(String::from);
+    let a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm", "-pthread"].map(String::from);
     cc(&["clang", "gcc", "cc"], &a)
 }
