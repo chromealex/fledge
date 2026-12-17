@@ -1156,6 +1156,10 @@ impl<'a> C<'a> {
                 self.line(format!("tn_exit({}, {ln});", a[0]));
                 return String::new();
             }
+            B::Unhandled => {
+                self.line(format!("tn_unhandled({}, {ln});", a[0]));
+                return String::new();
+            }
             B::Abs => {
                 let x = self.atom(ty, &a[0]);
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
