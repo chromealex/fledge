@@ -71,6 +71,17 @@ fn int(v: u128, neg: bool, sp: Span) -> R<EK> {
     Ok(EK::Int(if neg { (v as i128).wrapping_neg() } else { v as i128 }))
 }
 
+/// A type as it is written.
+pub fn show_ty(t: &TyEx) -> String {
+    match t {
+        TyEx::Name(n, _) => n.clone(),
+        TyEx::Arr(t) => format!("[{}]", show_ty(t)),
+        TyEx::Map(k, _, v) => format!("{{{}: {}}}", show_ty(k), show_ty(v)),
+        TyEx::Opt(t, _) => format!("{}?", show_ty(t)),
+        TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_ty(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
+    }
+}
+
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
 fn tall(e: &Expr) -> R<()> {
     if e.height > 3000 {
@@ -320,7 +331,36 @@ impl Parser {
         Ok(Enum { name, sp, variants, names })
     }
 
+    /// A type, with `?` and `!` after it: `int?`, `str!`, `int!ParseError`; or `!` and `!E` for a result without a value.
     fn ty(&mut self) -> R<TyEx> {
+        let st = self.cur().sp;
+        let mut t = if self.eat("!") {
+            let e = self.error_ty()?;
+            TyEx::Res(None, e, st.to(self.prev()))
+        } else {
+            self.base_ty()?
+        };
+        loop {
+            if self.at("?") && !self.cur().nl {
+                self.bump();
+                t = TyEx::Opt(Box::new(t), st.to(self.prev()));
+            } else if self.at("!") && !self.cur().nl && matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..)) {
+                self.bump();
+                let e = self.error_ty()?;
+                t = TyEx::Res(Some(Box::new(t)), e, st.to(self.prev()));
+            } else {
+                return Ok(t);
+            }
+        }
+    }
+    /// The error type after `!`, if a name follows on this line.
+    fn error_ty(&mut self) -> R<Option<Box<TyEx>>> {
+        if matches!(self.cur().t, T::Id(_)) && !self.cur().nl {
+            return Ok(Some(Box::new(self.base_ty()?)));
+        }
+        Ok(None)
+    }
+    fn base_ty(&mut self) -> R<TyEx> {
         if self.eat("{") {
             let sp = self.cur().sp;
             let k = self.ty()?;
@@ -347,6 +387,31 @@ impl Parser {
             for sp in [open, close] {
                 self.errs.push(Diag::new("FDG0003", sp, format!("no `{n}` is needed: structs and enums are already references")).fix(sp.s, sp.e, ""));
             }
+            return Ok(t);
+        }
+        if matches!(n.as_str(), "Option" | "Optional" | "Maybe" | "Result") && self.at("<") {
+            self.bump();
+            self.deeper()?;
+            let unit = |p: &mut Self| p.at("(") && p.t[p.i + 1].t == T::P(")") && { p.bump(); p.bump(); true };
+            let val = if unit(self) { None } else { Some(Box::new(self.ty()?)) };
+            let mut err = None;
+            if n == "Result" && self.eat(",") {
+                let e = self.ty()?;
+                // a text or a general error is what `T!` holds anyway
+                if !matches!(&e, TyEx::Name(x, _) if matches!(x.as_str(), "String" | "str" | "string" | "Error" | "error" | "Exception")) {
+                    err = Some(Box::new(e));
+                }
+            }
+            self.nest -= 1;
+            let close = self.expect(">", "after the type")?;
+            let sp = s.to(close);
+            let t = match val {
+                Some(v) if n != "Result" => TyEx::Opt(v, sp),
+                v => TyEx::Res(v, err, sp),
+            };
+            let text = show_ty(&t);
+            let what = if n == "Result" { "a result is written `T!`, or `T!E` with an error enum E" } else { "an optional value is written `T?`" };
+            self.errs.push(Diag::new("FDG0003", sp, format!("{what}: {text}")).fix(sp.s, sp.e, text));
             return Ok(t);
         }
         if let T::Id(m) = &self.cur().t {
@@ -471,6 +536,7 @@ impl Parser {
                 self.expect("=", "and a starting value")?;
                 SK::Let(n, s, st, mutable, t, self.value()?, 0)
             }
+            T::Kw("if") if matches!(self.t[self.i + 1].t, T::Kw("let")) => self.if_let()?,
             T::Kw("if") => {
                 self.bump();
                 let c = self.header()?;
@@ -538,6 +604,32 @@ impl Parser {
                 SK::Assert(self.expr()?)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
+            _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {
+                return Err(Diag::new("FDG0003", st, "Fledge has no exceptions: a function that can fail returns `T!`; `f()?` passes its error on, `if let x = f() { ... } else e { ... }` handles it"));
+            }
+            _ if self.at_any_word(&["throw", "raise"]) && !self.t[self.i + 1].nl && matches!(self.t[self.i + 1].t, T::Id(_) | T::Str(_) | T::Int(_)) => {
+                let kw = self.bump().sp;
+                if matches!(&self.cur().t, T::Id(x) if x == "new") {
+                    self.bump();
+                }
+                let start = self.cur().sp;
+                let mut e = self.expr()?;
+                let msg = "Fledge has no exceptions; `fail(...)` returns an error from a function that returns `T!`";
+                match &mut e.k {
+                    // `Error("text")`, `ValueError("text")`: the text is the error
+                    EK::Call(n, _, a, Callee::Unresolved) if a.len() == 1 && (n.ends_with("Error") || n.ends_with("Exception")) && !n.contains('.') => {
+                        let x = a.pop().unwrap();
+                        self.errs.push(Diag::new("FDG0003", kw, msg).fix(kw.s, x.sp.s, "fail("));
+                        e = x;
+                    }
+                    _ => {
+                        self.errs.push(Diag::new("FDG0003", kw, msg).fix(kw.s, start.s, "fail("));
+                        self.errs.push(Diag::new("FDG0003", e.sp, msg).fix(e.sp.e, e.sp.e, ")"));
+                    }
+                }
+                let sp = kw.to(e.sp);
+                SK::Expr(ex(EK::Call("fail".into(), kw, vec![e], Callee::Unresolved), sp))
+            }
             _ => {
                 let e = self.expr()?;
                 let op = match self.cur().t {
@@ -564,6 +656,58 @@ impl Parser {
             }
         };
         Ok(Stmt { k, sp: st.to(self.prev()) })
+    }
+
+    /// `if let x = value { ... } else e { ... }` becomes a match with the arms `?ok(x)` and `?else(e)`, which the
+    /// checker names after the type of the value.
+    fn if_let(&mut self) -> R<SK> {
+        self.bump();
+        self.bump();
+        let st = self.cur().sp;
+        let (mut n, mut nsp) = self.ident("a name after `if let`")?;
+        if self.at("(") && matches!(n.as_str(), "Some" | "Ok") {
+            // Rust's `if let Some(x) = ...`
+            self.bump();
+            let x = self.ident("a name")?;
+            let end = self.expect(")", "after the name")?;
+            self.errs.push(Diag::new("FDG0003", st.to(end), format!("write only the name: if let {} = value", x.0)).fix(st.s, end.e, x.0.clone()));
+            (n, nsp) = x;
+        }
+        self.expect("=", "after the name: if let x = value { ... }")?;
+        let on = self.header()?;
+        let body = self.block()?;
+        let mut other = (None, self.prev(), vec![]);
+        if self.eat("else") {
+            other.1 = self.prev();
+            if self.at("if") {
+                self.deeper()?;
+                other.2 = vec![self.stmt()?];
+                self.nest -= 1;
+            } else {
+                if matches!(self.cur().t, T::Id(_)) {
+                    let e = self.ident("a name for the error")?;
+                    other.1 = e.1;
+                    other.0 = Some(vec![e]);
+                }
+                other.2 = self.block()?;
+            }
+        }
+        let arm = |name: &str, names, sp: Span, body| Arm {
+            pats: vec![Pat { k: PK::Name(None, name.into(), sp, names), sp }],
+            body,
+            value: None,
+            sp,
+            keys: vec![],
+            rest: false,
+            binds: vec![],
+        };
+        let ok = arm("?ok", Some(vec![(n, nsp)]), nsp, body);
+        Ok(SK::Match(Match { on, arms: vec![ok, arm("?else", other.0, other.1, other.2)] }))
+    }
+
+    /// One of these names, which are no keywords.
+    fn at_any_word(&self, w: &[&str]) -> bool {
+        matches!(&self.cur().t, T::Id(s) if w.contains(&s.as_str()))
     }
 
     /// C's `switch x {` or `switch (x) {`; `switch` is an ordinary name otherwise
@@ -761,7 +905,12 @@ impl Parser {
         let mut l = self.unary()?;
         loop {
             let T::P(p) = self.cur().t else { break };
-            let Some((prec, op)) = binop(p) else { break };
+            // `a ?? b` binds tighter than comparisons and looser than the rest, and groups to the right
+            let (prec, op) = match binop(p) {
+                _ if p == "??" => (4, None),
+                Some((prec, op)) => (if prec >= 4 { prec + 1 } else { prec }, Some(op)),
+                None => break,
+            };
             if prec < min {
                 break;
             }
@@ -772,6 +921,13 @@ impl Parser {
                 return Err(Diag::new("FDG0002", self.cur().sp, format!("put `{p}` at the end of the previous line, or wrap the expression in ( )")));
             }
             let osp = self.bump().sp;
+            let Some(op) = op else {
+                let r = self.bin(prec)?;
+                let sp = l.sp.to(r.sp);
+                l = ex(EK::Call("??".into(), osp, vec![l, r], Callee::Unresolved), sp);
+                tall(&l)?;
+                continue;
+            };
             let r = self.bin(prec + 1)?;
             if op.is_cmp() {
                 if let EK::Bin(o2, ..) = &l.k {
@@ -820,7 +976,12 @@ impl Parser {
             if self.cur().nl && self.depth == 0 && !self.at(".") {
                 break;
             }
-            if self.at("[") {
+            if self.at("?") {
+                // `f(x)?` passes an error on; the checker turns it into a match
+                let q = self.bump().sp;
+                let sp = e.sp.to(q);
+                e = ex(EK::Call("?".into(), q, vec![e], Callee::Unresolved), sp);
+            } else if self.at("[") {
                 self.bump();
                 let i = self.inside(|p| p.expr())?;
                 let end = self.expect("]", "after the index")?;
@@ -992,6 +1153,15 @@ impl Parser {
                 ex(EK::Map(v), sp.to(end))
             }
             T::P("{") => return Err(Diag::new("FDG0002", sp, "expected a value, found `{`; a map literal in an `if`, `while`, `for` or `match` header must be in ( )")),
+            T::Id(n) if n == "try" && !self.cur().nl && matches!(self.cur().t, T::Id(_)) => {
+                // Swift's `try f()`
+                let e = self.unary()?;
+                let msg = "write `f()?` to pass the error on";
+                self.errs.push(Diag::new("FDG0003", sp, msg).fix(sp.s, e.sp.s, ""));
+                self.errs.push(Diag::new("FDG0003", e.sp, msg).fix(e.sp.e, e.sp.e, "?"));
+                let all = sp.to(e.sp);
+                ex(EK::Call("?".into(), e.sp, vec![e], Callee::Unresolved), all)
+            }
             T::Id(n) => {
                 if self.at("(") && !self.cur().nl {
                     self.bump();
