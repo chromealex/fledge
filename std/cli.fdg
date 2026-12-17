@@ -68,15 +68,14 @@ fn parse(o: Options) -> Parsed {
     return p
 }
 
-// The error of `words`, or "" if they are right; the result goes to `p`.
-fn check_args(o: Options, words: [str], p: Parsed) -> str {
-    let q = _empty(o)
-    let err = _parse(o, words, q)
-    p.flags = q.flags
-    p.values = q.values
-    p.rest = q.rest
-    p.help = q.help
-    return err
+// The same for the given words, without ending the program: wrong words are an error; --help sets `help`.
+fn parse_args(o: Options, words: [str]) -> Parsed! {
+    let p = _empty(o)
+    let err = _parse(o, words, p)
+    if err != "" {
+        fail(err)
+    }
+    return p
 }
 
 fn _empty(o: Options) -> Parsed {

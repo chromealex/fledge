@@ -481,12 +481,19 @@ impl Files {
     /// Parse and check everything.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
-        let (mut prog, errs, needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
+        // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
+        let mut all = vec![];
+        for _ in 0..8 {
+            if needs.is_empty() {
+                break;
+            }
+            all.extend(needs);
+            (prog, errs, needs) = self.derive(&prog, &all)?;
+        }
         if !errs.is_empty() {
             return Err(errs);
-        }
-        if !needs.is_empty() {
-            prog = self.derive(&prog, &needs)?;
         }
         let errs = self.native(&mut prog);
         if !errs.is_empty() {
@@ -546,7 +553,8 @@ impl Files {
         crate::outline::calls(self, &p, &used, name)
     }
     /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
-    fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<Prog, Vec<Diag>> {
+    #[allow(clippy::type_complexity)]
+    fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<(Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<Diag>> {
         let file = |path: &str| self.all.iter().position(|f| f.std && f.path == format!("std:{path}"));
         let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
         let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
@@ -566,8 +574,7 @@ impl Files {
         for u in &mut f.uses {
             u.file = files.iter().find(|x| x.0 == u.name).map(|x| x.1);
         }
-        let (prog, errs, _) = self.join(None);
-        if errs.is_empty() { Ok(prog) } else { Err(errs) }
+        Ok(self.join(None))
     }
 
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.

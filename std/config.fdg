@@ -356,18 +356,13 @@ fn _table(t: _T, m: {str: json.Value}, key: [str], n: int) -> {str: json.Value} 
 }
 
 // The value of a TOML text: an object of tables, arrays and values. Dates and times stay text.
-fn parse_toml(text: str) -> json.Value {
+fn parse_toml(text: str) -> json.Value! {
     let root: {str: json.Value} = {}
-    _stop(_toml(text, root))
-    return json.Obj(root)
-}
-
-// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
-fn _stop(err: str) {
+    let err = _toml(text, root)
     if err != "" {
-        print(err)
-        exit(1)
+        fail(err)
     }
+    return json.Obj(root)
 }
 
 // Reads `text` into root; the error, or "".
@@ -421,9 +416,12 @@ fn _toml(text: str, root: {str: json.Value}) -> str {
 
 // The variables of a .env text: `NAME=value` per line, `export` before it, `#` comments,
 // values in "double quotes" with escapes (also over several lines) or 'single quotes' as they are.
-fn parse_env(text: str) -> {str: str} {
+fn parse_env(text: str) -> {str: str}! {
     let m: {str: str} = {}
-    _stop(_env(text, m))
+    let err = _env(text, m)
+    if err != "" {
+        fail(err)
+    }
     return m
 }
 

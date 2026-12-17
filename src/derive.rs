@@ -164,11 +164,11 @@ impl<'a> Gen<'a> {
         match kind {
             Kind::Read => {
                 let rd = self.rd(t);
-                let _ = write!(self.out, "\nfn {name}(text: str) -> {tn} {{\n    let r = json.reader(text)\n    let x = {rd}\n    json.done(r)\n    json.check(r)\n    return x\n}}\n");
+                let _ = write!(self.out, "\nfn {name}(text: str) -> {tn}! {{\n    let r = json.reader(text)\n    let x = {rd}\n    json.done(r)\n    if r.err != \"\" {{\n        fail(r.err)\n    }}\n    return x\n}}\n");
             }
             Kind::Config => {
                 let rd = self.rd(t);
-                let _ = write!(self.out, "\nfn {name}(path: str) -> {tn} {{\n    let r = config.reader(path)\n    let x = {rd}\n    json.done(r)\n    json.check(r)\n    return x\n}}\n");
+                let _ = write!(self.out, "\nfn {name}(path: str) -> {tn}! {{\n    let r = config.reader(path)\n    let x = {rd}\n    json.done(r)\n    if r.err != \"\" {{\n        fail(r.err)\n    }}\n    return x\n}}\n");
             }
             Kind::Write => {
                 let w = self.wr(t, "x", "indent");

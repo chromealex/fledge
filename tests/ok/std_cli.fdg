@@ -11,38 +11,38 @@ fn spec() -> cli.Options {
     return o
 }
 
-fn run(words: [str]) -> cli.Parsed {
-    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
-    let err = cli.check_args(spec(), words, p)
-    assert err == ""
-    return p
+fn run(words: [str]) -> cli.Parsed! {
+    return cli.parse_args(spec(), words)?
 }
 
 fn error_of(words: [str]) -> str {
-    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
-    return cli.check_args(spec(), words, p)
+    if let p = cli.parse_args(spec(), words) {
+        return ""
+    } else e {
+        return e
+    }
 }
 
 test "defaults" {
-    let p = run(["in.txt"])
+    let p = run(["in.txt"])?
     assert !p.flags["verbose"] && !p.flags["quiet"]
     assert p.values["count"] == "10" && p.values["name"] == "" && p.values["input"] == "in.txt"
     assert len(p.rest) == 0 && !p.help
 }
 
 test "long and short forms" {
-    let p = run(["--verbose", "--count", "3", "--name=Ann", "a", "b", "c"])
+    let p = run(["--verbose", "--count", "3", "--name=Ann", "a", "b", "c"])?
     assert p.flags["verbose"] && p.values["count"] == "3" && p.values["name"] == "Ann"
     assert p.values["input"] == "a" && join(p.rest, ",") == "b,c"
-    let q = run(["-vq", "-n5", "x"])
+    let q = run(["-vq", "-n5", "x"])?
     assert q.flags["verbose"] && q.flags["quiet"] && q.values["count"] == "5"
-    let r = run(["-qn", "7", "x", "--", "--verbose", "-"])
+    let r = run(["-qn", "7", "x", "--", "--verbose", "-"])?
     assert r.values["count"] == "7" && !r.flags["verbose"] && join(r.rest, ",") == "--verbose,-"
 }
 
 test "help" {
-    assert run(["--help"]).help
-    assert run(["-vh"]).help
+    assert run(["--help"])?.help
+    assert run(["-vh"])?.help
     let h = cli.help(spec())
     assert starts_with(h, "usage: tool [options] INPUT [MORE...]\n\ndoes things\n\narguments:\n  INPUT  ")
     assert contains(h, "  -n, --count COUNT  how many (default: 10)\n")
@@ -59,8 +59,11 @@ test "errors" {
     assert error_of(["--verbose=yes", "a"]) == "--verbose takes no value"
     let o = cli.options("t", "")
     cli.arg(o, "one", "")
-    let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
-    assert cli.check_args(o, ["a", "b"], p) == "unexpected argument b"
+    if let p = cli.parse_args(o, ["a", "b"]) {
+        assert false
+    } else e {
+        assert e == "unexpected argument b"
+    }
     assert cli.usage(o) == "usage: t ONE"
 }
 

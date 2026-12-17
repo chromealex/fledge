@@ -21,7 +21,7 @@ fn reader(text: str) -> Reader {
 }
 
 // Stops reading: keeps the first error with its line and column.
-fn fail(r: Reader, what: str) {
+fn _fail(r: Reader, what: str) {
     if r.err != "" { return }
     if r.from != "" {
         r.err = r.from + ": " + what
@@ -44,9 +44,9 @@ fn fail(r: Reader, what: str) {
 
 fn _expected(r: Reader, what: str) {
     if r.i >= r.n {
-        fail(r, "expected " + what + ", found the end")
+        _fail(r, "expected " + what + ", found the end")
     } else {
-        fail(r, "expected " + what + ", found `" + chr(r.s[r.i]) + "`")
+        _fail(r, "expected " + what + ", found `" + chr(r.s[r.i]) + "`")
     }
 }
 
@@ -64,15 +64,7 @@ fn space(r: Reader) {
 // After the last value: only whitespace may follow.
 fn done(r: Reader) {
     space(r)
-    if r.i < r.n { fail(r, "unexpected `" + chr(r.s[r.i]) + "` after the value") }
-}
-
-// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
-fn check(r: Reader) {
-    if r.err != "" {
-        print(r.err)
-        exit(1)
-    }
+    if r.i < r.n { _fail(r, "unexpected `" + chr(r.s[r.i]) + "` after the value") }
 }
 
 // Skips whitespace and `c`; false (and an error) if `c` is not there.
@@ -101,7 +93,7 @@ fn open(r: Reader, c: int) -> bool {
     if !take(r, c) { return false }
     r.first = true
     r.depth += 1
-    if r.depth > 500 { fail(r, "nesting deeper than 500") }
+    if r.depth > 500 { _fail(r, "nesting deeper than 500") }
     return true
 }
 
@@ -178,7 +170,7 @@ fn string(r: Reader) -> str {
         }
         if c < 32 {
             r.i = i
-            fail(r, "control character in a string")
+            _fail(r, "control character in a string")
             return ""
         }
         if c == '\\' {
@@ -212,12 +204,12 @@ fn string(r: Reader) -> str {
                     push(parts, utf8(u))
                 } else {
                     r.i = i
-                    fail(r, "bad \\u escape")
+                    _fail(r, "bad \\u escape")
                     return ""
                 }
             } else {
                 r.i = i - 2
-                fail(r, "bad escape `\\" + chr(e) + "`")
+                _fail(r, "bad escape `\\" + chr(e) + "`")
                 return ""
             }
             from = i
@@ -226,7 +218,7 @@ fn string(r: Reader) -> str {
         }
     }
     r.i = r.n
-    fail(r, "string without its closing quote")
+    _fail(r, "string without its closing quote")
     return ""
 }
 
@@ -277,7 +269,7 @@ fn number_text(r: Reader) -> str {
         while i < r.n && s[i] >= '0' && s[i] <= '9' { i += 1 }
         if i == f {
             r.i = i
-            fail(r, "digits must follow `.`")
+            _fail(r, "digits must follow `.`")
             return "0"
         }
     }
@@ -288,7 +280,7 @@ fn number_text(r: Reader) -> str {
         while i < r.n && s[i] >= '0' && s[i] <= '9' { i += 1 }
         if i == f {
             r.i = i
-            fail(r, "digits must follow the exponent")
+            _fail(r, "digits must follow the exponent")
             return "0"
         }
     }
@@ -306,7 +298,7 @@ fn _num(r: Reader) -> str {
 fn number(r: Reader) -> float {
     let t = _num(r)
     if !is_float(t) {
-        fail(r, "`" + t + "` is not a number")
+        _fail(r, "`" + t + "` is not a number")
         return 0.0
     }
     return float(t)
@@ -315,7 +307,7 @@ fn number(r: Reader) -> float {
 fn int_of(r: Reader) -> int {
     let t = _num(r)
     if !is_int(t) {
-        fail(r, "`" + t + "` is not an int")
+        _fail(r, "`" + t + "` is not an int")
         return 0
     }
     return int(t)
@@ -324,7 +316,7 @@ fn int_of(r: Reader) -> int {
 fn long_of(r: Reader) -> long {
     let t = _num(r)
     if !is_long(t) {
-        fail(r, "`" + t + "` is not a long")
+        _fail(r, "`" + t + "` is not a long")
         return 0
     }
     return long(t)
@@ -333,13 +325,13 @@ fn long_of(r: Reader) -> long {
 // A whole number in range, for the small types.
 fn int_in(r: Reader, lo: int, hi: int) -> int {
     let x = int_of(r)
-    if x < lo || x > hi { fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+    if x < lo || x > hi { _fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
     return x
 }
 
 fn long_in(r: Reader, lo: long, hi: long) -> long {
     let x = long_of(r)
-    if x < lo || x > hi { fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+    if x < lo || x > hi { _fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
     return x
 }
 
@@ -347,17 +339,17 @@ fn long_in(r: Reader, lo: long, hi: long) -> long {
 fn whole(r: Reader) -> str {
     let t = _num(r)
     if t == "" {
-        fail(r, "expected a u64")
+        _fail(r, "expected a u64")
         return "0"
     }
     for i in 0..len(t) {
         if t[i] < '0' || t[i] > '9' {
-            fail(r, "`" + t + "` is not a u64")
+            _fail(r, "`" + t + "` is not a u64")
             return "0"
         }
     }
     if len(t) > 20 || len(t) == 20 && t > "18446744073709551615" {
-        fail(r, "`" + t + "` is not a u64")
+        _fail(r, "`" + t + "` is not a u64")
         return "0"
     }
     return t
@@ -366,7 +358,7 @@ fn whole(r: Reader) -> str {
 // The key just read, as a number.
 fn key_int(r: Reader) -> int {
     if !is_int(r.key) {
-        fail(r, "key `" + r.key + "` is not an int")
+        _fail(r, "key `" + r.key + "` is not an int")
         return 0
     }
     return int(r.key)
@@ -374,18 +366,18 @@ fn key_int(r: Reader) -> int {
 
 fn key_long(r: Reader) -> long {
     if !is_long(r.key) {
-        fail(r, "key `" + r.key + "` is not a long")
+        _fail(r, "key `" + r.key + "` is not a long")
         return 0
     }
     return long(r.key)
 }
 
 fn missing(r: Reader, key: str, type: str) {
-    fail(r, "missing field `" + key + "` of " + type)
+    _fail(r, "missing field `" + key + "` of " + type)
 }
 
 fn bad(r: Reader, name: str, type: str) {
-    fail(r, "`" + name + "` is not a variant of " + type)
+    _fail(r, "`" + name + "` is not a variant of " + type)
 }
 
 fn bool_of(r: Reader) -> bool {
@@ -394,7 +386,7 @@ fn bool_of(r: Reader) -> bool {
         let t = lower(trim(string(r)))
         if t == "true" || t == "1" || t == "yes" { return true }
         if t == "false" || t == "0" || t == "no" || t == "" { return false }
-        fail(r, "`" + t + "` is not true or false")
+        _fail(r, "`" + t + "` is not true or false")
         return false
     }
     if r.i + 4 <= r.n && slice(r.s, r.i, r.i + 4) == "true" {
@@ -410,11 +402,13 @@ fn bool_of(r: Reader) -> bool {
 }
 
 // The value of a whole JSON text.
-fn parse(text: str) -> Value {
+fn parse(text: str) -> Value! {
     let r = reader(text)
     let v = value(r)
     done(r)
-    check(r)
+    if r.err != "" {
+        fail(r.err)
+    }
     return v
 }
 

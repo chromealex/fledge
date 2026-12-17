@@ -10,7 +10,7 @@
 | `cli.arg(o, name, help)` | the next word that is no option; required |
 | `cli.rest(o, name, help)` | all words after those of `arg`, zero or more |
 | `cli.parse(o)` | a `cli.Parsed` from `args()`; `--help` or `-h` prints the help and exits with 0; wrong arguments print the error and usage to stderr and exit with 2 |
-| `cli.check_args(o, words, p)` | the same for `words`, without exiting: fills `p` and gives the error, or `""` |
+| `cli.parse_args(o, words)` | `Parsed!` for `words`, without exiting: wrong words are the error; `--help` sets `help` |
 | `cli.help(o)`, `cli.usage(o)` | the text of the help, and its first line |
 
 ```

@@ -2,7 +2,7 @@
 use json
 
 fn main() {
-    let v = json.parse(read_file(args()[0] + "/data.json"))
+    let v = json.parse(read_file(args()[0] + "/data.json"))?
     var ages: long = 0
     var tags = 0
     match v {

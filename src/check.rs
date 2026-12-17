@@ -506,7 +506,11 @@ impl<'a> Checker<'a> {
             let t = args[0].ty.clone();
             let value = matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
             if value || has_err(&t) {
-                return None; // the function of json.fdg
+                // the function of json.fdg; its argument is checked already
+                let (i, ps, ret) = self.funcs.get(n)?.clone();
+                *callee = Callee::User(i);
+                self.same(&mut args[0], &ps[0], &format!("argument 1 of `{n}`"));
+                return Some(ret);
             }
             t
         } else {
@@ -533,7 +537,12 @@ impl<'a> Checker<'a> {
             if !has_err(&ty) {
                 self.needs.push(Need { kind, ty: ty.clone(), sp });
             }
-            return Some(if kind == Kind::Write { Ty::Str } else { ty });
+            if kind == Kind::Write {
+                return Some(Ty::Str);
+            }
+            // T! exists only once the made file names it; until then the call has no type
+            let w = Wrap { val: ty, err: Some(Ty::Str) };
+            return Some(self.wraps.iter().position(|x| x.as_ref() == Some(&w)).map_or(Ty::Err, |i| Ty::Enum(i, 0)));
         };
         *callee = Callee::User(i);
         for (k, a) in args.iter_mut().enumerate().skip(if kind == Kind::Write { 1 } else { 0 }) {
