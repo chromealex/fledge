@@ -37,7 +37,7 @@ void fdg_audio_tone(float *out, int64_t n, double freq, int32_t rate, int32_t sh
         case 1: v = ph < 0.5 ? 1 : -1; break;
         case 2: v = 2 * ph - 1; break;
         case 3: v = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph; break;
-        default: v = sin(2 * M_PI * ph);
+        default: v = sin(6.283185307179586 * ph);
         }
         out[i] = (float)v;
         ph += step;
