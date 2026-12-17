@@ -41,6 +41,10 @@ pub enum TyEx {
     Map(Box<TyEx>, Span, Box<TyEx>),
     /// `fn(A, B) -> R`, only for parameters of an `extern fn`: C gets the address of a function given by name
     Fn(Vec<TyEx>, Option<Box<TyEx>>, Span),
+    /// `T?`, and the span of all of it
+    Opt(Box<TyEx>, Span),
+    /// `T!E`: the value (none for `!E` alone, which gives nothing), the error (none for a str), the span
+    Res(Option<Box<TyEx>>, Option<Box<TyEx>>, Span),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,6 +64,8 @@ pub enum B {
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy,
+    /// stops with an unhandled error and its message; not a name the program can call
+    Unhandled,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),

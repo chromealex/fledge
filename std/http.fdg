@@ -14,14 +14,32 @@ struct Request {
 
 // An answer: from the client, or what a handler gives back.
 struct Response {
-    status: int           // 0 when there is no answer; then `error` says why
+    status: int
     headers: {str: str}   // names in lower case
     body: str
-    error: str
+}
+
+// A server of http.start.
+struct Server {
+    _id: long
+    port: int
 }
 
 // An answer that comes in parts: http.open, http.read, http.close.
 struct Stream {
+    _id: long
+    status: int
+    headers: {str: str}
+}
+
+// What the C code gives: an answer, or why there is none (status 0)
+struct _Reply {
+    status: int
+    headers: {str: str}
+    body: str
+    error: str
+}
+struct _Opened {
     _id: long
     status: int
     headers: {str: str}
@@ -31,26 +49,56 @@ struct _Part {
     data: str
 }
 
-extern fn send(r: Request) -> Response = "fdg_http_send"
-extern fn open(r: Request) -> Stream = "fdg_http_open"
+extern fn _send(r: Request) -> _Reply = "fdg_http_send"
+extern fn _open(r: Request) -> _Opened = "fdg_http_open"
 extern fn _read(id: long) -> _Part = "fdg_http_read"
 extern fn _stream_error(id: long) -> str = "fdg_http_stream_error"
 extern fn _close(id: long) = "fdg_http_close"
-extern fn serve(port: int, handler: fn(Request) -> Response) -> str = "fdg_http_serve"
-extern fn start(port: int, handler: fn(Request) -> Response) -> long = "fdg_http_start"
-extern fn port(server: long) -> int = "fdg_http_port"
-extern fn stop(server: long) = "fdg_http_stop"
+extern fn _serve(port: int, handler: fn(Request) -> Response) -> str = "fdg_http_serve"
+extern fn _start(port: int, handler: fn(Request) -> Response) -> long = "fdg_http_start"
+extern fn _port(server: long) -> int = "fdg_http_port"
+extern fn _stop(server: long) = "fdg_http_stop"
+
+// Answers requests on port with handler, on several threads, until the program ends.
+fn serve(port: int, handler: fn(Request) -> Response) -> ! {
+    let e = _serve(port, handler)
+    if e != "" { fail(e) }
+}
+
+// The same, but returns at once; port 0 takes a free port, see server.port.
+fn start(port: int, handler: fn(Request) -> Response) -> Server! {
+    let id = _start(port, handler)
+    if id == 0 { fail("cannot serve on port " + str(port)) }
+    return Server { _id: id, port: _port(id) }
+}
+
+fn stop(s: Server) {
+    _stop(s._id)
+}
+
+fn send(r: Request) -> Response! {
+    let a = _send(r)
+    if a.status == 0 { fail(a.error) }
+    return Response { status: a.status, headers: a.headers, body: a.body }
+}
+
+// status and headers; the body comes with read
+fn open(r: Request) -> Stream! {
+    let a = _open(r)
+    if a._id == 0 { fail(a.error) }
+    return Stream { _id: a._id, status: a.status, headers: a.headers }
+}
 
 fn request(method: str, url: str) -> Request {
     let h: {str: str} = {}
     return Request { method: upper(method), url: url, path: "", headers: h, body: "", timeout: 0.0 }
 }
 
-fn get(url: str) -> Response {
+fn get(url: str) -> Response! {
     return send(request("GET", url))
 }
 
-fn post(url: str, body: str, content_type: str) -> Response {
+fn post(url: str, body: str, content_type: str) -> Response! {
     let r = request("POST", url)
     r.headers["content-type"] = content_type
     r.body = body
@@ -58,13 +106,13 @@ fn post(url: str, body: str, content_type: str) -> Response {
 }
 
 // the next part of the body; "" at the end
-fn read(s: Stream) -> str {
-    return _read(s._id).data
-}
-
-// why the body ended early, or ""
-fn stream_error(s: Stream) -> str {
-    return _stream_error(s._id)
+fn read(s: Stream) -> str! {
+    let d = _read(s._id).data
+    if d == "" {
+        let e = _stream_error(s._id)
+        if e != "" { fail(e) }
+    }
+    return d
 }
 
 fn close(s: Stream) {
@@ -73,7 +121,7 @@ fn close(s: Stream) {
 
 fn response(status: int, body: str, content_type: str) -> Response {
     let h = {"content-type": content_type}
-    return Response { status: status, headers: h, body: body, error: "" }
+    return Response { status: status, headers: h, body: body }
 }
 
 fn text(status: int, body: str) -> Response {

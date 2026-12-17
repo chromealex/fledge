@@ -55,11 +55,13 @@ static char *h_dup(const void *s) {
 }
 
 // Fields of the structs of std/http.fdg, where Layout::new in src/ast.rs puts them: fields of 8 bytes in the
-// order written, then smaller ones. tests/ok/http.fdg breaks when this goes wrong.
+// order written, then smaller ones. tests/ok/net_http.fdg breaks when this goes wrong.
 // struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: float }
 enum { RQ_METHOD = 0, RQ_URL = 8, RQ_PATH = 16, RQ_HEADERS = 24, RQ_BODY = 32, RQ_TIMEOUT = 40, RQ_SIZE = 48 };
-// struct Response { status: int, headers: {str: str}, body: str, error: str }
-enum { RS_HEADERS = 0, RS_BODY = 8, RS_ERROR = 16, RS_STATUS = 24, RS_SIZE = 28 };
+// struct Response { status: int, headers: {str: str}, body: str }
+enum { RS_HEADERS = 0, RS_BODY = 8, RS_STATUS = 16 };
+// struct _Reply { status: int, headers: {str: str}, body: str, error: str }
+enum { RP_HEADERS = 0, RP_BODY = 8, RP_ERROR = 16, RP_STATUS = 24, RP_SIZE = 28 };
 static void *h_get(void *o, int off) { void *p; memcpy(&p, (char *)o + off, 8); return p; }
 static void h_set(void *o, int off, void *p) { memcpy((char *)o + off, &p, 8); }
 
@@ -277,12 +279,12 @@ static void *h_header_map(const h_buf *b) {
     return m;
 }
 static void *h_response(int status, void *headers, void *body, const char *error) {
-    void *r = tn_module_struct(RS_SIZE);
+    void *r = tn_module_struct(RP_SIZE);
     int32_t s = status;
-    memcpy((char *)r + RS_STATUS, &s, 4);
-    h_set(r, RS_HEADERS, headers ? headers : tn_module_map());
-    h_set(r, RS_BODY, body ? body : h_text("", 0));
-    h_set(r, RS_ERROR, h_cstr_text(error ? error : ""));
+    memcpy((char *)r + RP_STATUS, &s, 4);
+    h_set(r, RP_HEADERS, headers ? headers : tn_module_map());
+    h_set(r, RP_BODY, body ? body : h_text("", 0));
+    h_set(r, RP_ERROR, h_cstr_text(error ? error : ""));
     return r;
 }
 static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why ? why : "request failed"); }
@@ -328,7 +330,7 @@ static int h_pump(h_call *c) {
     }
     return c->data.n > 0;
 }
-// struct Stream { _id: long, status: int, headers: {str: str}, error: str }: _id 0, headers 8, error 16, status 24
+// struct _Opened { _id: long, status: int, headers: {str: str}, error: str }: _id 0, headers 8, error 16, status 24
 enum { ST_ID = 0, ST_HEADERS = 8, ST_ERROR = 16, ST_STATUS = 24, ST_SIZE = 28 };
 static void *h_stream_struct(int64_t id, int status, void *headers, const char *error) {
     void *s = tn_module_struct(ST_SIZE);
@@ -607,9 +609,9 @@ static int h_has_token(const char *v, size_t n, const char *t) {
     return 0;
 }
 
-// Decodes a chunked body in place, from b[0..n). The length of the body, -1 when more is needed, -2 when it is wrong.
+// Decodes a chunked body in place, from b[0..n), if `move`; else only checks it (nothing moves before it is complete). The length of the body, -1 when more is needed, -2 when it is wrong.
 // *used: bytes that the chunks took, with the trailer.
-static long h_unchunk(char *b, size_t n, size_t *used) {
+static long h_unchunk(char *b, size_t n, size_t *used, int move) {
     size_t r = 0, w = 0;
     for (;;) {
         size_t s = r, size = 0;
@@ -635,7 +637,7 @@ static long h_unchunk(char *b, size_t n, size_t *used) {
         }
         if (w + size > H_MAX_BODY) return -2;
         if (n - r < size + 1) return -1;
-        memmove(b + w, b + r, size);
+        if (move) memmove(b + w, b + r, size);
         w += size; r += size;
         if (r < n && b[r] == '\r') r++;
         if (r >= n) return -1;
@@ -657,6 +659,7 @@ static void h_requests(h_conn *c, h_worker *w) {
             if (n > H_MAX_HEAD) h_simple(c, w, 431, "Request Header Fields Too Large\n", 1);
             break;
         }
+        if (end - p > H_MAX_HEAD) { h_simple(c, w, 431, "Request Header Fields Too Large\n", 1); break; }
         h_req q = { .handler = w->srv->handler };
         // request line: METHOD SP target SP HTTP/1.x
         char *sp1 = memchr(p, ' ', (size_t)(end - p)), *eol = memchr(p, '\r', (size_t)(end - p));
@@ -712,14 +715,14 @@ static void h_requests(h_conn *c, h_worker *w) {
         size_t head = (size_t)(end - p);
         if (chunked) {
             size_t used = 0;
-            long body = h_unchunk(end, n - head, &used);
+            long body = h_unchunk(end, n - head, &used, 0);
+            if (body >= 0) h_unchunk(end, n - head, &used, 1);
             if (body == -2) { h_simple(c, w, 400, "Bad Request: chunked body\n", 1); break; }
             if (body == -1) {
                 if (n - head > H_MAX_BODY + (H_MAX_BODY >> 4)) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
                 if (expect && n == head) h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n");
                 break;
             }
-            // h_unchunk moved the body to the front; it may run again on the same bytes only after this request
             q.body = end; q.body_n = (size_t)body;
             h_answer(c, w, &q);
             // what the chunks took cannot be parsed again: drop it now

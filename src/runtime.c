@@ -70,7 +70,7 @@ static __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 static __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
-static __thread jmp_buf *tn_guard;
+static __thread sigjmp_buf *tn_guard; // without the signal mask: restoring it on macOS blocked signals for all threads
 static FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -125,7 +125,7 @@ static void tn_place(void) {
 
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
     tn_place();
-    if (tn_guard) longjmp(*tn_guard, 1);
+    if (tn_guard) siglongjmp(*tn_guard, 1);
     if (tn_catching) longjmp(tn_jmp, 1);
     fflush(tn_o());
     fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s}\n", tn_err);
@@ -175,7 +175,7 @@ static char tn_buf[1 << 16]; // buffer of stdout
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
-    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(*tn_guard, 1); }
+    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef __APPLE__
@@ -643,6 +643,11 @@ __attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t 
     if (n < t->len) strcat(js, "...");
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s`%s`%s\",\"line\":%lld}", code, before, js, after, (long long)line);
     tn_raise();
+}
+
+// An error that `main` or a test did not handle, with its message.
+__attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_t line) {
+    tn_fail(18, line, "unhandled error: ", m, "");
 }
 
 static int tn_argc;
@@ -1801,9 +1806,9 @@ TN void tn_thread_init(void) {
 // JSON (valid until the next error on this thread); else the result is null. Parallel loops in it run on this
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
-    jmp_buf j, *volatile before = tn_guard;
+    sigjmp_buf j, *volatile before = tn_guard;
     tn_guard = &j;
-    if (setjmp(j)) { tn_guard = before; return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
     f(arg);
     tn_guard = before;
     return 0;
