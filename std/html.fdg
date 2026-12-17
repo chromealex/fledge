@@ -32,14 +32,6 @@ fn escape(s: str) -> str {
     return join(parts, "")
 }
 
-// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
-fn _check(err: str) {
-    if err != "" {
-        print("html: " + err)
-        exit(1)
-    }
-}
-
 // Line of byte i of s, for errors.
 fn _line(s: str, i: int) -> int {
     var line = 1
@@ -121,8 +113,8 @@ fn _find(s: str, sub: str, from: int) -> int {
     return -1
 }
 
-fn render(template: str, data: {str: str}) -> str {
+fn render(template: str, data: {str: str}) -> str! {
     let r = _render(template, data)
-    _check(r.err)
+    if r.err != "" { fail("html: " + r.err) }
     return r.text
 }

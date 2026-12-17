@@ -20,14 +20,6 @@ struct _Ref {
     err: str
 }
 
-// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
-fn _check(err: str) {
-    if err != "" {
-        print("url: " + err)
-        exit(1)
-    }
-}
-
 fn _hex(c: int) -> int {
     if c >= '0' && c <= '9' { return c - '0' }
     if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
@@ -158,9 +150,9 @@ fn _parse(s: str, relative: bool) -> _Ref {
     return r
 }
 
-fn parse(s: str) -> Url {
+fn parse(s: str) -> Url! {
     let r = _parse(s, false)
-    _check(r.err)
+    if r.err != "" { fail("url: " + r.err) }
     return r.u
 }
 
@@ -238,11 +230,11 @@ fn _merge(base: _Ref, path: str) -> str {
     return slice(b, 0, k + 1) + path
 }
 
-fn resolve(base: str, ref: str) -> str {
+fn resolve(base: str, ref: str) -> str! {
     let b = _parse(base, false)
-    _check(b.err)
+    if b.err != "" { fail("url: base: " + b.err) }
     let r = _parse(ref, true)
-    _check(r.err)
+    if r.err != "" { fail("url: " + r.err) }
     let t = r.u
     var auth = r.auth
     var has_query = r.has_query
@@ -338,13 +330,13 @@ fn _decode(s: str, plus: bool) -> _Decoded {
     return _Decoded { s: join(parts, ""), err: "" }
 }
 
-fn decode(s: str) -> str {
+fn decode(s: str) -> str! {
     let d = _decode(s, false)
-    _check(d.err)
+    if d.err != "" { fail("url: " + d.err) }
     return d.s
 }
 
-fn parse_query(q: str) -> {str: str} {
+fn parse_query(q: str) -> {str: str}! {
     let m: {str: str} = {}
     for pair in split(q, "&") {
         if pair == "" { continue }
@@ -356,9 +348,9 @@ fn parse_query(q: str) -> {str: str} {
             v = slice(pair, eq + 1, len(pair))
         }
         let dk = _decode(k, true)
-        _check(dk.err)
+        if dk.err != "" { fail("url: " + dk.err) }
         let dv = _decode(v, true)
-        _check(dv.err)
+        if dv.err != "" { fail("url: " + dv.err) }
         m[dk.s] = dv.s
     }
     return m

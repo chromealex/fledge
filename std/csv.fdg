@@ -1,13 +1,5 @@
 // csv: tables as text (RFC 4180). See spec/modules/csv.md.
 
-// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
-fn _check(err: str) {
-    if err != "" {
-        print("csv: " + err)
-        exit(1)
-    }
-}
-
 fn _line(s: str, i: int) -> int {
     var line = 1
     for k in 0..min(i, len(s)) {
@@ -99,7 +91,7 @@ fn row(r: Reader) -> [str] {
     return fields
 }
 
-fn parse(text: str) -> [[str]] {
+fn parse(text: str) -> [[str]]! {
     let r = reader(text)
     var rows: [[str]] = []
     while true {
@@ -107,7 +99,7 @@ fn parse(text: str) -> [[str]] {
         if len(f) == 0 { break }
         push(rows, f)
     }
-    _check(r.err)
+    if r.err != "" { fail("csv: " + r.err) }
     return rows
 }
 

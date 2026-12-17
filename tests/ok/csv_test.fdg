@@ -9,26 +9,26 @@ fn cells(rows: [[str]]) -> str {
 }
 
 test "parse plain rows" {
-    assert cells(csv.parse("a,b,c\n1,2,3\n")) == "a|b|c/1|2|3"
-    assert cells(csv.parse("a,b\r\n1,2")) == "a|b/1|2"
-    assert cells(csv.parse("a,,c,\n,\n")) == "a||c|/|"
-    assert len(csv.parse("")) == 0
-    assert len(csv.parse("\n\r\n\n")) == 0
-    assert cells(csv.parse("a\n\nb\n")) == "a/b"
-    assert cells(csv.parse("x,")) == "x|"
+    assert cells(csv.parse("a,b,c\n1,2,3\n")?) == "a|b|c/1|2|3"
+    assert cells(csv.parse("a,b\r\n1,2")?) == "a|b/1|2"
+    assert cells(csv.parse("a,,c,\n,\n")?) == "a||c|/|"
+    assert len(csv.parse("")?) == 0
+    assert len(csv.parse("\n\r\n\n")?) == 0
+    assert cells(csv.parse("a\n\nb\n")?) == "a/b"
+    assert cells(csv.parse("x,")?) == "x|"
 }
 
 test "parse quoted fields" {
-    let rows = csv.parse("name,note\n\"Smith, J\",\"say \"\"hi\"\"\"\n\"two\nlines\",\"\"\r\n")
+    let rows = csv.parse("name,note\n\"Smith, J\",\"say \"\"hi\"\"\"\n\"two\nlines\",\"\"\r\n")?
     assert len(rows) == 3
     assert rows[1][0] == "Smith, J"
     assert rows[1][1] == "say \"hi\""
     assert rows[2][0] == "two\nlines"
     assert rows[2][1] == ""
     assert len(rows[2]) == 2
-    assert cells(csv.parse("\"a\"")) == "a"
-    assert cells(csv.parse("\"a\"\r")) == "a"
-    assert cells(csv.parse("a\"b,c")) == "a\"b|c"
+    assert cells(csv.parse("\"a\"")?) == "a"
+    assert cells(csv.parse("\"a\"\r")?) == "a"
+    assert cells(csv.parse("a\"b,c")?) == "a\"b|c"
 }
 
 test "write quotes only when needed" {
@@ -39,7 +39,7 @@ test "write quotes only when needed" {
 
 test "write and parse give the same rows back" {
     let rows = [["", "plain", "comma,", "quote\"", "line\nbreak", "cr\r\n", " space "], ["é", "\"\"", ",", "\n"], [""]]
-    let back = csv.parse(csv.write(rows))
+    let back = csv.parse(csv.write(rows))?
     assert len(back) == len(rows)
     for i in 0..len(rows) {
         assert join(back[i], "|") == join(rows[i], "|")
@@ -52,4 +52,7 @@ test "reader goes row by row" {
     assert join(csv.row(r), "|") == "1|2"
     assert len(csv.row(r)) == 0
     assert r.err == ""
+}
+
+fn main() {
 }

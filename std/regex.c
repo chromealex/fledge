@@ -16,46 +16,46 @@
 // `.` and classes match whole UTF-8 characters, never parts of one.
 //
 // Every compiled pattern is kept in a small cache per thread, so programs can pass the pattern text each time.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // memmem
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
-#ifndef RX_API
-#define RX_API
-#endif
 
-enum { OP_BYTE, OP_SET, OP_SPLIT, OP_JMP, OP_SAVE, OP_ASSERT, OP_MATCH };
-enum { A_BOT, A_EOT, A_BOL, A_EOL, A_WORD, A_NWORD };
+enum { RX_OP_BYTE, RX_OP_SET, RX_OP_SPLIT, RX_OP_JMP, RX_OP_SAVE, RX_OP_ASSERT, RX_OP_MATCH };
+enum { RX_A_BOT, RX_A_EOT, RX_A_BOL, RX_A_EOL, RX_A_WORD, RX_A_NWORD };
 typedef struct { uint8_t op, lo, hi; int x, y; } rx_inst;
 typedef struct {
     rx_inst *in; int n, cap;
     uint8_t (*sets)[32]; int nsets, setcap;
     int start;      // anchored start
     int ustart;     // unanchored start: a lazy .*? loop in front of start (forward program only)
-    int asserts;    // whether there is any OP_ASSERT
+    int asserts;    // whether there is any RX_OP_ASSERT
 } rx_prog;
 
 // ---------- syntax tree ----------
-enum { N_EMPTY, N_CLASS, N_CAT, N_ALT, N_REP, N_GROUP, N_ASSERT };
+enum { RX_N_EMPTY, RX_N_CLASS, RX_N_CAT, RX_N_ALT, RX_N_REP, RX_N_GROUP, RX_N_ASSERT };
 typedef struct { uint32_t lo, hi; } rx_range;
 typedef struct rx_node {
     int kind;
-    int min, max, greedy;      // N_REP; max -1 is no limit
-    int group;                 // N_GROUP: number of the group; N_ASSERT: kind
-    rx_range *r; int nr;       // N_CLASS: sorted, merged code point ranges
+    int min, max, greedy;      // RX_N_REP; max -1 is no limit
+    int group;                 // RX_N_GROUP: number of the group; RX_N_ASSERT: kind
+    rx_range *r; int nr;       // RX_N_CLASS: sorted, merged code point ranges
     struct rx_node **kids; int nk;
 } rx_node;
 
 typedef struct {
     const unsigned char *p, *end, *begin;
-    int flags;                 // F_I, F_M, F_S
+    int flags;                 // RX_F_I, RX_F_M, RX_F_S
     int ngroups;
     char **names; int namecap;
     const char *err;
     rx_node **all; int nall, allcap; // every node, to free them
 } rx_parser;
-enum { F_I = 1, F_M = 2, F_S = 4 };
+enum { RX_F_I = 1, RX_F_M = 2, RX_F_S = 4 };
 
 static rx_node *rx_new(rx_parser *ps, int kind) {
     rx_node *n = calloc(1, sizeof *n);
@@ -187,10 +187,10 @@ static int rx_escape(rx_parser *ps, uint32_t *cp, rx_node *cls, int in_class) {
     }
     if (!in_class) {
         switch (c) {
-        case 'b': *cp = A_WORD; return 3;
-        case 'B': *cp = A_NWORD; return 3;
-        case 'A': *cp = A_BOT; return 3;
-        case 'z': *cp = A_EOT; return 3;
+        case 'b': *cp = RX_A_WORD; return 3;
+        case 'B': *cp = RX_A_NWORD; return 3;
+        case 'A': *cp = RX_A_BOT; return 3;
+        case 'z': *cp = RX_A_EOT; return 3;
         }
     }
     if (c < 0x80 && !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) { *cp = (uint32_t)c; return 1; }
@@ -205,7 +205,7 @@ static const struct { const char *name; const char *ranges; } rx_posix[] = {
 };
 
 static rx_node *rx_parse_class(rx_parser *ps) {
-    rx_node *n = rx_new(ps, N_CLASS);
+    rx_node *n = rx_new(ps, RX_N_CLASS);
     if (!n) return 0;
     int neg = 0;
     if (ps->p < ps->end && *ps->p == '^') { neg = 1; ps->p++; }
@@ -259,16 +259,16 @@ static rx_node *rx_parse_class(rx_parser *ps) {
         }
         rx_add_range(n, lo, hi);
     }
-    if (ps->flags & F_I) rx_fold(n);
+    if (ps->flags & RX_F_I) rx_fold(n);
     if (neg) rx_negate(n); else rx_norm(n);
     return n;
 }
 
 static rx_node *rx_lit(rx_parser *ps, uint32_t cp) {
-    rx_node *n = rx_new(ps, N_CLASS);
+    rx_node *n = rx_new(ps, RX_N_CLASS);
     if (!n) return 0;
     rx_add_range(n, cp, cp);
-    if (ps->flags & F_I) rx_fold(n);
+    if (ps->flags & RX_F_I) rx_fold(n);
     return n;
 }
 
@@ -313,11 +313,11 @@ static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
                 for (;;) {
                     if (ps->p >= ps->end) { ps->err = "missing ) after flags"; return 0; }
                     unsigned d = *ps->p++;
-                    if (d == 'i') f = on ? f | F_I : f & ~F_I;
-                    else if (d == 'm') f = on ? f | F_M : f & ~F_M;
-                    else if (d == 's') f = on ? f | F_S : f & ~F_S;
+                    if (d == 'i') f = on ? f | RX_F_I : f & ~RX_F_I;
+                    else if (d == 'm') f = on ? f | RX_F_M : f & ~RX_F_M;
+                    else if (d == 's') f = on ? f | RX_F_S : f & ~RX_F_S;
                     else if (d == '-' && on) on = 0;
-                    else if (d == ')') { ps->flags = f; return rx_new(ps, N_EMPTY); } // (?i): to the end of the group
+                    else if (d == ')') { ps->flags = f; return rx_new(ps, RX_N_EMPTY); } // (?i): to the end of the group
                     else if (d == ':') break;
                     else { ps->err = "unknown flag; use i, m or s"; return 0; }
                 }
@@ -334,7 +334,7 @@ static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
         ps->p++;
         ps->flags = saved;
         if (group < 0) return in;
-        rx_node *g = rx_new(ps, N_GROUP);
+        rx_node *g = rx_new(ps, RX_N_GROUP);
         if (!g) return 0;
         g->group = group;
         rx_kid(g, in);
@@ -343,29 +343,29 @@ static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
     if (c == '[') { ps->p++; return rx_parse_class(ps); }
     if (c == '.') {
         ps->p++;
-        rx_node *n = rx_new(ps, N_CLASS);
+        rx_node *n = rx_new(ps, RX_N_CLASS);
         if (!n) return 0;
-        if (ps->flags & F_S) rx_add_range(n, 0, 0x10FFFF);
+        if (ps->flags & RX_F_S) rx_add_range(n, 0, 0x10FFFF);
         else { rx_add_range(n, 0, '\n' - 1); rx_add_range(n, '\n' + 1, 0x10FFFF); }
         return n;
     }
     if (c == '^' || c == '$') {
         ps->p++;
-        rx_node *n = rx_new(ps, N_ASSERT);
+        rx_node *n = rx_new(ps, RX_N_ASSERT);
         if (!n) return 0;
-        n->group = c == '^' ? (ps->flags & F_M ? A_BOL : A_BOT) : (ps->flags & F_M ? A_EOL : A_EOT);
+        n->group = c == '^' ? (ps->flags & RX_F_M ? RX_A_BOL : RX_A_BOT) : (ps->flags & RX_F_M ? RX_A_EOL : RX_A_EOT);
         return n;
     }
     if (c == '\\') {
         ps->p++;
-        rx_node *n = rx_new(ps, N_CLASS);
+        rx_node *n = rx_new(ps, RX_N_CLASS);
         if (!n) return 0;
         uint32_t cp;
         int k = rx_escape(ps, &cp, n, 0);
         if (!k) return 0;
-        if (k == 1) { rx_add_range(n, cp, cp); if (ps->flags & F_I) rx_fold(n); }
+        if (k == 1) { rx_add_range(n, cp, cp); if (ps->flags & RX_F_I) rx_fold(n); }
         if (k == 2) rx_norm(n);
-        if (k == 3) { n->kind = N_ASSERT; n->group = (int)cp; }
+        if (k == 3) { n->kind = RX_N_ASSERT; n->group = (int)cp; }
         return n;
     }
     if (c == '*' || c == '+' || c == '?') { ps->err = "nothing to repeat before *, + or ?"; return 0; }
@@ -376,7 +376,7 @@ static rx_node *rx_parse_atom(rx_parser *ps, int depth) {
 }
 
 static rx_node *rx_parse_cat(rx_parser *ps, int depth) {
-    rx_node *cat = rx_new(ps, N_CAT);
+    rx_node *cat = rx_new(ps, RX_N_CAT);
     if (!cat) return 0;
     while (ps->p < ps->end && *ps->p != '|' && *ps->p != ')') {
         rx_node *a = rx_parse_atom(ps, depth);
@@ -403,8 +403,8 @@ static rx_node *rx_parse_cat(rx_parser *ps, int depth) {
                 if (min > 1000 || max > 1000) { ps->err = "count in {n,m} is above 1000"; return 0; }
                 if (max >= 0 && max < min) { ps->err = "{n,m} with m below n"; return 0; }
             } else break;
-            if (a->kind == N_ASSERT || a->kind == N_EMPTY) { ps->err = "nothing to repeat before a count"; return 0; }
-            rx_node *r = rx_new(ps, N_REP);
+            if (a->kind == RX_N_ASSERT || a->kind == RX_N_EMPTY) { ps->err = "nothing to repeat before a count"; return 0; }
+            rx_node *r = rx_new(ps, RX_N_REP);
             if (!r) return 0;
             r->min = min; r->max = max; r->greedy = 1;
             if (ps->p < ps->end && *ps->p == '?') { r->greedy = 0; ps->p++; }
@@ -417,7 +417,7 @@ static rx_node *rx_parse_cat(rx_parser *ps, int depth) {
 }
 static rx_node *rx_parse_alt(rx_parser *ps, int depth) {
     if (depth > 200) { ps->err = "groups are nested too deep"; return 0; }
-    rx_node *alt = rx_new(ps, N_ALT);
+    rx_node *alt = rx_new(ps, RX_N_ALT);
     if (!alt) return 0;
     for (;;) {
         rx_node *c = rx_parse_cat(ps, depth);
@@ -465,7 +465,7 @@ static rx_frag rx_seq(rx_comp *c, const uint8_t *lo, const uint8_t *hi, int n) {
     unsigned holes = 0;
     for (int k = 0; k < n; k++) {
         int i = c->reverse ? n - 1 - k : k;
-        int pc = rx_emit(c, OP_BYTE, lo[i], hi[i], 0, 0);
+        int pc = rx_emit(c, RX_OP_BYTE, lo[i], hi[i], 0, 0);
         if (pc < 0) return rx_none;
         if (f.start < 0) f.start = pc; else rx_patch(c->pg, holes, pc);
         holes = rx_hole(pc, 0);
@@ -476,7 +476,7 @@ static rx_frag rx_seq(rx_comp *c, const uint8_t *lo, const uint8_t *hi, int n) {
 static rx_frag rx_alt2(rx_comp *c, rx_frag a, rx_frag b) {
     if (a.start < 0) return b;
     if (b.start < 0) return a;
-    int pc = rx_emit(c, OP_SPLIT, 0, 0, a.start, b.start);
+    int pc = rx_emit(c, RX_OP_SPLIT, 0, 0, a.start, b.start);
     if (pc < 0) return rx_none;
     rx_frag f = {pc, rx_append(c->pg, a.holes, b.holes)};
     return f;
@@ -524,14 +524,14 @@ static rx_frag rx_class(rx_comp *c, rx_node *n) {
         count++;
     }
     if (count == 1) {
-        int pc = rx_emit(c, OP_BYTE, lo, hi, 0, 0);
+        int pc = rx_emit(c, RX_OP_BYTE, lo, hi, 0, 0);
         if (pc < 0) return rx_none;
         f.start = pc; f.holes = rx_hole(pc, 0);
     } else if (count > 1) {
         rx_prog *pg = c->pg;
         if (pg->nsets == pg->setcap) { pg->setcap = pg->setcap ? pg->setcap * 2 : 8; pg->sets = realloc(pg->sets, 32 * (size_t)pg->setcap); }
         memcpy(pg->sets[pg->nsets], set, 32);
-        int pc = rx_emit(c, OP_SET, 0, 0, 0, pg->nsets++);
+        int pc = rx_emit(c, RX_OP_SET, 0, 0, 0, pg->nsets++);
         if (pc < 0) return rx_none;
         f.start = pc; f.holes = rx_hole(pc, 0);
     }
@@ -540,14 +540,14 @@ static rx_frag rx_class(rx_comp *c, rx_node *n) {
         f = rx_utf8(c, n->r[i].lo < 0x80 ? 0x80 : n->r[i].lo, n->r[i].hi, f);
     }
     if (f.start < 0 && !c->err) { // an empty class never matches: a byte range that no byte is in
-        int pc = rx_emit(c, OP_SET, 0, 0, 0, -1);
+        int pc = rx_emit(c, RX_OP_SET, 0, 0, 0, -1);
         if (pc < 0) return rx_none;
         f.start = pc; f.holes = rx_hole(pc, 0);
     }
     return f;
 }
 static rx_frag rx_empty(rx_comp *c) {
-    int pc = rx_emit(c, OP_JMP, 0, 0, 0, 0);
+    int pc = rx_emit(c, RX_OP_JMP, 0, 0, 0, 0);
     rx_frag f = {pc, pc < 0 ? 0 : rx_hole(pc, 0)};
     return f;
 }
@@ -561,17 +561,17 @@ static rx_frag rx_cat2(rx_comp *c, rx_frag a, rx_frag b) {
 static rx_frag rx_compile(rx_comp *c, rx_node *n) {
     if (c->err) return rx_none;
     switch (n->kind) {
-    case N_EMPTY: return rx_empty(c);
-    case N_CLASS: return rx_class(c, n);
-    case N_ASSERT: {
+    case RX_N_EMPTY: return rx_empty(c);
+    case RX_N_CLASS: return rx_class(c, n);
+    case RX_N_ASSERT: {
         int k = n->group;
-        if (c->reverse) k = k == A_BOT ? A_EOT : k == A_EOT ? A_BOT : k == A_BOL ? A_EOL : k == A_EOL ? A_BOL : k;
-        int pc = rx_emit(c, OP_ASSERT, 0, 0, 0, k);
+        if (c->reverse) k = k == RX_A_BOT ? RX_A_EOT : k == RX_A_EOT ? RX_A_BOT : k == RX_A_BOL ? RX_A_EOL : k == RX_A_EOL ? RX_A_BOL : k;
+        int pc = rx_emit(c, RX_OP_ASSERT, 0, 0, 0, k);
         c->pg->asserts = 1;
         rx_frag f = {pc, pc < 0 ? 0 : rx_hole(pc, 0)};
         return f;
     }
-    case N_CAT: {
+    case RX_N_CAT: {
         if (!n->nk) return rx_empty(c);
         rx_frag f = rx_none;
         for (int k = 0; k < n->nk; k++) {
@@ -581,32 +581,32 @@ static rx_frag rx_compile(rx_comp *c, rx_node *n) {
         }
         return f;
     }
-    case N_ALT: {
+    case RX_N_ALT: {
         // a | b | c  ->  split(a, split(b, c)), so that the first alternative has priority
         rx_frag f = rx_compile(c, n->kids[n->nk - 1]);
         for (int k = n->nk - 2; k >= 0 && !c->err; k--) {
             rx_frag g = rx_compile(c, n->kids[k]);
             if (c->err) return rx_none;
-            int pc = rx_emit(c, OP_SPLIT, 0, 0, g.start, f.start);
+            int pc = rx_emit(c, RX_OP_SPLIT, 0, 0, g.start, f.start);
             if (pc < 0) return rx_none;
             f.start = pc; f.holes = rx_append(c->pg, g.holes, f.holes);
         }
         return f;
     }
-    case N_GROUP: {
+    case RX_N_GROUP: {
         if (c->reverse) return rx_compile(c, n->kids[0]); // the reversed program only finds where a match starts
-        int a = rx_emit(c, OP_SAVE, 0, 0, 0, 2 * n->group);
+        int a = rx_emit(c, RX_OP_SAVE, 0, 0, 0, 2 * n->group);
         if (a < 0) return rx_none;
         rx_frag in = rx_compile(c, n->kids[0]);
         if (c->err) return rx_none;
         c->pg->in[a].x = in.start;
-        int b = rx_emit(c, OP_SAVE, 0, 0, 0, 2 * n->group + 1);
+        int b = rx_emit(c, RX_OP_SAVE, 0, 0, 0, 2 * n->group + 1);
         if (b < 0) return rx_none;
         rx_patch(c->pg, in.holes, b);
         rx_frag f = {a, rx_hole(b, 0)};
         return f;
     }
-    case N_REP: {
+    case RX_N_REP: {
         rx_node *k = n->kids[0];
         rx_frag f = rx_none;
         // the required copies
@@ -620,7 +620,7 @@ static rx_frag rx_compile(rx_comp *c, rx_node *n) {
             // x* or, after n-1 copies, x+
             rx_frag g = rx_compile(c, k);
             if (c->err) return rx_none;
-            int pc = rx_emit(c, OP_SPLIT, 0, 0, 0, 0);
+            int pc = rx_emit(c, RX_OP_SPLIT, 0, 0, 0, 0);
             if (pc < 0) return rx_none;
             rx_patch(c->pg, g.holes, pc);
             rx_frag loop;
@@ -629,7 +629,7 @@ static rx_frag rx_compile(rx_comp *c, rx_node *n) {
             loop.start = g.start;
             if (n->min == 0) {
                 // x* is compiled as (x+)?, as in Rust: an x that matches empty text still counts once for its groups
-                int opt = rx_emit(c, OP_SPLIT, 0, 0, 0, 0);
+                int opt = rx_emit(c, RX_OP_SPLIT, 0, 0, 0, 0);
                 if (opt < 0) return rx_none;
                 if (n->greedy) { c->pg->in[opt].x = g.start; loop.holes = rx_append(c->pg, loop.holes, rx_hole(opt, 1)); }
                 else { c->pg->in[opt].y = g.start; loop.holes = rx_append(c->pg, loop.holes, rx_hole(opt, 0)); }
@@ -646,7 +646,7 @@ static rx_frag rx_compile(rx_comp *c, rx_node *n) {
         for (int i = 0; i < opt; i++) {
             rx_frag g = rx_compile(c, k);
             if (c->err) return rx_none;
-            int pc = rx_emit(c, OP_SPLIT, 0, 0, 0, 0);
+            int pc = rx_emit(c, RX_OP_SPLIT, 0, 0, 0, 0);
             if (pc < 0) return rx_none;
             if (n->greedy) { c->pg->in[pc].x = g.start; outs = rx_append(c->pg, outs, rx_hole(pc, 1)); }
             else { c->pg->in[pc].y = g.start; outs = rx_append(c->pg, outs, rx_hole(pc, 0)); }
@@ -667,12 +667,12 @@ static rx_frag rx_compile(rx_comp *c, rx_node *n) {
 // ---------- analysis ----------
 static int rx_nullable(rx_node *n) {
     switch (n->kind) {
-    case N_EMPTY: case N_ASSERT: return 1;
-    case N_CLASS: return 0;
-    case N_CAT: for (int i = 0; i < n->nk; i++) if (!rx_nullable(n->kids[i])) return 0; return 1;
-    case N_ALT: for (int i = 0; i < n->nk; i++) if (rx_nullable(n->kids[i])) return 1; return 0;
-    case N_REP: return n->min == 0 || rx_nullable(n->kids[0]);
-    case N_GROUP: return rx_nullable(n->kids[0]);
+    case RX_N_EMPTY: case RX_N_ASSERT: return 1;
+    case RX_N_CLASS: return 0;
+    case RX_N_CAT: for (int i = 0; i < n->nk; i++) if (!rx_nullable(n->kids[i])) return 0; return 1;
+    case RX_N_ALT: for (int i = 0; i < n->nk; i++) if (rx_nullable(n->kids[i])) return 1; return 0;
+    case RX_N_REP: return n->min == 0 || rx_nullable(n->kids[0]);
+    case RX_N_GROUP: return rx_nullable(n->kids[0]);
     }
     return 1;
 }
@@ -681,7 +681,7 @@ static int rx_prefix(rx_node *n, uint8_t *buf, int cap, int *complete) {
     int len = 0;
     *complete = 0;
     switch (n->kind) {
-    case N_CLASS:
+    case RX_N_CLASS:
         if (n->nr == 1 && n->r[0].lo == n->r[0].hi) {
             uint8_t b[4];
             int k = rx_enc(n->r[0].lo, b);
@@ -691,7 +691,7 @@ static int rx_prefix(rx_node *n, uint8_t *buf, int cap, int *complete) {
             return k;
         }
         return 0;
-    case N_CAT:
+    case RX_N_CAT:
         for (int i = 0; i < n->nk; i++) {
             int comp;
             int k = rx_prefix(n->kids[i], buf + len, cap - len, &comp);
@@ -700,18 +700,18 @@ static int rx_prefix(rx_node *n, uint8_t *buf, int cap, int *complete) {
         }
         *complete = 1;
         return len;
-    case N_GROUP: return rx_prefix(n->kids[0], buf, cap, complete);
-    case N_REP:
+    case RX_N_GROUP: return rx_prefix(n->kids[0], buf, cap, complete);
+    case RX_N_REP:
         if (n->min >= 1) { int comp; int k = rx_prefix(n->kids[0], buf, cap, &comp); *complete = comp && n->max == 1; return k; }
         return 0;
-    case N_EMPTY: *complete = 1; return 0;
+    case RX_N_EMPTY: *complete = 1; return 0;
     }
     return 0;
 }
 // The bytes a match can begin with, if the pattern cannot match empty text; returns 0 when unknown.
 static int rx_first(rx_node *n, uint8_t *set) {
     switch (n->kind) {
-    case N_CLASS:
+    case RX_N_CLASS:
         for (int i = 0; i < n->nr; i++) {
             uint8_t a[4], b[4];
             rx_enc(n->r[i].lo, a); rx_enc(n->r[i].hi, b);
@@ -720,16 +720,16 @@ static int rx_first(rx_node *n, uint8_t *set) {
             else for (unsigned x = a[0]; x <= b[0]; x++) set[x >> 3] |= (uint8_t)(1 << (x & 7));
         }
         return 1;
-    case N_CAT:
+    case RX_N_CAT:
         for (int i = 0; i < n->nk; i++) {
-            if (n->kids[i]->kind == N_ASSERT || n->kids[i]->kind == N_EMPTY) continue;
+            if (n->kids[i]->kind == RX_N_ASSERT || n->kids[i]->kind == RX_N_EMPTY) continue;
             if (!rx_first(n->kids[i], set)) return 0;
             if (!rx_nullable(n->kids[i])) return 1;
         }
         return 0;
-    case N_ALT: for (int i = 0; i < n->nk; i++) if (!rx_first(n->kids[i], set)) return 0; return 1;
-    case N_REP: return n->min >= 1 && rx_first(n->kids[0], set);
-    case N_GROUP: return rx_first(n->kids[0], set);
+    case RX_N_ALT: for (int i = 0; i < n->nk; i++) if (!rx_first(n->kids[i], set)) return 0; return 1;
+    case RX_N_REP: return n->min >= 1 && rx_first(n->kids[0], set);
+    case RX_N_GROUP: return rx_first(n->kids[0], set);
     }
     return 0;
 }
@@ -738,7 +738,7 @@ static int rx_first(rx_node *n, uint8_t *set) {
 #ifndef RX_DFA_MEM
 #define RX_DFA_MEM (8u << 20) // bytes of states per DFA; when full the cache is cleared
 #endif
-enum { S_START = 1, S_NL = 2, S_WORD = 4, S_MATCH = 8 };
+enum { RX_S_START = 1, RX_S_NL = 2, RX_S_WORD = 4, RX_S_MATCH = 8 };
 #define RX_EOT 256
 typedef struct rx_state {
     struct rx_state *next[257];
@@ -764,22 +764,22 @@ typedef struct {
 
 static int rx_isword(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static int rx_ctx(int prev) { // flags for a position after byte prev (or RX_EOT: at the start)
-    return prev == RX_EOT ? S_START : (prev == '\n' ? S_NL : 0) | (rx_isword(prev) ? S_WORD : 0);
+    return prev == RX_EOT ? RX_S_START : (prev == '\n' ? RX_S_NL : 0) | (rx_isword(prev) ? RX_S_WORD : 0);
 }
 static int rx_assert_ok(int kind, int flags, int next) {
     switch (kind) {
-    case A_BOT: return flags & S_START;
-    case A_EOT: return next == RX_EOT;
-    case A_BOL: return flags & (S_START | S_NL);
-    case A_EOL: return next == RX_EOT || next == '\n';
-    case A_WORD: return !!(flags & S_WORD) != (next != RX_EOT && rx_isword(next));
-    case A_NWORD: return !!(flags & S_WORD) == (next != RX_EOT && rx_isword(next));
+    case RX_A_BOT: return flags & RX_S_START;
+    case RX_A_EOT: return next == RX_EOT;
+    case RX_A_BOL: return flags & (RX_S_START | RX_S_NL);
+    case RX_A_EOL: return next == RX_EOT || next == '\n';
+    case RX_A_WORD: return !!(flags & RX_S_WORD) != (next != RX_EOT && rx_isword(next));
+    case RX_A_NWORD: return !!(flags & RX_S_WORD) == (next != RX_EOT && rx_isword(next));
     }
     return 0;
 }
 static int rx_accepts(rx_prog *pg, rx_inst *in, int c) {
     if (c == RX_EOT) return 0;
-    if (in->op == OP_BYTE) return c >= in->lo && c <= in->hi;
+    if (in->op == RX_OP_BYTE) return c >= in->lo && c <= in->hi;
     return in->y >= 0 && (pg->sets[in->y][c >> 3] >> (c & 7) & 1);
 }
 
@@ -811,7 +811,7 @@ static uint32_t rx_hash(const int *pcs, int n, int flags) {
 }
 // The state with these pcs and flags, made if new. Returns 0 when the cache is full (the caller clears it).
 static rx_state *rx_intern(rx_dfa *d, const int *pcs, int n, int flags) {
-    if (!d->pg->asserts) flags &= S_MATCH;
+    if (!d->pg->asserts) flags &= RX_S_MATCH;
     uint32_t h = rx_hash(pcs, n, flags);
     if (d->tabcap) {
         size_t i = h & (d->tabcap - 1);
@@ -835,7 +835,7 @@ static rx_state *rx_intern(rx_dfa *d, const int *pcs, int n, int flags) {
     if (!s) return 0;
     s->hash = h; s->flags = (uint8_t)flags; s->n = n;
     memcpy(s->pcs, pcs, sizeof(int) * (size_t)n);
-    s->special = (flags & S_MATCH) || !n || (d->pre && n == 1 && pcs[0] == d->idle_pc);
+    s->special = (flags & RX_S_MATCH) || !n || (d->pre && n == 1 && pcs[0] == d->idle_pc);
     size_t i = h & (d->tabcap - 1);
     while (d->tab[i]) i = (i + 1) & (d->tabcap - 1);
     d->tab[i] = s;
@@ -855,11 +855,11 @@ static int rx_closure(rx_dfa *d, int pc, int flags, int next, int *ncons) {
         d->seen[p] = d->gen;
         rx_inst *in = &pg->in[p];
         switch (in->op) {
-        case OP_BYTE: case OP_SET: d->cons[(*ncons)++] = p; break;
-        case OP_SPLIT: d->stack[sp++] = in->y; d->stack[sp++] = in->x; break;
-        case OP_JMP: case OP_SAVE: d->stack[sp++] = in->x; break;
-        case OP_ASSERT: if (rx_assert_ok(in->y, flags, next)) d->stack[sp++] = in->x; break;
-        case OP_MATCH:
+        case RX_OP_BYTE: case RX_OP_SET: d->cons[(*ncons)++] = p; break;
+        case RX_OP_SPLIT: d->stack[sp++] = in->y; d->stack[sp++] = in->x; break;
+        case RX_OP_JMP: case RX_OP_SAVE: d->stack[sp++] = in->x; break;
+        case RX_OP_ASSERT: if (rx_assert_ok(in->y, flags, next)) d->stack[sp++] = in->x; break;
+        case RX_OP_MATCH:
             matched = 1;
             if (!d->longest) return 1;
             break;
@@ -881,7 +881,7 @@ static rx_state *rx_step(rx_dfa *d, rx_state *s, int c) {
             if (rx_accepts(d->pg, in, c) && d->seen[in->x] != d->gen) { d->seen[in->x] = d->gen; d->list[n++] = in->x; }
         }
     }
-    int flags = (matched ? S_MATCH : 0) | (c == RX_EOT ? 0 : rx_ctx(c));
+    int flags = (matched ? RX_S_MATCH : 0) | (c == RX_EOT ? 0 : rx_ctx(c));
     rx_state *t = rx_intern(d, d->list, n, flags);
     if (t) s->next[c] = t;
     return t;
@@ -933,7 +933,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
     long since = from, i = from;
     if (dir > 0) {
         for (;;) {
-            if (s->special && s->n && !(s->flags & S_MATCH)) {
+            if (s->special && s->n && !(s->flags & RX_S_MATCH)) {
                 // idle: no match has started; skip to the next place where one can
                 long j = rx_skip(d, text, i, to);
                 if (j > i) {
@@ -967,7 +967,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
                 if (!(s = rx_refill(d, s))) return -2;
                 continue;
             }
-            if (t->flags & S_MATCH) last = i;
+            if (t->flags & RX_S_MATCH) last = i;
             if (!t->n) return last;
             s = t;
             i++;
@@ -976,7 +976,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
         rx_state *t = s->next[c];
         if (!t) t = rx_step(d, s, c);
         if (!t) { rx_dfa_clear(d); return -2; }
-        if (t->flags & S_MATCH) last = to;
+        if (t->flags & RX_S_MATCH) last = to;
         return last;
     }
     while (i > to) {
@@ -995,7 +995,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
             if (!(s = rx_refill(d, s))) return -2;
             continue;
         }
-        if (t->flags & S_MATCH) last = i;
+        if (t->flags & RX_S_MATCH) last = i;
         if (!t->n) return last;
         s = t;
         i--;
@@ -1004,7 +1004,7 @@ static long rx_dfa_run(rx_dfa *d, const uint8_t *text, long n, long from, long t
     rx_state *t = s->next[c];
     if (!t) t = rx_step(d, s, c);
     if (!t) { rx_dfa_clear(d); return -2; }
-    if (t->flags & S_MATCH) last = to;
+    if (t->flags & RX_S_MATCH) last = to;
     return last;
 }
 
@@ -1034,12 +1034,12 @@ static void rx_add_thread(rx_pike *vm, rx_set *set, long *caps, int pc0, long po
         rx_set_add(set, pc);
         rx_inst *in = &pg->in[pc];
         switch (in->op) {
-        case OP_JMP: vm->stack[sp++] = in->x; vm->stack[sp++] = -1; break;
-        case OP_SPLIT:
+        case RX_OP_JMP: vm->stack[sp++] = in->x; vm->stack[sp++] = -1; break;
+        case RX_OP_SPLIT:
             vm->stack[sp++] = in->y; vm->stack[sp++] = -1;
             vm->stack[sp++] = in->x; vm->stack[sp++] = -1;
             break;
-        case OP_SAVE:
+        case RX_OP_SAVE:
             if (in->y < vm->nslots) {
                 vm->vals[vp] = vm->tc[in->y];
                 vm->stack[sp++] = in->y; vm->stack[sp++] = vp++;
@@ -1047,7 +1047,7 @@ static void rx_add_thread(rx_pike *vm, rx_set *set, long *caps, int pc0, long po
             }
             vm->stack[sp++] = in->x; vm->stack[sp++] = -1;
             break;
-        case OP_ASSERT:
+        case RX_OP_ASSERT:
             if (rx_assert_ok(in->y, flags, next)) { vm->stack[sp++] = in->x; vm->stack[sp++] = -1; }
             break;
         default: memcpy(caps + (size_t)pc * (size_t)vm->nslots, vm->tc, sizeof(long) * (size_t)vm->nslots);
@@ -1102,13 +1102,13 @@ static int rx_pike_run(rx_pike *vmp, const uint8_t *text, long n, long from, lon
             int pc = cl->dense[k];
             rx_inst *in = &pg->in[pc];
             long *tcaps = cc + (size_t)pc * (size_t)nslots;
-            if (in->op == OP_MATCH) {
+            if (in->op == RX_OP_MATCH) {
                 memcpy(out, tcaps, sizeof(long) * (size_t)nslots);
                 out[1] = i;
                 matched = 1;
                 break; // lower priorities are cut
             }
-            if ((in->op == OP_BYTE || in->op == OP_SET) && rx_accepts(pg, in, step)) {
+            if ((in->op == RX_OP_BYTE || in->op == RX_OP_SET) && rx_accepts(pg, in, step)) {
                 memcpy(vm.tc, tcaps, sizeof(long) * (size_t)nslots);
                 rx_add_thread(&vm, nl, nc, in->x, i + 1, nflags, nnext);
             }
@@ -1163,24 +1163,24 @@ static rx_re *rx_compile_pattern(const char *pat, size_t plen, const char **err)
         for (int i = 1; i < re->ngroups; i++) { re->names[i] = ps.names[i]; ps.names[i] = 0; }
         // forward: .*? loop, save 0, pattern, save 1, match
         rx_comp c = {&re->fwd, 0, 0};
-        int u = rx_emit(&c, OP_SPLIT, 0, 0, 0, 0);
-        int any = rx_emit(&c, OP_SET, 0, 0, u, -2); // -2: any byte, set below
+        int u = rx_emit(&c, RX_OP_SPLIT, 0, 0, 0, 0);
+        int any = rx_emit(&c, RX_OP_SET, 0, 0, u, -2); // -2: any byte, set below
         (void)any;
-        int s0 = rx_emit(&c, OP_SAVE, 0, 0, 0, 0);
+        int s0 = rx_emit(&c, RX_OP_SAVE, 0, 0, 0, 0);
         rx_frag f = rx_compile(&c, root);
-        int s1 = rx_emit(&c, OP_SAVE, 0, 0, 0, 1);
-        int m = rx_emit(&c, OP_MATCH, 0, 0, 0, 0);
+        int s1 = rx_emit(&c, RX_OP_SAVE, 0, 0, 0, 1);
+        int m = rx_emit(&c, RX_OP_MATCH, 0, 0, 0, 0);
         if (!c.err) {
             re->fwd.in[s0].x = f.start;
             rx_patch(&re->fwd, f.holes, s1);
             re->fwd.in[s1].x = m;
             re->fwd.in[u].x = s0; re->fwd.in[u].y = any;
-            re->fwd.in[any].op = OP_BYTE; re->fwd.in[any].lo = 0; re->fwd.in[any].hi = 255;
+            re->fwd.in[any].op = RX_OP_BYTE; re->fwd.in[any].lo = 0; re->fwd.in[any].hi = 255;
             re->fwd.start = s0; re->fwd.ustart = u;
             // reverse
             rx_comp r = {&re->rev, 1, 0};
             rx_frag g = rx_compile(&r, root);
-            int rm = rx_emit(&r, OP_MATCH, 0, 0, 0, 0);
+            int rm = rx_emit(&r, RX_OP_MATCH, 0, 0, 0, 0);
             if (!r.err) { rx_patch(&re->rev, g.holes, rm); re->rev.start = g.start; re->rev.ustart = g.start; }
             c.err = r.err;
         }
@@ -1271,7 +1271,7 @@ static uint32_t rx_strhash(const char *s, size_t n) {
     return h;
 }
 // The compiled pattern, from the cache if it was used before. 0 and a message in *err if it is not valid.
-RX_API rx_re *rx_get(const char *pat, size_t plen, const char **err) {
+static rx_re *rx_get(const char *pat, size_t plen, const char **err) {
     rx_re *re = rx_last;
     if (re && re->plen == plen && !memcmp(re->pattern, pat, plen)) return re;
     uint32_t h = rx_strhash(pat, plen) & (RX_CACHE - 1);
@@ -1291,7 +1291,7 @@ RX_API rx_re *rx_get(const char *pat, size_t plen, const char **err) {
 // The next match at or after *pos, following the rules of Rust's regex crate for empty matches: an empty match
 // right after the end of the previous match is skipped, and the search then goes on one character later.
 // *pos and *last_end carry the state between calls; start with *pos = 0, *last_end = -1.
-RX_API int rx_next(rx_re *re, const uint8_t *text, long n, long *pos, long *last_end, int want_groups, long *caps) {
+static int rx_next(rx_re *re, const uint8_t *text, long n, long *pos, long *last_end, int want_groups, long *caps) {
     for (;;) {
         if (*pos > n) return 0;
         if (!rx_search(re, text, n, *pos, want_groups, caps)) { *pos = n + 1; return 0; }
@@ -1314,52 +1314,66 @@ RX_API int rx_next(rx_re *re, const uint8_t *text, long n, long *pos, long *last
     }
 }
 
-typedef struct { char *d; size_t n, cap; } rx_buf;
-static int rx_put(rx_buf *b, const void *s, size_t n) {
-    if (b->n + n > b->cap) {
-        size_t cap = b->cap ? b->cap : 64;
-        while (cap < b->n + n) cap *= 2;
-        char *d = realloc(b->d, cap);
-        if (!d) return 0;
-        b->d = d; b->cap = cap;
+// ---------- functions for std/regex.fdg ----------
+// A search keeps its results here, per thread, until std/regex.fdg takes them with fdg_regex_take.
+static _Thread_local int64_t *rx_out;
+static _Thread_local size_t rx_outn, rx_outcap;
+
+static int rx_keep(const long *caps, int k) {
+    if (rx_outn + (size_t)k > rx_outcap) {
+        size_t cap = rx_outcap ? rx_outcap * 2 : 256;
+        while (cap < rx_outn + (size_t)k) cap *= 2;
+        int64_t *o = realloc(rx_out, sizeof *o * cap);
+        if (!o) return 0;
+        rx_out = o; rx_outcap = cap;
     }
-    memcpy(b->d + b->n, s, n);
-    b->n += n;
+    for (int i = 0; i < k; i++) rx_out[rx_outn++] = caps[i];
     return 1;
 }
 
-// Expands `to` for one match: $1, ${1}, ${name}, $name and $$, as in Rust. An unknown group gives nothing.
-static void rx_expand(rx_re *re, rx_buf *out, const char *to, size_t tn, const uint8_t *text, const long *caps) {
-    for (size_t i = 0; i < tn; i++) {
-        if (to[i] != '$') { size_t j = i; while (j < tn && to[j] != '$') j++; rx_put(out, to + i, j - i); i = j - 1; continue; }
-        if (i + 1 < tn && to[i + 1] == '$') { rx_put(out, "$", 1); i++; continue; }
-        size_t a, b;
-        int braces = i + 1 < tn && to[i + 1] == '{';
-        a = i + 1 + (size_t)braces; b = a;
-        while (b < tn && (rx_isword((uint8_t)to[b]))) b++;
-        if (b == a || (braces && (b >= tn || to[b] != '}'))) { rx_put(out, "$", 1); continue; }
-        int g = -1;
-        int num = 1;
-        for (size_t k = a; k < b; k++) if (to[k] < '0' || to[k] > '9') num = 0;
-        if (num) { long v = 0; for (size_t k = a; k < b && v < 100000; k++) v = v * 10 + (to[k] - '0'); g = v < re->ngroups ? (int)v : -1; }
-        else for (int k = 1; k < re->ngroups; k++) if (re->names[k] && strlen(re->names[k]) == b - a && !memcmp(re->names[k], to + a, b - a)) g = k;
-        if (g >= 0 && caps[2 * g] >= 0) rx_put(out, text + caps[2 * g], (size_t)(caps[2 * g + 1] - caps[2 * g]));
-        i = b - 1 + (size_t)braces;
-    }
+// "" if the pattern is valid, else what is wrong with it.
+const char *fdg_regex_error(const char *p, int64_t plen) {
+    const char *err = "";
+    return rx_get(p, (size_t)plen, &err) ? "" : err;
 }
 
-// Every match replaced by `to` (expanded). Returns a malloc'd text in *out and its length, or -1 when out of memory.
-RX_API long rx_replace(rx_re *re, const uint8_t *text, long n, const char *to, size_t tn, char **out) {
-    rx_buf b = {0};
-    int groups = memchr(to, '$', tn) != 0;
-    long pos = 0, last = -1, copied = 0;
-    long *caps = re->caps;
-    while (rx_next(re, text, n, &pos, &last, groups, caps)) {
-        rx_put(&b, text + copied, (size_t)(caps[0] - copied));
-        if (groups) rx_expand(re, &b, to, tn, text, caps); else rx_put(&b, to, tn);
-        copied = caps[1];
+// Groups of the pattern, the whole match included; 0 if it is not valid.
+int32_t fdg_regex_groups(const char *p, int64_t plen) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    return re ? re->ngroups : 0;
+}
+
+// Number of the group with this name, or -1.
+int32_t fdg_regex_group(const char *p, int64_t plen, const char *name) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    if (!re) return -1;
+    for (int i = 1; i < re->ngroups; i++) if (re->names[i] && !strcmp(re->names[i], name)) return i;
+    return -1;
+}
+
+// Searches s: mode 0 the first match, 1 the first match without groups, 2 all matches, 3 all matches without groups.
+// Returns the number of matches, whose positions (2 per group, -1 for a group that took no part) wait for
+// fdg_regex_take; -1 if the pattern is not valid, -2 without memory.
+int64_t fdg_regex_run(const char *p, int64_t plen, const char *s, int64_t n, int32_t mode) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    if (!re) return -1;
+    rx_outn = 0;
+    int groups = mode == 0 || mode == 2;
+    int k = groups ? 2 * re->ngroups : 2;
+    long pos = 0, last = -1;
+    int64_t found = 0;
+    while (rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, groups, re->caps)) {
+        if (!rx_keep(re->caps, k)) return -2;
+        found++;
+        if (mode < 2) break;
     }
-    if (!rx_put(&b, text + copied, (size_t)(n - copied))) { free(b.d); return -1; }
-    *out = b.d;
-    return (long)b.n;
+    return found;
+}
+
+// Copies the positions of the last fdg_regex_run into out.
+void fdg_regex_take(int64_t *out) {
+    if (rx_outn) memcpy(out, rx_out, sizeof *out * rx_outn);
 }
