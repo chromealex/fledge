@@ -16,7 +16,7 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime erro
 
 ## Program
 
-One file, with `fn`, `struct`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
+One file, with `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
 const TAX = 0.2
@@ -58,13 +58,13 @@ A `const` is a literal or an expression of literals, operators and earlier const
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
 | `[T]` | growable array |
-| `{K: V}` | map; `K` is `int` or `str` |
-| `Name` | a struct |
+| `{K: V}` | map; `K` is `int`, `str` or an enum without values |
+| `Name` | a struct or enum |
 
 - No null and no implicit conversions. Convert with `int(x)`, `float(x)`, `str(x)`.
 - Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
-- Arrays, maps and structs are shared: `let b = a` makes a second name for the same data.
+- Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
 ## Statements
@@ -91,14 +91,36 @@ assert x == 4              // stops with both values if false
 - `if` is a statement, not a value. A block may be on one line: `if x { return 1 }`.
 - A name may be reused in an inner block, not twice in the same block.
 - Only calls can stand alone as a statement.
-- A struct or map literal in an `if`, `while` or `for` header must be in `( )`.
+- A struct or map literal in an `if`, `while`, `for` or `match` header must be in `( )`.
+
+## Enums and match
+
+```
+enum Expr { Num(int), Add(Expr, Expr), Nil }  // or one per line, without commas
+let e = Add(Num(1), Nil)
+match e {
+    Num(n) => print(n)     // one statement or a block
+    Add(a, _) => { work(a) }
+    Nil => {}
+}
+let kind = match c {       // a value only after `=` or `return`; each arm is an expression
+    '+' | '-' | STAR => 1  // literals and constants of an int, str or bool
+    0 => return            // or leaves with return, break, continue or exit, also in { }
+    _ => 2                 // everything else
+}
+```
+
+- A match must cover every case. Patterns have no nesting, conditions or ranges.
+- `break` and `continue` in a match act on the loop around it.
+- Write `Expr.Nil` if another enum also has `Nil` and the context gives no type, or if a variable, constant, function or built-in has that name. Patterns never need it.
+- An enum without any values also works with `==`, `contains`, `unique`, as a map key, and with `str` and `print`, which give the variant's name.
 
 ## Operators, loosest first
 
 `||`, `&&`, comparisons `== != < <= > >=`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
 
 - Both sides must have the same type.
-- `+` also joins strings. `==` and `!=` work on int, float, bool and str, not on arrays, maps or structs.
+- `+` also joins strings. `==` and `!=` work on int, float, bool and str, not on arrays, maps, structs or enums with values.
 - `< <= > >=` work on int, float and str (by bytes). `% & | ^ << >> ~` work on int only.
 - Integer `/` rounds towards zero; `%` takes the sign of the left side.
 - `&&` and `||` skip the right side when the left side decides. Everything else runs left to right.
@@ -184,7 +206,7 @@ There are no methods, closures, generics, modules, exceptions or macros.
 | E005 | unknown name, type, field or function |
 | E006 | wrong type or number of arguments |
 | E007 | assignment to something read-only |
-| E008 | missing `return`, unused value, misplaced `break` |
+| E008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 
 Runtime errors stop the program, or fail the current test:
 R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,

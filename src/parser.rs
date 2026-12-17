@@ -883,7 +883,7 @@ impl Parser {
                 let end = self.expect("}", "or `,` after a map item")?;
                 ex(EK::Map(v), sp.to(end))
             }
-            T::P("{") => return Err(Diag::new("E002", sp, "expected a value, found `{`; a map literal in an `if`, `while` or `for` header must be in ( )")),
+            T::P("{") => return Err(Diag::new("E002", sp, "expected a value, found `{`; a map literal in an `if`, `while`, `for` or `match` header must be in ( )")),
             T::Id(n) => {
                 if self.at("(") && !self.cur().nl {
                     self.bump();

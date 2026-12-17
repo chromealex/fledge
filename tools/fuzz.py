@@ -28,6 +28,8 @@ class Gen:
         self.in_index = False
         self.inner = 0     # inline functions around the current expression
         self.structs = {}  # name -> [(field, type)]
+        self.enums = {}    # name -> [(variant, [type])]; the first variant has only scalar values
+        self.looping = False
         self.funcs = []    # (name, params, ret, cost)
 
     def pick(self, xs):
@@ -48,11 +50,18 @@ class Gen:
         x = self.r.random()
         if x < 0.3 and depth:
             return "[" + self.type(depth - 1) + "]"
-        if x < 0.45 and self.structs:
-            return self.pick(list(self.structs))
+        if x < 0.45 and (self.structs or self.enums):
+            return self.pick(list(self.structs) + 2 * list(self.enums))
         if x < 0.53 and depth:
-            return "{" + self.pick([INT, STR]) + ": " + self.pick(SCALARS + ["[int]"]) + "}"
+            return "{" + self.pick([INT, STR] + self.plain()) + ": " + self.pick(SCALARS + ["[int]"] + self.plain()) + "}"
         return self.pick([INT, INT, FLOAT, BOOL, STR])
+
+    def plain(self):
+        """Enums without any values, which can do more than others."""
+        return [n for n, vs in self.enums.items() if not any(ts for _, ts in vs)]
+
+    def variant(self, t, v):
+        return f"{t}.{v}" if v == "Nil" or self.chance(0.2) else v
 
     # ---- expressions ----
     def visible(self):
@@ -118,6 +127,7 @@ class Gen:
         m, mt = self.some("{")
         k, v = mt[1:-1].split(": ", 1)
         c = []
+        plain = self.plain()
         if v == t:
             c += [lambda: f"get({m}, {e(k)}, {e(v)})"] * 2
             if self.chance(0.05):
@@ -134,7 +144,7 @@ class Gen:
         if t == BOOL:
             c += [lambda: f"has({m}, {e(k)})", lambda: f"{self.pick(['contains', 'starts_with', 'ends_with'])}({e(STR)}, {e(STR)})"]
             c += [lambda: f"{self.pick(['any', 'all'])}({a}, {self.fun([el], BOOL, d - 1)})"] * 3
-            if el in SCALARS:
+            if el in SCALARS + plain:
                 c.append(lambda: f"contains({a}, {e(el)})")
         if t == STR:
             c += [lambda: f"{self.pick(['trim', 'upper', 'lower'])}({e(STR)})", lambda: f"cut(replace({e(STR)}, {self.pick(STRS[1:])}, cut({e(STR)})))",
@@ -144,7 +154,7 @@ class Gen:
             c += [lambda: f"map({a}, {self.fun([el], u, d - 1)})"] * 4
             if el == u:
                 c += [lambda: f"filter({a}, {self.fun([el], BOOL, d - 1)})"] * 3 + [lambda: f"copy({a})"]
-                if u in (INT, STR):
+                if u in [INT, STR] + plain:
                     c.append(lambda: f"unique({a})")
             if k == u:
                 c.append(lambda: f"keys({m})")
@@ -200,6 +210,9 @@ class Gen:
         if t[0] == "{":
             k, v = t[1:-1].split(": ", 1)
             return "{" + ", ".join(f"{self.expr(k, d)}: {self.expr(v, d)}" for _ in range(self.r.randrange(1, 5))) + "}"
+        if t in self.enums:
+            v, ts = self.pick(self.enums[t]) if d > 0 else self.enums[t][0]
+            return self.variant(t, v) + (f"({', '.join(self.expr(a, d - 1) for a in ts)})" if ts else "")
         fs = list(self.structs[t])
         self.r.shuffle(fs)  # values are evaluated in the written order
         return t + " { " + ", ".join(f"{f}: {self.expr(ft, d)}" for f, ft in fs) + " }"
@@ -211,6 +224,12 @@ class Gen:
             c = self.call(t, d - 1)
             if c:
                 return c
+        if t in (BOOL, STR) and self.plain() and self.chance(0.12):
+            p = self.pick(self.plain())
+            a = self.expr(p, d - 1)
+            if t == STR:
+                return f"str({a})"
+            return f"({a} {self.pick(['==', '!='])} {self.expr(p, d - 1)})"
         if self.chance(0.25 if t in SCALARS else 0.6):
             c = self.word(t, d)
             if c:
@@ -321,9 +340,108 @@ class Gen:
         else:
             self.line(f"{p} = {self.wrap(t, self.expr(t, 3))}")
 
+    def arms(self, deep, value=None):
+        """The rest of a match: the matched value and all arms. With `value`, the type that each arm gives."""
+        x = self.r.random()
+        left = None
+        if self.enums and x < 0.65:
+            t = self.pick(list(self.enums))
+            names = [self.variant(t, v) for v, _ in self.enums[t]]
+            left = len(names)
+        elif x < 0.9:
+            t = INT
+            names = [str(k) for k in (range(8) if self.chance(0.7) else dict.fromkeys(INTS + [-2**63, 7, 8, 9]))]
+        elif x < 0.95:
+            t, names, left = BOOL, ["true", "false"], 2
+        else:
+            t, names = STR, STRS
+        e = self.expr(t, 2)
+        if t == INT and len(names) == 8 and self.chance(0.8):
+            e = f"({e}) & {self.pick([3, 7, 15])}"
+        order = list(range(len(names)))
+        self.r.shuffle(order)
+        stop = 0 if left and self.chance(0.6) else self.r.randrange(len(names))
+        e = f"({e})" if "{" in e else e
+        self.ind += 1
+        lines = []
+        n = 0
+        while len(order) > stop or (order and left is None and n == 0):
+            ks = [order.pop() for _ in range(min(len(order) - stop, self.pick([1, 1, 2, 3])))] or [order.pop()]
+            n += 1
+            ts = [self.enums[t][k][1] for k in ks] if t in self.enums else [[] for _ in ks]
+            scope = {}
+            pats = []
+            for k, a in zip(ks, ts):
+                vs = [self.name("x") if len(ks) == 1 and self.chance(0.8) else "_" for _ in a]
+                scope.update({v: (ty, False) for v, ty in zip(vs, a) if v != "_"})
+                pats.append(names[k] + (f"({', '.join(vs)})" if a else ""))
+            lines.append((" | ".join(pats), scope))
+        if order or left is None:
+            lines.append(("_", {}))
+        out, self.out = self.out, []
+        for p, scope in lines:
+            self.scopes.append(scope)
+            if value and not (self.chance(0.15) and (self.looping or self.ret is not False)):
+                self.line(f"{p} => {self.wrap(value, self.expr(value, 2))}")
+            elif self.chance(0.4) and not value:
+                old, self.out = self.out, []
+                self.scopes.append({})
+                self.assign()
+                self.scopes.pop()
+                new, self.out = self.out, old
+                if len(new) == 1 and not new[0].strip().startswith("let") and not new[0].strip().startswith("var"):
+                    self.line(f"{p} => {new[0].strip()}")
+                else:
+                    self.line(f"{p} => {{")
+                    self.out += new
+                    self.line("}")
+            else:
+                self.line(f"{p} => {{")
+                self.ind += 1
+                self.scopes.append({})
+                for _ in range(self.r.randrange(0, 2 if deep else 4)):
+                    self.stmt()
+                jump = ["break", "continue"] if self.looping and self.chance(0.7) else []
+                if value or jump and self.chance(0.4):
+                    self.line(self.pick(jump or ["return" + (f" {self.wrap(self.ret, self.leaf(self.ret))}" if self.ret else "")]))
+                self.scopes.pop()
+                self.ind -= 1
+                self.line("}")
+            self.scopes.pop()
+        self.ind -= 1
+        new, self.out = self.out, out
+        return e, new
+
+    def match(self, deep):
+        x = self.r.random()
+        if x < 0.5:
+            e, arms = self.arms(deep)
+            self.line(f"match {e} {{")
+        else:
+            t = self.type(1)
+            e, arms = self.arms(deep, t)
+            if all(a.endswith("=> {") for a in arms if a.startswith("    " * (self.ind + 1)) and a[4 * self.ind + 4] not in " }"):
+                return  # no arm gives a value
+            vs = [v for v in self.vars(t, True) if v not in self.keep]
+            p = self.path(t) if self.chance(0.5) else None
+            if x < 0.58 and t == self.ret and len(self.scopes) > 2:
+                self.line(f"return match {e} {{")
+            elif p or vs:
+                p = p or self.pick(vs)
+                op = self.pick(["", "+", "-", "*"]) if t in (INT, FLOAT) else ""
+                self.line(f"{p} {op}= match {e} {{")
+            else:
+                v = self.name("v")
+                self.line(f"{self.pick(['let', 'var'])} {v}: {t} = match {e} {{")
+                self.declare(v, t, False)
+        self.out += arms
+        self.line("}")
+
     def stmt(self):
         self.cost += self.mult
         deep = len(self.scopes) > 5 or self.cost > BUDGET // 2
+        if self.chance(0.12 if deep else 0.2):
+            return self.match(deep)
         k = self.r.randrange(29)
         if k < 5 or (deep and 12 <= k < 18):
             self.let()
@@ -394,7 +512,7 @@ class Gen:
                 elif x < 0.8:
                     self.line(f"remove({n}, {self.expr(k, 2)})")
                 elif v in (INT, FLOAT):
-                    key = self.pick(INTS[:6]) if k == INT else self.pick(STRS)
+                    key = self.pick(INTS[:6]) if k == INT else self.pick(STRS) if k == STR else self.expr(k, 0)
                     self.line(f"{n}[{key}] = {self.expr(v, 1)}")
                     self.line(f"{n}[{key}] {self.pick('+-*')}= {self.expr(v, 2)}")
         elif k in (22, 26, 27, 28):
@@ -457,8 +575,9 @@ class Gen:
         self.line("}")
 
     def loop_body(self, n):
-        old = self.mult
+        old, loop = self.mult, self.looping
         self.mult *= n
+        self.looping = True
         self.ind += 1
         self.scopes.append({})
         for _ in range(self.r.randrange(1, 5)):
@@ -471,10 +590,10 @@ class Gen:
                 self.stmt()
         self.scopes.pop()
         self.ind -= 1
-        self.mult = old
+        self.mult, self.looping = old, loop
 
     def show(self, e, t, depth=2):
-        if t in SCALARS:
+        if t in SCALARS + self.plain():
             self.line(f"print({e})")
         elif t[0] == "[":
             self.line(f"print(len({e}))")
@@ -491,6 +610,21 @@ class Gen:
             self.ind += 1
             self.line(f"print({k})")
             self.show(f"{e}[{k}]", t[1:-1].split(": ", 1)[1], depth - 1)
+            self.ind -= 1
+            self.line("}")
+        elif t in self.enums:
+            self.line(f"match {e} {{")
+            self.ind += 1
+            for v, ts in self.enums[t]:
+                xs = [self.name("x") for _ in ts]
+                self.line(v + (f"({', '.join(xs)})" if ts else "") + " => {")
+                self.ind += 1
+                self.line(f'print("{v}")')
+                if depth > 0:
+                    for x, ty in zip(xs, ts):
+                        self.show(x, ty, depth - 1)
+                self.ind -= 1
+                self.line("}")
             self.ind -= 1
             self.line("}")
         elif depth:
@@ -519,7 +653,21 @@ class Gen:
             self.funcs.append((name, params, ret, self.cost))
 
     def program(self):
-        for _ in range(self.r.randrange(4)):
+        for _ in range(self.r.randrange(6)):
+            if self.chance(0.5):
+                n = self.name("E")
+                vs = [(self.name("V"), [])] + [(self.name("V") if self.chance(0.9) or k else "Nil", []) for k in range(self.r.randrange(0, 7))]
+                if self.chance(0.65):
+                    vs[0] = (vs[0][0], [self.pick(SCALARS) for _ in range(self.r.randrange(0, 3))])
+                    for k in range(1, len(vs)):
+                        ty = lambda: self.pick([self.type(1), self.type(1), n, f"[{n}]", "{str: " + n + "}"])
+                        vs[k] = (vs[k][0], [ty() for _ in range(self.r.randrange(0, 4))] if self.chance(0.7) else [])
+                self.enums[n] = vs
+                self.line(f"enum {n} {{")
+                for v, ts in vs:
+                    self.line(f"    {v}" + (f"({', '.join(ts)})" if ts else ""))
+                self.line("}")
+                continue
             n = self.name("S")
             fs = [(self.name("f"), self.type(1)) for _ in range(self.r.randrange(0, 6))]
             self.structs[n] = fs
