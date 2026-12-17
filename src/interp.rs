@@ -1581,7 +1581,7 @@ impl<'a> C<'a> {
                     }
                 })
             }
-            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             // a function value: the index of the function, then the captured values, as in machine code
             EK::Closure(f, caps) if caps.is_empty() => {
                 let at = Box::leak(Box::new(*f as u64)) as *mut u64 as usize as V;

@@ -303,7 +303,7 @@ impl Scan {
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
-            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => false,
+            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Generic(..) => false,
         }
     }
 }
@@ -1457,7 +1457,7 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             EK::Closure(f, caps) if caps.is_empty() => self.literal(Lit::Fn(*f)),
             EK::Closure(f, caps) => {
                 let env = &self.p.funcs[*f].env;

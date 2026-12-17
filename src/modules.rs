@@ -604,7 +604,9 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs } = p;
+            prog.gfuncs.extend(gfuncs);
+            prog.gstructs.extend(gstructs);
             prog.links.extend(links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);

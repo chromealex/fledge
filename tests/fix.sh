@@ -357,4 +357,36 @@ panics 'print(remove(e, n - n))' FDG1001 'index 0 is out of range for length 0'
 panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' FDG1017 "$over"
 panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 2900000))))' FDG1017 "$over"
 panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' FDG1017 '256 does not fit in u8'
+
+# generics: habits of Rust, TypeScript, Java and C#, and errors without a fix
+file 'fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    print(f<int>(1))\n}\n' 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n'
+file 'fn f<T: Ord + Copy>(a: T, b: T) -> bool {\n    return a < b\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T, b: T) -> bool {\n    return a < b\n}\nfn main() {\n}\n'
+file 'fn f<T>(a: T, b: T) -> bool where T: PartialOrd {\n    return a < b\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T, b: T) -> bool {\n    return a < b\n}\nfn main() {\n}\n'
+file 'fn f<T extends Comparable<T>>(a: T[]) -> T {\n    return a[0]\n}\nfn main() {\n}\n' 'fn f[T: ord](a: [T]) -> T {\n    return a[0]\n}\nfn main() {\n}\n'
+file 'fn f[T](a: T, b: T) -> bool {\n    return a < b\n}\nfn g[K](m: {K: int}) {\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T, b: T) -> bool {\n    return a < b\n}\nfn g[K: key](m: {K: int}) {\n}\nfn main() {\n}\n'
+file 'fn f[T: eq](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n' 'fn f[T: eq + ord](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n'
+file 'fn f[T: Ordd](a: T) -> T {\n    return a\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T) -> T {\n    return a\n}\nfn main() {\n}\n'
+file 'struct P<A, B> {\n    a: A\n    b: B\n}\nfn f(p: P<int, List<str>>, m: HashMap<str, Vec<Vec<int>>>) -> Option<Vec<str>> {\n    return none\n}\nfn main() {\n}\n' 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int, [str]], m: {str: [[int]]}) -> [str]? {\n    return none\n}\nfn main() {\n}\n'
+file 'fn f(a: list[int], b: dict[str, list[float]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [float]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
+file 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n' 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f(1))\n}\n'
+bad_file 'fn f[T]() -> [T] {\n    let x: [T] = []\n    return x\n}\nfn main() {\n    let x = f()\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
+bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return a\n}\nfn main() {\n    let p = m(P { x: 1 }, P { x: 2 })\n}' FDG0016 '`T` of `m` must be ord (numbers and str); P is not'
+bad_file 'fn first[T](a: [T]) -> T? {\n    return none\n}\nfn main() {\n    let a: [int?] = []\n    let x = first(a)\n}' FDG0006 'int? cannot be wrapped again; use an enum of your own, in the types of first[int?]'
+bad_file 'fn f[T](x: T, n: int) -> int {\n    if n == 0 {\n        return 0\n    }\n    return f([x], n - 1)\n}\nfn main() {\n    print(f(1, 3))\n}' FDG0016 'calls itself with ever larger types'
+bad_file 'struct N[T] {\n    x: N[[T]]?\n}\nfn main() {\n    let n: N[int] = N { x: none }\n}' FDG0016 'holds itself with ever larger types'
+bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int, str](1))\n}' FDG0016 '`f` takes 1 type argument(s): f[T], got 2'
+bad_file 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int]) {\n}' FDG0016 '`P` takes 2 type argument(s): P[A, B], got 1'
+bad_file 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    let g = f\n}' FDG0016 '`f` is generic, so it is no value by itself; call it in an inline function: (x) => f(x)'
+bad_file 'fn f[T](x: T) {\n    let y: int = x\n}' FDG0006 '`y` must be int, found T'
+bad_file 'fn f[T](x: T) -> T {\n    return x %% x\n}' FDG0006 '`%` works on integers only, and T may be another type'
+bad_file 'fn f[T: num](a: [T]) -> T {\n    return sum(a)\n}' FDG0006 '`sum` of [T] can be another type than T'
+bad_file 'fn f[T](x: T) {\n}\nfn f(x: int) {\n}' FDG0004 'function `f` is already defined'
+# a runtime error inside an instance is the same in all modes
+printf 'fn at[T](a: [T], i: int) -> T {\n    return a[i]\n}\nfn main() {\n    print(at(["a"], 0))\n    print(at([1, 2], len(args()) + 2))\n}\n' > r.fdg
+want='{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 2 is out of range for length 2","line":2}}'
+"$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
+for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
+    got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "a
+$want" ] || { echo "FAIL $c: generic runtime error: $got"; bad=1; }
+done
 exit $bad

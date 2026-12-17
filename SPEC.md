@@ -222,7 +222,8 @@ Release builds run long loops of this kind without side effects on all cores, an
 
 A function of yours with the name of a built-in replaces it.
 
-There are no methods, generics, exceptions or macros.
+Generic functions and structs take types in `[ ]`: `fn first[T](a: [T]) -> T?`, `struct Pair[A, B]`, `fn top[T: ord]`; see spec/generics.md.
+There are no methods, exceptions or macros.
 
 ## Errors
 
@@ -241,6 +242,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 | FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
 | FDG0010 | a literal argument that its module rejects, such as a regex pattern |
+| FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
