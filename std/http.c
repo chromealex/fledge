@@ -419,27 +419,81 @@ static size_t h_on_read(char *to, size_t size, size_t n, void *u) {
     s->at += k;
     return k;
 }
-// Sends the message `text` (headers and body, lines ending in \r\n) from `from` to the addresses in `to`, one per
-// line. Gives "" or why it failed.
-const char *fdg_mail_send(const char *server, const char *user, const char *password, const char *from,
-                          const char *to, const char *text, int32_t timeout_ms) {
+static void h_b64(h_buf *o, const unsigned char *s, size_t n) {
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i < n; i += 3) {
+        uint32_t v = (uint32_t)s[i] << 16 | (i + 1 < n ? (uint32_t)s[i + 1] << 8 : 0) | (i + 2 < n ? s[i + 2] : 0);
+        char q[4] = { t[v >> 18 & 63], t[v >> 12 & 63], i + 1 < n ? t[v >> 6 & 63] : '=', i + 2 < n ? t[v & 63] : '=' };
+        h_put(o, q, 4);
+    }
+}
+// a header value as is when it is printable ASCII, else as =?UTF-8?B?...?= (RFC 2047)
+static void h_mail_word(h_buf *o, const char *s) {
+    int plain = 1;
+    for (const char *p = s; *p; p++) if ((unsigned char)*p < 32 || (unsigned char)*p > 126) plain = 0;
+    if (plain) { h_puts(o, s); return; }
+    h_puts(o, "=?UTF-8?B?");
+    h_b64(o, (const unsigned char *)s, strlen(s));
+    h_puts(o, "?=");
+}
+// Sends a text message from `from` to the addresses in `to`, one per line. Gives "" or why it failed.
+const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
+                               const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     static __thread char err[320];
     const char *why;
     if (!h_curl(&why)) return why;
-    CURL *e = curl.easy_init();
-    if (!e) return "libcurl could not start";
-    char eb[256] = "";
+    for (const char *p = from; *p; p++) if (*p == '\r' || *p == '\n') return "the sender has a line break";
+    h_buf m = {0};
+    char date[64], id[96];
+    time_t now = time(0);
+    struct tm g;
+    gmtime_r(&now, &g);
+    strftime(date, sizeof date, "%a, %d %b %Y %H:%M:%S +0000", &g);
+    const char *host = strchr(from, '@');
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    snprintf(id, sizeof id, "<%lld.%ld.%d@%s>", (long long)ts.tv_sec, ts.tv_nsec, (int)getpid(), host ? host + 1 : "fledge");
+    h_printf(&m, "Date: %s\r\nMessage-ID: %s\r\nFrom: ", date, id);
+    h_puts(&m, from);
+    h_puts(&m, "\r\nTo: ");
+    int first = 1;
     struct curl_slist *rcpt = 0;
-    char *list = strdup(to);
-    for (char *t = list ? strtok(list, "\n") : 0; t; t = strtok(0, "\n"))
-        if (*t) rcpt = curl.slist_append(rcpt, t);
-    free(list);
-    h_src src = { text, strlen(text), 0 };
+    for (const char *p = to; *p;) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (n) {
+            char a[512];
+            if (n >= sizeof a) { free(m.p); curl.slist_free_all(rcpt); return "an address is too long"; }
+            memcpy(a, p, n); a[n] = 0;
+            if (strchr(a, '\r')) { free(m.p); curl.slist_free_all(rcpt); return "an address has a line break"; }
+            if (!first) h_puts(&m, ", ");
+            h_puts(&m, a);
+            first = 0;
+            rcpt = curl.slist_append(rcpt, a);
+        }
+        p += n + (e ? 1 : 0);
+    }
+    if (first) { free(m.p); return "the message has no recipient"; }
+    h_puts(&m, "\r\nSubject: ");
+    char *subj = strdup(subject);
+    for (char *p = subj; p && *p; p++) if (*p == '\r' || *p == '\n') *p = ' ';
+    h_mail_word(&m, subj ? subj : "");
+    free(subj);
+    h_puts(&m, "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n");
+    for (const char *p = body; *p; p++) { // lines end in \r\n
+        if (*p == '\n' && (p == body || p[-1] != '\r')) h_put(&m, "\r", 1);
+        h_put(&m, p, 1);
+    }
+    if (m.n < 2 || memcmp(m.p + m.n - 2, "\r\n", 2) != 0) h_puts(&m, "\r\n");
+    CURL *e = curl.easy_init();
+    if (!e) { free(m.p); curl.slist_free_all(rcpt); return "libcurl could not start"; }
+    char eb[256] = "";
+    h_src src = { m.p, m.n, 0 };
     curl.setopt(e, C_URL, server);
     curl.setopt(e, C_NOSIGNAL, 1L);
     curl.setopt(e, C_ERRORBUFFER, eb);
     if (*user) { curl.setopt(e, C_USERNAME, user); curl.setopt(e, C_PASSWORD, password); }
-    // smtps:// is TLS from the start; with smtp:// TLS is used when the server offers it (STARTTLS)
+    // smtps:// is TLS from the start; smtp:// uses STARTTLS when the server offers it
     curl.setopt(e, C_USE_SSL, 1L);
     curl.setopt(e, C_MAIL_FROM, from);
     curl.setopt(e, C_MAIL_RCPT, rcpt);
@@ -452,6 +506,7 @@ const char *fdg_mail_send(const char *server, const char *user, const char *pass
     snprintf(err, sizeof err, "%s", res == 0 ? "" : eb[0] ? eb : curl.strerror(res));
     curl.slist_free_all(rcpt);
     curl.cleanup(e);
+    free(m.p);
     return err;
 }
 

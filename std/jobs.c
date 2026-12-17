@@ -20,7 +20,7 @@ static struct {
     int64_t next_id, running; // running: the job that runs now, or 0
     int stop_running;          // it was cancelled while it ran
     int started;
-} j = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 1, 0, 0 };
+} j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
 static int64_t j_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 static void j_insert(j_job *x) {

@@ -20,6 +20,7 @@ pub const MODULES: &[Module] = &[
     module!("c"),
     module!("http"),
     module!("jobs"),
+    module!("mail"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {

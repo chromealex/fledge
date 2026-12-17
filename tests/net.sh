@@ -21,4 +21,17 @@ for mode in run debug release; do
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 done
+# mail to a local SMTP server
+p=$(port)
+mkdir -p "$dir/mails"
+python3 "$here/net/smtp.py" $p "$dir/mails" &
+pid=$!
+wait_port $p || { echo "FAIL smtp server did not start"; bad=1; }
+want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
+[ "$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1)" = "$want" ] || { echo "FAIL mail run"; bad=1; }
+"$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" > /dev/null && [ "$("$dir/mail" $p 2>&1)" = "$want" ] || { echo "FAIL mail release"; bad=1; }
+m="$dir/mails/1.eml"
+grep -q 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -q 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&
+    grep -q '^\.\.dot line' "$m" && grep -q $'^line one\r$' "$m" || { echo "FAIL mail text: $(cat "$m")"; bad=1; }
+kill $pid; wait $pid 2>/dev/null; pid=
 exit $bad
