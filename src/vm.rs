@@ -158,6 +158,9 @@ enum I {
     /// d = a * b + register c, long or int that cannot overflow
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
+    ToInt(R, R),
+    /// text a += b, in place while register c is 1
+    Append(R, R, R),
     /// float op with a field: opcode, register, register b, struct c, offset (register op field, or the other way)
     FOpF(u8, R, R, R, u32),
     /// float op of two fields: opcode, register, struct, offset, struct, offset
@@ -672,9 +675,11 @@ impl<'c, 'a> Bc<'c, 'a> {
             EK::Call(_, _, args, Callee::Builtin(b)) if args.len() == 1 && self.native(*b, &args[0], &e.ty) => {
                 let a = self.ex_as(&args[0], None, true);
                 let d = self.into(d);
-                self.emit(match b {
-                    B::Len => I::Len(d, a),
-                    B::Sqrt => I::Sqrt(d, a),
+                self.emit(match (b, &args[0].ty) {
+                    (B::Len, _) => I::Len(d, a),
+                    (B::Sqrt, _) => I::Sqrt(d, a),
+                    (B::Int, Ty::Long) => I::ToInt(d, a),
+                    (B::Int | B::Long, _) => I::Mov(d, a),
                     _ => I::IToF(d, a),
                 });
                 d
@@ -783,6 +788,8 @@ impl<'c, 'a> Bc<'c, 'a> {
             B::Len => matches!(a.ty, Ty::Arr(_) | Ty::Str),
             B::Sqrt => true,
             B::Float => matches!(a.ty, Ty::Int | Ty::Long),
+            B::Int => matches!(a.ty, Ty::Int | Ty::Long),
+            B::Long => matches!(a.ty, Ty::Int | Ty::Long),
             _ => false,
         }
     }
@@ -883,8 +890,12 @@ impl<'c, 'a> Bc<'c, 'a> {
     fn stmt(&mut self, s: &Stmt) {
         let leaves = |e: &Expr| matches!(e.k, EK::Match(_));
         match &s.k {
-            SK::Let(_, _, _, _, _, e, id) if !self.c.own.contains_key(id) && !leaves(e) => {
+            SK::Let(_, _, _, _, _, e, id) if !leaves(e) => {
                 self.ex(e, Some(*id as R));
+                if let Some(own) = self.c.own.get(id) {
+                    let own = *own as R;
+                    self.emit(I::Zero(own));
+                }
             }
             SK::Assign(l, op, r) if !leaves(r) => self.assign(s, l, *op, r),
             SK::Expr(e) if !leaves(e) => {
@@ -1022,7 +1033,23 @@ impl<'c, 'a> Bc<'c, 'a> {
     fn assign(&mut self, s: &Stmt, l: &Expr, op: Option<Op>, r: &Expr) {
         let line = l.sp.line as u32;
         match &l.k {
-            EK::Var(_, id) if !self.c.own.contains_key(id) => {
+            EK::Var(_, id) if self.c.own.contains_key(id) => {
+                // a text that grows: in place while nothing else refers to it, see tn_append
+                let (id, own) = (*id, self.c.own[id] as R);
+                match appended(id, op, r) {
+                    Some(parts) if parts.len() == 1 => {
+                        let v = self.ex_as(parts[0], None, true);
+                        self.line = line;
+                        self.emit(I::Append(id as R, v, own));
+                    }
+                    Some(_) => self.tree(s),
+                    None => {
+                        self.ex(r, Some(id as R));
+                        self.emit(I::Zero(own));
+                    }
+                }
+            }
+            EK::Var(_, id) => {
                 let id = *id as R;
                 match op {
                     None => {
@@ -1313,7 +1340,9 @@ mod o {
     pub const MULADDF: u8 = 102;
     pub const JANDZ: u8 = 103;
     pub const JANDNZ: u8 = 104;
-    pub const COUNT: i64 = 105;
+    pub const APPEND: u8 = 105;
+    pub const TOINT: u8 = 106;
+    pub const COUNT: i64 = 107;
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1345,6 +1374,8 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::MulAddL(a, b, c, d) => Ins { op: o::MULADDL, a, b, c, i: d as i32, ..Default::default() },
             I::AndL(a, b, c) => abc(o::ANDL, a, b, c),
             I::MulLK(a, b, k) => abi(o::MULLK, a, b, k),
+            I::ToInt(a, b) => abc(o::TOINT, a, b, 0),
+            I::Append(a, b, c) => abc(o::APPEND, a, b, c),
             I::FOpF(op, a, b, c, off) => Ins { op, a, b, c, i: off as i32, ..Default::default() },
             I::FOpFF(op, a, b, ob, c, oc) => Ins { op, a, b, c, i: (ob as u32 | (oc as u32) << 16) as i32, ..Default::default() },
             I::MulAddF(a, b, c, d) => Ins { op: o::MULADDF, a, b, c, i: d as i32, ..Default::default() },

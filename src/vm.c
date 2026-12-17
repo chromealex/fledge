@@ -39,6 +39,7 @@ struct fvm_env {
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 void *tn_mark(void);
 void tn_release(void *m);
+void *tn_append(void *s, int64_t own, void *x);
 void *tn_alloc(int64_t n);
 void *tn_arr_new(int64_t n, int64_t size, int64_t line);
 
@@ -50,7 +51,7 @@ void *tn_arr_new(int64_t n, int64_t size, int64_t line);
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
     X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
     X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA) \
-    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ)
+    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
@@ -174,6 +175,10 @@ L_DIVFFF: r[ip->a] = FV(FLD(ip->b, ip->i & 0xffff) / FLD(ip->c, (uint32_t)ip->i 
 L_MULADDF: { double m_ = F(r[ip->b]) * F(r[ip->c]); r[ip->a] = FV(m_ + F(r[ip->i])); STEP(); }
 L_JANDZ: JUMP((r[ip->a] & (V)ip->i) == 0);
 L_JANDNZ: JUMP((r[ip->a] & (V)ip->i) != 0);
+// text a += b, in place while register c is 1: nothing else refers to the text
+L_APPEND: r[ip->a] = (V)(uintptr_t)tn_append(P(r[ip->a]), (int64_t)r[ip->c], P(r[ip->b])); r[ip->c] = 1; STEP();
+// int(x) of a long: stop unless it fits
+L_TOINT: { V v = r[ip->b]; if (v < INT32_MIN || v > INT32_MAX) fail(17, LINE(), (int64_t)v, 4); r[ip->a] = (int32_t)v; STEP(); }
 L_ADDLK: r[ip->a] = (int64_t)((uint64_t)r[ip->b] + (uint64_t)(int64_t)ip->i); STEP();
 L_MULADDL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] * (uint64_t)r[ip->c] + (uint64_t)r[ip->i]); STEP();
 L_ANDL: r[ip->a] = r[ip->b] & r[ip->c]; STEP();
