@@ -3,15 +3,17 @@
 
 Every program computes the same answer; the script stops if any output differs.
 Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
-       bench/run.py --modules [name ...]   benchmarks of the standard modules, see bench/modules/run.py
+       bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
+if "--modules" in sys.argv:  # benchmarks of standard modules: bench/run.py --modules [NAME...] [runs]
+    sys.exit(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules", "run.py"),
+                             *[a for a in sys.argv[1:] if a != "--modules"]]).returncode)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-if "--modules" in sys.argv:
-    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "modules", "run.py"), *sys.argv[1:]])
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != "--native"]

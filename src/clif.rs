@@ -42,7 +42,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
-    ("tn_cstr", &[I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -474,7 +474,11 @@ impl<'a> G<'_, 'a> {
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
-                Ty::Str => self.rt("tn_cstr", &[v]).unwrap(),
+                Ty::Str => {
+                    let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
+                    let b = self.b.ins().stack_addr(I, slot, 0);
+                    self.rt("tn_cstr_in", &[v, b]).unwrap()
+                }
                 Ty::Arr(_) => self.load(Mem::Header, I, v, 8), // the address of the items; they stay in place during the call
                 Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
                     self.fit(v, rg[k], t, line);

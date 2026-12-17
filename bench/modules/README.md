@@ -1,48 +1,75 @@
 # Benchmarks of the standard modules
 
-`python3 bench/run.py --modules [name ...]` builds each workload in Fledge (`build --release`), Rust (well-known
-crates, cargo --release) and Python, checks that all print the same, and prints the numbers below.
-Machine: Apple M3 Ultra (28 cores), 96 GB, macOS 15.6; rustc 1.9x, Python 3. Load average during the runs 12–14
-(other agents were building), so times are medians of 7 runs.
+Each module has a folder here with 2–4 typical workloads, written in Fledge, Rust (a Cargo project of its own,
+built with `--release`), C where natural, and Python for reference. `bench.py` in the folder builds and runs them,
+checks that all print the same, and prints the tables below. Shared code: `common.py`.
 
-## json
+```
+python3 bench/run.py --modules          # all modules
+python3 bench/run.py --modules c 7      # one module, median of 7 runs
+```
 
-Input: 10.5 MB, an array of 32,000 user records (bench/modules/json/gen.py). `parse`: into dynamic values
-(`json.parse`, `serde_json::Value`, `json.load`), then the sum of ages and tags. `read`: straight into structs
-(`json.read([User], text)`, `#[derive(Deserialize)]`, dataclasses). `write`: read into structs, write compact JSON.
+Columns: `fledge --release` is `fledge build --release`, `fledge` is `fledge build`, `fledge run` compiles in
+memory and runs (its time includes compiling). 🟢 best in row, 🔴 worst in row; values within 3% (or within
+run-to-run noise) of each other count as a tie. Run benchmarks when `uptime` shows a load below ~16.
 
-<!-- chart: json-time unit=" s" title="json: run time" caption="M3 Ultra, macOS 15.6, 2026-12-18" -->
-![json: run time](../charts/json-time.svg)
+## c
 
-| workload | fledge | rust | python |
-|---|---:|---:|---:|
-| parse | 🟢 **0.0346** | 0.0709 | 🔴 0.0988 |
-| read | 🟢 **0.0248** | 0.031 | 🔴 0.215 |
-| write | 0.0526 | 🟢 **0.0401** | 🔴 0.648 |
+Call overhead of a trivial C function. `add`: `s = add(s, i)` with `int64_t add(int64_t, int64_t)`, 300M times.
+`text`: a 13-byte text to `int64_t text_len(const char *)`, 50M times. add.c is compiled on its own, so no
+version can inline it. Fledge copies a text for C, because C wants a zero byte at its end (on the stack below 64
+bytes); C passes its pointer; Rust makes a `CString` per call; Python uses ctypes, with fewer calls, scaled up.
 
-<!-- chart: json-memory unit=" MB" title="json: peak memory" caption="M3 Ultra, macOS 15.6, 2026-12-18" -->
-![json: peak memory](../charts/json-memory.svg)
+Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, load about 13 (other agents); median of 5 runs.
+rustc 1.99.1, Apple clang 17.0.0, Python 3.10.
+### Run time, seconds
 
-| workload | fledge | rust | python |
-|---|---:|---:|---:|
-| parse | 🟢 **67** | 🟢 **68.1** | 🔴 71.8 |
-| read | 33.4 | 🟢 **26.3** | 🔴 82.8 |
-| write | 77.5 | 🟢 **34.2** | 🔴 125 |
+<!-- chart: c-run-time unit=" s" title="c: Run time" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Run time](../charts/c-run-time.svg)
 
-<!-- chart: json-size unit=" KB" title="json: size of the built program" caption="M3 Ultra, macOS 15.6, 2026-12-18" -->
-![json: size of the built program](../charts/json-size.svg)
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add, 300M calls | 🟢 **0.259** | 🟢 **0.261** | 0.349 | 🟢 **0.262** | 🟢 **0.263** | 🔴 116 |
+| text, 50M calls | 🟢 **0.284** | 0.64 | 0.678 | 🟢 **0.282** | 1.64 | 🔴 10.4 |
 
-| workload | fledge | rust |
-|---|---:|---:|
-| parse | 🟢 **72** | 🔴 485 |
-| read | 🟢 **90** | 🔴 545 |
-| write | 🟢 **107** | 🔴 546 |
+### Time per call, nanoseconds (the loop included)
 
-<!-- chart: json-tokens unit="" title="json: program size in tokens (o200k)" caption="without comments and blank lines" -->
-![json: program size in tokens (o200k)](../charts/json-tokens.svg)
+<!-- chart: c-per-call unit=" ns" title="c: Time per call" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Time per call](../charts/c-per-call.svg)
 
-| workload | fledge | rust | python |
-|---|---:|---:|---:|
-| parse | 🔴 166 | 138 | 🟢 **58** |
-| read | 🟢 **144** | 🔴 211 | 165 |
-| write | 🟢 **105** | 168 | 🔴 174 |
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add | 🟢 **0.86** | 🟢 **0.87** | 1.16 | 🟢 **0.87** | 🟢 **0.88** | 🔴 385.69 |
+| text | 🟢 **5.68** | 12.79 | 13.57 | 🟢 **5.65** | 32.83 | 🔴 207.20 |
+
+### Peak memory, MB
+
+<!-- chart: c-memory unit=" MB" title="c: Peak memory" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Peak memory](../charts/c-memory.svg)
+
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add | 🟢 **1.2** | 🟢 **1.2** | 4.5 | 🟢 **1.2** | 1.4 | 🔴 9.6 |
+| text | 🟢 **1.2** | 🟢 **1.2** | 4.5 | 🟢 **1.2** | 2.2 | 🔴 9.4 |
+
+### Size of the program, KB
+
+<!-- chart: c-size unit=" KB" title="c: Size of the program" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the program](../charts/c-size.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| calls | 51 | 126 | 🟢 **33** | 🔴 444 |
+
+### Size of the source: lines / tokens
+
+<!-- chart: c-source unit="" title="c: Size of the source" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the source](../charts/c-source.svg)
+
+| | fledge --release | c | rust | python |
+|---|---:|---:|---:|---:|
+| lines | 19 | 17 | 🔴 22 | 🟢 **13** |
+| tokens | 🟢 **120** | 172 | 🔴 221 | 143 |
+
+A call from Fledge costs what it costs from C and Rust: about 1 ns, in a loop that waits for each result.
+`fledge build` and `fledge run` call a runtime function to copy each text; `fledge --release` copies it inline.
