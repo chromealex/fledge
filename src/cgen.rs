@@ -412,7 +412,11 @@ impl<'a> C<'a> {
                 };
                 let steady = self.facts.steady(body);
                 let len = if steady.is_some() || a.ty == Ty::Str { self.tmp(&Ty::Int, format!("{x}->len")) } else { format!("{x}->len") };
-                let heads = steady.map(|s| self.read_heads(body, &s)).unwrap_or(self.heads.len());
+                let mut heads = self.heads.len();
+                if let Some(mut s) = steady {
+                    s.changed.insert(*id);
+                    heads = self.read_heads(body, &s);
+                }
                 let free = self.cleaner(None, body);
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.block(body);

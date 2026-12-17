@@ -404,7 +404,10 @@ impl Steady {
     }
     fn expr(&mut self, e: &Expr) {
         self.size += 1;
-        self.inner &= !matches!(e.k, EK::Fun(..));
+        if let EK::Fun(ps, _) = &e.k {
+            self.inner = false;
+            self.changed.extend(ps.iter().map(|p| p.2));
+        }
         parts(e, &mut |x| self.expr(x));
     }
 }
