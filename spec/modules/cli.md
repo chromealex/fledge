@@ -9,7 +9,7 @@
 | `cli.value(o, name, short, default, help)` | `--name V`, `--name=V`, `-s V` or `-sV`; `default` when not given |
 | `cli.arg(o, name, help)` | the next word that is no option; required |
 | `cli.rest(o, name, help)` | all words after those of `arg`, zero or more |
-| `cli.parse(o)` | a `cli.Parsed` from `args()`; on `--help` or `-h` prints the help and exits with 0, on wrong arguments prints the error and the usage to stderr and exits with 2 |
+| `cli.parse(o)` | a `cli.Parsed` from `args()`; `--help` or `-h` prints the help and exits with 0; wrong arguments print the error and usage to stderr and exit with 2 |
 | `cli.check_args(o, words, p)` | the same for `words`, without exiting: fills `p` and gives the error, or `""` |
 | `cli.help(o)`, `cli.usage(o)` | the text of the help, and its first line |
 
@@ -22,7 +22,7 @@ struct Parsed {
 }
 ```
 
-Short flags combine: `-vq`. `--` ends the options. An unknown option gets a suggestion: `unknown option --cout; did you mean --count?`.
+Short flags combine: `-vq`. `--` ends the options. Unknown options get a suggestion: `did you mean --count?`.
 Convert values yourself: `int(p.values["count"])`.
 
 ```
