@@ -24,44 +24,37 @@ extern fn _rect(px: [u8], w: int, h: int, x: int, y: int, rw: int, rh: int, colo
 extern fn _line(px: [u8], w: int, h: int, x0: int, y0: int, x1: int, y1: int, color: int) = "fdg_window_line"
 extern fn _circle(px: [u8], w: int, h: int, x: int, y: int, r: int, color: int) = "fdg_window_circle"
 extern fn _text(px: [u8], w: int, h: int, x: int, y: int, s: str, size: int, color: int) -> int = "fdg_window_text"
-// why the last open failed
-extern fn error() -> str = "fdg_window_error"
+extern fn _error() -> str = "fdg_window_error"
 // seconds from some fixed moment, for animation
 extern fn time() -> float = "fdg_window_time"
 
-fn _make(title: str, width: int, height: int, real: bool) -> Window {
+fn _make(title: str, width: int, height: int, real: bool) -> Window! {
     let h = _open(title, width, height, real)
     if _null(h) {
-        let none: [u8] = []
-        return Window { width: 0, height: 0, pixels: none, _h: h }
+        fail(_error())
     }
     let px: [u8] = array(width * height * 4, 0)
     _clear(px, width, height, 0)
     return Window { width: width, height: height, pixels: px, _h: h }
 }
 
-// a window on the screen, black; width 0 when it cannot open, see error()
-fn open(title: str, width: int, height: int) -> Window {
-    return _make(title, width, height, true)
+// a window on the screen, black; fails without SDL2 or a display
+fn open(title: str, width: int, height: int) -> Window! {
+    return _make(title, width, height, true)?
 }
 
 // the same without a screen, for tests and pictures; frame() returns true
-fn offscreen(width: int, height: int) -> Window {
-    return _make("", width, height, false)
+fn offscreen(width: int, height: int) -> Window! {
+    return _make("", width, height, false)?
 }
 
 // shows the pixels, reads keys and mouse, waits for the next frame; false once the window is closed
 fn frame(w: Window) -> bool {
-    if w.width == 0 {
-        return false
-    }
     return _frame(w._h, w.pixels)
 }
 
 fn close(w: Window) {
-    if w.width > 0 {
-        _close(w._h)
-    }
+    _close(w._h)
 }
 
 // a colour from red, green and blue, 0 to 255 each
@@ -108,12 +101,12 @@ fn picture(w: Window) -> _img.Image {
 
 // whether the key is held: "a" to "z", "0" to "9", "space", "enter", "escape", "left", "up", "shift", "f1", ...
 fn down(w: Window, key: str) -> bool {
-    return w.width > 0 && _key(w._h, key, 0)
+    return _key(w._h, key, 0)
 }
 
 // whether the key went down since the last frame
 fn pressed(w: Window, key: str) -> bool {
-    return w.width > 0 && _key(w._h, key, 1)
+    return _key(w._h, key, 1)
 }
 
 fn mouse_x(w: Window) -> int {
@@ -131,12 +124,12 @@ fn wheel(w: Window) -> int {
 
 // button 1 left, 2 middle, 3 right: held
 fn mouse_down(w: Window, button: int) -> bool {
-    return w.width > 0 && _button(w._h, button, 0)
+    return _button(w._h, button, 0)
 }
 
 // the button went down since the last frame
 fn clicked(w: Window, button: int) -> bool {
-    return w.width > 0 && _button(w._h, button, 1)
+    return _button(w._h, button, 1)
 }
 
 // for tests offscreen: the key goes down or up as if typed

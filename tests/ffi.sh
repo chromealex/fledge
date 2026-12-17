@@ -20,7 +20,7 @@ done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
-"$fledge" spec nope | grep -q '"there is no standard module `nope`; there are: c' || fail "spec nope"
+"$fledge" spec nope | grep -qE '"there is no standard module `nope`; there are: (.*, )?c(,|")' || fail "spec nope"
 
 # errors
 cd "$dir" || exit 1

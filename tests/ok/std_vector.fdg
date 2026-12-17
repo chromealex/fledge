@@ -126,3 +126,9 @@ test "camera matrices" {
     let tr = vector.transform_point(o, vector.vec3(800.0, 600.0, 1.0))
     assert near3(tr, 1.0, 1.0, -1.0)
 }
+
+fn main() {
+    let q = vector.quat_axis_angle(vector.vec3(0.0, 0.0, 1.0), PI / 2.0)
+    let p = vector.rotate(q, vector.vec3(2.0, 0.0, 0.0))
+    print(str(int(floor(p.y + 0.5))) + " " + str(vector.length3(vector.vec3(2.0, 3.0, 6.0))))
+}

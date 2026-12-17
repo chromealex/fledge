@@ -34,3 +34,8 @@ test "size has a default without a terminal" {
     assert terminal.width() > 0
     assert terminal.height() > 0
 }
+
+fn main() {
+    terminal.set_color(false)
+    print(terminal.color("plain", "red") + " " + terminal.progress(1, 4, 8))
+}

@@ -21,13 +21,11 @@ extern fn _paste(dst: [u8], dw: int, dh: int, src: [u8], sw: int, sh: int, x: in
 extern fn _crop(src: [u8], sw: int, dst: [u8], x: int, y: int, w: int, h: int) = "fdg_image_crop"
 extern fn _fill(px: [u8], n: long, rgba: long) = "fdg_image_fill"
 extern fn _is_null(p: ptr) -> bool = "fdg_image_null"
-// why the last read, decode, write or encode of this thread failed; "" after a success
-extern fn error() -> str = "fdg_image_error"
+extern fn _error() -> str = "fdg_image_error"
 
-fn _take(b: ptr) -> Image {
+fn _take(b: ptr) -> Image! {
     if _is_null(b) {
-        let none: [u8] = []
-        return Image { width: 0, height: 0, pixels: none }
+        fail(_error())
     }
     let w = _buf_w(b)
     let h = _buf_h(b)
@@ -36,14 +34,14 @@ fn _take(b: ptr) -> Image {
     return Image { width: w, height: h, pixels: px }
 }
 
-// PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR or PNM; width 0 when it fails, see error()
-fn read(path: str) -> Image {
-    return _take(_load(path))
+// PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR or PNM
+fn read(path: str) -> Image! {
+    return _take(_load(path))?
 }
 
 // the same from the bytes of a file
-fn decode(data: [u8]) -> Image {
-    return _take(_decode(data, long(len(data))))
+fn decode(data: [u8]) -> Image! {
+    return _take(_decode(data, long(len(data))))?
 }
 
 fn _format(name: str) -> int {
@@ -63,17 +61,24 @@ fn _format(name: str) -> int {
     return 0
 }
 
-// writes PNG, JPEG (quality 90), BMP or TGA, by the ending of path; false when it fails, see error()
-fn write(path: str, img: Image) -> bool {
-    return _write(path, img.pixels, img.width, img.height, _format(path), 90)
+// writes PNG, JPEG (quality 90), BMP or TGA, by the ending of path
+fn write(path: str, img: Image) -> ! {
+    if _format(path) == 0 {
+        fail(path + ": unknown format; end the name in .png, .jpg, .bmp or .tga")
+    }
+    if !_write(path, img.pixels, img.width, img.height, _format(path), 90) {
+        fail(_error())
+    }
 }
 
 // the bytes of a file: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 counts for JPEG only
-fn encode(img: Image, format: str, quality: int) -> [u8] {
+fn encode(img: Image, format: str, quality: int) -> [u8]! {
+    if _format(format) == 0 {
+        fail("unknown format " + format + "; use png, jpg, bmp or tga")
+    }
     let b = _encode(img.pixels, img.width, img.height, _format(format), quality)
     if _is_null(b) {
-        let none: [u8] = []
-        return none
+        fail(_error())
     }
     let out: [u8] = array(int(_buf_len(b)), 0)
     _buf_take(b, out)

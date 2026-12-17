@@ -1,6 +1,6 @@
 # Modules
 
-**Status: plan. Built so far: `c`. The calls of the others are sketches.**
+**Status: plan. Built so far: `c`, `image`, `window`, `audio`, `vector`, `terminal`. The calls of the others are sketches.**
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 
@@ -59,7 +59,7 @@ How a module is made: std/README.md.
 | `window` | window, keyboard, mouse, 2D drawing |
 | `audio` | playing and recording |
 | `vector` | vectors and matrices for graphics and games |
-| `terminal` | colours, tables, progress, key presses |
+| `terminal` | colours, cursor, size, progress, key presses |
 | `mail` | sending messages |
 | `llm` | requests to language models, tools, streaming |
 | `c` | calling libraries written in C |
@@ -82,3 +82,7 @@ the usual folders (Linux); no headers are needed, only the library.
 |---|---|---|
 | zlib (`link "z"`) | part of macOS | zlib1g, always there |
 | sqlite3 | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` |
+| SDL2, for `window.open` only (loaded then) | `brew install sdl2` (sdl2-compat on SDL3) | `apt install libsdl2-2.0-0` |
+
+Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and stb_image_write 1.16 (`image`),
+miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
