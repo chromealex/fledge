@@ -604,10 +604,10 @@ impl Parser {
                 SK::Assert(self.expr()?)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
-            _ if self.at_words(&["try"]) && self.t[self.i + 1].t == T::P("{") => {
+            _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {
                 return Err(Diag::new("FDG0003", st, "Fledge has no exceptions: a function that can fail returns `T!`; `f()?` passes its error on, `if let x = f() { ... } else e { ... }` handles it"));
             }
-            _ if self.at_words(&["throw", "raise"]) && !self.t[self.i + 1].nl && matches!(self.t[self.i + 1].t, T::Id(_) | T::Str(_) | T::Int(_)) => {
+            _ if self.at_any_word(&["throw", "raise"]) && !self.t[self.i + 1].nl && matches!(self.t[self.i + 1].t, T::Id(_) | T::Str(_) | T::Int(_)) => {
                 let kw = self.bump().sp;
                 if matches!(&self.cur().t, T::Id(x) if x == "new") {
                     self.bump();
@@ -706,7 +706,7 @@ impl Parser {
     }
 
     /// One of these names, which are no keywords.
-    fn at_words(&self, w: &[&str]) -> bool {
+    fn at_any_word(&self, w: &[&str]) -> bool {
         matches!(&self.cur().t, T::Id(s) if w.contains(&s.as_str()))
     }
 

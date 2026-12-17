@@ -1,0 +1,294 @@
+//! The C embedding API of libfledge: compile Fledge source, call its functions with ints, floats, bools and
+//! texts, and let it call functions of the host. Declared in include/fledge.h, described in spec/embedding.md.
+//! Programs run in the interpreter, so this works wherever the host runs, without making machine code.
+use crate::ast::{Prog, Ty};
+use crate::interp::{self, V};
+use crate::modules::Files;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::Mutex;
+
+pub const FLEDGE_NONE: i32 = 0;
+pub const FLEDGE_INT: i32 = 1;
+pub const FLEDGE_FLOAT: i32 = 2;
+pub const FLEDGE_BOOL: i32 = 3;
+pub const FLEDGE_STR: i32 = 4;
+pub const FLEDGE_ERROR: i32 = 5;
+
+/// A value that crosses between the host and Fledge; see `fledge_value` in fledge.h.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FledgeValue {
+    pub kind: i32,
+    pub i: i64,
+    pub f: f64,
+    pub s: *const c_char,
+    pub len: i64,
+}
+impl FledgeValue {
+    fn none() -> FledgeValue {
+        FledgeValue { kind: FLEDGE_NONE, i: 0, f: 0.0, s: std::ptr::null(), len: 0 }
+    }
+}
+
+pub type HostFn = extern "C" fn(user: *mut c_void, args: *const FledgeValue, n: i32) -> FledgeValue;
+
+#[derive(Clone)]
+struct Host {
+    header: String,
+    name: String,
+    f: HostFn,
+    user: usize,
+}
+/// Functions of the host, for all programs compiled after they were added.
+static HOSTS: Mutex<Vec<Host>> = Mutex::new(vec![]);
+/// The runtime keeps one error at a time, so one call runs at a time.
+static ONE: Mutex<()> = Mutex::new(());
+thread_local! {
+    static INSIDE: Cell<bool> = const { Cell::new(false) };
+}
+
+pub struct Program {
+    prog: Prog,
+    code: interp::Program,
+    names: HashMap<String, usize>,
+    /// the text of the last value, until the next call
+    last: CString,
+    /// bytes of stack a call may use
+    room: usize,
+}
+
+fn error(code: &str, msg: &str) -> String {
+    format!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", crate::diag::esc(msg))
+}
+fn give(out: *mut *mut c_char, e: String) {
+    if !out.is_null() {
+        unsafe { *out = CString::new(e).unwrap_or_default().into_raw() };
+    }
+}
+unsafe fn text<'a>(s: *const c_char) -> &'a str {
+    if s.is_null() {
+        ""
+    } else {
+        CStr::from_ptr(s).to_str().unwrap_or("")
+    }
+}
+
+/// Types that cross between the host and Fledge.
+fn plain(t: &Ty) -> bool {
+    matches!(t, Ty::Int | Ty::Long | Ty::Float | Ty::Bool | Ty::Str | Ty::Void)
+}
+/// A Fledge value of type `t` from a host value.
+fn to_fledge(v: &FledgeValue, t: &Ty) -> Result<V, &'static str> {
+    Ok(match (t, v.kind) {
+        (Ty::Int, FLEDGE_INT) if i32::try_from(v.i).is_ok() => v.i as V,
+        (Ty::Int, FLEDGE_INT) => return Err("does not fit in int"),
+        (Ty::Long, FLEDGE_INT) => v.i as V,
+        (Ty::Float, FLEDGE_FLOAT) => interp::of_float(v.f),
+        (Ty::Float, FLEDGE_INT) => interp::of_float(v.i as f64),
+        (Ty::Bool, FLEDGE_BOOL | FLEDGE_INT) => (v.i != 0) as V,
+        (Ty::Str, FLEDGE_STR) => {
+            let b = if v.s.is_null() {
+                &[][..]
+            } else if v.len >= 0 {
+                unsafe { std::slice::from_raw_parts(v.s as *const u8, v.len as usize) }
+            } else {
+                unsafe { CStr::from_ptr(v.s).to_bytes() }
+            };
+            interp::text(b)
+        }
+        (Ty::Void, _) => 0,
+        _ => return Err("has the wrong kind"),
+    })
+}
+/// A host value from a Fledge value of type `t`. A text points into `keep`.
+fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
+    let mut r = FledgeValue::none();
+    match t {
+        Ty::Int | Ty::Long => (r.kind, r.i) = (FLEDGE_INT, v as i64),
+        Ty::Float => (r.kind, r.f) = (FLEDGE_FLOAT, interp::float(v)),
+        Ty::Bool => (r.kind, r.i) = (FLEDGE_BOOL, v as i64),
+        Ty::Str => {
+            let b = unsafe { interp::bytes(v) };
+            // a NUL inside stays: `len` counts all bytes
+            let mut owned = b.to_vec();
+            owned.push(0);
+            *keep = CString::from_vec_with_nul(owned).unwrap_or_else(|e| unsafe { CString::from_vec_with_nul_unchecked(e.into_bytes()) });
+            (r.kind, r.s, r.len) = (FLEDGE_STR, keep.as_ptr(), b.len() as i64);
+        }
+        _ => {}
+    }
+    r
+}
+
+/// Add a function of the host, for programs compiled from now on. `header` is its Fledge header, such as
+/// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
+#[no_mangle]
+pub extern "C" fn fledge_host(header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
+    let header = unsafe { text(header) }.trim().to_string();
+    let Some(rest) = header.strip_prefix("fn ") else { return 1 };
+    let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    if name.is_empty() || !header.contains('(') || header.contains('{') || header.contains('\n') {
+        return 1;
+    }
+    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    hosts.retain(|h| h.name != name);
+    hosts.push(Host { header, name, f, user: user as usize });
+    0
+}
+
+/// Compile a program. Gives it, or null and the errors as JSON in `*error` (free with fledge_free_error).
+#[no_mangle]
+pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char) -> *mut Program {
+    let src = unsafe { text(source) };
+    match compile(src) {
+        Ok(p) => Box::into_raw(Box::new(p)),
+        Err(e) => {
+            give(error, e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn compile(src: &str) -> Result<Program, String> {
+    let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // each host function stands in the program with a body that the interpreter replaces
+    let mut all = src.to_string();
+    for h in &hosts {
+        let ret = h.header.rsplit_once("->").map(|x| x.1.trim()).filter(|_| h.header.rfind(')') < h.header.rfind("->"));
+        let value = match ret {
+            None => "",
+            Some("int" | "long") => "0",
+            Some("float") => "0.0",
+            Some("bool") => "false",
+            Some("str") => "\"\"",
+            Some(t) => return Err(error("FDG0006", &format!("host function `{}` gives {t}; host functions take and give int, long, float, bool and str", h.name))),
+        };
+        all += &format!("\n{} {{\n    return {value}\n}}\n", h.header);
+    }
+    let name = "embedded.fdg";
+    let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
+    let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
+    interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
+    let mut names = HashMap::new();
+    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test) {
+        names.entry(f.name.clone()).or_insert(i);
+    }
+    let mut code = interp::Program::new(&prog, false);
+    for h in hosts {
+        let i = names[&h.name];
+        let f = &prog.funcs[i];
+        let tys: Vec<Ty> = f.locals[..f.nparams].to_vec();
+        let ret = f.ret_ty.clone();
+        if !tys.iter().chain([&ret]).all(plain) {
+            return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, float, bool and str", h.name)));
+        }
+        code.set_native(
+            i,
+            tys.len(),
+            Box::new(move |args| {
+                let mut keep: Vec<CString> = (0..args.len()).map(|_| CString::default()).collect();
+                let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
+                let r = (h.f)(h.user as *mut c_void, vals.as_ptr(), vals.len() as i32);
+                if r.kind == FLEDGE_ERROR {
+                    let msg = if r.s.is_null() { b"error".to_vec() } else { unsafe { CStr::from_ptr(r.s) }.to_bytes().to_vec() };
+                    interp::unhandled(&msg);
+                }
+                match to_fledge(&r, &ret) {
+                    Ok(v) => v,
+                    Err(_) => interp::unhandled(format!("host function `{}` gave a value of the wrong kind", h.name).as_bytes()),
+                }
+            }),
+        );
+    }
+    Ok(Program { prog, code, names, last: CString::default(), room: 1 << 20 })
+}
+
+/// Call function `name` of `p` with `n` values. Gives 0 and the value in `*result`; 1 when there is no such
+/// function or the values do not fit its parameters; 101 for a runtime error. Errors are JSON in `*error`.
+#[no_mangle]
+pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
+    let Some(p) = (unsafe { p.as_mut() }) else {
+        give(error_out, error("FDG0000", "no program"));
+        return 1;
+    };
+    if INSIDE.get() {
+        give(error_out, error("FDG0000", "fledge_call inside a host function is not supported"));
+        return 1;
+    }
+    let name = unsafe { text(name) };
+    let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
+    let Some(&i) = p.names.get(name) else {
+        give(error_out, error("FDG0005", &format!("there is no function `{name}`")));
+        return 1;
+    };
+    let f = &p.prog.funcs[i];
+    if args.len() != f.nparams {
+        give(error_out, error("FDG0006", &format!("`{name}` takes {} values, not {}", f.nparams, args.len())));
+        return 1;
+    }
+    let (tys, ret) = (f.locals[..f.nparams].to_vec(), f.ret_ty.clone());
+    if !tys.iter().chain([&ret]).all(plain) {
+        give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, float, bool or str")));
+        return 1;
+    }
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    INSIDE.set(true);
+    let mark = interp::mark();
+    let mut vals = vec![];
+    for (k, (a, t)) in args.iter().zip(&tys).enumerate() {
+        match to_fledge(a, t) {
+            Ok(v) => vals.push(v),
+            Err(why) => {
+                interp::release(mark);
+                INSIDE.set(false);
+                give(error_out, error("FDG0006", &format!("value {} of `{name}` {why}", k + 1)));
+                return 1;
+            }
+        }
+    }
+    let r = p.code.call(i, &vals, p.room);
+    let code = match r {
+        Ok(v) => {
+            if !result.is_null() {
+                let r = from_fledge(v, &ret, &mut p.last);
+                unsafe { *result = r };
+            }
+            0
+        }
+        Err(e) => {
+            // a host function has no line
+            let e = e.replace(",\"line\":0}", "}");
+            give(error_out, format!("{{\"ok\":false,\"runtime_error\":{e}}}"));
+            101
+        }
+    };
+    // nothing that the call made can be reached any more: Fledge has no global variables
+    interp::release(mark);
+    INSIDE.set(false);
+    code
+}
+
+/// Bytes of stack below the caller that calls of `p` may use; 1 MB at first. A call that would need more stops
+/// with FDG1009.
+#[no_mangle]
+pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
+    if let Some(p) = unsafe { p.as_mut() } {
+        p.room = bytes as usize;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn fledge_free(p: *mut Program) {
+    if !p.is_null() {
+        drop(unsafe { Box::from_raw(p) });
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn fledge_free_error(e: *mut c_char) {
+    if !e.is_null() {
+        drop(unsafe { CString::from_raw(e) });
+    }
+}

@@ -3,3 +3,4 @@
 node_modules
 bench/modules/*/rust/target
 __pycache__
+bench/modules/*/rust/target

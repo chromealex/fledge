@@ -20,10 +20,19 @@ pub const MODULES: &[Module] = &[
     module!("c"),
     module!("cli"),
     module!("config"),
+    module!("csv"),
+    module!("encoding"),
     module!("fs"),
+    module!("html"),
     module!("json"),
     module!("log"),
+    module!("math"),
     module!("process"),
+    module!("random"),
+    module!("regex"),
+    module!("time"),
+    module!("unicode"),
+    module!("url"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {

@@ -10,9 +10,14 @@ fledge check file.fdg    # JSON: every error, with a ready fix where one is obvi
 fledge fix file.fdg      # apply those fixes to the file
 fledge test file.fdg     # JSON: result of each test
 fledge run file.fdg a b  # run main; a and b go to the program
+fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge
+fledge eval 'len("ab")'  # print the value of the last statement; `fledge repl` keeps definitions
+fledge watch file.fdg test  # run again whenever a file of the program changes
+fledge run --interpret file.fdg  # no machine code: an interpreter; also for test, eval, repl
 ```
 
-Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error.
+Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
+C programs run Fledge code with libfledge: spec/embedding.md.
 
 ## Program
 
@@ -231,6 +236,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0007 | assignment to something read-only |
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 | FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
+| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
