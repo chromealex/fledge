@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 fn main() {
     println!("cargo:rerun-if-changed=src/runtime.c");
+    println!("cargo:rerun-if-changed=src/vm.c");
     println!("cargo:rerun-if-changed=std");
     // Without this cc-rs targets the version of the installed SDK (say macOS 26), while rustc targets 11.0,
     // so the runtime would claim to need a newer macOS than the compiler that links it.
@@ -34,6 +35,8 @@ fn main() {
         syms.extend(exported(&std::fs::read_to_string(c).unwrap()));
     }
     b.compile("fledgert");
+    // the loop of the bytecode interpreter, see vm.rs
+    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);

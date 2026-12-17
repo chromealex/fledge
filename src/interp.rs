@@ -1,10 +1,13 @@
 //! Interpreter for `--interpret`: runs a checked program without making machine code, for systems where a JIT
-//! may not run. Each expression and statement becomes a Rust closure once, before the program starts.
+//! may not run. Most functions become bytecode (vm.rs, run by vm.c). The rest, and what bytecode leaves out,
+//! becomes Rust closures here: each expression and statement once, before the program starts.
 //! Data is laid out in memory as in compiled code, and the built-in functions are those of the runtime in
 //! runtime.c, so results, texts of numbers and errors are the same as with `fledge run`.
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
+#[path = "vm.rs"]
+mod vm;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
@@ -367,6 +370,9 @@ fn arith(op: Op, t: &Ty, a: V, b: V, line: i64) -> V {
 struct Fun {
     nlocals: usize,
     body: S,
+    nparams: usize,
+    /// the same in bytecode, for calls from bytecode
+    code: Option<Box<vm::Code>>,
 }
 
 /// The state of a running program: the variables of all active calls.
@@ -378,6 +384,8 @@ pub struct M {
     /// a `return`, `break` or `continue` in an arm of a `match` that gives a value
     pend: Flow,
     funcs: *const Vec<Fun>,
+    /// the bytecode of each function, or null
+    codes: *const *const vm::CCode,
     /// address in the stack of the thread where the program started, and how many bytes below it calls may use
     sp: usize,
     room: usize,
@@ -835,6 +843,25 @@ impl<'a> C<'a> {
         }
     }
 
+    /// Function `i` in bytecode where it can be, else as closures.
+    fn compiled(&mut self, i: usize) -> Fun {
+        if self.p.funcs[i].ext.is_none() {
+            if let Some(code) = vm::compile(self, i) {
+                let c: *const vm::Code = &*code;
+                return Fun {
+                    nlocals: code.frame,
+                    body: Box::new(move |m| {
+                        vm::run(m, unsafe { &*c });
+                        Flow::Return
+                    }),
+                    nparams: self.p.funcs[i].nparams,
+                    code: Some(code),
+                };
+            }
+        }
+        self.func(i)
+    }
+
     fn func(&mut self, i: usize) -> Fun {
         let f = &self.p.funcs[i];
         if let Some(x) = &f.ext {
@@ -861,7 +888,7 @@ impl<'a> C<'a> {
         } else {
             body
         };
-        Fun { nlocals, body }
+        Fun { nlocals, body, nparams: f.nparams, code: None }
     }
 
     fn block(&mut self, b: &[Stmt]) -> S {
@@ -880,7 +907,7 @@ impl<'a> C<'a> {
             EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
             EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
                 let c = self.expr(e);
-                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), sp: 0, room: 0 }))
+                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0 }))
             }
             EK::Widen(x) => self.opnd(x, peek),
             _ if peek => O::E(self.peek(e)),
@@ -2147,23 +2174,29 @@ extern "C" fn one_test() {
 /// A program ready to run.
 pub struct Program {
     funcs: Box<Vec<Fun>>,
+    codes: Vec<*const vm::CCode>,
 }
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
         let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         let funcs = (0..p.funcs.len())
-            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next) } } else { c.func(i) })
+            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) })
             .collect();
-        Program { funcs: Box::new(funcs) }
+        let funcs: Vec<Fun> = funcs;
+        let codes = funcs.iter().map(|f| f.code.as_ref().map_or(std::ptr::null(), |c| c.ccode())).collect();
+        Program { funcs: Box::new(funcs), codes }
     }
     /// A machine for this program; `room`: bytes of stack below this point that it may use.
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
-        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, sp, room }
+        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
     pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
+        self.codes[f] = std::ptr::null();
         self.funcs[f] = Fun {
+            nparams: n,
+            code: None,
             nlocals: n,
             body: Box::new(move |m| {
                 let args: Vec<V> = (0..n).map(|i| m.var(i)).collect();
@@ -2339,6 +2372,8 @@ fn as_f32(x: f64) -> f64 {
 fn ext(x: Ext, n: usize, line: i64) -> Fun {
     let addr = symbol(&x.sym);
     Fun {
+        nparams: n,
+        code: None,
         nlocals: n,
         body: Box::new(move |m| {
             let v: Vec<V> = (0..x.params.len()).map(|k| m.var(k)).collect();
