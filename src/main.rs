@@ -4,6 +4,7 @@ mod check;
 mod clif;
 mod diag;
 mod fast;
+mod interp;
 mod lexer;
 mod modules;
 mod names;
@@ -11,6 +12,7 @@ mod native;
 mod outline;
 mod parser;
 mod stdlib;
+mod repl;
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -29,6 +31,7 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
+        #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
         extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_files(t: *const std::ffi::c_char); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
@@ -51,12 +54,17 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
+  fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
+  fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
+  fledge eval CODE [ARGS]         run statements and print the value of the last one
+  fledge repl                     read code from standard input; definitions stay
+  fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
 
@@ -98,7 +106,7 @@ fn fail(code: &str, m: String) -> ! {
     exit(1)
 }
 
-fn die(m: String) -> ! {
+pub fn die(m: String) -> ! {
     println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&m));
     exit(2)
 }
@@ -114,9 +122,15 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if args[i] == "-o" {
             i += 1;
-        } else if args[i] != "--release" && args[i] != "--native" && args[i] != "--time" && args[i] != "--help" {
+        } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
-                return vec![];
+                if !is_script(&args[i]) {
+                    return vec![];
+                }
+                // `fledge FILE ARGS` is `fledge run FILE ARGS`, also from a `#!/usr/bin/env fledge` line
+                args.insert(i, "run".into());
+                words += 1;
+                i += 1;
             }
             words += 1;
         }
@@ -125,13 +139,28 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
 }
 
+/// Commands of `fledge`; any other first word that names a file runs it.
+const COMMANDS: &[&str] = &["check", "fix", "test", "run", "build", "outline", "spec"];
+
+fn is_script(a: &std::ffi::OsStr) -> bool {
+    let s = a.to_string_lossy();
+    !COMMANDS.contains(&s.as_ref()) && !s.starts_with('-') && (s.ends_with(".fdg") || std::path::Path::new(a).is_file())
+}
+
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
+        return tools(cmd, &args[1..]);
+    }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let interpret = flag("--interpret");
+    if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
+        die("--interpret works only with run, test, eval, repl and watch".into());
+    }
     let mut out = None;
     if let Some(i) = args.iter().position(|a| a == "-o") {
         if i + 1 >= args.len() {
@@ -242,47 +271,42 @@ fn main() {
             println!("{{\"ok\":true}}");
             exit(0) // freeing the memory would take longer
         }
-        "run" => {
-            let i = need_main(&prog);
-            let t = Instant::now();
-            let (m, c) = jit(&prog, false);
-            tick("codegen", t);
-            let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-            // like in a built binary: program name first, null last
-            let mut argv = vec![c"fledge".as_ptr()];
-            argv.extend(prog_args.iter().map(|a| a.as_ptr()));
-            argv.push(std::ptr::null());
-            let t = Instant::now();
-            unsafe {
-                tn_init();
-                set_files(&prog);
-                tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
-                f();
-                tn_flush();
-            }
-            tick("run", t);
-        }
+        "run" if interpret => interp::run(&prog, &prog_args, time),
+        "run" => run_jit(&prog, &prog_args, time),
         "test" => {
             let t = Instant::now();
-            let (m, c) = jit(&prog, true);
-            tick("codegen", t);
-            unsafe { tn_init() };
-            set_files(&prog);
-            let (mut pass, mut fail, mut items) = (0, 0, vec![]);
-            for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
-                let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
-                let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-                let r = unsafe { tn_try(p) };
-                if r.is_null() {
-                    pass += 1;
-                    items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
-                } else {
-                    fail += 1;
-                    let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                    items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+            // each test: its number in prog.funcs, and what it gives: an error or null
+            let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
+                let (mut pass, mut fail, mut items) = (0, 0, vec![]);
+                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
+                    let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
+                    let r = run(i);
+                    if r.is_null() {
+                        pass += 1;
+                        items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                    } else {
+                        fail += 1;
+                        let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
+                        items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                    }
                 }
-            }
-            println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                fail
+            };
+            let fail = if interpret {
+                let mut fail = 0;
+                interp::test(&prog, &mut |run| fail = report(run));
+                fail
+            } else {
+                let (m, c) = jit(&prog, true);
+                tick("codegen", t);
+                unsafe { tn_init() };
+                set_files(&prog);
+                report(&mut |i| {
+                    let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+                    unsafe { tn_try(p) }
+                })
+            };
             if fail > 0 {
                 exit(1);
             }
@@ -315,6 +339,61 @@ fn temp_dir(t0: Instant) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
     std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
     dir
+}
+
+/// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program.
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
+    let i = need_main(prog);
+    let t = Instant::now();
+    let (m, c) = jit(prog, false);
+    if time {
+        eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+    // like in a built binary: program name first, null last
+    let mut argv = vec![c"fledge".as_ptr()];
+    argv.extend(prog_args.iter().map(|a| a.as_ptr()));
+    argv.push(std::ptr::null());
+    let t = Instant::now();
+    unsafe {
+        tn_init();
+        set_files(prog);
+        tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+        f();
+        tn_flush();
+    }
+    if time {
+        eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
+/// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
+fn tools(cmd: &str, args: &[std::ffi::OsString]) {
+    use std::os::unix::ffi::OsStrExt;
+    let interpret = args.first().is_some_and(|a| a == "--interpret");
+    let args = &args[interpret as usize..];
+    let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
+    let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(a.as_bytes()).unwrap()).collect() };
+    match cmd {
+        "eval" => match args.first() {
+            Some(code) => repl::eval(&text(code), &rest(1), interpret),
+            None => die("usage: fledge eval CODE [ARGS]".into()),
+        },
+        "repl" if args.is_empty() => repl::repl(interpret),
+        "watch" if !args.is_empty() => {
+            let what = args.get(1).map(text);
+            let what = what.as_deref().unwrap_or("run");
+            if !["run", "test", "check"].contains(&what) {
+                die(format!("fledge watch runs run, test or check, not {what}"));
+            }
+            let more: Vec<String> = args.iter().skip(2).map(text).collect();
+            if what == "check" && interpret {
+                die("--interpret works only with run and test".into());
+            }
+            repl::watch(&text(&args[0]), what, &more, interpret)
+        }
+        _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
+    }
 }
 
 /// Tell the runtime which lines belong to which file, if there are several.
