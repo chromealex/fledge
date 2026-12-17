@@ -28,10 +28,10 @@ fn main() {
     let item = "<li>{{name}}{{#new}} <b>new</b>{{/new}}</li>"
     var rows: [str] = []
     for name in ["tea", "<jam>"] {
-        push(rows, html.render(item, {"name": name, "new": ""})!)
+        push(rows, html.render(item, {"name": name, "new": ""})?)
     }
     let page = "<h1>{{title}}</h1><ul>{{{items}}}</ul>"
-    print(html.render(page, {"title": "Tom & Jerry", "items": join(rows, "")})!)
+    print(html.render(page, {"title": "Tom & Jerry", "items": join(rows, "")})?)
     // <h1>Tom &amp; Jerry</h1><ul><li>tea</li><li>&lt;jam&gt;</li></ul>
 }
 ```

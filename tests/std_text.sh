@@ -34,7 +34,12 @@ err html 'html.render("{{/a}}", {"a": "1"})?' '{{/a}} does not close'
 err csv 'csv.parse("a\n\"b,c\nd")?' 'quote opened in line 2 is not closed'
 err csv 'csv.parse("a\n\"b\"c")?' 'text after a closing quote in line 2'
 # a pattern that is not valid is a mistake in the program: it stops
-err regex 'regex.is_match("a(b", "x")' 'regex: missing ) (at byte 3) in pattern `a(b`' 1
-err regex 'regex.find_all("[z-a]", "x")' 'range in a class goes backwards' 1
+err regex 'regex.is_match(trim(" a(b"), "x")' 'regex: missing ) (at byte 3) in pattern `a(b`' 1
+err regex 'regex.find_all(trim(" [z-a]"), "x")' 'range in a class goes backwards' 1
 err regex 'regex.group(regex.find_all("(a)", "a")[0], "x")' 'no group `x`' 1
+# fledge check finds invalid literal patterns (FDG0010) before the program runs
+printf 'use regex as re\nfn main() {\n    print(re.replace("x{2,1}", "y", "z"))\n    print(re.is_match("ok+", "o"))\n}\n' > bad.fdg
+out=$("$fledge" check bad.fdg)
+echo "$out" | grep -qF '"code":"FDG0010","message":"not a valid pattern: {n,m} with m below n' && echo "$out" | grep -qF '"line":3,"col":22' \
+    && [ "$(echo "$out" | grep -o FDG0010 | wc -l)" -eq 1 ] || fail "check of patterns: $out"
 exit $bad

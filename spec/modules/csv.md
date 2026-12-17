@@ -6,7 +6,7 @@ A field in double quotes may hold commas, line breaks and `""` for a quote.
 | Call | Result |
 |---|---|
 | `csv.parse(text)` | the rows, each a list of fields: `[[str]]!` |
-| `csv.read(Row, text)` | one `Row` per line after the first, `[Row]!` |
+| `csv.read(Row, text)` | one `Row` per line after the first, `[Row]!` (not yet: needs the code json.read makes) |
 | `csv.write(rows)` | text of `[[str]]`, or of `[Row]` with a first line of field names |
 | `csv.open(path)` | a `csv.Reader!` that reads a file of any size row by row |
 | `csv.next(r)` | the next row of the reader, `[str]?`; none at the end |
@@ -29,14 +29,12 @@ struct Sale {
 
 fn main() {
     let text = "city,amount,note\nOslo,12.5,\"cash, card\"\nRiga,3,\n"
-    let sales = csv.read(Sale, text)!
+    let sales = csv.read(Sale, text)?
     print(sales[0].city)                              // Oslo
     print(csv.write([["a", "b,c"], ["1", "say \"hi\""]]))
-    let r = csv.open("big.csv")!
-    var rows = 0
-    while csv.next(r) {                               // see optional values in SPEC.md
-        rows += 1
+    let r = csv.open("big.csv")?
+    while true {
+        if let row = csv.next(r) { print(row[0]) } else { break }
     }
-    print(rows)
 }
 ```

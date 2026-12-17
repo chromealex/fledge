@@ -51,6 +51,8 @@ pub struct Checker<'a> {
     top: bool,
     /// inside so many inline functions, where `?` cannot return
     funs: usize,
+    /// the functions of the standard module regex that take a pattern first
+    regex: Vec<usize>,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -330,6 +332,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         in_main: false,
         top: false,
         funs: 0,
+        regex: p.funcs.iter().enumerate().filter(|(_, f)| {
+            let file = &files.all[files.at(f.sp.s)];
+            file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
+        }).map(|(i, _)| i).collect(),
     };
     for (i, s) in p.structs.iter().enumerate() {
         c.define(&s.name, s.sp);
@@ -2069,6 +2075,13 @@ impl<'a> Checker<'a> {
                             None => self.expr(a, None),
                         }
                     }
+                    if self.regex.contains(&i) {
+                        if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
+                            if let Some(e) = regex_error(pat) {
+                                self.err("FDG0010", *psp, format!("not a valid pattern: {e}"));
+                            }
+                        }
+                    }
                     return ret;
                 }
                 let argc = args.len();
@@ -2950,4 +2963,16 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
         }
         _ => unreachable!(),
     })
+}
+
+/// What is wrong with a regex pattern, by the engine of the module (std/regex.c), or None.
+fn regex_error(p: &str) -> Option<String> {
+    type F = unsafe extern "C" fn(*const std::os::raw::c_char, i64) -> *const std::os::raw::c_char;
+    let f = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == "fdg_regex_error")?.1;
+    let c = std::ffi::CString::new(p).ok()?;
+    // SAFETY: f is `const char *fdg_regex_error(const char *, int64_t)`; c ends in a zero byte, and so does the
+    // static or thread-local text that it returns.
+    let e = unsafe { std::ffi::CStr::from_ptr(std::mem::transmute::<unsafe extern "C" fn(), F>(f)(c.as_ptr(), p.len() as i64)) };
+    let e = e.to_string_lossy();
+    (!e.is_empty()).then(|| e.into_owned())
 }

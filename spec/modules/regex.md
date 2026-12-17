@@ -4,7 +4,7 @@ Patterns in text: `use regex`. Linear time, as in RE2 and Rust. Each pattern is 
 
 | Call | Result |
 |---|---|
-| `regex.match(p, s)` | whether p matches somewhere in s; `^...$` for all of s |
+| `regex.is_match(p, s)` | whether p matches somewhere in s; `^...$` for all of s |
 | `regex.find(p, s)` | the first match, `regex.Match?` |
 | `regex.find_all(p, s)` | all matches, not overlapping: `[regex.Match]` |
 | `regex.replace(p, s, to)` | every match replaced; `$1`, `${name}` insert a group, `$$` a `$` |
@@ -22,7 +22,7 @@ lazy with `?` after them; `a|b`; `(x)`, `(?:x)`, `(?P<name>x)`; `^ $` start and 
 `\n`; `(?i:x)`. Classes take whole UTF-8 characters; `\d \w \s \b (?i)` know ASCII only.
 No back-references, no look-around.
 
-An invalid pattern stops the program (FDG1018); `fledge check` finds literal ones. Check others with `regex.error`. Fledge strings double the backslash: `"\\d+"`.
+An invalid pattern stops the program; `fledge check` finds literal ones. Check others with `regex.error`. Fledge strings double the backslash: `"\\d+"`.
 
 ```
 use regex
