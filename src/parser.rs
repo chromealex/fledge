@@ -66,7 +66,7 @@ fn ex(k: EK, sp: Span) -> Expr {
 /// The literal `v`, or `-v`.
 fn int(v: u128, neg: bool, sp: Span) -> R<EK> {
     if v >> 127 != 0 && !(neg && v == 1 << 127) {
-        return Err(Diag::new("E001", sp, "this number is too large for every type"));
+        return if neg { Err(Diag::new("E001", sp, "this number is too large for every type")) } else { Ok(EK::Huge(v)) };
     }
     Ok(EK::Int(if neg { (v as i128).wrapping_neg() } else { v as i128 }))
 }

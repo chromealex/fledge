@@ -106,6 +106,8 @@ impl<'a> C<'a> {
             Ty::Int | Ty::Enum(_, 4) => "int32_t".into(),
             Ty::Long => "int64_t".into(),
             Ty::U64 => "uint64_t".into(),
+            Ty::I128 => "tn_i128".into(),
+            Ty::U128 => "tn_u128".into(),
             Ty::I8 => "int8_t".into(),
             Ty::I16 => "int16_t".into(),
             Ty::U8 => "uint8_t".into(),
@@ -202,14 +204,20 @@ impl<'a> C<'a> {
                 if within((0, 0), rr) {
                     self.line(format!("if (__builtin_expect({r} == 0, 0)) tn_panic(2, {line}, 0, 0);"));
                 }
-                if within((-1, -1), rr) && rl.0 == ty.rg().0 && *ty != Ty::U64 {
-                    let least = if *ty == Ty::Int { "INT32_MIN" } else { "INT64_MIN" };
+                if within((-1, -1), rr) && rl.0 == ty.rg().0 && !ty.unsigned() {
+                    let least = match ty {
+                        Ty::Int => "INT32_MIN",
+                        Ty::Long => "INT64_MIN",
+                        _ => "TN_I128_MIN",
+                    };
                     self.line(format!("if (__builtin_expect({r} == -1 && {l} == {least}, 0)) tn_panic(3, {line}, 0, 0);"));
                 }
                 format!("{l} {} {r}", if op == Op::Div { "/" } else { "%" })
             }
             (Op::Shl, Ty::Int) => format!("(int32_t)((uint32_t){l} << ({r} & 31))"),
             (Op::Shr, Ty::Int) => format!("{l} >> ({r} & 31)"),
+            (Op::Shl, Ty::I128 | Ty::U128) => format!("({})((tn_u128){l} << ({r} & 127))", self.ty(ty)),
+            (Op::Shr, Ty::I128 | Ty::U128) => format!("{l} >> ({r} & 127)"),
             (Op::Shl, _) => format!("({})((uint64_t){l} << ({r} & 63))", self.ty(ty)),
             (Op::Shr, _) => format!("{l} >> ({r} & 63)"),
             _ => {
@@ -254,6 +262,16 @@ impl<'a> C<'a> {
         format!("(int64_t){k}, {}", key_str(t))
     }
 
+    /// What a map entry holds for a value of type `t`.
+    fn map_ty(&self, t: &Ty) -> String {
+        if t.is_128() { format!("{} *", self.ty(t)) } else { self.ty(t) }
+    }
+    fn map_put(&mut self, m: &str, key: &str, t: &Ty, v: &str) {
+        let ty = self.map_ty(t);
+        let v = if t.is_128() { format!("({ty})tn_box({v})") } else { v.into() };
+        self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) => {
@@ -274,22 +292,22 @@ impl<'a> C<'a> {
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let key = self.key(&k.ty, &kv);
-                        let ty = self.ty(pt);
                         let Some(op) = op else {
                             let rv = self.stored(r, pt);
-                            self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {rv};"));
+                            self.map_put(&m, &key, pt, &rv);
                             return;
                         };
+                        let ty = self.map_ty(pt);
                         self.n += 1;
                         let p = format!("t{}", self.n);
                         self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
-                        let old = self.tmp(&l.ty, format!("*{p}"));
+                        let old = self.tmp(&l.ty, format!("{}*{p}", if pt.is_128() { "*" } else { "" }));
                         let v = self.update(*op, pt, &old, r, ln);
                         if !r.is_simple() {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        self.line(format!("*{p} = {v};"));
+                        self.line(if pt.is_128() { format!("*{p} = ({ty})tn_box({v});") } else { format!("*{p} = {v};") });
                         return;
                     }
                     EK::Index(a, i) => {
@@ -467,6 +485,8 @@ impl<'a> C<'a> {
         match t {
             Ty::Int | Ty::Long => format!("tn_str_int({v})"),
             Ty::U64 => format!("tn_str_u64({v})"),
+            Ty::I128 => format!("tn_str_i128({v})"),
+            Ty::U128 => format!("tn_str_u128({v})"),
             Ty::Float => format!("tn_str_float({v})"),
             Ty::Bool => format!("tn_str_bool({v})"),
             Ty::Enum(i, _) => format!("tn_name((tn_str *)&names{i}, {v})"),
@@ -501,6 +521,7 @@ impl<'a> C<'a> {
                 Ty::Int if *v < 0 => format!("({v})"),
                 Ty::Int => format!("{v}"),
                 Ty::U64 => format!("UINT64_C({v})"),
+                Ty::I128 | Ty::U128 => format!("(({})((tn_u128)UINT64_C({}) << 64 | UINT64_C({})))", self.ty(&e.ty), (*v >> 64) as u64, *v as u64),
                 _ if *v == i64::MIN as i128 => "INT64_MIN".into(),
                 _ => format!("INT64_C({v})"),
             },
@@ -563,17 +584,16 @@ impl<'a> C<'a> {
                 let m = self.expr(a);
                 let kv = self.expr(k);
                 let key = self.key(&k.ty, &kv);
-                let ty = self.ty(self.p.place(e));
-                self.tmp(&e.ty, format!("*({ty} *)tn_map_at({m}, {key}, {ln})"))
+                let ty = self.map_ty(self.p.place(e));
+                self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if e.ty.is_128() { "*" } else { "" }))
             }
             EK::Map(v) => {
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
                 let m = self.tmp(&e.ty, format!("tn_map_new({})", vs.len()));
-                let ty = self.ty(vt);
                 for (k, x) in vs {
                     let key = self.key(kt, &k);
-                    self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {x};"));
+                    self.map_put(&m, &key, vt, &x);
                 }
                 m
             }
@@ -581,7 +601,7 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less{f}")
             }
-            EK::Fun(..) | EK::Known => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
             EK::Index(a, i) => {
                 let p = self.item(a, i, self.p.place(e), ln);
                 self.tmp(&e.ty, p)
@@ -740,7 +760,7 @@ impl<'a> C<'a> {
                 let f = match args[0].ty {
                     Ty::Int | Ty::Long => "_int", Ty::U64 => "_u64", Ty::Float => "_float", Ty::Bool => "_bool", _ => "",
                 };
-                let v = if let Ty::Enum(..) = args[0].ty { self.to_str(&args[0].ty, &a[0]) } else { a[0].clone() };
+                let v = if let Ty::Enum(..) | Ty::I128 | Ty::U128 = args[0].ty { self.to_str(&args[0].ty, &a[0]) } else { a[0].clone() };
                 self.line(format!("tn_print{f}({v});"));
                 return String::new();
             }
@@ -773,12 +793,19 @@ impl<'a> C<'a> {
                 self.line(format!("if (__builtin_expect({v} > INT32_MAX, 0)) tn_panic(117, {ln}, {v}, {});", ty.kind()));
                 return format!("((int32_t){v})");
             }
+            B::Int | B::Long if args[0].ty.is_128() => {
+                let v = self.atom(&args[0].ty, &a[0]);
+                let (t, x) = (self.ty(ty), if args[0].ty == Ty::I128 { format!("{v} < 0") } else { "0".into() });
+                let neg = if args[0].ty == Ty::U128 { format!(" || ({t}){v} < 0") } else { String::new() };
+                self.line(format!("if (__builtin_expect((tn_u128)({t}){v} != (tn_u128){v}{neg}, 0)) tn_no_fit({v}, {x}, {}, {ln});", ty.kind()));
+                return format!("(({t}){v})");
+            }
             B::Int if args[0].ty == Ty::Long => {
                 let v = self.fit(&a[0], &Ty::Long, args[0].rg, ty, ln);
                 return format!("((int32_t){v})");
             }
             B::Int | B::Float => return a[0].clone(),
-            B::Long | B::U64 => return format!("(({}){})", self.ty(ty), a[0]),
+            B::Long | B::U64 | B::I128 | B::U128 => return format!("(({}){})", self.ty(ty), a[0]),
             B::Sqrt => format!("sqrt({})", a[0]),
             B::Floor => format!("floor({})", a[0]),
             B::Slice => format!("tn_slice({}, {}, {}, {ln})", a[0], a[1], a[2]),
@@ -821,7 +848,10 @@ impl<'a> C<'a> {
                 format!("{}({}, {}, {ln})", if b == B::Keys { "tn_map_keys" } else { "tn_unique" }, a[0], t.kind())
             }
             B::Contains => match &args[0].ty {
-                Ty::Arr(t) => format!("tn_contains_{}({}, {})", kind_name(t), a[0], self.bits(&args[1].ty, &a[1])),
+                Ty::Arr(t) => match t.is_128() {
+                    true => format!("tn_contains_i128({}, {})", a[0], a[1]),
+                    _ => format!("tn_contains_{}({}, {})", kind_name(t), a[0], self.bits(&args[1].ty, &a[1])),
+                },
                 _ => format!("tn_find({}, {}) >= 0", a[0], a[1]),
             },
             B::StartsWith => format!("tn_starts({}, {})", a[0], a[1]),
@@ -856,9 +886,9 @@ impl<'a> C<'a> {
             B::Get => {
                 self.n += 1;
                 let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
-                let (p, t) = (format!("t{}", self.n), self.ty(t));
+                let (p, t) = (format!("t{}", self.n), self.map_ty(t));
                 self.line(format!("{t} *{p} = tn_map_find({}, {});", a[0], self.key(&args[1].ty, &a[1])));
-                format!("{p} ? *{p} : {}", a[2])
+                format!("{p} ? {}*{p} : {}", if ty.is_128() { "*" } else { "" }, a[2])
             }
             B::Remove => {
                 self.line(format!("tn_map_del({}, {});", a[0], self.key(&args[1].ty, &a[1])));
@@ -880,5 +910,5 @@ pub fn key_str(t: &Ty) -> i64 {
 
 /// The end of the name of a runtime function for arrays of `t`
 fn kind_name(t: &Ty) -> &'static str {
-    ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "str"][t.kind() as usize]
+    ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "str", "i128", "u128"][t.kind() as usize]
 }

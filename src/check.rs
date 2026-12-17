@@ -103,12 +103,12 @@ fn divides(e: &Expr) -> bool {
 }
 
 /// The names of types, which a struct or enum cannot have.
-const TYPES: &[&str] = &["int", "long", "u64", "float", "bool", "str", "i8", "i16", "u8", "u16", "u32", "f32"];
+const TYPES: &[&str] = &["int", "long", "u64", "i128", "u128", "float", "bool", "str", "i8", "i16", "u8", "u16", "u32", "f32"];
 
 /// Only numbers, so that it can take any integer type?
 fn is_literal(e: &Expr) -> bool {
     match &e.k {
-        EK::Int(_) => true,
+        EK::Int(_) | EK::Huge(_) => true,
         EK::Neg(x) | EK::Inv(x) => is_literal(x),
         EK::Bin(op, l, r) => !op.is_cmp() && is_literal(l) && is_literal(r),
         _ => false,
@@ -310,6 +310,8 @@ impl<'a> Checker<'a> {
             Ty::Int => "int".into(),
             Ty::Long => "long".into(),
             Ty::U64 => "u64".into(),
+            Ty::I128 => "i128".into(),
+            Ty::U128 => "u128".into(),
             Ty::I8 => "i8".into(),
             Ty::I16 => "i16".into(),
             Ty::U8 => "u8".into(),
@@ -357,6 +359,8 @@ impl<'a> Checker<'a> {
                 "int" => Ty::Int,
                 "long" => Ty::Long,
                 "u64" => Ty::U64,
+                "i128" => Ty::I128,
+                "u128" => Ty::U128,
                 "i8" => Ty::I8,
                 "i16" => Ty::I16,
                 "u8" => Ty::U8,
@@ -384,6 +388,8 @@ impl<'a> Checker<'a> {
                         "ushort" | "uint16" | "uint16_t" => Some("u16".into()),
                         "uint" | "uint32" | "uint32_t" | "unsigned" => Some("u32".into()),
                         "ulong" | "uint64" | "uint64_t" | "UInt64" => Some("u64".into()),
+                        "__int128" | "int128" | "Int128" => Some("i128".into()),
+                        "uint128" | "UInt128" => Some("u128".into()),
                         "float32" | "single" => Some("f32".into()),
                         "String" | "string" | "Str" => Some("str".into()),
                         "boolean" | "Bool" => Some("bool".into()),
@@ -583,16 +589,17 @@ impl<'a> Checker<'a> {
             }
             // int(3.7) would silently be 3
             (Ty::Float, t) if t.val().is_integer() && matches!(e.k, EK::Float(v) if v.fract() != 0.0) => d,
-            (Ty::Float | Ty::Long | Ty::U64, Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16) => d.fix(e.sp.s, e.sp.e, wrap("int")),
-            (Ty::Float | Ty::U64, Ty::Long | Ty::U32) => d.fix(e.sp.s, e.sp.e, wrap("long")),
-            (Ty::Int | Ty::Long, Ty::U64) => d.fix(e.sp.s, e.sp.e, wrap("u64")),
-            (Ty::U64, Ty::Float | Ty::F32) if !divides(e) => d.fix(e.sp.s, e.sp.e, wrap("float")),
+            (Ty::Float | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128, Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16) => d.fix(e.sp.s, e.sp.e, wrap("int")),
+            (Ty::Float | Ty::U64 | Ty::I128 | Ty::U128, Ty::Long | Ty::U32) => d.fix(e.sp.s, e.sp.e, wrap("long")),
+            (a, Ty::U64) if a.is_integer() => d.fix(e.sp.s, e.sp.e, wrap("u64")),
+            (a, Ty::I128 | Ty::U128) if a.is_integer() => d.fix(e.sp.s, e.sp.e, wrap(&self.name(want))),
+            (Ty::U64 | Ty::I128 | Ty::U128, Ty::Float | Ty::F32) if !divides(e) => d.fix(e.sp.s, e.sp.e, wrap("float")),
             (Ty::Int, Ty::Str) if t.starts_with('\'') && matches!(e.k, EK::Int(_)) => match t {
                 "'\"'" => d.fix(e.sp.s, e.sp.e, "\"\\\"\""),
                 "'\\''" => d.fix(e.sp.s, e.sp.e, "\"'\""),
                 _ => d.fix(e.sp.s, e.sp.e, format!("\"{}\"", &t[1..t.len() - 1])),
             },
-            (Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
+            (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
         }
     }
@@ -688,9 +695,13 @@ impl<'a> Checker<'a> {
                     self.expr(a, Some(&Ty::U64)); // 0..n
                 }
                 self.join(a, b);
-                let t = if a.ty.is_integer() { a.ty.clone() } else { Ty::Int };
+                let mut t = if a.ty.is_integer() { a.ty.clone() } else { Ty::Int };
                 self.same(a, &t, "a range start");
                 self.same(b, &t, "a range end");
+                if t.is_128() {
+                    self.err("E006", a.sp.to(b.sp), format!("a range counts in int, long or u64, not in {}", self.name(&t)));
+                    t = Ty::Err;
+                }
                 self.scopes.push(vec![]);
                 // never the end itself
                 let rg = if t == Ty::U64 { ANY } else { (a.rg.0, b.rg.1.saturating_sub(1).max(a.rg.0)) };
@@ -876,7 +887,7 @@ impl<'a> Checker<'a> {
     fn matching(&mut self, m: &mut Match, sp: Span, hint: Option<&Ty>, value: bool) -> Ty {
         self.expr(&mut m.on, None);
         let on = m.on.ty.clone();
-        let known = on.is_integer() || matches!(on, Ty::Str | Ty::Bool | Ty::Enum(..));
+        let known = on.is_integer() && !on.is_128() || matches!(on, Ty::Str | Ty::Bool | Ty::Enum(..));
         if !known && !has_err(&on) {
             self.err("E006", m.on.sp, format!("`match` works on an enum, int, str or bool, found {}", self.name(&on)));
         }
@@ -1145,23 +1156,34 @@ impl<'a> Checker<'a> {
                 self.err("E006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
                 Ty::Err
             }
+            EK::Huge(v) => {
+                let v = *v;
+                if hint != Some(&Ty::U128) {
+                    self.err("E001", sp, "only a u128 holds this number: let x: u128 = ..., or u128(...)");
+                    return Ty::Err;
+                }
+                e.k = EK::Int(v as i128);
+                Ty::U128
+            }
             EK::Int(v) => {
                 let v = *v;
                 let fits = |t: &Ty| match t {
                     Ty::Int => v == v as i32 as i128,
                     Ty::Long => v == v as i64 as i128,
-                    _ => v == v as u64 as i128,
+                    Ty::U64 => v == v as u64 as i128,
+                    Ty::U128 => v >= 0,
+                    _ => true,
                 };
                 match hint {
-                    Some(t @ (Ty::Long | Ty::U64)) if fits(t) => t.clone(),
-                    Some(Ty::U64) if v < 0 => {
-                        self.err("E006", sp, format!("{v} does not fit in u64, which holds no negative numbers"));
+                    Some(t @ (Ty::Long | Ty::U64 | Ty::I128 | Ty::U128)) if fits(t) => t.clone(),
+                    Some(t) if t.unsigned() && v < 0 => {
+                        self.err("E006", sp, format!("{v} does not fit in {}, which holds no negative numbers", self.name(t)));
                         Ty::Err
                     }
                     _ if fits(&Ty::Int) => Ty::Int,
                     _ if fits(&Ty::Long) => Ty::Long,
                     _ => {
-                        let m = if fits(&Ty::U64) { "this number is too large for long; only a u64 holds it: let x: u64 = ..., or u64(...)" } else { "this number is too large for every type" };
+                        let m = if fits(&Ty::U64) { "this number is too large for long; only a u64 holds it: let x: u64 = ..., or u64(...)" } else { "this number is too large for long and u64; i128 and u128 hold it: let x: i128 = ..., or i128(...)" };
                         self.err("E001", sp, m);
                         Ty::Err
                     }
@@ -1605,23 +1627,24 @@ impl<'a> Checker<'a> {
             self.want(r, &Ty::Bool, "the right side");
             return Ty::Bool;
         }
-        let wide = |t: &&Ty| matches!(t, Ty::Long | Ty::U64);
+        let wide = |t: &&Ty| t.is_integer() && **t != Ty::Int;
         let shift = matches!(op, Op::Shl | Op::Shr);
         let hint = hint.filter(|_| !op.is_cmp()).filter(wide);
         // a number takes the type of the other side
-        let rest = hint.filter(|t| **t == Ty::Long); // an int beside it can become a long, but not a u64
+        let rest = hint.filter(|t| matches!(t, Ty::Long | Ty::I128)); // an int beside it can become a long, but not a u64
+        let up = |t: &Ty| hint.filter(|h| t.widens(h) && wide(h)).cloned().unwrap_or(t.clone());
         if !shift && is_literal(l) && !is_literal(r) {
             self.expr(r, hint);
-            let of = r.ty.clone();
+            let of = up(&r.ty);
             self.expr(l, Some(&of).filter(wide).or(rest));
         } else {
             self.expr(l, hint);
-            let of = l.ty.clone();
+            let of = up(&l.ty);
             let of = Some(&of).filter(|t| wide(t) || matches!(t, Ty::Enum(..)));
             self.expr(r, if shift { None } else { of.or(if is_literal(l) { hint } else { rest }) });
         }
-        if shift && l.ty == Ty::U64 && matches!(r.ty, Ty::Int | Ty::Long) {
-            return Ty::U64;
+        if shift && wide(&&l.ty) && matches!(r.ty, Ty::Int | Ty::Long) {
+            return l.ty.clone();
         }
         self.join(l, r);
         let out = |t: &Ty| if op.is_cmp() { Ty::Bool } else { t.clone() };
@@ -1645,8 +1668,8 @@ impl<'a> Checker<'a> {
                 // s[i] == "a"
                 (Ty::Int, Ty::Str) if op.is_cmp() && is_byte(l) => self.as_char(d, r),
                 (Ty::Str, Ty::Int) if op.is_cmp() && is_byte(r) => self.as_char(d, l),
-                (Ty::Str, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..)) if op == Op::Add => self.conv(d, r, &Ty::Str),
-                (Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
+                (Ty::Str, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..)) if op == Op::Add => self.conv(d, r, &Ty::Str),
+                (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
                 _ => d,
             };
             self.errs.push(d);
@@ -1727,11 +1750,23 @@ impl<'a> Checker<'a> {
                 }
                 Ty::Arr(Box::new(a[1].ty.clone()))
             }
+            B::I128 | B::U128 => {
+                let t = if b == B::I128 { Ty::I128 } else { Ty::U128 };
+                let neg = matches!(a[0].k, EK::Int(v) if v < 0);
+                self.expr(&mut a[0], Some(if neg { &Ty::I128 } else { &t }));
+                // u128(x) of a negative number keeps the bits
+                let to = if a[0].ty == Ty::U64 { &t } else { &Ty::I128 };
+                widen(&mut a[0], to);
+                if !a[0].ty.is_integer() && !has_err(&a[0].ty) {
+                    self.err("E006", a[0].sp, format!("`{n}` takes an integer, found {}", self.name(&a[0].ty)));
+                }
+                t
+            }
             B::Int | B::Long | B::U64 | B::Float => {
                 // u64(-1) keeps the bits, like u64(x)
                 let t = match (b, &a[0].k) {
                     (B::U64, EK::Int(0..)) => Some(Ty::U64),
-                    (B::U64 | B::Long, _) => Some(Ty::Long),
+                    (B::U64 | B::Long, _) => Some(Ty::Long), // all of it is then computed as a long
                     _ => None,
                 };
                 self.expr(&mut a[0], t.as_ref());
@@ -1779,8 +1814,8 @@ impl<'a> Checker<'a> {
             }
             B::Abs => {
                 self.expr(&mut a[0], None);
-                if !matches!(a[0].ty, Ty::Int | Ty::Long | Ty::Float | Ty::Err) {
-                    self.err("E006", a[0].sp, format!("`abs` takes int, long or float, found {}", self.name(&a[0].ty)));
+                if !matches!(a[0].ty, Ty::Int | Ty::Long | Ty::I128 | Ty::Float | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`abs` takes int, long, i128 or float, found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
                 a[0].ty.clone()
@@ -1812,7 +1847,7 @@ impl<'a> Checker<'a> {
                     (Ty::Float, Ty::Int | Ty::Long) => self.errs.push(self.conv(d(y, "float and int".into()), y, &Ty::Float)),
                     (a, b) if has_err(a) || has_err(b) => {}
                     (a, b) if a.is_integer() && b.is_integer() => self.errs.push(d(y, format!("{} and {}", self.name(a), self.name(b)))),
-                    (Ty::Int | Ty::Long | Ty::U64 | Ty::Float, t) => self.errs.push(d(y, self.name(t))),
+                    (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float, t) => self.errs.push(d(y, self.name(t))),
                     (t, _) => self.errs.push(d(x, self.name(t))),
                 }
                 Ty::Err
@@ -1835,7 +1870,7 @@ impl<'a> Checker<'a> {
                 let direct = !t.small() && t != Ty::Float && t.size() >= 4;
                 let ps = if two { vec![t.clone(), t] } else { vec![t] };
                 let r = self.inline(n, f, &ps, None);
-                let ok = if two { r == Ty::Bool } else { r.is_integer() || matches!(r, Ty::Float | Ty::Str) };
+                let ok = if two { r == Ty::Bool } else { r.is_integer() && !r.is_128() || matches!(r, Ty::Float | Ty::Str) };
                 if !ok && !has_err(&r) {
                     let what = if two { "(a, b) => bool, true when a comes before b" } else { "x => key, where the key is int, float or str" };
                     self.err("E006", f.sp, format!("`sort_by` needs {what}; this function gives {}", self.name(&r)));
@@ -1915,7 +1950,7 @@ impl<'a> Checker<'a> {
             }
             B::Unique => {
                 let t = self.items(n, a);
-                if !t.val().is_integer() && !matches!(t, Ty::Str | Ty::Enum(_, 1..)) && !has_err(&t) {
+                if (!t.val().is_integer() || t.is_128()) && !matches!(t, Ty::Str | Ty::Enum(_, 1..)) && !has_err(&t) {
                     self.err("E006", a[0].sp, format!("`unique` takes [int] or [str], found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
@@ -1925,7 +1960,7 @@ impl<'a> Checker<'a> {
                 self.expr(&mut a[0], None);
                 match a[0].ty.clone() {
                     Ty::Str => self.want(&mut a[1], &Ty::Str, &arg(2)),
-                    Ty::Arr(t) if matches!(t.val(), Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, 1..) | Ty::Err) => {
+                    Ty::Arr(t) if matches!(t.val(), Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, 1..) | Ty::Err) => {
                         let t = t.val();
                         self.want(&mut a[1], if t == Ty::Int { &Ty::Long } else { &t }, &arg(2)); // looks for any integer
                     }
@@ -2015,7 +2050,7 @@ fn is_byte(e: &Expr) -> bool {
 /// The first part of an expression that a constant cannot contain.
 fn not_const(e: &Expr) -> Option<Span> {
     match &e.k {
-        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
+        EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
         EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
         EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty
@@ -2028,7 +2063,7 @@ fn fit(v: i128, ty: &Ty) -> Result<i128, &'static str> {
         Ty::Int if v != v as i32 as i128 => Err("this constant does not fit in int; give it a type: const NAME: long = ..."),
         Ty::U64 => Ok(v as u64 as i128),
         Ty::Long => Ok(v as i64 as i128),
-        _ => Ok(v),
+        _ => Ok(v), // an i128 or the bits of a u128
     }
 }
 /// The value of a checked constant, computed exactly as at run time.
@@ -2050,6 +2085,7 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
         EK::Bin(op, l, r) => (*op, l, r),
         k => return Ok(k.clone()),
     };
+    let l0 = l;
     let l = fold(l)?;
     match (op, &l) {
         (Op::And, EK::Bool(false)) | (Op::Or, EK::Bool(true)) => return Ok(l),
@@ -2067,6 +2103,7 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
         })
     }
     Ok(match (l, fold(r)?) {
+        (EK::Int(a), EK::Int(b)) if op.is_cmp() && l0.ty == Ty::U128 => cmp(op, a as u128, b as u128),
         (EK::Int(a), EK::Int(b)) if op.is_cmp() => cmp(op, a, b),
         (EK::Float(a), EK::Float(b)) if op.is_cmp() => cmp(op, a, b),
         (EK::Variant(_, a, _), EK::Variant(_, b, _)) => cmp(op, a, b),
@@ -2080,12 +2117,17 @@ fn fold(e: &Expr) -> Result<EK, &'static str> {
             _ => a / b,
         }),
         (EK::Int(a), EK::Int(b)) => {
-            let bits = if e.ty == Ty::Int { 31 } else { 63 };
+            let bits = if e.ty == Ty::Int { 31 } else if e.ty.is_128() { 127 } else { 63 };
+            let least = if e.ty == Ty::I128 { i128::MIN } else { e.ty.rg().0 as i128 };
+            let big = e.ty == Ty::U128;
             let v = match op {
                 Op::Add => a.wrapping_add(b),
                 Op::Sub => a.wrapping_sub(b),
                 Op::Mul => a.wrapping_mul(b),
-                Op::Div | Op::Rem if b == 0 || b == -1 && a == e.ty.rg().0 as i128 => return Err("this constant divides by zero or overflows"),
+                Op::Div | Op::Rem if b == 0 || b == -1 && a == least && !big => return Err("this constant divides by zero or overflows"),
+                Op::Div if big => (a as u128 / b as u128) as i128,
+                Op::Rem if big => (a as u128 % b as u128) as i128,
+                Op::Shr if big => (a as u128 >> (b & bits)) as i128,
                 Op::Div => a / b,
                 Op::Rem => a % b,
                 Op::BitAnd => a & b,

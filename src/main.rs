@@ -32,6 +32,7 @@ runtime!(
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
+    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next,
 );
@@ -65,6 +66,7 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     let mut f = settings::builder();
     f.set("opt_level", "speed").unwrap();
     f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
+    f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
     f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();

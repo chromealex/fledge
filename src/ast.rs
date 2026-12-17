@@ -6,6 +6,8 @@ pub enum Ty {
     Int,
     Long,
     U64,
+    I128,
+    U128,
     Float,
     Bool,
     Str,
@@ -48,7 +50,7 @@ impl Op {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
-    Print, Str, Len, Push, Pop, Array, Int, Long, U64, Float, Sqrt, Floor, Slice, Chr,
+    Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
@@ -57,7 +59,7 @@ pub enum B {
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
     ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
-    ("long", B::Long, 1), ("u64", B::U64, 1), ("is_long", B::IsLong, 1),
+    ("long", B::Long, 1), ("u64", B::U64, 1), ("i128", B::I128, 1), ("u128", B::U128, 1), ("is_long", B::IsLong, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
     ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_float", B::IsFloat, 1), ("exit", B::Exit, 1),
@@ -103,7 +105,10 @@ pub struct Init {
 }
 #[derive(Clone, Debug)]
 pub enum EK {
+    /// the bits for a u128
     Int(i128),
+    /// above the largest i128; the checker makes it an Int
+    Huge(u128),
     /// an int that becomes the wider type of this expression; set by the checker
     Widen(Box<Expr>),
     Float(f64),
@@ -290,6 +295,7 @@ impl Ty {
             Ty::Bool | Ty::I8 | Ty::U8 | Ty::Enum(_, 1) => 1,
             Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => 2,
             Ty::Int | Ty::U32 | Ty::F32 | Ty::Enum(_, 4) => 4,
+            Ty::I128 | Ty::U128 => 16,
             _ => 8,
         }
     }
@@ -306,6 +312,8 @@ impl Ty {
             Ty::F32 => 8,
             Ty::Float => 9,
             Ty::Str => 10,
+            Ty::I128 => 11,
+            Ty::U128 => 12,
             _ => 6,
         }
     }
@@ -323,13 +331,20 @@ impl Ty {
         matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32)
     }
     pub fn is_integer(&self) -> bool {
-        matches!(self, Ty::Int | Ty::Long | Ty::U64)
+        matches!(self, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128)
+    }
+    /// An i128 or u128, which takes two registers and works in fewer places.
+    pub fn is_128(&self) -> bool {
+        matches!(self, Ty::I128 | Ty::U128)
+    }
+    pub fn unsigned(&self) -> bool {
+        matches!(self, Ty::U64 | Ty::U128)
     }
     /// Does an expression of this type become a `to` by itself?
     pub fn widens(&self, to: &Ty) -> bool {
-        matches!((self, to), (Ty::Int, Ty::Long))
+        matches!((self, to), (Ty::Int, Ty::Long) | (Ty::Int | Ty::Long | Ty::U64, Ty::I128) | (Ty::U64, Ty::U128))
     }
-    /// Smallest and largest value, except that a u64 gives ANY.
+    /// Smallest and largest value, or ANY for u64, i128 and u128.
     pub fn rg(&self) -> Rg {
         match self {
             Ty::I8 => (-128, 127),
@@ -420,7 +435,7 @@ impl Expr {
     /// True when evaluating this cannot call user code or change the size of an array or map.
     pub fn is_simple(&self) -> bool {
         match &self.k {
-            EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
+            EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
             EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
             EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known => false,
@@ -430,7 +445,7 @@ impl Expr {
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 matches!(
                     b,
-                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
+                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
                         | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy

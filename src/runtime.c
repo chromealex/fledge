@@ -34,6 +34,10 @@ typedef struct { int32_t len, cap; void *p; } tn_arr;
     X(i32, int32_t, 4) X(u32, uint32_t, 5) X(i64, int64_t, 6) X(u64, uint64_t, 7)
 #define TN_FLOATS(X) X(f32, float, 8) X(f64, double, 9)
 #define TN_STR 10
+typedef __int128 tn_i128 __attribute__((aligned(8)));
+typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
+#define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
+#define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
 static jmp_buf tn_jmp;
 static int tn_catching = 0;
@@ -223,6 +227,38 @@ static int tn_fmt(char *b, double x) {
 }
 TN tn_str *tn_str_int(int64_t x) { char b[32]; return tn_mk(b, sprintf(b, "%lld", (long long)x)); }
 TN tn_str *tn_str_u64(uint64_t x) { char b[32]; return tn_mk(b, sprintf(b, "%llu", (unsigned long long)x)); }
+static int tn_fmt_128(char *b, tn_u128 x, int neg) {
+    char t[40];
+    int n = 0, k = 0;
+    if (neg) { b[k++] = '-'; x = 0 - x; }
+    do t[n++] = (char)('0' + (int)(x % 10)); while (x /= 10);
+    while (n) b[k++] = t[--n];
+    b[k] = 0;
+    return k;
+}
+TN tn_str *tn_str_i128(tn_i128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, (tn_u128)x, x < 0)); }
+TN tn_str *tn_str_u128(tn_u128 x) { char b[48]; return tn_mk(b, tn_fmt_128(b, x, 0)); }
+// int(x) and long(x) of an i128 or u128 that does not fit
+__attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t neg, int64_t kind, int64_t line) {
+    char b[48];
+    tn_fmt_128(b, x, (int)neg);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : "long", (long long)line);
+    tn_raise();
+}
+// a map entry has 8 bytes for the value, so it points to one of these
+TN tn_i128 *tn_box(tn_i128 x) { tn_i128 *p = tn_alloc(16); *p = x; return p; }
+TN double tn_i128_f(tn_i128 x) { return (double)x; }
+TN double tn_u128_f(tn_u128 x) { return (double)x; }
+// op: 0 division, 1 remainder
+TN tn_i128 tn_div_i128(tn_i128 a, tn_i128 b, int64_t op, int64_t line) {
+    if (b == 0) tn_panic(2, line, 0, 0);
+    if (b == -1 && a == TN_I128_MIN) tn_panic(3, line, 0, 0);
+    return op ? a % b : a / b;
+}
+TN tn_u128 tn_div_u128(tn_u128 a, tn_u128 b, int64_t op, int64_t line) {
+    if (b == 0) tn_panic(2, line, 0, 0);
+    return op ? a % b : a / b;
+}
 TN tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
 TN tn_str *tn_str_bool(int64_t x) { return x ? tn_mk("true", 4) : tn_mk("false", 5); }
 TN void tn_print(tn_str *s) { fwrite(s->d, 1, (size_t)s->len, tn_o()); fputc('\n', tn_o()); }
@@ -502,7 +538,7 @@ static void NAME(T *v, int64_t n, uint8_t (*f)(int64_t, int64_t)) { \
 #define TN_LTS(a, b) (tn_strcmp(a, b) < 0)
 #define TN_LTU(a, b) (f(a, b) != 0)
 #define TN_X(N, T, K) TN_SORT(tn_sort_##N, T, TN_LT)
-TN_INTS(TN_X)
+TN_INTS(TN_X) TN_WIDE(TN_X)
 #undef TN_X
 #define TN_X(N, T, K) TN_SORT(tn_sort_##N, T, TN_LTF)
 TN_FLOATS(TN_X)
@@ -513,7 +549,7 @@ TN_SORT(tn_sort_by8, int64_t, TN_LTU)
 TN void tn_sort(tn_arr *a, int64_t kind) {
     switch (kind) {
 #define TN_X(N, T, K) case K: tn_sort_##N(a->p, a->len, 0); break;
-    TN_INTS(TN_X) TN_FLOATS(TN_X)
+    TN_INTS(TN_X) TN_FLOATS(TN_X) TN_WIDE(TN_X)
 #undef TN_X
     default: tn_sort_str(a->p, a->len, 0);
     }
@@ -702,8 +738,8 @@ TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
 static inline double tn_f(int64_t bits) { double x; memcpy(&x, &bits, 8); return x; }
 static inline int64_t tn_bits(double x) { int64_t b; memcpy(&b, &x, 8); return b; }
 // op: 0 sum, 1 min, 2 max. The result is raw bits: a long, a u64 or a double.
-#define TN_X(N, T, SUM, BITS) \
-TN int64_t tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
+#define TN_X(N, T, SUM, OUT, BITS) \
+TN OUT tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
     int64_t n = a->len; T *p = a->p; \
     if (op == 0) { SUM s = 0; for (int64_t i = 0; i < n; i++) s += (SUM)p[i]; return BITS(s); } \
     if (n == 0) tn_panic(13, line, 0, 0); \
@@ -712,10 +748,13 @@ TN int64_t tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
     else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r; \
     return BITS(r); \
 }
-#define TN_Y(N, T, K) TN_X(N, T, uint64_t, (int64_t))
+#define TN_Y(N, T, K) TN_X(N, T, uint64_t, int64_t, (int64_t))
 TN_INTS(TN_Y)
 #undef TN_Y
-#define TN_Y(N, T, K) TN_X(N, T, double, tn_bits)
+#define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T))
+TN_WIDE(TN_Y)
+#undef TN_Y
+#define TN_Y(N, T, K) TN_X(N, T, double, int64_t, tn_bits)
 TN_FLOATS(TN_Y)
 #undef TN_Y
 #undef TN_X
@@ -773,6 +812,11 @@ TN int64_t tn_contains_##N(tn_arr *a, int64_t x) { \
 }
 TN_FLOATS(TN_X)
 #undef TN_X
+TN int64_t tn_contains_i128(tn_arr *a, tn_i128 x) {
+    tn_i128 *p = a->p;
+    for (int64_t i = 0; i < a->len; i++) if (p[i] == x) return 1;
+    return 0;
+}
 TN int64_t tn_contains_str(tn_arr *a, int64_t x) {
     tn_str **p = a->p;
     for (int64_t i = 0; i < a->len; i++) if (tn_streq(p[i], (tn_str *)x)) return 1;

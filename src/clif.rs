@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 type Sig = (&'static str, &'static [Type], Option<Type>);
 const I: Type = types::I64;
 const F: Type = types::F64;
+const W: Type = types::I128;
 #[rustfmt::skip]
 pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
@@ -31,6 +32,9 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
+    ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
+    ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
+    ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_contains_i128", &[I, W], Some(I)),
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
@@ -44,6 +48,7 @@ fn ct(t: &Ty) -> Type {
         Ty::Bool | Ty::Enum(_, 1) => types::I8,
         Ty::Enum(_, 2) => types::I16,
         Ty::Int | Ty::Enum(_, 4) => types::I32,
+        Ty::I128 | Ty::U128 => W,
         _ => I,
     }
 }
@@ -272,10 +277,10 @@ impl Scan {
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
-            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known => false,
+            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => false,
         }
     }
 }
@@ -578,7 +583,23 @@ impl<'a> G<'_, 'a> {
         let s = self.int(key_str(kt));
         let k = self.bits(kt, k);
         let p = self.rt("tn_map_put", &[m, k, s]).unwrap();
-        self.set(Mem::Item, vt, v, p, 0);
+        self.set_val(vt, v, p);
+    }
+
+    /// Read the value of a map entry. An i128 is behind a pointer there.
+    fn get_val(&mut self, t: &Ty, p: Value) -> Value {
+        if !t.is_128() {
+            return self.get(Mem::Item, t, p, 0);
+        }
+        let p = self.load(Mem::Item, I, p, 0);
+        self.load(Mem::Item, W, p, 0)
+    }
+    fn set_val(&mut self, t: &Ty, v: Value, p: Value) {
+        if !t.is_128() {
+            return self.set(Mem::Item, t, v, p, 0);
+        }
+        let v = self.rt("tn_box", &[v]).unwrap();
+        self.store(Mem::Item, v, p, 0);
     }
 
     fn block(&mut self, b: &'a [Stmt]) {
@@ -627,13 +648,13 @@ impl<'a> G<'_, 'a> {
                             return;
                         };
                         let mut p = self.map_at(m, kv, &k.ty, ln);
-                        let old = self.get(Mem::Item, t, p, 0);
+                        let old = self.get_val(t, p);
                         let v = self.update(*op, t, old, r, ln);
                         if !r.is_simple() {
                             // the map may have changed in between
                             p = self.map_at(m, kv, &k.ty, ln);
                         }
-                        self.set(Mem::Item, t, v, p, 0);
+                        self.set_val(t, v, p);
                     }
                     EK::Index(a, i) => {
                         let t = self.p.place(l);
@@ -947,6 +968,8 @@ impl<'a> G<'_, 'a> {
                 self.rt("tn_str_int", &[v]).unwrap()
             }
             Ty::U64 => self.rt("tn_str_u64", &[v]).unwrap(),
+            Ty::I128 => self.rt("tn_str_i128", &[v]).unwrap(),
+            Ty::U128 => self.rt("tn_str_u128", &[v]).unwrap(),
             Ty::Float => self.rt("tn_str_float", &[v]).unwrap(),
             Ty::Bool => {
                 let v = self.b.ins().uextend(I, v);
@@ -991,7 +1014,7 @@ impl<'a> G<'_, 'a> {
                     Op::Gt => IntCC::SignedGreaterThan,
                     _ => IntCC::SignedGreaterThanOrEqual,
                 };
-                self.b.ins().icmp(if *t == Ty::U64 { c.unsigned() } else { c }, a, b)
+                self.b.ins().icmp(if t.unsigned() { c.unsigned() } else { c }, a, b)
             }
         }
     }
@@ -1027,6 +1050,10 @@ impl<'a> G<'_, 'a> {
                 };
             }
             _ => {}
+        }
+        if t.is_128() && matches!(op, Op::Div | Op::Rem) {
+            let (o, l) = (self.int((op == Op::Rem) as i64), self.int(ln as i64));
+            return self.rt(if *t == Ty::I128 { "tn_div_i128" } else { "tn_div_u128" }, &[a, b, o, l]).unwrap();
         }
         if matches!(op, Op::Div | Op::Rem) {
             // most divisors are literals, which need no check
@@ -1066,7 +1093,7 @@ impl<'a> G<'_, 'a> {
             Op::BitOr => i.bor(a, b),
             Op::BitXor => i.bxor(a, b),
             Op::Shl => i.ishl(a, b),
-            Op::Shr if *t == Ty::U64 => i.ushr(a, b),
+            Op::Shr if t.unsigned() => i.ushr(a, b),
             Op::Shr => i.sshr(a, b),
             _ => unreachable!(),
         }
@@ -1078,10 +1105,14 @@ impl<'a> G<'_, 'a> {
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         let ln = e.sp.line;
         Some(match &e.k {
+            EK::Int(v) if e.ty.is_128() => {
+                let (lo, hi) = (self.int(*v as i64), self.int((*v >> 64) as i64));
+                self.b.ins().iconcat(lo, hi)
+            }
             EK::Int(v) => self.b.ins().iconst(ct(&e.ty), if e.ty == Ty::Int { *v as u32 as i64 } else { *v as i64 }),
             EK::Widen(x) => {
                 let v = self.expr(x);
-                self.b.ins().sextend(ct(&e.ty), v)
+                if x.ty == Ty::U64 { self.b.ins().uextend(W, v) } else { self.b.ins().sextend(ct(&e.ty), v) }
             }
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
@@ -1108,6 +1139,9 @@ impl<'a> G<'_, 'a> {
                 } else if overflows(Op::Sub, &e.ty, (0, 0), x.rg) {
                     let z = self.b.ins().iconst(types::I32, 0);
                     self.arith(Op::Sub, &e.ty, z, v, (0, 0), x.rg, ln)
+                } else if e.ty.is_128() {
+                    let z = self.zero_128();
+                    self.b.ins().isub(z, v)
                 } else {
                     self.b.ins().ineg(v)
                 }
@@ -1157,7 +1191,7 @@ impl<'a> G<'_, 'a> {
                 let m = self.expr(a);
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, ln);
-                self.get(Mem::Item, self.p.place(e), p, 0)
+                self.get_val(self.p.place(e), p)
             }
             EK::Map(v) => {
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
@@ -1173,7 +1207,7 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Fun(..) | EK::Known => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
             EK::Index(a, i) => {
                 let t = self.p.place(e);
                 let a = self.expr(a);
@@ -1241,6 +1275,10 @@ impl<'a> G<'_, 'a> {
         let s = &self.p.structs[s];
         (s.at.off[i], &s.tys[i])
     }
+    fn zero_128(&mut self) -> Value {
+        let z = self.int(0);
+        self.b.ins().iconcat(z, z)
+    }
     /// The address of `v` in the stack frame, stored as a `t`.
     fn spill(&mut self, t: &Ty, v: Value) -> Value {
         let s = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, t.size() as u32, 3));
@@ -1304,6 +1342,7 @@ impl<'a> G<'_, 'a> {
         let acc = self.b.declare_var(if b == B::Sum { ct(rt) } else if matches!(b, B::Any | B::All) { types::I8 } else { I });
         let v = match b {
             B::Sum if *rt == Ty::Float => self.b.ins().f64const(0.0),
+            B::Sum if rt.is_128() => self.zero_128(),
             B::Any | B::All => self.b.ins().iconst(types::I8, (b == B::All) as i64),
             _ => zero, // the sum of an int or long is a long
         };
@@ -1439,6 +1478,34 @@ impl<'a> G<'_, 'a> {
             }
             B::Int | B::Long if args[0].ty == Ty::Float => self.b.ins().fcvt_to_sint_sat(ct(ty), a[0]),
             B::U64 if args[0].ty == Ty::Float => self.b.ins().fcvt_to_uint_sat(I, a[0]),
+            B::Float if args[0].ty.is_128() => self.rt(if args[0].ty == Ty::I128 { "tn_i128_f" } else { "tn_u128_f" }, a).unwrap(),
+            B::I128 | B::U128 if args[0].ty.is_128() => a[0],
+            B::I128 | B::U128 => self.b.ins().uextend(W, a[0]), // a u64; others were widened
+            B::U64 if args[0].ty.is_128() => self.b.ins().ireduce(I, a[0]),
+            B::Int | B::Long if args[0].ty.is_128() => {
+                let of = &args[0].ty;
+                let v = self.b.ins().ireduce(ct(ty), a[0]);
+                let same = self.b.ins().sextend(W, v);
+                let mut bad = self.b.ins().icmp(IntCC::NotEqual, same, a[0]);
+                let z = self.int(0);
+                let (_, hi) = self.b.ins().isplit(a[0]);
+                let neg = self.b.ins().icmp(IntCC::SignedLessThan, hi, z);
+                if *of == Ty::U128 {
+                    bad = self.b.ins().bor(bad, neg);
+                }
+                let (fail, ok) = (self.b.create_block(), self.b.create_block());
+                self.b.set_cold_block(fail);
+                self.b.ins().brif(bad, fail, &[], ok, &[]);
+                self.b.switch_to_block(fail);
+                self.b.seal_block(fail);
+                let neg = if *of == Ty::U128 { z } else { self.b.ins().uextend(I, neg) };
+                let (k, l) = (self.int(ty.kind()), self.int(ln as i64));
+                self.rt("tn_no_fit", &[a[0], neg, k, l]);
+                self.b.ins().trap(TrapCode::unwrap_user(1));
+                self.b.switch_to_block(ok);
+                self.b.seal_block(ok);
+                v
+            }
             B::Float if args[0].ty == Ty::U64 => self.b.ins().fcvt_from_uint(F, a[0]),
             B::Float if args[0].ty.is_integer() => self.b.ins().fcvt_from_sint(F, a[0]),
             B::Float if args[0].ty == Ty::Str => {
@@ -1504,6 +1571,12 @@ impl<'a> G<'_, 'a> {
                 return self.rt("tn_exit", &[c, l]);
             }
             B::Abs if *ty == Ty::Float => self.b.ins().fabs(a[0]),
+            B::Abs if *ty == Ty::I128 => {
+                let z = self.zero_128();
+                let neg = self.b.ins().icmp(IntCC::SignedLessThan, a[0], z);
+                let x = self.b.ins().isub(z, a[0]);
+                self.b.ins().select(neg, x, a[0])
+            }
             B::Abs => {
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
                     let bad = self.b.ins().icmp_imm_s(IntCC::Equal, a[0], i32::MIN as i64);
@@ -1514,6 +1587,9 @@ impl<'a> G<'_, 'a> {
             B::Sum | B::Min | B::Max if args.len() == 1 => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let (op, k, l) = (self.int(fold_op(b)), self.int(t.kind()), self.int(ln as i64));
+                if t.is_128() {
+                    return self.rt(if **t == Ty::I128 { "tn_fold_i128" } else { "tn_fold_u128" }, &[a[0], op, l]);
+                }
                 let r = self.rt("tn_fold", &[a[0], op, k, l]).unwrap();
                 match ty {
                     Ty::Float => self.b.ins().bitcast(F, MemFlagsData::new(), r),
@@ -1539,6 +1615,7 @@ impl<'a> G<'_, 'a> {
             }
             B::Contains | B::StartsWith | B::EndsWith => {
                 let r = match (b, &args[0].ty) {
+                    (B::Contains, Ty::Arr(t)) if t.is_128() => self.rt("tn_contains_i128", a),
                     (B::Contains, Ty::Arr(t)) => {
                         let (x, k) = (self.bits(&args[1].ty, a[1]), self.int(t.kind()));
                         self.rt("tn_contains", &[a[0], x, k])
@@ -1611,7 +1688,7 @@ impl<'a> G<'_, 'a> {
                 self.b.switch_to_block(hit);
                 self.b.seal_block(hit);
                 let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
-                let v = self.get(Mem::Item, t, p, 0);
+                let v = self.get_val(t, p);
                 self.b.ins().jump(end, &[BlockArg::from(v)]);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
