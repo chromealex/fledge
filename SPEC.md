@@ -9,7 +9,7 @@ This file is the whole language. If something is not described here, it does not
 fledge check file.fledge    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fledge      # apply those fixes to the file
 fledge test file.fledge     # JSON: result of each test
-fledge run file.fledge      # run main
+fledge run file.fledge a b  # run main; a and b go to the program
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error.
@@ -101,8 +101,9 @@ assert x == 4              // stops with both values if false
 |---|---|
 | `print(x)` | writes an int, float, bool or str and a line break |
 | `str(x)` | text of an int, float, bool or str |
-| `int(x)` | float to int, rounding towards zero, limited to the int range |
-| `float(x)` | int to float |
+| `int(x)` | float to int, rounding towards zero, limited to the int range; or decimal str to int |
+| `float(x)` | int or decimal str to float |
+| `is_int(s)`, `is_float(s)` | whether `int(s)`, `float(s)` accept this str; outer whitespace is fine |
 | `len(x)` | items in an array, or bytes in a str |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
@@ -111,6 +112,12 @@ assert x == 4              // stops with both values if false
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |
 | `sqrt(x)`, `floor(x)` | float to float |
+| `args()` | program arguments as `[str]`, without the program name |
+| `read_input()` | all of standard input as str |
+| `read_file(path)` | whole file as str |
+| `write_file(path, s)` | creates or replaces a file |
+| `file_exists(path)` | bool; false for a directory |
+| `exit(code)` | ends the program with code 0 to 255; fails a test |
 
 There are no methods, closures, generics, modules, exceptions or macros.
 
@@ -131,9 +138,9 @@ There are no methods, closures, generics, modules, exceptions or macros.
 Runtime errors stop the program, or fail the current test:
 R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,
 R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stack overflow,
-R010 out of memory.
+R010 out of memory, R014 file or input error, R015 text is not a number or out of range, R016 `exit` in a test.
 
 ## Limits of version 0.1
 
-Memory is never freed before the program ends. There is no input, file or network access,
+Memory is never freed before the program ends. There is no network access,
 and a program is a single file. Only Linux has been tested.

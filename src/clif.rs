@@ -18,6 +18,9 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_str_int", &[I], Some(I)), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
+    ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
+    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None),
+    ("tn_parse_int", &[I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -584,6 +587,10 @@ impl<M: Module> G<'_, M> {
             }
             B::Int if args[0].ty == Ty::Float => self.b.ins().fcvt_to_sint_sat(I, a[0]),
             B::Float if args[0].ty == Ty::Int => self.b.ins().fcvt_from_sint(F, a[0]),
+            B::Int | B::Float if args[0].ty == Ty::Str => {
+                let l = self.int(ln as i64);
+                self.rt(if b == B::Int { "tn_parse_int" } else { "tn_parse_float" }, &[a[0], l]).unwrap()
+            }
             B::Int | B::Float => a[0],
             B::Sqrt => self.b.ins().sqrt(a[0]),
             B::Floor => self.b.ins().floor(a[0]),
@@ -594,6 +601,32 @@ impl<M: Module> G<'_, M> {
             B::Chr => {
                 let l = self.int(ln as i64);
                 self.rt("tn_chr", &[a[0], l]).unwrap()
+            }
+            B::Args => self.rt("tn_args", &[]).unwrap(),
+            B::ReadInput => {
+                let l = self.int(ln as i64);
+                self.rt("tn_read_input", &[l]).unwrap()
+            }
+            B::ReadFile => {
+                let l = self.int(ln as i64);
+                self.rt("tn_read_file", &[a[0], l]).unwrap()
+            }
+            B::FileExists | B::IsInt | B::IsFloat => {
+                let l = self.int(ln as i64);
+                let r = match b {
+                    B::FileExists => self.rt("tn_file_exists", &[a[0], l]),
+                    B::IsInt => self.rt("tn_is_int", &[a[0]]),
+                    _ => self.rt("tn_is_float", &[a[0], l]),
+                };
+                self.b.ins().icmp_imm_s(IntCC::NotEqual, r.unwrap(), 0)
+            }
+            B::WriteFile => {
+                let l = self.int(ln as i64);
+                return self.rt("tn_write_file", &[a[0], a[1], l]);
+            }
+            B::Exit => {
+                let l = self.int(ln as i64);
+                return self.rt("tn_exit", &[a[0], l]);
             }
         })
     }

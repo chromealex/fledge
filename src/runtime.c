@@ -11,6 +11,9 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #ifndef TN
 #define TN
@@ -167,4 +170,185 @@ __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     a->cap = a->cap ? a->cap * 2 : 8;
     a->p = realloc(a->p, (size_t)(a->cap * size));
     if (!a->p) tn_panic(10, 0, 0, 0);
+}
+
+// ---- program arguments, files, standard input, text to number, exit ----
+
+// length of the valid UTF-8 character at s, or 0
+static int tn_u8len(const unsigned char *s, int64_t n) {
+    unsigned char c = s[0];
+    if (c < 0x80) return 1;
+    int k = c >= 0xC2 && c <= 0xDF ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    if (k == 0 || n < k) return 0;
+    for (int i = 1; i < k; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && s[1] < 0xA0) || (c == 0xED && s[1] > 0x9F) || (c == 0xF0 && s[1] < 0x90) || (c == 0xF4 && s[1] > 0x8F)) return 0;
+    return k;
+}
+// Error whose message is: before `text` after. The text is shortened when long, and bad UTF-8 becomes U+FFFD,
+// so the report is always valid JSON.
+__attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t line, const char *before, tn_str *t, const char *after) {
+    char raw[512], js[3200];
+    size_t k = 0;
+    for (int64_t i = 0; i < t->len;) {
+        if (k > 500) { memcpy(raw + k, "...", 3); k += 3; break; }
+        int n = tn_u8len((const unsigned char *)t->d + i, t->len - i);
+        if (n) { memcpy(raw + k, t->d + i, (size_t)n); k += (size_t)n; i += n; }
+        else { memcpy(raw + k, "\xEF\xBF\xBD", 3); k += 3; i++; }
+    }
+    tn_json_str(js, sizeof js, raw, (int64_t)k);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R%03d\",\"message\":\"%s`%s`%s\",\"line\":%lld}", code, before, js, after, (long long)line);
+    tn_raise();
+}
+
+static int tn_argc;
+static char **tn_argv;
+TN void tn_set_args(int argc, char **argv) { if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; } }
+TN tn_arr *tn_args(void) {
+    tn_arr *a = tn_arr_new(tn_argc, 8, 0);
+    for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
+    return a;
+}
+
+// Everything left in fd, or 0 with errno set. Closes fd unless it is standard input.
+static tn_str *tn_slurp(int fd, int64_t line) {
+    struct stat st;
+    size_t n = 0, cap = 4096;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1; // +1 to see the end without growing
+    tn_str *r = malloc(8 + cap);
+    ssize_t k = 0;
+    while (r && (k = read(fd, r->d + n, cap - n)) > 0) {
+        n += (size_t)k;
+        if (n == cap) {
+            tn_str *q = realloc(r, 8 + (cap *= 2));
+            if (!q) free(r);
+            r = q;
+        }
+    }
+    int e = errno;
+    if (fd != 0) close(fd);
+    if (!r) tn_panic(10, line, 0, 0);
+    if (k < 0) { free(r); errno = e; return 0; }
+    tn_str *q = realloc(r, 8 + n);
+    if (q) r = q;
+    r->len = (int64_t)n;
+    return r;
+}
+TN tn_str *tn_read_input(int64_t line) {
+    static tn_str *all; // kept, so that a second call gives the same text
+    if (!all) all = tn_slurp(0, line);
+    if (!all && errno == EBADF) all = tn_mk("", 0); // started without standard input
+    if (!all) {
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"R014\",\"message\":\"cannot read standard input: %s\",\"line\":%lld}", strerror(errno), (long long)line);
+        tn_raise();
+    }
+    return all;
+}
+
+// path as a C string; the caller frees it
+static char *tn_path(tn_str *p, const char *what, int64_t line) {
+    if (memchr(p->d, 0, (size_t)p->len)) tn_fail(14, line, what, p, ": the path contains a NUL byte");
+    char *s = malloc((size_t)p->len + 1);
+    if (!s) tn_panic(10, line, 0, 0);
+    memcpy(s, p->d, (size_t)p->len); s[p->len] = 0;
+    return s;
+}
+__attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *what, tn_str *p, int64_t line) {
+    char why[128];
+    snprintf(why, sizeof why, ": %s", strerror(errno));
+    tn_fail(14, line, what, p, why);
+}
+TN tn_str *tn_read_file(tn_str *p, int64_t line) {
+    char *s = tn_path(p, "cannot read ", line);
+    int fd = open(s, O_RDONLY | O_CLOEXEC);
+    free(s);
+    tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
+    if (!r) tn_io_fail("cannot read ", p, line);
+    return r;
+}
+TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
+    char *s = tn_path(p, "cannot write ", line);
+    int fd = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    free(s);
+    if (fd < 0) tn_io_fail("cannot write ", p, line);
+    for (int64_t n = 0; n < t->len;) {
+        ssize_t k = write(fd, t->d + n, (size_t)(t->len - n));
+        if (k < 0) { int e = errno; close(fd); errno = e; tn_io_fail("cannot write ", p, line); }
+        n += k;
+    }
+    if (close(fd) != 0) tn_io_fail("cannot write ", p, line);
+}
+TN int64_t tn_file_exists(tn_str *p, int64_t line) {
+    char *s = tn_path(p, "cannot check ", line);
+    struct stat st;
+    int r = stat(s, &st);
+    free(s);
+    return r == 0 && !S_ISDIR(st.st_mode);
+}
+
+static int tn_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+static void tn_trim(tn_str *s, const char **a, const char **z) {
+    *a = s->d; *z = s->d + s->len;
+    while (*a < *z && tn_space(**a)) ++*a;
+    while (*a < *z && tn_space((*z)[-1])) --*z;
+}
+static const char *tn_digits(const char *a, const char *z) { while (a < z && *a >= '0' && *a <= '9') a++; return a; }
+// both return 0 when fine, 1 when the text is not a number, 2 when out of range
+static int tn_scan_int(tn_str *s, int64_t *out) {
+    const char *a, *z;
+    tn_trim(s, &a, &z);
+    int neg = a < z && *a == '-', big = 0;
+    if (a < z && (*a == '-' || *a == '+')) a++;
+    if (a == z || tn_digits(a, z) != z) return 1;
+    int64_t v = 0; // counts down, because the smallest int has no positive twin
+    for (; a < z; a++) big |= __builtin_mul_overflow(v, 10, &v) | __builtin_sub_overflow(v, *a - '0', &v);
+    if (big || (!neg && v == INT64_MIN)) return 2;
+    *out = neg ? v : -v;
+    return 0;
+}
+static int tn_scan_float(tn_str *s, double *out, int64_t line) {
+    const char *a, *z;
+    tn_trim(s, &a, &z);
+    const char *p = a;
+    if (p < z && (*p == '-' || *p == '+')) p++;
+    const char *q = tn_digits(p, z);
+    int64_t n = q - p;
+    if (q < z && *q == '.') { p = q + 1; q = tn_digits(p, z); n += q - p; }
+    if (n == 0) return 1;
+    if (q < z && (*q == 'e' || *q == 'E')) {
+        p = q + 1;
+        if (p < z && (*p == '-' || *p == '+')) p++;
+        q = tn_digits(p, z);
+        if (q == p) return 1;
+    }
+    if (q != z) return 1;
+    char small[64], *b = small; // strtod needs a closing NUL
+    size_t len = (size_t)(z - a);
+    if (len >= sizeof small && !(b = malloc(len + 1))) tn_panic(10, line, 0, 0);
+    memcpy(b, a, len); b[len] = 0;
+    *out = strtod(b, 0);
+    if (b != small) free(b);
+    return *out - *out != 0 ? 2 : 0;
+}
+TN int64_t tn_parse_int(tn_str *s, int64_t line) {
+    int64_t v = 0;
+    int r = tn_scan_int(s, &v);
+    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid int" : " is out of range for int");
+    return v;
+}
+TN double tn_parse_float(tn_str *s, int64_t line) {
+    double v = 0;
+    int r = tn_scan_float(s, &v, line);
+    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid float" : " is out of range for float");
+    return v;
+}
+TN int64_t tn_is_int(tn_str *s) { int64_t v; return tn_scan_int(s, &v) == 0; }
+TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float(s, &v, line) == 0; }
+
+__attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
+    if (tn_catching) {
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"R016\",\"message\":\"exit(%lld) was called inside a test\",\"line\":%lld}", (long long)code, (long long)line);
+        tn_raise();
+    }
+    tn_flush();
+    exit(code < 0 || code > 255 ? 255 : (int)code); // the system keeps only the low byte, and 256 must not look like success
 }
