@@ -13,7 +13,7 @@ try {
   process.exit(2);
 }
 
-const langs = [["Fledge", "fledge"], ["Rust", "rs"], ["C", "c"], ["C++", "cpp"], ["Assembly", "asm"]];
+const langs = [["Fledge", "fdg"], ["Rust", "rs"], ["C", "c"], ["C++", "cpp"], ["Assembly", "asm"]];
 
 function clean(text, ext) {
   const mark = ext === "asm" ? ";" : "//";
@@ -33,7 +33,7 @@ function clean(text, ext) {
 
 const rows = [], sum = langs.map(() => 0);
 for (const name of fs.readdirSync(__dirname).sort()) {
-  if (!fs.existsSync(path.join(__dirname, name, name + ".fledge"))) continue;
+  if (!fs.existsSync(path.join(__dirname, name, name + ".fdg"))) continue;
   rows.push([name, ...langs.map(([, ext]) => {
     const file = path.join(__dirname, name, `${name}.${ext}`);
     return fs.existsSync(file) ? encode(clean(fs.readFileSync(file, "utf8"), ext)).length : null;

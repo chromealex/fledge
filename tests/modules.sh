@@ -10,56 +10,56 @@ fail() { echo "FAIL $*"; bad=1; }
 
 # all modes give the same output
 cd "$here/modules/shop" || exit 1
-[ "$("$fledge" check main.fledge)" = '{"ok":true}' ] || fail "check shop"
-"$fledge" run main.fledge > "$dir/out" 2>&1; cmp "$dir/out" want.txt || fail "run shop"
+[ "$("$fledge" check main.fdg)" = '{"ok":true}' ] || fail "check shop"
+"$fledge" run main.fdg > "$dir/out" 2>&1; cmp "$dir/out" want.txt || fail "run shop"
 for mode in "" --release; do
-    "$fledge" build $mode main.fledge -o "$dir/shop" > "$dir/log" && "$dir/shop" > "$dir/out" 2>&1
+    "$fledge" build $mode main.fdg -o "$dir/shop" > "$dir/log" && "$dir/shop" > "$dir/out" 2>&1
     cmp "$dir/out" want.txt || { fail "build $mode shop"; cat "$dir/log"; }
 done
 # tests of all files, with their names; also from another file and from a subfolder
-want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other files","file":"main.fledge","ok":true},{"name":"norm","file":"shapes.fledge","ok":true},{"name":"total","file":"data/store.fledge","ok":true}]}'
-[ "$("$fledge" test main.fledge)" = "$want" ] || fail "test shop"
-"$fledge" test shapes.fledge | grep -q '"ok":true,"passed":3' || fail "test shapes"
-(cd data && "$fledge" test store.fledge) | grep -q '"ok":true,"passed":3.*"file":"../shapes.fledge"' || fail "test store"
-[ "$(cd data && "$fledge" test money.fledge)" = '{"ok":true,"passed":0,"failed":0,"tests":[]}' ] || fail "test money"
-[ "$("$fledge" run data/money.fledge)" = "1 coins" ] || fail "run money"
-"$fledge" build main.fledge -o shapes.fledge | grep -q 'would overwrite shapes.fledge' || fail "overwrite"
+want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other files","file":"main.fdg","ok":true},{"name":"norm","file":"shapes.fdg","ok":true},{"name":"total","file":"data/store.fdg","ok":true}]}'
+[ "$("$fledge" test main.fdg)" = "$want" ] || fail "test shop"
+"$fledge" test shapes.fdg | grep -q '"ok":true,"passed":3' || fail "test shapes"
+(cd data && "$fledge" test store.fdg) | grep -q '"ok":true,"passed":3.*"file":"../shapes.fdg"' || fail "test store"
+[ "$(cd data && "$fledge" test money.fdg)" = '{"ok":true,"passed":0,"failed":0,"tests":[]}' ] || fail "test money"
+[ "$("$fledge" run data/money.fdg)" = "1 coins" ] || fail "run money"
+"$fledge" build main.fdg -o shapes.fdg | grep -q 'would overwrite shapes.fdg' || fail "overwrite"
 
 # runtime errors name the file and its own line
 cd "$here/modules/crash" || exit 1
-"$fledge" build main.fledge -o "$dir/fast" > /dev/null && "$fledge" build --release main.fledge -o "$dir/release" > /dev/null || fail "build crash"
+"$fledge" build main.fdg -o "$dir/fast" > /dev/null && "$fledge" build --release main.fdg -o "$dir/release" > /dev/null || fail "build crash"
 crash() {
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",$3}}"
-    for cmd in "$fledge run main.fledge" "$dir/fast" "$dir/release"; do
+    for cmd in "$fledge run main.fdg" "$dir/fast" "$dir/release"; do
         $cmd "$1" > "$dir/out" 2> "$dir/err"; local code=$?
         [ $code = 101 ] && [ "$(cat "$dir/err")" = "$want" ] || { fail "$cmd $1: exit code $code"; cat "$dir/err"; }
     done
 }
-crash index R001 '"message":"index 3 is out of range for length 3","file":"deep/inner.fledge","line":2'
-crash key R011 '"message":"key \"\"line\":7\" is not in the map","file":"deep/inner.fledge","line":5'
-crash assert R008 '"message":"assertion failed","file":"deep/inner.fledge","line":8,"left":"a","right":"b"'
-crash small R017 '"message":"300 does not fit in u8","file":"deep/inner.fledge","line":12'
-crash divide R002 '"message":"division by zero","file":"other.fledge","line":4'
-crash overflow R017 '"message":"int overflow: the result does not fit in 32 bits; use long","file":"other.fledge","line":7'
-crash number R015 '"message":"`x` is not a valid int","file":"other.fledge","line":10'
-crash slice R006 '"message":"slice end 9 is out of range for length 3","file":"other.fledge","line":13'
-crash here R001 '"message":"index 3 is out of range for length 3","file":"main.fledge","line":14'
-"$fledge" test main.fledge > "$dir/out" && fail "crash passes"
-grep -qF '{"name":"fails in another file","file":"main.fledge","ok":false,"error":{"code":"R008","message":"assertion failed","file":"deep/inner.fledge","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fledge","ok":false,"error":{"code":"R008","message":"assertion failed","file":"other.fledge","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
+crash index FDG1001 '"message":"index 3 is out of range for length 3","file":"deep/inner.fdg","line":2'
+crash key FDG1011 '"message":"key \"\"line\":7\" is not in the map","file":"deep/inner.fdg","line":5'
+crash assert FDG1008 '"message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"a","right":"b"'
+crash small FDG1017 '"message":"300 does not fit in u8","file":"deep/inner.fdg","line":12'
+crash divide FDG1002 '"message":"division by zero","file":"other.fdg","line":4'
+crash overflow FDG1017 '"message":"int overflow: the result does not fit in 32 bits; use long","file":"other.fdg","line":7'
+crash number FDG1015 '"message":"`x` is not a valid int","file":"other.fdg","line":10'
+crash slice FDG1006 '"message":"slice end 9 is out of range for length 3","file":"other.fdg","line":13'
+crash here FDG1001 '"message":"index 3 is out of range for length 3","file":"main.fdg","line":14'
+"$fledge" test main.fdg > "$dir/out" && fail "crash passes"
+grep -qF '{"name":"fails in another file","file":"main.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
 
 # all test programs as files of one program: equal names of types, functions and main do not mix
-mkdir "$dir/all"; cp "$here"/ok/*.fledge "$dir/all"; cd "$dir/all" || exit 1
-names=$(basename -s .fledge *.fledge)
-{ for n in $names; do echo "use $n"; done; echo "fn main() {"; for n in $names; do echo "    $n.main()"; done; echo "}"; } > everything.fledge
-for n in $names; do "$fledge" run "$n.fledge"; done > "$dir/one" 2>&1
-"$fledge" test everything.fledge | grep -q '"ok":true' || fail "test of all files"
-"$fledge" run everything.fledge > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || fail "run of all files"
-"$fledge" build --release everything.fledge -o all > "$dir/log" && ./all > "$dir/out" 2>&1
+mkdir "$dir/all"; cp "$here"/ok/*.fdg "$dir/all"; cd "$dir/all" || exit 1
+names=$(basename -s .fdg *.fdg)
+{ for n in $names; do echo "use $n"; done; echo "fn main() {"; for n in $names; do echo "    $n.main()"; done; echo "}"; } > everything.fdg
+for n in $names; do "$fledge" run "$n.fdg"; done > "$dir/one" 2>&1
+"$fledge" test everything.fdg | grep -q '"ok":true' || fail "test of all files"
+"$fledge" run everything.fdg > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || fail "run of all files"
+"$fledge" build --release everything.fdg -o all > "$dir/log" && ./all > "$dir/out" 2>&1
 cmp "$dir/one" "$dir/out" || { fail "release build of all files"; head -c 600 "$dir/log"; }
 
 # errors and fixes, in a small folder
 mkdir "$dir/e" "$dir/e/net"; cd "$dir/e" || exit 1
-cat > shapes.fledge <<'FLEDGE'
+cat > shapes.fdg <<'FLEDGE'
 const MAX = 10
 enum Shape { Circle(float), Dot }
 struct Point { x: int, y: int }
@@ -67,7 +67,7 @@ fn area(s: Shape) -> float { return 1.0 }
 fn find(x: int) -> int { return x }
 fn _help() { }
 FLEDGE
-cat > net/http.fledge <<'FLEDGE'
+cat > net/http.fdg <<'FLEDGE'
 struct Conn {
     _id: int
     url: str
@@ -78,18 +78,18 @@ FLEDGE
 end=$'\nfn main() {\n}\n'
 # fixed BEFORE AFTER
 fixed() {
-    printf '%s' "$1$end" > a.fledge; printf '%s' "$2$end" > b.fledge
-    "$fledge" fix a.fledge > out || { fail "not fixed: $1"; cat out; return; }
-    cmp -s a.fledge b.fledge || { fail "$1"; diff a.fledge b.fledge; }
+    printf '%s' "$1$end" > a.fdg; printf '%s' "$2$end" > b.fdg
+    "$fledge" fix a.fdg > out || { fail "not fixed: $1"; cat out; return; }
+    cmp -s a.fdg b.fdg || { fail "$1"; diff a.fdg b.fdg; }
 }
 # wrong PROGRAM CODE LINE TEXT: the only error is this one, without a fix
 wrong() {
-    printf '%s' "$1$end" > a.fledge
-    "$fledge" check a.fledge > out && fail "accepted: $1"
+    printf '%s' "$1$end" > a.fdg
+    "$fledge" check a.fdg > out && fail "accepted: $1"
     grep -qF "\"code\":\"$2\",\"message\":\"" out && grep -qF "\"line\":$3," out && grep -qF -- "$4" out && ! grep -q '"fix"\|},{' out || { fail "$1"; cat out; }
 }
 use=$'use shapes\nfn f() {\n    print(shapes.area(Dot))\n}'
-for habit in 'import shapes' 'use shapes;' 'mod shapes;' 'pub mod shapes;' '#include "shapes.h"' '#include "shapes.fledge"' 'use crate::shapes;' 'import "./shapes"' 'import * as shapes from "./shapes";' 'from . import shapes' 'use ./shapes' 'use shapes.fledge' 'from shapes import area' 'use shapes::area;' 'use shapes::{area, Shape};' 'import { area } from "./shapes";' 'use shape'; do
+for habit in 'import shapes' 'use shapes;' 'mod shapes;' 'pub mod shapes;' '#include "shapes.h"' '#include "shapes.fdg"' 'use crate::shapes;' 'import "./shapes"' 'import * as shapes from "./shapes";' 'from . import shapes' 'use ./shapes' 'use shapes.fdg' 'from shapes import area' 'use shapes::area;' 'use shapes::{area, Shape};' 'import { area } from "./shapes";' 'use shape'; do
     fixed "$habit${use#use shapes}" "$use"
 done
 fixed $'from shapes import area\nfn f() {\n    print(area(Dot))\n}' "$use"
@@ -104,40 +104,40 @@ fixed $'#include <stdio.h>\nuse std::fs;\nuse shapes' 'use shapes'
 fixed $'const A = 1\nuse shapes' $'use shapes\nconst A = 1'
 fixed $'use shapes\nfn f(p: Point) -> shapes.Shap {\n    return Circle(1.0)\n}' $'use shapes\nfn f(p: shapes.Point) -> shapes.Shape {\n    return Circle(1.0)\n}'
 # `find` would silently be the built-in
-wrong 'from shapes import find' E002 1 'write `use shapes`'
-wrong 'use shapes::*;' E002 1 'write `use shapes`'
-wrong 'from shapes import nothing' E002 1 'write `use shapes`'
-wrong 'import math' E005 1 'there is no file math.fledge; `use NAME` is for your own files'
-wrong 'use circles' E005 1 'there is no file circles.fledge'
-wrong $'use circles\nfn f(c: circles.C) {\n    print(circles.area(c))\n}' E005 1 'there is no file circles.fledge'
-wrong $'use shapes\nuse net/shapes' E004 2 'another file above is already called `shapes`'
-wrong $'use shapes\nuse shapes as s' E004 2 'shapes.fledge is already used above, as `shapes`'
-wrong $'use shapes\nfn shapes() { }' E004 2 '`shapes` is the name of a file here'
-wrong $'use shapes\nfn f(shapes: int) { }' E004 2 '`shapes` is the name of a file here'
-wrong $'use shapes\nfn f() {\n    shapes._help()\n}' E005 3 '`_help` is private to shapes.fledge'
-wrong $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' E005 3 'the field `_id` is private to net/http.fledge'
-wrong $'use net/http\nfn f() {\n    let c = http.Conn { url: "" }\n}' E005 3 'only functions of net/http.fledge can create it'
-wrong $'use shapes\nfn f() {\n    print(shapes.volume(3))\n}' E005 3 '`fledge outline shapes.fledge` shows what there is'
-wrong $'use shapes\nfn f() {\n    print(shapes)\n}' E005 3 'write `shapes.` and the name of an item'
-wrong $'use shapes\nfn f() {\n    shapes.MAX = 3\n}' E007 3 '`shapes.MAX` is a constant'
-wrong $'use shapes\nuse net/http\nfn f() {\n    let x = Dot\n}' E005 4 'several enums have a variant `Dot`; write '
+wrong 'from shapes import find' FDG0002 1 'write `use shapes`'
+wrong 'use shapes::*;' FDG0002 1 'write `use shapes`'
+wrong 'from shapes import nothing' FDG0002 1 'write `use shapes`'
+wrong 'import math' FDG0005 1 'there is no file math.fdg; `use NAME` is for your own files'
+wrong 'use circles' FDG0005 1 'there is no file circles.fdg'
+wrong $'use circles\nfn f(c: circles.C) {\n    print(circles.area(c))\n}' FDG0005 1 'there is no file circles.fdg'
+wrong $'use shapes\nuse net/shapes' FDG0004 2 'another file above is already called `shapes`'
+wrong $'use shapes\nuse shapes as s' FDG0004 2 'shapes.fdg is already used above, as `shapes`'
+wrong $'use shapes\nfn shapes() { }' FDG0004 2 '`shapes` is the name of a file here'
+wrong $'use shapes\nfn f(shapes: int) { }' FDG0004 2 '`shapes` is the name of a file here'
+wrong $'use shapes\nfn f() {\n    shapes._help()\n}' FDG0005 3 '`_help` is private to shapes.fdg'
+wrong $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' FDG0005 3 'the field `_id` is private to net/http.fdg'
+wrong $'use net/http\nfn f() {\n    let c = http.Conn { url: "" }\n}' FDG0005 3 'only functions of net/http.fdg can create it'
+wrong $'use shapes\nfn f() {\n    print(shapes.volume(3))\n}' FDG0005 3 '`fledge outline shapes.fdg` shows what there is'
+wrong $'use shapes\nfn f() {\n    print(shapes)\n}' FDG0005 3 'write `shapes.` and the name of an item'
+wrong $'use shapes\nfn f() {\n    shapes.MAX = 3\n}' FDG0007 3 '`shapes.MAX` is a constant'
+wrong $'use shapes\nuse net/http\nfn f() {\n    let x = Dot\n}' FDG0005 4 'several enums have a variant `Dot`; write '
 fixed $'use shapes\nfn f() {\n    let x: int = shapes.area(Dot)\n}' $'use shapes\nfn f() {\n    let x: int = int(shapes.area(Dot))\n}'
-wrong $'use shapes\nfn f(s: shapes.Shape) {\n    match s {\n        Circle(_) => {}\n    }\n}' E008 3 'does not cover: Dot'
+wrong $'use shapes\nfn f(s: shapes.Shape) {\n    match s {\n        Circle(_) => {}\n    }\n}' FDG0008 3 'does not cover: Dot'
 
 # constants of files in a circle, an error in another file, one that cannot be parsed
-printf 'use b\nconst X = b.Y + 1\nconst Z = 1\nfn main() { print(X) }\n' > a.fledge
-printf 'use a\nconst Y = a.Z\n' > b.fledge
-[ "$("$fledge" run a.fledge)" = 2 ] || fail "constants"
-printf 'use a\nconst Y = a.X\n' > b.fledge
-"$fledge" check a.fledge | grep -q 'the value of `b.Y` needs this constant' || "$fledge" check a.fledge | grep -q 'the value of `a.X` needs this constant' || fail "constants in a circle"
-printf 'use a\n\nconst Y: int = "a"\nfn f(n: i64) { }\n' > b.fledge
-"$fledge" check a.fledge | grep -qF '"file":"a.fledge","errors":[{"code":"E006","message":"`Y` must be int, found str","file":"b.fledge","line":3,"col":16,' || fail "error in b"
-printf 'const Y = 1\nfn f(n: i64) { }\n' > b.fledge
-[ "$("$fledge" fix a.fledge)" = '{"ok":true,"fixed":1,"changed":["b.fledge"]}' ] && grep -q 'n: long' b.fledge || fail "fix in b"
-printf 'use b\nfn main() { print(b.Y) }\nfn g() -> int { return "" }\n' > a.fledge; printf 'const Y = \n' > b.fledge
-"$fledge" check a.fledge | grep -q '"errors":\[{"code":"E002","message":"expected a value[^}]*"file":"b.fledge"[^}]*}\]' || fail "syntax error in b"
-printf 'use c\nfn main() {\n    print(c.x(1))\n}\n' > a.fledge; printf 'use nofile\nfn x(n: int) -> int { return n }\n' > c.fledge
-"$fledge" check a.fledge | grep -q '"errors":\[{"code":"E005","message":"there is no file nofile.fledge[^}]*"file":"c.fledge","line":1' || fail "missing file in c"
+printf 'use b\nconst X = b.Y + 1\nconst Z = 1\nfn main() { print(X) }\n' > a.fdg
+printf 'use a\nconst Y = a.Z\n' > b.fdg
+[ "$("$fledge" run a.fdg)" = 2 ] || fail "constants"
+printf 'use a\nconst Y = a.X\n' > b.fdg
+"$fledge" check a.fdg | grep -q 'the value of `b.Y` needs this constant' || "$fledge" check a.fdg | grep -q 'the value of `a.X` needs this constant' || fail "constants in a circle"
+printf 'use a\n\nconst Y: int = "a"\nfn f(n: i64) { }\n' > b.fdg
+"$fledge" check a.fdg | grep -qF '"file":"a.fdg","errors":[{"code":"FDG0006","message":"`Y` must be int, found str","file":"b.fdg","line":3,"col":16,' || fail "error in b"
+printf 'const Y = 1\nfn f(n: i64) { }\n' > b.fdg
+[ "$("$fledge" fix a.fdg)" = '{"ok":true,"fixed":1,"changed":["b.fdg"]}' ] && grep -q 'n: long' b.fdg || fail "fix in b"
+printf 'use b\nfn main() { print(b.Y) }\nfn g() -> int { return "" }\n' > a.fdg; printf 'const Y = \n' > b.fdg
+"$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0002","message":"expected a value[^}]*"file":"b.fdg"[^}]*}\]' || fail "syntax error in b"
+printf 'use c\nfn main() {\n    print(c.x(1))\n}\n' > a.fdg; printf 'use nofile\nfn x(n: int) -> int { return n }\n' > c.fdg
+"$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0005","message":"there is no file nofile.fdg[^}]*"file":"c.fdg","line":1' || fail "missing file in c"
 
 # outline
 cd "$here/modules/shop" || exit 1
@@ -158,11 +158,11 @@ enum Kind { Small, Big }
 fn area(s: Shape) -> float
 fn norm(p: Point) -> int
 FLEDGE
-"$fledge" outline shapes.fledge | cmp - "$dir/want" || fail "outline"
-"$fledge" outline data/store.fledge data/money.fledge > "$dir/out"
-grep -q '^// file data/money.fledge$' "$dir/out" && grep -qF 'struct Store { count: int, ... }' "$dir/out" || { fail "outline of two files"; cat "$dir/out"; }
-[ "$("$fledge" outline --all main.fledge | grep -c '^// file')" = 4 ] || fail "outline --all"
-cat > "$dir/e/o.fledge" <<'FLEDGE'
+"$fledge" outline shapes.fdg | cmp - "$dir/want" || fail "outline"
+"$fledge" outline data/store.fdg data/money.fdg > "$dir/out"
+grep -q '^// file data/money.fdg$' "$dir/out" && grep -qF 'struct Store { count: int, ... }' "$dir/out" || { fail "outline of two files"; cat "$dir/out"; }
+[ "$("$fledge" outline --all main.fdg | grep -c '^// file')" = 4 ] || fail "outline --all"
+cat > "$dir/e/o.fdg" <<'FLEDGE'
 fn f(
     a: int,
     m: {str: [int]},
@@ -177,11 +177,11 @@ enum E {
 fn _g() { }
 fn unfinished(a: int) -> [int] {
 FLEDGE
-[ "$("$fledge" outline "$dir/e/o.fledge")" = $'fn f(a: int, m: {str: [int]}) -> {str: int}\nenum E { A(int, {str: int}), B }\nfn unfinished(a: int) -> [int]' ] || fail "outline of an unfinished file"
-calls() { [ "$("$fledge" outline --calls "$1" main.fledge)" = "$2" ] || { fail "calls $1"; "$fledge" outline --calls "$1" main.fledge; }; }
-calls shapes.MAX '{"ok":true,"name":"shapes.MAX","defined":{"file":"shapes.fledge","line":6,"text":"const MAX = store.LIMIT + _extra"},"uses":[{"file":"main.fledge","line":6,"text":"const DOUBLE = shapes.MAX * 2"},{"file":"main.fledge","line":55,"text":"shapes.MAX => print(\"max\")"}]}'
-calls scale '{"ok":true,"name":"scale","defined":{"file":"main.fledge","line":22,"text":"fn scale(n: int) -> int {"},"uses":[{"file":"data/store.fledge","line":24,"text":"return main.scale(sum) / money.RATE"}]}'
-calls less '{"ok":true,"name":"data/money.less","defined":{"file":"data/money.fledge","line":8,"text":"fn less(a: int, b: int) -> bool {"},"uses":[{"file":"main.fledge","line":63,"text":"sort_by(prices, cash.less)"}]}'
-calls shapes.are '{"ok":false,"errors":[{"code":"E005","message":"no function, type or constant `shapes.are` in this program; did you mean `shapes.area`?"}]}'
+[ "$("$fledge" outline "$dir/e/o.fdg")" = $'fn f(a: int, m: {str: [int]}) -> {str: int}\nenum E { A(int, {str: int}), B }\nfn unfinished(a: int) -> [int]' ] || fail "outline of an unfinished file"
+calls() { [ "$("$fledge" outline --calls "$1" main.fdg)" = "$2" ] || { fail "calls $1"; "$fledge" outline --calls "$1" main.fdg; }; }
+calls shapes.MAX '{"ok":true,"name":"shapes.MAX","defined":{"file":"shapes.fdg","line":6,"text":"const MAX = store.LIMIT + _extra"},"uses":[{"file":"main.fdg","line":6,"text":"const DOUBLE = shapes.MAX * 2"},{"file":"main.fdg","line":55,"text":"shapes.MAX => print(\"max\")"}]}'
+calls scale '{"ok":true,"name":"scale","defined":{"file":"main.fdg","line":22,"text":"fn scale(n: int) -> int {"},"uses":[{"file":"data/store.fdg","line":24,"text":"return main.scale(sum) / money.RATE"}]}'
+calls less '{"ok":true,"name":"data/money.less","defined":{"file":"data/money.fdg","line":8,"text":"fn less(a: int, b: int) -> bool {"},"uses":[{"file":"main.fdg","line":63,"text":"sort_by(prices, cash.less)"}]}'
+calls shapes.are '{"ok":false,"errors":[{"code":"FDG0005","message":"no function, type or constant `shapes.are` in this program; did you mean `shapes.area`?"}]}'
 [ $bad = 0 ] && echo "module tests passed"
 exit $bad

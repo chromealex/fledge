@@ -1,4 +1,4 @@
-// Enums and match. Run with: fledge test tests/ok/enums.fledge
+// Enums and match. Run with: fledge test tests/ok/enums.fdg
 enum Shape {
     Circle(float)
     Rect(float, float)

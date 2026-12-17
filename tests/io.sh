@@ -7,7 +7,7 @@ trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
 bad=0
 
-cat > p.fledge <<'FLEDGE'
+cat > p.fdg <<'FLEDGE'
 fn main() {
     let a = args()
     if len(a) == 0 {
@@ -54,9 +54,9 @@ check() {
 }
 rt() { printf '{"ok":false,"runtime_error":{"code":"%s","message":"%s","line":%s}}' "$1" "$2" "$3"; }
 
-"$fledge" build p.fledge -o fast > /dev/null && "$fledge" build --release p.fledge -o release > /dev/null || { echo "FAIL build"; exit 1; }
+"$fledge" build p.fdg -o fast > /dev/null && "$fledge" build --release p.fdg -o release > /dev/null || { echo "FAIL build"; exit 1; }
 for mode in run build release; do
-    case $mode in run) cmd=("$fledge" run p.fledge);; build) cmd=(./fast);; *) cmd=(./release);; esac
+    case $mode in run) cmd=("$fledge" run p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
     : > in
     check "no args" 0 "no args" ""
     check "args" 0 $'1:a\n0:\n3:b c\n6:--time\n9:--release\n2:-o\n6:--help\n2:--\n2:é' "" args a "" "b c" --time --release -o --help -- é
@@ -69,39 +69,39 @@ for mode in run build release; do
     cmp -s in big || { echo "FAIL [$mode] copy differs"; bad=1; }
     printf 'xyz' | "${cmd[@]}" input > out; [ "$(cat out)" = "3:xyz:true" ] || { echo "FAIL [$mode] pipe"; bad=1; }
     "${cmd[@]}" input <&- > out; [ "$(cat out)" = "0::true" ] || { echo "FAIL [$mode] closed input"; bad=1; }
-    "${cmd[@]}" input < . 2> err; [ $? = 101 ] && [ "$(cat err)" = "$(rt R014 'cannot read standard input: Is a directory' 13)" ] || { echo "FAIL [$mode] directory as input"; bad=1; }
+    "${cmd[@]}" input < . 2> err; [ $? = 101 ] && [ "$(cat err)" = "$(rt FDG1014 'cannot read standard input: Is a directory' 13)" ] || { echo "FAIL [$mode] directory as input"; bad=1; }
     : > in
     for c in "0 0" "3 3" "255 255" "256 255" "-1 255"; do
         check "exit ${c% *}" "${c#* }" "before" "" exit "${c% *}"
     done
-    check "missing file" 101 "before" "$(rt R014 'cannot read `no\"pe`: No such file or directory' 24)" read 'no"pe'
-    check "read a directory" 101 "before" "$(rt R014 'cannot read `.`: Is a directory' 24)" read .
-    check "write a directory" 101 "" "$(rt R014 'cannot write `.`: Is a directory' 26)" write .
-    check "write no folder" 101 "" "$(rt R014 'cannot write `no/x`: No such file or directory' 26)" write no/x
-    [ -e /dev/full ] && check "full disk" 101 "" "$(rt R014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full  # no /dev/full on macOS
-    check "NUL in path" 101 "" "$(rt R014 'cannot check `a\u0000`: the path contains a NUL byte' 28)" nul
-    check "bad UTF-8 in path" 101 "before" "$(rt R014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
-    check "bad int" 101 "" "$(rt R015 '`12x` is not a valid int' 30)" int 12x
-    check "empty int" 101 "" "$(rt R015 '`` is not a valid int' 30)" int ""
-    check "large int" 101 "" "$(rt R015 '`9223372036854775808` is out of range for int' 30)" int 9223372036854775808
-    check "bad float" 101 "" "$(rt R015 '`nan` is not a valid float' 32)" float nan
-    check "large float" 101 "" "$(rt R015 '`-1e999` is out of range for float' 32)" float -1e999
+    check "missing file" 101 "before" "$(rt FDG1014 'cannot read `no\"pe`: No such file or directory' 24)" read 'no"pe'
+    check "read a directory" 101 "before" "$(rt FDG1014 'cannot read `.`: Is a directory' 24)" read .
+    check "write a directory" 101 "" "$(rt FDG1014 'cannot write `.`: Is a directory' 26)" write .
+    check "write no folder" 101 "" "$(rt FDG1014 'cannot write `no/x`: No such file or directory' 26)" write no/x
+    [ -e /dev/full ] && check "full disk" 101 "" "$(rt FDG1014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full  # no /dev/full on macOS
+    check "NUL in path" 101 "" "$(rt FDG1014 'cannot check `a\u0000`: the path contains a NUL byte' 28)" nul
+    check "bad UTF-8 in path" 101 "before" "$(rt FDG1014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
+    check "bad int" 101 "" "$(rt FDG1015 '`12x` is not a valid int' 30)" int 12x
+    check "empty int" 101 "" "$(rt FDG1015 '`` is not a valid int' 30)" int ""
+    check "large int" 101 "" "$(rt FDG1015 '`9223372036854775808` is out of range for int' 30)" int 9223372036854775808
+    check "bad float" 101 "" "$(rt FDG1015 '`nan` is not a valid float' 32)" float nan
+    check "large float" 101 "" "$(rt FDG1015 '`-1e999` is out of range for float' 32)" float -1e999
     long=$(printf 'é%.0s' {1..2000})
-    "${cmd[@]}" int "$long" 2> err; python3 -c 'import json; e=json.load(open("err"))["runtime_error"]; assert e["code"]=="R015" and len(e["message"])<600' || { echo "FAIL [$mode] long text"; bad=1; }
+    "${cmd[@]}" int "$long" 2> err; python3 -c 'import json; e=json.load(open("err"))["runtime_error"]; assert e["code"]=="FDG1015" and len(e["message"])<600' || { echo "FAIL [$mode] long text"; bad=1; }
     # a sparse file far larger than memory
-    truncate -s 4T huge 2> /dev/null && check "huge file" 101 "before" "$(rt R010 'out of memory' 24)" read huge
+    truncate -s 4T huge 2> /dev/null && check "huge file" 101 "before" "$(rt FDG1010 'out of memory' 24)" read huge
     rm -f huge
 done
 
 # compiler flags still work before the file name, and only there
-for a in "--time run p.fledge args -o" "run --time p.fledge args -o"; do
+for a in "--time run p.fdg args -o" "run --time p.fdg args -o"; do
     $fledge $a < /dev/null > out 2> err
     [ "$(cat out)" = "2:-o" ] && grep -q '^codegen: ' err || { echo "FAIL flags: $a"; bad=1; }
 done
-$fledge build p.fledge --release -o late > /dev/null && [ -x late ] || { echo "FAIL flags after the file in build"; bad=1; }
+$fledge build p.fdg --release -o late > /dev/null && [ -x late ] || { echo "FAIL flags after the file in build"; bad=1; }
 
 # exit inside a test fails that test only
-cat > t.fledge <<'FLEDGE'
+cat > t.fdg <<'FLEDGE'
 fn quit(n: int) {
     exit(n)
 }
@@ -115,8 +115,8 @@ test "c" {
     print(read_file("/nope"))
 }
 FLEDGE
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"R016","message":"exit(0) was called inside a test","line":2}},{"name":"b","ok":true},{"name":"c","ok":false,"error":{"code":"R014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
-got=$("$fledge" test t.fledge < /dev/null); code=$?
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","line":2}},{"name":"b","ok":true},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
+got=$("$fledge" test t.fdg < /dev/null); code=$?
 [ "$got" = "$want" ] && [ $code = 1 ] || { echo "FAIL exit in a test: $code $got"; bad=1; }
 
 [ $bad = 0 ] && echo "io: all checks passed"

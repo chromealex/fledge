@@ -66,7 +66,7 @@ fn ex(k: EK, sp: Span) -> Expr {
 /// The literal `v`, or `-v`.
 fn int(v: u128, neg: bool, sp: Span) -> R<EK> {
     if v >> 127 != 0 && !(neg && v == 1 << 127) {
-        return if neg { Err(Diag::new("E001", sp, "this number is too large for every type")) } else { Ok(EK::Huge(v)) };
+        return if neg { Err(Diag::new("FDG0001", sp, "this number is too large for every type")) } else { Ok(EK::Huge(v)) };
     }
     Ok(EK::Int(if neg { (v as i128).wrapping_neg() } else { v as i128 }))
 }
@@ -74,7 +74,7 @@ fn int(v: u128, neg: bool, sp: Span) -> R<EK> {
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
 fn tall(e: &Expr) -> R<()> {
     if e.height > 3000 {
-        return Err(Diag::new("E002", e.sp, "this expression is too long; split it with a variable"));
+        return Err(Diag::new("FDG0002", e.sp, "this expression is too long; split it with a variable"));
     }
     Ok(())
 }
@@ -110,18 +110,18 @@ impl Parser {
         if self.at(p) {
             return Ok(self.bump().sp);
         }
-        Err(Diag::new("E002", self.cur().sp, format!("expected `{p}` {ctx}, found {}", show(&self.cur().t))))
+        Err(Diag::new("FDG0002", self.cur().sp, format!("expected `{p}` {ctx}, found {}", show(&self.cur().t))))
     }
     fn ident(&mut self, what: &str) -> R<(String, Span)> {
         match &self.cur().t {
             T::Id(s) if s.contains('.') && what != "a type" => {
-                Err(Diag::new("E002", self.cur().sp, format!("expected {what}, found `{s}`, a name of another file")))
+                Err(Diag::new("FDG0002", self.cur().sp, format!("expected {what}, found `{s}`, a name of another file")))
             }
             T::Id(_) => match self.bump() {
                 Tok { t: T::Id(s), sp, .. } => Ok((s, sp)),
                 _ => unreachable!(),
             },
-            t => Err(Diag::new("E002", self.cur().sp, format!("expected {what}, found {}", show(t)))),
+            t => Err(Diag::new("FDG0002", self.cur().sp, format!("expected {what}, found {}", show(t)))),
         }
     }
 
@@ -146,8 +146,8 @@ impl Parser {
             }
         }
         for (n, sp) in std::mem::take(&mut self.paths) {
-            let d = Diag::new("E003", sp, format!("write `{n}.` before a variant"));
-            self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("E002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
+            let d = Diag::new("FDG0003", sp, format!("write `{n}.` before a variant"));
+            self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("FDG0002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
         }
         p
     }
@@ -178,7 +178,7 @@ impl Parser {
                 self.expect(":", "and a type after the field name")?;
                 fields.push((n, s, self.ty()?));
                 if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
-                    return Err(Diag::new("E002", self.cur().sp, "separate fields with `,` or a new line"));
+                    return Err(Diag::new("FDG0002", self.cur().sp, "separate fields with `,` or a new line"));
                 }
             }
             self.expect("}", "after the fields")?;
@@ -191,7 +191,7 @@ impl Parser {
         } else if self.eat("test") {
             let t = self.bump();
             let T::Str(name) = t.t else {
-                return Err(Diag::new("E002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
+                return Err(Diag::new("FDG0002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
             };
             let body = self.block()?;
             p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, nparams: 0, locals: vec![], ret_ty: Ty::Void });
@@ -210,12 +210,12 @@ impl Parser {
             while self.cur().t != T::Eof && (self.cur().sp == sp || !self.cur().nl) {
                 self.bump();
             }
-            let d = Diag::new("E002", sp.to(self.prev()), "write `use shapes` for shapes.fledge, at the top of the file, above everything else");
+            let d = Diag::new("FDG0002", sp.to(self.prev()), "write `use shapes` for shapes.fdg, at the top of the file, above everything else");
             self.errs.push(d);
         } else if self.at("let") || self.at("var") {
-            return Err(Diag::new("E002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
+            return Err(Diag::new("FDG0002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
         } else {
-            return Err(Diag::new("E002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const` or `test` at the top level, found {}", show(&self.cur().t))));
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const` or `test` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
     }
@@ -238,7 +238,7 @@ impl Parser {
             let mut args = vec![];
             if self.at("{") || self.at("=") {
                 let m = if self.at("{") { "the values of a variant have no names: write Rect(float, float)" } else { "a variant has no number; use a function with `match` to get one" };
-                return Err(Diag::new("E002", self.cur().sp, m));
+                return Err(Diag::new("FDG0002", self.cur().sp, m));
             }
             if self.eat("(") {
                 while !self.at(")") {
@@ -246,7 +246,7 @@ impl Parser {
                     if matches!((&self.cur().t, &self.t[self.i + 1].t), (T::Id(_), T::P(":"))) {
                         self.bump();
                         self.bump();
-                        self.errs.push(Diag::new("E003", s, "the values of a variant have no names, only types").fix(s.s, self.cur().sp.s, ""));
+                        self.errs.push(Diag::new("FDG0003", s, "the values of a variant have no names, only types").fix(s.s, self.cur().sp.s, ""));
                     }
                     args.push(self.ty()?);
                     if !self.eat(",") {
@@ -257,13 +257,13 @@ impl Parser {
             }
             variants.push(Variant { name, sp, args, tys: vec![], at: Layout::default() });
             if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
-                return Err(Diag::new("E002", self.cur().sp, "separate variants with `,` or a new line"));
+                return Err(Diag::new("FDG0002", self.cur().sp, "separate variants with `,` or a new line"));
             }
         }
         self.bump();
         self.semicolons("");
         if variants.is_empty() {
-            return Err(Diag::new("E002", sp, "an enum needs at least one variant"));
+            return Err(Diag::new("FDG0002", sp, "an enum needs at least one variant"));
         }
         let names = variants.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(" ");
         Ok(Enum { name, sp, variants, names })
@@ -294,7 +294,7 @@ impl Parser {
             self.nest -= 1;
             let close = self.expect(">", "after the type")?;
             for sp in [open, close] {
-                self.errs.push(Diag::new("E003", sp, format!("no `{n}` is needed: structs and enums are already references")).fix(sp.s, sp.e, ""));
+                self.errs.push(Diag::new("FDG0003", sp, format!("no `{n}` is needed: structs and enums are already references")).fix(sp.s, sp.e, ""));
             }
             return Ok(t);
         }
@@ -321,8 +321,8 @@ impl Parser {
                     _ => "int",
                 };
                 let more = if matches!(right, "u8" | "i8" | "u16" | "i16") { "; a variable is int" } else if right == "u32" { "; a variable is long" } else { "" };
-                let d = Diag::new("E002", sp, format!("`{}` is {right} in Fledge{more}", all.join(" ")));
-                self.errs.push(if more == "" { Diag { code: "E003", ..d }.fix(sp.s, sp.e, right) } else { d });
+                let d = Diag::new("FDG0002", sp, format!("`{}` is {right} in Fledge{more}", all.join(" ")));
+                self.errs.push(if more == "" { Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, right) } else { d });
                 return Ok(TyEx::Name(if more == "" { right } else { "?" }.into(), sp));
             }
         }
@@ -338,7 +338,7 @@ impl Parser {
     fn deeper(&mut self) -> R<()> {
         self.nest += 1;
         if self.nest > 200 {
-            return Err(Diag::new("E002", self.cur().sp, "code is nested too deeply"));
+            return Err(Diag::new("FDG0002", self.cur().sp, "code is nested too deeply"));
         }
         Ok(())
     }
@@ -349,7 +349,7 @@ impl Parser {
         let mut v = vec![];
         while !self.at("}") {
             if self.cur().t == T::Eof {
-                return Err(Diag::new("E002", open, "this `{` is never closed"));
+                return Err(Diag::new("FDG0002", open, "this `{` is never closed"));
             }
             v.push(self.stmt()?);
             if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
@@ -367,14 +367,14 @@ impl Parser {
         while self.at(";") {
             let sp = self.bump().sp;
             let text = if self.cur().nl || self.at("}") || self.at(";") { "" } else { instead };
-            self.errs.push(Diag::new("E003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, text));
+            self.errs.push(Diag::new("FDG0003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, text));
         }
         found
     }
 
     fn junk(&self) -> Diag {
         let c = self.cur();
-        let d = Diag::new("E002", c.sp, format!("unexpected {} after the statement; start a new line", show(&c.t)));
+        let d = Diag::new("FDG0002", c.sp, format!("unexpected {} after the statement; start a new line", show(&c.t)));
         match &c.t {
             T::Id(s) if s == "and" => d.fix(c.sp.s, c.sp.e, "&&"),
             T::Id(s) if s == "or" => d.fix(c.sp.s, c.sp.e, "||"),
@@ -392,11 +392,11 @@ impl Parser {
     fn stmt(&mut self) -> R<Stmt> {
         let st = self.cur().sp;
         if self.at_const() {
-            self.errs.push(Diag::new("E003", st, "`const` works only at the top level; write `let` here").fix(st.s, st.e, "let"));
+            self.errs.push(Diag::new("FDG0003", st, "`const` works only at the top level; write `let` here").fix(st.s, st.e, "let"));
             self.t[self.i].t = T::Kw("let");
         }
         if self.at_switch() {
-            self.errs.push(Diag::new("E003", st, "write `match`").fix(st.s, st.e, "match"));
+            self.errs.push(Diag::new("FDG0003", st, "write `match`").fix(st.s, st.e, "match"));
             self.t[self.i].t = T::Kw("match");
         }
         let head = match &self.cur().t {
@@ -412,7 +412,7 @@ impl Parser {
                     if m == "mut" && matches!(self.t[self.i + 1].t, T::Id(_)) {
                         mutable = true;
                         let m = self.bump().sp;
-                        self.errs.push(Diag::new("E003", m, "write `var` for a variable that changes").fix(st.s, m.e, "var"));
+                        self.errs.push(Diag::new("FDG0003", m, "write `var` for a variable that changes").fix(st.s, m.e, "var"));
                     }
                 }
                 let (n, s) = self.ident("a variable name")?;
@@ -450,7 +450,7 @@ impl Parser {
                 let a = self.header()?;
                 if !self.at("..") {
                     if !self.at("{") {
-                        return Err(Diag::new("E002", self.cur().sp, format!("`for` needs a range or an array: for i in 0..10 {{ ... }} or for x in items {{ ... }}, found {}", show(&self.cur().t))));
+                        return Err(Diag::new("FDG0002", self.cur().sp, format!("`for` needs a range or an array: for i in 0..10 {{ ... }} or for x in items {{ ... }}, found {}", show(&self.cur().t))));
                     }
                     let body = self.block()?;
                     return Ok(Stmt { k: SK::Each(n, s, a, body, 0), sp: st.to(self.prev()) });
@@ -481,12 +481,12 @@ impl Parser {
                 let not = self.cur().sp;
                 if self.at("!") && not.s == st.e && self.t[self.i + 1].sp.s == not.e && matches!(self.t[self.i + 1].t, T::P("(")) {
                     // without this, Rust's `assert!(x)` would mean `assert !(x)`
-                    self.errs.push(Diag::new("E003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
+                    self.errs.push(Diag::new("FDG0003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
                     self.bump();
                 }
                 SK::Assert(self.expr()?)
             }
-            T::P("{") => return Err(Diag::new("E002", st, "a block or map cannot stand alone here")),
+            T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
             _ => {
                 let e = self.expr()?;
                 let op = match self.cur().t {
@@ -538,7 +538,7 @@ impl Parser {
     fn value(&mut self) -> R<Expr> {
         if self.at_switch() {
             let s = self.cur().sp;
-            self.errs.push(Diag::new("E003", s, "write `match`").fix(s.s, s.e, "match"));
+            self.errs.push(Diag::new("FDG0003", s, "write `match`").fix(s.s, s.e, "match"));
             self.t[self.i].t = T::Kw("match");
         }
         if !self.at("match") {
@@ -559,17 +559,17 @@ impl Parser {
         while !self.at("}") {
             let st = self.cur().sp;
             if self.cur().t == T::Eof {
-                return Err(Diag::new("E002", open, "this `{` is never closed"));
+                return Err(Diag::new("FDG0002", open, "this `{` is never closed"));
             }
             if matches!(&self.cur().t, T::Id(s) if s == "case") && !matches!(self.t[self.i + 1].t, T::P(p) if p != "-") {
                 self.bump();
-                self.errs.push(Diag::new("E003", st, "an arm is written `pattern => ...`, without `case`").fix(st.s, self.cur().sp.s, ""));
+                self.errs.push(Diag::new("FDG0003", st, "an arm is written `pattern => ...`, without `case`").fix(st.s, self.cur().sp.s, ""));
             }
             let mut pats = vec![self.pattern()?];
             loop {
                 let c = self.cur().sp;
                 if self.at(",") && !self.t[self.i + 1].nl {
-                    self.errs.push(Diag::new("E003", c, "separate alternatives with `|`").fix(c.s, c.e, " |"));
+                    self.errs.push(Diag::new("FDG0003", c, "separate alternatives with `|`").fix(c.s, c.e, " |"));
                 } else if !self.at("|") {
                     break;
                 }
@@ -580,11 +580,11 @@ impl Parser {
             if self.at("->") || self.at(":") {
                 self.bump();
                 let text = if a.s > 0 && self.prev().s == a.s && self.t[self.i - 2].sp.e == a.s { " =>" } else { "=>" };
-                self.errs.push(Diag::new("E003", a, "an arm is written `pattern => ...`").fix(a.s, a.e, text));
+                self.errs.push(Diag::new("FDG0003", a, "an arm is written `pattern => ...`").fix(a.s, a.e, text));
             } else if self.at("..") {
-                return Err(Diag::new("E002", a, "a pattern cannot be a range; use `if`"));
+                return Err(Diag::new("FDG0002", a, "a pattern cannot be a range; use `if`"));
             } else if self.at("if") {
-                return Err(Diag::new("E002", a, "a pattern has no condition; put an `if` inside the arm"));
+                return Err(Diag::new("FDG0002", a, "a pattern has no condition; put an `if` inside the arm"));
             } else {
                 self.expect("=>", "after the pattern")?;
             }
@@ -601,7 +601,7 @@ impl Parser {
             arm.sp = st.to(self.prev());
             arms.push(arm);
             if !more && !block && !self.at("}") && !self.cur().nl {
-                return Err(Diag::new("E002", self.cur().sp, format!("unexpected {} after an arm; separate arms with `,` or a new line", show(&self.cur().t))));
+                return Err(Diag::new("FDG0002", self.cur().sp, format!("unexpected {} after an arm; separate arms with `,` or a new line", show(&self.cur().t))));
             }
         }
         self.bump();
@@ -620,19 +620,19 @@ impl Parser {
             T::P("-") => {
                 let v = match self.cur().t {
                     T::Int(v) => int(v, true, self.cur().sp)?,
-                    _ => return Err(Diag::new("E002", self.cur().sp, format!("expected an integer after `-` in a pattern, found {}", show(&self.cur().t)))),
+                    _ => return Err(Diag::new("FDG0002", self.cur().sp, format!("expected an integer after `-` in a pattern, found {}", show(&self.cur().t)))),
                 };
                 let end = self.bump().sp;
                 return lit(v, sp.to(end));
             }
             T::Kw("else") => {
-                self.errs.push(Diag::new("E003", sp, "the pattern for everything else is `_`").fix(sp.s, sp.e, "_"));
+                self.errs.push(Diag::new("FDG0003", sp, "the pattern for everything else is `_`").fix(sp.s, sp.e, "_"));
                 return Ok(Pat { k: PK::Rest, sp });
             }
             T::Id(n) if n == "_" => return Ok(Pat { k: PK::Rest, sp }),
             T::Id(n) => (n, sp),
-            T::Float(_) => return Err(Diag::new("E002", sp, "a pattern cannot be a float; use `if`")),
-            t => return Err(Diag::new("E002", sp, format!("expected a pattern (a variant, a literal, a constant or `_`), found {}", show(&t)))),
+            T::Float(_) => return Err(Diag::new("FDG0002", sp, "a pattern cannot be a float; use `if`")),
+            t => return Err(Diag::new("FDG0002", sp, format!("expected a pattern (a variant, a literal, a constant or `_`), found {}", show(&t)))),
         };
         let mut of = None;
         if self.at(".") || self.at("::") {
@@ -651,12 +651,12 @@ impl Parser {
                     v.push(("..".to_string(), s));
                 } else {
                     let Ok(x) = self.ident("a name") else {
-                        return Err(Diag::new("E002", s, "a value in a pattern gets a name or `_`; compare it inside the arm"));
+                        return Err(Diag::new("FDG0002", s, "a value in a pattern gets a name or `_`; compare it inside the arm"));
                     };
                     v.push(x);
                 }
                 if self.at("(") || self.at(".") || self.at("::") {
-                    return Err(Diag::new("E002", s, "patterns cannot be nested; give the value a name and match it inside the arm"));
+                    return Err(Diag::new("FDG0002", s, "patterns cannot be nested; give the value a name and match it inside the arm"));
                 }
                 if !self.eat(",") {
                     break;
@@ -718,14 +718,14 @@ impl Parser {
                 if matches!(p, "-" ) {
                     break;
                 }
-                return Err(Diag::new("E002", self.cur().sp, format!("put `{p}` at the end of the previous line, or wrap the expression in ( )")));
+                return Err(Diag::new("FDG0002", self.cur().sp, format!("put `{p}` at the end of the previous line, or wrap the expression in ( )")));
             }
             let osp = self.bump().sp;
             let r = self.bin(prec + 1)?;
             if op.is_cmp() {
                 if let EK::Bin(o2, ..) = &l.k {
                     if o2.is_cmp() && !l.paren {
-                        return Err(Diag::new("E002", osp, "comparisons cannot be chained; write a < b && b < c"));
+                        return Err(Diag::new("FDG0002", osp, "comparisons cannot be chained; write a < b && b < c"));
                     }
                 }
             }
@@ -856,7 +856,7 @@ impl Parser {
                 self.eat("&");
                 self.ty()?;
                 if close == ")" {
-                    self.errs.push(Diag::new("E003", c, "parameters of an inline function have no types").fix(c.s, self.prev().e, ""));
+                    self.errs.push(Diag::new("FDG0003", c, "parameters of an inline function have no types").fix(c.s, self.prev().e, ""));
                 }
             }
             if close == "" || !self.eat(",") {
@@ -869,7 +869,7 @@ impl Parser {
         if matches!(close, "" | ")") {
             let a = self.cur().sp;
             if self.eat("->") {
-                self.errs.push(Diag::new("E003", a, "an inline function is written x => value").fix(a.s, a.e, "=>"));
+                self.errs.push(Diag::new("FDG0003", a, "an inline function is written x => value").fix(a.s, a.e, "=>"));
             } else {
                 self.expect("=>", "after the parameters")?;
             }
@@ -877,20 +877,20 @@ impl Parser {
             let names: Vec<&str> = ps.iter().map(|p| p.0.as_str()).collect();
             let names = if ps.len() == 1 { names[0].to_string() } else { format!("({})", names.join(", ")) };
             let sp = st.to(self.prev());
-            self.errs.push(Diag::new("E003", sp, "an inline function is written x => value").fix(sp.s, sp.e, format!("{names} =>")));
+            self.errs.push(Diag::new("FDG0003", sp, "an inline function is written x => value").fix(sp.s, sp.e, format!("{names} =>")));
         }
         let open = self.cur().sp;
         let block = self.at("{") && self.t.get(self.i + 1).is_some_and(|t| matches!(t.t, T::Kw("return")));
         if block {
             self.bump();
             let sp = open.to(self.bump().sp);
-            self.errs.push(Diag::new("E003", sp, "the body of an inline function is one expression, without { } and `return`").fix(sp.s, sp.e, ""));
+            self.errs.push(Diag::new("FDG0003", sp, "the body of an inline function is one expression, without { } and `return`").fix(sp.s, sp.e, ""));
         }
         let e = self.expr()?;
         if block {
             self.semicolons("");
             let sp = self.expect("}", "after the value; an inline function holds one expression")?;
-            self.errs.push(Diag::new("E003", sp, "the body of an inline function is one expression, without { }").fix(sp.s, sp.e, ""));
+            self.errs.push(Diag::new("FDG0003", sp, "the body of an inline function is one expression, without { }").fix(sp.s, sp.e, ""));
         }
         let sp = st.to(self.prev());
         let e = ex(EK::Fun(ps, Box::new(e)), sp);
@@ -940,7 +940,7 @@ impl Parser {
                 let end = self.expect("}", "or `,` after a map item")?;
                 ex(EK::Map(v), sp.to(end))
             }
-            T::P("{") => return Err(Diag::new("E002", sp, "expected a value, found `{`; a map literal in an `if`, `while`, `for` or `match` header must be in ( )")),
+            T::P("{") => return Err(Diag::new("FDG0002", sp, "expected a value, found `{`; a map literal in an `if`, `while`, `for` or `match` header must be in ( )")),
             T::Id(n) => {
                 if self.at("(") && !self.cur().nl {
                     self.bump();
@@ -950,7 +950,7 @@ impl Parser {
                 }
                 if self.at("!") && matches!(self.t[self.i + 1].t, T::P("(")) {
                     let s = self.cur().sp;
-                    return Err(Diag::new("E002", s, "Fledge has no macros; remove `!`").fix(s.s, s.e, ""));
+                    return Err(Diag::new("FDG0002", s, "Fledge has no macros; remove `!`").fix(s.s, s.e, ""));
                 }
                 if self.at("{") && !self.no_struct && !self.cur().nl {
                     self.bump();
@@ -962,7 +962,7 @@ impl Parser {
                             let val = p.expr()?;
                             v.push(Init { name, sp, idx: 0, val });
                             if !p.eat(",") && !p.at("}") && !p.cur().nl {
-                                return Err(Diag::new("E002", p.cur().sp, "separate fields with `,`"));
+                                return Err(Diag::new("FDG0002", p.cur().sp, "separate fields with `,`"));
                             }
                         }
                         Ok(v)
@@ -972,9 +972,9 @@ impl Parser {
                 }
                 ex(EK::Var(n, 0), sp)
             }
-            T::Kw("match") => return Err(Diag::new("E002", sp, "`match` can be a value only right after `=` or `return`; store it with `let` first")),
-            T::Kw("if") => return Err(Diag::new("E002", sp, "`if` is a statement, not a value; declare a `var` and assign it in each branch")),
-            t => return Err(Diag::new("E002", sp, format!("expected a value, found {}", show(&t)))),
+            T::Kw("match") => return Err(Diag::new("FDG0002", sp, "`match` can be a value only right after `=` or `return`; store it with `let` first")),
+            T::Kw("if") => return Err(Diag::new("FDG0002", sp, "`if` is a statement, not a value; declare a `var` and assign it in each branch")),
+            t => return Err(Diag::new("FDG0002", sp, format!("expected a value, found {}", show(&t)))),
         })
     }
 }

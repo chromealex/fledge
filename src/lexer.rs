@@ -87,9 +87,9 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                 }
                 let (sp, txt) = (Span { s, e: i, line }, src[s + 2..i].replace('_', ""));
                 if txt.is_empty() || !txt.chars().all(|c| c.is_digit(base)) {
-                    return Err(Diag::new("E001", sp, if base == 2 { "invalid binary number; write 0b and then digits 0 and 1" } else { "invalid hexadecimal number; write 0x and then digits 0-9 and a-f" }));
+                    return Err(Diag::new("FDG0001", sp, if base == 2 { "invalid binary number; write 0b and then digits 0 and 1" } else { "invalid hexadecimal number; write 0x and then digits 0-9 and a-f" }));
                 }
-                let v = u128::from_str_radix(&txt, base).map_err(|_| Diag::new("E001", sp, "this number is too large for every type"))?;
+                let v = u128::from_str_radix(&txt, base).map_err(|_| Diag::new("FDG0001", sp, "this number is too large for every type"))?;
                 out.push(Tok { t: T::Int(v), sp, nl });
                 nl = false;
                 continue;
@@ -117,20 +117,20 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                     i += 1;
                 }
-                return Err(Diag::new("E001", Span { s, e: i, line }, "invalid number; numbers have no suffix"));
+                return Err(Diag::new("FDG0001", Span { s, e: i, line }, "invalid number; numbers have no suffix"));
             }
             let txt = src[s..i].replace('_', "");
             if fl {
                 T::Float(txt.parse().unwrap())
             } else {
-                T::Int(txt.parse().map_err(|_| Diag::new("E001", sp, "this number is too large for every type"))?)
+                T::Int(txt.parse().map_err(|_| Diag::new("FDG0001", sp, "this number is too large for every type"))?)
             }
         } else if c == b'"' {
             i += 1;
             let mut v = String::new();
             loop {
                 if i >= b.len() || b[i] == b'\n' {
-                    return Err(Diag::new("E001", Span { s, e: i, line }, "string is not closed on this line; use \\n for a line break"));
+                    return Err(Diag::new("FDG0001", Span { s, e: i, line }, "string is not closed on this line; use \\n for a line break"));
                 }
                 match b[i] {
                     b'"' => {
@@ -145,7 +145,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             Some(b'0') => '\0',
                             Some(b'"') => '"',
                             Some(b'\\') => '\\',
-                            _ => return Err(Diag::new("E001", Span { s: i, e: i + 1, line }, "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\")),
+                            _ => return Err(Diag::new("FDG0001", Span { s: i, e: i + 1, line }, "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\")),
                         };
                         v.push(r);
                         i += 2;
@@ -160,7 +160,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
             T::Str(v)
         } else if c == b'\'' {
             let (v, n) = char_lit(&src[i..]).map_err(|(m, n, fix)| {
-                let d = Diag::new("E001", Span { s, e: s + n, line }, m);
+                let d = Diag::new("FDG0001", Span { s, e: s + n, line }, m);
                 match fix {
                     Some(f) => d.fix(s, s + n, f),
                     None => d,
@@ -173,7 +173,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
             T::P(p)
         } else {
             let n = src[i..].chars().next().unwrap().len_utf8();
-            return Err(Diag::new("E001", Span { s, e: i + n, line }, format!("unexpected character `{}`", &src[i..i + n])));
+            return Err(Diag::new("FDG0001", Span { s, e: i + n, line }, format!("unexpected character `{}`", &src[i..i + n])));
         };
         out.push(Tok { t, sp: Span { s, e: i, line }, nl });
         nl = false;

@@ -31,12 +31,12 @@ test "total adds prices" {
 ## Use
 
 Building Fledge from source needs Rust and a C compiler. Running programs (`check`, `fix`, `test`, `run`) needs nothing else;
-`build` uses the C compiler of the system to link and, with `--release`, to optimise. Tested on Linux x86-64 only.
+`build` uses the C compiler of the system to link and, with `--release`, to optimise. Tested on Linux x86-64 and macOS arm64.
 
 ```
 cargo build --release
-target/release/fledge test tests/ok/language.fledge
-target/release/fledge build --release bench/nbody/nbody.fledge -o nbody
+target/release/fledge test tests/ok/language.fdg
+target/release/fledge build --release bench/nbody/nbody.fdg -o nbody
 ```
 
 `--release --native` builds for the processor of this machine only. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.

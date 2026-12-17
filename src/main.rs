@@ -89,7 +89,7 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
 }
 
 fn die(m: String) -> ! {
-    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"E000\",\"message\":{}}}]}}", esc(&m));
+    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&m));
     exit(2)
 }
 
@@ -300,7 +300,7 @@ fn set_files(p: &ast::Prog) {
 /// `fledge outline`
 fn headers(args: &[String]) {
     let bad = |m: String| {
-        println!("{{\"ok\":false,\"errors\":[{{\"code\":\"E005\",\"message\":{}}}]}}", esc(&m));
+        println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0005\",\"message\":{}}}]}}", esc(&m));
         exit(1)
     };
     if args[0] == "--calls" {

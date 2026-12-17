@@ -6,13 +6,15 @@ Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; na
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine.
 """
-import os, statistics, subprocess, sys, tempfile, time
+import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != "--native"]
 RUNS = int(ARGS[0]) if ARGS else 7
+# the assembly programs are x86-64 for Linux
+ASM = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
 TMP = tempfile.mkdtemp()
 BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 ONE = "fledge --release, 1 thread"
@@ -27,8 +29,8 @@ def cmds(src, out):
         "c gcc": [["gcc", "-O3", *m, src + ".c", "-o", out, "-lm"]],
         "c++": [["clang++", "-O3", *m, src + ".cpp", "-o", out]],
         "rust": [["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", *(["-Ctarget-cpu=native"] if NATIVE else []), src + ".rs", "-o", out]],
-        "fledge --release": [[FLEDGE, "build", "--release", *(["--native"] if NATIVE else []), src + ".fledge", "-o", out]],
-        "fledge": [[FLEDGE, "build", src + ".fledge", "-o", out]],
+        "fledge --release": [[FLEDGE, "build", "--release", *(["--native"] if NATIVE else []), src + ".fdg", "-o", out]],
+        "fledge": [[FLEDGE, "build", src + ".fdg", "-o", out]],
     }
 
 def sh(c):
@@ -57,6 +59,9 @@ int main(int argc, char **argv) {
     wait4(p, &status, 0, &r);
     clock_gettime(CLOCK_MONOTONIC, &b);
     FILE *f = fopen(argv[1], "w");
+#ifdef __APPLE__
+    r.ru_maxrss /= 1024; // bytes on macOS, KB elsewhere
+#endif
     fprintf(f, "%.6f %ld\\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss);
     fclose(f);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
@@ -82,7 +87,7 @@ for b in BENCH:
     src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
     for lang in cmds("", ""):
         x = os.path.join(TMP, b + lang.replace(" ", ""))
-        if lang == "asm" and not os.path.exists(src + ".asm"):
+        if lang == "asm" and not (ASM and os.path.exists(src + ".asm")):
             continue
         for c in cmds(src, x)[lang]:
             sh(c)
@@ -149,13 +154,13 @@ for ext, t in texts.items():
 lines = texts["fledge"].count("\n")
 R = ["rustc", "--edition=2021"]
 modes = {
-    "check only": {"fledge": [FLEDGE, "check", src + ".fledge"], "rust": R + ["--emit=metadata", src + ".rs", "-o", out + ".rmeta"],
+    "check only": {"fledge": [FLEDGE, "check", src + ".fdg"], "rust": R + ["--emit=metadata", src + ".rs", "-o", out + ".rmeta"],
                    "c": ["clang", "-fsyntax-only", src + ".c"], "c++": ["clang++", "-fsyntax-only", src + ".cpp"]},
-    "debug build": {"fledge": [FLEDGE, "build", src + ".fledge", "-o", out + "t"], "rust": R + [src + ".rs", "-o", out + "r"],
+    "debug build": {"fledge": [FLEDGE, "build", src + ".fdg", "-o", out + "t"], "rust": R + [src + ".rs", "-o", out + "r"],
                     "c": ["clang", "-O0", src + ".c", "-o", out + "c"], "c++": ["clang++", "-O0", src + ".cpp", "-o", out + "p"]},
-    "optimised build": {"fledge": [FLEDGE, "build", "--release", src + ".fledge", "-o", out + "t"], "rust": R + ["-Copt-level=3", src + ".rs", "-o", out + "r"],
+    "optimised build": {"fledge": [FLEDGE, "build", "--release", src + ".fdg", "-o", out + "t"], "rust": R + ["-Copt-level=3", src + ".rs", "-o", out + "r"],
                         "c": ["clang", "-O3", src + ".c", "-o", out + "c"], "c++": ["clang++", "-O3", src + ".cpp", "-o", out + "p"]},
-    "compile in memory and run": {"fledge": [FLEDGE, "run", src + ".fledge"]},
+    "compile in memory and run": {"fledge": [FLEDGE, "run", src + ".fdg"]},
 }
 rows = []
 for m, ls in modes.items():

@@ -137,8 +137,8 @@ fn foreign(line: &str) -> Option<Vec<Meaning>> {
         while let Some(x) = ["./", "crate::", "self::", "."].iter().find_map(|p| t.strip_prefix(p)) {
             t = x.to_string();
         }
-        for end in [".fledge", ".hpp", ".h", ".cpp", ".c", ".js", ".ts", ".py", ".rs"] {
-            if let Some(x) = t.strip_suffix(end).filter(|_| quoted || end == ".fledge") {
+        for end in [".fdg", ".hpp", ".h", ".cpp", ".c", ".js", ".ts", ".py", ".rs"] {
+            if let Some(x) = t.strip_suffix(end).filter(|_| quoted || end == ".fdg") {
                 t = x.to_string();
                 break;
             }
@@ -228,7 +228,7 @@ impl Files {
         Ok(f)
     }
     fn shown(&self, path: &str) -> String {
-        self.folder.join(format!("{path}.fledge")).to_string_lossy().into_owned()
+        self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned()
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         let f = self.shown(path);
@@ -325,8 +325,8 @@ impl Files {
                     h.room = (sp.e, true);
                     self.use_line(line, sp, at + len, &mut h);
                 } else if let Some((p, n)) = plain_use(line) {
-                    h.errs.push(Diag::new("E003", sp, "`use` lines stand at the top of the file, above everything else").fix(at, at + len, ""));
-                    let d = Diag::new("E003", sp, format!("`{line}` belongs here, at the top of the file"));
+                    h.errs.push(Diag::new("FDG0003", sp, "`use` lines stand at the top of the file, above everything else").fix(at, at + len, ""));
+                    let d = Diag::new("FDG0003", sp, format!("`{line}` belongs here, at the top of the file"));
                     let (at, after) = h.room;
                     h.errs.push(d.fix(at, at, if after { format!("\n{line}") } else { format!("{line}\n") }));
                     h.uses.push((n.map(String::from), p.to_string()));
@@ -345,21 +345,21 @@ impl Files {
         if let Some((p, n)) = plain_use(line) {
             let name = n.unwrap_or(last(p));
             if !is_name(name) {
-                let d = Diag::new("E002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
+                let d = Diag::new("FDG0002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
                 let better = name.replace('-', "_");
                 h.errs.push(if n.is_none() && is_name(&better) { d.fix(sp.e, sp.e, format!(" as {better}")) } else { d });
                 return;
             }
             if let Some(old) = h.uses.iter().find(|u| u.1 == p) {
                 let called = old.0.as_deref().unwrap_or(last(p));
-                let d = Diag::new("E004", sp, format!("{p}.fledge is already used above, as `{called}`"));
+                let d = Diag::new("FDG0004", sp, format!("{p}.fdg is already used above, as `{called}`"));
                 let same = called == name;
                 h.errs.push(if same { d.fix(sp.s, next, "") } else { d });
                 if same {
                     return;
                 }
             } else if h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == name) {
-                h.errs.push(Diag::new("E004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
+                h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
             if !self.exists(p) {
@@ -378,24 +378,24 @@ impl Files {
             }
             let text: Vec<String> = files.iter().map(|(p, n)| format!("use {p}{}", n.as_ref().map_or(String::new(), |n| format!(" as {n}")))).collect();
             let m = format!("write `{}`; then write `{}.` before each name of that file", text.join("` and `"), files[0].1.as_deref().unwrap_or(last(&files[0].0)));
-            h.errs.push(Diag::new("E003", sp, m).fix(sp.s, sp.e, text.join("\n")));
+            h.errs.push(Diag::new("FDG0003", sp, m).fix(sp.s, sp.e, text.join("\n")));
             return h.uses.extend(files.iter().map(|(p, n)| (n.clone(), p.clone())));
         }
         if line.starts_with("#include <") || line.starts_with("use std::") {
-            return h.errs.push(Diag::new("E003", sp, "built-in functions need no `use`; there is no other library").fix(sp.s, next, ""));
+            return h.errs.push(Diag::new("FDG0003", sp, "built-in functions need no `use`; there is no other library").fix(sp.s, next, ""));
         }
         h.errs.push(match meanings.first().and_then(|m| m.0.iter().find(|f| !self.exists(&f.0))) {
-            Some((p, _)) => Diag::new("E005", sp, format!("there is no file {}; `use NAME` is for your own files, built-in functions need none", self.shown(p))),
-            None => Diag::new("E002", sp, "write `use shapes` to get the items of shapes.fledge as shapes.NAME; folders: `use net/http`; another name: `use shapes as s`"),
+            Some((p, _)) => Diag::new("FDG0005", sp, format!("there is no file {}; `use NAME` is for your own files, built-in functions need none", self.shown(p))),
+            None => Diag::new("FDG0002", sp, "write `use shapes` to get the items of shapes.fdg as shapes.NAME; folders: `use net/http`; another name: `use shapes as s`"),
         });
     }
     fn no_file(&self, p: &str, sp: Span) -> Diag {
-        let mut d = Diag::new("E005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
+        let mut d = Diag::new("FDG0005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
         let dir = p.rsplit_once('/').map_or("", |x| x.0);
         let here: Vec<String> = std::fs::read_dir(self.folder.join(dir).join("."))
             .into_iter()
             .flatten()
-            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".fledge").map(|n| n.to_string()))
+            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".fdg").map(|n| n.to_string()))
             .collect();
         if let Some(x) = nearest(last(p), here.iter().map(|s| s.as_str())) {
             let full = if dir.is_empty() { x.clone() } else { format!("{dir}/{x}") };
@@ -438,7 +438,7 @@ impl Files {
         let prog = p.program();
         // a `use` below the top has its own message
         p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));
-        let ok = p.errs.iter().all(|e| e.code == "E003");
+        let ok = p.errs.iter().all(|e| e.code == "FDG0003");
         errs.extend(p.errs);
         (prog, errs, ok)
     }
@@ -500,7 +500,7 @@ impl Files {
 
     /// Improve an error about an unknown name of another file.
     fn explain(&self, mut d: Diag, f: &File) -> Option<Diag> {
-        if d.code != "E005" || f.uses.is_empty() {
+        if d.code != "FDG0005" || f.uses.is_empty() {
             return Some(d);
         }
         let word = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
@@ -537,7 +537,7 @@ impl Files {
                 }
                 let [p] = paths[..] else { continue };
                 if p != f.path && self.text(p).is_ok_and(|t| defines(&t, n)) {
-                    let d = Diag::new("E005", t[k].sp, format!("`{m}` is not known in this file; write `use {p}` at its top"));
+                    let d = Diag::new("FDG0005", t[k].sp, format!("`{m}` is not known in this file; write `use {p}` at its top"));
                     let (at, after) = f.room;
                     add.push((i, p.to_string(), d.fix(at, at, if after { format!("\nuse {p}") } else { format!("use {p}\n") })));
                 }
@@ -571,9 +571,9 @@ impl Files {
 fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
     let main = Path::new(main);
     let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
-    let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fledge"));
+    let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fdg"));
     let uses: Vec<&str> = text.lines().map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
-    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fledge")).is_file());
+    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file());
     let first = (folder.clone(), stem.map(String::from));
     if all(&folder) {
         return first;
@@ -634,10 +634,10 @@ fn join_names(mut t: Vec<Tok>, uses: &[Use], errs: &mut Vec<Diag>) -> Vec<Tok> {
         };
         if m != name {
             let sp = t[k].sp;
-            errs.push(Diag::new("E005", sp, format!("{m}.fledge is called `{name}` in this file")).fix(sp.s, sp.e, name));
+            errs.push(Diag::new("FDG0005", sp, format!("{m}.fdg is called `{name}` in this file")).fix(sp.s, sp.e, name));
         }
         out.push(Tok { t: T::Id(format!("{name}.{n}")), sp: t[k].sp.to(t[k + 2].sp), nl: t[k].nl });
-        let mut colons = |d: &Tok| errs.push(Diag::new("E003", d.sp, "write `.` after the name of a file or enum").fix(d.sp.s, d.sp.e, "."));
+        let mut colons = |d: &Tok| errs.push(Diag::new("FDG0003", d.sp, "write `.` after the name of a file or enum").fix(d.sp.s, d.sp.e, "."));
         if t[k + 1].t == T::P("::") {
             colons(&t[k + 1]);
         }

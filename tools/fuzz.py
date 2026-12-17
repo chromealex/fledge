@@ -799,15 +799,15 @@ def main():
         if time.time() > end:
             return None
         base = os.path.join(o.dir, f"p{o.seed}_{i}")
-        with open(base + ".fledge", "w") as f:
+        with open(base + ".fdg", "w") as f:
             f.write(make(i))
-        first = run([o.fledge, "run", base + ".fledge"], 20)
+        first = run([o.fdg, "run", base + ".fdg"], 20)
         bad = None
         if first[0] not in (0, 101):
             bad = f"fledge run: {first[0]} {(first[1] + first[2])[-400:]!r}"
         else:
             for flags in [["--release"]] + ([[]] if o.aot else []):
-                b = run([o.fledge, "build", *flags, base + ".fledge", "-o", base + ".bin"], 120)
+                b = run([o.fdg, "build", *flags, base + ".fdg", "-o", base + ".bin"], 120)
                 if b[0] != 0:
                     bad = f"build {flags}: {b[0]} {(b[1] + b[2])[-400:]!r}"
                     break
@@ -817,9 +817,9 @@ def main():
                     bad = f"build {flags} differs: exit {first[0]} / {other[0]}, stderr {first[2][-200:]!r} / {other[2][-200:]!r}"
                     break
         if bad:
-            print(f"{base}.fledge: {bad}", flush=True)
+            print(f"{base}.fdg: {bad}", flush=True)
             return "bad"
-        os.remove(base + ".fledge")
+        os.remove(base + ".fdg")
         return first[2].decode(errors="replace").split('"code":"')[1][:4] if first[0] else "ok"
 
     with ThreadPoolExecutor(o.jobs) as ex:

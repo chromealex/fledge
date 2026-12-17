@@ -1,4 +1,4 @@
-// Exercises every language feature. Run with: fledge test tests/ok/language.fledge
+// Exercises every language feature. Run with: fledge test tests/ok/language.fdg
 struct Point {
     x: int
     y: float

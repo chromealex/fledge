@@ -6,12 +6,12 @@ fledge=${1:-target/release/fledge}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-for f in tests/ok/*.fledge; do
+for f in tests/ok/*.fdg; do
     out=$("$fledge" test "$f") || fail "test $f: $out"
-    python3 tools/tests_to_main.py "$f" "$tmp/all.fledge"
-    "$fledge" run "$tmp/all.fledge" >"$tmp/run" 2>&1 || fail "run $f: $(cat "$tmp/run")"
+    python3 tools/tests_to_main.py "$f" "$tmp/all.fdg"
+    "$fledge" run "$tmp/all.fdg" >"$tmp/run" 2>&1 || fail "run $f: $(cat "$tmp/run")"
     for mode in "" --release; do
-        if "$fledge" build $mode "$tmp/all.fledge" -o "$tmp/all" >"$tmp/log" 2>&1; then
+        if "$fledge" build $mode "$tmp/all.fdg" -o "$tmp/all" >"$tmp/log" 2>&1; then
             "$tmp/all" >"$tmp/out" 2>&1 || fail "build $mode $f: $(cat "$tmp/out")"
             cmp -s "$tmp/run" "$tmp/out" || fail "build $mode $f: output differs from run"
         else

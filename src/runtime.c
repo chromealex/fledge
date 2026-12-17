@@ -152,7 +152,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     case 12: snprintf(m, sizeof m, "split needs a separator that is not empty"); break;
     default: snprintf(m, sizeof m, "assertion failed"); break;
     }
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R%03d\",\"message\":\"%s\",\"line\":%lld}", (int)code, m, (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s\",\"line\":%lld}", (int)code, m, (long long)line);
     tn_raise();
 }
 
@@ -162,13 +162,13 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
     tn_json_str(a, sizeof a, l->d, l->len);
     tn_json_str(b, sizeof b, r->d, r->len);
     snprintf(tn_err, sizeof tn_err,
-             "{\"code\":\"R008\",\"message\":\"assertion failed\",\"line\":%lld,\"left\":\"%s\",\"right\":\"%s\"}",
+             "{\"code\":\"FDG1008\",\"message\":\"assertion failed\",\"line\":%lld,\"left\":\"%s\",\"right\":\"%s\"}",
              (long long)line, a, b);
     tn_raise();
 }
 
 static char tn_buf[1 << 16]; // buffer of stdout
-#define TN_R009 "{\"code\":\"R009\",\"message\":\"stack overflow: recursion is too deep\"}"
+#define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
@@ -562,7 +562,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t n
     TN_IN_PART();
     char b[48];
     tn_fmt_128(b, x, (int)neg);
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : "long", (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1017\",\"message\":\"%s does not fit in %s\",\"line\":%lld}", b, kind == 4 ? "int" : "long", (long long)line);
     tn_raise();
 }
 // a map entry has 8 bytes for the value, so it points to one of these
@@ -634,7 +634,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_fail(int code, int64_t 
     if (n > 500) for (n = 500; n > 496 && (t->d[n] & 0xc0) == 0x80;) n--; // do not cut a character in half
     tn_json_str(js, sizeof js - 4, t->d, n);
     if (n < t->len) strcat(js, "...");
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R%03d\",\"message\":\"%s`%s`%s\",\"line\":%lld}", code, before, js, after, (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1%03d\",\"message\":\"%s`%s`%s\",\"line\":%lld}", code, before, js, after, (long long)line);
     tn_raise();
 }
 
@@ -681,7 +681,7 @@ TN tn_str *tn_read_input(int64_t line) {
     if (!all) all = tn_slurp(0, line);
     if (!all && errno == EBADF) all = tn_mk("", 0); // started without standard input
     if (!all) {
-        snprintf(tn_err, sizeof tn_err, "{\"code\":\"R014\",\"message\":\"cannot read standard input: %s\",\"line\":%lld}", strerror(errno), (long long)line);
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1014\",\"message\":\"cannot read standard input: %s\",\"line\":%lld}", strerror(errno), (long long)line);
         tn_raise();
     }
     return all;
@@ -809,7 +809,7 @@ TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float
 
 __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
     if (tn_catching) {
-        snprintf(tn_err, sizeof tn_err, "{\"code\":\"R016\",\"message\":\"exit(%lld) was called inside a test\",\"line\":%lld}", (long long)code, (long long)line);
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1016\",\"message\":\"exit(%lld) was called inside a test\",\"line\":%lld}", (long long)code, (long long)line);
         tn_raise();
     }
     tn_flush();
@@ -1405,7 +1405,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_no_key(int64_t k, int64
         if (n < x->len) strcat(b, "...");
     } else sprintf(b, s == 2 ? "%llu" : "%lld", (long long)k);
     const char *q = s == 1 ? "\\\"" : "";
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"R011\",\"message\":\"key %s%s%s is not in the map\",\"line\":%lld}", q, b, q, (long long)line);
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1011\",\"message\":\"key %s%s%s is not in the map\",\"line\":%lld}", q, b, q, (long long)line);
     tn_raise();
 }
 static inline uint64_t tn_mix(uint64_t a, uint64_t b) { unsigned __int128 r = (unsigned __int128)a * b; return (uint64_t)r ^ (uint64_t)(r >> 64); }

@@ -6,10 +6,10 @@ This file is the whole language: what is not described here does not exist.
 ## Workflow
 
 ```
-fledge check file.fledge    # JSON: every error, with a ready fix where one is obvious
-fledge fix file.fledge      # apply those fixes to the file
-fledge test file.fledge     # JSON: result of each test
-fledge run file.fledge a b  # run main; a and b go to the program
+fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
+fledge fix file.fdg      # apply those fixes to the file
+fledge test file.fdg     # JSON: result of each test
+fledge run file.fdg a b  # run main; a and b go to the program
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error.
@@ -51,18 +51,18 @@ A `const` is a literal or an expression of literals, operators and earlier const
 
 ## Several files
 
-`use shapes` at the top of a file gives it the items of shapes.fledge: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
+`use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.
-- `fledge outline shapes.fledge` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fledge` lists all uses.
+- `fledge outline shapes.fdg` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fdg` lists all uses.
 
 ## Types
 
 | Type | Meaning |
 |---|---|
-| `int` | 32-bit signed integer; overflow of `+ - *` stops the program (R017) |
+| `int` | 32-bit signed integer; overflow of `+ - *` stops the program (FDG1017) |
 | `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
 | `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
 | `float` | 64-bit floating point |
@@ -72,7 +72,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 | `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
 | `Name` | a struct or enum |
 
-- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (R017).
+- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (FDG1017).
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
 - No null and no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
@@ -146,7 +146,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
 | `str(x)` | text of a number, bool or str |
-| `int(x)` | long or u64 (R017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
+| `int(x)` | long or u64 (FDG1017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
 | `float(x)` | any number or decimal str to float |
 | `is_int(s)`, `is_long(s)`, `is_float(s)` | whether `int(s)`, `long(s)`, `float(s)` accept it; outer whitespace is fine |
@@ -211,25 +211,27 @@ There are no methods, closures, generics, exceptions or macros.
 
 ## Errors
 
+Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source files end in `.fdg`.
+
 | Code | Meaning |
 |---|---|
-| E000 | the command itself failed (missing file, no main, no C compiler) |
-| E001 | invalid character, number, string or character literal |
-| E002 | syntax error, or a `const` that cannot be computed |
-| E003 | habit from another language (`;`, `let mut`, `s.trim()`); always has a fix |
-| E004 | name defined twice |
-| E005 | unknown name, type, field or function |
-| E006 | wrong type or number of arguments |
-| E007 | assignment to something read-only |
-| E008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
+| FDG0000 | the command itself failed (missing file, no main, no C compiler) |
+| FDG0001 | invalid character, number, string or character literal |
+| FDG0002 | syntax error, or a `const` that cannot be computed |
+| FDG0003 | habit from another language (`;`, `let mut`, `s.trim()`); always has a fix |
+| FDG0004 | name defined twice |
+| FDG0005 | unknown name, type, field or function |
+| FDG0006 | wrong type or number of arguments |
+| FDG0007 | assignment to something read-only |
+| FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 
 Runtime errors stop the program, or fail the current test:
-R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,
-R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stack overflow,
-R010 out of memory, R011 missing map key, R012 empty `sep` in `split` or `from` in `replace`, R013 `min` or `max` of an empty array, R014 file or input error,
-R015 text is not a number or out of range, R016 `exit` in a test, R017 int overflow or number too large for its type.
+FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
+FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
+FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
+FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type.
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access. Only Linux has been tested.
-Endless recursion is R009, except in release builds, where it may become an endless loop.
+Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
+Endless recursion is FDG1009, except in release builds, where it may become an endless loop.
