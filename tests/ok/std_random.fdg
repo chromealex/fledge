@@ -63,3 +63,6 @@ test "shuffle keeps the items" {
     random.shuffle(one)
     assert random.pick(one) == "x"
 }
+
+fn main() {
+}

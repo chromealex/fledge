@@ -104,7 +104,11 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         if syms.is_empty() {
             c.o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
         }
-        if syms.insert(&x.sym) {
+        // the C code of the standard modules is in this file, so the C compiler can inline it
+        let pasted = p.native.std.iter().any(|m| x.sym.starts_with(&format!("fdg_{m}_")));
+        if pasted && syms.insert(&x.sym) {
+            let _ = writeln!(c.o, "#define x_{} {}", x.sym, x.sym);
+        } else if syms.insert(&x.sym) {
             let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
             let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
             let _ = writeln!(c.o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);

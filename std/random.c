@@ -8,7 +8,7 @@
 #include <sys/random.h>
 #endif
 
-static uint64_t rn_s[4];
+static uint64_t rn_s[4]; // one sequence for the whole program
 static int rn_ready;
 
 static uint64_t rn_mix(uint64_t *x) {
@@ -18,7 +18,7 @@ static uint64_t rn_mix(uint64_t *x) {
     return z ^ (z >> 31);
 }
 
-void rn_seed(int64_t n) {
+void fdg_random_seed(int64_t n) {
     uint64_t x = (uint64_t)n;
     for (int i = 0; i < 4; i++) rn_s[i] = rn_mix(&x);
     rn_ready = 1;
@@ -33,12 +33,12 @@ static void rn_start(void) {
 #else
     n = (int64_t)(uintptr_t)&n;
 #endif
-    rn_seed(n);
+    fdg_random_seed(n);
 }
 
 static inline uint64_t rn_rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
 
-uint64_t rn_bits(void) {
+uint64_t fdg_random_bits(void) {
     if (__builtin_expect(!rn_ready, 0)) rn_start();
     uint64_t *s = rn_s, r = rn_rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
     s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3];
@@ -47,28 +47,39 @@ uint64_t rn_bits(void) {
 }
 
 /* Number from a to b, both included (a <= b), without bias (Lemire's method). */
-int64_t rn_int(int64_t a, int64_t b) {
+static int64_t rn_int(int64_t a, int64_t b) {
     uint64_t r = (uint64_t)b - (uint64_t)a + 1;
-    if (r == 0) return (int64_t)rn_bits();
-    unsigned __int128 m = (unsigned __int128)rn_bits() * r;
+    if (r == 0) return (int64_t)fdg_random_bits();
+    unsigned __int128 m = (unsigned __int128)fdg_random_bits() * r;
     if ((uint64_t)m < r) {
         uint64_t t = -r % r;
-        while ((uint64_t)m < t) m = (unsigned __int128)rn_bits() * r;
+        while ((uint64_t)m < t) m = (unsigned __int128)fdg_random_bits() * r;
     }
     return (int64_t)((uint64_t)a + (uint64_t)(m >> 64));
 }
 
-double rn_float(void) { return (double)(rn_bits() >> 11) * 0x1.0p-53; }
+double fdg_random_float(void) { return (double)(fdg_random_bits() >> 11) * 0x1.0p-53; }
 
-/* Fisher-Yates over n items of size bytes each at p: for i from n - 1 down to 1, swap i with rn_int(0, i). */
-void rn_shuffle(void *p, int64_t n, int64_t size) {
-    char *a = p, t[64];
-    for (int64_t i = n - 1; i > 0; i--) {
-        int64_t j = rn_int(0, i);
-        if (j == i) continue;
-        for (int64_t k = 0; k < size; k += (int64_t)sizeof t) {
-            size_t m = (size_t)(size - k < (int64_t)sizeof t ? size - k : (int64_t)sizeof t);
-            memcpy(t, a + i * size + k, m); memcpy(a + i * size + k, a + j * size + k, m); memcpy(a + j * size + k, t, m);
-        }
+int32_t fdg_random_int(int32_t a, int32_t b) { return (int32_t)rn_int(a, b); }
+
+/* A Fledge array, as runtime.c has it. */
+typedef struct { int32_t len, cap; void *p; } rn_arr;
+
+/* Position of a random item of a, or -1 if it is empty, for random.pick. */
+int32_t fdg_random_index(const rn_arr *a) { return a->len ? (int32_t)rn_int(0, a->len - 1) : -1; }
+
+/* Fisher-Yates over the items of a, each size bytes: for i from len - 1 down to 1, swap i with rn_int(0, i). */
+#define RN_SHUFFLE(T) { \
+    T *p = a->p; \
+    for (int64_t i = (int64_t)a->len - 1; i > 0; i--) { int64_t j = rn_int(0, i); T t = p[i]; p[i] = p[j]; p[j] = t; } \
+    return; }
+void fdg_random_shuffle(rn_arr *a, int64_t size) {
+    typedef struct { uint64_t a, b; } rn_16;
+    switch (size) {
+    case 1: RN_SHUFFLE(uint8_t)
+    case 2: RN_SHUFFLE(uint16_t)
+    case 4: RN_SHUFFLE(uint32_t)
+    case 8: RN_SHUFFLE(uint64_t)
+    default: RN_SHUFFLE(rn_16)
     }
 }
