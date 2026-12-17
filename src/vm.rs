@@ -158,6 +158,15 @@ enum I {
     /// d = a * b + register c, long or int that cannot overflow
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
+    /// new memory of i32 bytes
+    New(R, i32),
+    /// new array: register, items, bytes an item
+    NewA(R, i32, u32),
+    /// item i32 of a new array: array, index, value, kind
+    SetA(R, i32, R, u8),
+    /// division and remainder: opcode, then registers; with a constant other than 0 and -1
+    Div(u8, R, R, R),
+    DivK(u8, R, R, i32),
     AndL(R, R, R),
     OrL(R, R, R),
     XorL(R, R, R),
@@ -468,6 +477,8 @@ impl<'c, 'a> Bc<'c, 'a> {
                         (Op::Mul, Ty::Int | Ty::Long) if ty == Ty::Long || fits => Some(I::MulLK(0, a, k)),
                         (Op::BitAnd, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool) if k >= 0 || ty != Ty::U64 => Some(I::AndLK(0, a, k)),
                         (Op::Shr, Ty::Int | Ty::Long) => Some(I::ShrK(0, a, k, int)),
+                        (Op::Div, Ty::Int | Ty::Long) if k != 0 && k != -1 => Some(I::DivK(if int { o::DIVIK } else { o::DIVLK }, 0, a, k)),
+                        (Op::Rem, Ty::Int | Ty::Long) if k != 0 && k != -1 => Some(I::DivK(if int { o::REMIK } else { o::REMLK }, 0, a, k)),
                         (Op::Shl, Ty::Int | Ty::Long) => Some(I::ShlK(0, a, k, int)),
                         _ => None,
                     };
@@ -478,6 +489,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                             I::AndLK(_, a, k) => I::AndLK(d, a, k),
                             I::ShrK(_, a, k, x) => I::ShrK(d, a, k, x),
                             I::ShlK(_, a, k, x) => I::ShlK(d, a, k, x),
+                            I::DivK(op, _, a, k) => I::DivK(op, d, a, k),
                             _ => unreachable!(),
                         });
                         return d;
@@ -487,6 +499,10 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let d = self.into(d);
                 let long = ty == Ty::Long || fits;
                 let op = match (op, &ty) {
+                    (Op::Div, Ty::Int) => I::Div(o::DIVI, d, a, b),
+                    (Op::Rem, Ty::Int) => I::Div(o::REMI, d, a, b),
+                    (Op::Div, Ty::Long) => I::Div(o::DIVL, d, a, b),
+                    (Op::Rem, Ty::Long) => I::Div(o::REML, d, a, b),
                     (Op::BitAnd, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool) => I::AndL(d, a, b),
                     (Op::BitOr, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool) => I::OrL(d, a, b),
                     (Op::BitXor, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool) => I::XorL(d, a, b),
@@ -533,6 +549,72 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let a = self.ex(x, None);
                 let d = self.into(d);
                 self.emit(if t == KU64 { I::LdF64(d, a, off as u32) } else { I::LdF(d, a, off as u32, t) });
+                d
+            }
+            EK::Struct(_, inits) => {
+                let Ty::Struct(st) = e.ty else { unreachable!() };
+                let of = &self.c.p.structs[st];
+                let (size, tys, offs) = (of.at.size.max(8), of.tys.clone(), of.at.off.clone());
+                let vals: Vec<(usize, R)> = inits
+                    .iter()
+                    .map(|i| {
+                        let t = self.tmp();
+                        let v = self.ex(&i.val, Some(t));
+                        self.fit(v, &tys[i.idx], i.val.sp.line as u32);
+                        (i.idx, v)
+                    })
+                    .collect();
+                let d = self.into(d);
+                self.emit(I::New(d, size as i32));
+                for (i, v) in vals {
+                    let k = kind(&tys[i]);
+                    self.emit(if k == KU64 { I::StF64(d, offs[i] as u32, v) } else { I::StF(d, offs[i] as u32, v, k) });
+                }
+                d
+            }
+            EK::Variant(i, v, args) if !e.ty.is_plain_enum() && !args.is_empty() => {
+                let of = &self.c.p.enums[*i].variants[*v];
+                let (tys, offs, size, tag) = (of.tys.clone(), of.at.off.clone(), of.at.size, *v as V);
+                let vals: Vec<R> = args
+                    .iter()
+                    .zip(&tys)
+                    .map(|(x, t)| {
+                        let r = self.tmp();
+                        let v = self.ex(x, Some(r));
+                        self.fit(v, t, x.sp.line as u32);
+                        v
+                    })
+                    .collect();
+                let d = self.into(d);
+                self.emit(I::New(d, size as i32));
+                let t = self.tmp();
+                let k = self.konst(tag);
+                self.emit(I::K(t, k));
+                self.emit(I::StF(d, 0, t, KI32));
+                for (n, v) in vals.into_iter().enumerate() {
+                    let k = kind(&tys[n]);
+                    self.emit(if k == KU64 { I::StF64(d, offs[n] as u32, v) } else { I::StF(d, offs[n] as u32, v, k) });
+                }
+                d
+            }
+            EK::Array(v) if v.len() < 1 << 20 => {
+                let Ty::Arr(t) = &e.ty else { unreachable!() };
+                let t = (**t).clone();
+                let vals: Vec<R> = v
+                    .iter()
+                    .map(|x| {
+                        let r = self.tmp();
+                        let v = self.ex(x, Some(r));
+                        self.fit(v, &t, x.sp.line as u32);
+                        v
+                    })
+                    .collect();
+                let d = self.into(d);
+                self.emit(I::NewA(d, vals.len() as i32, t.size() as u32));
+                let k = kind(&t);
+                for (n, v) in vals.into_iter().enumerate() {
+                    self.emit(I::SetA(d, n as i32, v, k));
+                }
                 d
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
@@ -627,6 +709,8 @@ impl<'c, 'a> Bc<'c, 'a> {
     }
     fn cond_in(&mut self, e: &Expr, want: bool) -> Vec<usize> {
         match &e.k {
+            EK::Bool(b) if *b == want => vec![self.emit(I::J(NONE))],
+            EK::Bool(_) => vec![],
             EK::Not(x) => self.cond(x, !want),
             EK::Bin(Op::And, l, r) => {
                 if want {
@@ -915,10 +999,28 @@ impl<'c, 'a> Bc<'c, 'a> {
                 return;
             }
         }
+        if matches!(ty, Ty::Int | Ty::Long) && matches!(op, Op::Div | Op::Rem) {
+            if let Some(k) = self.small(r).filter(|k| *k != 0 && *k != -1) {
+                let int = *ty == Ty::Int;
+                let code = match op {
+                    Op::Div if int => o::DIVIK,
+                    Op::Div => o::DIVLK,
+                    _ if int => o::REMIK,
+                    _ => o::REMLK,
+                };
+                self.line = line;
+                self.emit(I::DivK(code, d, old, k));
+                return;
+            }
+        }
         let b = self.ex_as(r, None, true);
         self.line = line;
         let i = match (op, ty) {
             (Op::Add, Ty::Long) => I::AddL(d, old, b),
+            (Op::Div, Ty::Int) => I::Div(o::DIVI, d, old, b),
+            (Op::Rem, Ty::Int) => I::Div(o::REMI, d, old, b),
+            (Op::Div, Ty::Long) => I::Div(o::DIVL, d, old, b),
+            (Op::Rem, Ty::Long) => I::Div(o::REML, d, old, b),
             (Op::Sub, Ty::Long) => I::SubL(d, old, b),
             (Op::Mul, Ty::Long) => I::MulL(d, old, b),
             (Op::Add, Ty::Int) => I::AddI(d, old, b),
@@ -1092,7 +1194,18 @@ mod o {
     pub const ADDFF: u8 = 78;
     pub const SUBFF: u8 = 79;
     pub const MULLK: u8 = 80;
-    pub const COUNT: i64 = 81;
+    pub const DIVL: u8 = 81;
+    pub const REML: u8 = 82;
+    pub const DIVI: u8 = 83;
+    pub const REMI: u8 = 84;
+    pub const DIVLK: u8 = 85;
+    pub const REMLK: u8 = 86;
+    pub const DIVIK: u8 = 87;
+    pub const REMIK: u8 = 88;
+    pub const NEW: u8 = 89;
+    pub const NEWA: u8 = 90;
+    pub const SETA: u8 = 91;
+    pub const COUNT: i64 = 92;
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1124,6 +1237,11 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::MulAddL(a, b, c, d) => Ins { op: o::MULADDL, a, b, c, i: d as i32, ..Default::default() },
             I::AndL(a, b, c) => abc(o::ANDL, a, b, c),
             I::MulLK(a, b, k) => abi(o::MULLK, a, b, k),
+            I::New(a, n) => abi(o::NEW, a, 0, n),
+            I::NewA(a, n, size) => Ins { op: o::NEWA, a, i: n, t: size, ..Default::default() },
+            I::SetA(a, i, b, k) => Ins { op: o::SETA, k, a, b, i, ..Default::default() },
+            I::Div(op, a, b, c) => abc(op, a, b, c),
+            I::DivK(op, a, b, k) => abi(op, a, b, k),
             I::OrL(a, b, c) => abc(o::ORL, a, b, c),
             I::XorL(a, b, c) => abc(o::XORL, a, b, c),
             I::AndLK(a, b, k) => abi(o::ANDLK, a, b, k),

@@ -39,6 +39,8 @@ struct fvm_env {
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 void *tn_mark(void);
 void tn_release(void *m);
+void *tn_alloc(int64_t n);
+void *tn_arr_new(int64_t n, int64_t size, int64_t line);
 
 // The same order as in vm.rs.
 #define FVM_OPS(X) X(MOV) X(K) X(ZERO) X(ADDI) X(SUBI) X(MULI) X(ADDIK) X(ADDL) X(SUBL) X(MULL) X(ADDLK) X(MULADDL) \
@@ -46,7 +48,8 @@ void tn_release(void *m);
     X(NOT) X(NEGI) X(NEGF) X(J) X(JZ) X(JNZ) X(JEQ) X(JNE) X(JLT) X(JLE) X(JGT) X(JGE) X(JEQK) X(JNEK) X(JLTK) X(JLEK) \
     X(JGTK) X(JGEK) X(JFEQ) X(JFNE) X(JFLT) X(JFLE) X(JFGT) X(JFGE) X(JFNEQ) X(JFNNE) X(JFNLT) X(JFNLE) X(JFNGT) X(JFNGE) \
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
-    X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK)
+    X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
+    X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
@@ -129,6 +132,28 @@ L_ADDL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] + (uint64_t)r[ip->c]); STEP();
 L_SUBL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] - (uint64_t)r[ip->c]); STEP();
 L_MULL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] * (uint64_t)r[ip->c]); STEP();
 L_MULLK: r[ip->a] = (int64_t)((uint64_t)r[ip->b] * (uint64_t)(int64_t)ip->i); STEP();
+L_DIVL: L_REML: {
+    int64_t x = (int64_t)r[ip->b], y = (int64_t)r[ip->c];
+    if (y == 0) fail(2, LINE(), 0, 0);
+    if (y == -1 && x == INT64_MIN) fail(3, LINE(), 0, 0);
+    r[ip->a] = ip->op == O_DIVL ? x / y : x % y;
+    STEP();
+}
+L_DIVI: L_REMI: {
+    int32_t x = (int32_t)r[ip->b], y = (int32_t)r[ip->c];
+    if (y == 0) fail(2, LINE(), 0, 0);
+    if (y == -1 && x == INT32_MIN) fail(3, LINE(), 0, 0);
+    r[ip->a] = ip->op == O_DIVI ? x / y : x % y;
+    STEP();
+}
+// by a constant other than 0 and -1: nothing to check
+L_DIVLK: r[ip->a] = (int64_t)r[ip->b] / ip->i; STEP();
+L_REMLK: r[ip->a] = (int64_t)r[ip->b] % ip->i; STEP();
+L_DIVIK: r[ip->a] = (int32_t)r[ip->b] / ip->i; STEP();
+L_REMIK: r[ip->a] = (int32_t)r[ip->b] % ip->i; STEP();
+L_NEW: r[ip->a] = (V)(uintptr_t)tn_alloc(ip->i); STEP();
+L_NEWA: r[ip->a] = (V)(uintptr_t)tn_arr_new(ip->i, ip->t, LINE()); STEP();
+L_SETA: st(ip->k, DATA(r[ip->a]) + (size_t)ip->i * SIZE[ip->k], r[ip->b]); STEP();
 L_ADDLK: r[ip->a] = (int64_t)((uint64_t)r[ip->b] + (uint64_t)(int64_t)ip->i); STEP();
 L_MULADDL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] * (uint64_t)r[ip->c] + (uint64_t)r[ip->i]); STEP();
 L_ANDL: r[ip->a] = r[ip->b] & r[ip->c]; STEP();
