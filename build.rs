@@ -25,7 +25,7 @@ fn main() {
     }
     b.compile("fledgert");
     // the loop of the bytecode interpreter, see vm.rs
-    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).compile("fledgevm");
+    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
     println!("cargo:rustc-link-lib=m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`

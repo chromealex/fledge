@@ -158,6 +158,15 @@ enum I {
     /// d = a * b + register c, long or int that cannot overflow
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
+    /// float op with a field: opcode, register, register b, struct c, offset (register op field, or the other way)
+    FOpF(u8, R, R, R, u32),
+    /// float op of two fields: opcode, register, struct, offset, struct, offset
+    FOpFF(u8, R, R, u16, R, u16),
+    /// d = a * b + c, floats
+    MulAddF(R, R, R, R),
+    /// jump if a & k is 0, or is not
+    JAndZ(R, i32, u32),
+    JAndNz(R, i32, u32),
     /// new memory of i32 bytes
     New(R, i32),
     /// new array: register, items, bytes an item
@@ -219,6 +228,8 @@ struct Bc<'c, 'a> {
     line: u32,
     /// something it cannot do: the function stays a closure
     no: bool,
+    /// registers below this are variables
+    nlocals: usize,
 }
 
 /// Bytecode for function `i`, or None where the tree interpreter must run it.
@@ -256,6 +267,7 @@ pub(super) fn compile(c: &mut C, i: usize) -> Option<Box<Code>> {
         loops: vec![],
         line: f.sp.line as u32,
         no: false,
+        nlocals,
     };
     b.block(&p.funcs[i].body);
     b.emit(I::Ret0);
@@ -303,7 +315,7 @@ impl<'c, 'a> Bc<'c, 'a> {
     /// Point jump `at` to `to`.
     fn patch(&mut self, at: usize, to: u32) {
         match &mut self.code.ops[at] {
-            I::J(t) | I::Jz(_, t) | I::Jnz(_, t) | I::For(_, _, t) | I::Next(_, _, _, _, t) => *t = to,
+            I::J(t) | I::Jz(_, t) | I::Jnz(_, t) | I::For(_, _, t) | I::Next(_, _, _, _, t) | I::JAndZ(_, _, t) | I::JAndNz(_, _, t) => *t = to,
             I::JEq(_, _, t) | I::JNe(_, _, t) | I::JLt(_, _, t) | I::JLe(_, _, t) | I::JGt(_, _, t) | I::JGe(_, _, t) => *t = to,
             I::JEqK(_, _, t) | I::JNeK(_, _, t) | I::JLtK(_, _, t) | I::JLeK(_, _, t) | I::JGtK(_, _, t) | I::JGeK(_, _, t) => *t = to,
             I::JFEq(_, _, t) | I::JFNe(_, _, t) | I::JFLt(_, _, t) | I::JFLe(_, _, t) | I::JFGt(_, _, t) | I::JFGe(_, _, t) => *t = to,
@@ -446,7 +458,10 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let fits = wraps(e);
                 if op == Op::Add && (ty == Ty::Long || fits) {
                     // a * b + c in one instruction
-                    let mul = |x: &Expr| matches!(&x.k, EK::Bin(Op::Mul, ..)) && (x.ty == Ty::Long || wraps(x));
+                    let mul = |x: &Expr| match &x.k {
+                        EK::Bin(Op::Mul, a, b) => (x.ty == Ty::Long || wraps(x)) && a.is_simple() && b.is_simple() && !matches!(a.k, EK::Int(_)) && !matches!(b.k, EK::Int(_)),
+                        _ => false,
+                    };
                     if mul(l) || mul(r) {
                         let (m, c, first) = if mul(l) { (l, r, false) } else { (r, l, true) };
                         let EK::Bin(_, x, y) = &m.k else { unreachable!() };
@@ -459,6 +474,11 @@ impl<'c, 'a> Bc<'c, 'a> {
                         let d = self.into(d);
                         self.emit(I::MulAddL(d, x, y, c));
                         return d;
+                    }
+                }
+                if ty == Ty::Float && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
+                    if let Some(r) = self.float_op(op, l, r, d) {
+                        return r;
                     }
                 }
                 let a = self.ex_as(l, None, true);
@@ -688,6 +708,75 @@ impl<'c, 'a> Bc<'c, 'a> {
             }
         }
     }
+    /// A float field: its struct and offset.
+    fn field(&mut self, e: &Expr) -> Option<(R, u32)> {
+        let EK::Field(x, _, _, i) = &e.k else { return None };
+        let Ty::Struct(s) = x.ty else { return None };
+        if self.c.p.structs[s].tys[*i] != Ty::Float {
+            return None;
+        }
+        let off = self.c.p.structs[s].at.off[*i] as u32;
+        let x = self.ex(x, None);
+        Some((x, off))
+    }
+    /// `l op r` of floats with fields as operands, or a * b + c.
+    fn float_op(&mut self, op: Op, l: &Expr, r: &Expr, d: Option<R>) -> Option<R> {
+        let field = |e: &Expr| matches!(&e.k, EK::Field(x, ..) if x.is_simple()) && e.ty == Ty::Float;
+        let n = match op {
+            Op::Add => 0,
+            Op::Sub => 1,
+            Op::Mul => 2,
+            _ => 3,
+        };
+        if field(l) && field(r) {
+            let (x, ox) = self.field(l)?;
+            let (y, oy) = self.field(r)?;
+            if ox < 1 << 16 && oy < 1 << 16 {
+                let d = self.into(d);
+                self.emit(I::FOpFF(o::ADDFFF + n, d, x, ox as u16, y, oy as u16));
+                return Some(d);
+            }
+            let (a, b) = (self.tmp(), self.tmp());
+            self.emit(I::LdF64(a, x, ox));
+            self.emit(I::LdF64(b, y, oy));
+            let d = self.into(d);
+            self.emit([I::AddF(d, a, b), I::SubF(d, a, b), I::MulF(d, a, b), I::DivF(d, a, b)][n as usize]);
+            return Some(d);
+        }
+        if field(r) && l.is_simple() {
+            let a = self.ex_as(l, None, true);
+            let (y, oy) = self.field(r)?;
+            let d = self.into(d);
+            self.emit(I::FOpF(o::ADDFRF + n, d, a, y, oy));
+            return Some(d);
+        }
+        if field(l) && r.is_simple() && matches!(op, Op::Sub | Op::Div | Op::Add | Op::Mul) {
+            let (x, ox) = self.field(l)?;
+            let b = self.ex_as(r, None, true);
+            let d = self.into(d);
+            // field op register: sub and div have their own; add and mul turn around
+            let code = match op {
+                Op::Sub => o::ADDFRF + 4,
+                Op::Div => o::ADDFRF + 5,
+                _ => o::ADDFRF + n,
+            };
+            self.emit(I::FOpF(code, d, b, x, ox));
+            return Some(d);
+        }
+        if op == Op::Add {
+            let mul = |x: &Expr| matches!(&x.k, EK::Bin(Op::Mul, ..)) && x.ty == Ty::Float;
+            if mul(l) {
+                let EK::Bin(_, x, y) = &l.k else { unreachable!() };
+                let (x, y) = (self.ex_as(x, None, true), self.ex_as(y, None, true));
+                let c = self.ex_as(r, None, true);
+                let d = self.into(d);
+                self.emit(I::MulAddF(d, x, y, c));
+                return Some(d);
+            }
+        }
+        None
+    }
+
     /// Built-ins with an instruction of their own.
     fn native(&self, b: B, a: &Expr, _ty: &Ty) -> bool {
         match b {
@@ -737,6 +826,14 @@ impl<'c, 'a> Bc<'c, 'a> {
                     self.patch_all(yes, h);
                     no
                 }
+            }
+            EK::Bin(op @ (Op::Eq | Op::Ne), l, r) if matches!(&l.k, EK::Bin(Op::BitAnd, _, m) if matches!(m.k, EK::Int(k) if (0..=i32::MAX as i128).contains(&k))) && matches!(r.k, EK::Int(0)) => {
+                // (x & k) == 0
+                let EK::Bin(_, x, m) = &l.k else { unreachable!() };
+                let EK::Int(k) = m.k else { unreachable!() };
+                let a = self.ex_as(x, None, true);
+                let zero = (*op == Op::Eq) == want;
+                vec![self.emit(if zero { I::JAndZ(a, k as i32, NONE) } else { I::JAndNz(a, k as i32, NONE) })]
             }
             EK::Bin(op, l, r) if op.is_cmp() && matches!(l.ty, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool | Ty::Enum(..) | Ty::I128) => {
                 let c = if want { cmp_code(*op) } else { negate(cmp_code(*op)) };
@@ -829,8 +926,14 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let i = *id as R;
                 self.ex(from, Some(i));
                 let z = self.ex(z, None);
-                let end = self.tmp(); // z may be a variable that the body changes
-                self.emit(I::Mov(end, z));
+                let end = if (z as usize) < self.nlocals {
+                    // a variable that the body may change
+                    let end = self.tmp();
+                    self.emit(I::Mov(end, z));
+                    end
+                } else {
+                    z
+                };
                 let mark = self.mark(clean);
                 let skip = self.emit(I::JGe(i, end, NONE));
                 let start = self.here();
@@ -1205,7 +1308,12 @@ mod o {
     pub const NEW: u8 = 89;
     pub const NEWA: u8 = 90;
     pub const SETA: u8 = 91;
-    pub const COUNT: i64 = 92;
+    pub const ADDFRF: u8 = 92;
+    pub const ADDFFF: u8 = 98;
+    pub const MULADDF: u8 = 102;
+    pub const JANDZ: u8 = 103;
+    pub const JANDNZ: u8 = 104;
+    pub const COUNT: i64 = 105;
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1237,6 +1345,11 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::MulAddL(a, b, c, d) => Ins { op: o::MULADDL, a, b, c, i: d as i32, ..Default::default() },
             I::AndL(a, b, c) => abc(o::ANDL, a, b, c),
             I::MulLK(a, b, k) => abi(o::MULLK, a, b, k),
+            I::FOpF(op, a, b, c, off) => Ins { op, a, b, c, i: off as i32, ..Default::default() },
+            I::FOpFF(op, a, b, ob, c, oc) => Ins { op, a, b, c, i: (ob as u32 | (oc as u32) << 16) as i32, ..Default::default() },
+            I::MulAddF(a, b, c, d) => Ins { op: o::MULADDF, a, b, c, i: d as i32, ..Default::default() },
+            I::JAndZ(a, k, t) => jk(o::JANDZ, a, k, t),
+            I::JAndNz(a, k, t) => jk(o::JANDNZ, a, k, t),
             I::New(a, n) => abi(o::NEW, a, 0, n),
             I::NewA(a, n, size) => Ins { op: o::NEWA, a, i: n, t: size, ..Default::default() },
             I::SetA(a, i, b, k) => Ins { op: o::SETA, k, a, b, i, ..Default::default() },

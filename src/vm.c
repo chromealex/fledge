@@ -49,7 +49,8 @@ void *tn_arr_new(int64_t n, int64_t size, int64_t line);
     X(JGTK) X(JGEK) X(JFEQ) X(JFNE) X(JFLT) X(JFLE) X(JFGT) X(JFGE) X(JFNEQ) X(JFNNE) X(JFNLT) X(JFNLE) X(JFNGT) X(JFNGE) \
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
     X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
-    X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA)
+    X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA) \
+    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
@@ -91,14 +92,15 @@ static inline char *P(V x) { return (char *)(uintptr_t)x; }
 
 typedef struct {
     const fvm_code *c;
-    const fvm_ins *ip;
+    const fvm_ins *ip; // the call
     size_t base;
     void *mark;
-    uint16_t dst;
 } frame;
 
-static __thread frame *frames;
-static __thread size_t nframes_cap;
+// The callers of the bytecode functions that run. One program runs at a time (embed.rs keeps it so), and a
+// thread-local would cost a call on every call on macOS.
+static frame *frames;
+static size_t nframes_cap, top;
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
 
@@ -110,9 +112,11 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
     const fvm_ins *ip = c->ops;
     V *r = e->st + base;
     void *mark = c->tidy ? tn_mark() : 0;
-    size_t nf = 0; // frames of this call of fvm_exec; those of callers below in `frames` belong to them
-    static __thread size_t top = 0;
-    size_t first = top;
+    if (e->depth <= 1) top = 0; // the first call of a program or test: frames left by a runtime error are gone
+    size_t first = top; // frames from here on are calls inside this call of fvm_exec
+    int64_t depth0 = e->depth;
+    size_t limit = first + (size_t)(DEPTH - depth0); // calls may go this deep
+#define DEPTH_NOW() (e->depth = depth0 + (int64_t)(top - first))
 #define LINE() ((int64_t)c->lines[ip - c->ops])
 // Every instruction has its own jump to the next one: the empty asm with a number of its own (%=) keeps the
 // compiler from merging them into one shared jump, which predicts badly.
@@ -154,6 +158,22 @@ L_REMIK: r[ip->a] = (int32_t)r[ip->b] % ip->i; STEP();
 L_NEW: r[ip->a] = (V)(uintptr_t)tn_alloc(ip->i); STEP();
 L_NEWA: r[ip->a] = (V)(uintptr_t)tn_arr_new(ip->i, ip->t, LINE()); STEP();
 L_SETA: st(ip->k, DATA(r[ip->a]) + (size_t)ip->i * SIZE[ip->k], r[ip->b]); STEP();
+// float op with fields: RF register op field [c + i], FR field [c + i] op register b, FF field [b + lo] op field [c + hi]
+#define FLD(x, off) ({ double d_; memcpy(&d_, P(r[x]) + (off), 8); d_; })
+L_ADDFRF: r[ip->a] = FV(F(r[ip->b]) + FLD(ip->c, ip->i)); STEP();
+L_SUBFRF: r[ip->a] = FV(F(r[ip->b]) - FLD(ip->c, ip->i)); STEP();
+L_MULFRF: r[ip->a] = FV(F(r[ip->b]) * FLD(ip->c, ip->i)); STEP();
+L_DIVFRF: r[ip->a] = FV(F(r[ip->b]) / FLD(ip->c, ip->i)); STEP();
+L_SUBFFR: r[ip->a] = FV(FLD(ip->c, ip->i) - F(r[ip->b])); STEP();
+L_DIVFFR: r[ip->a] = FV(FLD(ip->c, ip->i) / F(r[ip->b])); STEP();
+L_ADDFFF: r[ip->a] = FV(FLD(ip->b, ip->i & 0xffff) + FLD(ip->c, (uint32_t)ip->i >> 16)); STEP();
+L_SUBFFF: r[ip->a] = FV(FLD(ip->b, ip->i & 0xffff) - FLD(ip->c, (uint32_t)ip->i >> 16)); STEP();
+L_MULFFF: r[ip->a] = FV(FLD(ip->b, ip->i & 0xffff) * FLD(ip->c, (uint32_t)ip->i >> 16)); STEP();
+L_DIVFFF: r[ip->a] = FV(FLD(ip->b, ip->i & 0xffff) / FLD(ip->c, (uint32_t)ip->i >> 16)); STEP();
+// rounded twice, as two instructions would be: vm.c is compiled with -ffp-contract=off
+L_MULADDF: { double m_ = F(r[ip->b]) * F(r[ip->c]); r[ip->a] = FV(m_ + F(r[ip->i])); STEP(); }
+L_JANDZ: JUMP((r[ip->a] & (V)ip->i) == 0);
+L_JANDNZ: JUMP((r[ip->a] & (V)ip->i) != 0);
 L_ADDLK: r[ip->a] = (int64_t)((uint64_t)r[ip->b] + (uint64_t)(int64_t)ip->i); STEP();
 L_MULADDL: r[ip->a] = (int64_t)((uint64_t)r[ip->b] * (uint64_t)r[ip->c] + (uint64_t)r[ip->i]); STEP();
 L_ANDL: r[ip->a] = r[ip->b] & r[ip->c]; STEP();
@@ -167,6 +187,7 @@ L_SUBF: r[ip->a] = FV(F(r[ip->b]) - F(r[ip->c])); STEP();
 L_MULF: r[ip->a] = FV(F(r[ip->b]) * F(r[ip->c])); STEP();
 L_DIVF: r[ip->a] = FV(F(r[ip->b]) / F(r[ip->c])); STEP();
 L_SLOW: {
+    DEPTH_NOW();
     V v = e->slow(e, c, (size_t)(ip - c->ops), r[ip->b], r[ip->c]);
     RELOAD();
     if (ip->k != 3) r[ip->a] = v;
@@ -240,18 +261,18 @@ L_ITOF: r[ip->a] = FV((double)(int64_t)r[ip->b]); STEP();
 L_CALL: {
     const fvm_code *callee = e->codes[ip->t];
     if (!callee) {
+        DEPTH_NOW();
         V v = e->call(e, ip->t, base + ip->b);
         RELOAD();
         r[ip->a] = v;
         STEP();
     }
-    if (++e->depth > DEPTH) fail(9, 0, 0, 0);
+    if (top >= limit) fail(9, 0, 0, 0);
     if (top == nframes_cap) {
         nframes_cap = nframes_cap ? nframes_cap * 2 : 1024;
         frames = realloc(frames, nframes_cap * sizeof(frame));
     }
-    frames[top++] = (frame){c, ip + 1, base, mark, ip->a};
-    nf++;
+    frames[top++] = (frame){c, ip, base, mark};
     base += ip->b;
     if (base + callee->frame > e->len) e->grow(e, base + callee->frame);
     RELOAD();
@@ -264,25 +285,22 @@ L_RET0:
 L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
     if (c->tidy) tn_release(mark);
-    if (nf == 0) {
-        top = first;
-        return v;
-    }
+    if (top == first) return v;
     frame f = frames[--top];
-    nf--;
-    e->depth--;
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
     RELOAD();
-    r[f.dst] = v;
-    NEXT();
+    r[ip->a] = v;
+    STEP();
 }
 L_EX: {
+    DEPTH_NOW();
     V v = e->ex(e, c, ip->t, base);
     RELOAD();
     r[ip->a] = v;
     STEP();
 }
 L_ST: {
+    DEPTH_NOW();
     int32_t f = e->stmt(e, c, ip->t, base);
     RELOAD();
     switch (f) {
@@ -292,17 +310,12 @@ L_ST: {
     default: {                                                            // return, with the value in m.ret
         V v = e->ret;
         if (c->tidy) tn_release(mark);
-        if (nf == 0) {
-            top = first;
-            return v;
-        }
+        if (top == first) return v;
         frame fr = frames[--top];
-        nf--;
-        e->depth--;
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
         RELOAD();
-        r[fr.dst] = v;
-        NEXT();
+        r[ip->a] = v;
+        STEP();
     }
     }
 }
