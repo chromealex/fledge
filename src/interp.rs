@@ -41,6 +41,7 @@ extern "C" {
     fn tn_streq(a: P, b: P) -> i64;
     fn tn_slice(s: P, a: i64, b: i64, line: i64) -> P;
     fn tn_chr(c: i64, line: i64) -> P;
+    fn tn_hash64(k: i64, s: i64) -> i64;
     fn tn_str_int(x: i64) -> P;
     fn tn_str_u64(x: u64) -> P;
     fn tn_str_float(x: f64) -> P;
@@ -2007,6 +2008,10 @@ impl<'a> C<'a> {
                 }
             },
             B::Chr => one!(|c| p(tn_chr(c as i64, ln))),
+            B::Hash => {
+                let s = (t0 == Ty::Str) as i64;
+                one!(|x| tn_hash64(bits(x), s) as V)
+            }
             B::Args => Box::new(move |_| unsafe { p(tn_args()) }),
             B::ReadInput => Box::new(move |_| unsafe { p(tn_read_input(ln)) }),
             B::ReadFile => one!(|x| p(tn_read_file(ptr(x), ln))),

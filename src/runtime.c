@@ -1507,6 +1507,17 @@ static inline uint32_t tn_hash(int64_t k, int64_t s) {
     h = tn_mix(h ^ tn_few(p, n), c);
     return (uint32_t)(h ^ h >> 32);
 }
+// hash(x): 64 bits that are the same in every mode and run; of the bytes of a str (s == 1), else of the integer
+TN int64_t tn_hash64(int64_t k, int64_t s) {
+    const uint64_t c = 0x9E3779B97F4A7C15u;
+    if (s != 1) return (int64_t)tn_mix((uint64_t)k ^ 0xD6E8FEB86659FD93u, c);
+    tn_str *x = (tn_str *)k;
+    const char *p = x->d;
+    int64_t n = x->len;
+    uint64_t h = tn_mix((uint64_t)n ^ 0xD6E8FEB86659FD93u, c), w;
+    for (; n > 8; n -= 8, p += 8) { memcpy(&w, p, 8); h = tn_mix(h ^ w, c); }
+    return (int64_t)tn_mix(h ^ tn_few(p, n), c);
+}
 // index slot of a key, or ~slot of the free place for it
 static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
     uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask, x;

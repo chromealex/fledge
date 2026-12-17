@@ -39,10 +39,10 @@ printf 'fn main() {\n    let s = HashSet::new()\n}\n' > c.fdg
 grep -q '"FDG0003"' out && grep -qF 'add `use collections`' out || { echo "FAIL no use"; cat out; bad=1; }
 
 # built-ins on the structs, also in a file that calls the module by another name
-printf 'use collections as co\n\nfn main() {\n    let s = co.set_of(["a", "b"])\n    let d = co.deque[int]()\n    push(d, 1)\n    push_front(d, 0)\n    for x in s {\n        print(x)\n    }\n    print(len(co.set_union(s, s)) + len(d))\n    print(pop_front(d) ?? -1)\n}\n' > d.fdg
+printf 'use collections as co\n\nfn main() {\n    let s = co.set_of(["a", "b"])\n    let d = co.deque[int]()\n    push(d, 1)\n    push_front(d, 0)\n    var n = 0\n    for x in s {\n        n += len(x)\n    }\n    print(n)\n    print(len(co.set_union(s, s)) + len(d))\n    print(pop_front(d) ?? -1)\n}\n' > d.fdg
 for mode in "" --interpret; do
     "$fledge" run $mode d.fdg > out 2>&1
-    [ "$(tr '\n' ' ' < out)" = "a b 4 0 " ] || { echo "FAIL dispatch $mode"; cat out; bad=1; }
+    [ "$(tr '\n' ' ' < out)" = "2 4 0 " ] || { echo "FAIL dispatch $mode"; cat out; bad=1; }
 done
 [ $bad = 0 ] && echo "collections ok"
 exit $bad

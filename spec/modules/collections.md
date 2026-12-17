@@ -14,8 +14,8 @@ call built-ins and short names on it: `f(x, ...)` with x a `Set` is `collections
 | `lru[K, V](capacity)` | `put`, `get -> V?` (makes it recent), `peek has len keys` |
 
 Sets, counters and LRU keys are `key` types (int, long, u64, str); heap items and sorted-map keys are `ord`.
-`for` gives sets and counters in the order added, sorted maps in key order, deques front to back, LRUs most
-recent first. Python names also work: `append appendleft popleft`, `top` for `peek`, `put` for `set`.
+`for` gives sorted maps in key order, deques front to back, LRUs most recent first, sets and counters in no
+particular order (hash tables, at most half full). Python names also work: `append appendleft popleft`, `top` for `peek`, `put` for `set`.
 
 Arrays: `collections.binary_search(a, x)` (index or -1), `lower_bound`, `upper_bound`, `zip(a, b)` (items
 `Pair` with fields `a`, `b`), `group_by(a, f) -> {K: [T]}`, `chunks(a, n)`, `windows(a, n)`.

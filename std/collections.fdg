@@ -1,88 +1,228 @@
 // Standard collections: Set, Deque, Heap, SortedMap, Counter, LRU, and array helpers. All in Fledge, generic.
 // A built-in call on one of these structs goes to the function `<struct>_<name>`: len(s) is set_len(s).
 
-// ---- Set: a hash set, kept in a built-in map ----
+// ---- _Tab: open addressing with linear probing, at most half full; keys and values in their slots ----
+
+struct _Tab[K: key, V] {
+    keys: [K]
+    vals: [V]
+    ctrl: [u8] // 0 free, 1 removed, else 128 + 7 bits of the hash
+    n: long // keys
+    used: long // keys and removed ones
+}
+
+fn _tab[K: key, V]() -> _Tab[K, V] {
+    let ks: [K] = []
+    let vs: [V] = []
+    let cs: [u8] = []
+    return _Tab { keys: ks, vals: vs, ctrl: cs, n: 0, used: 0 }
+}
+
+// the slot of k, or -1
+fn _find[K: key, V](t: _Tab[K, V], k: K) -> long {
+    let cs = t.ctrl
+    let mask = long(len(cs)) - 1
+    if mask < 0 {
+        return -1
+    }
+    let h = hash(k)
+    let tag = 128 | int((h >> 57) & 127)
+    let ks = t.keys
+    var i = h & mask
+    while true {
+        let c = cs[i]
+        if c == 0 {
+            return -1
+        }
+        if c == tag && ks[i] == k {
+            return i
+        }
+        i = (i + 1) & mask
+    }
+    return -1
+}
+
+// the slot of k; a new key gets the value v
+fn _put[K: key, V](t: _Tab[K, V], k: K, v: V) -> long {
+    if (t.used + 1) * 2 > long(len(t.ctrl)) {
+        _rehash(t, k, v)
+    }
+    let cs = t.ctrl
+    let ks = t.keys
+    let mask = long(len(cs)) - 1
+    let h = hash(k)
+    let tag = 128 | int((h >> 57) & 127)
+    var i = h & mask
+    var free: long = -1
+    while true {
+        let c = cs[i]
+        if c == 0 {
+            break
+        }
+        if c == tag && ks[i] == k {
+            return i
+        }
+        if c == 1 && free < 0 {
+            free = i
+        }
+        i = (i + 1) & mask
+    }
+    if free >= 0 {
+        i = free
+    } else {
+        t.used += 1
+    }
+    cs[i] = tag
+    ks[i] = k
+    t.vals[i] = v
+    t.n += 1
+    return i
+}
+
+// new slots for all keys, a quarter full or less; k and v fill the new arrays
+fn _rehash[K: key, V](t: _Tab[K, V], k: K, v: V) {
+    let oks = t.keys
+    let ovs = t.vals
+    let ocs = t.ctrl
+    var cap: long = 8
+    while cap < (t.n + 1) * 4 {
+        cap *= 2
+    }
+    let ks = array(int(cap), k)
+    let vs = array(int(cap), v)
+    let cs: [u8] = array(int(cap), 0)
+    let mask = cap - 1
+    for j in 0..len(ocs) {
+        let c = ocs[j]
+        if c >= 128 {
+            var i = hash(oks[j]) & mask
+            while cs[i] != 0 {
+                i = (i + 1) & mask
+            }
+            cs[i] = c
+            ks[i] = oks[j]
+            vs[i] = ovs[j]
+        }
+    }
+    t.keys = ks
+    t.vals = vs
+    t.ctrl = cs
+    t.used = t.n
+}
+
+// removes k; gives its slot, or -1
+fn _del[K: key, V](t: _Tab[K, V], k: K) -> long {
+    let i = _find(t, k)
+    if i >= 0 {
+        let cs = t.ctrl
+        t.n -= 1
+        if cs[(i + 1) & (long(len(cs)) - 1)] == 0 {
+            cs[i] = 0 // no probe goes on from here
+            t.used -= 1
+        } else {
+            cs[i] = 1
+        }
+    }
+    return i
+}
+
+fn _tab_keys[K: key, V](t: _Tab[K, V]) -> [K] {
+    var out: [K] = []
+    let cs = t.ctrl
+    for j in 0..len(cs) {
+        if cs[j] >= 128 {
+            push(out, t.keys[j])
+        }
+    }
+    return out
+}
+
+fn _tab_copy[K: key, V](t: _Tab[K, V]) -> _Tab[K, V] {
+    return _Tab { keys: copy(t.keys), vals: copy(t.vals), ctrl: copy(t.ctrl), n: t.n, used: t.used }
+}
+
+// ---- Set: a hash set ----
 
 struct Set[T: key] {
-    _m: {T: bool}
+    _t: _Tab[T, bool]
 }
 
 fn set[T: key]() -> Set[T] {
-    let m: {T: bool} = {}
-    return Set { _m: m }
+    return Set { _t: _tab[T, bool]() }
 }
 
 fn set_of[T: key](items: [T]) -> Set[T] {
-    let m: {T: bool} = {}
+    let t = _tab[T, bool]()
     for x in items {
-        m[x] = true
+        _put(t, x, true)
     }
-    return Set { _m: m }
+    return Set { _t: t }
 }
 
 fn set_add[T: key](s: Set[T], x: T) {
-    s._m[x] = true
+    _put(s._t, x, true)
 }
 
 fn set_push[T: key](s: Set[T], x: T) {
-    s._m[x] = true
+    _put(s._t, x, true)
 }
 
 fn set_remove[T: key](s: Set[T], x: T) {
-    remove(s._m, x)
+    _del(s._t, x)
 }
 
 fn set_has[T: key](s: Set[T], x: T) -> bool {
-    return has(s._m, x)
+    return _find(s._t, x) >= 0
 }
 
 fn set_contains[T: key](s: Set[T], x: T) -> bool {
-    return has(s._m, x)
+    return _find(s._t, x) >= 0
 }
 
 fn set_len[T: key](s: Set[T]) -> int {
-    return len(s._m)
+    return int(s._t.n)
 }
 
+// the items in no particular order
 fn set_items[T: key](s: Set[T]) -> [T] {
-    return keys(s._m)
+    return _tab_keys(s._t)
 }
 
 fn set_copy[T: key](s: Set[T]) -> Set[T] {
-    return Set { _m: copy(s._m) }
+    return Set { _t: _tab_copy(s._t) }
 }
 
 fn set_union[T: key](a: Set[T], b: Set[T]) -> Set[T] {
-    let m = copy(a._m)
-    for x in keys(b._m) {
-        m[x] = true
+    let t = _tab_copy(a._t)
+    for x in _tab_keys(b._t) {
+        _put(t, x, true)
     }
-    return Set { _m: m }
+    return Set { _t: t }
 }
 
 fn set_intersect[T: key](a: Set[T], b: Set[T]) -> Set[T] {
-    let m: {T: bool} = {}
-    for x in keys(a._m) {
-        if has(b._m, x) {
-            m[x] = true
+    let t = _tab[T, bool]()
+    for x in _tab_keys(a._t) {
+        if _find(b._t, x) >= 0 {
+            _put(t, x, true)
         }
     }
-    return Set { _m: m }
+    return Set { _t: t }
 }
 
 fn set_diff[T: key](a: Set[T], b: Set[T]) -> Set[T] {
-    let m: {T: bool} = {}
-    for x in keys(a._m) {
-        if !has(b._m, x) {
-            m[x] = true
+    let t = _tab[T, bool]()
+    for x in _tab_keys(a._t) {
+        if _find(b._t, x) < 0 {
+            _put(t, x, true)
         }
     }
-    return Set { _m: m }
+    return Set { _t: t }
 }
 
 fn set_is_subset[T: key](a: Set[T], b: Set[T]) -> bool {
-    for x in keys(a._m) {
-        if !has(b._m, x) {
+    for x in _tab_keys(a._t) {
+        if _find(b._t, x) < 0 {
             return false
         }
     }
@@ -93,8 +233,8 @@ fn set_is_subset[T: key](a: Set[T], b: Set[T]) -> bool {
 
 struct Deque[T] {
     _buf: [T]
-    _head: int
-    _n: int
+    _head: long
+    _n: long
 }
 
 fn deque[T]() -> Deque[T] {
@@ -112,13 +252,13 @@ fn deque_of[T](items: [T]) -> Deque[T] {
 
 // a buffer twice as large, items from index 0; `x` fills the new places
 fn _deque_grow[T](d: Deque[T], x: T) {
-    let cap = len(d._buf)
+    let cap: long = len(d._buf)
     if cap == 0 {
         d._buf = array(8, x)
         d._head = 0
         return
     }
-    let b = array(cap * 2, x)
+    let b = array(int(cap * 2), x)
     let mask = cap - 1
     for i in 0..cap {
         b[i] = d._buf[(d._head + i) & mask]
@@ -128,38 +268,46 @@ fn _deque_grow[T](d: Deque[T], x: T) {
 }
 
 fn deque_push_back[T](d: Deque[T], x: T) {
-    if d._n == len(d._buf) {
+    var b = d._buf
+    if d._n == long(len(b)) {
         _deque_grow(d, x)
+        b = d._buf
     }
-    d._buf[(d._head + d._n) & (len(d._buf) - 1)] = x
+    b[(d._head + d._n) & (long(len(b)) - 1)] = x
     d._n += 1
 }
 
 fn deque_push_front[T](d: Deque[T], x: T) {
-    if d._n == len(d._buf) {
+    var b = d._buf
+    if d._n == long(len(b)) {
         _deque_grow(d, x)
+        b = d._buf
     }
-    d._head = (d._head - 1) & (len(d._buf) - 1)
-    d._buf[d._head] = x
+    let h = (d._head - 1) & (long(len(b)) - 1)
+    b[h] = x
+    d._head = h
     d._n += 1
 }
 
 fn deque_pop_back[T](d: Deque[T]) -> T? {
-    if d._n == 0 {
+    let n = d._n
+    if n == 0 {
         return none
     }
-    d._n -= 1
-    return d._buf[(d._head + d._n) & (len(d._buf) - 1)]
+    let b = d._buf
+    d._n = n - 1
+    return b[(d._head + n - 1) & (long(len(b)) - 1)]
 }
 
 fn deque_pop_front[T](d: Deque[T]) -> T? {
     if d._n == 0 {
         return none
     }
-    let x = d._buf[d._head]
-    d._head = (d._head + 1) & (len(d._buf) - 1)
+    let b = d._buf
+    let h = d._head
+    d._head = (h + 1) & (long(len(b)) - 1)
     d._n -= 1
-    return x
+    return b[h]
 }
 
 fn deque_push[T](d: Deque[T], x: T) {
@@ -193,11 +341,11 @@ fn deque_back[T](d: Deque[T]) -> T? {
     if d._n == 0 {
         return none
     }
-    return d._buf[(d._head + d._n - 1) & (len(d._buf) - 1)]
+    return d._buf[(d._head + d._n - 1) & (long(len(d._buf)) - 1)]
 }
 
 fn deque_len[T](d: Deque[T]) -> int {
-    return d._n
+    return int(d._n)
 }
 
 // item i, counted from the front; an index out of range stops the program (FDG1001)
@@ -206,12 +354,12 @@ fn deque_get[T](d: Deque[T], i: int) -> T {
         let empty: [T] = []
         return empty[i] // FDG1001
     }
-    return d._buf[(d._head + i) & (len(d._buf) - 1)]
+    return d._buf[(d._head + i) & (long(len(d._buf)) - 1)]
 }
 
 fn deque_items[T](d: Deque[T]) -> [T] {
     var out: [T] = []
-    let mask = len(d._buf) - 1
+    let mask: long = len(d._buf) - 1
     for i in 0..d._n {
         push(out, d._buf[(d._head + i) & mask])
     }
@@ -262,24 +410,26 @@ fn _heapify[T: ord](h: Heap[T]) {
 
 fn _sift_up[T: ord](h: Heap[T], at: int) {
     let a = h._a
-    var i = at
+    var i: long = at
     let x = a[i]
     if h._max {
         while i > 0 {
             let p = (i - 1) >> 1
-            if a[p] >= x {
+            let y = a[p]
+            if y >= x {
                 break
             }
-            a[i] = a[p]
+            a[i] = y
             i = p
         }
     } else {
         while i > 0 {
             let p = (i - 1) >> 1
-            if a[p] <= x {
+            let y = a[p]
+            if y <= x {
                 break
             }
-            a[i] = a[p]
+            a[i] = y
             i = p
         }
     }
@@ -288,8 +438,8 @@ fn _sift_up[T: ord](h: Heap[T], at: int) {
 
 fn _sift_down[T: ord](h: Heap[T], at: int) {
     let a = h._a
-    let n = len(a)
-    var i = at
+    let n: long = len(a)
+    var i: long = at
     let x = a[i]
     if h._max {
         while true {
@@ -297,13 +447,18 @@ fn _sift_down[T: ord](h: Heap[T], at: int) {
             if c >= n {
                 break
             }
-            if c + 1 < n && a[c + 1] > a[c] {
-                c += 1
+            var y = a[c]
+            if c + 1 < n {
+                let z = a[c + 1]
+                if z > y {
+                    c += 1
+                    y = z
+                }
             }
-            if a[c] <= x {
+            if y <= x {
                 break
             }
-            a[i] = a[c]
+            a[i] = y
             i = c
         }
     } else {
@@ -312,13 +467,18 @@ fn _sift_down[T: ord](h: Heap[T], at: int) {
             if c >= n {
                 break
             }
-            if c + 1 < n && a[c + 1] < a[c] {
-                c += 1
+            var y = a[c]
+            if c + 1 < n {
+                let z = a[c + 1]
+                if z < y {
+                    c += 1
+                    y = z
+                }
             }
-            if a[c] >= x {
+            if y >= x {
                 break
             }
-            a[i] = a[c]
+            a[i] = y
             i = c
         }
     }
@@ -610,85 +770,99 @@ fn sorted_map_values[K: ord, V](m: SortedMap[K, V]) -> [V] {
 // ---- Counter: how often each item was added ----
 
 struct Counter[T: key] {
-    _m: {T: int}
+    _t: _Tab[T, int]
 }
 
 fn counter[T: key]() -> Counter[T] {
-    let m: {T: int} = {}
-    return Counter { _m: m }
+    return Counter { _t: _tab[T, int]() }
 }
 
 fn counter_of[T: key](items: [T]) -> Counter[T] {
-    let m: {T: int} = {}
+    let c = counter[T]()
     for x in items {
-        m[x] = get(m, x, 0) + 1
+        counter_add(c, x)
     }
-    return Counter { _m: m }
+    return c
 }
 
 fn counter_add[T: key](c: Counter[T], x: T) {
-    c._m[x] = get(c._m, x, 0) + 1
+    let i = _put(c._t, x, 0)
+    c._t.vals[i] += 1
 }
 
 fn counter_push[T: key](c: Counter[T], x: T) {
-    c._m[x] = get(c._m, x, 0) + 1
+    counter_add(c, x)
 }
 
 fn counter_add_n[T: key](c: Counter[T], x: T, n: int) {
-    c._m[x] = get(c._m, x, 0) + n
+    let i = _put(c._t, x, 0)
+    c._t.vals[i] += n
 }
 
 fn counter_update[T: key](c: Counter[T], items: [T]) {
     for x in items {
-        c._m[x] = get(c._m, x, 0) + 1
+        counter_add(c, x)
     }
 }
 
 // the count of x; 0 if it was never added
 fn counter_get[T: key](c: Counter[T], x: T) -> int {
-    return get(c._m, x, 0)
+    let i = _find(c._t, x)
+    if i < 0 {
+        return 0
+    }
+    return c._t.vals[i]
 }
 
 fn counter_has[T: key](c: Counter[T], x: T) -> bool {
-    return has(c._m, x)
+    return _find(c._t, x) >= 0
 }
 
 fn counter_remove[T: key](c: Counter[T], x: T) {
-    remove(c._m, x)
+    _del(c._t, x)
 }
 
 // how many different items
 fn counter_len[T: key](c: Counter[T]) -> int {
-    return len(c._m)
+    return int(c._t.n)
 }
 
 // the sum of all counts
 fn counter_total[T: key](c: Counter[T]) -> long {
     var t: long = 0
-    for k in keys(c._m) {
-        t += c._m[k]
+    let cs = c._t.ctrl
+    for j in 0..len(cs) {
+        if cs[j] >= 128 {
+            t += c._t.vals[j]
+        }
     }
     return t
 }
 
 fn counter_items[T: key](c: Counter[T]) -> [T] {
-    return keys(c._m)
+    return _tab_keys(c._t)
 }
 
 fn counter_keys[T: key](c: Counter[T]) -> [T] {
-    return keys(c._m)
+    return _tab_keys(c._t)
 }
 
-// the n most frequent items, most frequent first; equal counts in the order first added
+// the n most frequent items, most frequent first
 fn counter_most_common[T: key](c: Counter[T], n: int) -> [T] {
-    let ks = keys(c._m)
-    let m = c._m
-    let cs = map(ks, k => m[k])
-    var idx = range(0, len(ks))
-    sort_by(idx, i => -cs[i])
+    let t = c._t
+    let cs = t.ctrl
+    var idx: [int] = []
+    for j in 0..len(cs) {
+        if cs[j] >= 128 {
+            push(idx, j)
+        }
+    }
+    let vs = t.vals
+    sort_by(idx, i => -vs[i])
     if n < len(idx) {
         idx = idx[..max(n, 0)]
     }
+    let ks = t.keys
     return map(idx, i => ks[i])
 }
 
@@ -696,7 +870,7 @@ fn counter_most_common[T: key](c: Counter[T], n: int) -> [T] {
 
 struct LRU[K: key, V] {
     _cap: int
-    _idx: {K: int}
+    _idx: _Tab[K, int] // key to its node
     _keys: [K]
     _vals: [V]
     _prev: [int]
@@ -706,12 +880,11 @@ struct LRU[K: key, V] {
 }
 
 fn lru[K: key, V](capacity: int) -> LRU[K, V] {
-    let idx: {K: int} = {}
     let ks: [K] = []
     let vs: [V] = []
     let ps: [int] = []
     let ns: [int] = []
-    return LRU { _cap: max(capacity, 1), _idx: idx, _keys: ks, _vals: vs, _prev: ps, _next: ns, _head: -1, _tail: -1 }
+    return LRU { _cap: max(capacity, 1), _idx: _tab[K, int](), _keys: ks, _vals: vs, _prev: ps, _next: ns, _head: -1, _tail: -1 }
 }
 
 fn _lru_unlink[K: key, V](l: LRU[K, V], i: int) {
@@ -742,10 +915,11 @@ fn _lru_front[K: key, V](l: LRU[K, V], i: int) {
 }
 
 fn lru_get[K: key, V](l: LRU[K, V], k: K) -> V? {
-    let i = get(l._idx, k, -1)
-    if i < 0 {
+    let s = _find(l._idx, k)
+    if s < 0 {
         return none
     }
+    let i = l._idx.vals[s]
     if l._head != i {
         _lru_unlink(l, i)
         _lru_front(l, i)
@@ -755,16 +929,17 @@ fn lru_get[K: key, V](l: LRU[K, V], k: K) -> V? {
 
 // the value without making the key recent
 fn lru_peek[K: key, V](l: LRU[K, V], k: K) -> V? {
-    let i = get(l._idx, k, -1)
-    if i < 0 {
+    let s = _find(l._idx, k)
+    if s < 0 {
         return none
     }
-    return l._vals[i]
+    return l._vals[l._idx.vals[s]]
 }
 
 fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
-    let i = get(l._idx, k, -1)
-    if i >= 0 {
+    let s = _find(l._idx, k)
+    if s >= 0 {
+        let i = l._idx.vals[s]
         l._vals[i] = v
         if l._head != i {
             _lru_unlink(l, i)
@@ -772,13 +947,13 @@ fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
         }
         return
     }
-    if len(l._idx) >= l._cap {
+    if l._idx.n >= l._cap {
         let t = l._tail
         _lru_unlink(l, t)
-        remove(l._idx, l._keys[t])
+        _del(l._idx, l._keys[t])
         l._keys[t] = k
         l._vals[t] = v
-        l._idx[k] = t
+        _put(l._idx, k, t)
         _lru_front(l, t)
         return
     }
@@ -787,7 +962,7 @@ fn lru_put[K: key, V](l: LRU[K, V], k: K, v: V) {
     push(l._vals, v)
     push(l._prev, -1)
     push(l._next, -1)
-    l._idx[k] = j
+    _put(l._idx, k, j)
     _lru_front(l, j)
 }
 
@@ -796,11 +971,11 @@ fn lru_set[K: key, V](l: LRU[K, V], k: K, v: V) {
 }
 
 fn lru_has[K: key, V](l: LRU[K, V], k: K) -> bool {
-    return has(l._idx, k)
+    return _find(l._idx, k) >= 0
 }
 
 fn lru_len[K: key, V](l: LRU[K, V]) -> int {
-    return len(l._idx)
+    return int(l._idx.n)
 }
 
 fn lru_items[K: key, V](l: LRU[K, V]) -> [K] {

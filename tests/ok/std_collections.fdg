@@ -18,8 +18,9 @@ test "set" {
     remove(s, 1)
     remove(s, 9)
     assert len(s) == 3 && !has(s, 1) && contains(s, 4)
-    let xs = collections.set_items(s)
-    assert len(xs) == 3 && xs[0] == 3 && xs[2] == 4
+    var xs = collections.set_items(s)
+    sort(xs)
+    assert len(xs) == 3 && xs[0] == 2 && xs[2] == 4
     var total = 0
     for x in s {
         total += x
@@ -284,6 +285,23 @@ test "random operations agree with plain arrays" {
         }
     }
     assert join(map(collections.lru_keys(l), x => str(x)), ",") == join(map(order, x => str(x)), ",")
+}
+
+// the interpreter once lost track of its call depth here and stopped with FDG1009 (src/vm.rs, run)
+test "lru with many evictions" {
+    let l = collections.lru[int, int](1000)
+    var x: long = 1
+    var hits = 0
+    for i in 0..150_000 {
+        x = x * 48271 % 2147483647
+        let k = int(x % 100_000)
+        if get(l, k) ?? -1 >= 0 {
+            hits += 1
+        } else {
+            put(l, k, i)
+        }
+    }
+    assert len(l) == 1000 && hits == 1527
 }
 
 fn if_any(q: [int], front: bool) -> int {

@@ -22,7 +22,7 @@ const W: Type = types::I128;
 pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
-    ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
+    ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)), ("tn_hash64", &[I, I], Some(I)),
     ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
@@ -1956,6 +1956,11 @@ impl<'a> G<'_, 'a> {
                 let l = self.int(ln as i64);
                 let c = self.wide(a[0]);
                 self.rt("tn_chr", &[c, l]).unwrap()
+            }
+            B::Hash => {
+                let s = self.int((args[0].ty == Ty::Str) as i64);
+                let x = self.wide(a[0]);
+                self.rt("tn_hash64", &[x, s]).unwrap()
             }
             B::Args => self.rt("tn_args", &[]).unwrap(),
             B::ReadInput => {

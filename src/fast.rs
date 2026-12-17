@@ -248,6 +248,7 @@ impl Look<'_> {
             B::Slice | B::Chr => (true, true, Some(40)),
             B::IsInt | B::IsLong | B::IsFloat | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith => (true, false, Some(40)),
             B::Find => (true, false, Some(60)),
+            B::Hash => (true, false, Some(4)),
             B::Contains => (true, false, if a[0].ty == Ty::Str { Some(60) } else { None }),
             B::Has | B::Get => (true, false, Some(60)),
             B::Split | B::Replace => (true, !full(&a[1]), Some(200)),
@@ -263,7 +264,7 @@ impl Look<'_> {
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
         };
-        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
+        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         Info { pure, fails, cost, makes, keeps: matches!(b, B::Push | B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }

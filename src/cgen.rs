@@ -1533,6 +1533,7 @@ impl<'a> C<'a> {
                 self.line(format!("tn_reverse({}, {});", a[0], t.size()));
                 return String::new();
             }
+            B::Hash => format!("tn_hash64((int64_t)({}), {})", a[0], (args[0].ty == Ty::Str) as i32),
             B::Unique | B::Keys => {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 format!("{}({}, {}, {ln})", if b == B::Keys { "tn_map_keys" } else { "tn_unique" }, a[0], t.kind())

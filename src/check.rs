@@ -3636,6 +3636,16 @@ impl<'a> Checker<'a> {
                 self.items(n, a);
                 Ty::Void
             }
+            B::Hash => {
+                self.expr(&mut a[0], None);
+                let t = a[0].ty.clone();
+                if let Ty::Param(..) = t {
+                    self.need(&t, "key", "`hash`", a[0].sp);
+                } else if !matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Str | Ty::Enum(_, 1..) | Ty::Err) {
+                    self.err("FDG0006", a[0].sp, format!("`hash` takes an int, long, u64, str or an enum without values, found {}", self.name(&t)));
+                }
+                Ty::Long
+            }
             B::Unique => {
                 let t = self.items(n, a);
                 if let Ty::Param(..) = t {

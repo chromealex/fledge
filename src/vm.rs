@@ -1538,8 +1538,9 @@ pub(super) fn run(m: &mut M, c: &Code) {
         slow: cb_slow,
         ret: 0,
     };
-    let base = m.base;
+    let (base, depth) = (m.base, m.depth);
     let v = unsafe { fvm_exec(&mut e, &c.c, base) };
     let m = unsafe { &mut *e.m };
-    (m.base, m.ret) = (base, v);
+    // callbacks set m.depth to the depth of the bytecode calls of that moment; this call is back at its own
+    (m.base, m.ret, m.depth) = (base, v, depth);
 }

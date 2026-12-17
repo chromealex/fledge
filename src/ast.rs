@@ -89,7 +89,7 @@ pub enum B {
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
-    StartsWith, EndsWith, Copy, Insert,
+    StartsWith, EndsWith, Copy, Insert, Hash,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
 }
@@ -107,7 +107,7 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("count", B::Count, 2), ("sum", B::Sum, 1), ("range", B::Range, 2), ("reverse", B::Reverse, 1),
     ("unique", B::Unique, 1), ("contains", B::Contains, 2), ("replace", B::Replace, 3), ("trim", B::Trim, 1),
     ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
-    ("copy", B::Copy, 1), ("insert", B::Insert, 3),
+    ("copy", B::Copy, 1), ("insert", B::Insert, 3), ("hash", B::Hash, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -546,7 +546,7 @@ impl Expr {
                     B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
-                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy
+                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
                         | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat
                 ) && a.iter().all(|x| x.is_simple())
             }

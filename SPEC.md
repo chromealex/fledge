@@ -188,6 +188,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `reverse(a)` | in place |
 | `unique(a)` | new array without repeated items, for integers and str |
 | `copy(x)` | new array or map with the same items (not copies of them) |
+| `hash(x)` | long hash of an int, long, u64, str or enum without values; the same in every run and mode |
 | `args()` | program arguments as `[str]`, without the program name |
 | `read_input()` | all of standard input as str |
 | `read_file(path)` | whole file as str |
