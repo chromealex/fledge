@@ -344,6 +344,10 @@ impl Facts {
         }
         Facts { funcs, tidy }
     }
+    /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
+    pub fn makes(&self, i: usize) -> bool {
+        self.tidy[i] || self.funcs[i].makes
+    }
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.
     pub fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {

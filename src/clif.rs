@@ -297,7 +297,7 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
         let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
         let mut done = vec![];
         while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-            done.push((*i, function(env, p, &p.funcs[*i], env.facts.tidy[*i], &mut ctx, &mut fb)));
+            done.push((*i, function(env, p, *i, &mut ctx, &mut fb)));
         }
         done
     };
@@ -316,12 +316,13 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     codes
 }
 
-fn function<'a>(env: &Env, p: &'a Prog, f: &'a Func, tidy: bool, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
+fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
+    let f = &p.funcs[i];
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, loops: vec![] };
-    g.func(f, tidy);
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![] };
+    g.func(f, env.facts.tidy[i]);
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
@@ -385,6 +386,8 @@ struct G<'b, 'a> {
     own: HashMap<usize, Variable>,
     /// set when the function frees what it made
     mark: Option<Value>,
+    /// some of the texts it makes are freed before it ends
+    frees: bool,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
 }
@@ -493,6 +496,8 @@ impl<'a> G<'_, 'a> {
         self.b.inst_results(c).first().copied()
     }
     fn load(&mut self, m: Mem, t: Type, p: Value, off: i32) -> Value {
+        // Cranelift may delay reading a length that never changes until after the text was freed
+        let m = if matches!(m, Mem::StrLen) && self.frees { Mem::Header } else { m };
         self.b.ins().load(t, m.flags(), p, off)
     }
     fn store(&mut self, m: Mem, v: Value, p: Value, off: i32) {
