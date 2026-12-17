@@ -4,6 +4,12 @@ version = "0.5.0"
 edition = "2021"
 description = "Fledge: a small compiled language designed for AI coding agents"
 
+# libfledge for C hosts: include/fledge.h, spec/embedding.md
+[lib]
+name = "fledge"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
 [[bin]]
 name = "fledge"
 path = "src/main.rs"

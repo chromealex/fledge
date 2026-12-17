@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
-"""Benchmarks of the module random: the workloads of this folder, through bench/modules/workloads.py. Usage: bench.py [runs]"""
+"""Benchmark of the module random: the workloads of this folder (see ../workloads.py)."""
 import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from workloads import run
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import workloads
-
-workloads.main(["random", *sys.argv[1:]])
+NOTES = '50 million random.int(1, 100) (ints) and random.float() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: xoshiro256**; Rust: rand 0.9 SmallRng; the others their own generator. They print means, so the sequences need not agree.'
+run(os.path.dirname(os.path.abspath(__file__)), "random", NOTES)

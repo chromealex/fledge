@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
-"""Benchmarks of the module math: the workloads of this folder, through bench/modules/workloads.py. Usage: bench.py [runs]"""
+"""Benchmark of the module math: the workloads of this folder (see ../workloads.py)."""
 import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from workloads import run
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import workloads
-
-workloads.main(["math", *sys.argv[1:]])
+NOTES = '5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.'
+run(os.path.dirname(os.path.abspath(__file__)), "math", NOTES)
