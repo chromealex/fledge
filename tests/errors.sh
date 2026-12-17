@@ -69,8 +69,8 @@ FLEDGE
 
 rt() { printf '{"ok":false,"runtime_error":{"code":"FDG1018","message":"unhandled error: `%s`","line":%s}}' "$1" "$2"; }
 "$fledge" build p.fdg -o fast > /dev/null && "$fledge" build --release p.fdg -o release > /dev/null || { echo "FAIL build"; exit 1; }
-for mode in run build release; do
-    case $mode in run) cmd=("$fledge" run p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
+for mode in run interpret build release; do
+    case $mode in run) cmd=("$fledge" run p.fdg);; interpret) cmd=("$fledge" run --interpret p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
     # check ARG WANTED-STDOUT WANTED-STDERR
     check() {
         "${cmd[@]}" "$1" > out 2> err; local got=$?
@@ -92,4 +92,6 @@ done
 "$fledge" test p.fdg > out
 want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"passes","ok":true},{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","line":51}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","line":56}}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL test"; cat out; bad=1; }
+"$fledge" test --interpret p.fdg > out
+[ "$(cat out)" = "$want" ] || { echo "FAIL test --interpret"; cat out; bad=1; }
 exit $bad

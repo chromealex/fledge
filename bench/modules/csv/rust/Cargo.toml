@@ -1,0 +1,27 @@
+[package]
+name = "bench-csv"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+csv = "1"
+serde = { version = "1", features = ["derive"] }
+
+[[bin]]
+name = "read"
+path = "../read.rs"
+
+[[bin]]
+name = "parse"
+path = "../parse.rs"
+
+[[bin]]
+name = "write"
+path = "../write.rs"
+
+[[bin]]
+name = "stream"
+path = "../stream.rs"
+
+[profile.release]
+codegen-units = 1
