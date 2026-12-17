@@ -179,15 +179,6 @@ unsafe fn len(x: V) -> i64 {
 unsafe fn data(x: V) -> P {
     *(ptr(x).add(8) as *const P)
 }
-/// Address of item `i` of array `x`, after checking `i`.
-#[inline]
-unsafe fn item(x: V, i: V, size: usize, line: i64) -> P {
-    let n = len(x);
-    if i < 0 || i >= n as V {
-        fail(1, line, i as i64, n);
-    }
-    data(x).add(i as usize * size)
-}
 unsafe fn push(x: V, t: &Ty, v: V) {
     let a = ptr(x) as *mut i32;
     let size = t.size();
@@ -409,6 +400,345 @@ impl M {
     }
 }
 
+// ---- faster closures for the common cases: operands that are variables or constants, and loads by type ----
+
+/// An operand: a variable and a constant are read without a call.
+enum O {
+    Var(usize),
+    Const(V),
+    E(E),
+}
+impl O {
+    fn boxed(self) -> E {
+        match self {
+            O::Var(id) => Box::new(move |m| m.var(id)),
+            O::Const(c) => Box::new(move |_| c),
+            O::E(e) => e,
+        }
+    }
+}
+
+/// A closure that computes `$body` from the values `$a` and `$b` of two operands, made for each kind of operand.
+macro_rules! pair {
+    ($l:expr, $r:expr, |$m:ident, $a:ident, $b:ident| $body:expr) => {{
+        match ($l, $r) {
+            (O::Var(x), O::Var(y)) => Box::new(move |$m: &mut M| {
+                let ($a, $b) = ($m.var(x), $m.var(y));
+                $body
+            }) as E,
+            (O::Var(x), O::Const(c)) => Box::new(move |$m: &mut M| {
+                let ($a, $b) = ($m.var(x), c);
+                $body
+            }) as E,
+            (O::E(f), O::Const(c)) => Box::new(move |$m: &mut M| {
+                let $a = f($m);
+                let $b = c;
+                $body
+            }) as E,
+            (O::E(f), O::Var(y)) => Box::new(move |$m: &mut M| {
+                let $a = f($m);
+                let $b = $m.var(y);
+                $body
+            }) as E,
+            (O::Var(x), O::E(g)) => Box::new(move |$m: &mut M| {
+                let $a = $m.var(x);
+                let $b = g($m);
+                $body
+            }) as E,
+            (l, r) => {
+                let (f, g) = (l.boxed(), r.boxed());
+                Box::new(move |$m: &mut M| {
+                    let $a = f($m);
+                    let $b = g($m);
+                    $body
+                }) as E
+            }
+        }
+    }};
+}
+
+const ADD: u8 = 0;
+const SUB: u8 = 1;
+const MUL: u8 = 2;
+const DIV: u8 = 3;
+const REM: u8 = 4;
+const AND: u8 = 5;
+const OR: u8 = 6;
+const XOR: u8 = 7;
+const SHL: u8 = 8;
+const SHR: u8 = 9;
+const TI32: u8 = 0;
+const TI64: u8 = 1;
+const TU64: u8 = 2;
+const TF64: u8 = 3;
+
+/// `a op b` for an operation and type known when the closure is made; the same as `arith`.
+#[inline(always)]
+fn ar<const OP: u8, const T: u8>(a: V, b: V, ln: i64) -> V {
+    match T {
+        TI32 => {
+            let (x, y) = (a as i32, b as i32);
+            let r = match OP {
+                ADD => x.checked_add(y),
+                SUB => x.checked_sub(y),
+                MUL => x.checked_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if y == -1 && x == i32::MIN {
+                        fail(3, ln, 0, 0);
+                    }
+                    Some(if OP == DIV { x / y } else { x % y })
+                }
+                AND => Some(x & y),
+                OR => Some(x | y),
+                XOR => Some(x ^ y),
+                SHL => Some(x.wrapping_shl(b as u32)),
+                _ => Some(x.wrapping_shr(b as u32)),
+            };
+            match r {
+                Some(r) => r as V,
+                None => fail(OVERFLOW, ln, 0, 0),
+            }
+        }
+        TI64 => {
+            let (x, y) = (a as i64, b as i64);
+            (match OP {
+                ADD => x.wrapping_add(y),
+                SUB => x.wrapping_sub(y),
+                MUL => x.wrapping_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if y == -1 && x == i64::MIN {
+                        fail(3, ln, 0, 0);
+                    }
+                    if OP == DIV {
+                        x / y
+                    } else {
+                        x % y
+                    }
+                }
+                AND => x & y,
+                OR => x | y,
+                XOR => x ^ y,
+                SHL => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        TU64 => {
+            let (x, y) = (a as u64, b as u64);
+            (match OP {
+                ADD => x.wrapping_add(y),
+                SUB => x.wrapping_sub(y),
+                MUL => x.wrapping_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if OP == DIV {
+                        x / y
+                    } else {
+                        x % y
+                    }
+                }
+                AND => x & y,
+                OR => x | y,
+                XOR => x ^ y,
+                SHL => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        _ => {
+            let (x, y) = (fl(a), fl(b));
+            fv(match OP {
+                ADD => x + y,
+                SUB => x - y,
+                MUL => x * y,
+                _ => x / y,
+            })
+        }
+    }
+}
+
+fn op_code(op: Op) -> u8 {
+    match op {
+        Op::Add => ADD,
+        Op::Sub => SUB,
+        Op::Mul => MUL,
+        Op::Div => DIV,
+        Op::Rem => REM,
+        Op::BitAnd => AND,
+        Op::BitOr => OR,
+        Op::BitXor => XOR,
+        Op::Shl => SHL,
+        _ => SHR,
+    }
+}
+
+/// `l op r` of type `t`.
+fn arith_e(op: Op, t: &Ty, l: O, r: O, ln: i64) -> E {
+    macro_rules! ops {
+        ($T:expr) => {
+            match op_code(op) {
+                ADD => pair!(l, r, |m, a, b| ar::<ADD, $T>(a, b, ln)),
+                SUB => pair!(l, r, |m, a, b| ar::<SUB, $T>(a, b, ln)),
+                MUL => pair!(l, r, |m, a, b| ar::<MUL, $T>(a, b, ln)),
+                DIV => pair!(l, r, |m, a, b| ar::<DIV, $T>(a, b, ln)),
+                REM if $T != TF64 => pair!(l, r, |m, a, b| ar::<REM, $T>(a, b, ln)),
+                AND if $T != TF64 => pair!(l, r, |m, a, b| ar::<AND, $T>(a, b, ln)),
+                OR if $T != TF64 => pair!(l, r, |m, a, b| ar::<OR, $T>(a, b, ln)),
+                XOR if $T != TF64 => pair!(l, r, |m, a, b| ar::<XOR, $T>(a, b, ln)),
+                SHL if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHL, $T>(a, b, ln)),
+                SHR if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHR, $T>(a, b, ln)),
+                _ => unreachable!(),
+            }
+        };
+    }
+    match t {
+        Ty::Int => ops!(TI32),
+        Ty::Long => ops!(TI64),
+        Ty::U64 => ops!(TU64),
+        Ty::Float if !matches!(op, Op::Rem) => ops!(TF64),
+        _ => {
+            let t = t.clone();
+            pair!(l, r, |m, a, b| arith(op, &t, a, b, ln))
+        }
+    }
+}
+
+/// `l op r` for a comparison of values of type `t`; gives 0 or 1.
+fn cmp_e(op: Op, t: &Ty, l: O, r: O) -> E {
+    match t {
+        Ty::Int | Ty::Long | Ty::U64 | Ty::Bool | Ty::Enum(..) | Ty::I128 => match op {
+            Op::Eq => pair!(l, r, |m, a, b| (a == b) as V),
+            Op::Ne => pair!(l, r, |m, a, b| (a != b) as V),
+            Op::Lt => pair!(l, r, |m, a, b| (a < b) as V),
+            Op::Le => pair!(l, r, |m, a, b| (a <= b) as V),
+            Op::Gt => pair!(l, r, |m, a, b| (a > b) as V),
+            _ => pair!(l, r, |m, a, b| (a >= b) as V),
+        },
+        Ty::Float => match op {
+            Op::Eq => pair!(l, r, |m, a, b| (fl(a) == fl(b)) as V),
+            Op::Ne => pair!(l, r, |m, a, b| (fl(a) != fl(b)) as V),
+            Op::Lt => pair!(l, r, |m, a, b| (fl(a) < fl(b)) as V),
+            Op::Le => pair!(l, r, |m, a, b| (fl(a) <= fl(b)) as V),
+            Op::Gt => pair!(l, r, |m, a, b| (fl(a) > fl(b)) as V),
+            _ => pair!(l, r, |m, a, b| (fl(a) >= fl(b)) as V),
+        },
+        _ => {
+            let t = t.clone();
+            pair!(l, r, |m, a, b| cmp(op, &t, a, b) as V)
+        }
+    }
+}
+
+/// How data of a type is stored, known when the closure is made.
+trait Kd: 'static {
+    const SIZE: usize;
+    unsafe fn ld(p: *const u8) -> V;
+    unsafe fn st(p: *mut u8, v: V);
+}
+macro_rules! kind {
+    ($n:ident, $size:expr, |$p:ident| $ld:expr, |$q:ident, $v:ident| $st:expr) => {
+        struct $n;
+        impl Kd for $n {
+            const SIZE: usize = $size;
+            #[inline(always)]
+            unsafe fn ld($p: *const u8) -> V {
+                $ld
+            }
+            #[inline(always)]
+            unsafe fn st($q: *mut u8, $v: V) {
+                $st
+            }
+        }
+    };
+}
+use std::ptr::{read_unaligned as rd, write_unaligned as wr};
+kind!(KI8, 1, |p| rd(p as *const i8) as V, |p, v| wr(p, v as u8));
+kind!(KU8, 1, |p| rd(p) as V, |p, v| wr(p, v as u8));
+kind!(KI16, 2, |p| rd(p as *const i16) as V, |p, v| wr(p as *mut u16, v as u16));
+kind!(KU16, 2, |p| rd(p as *const u16) as V, |p, v| wr(p as *mut u16, v as u16));
+kind!(KI32, 4, |p| rd(p as *const i32) as V, |p, v| wr(p as *mut u32, v as u32));
+kind!(KU32, 4, |p| rd(p as *const u32) as V, |p, v| wr(p as *mut u32, v as u32));
+kind!(KF32, 4, |p| fv(rd(p as *const f32) as f64), |p, v| wr(p as *mut f32, fl(v) as f32));
+kind!(KI64, 8, |p| rd(p as *const i64) as V, |p, v| wr(p as *mut u64, v as u64));
+kind!(KU64, 8, |p| rd(p as *const u64) as V, |p, v| wr(p as *mut u64, v as u64));
+kind!(K128, 16, |p| rd(p as *const i128), |p, v| wr(p as *mut i128, v));
+
+/// `$body` with `$K` the kind of `$t`.
+macro_rules! by_kind {
+    ($t:expr, $K:ident => $body:expr) => {
+        match $t {
+            Ty::I8 => {
+                type $K = KI8;
+                $body
+            }
+            Ty::U8 | Ty::Bool | Ty::Enum(_, 1) => {
+                type $K = KU8;
+                $body
+            }
+            Ty::I16 => {
+                type $K = KI16;
+                $body
+            }
+            Ty::U16 | Ty::Enum(_, 2) => {
+                type $K = KU16;
+                $body
+            }
+            Ty::Int | Ty::Enum(_, 4) => {
+                type $K = KI32;
+                $body
+            }
+            Ty::U32 => {
+                type $K = KU32;
+                $body
+            }
+            Ty::F32 => {
+                type $K = KF32;
+                $body
+            }
+            Ty::Long => {
+                type $K = KI64;
+                $body
+            }
+            Ty::I128 | Ty::U128 => {
+                type $K = K128;
+                $body
+            }
+            _ => {
+                type $K = KU64;
+                $body
+            }
+        }
+    };
+}
+
+/// Address of item `i` of array `x`, after checking `i`; for items of kind K.
+#[inline(always)]
+unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
+    let n = len(x);
+    if (i as u64) >= n as u64 || i < 0 {
+        fail(1, line, i as i64, n);
+    }
+    data(x).add(i as usize * K::SIZE)
+}
+fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
+    pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
+}
+fn load_field<K: Kd>(x: O, off: usize) -> E {
+    match x {
+        O::Var(id) => Box::new(move |m| unsafe { K::ld(ptr(m.var(id)).add(off)) }),
+        x => {
+            let x = x.boxed();
+            Box::new(move |m| unsafe { K::ld(ptr(x(m)).add(off)) })
+        }
+    }
+}
+
 /// Turns the checked program into closures.
 struct C<'a> {
     p: &'a Prog,
@@ -495,6 +825,20 @@ impl<'a> C<'a> {
         self.facts.cleans(cond, body)
     }
 
+    /// An operand; `peek`: only read, as in `peek`.
+    fn opnd(&mut self, e: &Expr, peek: bool) -> O {
+        match &e.k {
+            EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
+            EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
+                let c = self.expr(e);
+                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null() }))
+            }
+            EK::Widen(x) => self.opnd(x, peek),
+            _ if peek => O::E(self.peek(e)),
+            _ => O::E(self.expr(e)),
+        }
+    }
+
     /// The value of an expression that is only read, not kept: a growing text needs no copy there.
     fn peek(&mut self, e: &Expr) -> E {
         match e.k {
@@ -522,17 +866,38 @@ impl<'a> C<'a> {
         let rv = self.expr(r);
         let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
         let (t, small) = (t.clone(), t.small());
-        Box::new(move |m, old| {
-            let v = rv(m);
-            if m.pend != Flow::Next {
-                return old; // a `match` that leaves
-            }
-            let x = arith(op, &ty, old, v, ln);
-            if small {
-                fit(&t, x, ln);
-            }
-            x
-        })
+        let left = matches!(r.k, EK::Match(_));
+        macro_rules! one {
+            (|$old:ident, $v:ident| $x:expr) => {
+                Box::new(move |m: &mut M, $old: V| {
+                    let $v = rv(m);
+                    if left && m.pend != Flow::Next {
+                        return $old; // a `match` that leaves
+                    }
+                    let x = $x;
+                    if small {
+                        fit(&t, x, ln);
+                    }
+                    x
+                })
+            };
+        }
+        macro_rules! ops {
+            ($T:expr) => {
+                match op_code(op) {
+                    ADD => one!(|a, b| ar::<ADD, $T>(a, b, ln)),
+                    SUB => one!(|a, b| ar::<SUB, $T>(a, b, ln)),
+                    MUL => one!(|a, b| ar::<MUL, $T>(a, b, ln)),
+                    _ => one!(|a, b| arith(op, &ty, a, b, ln)),
+                }
+            };
+        }
+        match ty {
+            Ty::Int => ops!(TI32),
+            Ty::Long => ops!(TI64),
+            Ty::Float if matches!(op, Op::Add | Op::Sub | Op::Mul) => ops!(TF64),
+            _ => one!(|a, b| arith(op, &ty, a, b, ln)),
+        }
     }
 
     fn stmt(&mut self, s: &Stmt) -> S {
@@ -740,6 +1105,15 @@ impl<'a> C<'a> {
             EK::Var(_, id) => {
                 let id = *id;
                 match op {
+                    Some(op) if !left => {
+                        let ty = if matches!(op, Op::Shl | Op::Shr) { l.ty.val() } else { r.ty.clone() };
+                        let x = arith_e(op, &ty, O::Var(id), self.opnd(r, false), ln);
+                        Box::new(move |m| {
+                            let v = x(m);
+                            m.put(id, v);
+                            Flow::Next
+                        })
+                    }
                     Some(op) => {
                         let u = self.update(op, &l.ty, r, ln);
                         Box::new(move |m| {
@@ -768,24 +1142,24 @@ impl<'a> C<'a> {
                 match op {
                     Some(op) => {
                         let u = self.update(op, &t, r, ln);
-                        Box::new(move |m| {
+                        by_kind!(t, K => Box::new(move |m| {
                             let p = unsafe { ptr(x(m)).add(off) };
-                            let old = unsafe { get(&t, p) };
+                            let old = unsafe { K::ld(p) };
                             let v = u(m, old);
                             leave!(m);
-                            unsafe { set(&t, p, v) };
+                            unsafe { K::st(p, v) };
                             Flow::Next
-                        })
+                        }))
                     }
                     None => {
                         let v = self.stored(r, &t);
-                        Box::new(move |m| {
+                        by_kind!(t, K => Box::new(move |m| {
                             let p = unsafe { ptr(x(m)).add(off) };
                             let v = v(m);
                             leave!(m);
-                            unsafe { set(&t, p, v) };
+                            unsafe { K::st(p, v) };
                             Flow::Next
-                        })
+                        }))
                     }
                 }
             }
@@ -824,34 +1198,33 @@ impl<'a> C<'a> {
             }
             EK::Index(a, i) => {
                 let t = self.p.place(l).clone();
-                let size = t.size() as usize;
-                let (av, iv) = (self.expr(a), self.expr(i));
+                let (av, iv) = (self.opnd(a, false).boxed(), self.opnd(i, false).boxed());
                 match op {
                     None => {
                         let v = self.stored(r, &t);
-                        Box::new(move |m| {
+                        by_kind!(t, K => Box::new(move |m| {
                             let (a, i) = (av(m), iv(m));
                             let v = v(m);
                             leave!(m);
-                            unsafe { set(&t, item(a, i, size, ln), v) };
+                            unsafe { K::st(at::<K>(a, i, ln), v) };
                             Flow::Next
-                        })
+                        }))
                     }
                     Some(op) => {
                         let simple = r.is_simple();
                         let u = self.update(op, &t, r, ln);
-                        Box::new(move |m| {
+                        by_kind!(t, K => Box::new(move |m| {
                             let (a, i) = (av(m), iv(m));
-                            let mut p = unsafe { item(a, i, size, ln) };
-                            let old = unsafe { get(&t, p) };
+                            let mut p = unsafe { at::<K>(a, i, ln) };
+                            let old = unsafe { K::ld(p) };
                             let v = u(m, old);
                             leave!(m);
                             if !simple {
-                                p = unsafe { item(a, i, size, ln) };
+                                p = unsafe { at::<K>(a, i, ln) };
                             }
-                            unsafe { set(&t, p, v) };
+                            unsafe { K::st(p, v) };
                             Flow::Next
-                        })
+                        }))
                     }
                 }
             }
@@ -1068,11 +1441,11 @@ impl<'a> C<'a> {
             }
             EK::Bin(op, l, r) => {
                 let (op, lt) = (*op, l.ty.clone());
-                let (l, r) = (self.peek(l), self.peek(r));
+                let (l, r) = (self.opnd(l, true), self.opnd(r, true));
                 if op.is_cmp() {
-                    return bin_cmp(op, &lt, l, r);
+                    return cmp_e(op, &lt, l, r);
                 }
-                bin_arith(op, &ty, l, r, ln)
+                arith_e(op, &ty, l, r, ln)
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let (a, i) = (self.peek(a), self.expr(i));
@@ -1111,18 +1484,14 @@ impl<'a> C<'a> {
             EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
-                let size = t.size() as usize;
-                let (a, i) = (self.expr(a), self.expr(i));
-                Box::new(move |m| {
-                    let (a, i) = (a(m), i(m));
-                    unsafe { get(&t, item(a, i, size, ln)) }
-                })
+                let (a, i) = (self.opnd(a, false), self.opnd(i, false));
+                by_kind!(t, K => load_item::<K>(a, i, ln))
             }
             EK::Field(x, _, _, i) => {
                 let Ty::Struct(s) = x.ty else { unreachable!() };
                 let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
-                let x = self.expr(x);
-                Box::new(move |m| unsafe { get(&t, ptr(x(m)).add(off)) })
+                let x = self.opnd(x, false);
+                by_kind!(t, K => load_field::<K>(x, off))
             }
             EK::Array(v) => {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
@@ -1594,66 +1963,6 @@ impl<'a> C<'a> {
     }
 }
 
-fn bin_cmp(op: Op, t: &Ty, l: E, r: E) -> E {
-    match t {
-        Ty::Int | Ty::Long | Ty::U64 | Ty::Bool | Ty::Enum(..) | Ty::I128 => match op {
-            Op::Eq => Box::new(move |m| (l(m) == r(m)) as V),
-            Op::Ne => Box::new(move |m| (l(m) != r(m)) as V),
-            Op::Lt => Box::new(move |m| (l(m) < r(m)) as V),
-            Op::Le => Box::new(move |m| (l(m) <= r(m)) as V),
-            Op::Gt => Box::new(move |m| (l(m) > r(m)) as V),
-            _ => Box::new(move |m| (l(m) >= r(m)) as V),
-        },
-        _ => {
-            let t = t.clone();
-            Box::new(move |m| {
-                let (a, b) = (l(m), r(m));
-                cmp(op, &t, a, b) as V
-            })
-        }
-    }
-}
-
-fn bin_arith(op: Op, t: &Ty, l: E, r: E, ln: i64) -> E {
-    match (op, t) {
-        (Op::Add, Ty::Int) => Box::new(move |m| {
-            let (a, b) = (l(m) as i32, r(m) as i32);
-            match a.checked_add(b) {
-                Some(v) => v as V,
-                None => fail(OVERFLOW, ln, 0, 0),
-            }
-        }),
-        (Op::Sub, Ty::Int) => Box::new(move |m| {
-            let (a, b) = (l(m) as i32, r(m) as i32);
-            match a.checked_sub(b) {
-                Some(v) => v as V,
-                None => fail(OVERFLOW, ln, 0, 0),
-            }
-        }),
-        (Op::Mul, Ty::Int) => Box::new(move |m| {
-            let (a, b) = (l(m) as i32, r(m) as i32);
-            match a.checked_mul(b) {
-                Some(v) => v as V,
-                None => fail(OVERFLOW, ln, 0, 0),
-            }
-        }),
-        (Op::Add, Ty::Long) => Box::new(move |m| (l(m) as i64).wrapping_add(r(m) as i64) as V),
-        (Op::Sub, Ty::Long) => Box::new(move |m| (l(m) as i64).wrapping_sub(r(m) as i64) as V),
-        (Op::Mul, Ty::Long) => Box::new(move |m| (l(m) as i64).wrapping_mul(r(m) as i64) as V),
-        (Op::Add, Ty::Float) => Box::new(move |m| fv(fl(l(m)) + fl(r(m)))),
-        (Op::Sub, Ty::Float) => Box::new(move |m| fv(fl(l(m)) - fl(r(m)))),
-        (Op::Mul, Ty::Float) => Box::new(move |m| fv(fl(l(m)) * fl(r(m)))),
-        (Op::Div, Ty::Float) => Box::new(move |m| fv(fl(l(m)) / fl(r(m)))),
-        _ => {
-            let t = t.clone();
-            Box::new(move |m| {
-                let (a, b) = (l(m), r(m));
-                arith(op, &t, a, b, ln)
-            })
-        }
-    }
-}
-
 thread_local! {
     /// For `sort_by` with a function of two items given by name: the interpreter and that function.
     static COMPARE: Cell<Option<(*mut M, usize, Ty)>> = const { Cell::new(None) };
@@ -1740,3 +2049,4 @@ pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_ch
         });
     })
 }
+
