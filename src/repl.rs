@@ -236,9 +236,7 @@ fn run_child(_: &Prog, b: &Built, name: &str, capture: bool, stdin_null: bool, a
     c.arg("__child").arg(if interpret { "1" } else { "0" }).arg(name).arg(&src);
     c.args(args.iter().map(|a| a.to_string_lossy().into_owned()));
     c.stdout(if capture { Stdio::piped() } else { Stdio::inherit() }).stderr(Stdio::piped());
-    if stdin_null {
-        c.stdin(Stdio::null());
-    }
+    c.stdin(if stdin_null { Stdio::null() } else { Stdio::inherit() });
     let _ = std::io::stdout().flush();
     let o = c.output().unwrap_or_else(|e| crate::die(format!("cannot start a process: {e}")));
     let _ = std::fs::remove_file(&src);

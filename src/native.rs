@@ -31,6 +31,9 @@ mod sys {
         let e = unsafe { dlerror() };
         if e.is_null() { String::new() } else { unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned() }
     }
+    pub fn loaded_path(_: &str) -> Option<String> {
+        None
+    }
     /// The address of a C function in this process and the libraries loaded so far.
     pub fn lookup(name: &str) -> Option<*const u8> {
         let c = CString::new(name).ok()?;
@@ -50,6 +53,8 @@ mod sys {
         fn GetCurrentProcess() -> *mut c_void;
         fn K32EnumProcessModules(p: *mut c_void, mods: *mut Module, size: u32, needed: *mut u32) -> i32;
         fn GetLastError() -> u32;
+        fn GetModuleHandleW(name: *const u16) -> Module;
+        fn GetModuleFileNameW(m: Module, buf: *mut u16, size: u32) -> u32;
     }
     pub fn open(path: &str) -> bool {
         let w: Vec<u16> = path.encode_utf16().chain([0]).collect();
@@ -57,6 +62,17 @@ mod sys {
     }
     pub fn last_error() -> String {
         format!("Windows error {}", unsafe { GetLastError() })
+    }
+    /// The full path of a DLL loaded as `name`.
+    pub fn loaded_path(name: &str) -> Option<String> {
+        let w: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let m = unsafe { GetModuleHandleW(w.as_ptr()) };
+        if m.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 32768];
+        let n = unsafe { GetModuleFileNameW(m, buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
     }
     /// The address of a C function in this program or any DLL it has loaded (the C runtime, and those of `link`).
     pub fn lookup(name: &str) -> Option<*const u8> {
@@ -114,7 +130,8 @@ fn dirs(name: &str) -> Vec<String> {
 
 
 /// Load library `name` into this process, so that its functions can be found by name.
-fn open_lib(name: &str, dirs: &[String]) -> Result<(), String> {
+/// Returns the file that was loaded, as the system found it.
+fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
     let mut tried: Vec<String> = dirs.iter().map(|d| format!("{d}/lib{name}.{EXT}")).collect();
     tried.push(format!("lib{name}.{EXT}"));
     if WIN {
@@ -126,8 +143,8 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<(), String> {
     if !MAC {
         tried.extend((0..10).map(|k| format!("lib{name}.so.{k}"))); // without the package for developers
     }
-    if tried.iter().any(|p| open(p)) {
-        return Ok(());
+    if let Some(p) = tried.into_iter().find(|p| open(p)) {
+        return Ok(p);
     }
     Err(format!("C library `{name}` (lib{name}.{EXT}) was not found; install it (macOS: brew install NAME; Linux: apt install lib{name}-dev or the like; Windows: put its DLL on PATH) or check the name in `link \"{name}\"`"))
 }
@@ -184,8 +201,7 @@ fn shared(p: &Prog) -> Result<String, String> {
     if WIN {
         // a DLL cannot leave functions open: name the libraries it uses
         for lib in &p.native.libs {
-            a.extend(dirs(lib).iter().map(|d| format!("-L{d}")));
-            a.push(format!("-l{lib}"));
+            a.extend(win_link(lib)?);
         }
     }
     crate::cc(crate::CCS, &a)?;
@@ -201,12 +217,27 @@ pub fn link_args(p: &Prog, opt: &str) -> Result<Vec<String>, String> {
         a.extend(p.native.cfiles.iter().cloned());
     }
     for lib in &p.native.libs {
+        if WIN {
+            a.extend(win_link(lib)?);
+            continue;
+        }
         let dirs = dirs(lib);
         open_lib(lib, &dirs)?;
         a.extend(dirs.iter().map(|d| format!("-L{d}")));
         a.push(if MAC || WIN || has_dev_link(lib, &dirs) { format!("-l{lib}") } else { versioned(lib).unwrap_or(format!("-l{lib}")) });
     }
     Ok(a)
+}
+
+/// Windows: -L and -l when there is an import library (MinGW's libNAME.dll.a), else the DLL itself, which GNU ld
+/// links directly; many DLLs come without an import library.
+fn win_link(lib: &str) -> Result<Vec<String>, String> {
+    let dirs = dirs(lib);
+    let file = open_lib(lib, &dirs)?;
+    if !dirs.is_empty() {
+        return Ok(dirs.iter().map(|d| format!("-L{d}")).chain([format!("-l{lib}")]).collect());
+    }
+    Ok(vec![sys::loaded_path(&file).unwrap_or(format!("-l{lib}"))])
 }
 
 const LINUX_DIRS: &[&str] = &["/usr/local/lib", "/usr/lib", "/usr/lib64", "/lib", "/lib64", "/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu"];
