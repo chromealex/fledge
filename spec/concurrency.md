@@ -213,7 +213,7 @@ This part depends on claude/memory (reference counts), which is not merged yet. 
   loop: only `a[k]`, `a[k] = v`, `len(a)` and `push(a, v)` allowed.
 - Crossing types: everything except `ptr` (FDG0012). Handles (`task chan mutex atomic`) cross as themselves.
 
-**Code** (src/clif.rs and src/cgen.rs, and the interpreter when it lands). A parallel body and each line of a
+**Code** (src/clif.rs, src/cgen.rs and the interpreter src/interp.rs). A parallel body and each line of a
 `parallel { }` become an outlined function `fn(ctx *, lo, hi, acc *)`; outside names go into a ctx struct,
 as `tn_par` loops of src/fast.rs do today in C. `spawn f(a, b)` becomes a wrapper `fn(args *) -> result`
 plus `tn_spawn(wrapper, args, size)`; the arguments are handed over first (below). Built-ins are runtime
@@ -235,6 +235,9 @@ calls. `for x in c` is `while let`-style around `tn_chan_receive`.
   takes it to 0, it reports FDG1020 with the wait list. Pool workers and module threads (http) never count as
   waiting.
 - *Errors*: `tn_guarded` (from modules-net) around each task and each part; output of print under a lock per line.
+  `tn_err`, `tn_jmp` and `tn_catching` become thread-local: today the runtime keeps one error for the whole
+  process, and the interpreter (src/interp.rs) says it is not for two threads at once. The interpreter runs
+  parallel bodies and tasks on threads of its own with the same pool and handing over.
 
 **Memory.** Every thread keeps its own bump allocator (`__thread tn_cur`), so making values needs no lock.
 - *Handing over* (`tn_hand(v, type)`): copies a value deeply, except `str` and handles. With reference counts,
