@@ -2,6 +2,8 @@
 
 extern fn _list(dir: str) -> long = "fdg_fs_list"
 extern fn _text() -> str = "fdg_fs_text"
+extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
+extern fn _item(i: long) -> str = "fdg_fs_item"
 extern fn _error() -> str = "fdg_fs_error"
 extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
 extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
@@ -40,21 +42,19 @@ fn list(dir: str) -> [str]! {
 }
 
 // The paths of all files below a folder, at any depth, sorted; without the folders themselves.
+// Links to folders are not followed; folders below that cannot be read are skipped.
 fn walk(dir: str) -> [str]! {
-    let out: [str] = []
-    _walk(dir, out)?
-    return out
-}
-
-fn _walk(dir: str, out: [str]) -> ! {
-    for name in list(dir)? {
-        let p = join(dir, name)
-        if is_dir(p) && _is_link(p) == 0 {
-            _walk(p, out)?
-        } else {
-            push(out, p)
-        }
+    let n = _walk_all(dir)
+    if n < 0 {
+        fail(_why("list", dir))
     }
+    let out: [str] = []
+    var i: long = 0
+    while i < n {
+        push(out, _item(i))
+        i += 1
+    }
+    return out
 }
 
 // a/b: `b` under `a`, with one `/` between them; an absolute b stands alone.

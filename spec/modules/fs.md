@@ -5,7 +5,7 @@
 | Call | Result |
 |---|---|
 | `fs.list(dir)` | `[str]!`: the names in a folder, sorted, without `.` and `..` |
-| `fs.walk(dir)` | `[str]!`: the paths of all files below a folder, at any depth, sorted; no folders |
+| `fs.walk(dir)` | `[str]!`: the paths of all files below a folder, at any depth, sorted; no folders; unreadable folders below are skipped |
 | `fs.info(path)` | `fs.Info!`: size, time of the last change, kind and permissions |
 | `fs.exists(path)`, `fs.is_dir(path)` | bool |
 | `fs.make_dir(path)` | `!`: makes the folder and those above it; one that exists is fine |

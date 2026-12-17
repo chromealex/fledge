@@ -66,6 +66,72 @@ int64_t fdg_fs_list(const char *dir) {
     free(names);
     return (int64_t)n;
 }
+
+// The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
+// fdg_fs_item(i) after this. The number of paths, or -1 if dir cannot be read.
+static _Thread_local char **fs_items;
+static _Thread_local size_t fs_count, fs_room;
+
+static int fs_walk(const char *dir, int top) {
+    DIR *d = opendir(dir);
+    if (!d) return top ? -1 : 0;
+    struct ent { char *name; int folder; } *es = 0;
+    size_t n = 0, cap = 0, dl = strlen(dir);
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 64;
+            struct ent *x = realloc(es, cap * sizeof *es);
+            if (!x) break;
+            es = x;
+        }
+        size_t nl = strlen(e->d_name);
+        char *p = malloc(dl + nl + 2);
+        memcpy(p, dir, dl);
+        size_t k = dl;
+        if (dl && dir[dl - 1] != '/') p[k++] = '/';
+        memcpy(p + k, e->d_name, nl + 1);
+        int folder = 0;
+#ifdef DT_DIR
+        if (e->d_type == DT_DIR) folder = 1;
+        else if (e->d_type == DT_UNKNOWN)
+#endif
+        {
+            struct stat st;
+            folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
+        }
+        es[n].name = p;
+        es[n++].folder = folder;
+    }
+    closedir(d);
+    qsort(es, n, sizeof *es, fs_cmp);
+    for (size_t i = 0; i < n; i++) {
+        if (es[i].folder) {
+            fs_walk(es[i].name, 0);
+            free(es[i].name);
+            continue;
+        }
+        if (fs_count == fs_room) {
+            fs_room = fs_room ? fs_room * 2 : 1024;
+            char **x = realloc(fs_items, fs_room * sizeof *fs_items);
+            if (!x) { free(es[i].name); continue; }
+            fs_items = x;
+        }
+        fs_items[fs_count++] = es[i].name;
+    }
+    free(es);
+    return 0;
+}
+
+int64_t fdg_fs_walk(const char *dir) {
+    for (size_t i = 0; i < fs_count; i++) free(fs_items[i]);
+    fs_count = 0;
+    if (fs_walk(dir, 1) < 0) return fs_fail();
+    return (int64_t)fs_count;
+}
+const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i] : ""; }
+
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
 // out: size, modified (seconds), modified (nanoseconds), kind (1 file, 2 folder, 3 other), mode bits
