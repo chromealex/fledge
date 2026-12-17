@@ -10,8 +10,10 @@ fail() { echo "FAIL $*"; bad=1; }
 
 cd "$here/ffi" || exit 1
 want_err='{"ok":false,"runtime_error":{"code":"FDG1017","message":"40000 does not fit in i16","file":"main.fdg","line":44}}'
-"$fledge" run main.fdg > "$dir/out" 2> "$dir/err"
-[ $? = 101 ] && cmp -s "$dir/out" want.txt && [ "$(cat "$dir/err")" = "$want_err" ] || { fail "run ffi"; cat "$dir/out" "$dir/err"; }
+for mode in "" --interpret; do
+    "$fledge" run $mode main.fdg > "$dir/out" 2> "$dir/err"
+    [ $? = 101 ] && cmp -s "$dir/out" want.txt && [ "$(cat "$dir/err")" = "$want_err" ] || { fail "run $mode ffi"; cat "$dir/out" "$dir/err"; }
+done
 for mode in "" --release; do
     "$fledge" build $mode main.fdg -o "$dir/ffi" > "$dir/log" || { fail "build $mode ffi: $(cat "$dir/log")"; continue; }
     "$dir/ffi" > "$dir/out" 2> "$dir/err"
@@ -23,7 +25,7 @@ for mode in "" --release; do
     "$fledge" build $mode callback/main.fdg -o "$dir/cb" > "$dir/log" && "$dir/cb" > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "build $mode callback"; cat "$dir/log" "$dir/out"; }
 done
 # a file of the program comes before the standard module of that name
-[ "$("$fledge" run shadow/main.fdg)" = 7 ] || fail "shadow"
+[ "$("$fledge" run shadow/main.fdg)" = 7 ] && [ "$("$fledge" run --interpret shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
 "$fledge" spec nope | grep -q '"there is no standard module `nope`; there are: c' || fail "spec nope"
 
@@ -35,7 +37,9 @@ err() { # file text, command, expected part of the output
     grep -qF "$3" out || { fail "$2 $1: $(cat out)"; }
 }
 err 'extern fn nosuch(x: int) -> int\nfn main() { print(nosuch(1)) }\n' run '"code":"FDG0009","message":"C function `nosuch` of `extern fn nosuch` was not found'
+err 'extern fn nosuch(x: int) -> int\nfn main() { print(nosuch(1)) }\n' 'run --interpret' '"code":"FDG0009","message":"C function `nosuch` of `extern fn nosuch` was not found'
 err 'link "nosuchlib"\nfn main() { print(1) }\n' run '"code":"FDG0009","message":"C library `nosuchlib`'
+err 'link "nosuchlib"\nfn main() { print(1) }\n' 'run --interpret' '"code":"FDG0009","message":"C library `nosuchlib`'
 err 'link "nosuchlib"\nfn main() { print(1) }\n' build '"code":"FDG0009","message":"C library `nosuchlib`'
 err 'link "no.c"\nfn main() {}\n' check '"code":"FDG0009","message":"there is no C file'
 err 'link "-lz"\nfn main() {}\n' check '"code":"FDG0009","message":"`-lz` is no library name'
@@ -51,8 +55,12 @@ err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nf
 err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` is the name of a function fn(int)'
 err 'fn f(g: fn(int)) {}\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters of an `extern fn`'
 err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters'
+err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' 'run --interpret' '"message":"300 does not fit in u8","line":2'
 printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\n' > e.fdg
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'
+err 'extern fn f() -> ptr = "fdg_c_null"\nfn main() { print(f()) }\n' check '`print` takes int, float, bool or str, found ptr'
+printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nextern fn _hidden() -> int\nfn main() {}\n' > e.fdg
+[ "$("$fledge" outline e.fdg)" = "$(printf 'link "z"\n// gives the version\nextern fn zlibVersion() -> str\nfn main()')" ] || fail "outline: $("$fledge" outline e.fdg)"
 # fix never writes a standard module, and builds never call it an output
 printf 'use c\nfn main() { let x = 1; print(c.is_null(c.null())) }\n' > e.fdg
 "$fledge" fix e.fdg > out && [ ! -e '<std>' ] && [ "$("$fledge" run e.fdg)" = true ] || fail "fix with std: $(cat out)"

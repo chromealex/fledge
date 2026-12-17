@@ -9,6 +9,17 @@ pid=
 trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
 port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
 wait_port() { for _ in $(seq 100); do python3 -c "import socket,sys; socket.create_connection(('127.0.0.1',$1),timeout=1)" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+# the module tests: tests in the file, then all of it as one program, in all modes but the interpreter, which
+# cannot give Fledge functions to C (http.start, jobs.every)
+for f in "$here"/net/ok/*.fdg; do
+    "$fledge" test "$f" > "$dir/log" 2>/dev/null || { echo "FAIL test $f: $(cat "$dir/log")"; bad=1; }
+    python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
+    "$fledge" run "$dir/all.fdg" > "$dir/run" 2>/dev/null || { echo "FAIL run $f"; bad=1; }
+    for mode in "" --release; do
+        "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" > /dev/null && "$dir/all" > "$dir/out" 2>/dev/null && cmp -s "$dir/run" "$dir/out" || { echo "FAIL build $mode $f"; bad=1; }
+    done
+done
+"$fledge" run --interpret "$here/net/server.fdg" 0 2>&1 | grep -q 'cannot give a Fledge function to C' || { echo "FAIL interpreter message"; bad=1; }
 "$fledge" build "$here/net/server.fdg" -o "$dir/debug" > /dev/null || { echo "FAIL build"; exit 1; }
 "$fledge" build --release "$here/net/server.fdg" -o "$dir/release" > /dev/null || { echo "FAIL build --release"; exit 1; }
 for mode in run debug release; do

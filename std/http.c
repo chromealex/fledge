@@ -55,7 +55,7 @@ static char *h_dup(const void *s) {
 }
 
 // Fields of the structs of std/http.fdg, where Layout::new in src/ast.rs puts them: fields of 8 bytes in the
-// order written, then smaller ones. tests/ok/net_http.fdg breaks when this goes wrong.
+// order written, then smaller ones. tests/net/ok/http_test.fdg breaks when this goes wrong.
 // struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: float }
 enum { RQ_METHOD = 0, RQ_URL = 8, RQ_PATH = 16, RQ_HEADERS = 24, RQ_BODY = 32, RQ_TIMEOUT = 40, RQ_SIZE = 48 };
 // struct Response { status: int, headers: {str: str}, body: str }

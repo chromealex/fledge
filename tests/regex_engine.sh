@@ -1,0 +1,14 @@
+#!/bin/bash
+# The regex engine (std/regex.c) against 4000 cases whose matches come from Rust's regex crate: random patterns
+# with groups, classes, UTF-8, flags, lazy and counted repeats, anchors and word edges. Also with a tiny cache of
+# DFA states, so that clearing it and the fallback to the Pike VM are tested, and with the sanitizers if possible.
+here=$(realpath "$(dirname "$0")")
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+bad=0
+cc -O2 -w "$here/regex/engine.c" -o "$dir/engine" && "$dir/engine" "$here/regex/cases.txt" || bad=1
+cc -O1 -w -DRX_DFA_MEM=12000 "$here/regex/engine.c" -o "$dir/small" && "$dir/small" "$here/regex/cases.txt" || bad=1
+if cc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" 2>/dev/null; then
+    "$dir/asan" "$here/regex/cases.txt" > "$dir/log" 2>&1 || { cat "$dir/log" | tail -20; bad=1; }
+fi
+exit $bad

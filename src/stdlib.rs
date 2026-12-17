@@ -18,9 +18,13 @@ macro_rules! module {
 /// One line per module, in alphabetical order.
 pub const MODULES: &[Module] = &[
     module!("c"),
+    module!("csv"),
+    module!("html"),
     module!("http"),
     module!("jobs"),
     module!("mail"),
+    module!("regex"),
+    module!("url"),
     module!("websocket"),
 ];
 

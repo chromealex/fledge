@@ -91,7 +91,7 @@ then the smaller ones. Modules keep their structs simple so that the C side can 
 
 - **Own server, not a library.** Embeddable C servers are GPL (mongoose), large (civetweb, MIT, about 20000 lines),
   LGPL (libmicrohttpd) or big frameworks (h2o). A small HTTP/1.1 server (std/http.c, about 600 lines) with an
-  event loop per thread is enough for Fledge, has no dependency, and is tested by tests/ok/net_http.fdg and
+  event loop per thread is enough for Fledge, has no dependency, and is tested by tests/net/ok/http_test.fdg and
   tests/net.sh (malformed requests, pipelining, slow clients). TLS belongs in front of it (a proxy such as
   Caddy or nginx), as for most application servers.
 - **Client on libcurl.** HTTP/1.1, HTTP/2, TLS, proxies, redirects and gzip come from the system: libcurl is part
