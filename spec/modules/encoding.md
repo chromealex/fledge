@@ -6,7 +6,7 @@ Bytes as text and numbers as bytes: `use encoding`. Bytes are kept in a `str`, w
 |---|---|
 | `encoding.base64(data)` | standard base64 with `=` padding |
 | `encoding.base64_url(data)` | URL-safe base64 (`-` and `_`), no padding |
-| `encoding.from_base64(s)`, `encoding.from_base64_url(s)` | the bytes, `str!`; padding is optional, whitespace is not allowed |
+| `encoding.from_base64(s)`, `encoding.from_base64_url(s)` | the bytes, `str!`; padding is optional, whitespace is not allowed: `encoding.from_base64(s) ?? ""` |
 | `encoding.hex(data)` | two lower-case digits per byte |
 | `encoding.from_hex(s)` | the bytes, `str!`; upper or lower case |
 | `encoding.is_utf8(s)` | whether s is valid UTF-8 |
@@ -26,7 +26,7 @@ So `encoding.f64_be(x)`, `encoding.from_i16_le(data, at)`. A single byte is `dat
 
 - The `from_` functions for text give an error with the position of the first bad character.
 - `from_..._le(data, at)` past the end of data stops the program with FDG1001, like an index.
-- `encoding.u16_le(n)` with n out of range stops with FDG1017.
+- A number out of the range of its type, as in `encoding.u16_le(70000)`, stops the program with FDG1008.
 
 ```
 use encoding

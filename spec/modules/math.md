@@ -32,7 +32,7 @@ fn distance(ax: float, ay: float, bx: float, by: float) -> float {
 
 fn main() {
     let angle = math.atan2(1.0, 1.0)
-    print(angle * 180.0 / math.PI)            // 45
-    print(math.round(distance(0.0, 0.0, 3.0, 4.0)))  // 5
+    print(angle * 180.0 / math.PI)            // 45.0
+    print(math.round(distance(0.0, 0.0, 3.0, 4.0)))  // 5.0
 }
 ```
