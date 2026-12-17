@@ -23,6 +23,9 @@ pub struct Keep {
     pub stores: HashMap<*const Stmt, Target>,
     /// pushes into older arrays (the call expression)
     pub pushes: HashMap<*const Expr, Target>,
+    /// str variables that such a store sets: they keep one buffer, which a new value overwrites while nothing
+    /// else has seen the old one (the `own` flag of growing texts, see `tn_set_in`)
+    pub texts: HashSet<usize>,
 }
 impl Keep {
     pub fn of_loop(&self, s: &Stmt) -> Option<usize> {
@@ -49,6 +52,8 @@ struct Site<'a> {
     key: Option<&'a Expr>,
     /// a map that stores 128-bit numbers in boxes
     boxed: bool,
+    /// `v = text`, without an operator
+    text: bool,
 }
 
 struct Walk<'a> {
@@ -105,6 +110,9 @@ pub fn plan(facts: &Facts, f: &Func) -> Keep {
                 Some(p) => k.pushes.insert(p, t),
                 None => k.stores.insert(site.stmt, t),
             };
+            if let (true, Some(v)) = (site.text, site.root) {
+                k.texts.insert(v);
+            }
         }
     }
     k
@@ -121,7 +129,8 @@ impl<'a> Walk<'a> {
             self.decl.insert(v, around.clone());
         }
         match &s.k {
-            SK::Assign(l, _, r) => {
+            SK::Assign(l, op, r) => {
+                let text = op.is_none() && l.ty == Ty::Str && matches!(l.k, EK::Var(..));
                 let (root, whole, key, boxed) = match &l.k {
                     EK::Var(_, id) => (Some(*id), true, None, false),
                     EK::Index(x, k) if matches!(x.ty, Ty::Map(..)) => (var(x), false, Some(&**k), l.ty.is_128()),
@@ -130,13 +139,13 @@ impl<'a> Walk<'a> {
                 };
                 let map = key.is_some();
                 if !scalar(&l.ty) || map {
-                    self.sites.push(Site { stmt: s, push: None, around: around.clone(), root, whole, value: r, key, boxed });
+                    self.sites.push(Site { stmt: s, push: None, around: around.clone(), root, whole, value: r, key, boxed, text });
                 }
             }
             SK::Expr(e) => {
                 if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
                     let v = &a[1];
-                    self.sites.push(Site { stmt: s, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false });
+                    self.sites.push(Site { stmt: s, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false, text: false });
                 }
             }
             _ => {}

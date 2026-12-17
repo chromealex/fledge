@@ -157,12 +157,13 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         c.locals = &f.locals;
         c.grow.clear();
         growing(&f.body, false, &mut c.grow);
+        c.keep = own::plan(&c.facts, f);
+        c.grow.extend(c.keep.texts.iter().copied());
         let mut own: Vec<_> = c.grow.iter().collect();
         own.sort();
         for k in own {
             let _ = writeln!(c.o, "int own{k} = 0;");
         }
-        c.keep = own::plan(&c.facts, f);
         c.tidy = c.facts.tidy[*i].then_some(&f.ret_ty);
         if c.tidy.is_some() {
             c.line("char *mark = tn_mark();".into());
@@ -527,6 +528,9 @@ impl<'a> C<'a> {
                                     None => self.line(format!("v{id} = tn_append(v{id}, own{id}, {x}); own{id} = 1;")),
                                 }
                             }
+                        } else if let (Some(t), None) = (keep, op) {
+                            let v = self.expr(r);
+                            self.line(format!("v{id} = tn_set_in(v{id}, own{id}, {v}, &sv{t}); own{id} = 1;"));
                         } else {
                             let v = self.value(r, pt, keep);
                             self.line(format!("v{id} = {v}; own{id} = 0;"));
@@ -546,7 +550,6 @@ impl<'a> C<'a> {
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
                         let kv = self.expr(k);
-                        let kv = self.keep_str(kv, &k.ty, keep);
                         let key = self.key(&k.ty, &kv);
                         let Some(op) = op else {
                             self.found = None;
