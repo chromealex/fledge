@@ -124,24 +124,24 @@ ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a
 So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.
 ASM ARM opt (`bench/*/*.arm64.opt.s`) does these things by hand and more (a 4x8 register block in matmul, all trailing halvings at once in collatz, counting the last primes 16 bytes at a time), and is then the fastest.
 
-Size of the source code in tokens, without comments (`node bench/tokens.cjs`, tokenizer o200k_base):
+Size of the source code in tokens, without comments, Fledge indented with tabs by `fledge fmt` (`node bench/tokens.cjs`, tokenizer o200k_base):
 
 <!-- chart: tokens title="Size of the source in tokens" caption="tokenizer o200k_base" -->
 ![Size of the source in tokens](bench/charts/tokens.svg)
 
 | | Fledge | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|
-| collatz | 🟢 **122** | 144 | 152 | 148 | 🔴 279 |
-| fib | 🟢 **50** | 55 | 66 | 67 | 🔴 225 |
-| matmul | 🟢 **184** | 207 | 243 | 217 | 🔴 869 |
-| nbody | 🟢 **905** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
-| pipeline | 🟢 **93** | 127 | 🔴 187 | 160 | – |
-| sieve | 🟢 **97** | 128 | 139 | 134 | 🔴 254 |
-| sort | 🟢 **203** | 222 | 🔴 441 | 283 | – |
-| text | 🟢 **205** | 238 | 🔴 542 | 489 | – |
-| trees | 🟢 **214** | 221 | 🔴 317 | 267 | – |
-| words | 🟢 **265** | 303 | 🔴 889 | 410 | – |
-| **total** | 🟢 **2338** | 2549 | 🔴 3875 | 3072 | – |
+| collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 |
+| fib | 🟢 **47** | 55 | 66 | 67 | 🔴 225 |
+| matmul | 🟢 **177** | 207 | 243 | 217 | 🔴 869 |
+| nbody | 🟢 **901** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
+| pipeline | 🟢 **89** | 127 | 🔴 187 | 160 | – |
+| sieve | 🟢 **95** | 128 | 139 | 134 | 🔴 254 |
+| sort | 🟢 **190** | 222 | 🔴 441 | 283 | – |
+| text | 🟢 **196** | 238 | 🔴 542 | 489 | – |
+| trees | 🟢 **207** | 221 | 🔴 317 | 267 | – |
+| words | 🟢 **254** | 303 | 🔴 889 | 410 | – |
+| **total** | 🟢 **2279** | 2549 | 🔴 3875 | 3072 | – |
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
