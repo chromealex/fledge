@@ -84,7 +84,8 @@ Without such a file, `use json` gives the standard module json; `fledge spec jso
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
-- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
+- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`, and `\$`.
+- `"n = {n}, next {f(n) + 1}"` puts values that `str` takes into a string; `{{` and `}}` are braces. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 

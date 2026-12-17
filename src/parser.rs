@@ -21,7 +21,7 @@ fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
         T::Float(v) => format!("`{v}`"),
-        T::Str(_) => "a string".into(),
+        T::Str(_) | T::Fmt(..) | T::FmtEnd(_) => "a string".into(),
         T::Id(s) => format!("`{s}`"),
         T::Kw(k) | T::P(k) => format!("`{k}`"),
         T::Eof => "end of file".into(),
@@ -56,7 +56,7 @@ fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
         EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
-        EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Call(_, _, v, _) | EK::Array(v) | EK::Fmt(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
     };
@@ -236,7 +236,8 @@ impl Parser {
         } else if self.eat("test") {
             let t = self.bump();
             let T::Str(name) = t.t else {
-                return Err(Diag::new("FDG0002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
+                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write {{ and }} for braces" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
+                return Err(Diag::new("FDG0002", t.sp, m));
             };
             let body = self.block()?;
             p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
@@ -1131,6 +1132,46 @@ impl Parser {
         Ok(Some(e))
     }
 
+    /// A string with values in it, after its first part.
+    fn format(&mut self, mut text: String, mut inner: String, mut dollar: bool, mut sp: Span) -> R<Expr> {
+        let start = Span { s: sp.s - 1, ..sp };
+        let mut parts = vec![];
+        loop {
+            if dollar {
+                let d = sp.e - 1;
+                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; write \\$ for the sign").fix(d, d + 1, ""));
+            }
+            // the text, at its place in the source
+            let at = Span { e: sp.e - dollar as usize, ..sp };
+            parts.push(ex(EK::Str(text), at));
+            let open = sp.e;
+            let close = open + 1 + inner.len();
+            let t = inner.trim();
+            if t.is_empty() || t.starts_with(':') {
+                parts.push(ex(EK::Fmt(vec![]), Span { s: open, e: close + 1, ..sp })); // `{}` of another language
+            } else {
+                let e = self.inside(|p| p.expr());
+                match (e, &self.cur().t) {
+                    (Ok(e), T::Fmt(..) | T::FmtEnd(_)) => parts.push(e),
+                    _ => return Err(crate::lexer::braces(open, close, &inner, sp.line)),
+                }
+            }
+            let t = self.bump();
+            sp = t.sp;
+            match t.t {
+                T::Fmt(a, b, c, _) => (text, inner, dollar) = (a, b, c),
+                T::FmtEnd(a) => {
+                    parts.push(ex(EK::Str(a), Span { e: sp.e - 1, ..sp }));
+                    break;
+                }
+                _ => unreachable!(),
+            }
+        }
+        let e = ex(EK::Fmt(parts), start.to(sp));
+        tall(&e)?;
+        Ok(e)
+    }
+
     fn primary(&mut self) -> R<Expr> {
         if matches!(self.cur().t, T::Id(_) | T::P("(" | "|")) {
             if let Some(e) = self.arrow()? {
@@ -1143,6 +1184,7 @@ impl Parser {
             T::Int(v) => ex(int(v, false, sp)?, sp),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
+            T::Fmt(text, inner, dollar, _) => return self.format(text, inner, dollar, sp),
             T::Kw("true") => ex(EK::Bool(true), sp),
             T::Kw("false") => ex(EK::Bool(false), sp),
             T::P("(") => {
@@ -1184,6 +1226,24 @@ impl Parser {
                 ex(EK::Call("?".into(), e.sp, vec![e], Callee::Unresolved), all)
             }
             T::Id(n) => {
+                let quote = match self.cur().t {
+                    T::Str(_) => self.cur().sp.s,
+                    T::Fmt(.., true) => self.cur().sp.s - 1,
+                    _ => 0,
+                };
+                if matches!(n.as_str(), "f" | "F") && quote == sp.e {
+                    // Python's f"..."
+                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as \"n = {n}\" without `f`").fix(sp.s, sp.e, ""));
+                    return self.primary();
+                }
+                if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.t[self.i + 1].t, T::P("(")) {
+                    // Rust's format!("{}", x): the checker gives the fix, because it needs the text of x
+                    self.bump();
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    return Ok(ex(EK::Call(format!("{n}!"), sp, v, Callee::Unresolved), sp.to(end)));
+                }
                 if self.at("(") && !self.cur().nl {
                     self.bump();
                     let v = self.list(")")?;

@@ -1868,6 +1868,10 @@ impl<'a> Checker<'a> {
         if let Some(t) = self.any_items(e) {
             return t;
         }
+        if let EK::Fmt(parts) = &mut e.k {
+            let parts = std::mem::take(parts);
+            return self.interpolate(e, parts);
+        }
         match &mut e.k {
             EK::Func(_) | EK::Widen(_) => unreachable!(),
             EK::Inv(x) => {
@@ -1879,7 +1883,7 @@ impl<'a> Checker<'a> {
                 x.ty.clone()
             }
             EK::Known | EK::Variant(..) | EK::Closure(..) | EK::Cap(..) | EK::CallFn(..) => e.ty.clone(),
-            EK::Fmt(_) => unreachable!(),
+            EK::Fmt(_) => unreachable!(), // see `interpolate`
             EK::Match(m) => self.matching(m, sp, hint, true),
             EK::Fun(..) => {
                 self.err("FDG0006", sp, "an inline function can be written only as an argument of filter, map, any, all, count, sum or sort_by; use `fn` for others (a comparison is written `>=`)");
@@ -2159,6 +2163,10 @@ impl<'a> Checker<'a> {
                 if let Callee::Builtin(b) = *callee {
                     return self.builtin(b, n, *nsp, args, hint); // written another way, such as a[i..j]
                 }
+                if let Some(m) = n.strip_suffix('!') {
+                    let m = m.to_string();
+                    return self.formats(&m, sp, args);
+                }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
                     *callee = Callee::User(i);
                     self.used(n, *nsp);
@@ -2388,9 +2396,92 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// A checked `"a {x} b"`, as `"a " + str(x) + " b"`.
+    fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
+        let mut ok = true;
+        for p in parts.iter_mut() {
+            if matches!(&p.k, EK::Fmt(v) if v.is_empty()) {
+                let m = "`{}` needs a value inside, as in \"n = {n}\"; braces are written {{ and }}";
+                self.errs.push(Diag::new("FDG0001", p.sp, m).fix(p.sp.s, p.sp.e, "{{}}"));
+                ok = false;
+                continue;
+            }
+            self.expr(p, None);
+            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..)) {
+                let mut m = format!("only int, float, bool, str and enums without values go into a string, found {}", self.name(&p.ty));
+                if p.ty == Ty::Arr(Box::new(Ty::Str)) {
+                    m += "; join(items, \", \") makes one str";
+                }
+                self.err("FDG0006", p.sp, m);
+                ok = false;
+            }
+        }
+        if !ok {
+            return Ty::Str;
+        }
+        let lone = |k: EK, sp: Span, ty: Ty| Expr { k, sp, ty, paren: false, height: 0, rg: ANY };
+        let mut out: Option<Expr> = None;
+        for p in parts {
+            if matches!(&p.k, EK::Str(s) if s.is_empty()) {
+                continue;
+            }
+            let sp = p.sp;
+            let p = if p.ty == Ty::Str { p } else { lone(EK::Call("str".into(), sp, vec![p], Callee::Builtin(B::Str)), sp, Ty::Str) };
+            out = Some(match out {
+                None => p,
+                Some(l) => lone(EK::Bin(Op::Add, Box::new(l), Box::new(p)), e.sp, Ty::Str),
+            });
+        }
+        e.k = out.map_or(EK::Str(String::new()), |x| x.k);
+        Ty::Str
+    }
+    /// Rust's format!("{}", x) and println!, or Python's "{}".format(x): the string with the values in it.
+    fn formats(&mut self, m: &str, sp: Span, args: &mut [Expr]) -> Ty {
+        let mut fix = None;
+        if let Some(f) = args.first() {
+            let mut rest = args[1..].iter();
+            let mut text = String::new();
+            let parts = match &f.k {
+                EK::Fmt(v) => v.as_slice(),
+                _ => std::slice::from_ref(f),
+            };
+            let mut good = matches!(f.k, EK::Fmt(_) | EK::Str(_));
+            for p in parts {
+                match &p.k {
+                    EK::Str(_) if parts.len() == 1 => text += self.text(p.sp),
+                    EK::Str(_) => text += self.text(p.sp),
+                    EK::Fmt(_) => match rest.next() {
+                        Some(x) => text += &format!("{{{}}}", self.text(x.sp)),
+                        None => good = false,
+                    },
+                    _ => text += &format!("{{{}}}", self.text(p.sp)),
+                }
+            }
+            if parts.len() > 1 {
+                text = format!("\"{text}\"");
+            }
+            if good && rest.next().is_none() {
+                fix = Some(if m == "format" { text } else { format!("print({text})") });
+            }
+        }
+        let d = Diag::new("FDG0003", sp, "values go into a string as \"n = {n}\"; there are no macros or format functions");
+        self.errs.push(match fix {
+            Some(t) => d.fix(sp.s, sp.e, t),
+            None => d,
+        });
+        for a in args.iter_mut() {
+            if !matches!(a.k, EK::Fmt(_)) {
+                self.expr(a, None);
+            }
+        }
+        if m == "format" { Ty::Str } else { Ty::Void }
+    }
 
     /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
     fn method(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Ty {
+        if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
+            return self.formats(n, sp, args);
+        }
         self.expr(&mut args[0], None);
         let (recv, argc) = (args[0].ty.clone(), args.len());
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
