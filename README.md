@@ -59,7 +59,7 @@ Median of 7 runs on a 2-core Intel Xeon at 2.1 GHz; rustc 1.97 (LLVM 22), clang 
 
 Run time in seconds:
 
-| | Fledge release | Fledge fast | Rust | C | C++ | Assembly |
+| | Fledge release | Fledge fast | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|---:|
 | fib(42) | 1.64 | 1.77 | 1.12 | 1.02 | 1.11 | 1.54 |
 | sieve, 50M | 0.29 | 0.32 | 0.36 | 0.31 | 0.30 | 0.34 |
@@ -75,11 +75,23 @@ Build time in milliseconds for a generated program of 2,000 functions (32,003 li
 | debug build | 385 | 2240 | 586 | 912 |
 | optimised build | 6080 | 3480 | 2540 | 2840 |
 
-The assembly is straightforward hand-written baseline x86-64, not the fastest possible.
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 11), December 2026; rustc 1.97, Apple clang 17. Run time in seconds:
+
+| | Fledge release | Rust | C | ASM ARM | ASM ARM opt |
+|---|---:|---:|---:|---:|---:|
+| fib(42) | 0.41 | 0.75 | 0.71 | 0.95 | 0.56 |
+| sieve, 50M | 0.16 | 0.18 | 0.17 | 0.17 | 0.12 |
+| matrix multiply, 800x800 | 0.079 | 0.080 | 0.078 | 0.16 | 0.035 |
+| n-body, 5M steps | 0.16 | 0.13 | 0.13 | 0.21 | 0.12 |
+| collatz, 5M | 0.66 | 0.65 | 0.65 | 0.87 | 0.42 |
+
+ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a time, values kept in memory, no unrolling or vector instructions.
+So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.
+ASM ARM opt (`bench/*/*.arm64.opt.s`) does these things by hand and more (a 4x8 register block in matmul, all trailing halvings at once in collatz, counting the last primes 16 bytes at a time), and is then the fastest.
 
 Size of the source code in tokens, without comments (`node bench/tokens.cjs`, tokenizer o200k_base):
 
-| | Fledge | Rust | C | C++ | Assembly |
+| | Fledge | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|
 | collatz | 122 | 144 | 152 | 148 | 279 |
 | fib | 50 | 55 | 66 | 67 | 225 |
