@@ -19,7 +19,7 @@ for f in "$here"/net/ok/*.fdg; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" > /dev/null && "$dir/all" > "$dir/out" 2>/dev/null && cmp -s "$dir/run" "$dir/out" || { echo "FAIL build $mode $f"; bad=1; }
     done
 done
-"$fledge" run --interpret "$here/net/server.fdg" 0 2>&1 | grep -q 'cannot give a Fledge function to C' || { echo "FAIL interpreter message"; bad=1; }
+"$fledge" run --interpret "$here/net/server.fdg" 0 2>&1 | grep -q 'cannot give a function value to C' || { echo "FAIL interpreter message"; bad=1; }
 "$fledge" build "$here/net/server.fdg" -o "$dir/debug" > /dev/null || { echo "FAIL build"; exit 1; }
 "$fledge" build --release "$here/net/server.fdg" -o "$dir/release" > /dev/null || { echo "FAIL build --release"; exit 1; }
 for mode in run debug release; do

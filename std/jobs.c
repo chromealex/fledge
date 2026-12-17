@@ -12,7 +12,7 @@ void tn_release(char *m);
 void tn_thread_init(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 
-typedef struct { int64_t id, due, every; void (*task)(void); } j_job;
+typedef struct { int64_t id, due, every; void *task; } j_job; // task: a Fledge function value fn()
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t changed;
@@ -61,7 +61,8 @@ static j_job *j_take(int64_t i) {
     if (i < j.n) { j_down(i); j_up(i); }
     return x;
 }
-static void j_call(void *u) { ((void (*)(void))u)(); }
+// a function value: the code is the first word of the closure, and takes the closure
+static void j_call(void *u) { ((void (*)(void *)) * (void **)u)(u); }
 static void *j_loop(void *u) {
     (void)u;
     tn_thread_init();
@@ -88,7 +89,7 @@ static void *j_loop(void *u) {
         j.stop_running = 0;
         pthread_mutex_unlock(&j.lock);
         char *m = tn_mark();
-        const char *err = tn_guarded(j_call, (void *)x->task);
+        const char *err = tn_guarded(j_call, x->task);
         if (err) fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s,\"job\":%lld}\n", err, (long long)x->id);
         tn_release(m);
         pthread_mutex_lock(&j.lock);
@@ -105,7 +106,7 @@ static void *j_loop(void *u) {
     return 0;
 }
 // Adds a job: first after `after` seconds, then every `every` seconds if that is above 0. Gives its number, or 0.
-int64_t fdg_jobs_add(double after, double every, void (*task)(void)) {
+int64_t fdg_jobs_add(double after, double every, void *task) {
     j_job *x = calloc(1, sizeof *x);
     if (!x) return 0;
     x->task = task;

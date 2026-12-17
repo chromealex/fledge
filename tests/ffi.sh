@@ -19,7 +19,7 @@ for mode in "" --release; do
     "$dir/ffi" > "$dir/out" 2> "$dir/err"
     [ $? = 101 ] && cmp -s "$dir/out" want.txt && [ "$(cat "$dir/err")" = "$want_err" ] || { fail "build $mode ffi"; cat "$dir/out" "$dir/err"; }
 done
-# C calls Fledge functions given by name for `fn(...)` parameters
+# C calls Fledge function values given for `fn(...)` parameters
 "$fledge" run callback/main.fdg > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "run callback"; cat "$dir/out"; }
 for mode in "" --release; do
     "$fledge" build $mode callback/main.fdg -o "$dir/cb" > "$dir/log" && "$dir/cb" > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "build $mode callback"; cat "$dir/log" "$dir/out"; }
@@ -27,7 +27,7 @@ done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] && [ "$("$fledge" run --interpret shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
-"$fledge" spec nope | grep -q '"there is no standard module `nope`; there are: c' || fail "spec nope"
+"$fledge" spec nope | grep -qE '"there is no standard module `nope`; there are: (.*, )?c(,|")' || fail "spec nope"
 
 # errors
 cd "$dir" || exit 1
@@ -43,7 +43,7 @@ err 'link "nosuchlib"\nfn main() { print(1) }\n' 'run --interpret' '"code":"FDG0
 err 'link "nosuchlib"\nfn main() { print(1) }\n' build '"code":"FDG0009","message":"C library `nosuchlib`'
 err 'link "no.c"\nfn main() {}\n' check '"code":"FDG0009","message":"there is no C file'
 err 'link "-lz"\nfn main() {}\n' check '"code":"FDG0009","message":"`-lz` is no library name'
-err 'extern fn f(x: {str: int}) -> [int]\nfn main() {}\n' check 'C takes numbers, bool, str, ptr, and arrays of numbers or ptr, not {str: int}'
+err 'extern fn f(x: {str: int}) -> [int]\nfn main() {}\n' check 'C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr, not {str: int}'
 err 'extern fn f(x: [str])\nfn main() {}\n' check 'not [str]'
 err 'extern fn f() -> [int]\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str or ptr, not [int]'
 err 'extern fn tn_alloc(n: long) -> ptr\nfn main() {}\n' check 'the C name `tn_alloc` belongs to the Fledge runtime'
@@ -51,10 +51,10 @@ err 'extern fn a(s: str) -> long = "strlen"\nextern fn b(s: str) -> int = "strle
 err 'extern fn f(x: int) -> int {\n    return x\n}\nfn main() {}\n' check 'an `extern fn` has no body'
 err 'fn main() { print(c.is_null(c.null())) }\n' check '"replace_with":"use c\n"'
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' run '"message":"300 does not fit in u8","line":2'
-err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nfn main() { f(h) }\n' check 'argument 1 of `f` must be a function fn(int) -> int; `h` is fn(long) -> long'
-err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` is the name of a function fn(int)'
-err 'fn f(g: fn(int)) {}\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters of an `extern fn`'
-err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters'
+err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nfn main() { f(h) }\n' check 'argument 1 of `f` must be fn(int) -> int, found fn(long) -> long'
+err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` must be fn(int), found int'
+err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str or ptr, not fn(int)'
+err 'extern fn atexit(f: fn()) -> int\nfn main() { print(atexit(() => print(1))) }\n' 'run --interpret' 'cannot give a function value to C'
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' 'run --interpret' '"message":"300 does not fit in u8","line":2'
 printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\n' > e.fdg
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'

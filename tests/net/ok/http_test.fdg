@@ -25,7 +25,7 @@ fn handle(r: http.Request) -> http.Response {
         return http.Response { status: 200, headers: {"x-ok": "fine", "x-bad": "a\r\nset-cookie: evil=1"}, body: "" }
     }
     if r.path == "/json" {
-        return http.json(201, "{\"ok\":true}")
+        return http.json(201, "{{\"ok\":true}}")
     }
     return http.text(404, "no page " + r.path)
 }
@@ -49,8 +49,8 @@ test "get, post and headers" {
     assert b.headers["x-method"] == "PUT"
     assert b.headers["x-query"] == "Jürgen M"
     assert b.headers["x-test"] == "yes"
-    let c = http.post(base(s) + "/echo", "{\"a\":1}", "application/json")?
-    assert c.body == "{\"a\":1}"
+    let c = http.post(base(s) + "/echo", "{{\"a\":1}}", "application/json")?
+    assert c.body == "{{\"a\":1}}"
     assert c.headers["x-method"] == "POST"
     let j = http.get(base(s) + "/json")?
     assert j.status == 201
@@ -112,6 +112,17 @@ test "a failing handler gives 500 and the server goes on" {
     let a = http.get(base(s) + "/crash")?
     assert a.status == 500
     assert http.get(base(s) + "/json")?.status == 201
+    http.stop(s)
+}
+
+test "an inline handler with captured values" {
+    let greeting = "hi from a closure"
+    let codes = {"/a": 201, "/b": 202}
+    let s = http.start(0, r => http.text(get(codes, r.path, 404), greeting + " at " + r.path))?
+    let a = http.get(base(s) + "/b")?
+    assert a.status == 202
+    assert a.body == "hi from a closure at /b"
+    assert http.get(base(s) + "/c")?.status == 404
     http.stop(s)
 }
 

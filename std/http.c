@@ -527,7 +527,10 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
 #define H_MAX_BODY (64 << 20)
 #define H_IDLE 60 // seconds a connection may wait in the middle of a request, or between requests
 
-typedef void *(*h_handler)(void *);
+// A Fledge function value (spec/functions.md): a closure whose first word is the code, which takes the closure
+// and then the arguments. Here fn(Request) -> Response.
+typedef void *h_handler;
+#define H_CALL(f, r) ((void *(*)(void *, void *)) * (void **)(f))((f), (r))
 typedef struct h_conn {
     int fd, want_write, closing;
     time_t seen;
@@ -609,7 +612,7 @@ static void h_call_handler(void *u) {
     h_set(r, RQ_HEADERS, m);
     h_set(r, RQ_BODY, h_text(q->body, q->body_n));
     q->heads_map = m;
-    q->answer = q->handler(r);
+    q->answer = H_CALL(q->handler, r);
 }
 
 static void h_simple(h_conn *c, h_worker *w, int status, const char *msg, int close) {

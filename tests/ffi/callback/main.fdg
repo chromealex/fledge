@@ -17,4 +17,7 @@ fn main() {
     each(show, 3)
     let xs = [1.5, 7.25, 3.0]
     print(fold(bigger, xs, long(len(xs))))
+    let k: long = 100
+    print(apply_twice(x => x * 2 + k, 1))
+    each(i => print("seen " + str(i * int(k))), 2)
 }

@@ -318,7 +318,7 @@ static int w_header(const char *h, size_t n, const char *name, char *out, size_t
 }
 
 // ---- server ----
-typedef void (*w_handler)(void *);
+typedef void *w_handler; // a Fledge function value fn(Socket): the code is the first word, and takes the closure
 typedef struct { int fd, port, stop, wake[2]; w_handler handler; pthread_t t; } w_server;
 #define W_SERVERS 64
 static w_server *w_servers[W_SERVERS];
@@ -328,7 +328,7 @@ static void w_call_handler(void *u) {
     w_call *c = u;
     void *sock = tn_module_struct(8);
     memcpy(sock, &c->id, 8);
-    c->handler(sock);
+    ((void (*)(void *, void *)) * (void **)c->handler)(c->handler, sock);
 }
 static void w_block_signals(void) {
     sigset_t all;

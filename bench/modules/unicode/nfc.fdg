@@ -1,0 +1,6 @@
+// NFC of 16 MB of decomposed text; prints the length in bytes.
+use unicode
+
+fn main() {
+    print(len(unicode.nfc(read_file(args()[0] + "/nfd.txt"))))
+}

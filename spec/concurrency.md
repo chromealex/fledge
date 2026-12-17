@@ -27,9 +27,9 @@ fn main() {
 }
 ```
 
-A module takes a function by name: `handle` above. Its parameter has a function type such as
-`fn(http.Request) -> http.Response`; the checker compares the signature (FDG0006 if it differs).
-Function types exist only for this: as parameters of `extern fn` and of standard modules, never as values.
+The handler is a function value (spec/functions.md) of type `fn(http.Request) -> http.Response`: a function
+by name, as `handle` above, or an inline one, `r => http.text(200, greeting)`. Its captured values are read by
+all threads of the server at once; arrays and maps among them are shared, so a handler must not change them.
 
 ## Threads of the HTTP server
 

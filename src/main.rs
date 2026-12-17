@@ -19,6 +19,8 @@ use std::time::Instant;
 
 const RUNTIME_C: &str = include_str!("runtime.c");
 const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a"));
+/// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
+const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
@@ -30,14 +32,14 @@ macro_rules! runtime {
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_str_bool, tn_str_bytes, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
-    tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_from_cstr,
+    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
+    tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
 );
 
 const HELP: &str = "Fledge 0.5
@@ -309,7 +311,7 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref()) } else { build_fast(&prog, &dir, &out) };
+            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref(), time) } else { build_fast(&prog, &dir, &out) };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 match e.strip_prefix("FDG0009: ") {
@@ -477,25 +479,163 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     let mut args = vec![s(&o), s(&a)];
     args.extend(native::link_args(p, "-O2").map_err(|e| format!("FDG0009: {e}"))?);
     args.extend(["-lm".into(), "-pthread".into(), "-o".into(), out.into()]);
+    if cfg!(target_os = "linux") {
+        args.push("-ldl".into()); // dlopen in standard modules, before glibc 2.34
+    }
     cc(&["cc", "clang", "gcc"], &args)
 }
 
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>) -> Result<(), String> {
-    let c = dir.join("out.c");
-    let mut runtime = RUNTIME_C.to_string();
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
+    let t = Instant::now();
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
-        runtime += &format!("\n// std/{name}.c\n{code}");
+        std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    std::fs::write(&c, cgen::emit(p, &runtime)).map_err(|e| e.to_string())?;
+    let c = cgen::emit(p, RUNTIME_C, &std_c, false);
     if let Some(keep) = keep {
-        std::fs::copy(&c, keep).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        // the whole program in one file
+        std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
-    let mut a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm", "-pthread"].map(String::from).to_vec();
+    if time {
+        eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
+    }
+    let t = Instant::now();
+    let cc = ["clang", "gcc", "cc"].into_iter().find_map(which).ok_or("none of these compilers is installed: clang, gcc, cc")?;
+    let version = std::process::Command::new(&cc).arg("--version").output().map_err(|e| format!("{}: {e}", cc.display()))?.stdout;
+    let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
-    a.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     if native {
-        a.push("-march=native".into());
+        flags.push("-march=native".into());
     }
-    a.extend(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?);
-    cc(&["clang", "gcc", "cc"], &a)
+    if time {
+        eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    let t = Instant::now();
+    // the same text, flags and compiler give the same object file, so it is kept
+    let mut id = cc.to_string_lossy().into_owned().into_bytes();
+    id.extend(&version);
+    id.extend(flags.join(" ").bytes());
+    let cache = cache_dir();
+    let texts = &c.units;
+    let mut objs: Vec<std::path::PathBuf> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| match &cache {
+            Some(d) => d.join(format!("{:032x}.o", hash(&[&id, text.as_bytes()]))),
+            None => dir.join(format!("u{i}.o")),
+        })
+        .collect();
+    let todo: Vec<usize> = (0..texts.len()).filter(|i| cache.is_none() || !touch(&objs[*i])).collect();
+    // The runtime unit holds the state that all units share, and is the same for every program.
+    let rt = match &cache {
+        Some(d) => d.join(format!("{:032x}.o", hash(&[RUNTIME_O]))),
+        None => dir.join("rt.o"),
+    };
+    if cache.is_none() || !touch(&rt) {
+        let tmp = rt.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::write(&tmp, RUNTIME_O).and_then(|_| std::fs::rename(&tmp, &rt)).map_err(|e| e.to_string())?;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let errs = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|s| {
+        for _ in 0..jobs.min(todo.len()) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&i) = todo.get(k) else { break };
+                let src = dir.join(format!("u{i}.c"));
+                // written under another name first, so that no other build sees half a file
+                let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
+                let r = std::fs::write(&src, &texts[i]).map_err(|e| e.to_string()).and_then(|_| {
+                    let o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                    if !o.status.success() {
+                        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+                    }
+                    std::fs::rename(&tmp, &objs[i]).map_err(|e| e.to_string())
+                });
+                if let Err(e) = r {
+                    let _ = std::fs::remove_file(&tmp);
+                    errs.lock().unwrap().push(e);
+                }
+            });
+        }
+    });
+    if let Some(e) = errs.into_inner().unwrap().into_iter().next() {
+        return Err(e);
+    }
+    if time {
+        eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
+    }
+    let t = Instant::now();
+    objs.push(rt);
+    let mut libs: Vec<String> = vec![];
+    if !p.native.std.is_empty() {
+        // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
+        let a = dir.join("rt.a");
+        std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
+        libs.push(a.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") {
+            libs.push("-ldl".into());
+        }
+    }
+    let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+    }
+    if time {
+        eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if let Some(d) = &cache {
+        prune(d);
+    }
+    Ok(())
+}
+
+/// A program in PATH.
+fn which(name: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// Where object files of release builds are kept: FLEDGE_CACHE, else ~/Library/Caches/fledge on macOS and
+/// $XDG_CACHE_HOME/fledge or ~/.cache/fledge elsewhere. FLEDGE_CACHE=off keeps nothing.
+fn cache_dir() -> Option<std::path::PathBuf> {
+    let env = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let d = match env("FLEDGE_CACHE") {
+        Some(d) if d.as_os_str() == "off" => return None,
+        Some(d) => d,
+        None if cfg!(target_os = "macos") => env("HOME")?.join("Library/Caches/fledge"),
+        None => env("XDG_CACHE_HOME").unwrap_or(env("HOME")?.join(".cache")).join("fledge"),
+    };
+    std::fs::create_dir_all(&d).ok().map(|_| d)
+}
+
+/// Whether the file exists; if so, it is marked as just used.
+fn touch(p: &std::path::Path) -> bool {
+    std::fs::File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok()
+}
+
+/// Keeps the cache at most 2000 files: removes those used least recently.
+fn prune(d: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(d) else { return };
+    let mut files: Vec<_> = rd.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
+    if files.len() <= 2000 {
+        return;
+    }
+    files.sort();
+    for (_, p) in &files[..files.len() - 1500] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// FNV-1a, 128 bits.
+fn hash(parts: &[&[u8]]) -> u128 {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for p in parts {
+        for b in p.iter().chain(&[0xff]) {
+            h ^= *b as u128;
+            h = h.wrapping_mul(0x0000000001000000000000000000013B);
+        }
+    }
+    h
 }
