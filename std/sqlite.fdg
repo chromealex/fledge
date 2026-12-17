@@ -50,20 +50,15 @@ const _ROW = 100
 const _DONE = 101
 const _KEEP = 200
 
-fn _fail(what: str) {
-    print("sqlite: " + what)
-    exit(1)
-}
-
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
-fn open(path: str) -> Db {
+fn open(path: str) -> Db! {
     let out: [ptr] = [_null()]
     // SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI
     let r = sqlite3_open_v2(path, out, 2 + 4 + 64, _null())
     if r != 0 {
         let m = _if_null_msg(out[0])
         sqlite3_close_v2(out[0])
-        _fail(path + ": " + m)
+        fail("sqlite: " + path + ": " + m)
     }
     sqlite3_busy_timeout(out[0], 5000)
     let cache: {str: ptr} = {}
@@ -85,13 +80,13 @@ fn close(db: Db) {
     db._h = _null()
 }
 
-fn _err(db: Db, sql: str) {
-    _fail(sqlite3_errmsg(db._h) + " in: " + sql)
+fn _err(db: Db, sql: str) -> str {
+    return "sqlite: " + sqlite3_errmsg(db._h) + " in: " + sql
 }
 
 // The prepared statement for sql, from the cache or new; one statement only.
-fn _stmt(db: Db, sql: str) -> ptr {
-    if _is_null(db._h) { _fail("the database " + db.path + " is closed") }
+fn _stmt(db: Db, sql: str) -> ptr! {
+    if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
     if has(db._cache, sql) {
         return db._cache[sql]
     }
@@ -101,10 +96,10 @@ fn _stmt(db: Db, sql: str) -> ptr {
     let r = sqlite3_prepare_v2(db._h, text, len(sql), out, tail)
     let one = _blank(tail[0])
     free(text)
-    if r != 0 { _err(db, sql) }
+    if r != 0 { fail(_err(db, sql)) }
     if !one {
         sqlite3_finalize(out[0])
-        _fail("one statement per call with values; use run(db, sql, []) for a script of several: " + sql)
+        fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: " + sql)
     }
     if len(db._cache) >= _KEEP {
         for k in keys(db._cache) {
@@ -116,10 +111,11 @@ fn _stmt(db: Db, sql: str) -> ptr {
     return out[0]
 }
 
-fn _bind(db: Db, st: ptr, sql: str, values: [Value]) {
+fn _bind(db: Db, st: ptr, sql: str, values: [Value]) -> ! {
     let want = sqlite3_bind_parameter_count(st)
     if want != len(values) {
-        _fail("the SQL has " + str(want) + " parameters, got " + str(len(values)) + " values: " + sql)
+        sqlite3_reset(st)
+        fail("sqlite: the SQL has " + str(want) + " parameters, got " + str(len(values)) + " values: " + sql)
     }
     for i in 0..len(values) {
         let r = match values[i] {
@@ -129,27 +125,30 @@ fn _bind(db: Db, st: ptr, sql: str, values: [Value]) {
             Text(s) => sqlite3_bind_text(st, i + 1, s, len(s), _transient())
             Blob(s) => sqlite3_bind_blob(st, i + 1, s, len(s), _transient())
         }
-        if r != 0 { _err(db, sql) }
+        if r != 0 {
+            sqlite3_reset(st)
+            fail(_err(db, sql))
+        }
     }
 }
 
 // Runs sql with values for its `?` parameters; returns how many rows it changed.
 // Without values, sql may be a script of several statements.
-fn run(db: Db, sql: str, values: [Value]) -> long {
+fn run(db: Db, sql: str, values: [Value]) -> long! {
     if len(values) == 0 && !_blank_after_first(sql) {
-        if _is_null(db._h) { _fail("the database " + db.path + " is closed") }
-        if sqlite3_exec(db._h, sql, _null(), _null(), _null()) != 0 { _err(db, sql) }
+        if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
+        if sqlite3_exec(db._h, sql, _null(), _null(), _null()) != 0 { fail(_err(db, sql)) }
         return sqlite3_changes64(db._h)
     }
-    let st = _stmt(db, sql)
-    _bind(db, st, sql, values)
+    let st = _stmt(db, sql)?
+    _bind(db, st, sql, values)?
     var r = sqlite3_step(st)
     while r == _ROW {
         r = sqlite3_step(st)
     }
     if r != _DONE {
         sqlite3_reset(st)
-        _err(db, sql)
+        fail(_err(db, sql))
     }
     sqlite3_reset(st)
     return sqlite3_changes64(db._h)
@@ -184,9 +183,9 @@ fn _blob(st: ptr, i: int) -> str {
 }
 
 // The rows of a query, each a list of its column values in the order of the SELECT.
-fn rows(db: Db, sql: str, values: [Value]) -> [[Value]] {
-    let st = _stmt(db, sql)
-    _bind(db, st, sql, values)
+fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
+    let st = _stmt(db, sql)?
+    _bind(db, st, sql, values)?
     let n = sqlite3_column_count(st)
     var out: [[Value]] = []
     var r = sqlite3_step(st)
@@ -199,13 +198,13 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]] {
         r = sqlite3_step(st)
     }
     sqlite3_reset(st)
-    if r != _DONE { _err(db, sql) }
+    if r != _DONE { fail(_err(db, sql)) }
     return out
 }
 
 // The names of the columns that sql gives.
-fn columns(db: Db, sql: str) -> [str] {
-    let st = _stmt(db, sql)
+fn columns(db: Db, sql: str) -> [str]! {
+    let st = _stmt(db, sql)?
     var out: [str] = []
     for i in 0..sqlite3_column_count(st) {
         push(out, sqlite3_column_name(st, i))
@@ -214,16 +213,16 @@ fn columns(db: Db, sql: str) -> [str] {
 }
 
 // Starts a transaction: nothing of what follows is kept unless commit comes.
-fn begin(db: Db) {
-    run(db, "BEGIN", [])
+fn begin(db: Db) -> ! {
+    run(db, "BEGIN", [])?
 }
 
-fn commit(db: Db) {
-    run(db, "COMMIT", [])
+fn commit(db: Db) -> ! {
+    run(db, "COMMIT", [])?
 }
 
-fn rollback(db: Db) {
-    run(db, "ROLLBACK", [])
+fn rollback(db: Db) -> ! {
+    run(db, "ROLLBACK", [])?
 }
 
 // The rowid of the last row that INSERT added.

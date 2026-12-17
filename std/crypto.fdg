@@ -37,21 +37,15 @@ struct KeyPair {
 const _NONCE = 24
 const _TAG = 16
 
-fn _fail(what: str) {
-    print("crypto: " + what)
-    exit(1)
-}
-
 // for the unused nsec parameter of the AEAD functions
 fn _none() -> [u8] {
     let b: [u8] = []
     return b
 }
 
+// libsodium is ready after this; it fails only without a source of randomness, which then stops the program
 fn _init() {
-    if sodium_init() < 0 {
-        _fail("libsodium cannot start")
-    }
+    assert sodium_init() >= 0
 }
 
 fn _hex(b: [u8]) -> str {
@@ -123,13 +117,13 @@ fn equal(a: str, b: str) -> bool {
 }
 
 // The password as an Argon2id hash with a random salt, in the usual text form "$argon2id$v=19$...".
-fn hash_password(password: str) -> str {
+fn hash_password(password: str) -> str! {
     _init()
     let out: [u8] = array(128, 0)
     let ops = crypto_pwhash_argon2id_opslimit_interactive()
     let mem = crypto_pwhash_argon2id_memlimit_interactive()
     if crypto_pwhash_argon2id_str(out, password, u64(len(password)), ops, mem) != 0 {
-        _fail("out of memory for the password hash")
+        fail("crypto: out of memory for the password hash")
     }
     var n = 0
     while out[n] != 0 {
@@ -154,9 +148,9 @@ fn sign_keys() -> KeyPair {
 }
 
 // The 64-byte Ed25519 signature of message with the secret key.
-fn sign(secret: str, message: str) -> str {
+fn sign(secret: str, message: str) -> str! {
     if len(secret) != 64 {
-        _fail("a secret key for sign has 64 bytes, got " + str(len(secret)))
+        fail("crypto: a secret key for sign has 64 bytes, got " + str(len(secret)))
     }
     let sig: [u8] = array(64, 0)
     crypto_sign_ed25519_detached(sig, [u64(0)], message, u64(len(message)), secret)
@@ -176,15 +170,15 @@ fn key() -> str {
     return random_bytes(32)
 }
 
-fn _key(k: str) {
+fn _key(k: str) -> ! {
     if len(k) != 32 {
-        _fail("a key for encrypt and decrypt has 32 bytes (crypto.key()), got " + str(len(k)))
+        fail("crypto: a key for encrypt and decrypt has 32 bytes (crypto.key()), got " + str(len(k)))
     }
 }
 
 // data encrypted and authenticated with XChaCha20-Poly1305 and a random nonce: nonce, then ciphertext.
-fn encrypt(k: str, data: str) -> str {
-    _key(k)
+fn encrypt(k: str, data: str) -> str! {
+    _key(k)?
     _init()
     let nonce: [u8] = array(_NONCE, 0)
     randombytes_buf(nonce, u64(_NONCE))
@@ -193,16 +187,16 @@ fn encrypt(k: str, data: str) -> str {
     return str(nonce) + str(out)
 }
 
-// The data of a result of encrypt; stops if the key is wrong or the box was changed.
-fn decrypt(k: str, box: str) -> str {
-    _key(k)
+// The data of a result of encrypt; an error if the key is wrong or the box was changed.
+fn decrypt(k: str, box: str) -> str! {
+    _key(k)?
     if len(box) < _NONCE + _TAG {
-        _fail("decrypt: the data is too short to come from encrypt")
+        fail("crypto: decrypt: the data is too short to come from encrypt")
     }
     let out: [u8] = array(len(box) - _NONCE - _TAG, 0)
     let ct = slice(box, _NONCE, len(box))
     if crypto_aead_xchacha20poly1305_ietf_decrypt(out, [u64(0)], _none(), ct, u64(len(ct)), "", 0, slice(box, 0, _NONCE), k) != 0 {
-        _fail("decrypt: wrong key, or the data was changed")
+        fail("crypto: decrypt: wrong key, or the data was changed")
     }
     return str(out)
 }
