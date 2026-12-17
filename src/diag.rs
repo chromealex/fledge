@@ -64,20 +64,27 @@ fn pos(src: &str, off: usize) -> (usize, usize) {
     (line, before[start..].chars().count() + 1)
 }
 
-fn range(src: &str, s: usize, e: usize) -> String {
+fn range(src: &str, s: usize, e: usize, map: &dyn Fn(usize) -> usize) -> String {
     let (l, c) = pos(src, s);
     let (el, ec) = pos(src, e);
+    let (l, el) = (map(l), map(el));
     format!("\"line\":{l},\"col\":{c},\"end_line\":{el},\"end_col\":{ec}")
 }
 
 /// A program of one file is named once, in front; with more, each error has its file.
 pub fn report(files: &Files, ds: &[Diag]) -> String {
+    report_lines(files, ds, &|l| l)
+}
+/// The same, with `map` applied to the lines of the main file: for a program that `fledge eval` made.
+pub fn report_lines(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> String {
     let items: Vec<String> = ds
         .iter()
         .map(|d| {
-            let f = &files.all[files.at(d.span.s)];
+            let k = files.at(d.span.s);
+            let f = &files.all[k];
             let (src, file) = (&files.src[f.base..f.end], if files.all.len() > 1 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
-            let range = |src: &str, s: usize, e: usize| range(src, s - f.base, e - f.base);
+            let map = |l: usize| if k == 0 { map(l) } else { l };
+            let range = |src: &str, s: usize, e: usize| range(src, s - f.base, e - f.base, &map);
             let pos = |src: &str, off: usize| pos(src, off - f.base);
             let text = src.lines().nth(pos(src, d.span.s).0 - 1).unwrap_or("").trim();
             let fix = d.fix.as_ref().map_or(String::new(), |f| {

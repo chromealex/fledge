@@ -1,0 +1,135 @@
+// Standard module `audio`: make, mix, play, record, read and write sounds. Page: fledge spec audio
+// Samples are f32 from -1 to 1; with 2 channels they alternate left, right. Devices come from miniaudio.
+
+// samples a second for sounds made here
+const RATE = 44100
+
+struct Sound {
+    rate: int
+    channels: int
+    samples: [f32]
+}
+
+extern fn _error() -> str = "fdg_audio_error"
+extern fn _play(s: [f32], frames: long, channels: int, rate: int) -> bool = "fdg_audio_play"
+extern fn _record(s: [f32], frames: long, channels: int, rate: int) -> long = "fdg_audio_record"
+extern fn _load(path: str) -> ptr = "fdg_audio_load"
+extern fn _null(p: ptr) -> bool = "fdg_audio_null"
+extern fn _frames(x: ptr) -> long = "fdg_audio_sound_frames"
+extern fn _channels(x: ptr) -> int = "fdg_audio_sound_channels"
+extern fn _rate(x: ptr) -> int = "fdg_audio_sound_rate"
+extern fn _take(x: ptr, to: [f32]) = "fdg_audio_sound_take"
+extern fn _write_wav(path: str, s: [f32], frames: long, channels: int, rate: int) -> bool = "fdg_audio_write_wav"
+extern fn _tone(out: [f32], n: long, freq: float, rate: int, shape: int) = "fdg_audio_tone"
+extern fn _noise(out: [f32], n: long, seed: long) = "fdg_audio_noise"
+extern fn _mix(dst: [f32], df: long, dch: int, src: [f32], sf: long, sch: int, at: long, gain: float) = "fdg_audio_mix"
+extern fn _gain(s: [f32], n: long, gain: float) = "fdg_audio_gain"
+// how many sounds are playing
+extern fn playing() -> int = "fdg_audio_playing"
+// ends all sounds at once
+extern fn stop() = "fdg_audio_stop"
+extern fn _sleep(us: u32) -> int = "usleep"
+
+fn _count(seconds: float) -> int {
+    return max(int(seconds * float(RATE) + 0.5), 0)
+}
+
+// mono silence of this length
+fn silence(seconds: float) -> Sound {
+    let s: [f32] = array(_count(seconds), 0.0)
+    return Sound { rate: RATE, channels: 1, samples: s }
+}
+
+// a mono wave of freq Hz with amplitude 1: shape "sine", "square", "saw" or "triangle"
+fn tone(freq: float, seconds: float, shape: str) -> Sound {
+    let k = match shape {
+        "square" => 1
+        "saw" => 2
+        "triangle" => 3
+        _ => 0
+    }
+    let s = silence(seconds)
+    _tone(s.samples, long(len(s.samples)), freq, RATE, k)
+    return s
+}
+
+// mono white noise, the same for the same seed
+fn noise(seconds: float, seed: long) -> Sound {
+    let s = silence(seconds)
+    _noise(s.samples, long(len(s.samples)), seed)
+    return s
+}
+
+// frames: samples of one channel
+fn frames(s: Sound) -> int {
+    return len(s.samples) / max(s.channels, 1)
+}
+
+fn seconds(s: Sound) -> float {
+    return float(frames(s)) / float(s.rate)
+}
+
+// adds src times gain into s, starting at `at` seconds; what passes the end of s is left out.
+// Mono goes into every channel; both should have the same rate.
+fn mix(s: Sound, src: Sound, at: float, gain: float) {
+    let start = long(floor(at * float(s.rate) + 0.5))
+    _mix(s.samples, long(frames(s)), s.channels, src.samples, long(frames(src)), src.channels, start, gain)
+}
+
+// multiplies every sample of s by g
+fn gain(s: Sound, g: float) {
+    _gain(s.samples, long(len(s.samples)), g)
+}
+
+// a new sound: a, then b; they should have the same rate and channels
+fn concat(a: Sound, b: Sound) -> Sound {
+    let s: [f32] = array(len(a.samples) + len(b.samples), 0.0)
+    let out = Sound { rate: a.rate, channels: a.channels, samples: s }
+    mix(out, a, 0.0, 1.0)
+    mix(out, b, seconds(a), 1.0)
+    return out
+}
+
+// starts playing and returns at once; sounds that play at the same time are mixed
+fn play(s: Sound) -> ! {
+    if !_play(s.samples, long(frames(s)), s.channels, s.rate) {
+        fail(_error())
+    }
+}
+
+// waits until no sound plays
+fn wait() {
+    while playing() > 0 {
+        _sleep(5000)
+    }
+}
+
+// records from the default input: mono, this long, at RATE
+fn record(seconds: float) -> Sound! {
+    let s = silence(seconds)
+    let n = _record(s.samples, long(len(s.samples)), 1, RATE)
+    if n < 0 {
+        fail(_error())
+    }
+    return s
+}
+
+// WAV, FLAC or MP3
+fn read(path: str) -> Sound! {
+    let x = _load(path)
+    if _null(x) {
+        fail(_error())
+    }
+    let ch = _channels(x)
+    let s: [f32] = array(int(_frames(x)) * ch, 0.0)
+    let rate = _rate(x)
+    _take(x, s)
+    return Sound { rate: rate, channels: ch, samples: s }
+}
+
+// a 16-bit WAV file
+fn write(path: str, s: Sound) -> ! {
+    if !_write_wav(path, s.samples, long(frames(s)), s.channels, s.rate) {
+        fail(_error())
+    }
+}

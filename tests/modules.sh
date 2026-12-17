@@ -12,6 +12,8 @@ fail() { echo "FAIL $*"; bad=1; }
 cd "$here/modules/shop" || exit 1
 [ "$("$fledge" check main.fdg)" = '{"ok":true}' ] || fail "check shop"
 "$fledge" run main.fdg > "$dir/out" 2>&1; cmp "$dir/out" want.txt || fail "run shop"
+"$fledge" run --interpret main.fdg > "$dir/out" 2>&1; cmp "$dir/out" want.txt || fail "run --interpret shop"
+[ "$("$fledge" test --interpret main.fdg)" = "$("$fledge" test main.fdg)" ] || fail "test --interpret shop"
 for mode in "" --release; do
     "$fledge" build $mode main.fdg -o "$dir/shop" > "$dir/log" && "$dir/shop" > "$dir/out" 2>&1
     cmp "$dir/out" want.txt || { fail "build $mode shop"; cat "$dir/log"; }
@@ -30,7 +32,7 @@ cd "$here/modules/crash" || exit 1
 "$fledge" build main.fdg -o "$dir/fast" > /dev/null && "$fledge" build --release main.fdg -o "$dir/release" > /dev/null || fail "build crash"
 crash() {
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",$3}}"
-    for cmd in "$fledge run main.fdg" "$dir/fast" "$dir/release"; do
+    for cmd in "$fledge run main.fdg" "$fledge run --interpret main.fdg" "$dir/fast" "$dir/release"; do
         $cmd "$1" > "$dir/out" 2> "$dir/err"; local code=$?
         [ $code = 101 ] && [ "$(cat "$dir/err")" = "$want" ] || { fail "$cmd $1: exit code $code"; cat "$dir/err"; }
     done
@@ -45,6 +47,7 @@ crash number FDG1015 '"message":"`x` is not a valid int","file":"other.fdg","lin
 crash slice FDG1006 '"message":"slice end 9 is out of range for length 3","file":"other.fdg","line":13'
 crash here FDG1001 '"message":"index 3 is out of range for length 3","file":"main.fdg","line":14'
 "$fledge" test main.fdg > "$dir/out" && fail "crash passes"
+"$fledge" test --interpret main.fdg > "$dir/out2"; cmp -s "$dir/out" "$dir/out2" || fail "test --interpret crash"
 grep -qF '{"name":"fails in another file","file":"main.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
 
 # all test programs as files of one program: equal names of types, functions and main do not mix
@@ -54,6 +57,7 @@ names=$(basename -s .fdg *.fdg)
 for n in $names; do "$fledge" run "$n.fdg"; done > "$dir/one" 2>&1
 "$fledge" test everything.fdg | grep -q '"ok":true' || fail "test of all files"
 "$fledge" run everything.fdg > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || fail "run of all files"
+"$fledge" run --interpret everything.fdg > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || fail "run --interpret of all files"
 "$fledge" build --release everything.fdg -o all > "$dir/log" && ./all > "$dir/out" 2>&1
 cmp "$dir/one" "$dir/out" || { fail "release build of all files"; head -c 600 "$dir/log"; }
 
@@ -107,7 +111,8 @@ fixed $'use shapes\nfn f(p: Point) -> shapes.Shap {\n    return Circle(1.0)\n}' 
 wrong 'from shapes import find' FDG0002 1 'write `use shapes`'
 wrong 'use shapes::*;' FDG0002 1 'write `use shapes`'
 wrong 'from shapes import nothing' FDG0002 1 'write `use shapes`'
-wrong 'import math' FDG0005 1 'there is no file math.fdg; `use NAME` is for your own files'
+wrong 'import physics' FDG0005 1 'there is no file physics.fdg; `use NAME` is for your own files'
+fixed 'import math' 'use math'
 wrong 'use circles' FDG0005 1 'there is no file circles.fdg'
 wrong $'use circles\nfn f(c: circles.C) {\n    print(circles.area(c))\n}' FDG0005 1 'there is no file circles.fdg'
 wrong $'use shapes\nuse net/shapes' FDG0004 2 'another file above is already called `shapes`'

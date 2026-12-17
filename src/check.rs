@@ -1852,6 +1852,9 @@ impl<'a> Checker<'a> {
         if let Some(t) = self.variant(e, hint) {
             return t;
         }
+        if let Some(t) = self.any_items(e) {
+            return t;
+        }
         match &mut e.k {
             EK::Func(_) | EK::Widen(_) => unreachable!(),
             EK::Inv(x) => {
@@ -2495,6 +2498,51 @@ impl<'a> Checker<'a> {
     }
 
     /// The item type of the array in a[0].
+    /// `random.shuffle(a)` and `random.pick(a)` take an array of any type. Shuffle becomes a call of the C function
+    /// `_shuffle(items: ptr, size: long)`, which gets the array itself; pick becomes `a[_index(a)]`, so `a` must be
+    /// free of calls, as it is read twice.
+    fn any_items(&mut self, e: &mut Expr) -> Option<Ty> {
+        let EK::Call(n, nsp, args, Callee::Unresolved) = &mut e.k else { return None };
+        let (file, f) = self.funcs.place(n)?;
+        let home = &self.files.all[file];
+        if !home.std || home.path != "random" || !matches!(f, "pick" | "shuffle") || args.len() != 1 {
+            return None;
+        }
+        let (n, nsp, shuffle) = (n.clone(), *nsp, f == "shuffle");
+        self.used(&n, nsp);
+        let t = self.items(&n, args);
+        if has_err(&t) {
+            return Some(Ty::Err);
+        }
+        let mut a = args.pop().unwrap();
+        let helper = |c: &Self, name: &str| c.funcs.of(file, name).map(|x| x.0).expect("helpers of std/random.fdg");
+        let item = |c: &Self, x: Expr, name: &str, ty: Ty| Expr { k: EK::Call(n.clone(), nsp, vec![x], Callee::User(helper(c, name))), sp: e.sp, ty, paren: false, height: 1, rg: ANY };
+        if shuffle {
+            let size = Expr { k: EK::Int(t.size() as i128), sp: e.sp, ty: Ty::Long, paren: false, height: 0, rg: (t.size(), t.size()) };
+            let EK::Call(_, _, v, c) = &mut e.k else { unreachable!() };
+            *v = vec![a, size];
+            *c = Callee::User(helper(self, "_shuffle"));
+            return Some(Ty::Void);
+        }
+        fn plain(e: &Expr) -> bool {
+            match &e.k {
+                EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) => true,
+                EK::Field(x, ..) | EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) => plain(x),
+                EK::Index(x, i) | EK::Bin(_, x, i) => plain(x) && plain(i),
+                EK::Array(v) => v.iter().all(plain),
+                _ => false,
+            }
+        }
+        if !plain(&a) {
+            self.err("FDG0006", a.sp, format!("`{n}` reads the array twice, so it takes a name: `let items = ...` first, then `{n}(items)`"));
+            return Some(Ty::Err);
+        }
+        let at = item(self, a.clone(), "_index", Ty::Int);
+        a.height = a.height.max(at.height) + 1;
+        e.k = EK::Index(Box::new(a), Box::new(at));
+        Some(t.val())
+    }
+
     fn items(&mut self, n: &str, a: &mut [Expr]) -> Ty {
         self.expr(&mut a[0], None);
         match &a[0].ty {

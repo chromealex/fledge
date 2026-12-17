@@ -1,0 +1,37 @@
+// Standard module `math`: functions of C's libm and constants. Page: fledge spec math
+
+const PI = 3.141592653589793
+const E = 2.718281828459045
+const INF = 1.0 / 0.0
+const NAN = 0.0 / 0.0
+
+extern fn sin(x: float) -> float
+extern fn cos(x: float) -> float
+extern fn tan(x: float) -> float
+extern fn asin(x: float) -> float
+extern fn acos(x: float) -> float
+extern fn atan(x: float) -> float
+extern fn atan2(y: float, x: float) -> float
+extern fn pow(x: float, y: float) -> float
+extern fn exp(x: float) -> float
+extern fn log(x: float) -> float
+extern fn log2(x: float) -> float
+extern fn log10(x: float) -> float
+extern fn ceil(x: float) -> float
+extern fn trunc(x: float) -> float
+extern fn round(x: float) -> float
+extern fn hypot(x: float, y: float) -> float
+
+fn clamp(x: float, lo: float, hi: float) -> float {
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn is_nan(x: float) -> bool {
+    return x != x
+}

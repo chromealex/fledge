@@ -1,0 +1,22 @@
+[package]
+name = "bench-time"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "alloc"] }
+
+[[bin]]
+name = "format"
+path = "../format.rs"
+
+[[bin]]
+name = "parse"
+path = "../parse.rs"
+
+[[bin]]
+name = "now"
+path = "../now.rs"
+
+[profile.release]
+codegen-units = 1

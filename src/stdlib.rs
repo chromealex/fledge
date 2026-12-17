@@ -17,11 +17,21 @@ macro_rules! module {
 
 /// One line per module, in alphabetical order.
 pub const MODULES: &[Module] = &[
+    module!("audio"),
     module!("c"),
     module!("csv"),
+    module!("encoding"),
     module!("html"),
+    module!("image"),
+    module!("math"),
+    module!("random"),
     module!("regex"),
+    module!("terminal"),
+    module!("time"),
+    module!("unicode"),
     module!("url"),
+    module!("vector"),
+    module!("window"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {

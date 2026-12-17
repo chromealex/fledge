@@ -1,0 +1,2325 @@
+//! Interpreter for `--interpret`: runs a checked program without making machine code, for systems where a JIT
+//! may not run. Each expression and statement becomes a Rust closure once, before the program starts.
+//! Data is laid out in memory as in compiled code, and the built-in functions are those of the runtime in
+//! runtime.c, so results, texts of numbers and errors are the same as with `fledge run`.
+use crate::ast::*;
+use crate::cgen::{fold_op, key_str, text_type};
+use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::ffi::{c_char, CString};
+
+/// Every value: an int, long, u64 or bool as a number of its type, a float by its bits, data by its address.
+pub type V = i128;
+type P = *mut u8;
+type E = Box<dyn Fn(&mut M) -> V>;
+type S = Box<dyn Fn(&mut M) -> Flow>;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Flow {
+    Next,
+    Break,
+    Continue,
+    Return,
+}
+
+#[allow(improper_ctypes, clashing_extern_declarations)]
+extern "C" {
+    fn tn_cstr_in(s: P, b: *mut u8) -> P;
+    fn tn_from_cstr(p: P) -> P;
+    fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
+    fn tn_assert_cmp(line: i64, l: P, r: P) -> !;
+    fn tn_alloc(n: i64) -> P;
+    fn tn_concat(a: P, b: P) -> P;
+    fn tn_concat_n(v: *const P, n: i64) -> P;
+    fn tn_append(s: P, own: i64, x: P) -> P;
+    fn tn_streq(a: P, b: P) -> i64;
+    fn tn_slice(s: P, a: i64, b: i64, line: i64) -> P;
+    fn tn_chr(c: i64, line: i64) -> P;
+    fn tn_str_int(x: i64) -> P;
+    fn tn_str_u64(x: u64) -> P;
+    fn tn_str_float(x: f64) -> P;
+    fn tn_str_bool(x: i64) -> P;
+    fn tn_name(names: P, i: i64) -> P;
+    fn tn_print(s: P);
+    fn tn_print_int(x: i64);
+    fn tn_print_u64(x: u64);
+    fn tn_print_float(x: f64);
+    fn tn_print_bool(x: i64);
+    fn tn_arr_new(n: i64, size: i64, line: i64) -> P;
+    fn tn_arr_fill(n: i64, x: *const u8, size: i64, line: i64) -> P;
+    fn tn_grow(a: P, size: i64);
+    fn tn_args() -> P;
+    fn tn_read_input(line: i64) -> P;
+    fn tn_read_file(p: P, line: i64) -> P;
+    fn tn_write_file(p: P, t: P, line: i64);
+    fn tn_file_exists(p: P, line: i64) -> i64;
+    fn tn_exit(code: i64, line: i64);
+    fn tn_unhandled(m: P, line: i64);
+    fn tn_parse_int(s: P, t: i64, line: i64) -> i64;
+    fn tn_parse_float(s: P, line: i64) -> f64;
+    fn tn_is_int(s: P, t: i64) -> i64;
+    fn tn_is_float(s: P, line: i64) -> i64;
+    fn tn_strcmp(a: P, b: P) -> i64;
+    fn tn_find(s: P, x: P) -> i64;
+    fn tn_split(s: P, sep: P, line: i64) -> P;
+    fn tn_join(a: P, sep: P) -> P;
+    fn tn_sort(a: P, kind: i64);
+    fn tn_sort_by(a: P, f: extern "C" fn(i64, i64) -> u8, size: i64);
+    fn tn_map_new(n: i64) -> P;
+    fn tn_map_find(m: P, k: i64, s: i64) -> P;
+    fn tn_map_at(m: P, k: i64, s: i64, line: i64) -> P;
+    fn tn_map_put(m: P, k: i64, s: i64) -> P;
+    fn tn_map_del(m: P, k: i64, s: i64);
+    fn tn_map_keys(m: P, kind: i64, line: i64) -> P;
+    fn tn_div_i128(a: i128, b: i128, op: i64, line: i64) -> i128;
+    fn tn_div_u128(a: u128, b: u128, op: i64, line: i64) -> u128;
+    fn tn_i128_f(x: i128) -> f64;
+    fn tn_u128_f(x: u128) -> f64;
+    fn tn_str_i128(x: i128) -> P;
+    fn tn_str_u128(x: u128) -> P;
+    fn tn_no_fit(x: u128, neg: i64, kind: i64, line: i64) -> !;
+    fn tn_box(x: i128) -> P;
+    fn tn_fold_i128(a: P, op: i64, line: i64) -> i128;
+    fn tn_fold_u128(a: P, op: i64, line: i64) -> u128;
+    fn tn_contains_i128(a: P, x: i128) -> i64;
+    fn tn_fold(a: P, op: i64, kind: i64, line: i64) -> i64;
+    fn tn_range(a: i64, b: i64, line: i64) -> P;
+    fn tn_reverse(a: P, size: i64);
+    fn tn_unique(a: P, kind: i64, line: i64) -> P;
+    fn tn_contains(a: P, x: i64, kind: i64) -> i64;
+    fn tn_replace(s: P, from: P, to: P, line: i64) -> P;
+    fn tn_strip(s: P) -> P;
+    fn tn_case(s: P, up: i64) -> P;
+    fn tn_starts(s: P, p: P) -> i64;
+    fn tn_ends(s: P, p: P) -> i64;
+    fn tn_arr_copy(a: P, size: i64, line: i64) -> P;
+    fn tn_map_copy(m: P, s: i64) -> P;
+    fn tn_sort_keys(a: P, size: i64, keys: P, kind: i64);
+    fn tn_mark() -> P;
+    fn tn_release(m: P);
+    fn tn_sorter_new(a: P, size: i64) -> P;
+    fn tn_sorter_next(q: P, yes: i64) -> i64;
+    fn tn_init();
+    fn tn_flush();
+    fn tn_set_args(argc: i32, argv: *const *const c_char);
+    fn tn_try(f: extern "C" fn()) -> *const c_char;
+    fn tn_init_embedded();
+    fn tn_catch(f: extern "C" fn()) -> *const c_char;
+}
+
+/// Runtime error `code` (that of tn_panic) at `line`.
+#[cold]
+#[inline(never)]
+fn fail(code: i64, line: i64, a: i64, b: i64) -> ! {
+    unsafe { tn_panic(code, line, a, b) }
+}
+const OVERFLOW: i64 = 217;
+
+/// How deep calls may go. The interpreter needs more stack per call than machine code, so it runs on a thread
+/// with a stack of `STACK` bytes and stops at this depth, with the error that machine code gives.
+const DEPTH: usize = 200_000;
+const STACK: usize = 1 << 30;
+
+fn fl(v: V) -> f64 {
+    f64::from_bits(v as u64)
+}
+fn fv(x: f64) -> V {
+    x.to_bits() as V
+}
+fn ptr(v: V) -> P {
+    v as usize as P
+}
+/// A value of type `t` in its usual form, after an operation that may have left other bits.
+fn norm(t: &Ty, v: V) -> V {
+    match t {
+        Ty::Int => v as i32 as V,
+        Ty::Long => v as i64 as V,
+        Ty::U64 => v as u64 as V,
+        _ => v,
+    }
+}
+/// A value as the runtime takes values of any type.
+fn bits(v: V) -> i64 {
+    v as i64
+}
+
+/// Read what is stored as a `t`; gives a `t.val()`.
+#[inline]
+unsafe fn get(t: &Ty, p: *const u8) -> V {
+    use std::ptr::read_unaligned as r;
+    match t {
+        Ty::I8 => r(p as *const i8) as V,
+        Ty::U8 | Ty::Bool | Ty::Enum(_, 1) => r(p) as V,
+        Ty::I16 => r(p as *const i16) as V,
+        Ty::U16 | Ty::Enum(_, 2) => r(p as *const u16) as V,
+        Ty::Int | Ty::Enum(_, 4) => r(p as *const i32) as V,
+        Ty::U32 => r(p as *const u32) as V,
+        Ty::F32 => fv(r(p as *const f32) as f64),
+        Ty::Long => r(p as *const i64) as V,
+        Ty::I128 | Ty::U128 => r(p as *const i128),
+        _ => r(p as *const u64) as V,
+    }
+}
+/// Store a `t.val()` as a `t`.
+#[inline]
+unsafe fn set(t: &Ty, p: *mut u8, v: V) {
+    use std::ptr::write_unaligned as w;
+    match t {
+        Ty::I8 | Ty::U8 | Ty::Bool | Ty::Enum(_, 1) => w(p, v as u8),
+        Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => w(p as *mut u16, v as u16),
+        Ty::Int | Ty::U32 | Ty::Enum(_, 4) => w(p as *mut u32, v as u32),
+        Ty::F32 => w(p as *mut f32, fl(v) as f32),
+        Ty::I128 | Ty::U128 => w(p as *mut i128, v),
+        _ => w(p as *mut u64, v as u64),
+    }
+}
+#[inline]
+unsafe fn len(x: V) -> i64 {
+    *(ptr(x) as *const i32) as i64
+}
+#[inline]
+unsafe fn data(x: V) -> P {
+    *(ptr(x).add(8) as *const P)
+}
+unsafe fn push(x: V, t: &Ty, v: V) {
+    let a = ptr(x) as *mut i32;
+    let size = t.size();
+    if *a == *a.add(1) {
+        tn_grow(ptr(x), size);
+    }
+    let n = *a;
+    set(t, data(x).add(n as usize * size as usize), v);
+    *a = n + 1;
+}
+/// Stop when `v` does not fit in a `t`.
+#[inline]
+fn fit(t: &Ty, v: V, line: i64) {
+    let r = t.rg();
+    if !matches!(t, Ty::Float | Ty::F32) && r != ANY && (v < r.0 as V || v > r.1 as V) {
+        fail(17, line, v as i64, t.kind());
+    }
+}
+/// Read the value of a map entry. An i128 is behind a pointer there.
+unsafe fn get_val(t: &Ty, p: P) -> V {
+    if t.is_128() {
+        get(t, *(p as *const P))
+    } else {
+        get(t, p)
+    }
+}
+unsafe fn set_val(t: &Ty, p: P, v: V) {
+    if t.is_128() {
+        *(p as *mut P) = tn_box(v);
+    } else {
+        set(t, p, v)
+    }
+}
+fn to_str(t: &Ty, v: V, names: P) -> P {
+    unsafe {
+        match t {
+            Ty::Int | Ty::Long => tn_str_int(v as i64),
+            Ty::U64 => tn_str_u64(v as u64),
+            Ty::I128 => tn_str_i128(v),
+            Ty::U128 => tn_str_u128(v as u128),
+            Ty::Float => tn_str_float(fl(v)),
+            Ty::Bool => tn_str_bool(v as i64),
+            Ty::Enum(..) => tn_name(names, v as i64),
+            _ => ptr(v),
+        }
+    }
+}
+fn cmp(op: Op, t: &Ty, a: V, b: V) -> bool {
+    use std::cmp::Ordering;
+    let o = match t {
+        Ty::Str => {
+            if matches!(op, Op::Eq | Op::Ne) {
+                let same = unsafe { tn_streq(ptr(a), ptr(b)) } != 0;
+                return same == (op == Op::Eq);
+            }
+            unsafe { tn_strcmp(ptr(a), ptr(b)) }.cmp(&0)
+        }
+        Ty::Float => {
+            let (x, y) = (fl(a), fl(b));
+            return match op {
+                Op::Eq => x == y,
+                Op::Ne => x != y,
+                Op::Lt => x < y,
+                Op::Le => x <= y,
+                Op::Gt => x > y,
+                _ => x >= y,
+            };
+        }
+        Ty::U128 => (a as u128).cmp(&(b as u128)),
+        _ => a.cmp(&b),
+    };
+    match op {
+        Op::Eq => o == Ordering::Equal,
+        Op::Ne => o != Ordering::Equal,
+        Op::Lt => o == Ordering::Less,
+        Op::Le => o != Ordering::Greater,
+        Op::Gt => o == Ordering::Greater,
+        _ => o != Ordering::Less,
+    }
+}
+
+/// `a op b` for numbers of type `t` and `+` of texts.
+fn arith(op: Op, t: &Ty, a: V, b: V, line: i64) -> V {
+    match t {
+        Ty::Str => return unsafe { tn_concat(ptr(a), ptr(b)) } as usize as V,
+        Ty::Float => {
+            let (x, y) = (fl(a), fl(b));
+            return fv(match op {
+                Op::Add => x + y,
+                Op::Sub => x - y,
+                Op::Mul => x * y,
+                _ => x / y,
+            });
+        }
+        Ty::I128 | Ty::U128 if matches!(op, Op::Div | Op::Rem) => {
+            let rem = (op == Op::Rem) as i64;
+            return unsafe { if *t == Ty::I128 { tn_div_i128(a, b, rem, line) } else { tn_div_u128(a as u128, b as u128, rem, line) as V } };
+        }
+        _ => {}
+    }
+    if matches!(op, Op::Div | Op::Rem) {
+        if b == 0 {
+            fail(2, line, 0, 0);
+        }
+        if b == -1 && *t != Ty::U64 && a == t.rg().0 as V {
+            fail(3, line, 0, 0);
+        }
+    }
+    match t {
+        Ty::Int => {
+            let (x, y) = (a as i32, b as i32);
+            let r = match op {
+                Op::Add => x.checked_add(y),
+                Op::Sub => x.checked_sub(y),
+                Op::Mul => x.checked_mul(y),
+                Op::Div => Some(x / y),
+                Op::Rem => Some(x % y),
+                Op::BitAnd => Some(x & y),
+                Op::BitOr => Some(x | y),
+                Op::BitXor => Some(x ^ y),
+                Op::Shl => Some(x.wrapping_shl(b as u32)),
+                _ => Some(x.wrapping_shr(b as u32)),
+            };
+            match r {
+                Some(r) => r as V,
+                None => fail(OVERFLOW, line, 0, 0),
+            }
+        }
+        Ty::Long | Ty::Bool | Ty::Enum(..) => {
+            let (x, y) = (a as i64, b as i64);
+            (match op {
+                Op::Add => x.wrapping_add(y),
+                Op::Sub => x.wrapping_sub(y),
+                Op::Mul => x.wrapping_mul(y),
+                Op::Div => x / y,
+                Op::Rem => x % y,
+                Op::BitAnd => x & y,
+                Op::BitOr => x | y,
+                Op::BitXor => x ^ y,
+                Op::Shl => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        Ty::U64 => {
+            let (x, y) = (a as u64, b as u64);
+            (match op {
+                Op::Add => x.wrapping_add(y),
+                Op::Sub => x.wrapping_sub(y),
+                Op::Mul => x.wrapping_mul(y),
+                Op::Div => x / y,
+                Op::Rem => x % y,
+                Op::BitAnd => x & y,
+                Op::BitOr => x | y,
+                Op::BitXor => x ^ y,
+                Op::Shl => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        _ => {
+            let (x, y) = (a, b);
+            match op {
+                Op::Add => x.wrapping_add(y),
+                Op::Sub => x.wrapping_sub(y),
+                Op::Mul => x.wrapping_mul(y),
+                Op::BitAnd => x & y,
+                Op::BitOr => x | y,
+                Op::BitXor => x ^ y,
+                Op::Shl => x.wrapping_shl(b as u32),
+                _ if *t == Ty::U128 => (x as u128).wrapping_shr(b as u32) as V,
+                _ => x.wrapping_shr(b as u32),
+            }
+        }
+    }
+}
+
+/// A compiled function.
+struct Fun {
+    nlocals: usize,
+    body: S,
+}
+
+/// The state of a running program: the variables of all active calls.
+pub struct M {
+    stack: Vec<V>,
+    base: usize,
+    ret: V,
+    depth: usize,
+    /// a `return`, `break` or `continue` in an arm of a `match` that gives a value
+    pend: Flow,
+    funcs: *const Vec<Fun>,
+    /// address in the stack of the thread where the program started, and how many bytes below it calls may use
+    sp: usize,
+    room: usize,
+}
+impl M {
+    #[inline]
+    fn var(&self, id: usize) -> V {
+        unsafe { *self.stack.get_unchecked(self.base + id) }
+    }
+    #[inline]
+    fn put(&mut self, id: usize, v: V) {
+        let b = self.base;
+        unsafe { *self.stack.get_unchecked_mut(b + id) = v }
+    }
+    fn call(&mut self, f: usize, args: &[V]) -> V {
+        let funcs: &Vec<Fun> = unsafe { &*self.funcs };
+        let fun = &funcs[f];
+        self.depth += 1;
+        let here = &f as *const usize as usize;
+        if self.depth > DEPTH || self.sp.wrapping_sub(here) > self.room {
+            fail(9, 0, 0, 0); // stack overflow, as for machine code
+        }
+        let base = self.stack.len();
+        self.stack.extend_from_slice(args);
+        self.stack.resize(base + fun.nlocals, 0);
+        let old = std::mem::replace(&mut self.base, base);
+        (fun.body)(self);
+        self.base = old;
+        self.stack.truncate(base);
+        self.depth -= 1;
+        self.ret
+    }
+}
+
+// ---- faster closures for the common cases: operands that are variables or constants, and loads by type ----
+
+/// An operand: a variable and a constant are read without a call.
+enum O {
+    Var(usize),
+    Const(V),
+    E(E),
+}
+impl O {
+    fn boxed(self) -> E {
+        match self {
+            O::Var(id) => Box::new(move |m| m.var(id)),
+            O::Const(c) => Box::new(move |_| c),
+            O::E(e) => e,
+        }
+    }
+}
+
+/// A closure that computes `$body` from the values `$a` and `$b` of two operands, made for each kind of operand.
+macro_rules! pair {
+    ($l:expr, $r:expr, |$m:ident, $a:ident, $b:ident| $body:expr) => {{
+        match ($l, $r) {
+            (O::Var(x), O::Var(y)) => Box::new(move |$m: &mut M| {
+                let ($a, $b) = ($m.var(x), $m.var(y));
+                $body
+            }) as E,
+            (O::Var(x), O::Const(c)) => Box::new(move |$m: &mut M| {
+                let ($a, $b) = ($m.var(x), c);
+                $body
+            }) as E,
+            (O::E(f), O::Const(c)) => Box::new(move |$m: &mut M| {
+                let $a = f($m);
+                let $b = c;
+                $body
+            }) as E,
+            (O::E(f), O::Var(y)) => Box::new(move |$m: &mut M| {
+                let $a = f($m);
+                let $b = $m.var(y);
+                $body
+            }) as E,
+            (O::Var(x), O::E(g)) => Box::new(move |$m: &mut M| {
+                let $a = $m.var(x);
+                let $b = g($m);
+                $body
+            }) as E,
+            (l, r) => {
+                let (f, g) = (l.boxed(), r.boxed());
+                Box::new(move |$m: &mut M| {
+                    let $a = f($m);
+                    let $b = g($m);
+                    $body
+                }) as E
+            }
+        }
+    }};
+}
+
+const ADD: u8 = 0;
+const SUB: u8 = 1;
+const MUL: u8 = 2;
+const DIV: u8 = 3;
+const REM: u8 = 4;
+const AND: u8 = 5;
+const OR: u8 = 6;
+const XOR: u8 = 7;
+const SHL: u8 = 8;
+const SHR: u8 = 9;
+const TI32: u8 = 0;
+const TI64: u8 = 1;
+const TU64: u8 = 2;
+const TF64: u8 = 3;
+
+/// `a op b` for an operation and type known when the closure is made; the same as `arith`.
+#[inline(always)]
+fn ar<const OP: u8, const T: u8>(a: V, b: V, ln: i64) -> V {
+    match T {
+        TI32 => {
+            let (x, y) = (a as i32, b as i32);
+            let r = match OP {
+                ADD => x.checked_add(y),
+                SUB => x.checked_sub(y),
+                MUL => x.checked_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if y == -1 && x == i32::MIN {
+                        fail(3, ln, 0, 0);
+                    }
+                    Some(if OP == DIV { x / y } else { x % y })
+                }
+                AND => Some(x & y),
+                OR => Some(x | y),
+                XOR => Some(x ^ y),
+                SHL => Some(x.wrapping_shl(b as u32)),
+                _ => Some(x.wrapping_shr(b as u32)),
+            };
+            match r {
+                Some(r) => r as V,
+                None => fail(OVERFLOW, ln, 0, 0),
+            }
+        }
+        TI64 => {
+            let (x, y) = (a as i64, b as i64);
+            (match OP {
+                ADD => x.wrapping_add(y),
+                SUB => x.wrapping_sub(y),
+                MUL => x.wrapping_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if y == -1 && x == i64::MIN {
+                        fail(3, ln, 0, 0);
+                    }
+                    if OP == DIV {
+                        x / y
+                    } else {
+                        x % y
+                    }
+                }
+                AND => x & y,
+                OR => x | y,
+                XOR => x ^ y,
+                SHL => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        TU64 => {
+            let (x, y) = (a as u64, b as u64);
+            (match OP {
+                ADD => x.wrapping_add(y),
+                SUB => x.wrapping_sub(y),
+                MUL => x.wrapping_mul(y),
+                DIV | REM => {
+                    if y == 0 {
+                        fail(2, ln, 0, 0);
+                    }
+                    if OP == DIV {
+                        x / y
+                    } else {
+                        x % y
+                    }
+                }
+                AND => x & y,
+                OR => x | y,
+                XOR => x ^ y,
+                SHL => x.wrapping_shl(b as u32),
+                _ => x.wrapping_shr(b as u32),
+            }) as V
+        }
+        _ => {
+            let (x, y) = (fl(a), fl(b));
+            fv(match OP {
+                ADD => x + y,
+                SUB => x - y,
+                MUL => x * y,
+                _ => x / y,
+            })
+        }
+    }
+}
+
+fn op_code(op: Op) -> u8 {
+    match op {
+        Op::Add => ADD,
+        Op::Sub => SUB,
+        Op::Mul => MUL,
+        Op::Div => DIV,
+        Op::Rem => REM,
+        Op::BitAnd => AND,
+        Op::BitOr => OR,
+        Op::BitXor => XOR,
+        Op::Shl => SHL,
+        _ => SHR,
+    }
+}
+
+/// `l op r` of type `t`.
+fn arith_e(op: Op, t: &Ty, l: O, r: O, ln: i64) -> E {
+    macro_rules! ops {
+        ($T:expr) => {
+            match op_code(op) {
+                ADD => pair!(l, r, |m, a, b| ar::<ADD, $T>(a, b, ln)),
+                SUB => pair!(l, r, |m, a, b| ar::<SUB, $T>(a, b, ln)),
+                MUL => pair!(l, r, |m, a, b| ar::<MUL, $T>(a, b, ln)),
+                DIV => pair!(l, r, |m, a, b| ar::<DIV, $T>(a, b, ln)),
+                REM if $T != TF64 => pair!(l, r, |m, a, b| ar::<REM, $T>(a, b, ln)),
+                AND if $T != TF64 => pair!(l, r, |m, a, b| ar::<AND, $T>(a, b, ln)),
+                OR if $T != TF64 => pair!(l, r, |m, a, b| ar::<OR, $T>(a, b, ln)),
+                XOR if $T != TF64 => pair!(l, r, |m, a, b| ar::<XOR, $T>(a, b, ln)),
+                SHL if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHL, $T>(a, b, ln)),
+                SHR if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHR, $T>(a, b, ln)),
+                _ => unreachable!(),
+            }
+        };
+    }
+    match t {
+        Ty::Int => ops!(TI32),
+        Ty::Long => ops!(TI64),
+        Ty::U64 => ops!(TU64),
+        Ty::Float if !matches!(op, Op::Rem) => ops!(TF64),
+        _ => {
+            let t = t.clone();
+            pair!(l, r, |m, a, b| arith(op, &t, a, b, ln))
+        }
+    }
+}
+
+/// `l op r` for a comparison of values of type `t`; gives 0 or 1.
+fn cmp_e(op: Op, t: &Ty, l: O, r: O) -> E {
+    match t {
+        Ty::Int | Ty::Long | Ty::U64 | Ty::Bool | Ty::Enum(..) | Ty::I128 => match op {
+            Op::Eq => pair!(l, r, |m, a, b| (a == b) as V),
+            Op::Ne => pair!(l, r, |m, a, b| (a != b) as V),
+            Op::Lt => pair!(l, r, |m, a, b| (a < b) as V),
+            Op::Le => pair!(l, r, |m, a, b| (a <= b) as V),
+            Op::Gt => pair!(l, r, |m, a, b| (a > b) as V),
+            _ => pair!(l, r, |m, a, b| (a >= b) as V),
+        },
+        Ty::Float => match op {
+            Op::Eq => pair!(l, r, |m, a, b| (fl(a) == fl(b)) as V),
+            Op::Ne => pair!(l, r, |m, a, b| (fl(a) != fl(b)) as V),
+            Op::Lt => pair!(l, r, |m, a, b| (fl(a) < fl(b)) as V),
+            Op::Le => pair!(l, r, |m, a, b| (fl(a) <= fl(b)) as V),
+            Op::Gt => pair!(l, r, |m, a, b| (fl(a) > fl(b)) as V),
+            _ => pair!(l, r, |m, a, b| (fl(a) >= fl(b)) as V),
+        },
+        _ => {
+            let t = t.clone();
+            pair!(l, r, |m, a, b| cmp(op, &t, a, b) as V)
+        }
+    }
+}
+
+/// How data of a type is stored, known when the closure is made.
+trait Kd: 'static {
+    const SIZE: usize;
+    unsafe fn ld(p: *const u8) -> V;
+    unsafe fn st(p: *mut u8, v: V);
+}
+macro_rules! kind {
+    ($n:ident, $size:expr, |$p:ident| $ld:expr, |$q:ident, $v:ident| $st:expr) => {
+        struct $n;
+        impl Kd for $n {
+            const SIZE: usize = $size;
+            #[inline(always)]
+            unsafe fn ld($p: *const u8) -> V {
+                $ld
+            }
+            #[inline(always)]
+            unsafe fn st($q: *mut u8, $v: V) {
+                $st
+            }
+        }
+    };
+}
+use std::ptr::{read_unaligned as rd, write_unaligned as wr};
+kind!(KI8, 1, |p| rd(p as *const i8) as V, |p, v| wr(p, v as u8));
+kind!(KU8, 1, |p| rd(p) as V, |p, v| wr(p, v as u8));
+kind!(KI16, 2, |p| rd(p as *const i16) as V, |p, v| wr(p as *mut u16, v as u16));
+kind!(KU16, 2, |p| rd(p as *const u16) as V, |p, v| wr(p as *mut u16, v as u16));
+kind!(KI32, 4, |p| rd(p as *const i32) as V, |p, v| wr(p as *mut u32, v as u32));
+kind!(KU32, 4, |p| rd(p as *const u32) as V, |p, v| wr(p as *mut u32, v as u32));
+kind!(KF32, 4, |p| fv(rd(p as *const f32) as f64), |p, v| wr(p as *mut f32, fl(v) as f32));
+kind!(KI64, 8, |p| rd(p as *const i64) as V, |p, v| wr(p as *mut u64, v as u64));
+kind!(KU64, 8, |p| rd(p as *const u64) as V, |p, v| wr(p as *mut u64, v as u64));
+kind!(K128, 16, |p| rd(p as *const i128), |p, v| wr(p as *mut i128, v));
+
+/// `$body` with `$K` the kind of `$t`.
+macro_rules! by_kind {
+    ($t:expr, $K:ident => $body:expr) => {
+        match $t {
+            Ty::I8 => {
+                type $K = KI8;
+                $body
+            }
+            Ty::U8 | Ty::Bool | Ty::Enum(_, 1) => {
+                type $K = KU8;
+                $body
+            }
+            Ty::I16 => {
+                type $K = KI16;
+                $body
+            }
+            Ty::U16 | Ty::Enum(_, 2) => {
+                type $K = KU16;
+                $body
+            }
+            Ty::Int | Ty::Enum(_, 4) => {
+                type $K = KI32;
+                $body
+            }
+            Ty::U32 => {
+                type $K = KU32;
+                $body
+            }
+            Ty::F32 => {
+                type $K = KF32;
+                $body
+            }
+            Ty::Long => {
+                type $K = KI64;
+                $body
+            }
+            Ty::I128 | Ty::U128 => {
+                type $K = K128;
+                $body
+            }
+            _ => {
+                type $K = KU64;
+                $body
+            }
+        }
+    };
+}
+
+/// Address of item `i` of array `x`, after checking `i`; for items of kind K.
+#[inline(always)]
+unsafe fn at<K: Kd>(x: V, i: V, line: i64) -> P {
+    let n = len(x);
+    if (i as u64) >= n as u64 || i < 0 {
+        fail(1, line, i as i64, n);
+    }
+    data(x).add(i as usize * K::SIZE)
+}
+fn load_item<K: Kd>(a: O, i: O, ln: i64) -> E {
+    pair!(a, i, |m, x, i| unsafe { K::ld(at::<K>(x, i, ln)) })
+}
+fn load_field<K: Kd>(x: O, off: usize) -> E {
+    match x {
+        O::Var(id) => Box::new(move |m| unsafe { K::ld(ptr(m.var(id)).add(off)) }),
+        x => {
+            let x = x.boxed();
+            Box::new(move |m| unsafe { K::ld(ptr(x(m)).add(off)) })
+        }
+    }
+}
+
+/// A `return`, `break` or `continue` from a `match` inside an expression, which unwinds.
+struct Leave(Flow);
+
+/// Run `body`, which may leave by unwinding.
+fn caught(m: &mut M, body: &S) -> Flow {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let old = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |i| {
+            if !i.payload().is::<Leave>() {
+                old(i)
+            }
+        }));
+    });
+    let (base, n, depth) = (m.base, m.stack.len(), m.depth);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(m))) {
+        Ok(f) => f,
+        Err(p) => match p.downcast::<Leave>() {
+            Ok(l) => {
+                (m.base, m.depth) = (base, depth);
+                m.stack.truncate(n);
+                l.0
+            }
+            Err(p) => std::panic::resume_unwind(p),
+        },
+    }
+}
+
+/// Turns the checked program into closures.
+struct C<'a> {
+    p: &'a Prog,
+    facts: Facts,
+    lits: HashMap<String, usize>,
+    tags: HashMap<usize, usize>,
+    /// the value of the statement being compiled, where a `match` may leave through `pend`
+    top: *const Expr,
+    /// number of `match` expressions so far that leave by unwinding
+    leaves: usize,
+    /// texts that grow in a loop, and the slot that is 1 while nothing else refers to the text, see `tn_append`
+    own: HashMap<usize, usize>,
+}
+
+/// Constant data that lives as long as the program: never freed.
+fn leak(bytes: &[u8]) -> usize {
+    let mut v = vec![0u64; bytes.len().div_ceil(8) + 1];
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), v.as_mut_ptr() as *mut u8, bytes.len()) };
+    Box::leak(v.into_boxed_slice()).as_ptr() as usize
+}
+
+fn block_of(v: Vec<S>) -> S {
+    match v.len() {
+        0 => Box::new(|_| Flow::Next),
+        1 => v.into_iter().next().unwrap(),
+        _ => Box::new(move |m| {
+            for s in &v {
+                let f = s(m);
+                if f != Flow::Next {
+                    return f;
+                }
+            }
+            Flow::Next
+        }),
+    }
+}
+
+impl<'a> C<'a> {
+    fn lit(&mut self, s: &str) -> V {
+        if let Some(p) = self.lits.get(s) {
+            return *p as V;
+        }
+        let p = leak(&[&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat());
+        self.lits.insert(s.to_string(), p);
+        p as V
+    }
+    fn tag(&mut self, t: usize) -> V {
+        *self.tags.entry(t).or_insert_with(|| leak(&(t as i32).to_ne_bytes())) as V
+    }
+    fn names(&mut self, t: &Ty) -> P {
+        match t {
+            Ty::Enum(i, _) => ptr(self.lit(&self.p.enums[*i].names.clone())),
+            _ => std::ptr::null_mut(),
+        }
+    }
+
+    fn func(&mut self, i: usize) -> Fun {
+        let f = &self.p.funcs[i];
+        if let Some(x) = &f.ext {
+            return ext(x.clone(), f.nparams, f.sp.line as i64);
+        }
+        let mut grow = std::collections::HashSet::new();
+        growing(&f.body, false, &mut grow);
+        let mut grow: Vec<usize> = grow.into_iter().collect();
+        grow.sort();
+        let n = f.locals.len().max(f.nparams);
+        self.own = grow.iter().enumerate().map(|(k, id)| (*id, n + k)).collect();
+        let nlocals = n + grow.len();
+        let before = self.leaves;
+        let body = self.block(&f.body);
+        let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
+        let body: S = if self.facts.tidy[i] {
+            // frees what the call made when it returns
+            Box::new(move |m| {
+                let mark = unsafe { tn_mark() };
+                let r = body(m);
+                unsafe { tn_release(mark) };
+                r
+            })
+        } else {
+            body
+        };
+        Fun { nlocals, body }
+    }
+
+    fn block(&mut self, b: &[Stmt]) -> S {
+        let v: Vec<S> = b.iter().map(|s| self.stmt(s)).collect();
+        block_of(v)
+    }
+
+    /// For a loop that can free what each round made: true when it does so.
+    fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        self.facts.cleans(cond, body)
+    }
+
+    /// An operand; `peek`: only read, as in `peek`.
+    fn opnd(&mut self, e: &Expr, peek: bool) -> O {
+        match &e.k {
+            EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
+            EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
+                let c = self.expr(e);
+                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), sp: 0, room: 0 }))
+            }
+            EK::Widen(x) => self.opnd(x, peek),
+            _ if peek => O::E(self.peek(e)),
+            _ => O::E(self.expr(e)),
+        }
+    }
+
+    /// The value of an expression that is only read, not kept: a growing text needs no copy there.
+    fn peek(&mut self, e: &Expr) -> E {
+        match e.k {
+            EK::Var(_, id) => Box::new(move |m| m.var(id)),
+            _ => self.expr(e),
+        }
+    }
+
+    /// The value of `e`, to be stored as a `t`.
+    fn stored(&mut self, e: &Expr, t: &Ty) -> E {
+        let x = self.expr(e);
+        if !t.small() {
+            return x;
+        }
+        let (t, ln) = (t.clone(), e.sp.line as i64);
+        Box::new(move |m| {
+            let v = x(m);
+            fit(&t, v, ln);
+            v
+        })
+    }
+
+    /// `old op r`, where old is stored as a `t`; gives a closure from the old value to the new one.
+    fn update(&mut self, op: Op, t: &Ty, r: &Expr, ln: i64) -> Box<dyn Fn(&mut M, V) -> V> {
+        let rv = self.expr(r);
+        let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
+        let (t, small) = (t.clone(), t.small());
+        let left = matches!(r.k, EK::Match(_));
+        macro_rules! one {
+            (|$old:ident, $v:ident| $x:expr) => {
+                Box::new(move |m: &mut M, $old: V| {
+                    let $v = rv(m);
+                    if left && m.pend != Flow::Next {
+                        return $old; // a `match` that leaves
+                    }
+                    let x = $x;
+                    if small {
+                        fit(&t, x, ln);
+                    }
+                    x
+                })
+            };
+        }
+        macro_rules! ops {
+            ($T:expr) => {
+                match op_code(op) {
+                    ADD => one!(|a, b| ar::<ADD, $T>(a, b, ln)),
+                    SUB => one!(|a, b| ar::<SUB, $T>(a, b, ln)),
+                    MUL => one!(|a, b| ar::<MUL, $T>(a, b, ln)),
+                    _ => one!(|a, b| arith(op, &ty, a, b, ln)),
+                }
+            };
+        }
+        match ty {
+            Ty::Int => ops!(TI32),
+            Ty::Long => ops!(TI64),
+            Ty::Float if matches!(op, Op::Add | Op::Sub | Op::Mul) => ops!(TF64),
+            _ => one!(|a, b| arith(op, &ty, a, b, ln)),
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt) -> S {
+        match &s.k {
+            SK::Let(_, _, _, _, _, e, id) if self.own.contains_key(id) => {
+                self.top = e;
+                let (x, id, own) = (self.expr(e), *id, self.own[id]);
+                Box::new(move |m| {
+                    let v = x(m);
+                    m.put(id, v);
+                    m.put(own, 0);
+                    Flow::Next
+                })
+            }
+            SK::Let(_, _, _, _, _, e, id) => {
+                self.top = e;
+                let (x, id) = (self.expr(e), *id);
+                if matches!(e.k, EK::Match(_)) {
+                    return Box::new(move |m| {
+                        let v = x(m);
+                        if m.pend != Flow::Next {
+                            return std::mem::replace(&mut m.pend, Flow::Next);
+                        }
+                        m.put(id, v);
+                        Flow::Next
+                    });
+                }
+                Box::new(move |m| {
+                    let v = x(m);
+                    m.put(id, v);
+                    Flow::Next
+                })
+            }
+            SK::Assign(l, op, r) => self.assign(l, *op, r),
+            SK::Expr(e) => {
+                let x = self.expr(e);
+                Box::new(move |m| {
+                    x(m);
+                    Flow::Next
+                })
+            }
+            SK::If(c, x, y) => {
+                let (c, x, y) = (self.expr(c), self.block(x), self.block(y));
+                Box::new(move |m| if c(m) != 0 { x(m) } else { y(m) })
+            }
+            SK::While(c, body) => {
+                let before = self.leaves;
+                let clean = self.cleans(Some(c), body);
+                let (c, body) = (self.expr(c), self.block(body));
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
+                Box::new(move |m| {
+                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    while c(m) != 0 {
+                        if clean {
+                            unsafe { tn_release(mark) };
+                        }
+                        match body(m) {
+                            Flow::Return => return Flow::Return,
+                            Flow::Break => break,
+                            _ => {}
+                        }
+                    }
+                    if clean {
+                        unsafe { tn_release(mark) };
+                    }
+                    Flow::Next
+                })
+            }
+            SK::For(_, _, from, z, body, id) => {
+                let before = self.leaves;
+                let clean = self.cleans(None, body);
+                let unsigned = from.ty == Ty::U64;
+                let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
+                Box::new(move |m| {
+                    let (mut i, z) = (a(m), z(m));
+                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
+                    while less(i) {
+                        m.put(id, i);
+                        if clean {
+                            unsafe { tn_release(mark) };
+                        }
+                        match body(m) {
+                            Flow::Return => return Flow::Return,
+                            Flow::Break => break,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    if clean {
+                        unsafe { tn_release(mark) };
+                    }
+                    Flow::Next
+                })
+            }
+            SK::Each(_, _, a, body, id) => {
+                let before = self.leaves;
+                let clean = self.cleans(None, body);
+                let t = match &a.ty {
+                    Ty::Arr(t) => Some((**t).clone()),
+                    _ => None,
+                };
+                let (x, body, id) = (self.expr(a), self.block(body), *id);
+                let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
+                Box::new(move |m| {
+                    let x = x(m);
+                    let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
+                    let mut i = 0;
+                    while i < unsafe { len(x) } {
+                        let v = unsafe {
+                            match &t {
+                                Some(t) => get(t, data(x).add(i as usize * t.size() as usize)),
+                                None => *ptr(x).add(4 + i as usize) as V,
+                            }
+                        };
+                        m.put(id, v);
+                        if clean {
+                            unsafe { tn_release(mark) };
+                        }
+                        match body(m) {
+                            Flow::Return => return Flow::Return,
+                            Flow::Break => break,
+                            _ => {}
+                        }
+                        i += 1;
+                    }
+                    if clean {
+                        unsafe { tn_release(mark) };
+                    }
+                    Flow::Next
+                })
+            }
+            SK::Return(Some(e)) => {
+                self.top = e;
+                let x = self.expr(e);
+                Box::new(move |m| {
+                    let v = x(m);
+                    if m.pend != Flow::Next {
+                        return std::mem::replace(&mut m.pend, Flow::Next);
+                    }
+                    m.ret = v;
+                    Flow::Return
+                })
+            }
+            SK::Return(None) => Box::new(|_| Flow::Return),
+            SK::Break => Box::new(|_| Flow::Break),
+            SK::Continue => Box::new(|_| Flow::Continue),
+            SK::Assert(e) => {
+                let ln = s.sp.line as i64;
+                if let EK::Bin(op, l, r) = &e.k {
+                    if op.is_cmp() {
+                        let (op, t, names) = (*op, l.ty.clone(), self.names(&l.ty));
+                        let (l, r) = (self.peek(l), self.peek(r));
+                        return Box::new(move |m| {
+                            let (a, b) = (l(m), r(m));
+                            if !cmp(op, &t, a, b) {
+                                unsafe { tn_assert_cmp(ln, to_str(&t, a, names), to_str(&t, b, names)) }
+                            }
+                            Flow::Next
+                        });
+                    }
+                }
+                let c = self.expr(e);
+                Box::new(move |m| {
+                    if c(m) == 0 {
+                        fail(8, ln, 0, 0);
+                    }
+                    Flow::Next
+                })
+            }
+            SK::Match(mt) => {
+                let f = self.matching(mt, false);
+                Box::new(move |m| f(m).0)
+            }
+        }
+    }
+
+    fn assign(&mut self, l: &Expr, op: Option<Op>, r: &Expr) -> S {
+        self.top = r;
+        let ln = l.sp.line as i64;
+        // a `match` may leave instead of giving a value
+        let left = matches!(r.k, EK::Match(_));
+        macro_rules! leave {
+            ($m:expr) => {
+                if left && $m.pend != Flow::Next {
+                    return std::mem::replace(&mut $m.pend, Flow::Next);
+                }
+            };
+        }
+        match &l.k {
+            EK::Var(_, id) if self.own.contains_key(id) => {
+                let (id, own) = (*id, self.own[id]);
+                let Some(x) = appended(id, op, r) else {
+                    let x = self.expr(r);
+                    return Box::new(move |m| {
+                        let v = x(m);
+                        leave!(m);
+                        m.put(id, v);
+                        m.put(own, 0);
+                        Flow::Next
+                    });
+                };
+                // add to the end, in place while nothing else refers to the text
+                let parts: Vec<E> = x.iter().map(|x| self.peek(x)).collect();
+                Box::new(move |m| {
+                    let v: Vec<P> = parts.iter().map(|x| ptr(x(m))).collect();
+                    leave!(m);
+                    let x = if v.len() == 1 { v[0] } else { unsafe { tn_concat_n(v.as_ptr(), v.len() as i64) } };
+                    let s = unsafe { tn_append(ptr(m.var(id)), m.var(own) as i64, x) };
+                    m.put(id, s as usize as V);
+                    m.put(own, 1);
+                    Flow::Next
+                })
+            }
+            EK::Var(_, id) => {
+                let id = *id;
+                match op {
+                    Some(op) if !left => {
+                        let ty = if matches!(op, Op::Shl | Op::Shr) { l.ty.val() } else { r.ty.clone() };
+                        let x = arith_e(op, &ty, O::Var(id), self.opnd(r, false), ln);
+                        Box::new(move |m| {
+                            let v = x(m);
+                            m.put(id, v);
+                            Flow::Next
+                        })
+                    }
+                    Some(op) => {
+                        let u = self.update(op, &l.ty, r, ln);
+                        Box::new(move |m| {
+                            let old = m.var(id);
+                            let v = u(m, old);
+                            leave!(m);
+                            m.put(id, v);
+                            Flow::Next
+                        })
+                    }
+                    None => {
+                        let x = self.expr(r);
+                        Box::new(move |m| {
+                            let v = x(m);
+                            leave!(m);
+                            m.put(id, v);
+                            Flow::Next
+                        })
+                    }
+                }
+            }
+            EK::Field(x, _, _, i) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
+                let x = self.expr(x);
+                match op {
+                    Some(op) => {
+                        let u = self.update(op, &t, r, ln);
+                        by_kind!(t, K => Box::new(move |m| {
+                            let p = unsafe { ptr(x(m)).add(off) };
+                            let old = unsafe { K::ld(p) };
+                            let v = u(m, old);
+                            leave!(m);
+                            unsafe { K::st(p, v) };
+                            Flow::Next
+                        }))
+                    }
+                    None => {
+                        let v = self.stored(r, &t);
+                        by_kind!(t, K => Box::new(move |m| {
+                            let p = unsafe { ptr(x(m)).add(off) };
+                            let v = v(m);
+                            leave!(m);
+                            unsafe { K::st(p, v) };
+                            Flow::Next
+                        }))
+                    }
+                }
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let t = self.p.place(l).clone();
+                let ks = key_str(&k.ty);
+                let (mv, kv) = (self.expr(a), self.expr(k));
+                match op {
+                    None => {
+                        let v = self.stored(r, &t);
+                        Box::new(move |m| {
+                            let (mp, k) = (mv(m), kv(m));
+                            let v = v(m);
+                            leave!(m);
+                            unsafe { set_val(&t, tn_map_put(ptr(mp), bits(k), ks), v) };
+                            Flow::Next
+                        })
+                    }
+                    Some(op) => {
+                        let simple = r.is_simple();
+                        let u = self.update(op, &t, r, ln);
+                        Box::new(move |m| {
+                            let (mp, k) = (mv(m), kv(m));
+                            let mut p = unsafe { tn_map_at(ptr(mp), bits(k), ks, ln) };
+                            let old = unsafe { get_val(&t, p) };
+                            let v = u(m, old);
+                            leave!(m);
+                            if !simple {
+                                p = unsafe { tn_map_at(ptr(mp), bits(k), ks, ln) };
+                            }
+                            unsafe { set_val(&t, p, v) };
+                            Flow::Next
+                        })
+                    }
+                }
+            }
+            EK::Index(a, i) => {
+                let t = self.p.place(l).clone();
+                let (av, iv) = (self.opnd(a, false).boxed(), self.opnd(i, false).boxed());
+                match op {
+                    None => {
+                        let v = self.stored(r, &t);
+                        by_kind!(t, K => Box::new(move |m| {
+                            let (a, i) = (av(m), iv(m));
+                            let v = v(m);
+                            leave!(m);
+                            unsafe { K::st(at::<K>(a, i, ln), v) };
+                            Flow::Next
+                        }))
+                    }
+                    Some(op) => {
+                        let simple = r.is_simple();
+                        let u = self.update(op, &t, r, ln);
+                        by_kind!(t, K => Box::new(move |m| {
+                            let (a, i) = (av(m), iv(m));
+                            let mut p = unsafe { at::<K>(a, i, ln) };
+                            let old = unsafe { K::ld(p) };
+                            let v = u(m, old);
+                            leave!(m);
+                            if !simple {
+                                p = unsafe { at::<K>(a, i, ln) };
+                            }
+                            unsafe { K::st(p, v) };
+                            Flow::Next
+                        }))
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// A `match`; gives what happened and, when `value`, the value of the arm that ran.
+    fn matching(&mut self, mt: &Match, _value: bool) -> Box<dyn Fn(&mut M) -> (Flow, V)> {
+        let on = self.expr(&mt.on);
+        struct Arm {
+            binds: Vec<(Ty, usize, usize)>,
+            body: S,
+            value: Option<E>,
+        }
+        let mut arms = vec![];
+        for a in &mt.arms {
+            let mut binds = vec![];
+            for (i, id) in &a.binds {
+                let Ty::Enum(e, _) = mt.on.ty else { unreachable!() };
+                let Key::Int(k) = a.keys[0] else { unreachable!() };
+                let of = &self.p.enums[e].variants[k as usize];
+                binds.push((of.tys[*i].clone(), of.at.off[*i] as usize, *id));
+            }
+            let body = self.block(&a.body);
+            let value = a.value.as_ref().map(|v| self.expr(v));
+            arms.push(Arm { binds, body, value });
+        }
+        // which arm to take
+        let pick: Box<dyn Fn(V) -> usize> = if mt.on.ty == Ty::Str {
+            let mut tests: Vec<(Option<P>, usize)> = vec![];
+            for (n, a) in mt.arms.iter().enumerate() {
+                if a.rest {
+                    tests.push((None, n));
+                    break;
+                }
+                for k in &a.keys {
+                    let Key::Str(s) = k else { unreachable!() };
+                    tests.push((Some(ptr(self.lit(s))), n));
+                }
+            }
+            let last = mt.arms.len() - 1;
+            Box::new(move |x| {
+                for (k, n) in &tests {
+                    match k {
+                        None => return *n,
+                        Some(k) if unsafe { tn_streq(ptr(x), *k) } != 0 => return *n,
+                        _ => {}
+                    }
+                }
+                last
+            })
+        } else {
+            let last = mt.arms.iter().position(|a| a.rest).unwrap_or(mt.arms.len() - 1);
+            let mut keys: Vec<(i64, usize)> = vec![];
+            for (n, a) in mt.arms.iter().enumerate().filter(|x| x.0 != last) {
+                for k in &a.keys {
+                    let Key::Int(k) = k else { unreachable!() };
+                    keys.push((*k, n));
+                }
+            }
+            let boxed = matches!(mt.on.ty, Ty::Enum(_, 0));
+            let tag = move |x: V| if boxed { unsafe { *(ptr(x) as *const i32) as i64 } } else { x as i64 };
+            if keys.len() > 8 {
+                let table: HashMap<i64, usize> = keys.into_iter().collect();
+                Box::new(move |x| *table.get(&tag(x)).unwrap_or(&last))
+            } else {
+                Box::new(move |x| {
+                    let t = tag(x);
+                    keys.iter().find(|k| k.0 == t).map_or(last, |k| k.1)
+                })
+            }
+        };
+        Box::new(move |m| {
+            let x = on(m);
+            let a = &arms[pick(x)];
+            for (t, off, id) in &a.binds {
+                let v = unsafe { get(t, ptr(x).add(*off)) };
+                m.put(*id, v);
+            }
+            let f = (a.body)(m);
+            if f != Flow::Next {
+                return (f, 0);
+            }
+            match &a.value {
+                Some(v) => (Flow::Next, v(m)),
+                None => (Flow::Next, 0),
+            }
+        })
+    }
+
+    fn expr(&mut self, e: &Expr) -> E {
+        let ln = e.sp.line as i64;
+        let ty = e.ty.clone();
+        match &e.k {
+            EK::Int(v) => {
+                let v = match e.ty {
+                    Ty::Int => *v as i32 as V,
+                    Ty::Long => *v as i64 as V,
+                    Ty::U64 => *v as u64 as V,
+                    _ => *v,
+                };
+                Box::new(move |_| v)
+            }
+            EK::Widen(x) => self.expr(x),
+            EK::Float(v) => {
+                let v = fv(*v);
+                Box::new(move |_| v)
+            }
+            EK::Bool(v) => {
+                let v = *v as V;
+                Box::new(move |_| v)
+            }
+            EK::Str(s) => {
+                let v = self.lit(s);
+                Box::new(move |_| v)
+            }
+            EK::Variant(_, v, _) if e.ty.is_plain_enum() => {
+                let v = *v as V;
+                Box::new(move |_| v)
+            }
+            EK::Variant(_, v, a) if a.is_empty() => {
+                let v = self.tag(*v);
+                Box::new(move |_| v)
+            }
+            EK::Variant(i, v, args) => {
+                let of = &self.p.enums[*i].variants[*v];
+                let (tys, offs, size, tag) = (of.tys.clone(), of.at.off.clone(), of.at.size, *v as i32);
+                let vs: Vec<E> = args.iter().zip(&tys).map(|(x, t)| self.stored(x, t)).collect();
+                Box::new(move |m| {
+                    let mut vals = [0 as V; 8];
+                    let mut more = vec![];
+                    for (k, x) in vs.iter().enumerate() {
+                        let v = x(m);
+                        if k < 8 {
+                            vals[k] = v;
+                        } else {
+                            more.push(v);
+                        }
+                    }
+                    unsafe {
+                        let p = tn_alloc(size);
+                        *(p as *mut i32) = tag;
+                        for k in 0..vs.len() {
+                            set(&tys[k], p.add(offs[k] as usize), if k < 8 { vals[k] } else { more[k - 8] });
+                        }
+                        p as usize as V
+                    }
+                })
+            }
+            EK::Match(mt) if std::ptr::eq(e, self.top) => {
+                // the whole value of a statement, which checks `pend`
+                let f = self.matching(mt, true);
+                Box::new(move |m| {
+                    let (fl, v) = f(m);
+                    if fl != Flow::Next {
+                        m.pend = fl;
+                    }
+                    v
+                })
+            }
+            EK::Match(mt) => {
+                // inside an expression, as `x?` becomes: leaving unwinds to the loop or call around it
+                let f = self.matching(mt, true);
+                self.leaves += 1;
+                Box::new(move |m| {
+                    let (fl, v) = f(m);
+                    if fl != Flow::Next {
+                        std::panic::panic_any(Leave(fl));
+                    }
+                    v
+                })
+            }
+            EK::Var(_, id) => {
+                let id = *id;
+                match self.own.get(&id) {
+                    // the text may be kept, so it must not change any more
+                    Some(own) => {
+                        let own = *own;
+                        Box::new(move |m| {
+                            m.put(own, 0);
+                            m.var(id)
+                        })
+                    }
+                    None => Box::new(move |m| m.var(id)),
+                }
+            }
+            EK::Neg(x) => {
+                let xv = self.expr(x);
+                match ty {
+                    Ty::Float => Box::new(move |m| fv(-fl(xv(m)))),
+                    Ty::Int => Box::new(move |m| match (xv(m) as i32).checked_neg() {
+                        Some(v) => v as V,
+                        None => fail(OVERFLOW, ln, 0, 0),
+                    }),
+                    _ => Box::new(move |m| norm(&ty, xv(m).wrapping_neg())),
+                }
+            }
+            EK::Not(x) => {
+                let x = self.expr(x);
+                Box::new(move |m| (x(m) == 0) as V)
+            }
+            EK::Inv(x) => {
+                let x = self.expr(x);
+                Box::new(move |m| norm(&ty, !x(m)))
+            }
+            EK::Bin(op @ (Op::And | Op::Or), l, r) => {
+                let (l, r) = (self.expr(l), self.expr(r));
+                if *op == Op::And {
+                    Box::new(move |m| if l(m) != 0 { r(m) } else { 0 })
+                } else {
+                    Box::new(move |m| if l(m) != 0 { 1 } else { r(m) })
+                }
+            }
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => {
+                let mut v = vec![];
+                chain(e, &mut v);
+                let parts: Vec<E> = v.iter().map(|x| self.peek(x)).collect();
+                Box::new(move |m| {
+                    if parts.len() == 2 {
+                        let (a, b) = (parts[0](m), parts[1](m));
+                        return unsafe { tn_concat(ptr(a), ptr(b)) } as usize as V;
+                    }
+                    let v: Vec<P> = parts.iter().map(|x| ptr(x(m))).collect();
+                    unsafe { tn_concat_n(v.as_ptr(), v.len() as i64) as usize as V }
+                })
+            }
+            EK::Bin(op, l, r) => {
+                let (op, lt) = (*op, l.ty.clone());
+                let (l, r) = (self.opnd(l, true), self.opnd(r, true));
+                if op.is_cmp() {
+                    return cmp_e(op, &lt, l, r);
+                }
+                arith_e(op, &ty, l, r, ln)
+            }
+            EK::Index(a, i) if a.ty == Ty::Str => {
+                let (a, i) = (self.peek(a), self.expr(i));
+                Box::new(move |m| {
+                    let (s, i) = (a(m), i(m));
+                    let n = unsafe { len(s) };
+                    if i < 0 || i >= n as V {
+                        fail(1, ln, i as i64, n);
+                    }
+                    unsafe { *ptr(s).add(4 + i as usize) as V }
+                })
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let (t, ks) = (self.p.place(e).clone(), key_str(&k.ty));
+                let (a, k) = (self.expr(a), self.expr(k));
+                Box::new(move |m| {
+                    let (mp, k) = (a(m), k(m));
+                    unsafe { get_val(&t, tn_map_at(ptr(mp), bits(k), ks, ln)) }
+                })
+            }
+            EK::Map(v) => {
+                let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
+                let (ks, vt) = (key_str(kt), (**vt).clone());
+                let vs: Vec<(E, E)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, &vt))).collect();
+                Box::new(move |m| {
+                    let kv: Vec<(V, V)> = vs.iter().map(|(k, x)| (k(m), x(m))).collect();
+                    unsafe {
+                        let mp = tn_map_new(kv.len() as i64);
+                        for (k, v) in kv {
+                            set_val(&vt, tn_map_put(mp, bits(k), ks), v);
+                        }
+                        mp as usize as V
+                    }
+                })
+            }
+            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Index(a, i) => {
+                let t = self.p.place(e).clone();
+                let (a, i) = (self.opnd(a, false), self.opnd(i, false));
+                by_kind!(t, K => load_item::<K>(a, i, ln))
+            }
+            EK::Field(x, _, _, i) => {
+                let Ty::Struct(s) = x.ty else { unreachable!() };
+                let (off, t) = (self.p.structs[s].at.off[*i] as usize, self.p.structs[s].tys[*i].clone());
+                let x = self.opnd(x, false);
+                by_kind!(t, K => load_field::<K>(x, off))
+            }
+            EK::Array(v) => {
+                let Ty::Arr(t) = &e.ty else { unreachable!() };
+                let t = (**t).clone();
+                let vs: Vec<E> = v.iter().map(|x| self.stored(x, &t)).collect();
+                Box::new(move |m| {
+                    let xs: Vec<V> = vs.iter().map(|x| x(m)).collect();
+                    unsafe {
+                        let a = tn_arr_new(xs.len() as i64, t.size(), ln);
+                        let d = data(a as usize as V);
+                        for (k, v) in xs.into_iter().enumerate() {
+                            set(&t, d.add(k * t.size() as usize), v);
+                        }
+                        a as usize as V
+                    }
+                })
+            }
+            EK::Struct(_, inits) => {
+                let Ty::Struct(s) = e.ty else { unreachable!() };
+                let of = &self.p.structs[s];
+                let (size, tys, offs) = (of.at.size.max(8), of.tys.clone(), of.at.off.clone());
+                let vs: Vec<(usize, E)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &tys[i.idx]))).collect();
+                Box::new(move |m| {
+                    let mut vals = [0 as V; 16];
+                    let mut more = vec![];
+                    for (k, (_, x)) in vs.iter().enumerate() {
+                        let v = x(m);
+                        if k < 16 {
+                            vals[k] = v;
+                        } else {
+                            more.push(v);
+                        }
+                    }
+                    unsafe {
+                        let p = tn_alloc(size);
+                        for (k, (i, _)) in vs.iter().enumerate() {
+                            set(&tys[*i], p.add(offs[*i] as usize), if k < 16 { vals[k] } else { more[k - 16] });
+                        }
+                        p as usize as V
+                    }
+                })
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
+                // as machine code does: a value that does not fit is reported on the line of the call
+                let x = self.p.funcs[*f].ext.clone().unwrap();
+                let addr = symbol(&x.sym);
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                Box::new(move |m| {
+                    let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+                    call_c(&x, addr, &v, ln)
+                })
+            }
+            EK::Call(_, _, args, Callee::User(f)) => {
+                let f = *f;
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                match a.len() {
+                    0 => Box::new(move |m| m.call(f, &[])),
+                    1 => {
+                        let x = a.into_iter().next().unwrap();
+                        Box::new(move |m| {
+                            let v = x(m);
+                            m.call(f, &[v])
+                        })
+                    }
+                    2 => {
+                        let mut it = a.into_iter();
+                        let (x, y) = (it.next().unwrap(), it.next().unwrap());
+                        Box::new(move |m| {
+                            let v = [x(m), y(m)];
+                            m.call(f, &v)
+                        })
+                    }
+                    _ => Box::new(move |m| {
+                        let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+                        m.call(f, &v)
+                    }),
+                }
+            }
+            EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => self.with_fun(*b, &args[0], &args[1], &e.ty, ln),
+            EK::Call(_, _, args, Callee::Builtin(b)) => self.builtin(*b, args, &e.ty, ln),
+            EK::Call(..) => unreachable!(),
+        }
+    }
+
+    /// A built-in with an inline function, as a loop over the array `a`.
+    fn with_fun(&mut self, b: B, a: &Expr, f: &Expr, ty: &Ty, ln: i64) -> E {
+        let EK::Fun(ps, body) = &f.k else { unreachable!() };
+        let Ty::Arr(t) = &a.ty else { unreachable!() };
+        let t = (**t).clone();
+        let size = t.size();
+        let x = self.expr(a);
+        if ps.len() == 2 {
+            // sort_by with (a, b) => bool: the runtime gives the pairs to compare
+            let (p0, p1) = (ps[0].2, ps[1].2);
+            let body = self.expr(body);
+            return Box::new(move |m| unsafe {
+                let q = tn_sorter_new(ptr(x(m)), size);
+                let mut yes = 0;
+                while tn_sorter_next(q, yes) != 0 {
+                    m.put(p0, get(&t, *(q as *const P)));
+                    m.put(p1, get(&t, *(q as *const P).add(1)));
+                    yes = (body(m) != 0) as i64;
+                }
+                0
+            });
+        }
+        let rt = body.ty.clone();
+        let out_t = match (b, ty) {
+            (B::Filter, _) => t.clone(),
+            (B::Map, Ty::Arr(t)) => (**t).clone(),
+            _ => rt.clone(),
+        };
+        let info = self.facts.expr(body);
+        let clean = info.pure && info.makes && scalar(&rt);
+        let var = ps[0].2;
+        let body = if b == B::Map { self.stored(body, &out_t) } else { self.expr(body) };
+        let sum_t = if b == B::Count { Ty::Long } else { ty.clone() };
+        let (out_size, kind) = (out_t.size(), rt.kind());
+        Box::new(move |m| unsafe {
+            let x = x(m);
+            let out = if matches!(b, B::Map | B::Filter | B::SortBy) {
+                let o = tn_arr_new(len(x), out_size, ln) as usize as V;
+                *(ptr(o) as *mut i32) = 0;
+                o
+            } else {
+                0
+            };
+            let mut acc: V = match b {
+                B::Sum if rt == Ty::Float => fv(0.0),
+                B::All => 1,
+                _ => 0,
+            };
+            let mark = if clean { tn_mark() } else { std::ptr::null_mut() };
+            let mut i = 0;
+            while i < len(x) {
+                let item = get(&t, data(x).add(i as usize * size as usize));
+                m.put(var, item);
+                if clean {
+                    tn_release(mark);
+                }
+                let r = body(m);
+                match b {
+                    B::Map | B::SortBy => push(out, &out_t, r),
+                    B::Filter => {
+                        if r != 0 {
+                            push(out, &t, item)
+                        }
+                    }
+                    B::Any => {
+                        if r != 0 {
+                            acc = 1;
+                            break;
+                        }
+                    }
+                    B::All => {
+                        if r == 0 {
+                            acc = 0;
+                            break;
+                        }
+                    }
+                    _ => acc = arith(Op::Add, &sum_t, acc, r, ln),
+                }
+                i += 1;
+            }
+            if clean {
+                tn_release(mark);
+            }
+            match b {
+                B::SortBy => {
+                    tn_sort_keys(ptr(x), size, ptr(out), kind);
+                    0
+                }
+                B::Map | B::Filter => out,
+                B::Count => acc as i32 as V,
+                _ => acc,
+            }
+        })
+    }
+
+    fn builtin(&mut self, b: B, args: &[Expr], ty: &Ty, ln: i64) -> E {
+        let a: Vec<E> = args
+            .iter()
+            .enumerate()
+            .map(|(i, x)| match x.k {
+                EK::Func(_) => Box::new(|_: &mut M| 0),
+                _ if only_reads(b, i, args) => self.peek(x),
+                _ => self.expr(x),
+            })
+            .collect();
+        let t0 = args.first().map(|x| x.ty.clone()).unwrap_or(Ty::Void);
+        let item = match &t0 {
+            Ty::Arr(t) => (**t).clone(),
+            _ => Ty::Void,
+        };
+        let ty = ty.clone();
+        let mut it = a.into_iter();
+        let mut next = move || it.next().unwrap();
+        // closures of one, two and three arguments
+        macro_rules! one {
+            (|$x:ident| $body:expr) => {{
+                let f0 = next();
+                Box::new(move |m: &mut M| {
+                    let $x = f0(m);
+                    #[allow(unused_unsafe)]
+                    unsafe {
+                        $body
+                    }
+                })
+            }};
+        }
+        macro_rules! two {
+            (|$x:ident, $y:ident| $body:expr) => {{
+                let (f0, f1) = (next(), next());
+                Box::new(move |m: &mut M| {
+                    let $x = f0(m);
+                    let $y = f1(m);
+                    #[allow(unused_unsafe)]
+                    unsafe {
+                        $body
+                    }
+                })
+            }};
+        }
+        macro_rules! three {
+            (|$x:ident, $y:ident, $z:ident| $body:expr) => {{
+                let (f0, f1, f2) = (next(), next(), next());
+                Box::new(move |m: &mut M| {
+                    let $x = f0(m);
+                    let $y = f1(m);
+                    let $z = f2(m);
+                    #[allow(unused_unsafe)]
+                    unsafe {
+                        $body
+                    }
+                })
+            }};
+        }
+        let p = |x: P| x as usize as V;
+        let names = self.names(&t0);
+        match b {
+            B::Print => match t0 {
+                Ty::Int | Ty::Long => one!(|x| {
+                    tn_print_int(x as i64);
+                    0
+                }),
+                Ty::U64 => one!(|x| {
+                    tn_print_u64(x as u64);
+                    0
+                }),
+                Ty::Float => one!(|x| {
+                    tn_print_float(fl(x));
+                    0
+                }),
+                Ty::Bool => one!(|x| {
+                    tn_print_bool(x as i64);
+                    0
+                }),
+                _ => one!(|x| {
+                    tn_print(to_str(&t0, x, names));
+                    0
+                }),
+            },
+            B::Str => one!(|x| p(to_str(&t0, x, names))),
+            B::Len => one!(|x| len(x) as V),
+            B::Push => {
+                let ln1 = args[1].sp.line as i64;
+                two!(|a, x| {
+                    if item.small() {
+                        fit(&item, x, ln1);
+                    }
+                    push(a, &item, x);
+                    0
+                })
+            }
+            B::Pop => one!(|a| {
+                let n = len(a);
+                if n == 0 {
+                    fail(4, ln, 0, 0);
+                }
+                *(ptr(a) as *mut i32) = n as i32 - 1;
+                get(&item, data(a).add((n as usize - 1) * item.size() as usize))
+            }),
+            B::Array => {
+                let Ty::Arr(t) = &ty else { unreachable!() };
+                let t = (**t).clone();
+                let ln1 = args[1].sp.line as i64;
+                two!(|n, x| {
+                    if t.small() {
+                        fit(&t, x, ln1);
+                    }
+                    let mut buf = [0u8; 16];
+                    set(&t, buf.as_mut_ptr(), x);
+                    p(tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln))
+                })
+            }
+            B::Int | B::Long if t0 == Ty::Float => {
+                if ty == Ty::Int {
+                    one!(|x| fl(x) as i32 as V)
+                } else {
+                    one!(|x| fl(x) as i64 as V)
+                }
+            }
+            B::U64 if t0 == Ty::Float => one!(|x| fl(x) as u64 as V),
+            B::Float if t0 == Ty::I128 => one!(|x| fv(tn_i128_f(x))),
+            B::Float if t0 == Ty::U128 => one!(|x| fv(tn_u128_f(x as u128))),
+            B::I128 | B::U128 => one!(|x| x),
+            B::U64 if t0.is_128() => one!(|x| x as u64 as V),
+            B::Int | B::Long if t0.is_128() => {
+                let unsigned = t0 == Ty::U128;
+                one!(|x| {
+                    let v = norm(&ty, x);
+                    let neg = x < 0;
+                    if v != x || (unsigned && neg) {
+                        tn_no_fit(x as u128, if unsigned { 0 } else { neg as i64 }, ty.kind(), ln)
+                    }
+                    v
+                })
+            }
+            B::Float if t0 == Ty::U64 => one!(|x| fv(x as u64 as f64)),
+            B::Float if t0.is_integer() => one!(|x| fv(x as i64 as f64)),
+            B::Float if t0 == Ty::Str => one!(|x| fv(tn_parse_float(ptr(x), ln))),
+            B::Int | B::Long | B::U64 if t0 == Ty::Str => {
+                let k = text_type(b);
+                one!(|x| norm(&ty, tn_parse_int(ptr(x), k, ln) as V))
+            }
+            B::Int if t0 != Ty::Int => {
+                if t0 == Ty::U64 {
+                    one!(|x| {
+                        if x as u64 > i32::MAX as u64 {
+                            fail(117, ln, x as i64, ty.kind());
+                        }
+                        x as i32 as V
+                    })
+                } else {
+                    one!(|x| {
+                        fit(&Ty::Int, x, ln);
+                        x as i32 as V
+                    })
+                }
+            }
+            B::Int | B::Long | B::U64 | B::Float => one!(|x| norm(&ty, x)),
+            B::Sqrt => one!(|x| fv(fl(x).sqrt())),
+            B::Floor => one!(|x| fv(fl(x).floor())),
+            B::Slice => three!(|s, x, y| p(tn_slice(ptr(s), x as i64, y as i64, ln))),
+            B::Chr => one!(|c| p(tn_chr(c as i64, ln))),
+            B::Args => Box::new(move |_| unsafe { p(tn_args()) }),
+            B::ReadInput => Box::new(move |_| unsafe { p(tn_read_input(ln)) }),
+            B::ReadFile => one!(|x| p(tn_read_file(ptr(x), ln))),
+            B::FileExists => one!(|x| (tn_file_exists(ptr(x), ln) != 0) as V),
+            B::IsInt | B::IsLong => {
+                let k = text_type(b);
+                one!(|x| (tn_is_int(ptr(x), k) != 0) as V)
+            }
+            B::IsFloat => one!(|x| (tn_is_float(ptr(x), ln) != 0) as V),
+            B::WriteFile => two!(|x, y| {
+                tn_write_file(ptr(x), ptr(y), ln);
+                0
+            }),
+            B::Exit => one!(|c| {
+                tn_exit(c as i64, ln);
+                0
+            }),
+            B::Unhandled => one!(|x| {
+                tn_unhandled(ptr(x), ln);
+                0
+            }),
+            B::Abs if ty == Ty::Float => one!(|x| fv(fl(x).abs())),
+            B::Abs if ty == Ty::Int => one!(|x| match (x as i32).checked_abs() {
+                Some(v) => v as V,
+                None => fail(OVERFLOW, ln, 0, 0),
+            }),
+            B::Abs => one!(|x| norm(&ty, x.wrapping_abs())),
+            B::Sum | B::Min | B::Max if args.len() == 1 => {
+                let (op, kind) = (fold_op(b), item.kind());
+                match item {
+                    Ty::I128 => one!(|a| tn_fold_i128(ptr(a), op, ln)),
+                    Ty::U128 => one!(|a| tn_fold_u128(ptr(a), op, ln) as V),
+                    _ => one!(|a| {
+                        let r = tn_fold(ptr(a), op, kind, ln);
+                        if ty == Ty::Float {
+                            r as u64 as V
+                        } else {
+                            norm(&ty, r as V)
+                        }
+                    }),
+                }
+            }
+            B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum => unreachable!(),
+            B::Range => two!(|x, y| p(tn_range(x as i64, y as i64, ln))),
+            B::Reverse => {
+                let size = item.size();
+                one!(|a| {
+                    tn_reverse(ptr(a), size);
+                    0
+                })
+            }
+            B::Unique => {
+                let Ty::Arr(t) = &ty else { unreachable!() };
+                let k = t.kind();
+                one!(|a| p(tn_unique(ptr(a), k, ln)))
+            }
+            B::Contains => match &t0 {
+                Ty::Arr(t) if t.is_128() => two!(|a, x| (tn_contains_i128(ptr(a), x) != 0) as V),
+                Ty::Arr(t) => {
+                    let k = t.kind();
+                    two!(|a, x| (tn_contains(ptr(a), bits(x), k) != 0) as V)
+                }
+                _ => two!(|a, x| (tn_find(ptr(a), ptr(x)) >= 0) as V),
+            },
+            B::StartsWith => two!(|a, x| (tn_starts(ptr(a), ptr(x)) != 0) as V),
+            B::EndsWith => two!(|a, x| (tn_ends(ptr(a), ptr(x)) != 0) as V),
+            B::Replace => three!(|s, x, y| p(tn_replace(ptr(s), ptr(x), ptr(y), ln))),
+            B::Trim => one!(|s| p(tn_strip(ptr(s)))),
+            B::Upper | B::Lower => {
+                let up = (b == B::Upper) as i64;
+                one!(|s| p(tn_case(ptr(s), up)))
+            }
+            B::Copy => match &ty {
+                Ty::Map(k, _) => {
+                    let s = key_str(k);
+                    one!(|x| p(tn_map_copy(ptr(x), s)))
+                }
+                Ty::Arr(t) => {
+                    let s = t.size();
+                    one!(|x| p(tn_arr_copy(ptr(x), s, ln)))
+                }
+                _ => unreachable!(),
+            },
+            B::Min | B::Max => {
+                let op = if b == B::Min { Op::Lt } else { Op::Gt };
+                two!(|x, y| if cmp(op, &ty, y, x) { y } else { x })
+            }
+            B::Sort => {
+                let k = item.kind();
+                one!(|a| {
+                    tn_sort(ptr(a), k);
+                    0
+                })
+            }
+            B::SortBy => {
+                // a function given by name, which the runtime calls itself
+                let EK::Func(f) = args[1].k else { unreachable!() };
+                let size = item.size();
+                let t = item.clone();
+                let x = next();
+                Box::new(move |m| {
+                    let a = x(m);
+                    let old = COMPARE.replace(Some((m as *mut M, f, t.clone())));
+                    unsafe { tn_sort_by(ptr(a), compare, size) };
+                    COMPARE.set(old);
+                    0
+                })
+            }
+            B::Split => two!(|s, x| p(tn_split(ptr(s), ptr(x), ln))),
+            B::Join => two!(|a, x| p(tn_join(ptr(a), ptr(x)))),
+            B::Find => two!(|s, x| tn_find(ptr(s), ptr(x)) as i32 as V),
+            B::Has | B::Get | B::Remove => {
+                let s = key_str(&args[1].ty);
+                let Ty::Map(_, vt) = &t0 else { unreachable!() };
+                let vt = (**vt).clone();
+                match b {
+                    B::Remove => two!(|mp, k| {
+                        tn_map_del(ptr(mp), bits(k), s);
+                        0
+                    }),
+                    B::Has => two!(|mp, k| (!tn_map_find(ptr(mp), bits(k), s).is_null()) as V),
+                    _ => three!(|mp, k, d| {
+                        let at = tn_map_find(ptr(mp), bits(k), s);
+                        if at.is_null() {
+                            d
+                        } else {
+                            get_val(&vt, at)
+                        }
+                    }),
+                }
+            }
+            B::Keys => {
+                let Ty::Arr(t) = &ty else { unreachable!() };
+                let k = t.kind();
+                one!(|x| p(tn_map_keys(ptr(x), k, ln)))
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// For `sort_by` with a function of two items given by name: the interpreter and that function.
+    static COMPARE: Cell<Option<(*mut M, usize, Ty)>> = const { Cell::new(None) };
+    static TEST: Cell<Option<(*mut M, usize)>> = const { Cell::new(None) };
+    static CALL: Cell<Option<(*mut M, usize, *const V, usize, *mut V)>> = const { Cell::new(None) };
+}
+extern "C" fn compare(a: i64, b: i64) -> u8 {
+    let c = COMPARE.take();
+    let (m, f, t) = c.clone().unwrap();
+    COMPARE.set(c);
+    // a 4-byte item comes as an int
+    let v = |x: i64| if t.size() == 4 { x as i32 as V } else { norm(&t.val(), x as V) };
+    let m = unsafe { &mut *m };
+    (m.call(f, &[v(a), v(b)]) != 0) as u8
+}
+extern "C" fn one_call() {
+    let (m, f, a, n, out) = CALL.get().unwrap();
+    unsafe { *out = (*m).call(f, std::slice::from_raw_parts(a, n)) };
+}
+extern "C" fn one_test() {
+    let (m, f) = TEST.get().unwrap();
+    unsafe { (*m).call(f, &[]) };
+}
+
+/// A program ready to run.
+pub struct Program {
+    funcs: Box<Vec<Fun>>,
+}
+impl Program {
+    pub fn new(p: &Prog, tests: bool) -> Program {
+        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
+        let funcs = (0..p.funcs.len())
+            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next) } } else { c.func(i) })
+            .collect();
+        Program { funcs: Box::new(funcs) }
+    }
+    /// A machine for this program; `room`: bytes of stack below this point that it may use.
+    fn machine(&self, room: usize) -> M {
+        let sp = &room as *const usize as usize;
+        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, sp, room }
+    }
+    /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
+    pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
+        self.funcs[f] = Fun {
+            nlocals: n,
+            body: Box::new(move |m| {
+                let args: Vec<V> = (0..n).map(|i| m.var(i)).collect();
+                m.ret = body(&args);
+                Flow::Return
+            }),
+        };
+    }
+    /// Call function `f` on this thread, which has at least `room` bytes of stack left. Gives its value, or the
+    /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
+    pub fn call(&self, f: usize, args: &[V], room: usize) -> Result<V, String> {
+        unsafe { tn_init_embedded() };
+        let mut m = self.machine(room);
+        let mut out: V = 0;
+        CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
+        let e = unsafe { tn_catch(one_call) };
+        CALL.set(None);
+        if e.is_null() {
+            Ok(out)
+        } else {
+            Err(unsafe { std::ffi::CStr::from_ptr(e) }.to_string_lossy().into_owned())
+        }
+    }
+}
+
+/// Run `f` on a thread with a stack large enough for deep recursion in the interpreter.
+pub fn on_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    std::thread::scope(|s| {
+        let t = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, f).unwrap_or_else(|e| crate::die(format!("cannot start the interpreter: {e}")));
+        t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}
+
+/// `fledge run --interpret`
+pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
+    let i = crate::need_main(p);
+    load(p);
+    on_big_stack(|| {
+        let t = std::time::Instant::now();
+        let prog = Program::new(p, false);
+        if time {
+            eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+        let mut argv = vec![c"fledge".as_ptr()];
+        argv.extend(prog_args.iter().map(|a| a.as_ptr()));
+        argv.push(std::ptr::null());
+        let t = std::time::Instant::now();
+        let mut m = prog.machine(STACK - (1 << 20));
+        unsafe {
+            tn_init();
+            crate::set_files(p);
+            tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+            m.call(i, &[]);
+            tn_flush();
+        }
+        if time {
+            eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
+    })
+}
+
+/// `fledge test --interpret`: runs test `f` of each call of `each`, which gets the error or null.
+pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_char) + Send)) {
+    load(p);
+    on_big_stack(|| {
+        let prog = Program::new(p, true);
+        let mut m = prog.machine(STACK - (1 << 20));
+        unsafe { tn_init() };
+        crate::set_files(p);
+        each(&mut |f| {
+            TEST.set(Some((&mut m as *mut M, f)));
+            m.stack.clear();
+            (m.base, m.depth, m.pend) = (0, 0, Flow::Next);
+            unsafe { tn_try(one_test) }
+        });
+    })
+}
+
+
+// ---- for embed.rs ----
+
+/// A new text with these bytes, in the memory of the runtime.
+pub fn text(b: &[u8]) -> V {
+    unsafe {
+        let p = tn_alloc(4 + b.len() as i64);
+        *(p as *mut i32) = b.len() as i32;
+        std::ptr::copy_nonoverlapping(b.as_ptr(), p.add(4), b.len());
+        p as usize as V
+    }
+}
+/// The bytes of a text.
+/// # Safety
+/// `v` must be a text, which lives as long as the memory of the call that made it.
+pub unsafe fn bytes<'a>(v: V) -> &'a [u8] {
+    std::slice::from_raw_parts(ptr(v).add(4), len(v) as usize)
+}
+/// Where the memory of the runtime stands, so that `release` can free all that was made after.
+pub fn mark() -> usize {
+    unsafe { tn_mark() as usize }
+}
+pub fn release(m: usize) {
+    unsafe { tn_release(m as P) }
+}
+pub fn float(v: V) -> f64 {
+    fl(v)
+}
+pub fn of_float(x: f64) -> V {
+    fv(x)
+}
+/// Stop the program with an unhandled error, as `fail` does.
+pub fn unhandled(msg: &[u8]) -> ! {
+    unsafe { tn_unhandled(ptr(text(msg)), 0) };
+    unreachable!()
+}
+
+// ---- C functions of `extern fn` ----
+
+/// Load the libraries and C files of the program, as `fledge run` does; on an error stop like it.
+fn load(p: &Prog) {
+    if let Err(e) = prepare(p) {
+        println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0009\",\"message\":{}}}]}}", crate::diag::esc(&e));
+        std::process::exit(1)
+    }
+}
+
+/// Integer and float parameters that go in registers, which is all the interpreter passes.
+const INT_REGS: usize = if cfg!(target_arch = "x86_64") { 6 } else { 8 };
+const FLOAT_REGS: usize = 8;
+
+/// Make ready the C functions of the program, before Program::new.
+pub fn prepare(p: &Prog) -> Result<(), String> {
+    if p.funcs.iter().all(|f| f.ext.is_none()) && p.native.libs.is_empty() && p.native.cfiles.is_empty() {
+        return Ok(());
+    }
+    crate::native::load(p)?;
+    for f in &p.funcs {
+        let Some(x) = &f.ext else { continue };
+        let floats = x.params.iter().filter(|t| matches!(t, Ty::Float | Ty::F32)).count();
+        if floats > FLOAT_REGS || x.params.len() - floats > INT_REGS {
+            return Err(format!("the interpreter calls C functions with at most {INT_REGS} integer and {FLOAT_REGS} float parameters; `extern fn {}` has more", f.name));
+        }
+    }
+    Ok(())
+}
+
+/// The address of C function `sym`.
+fn symbol(sym: &str) -> usize {
+    if let Some(s) = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == sym) {
+        return s.1 as usize;
+    }
+    extern "C" {
+        fn dlsym(handle: *mut std::ffi::c_void, name: *const c_char) -> *mut std::ffi::c_void;
+    }
+    #[cfg(target_os = "macos")]
+    const DEFAULT: *mut std::ffi::c_void = -2isize as *mut std::ffi::c_void;
+    #[cfg(not(target_os = "macos"))]
+    const DEFAULT: *mut std::ffi::c_void = std::ptr::null_mut();
+    let c = CString::new(sym).unwrap();
+    unsafe { dlsym(DEFAULT, c.as_ptr()) as usize }
+}
+
+// Integer and float parameters go in separate registers, in order, on x86-64 and arm64; a function that takes
+// fewer ignores the rest. So two types of call do for every signature.
+type CallI = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> i64;
+type CallF = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> f64;
+
+/// A float as a C float sees it: in the low half of the register.
+fn as_f32(x: f64) -> f64 {
+    f64::from_bits((x as f32).to_bits() as u64)
+}
+
+/// The body of an `extern fn` that calls C function `x.sym`.
+fn ext(x: Ext, n: usize, line: i64) -> Fun {
+    let addr = symbol(&x.sym);
+    Fun {
+        nlocals: n,
+        body: Box::new(move |m| {
+            let v: Vec<V> = (0..x.params.len()).map(|k| m.var(k)).collect();
+            m.ret = call_c(&x, addr, &v, line);
+            Flow::Return
+        }),
+    }
+}
+
+/// Call C function `x` at `addr` with Fledge values `args`.
+fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
+    if addr == 0 {
+        fail(0, line, 0, 0);
+    }
+    let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
+    let (mut ni, mut nf) = (0, 0);
+    let mut bufs = [[0u8; 64]; 8];
+    for (k, t) in x.params.iter().enumerate() {
+        let v = args[k];
+        match t {
+            Ty::Float => (f[nf], nf) = (fl(v), nf + 1),
+            Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
+            _ => {
+                i[ni] = match t {
+                    Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
+                    Ty::Arr(_) => unsafe { data(v) as i64 },
+                    Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
+                        fit(t, v, line);
+                        v as i64
+                    }
+                    _ => v as i64,
+                };
+                ni += 1;
+            }
+        }
+    }
+    unsafe {
+        if matches!(x.ret, Ty::Float | Ty::F32) {
+            let c: CallF = std::mem::transmute(addr);
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
+        } else {
+            let c: CallI = std::mem::transmute(addr);
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            match x.ret {
+                Ty::Void => 0,
+                Ty::Int => r as i32 as V,
+                Ty::I8 => r as i8 as V,
+                Ty::U8 => r as u8 as V,
+                Ty::I16 => r as i16 as V,
+                Ty::U16 => r as u16 as V,
+                Ty::U32 => r as u32 as V,
+                Ty::Bool => (r as u8 != 0) as V,
+                Ty::Str => tn_from_cstr(r as usize as P) as usize as V,
+                Ty::U64 | Ty::Ptr => r as u64 as V,
+                _ => r as V,
+            }
+        }
+    }
+}

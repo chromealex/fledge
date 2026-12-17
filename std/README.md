@@ -9,6 +9,7 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
 |---|---|
 | `std/NAME.fdg` | the Fledge code; its items are `NAME.item` for the program, names beginning with `_` stay inside |
 | `std/NAME.c` | optional C code; part of the runtime library (build.rs takes every `std/*.c`) |
+| `std/lib/*.c` | C code that includes vendored libraries from `vendor/`; only in the runtime library, never pasted |
 | `spec/modules/NAME.md` | the page that `fledge spec NAME` prints: what it is for, all functions, one example; at most 600 tokens |
 | `src/stdlib.rs` | the registry: one line `module!("NAME"),` per module |
 | `tests/ok/NAME.fdg` or `tests/NAME.sh` | tests; `tests/run.sh` runs them in all modes |
@@ -38,6 +39,10 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
      `fledge build --release`. So include the headers you need, and do not use names that start with `tn_`.
    - Only the C library and libm: the compiler itself links this code. A module for a system library
      (zlib, sqlite3) declares that library's functions with `extern fn` in its .fdg and adds `link "z"`.
+   - Large vendored C (stb, miniaudio) goes to `vendor/NAME/` with its license, and is compiled by a file
+     `std/lib/NAME.c` that includes it (`#include "stb/stb_image.h"`). That code is only in the runtime library:
+     release builds of programs that use a standard module link it after their own C file. std/NAME.c declares
+     the few functions it calls from there; Fledge calls only `fdg_` functions of std/NAME.c (image, audio).
    - Keep Linux working: guard platform code with `#ifdef __APPLE__` / `#ifdef __linux__`.
    - Types at the boundary are those of `extern fn`: see `fledge spec c`. A C function cannot return arrays,
      maps or structs; fill an array that the Fledge side made (`array(n, 0)`) and passes in.

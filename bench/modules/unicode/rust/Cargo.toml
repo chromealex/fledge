@@ -1,0 +1,23 @@
+[package]
+name = "bench-unicode"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+unicode-normalization = "0.1"
+unicode-width = "0.2"
+
+[[bin]]
+name = "case"
+path = "../case.rs"
+
+[[bin]]
+name = "nfc"
+path = "../nfc.rs"
+
+[[bin]]
+name = "count"
+path = "../count.rs"
+
+[profile.release]
+codegen-units = 1
