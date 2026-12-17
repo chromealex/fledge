@@ -23,6 +23,10 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
     c.o.push_str("static inline int32_t tn_f2i32(double x) { if (x != x) return 0; if (x >= 2147483648.0) return INT32_MAX; if (x < -2147483648.0) return INT32_MIN; return (int32_t)x; }\n");
     c.o.push_str("static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }\n");
+    // Array items of one byte. A char could be part of anything, so after each store clang would read the
+    // length and address of every array again.
+    c.o.push_str("#if defined(__clang__) && __clang_major__ >= 14\ntypedef unsigned _BitInt(8) tn_u8;\ntypedef signed _BitInt(8) tn_i8;\n");
+    c.o.push_str("#else\ntypedef uint8_t tn_u8;\ntypedef int8_t tn_i8;\n#endif\n");
     for s in &p.structs {
         let _ = writeln!(c.o, "typedef struct S_{0} S_{0};", s.name);
     }
@@ -121,6 +125,14 @@ impl<'a> C<'a> {
             Ty::Err => unreachable!(),
         }
     }
+    /// The type of an array item in memory.
+    fn item_ty(&self, t: &Ty) -> String {
+        match t.kind() {
+            0 => "tn_i8".into(),
+            1 => "tn_u8".into(),
+            _ => self.ty(t),
+        }
+    }
     fn sig(&self, i: usize, f: &Func) -> String {
         let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.ty(&f.locals[k]))).collect();
         format!("static {} fn{i}({})", self.ty(&f.ret_ty), if ps.is_empty() { "void".into() } else { ps.join(", ") })
@@ -210,16 +222,31 @@ impl<'a> C<'a> {
         };
         self.inline(ty, v)
     }
+    /// An index as 64 bits, safe to repeat. Parts that cannot overflow are computed as 64 bits too: clang
+    /// does not know that, and needs it to see that a loop stays inside an array.
+    fn index(&mut self, i: &Expr) -> String {
+        let v = self.long(i);
+        self.atom(&Ty::Long, &v)
+    }
+    fn long(&mut self, e: &Expr) -> String {
+        if let (Ty::Int, EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul), l, r)) = (&e.ty, &e.k) {
+            if !overflows(*op, &e.ty, l.rg, r.rg) {
+                let (a, b) = (self.long(l), self.long(r));
+                return self.arith(*op, &Ty::Long, &a, &b, ANY, ANY, 0);
+            }
+        }
+        let v = self.expr(e);
+        if e.ty == Ty::Int { format!("(int64_t){v}") } else { v }
+    }
     /// address of an array item, after the bounds check
     fn item(&mut self, a: &Expr, i: &Expr, t: &Ty, line: usize) -> String {
         let av = self.expr(a);
-        let iv = self.expr(i);
-        let iv = self.atom(&i.ty, &iv);
+        let iv = self.index(i);
         self.item_at(&av, &iv, t, line)
     }
     fn item_at(&mut self, av: &str, iv: &str, t: &Ty, line: usize) -> String {
         self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){av}->len, 0)) tn_panic(1, {line}, {iv}, {av}->len);"));
-        format!("(({} *){av}->p)[{iv}]", self.ty(t))
+        format!("(({} *){av}->p)[{iv}]", self.item_ty(t))
     }
 
     /// key and key kind, as the map functions of the runtime take them
@@ -267,8 +294,7 @@ impl<'a> C<'a> {
                     }
                     EK::Index(a, i) => {
                         let av = self.expr(a);
-                        let iv = self.expr(i);
-                        let iv = self.atom(&i.ty, &iv);
+                        let iv = self.index(i);
                         if let Some(op) = op {
                             let p = self.item_at(&av, &iv, pt, ln);
                             let old = self.tmp(&l.ty, p.clone());
@@ -326,7 +352,7 @@ impl<'a> C<'a> {
                 // a copy: the body may assign to the variable that held the array
                 let x = self.tmp(&a.ty, v);
                 let item = match &a.ty {
-                    Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.ty(t)),
+                    Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.item_ty(t)),
                     _ => format!("(uint8_t){x}->d[i{x}]"),
                 };
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{\nv{id} = {item};"));
@@ -529,9 +555,7 @@ impl<'a> C<'a> {
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.expr(a);
-                let of = &i.ty;
-                let i = self.expr(i);
-                let i = self.atom(of, &i);
+                let i = self.index(i);
                 self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
                 self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
             }
@@ -569,7 +593,7 @@ impl<'a> C<'a> {
             EK::Array(v) => {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 let vs: Vec<String> = v.iter().map(|x| self.stored(x, t)).collect();
-                let ct = self.ty(t);
+                let ct = self.item_ty(t);
                 let a = self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size()));
                 for (i, v) in vs.iter().enumerate() {
                     self.line(format!("(({ct} *){a}->p)[{i}] = {v};"));
@@ -636,7 +660,7 @@ impl<'a> C<'a> {
         let x = self.expr(a);
         let x = self.atom(&a.ty, &x);
         self.n += 1;
-        let (n, var, ct) = (self.n, ps[0].2, self.ty(t));
+        let (n, var, ct) = (self.n, ps[0].2, self.item_ty(t));
         if ps.len() == 2 {
             self.line(format!("tn_sorter *q{n} = tn_sorter_new({x}, {});\nfor (int64_t y{n} = 0; tn_sorter_next(q{n}, y{n});) {{", t.size()));
             for (p, v) in ps.iter().zip(["x", "y"]) {
@@ -655,7 +679,7 @@ impl<'a> C<'a> {
             (B::Map, Ty::Arr(t)) => t,
             _ => rt,
         };
-        let (oct, os) = (self.ty(ot), ot.size());
+        let (oct, os) = (self.item_ty(ot), ot.size());
         if matches!(b, B::Map | B::Filter | B::SortBy) {
             self.line(format!("tn_arr *{o} = tn_arr_new({x}->len, {os}, {ln});"));
             if !fixed {
@@ -707,7 +731,7 @@ impl<'a> C<'a> {
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: &str, t: &Ty, v: &str) {
         self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", t.size()));
-        self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.ty(t)));
+        self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
     }
 
     fn builtin(&mut self, b: B, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
@@ -731,7 +755,7 @@ impl<'a> C<'a> {
             B::Pop => {
                 self.line(format!("if (__builtin_expect({0}->len == 0, 0)) tn_panic(4, {ln}, 0, 0);", a[0]));
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                format!("(({} *){1}->p)[--{1}->len]", self.ty(t), a[0])
+                format!("(({} *){1}->p)[--{1}->len]", self.item_ty(t), a[0])
             }
             B::Array => {
                 let Ty::Arr(t) = ty else { unreachable!() };

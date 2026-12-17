@@ -19,6 +19,9 @@
 
 #ifndef TN
 #define TN
+#define TN_INLINE
+#else
+#define TN_INLINE TN __attribute__((always_inline)) inline
 #endif
 
 // No text or array is longer than INT32_MAX, so that its length is an int in Fledge.
@@ -234,14 +237,7 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     if (n) { a->p = malloc((size_t)(n * size)); if (!a->p) tn_panic(10, line, 0, 0); }
     return a;
 }
-// array(n, value); x is the address of one item
-TN tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
-    static const char zero[16];
-    if (n > 0 && n <= INT32_MAX && memcmp(x, zero, (size_t)size) == 0) {
-        tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
-        a->p = calloc((size_t)n, (size_t)size); if (!a->p) tn_panic(10, line, 0, 0);
-        return a;
-    }
+__attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
     if (n) memcpy(a->p, x, (size_t)size);
     // copies what is there, up to 4 KB at a time
@@ -250,6 +246,15 @@ TN tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
         if (m > end - k) m = end - k;
         memcpy((char *)a->p + k, a->p, (size_t)m); k += m;
     }
+    return a;
+}
+// array(n, value); x is the address of one item. Inlined, so that clang knows the length and can leave out checks.
+TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
+    uint64_t b[2] = { 0, 0 };
+    memcpy(b, x, (size_t)size);
+    if (n <= 0 || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
+    tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
+    a->p = calloc((size_t)n, (size_t)size); if (!a->p) tn_panic(10, line, 0, 0);
     return a;
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
