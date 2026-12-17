@@ -27,7 +27,7 @@ def cmds(src, out):
         "asm": [["nasm", "-f", "elf64", src + ".asm", "-o", out + ".o"], ["cc", out + ".o", "-o", out]],
         "c clang": [["clang", "-O3", *m, src + ".c", "-o", out, "-lm"]],
         "c gcc": [["gcc", "-O3", *m, src + ".c", "-o", out, "-lm"]],
-        "c++": [["clang++", "-O3", *m, src + ".cpp", "-o", out]],
+        "c++": [["clang++", "-std=c++17", "-O3", *m, src + ".cpp", "-o", out]],
         "rust": [["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", *(["-Ctarget-cpu=native"] if NATIVE else []), src + ".rs", "-o", out]],
         "fledge --release": [[FLEDGE, "build", "--release", *(["--native"] if NATIVE else []), src + ".fdg", "-o", out]],
         "fledge": [[FLEDGE, "build", src + ".fdg", "-o", out]],
@@ -155,11 +155,11 @@ lines = texts["fledge"].count("\n")
 R = ["rustc", "--edition=2021"]
 modes = {
     "check only": {"fledge": [FLEDGE, "check", src + ".fdg"], "rust": R + ["--emit=metadata", src + ".rs", "-o", out + ".rmeta"],
-                   "c": ["clang", "-fsyntax-only", src + ".c"], "c++": ["clang++", "-fsyntax-only", src + ".cpp"]},
+                   "c": ["clang", "-fsyntax-only", src + ".c"], "c++": ["clang++", "-std=c++17", "-fsyntax-only", src + ".cpp"]},
     "debug build": {"fledge": [FLEDGE, "build", src + ".fdg", "-o", out + "t"], "rust": R + [src + ".rs", "-o", out + "r"],
-                    "c": ["clang", "-O0", src + ".c", "-o", out + "c"], "c++": ["clang++", "-O0", src + ".cpp", "-o", out + "p"]},
+                    "c": ["clang", "-O0", src + ".c", "-o", out + "c"], "c++": ["clang++", "-std=c++17", "-O0", src + ".cpp", "-o", out + "p"]},
     "optimised build": {"fledge": [FLEDGE, "build", "--release", src + ".fdg", "-o", out + "t"], "rust": R + ["-Copt-level=3", src + ".rs", "-o", out + "r"],
-                        "c": ["clang", "-O3", src + ".c", "-o", out + "c"], "c++": ["clang++", "-O3", src + ".cpp", "-o", out + "p"]},
+                        "c": ["clang", "-O3", src + ".c", "-o", out + "c"], "c++": ["clang++", "-std=c++17", "-O3", src + ".cpp", "-o", out + "p"]},
     "compile in memory and run": {"fledge": [FLEDGE, "run", src + ".fdg"]},
 }
 rows = []
