@@ -84,12 +84,15 @@ extern "C" {
     fn tn_box(x: i128) -> P;
     fn tn_fold_i128(a: P, op: i64, line: i64) -> i128;
     fn tn_fold_u128(a: P, op: i64, line: i64) -> u128;
-    fn tn_contains_i128(a: P, x: i128) -> i64;
+    fn tn_index_i128(a: P, x: i128) -> i64;
     fn tn_fold(a: P, op: i64, kind: i64, line: i64) -> i64;
     fn tn_range(a: i64, b: i64, line: i64) -> P;
     fn tn_reverse(a: P, size: i64);
     fn tn_unique(a: P, kind: i64, line: i64) -> P;
-    fn tn_contains(a: P, x: i64, kind: i64) -> i64;
+    fn tn_index(a: P, x: i64, kind: i64) -> i64;
+    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, line: i64) -> P;
+    fn tn_insert(a: P, i: i64, size: i64, line: i64) -> P;
+    fn tn_remove_at(a: P, i: i64, size: i64);
     fn tn_replace(s: P, from: P, to: P, line: i64) -> P;
     fn tn_strip(s: P) -> P;
     fn tn_case(s: P, up: i64) -> P;
@@ -1551,7 +1554,40 @@ impl<'a> C<'a> {
                     }
                 })
             }
-            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            // a function value: the index of the function, then the captured values, as in machine code
+            EK::Closure(f, caps) if caps.is_empty() => {
+                let at = Box::leak(Box::new(*f as u64)) as *mut u64 as usize as V;
+                Box::new(move |_| at)
+            }
+            EK::Closure(f, caps) => {
+                let (f, env) = (*f as u64, self.p.funcs[*f].env.clone());
+                let vs: Vec<(Ty, usize, E)> = caps.iter().enumerate().map(|(i, x)| (x.ty.clone(), env.off[i] as usize, self.expr(x))).collect();
+                Box::new(move |m| unsafe {
+                    let p = tn_alloc(env.size);
+                    *(p as *mut u64) = f;
+                    for (t, off, x) in &vs {
+                        let v = x(m);
+                        set(t, p.add(*off), v);
+                    }
+                    p as usize as V
+                })
+            }
+            EK::Cap(x, off) => {
+                let (x, off, t) = (self.expr(x), *off as usize, e.ty.clone());
+                Box::new(move |m| unsafe { get(&t, ptr(x(m)).add(off)) })
+            }
+            EK::CallFn(g, args) => {
+                let g = self.expr(g);
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                Box::new(move |m| {
+                    let c = g(m);
+                    let mut v = vec![c];
+                    v.extend(a.iter().map(|x| x(m)));
+                    let f = unsafe { *(ptr(c) as *const u64) } as usize;
+                    m.call(f, &v)
+                })
+            }
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
                 let (a, i) = (self.opnd(a, false), self.opnd(i, false));
@@ -1905,7 +1941,44 @@ impl<'a> C<'a> {
             B::Int | B::Long | B::U64 | B::Float => one!(|x| norm(&ty, x)),
             B::Sqrt => one!(|x| fv(fl(x).sqrt())),
             B::Floor => one!(|x| fv(fl(x).floor())),
-            B::Slice => three!(|s, x, y| p(tn_slice(ptr(s), x as i64, y as i64, ln))),
+            B::Slice => {
+                // a[i..] has no end
+                let open = args.len() == 2;
+                let size = item.size();
+                let (f0, f1) = (next(), next());
+                let f2: E = if open { Box::new(|_| i64::MAX as V) } else { next() };
+                let arr = matches!(t0, Ty::Arr(_));
+                Box::new(move |m: &mut M| {
+                    let (s, x, y) = (f0(m), f1(m) as i64, f2(m) as i64);
+                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
+                })
+            }
+            B::Insert => {
+                let ln2 = args[2].sp.line as i64;
+                three!(|a, i, x| {
+                    if item.small() {
+                        fit(&item, x, ln2);
+                    }
+                    set(&item, tn_insert(ptr(a), i as i64, item.size(), ln), x);
+                    0
+                })
+            }
+            B::Remove if matches!(t0, Ty::Arr(_)) => two!(|a, i| {
+                let n = len(a);
+                if i < 0 || i >= n as V {
+                    fail(1, ln, i as i64, n);
+                }
+                let v = get(&item, data(a).add(i as usize * item.size() as usize));
+                tn_remove_at(ptr(a), i as i64, item.size());
+                v
+            }),
+            B::Find if matches!(t0, Ty::Arr(_)) => match &item {
+                t if t.is_128() => two!(|a, x| tn_index_i128(ptr(a), x) as V),
+                t => {
+                    let k = t.kind();
+                    two!(|a, x| tn_index(ptr(a), bits(x), k) as V)
+                }
+            },
             B::Chr => one!(|c| p(tn_chr(c as i64, ln))),
             B::Args => Box::new(move |_| unsafe { p(tn_args()) }),
             B::ReadInput => Box::new(move |_| unsafe { p(tn_read_input(ln)) }),
@@ -1964,10 +2037,10 @@ impl<'a> C<'a> {
                 one!(|a| p(tn_unique(ptr(a), k, ln)))
             }
             B::Contains => match &t0 {
-                Ty::Arr(t) if t.is_128() => two!(|a, x| (tn_contains_i128(ptr(a), x) != 0) as V),
+                Ty::Arr(t) if t.is_128() => two!(|a, x| (tn_index_i128(ptr(a), x) >= 0) as V),
                 Ty::Arr(t) => {
                     let k = t.kind();
-                    two!(|a, x| (tn_contains(ptr(a), bits(x), k) != 0) as V)
+                    two!(|a, x| (tn_index(ptr(a), bits(x), k) >= 0) as V)
                 }
                 _ => two!(|a, x| (tn_find(ptr(a), ptr(x)) >= 0) as V),
             },
