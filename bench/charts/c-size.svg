@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 196" width="700" height="196" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
 <style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
-<text class="t" x="0" y="18" font-size="15">c: Size of the program</text>
+<text class="t" x="0" y="18" font-size="15">c: Size of the program, KB</text>
 <text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
 <rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge --release</text>
 <rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge</text>
@@ -20,5 +20,5 @@
 <rect x="170" y="84" width="210.0" height="13" rx="2" fill="#f76707"/><text x="385.0" y="95">126 KB</text>
 <rect x="170" y="100" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="111" font-weight="600">33 KB</text>
 <rect x="170" y="116" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="127">444 KB</text>
-<text class="m" x="700" y="190" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18</text>
+<text class="m" x="700" y="190" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.2</text>
 </svg>

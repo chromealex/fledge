@@ -59,7 +59,8 @@ def table(title, rows, cols, fmt="{:.3g}", chart=None, unit="", higher=False):
     `bench/marks.py bench/modules/README.md && bench/charts.py bench/modules/README.md` after pasting draws it."""
     print(f"\n### {title}\n")
     if chart:
-        print(f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{machine()}"{" higher" if higher else ""} -->')
+        name = f"{chart.split('-')[0]}: {title}"  # the module first, as charts of all modules sit in one folder
+        print(f'<!-- chart: {chart} unit="{unit}" title="{name}" caption="{machine()}"{" higher" if higher else ""} -->')
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
         cells = mark_row([fmt.format(vals[c]) if c in vals else "–" for c in cols], higher_better=higher)
