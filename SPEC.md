@@ -247,5 +247,5 @@ FDG1018 error not handled in `main` or a test.
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
+Memory is freed without a collector or pauses, by regions: a loop round frees what it made when the rest is only stored into older data (then moved there), and a function that returns a number frees what it made (spec/memory.md). Other memory, and values replaced in a long-lived array or map, stay until an outer region or the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.

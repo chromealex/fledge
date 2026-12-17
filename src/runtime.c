@@ -295,14 +295,17 @@ typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 static __thread char *tn_cur, *tn_end;
 static __thread tn_chunk *tn_now_chunk, *tn_spare;
 // Arrays and maps whose items lie outside the chunks (more than TN_SMALL bytes) are listed in a record in the
-// chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map.
+// chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
+// -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
 typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } tn_bigrec;
 static __thread tn_bigrec *tn_bigs;
 static void tn_drop(tn_bigrec *r);
+static tn_bigrec *tn_own_big(void *owner, int64_t size);
 TN_COLD static void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
+        tn_own_big(p, -n);
         return p;
     }
     tn_chunk *c = tn_spare;
@@ -420,10 +423,10 @@ __attribute__((malloc)) TN void *tn_alloc_in(tn_side *s, int64_t n) {
     tn_unuse(s);
     return p;
 }
-static void tn_own_big(void *owner, int64_t size) {
+static tn_bigrec *tn_own_big(void *owner, int64_t size) {
     tn_bigrec *r = tn_alloc(sizeof *r);
     r->next = tn_bigs; r->owner = owner; r->size = size;
-    tn_bigs = r;
+    return tn_bigs = r;
 }
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static void *tn_data(size_t n, int64_t line) {
@@ -502,7 +505,15 @@ TN_COLD static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
     return r;
 }
 // x itself, or a copy in the arena below the side arena of s when x is younger
-TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) { return tn_young(x, s) ? tn_keep_str_slow(x, s) : x; }
+// a long text outside the chunks is young when a record of the side arena lists it
+TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
+    for (tn_bigrec *r = tn_bigs; r && tn_young(r, s); r = r->next)
+        if (r->size < 0 && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
+    return 0;
+}
+TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
+    return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) ? tn_keep_str_slow(x, s) : x;
+}
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
     tn_str *r = tn_text((int64_t)a->len + b->len);
     tn_cp(r->d, a->d, a->len); tn_cp(r->d + a->len, b->d, b->len); return r;
@@ -523,19 +534,26 @@ TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
     if (cap > INT32_MAX) cap = INT32_MAX;
-    // 8 bytes for the capacity, 4 for the length, then the text
+    // 8 bytes for the record of a large buffer (see tn_bigrec) or 0, 8 for the capacity, 4 for the length, then the text
     int64_t *b;
+    tn_bigrec *rec = 0;
     if (own) {
-        int64_t *p = (int64_t *)s - 1;
+        int64_t *p = (int64_t *)s - 2;
         int self = x == s;
-        b = tn_resize(p, (size_t)*p + 12, (size_t)cap + 12);
-        if (self) x = (tn_str *)(b + 1);
+        rec = (tn_bigrec *)p[0];
+        b = tn_resize(p, (size_t)p[1] + 20, (size_t)cap + 20);
+        if (self) x = (tn_str *)(b + 2);
     } else {
-        b = tn_data((size_t)cap + 12, 0);
-        tn_cp((char *)b + 12, s->d, n);
+        b = tn_data((size_t)cap + 20, 0);
+        tn_cp((char *)b + 20, s->d, n);
     }
-    *b = cap;
-    tn_str *r = (tn_str *)(b + 1);
+    if (cap + 20 > TN_SMALL) {
+        if (rec) { rec->owner = b; rec->size = -(cap + 20); }
+        else rec = tn_own_big(b, -(cap + 20));
+    }
+    b[0] = (int64_t)rec;
+    b[1] = cap;
+    tn_str *r = (tn_str *)(b + 2);
     tn_cp(r->d + n, x->d, k);
     r->len = (int32_t)need;
     return r;
@@ -873,6 +891,7 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     int fd = open(s, O_RDONLY | O_CLOEXEC);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
+    if (r) tn_own_big(r, -1); // freed with its region, with free()
     if (!r) tn_io_fail("cannot read ", p, line);
     return r;
 }
@@ -1645,6 +1664,7 @@ static void tn_map_free(tn_map *m) {
 }
 static void tn_drop(tn_bigrec *r) {
     if (!r->size) { tn_map_free(r->owner); return; }
+    if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
     size_t n = (size_t)a->cap * (size_t)r->size;
     if (n > TN_SMALL) tn_tmp_free(a->p, n);

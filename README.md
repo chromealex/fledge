@@ -132,4 +132,4 @@ Ten small programs do not describe a language; treat these numbers as a first lo
 
 ## Status
 
-Version 0.5, experimental. Memory is freed only where the compiler sees that it is safe, else at exit.
+Version 0.5, experimental. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
