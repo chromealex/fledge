@@ -1,0 +1,19 @@
+// terminal workloads: `style N` colours N short texts (bold green, and a blue background), strips the codes
+// again and counts the bytes; `progress N` makes N progress bars of 40 cells and counts their bytes.
+use terminal
+
+fn main() {
+    let a = args()
+    let n = int(a[1])
+    terminal.set_color(true)
+    var total: long = 0
+    for i in 0..n {
+        if a[0] == "style" {
+            let s = terminal.color(terminal.bold("item " + str(i)), "green") + " " + terminal.background(str(i), "blue")
+            total += len(terminal.strip(s))
+        } else {
+            total += len(terminal.progress(i, n, 40))
+        }
+    }
+    print(total)
+}

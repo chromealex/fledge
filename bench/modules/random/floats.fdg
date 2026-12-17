@@ -1,0 +1,12 @@
+// 50 million floats from 0 to 1; prints a hundred times their mean.
+use random
+
+fn main() {
+    random.seed(7)
+    let n = 50_000_000
+    var sum = 0.0
+    for i in 0..n {
+        sum += random.float()
+    }
+    print(int(sum / float(n) * 100.0 + 0.5))
+}

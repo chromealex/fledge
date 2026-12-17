@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every test: files in tests/ok through all modes, then the shell tests.
+# Runs every test: files in tests/ok through all modes (also the interpreter), then the shell tests.
 # Usage: tests/run.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
@@ -16,6 +16,11 @@ for f in tests/ok/*.fdg; do
     out=$("$fledge" test "$f") || fail "test $f: $out"
     python3 tools/tests_to_main.py "$f" "$tmp/all.fdg"
     "$fledge" run "$tmp/all.fdg" >"$tmp/run" 2>&1 || fail "run $f: $(cat "$tmp/run")"
+    # the interpreter gives the same results as the compiled code
+    out2=$("$fledge" test --interpret "$f") || fail "test --interpret $f: $out2"
+    [ "$out" = "$out2" ] || fail "test --interpret $f: report differs"
+    "$fledge" run --interpret "$tmp/all.fdg" >"$tmp/out" 2>&1 || fail "run --interpret $f: $(head -c 600 "$tmp/out")"
+    cmp -s "$tmp/run" "$tmp/out" || fail "run --interpret $f: output differs from run"
     for mode in "" --release; do
         if "$fledge" build $mode "$tmp/all.fdg" -o "$tmp/all" >"$tmp/log" 2>&1; then
             "$tmp/all" >"$tmp/out" 2>&1 || fail "build $mode $f: $(cat "$tmp/out")"

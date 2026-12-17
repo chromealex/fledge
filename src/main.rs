@@ -1,17 +1,10 @@
-mod ast;
-mod cache;
-mod cgen;
-mod check;
 mod clif;
-mod diag;
-mod fast;
-mod lexer;
-mod modules;
-mod names;
-mod native;
-mod outline;
-mod parser;
-mod stdlib;
+mod repl;
+
+// the compiler without the JIT is the library, see lib.rs
+use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, stdlib};
+use fledge::cc;
+pub use fledge::{die, need_main, set_files};
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -21,29 +14,32 @@ use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
 use std::ffi::CStr;
-use std::process::{exit, Command};
+use std::process::exit;
 use std::time::Instant;
 
 const RUNTIME_C: &str = include_str!("runtime.c");
 const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a"));
+/// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
+const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_files(t: *const std::ffi::c_char); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_str_bool, tn_str_bytes, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
-    tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_from_cstr,
+    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
+    tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
 );
 
 /// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
@@ -56,7 +52,7 @@ macro_rules! wide {
     };
 }
 #[cfg(windows)]
-wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_contains_i128_w);
+wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_index_i128_w);
 #[cfg(not(windows))]
 const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
@@ -66,6 +62,8 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
+  fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
+  fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
@@ -73,6 +71,9 @@ const HELP: &str = "Fledge 0.5
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
+  fledge eval CODE [ARGS]         run statements and print the value of the last one
+  fledge repl                     read code from standard input; definitions stay
+  fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
 
@@ -123,24 +124,21 @@ fn fail(code: &str, m: String) -> ! {
     exit(1)
 }
 
-fn die(m: String) -> ! {
-    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&m));
-    exit(2)
-}
-
-fn need_main(p: &ast::Prog) -> usize {
-    p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
-}
-
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
         if args[i] == "-o" || args[i] == "--emit-c" {
             i += 1;
-        } else if args[i] != "--release" && args[i] != "--native" && args[i] != "--time" && args[i] != "--help" {
+        } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
-                return vec![];
+                if !is_script(&args[i]) {
+                    return vec![];
+                }
+                // `fledge FILE ARGS` is `fledge run FILE ARGS`, also from a `#!/usr/bin/env fledge` line
+                args.insert(i, "run".into());
+                words += 1;
+                i += 1;
             }
             words += 1;
         }
@@ -159,13 +157,31 @@ fn os_bytes(a: std::ffi::OsString) -> Vec<u8> {
     a.to_string_lossy().into_owned().into_bytes()
 }
 
+/// Commands of `fledge`; any other first word that names a file runs it.
+const COMMANDS: &[&str] = &["check", "fix", "test", "run", "build", "outline", "spec"];
+
+fn is_script(a: &std::ffi::OsStr) -> bool {
+    let s = a.to_string_lossy();
+    !COMMANDS.contains(&s.as_ref()) && !s.starts_with('-') && (s.ends_with(".fdg") || std::path::Path::new(a).is_file())
+}
+
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
+        return tools(cmd, &args[1..]);
+    }
+    if args.len() >= 4 && args[0] == "__child" {
+        return child(&args[1..]);
+    }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let interpret = flag("--interpret");
+    if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
+        die("--interpret works only with run, test, eval, repl and watch".into());
+    }
     let mut value = |n: &str| {
         let i = args.iter().position(|a| a == n)?;
         if i + 1 >= args.len() {
@@ -281,47 +297,42 @@ fn main() {
             println!("{{\"ok\":true}}");
             exit(0) // freeing the memory would take longer
         }
-        "run" => {
-            let i = need_main(&prog);
-            let t = Instant::now();
-            let (m, c) = jit(&prog, false);
-            tick("codegen", t);
-            let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-            // like in a built binary: program name first, null last
-            let mut argv = vec![c"fledge".as_ptr()];
-            argv.extend(prog_args.iter().map(|a| a.as_ptr()));
-            argv.push(std::ptr::null());
-            let t = Instant::now();
-            unsafe {
-                tn_init();
-                set_files(&prog);
-                tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
-                f();
-                tn_flush();
-            }
-            tick("run", t);
-        }
+        "run" if interpret => interp::run(&prog, &prog_args, time),
+        "run" => run_jit(&prog, &prog_args, time),
         "test" => {
             let t = Instant::now();
-            let (m, c) = jit(&prog, true);
-            tick("codegen", t);
-            unsafe { tn_init() };
-            set_files(&prog);
-            let (mut pass, mut fail, mut items) = (0, 0, vec![]);
-            for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
-                let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
-                let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
-                let r = unsafe { tn_try(p) };
-                if r.is_null() {
-                    pass += 1;
-                    items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
-                } else {
-                    fail += 1;
-                    let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                    items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+            // each test: its number in prog.funcs, and what it gives: an error or null
+            let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
+                let (mut pass, mut fail, mut items) = (0, 0, vec![]);
+                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
+                    let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
+                    let r = run(i);
+                    if r.is_null() {
+                        pass += 1;
+                        items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                    } else {
+                        fail += 1;
+                        let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
+                        items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                    }
                 }
-            }
-            println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                fail
+            };
+            let fail = if interpret {
+                let mut fail = 0;
+                interp::test(&prog, &mut |run| fail = report(run));
+                fail
+            } else {
+                let (m, c) = jit(&prog, true);
+                tick("codegen", t);
+                unsafe { tn_init() };
+                set_files(&prog);
+                report(&mut |i| {
+                    let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+                    unsafe { tn_try(p) }
+                })
+            };
             if fail > 0 {
                 exit(1);
             }
@@ -338,7 +349,7 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref()) } else { build_fast(&prog, &dir, &out) };
+            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref(), time) } else { build_fast(&prog, &dir, &out) };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 match e.strip_prefix("FDG0009: ") {
@@ -359,11 +370,75 @@ fn temp_dir(t0: Instant) -> std::path::PathBuf {
     dir
 }
 
-/// Tell the runtime which lines belong to which file, if there are several.
-fn set_files(p: &ast::Prog) {
-    if !p.files.is_empty() {
-        let table = std::ffi::CString::new(p.files.as_str()).unwrap();
-        unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
+/// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program.
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
+    let i = need_main(prog);
+    let t = Instant::now();
+    let (m, c) = jit(prog, false);
+    if time {
+        eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+    // like in a built binary: program name first, null last
+    let mut argv = vec![c"fledge".as_ptr()];
+    argv.extend(prog_args.iter().map(|a| a.as_ptr()));
+    argv.push(std::ptr::null());
+    let t = Instant::now();
+    unsafe {
+        tn_init();
+        set_files(prog);
+        tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+        f();
+        tn_flush();
+    }
+    if time {
+        eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
+/// The child process of `fledge eval` and `repl` on Windows, which has no fork: INTERPRET NAME FILE ARGS...
+/// runs the program in FILE as if it were file NAME.
+fn child(a: &[std::ffi::OsString]) {
+    let name = a[1].to_string_lossy().into_owned();
+    let src = std::fs::read_to_string(&a[2]).unwrap_or_else(|e| die(format!("cannot read {}: {e}", a[2].to_string_lossy())));
+    let mut files = Files::read(&name, HashMap::from([(name.clone(), src)])).unwrap_or_else(|e| die(e));
+    let prog = files.front().unwrap_or_else(|e| {
+        println!("{}", diag::report(&files, &e));
+        exit(1)
+    });
+    let args: Vec<std::ffi::CString> = a[3..].iter().map(|x| std::ffi::CString::new(os_bytes(x.clone())).unwrap()).collect();
+    if a[0] == "1" {
+        interp::run(&prog, &args, false);
+    } else {
+        run_jit(&prog, &args, false);
+    }
+}
+
+/// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
+fn tools(cmd: &str, args: &[std::ffi::OsString]) {
+    let interpret = args.first().is_some_and(|a| a == "--interpret");
+    let args = &args[interpret as usize..];
+    let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
+    let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(os_bytes(a.clone())).unwrap()).collect() };
+    match cmd {
+        "eval" => match args.first() {
+            Some(code) => repl::eval(&text(code), &rest(1), interpret),
+            None => die("usage: fledge eval CODE [ARGS]".into()),
+        },
+        "repl" if args.is_empty() => repl::repl(interpret),
+        "watch" if !args.is_empty() => {
+            let what = args.get(1).map(text);
+            let what = what.as_deref().unwrap_or("run");
+            if !["run", "test", "check"].contains(&what) {
+                die(format!("fledge watch runs run, test or check, not {what}"));
+            }
+            let more: Vec<String> = args.iter().skip(2).map(text).collect();
+            if what == "check" && interpret {
+                die("--interpret works only with run and test".into());
+            }
+            repl::watch(&text(&args[0]), what, &more, interpret)
+        }
+        _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
     }
 }
 
@@ -402,24 +477,6 @@ fn headers(args: &[String]) {
         }
     }
 }
-
-/// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
-const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
-const CCS_RELEASE: &[&str] = if cfg!(windows) { CCS } else { &["clang", "gcc", "cc"] };
-
-fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
-    for c in cmds {
-        match Command::new(c).args(args).output() {
-            Ok(o) if o.status.success() => return Ok(()),
-            Ok(o) => return Err(format!("{c} failed: {}", String::from_utf8_lossy(&o.stderr))),
-            Err(_) => continue,
-        }
-    }
-    Err(format!("none of these compilers is installed: {}", cmds.join(", ")))
-}
-
-/// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
-const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608"] } else { &[] };
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
@@ -477,27 +534,168 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     let mut args = vec![s(&o), s(&a)];
     args.extend(native::link_args(p, "-O2").map_err(|e| format!("FDG0009: {e}"))?);
     args.extend(["-lm".into(), "-pthread".into(), "-o".into(), out.into()]);
-    args.extend(STACK.iter().map(|a| a.to_string()));
-    cc(CCS, &args)
+    if cfg!(target_os = "linux") {
+        args.push("-ldl".into()); // dlopen in standard modules, before glibc 2.34
+    }
+    args.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    cc(fledge::CCS, &args)
 }
 
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>) -> Result<(), String> {
-    let c = dir.join("out.c");
-    let mut runtime = RUNTIME_C.to_string();
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
+    let t = Instant::now();
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
-        runtime += &format!("\n// std/{name}.c\n{code}");
+        std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    std::fs::write(&c, cgen::emit(p, &runtime)).map_err(|e| e.to_string())?;
+    let c = cgen::emit(p, RUNTIME_C, &std_c, false);
     if let Some(keep) = keep {
-        std::fs::copy(&c, keep).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        // the whole program in one file
+        std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
-    let mut a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm", "-pthread"].map(String::from).to_vec();
+    if time {
+        eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
+    }
+    let t = Instant::now();
+    let ccs: &[&str] = if cfg!(windows) { fledge::CCS } else { &["clang", "gcc", "cc"] };
+    let cc = ccs.iter().find_map(|c| which(c)).ok_or(format!("none of these compilers is installed: {}", ccs.join(", ")))?;
+    let version = std::process::Command::new(&cc).arg("--version").output().map_err(|e| format!("{}: {e}", cc.display()))?.stdout;
+    let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
-    a.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     if native {
-        a.push("-march=native".into());
+        flags.push("-march=native".into());
     }
-    a.extend(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?);
-    a.extend(STACK.iter().map(|a| a.to_string()));
-    cc(CCS_RELEASE, &a)
+    if time {
+        eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    let t = Instant::now();
+    // the same text, flags and compiler give the same object file, so it is kept
+    let mut id = cc.to_string_lossy().into_owned().into_bytes();
+    id.extend(&version);
+    id.extend(flags.join(" ").bytes());
+    let cache = cache_dir();
+    let texts = &c.units;
+    let mut objs: Vec<std::path::PathBuf> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| match &cache {
+            Some(d) => d.join(format!("{:032x}.o", hash(&[&id, text.as_bytes()]))),
+            None => dir.join(format!("u{i}.o")),
+        })
+        .collect();
+    let todo: Vec<usize> = (0..texts.len()).filter(|i| cache.is_none() || !touch(&objs[*i])).collect();
+    // The runtime unit holds the state that all units share, and is the same for every program.
+    let rt = match &cache {
+        Some(d) => d.join(format!("{:032x}.o", hash(&[RUNTIME_O]))),
+        None => dir.join("rt.o"),
+    };
+    if cache.is_none() || !touch(&rt) {
+        let tmp = rt.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::write(&tmp, RUNTIME_O).and_then(|_| std::fs::rename(&tmp, &rt)).map_err(|e| e.to_string())?;
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let errs = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|s| {
+        for _ in 0..jobs.min(todo.len()) {
+            s.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&i) = todo.get(k) else { break };
+                let src = dir.join(format!("u{i}.c"));
+                // written under another name first, so that no other build sees half a file
+                let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
+                let r = std::fs::write(&src, &texts[i]).map_err(|e| e.to_string()).and_then(|_| {
+                    let o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                    if !o.status.success() {
+                        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+                    }
+                    std::fs::rename(&tmp, &objs[i]).map_err(|e| e.to_string())
+                });
+                if let Err(e) = r {
+                    let _ = std::fs::remove_file(&tmp);
+                    errs.lock().unwrap().push(e);
+                }
+            });
+        }
+    });
+    if let Some(e) = errs.into_inner().unwrap().into_iter().next() {
+        return Err(e);
+    }
+    if time {
+        eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
+    }
+    let t = Instant::now();
+    objs.push(rt);
+    let mut libs: Vec<String> = vec![];
+    if !p.native.std.is_empty() {
+        // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
+        let a = dir.join("rt.a");
+        std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
+        libs.push(a.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") {
+            libs.push("-ldl".into());
+        }
+    }
+    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+    }
+    if time {
+        eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if let Some(d) = &cache {
+        prune(d);
+    }
+    Ok(())
+}
+
+/// A program in PATH.
+fn which(name: &str) -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.is_file())
+}
+
+/// Where object files of release builds are kept: FLEDGE_CACHE, else ~/Library/Caches/fledge on macOS and
+/// %LOCALAPPDATA%/fledge on Windows, $XDG_CACHE_HOME/fledge or ~/.cache/fledge elsewhere. FLEDGE_CACHE=off keeps nothing.
+fn cache_dir() -> Option<std::path::PathBuf> {
+    let env = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+    let d = match env("FLEDGE_CACHE") {
+        Some(d) if d.as_os_str() == "off" => return None,
+        Some(d) => d,
+        None if cfg!(target_os = "macos") => env("HOME")?.join("Library/Caches/fledge"),
+        None if cfg!(windows) => env("LOCALAPPDATA")?.join("fledge"),
+        None => env("XDG_CACHE_HOME").unwrap_or(env("HOME")?.join(".cache")).join("fledge"),
+    };
+    std::fs::create_dir_all(&d).ok().map(|_| d)
+}
+
+/// Whether the file exists; if so, it is marked as just used.
+fn touch(p: &std::path::Path) -> bool {
+    std::fs::File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok()
+}
+
+/// Keeps the cache at most 2000 files: removes those used least recently.
+fn prune(d: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(d) else { return };
+    let mut files: Vec<_> = rd.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
+    if files.len() <= 2000 {
+        return;
+    }
+    files.sort();
+    for (_, p) in &files[..files.len() - 1500] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// FNV-1a, 128 bits.
+fn hash(parts: &[&[u8]]) -> u128 {
+    let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
+    for p in parts {
+        for b in p.iter().chain(&[0xff]) {
+            h ^= *b as u128;
+            h = h.wrapping_mul(0x0000000001000000000000000000013B);
+        }
+    }
+    h
 }

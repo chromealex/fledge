@@ -46,6 +46,7 @@ target/release/fledge build --release bench/nbody/nbody.fdg -o nbody
 ```
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
+`build --release` compiles its C in parts on all cores and keeps the object files in `~/Library/Caches/fledge` (macOS) or `$XDG_CACHE_HOME/fledge`, so building again after a small change is quick; `FLEDGE_CACHE` sets another folder, `FLEDGE_CACHE=off` keeps nothing.
 
 ## Benchmarks
 
@@ -78,16 +79,30 @@ Run time in seconds:
 | n-body, 5M steps | 🔴 0.40 | 0.33 | 🟢 **0.27** | 0.35 | 0.35 | 0.30 |
 | collatz, 5M | 🟢 **1.01** | 🔴 1.40 | 1.06 | 🟢 **0.99** | 🟢 **1.02** | 🟢 **1.01** |
 
-Build time in milliseconds for a generated program of 2,000 functions (32,003 lines of Fledge):
+Build time of a larger program: `bench/big` is minidb, a small in-memory database (tables of structs, CSV loading,
+hash indexes, a lexer and parser for a query language, joins, grouping, sorting, a text report) of about 3,000 lines
+in 9 files, written the same way in every language; all four print the same 363 lines.
+`python3 bench/run.py 7 --build-time` measures it. C and C++ compile their files at the same time, as `make -j` would, then link.
+Fledge cuts its C into units of about 20 KB, compiles them at the same time and keeps the object files in a cache
+(`~/Library/Caches/fledge` on macOS, `$XDG_CACHE_HOME/fledge` elsewhere; `FLEDGE_CACHE=off` turns it off):
+"optimised build" starts with an empty cache, "nothing changed" builds again with a full one, and "a change in one file"
+adds a function to one file (rustc with `-Cincremental` in the last two rows).
+Before this, Fledge compiled one C file and needed 1,120 ms for the optimised build.
+Apple M3 Ultra, macOS 15.6, median of 7 runs, other jobs running (load 10 to 20), 18 December 2026; rustc 1.99.1, Apple clang 17. Milliseconds:
 
-<!-- chart: build-time-xeon unit=" ms" title="Build time, 2,000 functions" caption="Intel Xeon 2.1 GHz, Linux" -->
-![Build time, 2,000 functions](bench/charts/build-time-xeon.svg)
+<!-- chart: build-time-m3 unit=" ms" title="Build time of bench/big (minidb, 3,000 lines)" caption="M3 Ultra, macOS 15.6, December 2026" -->
+![Build time of bench/big (minidb, 3,000 lines)](bench/charts/build-time-m3.svg)
 
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 🟢 **67** | 🔴 948 | 132 | 436 |
-| debug build | 🟢 **385** | 🔴 2240 | 586 | 912 |
-| optimised build | 🔴 6080 | 3480 | 🟢 **2540** | 2840 |
+| check only | 🟢 **7.09** | 118 | 51.7 | 🔴 373 |
+| debug build | 🟢 **51.4** | 271 | 98.1 | 🔴 527 |
+| optimised build | 321 | 686 | 🟢 **171** | 🔴 953 |
+| optimised build again, nothing changed | 🟢 **78.9** | 🔴 169 | – | – |
+| optimised build after a change in one file | 277 | 179 | 🟢 **113** | 🔴 582 |
+| run time of the optimised program | 🟢 **360** | 🔴 923 | 555 | 630 |
+
+The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
 Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 14), 18 December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
 

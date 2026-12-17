@@ -50,10 +50,56 @@ fixed 'for i in range(3) { a.push(i) }' 'for i in range(0, 3) { push(a, i) }'
 fixed 'let t = x.max(1.0).floor()' 'let t = floor(max(x, 1.0))'
 fixed 'let t = strip(s)' 'let t = trim(s)'
 wrong 's.push("a")' FDG0005 'there are no methods; call a function: push(value, ...)'
-wrong 'a.insert(0, 1)' FDG0005 'there are no methods; call a function: insert(value, ...)'
+fixed 'a.insert(0, 1)' 'insert(a, 0, 1)'
+fixed 'let t = s[1:3] + s[:2] + s[2:]' 'let t = s[1..3] + s[..2] + s[2..]'
+fixed 'let t = s.slice(1, 2) + w.slice(0, 1)[0]' 'let t = s[1..2] + w[0..1][0]'
+fixed 'let t = s.substring(1, len(s))' 'let t = s[1..len(s)]'
+fixed 'let t = a.indexOf(3) + a.index(4)' 'let t = find(a, 3) + find(a, 4)'
+fixed 'let t = f"n = {x}" + F"{s}"' 'let t = "n = {x}" + "{s}"'
+fixed 'let t = "n = ${x}"' 'let t = "n = {x}"'
+fixed 'let t = $"n = {x}"' 'let t = "n = {x}"'
+fixed 'let t = "n = \(x)!"' 'let t = "n = {x}!"'
+fixed 'let t = format!("{} and {:?}", x, s)' 'let t = "{x} and {s}"'
+fixed 'println!("a {} b {}", x, a[0])' 'print("a {x} b {a[0]}")'
+fixed 'println!("plain")' 'print("plain")'
+fixed 'let t = "v {}, {}".format(s, len(s) + 1)' 'let t = "v {s}, {len(s) + 1}"'
+fixed 'let t = "{\"a\": 1}"' 'let t = "{{\"a\": 1}}"'
+fixed 'let t = "{" + s + "}"' 'let t = "{{" + s + "}}"'
+fixed 'let t = "a}" + "{} x"' 'let t = "a}}" + "{{}} x"'
+fixed 'let t = "\\d{4}-\\d{1,2}"' 'let t = "\\d{{4}}-\\d{{1,2}}"'
+wrong 'let t = "{a}"' FDG0006 'only int, float, bool, str and enums without values go into a string, found [int]'
+wrong 'let t = "{p}"' FDG0006 'go into a string, found P'
+wrong 'let t = "{w}"' FDG0006 'found [str]; join(items, '
+wrong 'let t = "{x +}"' FDG0001 'and `x +` is not one; write `{{` and `}}` for braces'
+wrong 'let t = "{s"' FDG0001 'starts a value, as in'
+wrong 'let t = x[1..2]' FDG0006 'only a str or an array can be sliced, found float'
+wrong 'let t = m[1..2]' FDG0006 'only a str or an array can be sliced'
+wrong 'let t = remove(s, 1)' FDG0006 '`remove` needs a map or an array, found str'
+wrong 'let t = find(ps, p)' FDG0006 '`find` takes a str or an array of int, float, bool or str, found [P]'
+wrong 'insert(a, 0, "x")' FDG0006 'the inserted value must be int, found str'
 wrong 'm.push(1)' FDG0005 'there are no methods'
-wrong 'let f = x => x + 1' FDG0006 'an inline function can be written only as'
-wrong 'twice(x => x)' FDG0006 'an inline function can be written only as'
+wrong 'let f = x => x + 1' FDG0006 'the parameter types of this function are not known here; write them in a type, as in let f: fn(int) -> int'
+wrong 'twice(x => x)' FDG0006 'this is a function, but int is wanted here'
+wrong 'let f: fn(int) -> int = x => x > 1' FDG0006 'the value of this function must be int, found bool'
+wrong 'let f: fn(int) -> int = (x, y) => x' FDG0006 'a fn(int) -> int takes 1 parameter(s), and this function takes 2'
+wrong 'let f: fn(int) = x => x + 1' FDG0006 'a fn(int) gives nothing, so this function must be a call, such as print(x)'
+wrong 'let f: fn(long) -> int = twice' FDG0006 'must be fn(long) -> int, found fn(int) -> int'
+wrong 'let f = twice
+    print(f)' FDG0006 'found fn(int) -> int'
+wrong 'let f = twice
+    let t = f("a")' FDG0006 'argument 1 of `f` must be int, found str'
+wrong 'let f = twice
+    let t = f(1, 2)' FDG0006 '`f` is a fn(int) -> int and takes 1 argument(s), got 2'
+fixed 'let f: fn(u8) -> int = twice' 'let f: fn(int) -> int = twice'
+wrong 'let f = twice
+    let t = f == twice' FDG0006 'this operator does not work on fn(int) -> int'
+wrong 'let f = twice
+    let t = {f: 1}' FDG0006 'found fn(int) -> int'
+wrong 'let f = twice
+    let t = contains([f], f)' FDG0006 'found [fn(int) -> int]'
+wrong 'let f = twice
+    let b = map(w, f)' FDG0006 '`map` needs a function of (str) here, found fn(int) -> int'
+wrong 'let b = map(a, name)' FDG0006 '`map` needs a function of (int) here, but `name` takes (P)'
 wrong 'let b = filter(a, x => x + 1)' FDG0006 '`filter` needs a function that gives bool, found int'
 wrong 'let b = map(a, (x, y) => x)' FDG0006 '`map` needs a function with 1 parameter(s), got 2'
 wrong 'let b = map(a, name)' FDG0006 '`map` needs a function of (int) here, but `name` takes (P)'
@@ -259,7 +305,7 @@ panics() {
     printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":8}}"
     "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
-    for c in "$fledge run r.fdg" ./fast ./release; do
+    for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
         got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "$want" ] || { echo "FAIL $c: $1: $got"; bad=1; }
     done
 }
@@ -303,6 +349,11 @@ panics 'print(i128(n) / (n - n))' FDG1002 'division by zero'
 panics 'print(u128(n) % u128(n - n))' FDG1002 'division by zero'
 panics 'print((i128(1) << 127) / (n - n - 1))' FDG1003 'division overflow: smallest int divided by -1'
 panics 'print(long("x"))' FDG1015 '`x` is not a valid long'
+panics 'print(len(u[n - n + 2..]))' FDG1006 'slice start 2 is out of range for end 1'
+panics 'print(len(u[..n - n + 2]))' FDG1006 'slice end 2 is out of range for length 1'
+panics 'print("ab"[n - n + 1..n - n])' FDG1006 'slice start 1 is out of range for end 0'
+panics 'insert(u, n - n + 2, 1)' FDG1001 'index 2 is out of range for length 1'
+panics 'print(remove(e, n - n))' FDG1001 'index 0 is out of range for length 0'
 panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' FDG1017 "$over"
 panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 2900000))))' FDG1017 "$over"
 panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' FDG1017 '256 does not fit in u8'

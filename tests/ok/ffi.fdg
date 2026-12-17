@@ -127,3 +127,28 @@ test "C functions by name, pointers in data" {
 fn main() {
     print(strlen("main"))
 }
+
+extern fn memcmp(a: str, b: str, n: long) -> int
+
+fn big(n: int, last: str) -> str {
+    var parts: [str] = []
+    for i in 0..n {
+        push(parts, "0123456789abcdef")
+    }
+    return join(parts, "") + last
+}
+
+test "large texts to C: each argument its own copy, also in a loop" {
+    let a = big(10000, "x")
+    let b = big(10000, "y")
+    assert strlen(a) == 160001
+    assert strcmp(a, b) < 0
+    assert strcmp(b, a) > 0
+    assert memcmp(a, a, 160001) == 0
+    var sum: long = 0
+    for i in 0..50 {
+        sum += strlen(a) + strlen(b)
+        assert strcmp(a, big(10000, "x")) == 0
+    }
+    assert sum == long(50) * 320002
+}

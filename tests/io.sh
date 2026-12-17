@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks arguments, standard input, exit codes and error reports in all three modes.
+# Checks arguments, standard input, exit codes and error reports in all modes.
 # Usage: tests/io.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -56,8 +56,8 @@ check() {
 rt() { printf '{"ok":false,"runtime_error":{"code":"%s","message":"%s","line":%s}}' "$1" "$2" "$3"; }
 
 "$fledge" build p.fdg -o fast > /dev/null && "$fledge" build --release p.fdg -o release > /dev/null || { echo "FAIL build"; exit 1; }
-for mode in run build release; do
-    case $mode in run) cmd=("$fledge" run p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
+for mode in run interpret build release; do
+    case $mode in run) cmd=("$fledge" run p.fdg);; interpret) cmd=("$fledge" run --interpret p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
     : > in
     check "no args" 0 "no args" ""
     check "args" 0 $'1:a\n0:\n3:b c\n6:--time\n9:--release\n2:-o\n6:--help\n2:--\n2:é' "" args a "" "b c" --time --release -o --help -- é
@@ -117,8 +117,10 @@ test "c" {
 }
 FLEDGE
 want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","line":2}},{"name":"b","ok":true},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
-got=$("$fledge" test t.fdg < /dev/null); code=$?
-[ "$got" = "$want" ] && [ $code = 1 ] || { echo "FAIL exit in a test: $code $got"; bad=1; }
+for i in "" --interpret; do
+    got=$("$fledge" test $i t.fdg < /dev/null); code=$?
+    [ "$got" = "$want" ] && [ $code = 1 ] || { echo "FAIL exit in a test $i: $code $got"; bad=1; }
+done
 
 [ $bad = 0 ] && echo "io: all checks passed"
 exit $bad

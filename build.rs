@@ -17,6 +17,17 @@ fn main() {
     cs.sort();
     let mut b = cc::Build::new();
     b.file("src/runtime.c").opt_level(2).pic(true);
+    // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
+    // which every build links; it is not pasted into release builds, so it may be large.
+    let lib = dir.join("lib");
+    let mut libs: Vec<_> = std::fs::read_dir(&lib).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
+    libs.sort();
+    for c in &libs {
+        println!("cargo:rerun-if-changed={}", c.display());
+        b.file(c);
+    }
+    println!("cargo:rerun-if-changed=vendor");
+    b.include("vendor").flag_if_supported("-w");
     let (mut list, mut syms) = (String::new(), vec![]);
     for c in &cs {
         println!("cargo:rerun-if-changed={}", c.display());
@@ -26,6 +37,14 @@ fn main() {
         syms.extend(exported(&std::fs::read_to_string(c).unwrap()));
     }
     b.compile("fledgert");
+    // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
+    let mut b = cc::Build::new();
+    b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
+    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-w"] {
+        b.flag_if_supported(f);
+    }
+    let objs = b.compile_intermediates();
+    std::fs::copy(&objs[0], std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("rt.o")).unwrap();
     println!("cargo:rustc-link-lib=m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`

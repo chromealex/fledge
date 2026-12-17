@@ -1,0 +1,58 @@
+//! Fledge as a library: the front end, the interpreter and the C embedding API (see spec/embedding.md and
+//! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
+pub mod ast;
+pub mod cache;
+pub mod cgen;
+pub mod check;
+pub mod diag;
+pub mod embed;
+pub mod fast;
+pub mod interp;
+pub mod lexer;
+pub mod lift;
+pub mod modules;
+pub mod names;
+pub mod native;
+pub mod outline;
+pub mod parser;
+pub mod stdlib;
+
+#[allow(clashing_extern_declarations)]
+extern "C" {
+    fn tn_set_files(t: *const std::ffi::c_char);
+}
+
+/// The command itself failed: JSON on standard output, exit code 2.
+pub fn die(m: String) -> ! {
+    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", diag::esc(&m));
+    std::process::exit(2)
+}
+
+pub fn need_main(p: &ast::Prog) -> usize {
+    p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
+}
+
+/// Tell the runtime which lines belong to which file, if there are several.
+pub fn set_files(p: &ast::Prog) {
+    if !p.files.is_empty() {
+        let table = std::ffi::CString::new(p.files.as_str()).unwrap();
+        unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
+    }
+}
+
+/// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
+pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+/// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
+pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608"] } else { &[] };
+
+/// Run the first C compiler of `cmds` that is installed.
+pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
+    for c in cmds {
+        match std::process::Command::new(c).args(args).output() {
+            Ok(o) if o.status.success() => return Ok(()),
+            Ok(o) => return Err(format!("{c} failed: {}", String::from_utf8_lossy(&o.stderr))),
+            Err(_) => continue,
+        }
+    }
+    Err(format!("none of these compilers is installed: {}", cmds.join(", ")))
+}

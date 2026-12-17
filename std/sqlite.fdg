@@ -1,0 +1,285 @@
+// Standard module `sqlite`: a database in a file, with SQLite. Page: fledge spec sqlite
+link "sqlite3"
+
+extern fn sqlite3_open_v2(path: str, out: [ptr], flags: int, vfs: ptr) -> int
+extern fn sqlite3_close_v2(db: ptr) -> int
+extern fn sqlite3_errmsg(db: ptr) -> str
+extern fn sqlite3_busy_timeout(db: ptr, ms: int) -> int
+extern fn sqlite3_exec(db: ptr, sql: str, cb: ptr, arg: ptr, err: ptr) -> int
+extern fn sqlite3_prepare_v2(db: ptr, sql: ptr, n: int, out: [ptr], tail: [ptr]) -> int
+extern fn sqlite3_finalize(st: ptr) -> int
+extern fn sqlite3_reset(st: ptr) -> int
+extern fn sqlite3_clear_bindings(st: ptr) -> int
+extern fn sqlite3_step(st: ptr) -> int
+extern fn sqlite3_bind_parameter_count(st: ptr) -> int
+extern fn sqlite3_bind_null(st: ptr, i: int) -> int
+extern fn sqlite3_bind_int64(st: ptr, i: int, x: long) -> int
+extern fn sqlite3_bind_double(st: ptr, i: int, x: float) -> int
+extern fn sqlite3_bind_text(st: ptr, i: int, s: str, n: int, how: ptr) -> int
+extern fn sqlite3_bind_blob(st: ptr, i: int, s: str, n: int, how: ptr) -> int
+extern fn sqlite3_column_count(st: ptr) -> int
+extern fn sqlite3_column_type(st: ptr, i: int) -> int
+extern fn sqlite3_column_int64(st: ptr, i: int) -> long
+extern fn sqlite3_column_double(st: ptr, i: int) -> float
+extern fn sqlite3_column_text(st: ptr, i: int) -> str
+extern fn sqlite3_column_blob(st: ptr, i: int) -> ptr
+extern fn sqlite3_column_bytes(st: ptr, i: int) -> int
+extern fn sqlite3_column_name(st: ptr, i: int) -> str
+extern fn sqlite3_changes64(db: ptr) -> long
+extern fn sqlite3_last_insert_rowid(db: ptr) -> long
+extern fn sqlite3_libversion() -> str
+extern fn free(p: ptr)
+extern fn _null() -> ptr = "fdg_sqlite_null"
+extern fn _is_null(p: ptr) -> bool = "fdg_sqlite_is_null"
+extern fn _transient() -> ptr = "fdg_sqlite_transient"
+extern fn _dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
+extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
+extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
+
+// A value of a column or a `?` parameter: SQLite's five kinds.
+enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
+
+// An open database. Statements are prepared once per SQL text and kept.
+struct Db {
+    path: str
+    _h: ptr
+    _cache: {str: ptr}
+}
+
+const _ROW = 100
+const _DONE = 101
+const _KEEP = 200
+
+// Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
+fn open(path: str) -> Db! {
+    let out: [ptr] = [_null()]
+    // SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI
+    let r = sqlite3_open_v2(path, out, 2 + 4 + 64, _null())
+    if r != 0 {
+        let m = _if_null_msg(out[0])
+        sqlite3_close_v2(out[0])
+        fail("sqlite: " + path + ": " + m)
+    }
+    sqlite3_busy_timeout(out[0], 5000)
+    let cache: {str: ptr} = {}
+    return Db { path: path, _h: out[0], _cache: cache }
+}
+
+fn _if_null_msg(h: ptr) -> str {
+    if _is_null(h) { return "out of memory" }
+    return sqlite3_errmsg(h)
+}
+
+// Closes the database; db cannot be used after this.
+fn close(db: Db) {
+    for k in keys(db._cache) {
+        sqlite3_finalize(db._cache[k])
+    }
+    db._cache = {}
+    sqlite3_close_v2(db._h)
+    db._h = _null()
+}
+
+fn _err(db: Db, sql: str) -> str {
+    return "sqlite: " + sqlite3_errmsg(db._h) + " in: " + sql
+}
+
+// The prepared statement for sql, from the cache or new; one statement only.
+fn _stmt(db: Db, sql: str) -> ptr! {
+    if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
+    if has(db._cache, sql) {
+        return db._cache[sql]
+    }
+    let text = _dup(sql, long(len(sql)))
+    let out: [ptr] = [_null()]
+    let tail: [ptr] = [_null()]
+    let r = sqlite3_prepare_v2(db._h, text, len(sql), out, tail)
+    let one = _blank(tail[0])
+    free(text)
+    if r != 0 { fail(_err(db, sql)) }
+    if !one {
+        sqlite3_finalize(out[0])
+        fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: " + sql)
+    }
+    if len(db._cache) >= _KEEP {
+        for k in keys(db._cache) {
+            sqlite3_finalize(db._cache[k])
+        }
+        db._cache = {}
+    }
+    db._cache[sql] = out[0]
+    return out[0]
+}
+
+fn _bind(db: Db, st: ptr, sql: str, values: [Value]) -> ! {
+    let want = sqlite3_bind_parameter_count(st)
+    if want != len(values) {
+        sqlite3_reset(st)
+        fail("sqlite: the SQL has " + str(want) + " parameters, got " + str(len(values)) + " values: " + sql)
+    }
+    for i in 0..len(values) {
+        let r = match values[i] {
+            Null => sqlite3_bind_null(st, i + 1)
+            Int(x) => sqlite3_bind_int64(st, i + 1, x)
+            Float(x) => sqlite3_bind_double(st, i + 1, x)
+            Text(s) => sqlite3_bind_text(st, i + 1, s, len(s), _transient())
+            Blob(s) => sqlite3_bind_blob(st, i + 1, s, len(s), _transient())
+        }
+        if r != 0 {
+            sqlite3_reset(st)
+            fail(_err(db, sql))
+        }
+    }
+}
+
+// Runs sql with values for its `?` parameters; returns how many rows it changed.
+// Without values, sql may be a script of several statements.
+fn run(db: Db, sql: str, values: [Value]) -> long! {
+    if len(values) == 0 && !_blank_after_first(sql) {
+        if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
+        if sqlite3_exec(db._h, sql, _null(), _null(), _null()) != 0 { fail(_err(db, sql)) }
+        return sqlite3_changes64(db._h)
+    }
+    let st = _stmt(db, sql)?
+    _bind(db, st, sql, values)?
+    var r = sqlite3_step(st)
+    while r == _ROW {
+        r = sqlite3_step(st)
+    }
+    if r != _DONE {
+        sqlite3_reset(st)
+        fail(_err(db, sql))
+    }
+    sqlite3_reset(st)
+    return sqlite3_changes64(db._h)
+}
+
+// whether sql holds at most one statement: a `;` with more after it means a script
+fn _blank_after_first(sql: str) -> bool {
+    let at = find(sql, ";")
+    if at < 0 { return true }
+    let text = _dup(slice(sql, at, len(sql)), long(len(sql) - at))
+    let blank = _blank(text)
+    free(text)
+    return blank
+}
+
+fn _value(st: ptr, i: int) -> Value {
+    return match sqlite3_column_type(st, i) {
+        1 => Int(sqlite3_column_int64(st, i))
+        2 => Float(sqlite3_column_double(st, i))
+        3 => Text(sqlite3_column_text(st, i))
+        4 => Blob(_blob(st, i))
+        _ => Null
+    }
+}
+
+fn _blob(st: ptr, i: int) -> str {
+    let p = sqlite3_column_blob(st, i)
+    let n = sqlite3_column_bytes(st, i)
+    let b: [u8] = array(n, 0)
+    _copy(b, p, long(n))
+    return str(b)
+}
+
+// The rows of a query, each a list of its column values in the order of the SELECT.
+fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
+    let st = _stmt(db, sql)?
+    _bind(db, st, sql, values)?
+    let n = sqlite3_column_count(st)
+    var out: [[Value]] = []
+    var r = sqlite3_step(st)
+    while r == _ROW {
+        var row: [Value] = []
+        for i in 0..n {
+            push(row, _value(st, i))
+        }
+        push(out, row)
+        r = sqlite3_step(st)
+    }
+    sqlite3_reset(st)
+    if r != _DONE { fail(_err(db, sql)) }
+    return out
+}
+
+// The names of the columns that sql gives.
+fn columns(db: Db, sql: str) -> [str]! {
+    let st = _stmt(db, sql)?
+    var out: [str] = []
+    for i in 0..sqlite3_column_count(st) {
+        push(out, sqlite3_column_name(st, i))
+    }
+    return out
+}
+
+// Starts a transaction: nothing of what follows is kept unless commit comes.
+fn begin(db: Db) -> ! {
+    run(db, "BEGIN", [])?
+}
+
+fn commit(db: Db) -> ! {
+    run(db, "COMMIT", [])?
+}
+
+fn rollback(db: Db) -> ! {
+    run(db, "ROLLBACK", [])?
+}
+
+// The rowid of the last row that INSERT added.
+fn last_id(db: Db) -> long {
+    return sqlite3_last_insert_rowid(db._h)
+}
+
+// The version of the SQLite library, such as "3.46.0".
+fn version() -> str {
+    return sqlite3_libversion()
+}
+
+// A number from a value: Int, Float (rounded towards zero) or Text of digits; Null is 0.
+fn as_int(v: Value) -> long {
+    return match v {
+        Int(x) => x
+        Float(x) => long(x)
+        Text(s) => _text_long(s)
+        Blob(s) => _text_long(s)
+        Null => 0
+    }
+}
+
+fn _text_long(s: str) -> long {
+    if is_long(s) { return long(s) }
+    return 0
+}
+
+fn as_float(v: Value) -> float {
+    return match v {
+        Int(x) => float(x)
+        Float(x) => x
+        Text(s) => _text_float(s)
+        Blob(s) => _text_float(s)
+        Null => 0.0
+    }
+}
+
+fn _text_float(s: str) -> float {
+    if is_float(s) { return float(s) }
+    return 0.0
+}
+
+// Text of a value: numbers as str gives them, Null is "".
+fn as_text(v: Value) -> str {
+    return match v {
+        Int(x) => str(x)
+        Float(x) => str(x)
+        Text(s) => s
+        Blob(s) => s
+        Null => ""
+    }
+}
+
+fn is_null(v: Value) -> bool {
+    return match v {
+        Null => true
+        _ => false
+    }
+}
