@@ -1,0 +1,18 @@
+[package]
+name = "bench-fs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+walkdir = "2"
+
+[[bin]]
+name = "walk"
+path = "../walk.rs"
+
+[[bin]]
+name = "copy"
+path = "../copy.rs"
+
+[profile.release]
+codegen-units = 1

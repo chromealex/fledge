@@ -1017,14 +1017,15 @@ static int tn_scan_float(tn_str *s, double *out, int64_t line) {
     int64_t n = q - p;
     if (q < z && *q == '.') { p = q + 1; q = tn_digits(p, z); n += q - p; }
     if (n == 0) return 1;
-    if (q < z && (*q == 'e' || *q == 'E')) {
+    int e = q < z && (*q == 'e' || *q == 'E');
+    if (e) {
         p = q + 1;
         if (p < z && (*p == '-' || *p == '+')) p++;
         q = tn_digits(p, z);
         if (q == p) return 1;
     }
     if (q != z) return 1;
-    if (n <= 15 && z - a <= n + 2) { // no exponent: an exact int divided by an exact power of ten rounds only once
+    if (!e && n <= 15) { // no exponent: an exact int divided by an exact power of ten rounds only once
         double v = 0;
         int dot = 0, k = 0;
         for (p = a; p < z; p++) {

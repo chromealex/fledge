@@ -1,6 +1,7 @@
 //! Name resolution and type checking. Reports every error it finds and
 //! attaches a ready-to-apply fix when there is one obvious repair.
 use crate::ast::*;
+use crate::derive::{self, Kind, Need};
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
@@ -45,6 +46,8 @@ pub struct Checker<'a> {
     scopes: Vec<Vec<Local>>,
     ret: Ty,
     loops: usize,
+    /// readers and writers that derive.rs has to make
+    pub needs: Vec<Need>,
     /// for each enum, what it holds if it was made for a `T?` or `T!E`
     wraps: Vec<Option<Wrap>>,
     /// in `main` or a test, where an error that `?` finds stops the program
@@ -311,7 +314,7 @@ fn breaks(b: &[Stmt]) -> bool {
 const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
-pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> Vec<Diag> {
+pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
     let links = links(files);
     let mut c = Checker {
         src: &files.src,
@@ -333,6 +336,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         scopes: vec![],
         ret: Ty::Void,
         loops: 0,
+        needs: vec![],
         wraps: vec![None; p.enums.len()],
         in_main: false,
         top: false,
@@ -467,25 +471,97 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     let many = p.funcs.len() >= MIN_PARALLEL;
     let start = c.clone();
-    let copy = || Checker { errs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
+    let copy = || Checker { errs: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
     let parts = parallel_with(p.funcs.chunks_mut(if many { 100 } else { usize::MAX }).collect(), many, copy, |c, part| {
         for f in part.iter_mut().filter(|f| f.ext.is_none()) {
             c.enter(f.sp);
             c.func(f);
         }
-        (std::mem::take(&mut c.errs), c.used.as_mut().map(std::mem::take))
+        (std::mem::take(&mut c.errs), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs))
     });
-    for (errs, used) in parts {
+    for (errs, used, needs) in parts {
         c.errs.extend(errs);
+        c.needs.extend(needs);
         c.used.iter_mut().for_each(|u| u.extend(used.iter().flatten().cloned()));
     }
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
     }
-    c.errs
+    (c.errs, c.needs)
 }
 
 impl<'a> Checker<'a> {
+    /// `json.read(T, text)`, `json.write(x)`, `json.pretty(x)` and `config.read(T, path)` go to functions that
+    /// derive.rs makes. Until they exist, note what is needed.
+    fn derived(&mut self, n: &str, args: &mut Vec<Expr>, callee: &mut Callee, sp: Span) -> Option<Ty> {
+        let (file, f) = self.funcs.place(n)?;
+        if !self.files.all[file].std {
+            return None;
+        }
+        let kind = match (self.files.all[file].path.as_str(), f) {
+            ("json", "read") => Kind::Read,
+            ("json", "write" | "pretty") => Kind::Write,
+            ("config", "read") => Kind::Config,
+            _ => return None,
+        };
+        let want = if kind == Kind::Write { 1 } else { 2 };
+        if args.len() != want {
+            for a in args.iter_mut() {
+                self.expr(a, None);
+            }
+            let how = if kind == Kind::Write { format!("{n}(value)") } else if kind == Kind::Read { format!("{n}(Type, text)") } else { format!("{n}(Type, path)") };
+            self.err("FDG0006", sp, format!("`{n}` takes {want} argument(s), got {}: {how}", args.len()));
+            return Some(Ty::Err);
+        }
+        let ty = if kind == Kind::Write {
+            self.expr(&mut args[0], None);
+            let t = args[0].ty.clone();
+            let value = matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
+            if value || has_err(&t) {
+                // the function of json.fdg; its argument is checked already
+                let (i, ps, ret) = self.funcs.get(n)?.clone();
+                *callee = Callee::User(i);
+                self.same(&mut args[0], &ps[0], &format!("argument 1 of `{n}`"));
+                return Some(ret);
+            }
+            t
+        } else {
+            match type_of(&args[0]) {
+                Some(t) => self.ty(&t),
+                None => {
+                    self.expr(&mut args[0], None);
+                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {})", if kind == Kind::Read { "text" } else { "path" }));
+                    Ty::Err
+                }
+            }
+        };
+        let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
+        match kind {
+            Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
+            _ => {
+                args.remove(0);
+            }
+        }
+        let Some((i, ps, ret)) = made else {
+            if kind != Kind::Write {
+                self.want(&mut args[0], &Ty::Str, &format!("argument 2 of `{n}`"));
+            }
+            if !has_err(&ty) {
+                self.needs.push(Need { kind, ty: ty.clone(), sp });
+            }
+            if kind == Kind::Write {
+                return Some(Ty::Str);
+            }
+            // T! exists only once the made file names it; until then the call has no type
+            let w = Wrap { val: ty, err: Some(Ty::Str) };
+            return Some(self.wraps.iter().position(|x| x.as_ref() == Some(&w)).map_or(Ty::Err, |i| Ty::Enum(i, 0)));
+        };
+        *callee = Callee::User(i);
+        for (k, a) in args.iter_mut().enumerate().skip(if kind == Kind::Write { 1 } else { 0 }) {
+            self.want(a, &ps[k], &format!("argument {} of `{n}`", k + 1));
+        }
+        Some(ret)
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -2189,6 +2265,9 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                if let Some(t) = self.derived(n, args, callee, sp) {
+                    return t;
+                }
                 if let Callee::Builtin(b) = *callee {
                     return self.builtin(b, n, *nsp, args, hint); // written another way, such as a[i..j]
                 }
@@ -3265,6 +3344,16 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+}
+
+/// A type written where a value stands: `User`, `[User]`, `{str: User}`.
+fn type_of(e: &Expr) -> Option<TyEx> {
+    match &e.k {
+        EK::Var(n, _) => Some(TyEx::Name(n.clone(), e.sp)),
+        EK::Array(a) if a.len() == 1 => Some(TyEx::Arr(Box::new(type_of(&a[0])?))),
+        EK::Map(m) if m.len() == 1 => Some(TyEx::Map(Box::new(type_of(&m[0].0)?), m[0].0.sp, Box::new(type_of(&m[0].1)?))),
+        _ => None,
     }
 }
 
