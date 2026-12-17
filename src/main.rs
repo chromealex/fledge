@@ -32,14 +32,14 @@ macro_rules! runtime {
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_str_bool, tn_str_bytes, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_from_cstr,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
 );
 
 const HELP: &str = "Fledge 0.5

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 352" width="700" height="352" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">postgres: Compiled: run time, seconds</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge --release</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="368" y="60">rust</text>
+<rect x="525" y="50" width="12" height="12" rx="2" fill="#6c86c4"/><text x="543" y="60">c</text>
+<line class="ax" x1="170.0" y1="64" x2="170.0" y2="310"/><text class="m" x="170.0" y="324" text-anchor="middle">0x</text>
+<line class="ax" x1="370.7" y1="64" x2="370.7" y2="310"/><text class="m" x="370.7" y="324" text-anchor="middle">1x</text>
+<line class="ax" x1="571.4" y1="64" x2="571.4" y2="310"/><text class="m" x="571.4" y="324" text-anchor="middle">2x</text>
+<text x="160" y="105.0" text-anchor="end" font-weight="600">insert</text>
+<rect x="170" y="68" width="220.8" height="13" rx="2" fill="#f76707"/><text x="395.8" y="79">0.395 s</text>
+<rect x="170" y="84" width="214.1" height="13" rx="2" fill="#f76707"/><text x="389.1" y="95">0.383 s</text>
+<rect x="170" y="100" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="111">0.787 s</text>
+<rect x="170" y="116" width="200.7" height="13" rx="2" fill="#6c86c4"/><text x="375.7" y="127" font-weight="600">0.359 s</text>
+<text x="160" y="183.0" text-anchor="end" font-weight="600">lookup</text>
+<rect x="170" y="146" width="209.6" height="13" rx="2" fill="#f76707"/><text x="384.6" y="157">0.4 s</text>
+<rect x="170" y="162" width="215.9" height="13" rx="2" fill="#f76707"/><text x="390.9" y="173">0.412 s</text>
+<rect x="170" y="178" width="427.6" height="13" rx="2" fill="#9c7b6b"/><text x="602.6" y="189">0.816 s</text>
+<rect x="170" y="194" width="200.7" height="13" rx="2" fill="#6c86c4"/><text x="375.7" y="205" font-weight="600">0.383 s</text>
+<text x="160" y="261.0" text-anchor="end" font-weight="600">query</text>
+<rect x="170" y="224" width="251.7" height="13" rx="2" fill="#f76707"/><text x="426.7" y="235">0.0706 s</text>
+<rect x="170" y="240" width="263.1" height="13" rx="2" fill="#f76707"/><text x="438.1" y="251">0.0738 s</text>
+<rect x="170" y="256" width="201.1" height="13" rx="2" fill="#9c7b6b"/><text x="376.1" y="267" font-weight="600">0.0564 s</text>
+<rect x="170" y="272" width="200.7" height="13" rx="2" fill="#6c86c4"/><text x="375.7" y="283" font-weight="600">0.0563 s</text>
+<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs</text>
+</svg>

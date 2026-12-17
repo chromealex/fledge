@@ -156,7 +156,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | Call | Result |
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
-| `str(x)` | text of a number, bool or str |
+| `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
 | `int(x)` | long or u64 (FDG1017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
 | `float(x)` | any number or decimal str to float |

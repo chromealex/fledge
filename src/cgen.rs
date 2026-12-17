@@ -273,11 +273,16 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
+    let first_str = x.params.iter().position(|t| *t == Ty::Str);
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
             Ty::Str => {
-                let _ = write!(o, "char b{k}[64]; ");
-                format!("tn_cstr_in(v{k}, b{k})")
+                if Some(k) == first_str {
+                    o.push_str("tn_cstr_reset(); "); // the buffers of large texts are free again (see tn_cstr)
+                }
+                // in order, so that each large text gets its own buffer
+                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_in(v{k}, b{k}); ");
+                format!("s{k}")
             }
             Ty::Arr(_) => format!("v{k}->p"),
             Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
@@ -1036,6 +1041,7 @@ impl<'a> C<'a> {
             Ty::U128 => format!("tn_str_u128({v})"),
             Ty::Float => format!("tn_str_float({v})"),
             Ty::Bool => format!("tn_str_bool({v})"),
+            Ty::Arr(_) => format!("tn_str_bytes({v})"),
             Ty::Enum(i, _) => format!("tn_name((tn_str *)&names{i}, {v})"),
             _ => v.into(),
         }

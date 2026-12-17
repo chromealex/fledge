@@ -464,13 +464,39 @@ TN tn_str *tn_slice(tn_str *s, int64_t a, int64_t b, int64_t line) {
 }
 TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, line, c, 0); return (tn_str *)&tn_bytes[c]; }
 // For `extern fn`: a copy of a str that ends in a zero byte, as C texts do, and a str from such a C text.
-TN char *tn_cstr(tn_str *s) { char *p = tn_alloc((int64_t)s->len + 1); memcpy(p, s->d, (size_t)s->len); p[s->len] = 0; return p; }
+// The copy of a str for C, valid during the call. Large texts go to buffers that the next call reuses instead of
+// the arena, so that a loop that passes megabytes to C does not keep a copy of each. tn_cstr_reset starts a call.
+#define TN_CSTR_BIG 65536
+#define TN_CSTR_SLOTS 16
+static _Thread_local struct { char *p; size_t cap; } tn_cstr_ring[TN_CSTR_SLOTS];
+static _Thread_local unsigned tn_cstr_next;
+TN void tn_cstr_reset(void) { tn_cstr_next = 0; }
+TN char *tn_cstr(tn_str *s) {
+    char *p;
+    if (s->len >= TN_CSTR_BIG && tn_cstr_next < TN_CSTR_SLOTS) {
+        unsigned k = tn_cstr_next++;
+        if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
+            free(tn_cstr_ring[k].p);
+            tn_cstr_ring[k].cap = (size_t)s->len + 1;
+            tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
+            if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
+        }
+        p = tn_cstr_ring[k].p;
+    } else {
+        p = tn_alloc((int64_t)s->len + 1);
+    }
+    memcpy(p, s->d, (size_t)s->len);
+    p[s->len] = 0;
+    return p;
+}
 // The same into b, which has room for 64 bytes, when the text fits: no memory to free.
 TN char *tn_cstr_in(tn_str *s, char *b) {
     if (s->len >= 64) return tn_cstr(s);
     memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
 }
 TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
+// str(b) of a [u8]: a text of those bytes
+TN tn_str *tn_str_bytes(tn_arr *a) { return tn_mk(a->p ? (const char *)a->p : "", a->len); }
 
 // word number i of names with spaces in between: the name of a variant
 TN tn_str *tn_name(tn_str *names, int64_t i) {
