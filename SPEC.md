@@ -193,6 +193,7 @@ These take a function `f`, written inline as `x => value` or `(x, y) => value`, 
 `sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
 
 An inline function is one expression, may read all visible names, costs no more than a loop, and works only here.
+Release builds run long loops of this kind without side effects on all cores, and `sort` always does; results and errors stay the same.
 `f` should not change the array in `sort_by`; elsewhere items it pushes are visited too, as in `for`.
 
 A function of yours with the name of a built-in replaces it.
@@ -221,6 +222,6 @@ R015 text is not a number or out of range, R016 `exit` in a test, R017 int overf
 
 ## Limits of version 0.5
 
-Memory is never freed before the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access,
+Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access,
 and a program is a single file. Only Linux has been tested.
 Endless recursion is R009, except in release builds, where it may become an endless loop.

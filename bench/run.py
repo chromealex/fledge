@@ -1,25 +1,33 @@
 #!/usr/bin/env python3
-"""Compare Fledge with Rust, C, C++ and hand-written assembly.
+"""Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs]      (needs rustc, clang, clang++, nasm)
+Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the assembly programs)
+C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
+all instructions of this machine.
 """
-import json, os, statistics, subprocess, sys, tempfile, time
+import os, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
-RUNS = int(sys.argv[1]) if len(sys.argv) > 1 else 7
+NATIVE = "--native" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--native"]
+RUNS = int(ARGS[0]) if ARGS else 7
 TMP = tempfile.mkdtemp()
-BENCH = ["fib", "sieve", "matmul", "nbody", "collatz"]
+BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
+ONE = "fledge --release, 1 thread"
+COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "asm"]
 
 def cmds(src, out):
     """language -> list of commands that build src.<ext> into out"""
+    m = ["-march=native"] if NATIVE else []
     return {
         "asm": [["nasm", "-f", "elf64", src + ".asm", "-o", out + ".o"], ["cc", out + ".o", "-o", out]],
-        "c": [["clang", "-O3", src + ".c", "-o", out, "-lm"]],
-        "c++": [["clang++", "-O3", src + ".cpp", "-o", out]],
-        "rust": [["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", src + ".rs", "-o", out]],
-        "fledge --release": [[FLEDGE, "build", "--release", src + ".fledge", "-o", out]],
+        "c clang": [["clang", "-O3", *m, src + ".c", "-o", out, "-lm"]],
+        "c gcc": [["gcc", "-O3", *m, src + ".c", "-o", out, "-lm"]],
+        "c++": [["clang++", "-O3", *m, src + ".cpp", "-o", out]],
+        "rust": [["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", *(["-Ctarget-cpu=native"] if NATIVE else []), src + ".rs", "-o", out]],
+        "fledge --release": [[FLEDGE, "build", "--release", *(["--native"] if NATIVE else []), src + ".fledge", "-o", out]],
         "fledge": [[FLEDGE, "build", src + ".fledge", "-o", out]],
     }
 
@@ -30,27 +38,76 @@ def sh(c):
         sys.exit(f"{' '.join(c)}\n{r.stdout}{r.stderr}")
     return time.perf_counter() - t, r.stdout.strip()
 
+# Starts a program and writes its time in seconds and its peak resident memory in KB to a file. It is this small
+# because a new process counts the memory of the one that started it, until it loads its own program.
+LAUNCH = os.path.join(TMP, "launch")
+open(LAUNCH + ".c", "w").write("""
+#include <stdio.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    struct timespec a, b;
+    struct rusage r;
+    int status;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    pid_t p = fork();
+    if (p == 0) { execv(argv[2], argv + 2); _exit(127); }
+    wait4(p, &status, 0, &r);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    FILE *f = fopen(argv[1], "w");
+    fprintf(f, "%.6f %ld\\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9, r.ru_maxrss);
+    fclose(f);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}""")
+sh(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH])
+
+def run(exe, threads=None):
+    """seconds, peak memory in KB, output"""
+    env = {**os.environ, **({"FLEDGE_THREADS": threads} if threads else {})}
+    r = subprocess.run([LAUNCH, LAUNCH + ".out", exe], capture_output=True, text=True, env=env)
+    if r.returncode:
+        sys.exit(f"{exe}: exit code {r.returncode}\n{r.stderr}")
+    t, kb = open(LAUNCH + ".out").read().split()
+    return float(t), int(kb), r.stdout.strip()
+
 def table(title, rows, cols, unit):
     print(f"\n### {title}\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
         print(f"| {name} | " + " | ".join(f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols) + " |")
 
-runtime = []
+times, memory, sizes = [], [], []
 for b in BENCH:
-    exe, outs, times = {}, {}, {}
-    for lang, cs in cmds(os.path.join(HERE, b, b), "").items():
-        exe[lang] = os.path.join(TMP, b + lang.replace(" ", ""))
-        for c in cmds(os.path.join(HERE, b, b), exe[lang])[lang]:
+    src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
+    for lang in cmds("", ""):
+        x = os.path.join(TMP, b + lang.replace(" ", ""))
+        if lang == "asm" and not os.path.exists(src + ".asm"):
+            continue
+        for c in cmds(src, x)[lang]:
             sh(c)
+        exe[lang] = x
     for _ in range(RUNS):            # interleaved, so slow moments hit everyone
-        for lang, x in exe.items():
-            t, o = sh([x])
-            times.setdefault(lang, []).append(t)
-            outs[lang] = o
-    if len(set(outs.values())) != 1:
-        sys.exit(f"{b}: outputs differ: {outs}")
-    runtime.append((b, {k: statistics.median(v) for k, v in times.items()}))
-table(f"Run time, seconds (median of {RUNS})", runtime, list(runtime[0][1]), 1)
+        for lang in [*exe, ONE]:
+            s, m, o = run(exe[lang], None) if lang != ONE else run(exe["fledge --release"], "1")
+            t.setdefault(lang, []).append(s)
+            kb.setdefault(lang, []).append(m)
+            out[lang] = o
+    if len(set(out.values())) != 1:
+        sys.exit(f"{b}: outputs differ: {out}")
+    t = {k: statistics.median(v) for k, v in t.items()}
+    kb = {k: statistics.median(v) for k, v in kb.items()}
+    size = {k: os.path.getsize(x) for k, x in exe.items()}
+    best = min(["c clang", "c gcc"], key=t.get)
+    print(f"{b}: C with clang {t['c clang']:.3g} s, with gcc {t['c gcc']:.3g} s", file=sys.stderr, flush=True)
+    for d in (t, kb, size):
+        d["c"] = d[best]
+    times.append((b, t))
+    memory.append((b, kb))
+    sizes.append((b, size))
+table(f"Run time, seconds (median of {RUNS})", times, COLS, 1)
+table("Peak memory, MB", memory, COLS, 1 / 1024)
+table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024)
 
 # compile time on a generated program: N small functions with loops and branches
 def big(n):
