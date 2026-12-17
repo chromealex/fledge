@@ -130,6 +130,83 @@ Size of the source code in tokens, without comments (`node bench/tokens.cjs`, to
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
+## Fledge as a scripting language
+
+`fledge run file.fdg` checks the program, makes machine code in memory with Cranelift and runs it: there is no
+build step, as with `node file.js` or `python3 file.py`. `fledge run --interpret file.fdg` runs it without making
+machine code. Here both run the ten programs above from source, next to the usual scripting runtimes; the times
+include start-up and, for Fledge, checking and compiling. These runtimes are not in the tables above, which are
+for compiled programs.
+
+The programs are the same ten, written as usual in each language with its standard library (bench/NAME/NAME.js,
+.php, .py, .rb, .lua); every version prints the same. One .js runs on Node.js, Bun and Deno, one .py on CPython
+and PyPy, one .lua on Lua 5.4 and LuaJIT. `python3 bench/run.py --scripting` measures them; runtimes that are not
+installed are left out.
+
+Where the comparison is not like for like:
+
+- LuaJIT has no integers, only 64-bit floats, and no bit operators or `//`. So the .lua files halve with `/`
+  in collatz and split the multiplier of the random numbers in two (words, sort, text), which is exact in both.
+- JavaScript numbers are floats too: words, sort and text compute the random numbers with `Math.imul`, and
+  collatz uses `%` and `/`, which is slow in Node.js once the numbers pass 2^31.
+- Ruby's `sort_by` and Lua's `table.sort` are not stable, so sort keeps equal keys in order with their position.
+- PHP runs with opcache on and `memory_limit=-1`; "PHP JIT" adds `opcache.jit=tracing`.
+- Fledge checks int overflow; the others do not (Python, Ruby and PHP switch to big or float numbers).
+
+Apple M3 Ultra, macOS 15.6, 18 December 2026, `python3 bench/run.py --scripting` (median of 5 runs, start-up
+median of 20). Other agents were running: the load was 15.7 at the start and 16-24 (19 on average) during the
+run. Node.js 22.23, Bun 1.4.5, Deno 2.9.9, PHP 8.6.1, CPython 3.15.2, PyPy 8.1.1 (Python 3.12), Ruby 4.0.10
+(arm64, Homebrew) with YJIT, Lua 5.4.9, LuaJIT 2.1. Run time in seconds:
+
+<!-- chart: scripting-run-time unit=" s" title="Run time from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+![Run time from source](bench/charts/scripting-run-time.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib | 🟢 **1.03** | 13.1 | 1.75 | 1.15 | 1.93 | 8.32 | 5.54 | 🔴 16.7 | 5.64 | 3.23 | 13.6 | 1.31 |
+| sieve | 🟢 **0.201** | 1.09 | 0.313 | 0.224 | 0.251 | 1.86 | 1.11 | 🔴 8.3 | 0.31 | 4.31 | 2.6 | 0.5 |
+| matmul | 🟢 **0.312** | 4.94 | 0.598 | 0.404 | 0.515 | 6.5 | 5.54 | 🔴 64.3 | 0.921 | 12 | 18 | 0.696 |
+| nbody | 🟢 **0.215** | 4.62 | 0.369 | 0.341 | 0.354 | 7.19 | 2.75 | 🔴 13 | 1.61 | 11.5 | 11.5 | 0.451 |
+| collatz | 🟢 **0.89** | 12.1 | 10.2 | 2.14 | 2.85 | 5.51 | 3.48 | 🔴 78.4 | 1.77 | 3.13 | 24 | 3.19 |
+| words | 🟢 **0.226** | 0.692 | 0.93 | 0.542 | 0.8 | 0.692 | 0.447 | 1.87 | 0.689 | 🔴 3.65 | 1.79 | 0.791 |
+| trees | 🟢 **0.0786** | 0.549 | 0.194 | 0.192 | 0.164 | 0.885 | 0.721 | 🔴 2.62 | 0.561 | 0.921 | 🔴 2.62 | 0.7 |
+| sort | 🟢 **0.0899** | 0.165 | 2.03 | 1.79 | 1.97 | 4.47 | 3.76 | 4.05 | 2.79 | 🔴 7.08 | 5.7 | 3.07 |
+| text | 🟢 **0.148** | 0.233 | 0.672 | 0.544 | 0.597 | 0.338 | 0.293 | 0.791 | 0.313 | 1.04 | 🔴 2.58 | 2.03 |
+| pipeline | 🟢 **0.13** | 0.641 | 3.73 | 0.594 | 2.12 | 🔴 5.49 | 5.24 | 2.68 | 0.375 | 4.3 | 2.21 | 0.212 |
+
+Start-up, a program that prints hello, in milliseconds:
+
+<!-- chart: scripting-startup unit=" ms" title="Start-up: hello world" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+![Start-up: hello world](bench/charts/scripting-startup.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello world | 3.26 | 3.03 | 🔴 55.1 | 7.79 | 13.6 | 52.2 | 52.7 | 16.6 | 34 | 38.6 | 2.59 | 🟢 **2.34** |
+
+Peak memory in MB:
+
+<!-- chart: scripting-memory unit=" MB" title="Peak memory, run from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+![Peak memory, run from source](bench/charts/scripting-memory.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib | 4.34 | 2.92 | 36.9 | 22.8 | 36.8 | 25.8 | 26.7 | 10.4 | 🔴 83.2 | 16.7 | 🟢 **1.47** | 1.69 |
+| sieve | 🟢 **52.2** | 🟢 **50.7** | 86.1 | 72.7 | 86.5 | 73.5 | 74.5 | 58.2 | 86 | 398 | 🔴 1.88e+03 | 514 |
+| matmul | 19.4 | 🟢 **17.7** | 55.1 | 54.4 | 57.2 | 57.8 | 58.6 | 🔴 84.1 | 53.4 | 31.8 | 77.8 | 26 |
+| nbody | 4.86 | 3.17 | 🔴 41.3 | 26.8 | 🔴 41.8 | 26 | 27.4 | 11.4 | 40.5 | 16.5 | 🟢 **1.47** | 1.7 |
+| collatz | 4.55 | 2.92 | 36.9 | 24.6 | 🔴 37.6 | 25.8 | 26.8 | 10.5 | 🔴 38.1 | 16.8 | 🟢 **1.59** | 🟢 **1.62** |
+| words | 182 | 181 | 415 | 🔴 620 | 366 | 360 | 339 | 362 | 467 | 356 | 109 | 🟢 **68.4** |
+| trees | 12.7 | 🟢 **11.8** | 80.2 | 130 | 134 | 71.1 | 72 | 40.9 | 🔴 197 | 40.6 | 103 | 168 |
+| sort | 🟢 **102** | 🟢 **100** | 185 | 216 | 238 | 242 | 243 | 284 | 🔴 333 | 200 | 232 | 213 |
+| text | 259 | 257 | 🔴 424 | 405 | 🔴 432 | 178 | 🟢 **172** | 262 | 327 | 235 | 275 | 267 |
+| pipeline | 264 | 263 | 599 | 592 | 🔴 689 | 525 | 526 | 210 | 76.9 | 171 | 202 | 🟢 **65.7** |
+| hello world | 4.03 | 2.84 | 33.9 | 17.5 | 30 | 25.7 | 26.3 | 10.4 | 🔴 35.3 | 16.1 | 🟢 **1.39** | 🟢 **1.39** |
+
+
+`fledge run` is the fastest on every program, and starts in 3 ms, close to Lua, although it checks and compiles
+first. The interpreter is as fast as Lua 5.4 on calls (fib) and faster than CPython on every program; on programs
+that spend their time in the runtime (sort, text) it stays close to the JIT and ahead of all others.
+
 ## Status
 
 Version 0.5, experimental. Memory is freed only where the compiler sees that it is safe, else at exit.
