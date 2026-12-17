@@ -12,7 +12,7 @@ spec/concurrency.md.
 | `jobs.wait()` | blocks until no job is left: for ever while an `every` job exists |
 | `jobs.count()` | jobs waiting or running |
 
-- `seconds` is a float: `jobs.every(0.5, tick)`. An `every` job keeps its times: a run that was missed because
+- `seconds` is an f64: `jobs.every(0.5, tick)`. An `every` job keeps its times: a run that was missed because
   another task took long is skipped, not made up.
 - A task takes nothing and returns nothing. What it needs and what it finds goes to files or a database:
   Fledge has no global variables, so tasks share nothing with the rest of the program.

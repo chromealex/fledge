@@ -20,28 +20,28 @@ extern fn _channels(x: ptr) -> int = "fdg_audio_sound_channels"
 extern fn _rate(x: ptr) -> int = "fdg_audio_sound_rate"
 extern fn _take(x: ptr, to: [f32]) = "fdg_audio_sound_take"
 extern fn _write_wav(path: str, s: [f32], frames: long, channels: int, rate: int) -> bool = "fdg_audio_write_wav"
-extern fn _tone(out: [f32], n: long, freq: float, rate: int, shape: int) = "fdg_audio_tone"
+extern fn _tone(out: [f32], n: long, freq: f64, rate: int, shape: int) = "fdg_audio_tone"
 extern fn _noise(out: [f32], n: long, seed: long) = "fdg_audio_noise"
-extern fn _mix(dst: [f32], df: long, dch: int, src: [f32], sf: long, sch: int, at: long, gain: float) = "fdg_audio_mix"
-extern fn _gain(s: [f32], n: long, gain: float) = "fdg_audio_gain"
+extern fn _mix(dst: [f32], df: long, dch: int, src: [f32], sf: long, sch: int, at: long, gain: f64) = "fdg_audio_mix"
+extern fn _gain(s: [f32], n: long, gain: f64) = "fdg_audio_gain"
 // how many sounds are playing
 extern fn playing() -> int = "fdg_audio_playing"
 // ends all sounds at once
 extern fn stop() = "fdg_audio_stop"
 extern fn _sleep(us: u32) -> int = "usleep"
 
-fn _count(seconds: float) -> int {
-    return max(int(seconds * float(RATE) + 0.5), 0)
+fn _count(seconds: f64) -> int {
+    return max(int(seconds * f64(RATE) + 0.5), 0)
 }
 
 // mono silence of this length
-fn silence(seconds: float) -> Sound {
+fn silence(seconds: f64) -> Sound {
     let s: [f32] = array(_count(seconds), 0.0)
     return Sound { rate: RATE, channels: 1, samples: s }
 }
 
 // a mono wave of freq Hz with amplitude 1: shape "sine", "square", "saw" or "triangle"
-fn tone(freq: float, seconds: float, shape: str) -> Sound {
+fn tone(freq: f64, seconds: f64, shape: str) -> Sound {
     let k = match shape {
         "square" => 1
         "saw" => 2
@@ -54,7 +54,7 @@ fn tone(freq: float, seconds: float, shape: str) -> Sound {
 }
 
 // mono white noise, the same for the same seed
-fn noise(seconds: float, seed: long) -> Sound {
+fn noise(seconds: f64, seed: long) -> Sound {
     let s = silence(seconds)
     _noise(s.samples, long(len(s.samples)), seed)
     return s
@@ -65,19 +65,19 @@ fn frames(s: Sound) -> int {
     return len(s.samples) / max(s.channels, 1)
 }
 
-fn seconds(s: Sound) -> float {
-    return float(frames(s)) / float(s.rate)
+fn seconds(s: Sound) -> f64 {
+    return f64(frames(s)) / f64(s.rate)
 }
 
 // adds src times gain into s, starting at `at` seconds; what passes the end of s is left out.
 // Mono goes into every channel; both should have the same rate.
-fn mix(s: Sound, src: Sound, at: float, gain: float) {
-    let start = long(floor(at * float(s.rate) + 0.5))
+fn mix(s: Sound, src: Sound, at: f64, gain: f64) {
+    let start = long(floor(at * f64(s.rate) + 0.5))
     _mix(s.samples, long(frames(s)), s.channels, src.samples, long(frames(src)), src.channels, start, gain)
 }
 
 // multiplies every sample of s by g
-fn gain(s: Sound, g: float) {
+fn gain(s: Sound, g: f64) {
     _gain(s.samples, long(len(s.samples)), g)
 }
 
@@ -105,7 +105,7 @@ fn wait() {
 }
 
 // records from the default input: mono, this long, at RATE
-fn record(seconds: float) -> Sound! {
+fn record(seconds: f64) -> Sound! {
     let s = silence(seconds)
     let n = _record(s.samples, long(len(s.samples)), 1, RATE)
     if n < 0 {

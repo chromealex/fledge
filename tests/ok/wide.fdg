@@ -62,7 +62,7 @@ test "arithmetic" {
 test "conversions" {
     let l: i128 = 9223372036854775807
     assert long(l) == 9223372036854775807 && int(id(-5)) == -5 && long(id(-9223372036854775808)) < 0 && long(un(7)) == 7
-    assert u64(id(-1)) == 0xFFFFFFFFFFFFFFFF && u64(l * 4) == 0xFFFFFFFFFFFFFFFC && float(id(-3)) == -3.0 && float(TOP) > 3.4e38
+    assert u64(id(-1)) == 0xFFFFFFFFFFFFFFFF && u64(l * 4) == 0xFFFFFFFFFFFFFFFC && f64(id(-3)) == -3.0 && f64(TOP) > 3.4e38
     let u: u64 = 0xFFFFFFFFFFFFFFFF
     let w: u128 = u * u
     let s: i128 = u - 1 - u

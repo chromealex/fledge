@@ -5,7 +5,7 @@ Random numbers, choice and shuffle: `use random`. Not for passwords or keys: use
 | Call | Result |
 |---|---|
 | `random.int(a, b)` | int from a to b, both included; every value equally likely |
-| `random.float()` | float from 0.0 up to, not including, 1.0 |
+| `random.f64()` | f64 from 0.0 up to, not including, 1.0 |
 | `random.bits()` | 64 random bits as u64 |
 | `random.pick(items)` | one item of a non-empty array of any type; `items` is a name, not a call |
 | `random.shuffle(items)` | puts an array of any type in random order, in place |
@@ -32,7 +32,7 @@ fn main() {
     let names = ["ann", "bob", "eve"]
     random.shuffle(names)
     print(random.pick(names))
-    if random.float() < 0.1 {
+    if random.f64() < 0.1 {
         print("rare")
     }
 }

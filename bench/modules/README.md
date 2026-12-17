@@ -610,7 +610,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 ## random
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.2; median of 3 runs. 50 million random.int(1, 100) (ints) and random.float() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: xoshiro256**; Rust: rand 0.9 SmallRng; the others their own generator. They print means, so the sequences need not agree.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 million random.int(1, 100) (ints) and random.f64() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: xoshiro256**; Rust: rand 0.9 SmallRng; the others their own generator. They print means, so the sequences need not agree.
 
 ### Compiled: run time, seconds
 

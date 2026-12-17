@@ -7,7 +7,7 @@ fn main() {
     postgres.begin(db)?
     for i in 0..20000 {
         postgres.run(db, "insert into insert_fledge(name, age, score) values($1, $2, $3)",
-                     [postgres.Text("user" + str(i)), postgres.Int(long(18 + i % 72)), postgres.Float(float(i % 10000) / 100.0)])?
+                     [postgres.Text("user" + str(i)), postgres.Int(long(18 + i % 72)), postgres.Float(f64(i % 10000) / 100.0)])?
     }
     postgres.commit(db)?
     print(postgres.as_int(postgres.rows(db, "select count(*) from insert_fledge", [])?[0][0]))

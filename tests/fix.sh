@@ -378,7 +378,7 @@ file 'fn f[T](a: T, b: T) -> bool {\n    return a < b\n}\nfn g[K](m: {K: int}) {
 file 'fn f[T: eq](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n' 'fn f[T: eq + ord](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n'
 file 'fn f[T: Ordd](a: T) -> T {\n    return a\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T) -> T {\n    return a\n}\nfn main() {\n}\n'
 file 'struct P<A, B> {\n    a: A\n    b: B\n}\nfn f(p: P<int, List<str>>, m: HashMap<str, Vec<Vec<int>>>) -> Option<Vec<str>> {\n    return none\n}\nfn main() {\n}\n' 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int, [str]], m: {str: [[int]]}) -> [str]? {\n    return none\n}\nfn main() {\n}\n'
-file 'fn f(a: list[int], b: dict[str, list[float]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [float]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
+file 'fn f(a: list[int], b: dict[str, list[f64]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [f64]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
 file 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n' 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f(1))\n}\n'
 bad_file 'fn f[T]() -> [T] {\n    let x: [T] = []\n    return x\n}\nfn main() {\n    let x = f()\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
 bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return a\n}\nfn main() {\n    let p = m(P { x: 1 }, P { x: 2 })\n}' FDG0016 '`T` of `m` must be ord (numbers and str); P is not'

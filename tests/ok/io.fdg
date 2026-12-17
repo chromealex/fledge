@@ -79,24 +79,24 @@ test "is_int" {
     assert !is_int("1" + chr(0)) && !is_int(chr(0) + "1")
 }
 test "text to float" {
-    assert float("2.5") == 2.5
-    assert float(" -1e3\n") == -1000.0
-    assert float("3") == 3.0
-    assert float(".5") + float("5.") == 5.5
-    assert float("+1.5E-1") == 0.15
-    assert float("1e-999") == 0.0
-    assert float("0.1") == 0.1
-    assert float("1e5") == 100000.0 && float("-2E1") == -20.0
-    assert float("1.7976931348623157e308") == 1.7976931348623157e308
-    assert float("1.00000000000000000000000000000000000000000000000000000000000000000000000000") == 1.0
-    assert float(str(0.1 + 0.2)) == 0.1 + 0.2
-    assert float(2) + float(0.5) == 2.5
+    assert f64("2.5") == 2.5
+    assert f64(" -1e3\n") == -1000.0
+    assert f64("3") == 3.0
+    assert f64(".5") + f64("5.") == 5.5
+    assert f64("+1.5E-1") == 0.15
+    assert f64("1e-999") == 0.0
+    assert f64("0.1") == 0.1
+    assert f64("1e5") == 100000.0 && f64("-2E1") == -20.0
+    assert f64("1.7976931348623157e308") == 1.7976931348623157e308
+    assert f64("1.00000000000000000000000000000000000000000000000000000000000000000000000000") == 1.0
+    assert f64(str(0.1 + 0.2)) == 0.1 + 0.2
+    assert f64(2) + f64(0.5) == 2.5
 }
 test "is_float" {
-    assert is_float("1") && is_float("-.5e+2") && is_float("\t1.\n")
-    assert !is_float("") && !is_float(".") && !is_float("-") && !is_float("e5") && !is_float("1e") && !is_float("1e+")
-    assert !is_float("inf") && !is_float("nan") && !is_float("0x1p3") && !is_float("1,5") && !is_float("1.2.3")
-    assert !is_float("1e999") && !is_float("-1e999") && !is_float("1.5" + chr(0))
+    assert is_f64("1") && is_f64("-.5e+2") && is_f64("\t1.\n")
+    assert !is_f64("") && !is_f64(".") && !is_f64("-") && !is_f64("e5") && !is_f64("1e") && !is_f64("1e+")
+    assert !is_f64("inf") && !is_f64("nan") && !is_f64("0x1p3") && !is_f64("1,5") && !is_f64("1.2.3")
+    assert !is_f64("1e999") && !is_f64("-1e999") && !is_f64("1.5" + chr(0))
 }
 test "left to right" {
     let a: [int] = []

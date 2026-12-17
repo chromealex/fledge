@@ -6,7 +6,7 @@ struct LongStack {
 }
 
 struct FloatStack {
-    items: [float]
+    items: [f64]
 }
 
 fn search_long(a: [long], x: long) -> int {
@@ -22,7 +22,7 @@ fn search_long(a: [long], x: long) -> int {
     }
     return lo
 }
-fn search_float(a: [float], x: float) -> int {
+fn search_float(a: [f64], x: f64) -> int {
     var lo = 0
     var hi = len(a)
     while lo < hi {
@@ -43,7 +43,7 @@ fn dot_long(a: [long], b: [long], zero: long) -> long {
     }
     return s
 }
-fn dot_float(a: [float], b: [float], zero: float) -> float {
+fn dot_float(a: [f64], b: [f64], zero: f64) -> f64 {
     var s = zero
     for i in 0..len(a) {
         s += a[i] * b[i]
@@ -61,11 +61,11 @@ fn take_long(s: LongStack) -> long? {
     }
     return pop(s.items)
 }
-fn put_float(s: FloatStack, x: float) {
+fn put_float(s: FloatStack, x: f64) {
     push(s.items, x)
 }
 
-fn take_float(s: FloatStack) -> float? {
+fn take_float(s: FloatStack) -> f64? {
     if len(s.items) == 0 {
         return none
     }
@@ -77,10 +77,10 @@ fn main() {
     let n = 1000000
     if what == "search" {
         var ints: [long] = []
-        var floats: [float] = []
+        var floats: [f64] = []
         for i in 0..n {
             push(ints, long(i) * 3)
-            push(floats, float(i) * 0.5)
+            push(floats, f64(i) * 0.5)
         }
         var r: u64 = 12345
         var found: long = 0
@@ -88,14 +88,14 @@ fn main() {
             r = r * 6364136223846793005 + 1442695040888963407
             let x = long(r >> 33) % (long(n) * 3)
             found += search_long(ints, x)
-            found += search_float(floats, float(x) * 0.25)
+            found += search_float(floats, f64(x) * 0.25)
         }
         print(found)
     } else if what == "dot" {
-        var fs: [float] = []
+        var fs: [f64] = []
         var ls: [long] = []
         for i in 0..n {
-            push(fs, float(i % 1000) * 0.5)
+            push(fs, f64(i % 1000) * 0.5)
             push(ls, long(i % 1000))
         }
         var d = 0.0
@@ -113,7 +113,7 @@ fn main() {
         var ftotal = 0.0
         for i in 0..40000000 {
             put_long(s, long(i))
-            put_float(t, float(i % 100))
+            put_float(t, f64(i % 100))
             if i % 3 == 0 {
                 total += take_long(s) ?? 0
                 ftotal += take_float(t) ?? 0.0

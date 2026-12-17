@@ -32,7 +32,7 @@ fn main() {
     let song = audio.silence(2.0)
     let notes = [262.0, 330.0, 392.0, 523.0]
     for i in 0..len(notes) {
-        audio.mix(song, audio.tone(notes[i], 0.4, "triangle"), float(i) * 0.5, 0.3)
+        audio.mix(song, audio.tone(notes[i], 0.4, "triangle"), f64(i) * 0.5, 0.3)
     }
     audio.write("song.wav", song)?
     audio.play(song)?

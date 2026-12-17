@@ -14,7 +14,7 @@ print("{{braces}} and \$")                               // {braces} and $
 ```
 
 - Between `{` and `}` stands any expression. Its value is put in as `str(value)` would give it: int, long, u64,
-  i128, u128, float, bool, str, or an enum without values. Arrays, maps, structs and functions are an error
+  i128, u128, f64, bool, str, or an enum without values. Arrays, maps, structs and functions are an error
   (FDG0006); for a `[str]` write `{join(items, ", ")}`.
 - `{{` is `{` and `}}` is `}`. A lone `{` or `}` is an error (FDG0001) with a fix that doubles it.
 - A value must not start with a string literal: `"{" + x + "}"` is an error with the fix `"{{" + x + "}}"`.

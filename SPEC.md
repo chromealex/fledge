@@ -28,10 +28,10 @@ const TAX = 0.2
 
 struct Item {
     name: str
-    price: float
+    price: f64
 }
 
-fn total(items: [Item]) -> float {
+fn total(items: [Item]) -> f64 {
     var sum = 0.0
     for x in items {
         sum += x.price
@@ -72,7 +72,7 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 | `int` | 32-bit signed integer; overflow of `+ - *` stops the program (FDG1017) |
 | `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
 | `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
-| `float` | 64-bit floating point |
+| `f64`, `f32` | 64-bit and 32-bit floating point, see spec/numbers.md |
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
 | `ptr` | a C pointer, only for `extern fn` |
@@ -82,9 +82,9 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 | `T?`, `T!`, `T!E` | a T or `none`; a T or an error, which is a str or your enum E. See spec/errors.md |
 | `fn(int, str) -> bool` | a function value; `fn(int)` gives nothing. See spec/functions.md |
 
-- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (FDG1017).
+- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` an f64; storing checks the range (FDG1017).
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
-- A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
+- A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`, and `\$`.
 - `"n = {n}, next {f(n) + 1}"` puts values that `str` takes into a string; `{{` and `}}` are braces. See spec/strings.md.
@@ -160,10 +160,10 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
 | `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
-| `int(x)` | long or u64 (FDG1017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
+| `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
-| `float(x)` | any number or decimal str to float |
-| `is_int(s)`, `is_long(s)`, `is_float(s)` | whether `int(s)`, `long(s)`, `float(s)` accept it; outer whitespace is fine |
+| `f64(x)` | any number or decimal str to f64 |
+| `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it; outer whitespace is fine |
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
@@ -181,7 +181,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `starts_with(s, p)`, `ends_with(s, p)` | bool |
 | `abs(x)`, `min(a, b)`, `max(a, b)` | a number of the same type |
 | `min(a)`, `max(a)`, `sum(a)` | of an array of numbers; min and max need an item; the sum of ints is a long |
-| `sqrt(x)`, `floor(x)` | float to float |
+| `sqrt(x)`, `floor(x)` | f64 to f64 |
 | `range(a, b)` | [int] from a to b-1 |
 | `sort(a)` | sorts numbers (NaN last) or str in place, ascending |
 | `reverse(a)` | in place |

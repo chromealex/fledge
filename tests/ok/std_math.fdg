@@ -1,7 +1,7 @@
 // The standard module math.
 use math
 
-fn near(a: float, b: float) -> bool {
+fn near(a: f64, b: f64) -> bool {
     return abs(a - b) < 1e-12
 }
 

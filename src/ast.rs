@@ -46,7 +46,7 @@ pub const KEY: u8 = 8;
 pub const CONS: &[(&str, u8, &str)] = &[
     ("eq", EQ, "numbers, bool, str and enums without values"),
     ("ord", ORD | EQ, "numbers and str"),
-    ("num", NUM | ORD | EQ, "int, long, u64, i128, u128 and float"),
+    ("num", NUM | ORD | EQ, "int, long, u64, i128, u128 and f64"),
     ("key", KEY | EQ, "int, long, u64, str and enums without values"),
 ];
 /// A type parameter of a generic function or struct: name, span, and its constraints as written.

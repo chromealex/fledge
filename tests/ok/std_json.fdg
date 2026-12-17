@@ -10,7 +10,7 @@ struct Address {
 struct User {
     name: str
     age: int
-    score: float
+    score: f64
     active: bool
     tags: [str]
     address: Address
@@ -132,7 +132,7 @@ test "other types" {
     let xs = json.read([int], "[1, 2, 3]")?
     assert len(xs) == 3 && xs[2] == 3
     assert json.write(xs) == "[1,2,3]"
-    let m = json.read({str: [float]}, "{{\"a\": [1.5], \"b\": []}}")?
+    let m = json.read({str: [f64]}, "{{\"a\": [1.5], \"b\": []}}")?
     assert json.write(m) == "{{\"a\":[1.5],\"b\":[]}}"
     assert json.pretty(Address { city: "A", zip: "1" }) == "{{\n  \"city\": \"A\",\n  \"zip\": \"1\"\n}}"
     assert json.read(str, "\"x\"")? == "x"

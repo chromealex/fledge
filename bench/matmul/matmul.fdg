@@ -4,8 +4,8 @@ fn main() {
     let b = array(n * n, 0.0)
     let c = array(n * n, 0.0)
     for i in 0..n * n {
-        a[i] = float(i % 7)
-        b[i] = float(i % 5)
+        a[i] = f64(i % 7)
+        b[i] = f64(i % 5)
     }
     for i in 0..n {
         for k in 0..n {

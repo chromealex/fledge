@@ -14,7 +14,7 @@
 | `postgres.version()` | libpq's version as int: 170012 |
 
 ```
-enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
+enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 ```
 
 - Parameters are `$1`, `$2`, ... Never build SQL with `+`.

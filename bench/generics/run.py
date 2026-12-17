@@ -15,7 +15,7 @@ FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
 RUNS = int(sys.argv[1]) if len(sys.argv) > 1 else 7
 os.makedirs(os.path.join(HERE, "..", "..", "target"), exist_ok=True)
 TMP = tempfile.mkdtemp(dir=os.path.join(HERE, "..", "..", "target"))
-WORK = [("search", "binary search, `T: ord`, 2M calls on [long] and [float]"),
+WORK = [("search", "binary search, `T: ord`, 2M calls on [long] and [f64]"),
         ("dot", "dot product, `T: num`, 800 calls on 1M items"),
         ("stack", "`Stack[T]` with `T?`, 53M push and pop")]
 

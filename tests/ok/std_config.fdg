@@ -15,7 +15,7 @@ struct Settings {
     title: str
     port: int
     debug: bool
-    ratio: float
+    ratio: f64
     database: Db
     servers: [Server]
     tags: [str]

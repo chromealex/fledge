@@ -11,7 +11,7 @@ runtime error JSON of `fledge run` and `fledge build --release` (with --aot also
 import argparse, os, random, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
-INT, LONG, U64, I128, U128, FLOAT, BOOL, STR = "int", "long", "u64", "i128", "u128", "float", "bool", "str"
+INT, LONG, U64, I128, U128, FLOAT, BOOL, STR = "int", "long", "u64", "i128", "u128", "f64", "bool", "str"
 WHOLE = [INT, LONG, U64]
 WIDE = [I128, U128]  # not for keys, patterns and ranges
 NUMBERS = WHOLE + WIDE + [FLOAT]
@@ -331,7 +331,7 @@ class Gen:
             if k == 6:
                 return f"{self.pick(['sqrt', 'floor'])}({e(FLOAT)})"
             if k == 7:
-                return f"float({e(self.pick([INT, INT, FLOAT]))})"
+                return f"f64({e(self.pick([INT, INT, FLOAT]))})"
             return self.leaf(t)
         if t == BOOL:
             k = self.r.randrange(9)

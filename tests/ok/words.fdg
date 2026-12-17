@@ -14,7 +14,7 @@ test "sum, min and max of an array" {
     assert sum([1, 2, 3]) == 6
     assert sum([0.5, 0.25]) == 0.75
     let e: [int] = []
-    let f: [float] = []
+    let f: [f64] = []
     assert sum(e) == 0
     assert sum(f) == 0.0
     assert sum([9223372036854775807, 1]) == -9223372036854775807 - 1 && sum([2147483647, 1]) == 2147483648
@@ -55,7 +55,7 @@ test "reverse" {
     let s = ["x", "y"]
     reverse(s)
     assert join(s, "") == "yx"
-    let e: [float] = []
+    let e: [f64] = []
     reverse(e)
     let p = [S { n: 1 }, S { n: 2 }, S { n: 3 }]
     reverse(p)

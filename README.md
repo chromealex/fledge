@@ -5,10 +5,10 @@ A small compiled language designed for AI coding agents: quick to check, quick t
 ```
 struct Item {
     name: str
-    price: float
+    price: f64
 }
 
-fn total(items: [Item]) -> float {
+fn total(items: [Item]) -> f64 {
     var sum = 0.0
     for i in 0..len(items) {
         sum += items[i].price

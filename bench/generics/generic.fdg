@@ -43,10 +43,10 @@ fn main() {
     let n = 1000000
     if what == "search" {
         var ints: [long] = []
-        var floats: [float] = []
+        var floats: [f64] = []
         for i in 0..n {
             push(ints, long(i) * 3)
-            push(floats, float(i) * 0.5)
+            push(floats, f64(i) * 0.5)
         }
         var r: u64 = 12345
         var found: long = 0
@@ -54,14 +54,14 @@ fn main() {
             r = r * 6364136223846793005 + 1442695040888963407
             let x = long(r >> 33) % (long(n) * 3)
             found += search(ints, x)
-            found += search(floats, float(x) * 0.25)
+            found += search(floats, f64(x) * 0.25)
         }
         print(found)
     } else if what == "dot" {
-        var fs: [float] = []
+        var fs: [f64] = []
         var ls: [long] = []
         for i in 0..n {
-            push(fs, float(i % 1000) * 0.5)
+            push(fs, f64(i % 1000) * 0.5)
             push(ls, long(i % 1000))
         }
         var d = 0.0
@@ -74,12 +74,12 @@ fn main() {
         print(e)
     } else {
         let s: Stack[long] = Stack { items: [] }
-        let t: Stack[float] = Stack { items: [] }
+        let t: Stack[f64] = Stack { items: [] }
         var total: long = 0
         var ftotal = 0.0
         for i in 0..40000000 {
             put(s, long(i))
-            put(t, float(i % 100))
+            put(t, f64(i % 100))
             if i % 3 == 0 {
                 total += take(s) ?? 0
                 ftotal += take(t) ?? 0.0

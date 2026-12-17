@@ -4,18 +4,18 @@ struct Job {
     _id: long
 }
 
-extern fn _add(after: float, every: float, task: fn()) -> long = "fdg_jobs_add"
+extern fn _add(after: f64, every: f64, task: fn()) -> long = "fdg_jobs_add"
 extern fn _cancel(id: long) -> bool = "fdg_jobs_cancel"
 extern fn wait() = "fdg_jobs_wait"
 extern fn count() -> int = "fdg_jobs_count"
 
 // task runs every `seconds`, the first time after `seconds`
-fn every(seconds: float, task: fn()) -> Job {
+fn every(seconds: f64, task: fn()) -> Job {
     return Job { _id: _add(seconds, seconds, task) }
 }
 
 // task runs once, after `seconds`
-fn after(seconds: float, task: fn()) -> Job {
+fn after(seconds: f64, task: fn()) -> Job {
     return Job { _id: _add(seconds, 0.0, task) }
 }
 

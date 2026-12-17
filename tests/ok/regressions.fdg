@@ -54,7 +54,7 @@ fn main() {
 
 struct Cell {
     n: int
-    up: float
+    up: f64
 }
 
 test "struct literals in one array literal are separate structs" {
@@ -78,7 +78,7 @@ test "struct literals in one array literal are separate structs" {
 
 struct Acc {
     n: int
-    m: float
+    m: f64
     hits: [int]
 }
 
@@ -90,7 +90,7 @@ test "a struct changed in a loop, also through another variable that holds the s
     for j in 0..len(all) {
         let b = all[j]
         a.n += b.n
-        b.m += float(a.n)
+        b.m += f64(a.n)
         a.m = a.m * 0.5
     }
     // rounds: a.n 2 (b=a), 12, 24 (b=a), 34, 68 (b=a)

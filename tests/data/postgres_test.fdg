@@ -21,7 +21,7 @@ fn t_insert_select_and_the_kinds_of_values(db: postgres.Db) -> ! {
     postgres.begin(db)?
     for i in 0..100 {
         postgres.run(db, "insert into users(name, age, score, ok) values($1, $2, $3, $4)",
-                     [postgres.Text("u" + str(i)), postgres.Int(long(i % 10)), postgres.Float(float(i) / 4.0), postgres.Int(long(i % 2))])?
+                     [postgres.Text("u" + str(i)), postgres.Int(long(i % 10)), postgres.Float(f64(i) / 4.0), postgres.Int(long(i % 2))])?
     }
     postgres.commit(db)?
     assert postgres.run(db, "update users set pic = $1, n = $2, at = $3 where id <= $4",

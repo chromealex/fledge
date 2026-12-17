@@ -7,7 +7,7 @@ fn items(n: int) -> str {
         if i > 0 {
             s += ","
         }
-        s += "{{\"id\":" + str(i) + ",\"name\":\"item " + str(i) + "\",\"price\":" + str(float(i) * 1.5) + ",\"tags\":[\"a\",\"b\"]}}"
+        s += "{{\"id\":" + str(i) + ",\"name\":\"item " + str(i) + "\",\"price\":" + str(f64(i) * 1.5) + ",\"tags\":[\"a\",\"b\"]}}"
     }
     return s + "]"
 }

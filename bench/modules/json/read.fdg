@@ -12,7 +12,7 @@ struct User {
     name: str
     email: str
     age: int
-    score: float
+    score: f64
     active: bool
     tags: [str]
     address: Address

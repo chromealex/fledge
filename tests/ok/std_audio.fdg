@@ -1,7 +1,7 @@
 // Standard module audio: making, mixing and files. Playing and recording: tests/audio.sh (null device).
 use audio
 
-fn near(a: float, b: float) -> bool {
+fn near(a: f64, b: f64) -> bool {
     return abs(a - b) < 1e-5
 }
 
@@ -26,7 +26,7 @@ test "noise is in range and repeats for a seed" {
     let c = audio.noise(0.1, 8)
     assert a.samples[100] == b.samples[100] && a.samples[100] != c.samples[100]
     assert all(a.samples, x => x >= -1.0 && x <= 1.0)
-    assert abs(sum(a.samples) / float(len(a.samples))) < 0.05
+    assert abs(sum(a.samples) / f64(len(a.samples))) < 0.05
 }
 
 test "mix adds at an offset and stops at the end" {

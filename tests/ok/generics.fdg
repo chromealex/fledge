@@ -162,7 +162,7 @@ fn at[T](a: [T], i: int) -> T {
 test "functions of several types" {
     assert (first([1, 2, 3]) ?? 0) == 1
     assert (first(["a", "b"]) ?? "") == "a"
-    let e: [float] = []
+    let e: [f64] = []
     assert (first(e) ?? 1.5) == 1.5
     assert (first[int]([]) ?? -1) == -1
     assert (last([4, 5]) ?? 0) == 5
@@ -195,7 +195,7 @@ test "structs" {
     assert q.a == "x" && q.b == 1
     let r: Pair[str, int] = Pair { a: "k", b: 2 }
     assert r.a == "k"
-    let s = Pair[long, float] { a: 1, b: 2.0 }
+    let s = Pair[long, f64] { a: 1, b: 2.0 }
     assert s.a + 1 == 2
     let st = Stack { items: [1, 2] }
     push_on(st, 3)
