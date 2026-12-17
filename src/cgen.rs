@@ -105,7 +105,8 @@ impl<'a> C<'a> {
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
             Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
-            Ty::Enum(_, true) => "int64_t".into(),
+            Ty::Enum(_, 1) => "uint8_t".into(),
+            Ty::Enum(_, 8) => "int64_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Err => unreachable!(),
         }
@@ -353,7 +354,7 @@ impl<'a> C<'a> {
             return;
         }
         let of = match m.on.ty {
-            Ty::Enum(i, false) => Some(i),
+            Ty::Enum(i, 0) => Some(i),
             _ => None,
         };
         self.line(format!("switch ({x}{}) {{", if of.is_some() { "->tag" } else { "" }));
@@ -514,7 +515,7 @@ impl<'a> C<'a> {
                 }
                 s
             }
-            EK::Variant(_, v, _) if matches!(e.ty, Ty::Enum(_, true)) => format!("INT64_C({v})"),
+            EK::Variant(_, v, _) if e.ty.is_plain_enum() => format!("INT64_C({v})"),
             EK::Variant(_, v, args) if args.is_empty() => format!("((tn_enum *)&tags[{v}])"),
             EK::Variant(i, v, args) => {
                 let vs: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
@@ -693,9 +694,9 @@ impl<'a> C<'a> {
                 self.line(format!("tn_reverse({}, {});", a[0], size(t)));
                 return String::new();
             }
-            B::Unique => format!("tn_unique({}, {}, {ln})", a[0], matches!(ty, Ty::Arr(t) if **t == Ty::Str) as i32),
+            B::Unique => format!("tn_unique({}, {}, {ln})", a[0], key_kind(ty)),
             B::Contains => match &args[0].ty {
-                Ty::Arr(t) => format!("tn_contains({}, {}, {})", a[0], self.bits(t, &a[1]), if **t == Ty::Bool { 3 } else { sort_kind(t) }),
+                Ty::Arr(t) => format!("tn_contains({}, {}, {})", a[0], self.bits(t, &a[1]), if t.size() == 1 { 3 } else { sort_kind(t) }),
                 _ => format!("tn_find({}, {}) >= 0", a[0], a[1]),
             },
             B::StartsWith => format!("tn_starts({}, {})", a[0], a[1]),
@@ -736,21 +737,30 @@ impl<'a> C<'a> {
                 self.line(format!("tn_map_del({}, {});", a[0], self.key(&args[1].ty, &a[1])));
                 return String::new();
             }
-            B::Keys => format!("tn_map_keys({}, {ln})", a[0]),
+            B::Keys => format!("tn_map_keys({}, {}, {ln})", a[0], key_kind(ty)),
         };
         self.tmp(ty, v)
+    }
+}
+
+/// How tn_unique and tn_map_keys store the items of their result: 0 int, 1 str, 2 in one byte
+pub fn key_kind(t: &Ty) -> i64 {
+    match t {
+        Ty::Arr(t) if **t == Ty::Str => 1,
+        Ty::Arr(t) if t.size() == 1 => 2,
+        _ => 0,
     }
 }
 
 /// The `kind` argument of tn_sort
 pub fn sort_kind(t: &Ty) -> i64 {
     match t {
-        Ty::Int | Ty::Enum(_, true) => 0,
+        Ty::Int | Ty::Enum(_, 8) => 0,
         Ty::Float => 1,
         _ => 2,
     }
 }
 
 pub fn size(t: &Ty) -> i64 {
-    if *t == Ty::Bool { 1 } else { 8 }
+    t.size()
 }

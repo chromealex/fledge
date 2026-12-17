@@ -1,7 +1,7 @@
 //! Fast backend: checked program -> machine code through Cranelift.
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
-use crate::cgen::{size, sort_kind};
+use crate::cgen::{key_kind, size, sort_kind};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
 };
@@ -29,7 +29,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
-    ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I], Some(I)),
+    ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
     ("tn_push", &[I, I, I], None), ("tn_fold", &[I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
@@ -40,7 +40,7 @@ pub const RUNTIME: &[Sig] = &[
 fn ct(t: &Ty) -> Type {
     match t {
         Ty::Float => F,
-        Ty::Bool => types::I8,
+        Ty::Bool | Ty::Enum(_, 1) => types::I8,
         _ => I,
     }
 }
@@ -415,10 +415,12 @@ impl<'a> G<'_, 'a> {
     /// Address of the value of a key, which must exist.
     fn map_at(&mut self, m: Value, k: Value, kt: &Ty, line: usize) -> Value {
         let (s, l) = (self.int((*kt == Ty::Str) as i64), self.int(line as i64));
+        let k = self.bits(kt, k);
         self.rt("tn_map_at", &[m, k, s, l]).unwrap()
     }
     fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value) {
         let s = self.int((*kt == Ty::Str) as i64);
+        let k = self.bits(kt, k);
         let p = self.rt("tn_map_put", &[m, k, s]).unwrap();
         self.store(Mem::Item, v, p, 0);
     }
@@ -691,8 +693,9 @@ impl<'a> G<'_, 'a> {
         } else {
             let v = match m.on.ty {
                 // 32 bits are enough for a tag and save a check before the jump table
-                Ty::Enum(_, plain) => {
-                    let t = if plain { x } else { self.load(Mem::Variant, I, x, 0) };
+                Ty::Enum(_, 1) => self.b.ins().uextend(types::I32, x),
+                Ty::Enum(_, store) => {
+                    let t = if store == 8 { x } else { self.load(Mem::Variant, I, x, 0) };
                     self.b.ins().ireduce(types::I32, t)
                 }
                 _ => x,
@@ -794,6 +797,7 @@ impl<'a> G<'_, 'a> {
             }
             Ty::Enum(i, _) => {
                 let names = self.literal(Lit::Str(&self.p.enums[*i].names));
+                let v = self.bits(t, v);
                 self.rt("tn_name", &[names, v]).unwrap()
             }
             _ => v,
@@ -895,7 +899,7 @@ impl<'a> G<'_, 'a> {
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
             EK::Str(s) => self.literal(Lit::Str(s)),
-            EK::Variant(_, v, _) if matches!(e.ty, Ty::Enum(_, true)) => self.int(*v as i64),
+            EK::Variant(_, v, _) if e.ty.is_plain_enum() => self.b.ins().iconst(ct(&e.ty), *v as i64),
             EK::Variant(_, v, a) if a.is_empty() => self.literal(Lit::Tag(*v)),
             EK::Variant(_, v, args) => {
                 let vs: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
@@ -1026,7 +1030,7 @@ impl<'a> G<'_, 'a> {
     fn bits(&mut self, t: &Ty, v: Value) -> Value {
         match t {
             Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), v),
-            Ty::Bool => self.b.ins().uextend(I, v),
+            Ty::Bool | Ty::Enum(_, 1) => self.b.ins().uextend(I, v),
             _ => v,
         }
     }
@@ -1221,7 +1225,7 @@ impl<'a> G<'_, 'a> {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let bits = match **t {
                     Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), a[1]),
-                    Ty::Bool => self.b.ins().uextend(I, a[1]),
+                    Ty::Bool | Ty::Enum(_, 1) => self.b.ins().uextend(I, a[1]),
                     _ => a[1],
                 };
                 let (s, l) = (self.int(size(t)), self.int(ln as i64));
@@ -1292,13 +1296,13 @@ impl<'a> G<'_, 'a> {
                 return self.rt("tn_reverse", &[a[0], s]);
             }
             B::Unique => {
-                let (s, l) = (self.int(matches!(ty, Ty::Arr(t) if **t == Ty::Str) as i64), self.int(ln as i64));
+                let (s, l) = (self.int(key_kind(ty)), self.int(ln as i64));
                 self.rt("tn_unique", &[a[0], s, l]).unwrap()
             }
             B::Contains | B::StartsWith | B::EndsWith => {
                 let r = match (b, &args[0].ty) {
                     (B::Contains, Ty::Arr(t)) => {
-                        let (x, k) = (self.bits(t, a[1]), self.int(if **t == Ty::Bool { 3 } else { sort_kind(t) }));
+                        let (x, k) = (self.bits(t, a[1]), self.int(if t.size() == 1 { 3 } else { sort_kind(t) }));
                         self.rt("tn_contains", &[a[0], x, k])
                     }
                     (B::Contains, _) => {
@@ -1348,10 +1352,11 @@ impl<'a> G<'_, 'a> {
             B::Find => self.rt("tn_find", a).unwrap(),
             B::Has | B::Get | B::Remove => {
                 let s = self.int((args[1].ty == Ty::Str) as i64);
+                let k = self.bits(&args[1].ty, a[1]);
                 if b == B::Remove {
-                    return self.rt("tn_map_del", &[a[0], a[1], s]);
+                    return self.rt("tn_map_del", &[a[0], k, s]);
                 }
-                let p = self.rt("tn_map_find", &[a[0], a[1], s]).unwrap();
+                let p = self.rt("tn_map_find", &[a[0], k, s]).unwrap();
                 if b == B::Has {
                     return Some(self.b.ins().icmp_imm_s(IntCC::NotEqual, p, 0));
                 }
@@ -1367,8 +1372,8 @@ impl<'a> G<'_, 'a> {
                 out
             }
             B::Keys => {
-                let l = self.int(ln as i64);
-                self.rt("tn_map_keys", &[a[0], l]).unwrap()
+                let (k, l) = (self.int(key_kind(ty)), self.int(ln as i64));
+                self.rt("tn_map_keys", &[a[0], k, l]).unwrap()
             }
         })
     }

@@ -149,8 +149,9 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
     }
     for (i, e) in p.enums.iter().enumerate() {
         let plain = e.variants.iter().all(|v| v.args.is_empty());
+        let store = if !plain { 0 } else if e.variants.len() <= 256 { 1 } else { 8 };
         let known = matches!(e.name.as_str(), "int" | "float" | "bool" | "str") || c.snames.contains_key(&e.name);
-        if c.enames.insert(e.name.clone(), Ty::Enum(i, plain)).is_some() || known {
+        if c.enames.insert(e.name.clone(), Ty::Enum(i, store)).is_some() || known {
             c.err("E004", e.sp, format!("type `{}` is already defined", e.name));
         }
         for v in &e.variants {
@@ -278,7 +279,7 @@ impl<'a> Checker<'a> {
     }
 
     fn map_key(&mut self, k: Ty, sp: Span) -> Ty {
-        if matches!(k, Ty::Int | Ty::Str | Ty::Enum(_, true) | Ty::Err) {
+        if matches!(k, Ty::Int | Ty::Str | Ty::Enum(_, 1 | 8) | Ty::Err) {
             return k;
         }
         self.err("E006", sp, format!("a map key must be int, str or an enum without values, found {}", self.name(&k)));
@@ -415,7 +416,7 @@ impl<'a> Checker<'a> {
                 "'\\''" => d.fix(e.sp.s, e.sp.e, "\"'\""),
                 _ => d.fix(e.sp.s, e.sp.e, format!("\"{}\"", &t[1..t.len() - 1])),
             },
-            (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
+            (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, 1 | 8), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
         }
     }
@@ -674,9 +675,9 @@ impl<'a> Checker<'a> {
                 None => self.expr(a, None),
             }
         }
-        let plain = self.enums[en].1.iter().all(|v| v.1.is_empty());
+        let ty = self.enames[&self.enums[en].0].clone();
         e.k = EK::Variant(en, v, args);
-        Some(Ty::Enum(en, plain))
+        Some(ty)
     }
 
     /// Check a match and return the type of its value, if it gives one.
@@ -1312,8 +1313,8 @@ impl<'a> Checker<'a> {
                 // s[i] == "a"
                 (Ty::Int, Ty::Str) if op.is_cmp() && is_byte(l) => self.as_char(d, r),
                 (Ty::Str, Ty::Int) if op.is_cmp() && is_byte(r) => self.as_char(d, l),
-                (Ty::Str, Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true)) if op == Op::Add => self.conv(d, r, &Ty::Str),
-                (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, true), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
+                (Ty::Str, Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, 1 | 8)) if op == Op::Add => self.conv(d, r, &Ty::Str),
+                (Ty::Int | Ty::Float | Ty::Bool | Ty::Enum(_, 1 | 8), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
                 _ => d,
             };
             self.errs.push(d);
@@ -1323,7 +1324,7 @@ impl<'a> Checker<'a> {
             Op::Add => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str),
             Op::Lt | Op::Le | Op::Gt | Op::Ge if l.ty == Ty::Str => true,
             Op::Sub | Op::Mul | Op::Div | Op::Lt | Op::Le | Op::Gt | Op::Ge => matches!(l.ty, Ty::Int | Ty::Float),
-            Op::Eq | Op::Ne => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool | Ty::Enum(_, true)),
+            Op::Eq | Op::Ne => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool | Ty::Enum(_, 1 | 8)),
             _ => l.ty == Ty::Int,
         };
         if !ok {
@@ -1342,7 +1343,7 @@ impl<'a> Checker<'a> {
         match b {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, false) | Ty::Void) {
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
                     self.err("E006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
@@ -1468,8 +1469,8 @@ impl<'a> Checker<'a> {
             }
             B::SortBy => {
                 let mut t = self.items(n, a);
-                if t == Ty::Bool {
-                    self.err("E006", a[0].sp, "`sort_by` does not work on [bool]");
+                if t == Ty::Bool || t.is_plain_enum() {
+                    self.err("E006", a[0].sp, format!("`sort_by` does not work on [{}]", self.name(&t)));
                     t = Ty::Err;
                 }
                 let f = &mut a[1];
@@ -1546,7 +1547,7 @@ impl<'a> Checker<'a> {
             }
             B::Unique => {
                 let t = self.items(n, a);
-                if !matches!(t, Ty::Int | Ty::Str | Ty::Enum(_, true)) && !has_err(&t) {
+                if !matches!(t, Ty::Int | Ty::Str | Ty::Enum(_, 1 | 8)) && !has_err(&t) {
                     self.err("E006", a[0].sp, format!("`unique` takes [int] or [str], found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
@@ -1556,7 +1557,7 @@ impl<'a> Checker<'a> {
                 self.expr(&mut a[0], None);
                 match a[0].ty.clone() {
                     Ty::Str => self.want(&mut a[1], &Ty::Str, &arg(2)),
-                    Ty::Arr(t) if matches!(*t, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, true) | Ty::Err) => self.want(&mut a[1], &t, &arg(2)),
+                    Ty::Arr(t) if matches!(*t, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, 1 | 8) | Ty::Err) => self.want(&mut a[1], &t, &arg(2)),
                     t => {
                         self.expr(&mut a[1], None);
                         if !has_err(&t) {

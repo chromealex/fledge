@@ -183,7 +183,7 @@ These take a function `f`, written inline as `x => value` or `(x, y) => value`, 
 | `filter(a, f)` | new array of the items for which `f` gives true |
 | `any(a, f)`, `all(a, f)` | bool; stops at the first item that decides |
 | `count(a, f)`, `sum(a, f)` | how many items give true; sum of the int or float values |
-| `sort_by(a, f)` | stable sort in place, not of [bool]; `f` gives an int, float or str key per item, or takes two items and is true when the first comes first |
+| `sort_by(a, f)` | stable sort in place, not of [bool] or simple enums; `f` gives an int, float or str key per item, or takes two items and is true when the first comes first |
 
 `sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
 

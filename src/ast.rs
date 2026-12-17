@@ -10,8 +10,9 @@ pub enum Ty {
     Arr(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Struct(usize),
-    /// index, and whether no variant has values: then it is stored as an int, else as a pointer to a tag and the values
-    Enum(usize, bool),
+    /// index, and how it is stored: 1 or 8 is an int of that many bytes, for an enum without any values;
+    /// 0 is a pointer to a tag and the values
+    Enum(usize, u8),
     /// type of an expression that already produced an error
     Err,
 }
@@ -226,6 +227,17 @@ pub struct Prog {
     pub funcs: Vec<Func>,
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
+}
+
+impl Ty {
+    /// An enum without any values, which is just a number.
+    pub fn is_plain_enum(&self) -> bool {
+        matches!(self, Ty::Enum(_, 1 | 8))
+    }
+    /// Bytes per item of an array.
+    pub fn size(&self) -> i64 {
+        if matches!(self, Ty::Bool | Ty::Enum(_, 1)) { 1 } else { 8 }
+    }
 }
 
 impl Expr {

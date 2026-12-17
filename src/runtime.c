@@ -598,11 +598,15 @@ TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     m->n--;
     while (m->dead && m->n && m->dead[m->n - 1]) m->dead[--m->n] = 0;
 }
-TN tn_arr *tn_map_keys(tn_map *m, int64_t line) {
-    tn_arr *a = tn_arr_new(m->len, 8, line);
-    int64_t j = 0;
-    for (int64_t i = 0; i < m->n; i++)
-        if (!m->dead || !m->dead[i]) memcpy((char *)a->p + 8 * j++, &m->e[i].key, 8);
+// kind of the items: 0 int, 1 str, 2 in one byte; same in tn_unique
+TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
+    int64_t size = kind == 2 ? 1 : 8, j = 0;
+    tn_arr *a = tn_arr_new(m->len, size, line);
+    for (int64_t i = 0; i < m->n; i++) {
+        if (m->dead && m->dead[i]) continue;
+        if (size == 1) ((uint8_t *)a->p)[j++] = (uint8_t)m->e[i].key;
+        else memcpy((char *)a->p + 8 * j++, &m->e[i].key, 8);
+    }
     return a;
 }
 
@@ -645,18 +649,19 @@ TN void tn_reverse(tn_arr *a, int64_t size) {
         else { int64_t x, y; memcpy(&x, p + 8 * i, 8); memcpy(&y, p + 8 * j, 8); memcpy(p + 8 * i, &y, 8); memcpy(p + 8 * j, &x, 8); }
     }
 }
-TN tn_arr *tn_unique(tn_arr *a, int64_t s, int64_t line) {
+TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
     tn_map *m = tn_map_new(0);
     for (int64_t i = 0; i < a->len; i++) {
         int64_t k;
-        memcpy(&k, (char *)a->p + 8 * i, 8);
-        tn_map_put(m, k, s);
+        if (kind == 2) k = ((uint8_t *)a->p)[i];
+        else memcpy(&k, (char *)a->p + 8 * i, 8);
+        tn_map_put(m, k, kind == 1);
     }
-    tn_arr *r = tn_map_keys(m, line);
+    tn_arr *r = tn_map_keys(m, kind, line);
     free(m->e); free(m->idx);
     return r;
 }
-// kind: 0 int, 1 float, 2 str, 3 bool; x is raw bits
+// kind: 0 int, 1 float, 2 str, 3 one byte; x is raw bits
 TN int64_t tn_contains(tn_arr *a, int64_t x, int64_t kind) {
     int64_t n = a->len;
     if (kind == 0) { for (int64_t i = 0, *p = a->p; i < n; i++) if (p[i] == x) return 1; }
