@@ -35,7 +35,12 @@ for f in tests/ok/*.fdg; do
     files+=("$tmp/$(basename "$f")")
 done
 files+=(tests/memory/*.fdg)
-[ $quick = 1 ] || files+=(bench/*/*.fdg)
+# the benchmark programs that take no arguments: bench/NAME/NAME.fdg
+if [ $quick = 0 ]; then
+    for f in bench/*/*.fdg; do
+        [ "$(basename "$(dirname "$f")")" = "$(basename "$f" .fdg)" ] && files+=("$f")
+    done
+fi
 
 for f in "${files[@]}"; do
     n=$(basename "$f" .fdg)
