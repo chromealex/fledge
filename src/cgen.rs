@@ -763,6 +763,7 @@ impl<'a> C<'a> {
             Ty::U128 => format!("tn_str_u128({v})"),
             Ty::Float => format!("tn_str_float({v})"),
             Ty::Bool => format!("tn_str_bool({v})"),
+            Ty::Arr(_) => format!("tn_str_bytes({v})"),
             Ty::Enum(i, _) => format!("tn_name((tn_str *)&names{i}, {v})"),
             _ => v.into(),
         }

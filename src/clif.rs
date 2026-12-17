@@ -23,7 +23,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
@@ -1134,6 +1134,7 @@ impl<'a> G<'_, 'a> {
                 let v = self.b.ins().uextend(I, v);
                 self.rt("tn_str_bool", &[v]).unwrap()
             }
+            Ty::Arr(_) => self.rt("tn_str_bytes", &[v]).unwrap(),
             Ty::Enum(i, _) => {
                 let names = self.literal(Lit::Str(&self.p.enums[*i].names));
                 let v = self.bits(t, v);

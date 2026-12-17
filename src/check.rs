@@ -1974,8 +1974,10 @@ impl<'a> Checker<'a> {
         match b {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
+                let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
+                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
+                    let also = if b == B::Str { " (or [u8], for its bytes)" } else { "" };
+                    self.err("FDG0006", a[0].sp, format!("`{n}` takes int, float, bool or str{also}, found {}", self.name(&a[0].ty)));
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
             }

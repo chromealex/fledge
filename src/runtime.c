@@ -427,6 +427,8 @@ TN tn_str *tn_chr(int64_t c, int64_t line) { if (c < 0 || c > 255) tn_panic(7, l
 // For `extern fn`: a copy of a str that ends in a zero byte, as C texts do, and a str from such a C text.
 TN char *tn_cstr(tn_str *s) { char *p = tn_alloc((int64_t)s->len + 1); memcpy(p, s->d, (size_t)s->len); p[s->len] = 0; return p; }
 TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
+// str(b) of a [u8]: a text of those bytes
+TN tn_str *tn_str_bytes(tn_arr *a) { return tn_mk(a->p ? (const char *)a->p : "", a->len); }
 
 // word number i of names with spaces in between: the name of a variant
 TN tn_str *tn_name(tn_str *names, int64_t i) {
