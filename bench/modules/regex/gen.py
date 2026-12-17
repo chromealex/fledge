@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Writes a web server log of about SIZE MB (default 100) to PATH; the same bytes on every machine."""
-import sys
-path = sys.argv[1]
+"""Writes log.txt, a web server log of about 100 MB (or SIZE MB), into DIR; the same bytes on every machine.
+Usage: gen.py DIR [SIZE]"""
+import os, sys
+path = os.path.join(sys.argv[1], "log.txt")
 size = int(sys.argv[2]) if len(sys.argv) > 2 else 100
 users = ["alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy", "mallory", "oscar"]
 paths = ["/api/v1/users/%d", "/api/v1/orders/%d", "/static/app.%d.js", "/login", "/search?q=item%d", "/health"]
@@ -12,7 +13,7 @@ def rnd(n):
     global x
     x = (x * 1103515245 + 12345) & 0x7fffffff
     return (x >> 8) % n
-out, total, limit = [], 0, size * 1_000_000
+total, limit = [], 0, size * 1_000_000
 with open(path, "w") as f:
     while total < limit:
         lines = []

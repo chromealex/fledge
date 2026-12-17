@@ -1,3 +1,4 @@
 /target
 *.o
 node_modules
+bench/modules/*/rust/target
