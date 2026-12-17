@@ -270,7 +270,7 @@ int32_t fdg_fs_temp(int32_t folder) {
         }
         if (errno != EEXIST || i > 1000) return (int32_t)fs_fail();
     }
-#endif
+#else
     if (folder) {
         if (!mkdtemp(fs_buf)) return (int32_t)fs_fail();
     } else {
@@ -279,4 +279,5 @@ int32_t fdg_fs_temp(int32_t folder) {
         close(fd);
     }
     return 0;
+#endif
 }
