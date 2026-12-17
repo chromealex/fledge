@@ -1,7 +1,8 @@
 # Modules
 
-**Status: plan. None of these modules exists yet, and the calls below are sketches.**
+**Status: plan. Built so far: `c`. The calls of the others are sketches.**
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
+How a module is made: std/README.md.
 
 ## Rules
 
@@ -71,3 +72,13 @@ A module gets its own file here (`spec/modules/json.md`) when it is built; until
 4. The rest by demand.
 
 Encryption and TLS always come from established C libraries, never from new code.
+
+## System libraries
+
+Modules for C libraries link those of the system. Fledge finds them through pkg-config, Homebrew (macOS) and
+the usual folders (Linux); no headers are needed, only the library.
+
+| Library | macOS | Debian, Ubuntu |
+|---|---|---|
+| zlib (`link "z"`) | part of macOS | zlib1g, always there |
+| sqlite3 | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` |

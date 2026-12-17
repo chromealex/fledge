@@ -98,6 +98,18 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let _ = writeln!(c.o, "static const tn_enum tags[] = {{ {} }};", tags.join(", "));
     }
     let fs: Vec<(usize, &Func)> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).collect();
+    // C functions of `extern fn`, under names of their own: a header of the system may declare them with other types
+    let mut syms = HashSet::new();
+    for x in p.funcs.iter().filter_map(|f| f.ext.as_ref()) {
+        if syms.is_empty() {
+            c.o.push_str("#define TN_S2(x) #x\n#define TN_S1(x) TN_S2(x)\n");
+        }
+        if syms.insert(&x.sym) {
+            let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
+            let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
+            let _ = writeln!(c.o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);
+        }
+    }
     for (i, f) in &fs {
         let s = c.sig(*i, f);
         let _ = writeln!(c.o, "{s};");
@@ -106,6 +118,10 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     for (i, f, k) in fs.iter().flat_map(|(i, f)| (0..=unroll(*i, f)).rev().map(move |k| (i, f, k))) {
         // copy k of a recursive function calls copy k + 1, and the last one calls the function itself
         let s = c.sig(*i, f);
+        if let Some(x) = &f.ext {
+            let _ = writeln!(c.o, "{s} {{ {} }}", c_call(x, f.sp.line));
+            continue;
+        }
         let (s, next) = (s.replacen(&format!("fn{i}("), &format!("fn{i}{}(", copy(k)), 1), copy(k + 1));
         if k > 0 {
             c.o.push_str("__attribute__((always_inline)) inline ");
@@ -154,6 +170,51 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     c.o
 }
 
+/// How C sees a type of an `extern fn`.
+fn c_ty(t: &Ty) -> &'static str {
+    match t {
+        Ty::Int => "int32_t",
+        Ty::U32 => "uint32_t",
+        Ty::Long => "int64_t",
+        Ty::U64 => "uint64_t",
+        Ty::Float => "double",
+        Ty::F32 => "float",
+        Ty::Bool => "_Bool",
+        Ty::I8 => "int8_t",
+        Ty::U8 => "uint8_t",
+        Ty::I16 => "int16_t",
+        Ty::U16 => "uint16_t",
+        Ty::Void => "void",
+        Ty::Str => "const char *",
+        _ => "void *",
+    }
+}
+/// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
+fn c_call(x: &Ext, line: usize) -> String {
+    let mut o = String::new();
+    let mut a = vec![];
+    for (k, t) in x.params.iter().enumerate() {
+        a.push(match t {
+            Ty::Str => format!("tn_cstr(v{k})"),
+            Ty::Arr(_) => format!("v{k}->p"),
+            Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
+                let (lo, hi) = t.rg();
+                let _ = write!(o, "if (v{k} < {lo}LL || v{k} > {hi}LL) tn_panic(17, {line}, v{k}, {}); ", t.kind());
+                format!("({})v{k}", c_ty(t))
+            }
+            _ => format!("v{k}"),
+        });
+    }
+    let call = format!("x_{}({})", x.sym, a.join(", "));
+    o += &match x.ret {
+        Ty::Void => format!("{call};"),
+        Ty::Str => format!("return tn_from_cstr({call});"),
+        Ty::Bool => format!("return {call} != 0;"),
+        _ => format!("return {call};"),
+    };
+    o
+}
+
 /// The bytes of a string as C integers, each with a comma.
 fn c_str(s: &str) -> String {
     let mut b = String::new();
@@ -180,6 +241,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
+            Ty::Ptr => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -878,6 +940,15 @@ impl<'a> C<'a> {
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                if let Some(x) = &self.p.funcs[*f].ext {
+                    // a number out of range for C is reported where the call is; the check in fn{f} is then left out
+                    for ((t, v), arg) in x.params.iter().zip(&a).zip(args) {
+                        if t.small() && *t != Ty::F32 && !within(arg.rg, t.rg()) {
+                            let (lo, hi) = t.rg();
+                            self.line(format!("if ({v} < {lo}LL || {v} > {hi}LL) tn_panic(17, {ln}, {v}, {});", t.kind()));
+                        }
+                    }
+                }
                 let call = format!("fn{f}{}({})", if *f == self.next.0 && !self.part { &self.next.1 } else { "" }, a.join(", "));
                 if e.ty == Ty::Void {
                     self.line(format!("{call};"));

@@ -126,7 +126,7 @@ fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
     }
 }
 pub fn scalar(t: &Ty) -> bool {
-    t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Void)
+    t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
 pub struct Facts {
@@ -283,7 +283,9 @@ impl Facts {
             own_data(&f.body, &mut own, &mut bad);
             own.retain(|v| !bad.contains(v));
             let mut l = Look { own, calls: vec![], known: &|_| NOTHING };
-            funcs.push(l.block(&f.body));
+            // C may do anything but change Fledge data in other ways than writing into the items of an array
+            let c = Info { pure: false, fails: true, cost: None, makes: true, keeps: false, resizes: false };
+            funcs.push(if f.ext.is_some() { c } else { l.block(&f.body) });
             calls[i] = l.calls;
         }
         let mut callers = vec![vec![]; n];
@@ -313,7 +315,7 @@ impl Facts {
         for what in 0..5 {
             if what == 3 {
                 for (i, f) in p.funcs.iter().enumerate() {
-                    tidy[i] = scalar(&f.ret_ty) && !funcs[i].keeps && f.name != "main" && !f.is_test && !ends_in_call(&f.body);
+                    tidy[i] = scalar(&f.ret_ty) && !funcs[i].keeps && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
