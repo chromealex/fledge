@@ -1,6 +1,6 @@
 use crate::diag::Span;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub enum Ty {
     /// 32 bits
     Int,
@@ -11,6 +11,9 @@ pub enum Ty {
     Float,
     Bool,
     Str,
+    /// a C pointer, from or for `extern fn`
+    Ptr,
+    #[default]
     Void,
     Arr(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
@@ -208,11 +211,32 @@ pub struct Func {
     pub ret: Option<TyEx>,
     pub body: Vec<Stmt>,
     pub is_test: bool,
+    /// for `extern fn`, which has no body
+    pub ext: Option<Ext>,
     // filled in by the checker
     pub nparams: usize,
     pub locals: Vec<Ty>,
     pub ret_ty: Ty,
 }
+/// A C function: its symbol, and the types C sees, filled in by the checker. Parameters of the Fledge function
+/// have their `val()`; a `[T]` gives C the address of the items, a `str` a copy that ends in a zero byte.
+#[derive(Clone, Debug, Default)]
+pub struct Ext {
+    pub sym: String,
+    pub params: Vec<Ty>,
+    pub ret: Ty,
+}
+/// What `link` lines and standard modules need from C, for the backends.
+#[derive(Clone, Debug, Default)]
+pub struct Native {
+    /// libraries, as in `-lz`
+    pub libs: Vec<String>,
+    /// C files of the program, as full paths
+    pub cfiles: Vec<String>,
+    /// standard modules used, whose C code is in the runtime
+    pub std: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Struct {
     pub name: String,
@@ -282,6 +306,10 @@ pub struct Prog {
     pub funcs: Vec<Func>,
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
+    /// `link "z"` and `link "tiny.c"` lines, as written
+    pub links: Vec<(String, Span)>,
+    /// set from `links` when the program is complete
+    pub native: Native,
     /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
     pub files: String,
 }
