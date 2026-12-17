@@ -6,10 +6,12 @@
 //!   `FDG_SHARED`: defined in the module's own unit (FDG_HOME), `extern` in the copies, `static` elsewhere.
 //!   Big modules (unicode's tables, regex) are not copied: every unit would compile them again.
 //! - With one file (`--emit-c`) all module C is in it, `static inline` as well.
+//! - `fledge run` and `fledge build` (Cranelift) inline calls of `leaf` functions of standard modules, such as
+//!   random.int, which checks its arguments and calls C: see `inline` in clif.rs.
 //! - An `extern fn` of a function of C's libm (sin, pow, ceil, ...) with the types of <math.h> calls it by its
 //!   own name, so clang knows it: it computes `sin(x)` once for two calls, `sin` and `cos` together, and
 //!   `ceil` or `trunc` in one instruction.
-use crate::ast::{Ext, Prog, Ty};
+use crate::ast::{Callee, Expr, Ext, Prog, Stmt, Ty, EK, SK};
 
 /// Functions of <math.h> on doubles, and their float versions with `f` at the end.
 const LIBM: &[(&str, usize)] = &[
@@ -62,6 +64,38 @@ pub fn copied(p: &Prog, starts: &[usize], i: usize, size: usize) -> bool {
     let f = &p.funcs[i];
     let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
     file.is_some_and(|l| l.contains(" \"<std>/")) && size < 2000 && f.name != "main" && !f.is_test
+}
+
+/// Is function `i` a small function of a standard module without loops, which calls only C (`extern fn`)?
+pub fn leaf(p: &Prog, i: usize) -> bool {
+    let f = &p.funcs[i];
+    let starts: Vec<usize> = p.files.lines().filter_map(|l| l.split(' ').next()?.parse().ok()).collect();
+    let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
+    let mut size = 0;
+    f.ext.is_none() && !f.is_test && file.is_some_and(|l| l.contains(" \"<std>/")) && stmts(p, &f.body, &mut size) && size <= 40
+}
+fn stmts(p: &Prog, b: &[Stmt], size: &mut usize) -> bool {
+    b.iter().all(|s| {
+        *size += 1;
+        match &s.k {
+            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => expr(p, e, size),
+            SK::Assign(l, _, r) => expr(p, l, size) && expr(p, r, size),
+            SK::If(c, x, y) => expr(p, c, size) && stmts(p, x, size) && stmts(p, y, size),
+            SK::Return(None) => true,
+            _ => false,
+        }
+    })
+}
+fn expr(p: &Prog, e: &Expr, size: &mut usize) -> bool {
+    *size += 1;
+    let ok = match &e.k {
+        EK::Call(_, _, _, Callee::User(f)) => p.funcs[*f].ext.is_some(),
+        EK::Call(_, _, _, Callee::Builtin(_)) | EK::Func(_) | EK::Match(_) | EK::Fun(..) | EK::Str(_) => false,
+        _ => true,
+    };
+    let mut all = ok;
+    crate::fast::parts(e, &mut |x| all = all && expr(p, x, size));
+    all
 }
 
 /// Is C function `sym` defined in this C text by `private`, so that callers may use it by its name?

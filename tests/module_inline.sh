@@ -22,11 +22,20 @@ fn main() {
     let x = 0.5
     print(math.sin(x) * math.sin(x) + math.cos(x) * math.cos(x))
     print(math.ceil(2.25) + math.trunc(-2.75) + math.round(2.5))
+    // fledge run and fledge build inline these (clif.rs)
+    var c = 0.0
+    for i in 0..10 {
+        c += math.clamp(float(i), 2.0, 7.5)
+    }
+    print(c)
+    print(math.is_nan(c) || math.is_nan(math.NAN))
 }
 EOF
 "$fledge" build --release --emit-c p.c p.fdg -o p > /dev/null || fail "build"
 "$fledge" run p.fdg > want || fail "run"
 ./p > got && cmp -s want got || fail "release prints other values: $(cat got) / $(cat want)"
+"$fledge" build p.fdg -o pf > /dev/null && ./pf > gotf && cmp -s want gotf || fail "fledge build prints other values"
+grep -qx "46.0" want || fail "clamp: $(cat want)"
 grep -q '^static inline int32_t fdg_random_int(' p.c || fail "fdg_random_int is not static inline"
 grep -q '^static inline void fdg_random_shuffle(' p.c || fail "fdg_random_shuffle is not static inline"
 grep -q '^#define x_sin sin$' p.c || fail "sin is not called by its name"
