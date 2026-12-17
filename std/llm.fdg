@@ -71,6 +71,7 @@ extern fn _text(json: str, path: str) -> str = "fdg_llm_text"
 extern fn _count_l(json: str, path: str) -> long = "fdg_llm_count"
 extern fn _valid(json: str) -> long = "fdg_llm_valid"
 extern fn _quote(s: str) -> str = "fdg_llm_quote"
+extern fn _piece(line: str, openai: long) -> str = "fdg_llm_piece"
 
 const _ANTHROPIC = "https://api.anthropic.com"
 const _OPENAI = "https://api.openai.com/v1"
@@ -536,18 +537,18 @@ fn _openai_reply(body: str) -> Reply! {
 // ---- server-sent events ----
 
 struct _Acc {
-    text: str
+    text: [str]        // pieces of text, joined at the end
     stop: str
     model: str
     input_tokens: int
     output_tokens: int
     kinds: [str]       // per content block (Anthropic) or tool call (OpenAI)
-    texts: [str]
+    parts: [[str]]     // per block: its text, thinking or input JSON in pieces
     ids: [str]
     names: [str]
-    inputs: [str]
     sigs: [str]
     starts: [str]      // Anthropic: the block as content_block_start gave it
+    open: int          // Anthropic: the block that deltas go to
     done: bool
     error: str
 }
@@ -555,10 +556,10 @@ struct _Acc {
 fn _slot(a: _Acc, i: int) {
     while len(a.kinds) <= i {
         push(a.kinds, "")
-        push(a.texts, "")
+        let p: [str] = []
+        push(a.parts, p)
         push(a.ids, "")
         push(a.names, "")
-        push(a.inputs, "")
         push(a.sigs, "")
         push(a.starts, "")
     }
@@ -566,9 +567,13 @@ fn _slot(a: _Acc, i: int) {
 
 fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
     let e: [str] = []
-    let a = _Acc { text: "", stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, texts: copy(e), ids: copy(e),
-        names: copy(e), inputs: copy(e), sigs: copy(e), starts: copy(e), done: false, error: "" }
+    let parts: [[str]] = []
+    let a = _Acc { text: copy(e), stop: "", model: "", input_tokens: 0, output_tokens: 0, kinds: e, parts: parts, ids: copy(e),
+        names: copy(e), sigs: copy(e), starts: copy(e), open: 0, done: false, error: "" }
     let anthropic = c.provider == "anthropic"
+    var openai: long = 1
+    if anthropic { openai = 0 }
+    let other = chr(1)
     var rest = ""
     while !a.done {
         let part = http.read(s)?
@@ -577,7 +582,17 @@ fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
         rest = lines[len(lines) - 1]
         for i in 0..len(lines) - 1 {
             let line = lines[i]
-            if starts_with(line, "data:") {
+            let t = _piece(line, openai)
+            if t != other {
+                if t != "" {
+                    push(a.text, t)
+                    if anthropic {
+                        _slot(a, a.open)
+                        push(a.parts[a.open], t)
+                    }
+                    on_text(t)
+                }
+            } else if starts_with(line, "data:") {
                 var d = line[5..]
                 if ends_with(d, "\r") { d = d[..len(d) - 1] }
                 if anthropic { _anthropic_event(a, trim(d), on_text) } else { _openai_event(a, trim(d), on_text) }
@@ -594,20 +609,21 @@ fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
     var blocks: [str] = []
     for i in 0..len(a.kinds) {
         let k = a.kinds[i]
-        var input = a.inputs[i]
+        let body = join(a.parts[i], "")
+        var input = body
         if trim(input) == "" { input = "{{}}" }
         if k == "tool_use" || k == "function" {
             push(calls, ToolCall { id: a.ids[i], name: a.names[i], input: input })
         }
         if anthropic {
             if k == "text" {
-                push(blocks, "{{\"type\":\"text\",\"text\":" + _q(a.texts[i]) + "}}")
+                push(blocks, "{{\"type\":\"text\",\"text\":" + _q(body) + "}}")
             } else if k == "tool_use" {
                 var v = input
                 if !is_json(v) { v = "{{}}" }
                 push(blocks, "{{\"type\":\"tool_use\",\"id\":" + _q(a.ids[i]) + ",\"name\":" + _q(a.names[i]) + ",\"input\":" + v + "}}")
             } else if k == "thinking" {
-                push(blocks, "{{\"type\":\"thinking\",\"thinking\":" + _q(a.texts[i]) + ",\"signature\":" + _q(a.sigs[i]) + "}}")
+                push(blocks, "{{\"type\":\"thinking\",\"thinking\":" + _q(body) + ",\"signature\":" + _q(a.sigs[i]) + "}}")
             } else if a.starts[i] != "" {
                 push(blocks, a.starts[i])
             }
@@ -616,7 +632,7 @@ fn _read_events(c: _Conf, s: http.Stream, on_text: fn(str)) -> Reply! {
     var raw = ""
     if anthropic { raw = "[" + join(blocks, ",") + "]" }
     let u = Usage { input_tokens: a.input_tokens, output_tokens: a.output_tokens }
-    return Reply { text: a.text, calls: calls, stop: _stop(a.stop), usage: u, model: a.model, raw: raw }
+    return Reply { text: join(a.text, ""), calls: calls, stop: _stop(a.stop), usage: u, model: a.model, raw: raw }
 }
 
 fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
@@ -627,19 +643,20 @@ fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
         let dk = _text(d, "delta.type")
         if dk == "text_delta" {
             let t = _text(d, "delta.text")
-            a.texts[i] = a.texts[i] + t
-            a.text += t
+            push(a.parts[i], t)
+            push(a.text, t)
             on_text(t)
         } else if dk == "input_json_delta" {
-            a.inputs[i] = a.inputs[i] + _text(d, "delta.partial_json")
+            push(a.parts[i], _text(d, "delta.partial_json"))
         } else if dk == "thinking_delta" {
-            a.texts[i] = a.texts[i] + _text(d, "delta.thinking")
+            push(a.parts[i], _text(d, "delta.thinking"))
         } else if dk == "signature_delta" {
             a.sigs[i] = _text(d, "delta.signature")
         }
     } else if kind == "content_block_start" {
         let i = _int(_get(d, "index"))
         _slot(a, i)
+        a.open = i
         a.kinds[i] = _text(d, "content_block.type")
         a.ids[i] = _text(d, "content_block.id")
         a.names[i] = _text(d, "content_block.name")
@@ -647,8 +664,8 @@ fn _anthropic_event(a: _Acc, d: str, on_text: fn(str)) {
         if a.kinds[i] == "text" {
             let t = _text(d, "content_block.text")
             if t != "" {
-                a.texts[i] = t
-                a.text += t
+                push(a.parts[i], t)
+                push(a.text, t)
                 on_text(t)
             }
         }
@@ -687,7 +704,7 @@ fn _openai_event(a: _Acc, d: str, on_text: fn(str)) {
     if delta == "" { return }
     let t = _text(delta, "content")
     if t != "" {
-        a.text += t
+        push(a.text, t)
         on_text(t)
     }
     let n = _count(delta, "tool_calls")
@@ -702,7 +719,7 @@ fn _openai_event(a: _Acc, d: str, on_text: fn(str)) {
         if id != "" { a.ids[i] = id }
         let name = _text(k, "function.name")
         if name != "" { a.names[i] = a.names[i] + name }
-        a.inputs[i] = a.inputs[i] + _text(k, "function.arguments")
+        push(a.parts[i], _text(k, "function.arguments"))
     }
     let f = _text(d, "choices.0.finish_reason")
     if f != "" { a.stop = f }

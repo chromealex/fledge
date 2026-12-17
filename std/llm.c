@@ -241,3 +241,29 @@ const char *fdg_llm_quote(const char *s) {
     l_put(&l_out, "\"", 1);
     return l_out.p;
 }
+
+// The common event of a stream, a piece of text, in one call: for a line "data: {...}" that holds only a text
+// delta (Anthropic content_block_delta with text_delta; OpenAI choices.0.delta.content without tool calls, end or
+// usage) its text; "\x01" for any other line, which std/llm.fdg then reads field by field.
+const char *fdg_llm_piece(const char *line, int64_t openai) {
+    static const char other[] = "\x01";
+    if (strncmp(line, "data:", 5)) return other;
+    const char *json = line + 5, *v, *e;
+    if (!openai) {
+        v = l_find(json, "type");
+        if (!v || strncmp(v, "\"content_block_delta\"", 21)) return other;
+        v = l_find(json, "delta.type");
+        if (!v || strncmp(v, "\"text_delta\"", 12)) return other;
+        v = l_find(json, "delta.text");
+    } else {
+        v = l_find(json, "choices.0.finish_reason");
+        if (v && *v != 'n') return other;
+        v = l_find(json, "usage");
+        if (v && *v != 'n') return other;
+        v = l_find(json, "choices.0.delta.tool_calls");
+        if (v && *v != 'n') return other;
+        v = l_find(json, "choices.0.delta.content");
+    }
+    if (!v || *v != '"' || !(e = l_skip(v, 0))) return other;
+    return l_decode(v, e);
+}

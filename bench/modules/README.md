@@ -512,6 +512,71 @@ Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 18 (other agents); median of 
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | source: lines / tokens | 10 / 123 | 10 / 123 | 11 / 147 | n/a | n/a | n/a | 11 / 158 | n/a | n/a |
 
+## llm
+
+The client of `llm`, without a real provider: `bench/modules/llm/bench.py` (also `bench/run.py --modules llm`). Each program builds the request body, posts it, and reads the answer's text and usage; the stream sums the text pieces. Per request about 70 µs, nearly all of it the local HTTP round trip; the stream shows the cost of parsing server-sent events. The Fledge programs use the module, the others write the Anthropic JSON by hand.
+
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 14 (other agents); median of 5 runs. Client against a local Node mock of the Anthropic Messages API (bench/modules/llm/mock.mjs): 2,000 requests one after the other, each answer parsed; then one stream of 200,000 text_delta events (24 MB). Lua and LuaJIT have no HTTP client in their standard libraries. The memory of the C stream is json-c's (5 MB without parsing); Fledge keeps the strings of a stream until the call returns (no garbage collector).
+
+### Compiled: run time, seconds
+
+<!-- chart: llm-compiled-time unit=" s" title="llm (compiled): run time" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (compiled): run time](../charts/llm-compiled-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| 2,000 requests | 🟢 **0.141** | 🔴 0.187 | 🟢 **0.144** | 0.150 |
+| stream, 200,000 pieces | 🟢 **0.078** | 0.082 | 0.164 | 🔴 0.286 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: llm-compiled-memory unit=" MB" title="llm (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (compiled): peak memory](../charts/llm-compiled-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| 2,000 requests | 21.4 | 🔴 22.4 | 🟢 **3.8** | 16.3 |
+| stream, 200,000 pieces | 126.1 | 131.5 | 🟢 **12.5** | 🔴 310.8 |
+
+### Compiled: size
+
+<!-- chart: llm-compiled-size unit="" title="llm (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (compiled): size](../charts/llm-compiled-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| binary, KB | 296 | 235 | 🔴 1627 | 🟢 **35** |
+| source: lines / tokens | 23 / 212 | 23 / 212 | 60 / 760 | 120 / 1447 |
+
+### Interpreters: run time, seconds
+
+<!-- chart: llm-interpreters-time unit=" s" title="llm (interpreters): run time" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (interpreters): run time](../charts/llm-interpreters-time.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 requests | 0.146 | 0.164 | 0.259 | 🔴 0.603 | 🟢 **0.134** | 0.239 | 0.505 | n/a | n/a |
+| stream, 200,000 pieces | 0.087 | 0.142 | 0.624 | 0.251 | 🟢 **0.062** | 0.207 | 🔴 0.723 | n/a | n/a |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: llm-interpreters-memory unit=" MB" title="llm (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (interpreters): peak memory](../charts/llm-interpreters-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 requests | 35.3 | 26.7 | 🟢 **16.0** | 🔴 129.1 | 31.3 | 23.8 | 24.2 | n/a | n/a |
+| stream, 200,000 pieces | 🔴 141.0 | 131.5 | 🟢 **32.2** | 110.2 | 70.3 | 37.0 | 61.4 | n/a | n/a |
+
+### Interpreters: size
+
+<!-- chart: llm-interpreters-size unit="" title="llm (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 14" -->
+![llm (interpreters): size](../charts/llm-interpreters-size.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| source: lines / tokens | 23 / 212 | 23 / 212 | 38 / 518 | 39 / 577 | 39 / 577 | 43 / 723 | 48 / 553 | n/a | n/a |
+
 ## math, random, encoding, time, unicode
 
 Each of these five has two kinds of tables: compiled (Fledge `build --release`, Fledge `build`, Rust with the crates
