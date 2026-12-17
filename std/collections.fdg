@@ -583,6 +583,10 @@ fn sorted_map_range[K: ord, V](m: SortedMap[K, V], lo: K, hi: K) -> [K] {
     return out
 }
 
+fn sorted_map_items[K: ord, V](m: SortedMap[K, V]) -> [K] {
+    return sorted_map_keys(m)
+}
+
 fn sorted_map_keys[K: ord, V](m: SortedMap[K, V]) -> [K] {
     var out: [K] = []
     for ks in m._keys {
@@ -797,6 +801,10 @@ fn lru_has[K: key, V](l: LRU[K, V], k: K) -> bool {
 
 fn lru_len[K: key, V](l: LRU[K, V]) -> int {
     return len(l._idx)
+}
+
+fn lru_items[K: key, V](l: LRU[K, V]) -> [K] {
+    return lru_keys(l)
 }
 
 // the keys, most recently used first

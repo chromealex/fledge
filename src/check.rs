@@ -615,6 +615,130 @@ impl<'a> Checker<'a> {
         }
         Some(ret)
     }
+    /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
+    fn peek(&self, e: &Expr) -> Option<Ty> {
+        match &e.k {
+            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()),
+            EK::Field(x, n, ..) => match self.peek(x)? {
+                Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
+                _ => None,
+            },
+            EK::Index(a, _) => match self.peek(a)? {
+                Ty::Arr(t) => Some(t.val()),
+                Ty::Map(_, v) => Some(v.val()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    /// The file and name of the struct that `e` gives, if it is one of a standard module, before `e` is checked:
+    /// a variable, a field or item of one, or a call of a function that returns such a struct.
+    fn peek_struct(&self, e: &Expr) -> Option<(usize, String)> {
+        if let EK::Call(n, _, a, Callee::Unresolved) = &e.k {
+            let n = match (n.contains('.'), a.first()) {
+                (false, Some(x)) => self.dispatch(n, x).unwrap_or_else(|| n.clone()),
+                _ => n.clone(),
+            };
+            if let Some(&t) = self.gfuncs.get(&n) {
+                let f = &self.gen.funcs[t].1;
+                let home = self.files.at(f.sp.s);
+                let (TyEx::Gen(s, ..) | TyEx::Name(s, _)) = f.ret.as_ref()? else { return None };
+                return (!s.contains('.') && self.files.all[home].std).then(|| (home, s.clone()));
+            }
+            let Ty::Struct(s) = self.funcs.get(&n)?.2 else { return None };
+            return Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()));
+        }
+        let Ty::Struct(s) = self.peek(e)? else { return None };
+        Some((self.homes.0[s], self.structs[s].0.split('[').next()?.to_string()))
+    }
+    /// A built-in (or other) call `f(x, ...)` whose x is a struct of a standard module goes to that module's
+    /// function `<struct>_f`: `len(s)` with s a `collections.Set[int]` is `collections.set_len(s)`.
+    fn dispatch(&self, f: &str, x: &Expr) -> Option<String> {
+        let (home, base) = self.peek_struct(x)?;
+        self.dispatch_to(f, home, &base)
+    }
+    fn dispatch_ty(&self, f: &str, t: &Ty) -> Option<String> {
+        let Ty::Struct(s) = *t else { return None };
+        self.dispatch_to(f, self.homes.0[s], self.structs[s].0.split('[').next()?)
+    }
+    fn dispatch_to(&self, f: &str, home: usize, base: &str) -> Option<String> {
+        if !self.files.all[home].std {
+            return None;
+        }
+        let mut name = String::new();
+        let mut prev_lower = false;
+        for c in base.chars() {
+            if c.is_ascii_uppercase() && prev_lower {
+                name.push('_');
+            }
+            prev_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+            name.push(c.to_ascii_lowercase());
+        }
+        name = format!("{name}_{f}");
+        if self.gfuncs.of(home, &name).is_none() && self.funcs.of(home, &name).is_none() {
+            return None;
+        }
+        if home == self.at {
+            return Some(name);
+        }
+        let m = self.files.all[self.at].uses.iter().find(|u| u.file == Some(home))?;
+        Some(format!("{}.{name}", m.name))
+    }
+    /// Collections in the style of another language: Python's set(xs), deque(), Counter(xs), heapq.heappush(h, x),
+    /// Rust's HashSet::new() (the parser makes it HashSet()), JavaScript's new Set(). Gives the name to call
+    /// instead when the program can call it (else none: the call has no type); reports the fix in any case.
+    fn coll_habit(&mut self, n: &str, args: &[Expr], sp: Span) -> Option<Option<String>> {
+        let (pre, base) = match n.split_once('.') {
+            Some((m, b)) => (Some(m), b),
+            None => (None, n),
+        };
+        let coll = self.files.all[self.at].uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
+        match pre {
+            None if self.has_fn(n) || self.gfuncs.contains_key(n) || self.is_local(n) => return None,
+            Some("heapq") => {}
+            Some(m) if Some(m) == coll.as_deref() => {}
+            Some(_) => return None,
+            None => {}
+        }
+        let argc = args.len();
+        let to = match (base, argc) {
+            ("set" | "Set" | "HashSet" | "BTreeSet" | "frozenset", 0) => "set",
+            ("set" | "Set" | "HashSet" | "BTreeSet" | "frozenset", 1) => "set_of",
+            ("deque" | "Deque" | "VecDeque" | "ArrayDeque", 0) => "deque",
+            ("deque" | "Deque" | "VecDeque" | "ArrayDeque", 1) => "deque_of",
+            ("Counter", 0) => "counter",
+            ("Counter", 1) => "counter_of",
+            ("BinaryHeap" | "PriorityQueue" | "MinHeap", 0) => "heap",
+            ("BinaryHeap" | "PriorityQueue" | "MinHeap" | "heapify", 1) => "heap_of",
+            ("MaxHeap", 0) => "max_heap",
+            ("MaxHeap", 1) => "max_heap_of",
+            ("BTreeMap" | "TreeMap" | "SortedDict" | "SortedMap", 0) => "sorted_map",
+            ("heappush", 2) => "push",
+            ("heappop", 1) => "pop",
+            ("HashMap", 0) if pre.is_none() => {
+                self.errs.push(Diag::new("FDG0003", sp, "a map is built in: {} with a type, as in let m: {str: int} = {}").fix(sp.s, sp.e, "{}"));
+                return Some(None);
+            }
+            _ => return None,
+        };
+        let builtin = matches!(to, "push" | "pop");
+        let m = coll.clone().unwrap_or_else(|| "collections".into());
+        let full = if builtin { to.to_string() } else { format!("{m}.{to}") };
+        if full == n {
+            return None;
+        }
+        let list: Vec<&str> = args.iter().map(|a| self.text(a.sp)).collect();
+        let mut msg = if builtin {
+            format!("a heap is {m}.heap(); push(h, x) and pop(h) work on it")
+        } else {
+            format!("this is {full}(...) of the standard module collections")
+        };
+        if coll.is_none() && !builtin {
+            msg += "; add `use collections` at the top of the file";
+        }
+        self.errs.push(Diag::new("FDG0003", sp, msg).fix(sp.s, sp.e, format!("{full}({})", list.join(", "))));
+        Some((coll.is_some() || builtin).then_some(full))
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -1483,6 +1607,11 @@ impl<'a> Checker<'a> {
                 self.scopes.pop();
             }
             SK::Each(n, nsp, a, body, id) => {
+                // `for x in s` over a struct of a standard module: over its items, `set_items(s)`
+                if let Some(f) = self.dispatch("items", a) {
+                    let x = std::mem::replace(a, made(EK::Known, a.sp, Ty::Err));
+                    *a = Expr { k: EK::Call(f, x.sp, vec![x], Callee::Unresolved), ..made(EK::Known, a.sp, Ty::Err) };
+                }
                 self.expr(a, None);
                 let t = match &a.ty {
                     Ty::Arr(t) => (**t).clone(),
@@ -1965,6 +2094,12 @@ impl<'a> Checker<'a> {
         if let EK::Call(n, nsp, a, callee @ (Callee::Unresolved | Callee::Method)) = &mut e.k {
             let method = matches!(callee, Callee::Method);
             let user = self.has_fn(n.as_str()) || !method && self.variants.contains_key(n.as_str());
+            if method && matches!(n.as_str(), "heappush" | "heappop" | "heapify") && matches!(&a[0].k, EK::Var(m, _) if m == "heapq" && !self.is_local(m)) {
+                // Python's heapq.heappush(h, x): a call of a module that is not there; see coll_habit
+                a.remove(0);
+                *n = format!("heapq.{n}");
+                *callee = Callee::Unresolved;
+            }
             match n.as_str() {
                 "?" if !method => return self.question(e),
                 "??" if !method => return self.otherwise(e, hint),
@@ -2384,6 +2519,21 @@ impl<'a> Checker<'a> {
             EK::Call(n, nsp, args, callee) => {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
+                }
+                if matches!(callee, Callee::Unresolved) {
+                    match self.coll_habit(n, args, sp) {
+                        Some(Some(to)) => *n = to,
+                        Some(None) => {
+                            args.iter_mut().for_each(|a| self.expr(a, None));
+                            return Ty::Err;
+                        }
+                        None => {}
+                    }
+                }
+                if matches!(callee, Callee::Unresolved) && !n.contains('.') && !args.is_empty() {
+                    if let Some(f) = self.dispatch(n, &args[0]) {
+                        *n = f;
+                    }
                 }
                 if let Some(t) = self.derived(n, args, callee, sp) {
                     return t;
@@ -2852,7 +3002,9 @@ impl<'a> Checker<'a> {
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
         let elsewhere = nearest(n, self.funcs.keys().map(|s| s.as_str()).filter(|x| x.contains('.'))).unwrap_or_default();
+        let to = self.dispatch_ty(n, &recv);
         let f = match (n, &recv) {
+            _ if to.is_some() => Some(n),
             _ if self.has_fn(n) => Some(n),
             ("contains" | "includes", Ty::Map(..)) => Some("has"),
             ("some", Ty::Arr(_)) => Some("any"),
@@ -2895,7 +3047,7 @@ impl<'a> Checker<'a> {
         if swap {
             list.swap(0, 1);
         }
-        let mut call = Expr { k: EK::Call(f.to_string(), nsp, list, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
+        let mut call = Expr { k: EK::Call(to.unwrap_or_else(|| f.to_string()), nsp, list, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
         self.expr(&mut call, hint);
         if !has_err(&recv) && !self.errs[at + 1..].iter().any(|e| e.span == rsp || e.span == sp) {
             let d = &mut self.errs[at];

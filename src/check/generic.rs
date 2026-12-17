@@ -309,7 +309,10 @@ impl<'a> Checker<'a> {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
         let Some(&t) = self.gstructs.get(n) else {
             let mut d = Diag::new("FDG0005", sp, format!("unknown generic struct `{n}`"));
-            if self.snames.contains_key(n) || self.enames.contains_key(n) {
+            let other = self.files.all[self.at].uses.iter().map(|u| format!("{}.{n}", u.name)).find(|m| self.gstructs.contains_key(m));
+            if let Some(m) = other {
+                d = Diag::new("FDG0005", sp, format!("`{n}` is `{m}`")).fix(sp.s, sp.s + n.len(), m);
+            } else if self.snames.contains_key(n) || self.enames.contains_key(n) {
                 d = Diag::new("FDG0016", sp, format!("`{n}` has no type parameters; write `{n}`")).fix(sp.s, sp.e, n);
             } else if let Some(x) = nearest(n, self.gstructs.keys().map(|s| s.as_str())) {
                 d.msg += &format!("; did you mean `{x}`?");
