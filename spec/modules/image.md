@@ -1,0 +1,37 @@
+# image: PNG and JPEG pictures
+
+Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored).
+
+```
+struct Image { width: int, height: int, pixels: [u8] }
+```
+
+Pixels are RGBA, 4 bytes each, rows from the top: pixel (x, y) starts at `(y * width + x) * 4`.
+Colours as one number are `0xRRGGBBAA` longs.
+
+| Call | Result |
+|---|---|
+| `read(path)` | `Image!`: PNG, JPEG, BMP, GIF (first frame), TGA, PSD, HDR, PNM; always 4 channels |
+| `decode(data)` | `Image!` from the bytes of such a file |
+| `write(path, img)` | `!`: PNG, JPEG (quality 90), BMP or TGA, by the ending of path |
+| `encode(img, format, quality)` | `[u8]!`: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 for JPEG |
+| `new(width, height, rgba)` | a picture of one colour; 0 is transparent black |
+| `resize(img, width, height)` | scaled copy; shrinking averages every pixel it covers |
+| `crop(img, x, y, width, height)` | copy of a part, cut to the picture |
+| `gray(img)` | grey copy |
+| `paste(img, src, x, y)` | draws src onto img, blending by the alpha of src |
+| `get(img, x, y)`, `set(img, x, y, rgba)` | one pixel |
+
+Errors are texts such as `photo.png: Unable to open file`.
+
+```
+use image
+
+fn main() {
+    let photo = image.read("photo.jpg")?
+    let small = image.resize(photo, photo.width / 4, photo.height / 4)
+    image.paste(small, image.new(16, 16, 0xFF000080), 0, 0)
+    image.write("thumb.png", image.gray(small))?
+    print(str(small.width) + "x" + str(small.height))
+}
+```

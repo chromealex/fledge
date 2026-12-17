@@ -181,3 +181,1551 @@ the reader is changed in the loop and the compiler does not free what it may sti
 | read | – | 21 / 252 | 15 / 177 |
 | stream | 16 / 98 | 11 / 135 | 9 / 71 |
 | write | 10 / 151 | 13 / 216 | 9 / 163 |
+
+## http
+
+Servers: `GET /` answers `Hello, World!`, `GET /items?n=10` a JSON array of 10 objects built by the handler.
+Load from wrk on the same machine. Fledge, C and Rust use 4 threads (`FLEDGE_HTTP_THREADS=4`; C is the same
+engine, std/http.c, with handlers written in C; Rust is axum on tokio). Node, Bun and Python (asyncio) have one
+thread; PHP is one process with `stream_select` (`php -S` closes every connection and managed about 100
+requests/s); Ruby has a thread per connection. Lua has no sockets in its standard library, and
+`fledge run --interpret` cannot give a Fledge function to C, so these are n/a. On this machine the compiled
+servers all reach the limit of wrk (about 130,000 requests/s), so they tie on requests; latency shows more.
+Memory: resident size after the load. Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
+command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge keeps every body it
+read until the program ends (loops do not free data above 4 KB), hence the peak memory.
+
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 16 (other agents). Servers: 4 threads where they have threads; load from wrk, 4 threads, 64 connections, 5 s per run, best of 3. Downloads: 10 x 64 MB from a local Node server, best of 3.
+
+### Server, compiled: requests per second
+
+<!-- chart: http-compiled-rps unit="/s" higher title="http server (compiled): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (compiled): requests per second](../charts/http-compiled-rps.svg)
+
+<!-- higher is better -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| hello | 🟢 **133,931** | 🔴 129,670 | 🟢 **132,312** | 🟢 **132,253** |
+| JSON, 10 items | 🔴 123,036 | 127,650 | 🔴 125,080 | 🟢 **132,177** |
+
+### Server, compiled: latency under load, ms
+
+<!-- chart: http-compiled-latency unit=" ms" title="http server (compiled): latency" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (compiled): latency](../charts/http-compiled-latency.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| hello p50 | 🟢 **0.44** | 🔴 0.46 | 🟢 **0.45** | 🟢 **0.45** |
+| hello p99 | 🔴 0.78 | 🔴 0.78 | 🟢 **0.66** | 🟢 **0.68** |
+| JSON p50 | 0.47 | 0.47 | 0.46 | 0.46 |
+| JSON p99 | 0.90 | 🟢 **0.68** | 🔴 1.11 | 0.79 |
+
+### Server, compiled: memory after the load, MB
+
+<!-- chart: http-compiled-memory unit=" MB" title="http server (compiled): memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (compiled): memory](../charts/http-compiled-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| memory, MB | 🟢 **4.7** | 🟢 **4.7** | 🔴 14.4 | 5.0 |
+
+### Server, compiled: size
+
+<!-- chart: http-compiled-size unit="" title="http server (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (compiled): size](../charts/http-compiled-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| binary, KB | 🟢 **89** | 163 | 🔴 1067 | 161 |
+| source: lines / tokens | 27 / 249 | 27 / 249 | 27 / 405 | 49 / 660 |
+
+### Server, interpreters: requests per second
+
+<!-- chart: http-interpreters-rps unit="/s" higher title="http server (interpreters): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (interpreters): requests per second](../charts/http-interpreters-rps.svg)
+
+<!-- higher is better -->
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello | 🟢 **134,514** | n/a | 64,913 | 64,656 | 100,847 | 116,679 | 🔴 35,102 | n/a | n/a |
+| JSON, 10 items | 🟢 **129,320** | n/a | 36,020 | 55,191 | 81,836 | 88,890 | 🔴 15,900 | n/a | n/a |
+
+### Server, interpreters: latency under load, ms
+
+<!-- chart: http-interpreters-latency unit=" ms" title="http server (interpreters): latency" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (interpreters): latency](../charts/http-interpreters-latency.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello p50 | 🟢 **0.44** | n/a | 0.95 | 0.93 | 0.62 | 0.52 | 🔴 1.74 | n/a | n/a |
+| hello p99 | 🟢 **0.94** | n/a | 1.46 | 1.90 | 1.25 | 1.09 | 🔴 5.27 | n/a | n/a |
+| JSON p50 | 🟢 **0.43** | n/a | 1.69 | 1.09 | 0.74 | 0.70 | 🔴 3.64 | n/a | n/a |
+| JSON p99 | 🟢 **0.88** | n/a | 2.54 | 2.08 | 1.50 | 1.41 | 🔴 21.53 | n/a | n/a |
+
+### Server, interpreters: memory after the load, MB
+
+<!-- chart: http-interpreters-memory unit=" MB" title="http server (interpreters): memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (interpreters): memory](../charts/http-interpreters-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| memory, MB | 🟢 **9.5** | n/a | 21.6 | 🔴 138.5 | 53.1 | 23.7 | 23.5 | n/a | n/a |
+
+### Server, interpreters: size
+
+<!-- chart: http-interpreters-size unit="" title="http server (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http server (interpreters): size](../charts/http-interpreters-size.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| source: lines / tokens | 27 / 249 | n/a | 23 / 352 | 20 / 310 | 13 / 160 | 49 / 635 | 26 / 282 | n/a | n/a |
+
+### Client, compiled: download throughput, MB/s
+
+<!-- chart: http-compiled-download unit=" MB/s" higher title="http client (compiled): download" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http client (compiled): download](../charts/http-compiled-download.svg)
+
+<!-- higher is better -->
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| 10 x 64 MB | 🟢 **3,345** | 3,212 | 🔴 2,338 | 2,937 |
+
+<!-- chart: http-compiled-download-memory unit=" MB" title="http client (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http client (compiled): peak memory](../charts/http-compiled-download-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| peak memory, MB | 🔴 716 | 🔴 715 | 195 | 🟢 **5** |
+
+### Client, interpreters: download throughput, MB/s
+
+<!-- chart: http-interpreters-download unit=" MB/s" higher title="http client (interpreters): download" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http client (interpreters): download](../charts/http-interpreters-download.svg)
+
+<!-- higher is better -->
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 x 64 MB | 3,054 | 🟢 **3,174** | 2,833 | 957 | 2,856 | 2,360 | 🔴 875 | n/a | n/a |
+
+<!-- chart: http-interpreters-download-memory unit=" MB" title="http client (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+![http client (interpreters): peak memory](../charts/http-interpreters-download-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| peak memory, MB | 🔴 719 | 🔴 717 | 189 | 🔴 732 | 248 | 🟢 **91** | 334 | n/a | n/a |
+
+## jobs
+
+N tasks, due after 0 to 99 ms, on one scheduler; then wait for all. Rust: tokio timers on one thread. Python:
+asyncio `call_later`. Node and Bun: `setTimeout`.
+
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 17 (other agents); median of 3 runs. PHP, Ruby, Lua and LuaJIT have no timer scheduler in their standard libraries; the interpreter of Fledge cannot give functions to C yet. The floor is 0.1 s, when the last tasks are due.
+
+### Compiled: run time, seconds
+
+<!-- chart: jobs-compiled-time unit=" s" title="jobs (compiled): run time" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (compiled): run time](../charts/jobs-compiled-time.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| 100,000 tasks | 🟢 **0.122** | 🟢 **0.122** | 🔴 0.166 |
+| 1,000,000 tasks | 🟢 **0.809** | 0.835 | 🔴 0.880 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: jobs-compiled-memory unit=" MB" title="jobs (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (compiled): peak memory](../charts/jobs-compiled-memory.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| 100,000 tasks | 🟢 **5.3** | 🟢 **5.2** | 🔴 34.1 |
+| 1,000,000 tasks | 🟢 **7.2** | 9.6 | 🔴 334.2 |
+
+### Compiled: size
+
+<!-- chart: jobs-compiled-size unit="" title="jobs (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (compiled): size](../charts/jobs-compiled-size.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| binary, KB | 🟢 **52** | 127 | 🔴 479 |
+| source: lines / tokens | 11 / 61 | 11 / 61 | 15 / 167 |
+
+### Interpreters: run time, seconds
+
+<!-- chart: jobs-interpreters-time unit=" s" title="jobs (interpreters): run time" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (interpreters): run time](../charts/jobs-interpreters-time.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100,000 tasks | 🟢 **0.122** | n/a | 🔴 0.387 | 0.192 | 🟢 **0.123** | n/a | n/a | n/a | n/a |
+| 1,000,000 tasks | 0.892 | n/a | 🔴 4.555 | 🟢 **0.424** | 0.813 | n/a | n/a | n/a | n/a |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: jobs-interpreters-memory unit=" MB" title="jobs (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (interpreters): peak memory](../charts/jobs-interpreters-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100,000 tasks | 🟢 **8.8** | n/a | 38.5 | 🔴 75.1 | 46.5 | n/a | n/a | n/a | n/a |
+| 1,000,000 tasks | 🟢 **10.5** | n/a | 241.9 | 🔴 282.0 | 237.6 | n/a | n/a | n/a | n/a |
+
+### Interpreters: size
+
+<!-- chart: jobs-interpreters-size unit="" title="jobs (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 17" -->
+![jobs (interpreters): size](../charts/jobs-interpreters-size.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| source: lines / tokens | 11 / 61 | n/a | 13 / 101 | 3 / 64 | 3 / 64 | n/a | n/a | n/a | n/a |
+
+## websocket
+
+Round trips to an echo server in the same program: send a text message, wait for the echo. Rust: tungstenite with a
+thread per connection, as Fledge. Bun: `Bun.serve` and `WebSocket`.
+
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 19 (other agents); median of 3 runs. Only Bun of the interpreters has a websocket server in its standard library; the interpreter of Fledge cannot give functions to C yet.
+
+### Compiled: run time, seconds
+
+<!-- chart: websocket-compiled-time unit=" s" title="websocket (compiled): run time" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (compiled): run time](../charts/websocket-compiled-time.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| 20,000 round trips of 100 B | 🔴 0.402 | 🔴 0.410 | 🟢 **0.372** |
+| 2,000 round trips of 100 KB | 🟢 **0.154** | 🟢 **0.158** | 🔴 0.160 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: websocket-compiled-memory unit=" MB" title="websocket (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (compiled): peak memory](../charts/websocket-compiled-memory.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| 20,000 round trips of 100 B | 🟢 **2.2** | 2.3 | 🔴 2.6 |
+| 2,000 round trips of 100 KB | 🔴 6.0 | 🔴 5.9 | 🟢 **5.6** |
+
+### Compiled: size
+
+<!-- chart: websocket-compiled-size unit="" title="websocket (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (compiled): size](../charts/websocket-compiled-size.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| binary, KB | 🟢 **71** | 145 | 🔴 619 |
+| source: lines / tokens | 21 / 188 | 21 / 188 | 35 / 385 |
+
+### Interpreters: run time, seconds
+
+<!-- chart: websocket-interpreters-time unit=" s" title="websocket (interpreters): run time" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (interpreters): run time](../charts/websocket-interpreters-time.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20,000 round trips of 100 B | 🟢 **0.393** | n/a | n/a | n/a | 🔴 0.425 | n/a | n/a | n/a | n/a |
+| 2,000 round trips of 100 KB | 🟢 **0.159** | n/a | n/a | n/a | 🔴 0.204 | n/a | n/a | n/a | n/a |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: websocket-interpreters-memory unit=" MB" title="websocket (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (interpreters): peak memory](../charts/websocket-interpreters-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20,000 round trips of 100 B | 🟢 **6.8** | n/a | n/a | n/a | 🔴 38.7 | n/a | n/a | n/a | n/a |
+| 2,000 round trips of 100 KB | 🟢 **11.6** | n/a | n/a | n/a | 🔴 53.7 | n/a | n/a | n/a | n/a |
+
+### Interpreters: size
+
+<!-- chart: websocket-interpreters-size unit="" title="websocket (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 19" -->
+![websocket (interpreters): size](../charts/websocket-interpreters-size.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| source: lines / tokens | 21 / 188 | n/a | n/a | n/a | 11 / 218 | n/a | n/a | n/a | n/a |
+
+## mail
+
+N messages to a local SMTP server (bench/modules/mail/sink.mjs, Node), over one connection as each library does
+it: Fledge and C with libcurl (a kept handle), Rust with lettre (pooled), Python smtplib, Ruby Net::SMTP.
+
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 18 (other agents); median of 3 runs. Node, Bun, PHP, Lua and LuaJIT have no SMTP client in their standard libraries.
+
+### Compiled: run time, seconds
+
+<!-- chart: mail-compiled-time unit=" s" title="mail (compiled): run time" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (compiled): run time](../charts/mail-compiled-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| 200 messages | 🔴 0.037 | 🟢 **0.035** | 🔴 0.037 | 🟢 **0.036** |
+| 2,000 messages | 🟢 **0.253** | 🟢 **0.256** | 0.282 | 🔴 0.293 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: mail-compiled-memory unit=" MB" title="mail (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (compiled): peak memory](../charts/mail-compiled-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| 200 messages | 🔴 8.1 | 🔴 8.1 | 🟢 **2.1** | 5.4 |
+| 2,000 messages | 🔴 8.4 | 🔴 8.5 | 🟢 **2.3** | 5.6 |
+
+### Compiled: size
+
+<!-- chart: mail-compiled-size unit="" title="mail (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (compiled): size](../charts/mail-compiled-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| binary, KB | 88 | 163 | 🔴 779 | 🟢 **33** |
+| source: lines / tokens | 10 / 123 | 10 / 123 | 17 / 238 | 33 / 394 |
+
+### Interpreters: run time, seconds
+
+<!-- chart: mail-interpreters-time unit=" s" title="mail (interpreters): run time" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (interpreters): run time](../charts/mail-interpreters-time.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 200 messages | 0.048 | 🟢 **0.036** | 0.192 | n/a | n/a | n/a | 🔴 0.233 | n/a | n/a |
+| 2,000 messages | 0.313 | 🟢 **0.230** | 🔴 1.579 | n/a | n/a | n/a | 0.621 | n/a | n/a |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: mail-interpreters-memory unit=" MB" title="mail (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (interpreters): peak memory](../charts/mail-interpreters-memory.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 200 messages | 13.6 | 🟢 **10.2** | 21.9 | n/a | n/a | n/a | 🔴 27.5 | n/a | n/a |
+| 2,000 messages | 13.3 | 🟢 **10.6** | 22.3 | n/a | n/a | n/a | 🔴 30.6 | n/a | n/a |
+
+### Interpreters: size
+
+<!-- chart: mail-interpreters-size unit="" title="mail (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 18" -->
+![mail (interpreters): size](../charts/mail-interpreters-size.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| source: lines / tokens | 10 / 123 | 10 / 123 | 11 / 147 | n/a | n/a | n/a | 11 / 158 | n/a | n/a |
+
+## math, random, encoding, time, unicode
+
+Each of these five has two kinds of tables: compiled (Fledge `build --release`, Fledge `build`, Rust with the crates
+named, C where natural) and interpreters (`fledge run --interpret`, `fledge run` with its JIT as a reference,
+Python 3.10, PHP 8.6, Node 22, Bun 1.4, Lua 5.5, LuaJIT 2.1, Ruby 4.0), each with the usual library for the task.
+A language without what a task needs has no version there (–). Median of 3 runs after one unmeasured run, only 3 because
+the load average was about 20 (other agents on the machine). Tokens here are rough: words, numbers and other characters.
+
+## Inlining across `use`
+
+Calls into modules were 1.5 to 2.5 times slower than in C. The cause was not freeing memory per round (no
+loop here does), but calls the C compiler could not inline: since release builds compile in units, a module's
+Fledge functions and its C were in other units; libm was called under a name of its own, so clang did not know
+`sin` (two `sin(x)` were two calls, `ceil` a call instead of an instruction); random.int was three calls deep.
+Now each unit gets copies of the small functions of the modules it calls and of their C (src/inline.rs), libm is
+called by its own name, and Cranelift (`fledge build`, `fledge run`) inlines small module functions.
+"before" is the compiler of claude/project-thread-40oem9 at 18b715c, "after" this branch; same runs.
+The tables of math, random and encoding further down were measured before. encoding/numbers stays slow: each number becomes a small str, built a byte at a time, then appended.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+<!-- chart: modules-inline-time unit=" s" title="Calls into modules: run time before and after inlining" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 20; median of 7 interleaved runs" -->
+![Calls into modules: run time before and after inlining](../charts/modules-inline-time.svg)
+
+| Run time, s | fledge release before | fledge release after | fledge before | fledge after | rust | c |
+|---|---:|---:|---:|---:|---:|---:|
+| random/ints | 🔴 0.147 | 🟢 **0.0616** | 🔴 0.150 | 0.113 | 🔴 0.151 | 🟢 **0.0614** |
+| random/floats | 🔴 0.140 | 0.0561 | 0.112 | 0.105 | 🟢 **0.0515** | 0.0618 |
+| random/shuffle | 0.509 | 🟢 **0.222** | 🔴 0.623 | 🟢 **0.224** | 0.528 | 0.230 |
+| math/trig | 🔴 0.140 | 0.0946 | 🔴 0.139 | 🔴 0.139 | 🟢 **0.0897** | 0.0927 |
+| math/explog | 🔴 0.100 | 0.0948 | 🔴 0.0983 | 🔴 0.0976 | 🟢 **0.0865** | 0.0912 |
+| encoding/numbers | 0.247 | 0.258 | 🔴 0.345 | 🔴 0.344 | 🟢 **0.0170** | 0.0187 |
+
+### math
+
+## math
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs. 5 million points through sin, cos, tan, atan2, hypot, asin (trig), and pow, exp, the logarithms and rounding (explog). All compiled versions call libm; Node and Bun have their own sin and cos.
+
+### Compiled: run time, seconds
+
+<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs" -->
+![math: run time, compiled](../charts/math-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 🔴 0.0998 | 0.0966 | 🟢 **0.0866** | 0.0911 |
+| trig | 🔴 0.142 | 🔴 0.141 | 🟢 **0.0943** | 🟢 **0.0958** |
+
+### Compiled: peak memory, MB
+
+<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs" -->
+![math: peak memory, compiled](../charts/math-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs" -->
+![math: program size](../charts/math-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| explog | 🟢 **34** | 127 | 🔴 425 | 🟢 **33** |
+| trig | 🟢 **34** | 127 | 🔴 425 | 🟢 **33** |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs" -->
+![math: run time, interpreters](../charts/math-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 1.37 | 0.101 | 🔴 2.71 | 0.595 | 0.355 | 0.11 | 0.882 | 🟢 **0.0751** | 1.45 |
+| trig | 1.52 | 0.146 | 🔴 2.16 | 0.507 | 0.298 | 0.142 | 0.768 | 🟢 **0.103** | 1.31 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 22.8; median of 3 runs" -->
+![math: peak memory, interpreters](../charts/math-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 3.9 | 6.4 | 9.2 | 23.0 | 🔴 39.1 | 25.1 | 🟢 **1.5** | 1.7 | 16.4 |
+| trig | 3.9 | 6.4 | 9.6 | 23.0 | 🔴 40.0 | 24.5 | 🟢 **1.5** | 1.6 | 15.4 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| explog | 9 / 122 | 8 / 133 | 11 / 138 | 8 / 141 | 7 / 129 | 7 / 161 | 10 / 154 | 7 / 107 |
+| trig | 9 / 109 | 8 / 112 | 11 / 127 | 6 / 97 | 7 / 113 | 6 / 113 | 9 / 135 | 7 / 99 |
+
+## random
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 million random.int(1, 100) (ints) and random.float() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: xoshiro256**; Rust: rand 0.9 SmallRng; the others their own generator. They print means, so the sequences need not agree.
+
+### Compiled: run time, seconds
+
+<!-- chart: random-time unit=" s" title="random: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs" -->
+![random: run time, compiled](../charts/random-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| floats | 0.0564 | 🔴 0.122 | 🟢 **0.0518** | 0.0615 |
+| ints | 0.139 | 🔴 0.148 | 🔴 0.15 | 🟢 **0.0605** |
+| shuffle | 0.303 | 🔴 0.597 | 0.474 | 🟢 **0.204** |
+
+### Compiled: peak memory, MB
+
+<!-- chart: random-memory unit=" MB" title="random: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs" -->
+![random: peak memory, compiled](../charts/random-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| floats | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| ints | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| shuffle | 39.4 | 39.5 | 39.6 | 39.3 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: random-size unit=" KB" title="random: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs" -->
+![random: program size](../charts/random-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| floats | 🟢 **34** | 127 | 🔴 425 | 🟢 **33** |
+| ints | 🟢 **34** | 127 | 🔴 425 | 🟢 **33** |
+| shuffle | 51 | 127 | 🔴 425 | 🟢 **33** |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: random-interp-time unit=" s" title="random: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs" -->
+![random: run time, interpreters](../charts/random-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| floats | 0.599 | 0.145 | 🔴 3.19 | 0.975 | 0.329 | 🟢 **0.0563** | 1.07 | 0.264 | 🔴 3.2 |
+| ints | 2.16 | 0.165 | 🔴 19.3 | 1.03 | 0.333 | 🟢 **0.0785** | 1.46 | 0.27 | 6.64 |
+| shuffle | 0.611 | 0.496 | 🔴 23.3 | 1.4 | 1.38 | 🟢 **0.448** | 5.79 | 0.721 | 2.51 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: random-interp-memory unit=" MB" title="random: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs" -->
+![random: peak memory, interpreters](../charts/random-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| floats | 3.1 | 4.5 | 9.7 | 22.9 | 🔴 39.0 | 24.1 | 🟢 **1.5** | 1.7 | 15.9 |
+| ints | 3.8 | 4.5 | 9.6 | 22.8 | 🔴 39.3 | 24.3 | 🟢 **1.5** | 1.6 | 15.0 |
+| shuffle | 🟢 **42.0** | 🟢 **42.8** | 🔴 392.5 | 175.5 | 117.0 | 185.9 | 238.1 | 129.7 | 129.6 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| floats | 10 / 62 | 11 / 102 | 26 / 333 | 7 / 50 | 8 / 79 | 6 / 60 | 7 / 73 | 6 / 60 |
+| ints | 10 / 59 | 11 / 100 | 34 / 410 | 7 / 50 | 8 / 74 | 6 / 67 | 7 / 77 | 6 / 63 |
+| shuffle | 14 / 77 | 16 / 170 | 46 / 562 | 10 / 74 | 11 / 111 | 17 / 183 | 15 / 170 | 8 / 82 |
+
+## encoding
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs. Base64 and hex of 32 MB and back (Rust: crates base64 0.22, hex 0.4); 4 million u32 and f64 to bytes and back (numbers). Lua has neither base64 nor hex; LuaJIT has no string.pack.
+
+### Compiled: run time, seconds
+
+<!-- chart: encoding-time unit=" s" title="encoding: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs" -->
+![encoding: run time, compiled](../charts/encoding-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| base64 | 0.0862 | 🔴 0.0904 | 🟢 **0.0387** | 0.0446 |
+| hex | 0.105 | 0.106 | 🔴 0.43 | 🟢 **0.0696** |
+| numbers | 0.265 | 🔴 0.342 | 🟢 **0.0185** | 0.0191 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: encoding-memory unit=" MB" title="encoding: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs" -->
+![encoding: peak memory, compiled](../charts/encoding-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| base64 | 🔴 287.5 | 🔴 287.6 | 🟢 **108.1** | 🟢 **107.9** |
+| hex | 🔴 351.6 | 🔴 351.6 | 137.6 | 🟢 **129.2** |
+| numbers | 🔴 292.9 | 🔴 293.0 | 63.3 | 🟢 **47.0** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: encoding-size unit=" KB" title="encoding: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs" -->
+![encoding: program size](../charts/encoding-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| base64 | 69 | 144 | 🔴 446 | 🟢 **33** |
+| hex | 69 | 144 | 🔴 445 | 🟢 **33** |
+| numbers | 52 | 144 | 🔴 425 | 🟢 **33** |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: encoding-interp-time unit=" s" title="encoding: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs" -->
+![encoding: run time, interpreters](../charts/encoding-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 0.0959 | 0.0811 | 🔴 0.138 | 0.0897 | 0.0973 | 🟢 **0.0315** | – | 0.0958 |
+| hex | 0.113 | 0.102 | 0.0783 | 0.133 | 0.112 | 🟢 **0.0323** | – | 🔴 0.348 |
+| numbers | 🔴 3.44 | 0.336 | 2.32 | 0.706 | 0.127 | 🟢 **0.0301** | 2.16 | 1.48 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: encoding-interp-memory unit=" MB" title="encoding: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4; median of 3 runs" -->
+![encoding: peak memory, interpreters](../charts/encoding-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 🔴 290.3 | 🔴 293.5 | 🟢 **116.3** | 129.8 | 141.8 | 129.4 | – | 131.6 |
+| hex | 🔴 354.2 | 🔴 358.0 | 🟢 **137.1** | 151.0 | 162.0 | 150.8 | – | 160.0 |
+| numbers | 296.1 | 299.1 | 🔴 1111.0 | 374.9 | 87.7 | 71.3 | 344.8 | 🟢 **61.5** |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| base64 | 8 / 63 | 10 / 131 | 56 / 869 | 6 / 68 | 5 / 75 | 5 / 79 | – | 6 / 70 |
+| hex | 8 / 63 | 8 / 115 | 31 / 415 | 6 / 65 | 5 / 73 | 5 / 79 | – | 6 / 72 |
+| numbers | 19 / 132 | 18 / 206 | 29 / 351 | 16 / 150 | 15 / 195 | 13 / 158 | 16 / 167 | 12 / 137 |
+
+## time
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. A million times formatted (format) and parsed with offsets (parse); 10 million readings of each clock (now). Rust: chrono 0.4; C: strftime, strptime, timegm of the system, slow on macOS. Lua has no clock in milliseconds and no parser.
+
+### Compiled: run time, seconds
+
+<!-- chart: time-time unit=" s" title="time: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs" -->
+![time: run time, compiled](../charts/time-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 🟢 **0.0678** | 0.0763 | 0.351 | 🔴 0.444 |
+| now | 0.378 | 🟢 **0.361** | 🔴 0.425 | 0.382 |
+| parse | 🟢 **0.0641** | 0.0829 | 0.182 | 🔴 5.61 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: time-memory unit=" MB" title="time: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs" -->
+![time: peak memory, compiled](../charts/time-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 🔴 39.4 | 🔴 39.4 | 2.2 | 🟢 **1.5** |
+| now | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| parse | 🔴 88.1 | 🔴 88.2 | 25.3 | 🟢 **1.5** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: time-size unit=" KB" title="time: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs" -->
+![time: program size](../charts/time-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| format | 68 | 144 | 🔴 461 | 🟢 **33** |
+| now | 51 | 144 | 🔴 426 | 🟢 **33** |
+| parse | 69 | 144 | 🔴 484 | 🟢 **33** |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: time-interp-time unit=" s" title="time: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs" -->
+![time: run time, interpreters](../charts/time-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 0.137 | 🟢 **0.0844** | 🔴 1.87 | 0.397 | 0.39 | 0.186 | 🔴 1.88 | 0.543 | 1.27 |
+| now | 0.745 | 🟢 **0.362** | 🔴 2.26 | 0.455 | 0.635 | 0.587 | – | – | 1.52 |
+| parse | 0.17 | 🟢 **0.094** | 🔴 5.65 | 0.592 | 0.336 | 0.203 | – | – | 5.2 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: time-interp-memory unit=" MB" title="time: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs" -->
+![time: peak memory, interpreters](../charts/time-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 42.2 | 🔴 45.1 | 10.8 | 22.7 | 40.9 | 40.6 | 2.6 | 🟢 **2.1** | 17.7 |
+| now | 🟢 **3.3** | 7.0 | 9.0 | 22.8 | 🔴 40.6 | 24.5 | – | – | 16.1 |
+| parse | 91.0 | 93.6 | 🟢 **11.4** | 115.4 | 🔴 215.4 | 173.6 | – | – | 17.5 |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python | php | js | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| format | 12 / 88 | 12 / 127 | 15 / 149 | 9 / 90 | 9 / 125 | 14 / 333 | 8 / 100 | 8 / 91 |
+| now | 18 / 77 | 18 / 132 | 17 / 146 | 13 / 66 | 15 / 107 | 14 / 88 | – | 11 / 79 |
+| parse | 8 / 83 | 10 / 133 | 22 / 211 | 5 / 80 | 6 / 75 | 6 / 103 | – | 5 / 79 |
+
+## unicode
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper and lower case of 16 MB in nine scripts (case), NFC of the same text decomposed (nfc), code points, display width and letters (count). Rust: std, unicode-normalization 0.1, unicode-width 0.2. C and Lua have no Unicode tables without a library such as ICU.
+
+### Compiled: run time, seconds
+
+<!-- chart: unicode-time unit=" s" title="unicode: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs" -->
+![unicode: run time, compiled](../charts/unicode-time.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 🟢 **0.118** | 0.16 | 🔴 0.233 |
+| count | 🟢 **0.135** | 0.2 | 🔴 0.219 |
+| nfc | 🟢 **0.111** | 0.136 | 🔴 0.207 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: unicode-memory unit=" MB" title="unicode: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs" -->
+![unicode: peak memory, compiled](../charts/unicode-memory.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 🔴 129.4 | 🔴 129.4 | 🟢 **49.5** |
+| count | 🔴 114.4 | 🔴 114.4 | 🟢 **17.5** |
+| nfc | 🔴 86.2 | 🔴 86.2 | 🟢 **36.0** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: unicode-size unit=" KB" title="unicode: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs" -->
+![unicode: program size](../charts/unicode-size.svg)
+
+| | fledge --release | fledge | rust |
+|---|---:|---:|---:|
+| case | 🟢 **182** | 273 | 🔴 447 |
+| count | 🟢 **198** | 273 | 🔴 463 |
+| nfc | 🟢 **182** | 273 | 🔴 560 |
+
+### Interpreters: run time, seconds (fledge run includes compiling to machine code)
+
+<!-- chart: unicode-interp-time unit=" s" title="unicode: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs" -->
+![unicode: run time, interpreters](../charts/unicode-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| case | 0.313 | 🟢 **0.166** | 0.208 | 0.268 | 0.306 | 0.188 | 🔴 0.337 |
+| count | 🔴 1.7 | 🟢 **0.204** | 1.46 | 0.265 | – | – | – |
+| nfc | 0.216 | 🟢 **0.149** | 0.39 | 0.254 | 0.234 | 0.166 | 🔴 1.22 |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: unicode-interp-memory unit=" MB" title="unicode: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs" -->
+![unicode: peak memory, interpreters](../charts/unicode-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| case | 131.6 | 135.3 | 🔴 226.8 | 🟢 **54.8** | 129.8 | 86.6 | 79.9 |
+| count | 🔴 117.3 | 🔴 120.4 | 66.8 | 🟢 **39.1** | – | – | – |
+| nfc | 88.3 | 92.3 | 🔴 168.5 | 86.1 | 155.7 | 87.9 | 🟢 **52.4** |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| case | 8 / 59 | 8 / 106 | 6 / 68 | 3 / 63 | 2 / 63 | 3 / 58 |
+| count | 7 / 67 | 8 / 129 | 5 / 80 | 3 / 79 | – | – |
+| nfc | 4 / 35 | 7 / 94 | 3 / 54 | 2 / 39 | 2 / 50 | 2 / 48 |
+
+## vector
+
+`particles`: particles moved in steps: add, scale, normalize, dot and a bounce per particle and step.
+`transform`: each frame a model matrix from a quaternion, a camera (`look_at`) and a projection, then points
+projected. Compiled: 200k particles x 100 steps, 1M points x 100 frames; C uses structs by value, Rust glam's f64
+types. Interpreters: 1/5 of both counts, each language with a small vector class (Lua a metatable, Ruby a Struct).
+All print the same numbers.
+
+A Fledge struct is shared, not a value, so every `add3` makes a new one; `vector.set3(pos[i], p)` copies into the
+old one instead of keeping each new vector (22 MB instead of 3.2 GB). The rest of the gap to C and glam in
+`particles` is making those temporaries; `transform`, where they stay in registers, is within 1.3 times of C.
+
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 3.4). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 16 to 23 (other agents); median of 5 runs.
+
+### vector: run time, seconds
+
+<!-- chart: vector-run-time unit=" s" title="vector: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.0" -->
+![vector: run time, seconds](../charts/vector-run-time.svg)
+
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| particles, 200k x 100 | 0.291 | 🔴 0.739 | 0.104 | 🟢 **0.0601** |
+| transform, 1000k x 100 | 0.232 | 🔴 0.835 | 0.184 | 🟢 **0.153** |
+
+### vector: peak memory, MB
+
+<!-- chart: vector-memory unit=" MB" title="vector: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.0" -->
+![vector: peak memory, MB](../charts/vector-memory.svg)
+
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| particles | 🔴 21.5 | 🔴 21.6 | 🟢 **10.3** | 🟢 **10.6** |
+| transform | 🔴 32.8 | 🔴 32.8 | 🟢 **24.1** | 🟢 **24.3** |
+
+### vector: size of the program, KB
+
+<!-- chart: vector-size unit=" KB" title="vector: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.0" -->
+![vector: size of the program, KB](../charts/vector-size.svg)
+
+| | fledge --release | fledge | c | rust glam |
+|---|---:|---:|---:|---:|
+| vec | 68 | 144 | 🟢 **33** | 🔴 444 |
+
+### vector: size of the source
+
+<!-- chart: vector-source unit="" title="vector: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.0" -->
+![vector: size of the source](../charts/vector-source.svg)
+
+| | fledge --release | c | rust glam |
+|---|---:|---:|---:|
+| lines | 60 | 🔴 95 | 🟢 **44** |
+| tokens | 🟢 **784** | 🔴 2037 | 🟢 **799** |
+
+### vector, interpreters: run time, seconds
+
+<!-- chart: vector-interp-run-time unit=" s" title="vector, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4" -->
+![vector, interpreters: run time, seconds](../charts/vector-interp-run-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| particles, 40k x 20 | 0.263 | 🟢 **0.0365** | 1.43 | 0.655 | 0.234 | 0.0977 | 🔴 2.53 | 0.133 | 2.4 |
+| transform, 200k x 20 | 0.474 | 0.0428 | 🔴 2.19 | 0.535 | 0.116 | 0.042 | 0.78 | 🟢 **0.0321** | 2.1 |
+
+### vector, interpreters: peak memory, MB
+
+<!-- chart: vector-interp-memory unit=" MB" title="vector, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4" -->
+![vector, interpreters: peak memory, MB](../charts/vector-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| particles | 🟢 **8.7** | 13.6 | 22.8 | 33.5 | 🔴 139.9 | 69.1 | 53.7 | 47.9 | 25.0 |
+| transform | 🟢 **12.1** | 16.7 | 41.8 | 48.0 | 🔴 96.6 | 46.2 | 34.1 | 37.4 | 32.5 |
+
+### vector, interpreters: size of the source
+
+<!-- chart: vector-interp-source unit="" title="vector, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23.4" -->
+![vector, interpreters: size of the source](../charts/vector-interp-source.svg)
+
+| | fledge interp | python | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| lines | 🟢 **60** | 65 | 67 | 64 | 🔴 78 | 72 |
+| tokens | 🟢 **784** | 1488 | 🔴 2091 | 1645 | 1652 | 1440 |
+
+## image
+
+A 4000 x 3000 picture with gradients, stripes and noise (gen.fdg), as PNG (30 MB) and JPEG (5 MB). `resize`,
+`png-write` and `jpeg-write` read the JPEG first. Fledge uses stb_image and stb_image_write, its own resize
+(triangle filter) and the system's zlib for PNG; `c stb` is stb as it comes; Rust is the image crate. Interpreters:
+Python with Pillow 12.3, PHP with GD; Node.js, Lua and Ruby have no image library of their own and are left out.
+The interpreter rows show that the work is in the libraries: Fledge's interpreter calls the same C code.
+
+The PNG files differ: Fledge (zlib level 2) 26.5 MB, Pillow 24.8 MB, the image crate (fast mode) 31.9 MB, plain
+stb 36 MB. Reading is half as fast as Rust's decoders: stb decodes more slowly, and Fledge copies the pixels once
+more into its array. C has no `resize`: stb_image_resize2 is not vendored.
+
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 3.4). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 16 to 23 (other agents); median of 5 runs.
+
+### image: run time, seconds
+
+<!-- chart: image-run-time unit=" s" title="image: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![image: run time, seconds](../charts/image-run-time.svg)
+
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| png-read | 🔴 0.245 | 0.237 | 🔴 0.244 | 🟢 **0.121** |
+| jpeg-read | 🔴 0.112 | 🔴 0.111 | 0.103 | 🟢 **0.0571** |
+| resize | 0.163 | 🔴 0.174 | – | 🟢 **0.155** |
+| png-write | 0.77 | 0.775 | 🔴 1.94 | 🟢 **0.132** |
+| jpeg-write | 🔴 0.238 | 🔴 0.239 | 0.229 | 🟢 **0.218** |
+
+### image: peak memory, MB
+
+<!-- chart: image-memory unit=" MB" title="image: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![image: peak memory, MB](../charts/image-memory.svg)
+
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| png-read | 🔴 160 | 🔴 160 | 114 | 🟢 **94** |
+| jpeg-read | 🔴 110 | 🔴 110 | 🟢 **64** | 88 |
+| resize | 🟢 **148** | 🟢 **148** | – | 🔴 239 |
+| png-write | 164 | 164 | 🔴 199 | 🟢 **126** |
+| jpeg-write | 🔴 120 | 🔴 120 | 🟢 **69** | 93 |
+
+### image: size of the program, KB
+
+<!-- chart: image-size unit=" KB" title="image: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![image: size of the program, KB](../charts/image-size.svg)
+
+| | fledge --release | fledge | c stb | rust image |
+|---|---:|---:|---:|---:|
+| img | 🟢 **212** | 286 | 🟢 **208** | 🔴 1242 |
+
+### image: size of the source
+
+<!-- chart: image-source unit="" title="image: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![image: size of the source](../charts/image-source.svg)
+
+| | fledge --release | c stb | rust image |
+|---|---:|---:|---:|
+| lines | 🟢 **22** | 🔴 33 | 27 |
+| tokens | 🟢 **264** | 🔴 446 | 414 |
+
+### image, interpreters: run time, seconds
+
+<!-- chart: image-interp-run-time unit=" s" title="image, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.5" -->
+![image, interpreters: run time, seconds](../charts/image-interp-run-time.svg)
+
+| | fledge interp | fledge run | python | php |
+|---|---:|---:|---:|---:|
+| png-read | 🔴 0.251 | 🔴 0.255 | 0.227 | 🟢 **0.181** |
+| jpeg-read | 🔴 0.118 | 🔴 0.12 | 🟢 **0.106** | 🔴 0.118 |
+| resize | 0.165 | 0.169 | 🔴 0.191 | 🟢 **0.143** |
+| png-write | 🟢 **0.771** | 🟢 **0.774** | 0.937 | 🔴 1.49 |
+| jpeg-write | 🔴 0.239 | 🔴 0.242 | 🟢 **0.14** | 0.173 |
+
+### image, interpreters: peak memory, MB
+
+<!-- chart: image-interp-memory unit=" MB" title="image, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.5" -->
+![image, interpreters: peak memory, MB](../charts/image-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php |
+|---|---:|---:|---:|---:|
+| png-read | 🔴 162.3 | 🔴 166.4 | 🟢 **110.2** | 116.0 |
+| jpeg-read | 112.5 | 🔴 116.6 | 109.1 | 🟢 **70.7** |
+| resize | 🔴 150.1 | 🔴 154.2 | 149.0 | 🟢 **85.2** |
+| png-write | 🔴 166.0 | 🔴 170.0 | 🟢 **119.3** | 142.3 |
+| jpeg-write | 122.0 | 🔴 126.1 | 115.6 | 🟢 **85.4** |
+
+### image, interpreters: size of the source
+
+<!-- chart: image-interp-source unit="" title="image, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.5" -->
+![image, interpreters: size of the source](../charts/image-interp-source.svg)
+
+| | fledge interp | python | php |
+|---|---:|---:|---:|
+| lines | 🔴 22 | 18 | 🟢 **15** |
+| tokens | 🔴 264 | 🟢 **256** | 🔴 265 |
+
+## audio
+
+`tones`: one-second tones (sine, square, saw, triangle) made and summed. `mix`: one-second sounds placed into a
+60-second stereo track at 44.1 kHz, then halved. Compiled: 1000 tones, 48000 sounds, plain loops over f32 in C and
+Rust. Interpreters: 100 tones and 1200 sounds; Python uses numpy, Node.js and Bun Float32Array, PHP, Lua and Ruby
+plain arrays of doubles (so their totals round differently and are not compared).
+
+The Fledge program is large because miniaudio comes with the module. `tones` keeps 189 MB: the runtime does not
+free big arrays at the end of a loop round, so all 1000 tones stay until the end.
+
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 3.4). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 16 to 23 (other agents); median of 5 runs.
+
+### audio: run time, seconds
+
+<!-- chart: audio-run-time unit=" s" title="audio: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+![audio: run time, seconds](../charts/audio-run-time.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| tones, 1000 | 🔴 0.18 | 🔴 0.176 | 🟢 **0.159** | 🟢 **0.156** |
+| mix, 48000 | 0.434 | 🔴 0.438 | 🔴 0.448 | 🟢 **0.405** |
+
+### audio: peak memory, MB
+
+<!-- chart: audio-memory unit=" MB" title="audio: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+![audio: peak memory, MB](../charts/audio-memory.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| tones | 🔴 189.1 | 🔴 189.1 | 🟢 **1.4** | 5.7 |
+| mix | 23.0 | 23.0 | 22.8 | 23.1 |
+
+### audio: size of the program, KB
+
+<!-- chart: audio-size unit=" KB" title="audio: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+![audio: size of the program, KB](../charts/audio-size.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| snd | 601 | 🔴 693 | 🟢 **33** | 444 |
+
+### audio: size of the source
+
+<!-- chart: audio-source unit="" title="audio: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+![audio: size of the source](../charts/audio-source.svg)
+
+| | fledge --release | c | rust |
+|---|---:|---:|---:|
+| lines | 🟢 **31** | 🔴 56 | 51 |
+| tokens | 🟢 **301** | 🔴 675 | 604 |
+
+### audio, interpreters: run time, seconds
+
+<!-- chart: audio-interp-run-time unit=" s" title="audio, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.1" -->
+![audio, interpreters: run time, seconds](../charts/audio-interp-run-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| tones, 100 | 0.0373 | 🟢 **0.0236** | 0.106 | 0.182 | 0.0853 | 0.0531 | 0.329 | 0.0502 | 🔴 0.994 |
+| mix, 1200 | 0.0411 | 🟢 **0.0248** | 0.168 | 1.17 | 0.151 | 0.101 | 2.46 | 0.103 | 🔴 8.12 |
+
+### audio, interpreters: peak memory, MB
+
+<!-- chart: audio-interp-memory unit=" MB" title="audio, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.1" -->
+![audio, interpreters: peak memory, MB](../charts/audio-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| tones | 22.7 | 26.1 | 43.0 | 23.8 | 🔴 58.8 | 43.5 | 28.6 | 🟢 **14.6** | 41.8 |
+| mix | 🟢 **25.5** | 29.1 | 51.2 | 🔴 190.8 | 62.7 | 52.5 | 128.3 | 69.8 | 61.1 |
+
+### audio, interpreters: size of the source
+
+<!-- chart: audio-interp-source unit="" title="audio, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 20.1" -->
+![audio, interpreters: size of the source](../charts/audio-interp-source.svg)
+
+| | fledge interp | python | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| lines | 31 | 🟢 **24** | 36 | 42 | 🔴 45 | 36 |
+| tokens | 🟢 **301** | 387 | 🔴 571 | 544 | 511 | 348 |
+
+## window
+
+Drawing into a 1280 x 720 framebuffer offscreen. `shapes`: clear, 300 rectangles, 100 lines and 50 filled circles
+a frame. `sprites`: clear and 400 sprites of 32 x 32 with alpha a frame. Compiled: 1000 frames; C and Rust draw by
+the same rules in plain loops. Interpreters: 20 frames; Node.js, Bun, Lua, LuaJIT and Ruby use the same rules in
+plain loops, Python Pillow's ImageDraw and PHP GD, which draw by their own rules and are not compared.
+
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 3.4). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 16 to 23 (other agents); median of 5 runs.
+
+### window: run time, seconds
+
+<!-- chart: window-run-time unit=" s" title="window: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
+![window: run time, seconds](../charts/window-run-time.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes, 1000 frames | 🔴 0.292 | 🔴 0.288 | 🟢 **0.233** | 🟢 **0.235** |
+| sprites, 1000 frames | 0.824 | 🟢 **0.784** | 0.844 | 🔴 0.892 |
+
+### window: time per frame, ms
+
+<!-- chart: window-per-frame unit=" ms" title="window: time per frame, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
+![window: time per frame, ms](../charts/window-per-frame.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes | 🔴 0.29 | 🔴 0.29 | 🟢 **0.23** | 0.24 |
+| sprites | 0.82 | 🟢 **0.78** | 0.84 | 🔴 0.89 |
+
+### window: peak memory, MB
+
+<!-- chart: window-memory unit=" MB" title="window: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
+![window: peak memory, MB](../charts/window-memory.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| shapes | 🔴 6.1 | 🔴 6.2 | 🟢 **4.7** | 4.9 |
+| sprites | 🔴 5.4 | 🔴 5.4 | 🟢 **4.7** | 4.9 |
+
+### window: size of the program, KB
+
+<!-- chart: window-size unit=" KB" title="window: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
+![window: size of the program, KB](../charts/window-size.svg)
+
+| | fledge --release | fledge | c | rust |
+|---|---:|---:|---:|---:|
+| draw | 212 | 304 | 🟢 **33** | 🔴 443 |
+
+### window: size of the source
+
+<!-- chart: window-source unit="" title="window: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.0" -->
+![window: size of the source](../charts/window-source.svg)
+
+| | fledge --release | c | rust |
+|---|---:|---:|---:|
+| lines | 🟢 **36** | 77 | 🔴 111 |
+| tokens | 🟢 **391** | 🔴 1309 | 🔴 1342 |
+
+### window, interpreters: run time, seconds
+
+<!-- chart: window-interp-run-time unit=" s" title="window, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![window, interpreters: run time, seconds](../charts/window-interp-run-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| shapes, 20 frames | 0.0302 | 🟢 **0.0168** | 0.0595 | 0.227 | 0.167 | 0.108 | 🔴 1.36 | 0.113 | 1.01 |
+| sprites, 20 frames | 0.0392 | 🟢 **0.0268** | 0.0677 | 0.197 | 0.18 | 0.142 | 2.86 | 0.162 | 🔴 5.86 |
+
+### window, interpreters: peak memory, MB
+
+<!-- chart: window-interp-memory unit=" MB" title="window, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![window, interpreters: peak memory, MB](../charts/window-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| shapes | 🟢 **7.7** | 12.0 | 27.9 | 26.8 | 48.6 | 51.6 | 70.0 | 33.9 | 🔴 74.6 |
+| sprites | 🟢 **7.7** | 12.0 | 27.2 | 26.6 | 43.2 | 33.1 | 🔴 70.0 | 33.8 | 46.8 |
+
+### window, interpreters: size of the source
+
+<!-- chart: window-interp-source unit="" title="window, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 16.9" -->
+![window, interpreters: size of the source](../charts/window-interp-source.svg)
+
+| | fledge interp | python | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| lines | 36 | 🟢 **25** | 34 | 56 | 🔴 80 | 64 |
+| tokens | 🟢 **391** | 471 | 628 | 🔴 1204 | 1130 | 919 |
+
+## terminal
+
+`style`: 1M texts made bold green and a number on blue, then the codes stripped again and the bytes counted.
+`progress`: 1M progress bars of 40 cells. C uses snprintf, Rust the colored and strip-ansi-escapes crates; the
+interpreters put ANSI codes in strings and strip them with a regex (Lua a pattern).
+
+Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10, PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 3.4). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 16 to 23 (other agents); median of 5 runs.
+
+### terminal: run time, seconds
+
+<!-- chart: terminal-run-time unit=" s" title="terminal: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.0" -->
+![terminal: run time, seconds](../charts/terminal-run-time.svg)
+
+| | fledge --release | fledge | c | rust colored |
+|---|---:|---:|---:|---:|
+| style, 1M | 0.19 | 0.262 | 🟢 **0.111** | 🔴 1.28 |
+| progress, 1M | 0.193 | 🔴 0.213 | 🟢 **0.0922** | 0.181 |
+
+### terminal: peak memory, MB
+
+<!-- chart: terminal-memory unit=" MB" title="terminal: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.0" -->
+![terminal: peak memory, MB](../charts/terminal-memory.svg)
+
+| | fledge --release | fledge | c | rust colored |
+|---|---:|---:|---:|---:|
+| style | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🔴 3.1 |
+| progress | 🟢 **1.2** | 🟢 **1.2** | 🟢 **1.2** | 🔴 2.2 |
+
+### terminal: size of the program, KB
+
+<!-- chart: terminal-size unit=" KB" title="terminal: size of the program, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.0" -->
+![terminal: size of the program, KB](../charts/terminal-size.svg)
+
+| | fledge --release | fledge | c | rust colored |
+|---|---:|---:|---:|---:|
+| term | 70 | 145 | 🟢 **33** | 🔴 468 |
+
+### terminal: size of the source
+
+<!-- chart: terminal-source unit="" title="terminal: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.0" -->
+![terminal: size of the source](../charts/terminal-source.svg)
+
+| | fledge --release | c | rust colored |
+|---|---:|---:|---:|
+| lines | 🟢 **16** | 🔴 33 | 19 |
+| tokens | 🟢 **134** | 🔴 378 | 283 |
+
+### terminal, interpreters: run time, seconds
+
+<!-- chart: terminal-interp-run-time unit=" s" title="terminal, interpreters: run time, seconds" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0" -->
+![terminal, interpreters: run time, seconds](../charts/terminal-interp-run-time.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| style, 1M | 1.13 | 0.286 | 0.782 | 0.261 | 0.347 | 🟢 **0.149** | 0.873 | 0.692 | 🔴 3.49 |
+| progress, 1M | 0.659 | 0.22 | 0.536 | 0.189 | 0.163 | 0.105 | 0.548 | 🟢 **0.0375** | 🔴 1.14 |
+
+### terminal, interpreters: peak memory, MB
+
+<!-- chart: terminal-interp-memory unit=" MB" title="terminal, interpreters: peak memory, MB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0" -->
+![terminal, interpreters: peak memory, MB](../charts/terminal-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| style | 4.2 | 7.7 | 10.3 | 23.3 | 🔴 69.3 | 52.5 | 2.3 | 🟢 **1.7** | 22.8 |
+| progress | 4.3 | 8.1 | 9.3 | 23.0 | 39.1 | 🔴 49.3 | 2.3 | 🟢 **1.6** | 17.8 |
+
+### terminal, interpreters: size of the source
+
+<!-- chart: terminal-interp-source unit="" title="terminal, interpreters: size of the source" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0" -->
+![terminal, interpreters: size of the source](../charts/terminal-interp-source.svg)
+
+| | fledge interp | python | php | node | lua | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| lines | 🔴 16 | 🟢 **13** | 14 | 🟢 **13** | 🟢 **13** | 14 |
+| tokens | 🟢 **134** | 203 | 🔴 253 | 241 | 216 | 195 |
+
+## crypto
+
+Workloads: hash: SHA-256 and BLAKE2b of 64 MB, four times; password: Argon2id (t=2, 64 MB) of 8 passwords, each checked twice; sign: Ed25519 sign and two verifies of 20,000 messages; encrypt: XChaCha20-Poly1305 of 64 MB in pieces of 1 MB and back. Fledge and C call libsodium; Rust uses the RustCrypto crates (sha2 uses the SHA instructions of ARM, which libsodium does not); Python hashlib; PHP its sodium extension; Node and Ruby OpenSSL. A language without a usual library for a workload (Python, Node and Ruby for Argon2, Lua for all of them) has no value there.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+### Compiled: run time, seconds
+
+<!-- chart: crypto-time unit=" s" title="crypto: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Compiled: run time, seconds](../charts/crypto-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| encrypt | 🔴 0.322 | 🔴 0.32 | 0.281 | 🟢 **0.265** |
+| hash | 🔴 0.964 | 🔴 0.978 | 🟢 **0.833** | 🔴 0.949 |
+| password | 🔴 1.42 | 🔴 1.43 | 🟢 **1.31** | 🔴 1.43 |
+| sign | 🔴 1.69 | 🔴 1.68 | 🟢 **1.29** | 🔴 1.71 |
+
+### Interpreters: run time, seconds
+
+<!-- chart: crypto-interp-time unit=" s" title="crypto: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Interpreters: run time, seconds](../charts/crypto-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| encrypt | 🔴 0.402 | 🔴 0.404 | – | 🟢 **0.358** | – | – |
+| hash | 1.04 | 1.06 | 🟢 **0.423** | 🔴 1.19 | – | – |
+| password | 1.47 | 1.5 | – | 1.47 | – | – |
+| sign | 🟢 **1.8** | 🟢 **1.79** | – | 🟢 **1.75** | 🔴 3.96 | 3.77 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: crypto-memory unit=" MB" title="crypto: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Compiled: peak memory, MB](../charts/crypto-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| encrypt | 🔴 522 | 🔴 522 | 102 | 🟢 **67.4** |
+| hash | 🔴 129 | 🔴 129 | 🟢 **65.6** | 🟢 **65.3** |
+| password | 🔴 68 | 🔴 68 | 🟢 **65.9** | 🟢 **67.8** |
+| sign | 🟢 **1.42** | 1.47 | 🔴 2.22 | 🟢 **1.38** |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: crypto-interp-memory unit=" MB" title="crypto: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Interpreters: peak memory, MB](../charts/crypto-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| encrypt | 🔴 525 | 🔴 528 | – | 🟢 **92** | – | – |
+| hash | 🔴 132 | 🔴 136 | 🟢 **75.8** | 86.9 | – | – |
+| password | 🟢 **70.4** | 74.1 | – | 🔴 89 | – | – |
+| sign | 🟢 **4.56** | 8.2 | – | 23 | 🔴 59.5 | 25 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: crypto-size unit=" KB" title="crypto: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Compiled: size of the program, KB](../charts/crypto-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| encrypt | 53 | 146 | 🔴 448 | 🟢 **34** |
+| hash | 52 | 146 | 🔴 461 | 🟢 **33** |
+| password | 52 | 146 | 🔴 501 | 🟢 **33** |
+| sign | 52 | 146 | 🔴 519 | 🟢 **33** |
+
+### Compiled: source tokens
+
+<!-- chart: crypto-compiled-tokens unit="" title="crypto: Compiled: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Compiled: source tokens](../charts/crypto-compiled-tokens.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| encrypt | 🟢 **113** | 223 | 🔴 329 |
+| hash | 🟢 **70** | 163 | 🔴 228 |
+| password | 🟢 **82** | 213 | 🔴 231 |
+| sign | 🟢 **94** | 131 | 🔴 222 |
+
+### Compiled: source lines
+
+<!-- chart: crypto-compiled-lines unit="" title="crypto: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Compiled: source lines](../charts/crypto-compiled-lines.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| encrypt | 🟢 **16** | 19 | 🔴 30 |
+| hash | 🟢 **12** | 15 | 🔴 22 |
+| password | 🟢 **12** | 16 | 🔴 18 |
+| sign | 🟢 **13** | 14 | 🔴 20 |
+
+### Interpreters: source tokens
+
+<!-- chart: crypto-interp-tokens unit="" title="crypto: Interpreters: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Interpreters: source tokens](../charts/crypto-interp-tokens.svg)
+
+| | fledge | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|
+| encrypt | 🟢 **113** | – | 🔴 181 | – | – |
+| hash | 🔴 70 | 🟢 **65** | 🔴 72 | – | – |
+| password | 🟢 **82** | – | 🔴 117 | – | – |
+| sign | 94 | – | 🔴 126 | 117 | 🟢 **77** |
+
+### Interpreters: source lines
+
+<!-- chart: crypto-interp-lines unit="" title="crypto: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 19; median of 5 runs" -->
+![crypto: Interpreters: source lines](../charts/crypto-interp-lines.svg)
+
+| | fledge | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|
+| encrypt | 🔴 16 | – | 🟢 **11** | – | – |
+| hash | 🔴 12 | 7 | 🟢 **6** | – | – |
+| password | 🔴 12 | – | 🟢 **7** | – | – |
+| sign | 🔴 13 | – | 10 | 🟢 **9** | 🟢 **9** |
+
+## zip
+
+Workloads: compress: gzip (level 6) of a 32 MB web server log and back; decompress: a .gz of that log, then count the lines with status 404; archive: 2,000 files of 4 KB into a zip archive and all read back. Fledge and C call zlib and libzip; Rust uses flate2 (miniz_oxide) and the zip crate; Python gzip and zipfile; PHP zlib and ZipArchive; Node and Ruby zlib (they have no zip archives without packages). Lua has no zlib without packages.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+### Compiled: run time, seconds
+
+<!-- chart: zip-time unit=" s" title="zip: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Compiled: run time, seconds](../charts/zip-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| archive | 0.133 | 0.136 | 🔴 0.141 | 🟢 **0.124** |
+| compress | 🔴 0.374 | 🔴 0.378 | 🔴 0.385 | 🟢 **0.359** |
+| decompress | 0.0638 | 0.0643 | 🔴 0.0666 | 🟢 **0.0403** |
+
+### Interpreters: run time, seconds
+
+<!-- chart: zip-interp-time unit=" s" title="zip: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Interpreters: run time, seconds](../charts/zip-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| archive | 🔴 0.298 | 🔴 0.29 | 🟢 **0.178** | 🟢 **0.181** | – | – |
+| compress | 🔴 0.539 | 🔴 0.533 | 🟢 **0.388** | 0.445 | 0.431 | 🔴 0.548 |
+| decompress | 🔴 0.219 | 🔴 0.225 | 🟢 **0.074** | 0.0954 | 0.116 | 0.214 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: zip-memory unit=" MB" title="zip: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Compiled: peak memory, MB](../charts/zip-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| archive | 🔴 72.9 | 🔴 73.4 | 45.5 | 🟢 **17.2** |
+| compress | 🔴 178 | 🔴 178 | 78.5 | 🟢 **69.5** |
+| decompress | 🔴 126 | 🔴 126 | 45.9 | 🟢 **37.3** |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: zip-interp-memory unit=" MB" title="zip: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Interpreters: peak memory, MB](../charts/zip-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|---:|
+| archive | 75.4 | 🔴 78.8 | 🟢 **52.7** | 🔴 77.1 | – | – |
+| compress | 🔴 181 | 🔴 185 | 🟢 **119** | 123 | 140 | 126 |
+| decompress | 129 | 134 | 81.4 | 90.8 | 🔴 139 | 🟢 **68.2** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: zip-size unit=" KB" title="zip: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Compiled: size of the program, KB](../charts/zip-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| archive | 54 | 146 | 🔴 775 | 🟢 **34** |
+| compress | 53 | 146 | 🔴 535 | 🟢 **34** |
+| decompress | 53 | 146 | 🔴 498 | 🟢 **33** |
+
+### Compiled: source tokens
+
+<!-- chart: zip-compiled-tokens unit="" title="zip: Compiled: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Compiled: source tokens](../charts/zip-compiled-tokens.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| archive | 🟢 **150** | 264 | 🔴 395 |
+| compress | 🟢 **47** | 146 | 🔴 403 |
+| decompress | 🟢 **47** | 103 | 🔴 353 |
+
+### Compiled: source lines
+
+<!-- chart: zip-compiled-lines unit="" title="zip: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Compiled: source lines](../charts/zip-compiled-lines.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| archive | 🟢 **17** | 23 | 🔴 37 |
+| compress | 🟢 **7** | 12 | 🔴 37 |
+| decompress | 🟢 **6** | 9 | 🔴 36 |
+
+### Interpreters: source tokens
+
+<!-- chart: zip-interp-tokens unit="" title="zip: Interpreters: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Interpreters: source tokens](../charts/zip-interp-tokens.svg)
+
+| | fledge | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|
+| archive | 150 | 🟢 **136** | 🔴 171 | – | – |
+| compress | 🟢 **47** | 52 | 53 | 🔴 76 | 55 |
+| decompress | 47 | 40 | 🟢 **38** | 🔴 66 | 🟢 **39** |
+
+### Interpreters: source lines
+
+<!-- chart: zip-interp-lines unit="" title="zip: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 23; median of 5 runs" -->
+![zip: Interpreters: source lines](../charts/zip-interp-lines.svg)
+
+| | fledge | python | php | node | ruby |
+|---|---:|---:|---:|---:|---:|
+| archive | 🔴 17 | 🟢 **13** | 🟢 **13** | – | – |
+| compress | 🔴 7 | 5 | 🟢 **3** | 5 | 5 |
+| decompress | 🔴 6 | 4 | 🟢 **2** | 4 | 4 |
+
+## sqlite
+
+Workloads: insert: 200,000 inserts with parameters in one transaction into a new file; query: all 200,000 rows of a table read five times; lookup: 100,000 rows read by primary key. Fledge, C and Rust (rusqlite) use SQLite 3.54 of Homebrew; Python, PHP and Node (node:sqlite) the SQLite built into them. Lua and Ruby have no SQLite without packages. Fledge's `sqlite.rows` gives all rows of a query at once, as `[[sqlite.Value]]`, so query keeps 200,000 rows in memory (140 MB) where C and Rust read one row at a time.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+### Compiled: run time, seconds
+
+<!-- chart: sqlite-time unit=" s" title="sqlite: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Compiled: run time, seconds](../charts/sqlite-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 🟢 **0.0808** | 🔴 0.0851 | 🟢 **0.0811** | 🔴 0.0833 |
+| lookup | 🔴 0.544 | 🔴 0.536 | 🟢 **0.516** | 🟢 **0.525** |
+| query | 0.198 | 🔴 0.212 | 0.13 | 🟢 **0.104** |
+
+### Interpreters: run time, seconds
+
+<!-- chart: sqlite-interp-time unit=" s" title="sqlite: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Interpreters: run time, seconds](../charts/sqlite-interp-time.svg)
+
+| | fledge interp | fledge run | python | php | node |
+|---|---:|---:|---:|---:|---:|
+| insert | 🔴 0.256 | 🟢 **0.126** | 0.202 | 0.167 | 0.185 |
+| lookup | 0.708 | 🟢 **0.641** | 🟢 **0.64** | 🔴 0.994 | 🟢 **0.644** |
+| query | 0.728 | 🟢 **0.255** | 0.522 | 0.292 | 🔴 1.14 |
+
+### Compiled: peak memory, MB
+
+<!-- chart: sqlite-memory unit=" MB" title="sqlite: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Compiled: peak memory, MB](../charts/sqlite-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 30.9 | 🔴 33.9 | 5.78 | 🟢 **4.83** |
+| lookup | 🔴 21.9 | 🔴 21.9 | 4.59 | 🟢 **4.3** |
+| query | 🔴 140 | 🔴 140 | 5.44 | 🟢 **4.31** |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: sqlite-interp-memory unit=" MB" title="sqlite: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Interpreters: peak memory, MB](../charts/sqlite-interp-memory.svg)
+
+| | fledge interp | fledge run | python | php | node |
+|---|---:|---:|---:|---:|---:|
+| insert | 37.1 | 40.5 | 🟢 **13.7** | 26.4 | 🔴 46.2 |
+| lookup | 25.3 | 28.7 | 🟢 **13.5** | 26.1 | 🔴 49.2 |
+| query | 🔴 143 | 🔴 146 | 🟢 **13.1** | 26.1 | 60.2 |
+
+### Compiled: size of the program, KB
+
+<!-- chart: sqlite-size unit=" KB" title="sqlite: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Compiled: size of the program, KB](../charts/sqlite-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 72 | 146 | 🔴 473 | 🟢 **34** |
+| lookup | 71 | 146 | 🔴 471 | 🟢 **33** |
+| query | 71 | 146 | 🔴 474 | 🟢 **33** |
+
+### Compiled: source tokens
+
+<!-- chart: sqlite-compiled-tokens unit="" title="sqlite: Compiled: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Compiled: source tokens](../charts/sqlite-compiled-tokens.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| insert | 🟢 **178** | 227 | 🔴 387 |
+| lookup | 🟢 **103** | 132 | 🔴 209 |
+| query | 🟢 **133** | 213 | 🔴 240 |
+
+### Compiled: source lines
+
+<!-- chart: sqlite-compiled-lines unit="" title="sqlite: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Compiled: source lines](../charts/sqlite-compiled-lines.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| insert | 🟢 **15** | 18 | 🔴 30 |
+| lookup | 🟢 **11** | 12 | 🔴 20 |
+| query | 🟢 **17** | 🟢 **17** | 🔴 24 |
+
+### Interpreters: source tokens
+
+<!-- chart: sqlite-interp-tokens unit="" title="sqlite: Interpreters: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Interpreters: source tokens](../charts/sqlite-interp-tokens.svg)
+
+| | fledge | python | php | node |
+|---|---:|---:|---:|---:|
+| insert | 178 | 🟢 **137** | 🔴 202 | 168 |
+| lookup | 103 | 🟢 **71** | 🔴 112 | 88 |
+| query | 🔴 133 | 🟢 **94** | 🔴 134 | 126 |
+
+### Interpreters: source lines
+
+<!-- chart: sqlite-interp-lines unit="" title="sqlite: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 21; median of 5 runs" -->
+![sqlite: Interpreters: source lines](../charts/sqlite-interp-lines.svg)
+
+| | fledge | python | php | node |
+|---|---:|---:|---:|---:|
+| insert | 🔴 15 | 🟢 **10** | 🔴 15 | 🟢 **10** |
+| lookup | 🔴 11 | 🟢 **6** | 9 | 🟢 **6** |
+| query | 🔴 17 | 12 | 🟢 **11** | 14 |
+
+## postgres
+
+Workloads against a PostgreSQL 17 server of the benchmark's own on a Unix socket (fsync off): insert: 20,000 inserts with parameters in one transaction; query: all 50,000 rows of a table read four times; lookup: 20,000 rows read by primary key. Fledge and C use libpq, Rust the postgres crate, PHP its pgsql extension; Python, Node, Lua and Ruby have no PostgreSQL driver without packages.
+
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+
+### Compiled: run time, seconds
+
+<!-- chart: postgres-time unit=" s" title="postgres: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Compiled: run time, seconds](../charts/postgres-time.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 0.395 | 0.383 | 🔴 0.787 | 🟢 **0.359** |
+| lookup | 0.4 | 0.412 | 🔴 0.816 | 🟢 **0.383** |
+| query | 0.0706 | 🔴 0.0738 | 🟢 **0.0564** | 🟢 **0.0563** |
+
+### Interpreters: run time, seconds
+
+<!-- chart: postgres-interp-time unit=" s" title="postgres: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Interpreters: run time, seconds](../charts/postgres-interp-time.svg)
+
+| | fledge interp | fledge run | php |
+|---|---:|---:|---:|
+| insert | 🔴 0.555 | 0.478 | 🟢 **0.431** |
+| lookup | 🔴 0.526 | 0.481 | 🟢 **0.442** |
+| query | 🔴 0.285 | 0.159 | 🟢 **0.127** |
+
+### Compiled: peak memory, MB
+
+<!-- chart: postgres-memory unit=" MB" title="postgres: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Compiled: peak memory, MB](../charts/postgres-memory.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 🔴 7.67 | 🔴 7.61 | 4.56 | 🟢 **4.2** |
+| lookup | 🔴 10.1 | 🔴 9.89 | 🟢 **4.5** | 5.08 |
+| query | 🔴 47.4 | 🔴 46.1 | 30 | 🟢 **13.1** |
+
+### Interpreters: peak memory, MB
+
+<!-- chart: postgres-interp-memory unit=" MB" title="postgres: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Interpreters: peak memory, MB](../charts/postgres-interp-memory.svg)
+
+| | fledge interp | fledge run | php |
+|---|---:|---:|---:|
+| insert | 🟢 **13.3** | 17.5 | 🔴 23.4 |
+| lookup | 🟢 **15.2** | 18.9 | 🔴 24 |
+| query | 52.8 | 🔴 55.1 | 🟢 **37** |
+
+### Compiled: size of the program, KB
+
+<!-- chart: postgres-size unit=" KB" title="postgres: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Compiled: size of the program, KB](../charts/postgres-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| insert | 72 | 145 | 🔴 1456 | 🟢 **34** |
+| lookup | 71 | 145 | 🔴 1398 | 🟢 **33** |
+| query | 71 | 145 | 🔴 1398 | 🟢 **34** |
+
+### Compiled: source tokens
+
+<!-- chart: postgres-compiled-tokens unit="" title="postgres: Compiled: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Compiled: source tokens](../charts/postgres-compiled-tokens.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| insert | 🟢 **181** | 235 | 🔴 501 |
+| lookup | 🟢 **108** | 161 | 🔴 290 |
+| query | 🟢 **136** | 212 | 🔴 331 |
+
+### Compiled: source lines
+
+<!-- chart: postgres-compiled-lines unit="" title="postgres: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Compiled: source lines](../charts/postgres-compiled-lines.svg)
+
+| | fledge | rust | c |
+|---|---:|---:|---:|
+| insert | 🟢 **13** | 15 | 🔴 38 |
+| lookup | 🟢 **11** | 14 | 🔴 27 |
+| query | 🟢 **17** | 19 | 🔴 30 |
+
+### Interpreters: source tokens
+
+<!-- chart: postgres-interp-tokens unit="" title="postgres: Interpreters: source tokens" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Interpreters: source tokens](../charts/postgres-interp-tokens.svg)
+
+| | fledge | php |
+|---|---:|---:|
+| insert | 181 | 182 |
+| lookup | 🔴 108 | 🟢 **99** |
+| query | 🟢 **136** | 🔴 150 |
+
+### Interpreters: source lines
+
+<!-- chart: postgres-interp-lines unit="" title="postgres: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs" -->
+![postgres: Interpreters: source lines](../charts/postgres-interp-lines.svg)
+
+| | fledge | php |
+|---|---:|---:|
+| insert | 🔴 13 | 🟢 **8** |
+| lookup | 🔴 11 | 🟢 **5** |
+| query | 🔴 17 | 🟢 **12** |
+

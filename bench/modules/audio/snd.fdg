@@ -1,0 +1,35 @@
+// audio workloads: `tones N` makes N one-second tones (sine, square, saw, triangle in turn);
+// `mix N` places N one-second tones (8 different ones) into a 60-second stereo track, then halves it.
+use audio
+
+fn total(s: audio.Sound) -> long {
+    var t = 0.0
+    for x in s.samples {
+        t += x
+    }
+    return long(t * 1000.0)
+}
+
+fn main() {
+    let a = args()
+    let n = int(a[1])
+    let shapes = ["sine", "square", "saw", "triangle"]
+    if a[0] == "tones" {
+        var t: long = 0
+        for i in 0..n {
+            t += total(audio.tone(100.0 + float(i % 50) * 10.0, 1.0, shapes[i % 4]))
+        }
+        print(t)
+        return
+    }
+    var parts: [audio.Sound] = []
+    for i in 0..8 {
+        push(parts, audio.tone(220.0 + float(i) * 55.0, 1.0, shapes[i % 4]))
+    }
+    let track = audio.Sound { rate: audio.RATE, channels: 2, samples: array(audio.RATE * 60 * 2, 0.0) }
+    for i in 0..n {
+        audio.mix(track, parts[i % 8], float(i % 59) + float(i % 7) * 0.1, 0.01)
+    }
+    audio.gain(track, 0.5)
+    print(total(track))
+}

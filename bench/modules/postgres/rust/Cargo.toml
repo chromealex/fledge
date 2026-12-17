@@ -1,0 +1,22 @@
+[package]
+name = "bench-postgres"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+postgres = "0.19"
+
+[[bin]]
+name = "insert"
+path = "../insert.rs"
+
+[[bin]]
+name = "query"
+path = "../query.rs"
+
+[[bin]]
+name = "lookup"
+path = "../lookup.rs"
+
+[profile.release]
+codegen-units = 1

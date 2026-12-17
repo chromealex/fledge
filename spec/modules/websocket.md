@@ -1,0 +1,44 @@
+# websocket: live connections
+
+Two-way messages over one connection (RFC 6455, `ws://`), for chats, live updates and games. The server runs a
+function of yours for each connection, on a thread of its own, as long as the connection lives
+(spec/concurrency.md). Clients connect with `websocket.connect`.
+
+| Call | Result |
+|---|---|
+| `websocket.serve(port, handler)` | `!`; runs `fn handler(ws: websocket.Socket)` per connection until the program ends |
+| `websocket.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
+| `websocket.stop(server)` | takes no new connections; open ones go on until their handlers return |
+| `websocket.connect(url)` | `Socket!` to `ws://host:port/path` |
+| `websocket.receive(ws)` | `str!`: the next message, text or binary; the error "closed" when the other side closed |
+| `websocket.send(ws, text)` | `!`: a text message (UTF-8) |
+| `websocket.send_bytes(ws, data)` | `!`: a binary message, any bytes |
+| `websocket.is_open(ws)` | bool |
+| `websocket.close(ws)` | closes a connection made with `connect`; a handler closes by returning |
+
+- Pings are answered, messages in parts are joined. A message may have up to 16 MB.
+- A runtime error in a handler closes its connection (code 1011) and is written to stderr; the server goes on.
+- Each connection is a thread: fine for some thousands of open sockets. Handlers share nothing, so a chat
+  that passes messages between users needs a store such as `sqlite`, or one process per room.
+- `wss://` (TLS) is not there yet: put a proxy such as Caddy in front of the server.
+
+```
+use websocket
+
+fn echo(ws: websocket.Socket) {
+    while websocket.is_open(ws) {
+        if let m = websocket.receive(ws) {
+            if let _ = websocket.send(ws, "echo: " + m) {} else { return }
+        }
+    }
+}
+
+fn main() {
+    let s = websocket.start(0, echo)?
+    let c = websocket.connect("ws://127.0.0.1:" + str(s.port) + "/")?
+    websocket.send(c, "hi")?
+    print(websocket.receive(c)?)     // echo: hi
+    websocket.close(c)
+    websocket.stop(s)
+}
+```

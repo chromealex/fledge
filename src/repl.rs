@@ -143,6 +143,7 @@ impl Built {
 }
 
 /// Values print as Fledge would write them, as far as that goes; `depth` stops at data that contains itself.
+/// Braces in the strings of this code are doubled, because `{x}` would put a value in.
 fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
     if depth > 4 {
         return Some("\"...\"".into());
@@ -154,7 +155,7 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
         Ty::Str => format!("\"\\\"\" + {x} + \"\\\"\""),
         Ty::Arr(t) => format!("\"[\" + join(map({x}, {y} => {}), \", \") + \"]\"", show(p, t, &y, depth + 1, false)?),
         Ty::Map(k, v) => format!(
-            "\"{{\" + join(map(keys({x}), {y} => {} + \": \" + {}), \", \") + \"}}\"",
+            "\"{{{{\" + join(map(keys({x}), {y} => {} + \": \" + {}), \", \") + \"}}}}\"",
             show(p, k, &y, depth + 1, false)?,
             show(p, v, &format!("{x}[{y}]"), depth + 1, false)?
         ),
@@ -166,9 +167,9 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
                 parts.push(format!("\"{}: \" + {}", f.0, show(p, &s.tys[i].val(), &format!("{x}.{}", f.0), depth + 1, false)?));
             }
             if parts.is_empty() {
-                format!("\"{name} {{}}\"")
+                format!("\"{name} {{{{}}}}\"")
             } else {
-                format!("\"{name} {{ \" + {} + \" }}\"", parts.join(" + \", \" + "))
+                format!("\"{name} {{{{ \" + {} + \" }}}}\"", parts.join(" + \", \" + "))
             }
         }
         Ty::Enum(e, 0) => format!("\"{}(...)\"", p.enums[*e].name),

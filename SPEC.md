@@ -79,12 +79,14 @@ Without such a file, `use json` gives the standard module json; `fledge spec jso
 | `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
 | `Name` | a struct or enum |
 | `T?`, `T!`, `T!E` | a T or `none`; a T or an error, which is a str or your enum E. See spec/errors.md |
+| `fn(int, str) -> bool` | a function value; `fn(int)` gives nothing. See spec/functions.md |
 
 - Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (FDG1017).
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
-- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
+- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`, and `\$`.
+- `"n = {n}, next {f(n) + 1}"` puts values that `str` takes into a string; `{{` and `}}` are braces. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
@@ -156,7 +158,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | Call | Result |
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
-| `str(x)` | text of a number, bool or str |
+| `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
 | `int(x)` | long or u64 (FDG1017 if too large), float (rounds towards zero, limited to the int range) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
 | `float(x)` | any number or decimal str to float |
@@ -164,13 +166,14 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
+| `insert(a, i, x)`, `remove(a, i)` | puts x at index i (0 to len), moving later items; removes and returns item i |
 | `array(n, x)` | new array with n copies of x (a struct or array x is shared, not copied) |
-| `slice(s, a, b)` | bytes a to b-1 of a str |
+| `x[a..b]` | new array of items a to b-1, or str of those bytes; `x[a..]` to the end, `x[..b]` from 0 |
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |
 | `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
 | `join(parts, sep)` | one str from a [str] |
-| `find(s, sub)` | first position of `sub` in `s`, or -1 |
+| `find(x, y)` | first position of `y` in `x` (str, or array as for `contains`), or -1 |
 | `contains(x, y)` | whether `y` is in `x`: part of a str, or item of an array of numbers, bool or str |
 | `replace(s, from, to)` | every `from` replaced; `from` must not be empty |
 | `trim(s)`, `upper(s)`, `lower(s)` | without outer whitespace; ASCII letters in that case |
@@ -200,7 +203,7 @@ Maps: `let m = {"a": 1, "b": 2}`
 | `remove(m, k)` | removes the key if it is there |
 | `keys(m)` | new array of the keys, in the order they were added; loop with `for k in keys(m)` |
 
-These take a function `f`, written inline as `x => value` or `(x, y) => value`, or the name of one of yours:
+These take a function `f`, written inline as `x => value` or `(x, y) => value`, the name of one of yours, or a variable of a fn type:
 
 | Call | Result |
 |---|---|
@@ -212,13 +215,14 @@ These take a function `f`, written inline as `x => value` or `(x, y) => value`, 
 
 `sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
 
-An inline function is one expression, may read all visible names, costs no more than a loop, and works only here.
+An inline function is one expression, may read all visible names, and here costs no more than a loop.
+Elsewhere it is a value where a fn type is wanted: `let f: fn(int) -> int = x => x * k` copies `k` when `f` is made.
 Release builds run long loops of this kind without side effects on all cores, and `sort` always does; results and errors stay the same.
 `f` should not change the array in `sort_by`; elsewhere items it pushes are visited too, as in `for`.
 
 A function of yours with the name of a built-in replaces it.
 
-There are no methods, closures, generics, exceptions or macros.
+There are no methods, generics, exceptions or macros.
 
 ## Errors
 
@@ -244,8 +248,9 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test.
+Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name.
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). There is no network access. Tested on Linux x86-64 and macOS arm64.
+Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Network and threads only through modules: `fledge spec http`, spec/concurrency.md. Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.
