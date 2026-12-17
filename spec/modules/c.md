@@ -18,6 +18,7 @@ An `extern fn` has no body. Its C function comes from libc, libm, the `link` lib
 | `str` result | `const char *`, copied; NULL gives "" |
 | `[T]` parameter | `T *` to the items; C may change them, not the length; pass `len(a)` |
 | `ptr` | `void *`: a pointer or handle, only passed around and stored |
+| `fn(A, B) -> R` parameter | `void *f`, a function value (spec/functions.md): call `((R (*)(void *, A, B)) *(void **)f)(f, a, b)` |
 
 `use c`:
 
@@ -42,6 +43,6 @@ fn main() {
 }
 ```
 
-Undefined: wrong types in an `extern fn`; C that keeps the address of a str or array after the call, or writes past its end; a `ptr` used after `free`. Structs by value, callbacks and variadic functions (`printf`) are not possible: wrap them in a small C function. C that crashes or calls `exit` ends the program without a Fledge error.
+Undefined: wrong types in an `extern fn`; C that keeps the address of a str or array after the call, or writes past its end; a `ptr` used after `free`. C may call a function value it got, also from another thread while the program runs (spec/concurrency.md); `fledge run --interpret` cannot give one to C. Structs by value and variadic functions (`printf`) are not possible: wrap them in a small C function. C that crashes or calls `exit` ends the program without a Fledge error.
 
 Libraries come from the system (macOS: `brew install sqlite`; Linux: `apt install libsqlite3-dev`), found through pkg-config, Homebrew and the usual folders. FDG0009: a library, C file or C function is missing.

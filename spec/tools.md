@@ -42,23 +42,34 @@ After each run it writes `{"watch":"run","exit":0,"files":2}` to standard error.
 `fledge test --interpret`, `fledge eval --interpret` and `fledge repl --interpret` do the same.
 It uses the same checker and runtime, so output, errors and exit codes are the same as `fledge run`.
 tests/run.sh runs every program in tests/ok both ways and compares them.
-Loops are 5 to 20 times slower than machine code. Use it where machine code cannot be made.
-`bench/interp.py` measures it on the programs of bench/:
+`tools/fuzz.py --interpret` compares both on random programs.
+Use it where machine code cannot be made, or to embed Fledge (spec/embedding.md).
 
-<!-- chart: interp unit=" s" title="JIT and interpreter" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, busy machine" -->
-![JIT and interpreter](../bench/charts/interp.svg)
+Each function becomes bytecode: typed instructions on registers, as Fledge knows every type.
+A loop in C (src/vm.c) runs it; calls between functions stay in that loop.
+Common pairs are one instruction, such as compare and jump, or `a * b + c`.
+What is rare (`match`, maps, most built-ins) runs as Rust closures on the same registers (src/interp.rs).
+A function with `?` inside an expression runs as closures as a whole.
+`FLEDGE_TREE=1` runs everything as closures, as before the bytecode; `FLEDGE_DUMP=1` prints the bytecode.
 
-| | fledge run | fledge run --interpret | interpreter / JIT |
-|---|---:|---:|---:|
-| fib | 🟢 **0.996** | 🔴 13 | 13.1x |
-| sieve | 🟢 **0.216** | 🔴 1.15 | 5.3x |
-| matmul | 🟢 **0.316** | 🔴 5.04 | 15.9x |
-| nbody | 🟢 **0.216** | 🔴 4.49 | 20.7x |
-| collatz | 🟢 **0.906** | 🔴 11.8 | 13.1x |
-| words | 🟢 **0.225** | 🔴 0.687 | 3.1x |
-| trees | 🟢 **0.078** | 🔴 0.543 | 7.0x |
-| sort | 🟢 **0.0903** | 🔴 0.162 | 1.8x |
-| text | 🟢 **0.153** | 🔴 0.239 | 1.6x |
-| pipeline | 🟢 **0.126** | 🔴 0.616 | 4.9x |
+Loops run 5 to 20 times slower than machine code.
+`bench/interp.py --lua DIR` compares it with the closures it used before, Lua and the interpreter of LuaJIT:
 
-🟢 best in row, 🔴 worst in row. Times include checking and, for the JIT, making machine code.
+<!-- chart: interp unit=" s" title="Interpreters" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, median of 3" -->
+![Interpreters](../bench/charts/interp.svg)
+
+| | tree (before) | bytecode | Lua 5.5.1 | LuaJIT -joff |
+|---|---:|---:|---:|---:|
+| fib | 13.2 | 🟢 **4.79** | 🔴 13.9 | 5.71 |
+| sieve | 1.07 | 🟢 **0.649** | 1.5 | 🔴 1.81 |
+| matmul | 4.87 | 🟢 **3.75** | 🔴 19.1 | 7.23 |
+| nbody | 4.42 | 🟢 **1.93** | 🔴 11.5 | 4.71 |
+| collatz | 11.8 | 🟢 **4.41** | 24.2 | 🔴 26.7 |
+| words | 0.668 | 🟢 **0.418** | 🔴 1.71 | 1.6 |
+| trees | 0.554 | 🟢 **0.226** | 🔴 2.34 | 0.819 |
+| sort | 0.158 | 🟢 **0.143** | 🔴 5.82 | 4.2 |
+| text | 🟢 **0.25** | 0.261 | 🔴 2.95 | 2.81 |
+| pipeline | 🟢 **0.635** | 🟢 **0.631** | 🔴 2.19 | 1.54 |
+
+🟢 best in row, 🔴 worst in row. Times include checking. Lua 5.4 was not installed; Lua 5.5.1 was.
+The Lua programs are those of the branch claude/bench-scripting.

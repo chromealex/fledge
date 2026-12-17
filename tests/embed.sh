@@ -12,6 +12,7 @@ libs="-lm"
 case "$(uname -s)" in MINGW* | MSYS*) libs="$libs -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" ;; esac # what Rust's std needs
 cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/examples/embed/host.c" "$lib" $libs -o "$dir/host" || { echo "FAIL build"; exit 1; }
 "$dir/host" > "$dir/out" 2>&1; code=$?
+tr -d '\r' < "$dir/out" > "$dir/lf" && mv "$dir/lf" "$dir/out" # Windows: host.c prints in text mode, \n as \r\n
 want='compile error: yes {"ok":false,"file":"embedded.fdg","errors":[{"code":"FDG0006","message":"the returned value must be int, found str","line":2,"col":12,"end_line":2,"end_col":15,"source":"return \"x\""}]}
 score: 12
 bonus was called 6 times

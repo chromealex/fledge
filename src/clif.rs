@@ -80,6 +80,9 @@ struct Env<'a> {
     /// the C function of each `extern fn`
     ext: &'a [Option<FuncId>],
     facts: &'a Facts,
+    /// bodies of functions that calls inline (see `bodies`), and the program function of each FuncId
+    inl: Vec<Option<cranelift::codegen::ir::Function>>,
+    by_id: HashMap<u32, usize>,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -144,7 +147,10 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
         .collect();
     let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
     let facts = Facts::new(p);
-    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts });
+    let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id };
+    env.inl = bodies(p, &env);
+    let codes = generate(p, &env);
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -346,6 +352,49 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     codes
 }
 
+/// Small functions of standard modules, such as random.int, as Cranelift IR for calls to inline: those that
+/// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
+fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
+    let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+    (0..p.funcs.len())
+        .map(|i| {
+            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+                return None;
+            }
+            ctx.clear();
+            ctx.func.signature = sig(env.isa, &p.funcs[i]);
+            let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
+            let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![] };
+            g.func(&p.funcs[i], env.facts.tidy[i]);
+            let plain = g.data.is_empty() && g.mark.is_none();
+            g.b.finalize(env.isa.frontend_config());
+            let f = &ctx.func;
+            let safe = f.layout.blocks().flat_map(|b| f.layout.block_insts(b)).all(|x| {
+                let d = &f.dfg.insts[x];
+                // `trap user1` ends code that cannot be reached and has no line (see `function`)
+                let unreachable = d.opcode() == Opcode::Trap && d.trap_code() == Some(TrapCode::unwrap_user(1));
+                unreachable || !d.opcode().can_trap() && d.trap_code().is_none() && d.memflags_trap_code(&f.dfg).is_none() && d.alias_region(&f.dfg).is_none()
+            });
+            (plain && safe).then(|| ctx.func.clone())
+        })
+        .collect()
+}
+
+/// Inlines calls of the functions that `bodies` gave.
+struct Inliner<'e, 'a>(&'e Env<'a>);
+impl cranelift::codegen::inline::Inline for Inliner<'_, '_> {
+    fn inline(&mut self, caller: &cranelift::codegen::ir::Function, _: cranelift::codegen::ir::Inst, _: Opcode, callee: FuncRef, _: &[Value]) -> cranelift::codegen::inline::InlineCommand<'_> {
+        use cranelift::codegen::inline::InlineCommand;
+        if let ExternalName::User(r) = &caller.dfg.ext_funcs[callee].name {
+            let n = &caller.params.user_named_funcs()[*r];
+            if let Some(f) = (n.namespace == 0).then(|| self.0.by_id.get(&n.index)).flatten().and_then(|i| self.0.inl[*i].as_ref()) {
+                return InlineCommand::Inline { callee: std::borrow::Cow::Borrowed(f), visit_callee: false };
+            }
+        }
+        InlineCommand::KeepCall
+    }
+}
+
 fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
     let f = &p.funcs[i];
     ctx.clear();
@@ -359,6 +408,9 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     }
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
+    if env.inl.iter().any(|f| f.is_some()) {
+        let _ = ctx.inline(Inliner(env));
+    }
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
         panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);
     }

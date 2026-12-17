@@ -10,9 +10,18 @@
 #if defined(__linux__)
 #include <sys/random.h>
 #endif
+// fdg: inline
+// Copied into each unit of a release build that may call it (src/inline.rs); its state is in one place.
+#if defined(FDG_HOME)
+#define FDG_SHARED
+#elif defined(TN_UNIT)
+#define FDG_SHARED extern
+#else
+#define FDG_SHARED static
+#endif
 
-static uint64_t rn_s[4]; // one sequence for the whole program
-static int rn_ready;
+FDG_SHARED uint64_t rn_s[4]; // one sequence for the whole program
+FDG_SHARED int rn_ready;
 
 static uint64_t rn_mix(uint64_t *x) {
     uint64_t z = (*x += 0x9e3779b97f4a7c15ull);
@@ -41,43 +50,56 @@ static void rn_start(void) {
 
 static inline uint64_t rn_rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
 
-uint64_t fdg_random_bits(void) {
-    if (__builtin_expect(!rn_ready, 0)) rn_start();
-    uint64_t *s = rn_s, r = rn_rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
+// Inlined into each caller: a call costs about as much as the generator (fledge run calls the library).
+#define RN_HOT static inline __attribute__((always_inline))
+
+/* One step of the generator on state s. */
+RN_HOT uint64_t rn_step(uint64_t *s) {
+    uint64_t r = rn_rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
     s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3];
     s[2] ^= t; s[3] = rn_rotl(s[3], 45);
     return r;
 }
 
-/* Number from a to b, both included (a <= b), without bias (Lemire's method). */
-static int64_t rn_int(int64_t a, int64_t b) {
+RN_HOT uint64_t *rn_state(void) {
+    if (__builtin_expect(!rn_ready, 0)) rn_start();
+    return rn_s;
+}
+
+uint64_t fdg_random_bits(void) { return rn_step(rn_state()); }
+
+/* Number from a to b, both included (a <= b), without bias (Lemire's method), from state s. */
+RN_HOT int64_t rn_int(uint64_t *s, int64_t a, int64_t b) {
     uint64_t r = (uint64_t)b - (uint64_t)a + 1;
-    if (r == 0) return (int64_t)fdg_random_bits();
-    unsigned __int128 m = (unsigned __int128)fdg_random_bits() * r;
+    if (r == 0) return (int64_t)rn_step(s);
+    unsigned __int128 m = (unsigned __int128)rn_step(s) * r;
     if ((uint64_t)m < r) {
         uint64_t t = -r % r;
-        while ((uint64_t)m < t) m = (unsigned __int128)fdg_random_bits() * r;
+        while ((uint64_t)m < t) m = (unsigned __int128)rn_step(s) * r;
     }
     return (int64_t)((uint64_t)a + (uint64_t)(m >> 64));
 }
 
-double fdg_random_float(void) { return (double)(fdg_random_bits() >> 11) * 0x1.0p-53; }
+double fdg_random_float(void) { return (double)(rn_step(rn_state()) >> 11) * 0x1.0p-53; }
 
-int32_t fdg_random_int(int32_t a, int32_t b) { return (int32_t)rn_int(a, b); }
+int32_t fdg_random_int(int32_t a, int32_t b) { return (int32_t)rn_int(rn_state(), a, b); }
 
 /* A Fledge array, as runtime.c has it. */
 typedef struct { int32_t len, cap; void *p; } rn_arr;
 
 /* Position of a random item of a, or -1 if it is empty, for random.pick. */
-int32_t fdg_random_index(const rn_arr *a) { return a->len ? (int32_t)rn_int(0, a->len - 1) : -1; }
+int32_t fdg_random_index(const rn_arr *a) { return a->len ? (int32_t)rn_int(rn_state(), 0, a->len - 1) : -1; }
 
-/* Fisher-Yates over the items of a, each size bytes: for i from len - 1 down to 1, swap i with rn_int(0, i). */
+/* Fisher-Yates over the items of a, each size bytes: for i from len - 1 down to 1, swap i with rn_int(0, i).
+   The state is a local copy meanwhile, so that the compiler keeps it in registers: the items could be anywhere. */
 #define RN_SHUFFLE(T) { \
     T *p = a->p; \
-    for (int64_t i = (int64_t)a->len - 1; i > 0; i--) { int64_t j = rn_int(0, i); T t = p[i]; p[i] = p[j]; p[j] = t; } \
-    return; }
+    for (int64_t i = (int64_t)a->len - 1; i > 0; i--) { int64_t j = rn_int(s, 0, i); T t = p[i]; p[i] = p[j]; p[j] = t; } \
+    break; }
 void fdg_random_shuffle(rn_arr *a, int64_t size) {
     typedef struct { uint64_t a, b; } rn_16;
+    uint64_t s[4];
+    memcpy(s, rn_state(), sizeof s);
     switch (size) {
     case 1: RN_SHUFFLE(uint8_t)
     case 2: RN_SHUFFLE(uint16_t)
@@ -85,4 +107,5 @@ void fdg_random_shuffle(rn_arr *a, int64_t size) {
     case 8: RN_SHUFFLE(uint64_t)
     default: RN_SHUFFLE(rn_16)
     }
+    memcpy(rn_s, s, sizeof s);
 }

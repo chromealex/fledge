@@ -57,6 +57,9 @@
 // exception handler.
 #undef setjmp
 #define setjmp(b) _setjmp((b), NULL)
+#define sigjmp_buf jmp_buf
+#define sigsetjmp(b, mask) setjmp(b)
+#define siglongjmp longjmp
 // the few pthread functions the runtime uses, as slim reader/writer locks and condition variables
 #define pthread_mutex_t SRWLOCK
 #define pthread_cond_t CONDITION_VARIABLE
@@ -141,11 +144,13 @@ TN_VAR jmp_buf tn_jmp;
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout
 #define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 TN_VAR int tn_catching;
-TN_VAR char tn_err[4096];
+TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jobs) may fail at the same time
 // Set while this thread works on a part of a parallel loop. An error there only ends the part:
 // the loop then runs again from the start on the main thread, which reports the first error.
 TN_VAR __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
+// Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
+TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: restoring it on macOS blocked signals for all threads
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -203,6 +208,7 @@ static void tn_place(void) {
 
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
     tn_place();
+    if (tn_guard) siglongjmp(*tn_guard, 1);
     if (tn_catching) longjmp(tn_jmp, 1);
     fflush(tn_o());
     fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s}\n", tn_err);
@@ -251,6 +257,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
+    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
@@ -1214,7 +1221,7 @@ static DWORD WINAPI tn_helper_win(void *alt) { tn_helper(alt); return 0; }
 #endif
 // Prepares a job. Returns 0 when it cannot run in parallel. Then lo[] and parts are set, and tn_par_go runs it.
 static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
-    if (tn_part || tn_threads() < 2 || size > sizeof tn_pool.ctx) return 0;
+    if (tn_part || tn_guard || tn_threads() < 2 || size > sizeof tn_pool.ctx) return 0;
 #ifdef _WIN32
     if (!tn_pool.helpers) {
         for (int i = 0; i < tn_pool.threads; i++) {
@@ -1292,7 +1299,7 @@ static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, 
 __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
     const int64_t worth = 400000; // ns: a loop that takes less runs on one thread
     if (cost ? n < worth * 4 / cost : n < 2) return 0;
-    if (tn_part || tn_threads() < 2) return 0;
+    if (tn_part || tn_guard || tn_threads() < 2) return 0;
     int64_t at = 0, acc = 0, rest = worth; // rest: time that is left
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
@@ -2060,6 +2067,60 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
     if (q->n) memcpy(q->a->p, q->v, (size_t)(q->n * z));
     free(q->v < q->t ? q->v : q->t);
     q->n = 0;
+    return 0;
+}
+
+// ---- for the C code of standard modules (std/*.c) ----
+// These are compiled on their own for `fledge run`, so they reach the runtime only through the functions below.
+// A module runs Fledge functions on threads of its own (http.serve, jobs): see spec/concurrency.md.
+
+// Prepares a thread that the module made for calls of Fledge code: a stack for the signal handler, so that
+// endless recursion there is FDG1009 and not a crash.
+TN void tn_thread_init(void) {
+#ifdef _WIN32
+    ULONG g = 65536;
+    SetThreadStackGuarantee(&g);
+#else
+    stack_t ss; memset(&ss, 0, sizeof ss);
+    ss.ss_size = 65536;
+    ss.ss_sp = malloc(ss.ss_size);
+    if (ss.ss_sp) sigaltstack(&ss, 0);
+#endif
+}
+// Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
+// JSON (valid until the next error on this thread); else the result is null. Parallel loops in it run on this
+// thread. The memory the call makes stays until the caller gives it back with tn_release.
+TN const char *tn_guarded(void (*f)(void *), void *arg) {
+    sigjmp_buf j, *volatile before = tn_guard;
+    tn_guard = &j;
+    if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
+    f(arg);
+    tn_guard = before;
+    return 0;
+}
+// A str with the n bytes at s, a zeroed struct of n bytes, a {str: str} map and its entries.
+TN void *tn_module_text(const char *s, int64_t n) { return n ? tn_mk(s, n) : tn_mk("", 0); }
+TN void *tn_module_struct(int64_t n) { void *p = tn_alloc(n); memset(p, 0, (size_t)n); return p; }
+TN void *tn_module_map(void) { return tn_map_new(0); }
+// Frees what a map holds outside the bump allocator (its index; entries above TN_SMALL bytes), when the map is
+// no longer used: for modules that release the memory of a call (http handlers). The map itself stays readable empty.
+TN void tn_module_map_free(void *mp) {
+    tn_map *m = mp;
+    if (!m->cap) return;
+    size_t size = (size_t)m->cap * sizeof(tn_ent);
+    tn_tmp_free(m->idx, size);
+    if (size > TN_SMALL) tn_tmp_free(m->e, size);
+    free(m->dead);
+    memset(m, 0, sizeof *m);
+}
+TN void tn_module_map_set(void *m, void *k, void *v) { *(void **)tn_map_put(m, (int64_t)k, 1) = v; }
+// entry i of the map (in the order added) at *k and *v; 0 when there is no entry i
+TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
+    tn_map *m = mp;
+    for (int64_t at = 0; at < m->n; at++) {
+        if (m->dead && m->dead[at]) continue;
+        if (i-- == 0) { *k = (void *)m->e[at].key; *v = (void *)m->e[at].val; return 1; }
+    }
     return 0;
 }
 

@@ -1,6 +1,7 @@
 # Modules
 
-**Status: plan. Built so far: `audio`, `c`, `crypto`, `csv`, `encoding`, `html`, `image`, `math`, `postgres`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `window`, `zip`. The calls of the others are sketches.**
+**Status: plan. Built so far: `audio`, `c`, `crypto`, `csv`, `encoding`, `html`, `http`, `image`, `jobs`, `mail`, `math`, `postgres`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `websocket`, `window`, `zip`. The calls of the others are sketches.**
+Threads of servers and jobs: spec/concurrency.md.
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 
@@ -12,6 +13,7 @@ How a module is made: std/README.md.
 - Functions that can fail return `T!`. Missing values are `T?`. No module stops the program.
 - Names that models know from other languages. One way to do each thing.
 - A module needs a use in real programs, tests, and an owner before it is added.
+- A file of the program, NAME.fdg, comes before the standard module NAME, with warning FDG2001; inside standard modules `use` always means a standard module. The file wins because an agent that wrote crypto.fdg and `use crypto` means its own file, and old programs keep working.
 
 ## First: almost every program
 
@@ -85,6 +87,7 @@ libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: 
 | sqlite3 (`sqlite`) | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` (`libsqlite3-dev` for C) |
 | libpq (`postgres`) | `brew install libpq` | `apt install libpq5` (`libpq-dev`); a server: `postgresql` |
 | libzip (`zip`) | `brew install libzip` | `apt install libzip4` (`libzip-dev`) |
+| libcurl (`http` client, `mail`; opened when first used) | part of macOS | `apt install libcurl4` |
 | libsodium (`crypto`) | `brew install libsodium` | `apt install libsodium23` (`libsodium-dev`) |
 | SDL2, for `window.open` only (loaded then) | `brew install sdl2` (sdl2-compat on SDL3) | `apt install libsdl2-2.0-0` |
 

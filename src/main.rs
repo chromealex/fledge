@@ -292,9 +292,13 @@ fn main() {
         exit(1)
     });
     tick("check", t0);
+    let warns = diag::warnings(&files);
+    if !warns.is_empty() && matches!(cmd, "run" | "test") {
+        eprintln!("{{\"ok\":true{warns}}}");
+    }
     match cmd {
         "check" => {
-            println!("{{\"ok\":true}}");
+            println!("{{\"ok\":true{warns}}}");
             exit(0) // freeing the memory would take longer
         }
         "run" if interpret => interp::run(&prog, &prog_args, time),
@@ -358,7 +362,7 @@ fn main() {
                 }
             }
             tick("build", t);
-            println!("{{\"ok\":true,\"output\":{}}}", esc(&out));
+            println!("{{\"ok\":true,\"output\":{}{warns}}}", esc(&out));
         }
     }
 }
