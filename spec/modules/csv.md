@@ -17,7 +17,7 @@ with too few fields or a number that does not fit is an error that names the lin
 `csv.write` quotes a field only when it needs it and ends every row with `\n`.
 
 Errors: a quote that is not closed, or text after a closing quote, with the line.
-An empty text has no rows. A line with nothing on it is a row with one empty field.
+An empty text has no rows; empty lines are skipped.
 
 ```
 use csv

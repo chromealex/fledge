@@ -1,0 +1,128 @@
+// html: escaping, and templates that escape by default. See spec/modules/html.md.
+
+fn escape(s: str) -> str {
+    var clean = true
+    for c in s {
+        if c == '&' || c == '<' || c == '>' || c == '"' || c == '\'' {
+            clean = false
+            break
+        }
+    }
+    if clean { return s }
+    var parts: [str] = []
+    var from = 0
+    let n = len(s)
+    for i in 0..n {
+        let c = s[i]
+        let e = match c {
+            '&' => "&amp;"
+            '<' => "&lt;"
+            '>' => "&gt;"
+            '"' => "&quot;"
+            '\'' => "&#39;"
+            _ => ""
+        }
+        if e != "" {
+            if from < i { push(parts, slice(s, from, i)) }
+            push(parts, e)
+            from = i + 1
+        }
+    }
+    if from < n { push(parts, slice(s, from, n)) }
+    return join(parts, "")
+}
+
+// For now: stops the program with the error. Becomes a result with the error once `T!` exists.
+fn _check(err: str) {
+    if err != "" {
+        print("html: " + err)
+        exit(1)
+    }
+}
+
+// Line of byte i of s, for errors.
+fn _line(s: str, i: int) -> int {
+    var line = 1
+    for k in 0..i {
+        if s[k] == '\n' { line += 1 }
+    }
+    return line
+}
+
+struct _Out {
+    text: str
+    err: str
+}
+
+fn _render(t: str, data: {str: str}) -> _Out {
+    var parts: [str] = []
+    // open sections: their names, and whether the text inside is shown
+    var names: [str] = []
+    var shown: [bool] = []
+    var on = true
+    let n = len(t)
+    var i = 0
+    while i < n {
+        let at = _find(t, "{{", i)
+        if at < 0 {
+            if on { push(parts, slice(t, i, n)) }
+            break
+        }
+        if on && at > i { push(parts, slice(t, i, at)) }
+        let raw = at + 2 < n && t[at + 2] == '{'
+        var from = at + 2
+        var end = "}}"
+        if raw {
+            from += 1
+            end = "}}}"
+        }
+        let close = _find(t, end, from)
+        if close < 0 { return _Out { text: "", err: end + " missing after {{ in line " + str(_line(t, at)) } }
+        var name = trim(slice(t, from, close))
+        i = close + len(end)
+        var kind = ' '
+        if !raw && name != "" && (name[0] == '#' || name[0] == '^' || name[0] == '/') {
+            kind = name[0]
+            name = trim(slice(name, 1, len(name)))
+        }
+        if name == "" { return _Out { text: "", err: "empty {{ }} in line " + str(_line(t, at)) } }
+        if kind == '/' {
+            if len(names) == 0 || names[len(names) - 1] != name {
+                return _Out { text: "", err: "{{/" + name + "}} does not close an open section in line " + str(_line(t, at)) }
+            }
+            let gone = pop(names)
+            on = pop(shown)
+            continue
+        }
+        if !has(data, name) { return _Out { text: "", err: "no value for `" + name + "` in line " + str(_line(t, at)) } }
+        let v = data[name]
+        if kind == '#' || kind == '^' {
+            push(names, name)
+            push(shown, on)
+            on = on && (v != "") == (kind == '#')
+        } else if on {
+            if raw { push(parts, v) } else { push(parts, escape(v)) }
+        }
+    }
+    if len(names) > 0 { return _Out { text: "", err: "section `" + names[len(names) - 1] + "` is not closed with {{/" + names[len(names) - 1] + "}}" } }
+    return _Out { text: join(parts, ""), err: "" }
+}
+
+// Position of sub (two or three bytes) in s at or after from, or -1.
+fn _find(s: str, sub: str, from: int) -> int {
+    let c = sub[0]
+    let k = len(sub)
+    let last = len(s) - k
+    var i = from
+    while i <= last {
+        if s[i] == c && s[i + 1] == sub[1] && (k == 2 || s[i + 2] == sub[2]) { return i }
+        i += 1
+    }
+    return -1
+}
+
+fn render(template: str, data: {str: str}) -> str {
+    let r = _render(template, data)
+    _check(r.err)
+    return r.text
+}

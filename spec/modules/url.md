@@ -6,7 +6,7 @@ Addresses of the web: parts, query strings and percent-encoding, by RFC 3986: `u
 |---|---|
 | `url.parse(s)` | the parts as `url.Url!` |
 | `url.build(u)` | the text of a `url.Url` |
-| `url.join(base, ref)` | ref read relative to base, as a browser does with a link: `str!` |
+| `url.resolve(base, ref)` | ref read relative to base, as a browser does with a link: `str!` |
 | `url.encode(s)` | s with every byte but `A-Z a-z 0-9 - . _ ~` as `%XX` |
 | `url.decode(s)` | s with `%XX` as bytes: `str!` |
 | `url.parse_query(q)` | `"a=1&b=x+y"` as a map `{"a": "1", "b": "x y"}`, decoded: `{str: str}!` |
@@ -29,7 +29,7 @@ fn main() {
     print(u.host + " " + str(u.port) + " " + u.path)  // example.com 8080 /a%20b/c
     let q = url.parse_query(u.query)!
     print(q["q"])                                     // fledge lang
-    print(url.join("https://example.com/a/b", "../c")!) // https://example.com/c
+    print(url.resolve("https://example.com/a/b", "../c")!) // https://example.com/c
     print(url.encode("a b&c"))                        // a%20b%26c
     print("/search?" + url.encode_query({"q": "x y", "n": "10"}))
 }
