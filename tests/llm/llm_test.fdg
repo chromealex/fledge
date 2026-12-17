@@ -1,0 +1,227 @@
+// The llm module against tests/llm/mock.py, started by tests/llm.sh with ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY
+// and OPENAI_BASE_URL pointing at it. No real provider is called.
+use llm
+
+fn weather(input: str) -> str! {
+    let city = llm.field(input, "city")
+    if city == "" { fail("no city") }
+    return "sunny in " + city
+}
+
+fn broken(input: str) -> str! {
+    fail("the service is down")
+}
+
+fn openai() -> llm.Options {
+    let o = llm.options()
+    o.provider = "openai"
+    o.model = "local-model"
+    return o
+}
+
+fn weather_tool() -> llm.Tool {
+    return llm.tool("get_weather", "Weather of a city", "{{\"type\":\"object\",\"properties\":{{\"city\":{{\"type\":\"string\"}}}},\"required\":[\"city\"]}}", weather)
+}
+
+test "ask" {
+    assert llm.ask("hello")? == "Hi there"
+}
+
+test "chat: reply, usage, stop, model" {
+    let o = llm.options()
+    o.model = "claude-haiku-5-5"
+    let r = llm.chat([llm.user("hello")], o)?
+    assert r.text == "Hi there"
+    assert r.stop == "end"
+    assert r.model == "claude-haiku-5-5"
+    assert r.usage.input_tokens == 12
+    assert r.usage.output_tokens == 7
+    assert llm.field(r.raw, "0.type") == "thinking"
+}
+
+test "request body: system, max_tokens, defaults" {
+    let o = llm.options()
+    o.system = "Be brief."
+    o.effort = "low"
+    let r = llm.chat([llm.system("Answer in English."), llm.user("echo")], o)?
+    let b = r.text
+    assert llm.field(b, "model") == "claude-opus-5-5"
+    assert llm.field(b, "max_tokens") == "16000"
+    assert llm.field(b, "system") == "Be brief.\n\nAnswer in English."
+    assert llm.field(b, "messages.0.role") == "user"
+    assert llm.field(b, "messages.0.content") == "echo"
+    assert llm.field(b, "output_config.effort") == "low"
+    assert llm.field(b, "fallbacks") == "default"
+    assert llm.field(b, "stream") == ""
+}
+
+test "texts with quotes, newlines and unicode survive the trip" {
+    let o = llm.options()
+    o.system = "say \"hi\"\n\ttab \\ back, Grüße 🎉"
+    let r = llm.chat([llm.user("echo")], o)?
+    assert llm.field(r.text, "system") == o.system
+}
+
+test "retries after 429" {
+    assert llm.ask("rate limit")? == "Hi there"
+}
+
+test "errors" {
+    if let r = llm.ask("overloaded") { assert false } else e {
+        assert e == "anthropic: 529 overloaded_error: Overloaded"
+    }
+    if let r = llm.ask("bad request") { assert false } else e {
+        assert starts_with(e, "anthropic: 400 invalid_request_error: messages: roles must alternate")
+    }
+    let o = llm.options()
+    o.key = "wrong"
+    if let r = llm.chat([llm.user("hello")], o) { assert false } else e {
+        assert starts_with(e, "anthropic: 401 authentication_error: invalid x-api-key (check the API key")
+    }
+    let p = llm.options()
+    p.retries = 0
+    if let r = llm.chat([llm.user("rate limit")], p) { assert false } else e {
+        assert starts_with(e, "anthropic: 429 rate_limit_error")
+    }
+    if let r = llm.ask("refuse") { assert false } else e {
+        assert e == "the model declined to answer"
+    }
+    let q = llm.options()
+    q.base_url = "http://127.0.0.1:1"
+    q.provider = "anthropic"
+    q.retries = 1
+    if let r = llm.chat([llm.user("hello")], q) { assert false } else e {
+        assert starts_with(e, "anthropic: ")
+    }
+    let s = llm.options()
+    s.schema = "{{not json"
+    if let r = llm.chat([llm.user("hello")], s) { assert false } else e {
+        assert e == "llm: options.schema is not valid JSON"
+    }
+}
+
+test "structured output" {
+    let o = llm.options()
+    o.schema = "{{\"type\":\"object\",\"properties\":{{\"name\":{{\"type\":\"string\"}},\"age\":{{\"type\":\"integer\"}}}},\"required\":[\"name\",\"age\"],\"additionalProperties\":false}}"
+    let r = llm.chat([llm.user("Who is it?")], o)?
+    assert llm.field(r.text, "name") == "Ann"
+    assert llm.field(r.text, "age") == "31"
+}
+
+test "tool calls by hand" {
+    let o = llm.options()
+    o.tools = [weather_tool()]
+    let msgs = [llm.user("Weather in Paris?")]
+    let r = llm.chat(msgs, o)?
+    assert r.stop == "tools"
+    assert len(r.calls) == 1
+    assert r.calls[0].name == "get_weather"
+    assert r.calls[0].id == "toolu_01"
+    assert llm.field(r.calls[0].input, "city") == "Paris"
+    push(msgs, llm.message(r))
+    push(msgs, llm.result(r.calls[0], "rainy"))
+    let r2 = llm.chat(msgs, o)?
+    assert r2.text == "Result: rainy"
+}
+
+test "run: the tool loop" {
+    let o = llm.options()
+    o.tools = [weather_tool()]
+    let msgs = [llm.user("Weather in Paris?")]
+    let r = llm.run(msgs, o)?
+    assert r.text == "Result: sunny in Paris"
+    assert len(msgs) == 4
+    assert msgs[1].role == "assistant"
+    assert msgs[2].role == "tool"
+    assert msgs[2].call_id == "toolu_01"
+    let t = llm.options()
+    t.tools = [llm.tool("get_weather", "Weather", "", broken)]
+    let r2 = llm.run([llm.user("Weather?")], t)?
+    assert r2.text == "Tool error: the service is down"
+}
+
+test "the assistant turn goes back with its thinking block and tool_use" {
+    let o = llm.options()
+    o.tools = [weather_tool()]
+    let msgs = [llm.user("Weather in Paris?")]
+    let r = llm.chat(msgs, o)?
+    push(msgs, llm.message(r))
+    push(msgs, llm.result(r.calls[0], "rainy"))
+    push(msgs, llm.user("echo"))
+    let b = llm.chat(msgs, llm.options())?.text
+    assert llm.field(b, "messages.1.content.1.type") == "tool_use"
+    assert llm.field(b, "messages.1.content.1.input.city") == "Paris"
+    assert llm.field(b, "messages.2.content.0.type") == "tool_result"
+    assert llm.field(b, "messages.2.content.0.tool_use_id") == "toolu_01"
+    assert llm.field(b, "messages.3.content") == "echo"
+}
+
+test "stream" {
+    let parts: [str] = []
+    let r = llm.stream([llm.user("hello")], llm.options(), t => push(parts, t))?
+    assert r.text == "Hi there"
+    assert join(parts, "") == "Hi there"
+    assert len(parts) == 3
+    assert r.stop == "end"
+    assert r.usage.input_tokens == 12
+    assert r.usage.output_tokens == 7
+    assert llm.field(r.raw, "0.thinking") == "The user greets me."
+    assert llm.field(r.raw, "0.signature") == "sig-abc"
+    assert llm.field(r.raw, "1.text") == "Hi there"
+}
+
+test "stream: tool call and errors" {
+    let o = llm.options()
+    o.tools = [weather_tool()]
+    let r = llm.stream([llm.user("Weather?")], o, t => print(t))?
+    assert r.stop == "tools"
+    assert r.calls[0].name == "get_weather"
+    assert r.calls[0].input == "{{\"city\": \"Paris\"}}"
+    assert llm.field(r.raw, "1.input.city") == "Paris"
+    if let x = llm.stream([llm.user("stream error")], llm.options(), t => print(t)) { assert false } else e {
+        assert e == "anthropic: overloaded_error: Overloaded"
+    }
+    if let x = llm.stream([llm.user("bad request")], llm.options(), t => print(t)) { assert false } else e {
+        assert starts_with(e, "anthropic: 400 invalid_request_error")
+    }
+    let parts: [str] = []
+    assert llm.stream([llm.user("rate limit")], llm.options(), t => push(parts, t))?.text == "Hi there"
+}
+
+test "openai-compatible: chat, tools, json, stream" {
+    let o = openai()
+    let r = llm.chat([llm.user("hello")], o)?
+    assert r.text == "Hi there"
+    assert r.stop == "end"
+    assert r.usage.output_tokens == 7
+    o.system = "Be brief."
+    o.max_tokens = 50
+    let b = llm.chat([llm.user("echo")], o)?.text
+    assert llm.field(b, "messages.0.role") == "system"
+    assert llm.field(b, "messages.1.content") == "echo"
+    assert llm.field(b, "max_tokens") == "50"
+    let t = openai()
+    t.tools = [weather_tool()]
+    let msgs = [llm.user("Weather in Paris?")]
+    let w = llm.run(msgs, t)?
+    assert w.text == "Result: sunny in Paris"
+    assert msgs[1].calls[0].id == "call_01"
+    let parts: [str] = []
+    let s = llm.stream([llm.user("hello")], openai(), x => push(parts, x))?
+    assert s.text == "Hi there"
+    assert len(parts) == 3
+    assert s.usage.input_tokens == 12
+    let st = llm.stream([llm.user("Weather?")], t, x => print(x))?
+    assert st.stop == "tools"
+    assert st.calls[0].input == "{{\"city\": \"Paris\"}}"
+    let j = openai()
+    j.schema = "{{\"type\":\"object\"}}"
+    assert llm.field(llm.chat([llm.user("Who?")], j)?.text, "name") == "Ann"
+    if let x = llm.chat([llm.user("overloaded")], o) { assert false } else e {
+        assert e == "openai: 503 overloaded_error: Overloaded"
+    }
+    assert llm.chat([llm.user("rate limit")], o)?.text == "Hi there"
+}
+
+fn main() {
+}

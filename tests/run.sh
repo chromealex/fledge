@@ -8,6 +8,8 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 for f in tests/ok/*.fdg; do
+    # Windows: a file of tests/ok_windows takes the place of the one of the same name (POSIX-only tests)
+    [ -n "$win" ] && [ -f "tests/ok_windows/${f##*/}" ] && f=tests/ok_windows/${f##*/}
     if [ -n "$win" ] && grep -q '"/tmp/' "$f"; then # Windows has no /tmp: the same tests with a folder that exists
         mkdir -p "$tmp/w"
         sed "s#\"/tmp/#\"$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"

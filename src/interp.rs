@@ -1581,7 +1581,7 @@ impl<'a> C<'a> {
                     }
                 })
             }
-            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             // a function value: the index of the function, then the captured values, as in machine code
             EK::Closure(f, caps) if caps.is_empty() => {
                 let at = Box::leak(Box::new(*f as u64)) as *mut u64 as usize as V;
@@ -2459,6 +2459,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
             Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
             _ => {
                 i[ni] = match t {
+                    Ty::Str if crate::inline::in_place(x, k) => ptr(v) as i64 + 4, // the bytes after the length
                     Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
                     Ty::Arr(_) => unsafe { data(v) as i64 },
                     Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {

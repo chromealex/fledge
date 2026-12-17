@@ -1,0 +1,55 @@
+use fs
+
+test "paths" {
+    assert fs.join("a", "b") == "a/b" && fs.join("a/", "b") == "a/b" && fs.join("", "b") == "b" && fs.join("a", "/b") == "/b"
+    assert fs.dir("a/b.txt") == "a" && fs.dir("b.txt") == "." && fs.dir("/a") == "/" && fs.dir("a//b/") == "a"
+    assert fs.base("a/b.txt") == "b.txt" && fs.base("a/b/") == "b" && fs.base("x") == "x"
+    assert fs.ext("a/b.tar.gz") == ".gz" && fs.ext("a/.env") == "" && fs.ext("a.b/c") == ""
+}
+
+test "folders and files" {
+    let d = fs.temp_dir()?
+    assert fs.is_dir(d) && len(fs.list(d)?) == 0
+    fs.make_dir(fs.join(d, "a/b/c"))?
+    fs.make_dir(fs.join(d, "a/b"))?
+    write_file(fs.join(d, "a/x.txt"), "hello")
+    write_file(fs.join(d, "a/b/c/y.txt"), "hi")
+    assert join(fs.list(fs.join(d, "a"))?, ",") == "b,x.txt"
+    let all = map(fs.walk(d)?, p => slice(p, len(d) + 1, len(p)))
+    assert join(all, ",") == "a/b/c/y.txt,a/x.txt"
+    let i = fs.info(fs.join(d, "a/x.txt"))?
+    assert i.size == 5 && i.is_file && !i.is_dir && i.modified > 1.7e9
+    assert fs.info(d)?.is_dir
+    fs.copy(fs.join(d, "a"), fs.join(d, "copy"))?
+    fs.rename(fs.join(d, "copy/x.txt"), fs.join(d, "copy/z.txt"))?
+    assert read_file(fs.join(d, "copy/z.txt")) == "hello" && !fs.exists(fs.join(d, "copy/x.txt"))
+    assert read_file(fs.join(d, "copy/b/c/y.txt")) == "hi"
+    fs.remove(d)?
+    assert !fs.exists(d)
+}
+
+test "temporary file" {
+    let f = fs.temp_file()?
+    assert fs.exists(f) && fs.info(f)?.size == 0
+    fs.remove(f)?
+}
+
+test "errors" {
+    if let x = fs.list("/no/such/dir") {
+        assert false
+    } else e {
+        assert e == "fs: cannot list /no/such/dir: No such file or directory"
+    }
+    assert !fs.exists("/no/such") && !fs.is_dir("/no/such")
+    let f = fs.temp_file()?
+    if let _ = fs.make_dir(fs.join(f, "sub")) {
+        assert false
+    } else e {
+        assert starts_with(e, "fs: cannot make the folder ")
+    }
+    fs.remove(f)?
+}
+
+fn main() {
+    print(fs.join("a", "b"))
+}

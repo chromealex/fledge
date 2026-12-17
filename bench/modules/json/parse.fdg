@@ -1,0 +1,24 @@
+// Parses 10 MB of JSON into values; prints the number of users, the sum of their ages and the number of tags.
+use json
+
+fn main() {
+    let v = json.parse(read_file(args()[0] + "/data.json"))?
+    var ages: long = 0
+    var tags = 0
+    match v {
+        json.Arr(users) => {
+            for u in users {
+                match json.get(u, "age") {
+                    json.Num(n) => ages += long(n)
+                    _ => {}
+                }
+                match json.get(u, "tags") {
+                    json.Arr(t) => tags += len(t)
+                    _ => {}
+                }
+            }
+            print(str(len(users)) + " " + str(ages) + " " + str(tags))
+        }
+        _ => print("not an array")
+    }
+}

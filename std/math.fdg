@@ -22,7 +22,8 @@ extern fn trunc(x: float) -> float
 extern fn round(x: float) -> float
 extern fn hypot(x: float, y: float) -> float
 
-fn clamp(x: float, lo: float, hi: float) -> float {
+// also for ints and str: generic, see spec/generics.md
+fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
     if x < lo {
         return lo
     }

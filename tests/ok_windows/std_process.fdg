@@ -1,0 +1,59 @@
+// tests/ok/std_process.fdg for Windows (tests/run.sh takes this one there): no /bin/sh, signals or "/".
+// The programs are the ones of Git for Windows (echo, tr, seq, cat, sh, printenv, printf).
+use process
+
+test "run and capture" {
+	let o = process.run("echo", ["hi", "two words"])?
+	assert o.code == 0 && o.out == "hi two words\n" && o.err == ""
+	let p = process.pipe("tr", ["a-z", "A-Z"], "hello")?
+	assert p.out == "HELLO"
+	let s = process.run("sh", ["-c", "echo oops >&2; exit 3"])?
+	assert s.code == 3 && s.err == "oops\n" && s.out == ""
+	let big = process.run("seq", ["1", "500000"])?
+	assert len(big.out) == 3388895
+	let echo = process.pipe("cat", [], big.out)?
+	assert echo.out == big.out
+}
+
+test "arguments are quoted" {
+	let o = process.run("printf", ["%s|", "a b", "q\"x", "back\\slash\\", "", "tab\there"])?
+	assert o.out == "a b|q\"x|back\\slash\\||tab\there|"
+}
+
+test "a program that is not there" {
+	if let o = process.run("no-such-program-x", []) {
+		assert false
+	} else e {
+		assert e == "process: cannot run no-such-program-x: No such file or directory"
+	}
+}
+
+test "environment" {
+	assert (process.env("FLEDGE_NO_SUCH_VAR") ?? "none") == "none"
+	process.set_env("FLEDGE_TEST_VAR", "a b")?
+	assert (process.env("FLEDGE_TEST_VAR") ?? "") == "a b"
+	assert process.run("printenv", ["FLEDGE_TEST_VAR"])?.out == "a b\n"
+	process.unset_env("FLEDGE_TEST_VAR")
+	assert (process.env("FLEDGE_TEST_VAR") ?? "none") == "none"
+	if let _ = process.set_env("A=B", "x") {
+		assert false
+	}
+}
+
+test "folder and pid" {
+	let here = process.cwd()
+	process.cd("..")?
+	assert process.cwd() != here
+	process.cd(here)?
+	assert process.cwd() == here
+	assert process.pid() > 1
+	if let _ = process.cd("/no/such/dir") {
+		assert false
+	} else e {
+		assert e == "process: cannot change to /no/such/dir: No such file or directory"
+	}
+}
+
+fn main() {
+	print(process.run("echo", ["ok"])?.out)
+}

@@ -1,7 +1,6 @@
 # Modules
 
-**Status: plan. Built so far: `audio`, `c`, `crypto`, `csv`, `encoding`, `html`, `http`, `image`, `jobs`, `mail`, `math`, `postgres`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `websocket`, `window`, `zip`. The calls of the others are sketches.**
-Threads of servers and jobs: spec/concurrency.md.
+**Status: plan. Built so far: `audio`, `c`, `cli`, `config`, `crypto`, `csv`, `encoding`, `fs`, `html`, `http`, `image`, `jobs`, `json`, `llm`, `log`, `mail`, `math`, `postgres`, `process`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `websocket`, `window`, `zip`. The calls of the others are sketches.**
 A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
 How a module is made: std/README.md.
 
@@ -23,9 +22,9 @@ How a module is made: std/README.md.
 | `time` | now, dates, durations, formats | `time.now()`, `time.parse(s, format)`, `time.format(t, format)`, `time.utc(t)`, `time.sleep(ms)` |
 | `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
 | `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
-| `process` | running programs, environment | `process.run(command, args)`, `process.env(name)` |
-| `log` | messages with level and time | `log.info(text)`, `log.error(text)` |
-| `cli` | options and help for command-line programs | `cli.parse(options)` |
+| `process` | running programs, environment | `process.run(command, args)`, `process.shell(line)`, `process.env(name)` |
+| `log` | messages with level and time, text or JSON lines | `log.info(text)`, `log.with(level, text, fields)` |
+| `cli` | options and help for command-line programs | `cli.options(name, about)`, `cli.flag(...)`, `cli.parse(o)` |
 
 ## Second: services and web
 
@@ -87,7 +86,7 @@ libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: 
 | sqlite3 (`sqlite`) | part of macOS; newer: `brew install sqlite` | `apt install libsqlite3-0` (`libsqlite3-dev` for C) |
 | libpq (`postgres`) | `brew install libpq` | `apt install libpq5` (`libpq-dev`); a server: `postgresql` |
 | libzip (`zip`) | `brew install libzip` | `apt install libzip4` (`libzip-dev`) |
-| libcurl (`http` client, `mail`; opened when first used) | part of macOS | `apt install libcurl4` |
+| libcurl (`http` client, `llm`, `mail`; opened when first used) | part of macOS | `apt install libcurl4` |
 | libsodium (`crypto`) | `brew install libsodium` | `apt install libsodium23` (`libsodium-dev`) |
 | SDL2, for `window.open` only (loaded then) | `brew install sdl2` (sdl2-compat on SDL3) | `apt install libsdl2-2.0-0` |
 

@@ -1,0 +1,33 @@
+#version 450
+// Particles: one step of motion under gravity, with a bounce on the ground.
+layout(local_size_x = 64) in;
+struct Particle {
+    vec3 pos;
+    float life;
+    vec3 vel;
+    float pad;
+};
+layout(binding = 0) uniform Sim {
+    float dt;
+    float gravity;
+    int n;
+} s;
+layout(std430, binding = 1) buffer Particles {
+    Particle ps[];
+};
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= s.n) {
+        return;
+    }
+    Particle p = ps[i];
+    p.vel.y -= s.gravity * s.dt;
+    p.pos += p.vel * s.dt;
+    if (p.pos.y < 0.0) {
+        p.pos.y = -p.pos.y;
+        p.vel.y = -p.vel.y * 0.8;
+    }
+    p.life -= s.dt;
+    ps[i] = p;
+}

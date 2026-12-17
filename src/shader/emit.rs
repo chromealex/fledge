@@ -1,0 +1,1062 @@
+//! Entry points, and MSL and WGSL from the checked, lowered program.
+use super::lower::{BUILTINS_IN, STAGES};
+use super::*;
+use crate::diag::{Diag, Span};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stage {
+    Vertex,
+    Fragment,
+    Compute,
+}
+#[derive(Clone, PartialEq, Debug)]
+pub enum PKind {
+    Builtin(String),
+    Location(u32),
+    /// a struct of locations and builtins: the input of a fragment shader
+    StageIn,
+    Uniform,
+    Storage,
+    Texture,
+    Image,
+    Sampler,
+}
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: String,
+    pub g: G,
+    pub kind: PKind,
+    /// for resources: the binding in WGSL, SPIR-V and HLSL (all resources counted), and the index in Metal
+    /// (buffers, textures and samplers counted apart)
+    pub binding: u32,
+    pub metal: u32,
+}
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub func: usize,
+    pub stage: Stage,
+    pub wg: [u32; 3],
+    pub params: Vec<Param>,
+}
+
+/// Attribute of the name at `on`.
+fn attrs_on<'a>(p: &'a Prog, on: Span) -> impl Iterator<Item = &'a Attr> {
+    p.attrs.iter().filter(move |a| a.on == on)
+}
+/// `@location(n)` or `@builtin(name)` of a field or parameter.
+pub fn io_attr(p: &Prog, on: Span) -> Option<PKind> {
+    attrs_on(p, on).find_map(|a| match (a.name.as_str(), a.args.first()) {
+        ("location", Some(n)) => n.parse().ok().map(PKind::Location),
+        ("builtin", Some(n)) => Some(PKind::Builtin(n.clone())),
+        _ => None,
+    })
+}
+
+/// The entry points of `p`, or an error for each that is wrong. Also checks every attribute.
+/// `lowered`: after lower.rs, which writes u32 as long.
+pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool) -> Vec<Result<Entry, Diag>> {
+    let mut out = vec![];
+    let e15 = |sp: Span, m: String| Err(Diag::new("FDG0015", sp, m));
+    // what each attribute stands before
+    let mut fields = HashSet::new();
+    for s in &p.structs {
+        for f in &s.fields {
+            fields.insert((f.1.s, f.1.e));
+        }
+    }
+    let mut entry_params = HashSet::new();
+    for f in p.funcs.iter().filter(|f| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))) {
+        for x in &f.params {
+            entry_params.insert((x.1.s, x.1.e));
+        }
+    }
+    for a in &p.attrs {
+        let ok = match a.name.as_str() {
+            "vertex" | "fragment" => a.args.is_empty() && p.funcs.iter().any(|f| f.sp == a.on),
+            "compute" => p.funcs.iter().any(|f| f.sp == a.on),
+            "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            _ => false,
+        };
+        if !ok {
+            let m = match a.name.as_str() {
+                "vertex" | "fragment" | "compute" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
+                "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n) and @builtin(name)"),
+            };
+            out.push(Err(Diag::new("FDG0015", a.sp, m)));
+        }
+    }
+    for (fi, f) in p.funcs.iter().enumerate() {
+        let Some(sa) = attrs_on(p, f.sp).find(|a| STAGES.contains(&a.name.as_str())) else { continue };
+        let stage = match sa.name.as_str() {
+            "vertex" => Stage::Vertex,
+            "fragment" => Stage::Fragment,
+            _ => Stage::Compute,
+        };
+        let mut wg = [1, 1, 1];
+        if stage == Stage::Compute {
+            let n: Vec<Option<u32>> = sa.args.iter().map(|x| x.parse().ok().filter(|n| *n > 0)).collect();
+            if n.is_empty() || n.len() > 3 || n.iter().any(|x| x.is_none()) {
+                let d = Diag::new("FDG0015", sa.sp, "@compute needs the workgroup size: @compute(64), or @compute(8, 8) for 2D");
+                out.push(Err(if sa.args.is_empty() { d.fix(sa.sp.e, sa.sp.e, "(64)") } else { d }));
+                continue;
+            }
+            for (i, x) in n.iter().enumerate() {
+                wg[i] = x.unwrap();
+            }
+        }
+        let st = match stage {
+            Stage::Vertex => "vertex",
+            Stage::Fragment => "fragment",
+            Stage::Compute => "compute",
+        };
+        let mut params = vec![];
+        let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
+        let mut bad = None;
+        for (name, sp, t) in &f.params {
+            let g = lower::g_in(t, structs, lowered);
+            let kind = match io_attr(p, *sp) {
+                Some(PKind::Builtin(b)) => {
+                    let Some(&(_, at)) = BUILTINS_IN.iter().find(|x| x.0 == b) else {
+                        let d = Diag::new("FDG0015", *sp, format!("there is no builtin `{b}` for an input; there are {}", BUILTINS_IN.iter().filter(|x| x.1 == st).map(|x| x.0).collect::<Vec<_>>().join(", ")));
+                        // names of other shader languages
+                        let right = match b.as_str() {
+                            "global_id" | "thread_id" | "thread_position_in_grid" | "SV_DispatchThreadID" | "gl_GlobalInvocationID" => "global_invocation_id",
+                            "local_id" | "thread_position_in_threadgroup" | "SV_GroupThreadID" | "gl_LocalInvocationID" => "local_invocation_id",
+                            "group_id" | "threadgroup_position_in_grid" | "SV_GroupID" | "gl_WorkGroupID" => "workgroup_id",
+                            "vertex_id" | "SV_VertexID" | "gl_VertexID" | "gl_VertexIndex" => "vertex_index",
+                            "instance_id" | "SV_InstanceID" | "gl_InstanceID" | "gl_InstanceIndex" => "instance_index",
+                            "frag_coord" | "FragCoord" | "gl_FragCoord" | "SV_Position" => "position",
+                            _ => "",
+                        };
+                        let a = p.attrs.iter().find(|a| a.on == *sp && a.name == "builtin").map_or(*sp, |a| a.sp);
+                        bad = Some(Err(if right.is_empty() { d } else { d.fix(a.s, a.e, format!("@builtin({right})")) }));
+                        break;
+                    };
+                    if at != st {
+                        bad = Some(e15(*sp, format!("`{b}` is an input of a {at} shader, not of a {st} shader")));
+                        break;
+                    }
+                    let want: &[G] = match b.as_str() {
+                        "position" => &[G::V(S::F, 4)],
+                        "front_facing" => &[B1],
+                        "vertex_index" | "instance_index" | "local_invocation_index" => &[I1, U1],
+                        _ => &[G::V(S::U, 3), G::V(S::I, 3)],
+                    };
+                    if !want.contains(&g) {
+                        bad = Some(e15(*sp, format!("builtin `{b}` is a {}", want.iter().map(|g| g.name()).collect::<Vec<_>>().join(" or "))));
+                        break;
+                    }
+                    PKind::Builtin(b)
+                }
+                Some(PKind::Location(n)) => {
+                    if stage == Stage::Compute || !matches!(g, G::V(S::F | S::I | S::U, _)) {
+                        bad = Some(e15(*sp, "@location is for numbers and vectors that a vertex or fragment shader gets".into()));
+                        break;
+                    }
+                    PKind::Location(n)
+                }
+                _ => match &g {
+                    G::Buf(_) => PKind::Storage,
+                    G::Tex => PKind::Texture,
+                    G::Img => PKind::Image,
+                    G::Smp => PKind::Sampler,
+                    G::St(n) if structs[n].len() == structs[n].iter().enumerate().filter(|(k, _)| has_io(p, n, *k)).count() && !structs[n].is_empty() => {
+                        if stage != Stage::Fragment {
+                            bad = Some(e15(*sp, "a struct of @location fields is the input of a fragment shader; a vertex shader takes @location parameters".into()));
+                            break;
+                        }
+                        PKind::StageIn
+                    }
+                    G::St(n) if structs[n].iter().enumerate().any(|(k, _)| has_io(p, n, k)) => {
+                        bad = Some(e15(*sp, format!("give every field of `{n}` a @location or @builtin, or none of them for a uniform")));
+                        break;
+                    }
+                    G::V(..) | G::M(_) | G::St(_) => PKind::Uniform,
+                    _ => {
+                        bad = Some(e15(*sp, format!("an entry point cannot take a {}", g.name())));
+                        break;
+                    }
+                },
+            };
+            let (b, m) = match kind {
+                PKind::Uniform | PKind::Storage => {
+                    bufs += 1;
+                    (binding, bufs - 1)
+                }
+                PKind::Texture | PKind::Image => {
+                    texs += 1;
+                    (binding, texs - 1)
+                }
+                PKind::Sampler => {
+                    smps += 1;
+                    (binding, smps - 1)
+                }
+                _ => (u32::MAX, u32::MAX),
+            };
+            if b != u32::MAX {
+                binding += 1;
+            }
+            params.push(Param { name: name.clone(), g, kind, binding: b, metal: m });
+        }
+        if let Some(b) = bad {
+            out.push(b);
+            continue;
+        }
+        let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
+        let ret_ok = match (stage, &ret) {
+            (Stage::Compute, G::Void) => Ok(()),
+            (Stage::Compute, _) => Err("a compute shader returns nothing; it writes to buffers or images".to_string()),
+            (Stage::Vertex, G::V(S::F, 4)) => Ok(()),
+            (Stage::Vertex, G::St(n)) if (0..structs[n].len()).all(|k| has_io(p, n, k)) && (0..structs[n].len()).any(|k| is_position(p, n, k)) => Ok(()),
+            (Stage::Vertex, _) => Err("a vertex shader returns a vec4, the position, or a struct with a field @builtin(position) pos: vec4 and @location(n) fields".into()),
+            (Stage::Fragment, G::V(S::F, 4) | G::Void) => Ok(()),
+            (Stage::Fragment, G::St(n)) if (0..structs[n].len()).all(|k| matches!(field_io(p, n, k), Some(PKind::Location(_)))) => Ok(()),
+            (Stage::Fragment, _) => Err("a fragment shader returns a vec4, the color, or a struct of @location(n) fields, one per target".into()),
+        };
+        if let Err(m) = ret_ok {
+            out.push(Err(Diag::new("FDG0015", f.sp, m)));
+            continue;
+        }
+        out.push(Ok(Entry { func: fi, stage, wg, params }));
+    }
+    out
+}
+
+fn field_span(p: &Prog, s: &str, k: usize) -> Option<Span> {
+    p.structs.iter().find(|x| x.name == s).map(|x| x.fields[k].1)
+}
+fn field_io(p: &Prog, s: &str, k: usize) -> Option<PKind> {
+    field_span(p, s, k).and_then(|sp| io_attr(p, sp))
+}
+fn has_io(p: &Prog, s: &str, k: usize) -> bool {
+    field_io(p, s, k).is_some()
+}
+fn is_position(p: &Prog, s: &str, k: usize) -> bool {
+    field_io(p, s, k) == Some(PKind::Builtin("position".into()))
+}
+
+const MSL_WORDS: &[&str] = &[
+    "kernel", "vertex", "fragment", "device", "constant", "thread", "threadgroup", "texture", "sampler", "half", "float2", "float3", "float4", "int2", "int3", "int4", "uint", "uint2", "uint3",
+    "uint4", "float4x4", "float3x3", "float2x2", "using", "namespace", "metal", "auto", "char", "short", "long", "double", "unsigned", "signed", "void", "static", "class", "public",
+    "private", "template", "typename", "operator", "new", "delete", "this", "switch", "case", "default", "do", "goto", "union", "enum", "const", "volatile", "register", "extern", "inline",
+    "virtual", "friend", "sizeof", "typedef", "true", "false", "and", "or", "not", "xor", "main", "uchar", "ushort", "size_t", "ptrdiff_t", "packed_float3", "access", "texture2d",
+];
+const WGSL_WORDS: &[&str] = &[
+    "alias", "array", "atomic", "bitcast", "bool", "const", "continuing", "default", "diagnostic", "discard", "enable", "f16", "f32", "i32", "u32", "let", "loop", "mat2x2", "mat3x3",
+    "mat4x4", "override", "ptr", "requires", "sampler", "struct", "switch", "texture_2d", "var", "vec2", "vec3", "vec4", "storage", "uniform", "workgroup", "private", "function",
+    "read", "write", "read_write", "target", "filter", "sample", "texture", "image", "fn", "self", "type", "mod", "module", "case", "do", "enum", "static", "super", "this", "with",
+    "yield", "async", "await", "export", "import", "new", "null", "typedef", "union", "using", "virtual", "where", "goto", "public", "macro", "handle", "layout", "in", "out",
+    "inout", "main", "smooth", "flat", "precision", "highp", "lowp", "mediump", "auto", "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "const_cast",
+    "sizeof", "extern", "inline", "register", "throw", "try", "catch", "final", "abstract", "as", "become", "box", "demote", "elif", "else_if", "from", "impl", "match", "mut",
+    "nil", "noexcept", "readonly", "ref", "resource", "unless", "unsafe", "vertex", "fragment", "compute", "position", "location", "builtin", "group", "binding",
+];
+
+struct E<'a> {
+    p: &'a Prog,
+    t: Target,
+    out: String,
+    tmp: usize,
+    /// structs that live in buffers: their vec3 fields are packed in Metal
+    packed: HashSet<usize>,
+    /// role of stage structs: true for the output of a fragment shader
+    frag_out: HashSet<usize>,
+    /// resources of the entry being written: Fledge name to global name
+    rename: HashMap<String, String>,
+    /// function names in the output
+    fnames: HashMap<usize, String>,
+    locals: Vec<Ty>,
+    ret: Ty,
+}
+
+pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
+    let structs = struct_map(p, true);
+    let mut es = vec![];
+    for e in entries(p, &structs, true) {
+        es.push(e.map_err(|d| d.msg)?);
+    }
+    if es.is_empty() {
+        return Err("this file has no shader: mark an entry point with @vertex, @fragment or @compute(64)".into());
+    }
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void };
+    let buf = layout::buffer_structs(p, &structs, true);
+    for (i, s) in p.structs.iter().enumerate() {
+        if buf.contains(&s.name) {
+            e.packed.insert(i);
+        }
+    }
+    // functions in the order they can be written: callees first
+    let mut order = vec![];
+    let mut seen = HashSet::new();
+    fn visit(p: &Prog, i: usize, seen: &mut HashSet<usize>, order: &mut Vec<usize>) {
+        if !seen.insert(i) {
+            return;
+        }
+        for s in &p.funcs[i].body {
+            lower::walk_stmt(s, &mut |x| {
+                if let EK::Call(_, _, _, Callee::User(j)) = &x.k {
+                    if !p.funcs[*j].name.starts_with("shader_") {
+                        visit(p, *j, seen, order);
+                    }
+                }
+            }, &mut |_| {});
+        }
+        order.push(i);
+    }
+    for en in &es {
+        visit(p, en.func, &mut seen, &mut order);
+    }
+    // structs used, inner ones first
+    let mut sorder = vec![];
+    let mut sseen = HashSet::new();
+    fn add_ty(p: &Prog, t: &Ty, seen: &mut HashSet<usize>, order: &mut Vec<usize>) {
+        match t {
+            Ty::Struct(i) if !VEC_NAMES.contains(&p.structs[*i].name.as_str()) => {
+                if seen.insert(*i) {
+                    for f in &p.structs[*i].tys {
+                        add_ty(p, f, seen, order);
+                    }
+                    order.push(*i);
+                }
+            }
+            Ty::Arr(t) => add_ty(p, t, seen, order),
+            _ => {}
+        }
+    }
+    for &f in &order {
+        for t in p.funcs[f].locals.iter().chain([&p.funcs[f].ret_ty]) {
+            add_ty(p, t, &mut sseen, &mut sorder);
+        }
+    }
+    for en in &es {
+        if en.stage == Stage::Fragment {
+            if let Ty::Struct(i) = p.funcs[en.func].ret_ty {
+                e.frag_out.insert(i);
+            }
+        }
+    }
+    if t == Target::Msl {
+        e.out.push_str("#include <metal_stdlib>\nusing namespace metal;\n\n");
+    }
+    for &s in &sorder {
+        e.structure(s);
+    }
+    let words = if t == Target::Msl { MSL_WORDS } else { WGSL_WORDS };
+    for &f in &order {
+        let n = &p.funcs[f].name;
+        let n = if words.contains(&n.as_str()) || lower::FUNCS.iter().any(|x| x.0 == n) { format!("{n}_") } else { n.clone() };
+        e.fnames.insert(f, n);
+    }
+    for &f in &order {
+        match es.iter().find(|x| x.func == f) {
+            Some(en) => e.entry(en),
+            None => e.func(f),
+        }
+    }
+    Ok(e.out)
+}
+
+/// Fields of the structs by name. A name of structs in several files with other fields gets no fields, which
+/// lower.rs treats as unknown types.
+pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> {
+    let mut m: HashMap<String, Vec<(String, G)>> = p.structs.iter().map(|s| (s.name.clone(), vec![])).collect();
+    let mut seen: HashMap<String, Vec<(String, G)>> = HashMap::new();
+    for s in &p.structs {
+        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), lower::g_in(&f.2, &m, lowered))).collect();
+        match seen.get(&s.name) {
+            Some(old) if *old != f => {
+                m.insert(s.name.clone(), vec![]);
+            }
+            _ => {
+                seen.insert(s.name.clone(), f.clone());
+                m.insert(s.name.clone(), f);
+            }
+        }
+    }
+    m
+}
+
+fn vec_of(name: &str) -> Option<G> {
+    G::builtin(name).filter(|g| !g.is_scalar())
+}
+
+impl E<'_> {
+    fn msl(&self) -> bool {
+        self.t == Target::Msl
+    }
+    fn id(&self, n: &str) -> String {
+        if let Some(r) = self.rename.get(n) {
+            return r.clone();
+        }
+        let words = if self.msl() { MSL_WORDS } else { WGSL_WORDS };
+        if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
+            format!("{n}_")
+        } else {
+            n.into()
+        }
+    }
+    fn sname(&self, i: usize) -> String {
+        let n = &self.p.structs[i].name;
+        if n.as_bytes()[0].is_ascii_digit() {
+            format!("S{n}")
+        } else {
+            self.id(n)
+        }
+    }
+    /// The target's name of a shader type.
+    fn g(&self, g: &G) -> String {
+        let m = self.msl();
+        match g {
+            G::V(s, n) => {
+                let sc = match (s, m) {
+                    (S::F, true) => "float",
+                    (S::I, true) => "int",
+                    (S::U, true) => "uint",
+                    (S::B, true) => "bool",
+                    (S::F, false) => "f32",
+                    (S::I, false) => "i32",
+                    (S::U, false) => "u32",
+                    (S::B, false) => "bool",
+                };
+                match (n, m) {
+                    (1, _) => sc.into(),
+                    (n, true) => format!("{sc}{n}"),
+                    (n, false) => format!("vec{n}<{sc}>"),
+                }
+            }
+            G::M(n) if m => format!("float{n}x{n}"),
+            G::M(n) => format!("mat{n}x{n}<f32>"),
+            G::Tex if m => "texture2d<float>".into(),
+            G::Tex => "texture_2d<f32>".into(),
+            G::Img if m => "texture2d<float, access::write>".into(),
+            G::Img => "texture_storage_2d<rgba32float, write>".into(),
+            G::Smp => "sampler".into(),
+            G::St(n) => match self.p.structs.iter().position(|s| &s.name == n) {
+                Some(i) => self.sname(i),
+                None => n.clone(),
+            },
+            _ => "void".into(),
+        }
+    }
+    fn gty(&self, t: &Ty) -> G {
+        match t {
+            Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => I1,
+            Ty::Long | Ty::U32 => U1,
+            Ty::Float | Ty::F32 => F1,
+            Ty::Bool => B1,
+            Ty::Struct(i) => {
+                let n = &self.p.structs[*i].name;
+                vec_of(n).unwrap_or(G::St(n.clone()))
+            }
+            Ty::Arr(t) => G::Buf(Box::new(self.gty(t))),
+            Ty::Void => G::Void,
+            _ => G::Other,
+        }
+    }
+    fn ty(&self, t: &Ty) -> String {
+        self.g(&self.gty(t))
+    }
+
+    fn structure(&mut self, i: usize) {
+        let s = &self.p.structs[i];
+        let name = self.sname(i);
+        let packed = self.packed.contains(&i);
+        let fo = self.frag_out.contains(&i);
+        let mut fs = vec![];
+        for (k, f) in s.fields.iter().enumerate() {
+            let g = self.gty(&s.tys[k]);
+            let io = io_attr(self.p, f.1);
+            let fname = self.id(&f.0);
+            if self.msl() {
+                let t = if packed && g == G::V(S::F, 3) { "packed_float3".into() } else { self.g(&g) };
+                let a = match &io {
+                    Some(PKind::Builtin(b)) if b == "position" => " [[position]]".to_string(),
+                    Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
+                    Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
+                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if g.kind() != Some(S::F) { " [[flat]]" } else { "" }),
+                    _ => String::new(),
+                };
+                fs.push(format!("    {t} {fname}{a};"));
+            } else {
+                let a = match &io {
+                    Some(PKind::Builtin(b)) => format!("@builtin({b}) "),
+                    Some(PKind::Location(n)) => format!("@location({n}) {}", if g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" }),
+                    _ => String::new(),
+                };
+                fs.push(format!("    {a}{fname}: {},", self.g(&g)));
+            }
+        }
+        if self.msl() {
+            let _ = writeln!(self.out, "struct {name} {{\n{}\n}};\n", fs.join("\n"));
+        } else {
+            let _ = writeln!(self.out, "struct {name} {{\n{}\n}}\n", fs.join("\n"));
+        }
+    }
+
+    fn func(&mut self, fi: usize) {
+        let f = &self.p.funcs[fi];
+        self.locals = f.locals.clone();
+        self.ret = f.ret_ty.clone();
+        self.rename.clear();
+        let ps: Vec<String> = f.params.iter().enumerate().map(|(i, x)| self.decl(&x.0, &f.locals[i])).collect();
+        let name = self.fnames[&fi].clone();
+        if self.msl() {
+            let _ = writeln!(self.out, "{} {name}({}) {{", if f.ret_ty == Ty::Void { "void".into() } else { self.ty(&f.ret_ty) }, ps.join(", "));
+        } else {
+            let r = if f.ret_ty == Ty::Void { String::new() } else { format!(" -> {}", self.ty(&f.ret_ty)) };
+            let _ = writeln!(self.out, "fn {name}({}){r} {{", ps.join(", "));
+        }
+        let body = f.body.clone();
+        self.block(&body, 1);
+        self.out.push_str("}\n\n");
+    }
+    /// `T name` or `name: T`
+    fn decl(&self, n: &str, t: &Ty) -> String {
+        if self.msl() {
+            format!("{} {}", self.ty(t), self.id(n))
+        } else {
+            format!("{}: {}", self.id(n), self.ty(t))
+        }
+    }
+
+    fn entry(&mut self, en: &Entry) {
+        let f = &self.p.funcs[en.func];
+        self.locals = f.locals.clone();
+        self.ret = f.ret_ty.clone();
+        self.rename.clear();
+        let name = self.fnames[&en.func].clone();
+        let m = self.msl();
+        let mut ps = vec![];
+        let mut pre = vec![];
+        let mut inputs = vec![];
+        // buffers that the entry writes to
+        let mut written = HashSet::new();
+        for s in &f.body {
+            mark_written(s, &mut written);
+        }
+        for (i, x) in en.params.iter().enumerate() {
+            let t = &f.locals[i];
+            let id = self.id(&x.name);
+            match &x.kind {
+                PKind::Builtin(b) => {
+                    let (native, attr) = match b.as_str() {
+                        "vertex_index" => (U1, "vertex_id"),
+                        "instance_index" => (U1, "instance_id"),
+                        "position" => (G::V(S::F, 4), "position"),
+                        "front_facing" => (B1, "front_facing"),
+                        "global_invocation_id" => (G::V(S::U, 3), "thread_position_in_grid"),
+                        "local_invocation_id" => (G::V(S::U, 3), "thread_position_in_threadgroup"),
+                        "workgroup_id" => (G::V(S::U, 3), "threadgroup_position_in_grid"),
+                        "num_workgroups" => (G::V(S::U, 3), "threadgroups_per_grid"),
+                        _ => (U1, "thread_index_in_threadgroup"),
+                    };
+                    let raw = if native == x.g { id.clone() } else { format!("{id}_in") };
+                    ps.push(if m { format!("{} {raw} [[{attr}]]", self.g(&native)) } else { format!("@builtin({b}) {raw}: {}", self.g(&native)) });
+                    if raw != id {
+                        pre.push(if m { format!("{} {id} = {}({raw});", self.g(&x.g), self.g(&x.g)) } else { format!("let {id} = {}({raw});", self.g(&x.g)) });
+                    }
+                }
+                PKind::Location(n) => {
+                    if m {
+                        let a = if en.stage == Stage::Vertex { format!("attribute({n})") } else { format!("user(locn{n})") };
+                        inputs.push(format!("    {} {id} [[{a}]];", self.g(&x.g)));
+                        pre.push(format!("{} {id} = in_.{id};", self.g(&x.g)));
+                    } else {
+                        let flat = if en.stage == Stage::Fragment && x.g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" };
+                        ps.push(format!("@location({n}) {flat}{id}: {}", self.g(&x.g)));
+                    }
+                }
+                PKind::StageIn => {
+                    ps.push(if m { format!("{} {id} [[stage_in]]", self.ty(t)) } else { format!("{id}: {}", self.ty(t)) });
+                }
+                k => {
+                    let glob = if m { id.clone() } else { format!("{name}_{}", x.name) };
+                    self.rename.insert(x.name.clone(), glob.clone());
+                    let (b, mi) = (x.binding, x.metal);
+                    let text = match (k, m) {
+                        (PKind::Uniform, true) => format!("constant {}& {glob} [[buffer({mi})]]", self.g(&x.g)),
+                        (PKind::Storage, true) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            let c = if written.contains(&x.name) { "" } else { "const " };
+                            format!("{c}device {}* {glob} [[buffer({mi})]]", self.g(el))
+                        }
+                        (PKind::Texture | PKind::Image, true) => format!("{} {glob} [[texture({mi})]]", self.g(&x.g)),
+                        (PKind::Sampler, true) => format!("sampler {glob} [[sampler({mi})]]"),
+                        (PKind::Uniform, false) => format!("@group(0) @binding({b}) var<uniform> {glob}: {};", self.g(&x.g)),
+                        (PKind::Storage, false) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            let acc = if written.contains(&x.name) { "read_write" } else { "read" };
+                            format!("@group(0) @binding({b}) var<storage, {acc}> {glob}: array<{}>;", self.g(el))
+                        }
+                        (_, false) => format!("@group(0) @binding({b}) var {glob}: {};", self.g(&x.g)),
+                        _ => unreachable!(),
+                    };
+                    if m {
+                        ps.push(text);
+                    } else {
+                        let _ = writeln!(self.out, "{text}");
+                    }
+                }
+            }
+        }
+        if m && !inputs.is_empty() {
+            let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
+            ps.insert(0, format!("{name}_in in_ [[stage_in]]"));
+        }
+        let ret = &f.ret_ty;
+        if m {
+            let (kw, r) = match en.stage {
+                Stage::Compute => ("kernel", "void".to_string()),
+                Stage::Vertex => ("vertex", self.ty(ret)),
+                Stage::Fragment => ("fragment", if *ret == Ty::Void { "void".into() } else { self.ty(ret) }),
+            };
+            if en.stage == Stage::Compute {
+                let _ = writeln!(self.out, "// workgroup size {} {} {}", en.wg[0], en.wg[1], en.wg[2]);
+            }
+            let _ = writeln!(self.out, "{kw} {r} {name}({}) {{", ps.join(", "));
+        } else {
+            if !en.params.iter().all(|x| x.binding == u32::MAX) {
+                self.out.push('\n');
+            }
+            let head = match en.stage {
+                Stage::Compute => format!("@compute @workgroup_size({}, {}, {})", en.wg[0], en.wg[1], en.wg[2]),
+                Stage::Vertex => "@vertex".into(),
+                Stage::Fragment => "@fragment".into(),
+            };
+            let r = match (en.stage, ret) {
+                (_, Ty::Void) => String::new(),
+                (Stage::Vertex, Ty::Float | Ty::Struct(_)) if self.gty(ret) == G::V(S::F, 4) => " -> @builtin(position) vec4<f32>".into(),
+                (Stage::Fragment, _) if self.gty(ret) == G::V(S::F, 4) => " -> @location(0) vec4<f32>".into(),
+                _ => format!(" -> {}", self.ty(ret)),
+            };
+            let _ = writeln!(self.out, "{head}\nfn {name}({}){r} {{", ps.join(", "));
+        }
+        for l in pre {
+            let _ = writeln!(self.out, "    {l}");
+        }
+        let body = f.body.clone();
+        self.block(&body, 1);
+        self.out.push_str("}\n\n");
+        self.rename.clear();
+    }
+
+    fn ind(&mut self, d: usize) {
+        for _ in 0..d {
+            self.out.push_str("    ");
+        }
+    }
+    fn block(&mut self, b: &[Stmt], d: usize) {
+        for s in b {
+            self.stmt(s, d);
+        }
+    }
+    fn stmt(&mut self, s: &Stmt, d: usize) {
+        let m = self.msl();
+        match &s.k {
+            SK::Let(n, _, _, _, _, v, id) => {
+                let t = self.locals[*id].clone();
+                let v = self.ex(v);
+                self.ind(d);
+                let line = if m { format!("{} = {v};", self.decl(n, &t)) } else { format!("var {} = {v};", self.decl(n, &t)) };
+                let _ = writeln!(self.out, "{line}");
+            }
+            SK::Assign(pl, op, v) => {
+                let (p, v) = (self.place(pl), self.ex(v));
+                let o = op.map_or("", |o| lower::op_sym(o));
+                let v = if !m && matches!(op, Some(Op::Shl | Op::Shr)) { format!("u32({v})") } else { v };
+                self.ind(d);
+                let _ = writeln!(self.out, "{p} {o}= {v};");
+            }
+            SK::Expr(e) => {
+                if let Some(t) = self.helper_stmt(e, d) {
+                    self.out.push_str(&t);
+                    return;
+                }
+                let x = self.ex(e);
+                self.ind(d);
+                let discard = !m && matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if self.p.funcs[*j].ret_ty != Ty::Void);
+                let _ = writeln!(self.out, "{}{x};", if discard { "_ = " } else { "" });
+            }
+            SK::If(c, a, b) => {
+                let c = self.ex(c);
+                self.ind(d);
+                let _ = writeln!(self.out, "if ({}) {{", strip(&c));
+                self.block(a, d + 1);
+                if !b.is_empty() {
+                    self.ind(d);
+                    if b.len() == 1 && matches!(b[0].k, SK::If(..)) {
+                        self.out.push_str("} else ");
+                        let at = self.out.len();
+                        self.stmt(&b[0], d);
+                        // the nested `if` was indented; join it to this line
+                        let rest = self.out[at..].trim_start().to_string();
+                        self.out.truncate(at);
+                        self.out.push_str(&rest);
+                        return;
+                    }
+                    self.out.push_str("} else {\n");
+                    self.block(b, d + 1);
+                }
+                self.ind(d);
+                self.out.push_str("}\n");
+            }
+            SK::While(c, b) => {
+                let c = self.ex(c);
+                self.ind(d);
+                let _ = writeln!(self.out, "while ({}) {{", strip(&c));
+                self.block(b, d + 1);
+                self.ind(d);
+                self.out.push_str("}\n");
+            }
+            SK::For(n, _, a, b, body, id) => {
+                let t = self.locals[*id].clone();
+                let (a, b) = (self.ex(a), self.ex(b));
+                self.tmp += 1;
+                let end = format!("{}_end{}", self.id(n), self.tmp);
+                let i = self.id(n);
+                self.ind(d);
+                if m {
+                    let _ = writeln!(self.out, "for ({} {i} = {a}, {end} = {b}; {i} < {end}; {i}++) {{", self.ty(&t));
+                } else {
+                    let _ = writeln!(self.out, "let {end} = {b};");
+                    self.ind(d);
+                    let _ = writeln!(self.out, "for (var {i}: {} = {a}; {i} < {end}; {i}++) {{", self.ty(&t));
+                }
+                self.block(body, d + 1);
+                self.ind(d);
+                self.out.push_str("}\n");
+            }
+            SK::Return(v) => {
+                let v = v.as_ref().map(|v| self.ex(v));
+                self.ind(d);
+                match v {
+                    Some(v) => {
+                        let _ = writeln!(self.out, "return {};", strip(&v));
+                    }
+                    None => self.out.push_str("return;\n"),
+                }
+            }
+            SK::Break => {
+                self.ind(d);
+                self.out.push_str("break;\n");
+            }
+            SK::Continue => {
+                self.ind(d);
+                self.out.push_str("continue;\n");
+            }
+            _ => {
+                self.ind(d);
+                self.out.push_str("// not for the GPU\n");
+            }
+        }
+    }
+
+    /// Helpers that are statements: swizzle and item writes, store.
+    fn helper_stmt(&mut self, e: &Expr, d: usize) -> Option<String> {
+        let EK::Call(_, _, args, Callee::User(j)) = &e.k else { return None };
+        let n = self.p.funcs[*j].name.clone();
+        let rest = n.strip_prefix("shader_")?;
+        let parts: Vec<&str> = rest.split('_').collect();
+        let pad = "    ".repeat(d);
+        Some(match parts[0] {
+            "set" => {
+                let base = self.place(&args[0]);
+                let v = self.ex(&args[1]);
+                if self.msl() {
+                    format!("{pad}{base}.{} = {};\n", parts[2], strip(&v))
+                } else {
+                    self.tmp += 1;
+                    let t = format!("swz{}", self.tmp);
+                    let mut s = format!("{pad}let {t} = {};\n", strip(&v));
+                    for (i, c) in parts[2].chars().enumerate() {
+                        let _ = writeln!(s, "{pad}{base}.{c} = {t}.{};", ["x", "y", "z", "w"][i]);
+                    }
+                    s
+                }
+            }
+            "assign" => {
+                let base = self.place(&args[0]);
+                let v = self.ex(&args[1]);
+                format!("{pad}{base} = {};\n", strip(&v))
+            }
+            "put" => {
+                let base = self.place(&args[0]);
+                let (i, v) = (self.ex(&args[1]), self.ex(&args[2]));
+                format!("{pad}{base}[{}] = {};\n", strip(&i), strip(&v))
+            }
+            "tex" if parts[1] == "store" => {
+                let (t, c, v) = (self.ex(&args[0]), self.ex(&args[1]), self.ex(&args[2]));
+                if self.msl() {
+                    format!("{pad}{t}.write({}, uint2({}));\n", strip(&v), strip(&c))
+                } else {
+                    format!("{pad}textureStore({t}, {}, {});\n", strip(&c), strip(&v))
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// A variable, field or item to assign to.
+    fn place(&mut self, e: &Expr) -> String {
+        match &e.k {
+            EK::Field(x, f, ..) if matches!(self.gty(&x.ty), G::M(_)) => format!("{}[{}]", self.place(x), "xyzw".find(f.as_str()).unwrap_or(0)),
+            EK::Field(x, f, ..) => format!("{}.{}", self.place(x), self.id(f)),
+            EK::Index(a, i) => {
+                let i = self.ex(i);
+                format!("{}[{}]", self.place(a), strip(&i))
+            }
+            _ => self.ex(e),
+        }
+    }
+
+    fn lit_f(&self, v: f64) -> String {
+        let v32 = v as f32;
+        let mut s = if v32.is_finite() { format!("{v32:?}") } else if v32.is_nan() { "(0.0 / 0.0)".into() } else { format!("{}1e39", if v32 < 0.0 { "-" } else { "" }) };
+        if !s.contains('.') && !s.contains('e') && v32.is_finite() {
+            s.push_str(".0");
+        }
+        if self.msl() && v32.is_finite() {
+            s.push('f');
+        }
+        s
+    }
+
+    fn ex(&mut self, e: &Expr) -> String {
+        let m = self.msl();
+        match &e.k {
+            EK::Int(v) => {
+                if matches!(e.ty, Ty::Long | Ty::U64) {
+                    format!("{v}u")
+                } else if *v < 0 {
+                    format!("({v})")
+                } else {
+                    v.to_string()
+                }
+            }
+            EK::Float(v) => {
+                let s = self.lit_f(*v);
+                if s.starts_with('-') {
+                    format!("({s})")
+                } else {
+                    s
+                }
+            }
+            EK::Bool(b) => b.to_string(),
+            EK::Var(n, _) => self.id(n),
+            EK::Widen(x) => {
+                let x = self.ex(x);
+                if m {
+                    format!("uint({})", strip(&x))
+                } else {
+                    format!("u32({})", strip(&x))
+                }
+            }
+            EK::Bin(op, a, b) => {
+                let (a, b) = (self.ex(a), self.ex(b));
+                let b = if !m && matches!(op, Op::Shl | Op::Shr) { format!("u32({})", strip(&b)) } else { b };
+                format!("({a} {} {b})", lower::op_sym(*op))
+            }
+            EK::Neg(x) => format!("(-{})", self.ex(x)),
+            EK::Not(x) => format!("(!{})", self.ex(x)),
+            EK::Inv(x) => format!("(~{})", self.ex(x)),
+            EK::Field(x, f, _, k) => {
+                let base = self.ex(x);
+                // a column of a matrix
+                if let G::M(_) = self.gty(&x.ty) {
+                    return format!("{base}[{}]", "xyzw".find(f.as_str()).unwrap_or(0));
+                }
+                let s = format!("{base}.{}", self.id(f));
+                if m {
+                    if let Ty::Struct(i) = x.ty {
+                        if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::F, 3) {
+                            return format!("float3({s})");
+                        }
+                    }
+                }
+                s
+            }
+            EK::Index(a, i) => {
+                let (a, i) = (self.ex(a), self.ex(i));
+                format!("{a}[{}]", strip(&i))
+            }
+            EK::Struct(_, inits) => {
+                let Ty::Struct(si) = e.ty else { return "/*?*/".into() };
+                let mut v: Vec<(usize, String)> = inits.iter().map(|x| (x.idx, self.ex(&x.val))).collect();
+                v.sort_by_key(|x| x.0);
+                let vals: Vec<String> = v.into_iter().map(|x| strip(&x.1).to_string()).collect();
+                if m {
+                    format!("{}{{{}}}", self.sname(si), vals.join(", "))
+                } else {
+                    format!("{}({})", self.sname(si), vals.join(", "))
+                }
+            }
+            EK::Call(_, _, args, Callee::User(j)) => {
+                let name = self.p.funcs[*j].name.clone();
+                if let Some(r) = name.strip_prefix("shader_") {
+                    return self.helper(r, args, &e.ty);
+                }
+                let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                format!("{}({})", self.fnames.get(j).cloned().unwrap_or(name), a.join(", "))
+            }
+            EK::Call(_, _, args, Callee::Builtin(b)) => {
+                let a: Vec<String> = args.iter().map(|x| strip(&self.ex(x)).to_string()).collect();
+                let f = match (b, m) {
+                    (B::Int, true) => "int",
+                    (B::Int, false) => "i32",
+                    (B::Float, true) => "float",
+                    (B::Float, false) => "f32",
+                    (B::Long, true) => "uint",
+                    (B::Long, false) => "u32",
+                    (B::Sqrt, _) => "sqrt",
+                    (B::Floor, _) => "floor",
+                    (B::Abs, _) => "abs",
+                    (B::Min, _) => "min",
+                    (B::Max, _) => "max",
+                    _ => "/*not for the GPU*/",
+                };
+                // int(x) of a float keeps the range of an int on the CPU; the GPU does the same
+                format!("{f}({})", a.join(", "))
+            }
+            _ => "/*not for the GPU*/".into(),
+        }
+    }
+
+    /// A `shader_...` function of the prelude, as an operator or a built-in of the target.
+    fn helper(&mut self, r: &str, args: &[Expr], ty: &Ty) -> String {
+        let m = self.msl();
+        let parts: Vec<&str> = r.split('_').collect();
+        let a: Vec<String> = args.iter().map(|x| self.ex(x)).collect();
+        let tys: Vec<G> = args.iter().map(|x| self.gty(&x.ty)).collect();
+        let res = self.gty(ty);
+        let st = |x: &String| strip(x).to_string();
+        match parts[0] {
+            "add" | "sub" | "mul" | "div" | "rem" => {
+                let o = match parts[0] {
+                    "add" => "+",
+                    "sub" => "-",
+                    "mul" => "*",
+                    "div" => "/",
+                    _ => "%",
+                };
+                format!("({} {o} {})", a[0], a[1])
+            }
+            "neg" => format!("(-{})", a[0]),
+            "u32" | "copy" => a[0].clone(),
+            "cvt" => format!("{}({})", self.g(&res), st(&a[0])),
+            "new" => {
+                let t = self.g(&res);
+                let k = res.kind().unwrap();
+                if let G::M(n) = res {
+                    if tys.len() == 1 && !m {
+                        let s = st(&a[0]);
+                        let all: Vec<String> = (0..n * n).map(|i| if i % (n + 1) == 0 { s.clone() } else { "0.0".into() }).collect();
+                        return format!("{t}({})", all.join(", "));
+                    }
+                    return format!("{t}({})", a.iter().map(st).collect::<Vec<_>>().join(", "));
+                }
+                // arguments of another kind are converted first
+                let conv: Vec<String> = a
+                    .iter()
+                    .zip(&tys)
+                    .map(|(x, g)| if g.kind() == Some(k) || matches!(args[0].k, EK::Int(_) | EK::Float(_)) && false { st(x) } else { format!("{}({})", self.g(&g.with(k)), st(x)) })
+                    .collect();
+                let conv: Vec<String> = conv
+                    .into_iter()
+                    .zip(&tys)
+                    .zip(args)
+                    .map(|((c, g), x)| if g.kind() == Some(k) { c } else if let (EK::Int(v), S::F) = (&x.k, k) { self.lit_f(*v as f64) } else { c })
+                    .collect();
+                format!("{t}({})", conv.join(", "))
+            }
+            "swz" => format!("{}.{}", a[0], parts[2]),
+            "at" => format!("{}[{}]", a[0], st(&a[1])),
+            "fn" => {
+                let f = parts[1];
+                // spread scalars over the lanes where the target asks for it
+                let wide = tys.iter().max_by_key(|t| t.lanes()).cloned().unwrap_or(F1);
+                let spread = |e: &mut Self, i: usize| -> String {
+                    if tys[i].is_scalar() && wide.is_vec() && !(f == "mix" && i == 2) && !(f == "select" && i == 2) && !matches!(f, "refract") {
+                        format!("{}({})", e.g(&wide.with(tys[i].kind().unwrap())), st(&a[i]))
+                    } else {
+                        st(&a[i])
+                    }
+                };
+                let args: Vec<String> = (0..a.len()).map(|i| spread(self, i)).collect();
+                let j = args.join(", ");
+                match (f, m) {
+                    ("inversesqrt", true) => format!("rsqrt({j})"),
+                    ("radians", _) => format!("({} * {})", a[0], self.lit_f(std::f64::consts::PI / 180.0)),
+                    ("degrees", _) => format!("({} * {})", a[0], self.lit_f(180.0 / std::f64::consts::PI)),
+                    ("length", _) if tys[0].is_scalar() => format!("abs({j})"),
+                    ("distance", _) if tys[0].is_scalar() => format!("abs({} - {})", a[0], a[1]),
+                    ("normalize", _) if tys[0].is_scalar() => format!("sign({j})"),
+                    ("saturate", false) => format!("clamp({j}, 0.0, 1.0)"),
+                    _ => format!("{f}({j})"),
+                }
+            }
+            "tex" => match (parts[1], m) {
+                ("sample", true) => format!("{}.sample({}, {}, level(0.0f))", a[0], st(&a[1]), st(&a[2])),
+                ("sample", false) => format!("textureSampleLevel({}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2])),
+                ("load", true) => format!("{}.read(uint2({}))", a[0], st(&a[1])),
+                ("load", false) => format!("textureLoad({}, {}, 0)", a[0], st(&a[1])),
+                ("size", true) => format!("int2(int({0}.get_width()), int({0}.get_height()))", a[0]),
+                ("size", false) => format!("vec2<i32>(textureDimensions({}))", a[0]),
+                _ => "/*?*/".into(),
+            },
+            _ => format!("/*{r}*/"),
+        }
+    }
+}
+
+/// `x` without the outer parentheses that `ex` puts around operators.
+fn strip(x: &str) -> &str {
+    if x.starts_with('(') && x.ends_with(')') {
+        let inner = &x[1..x.len() - 1];
+        let mut depth = 0i32;
+        for c in inner.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return x;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if depth == 0 {
+            return inner;
+        }
+    }
+    x
+}
+
+fn mark_written(s: &Stmt, out: &mut HashSet<String>) {
+    fn root(e: &Expr) -> Option<&str> {
+        match &e.k {
+            EK::Var(n, _) => Some(n),
+            EK::Field(x, ..) | EK::Index(x, _) => root(x),
+            _ => None,
+        }
+    }
+    match &s.k {
+        SK::Assign(p, ..) => {
+            if let Some(r) = root(p) {
+                out.insert(r.to_string());
+            }
+        }
+        SK::Expr(Expr { k: EK::Call(n, _, a, _), .. }) if n.starts_with("shader_set") || n.starts_with("shader_put") || n.starts_with("shader_assign") => {
+            if let Some(r) = a.first().and_then(root) {
+                out.insert(r.to_string());
+            }
+        }
+        SK::If(_, a, b) => {
+            a.iter().chain(b).for_each(|s| mark_written(s, out));
+        }
+        SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _) => b.iter().for_each(|s| mark_written(s, out)),
+        _ => {}
+    }
+}

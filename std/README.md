@@ -37,6 +37,9 @@ Its code is built into the compiler, so a program needs nothing else, and pays o
      with the return type on the same line: build.rs finds them that way. Everything else is `static`.
    - The file is compiled on its own into the runtime, and pasted after runtime.c into the C file of
      `fledge build --release`. So include the headers you need, and do not use names that start with `tn_`.
+   - A `str` parameter followed by a `long` (its length) reaches C in place: no copy and no zero byte at the
+     end, so C must read only those n bytes and keep no pointer. Binary results go into a `[u8]` that
+     Fledge made (`array(n, 0)`), which `str(b)` turns into a str; a `str` result is read up to a zero byte.
    - Release builds compile the program in units. Small Fledge functions of a module are copied into each
      unit that calls them. To let clang inline the C as well, add the line `// fdg: inline` (small files
      only: each unit compiles it again) and declare file-level state `FDG_SHARED` instead of `static`,
