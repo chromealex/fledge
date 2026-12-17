@@ -57,7 +57,7 @@ fn lambda(e: &mut Expr, parent: &Func, at: usize, made: &mut Vec<Func>) {
     let mut locals = vec![ty.clone()];
     locals.extend_from_slice(&parent.locals[start..end]);
     made.push(Func {
-        name: format!("{} (function value)", parent.name),
+        name: format!("{} lambda", parent.name),
         sp,
         params: vec![],
         ret: None,

@@ -1170,14 +1170,14 @@ impl<'a> C<'a> {
             // a function value: the address of the code, then the captured values
             EK::Closure(f, caps) if caps.is_empty() => {
                 self.n += 1;
-                let _ = writeln!(self.o, "static void *const k{} = (void *)fn{f};", self.n);
+                let _ = writeln!(self.o, "static void *const k{} = (void *){};", self.n, self.names[*f]);
                 format!("((void *)&k{})", self.n)
             }
             EK::Closure(f, caps) => {
                 let vs: Vec<String> = caps.iter().map(|x| self.expr(x)).collect();
                 let off = self.p.funcs[*f].env.off.clone();
                 let t = self.tmp(&e.ty, format!("tn_alloc({})", self.p.funcs[*f].env.size));
-                self.line(format!("*(void **){t} = (void *)fn{f};"));
+                self.line(format!("*(void **){t} = (void *){};", self.names[*f]));
                 for (i, v) in vs.iter().enumerate() {
                     self.line(format!("*({} *)((char *){t} + {}) = {v};", self.ty(&caps[i].ty), off[i]));
                 }
