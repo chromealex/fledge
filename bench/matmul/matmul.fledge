@@ -1,0 +1,23 @@
+fn main() {
+    let n = 800
+    let a = array(n * n, 0.0)
+    let b = array(n * n, 0.0)
+    let c = array(n * n, 0.0)
+    for i in 0..n * n {
+        a[i] = float(i % 7)
+        b[i] = float(i % 5)
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i * n + k]
+            for j in 0..n {
+                c[i * n + j] += x * b[k * n + j]
+            }
+        }
+    }
+    var sum = 0.0
+    for i in 0..n * n {
+        sum += c[i]
+    }
+    print(int(sum))
+}

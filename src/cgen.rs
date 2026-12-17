@@ -1,0 +1,384 @@
+//! Release backend: lowers the checked program to C, one temporary per step so
+//! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
+use crate::ast::*;
+use std::fmt::Write;
+
+pub struct C<'a> {
+    p: &'a Prog,
+    o: String,
+    n: usize,
+}
+
+pub fn emit(p: &Prog, runtime: &str) -> String {
+    let mut c = C { p, o: String::new(), n: 0 };
+    c.o.push_str("#define TN static __attribute__((unused))\n");
+    c.o.push_str(runtime);
+    c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
+    for s in &p.structs {
+        let _ = writeln!(c.o, "typedef struct S_{0} S_{0};", s.name);
+    }
+    for s in &p.structs {
+        let _ = write!(c.o, "struct S_{} {{ ", s.name);
+        for (i, t) in s.tys.iter().enumerate() {
+            let t = c.ty(t);
+            // every field takes 8 bytes, like in the Cranelift backend
+            let _ = write!(c.o, "{t} f{i} __attribute__((aligned(8))); ");
+        }
+        c.o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
+    }
+    let fs: Vec<(usize, &Func)> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).collect();
+    for (i, f) in &fs {
+        let s = c.sig(*i, f);
+        let _ = writeln!(c.o, "{s};");
+    }
+    for (i, f) in &fs {
+        let s = c.sig(*i, f);
+        let _ = writeln!(c.o, "{s} {{");
+        for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
+            let t = c.ty(t);
+            let _ = writeln!(c.o, "{t} v{k};");
+        }
+        c.block(&f.body);
+        c.o.push_str("}\n");
+    }
+    let m = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let _ = writeln!(c.o, "int main(void) {{ tn_init(); fn{m}(); tn_flush(); return 0; }}");
+    c.o
+}
+
+impl<'a> C<'a> {
+    fn ty(&self, t: &Ty) -> String {
+        match t {
+            Ty::Int => "int64_t".into(),
+            Ty::Float => "double".into(),
+            Ty::Bool => "uint8_t".into(),
+            Ty::Str => "tn_str *".into(),
+            Ty::Void => "void".into(),
+            Ty::Arr(_) => "tn_arr *".into(),
+            Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
+            Ty::Err => unreachable!(),
+        }
+    }
+    fn sig(&self, i: usize, f: &Func) -> String {
+        let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.ty(&f.locals[k]))).collect();
+        format!("static {} fn{i}({})", self.ty(&f.ret_ty), if ps.is_empty() { "void".into() } else { ps.join(", ") })
+    }
+    fn tmp(&mut self, t: &Ty, v: String) -> String {
+        self.n += 1;
+        let t = self.ty(t);
+        let _ = writeln!(self.o, "{t} t{} = {v};", self.n);
+        format!("t{}", self.n)
+    }
+    /// A name that is safe to repeat in the generated text.
+    fn atom(&mut self, t: &Ty, v: &str) -> String {
+        if v.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') { v.into() } else { self.tmp(t, v.into()) }
+    }
+    /// Arithmetic has no side effects, so short expressions stay inline.
+    fn inline(&mut self, t: &Ty, v: String) -> String {
+        if v.len() < 120 { format!("({v})") } else { self.tmp(t, v) }
+    }
+    fn line(&mut self, s: String) {
+        self.o.push_str(&s);
+        self.o.push('\n');
+    }
+    fn block(&mut self, b: &[Stmt]) {
+        for s in b {
+            self.stmt(s);
+        }
+    }
+    fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, line: usize) -> String {
+        let v = match (op, ty) {
+            (Op::Add, Ty::Str) => return self.tmp(ty, format!("tn_concat({l}, {r})")),
+            (Op::Div | Op::Rem, Ty::Int) => {
+                let (l, r) = (self.atom(ty, l), self.atom(ty, r));
+                self.line(format!("if (__builtin_expect({r} == 0, 0)) tn_panic(2, {line}, 0, 0);"));
+                self.line(format!("if (__builtin_expect({r} == -1 && {l} == INT64_MIN, 0)) tn_panic(3, {line}, 0, 0);"));
+                format!("{l} {} {r}", if op == Op::Div { "/" } else { "%" })
+            }
+            (Op::Shl, _) => format!("(int64_t)((uint64_t){l} << ({r} & 63))"),
+            (Op::Shr, _) => format!("{l} >> ({r} & 63)"),
+            _ => {
+                let o = match op {
+                    Op::Add => "+", Op::Sub => "-", Op::Mul => "*", Op::Div => "/",
+                    Op::BitAnd => "&", Op::BitOr => "|", Op::BitXor => "^", _ => unreachable!(),
+                };
+                format!("{l} {o} {r}")
+            }
+        };
+        self.inline(ty, v)
+    }
+    /// address of an array item, after the bounds check
+    fn item(&mut self, a: &Expr, i: &Expr, t: &Ty, line: usize) -> String {
+        let av = self.expr(a);
+        let iv = self.expr(i);
+        self.item_at(&av, &iv, t, line)
+    }
+    fn item_at(&mut self, av: &str, iv: &str, t: &Ty, line: usize) -> String {
+        let iv = self.atom(&Ty::Int, iv);
+        self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){av}->len, 0)) tn_panic(1, {line}, {iv}, {av}->len);"));
+        format!("(({} *){av}->p)[{iv}]", self.ty(t))
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match &s.k {
+            SK::Let(_, _, _, _, _, e, id) => {
+                let v = self.expr(e);
+                self.line(format!("v{id} = {v};"));
+            }
+            SK::Assign(l, op, r) => {
+                // left side first, then the value, then the bounds check and store
+                let ln = l.sp.line;
+                let place = match &l.k {
+                    EK::Var(_, id) => format!("v{id}"),
+                    EK::Field(x, _, _, i) => {
+                        let x = self.expr(x);
+                        format!("{x}->f{i}")
+                    }
+                    EK::Index(a, i) => {
+                        let av = self.expr(a);
+                        let iv = self.expr(i);
+                        let iv = self.atom(&Ty::Int, &iv);
+                        if let Some(op) = op {
+                            let p = self.item_at(&av, &iv, &l.ty, ln);
+                            let old = self.tmp(&l.ty, p.clone());
+                            let rv = self.expr(r);
+                            let v = self.arith(*op, &l.ty, &old, &rv, ln);
+                            let p = if r.is_simple() { p } else { self.item_at(&av, &iv, &l.ty, ln) };
+                            self.line(format!("{p} = {v};"));
+                        } else {
+                            let rv = self.expr(r);
+                            let p = self.item_at(&av, &iv, &l.ty, ln);
+                            self.line(format!("{p} = {rv};"));
+                        }
+                        return;
+                    }
+                    _ => unreachable!(),
+                };
+                let v = match op {
+                    Some(op) => {
+                        let old = self.tmp(&l.ty, place.clone());
+                        let rv = self.expr(r);
+                        self.arith(*op, &l.ty, &old, &rv, ln)
+                    }
+                    None => self.expr(r),
+                };
+                self.line(format!("{place} = {v};"));
+            }
+            SK::Expr(e) => {
+                self.expr(e);
+            }
+            SK::If(c, a, b) => {
+                let c = self.expr(c);
+                self.line(format!("if ({c}) {{"));
+                self.block(a);
+                if !b.is_empty() {
+                    self.line("} else {".into());
+                    self.block(b);
+                }
+                self.line("}".into());
+            }
+            SK::While(c, b) => {
+                self.line("for (;;) {".into());
+                let c = self.expr(c);
+                self.line(format!("if (!{c}) break;"));
+                self.block(b);
+                self.line("}".into());
+            }
+            SK::For(_, _, a, b, body, id) => {
+                let a = self.expr(a);
+                let b = self.expr(b);
+                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{"));
+                self.block(body);
+                self.line("}".into());
+            }
+            SK::Return(e) => match e {
+                Some(e) => {
+                    let v = self.expr(e);
+                    self.line(format!("return {v};"));
+                }
+                None => self.line("return;".into()),
+            },
+            SK::Break => self.line("break;".into()),
+            SK::Continue => self.line("continue;".into()),
+            SK::Assert(e) => {
+                let ln = s.sp.line;
+                if let EK::Bin(op, l, r) = &e.k {
+                    if op.is_cmp() {
+                        let a = self.expr(l);
+                        let a = self.atom(&l.ty, &a);
+                        let b = self.expr(r);
+                        let b = self.atom(&l.ty, &b);
+                        let c = self.cmp(*op, &l.ty, &a, &b);
+                        let (a, b) = (self.to_str(&l.ty, &a), self.to_str(&l.ty, &b));
+                        self.line(format!("if (__builtin_expect(!{c}, 0)) tn_assert_cmp({ln}, {a}, {b});"));
+                        return;
+                    }
+                }
+                let c = self.expr(e);
+                self.line(format!("if (__builtin_expect(!{c}, 0)) tn_panic(8, {ln}, 0, 0);"));
+            }
+        }
+    }
+    fn to_str(&self, t: &Ty, v: &str) -> String {
+        match t {
+            Ty::Int => format!("tn_str_int({v})"),
+            Ty::Float => format!("tn_str_float({v})"),
+            Ty::Bool => format!("tn_str_bool({v})"),
+            _ => v.into(),
+        }
+    }
+    fn cmp(&mut self, op: Op, t: &Ty, l: &str, r: &str) -> String {
+        let v = match (op, t) {
+            (Op::Eq, Ty::Str) => format!("(uint8_t)tn_streq({l}, {r})"),
+            (Op::Ne, Ty::Str) => format!("(uint8_t)!tn_streq({l}, {r})"),
+            _ => {
+                let o = match op {
+                    Op::Eq => "==", Op::Ne => "!=", Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", _ => ">=",
+                };
+                format!("{l} {o} {r}")
+            }
+        };
+        self.inline(&Ty::Bool, v)
+    }
+
+    fn expr(&mut self, e: &Expr) -> String {
+        let ln = e.sp.line;
+        match &e.k {
+            EK::Int(v) if *v == i64::MIN => "INT64_MIN".into(),
+            EK::Int(v) => format!("INT64_C({v})"),
+            EK::Float(v) if v.is_infinite() => format!("({}INFINITY)", if *v < 0.0 { "-" } else { "" }),
+            EK::Float(v) => format!("({v:?})"),
+            EK::Bool(v) => format!("{}", *v as i32),
+            EK::Str(s) => {
+                self.n += 1;
+                let n = self.n;
+                let mut b = String::new();
+                for c in s.bytes() {
+                    let _ = write!(b, "{},", c as i8);
+                }
+                let _ = writeln!(self.o, "static const struct {{ int64_t len; char d[{}]; }} s{n} = {{ {}, {{ {b}0 }} }};", s.len() + 1, s.len());
+                format!("((tn_str *)&s{n})")
+            }
+            // locals change only in statements, never in the middle of an expression
+            EK::Var(_, id) => format!("v{id}"),
+            EK::Neg(x) => {
+                let v = self.expr(x);
+                self.inline(&e.ty, format!("- {v}"))
+            }
+            EK::Not(x) => {
+                let v = self.expr(x);
+                self.inline(&Ty::Bool, format!("!{v}"))
+            }
+            EK::Bin(op @ (Op::And | Op::Or), l, r) => {
+                let l = self.expr(l);
+                let t = self.tmp(&Ty::Bool, l);
+                self.line(format!("if ({}{t}) {{", if *op == Op::And { "" } else { "!" }));
+                let r = self.expr(r);
+                self.line(format!("{t} = {r};\n}}"));
+                t
+            }
+            EK::Bin(op, l, r) => {
+                let a = self.expr(l);
+                let b = self.expr(r);
+                if op.is_cmp() {
+                    self.cmp(*op, &l.ty, &a, &b)
+                } else {
+                    self.arith(*op, &e.ty, &a, &b, ln)
+                }
+            }
+            EK::Index(a, i) if a.ty == Ty::Str => {
+                let a = self.expr(a);
+                let i = self.expr(i);
+                let i = self.atom(&Ty::Int, &i);
+                self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
+                self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
+            }
+            EK::Index(a, i) => {
+                let p = self.item(a, i, &e.ty, ln);
+                self.tmp(&e.ty, p)
+            }
+            EK::Field(x, _, _, i) => {
+                let x = self.expr(x);
+                self.tmp(&e.ty, format!("{x}->f{i}"))
+            }
+            EK::Array(v) => {
+                let vs: Vec<String> = v.iter().map(|x| self.expr(x)).collect();
+                let Ty::Arr(t) = &e.ty else { unreachable!() };
+                let ct = self.ty(t);
+                let a = self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), size(t)));
+                for (i, v) in vs.iter().enumerate() {
+                    self.line(format!("(({ct} *){a}->p)[{i}] = {v};"));
+                }
+                a
+            }
+            EK::Struct(n, inits) => {
+                let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.expr(&i.val))).collect();
+                let s = self.tmp(&e.ty, format!("tn_alloc(sizeof(S_{n}))"));
+                for (i, v) in vs {
+                    self.line(format!("{s}->f{i} = {v};"));
+                }
+                s
+            }
+            EK::Call(_, _, args, Callee::User(f)) => {
+                let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                let call = format!("fn{f}({})", a.join(", "));
+                if e.ty == Ty::Void {
+                    self.line(format!("{call};"));
+                    String::new()
+                } else {
+                    self.tmp(&e.ty, call)
+                }
+            }
+            EK::Call(_, _, args, Callee::Builtin(b)) => {
+                let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
+                self.builtin(*b, args, &a, &e.ty, ln)
+            }
+            EK::Call(..) => unreachable!(),
+        }
+    }
+
+    fn builtin(&mut self, b: B, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
+        let v = match b {
+            B::Print => {
+                let f = match args[0].ty {
+                    Ty::Int => "_int", Ty::Float => "_float", Ty::Bool => "_bool", _ => "",
+                };
+                self.line(format!("tn_print{f}({});", a[0]));
+                return String::new();
+            }
+            B::Str => self.to_str(&args[0].ty, &a[0]),
+            B::Len => format!("{}->len", a[0]),
+            B::Push => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let (x, ct) = (&a[0], self.ty(t));
+                self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", size(t)));
+                self.line(format!("(({ct} *){x}->p)[{x}->len++] = {};", a[1]));
+                return String::new();
+            }
+            B::Pop => {
+                self.line(format!("if (__builtin_expect({0}->len == 0, 0)) tn_panic(4, {ln}, 0, 0);", a[0]));
+                format!("(({} *){1}->p)[--{1}->len]", self.ty(ty), a[0])
+            }
+            B::Array => {
+                let Ty::Arr(t) = ty else { unreachable!() };
+                let bits = match **t {
+                    Ty::Float => format!("((union {{ double d; int64_t i; }}){{ .d = {} }}).i", a[1]),
+                    _ => format!("(int64_t){}", a[1]),
+                };
+                format!("tn_arr_fill({}, {bits}, {}, {ln})", a[0], size(t))
+            }
+            B::Int if args[0].ty == Ty::Float => format!("tn_f2i({})", a[0]),
+            B::Float if args[0].ty == Ty::Int => return format!("((double){})", a[0]),
+            B::Int | B::Float => return a[0].clone(),
+            B::Sqrt => format!("sqrt({})", a[0]),
+            B::Floor => format!("floor({})", a[0]),
+            B::Slice => format!("tn_slice({}, {}, {}, {ln})", a[0], a[1], a[2]),
+            B::Chr => format!("tn_chr({}, {ln})", a[0]),
+        };
+        self.tmp(ty, v)
+    }
+}
+
+pub fn size(t: &Ty) -> i64 {
+    if *t == Ty::Bool { 1 } else { 8 }
+}

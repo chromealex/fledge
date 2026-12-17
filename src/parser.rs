@@ -1,0 +1,475 @@
+use crate::ast::*;
+use crate::diag::{Diag, Span};
+use crate::lexer::{Tok, T};
+
+type R<X> = Result<X, Diag>;
+
+pub struct Parser {
+    t: Vec<Tok>,
+    i: usize,
+    /// > 0 inside ( ) or [ ], where line breaks are ignored
+    depth: usize,
+    /// struct literals are not allowed directly in if/while/for headers
+    no_struct: bool,
+    nest: usize,
+    pub errs: Vec<Diag>,
+}
+
+fn show(t: &T) -> String {
+    match t {
+        T::Int(v) => format!("`{v}`"),
+        T::Float(v) => format!("`{v}`"),
+        T::Str(_) => "a string".into(),
+        T::Id(s) => format!("`{s}`"),
+        T::Kw(k) | T::P(k) => format!("`{k}`"),
+        T::Eof => "end of file".into(),
+    }
+}
+
+fn binop(p: &str) -> Option<(u8, Op)> {
+    Some(match p {
+        "||" => (1, Op::Or),
+        "&&" => (2, Op::And),
+        "==" => (3, Op::Eq),
+        "!=" => (3, Op::Ne),
+        "<" => (3, Op::Lt),
+        "<=" => (3, Op::Le),
+        ">" => (3, Op::Gt),
+        ">=" => (3, Op::Ge),
+        "|" => (4, Op::BitOr),
+        "^" => (5, Op::BitXor),
+        "&" => (6, Op::BitAnd),
+        "<<" => (7, Op::Shl),
+        ">>" => (7, Op::Shr),
+        "+" => (8, Op::Add),
+        "-" => (8, Op::Sub),
+        "*" => (9, Op::Mul),
+        "/" => (9, Op::Div),
+        "%" => (9, Op::Rem),
+        _ => return None,
+    })
+}
+
+fn ex(k: EK, sp: Span) -> Expr {
+    Expr { k, sp, ty: Ty::Err }
+}
+
+impl Parser {
+    pub fn new(t: Vec<Tok>) -> Parser {
+        Parser { t, i: 0, depth: 0, no_struct: false, nest: 0, errs: vec![] }
+    }
+    fn cur(&self) -> &Tok {
+        &self.t[self.i]
+    }
+    fn prev(&self) -> Span {
+        self.t[self.i.saturating_sub(1)].sp
+    }
+    fn at(&self, p: &str) -> bool {
+        matches!(&self.cur().t, T::P(q) | T::Kw(q) if *q == p)
+    }
+    fn bump(&mut self) -> Tok {
+        let t = self.t[self.i].clone();
+        if self.i + 1 < self.t.len() {
+            self.i += 1;
+        }
+        t
+    }
+    fn eat(&mut self, p: &str) -> bool {
+        let y = self.at(p);
+        if y {
+            self.bump();
+        }
+        y
+    }
+    fn expect(&mut self, p: &str, ctx: &str) -> R<Span> {
+        if self.at(p) {
+            return Ok(self.bump().sp);
+        }
+        Err(Diag::new("E002", self.cur().sp, format!("expected `{p}` {ctx}, found {}", show(&self.cur().t))))
+    }
+    fn ident(&mut self, what: &str) -> R<(String, Span)> {
+        match &self.cur().t {
+            T::Id(s) => {
+                let s = s.clone();
+                Ok((s, self.bump().sp))
+            }
+            t => Err(Diag::new("E002", self.cur().sp, format!("expected {what}, found {}", show(t)))),
+        }
+    }
+
+    pub fn program(&mut self) -> Prog {
+        let mut p = Prog::default();
+        while self.cur().t != T::Eof {
+            let start = self.i;
+            if let Err(d) = self.item(&mut p) {
+                self.errs.push(d);
+                self.depth = 0;
+                self.no_struct = false;
+                self.nest = 0;
+                if self.i == start {
+                    self.bump();
+                }
+                // resume at the next top-level item
+                while self.cur().t != T::Eof
+                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at("test")))
+                {
+                    self.bump();
+                }
+            }
+        }
+        p
+    }
+
+    fn item(&mut self, p: &mut Prog) -> R<()> {
+        if self.eat("fn") {
+            let (name, sp) = self.ident("a function name")?;
+            let mut params = vec![];
+            self.expect("(", "after the function name")?;
+            while !self.at(")") {
+                let (n, s) = self.ident("a parameter name")?;
+                self.expect(":", "and a type after the parameter name")?;
+                params.push((n, s, self.ty()?));
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.expect(")", "after the parameters")?;
+            let ret = if self.eat("->") { Some(self.ty()?) } else { None };
+            let body = self.block()?;
+            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+        } else if self.eat("struct") {
+            let (name, sp) = self.ident("a struct name")?;
+            self.expect("{", "after the struct name")?;
+            let mut fields = vec![];
+            while !self.at("}") {
+                let (n, s) = self.ident("a field name")?;
+                self.expect(":", "and a type after the field name")?;
+                fields.push((n, s, self.ty()?));
+                if !self.eat(",") && !self.at("}") && !self.cur().nl {
+                    return Err(Diag::new("E002", self.cur().sp, "separate fields with `,` or a new line"));
+                }
+            }
+            self.expect("}", "after the fields")?;
+            p.structs.push(Struct { name, sp, fields, tys: vec![] });
+        } else if self.eat("test") {
+            let t = self.bump();
+            let T::Str(name) = t.t else {
+                return Err(Diag::new("E002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
+            };
+            let body = self.block()?;
+            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+        } else {
+            return Err(Diag::new("E002", self.cur().sp, format!("expected `fn`, `struct` or `test` at the top level, found {}", show(&self.cur().t))));
+        }
+        Ok(())
+    }
+
+    fn ty(&mut self) -> R<TyEx> {
+        if self.eat("[") {
+            let t = self.ty()?;
+            self.expect("]", "after the element type")?;
+            return Ok(TyEx::Arr(Box::new(t)));
+        }
+        let (n, s) = self.ident("a type")?;
+        Ok(TyEx::Name(n, s))
+    }
+
+    fn deeper(&mut self) -> R<()> {
+        self.nest += 1;
+        if self.nest > 200 {
+            return Err(Diag::new("E002", self.cur().sp, "code is nested too deeply"));
+        }
+        Ok(())
+    }
+
+    fn block(&mut self) -> R<Vec<Stmt>> {
+        self.deeper()?;
+        let open = self.expect("{", "to open a block")?;
+        let mut v = vec![];
+        while !self.at("}") {
+            if self.cur().t == T::Eof {
+                return Err(Diag::new("E002", open, "this `{` is never closed"));
+            }
+            v.push(self.stmt()?);
+            if self.at(";") {
+                let sp = self.cur().sp;
+                self.errs.push(Diag::new("E003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, if self.t[self.i + 1].nl || matches!(self.t[self.i + 1].t, T::P("}")) { "" } else { "\n" }));
+                self.bump();
+            } else if !self.at("}") && !self.cur().nl {
+                return Err(self.junk());
+            }
+        }
+        self.bump();
+        self.nest -= 1;
+        Ok(v)
+    }
+
+    fn junk(&self) -> Diag {
+        let c = self.cur();
+        let d = Diag::new("E002", c.sp, format!("unexpected {} after the statement; start a new line", show(&c.t)));
+        match &c.t {
+            T::Id(s) if s == "and" => d.fix(c.sp.s, c.sp.e, "&&"),
+            T::Id(s) if s == "or" => d.fix(c.sp.s, c.sp.e, "||"),
+            _ => d,
+        }
+    }
+
+    fn header(&mut self) -> R<Expr> {
+        let old = std::mem::replace(&mut self.no_struct, true);
+        let e = self.expr();
+        self.no_struct = old;
+        e
+    }
+
+    fn stmt(&mut self) -> R<Stmt> {
+        let st = self.cur().sp;
+        let k = match self.cur().t.clone() {
+            T::Kw(kw @ ("let" | "var")) => {
+                self.bump();
+                let mut mutable = kw == "var";
+                if let T::Id(m) = &self.cur().t {
+                    if m == "mut" {
+                        mutable = true;
+                        let m = self.bump().sp;
+                        self.errs.push(Diag::new("E003", m, "write `var` for a variable that changes").fix(st.s, m.e, "var"));
+                    }
+                }
+                let (n, s) = self.ident("a variable name")?;
+                let t = if self.eat(":") { Some(self.ty()?) } else { None };
+                self.expect("=", "and a starting value")?;
+                SK::Let(n, s, st, mutable, t, self.expr()?, 0)
+            }
+            T::Kw("if") => {
+                self.bump();
+                let c = self.header()?;
+                let a = self.block()?;
+                let b = if self.eat("else") {
+                    if self.at("if") {
+                        self.deeper()?;
+                        let s = self.stmt()?;
+                        self.nest -= 1;
+                        vec![s]
+                    } else {
+                        self.block()?
+                    }
+                } else {
+                    vec![]
+                };
+                SK::If(c, a, b)
+            }
+            T::Kw("while") => {
+                self.bump();
+                let c = self.header()?;
+                SK::While(c, self.block()?)
+            }
+            T::Kw("for") => {
+                self.bump();
+                let (n, s) = self.ident("a loop variable")?;
+                self.expect("in", "after the loop variable")?;
+                let a = self.header()?;
+                if !self.at("..") {
+                    return Err(Diag::new("E002", self.cur().sp, "`for` loops over a range: for i in 0..len(items) { ... }"));
+                }
+                self.bump();
+                let b = self.header()?;
+                SK::For(n, s, a, b, self.block()?, 0)
+            }
+            T::Kw("return") => {
+                self.bump();
+                if self.at("}") || self.cur().nl || self.at(";") {
+                    SK::Return(None)
+                } else {
+                    SK::Return(Some(self.expr()?))
+                }
+            }
+            T::Kw("break") => {
+                self.bump();
+                SK::Break
+            }
+            T::Kw("continue") => {
+                self.bump();
+                SK::Continue
+            }
+            T::Kw("assert") => {
+                self.bump();
+                SK::Assert(self.expr()?)
+            }
+            _ => {
+                let e = self.expr()?;
+                let op = match self.cur().t {
+                    T::P("=") => Some(None),
+                    T::P("+=") => Some(Some(Op::Add)),
+                    T::P("-=") => Some(Some(Op::Sub)),
+                    T::P("*=") => Some(Some(Op::Mul)),
+                    T::P("/=") => Some(Some(Op::Div)),
+                    T::P("%=") => Some(Some(Op::Rem)),
+                    _ => None,
+                };
+                match op {
+                    Some(op) => {
+                        self.bump();
+                        SK::Assign(e, op, self.expr()?)
+                    }
+                    None => SK::Expr(e),
+                }
+            }
+        };
+        Ok(Stmt { k, sp: st.to(self.prev()) })
+    }
+
+    fn expr(&mut self) -> R<Expr> {
+        self.deeper()?;
+        let e = self.bin(1)?;
+        self.nest -= 1;
+        Ok(e)
+    }
+
+    fn bin(&mut self, min: u8) -> R<Expr> {
+        let mut l = self.unary()?;
+        loop {
+            let T::P(p) = self.cur().t else { break };
+            let Some((prec, op)) = binop(p) else { break };
+            if prec < min {
+                break;
+            }
+            if self.cur().nl && self.depth == 0 {
+                if matches!(p, "-" ) {
+                    break;
+                }
+                return Err(Diag::new("E002", self.cur().sp, format!("put `{p}` at the end of the previous line, or wrap the expression in ( )")));
+            }
+            let osp = self.bump().sp;
+            let r = self.bin(prec + 1)?;
+            if op.is_cmp() {
+                if let EK::Bin(o2, ..) = &l.k {
+                    if o2.is_cmp() && self.t[..self.i].iter().rev().find(|t| t.sp.s < osp.s).is_some_and(|t| t.t != T::P(")")) {
+                        return Err(Diag::new("E002", osp, "comparisons cannot be chained; write a < b && b < c"));
+                    }
+                }
+            }
+            let sp = l.sp.to(r.sp);
+            l = ex(EK::Bin(op, Box::new(l), Box::new(r)), sp);
+        }
+        Ok(l)
+    }
+
+    fn unary(&mut self) -> R<Expr> {
+        let st = self.cur().sp;
+        if self.at("-") || self.at("!") {
+            let neg = self.at("-");
+            self.bump();
+            self.deeper()?;
+            let e = self.unary()?;
+            self.nest -= 1;
+            let sp = st.to(e.sp);
+            return Ok(match (neg, &e.k) {
+                (true, EK::Int(v)) => ex(EK::Int(v.wrapping_neg()), sp),
+                (true, EK::Float(v)) => ex(EK::Float(-v), sp),
+                (true, _) => ex(EK::Neg(Box::new(e)), sp),
+                _ => ex(EK::Not(Box::new(e)), sp),
+            });
+        }
+        let mut e = self.primary()?;
+        loop {
+            if self.cur().nl && self.depth == 0 && !self.at(".") {
+                break;
+            }
+            if self.at("[") {
+                self.bump();
+                let i = self.inside(|p| p.expr())?;
+                let end = self.expect("]", "after the index")?;
+                let sp = e.sp.to(end);
+                e = ex(EK::Index(Box::new(e), Box::new(i)), sp);
+            } else if self.eat(".") {
+                let (n, s) = self.ident("a field name")?;
+                if self.at("(") && !self.cur().nl {
+                    return Err(Diag::new("E002", s, format!("Fledge has no methods; call a function: {n}(value, ...)")));
+                }
+                let sp = e.sp.to(s);
+                e = ex(EK::Field(Box::new(e), n, s, 0), sp);
+            } else {
+                break;
+            }
+        }
+        Ok(e)
+    }
+
+    /// parse with line breaks and struct literals allowed (inside brackets)
+    fn inside<X>(&mut self, f: impl FnOnce(&mut Self) -> R<X>) -> R<X> {
+        let old = std::mem::replace(&mut self.no_struct, false);
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        self.no_struct = old;
+        r
+    }
+
+    fn list(&mut self, close: &str) -> R<Vec<Expr>> {
+        self.inside(|p| {
+            let mut v = vec![];
+            while !p.at(close) {
+                v.push(p.expr()?);
+                if !p.eat(",") {
+                    break;
+                }
+            }
+            Ok(v)
+        })
+    }
+
+    fn primary(&mut self) -> R<Expr> {
+        let t = self.bump();
+        let sp = t.sp;
+        Ok(match t.t {
+            T::Int(v) => ex(EK::Int(v), sp),
+            T::Float(v) => ex(EK::Float(v), sp),
+            T::Str(v) => ex(EK::Str(v), sp),
+            T::Kw("true") => ex(EK::Bool(true), sp),
+            T::Kw("false") => ex(EK::Bool(false), sp),
+            T::P("(") => {
+                let mut e = self.inside(|p| p.expr())?;
+                let end = self.expect(")", "to close the bracket")?;
+                e.sp = sp.to(end);
+                e
+            }
+            T::P("[") => {
+                let v = self.list("]")?;
+                let end = self.expect("]", "after the array items")?;
+                ex(EK::Array(v), sp.to(end))
+            }
+            T::Id(n) => {
+                if self.at("(") && !self.cur().nl {
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    return Ok(ex(EK::Call(n, sp, v, Callee::Unresolved), sp.to(end)));
+                }
+                if self.at("!") && matches!(self.t[self.i + 1].t, T::P("(")) {
+                    let s = self.cur().sp;
+                    return Err(Diag::new("E002", s, "Fledge has no macros; remove `!`").fix(s.s, s.e, ""));
+                }
+                if self.at("{") && !self.no_struct && !self.cur().nl {
+                    self.bump();
+                    let fs = self.inside(|p| {
+                        let mut v = vec![];
+                        while !p.at("}") {
+                            let (name, sp) = p.ident("a field name")?;
+                            p.expect(":", "and a value after the field name")?;
+                            let val = p.expr()?;
+                            v.push(Init { name, sp, idx: 0, val });
+                            if !p.eat(",") && !p.at("}") && !p.cur().nl {
+                                return Err(Diag::new("E002", p.cur().sp, "separate fields with `,`"));
+                            }
+                        }
+                        Ok(v)
+                    })?;
+                    let end = self.expect("}", "after the fields")?;
+                    return Ok(ex(EK::Struct(n, fs), sp.to(end)));
+                }
+                ex(EK::Var(n, 0), sp)
+            }
+            T::Kw("if") => return Err(Diag::new("E002", sp, "`if` is a statement, not a value; declare a `var` and assign it in each branch")),
+            t => return Err(Diag::new("E002", sp, format!("expected a value, found {}", show(&t)))),
+        })
+    }
+}

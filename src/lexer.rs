@@ -1,0 +1,145 @@
+use crate::diag::{Diag, Span};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum T {
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Id(String),
+    Kw(&'static str),
+    P(&'static str),
+    Eof,
+}
+#[derive(Clone, Debug)]
+pub struct Tok {
+    pub t: T,
+    pub sp: Span,
+    /// a line break precedes this token
+    pub nl: bool,
+}
+
+pub const KEYWORDS: &[&str] = &[
+    "fn", "struct", "test", "let", "var", "if", "else", "while", "for", "in", "return", "break",
+    "continue", "assert", "true", "false",
+];
+const PUNCT: &[&str] = &[
+    "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->", "..", "+",
+    "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "(", ")", "{", "}", "[", "]", ",", ":",
+    ".", ";",
+];
+
+pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
+    let b = src.as_bytes();
+    let (mut i, mut line, mut nl) = (0, 1, true);
+    let mut out = vec![];
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            line += 1;
+            nl = true;
+            i += 1;
+            continue;
+        }
+        if c == b' ' || c == b'\t' || c == b'\r' {
+            i += 1;
+            continue;
+        }
+        if src[i..].starts_with("//") {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        let s = i;
+        let t = if c.is_ascii_alphabetic() || c == b'_' {
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                i += 1;
+            }
+            let w = &src[s..i];
+            match KEYWORDS.iter().find(|k| **k == w) {
+                Some(k) => T::Kw(k),
+                None => T::Id(w.to_string()),
+            }
+        } else if c.is_ascii_digit() {
+            let digits = |i: &mut usize| {
+                while *i < b.len() && (b[*i].is_ascii_digit() || b[*i] == b'_') {
+                    *i += 1;
+                }
+            };
+            digits(&mut i);
+            let mut fl = false;
+            if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
+                fl = true;
+                i += 1;
+                digits(&mut i);
+            }
+            if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+                let mut j = i + 1;
+                if j < b.len() && (b[j] == b'-' || b[j] == b'+') {
+                    j += 1;
+                }
+                if j < b.len() && b[j].is_ascii_digit() {
+                    fl = true;
+                    i = j;
+                    digits(&mut i);
+                }
+            }
+            let sp = Span { s, e: i, line };
+            if i < b.len() && (b[i].is_ascii_alphabetic() || b[i] == b'_') {
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                return Err(Diag::new("E001", Span { s, e: i, line }, "invalid number; numbers have no suffix"));
+            }
+            let txt = src[s..i].replace('_', "");
+            if fl {
+                T::Float(txt.parse().unwrap())
+            } else {
+                T::Int(txt.parse().map_err(|_| Diag::new("E001", sp, "integer does not fit in 64 bits"))?)
+            }
+        } else if c == b'"' {
+            i += 1;
+            let mut v = String::new();
+            loop {
+                if i >= b.len() || b[i] == b'\n' {
+                    return Err(Diag::new("E001", Span { s, e: i, line }, "string is not closed on this line; use \\n for a line break"));
+                }
+                match b[i] {
+                    b'"' => {
+                        i += 1;
+                        break;
+                    }
+                    b'\\' => {
+                        let r = match b.get(i + 1) {
+                            Some(b'n') => '\n',
+                            Some(b't') => '\t',
+                            Some(b'r') => '\r',
+                            Some(b'0') => '\0',
+                            Some(b'"') => '"',
+                            Some(b'\\') => '\\',
+                            _ => return Err(Diag::new("E001", Span { s: i, e: i + 1, line }, "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\")),
+                        };
+                        v.push(r);
+                        i += 2;
+                    }
+                    _ => {
+                        let ch = src[i..].chars().next().unwrap();
+                        v.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+            }
+            T::Str(v)
+        } else if let Some(p) = PUNCT.iter().find(|p| src[i..].starts_with(**p)) {
+            i += p.len();
+            T::P(p)
+        } else {
+            let n = src[i..].chars().next().unwrap().len_utf8();
+            return Err(Diag::new("E001", Span { s, e: i + n, line }, format!("unexpected character `{}`", &src[i..i + n])));
+        };
+        out.push(Tok { t, sp: Span { s, e: i, line }, nl });
+        nl = false;
+    }
+    out.push(Tok { t: T::Eof, sp: Span { s: b.len(), e: b.len(), line }, nl: true });
+    Ok(out)
+}
