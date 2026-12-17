@@ -1,10 +1,59 @@
+use std::fmt::Write;
+
 fn main() {
     println!("cargo:rerun-if-changed=src/runtime.c");
+    println!("cargo:rerun-if-changed=std");
     // Without this cc-rs targets the version of the installed SDK (say macOS 26), while rustc targets 11.0,
     // so the runtime would claim to need a newer macOS than the compiler that links it.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none() {
         std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "11.0");
     }
-    cc::Build::new().file("src/runtime.c").opt_level(2).pic(true).compile("fledgert");
+    // The C code of the standard modules, std/NAME.c, is part of the runtime library.
+    let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("std");
+    let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
+    cs.sort();
+    let mut b = cc::Build::new();
+    b.file("src/runtime.c").opt_level(2).pic(true);
+    let (mut list, mut syms) = (String::new(), vec![]);
+    for c in &cs {
+        println!("cargo:rerun-if-changed={}", c.display());
+        b.file(c);
+        let name = c.file_stem().unwrap().to_string_lossy().into_owned();
+        let _ = writeln!(list, "    ({name:?}, include_str!({:?})),", c.display().to_string());
+        syms.extend(exported(&std::fs::read_to_string(c).unwrap()));
+    }
+    b.compile("fledgert");
     println!("cargo:rustc-link-lib=m");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
+    }
+    // For `fledge run`: the functions of std/*.c by name. Naming them here also keeps the linker from dropping them.
+    let mut out = format!("/// C code of the standard modules: name and text\npub const STD_C: &[(&str, &str)] = &[\n{list}];\n");
+    out += "extern \"C\" {\n";
+    for s in &syms {
+        let _ = writeln!(out, "    fn {s}();");
+    }
+    out += "}\n/// functions of std/*.c that Fledge code calls\npub const STD_SYMS: &[(&str, unsafe extern \"C\" fn())] = &[\n";
+    for s in &syms {
+        let _ = writeln!(out, "    ({s:?}, {s}),");
+    }
+    out += "];\n";
+    std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("std_c.rs"), out).unwrap();
+}
+
+/// Functions defined in a C file whose names start with `fdg_`: a line that starts with the return type.
+fn exported(src: &str) -> Vec<String> {
+    let mut v = vec![];
+    for l in src.lines() {
+        if l.starts_with(|c: char| c.is_whitespace() || "#/*}".contains(c)) || l.starts_with("static") || l.starts_with("typedef") || l.trim_end().ends_with(';') {
+            continue;
+        }
+        let Some(open) = l.find('(') else { continue };
+        let head = l[..open].trim_end();
+        let name = &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1)..];
+        if name.starts_with("fdg_") && !v.iter().any(|x| x == name) {
+            v.push(name.to_string());
+        }
+    }
+    v
 }

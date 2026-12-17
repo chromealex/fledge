@@ -42,6 +42,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -68,6 +69,8 @@ struct Env<'a> {
     decls: &'a ModuleDeclarations,
     rt: HashMap<&'static str, FuncId>,
     ids: &'a [Option<FuncId>],
+    /// the C function of each `extern fn`
+    ext: &'a [Option<FuncId>],
     facts: &'a Facts,
 }
 
@@ -119,8 +122,9 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
             Some(m.declare_function(&name, link, &sig(m.isa(), f)).unwrap())
         })
         .collect();
+    let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
     let facts = Facts::new(p);
-    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, facts: &facts });
+    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts });
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -322,7 +326,11 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
     let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![] };
-    g.func(f, env.facts.tidy[i]);
+    if f.ext.is_some() {
+        g.wrapper(i);
+    } else {
+        g.func(f, env.facts.tidy[i]);
+    }
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
@@ -343,6 +351,26 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
         relocs: buf.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &ctx.func, id)).collect(),
         data,
     }
+}
+
+/// The signature of a C function as C compilers see it.
+fn c_sig(isa: &dyn TargetIsa, x: &Ext) -> Signature {
+    let p = |t: &Ty| match t {
+        Ty::Int | Ty::U32 => AbiParam::new(types::I32),
+        Ty::Float => AbiParam::new(F),
+        Ty::F32 => AbiParam::new(types::F32),
+        Ty::Bool | Ty::U8 => AbiParam::new(types::I8).uext(),
+        Ty::I8 => AbiParam::new(types::I8).sext(),
+        Ty::I16 => AbiParam::new(types::I16).sext(),
+        Ty::U16 => AbiParam::new(types::I16).uext(),
+        _ => AbiParam::new(I),
+    };
+    let mut s = Signature::new(isa.default_call_conv());
+    s.params.extend(x.params.iter().map(p));
+    if x.ret != Ty::Void {
+        s.returns.push(p(&x.ret));
+    }
+    s
 }
 
 fn sig(isa: &dyn TargetIsa, f: &Func) -> Signature {
@@ -427,6 +455,52 @@ impl<'a> G<'_, 'a> {
         } else {
             self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
         }
+    }
+    /// The Fledge function of an `extern fn`, for when it is passed by name.
+    fn wrapper(&mut self, i: usize) {
+        let f = &self.p.funcs[i];
+        let entry = self.b.create_block();
+        self.b.append_block_params_for_function_params(entry);
+        self.b.switch_to_block(entry);
+        self.b.seal_block(entry);
+        let a = self.b.block_params(entry).to_vec();
+        let r = self.c_call(i, &a, &vec![ANY; a.len()], f.sp.line);
+        self.b.ins().return_(&r.into_iter().collect::<Vec<_>>());
+    }
+    /// Call the C function of `extern fn` number `i` with Fledge values `a`, whose ranges are `rg`.
+    fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
+        let x = self.p.funcs[i].ext.as_ref().unwrap();
+        let mut c = Vec::with_capacity(a.len());
+        for (k, t) in x.params.iter().enumerate() {
+            let v = a[k];
+            c.push(match t {
+                Ty::Str => {
+                    let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
+                    let b = self.b.ins().stack_addr(I, slot, 0);
+                    self.rt("tn_cstr_in", &[v, b]).unwrap()
+                }
+                Ty::Arr(_) => self.load(Mem::Header, I, v, 8), // the address of the items; they stay in place during the call
+                Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
+                    self.fit(v, rg[k], t, line);
+                    let to = if t.size() == 1 { types::I8 } else if t.size() == 2 { types::I16 } else { types::I32 };
+                    self.b.ins().ireduce(to, v)
+                }
+                Ty::F32 => self.b.ins().fdemote(types::F32, v),
+                _ => v,
+            });
+        }
+        let r = self.fref(self.env.ext[i].unwrap());
+        let call = self.b.ins().call(r, &c);
+        let v = self.b.inst_results(call).first().copied()?;
+        Some(match x.ret {
+            Ty::Str => self.rt("tn_from_cstr", &[v]).unwrap(),
+            Ty::Bool => self.b.ins().icmp_imm_u(IntCC::NotEqual, v, 0),
+            Ty::I8 | Ty::I16 => self.b.ins().sextend(types::I32, v),
+            Ty::U8 | Ty::U16 => self.b.ins().uextend(types::I32, v),
+            Ty::U32 => self.b.ins().uextend(I, v),
+            Ty::F32 => self.b.ins().fpromote(F, v),
+            _ => v,
+        })
     }
     /// After a terminator: following code is unreachable but still needs a block.
     fn dead(&mut self) {
@@ -1341,6 +1415,11 @@ impl<'a> G<'_, 'a> {
                     self.set(Mem::Field, &of.tys[i], v, p, of.at.off[i]);
                 }
                 p
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
+                let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
+                let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
+                return self.c_call(*f, &a, &rg, ln);
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();

@@ -25,6 +25,8 @@ enum Flow {
 
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
+    fn tn_cstr_in(s: P, b: *mut u8) -> P;
+    fn tn_from_cstr(p: P) -> P;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_assert_cmp(line: i64, l: P, r: P) -> !;
     fn tn_alloc(n: i64) -> P;
@@ -829,6 +831,9 @@ impl<'a> C<'a> {
 
     fn func(&mut self, i: usize) -> Fun {
         let f = &self.p.funcs[i];
+        if let Some(x) = &f.ext {
+            return ext(x.clone(), f.nparams, f.sp.line as i64);
+        }
         let mut grow = std::collections::HashSet::new();
         growing(&f.body, false, &mut grow);
         let mut grow: Vec<usize> = grow.into_iter().collect();
@@ -1596,6 +1601,16 @@ impl<'a> C<'a> {
                     }
                 })
             }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
+                // as machine code does: a value that does not fit is reported on the line of the call
+                let x = self.p.funcs[*f].ext.clone().unwrap();
+                let addr = symbol(&x.sym);
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                Box::new(move |m| {
+                    let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+                    call_c(&x, addr, &v, ln)
+                })
+            }
             EK::Call(_, _, args, Callee::User(f)) => {
                 let f = *f;
                 let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
@@ -2109,6 +2124,7 @@ pub fn on_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
 /// `fledge run --interpret`
 pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
     let i = crate::need_main(p);
+    load(p);
     on_big_stack(|| {
         let t = std::time::Instant::now();
         let prog = Program::new(p, false);
@@ -2135,6 +2151,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
 
 /// `fledge test --interpret`: runs test `f` of each call of `each`, which gets the error or null.
 pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_char) + Send)) {
+    load(p);
     on_big_stack(|| {
         let prog = Program::new(p, true);
         let mut m = prog.machine(STACK - (1 << 20));
@@ -2184,4 +2201,125 @@ pub fn of_float(x: f64) -> V {
 pub fn unhandled(msg: &[u8]) -> ! {
     unsafe { tn_unhandled(ptr(text(msg)), 0) };
     unreachable!()
+}
+
+// ---- C functions of `extern fn` ----
+
+/// Load the libraries and C files of the program, as `fledge run` does; on an error stop like it.
+fn load(p: &Prog) {
+    if let Err(e) = prepare(p) {
+        println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0009\",\"message\":{}}}]}}", crate::diag::esc(&e));
+        std::process::exit(1)
+    }
+}
+
+/// Integer and float parameters that go in registers, which is all the interpreter passes.
+const INT_REGS: usize = if cfg!(target_arch = "x86_64") { 6 } else { 8 };
+const FLOAT_REGS: usize = 8;
+
+/// Make ready the C functions of the program, before Program::new.
+pub fn prepare(p: &Prog) -> Result<(), String> {
+    if p.funcs.iter().all(|f| f.ext.is_none()) && p.native.libs.is_empty() && p.native.cfiles.is_empty() {
+        return Ok(());
+    }
+    crate::native::load(p)?;
+    for f in &p.funcs {
+        let Some(x) = &f.ext else { continue };
+        let floats = x.params.iter().filter(|t| matches!(t, Ty::Float | Ty::F32)).count();
+        if floats > FLOAT_REGS || x.params.len() - floats > INT_REGS {
+            return Err(format!("the interpreter calls C functions with at most {INT_REGS} integer and {FLOAT_REGS} float parameters; `extern fn {}` has more", f.name));
+        }
+    }
+    Ok(())
+}
+
+/// The address of C function `sym`.
+fn symbol(sym: &str) -> usize {
+    if let Some(s) = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == sym) {
+        return s.1 as usize;
+    }
+    extern "C" {
+        fn dlsym(handle: *mut std::ffi::c_void, name: *const c_char) -> *mut std::ffi::c_void;
+    }
+    #[cfg(target_os = "macos")]
+    const DEFAULT: *mut std::ffi::c_void = -2isize as *mut std::ffi::c_void;
+    #[cfg(not(target_os = "macos"))]
+    const DEFAULT: *mut std::ffi::c_void = std::ptr::null_mut();
+    let c = CString::new(sym).unwrap();
+    unsafe { dlsym(DEFAULT, c.as_ptr()) as usize }
+}
+
+// Integer and float parameters go in separate registers, in order, on x86-64 and arm64; a function that takes
+// fewer ignores the rest. So two types of call do for every signature.
+type CallI = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> i64;
+type CallF = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> f64;
+
+/// A float as a C float sees it: in the low half of the register.
+fn as_f32(x: f64) -> f64 {
+    f64::from_bits((x as f32).to_bits() as u64)
+}
+
+/// The body of an `extern fn` that calls C function `x.sym`.
+fn ext(x: Ext, n: usize, line: i64) -> Fun {
+    let addr = symbol(&x.sym);
+    Fun {
+        nlocals: n,
+        body: Box::new(move |m| {
+            let v: Vec<V> = (0..x.params.len()).map(|k| m.var(k)).collect();
+            m.ret = call_c(&x, addr, &v, line);
+            Flow::Return
+        }),
+    }
+}
+
+/// Call C function `x` at `addr` with Fledge values `args`.
+fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
+    if addr == 0 {
+        fail(0, line, 0, 0);
+    }
+    let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
+    let (mut ni, mut nf) = (0, 0);
+    let mut bufs = [[0u8; 64]; 8];
+    for (k, t) in x.params.iter().enumerate() {
+        let v = args[k];
+        match t {
+            Ty::Float => (f[nf], nf) = (fl(v), nf + 1),
+            Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
+            _ => {
+                i[ni] = match t {
+                    Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
+                    Ty::Arr(_) => unsafe { data(v) as i64 },
+                    Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
+                        fit(t, v, line);
+                        v as i64
+                    }
+                    _ => v as i64,
+                };
+                ni += 1;
+            }
+        }
+    }
+    unsafe {
+        if matches!(x.ret, Ty::Float | Ty::F32) {
+            let c: CallF = std::mem::transmute(addr);
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
+        } else {
+            let c: CallI = std::mem::transmute(addr);
+            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            match x.ret {
+                Ty::Void => 0,
+                Ty::Int => r as i32 as V,
+                Ty::I8 => r as i8 as V,
+                Ty::U8 => r as u8 as V,
+                Ty::I16 => r as i16 as V,
+                Ty::U16 => r as u16 as V,
+                Ty::U32 => r as u32 as V,
+                Ty::Bool => (r as u8 != 0) as V,
+                Ty::Str => tn_from_cstr(r as usize as P) as usize as V,
+                Ty::U64 | Ty::Ptr => r as u64 as V,
+                _ => r as V,
+            }
+        }
+    }
 }

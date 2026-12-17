@@ -150,7 +150,7 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const()))
+                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
                 {
                     self.bump();
                 }
@@ -163,23 +163,56 @@ impl Parser {
         p
     }
 
+    /// `extern` and `link` are no keywords: only at the start of an item
+    fn at_item_word(&self, w: &str) -> bool {
+        matches!(&self.cur().t, T::Id(s) if s == w) && self.t.get(self.i + 1).is_some_and(|t| !t.nl)
+    }
+
     fn item(&mut self, p: &mut Prog) -> R<()> {
-        if self.eat("fn") {
-            let (name, sp) = self.ident("a function name")?;
-            let mut params = vec![];
-            self.expect("(", "after the function name")?;
-            while !self.at(")") {
-                let (n, s) = self.ident("a parameter name")?;
-                self.expect(":", "and a type after the parameter name")?;
-                params.push((n, s, self.ty()?));
-                if !self.eat(",") {
-                    break;
-                }
+        if self.at_item_word("link") {
+            let at = self.bump().sp;
+            let t = self.bump();
+            let T::Str(name) = t.t else {
+                return Err(Diag::new("FDG0002", t.sp, "`link` takes a library or C file in quotes: link \"z\" or link \"vendor/tiny.c\""));
+            };
+            p.links.push((name, at.to(t.sp)));
+            if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
+                return Err(self.junk());
             }
-            self.expect(")", "after the parameters")?;
-            let ret = if self.eat("->") { Some(self.ty()?) } else { None };
+        } else if self.at_item_word("extern") {
+            let at = self.bump().sp;
+            if let T::Str(abi) = &self.cur().t {
+                let sp = self.cur().sp;
+                let d = Diag::new("FDG0003", sp, format!("write `extern fn`; every extern function is a C function, without `\"{abi}\"`"));
+                self.errs.push(d.fix(at.e, sp.e, ""));
+                self.bump();
+            }
+            if !self.eat("fn") {
+                return Err(Diag::new("FDG0002", self.cur().sp, "expected `fn` after `extern`: extern fn strlen(s: str) -> long"));
+            }
+            let (name, sp) = self.ident("a function name")?;
+            let (params, ret) = self.signature()?;
+            let mut sym = name.clone();
+            if self.eat("=") {
+                let t = self.bump();
+                let T::Str(s) = t.t else {
+                    return Err(Diag::new("FDG0002", t.sp, "after `=` comes the name of the C function in quotes: extern fn length(s: str) -> long = \"strlen\""));
+                };
+                sym = s;
+            }
+            if self.at("{") {
+                return Err(Diag::new("FDG0002", self.cur().sp, "an `extern fn` has no body: its code is in C"));
+            }
+            let ext = Some(Ext { sym, ..Ext::default() });
+            p.funcs.push(Func { name, sp, params, ret, body: vec![], is_test: false, ext, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
+                return Err(self.junk());
+            }
+        } else if self.eat("fn") {
+            let (name, sp) = self.ident("a function name")?;
+            let (params, ret) = self.signature()?;
             let body = self.block()?;
-            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
         } else if self.eat("struct") {
             let (name, sp) = self.ident("a struct name")?;
             self.expect("{", "after the struct name")?;
@@ -205,7 +238,7 @@ impl Parser {
                 return Err(Diag::new("FDG0002", t.sp, "a test needs a name in quotes: test \"adds numbers\" { ... }"));
             };
             let body = self.block()?;
-            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+            p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void });
         } else if self.at_const() {
             self.bump();
             let (name, sp) = self.ident("a constant name")?;
@@ -226,9 +259,27 @@ impl Parser {
         } else if self.at("let") || self.at("var") {
             return Err(Diag::new("FDG0002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
         } else {
-            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const` or `test` at the top level, found {}", show(&self.cur().t))));
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
+    }
+
+    /// `(a: int, b: str) -> T` of a function
+    #[allow(clippy::type_complexity)]
+    fn signature(&mut self) -> R<(Vec<(String, Span, TyEx)>, Option<TyEx>)> {
+        let mut params = vec![];
+        self.expect("(", "after the function name")?;
+        while !self.at(")") {
+            let (n, s) = self.ident("a parameter name")?;
+            self.expect(":", "and a type after the parameter name")?;
+            params.push((n, s, self.ty()?));
+            if !self.eat(",") {
+                break;
+            }
+        }
+        self.expect(")", "after the parameters")?;
+        let ret = if self.eat("->") { Some(self.ty()?) } else { None };
+        Ok((params, ret))
     }
 
     /// `const` is not a keyword, so a variable may still have that name

@@ -170,6 +170,7 @@ fn compile(src: &str) -> Result<Program, String> {
     let name = "embedded.fdg";
     let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
     let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
+    interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
     let mut names = HashMap::new();
     for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test) {
         names.entry(f.name.clone()).or_insert(i);

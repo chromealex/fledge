@@ -10,8 +10,10 @@ pub mod interp;
 pub mod lexer;
 pub mod modules;
 pub mod names;
+pub mod native;
 pub mod outline;
 pub mod parser;
+pub mod stdlib;
 
 #[allow(clashing_extern_declarations)]
 extern "C" {
@@ -34,4 +36,16 @@ pub fn set_files(p: &ast::Prog) {
         let table = std::ffi::CString::new(p.files.as_str()).unwrap();
         unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
     }
+}
+
+/// Run the first C compiler of `cmds` that is installed.
+pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
+    for c in cmds {
+        match std::process::Command::new(c).args(args).output() {
+            Ok(o) if o.status.success() => return Ok(()),
+            Ok(o) => return Err(format!("{c} failed: {}", String::from_utf8_lossy(&o.stderr))),
+            Err(_) => continue,
+        }
+    }
+    Err(format!("none of these compilers is installed: {}", cmds.join(", ")))
 }

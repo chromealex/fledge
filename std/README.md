@@ -1,0 +1,51 @@
+# Standard modules
+
+`use NAME` gives the standard module NAME when the program has no file NAME.fdg of its own.
+Its code is built into the compiler, so a program needs nothing else, and pays only for the modules it uses.
+
+## Files of a module
+
+| File | What |
+|---|---|
+| `std/NAME.fdg` | the Fledge code; its items are `NAME.item` for the program, names beginning with `_` stay inside |
+| `std/NAME.c` | optional C code; part of the runtime library (build.rs takes every `std/*.c`) |
+| `spec/modules/NAME.md` | the page that `fledge spec NAME` prints: what it is for, all functions, one example; at most 600 tokens |
+| `src/stdlib.rs` | the registry: one line `module!("NAME"),` per module |
+| `tests/ok/NAME.fdg` or `tests/NAME.sh` | tests; `tests/run.sh` runs them in all modes |
+| `bench/modules/NAME/` | benchmarks, see bench/modules/README.md |
+
+## Adding a module
+
+1. Write `std/NAME.fdg`. Plain Fledge where that is fast enough. Tests in it are not run for programs that use
+   the module, so put them in `tests/ok/NAME.fdg` (single file, runs through run, build and build --release).
+2. For C code, write `std/NAME.c` and declare its functions in `std/NAME.fdg`:
+
+   ```
+   // std/NAME.c
+   #include <stdint.h>
+   int64_t fdg_NAME_count(const char *s, int64_t n) { ... }
+
+   // std/NAME.fdg
+   extern fn _count(s: str, n: long) -> long = "fdg_NAME_count"
+   fn count(s: str) -> long {
+       return _count(s, long(len(s)))
+   }
+   ```
+
+   - Name every function that Fledge calls `fdg_NAME_...`, and start its definition at the beginning of a line,
+     with the return type on the same line: build.rs finds them that way. Everything else is `static`.
+   - The file is compiled on its own into the runtime, and pasted after runtime.c into the C file of
+     `fledge build --release`. So include the headers you need, and do not use names that start with `tn_`.
+   - Only the C library and libm: the compiler itself links this code. A module for a system library
+     (zlib, sqlite3) declares that library's functions with `extern fn` in its .fdg and adds `link "z"`.
+   - Keep Linux working: guard platform code with `#ifdef __APPLE__` / `#ifdef __linux__`.
+   - Types at the boundary are those of `extern fn`: see `fledge spec c`. A C function cannot return arrays,
+     maps or structs; fill an array that the Fledge side made (`array(n, 0)`) and passes in.
+3. Write `spec/modules/NAME.md` and add `module!("NAME"),` to `src/stdlib.rs`, in alphabetical order.
+4. Build with `cargo build --release`; `fledge spec NAME` shows the page; `bash tests/run.sh` must pass.
+5. Add the benchmarks: `bench/modules/NAME/`, results in `bench/modules/README.md`.
+
+Errors in a module are the module's bug: users cannot fix them, and `fledge fix` never writes there.
+A runtime error inside a module names the file `<std>/NAME.fdg`.
+
+The module `c` (std/c.fdg, std/c.c) is the example: pointers for programs that call C.

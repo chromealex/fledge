@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 struct Local {
@@ -200,7 +200,7 @@ fn divides(e: &Expr) -> bool {
 }
 
 /// The names of types, which a struct or enum cannot have.
-const TYPES: &[&str] = &["int", "long", "u64", "i128", "u128", "float", "bool", "str", "i8", "i16", "u8", "u16", "u32", "f32"];
+const TYPES: &[&str] = &["int", "long", "u64", "i128", "u128", "float", "bool", "str", "ptr", "i8", "i16", "u8", "u16", "u32", "f32"];
 
 /// Only numbers, so that it can take any integer type?
 fn is_literal(e: &Expr) -> bool {
@@ -410,10 +410,22 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         s.at = Layout::new(&s.tys, 0);
     }
+    let mut syms: HashMap<String, (Vec<&'static str>, Span)> = HashMap::new();
     for (i, f) in p.funcs.iter_mut().enumerate() {
         c.enter(f.sp);
-        let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
-        f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |t| c.ty(t));
+        let ps: Vec<Ty> = match &mut f.ext {
+            Some(x) => {
+                x.params = f.params.iter().map(|p| c.c_type(&p.2, false)).collect();
+                x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true));
+                f.ret_ty = x.ret.val();
+                c.symbol(x, f.sp, &mut syms);
+                x.params.iter().map(|t| t.val()).collect()
+            }
+            None => {
+                f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |t| c.ty(t));
+                f.params.iter().map(|x| c.ty(&x.2)).collect()
+            }
+        };
         f.nparams = ps.len();
         f.locals = ps.clone();
         if f.is_test {
@@ -445,7 +457,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     let start = c.clone();
     let copy = || Checker { errs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
     let parts = parallel_with(p.funcs.chunks_mut(if many { 100 } else { usize::MAX }).collect(), many, copy, |c, part| {
-        for f in part {
+        for f in part.iter_mut().filter(|f| f.ext.is_none()) {
             c.enter(f.sp);
             c.func(f);
         }
@@ -588,6 +600,7 @@ impl<'a> Checker<'a> {
             Ty::Float => "float".into(),
             Ty::Bool => "bool".into(),
             Ty::Str => "str".into(),
+            Ty::Ptr => "ptr".into(),
             Ty::Void => "nothing".into(),
             Ty::Arr(t) => format!("[{}]", self.name(t)),
             Ty::Map(k, v) => format!("{{{}: {}}}", self.name(k), self.name(v)),
@@ -686,6 +699,56 @@ impl<'a> Checker<'a> {
         }
         ty.val()
     }
+    /// A type that C sees in an `extern fn`: numbers, bool, str, ptr, and arrays of numbers or ptr as parameters.
+    fn c_type(&mut self, t: &TyEx, ret: bool) -> Ty {
+        let ty = self.stored(t);
+        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Ptr | Ty::Bool) || t.small();
+        let ok = match &ty {
+            Ty::Err => true,
+            Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
+            t => plain(t) || *t == Ty::Str,
+        };
+        if !ok {
+            let mut x = t;
+            while let TyEx::Arr(i) = x {
+                x = i;
+            }
+            let (TyEx::Name(_, sp) | TyEx::Map(_, sp, _)) = x else { unreachable!() };
+            let sp = *sp;
+            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, and arrays of numbers or ptr" };
+            self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
+            return Ty::Err;
+        }
+        ty
+    }
+    /// The same C function must have the same types everywhere, and runtime names are not for programs.
+    fn symbol(&mut self, x: &Ext, sp: Span, seen: &mut HashMap<String, (Vec<&'static str>, Span)>) {
+        let abi = |t: &Ty| match t {
+            Ty::Int | Ty::U32 => "i32",
+            Ty::Long | Ty::U64 => "i64",
+            Ty::Float => "f64",
+            Ty::F32 => "f32",
+            Ty::Bool | Ty::I8 | Ty::U8 => "i8",
+            Ty::I16 | Ty::U16 => "i16",
+            Ty::Void => "void",
+            _ => "ptr",
+        };
+        let sig: Vec<&'static str> = x.params.iter().chain([&x.ret]).map(abi).collect();
+        let bad = x.sym.is_empty() || !x.sym.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || x.sym.starts_with(|c: char| c.is_ascii_digit());
+        if bad || x.sym.starts_with("tn_") || ["main", "fledge_main"].contains(&x.sym.as_str()) {
+            let m = if bad { format!("`{}` is no C function name", x.sym) } else { format!("the C name `{}` belongs to the Fledge runtime; choose another", x.sym) };
+            return self.err("FDG0009", sp, m);
+        }
+        match seen.get(&x.sym) {
+            Some((old, _)) if *old != sig => {
+                let m = format!("C function `{}` is declared elsewhere with other types; C has one signature per function", x.sym);
+                self.err("FDG0006", sp, m)
+            }
+            _ => {
+                seen.insert(x.sym.clone(), (sig, sp));
+            }
+        }
+    }
     /// The type of an array item, a field, or a value of an enum or map.
     fn stored(&mut self, t: &TyEx) -> Ty {
         match t {
@@ -743,6 +806,7 @@ impl<'a> Checker<'a> {
                 "float" => Ty::Float,
                 "bool" => Ty::Bool,
                 "str" => Ty::Str,
+                "ptr" => Ty::Ptr,
                 _ => {
                     let known = self.snames.get(n).map(|i| Ty::Struct(*i)).or_else(|| self.enames.get(n).cloned());
                     if let Some(t) = known {
@@ -2433,8 +2497,9 @@ impl<'a> Checker<'a> {
             B::Unhandled => unreachable!("made by the checker"),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
-                    let m = format!("`{n}` takes int, float, bool or str, found {}{}", self.name(&a[0].ty), self.advice(&a[0].ty));
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr) {
+                    let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
+                    let m = format!("`{n}` takes int, float, bool or str, found {}{hint}", self.name(&a[0].ty));
                     self.err("FDG0006", a[0].sp, m);
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }

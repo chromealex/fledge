@@ -2,7 +2,8 @@ mod clif;
 mod repl;
 
 // the compiler without the JIT is the library, see lib.rs
-use fledge::{ast, cgen, diag, fast, interp, modules, outline};
+use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, stdlib};
+use fledge::cc;
 pub use fledge::{die, need_main, set_files};
 
 use cranelift::prelude::*;
@@ -13,7 +14,7 @@ use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
 use std::ffi::CStr;
-use std::process::{exit, Command};
+use std::process::exit;
 use std::time::Instant;
 
 const RUNTIME_C: &str = include_str!("runtime.c");
@@ -36,7 +37,7 @@ runtime!(
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_contains_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_contains, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next,
+    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_from_cstr,
 );
 
 const HELP: &str = "Fledge 0.5
@@ -57,6 +58,7 @@ const HELP: &str = "Fledge 0.5
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge spec                     print the language reference (give it to your agent)
+  fledge spec NAME                print the page of the standard module NAME (`use NAME`)
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -79,14 +81,21 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
 
 fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
-    for (n, f) in SYMS {
+    for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
         b.symbol(*n, *f as *const u8);
     }
+    native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
     m.finalize_definitions().unwrap();
     unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
+}
+
+/// An error of the program that has no place in its source.
+fn fail(code: &str, m: String) -> ! {
+    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", esc(&m));
+    exit(1)
 }
 
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
@@ -151,7 +160,16 @@ fn main() {
         return;
     }
     if args[0] == "spec" {
-        print!("{}", include_str!("../SPEC.md"));
+        match args.get(1) {
+            None => print!("{}", include_str!("../SPEC.md")),
+            Some(n) => match stdlib::get(n) {
+                Some(m) => print!("{}", m.spec),
+                None => {
+                    let all: Vec<&str> = stdlib::MODULES.iter().map(|m| m.name).collect();
+                    die(format!("there is no standard module `{n}`; there are: {}", all.join(", ")))
+                }
+            },
+        }
         return;
     }
     if args[0] == "outline" && args.len() > 1 {
@@ -180,7 +198,7 @@ fn main() {
             fixes.sort_by_key(|f| (f.s, f.e));
             let mut fixes = fixes.into_iter().peekable();
             let before = n;
-            for part in &files.all {
+            for part in files.all.iter().filter(|f| !f.std) {
                 let src = &files.src;
                 let mut end = part.base;
                 let mut res = String::new();
@@ -243,7 +261,7 @@ fn main() {
             // each test: its number in prog.funcs, and what it gives: an error or null
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
                 let (mut pass, mut fail, mut items) = (0, 0, vec![]);
-                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test) {
+                for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
                     let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
                     let r = run(i);
                     if r.is_null() {
@@ -280,21 +298,30 @@ fn main() {
             need_main(&prog);
             let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
             let real = |p: &str| std::fs::canonicalize(p).ok();
-            if let Some(f) = files.all.iter().find(|f| real(&out) == real(&f.shown)) {
+            if let Some(f) = files.all.iter().find(|f| !f.std && real(&out) == real(&f.shown)) {
                 die(format!("the output would overwrite {}; choose another name with -o", f.shown));
             }
-            let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
-            std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
+            let dir = temp_dir(t0);
             let t = Instant::now();
             let ok = if release { build_release(&prog, &dir, &out, native) } else { build_fast(&prog, &dir, &out) };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
-                die(e);
+                match e.strip_prefix("FDG0009: ") {
+                    Some(e) => fail("FDG0009", e.into()),
+                    None => die(e),
+                }
             }
             tick("build", t);
             println!("{{\"ok\":true,\"output\":{}}}", esc(&out));
         }
     }
+}
+
+/// A new folder for files made on the way; removed at the end where that matters.
+fn temp_dir(t0: Instant) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
+    std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
+    dir
 }
 
 /// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program.
@@ -388,17 +415,6 @@ fn headers(args: &[String]) {
     }
 }
 
-fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
-    for c in cmds {
-        match Command::new(c).args(args).output() {
-            Ok(o) if o.status.success() => return Ok(()),
-            Ok(o) => return Err(format!("{c} failed: {}", String::from_utf8_lossy(&o.stderr))),
-            Err(_) => continue,
-        }
-    }
-    Err(format!("none of these compilers is installed: {}", cmds.join(", ")))
-}
-
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
     let c = clif::compile(&mut m, p, false);
@@ -452,12 +468,19 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     std::fs::write(&o, m.finish().emit().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
     let s = |p: &std::path::Path| p.to_string_lossy().to_string();
-    cc(&["cc", "clang", "gcc"], &[s(&o), s(&a), "-lm".into(), "-pthread".into(), "-o".into(), out.into()])
+    let mut args = vec![s(&o), s(&a)];
+    args.extend(native::link_args(p, "-O2").map_err(|e| format!("FDG0009: {e}"))?);
+    args.extend(["-lm".into(), "-pthread".into(), "-o".into(), out.into()]);
+    cc(&["cc", "clang", "gcc"], &args)
 }
 
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool) -> Result<(), String> {
     let c = dir.join("out.c");
-    std::fs::write(&c, cgen::emit(p, RUNTIME_C)).map_err(|e| e.to_string())?;
+    let mut runtime = RUNTIME_C.to_string();
+    for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
+        runtime += &format!("\n// std/{name}.c\n{code}");
+    }
+    std::fs::write(&c, cgen::emit(p, &runtime)).map_err(|e| e.to_string())?;
     if let Ok(keep) = std::env::var("FLEDGE_EMIT_C") {
         std::fs::copy(&c, keep).map_err(|e| e.to_string())?;
     }
@@ -467,5 +490,6 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool) 
     if native {
         a.push("-march=native".into());
     }
+    a.extend(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?);
     cc(&["clang", "gcc", "cc"], &a)
 }
