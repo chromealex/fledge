@@ -79,6 +79,7 @@ Without such a file, `use json` gives the standard module json; `fledge spec jso
 | `{K: V}` | map; `K` is `int`, `long`, `u64`, `str` or an enum without values |
 | `Name` | a struct or enum |
 | `T?`, `T!`, `T!E` | a T or `none`; a T or an error, which is a str or your enum E. See spec/errors.md |
+| `fn(int, str) -> bool` | a function value; `fn(int)` gives nothing. See spec/functions.md |
 
 - Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` a float; storing checks the range (FDG1017).
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
@@ -202,7 +203,7 @@ Maps: `let m = {"a": 1, "b": 2}`
 | `remove(m, k)` | removes the key if it is there |
 | `keys(m)` | new array of the keys, in the order they were added; loop with `for k in keys(m)` |
 
-These take a function `f`, written inline as `x => value` or `(x, y) => value`, or the name of one of yours:
+These take a function `f`, written inline as `x => value` or `(x, y) => value`, the name of one of yours, or a variable of a fn type:
 
 | Call | Result |
 |---|---|
@@ -214,13 +215,14 @@ These take a function `f`, written inline as `x => value` or `(x, y) => value`, 
 
 `sort_by(people, p => -p.age)`, `sum(filter(xs, x => x > low), x => x * rate)`
 
-An inline function is one expression, may read all visible names, costs no more than a loop, and works only here.
+An inline function is one expression, may read all visible names, and here costs no more than a loop.
+Elsewhere it is a value where a fn type is wanted: `let f: fn(int) -> int = x => x * k` copies `k` when `f` is made.
 Release builds run long loops of this kind without side effects on all cores, and `sort` always does; results and errors stay the same.
 `f` should not change the array in `sort_by`; elsewhere items it pushes are visited too, as in `for`.
 
 A function of yours with the name of a built-in replaces it.
 
-There are no methods, closures, generics, exceptions or macros.
+There are no methods, generics, exceptions or macros.
 
 ## Errors
 
