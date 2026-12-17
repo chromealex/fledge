@@ -18,6 +18,8 @@ pub struct Checker<'a> {
     structs: Vec<(String, Vec<(String, Ty)>)>,
     snames: HashMap<String, usize>,
     funcs: HashMap<String, (usize, Vec<Ty>, Ty)>,
+    /// a literal per constant; None until its definition is reached
+    consts: HashMap<String, Option<Expr>>,
     locals: Vec<Ty>,
     scopes: Vec<Vec<Local>>,
     ret: Ty,
@@ -74,6 +76,7 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         structs: vec![],
         snames: HashMap::new(),
         funcs: HashMap::new(),
+        consts: HashMap::new(),
         locals: vec![],
         scopes: vec![],
         ret: Ty::Void,
@@ -103,9 +106,8 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         if f.is_test {
             continue;
         }
-        if BUILTINS.iter().any(|b| b.0 == f.name) {
-            c.err("E004", f.sp, format!("`{}` is a built-in function; pick another name", f.name));
-        } else if c.funcs.contains_key(&f.name) {
+        // a function named like a built-in replaces it
+        if c.funcs.contains_key(&f.name) {
             c.err("E004", f.sp, format!("function `{}` is already defined", f.name));
         } else {
             c.funcs.insert(f.name.clone(), (i, ps, f.ret_ty.clone()));
@@ -113,6 +115,14 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         if f.name == "main" && (f.nparams > 0 || f.ret_ty != Ty::Void) {
             c.err("E004", f.sp, "`main` takes no parameters and returns nothing");
         }
+    }
+    for k in &p.consts {
+        if c.consts.insert(k.name.clone(), None).is_some() {
+            c.err("E004", k.sp, format!("constant `{}` is already defined", k.name));
+        }
+    }
+    for k in p.consts.iter_mut() {
+        c.constant(k);
     }
     for f in p.funcs.iter_mut() {
         c.func(f);
@@ -135,6 +145,7 @@ impl<'a> Checker<'a> {
             Ty::Str => "str".into(),
             Ty::Void => "nothing".into(),
             Ty::Arr(t) => format!("[{}]", self.name(t)),
+            Ty::Map(k, v) => format!("{{{}: {}}}", self.name(k), self.name(v)),
             Ty::Struct(i) => self.structs[*i].0.clone(),
             Ty::Err => "unknown".into(),
         }
@@ -142,6 +153,11 @@ impl<'a> Checker<'a> {
     fn ty(&mut self, t: &TyEx) -> Ty {
         match t {
             TyEx::Arr(t) => Ty::Arr(Box::new(self.ty(t))),
+            TyEx::Map(k, sp, v) => {
+                let (k, v) = (self.ty(k), self.ty(v));
+                let k = self.map_key(k, *sp);
+                Ty::Map(Box::new(k), Box::new(v))
+            }
             TyEx::Name(n, sp) => match n.as_str() {
                 "int" => Ty::Int,
                 "float" => Ty::Float,
@@ -167,6 +183,38 @@ impl<'a> Checker<'a> {
                     Ty::Err
                 }
             },
+        }
+    }
+
+    fn map_key(&mut self, k: Ty, sp: Span) -> Ty {
+        if matches!(k, Ty::Int | Ty::Str | Ty::Err) {
+            return k;
+        }
+        self.err("E006", sp, format!("a map key must be int or str, found {}", self.name(&k)));
+        Ty::Err
+    }
+
+    /// Check a constant and reduce it to a literal.
+    fn constant(&mut self, k: &mut Const) {
+        let n = self.errs.len();
+        let ty = k.ty.as_ref().map(|t| self.ty(t));
+        if let Some(sp) = not_const(&k.val) {
+            self.err("E002", sp, "a constant can use only literals, operators and earlier constants");
+        } else if let Some(t) = &ty {
+            self.want(&mut k.val, t, &format!("`{}`", k.name));
+        } else {
+            self.expr(&mut k.val, None);
+        }
+        let mut v = Expr { k: EK::Int(0), sp: k.val.sp, ty: Ty::Err };
+        if self.errs.len() == n {
+            match fold(&k.val) {
+                Ok(x) => v = Expr { k: x, sp: k.val.sp, ty: k.val.ty.clone() },
+                Err(m) => self.err("E002", k.val.sp, m),
+            }
+        }
+        let slot = self.consts.get_mut(&k.name).unwrap();
+        if slot.is_none() {
+            *slot = Some(v);
         }
     }
 
@@ -226,18 +274,37 @@ impl<'a> Checker<'a> {
         let d = self.conv(d, e, want);
         self.errs.push(d);
     }
+    /// Attach a fix from "a" to 'a'.
+    fn as_char(&self, d: Diag, e: &Expr) -> Diag {
+        match (&e.k, self.text(e.sp)) {
+            (EK::Str(s), t) if s.len() == 1 && t.starts_with('"') => {
+                let c = match t {
+                    "\"'\"" => "\\'",
+                    _ => &t[1..t.len() - 1],
+                };
+                d.fix(e.sp.s, e.sp.e, format!("'{c}'"))
+            }
+            _ => d,
+        }
+    }
     /// Attach a conversion fix when one exists.
     fn conv(&self, d: Diag, e: &Expr, want: &Ty) -> Diag {
         let t = self.text(e.sp);
         let wrap = |f: &str| if t.starts_with('(') && t.ends_with(')') && !matches!(e.k, EK::Bin(..)) { format!("{f}({t})") } else { format!("{f}({})", strip(t)) };
         match (&e.ty, want) {
             (Ty::Int, Ty::Float) => {
-                if let EK::Int(v) = e.k {
+                // not for 'a' or a constant
+                if let (EK::Int(v), true) = (&e.k, t.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '(')) {
                     return d.fix(e.sp.s, e.sp.e, format!("{v}.0"));
                 }
                 d.fix(e.sp.s, e.sp.e, wrap("float"))
             }
             (Ty::Float, Ty::Int) => d.fix(e.sp.s, e.sp.e, wrap("int")),
+            (Ty::Int, Ty::Str) if t.starts_with('\'') && matches!(e.k, EK::Int(_)) => match t {
+                "'\"'" => d.fix(e.sp.s, e.sp.e, "\"\\\"\""),
+                "'\\''" => d.fix(e.sp.s, e.sp.e, "\"'\""),
+                _ => d.fix(e.sp.s, e.sp.e, format!("\"{}\"", &t[1..t.len() - 1])),
+            },
             (Ty::Int | Ty::Float | Ty::Bool, Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
         }
@@ -264,6 +331,13 @@ impl<'a> Checker<'a> {
                 *id = self.declare(n, *nsp, ty, *mutable, if *mutable { None } else { Some(*kw) });
             }
             SK::Assign(l, op, r) => {
+                if let EK::Var(n, _) = &l.k {
+                    if self.consts.contains_key(n) && !self.scopes.iter().flatten().any(|l| l.name == *n) {
+                        self.err("E007", l.sp, format!("`{n}` is a constant and cannot be changed"));
+                        self.expr(r, None);
+                        return;
+                    }
+                }
                 self.expr(l, None);
                 match &l.k {
                     EK::Var(n, _) => {
@@ -319,6 +393,33 @@ impl<'a> Checker<'a> {
                 self.loops -= 1;
                 self.scopes.pop();
             }
+            SK::Each(n, nsp, a, body, id) => {
+                self.expr(a, None);
+                let t = match &a.ty {
+                    Ty::Arr(t) => (**t).clone(),
+                    Ty::Str => Ty::Int,
+                    Ty::Err => Ty::Err,
+                    t => {
+                        let mut d = Diag::new("E006", a.sp, format!("`for` loops over an array, a str or a range, found {}", self.name(t)));
+                        match t {
+                            Ty::Map(..) => {
+                                d.msg = "`for` cannot loop over a map; loop over its keys".into();
+                                d = d.fix(a.sp.s, a.sp.e, format!("keys({})", strip(self.text(a.sp))));
+                            }
+                            Ty::Int => d.msg += "; to count, write 0..n",
+                            _ => {}
+                        }
+                        self.errs.push(d);
+                        Ty::Err
+                    }
+                };
+                self.scopes.push(vec![]);
+                *id = self.declare(n, *nsp, t, false, None);
+                self.loops += 1;
+                self.block(body);
+                self.loops -= 1;
+                self.scopes.pop();
+            }
             SK::Return(e) => {
                 let ret = self.ret.clone();
                 match (e, ret) {
@@ -358,7 +459,22 @@ impl<'a> Checker<'a> {
 
     fn infer(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
         let sp = e.sp;
+        if let EK::Var(n, _) = &e.k {
+            if let Some(Some(c)) = self.consts.get(n) {
+                if !self.scopes.iter().flatten().any(|l| l.name == *n) {
+                    e.k = c.k.clone();
+                    return c.ty.clone();
+                }
+            }
+        }
+        if let EK::Inv(x) = &mut e.k {
+            self.want(x, &Ty::Int, "the value after `~`");
+            let x = std::mem::replace(&mut **x, Expr { k: EK::Int(0), sp, ty: Ty::Int });
+            e.k = EK::Bin(Op::BitXor, Box::new(x), Box::new(Expr { k: EK::Int(-1), sp, ty: Ty::Int }));
+            return Ty::Int;
+        }
         match &mut e.k {
+            EK::Inv(_) | EK::Func(_) => unreachable!(),
             EK::Int(_) => Ty::Int,
             EK::Float(_) => Ty::Float,
             EK::Bool(_) => Ty::Bool,
@@ -371,13 +487,15 @@ impl<'a> Checker<'a> {
                 let near = match n.as_str() {
                     "True" => Some("true".into()),
                     "False" => Some("false".into()),
-                    _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str())),
+                    _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str()).chain(self.consts.iter().filter(|c| c.1.is_some()).map(|c| c.0.as_str()))),
                 };
                 let mut d = Diag::new("E005", sp, format!("unknown name `{n}`"));
                 if matches!(n.as_str(), "None" | "null" | "nil") {
                     d.msg = "Fledge has no null; use an empty array, a flag or a special value".into();
                 } else if self.funcs.contains_key(n) {
                     d.msg = format!("`{n}` is a function; call it with ( )");
+                } else if self.consts.contains_key(n) {
+                    d.msg = format!("constant `{n}` is not defined yet here; move it above this one");
                 } else if let Some(x) = near {
                     d.msg += &format!("; did you mean `{x}`?");
                     d = d.fix(sp.s, sp.e, x);
@@ -400,13 +518,17 @@ impl<'a> Checker<'a> {
             EK::Bin(op, l, r) => self.bin(*op, l, r, sp),
             EK::Index(a, i) => {
                 self.expr(a, None);
+                if let Ty::Map(k, v) = a.ty.clone() {
+                    self.want(i, &k, "the map key");
+                    return *v;
+                }
                 self.want(i, &Ty::Int, "an index");
                 match &a.ty {
                     Ty::Arr(t) => (**t).clone(),
                     Ty::Str => Ty::Int,
                     Ty::Err => Ty::Err,
                     t => {
-                        self.err("E006", a.sp, format!("only arrays and strings can be indexed, found {}", self.name(t)));
+                        self.err("E006", a.sp, format!("only arrays, maps and strings can be indexed, found {}", self.name(t)));
                         Ty::Err
                     }
                 }
@@ -429,7 +551,7 @@ impl<'a> Checker<'a> {
                     Ty::Err => {}
                     t => {
                         let mut d = Diag::new("E005", *nsp, format!("{} has no fields", self.name(&t)));
-                        if matches!(n.as_str(), "len" | "length" | "size") && matches!(t, Ty::Arr(_) | Ty::Str) {
+                        if matches!(n.as_str(), "len" | "length" | "size") && matches!(t, Ty::Arr(_) | Ty::Map(..) | Ty::Str) {
                             d.msg = "use len(value)".into();
                             d = d.fix(sp.s, sp.e, format!("len({})", self.text(x.sp)));
                         }
@@ -460,6 +582,33 @@ impl<'a> Checker<'a> {
                     Some(t) => Ty::Arr(Box::new(t)),
                     None => {
                         self.err("E006", sp, "an empty array needs a type: var items: [int] = []");
+                        Ty::Err
+                    }
+                }
+            }
+            EK::Map(v) => {
+                let mut kt = match hint {
+                    Some(Ty::Map(k, v)) => Some(((**k).clone(), (**v).clone())),
+                    _ => None,
+                };
+                for (k, x) in v.iter_mut() {
+                    if let Some((kt, vt)) = &kt {
+                        self.want(k, kt, "a map key");
+                        self.want(x, vt, "a map value");
+                        continue;
+                    }
+                    self.expr(k, None);
+                    self.expr(x, None);
+                    if x.ty == Ty::Void {
+                        self.err("E006", x.sp, "this call returns nothing");
+                        x.ty = Ty::Err;
+                    }
+                    kt = Some((self.map_key(k.ty.clone(), k.sp), x.ty.clone()));
+                }
+                match kt {
+                    Some((k, v)) => Ty::Map(Box::new(k), Box::new(v)),
+                    None => {
+                        self.err("E006", sp, "an empty map needs a type: let counts: {str: int} = {}");
                         Ty::Err
                     }
                 }
@@ -521,6 +670,7 @@ impl<'a> Checker<'a> {
                     }
                     return ret;
                 }
+                let argc = args.len();
                 if let Some(&(_, b, cnt)) = BUILTINS.iter().find(|b| b.0 == n) {
                     *callee = Callee::Builtin(b);
                     if cnt != args.len() {
@@ -540,7 +690,13 @@ impl<'a> Checker<'a> {
                     "to_string" | "string" | "String" => Some("str".into()),
                     "length" | "size" => Some("len".into()),
                     "append" => Some("push".into()),
-                    _ => nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().map(|b| b.0))),
+                    "contains_key" | "has_key" => Some("has".into()),
+                    "fabs" => Some("abs".into()),
+                    _ => {
+                        // `hash` is not a misspelt `has`, nor `set` a misspelt `get`
+                        let close = |b: &&(&str, B, usize)| b.2 == argc && (!matches!(b.1, B::Abs | B::Min | B::Max | B::Has | B::Get) || b.0.eq_ignore_ascii_case(n));
+                        nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().filter(close).map(|b| b.0)))
+                    }
                 };
                 let mut d = Diag::new("E005", *nsp, format!("unknown function `{n}`"));
                 if let Some(x) = near {
@@ -571,6 +727,11 @@ impl<'a> Checker<'a> {
             let d = match (&l.ty, &r.ty) {
                 (Ty::Int, Ty::Float) => self.conv(d, l, &Ty::Float),
                 (Ty::Float, Ty::Int) => self.conv(d, r, &Ty::Float),
+                (Ty::Str, Ty::Int) if op.is_cmp() && self.text(r.sp).starts_with('\'') => self.conv(d, r, &Ty::Str),
+                (Ty::Int, Ty::Str) if op.is_cmp() && self.text(l.sp).starts_with('\'') => self.conv(d, l, &Ty::Str),
+                // s[i] == "a"
+                (Ty::Int, Ty::Str) if op.is_cmp() && is_byte(l) => self.as_char(d, r),
+                (Ty::Str, Ty::Int) if op.is_cmp() && is_byte(r) => self.as_char(d, l),
                 (Ty::Str, Ty::Int | Ty::Float | Ty::Bool) if op == Op::Add => self.conv(d, r, &Ty::Str),
                 (Ty::Int | Ty::Float | Ty::Bool, Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
                 _ => d,
@@ -580,6 +741,7 @@ impl<'a> Checker<'a> {
         }
         let ok = match op {
             Op::Add => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str),
+            Op::Lt | Op::Le | Op::Gt | Op::Ge if l.ty == Ty::Str => true,
             Op::Sub | Op::Mul | Op::Div | Op::Lt | Op::Le | Op::Gt | Op::Ge => matches!(l.ty, Ty::Int | Ty::Float),
             Op::Eq | Op::Ne => matches!(l.ty, Ty::Int | Ty::Float | Ty::Str | Ty::Bool),
             _ => l.ty == Ty::Int,
@@ -597,15 +759,15 @@ impl<'a> Checker<'a> {
         match b {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Struct(_) | Ty::Void) {
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Void) {
                     self.err("E006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
             }
             B::Len => {
                 self.expr(&mut a[0], None);
-                if !matches!(a[0].ty, Ty::Arr(_) | Ty::Str | Ty::Err) {
-                    self.err("E006", a[0].sp, format!("`len` takes an array or str, found {}", self.name(&a[0].ty)));
+                if !matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Str | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`len` takes an array, map or str, found {}", self.name(&a[0].ty)));
                 }
                 Ty::Int
             }
@@ -666,6 +828,105 @@ impl<'a> Checker<'a> {
                 self.want(&mut a[0], &Ty::Int, &arg(1));
                 Ty::Str
             }
+            B::Abs => {
+                self.expr(&mut a[0], None);
+                if !matches!(a[0].ty, Ty::Int | Ty::Float | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`abs` takes int or float, found {}", self.name(&a[0].ty)));
+                    return Ty::Err;
+                }
+                a[0].ty.clone()
+            }
+            B::Min | B::Max => {
+                let (x, y) = a.split_at_mut(1);
+                let (x, y) = (&mut x[0], &mut y[0]);
+                self.expr(x, None);
+                self.expr(y, None);
+                let d = |e: &Expr, m: String| Diag::new("E006", e.sp, format!("`{n}` takes two int or two float values, found {m}"));
+                match (&x.ty, &y.ty) {
+                    (Ty::Int, Ty::Int) => return Ty::Int,
+                    (Ty::Float, Ty::Float) => return Ty::Float,
+                    (Ty::Int, Ty::Float) => self.errs.push(self.conv(d(x, "int and float".into()), x, &Ty::Float)),
+                    (Ty::Float, Ty::Int) => self.errs.push(self.conv(d(y, "float and int".into()), y, &Ty::Float)),
+                    (a, b) if has_err(a) || has_err(b) => {}
+                    (Ty::Int | Ty::Float, t) => self.errs.push(d(y, self.name(t))),
+                    (t, _) => self.errs.push(d(x, self.name(t))),
+                }
+                Ty::Err
+            }
+            B::Sort => {
+                self.expr(&mut a[0], None);
+                if !matches!(&a[0].ty, Ty::Arr(t) if matches!(**t, Ty::Int | Ty::Float | Ty::Str)) && !has_err(&a[0].ty) {
+                    self.err("E006", a[0].sp, format!("`sort` takes [int], [float] or [str], found {}; for other arrays use sort_by(items, less)", self.name(&a[0].ty)));
+                }
+                Ty::Void
+            }
+            B::SortBy => {
+                self.expr(&mut a[0], None);
+                let t = match &a[0].ty {
+                    Ty::Arr(t) if matches!(**t, Ty::Int | Ty::Str | Ty::Struct(_) | Ty::Arr(_)) => (**t).clone(),
+                    t => {
+                        if !has_err(t) {
+                            self.err("E006", a[0].sp, format!("`sort_by` takes an array of int, str, structs or arrays, found {}", self.name(t)));
+                        }
+                        Ty::Err
+                    }
+                };
+                let EK::Var(f, _) = &a[1].k else {
+                    self.err("E006", a[1].sp, "the second argument of `sort_by` is the name of a function (a: T, b: T) -> bool that says if a comes before b");
+                    return Ty::Void;
+                };
+                let Some((i, ps, ret)) = self.funcs.get(f).cloned() else {
+                    let mut d = Diag::new("E005", a[1].sp, format!("unknown function `{f}`"));
+                    if let Some(x) = nearest(f, self.funcs.keys().map(|s| s.as_str())) {
+                        d.msg += &format!("; did you mean `{x}`?");
+                        d = d.fix(a[1].sp.s, a[1].sp.e, x);
+                    }
+                    self.errs.push(d);
+                    return Ty::Void;
+                };
+                if !has_err(&t) && !ps.iter().any(has_err) && (ps != [t.clone(), t.clone()] || ret != Ty::Bool) {
+                    let t = self.name(&t);
+                    let ps: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
+                    let ret = if ret == Ty::Void { String::new() } else { format!(" -> {}", self.name(&ret)) };
+                    self.err("E006", a[1].sp, format!("`sort_by` needs a function ({t}, {t}) -> bool here, but `{f}` is ({}){ret}", ps.join(", ")));
+                }
+                a[1].k = EK::Func(i);
+                Ty::Void
+            }
+            B::Split | B::Find => {
+                self.want(&mut a[0], &Ty::Str, &arg(1));
+                self.want(&mut a[1], &Ty::Str, &arg(2));
+                if b == B::Find { Ty::Int } else { Ty::Arr(Box::new(Ty::Str)) }
+            }
+            B::Join => {
+                self.want(&mut a[0], &Ty::Arr(Box::new(Ty::Str)), &arg(1));
+                self.want(&mut a[1], &Ty::Str, &arg(2));
+                Ty::Str
+            }
+            B::Has | B::Get | B::Remove | B::Keys => {
+                self.expr(&mut a[0], None);
+                let Ty::Map(k, v) = a[0].ty.clone() else {
+                    if !has_err(&a[0].ty) {
+                        self.err("E006", a[0].sp, format!("`{n}` needs a map, found {}", self.name(&a[0].ty)));
+                    }
+                    for x in &mut a[1..] {
+                        self.expr(x, None);
+                    }
+                    return if b == B::Has { Ty::Bool } else if b == B::Remove { Ty::Void } else { Ty::Err };
+                };
+                if b != B::Keys {
+                    self.want(&mut a[1], &k, "the map key");
+                }
+                if b == B::Get {
+                    self.want(&mut a[2], &v, "the default value");
+                }
+                match b {
+                    B::Has => Ty::Bool,
+                    B::Get => *v,
+                    B::Remove => Ty::Void,
+                    _ => Ty::Arr(k),
+                }
+            }
         }
     }
 }
@@ -674,8 +935,79 @@ fn has_err(t: &Ty) -> bool {
     match t {
         Ty::Err => true,
         Ty::Arr(t) => has_err(t),
+        Ty::Map(k, v) => has_err(k) || has_err(v),
         _ => false,
     }
+}
+/// `s[i]` of a str
+fn is_byte(e: &Expr) -> bool {
+    matches!(&e.k, EK::Index(a, _) if a.ty == Ty::Str)
+}
+/// The first part of an expression that a constant cannot contain.
+fn not_const(e: &Expr) -> Option<Span> {
+    match &e.k {
+        EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
+        EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
+        _ => Some(e.sp),
+    }
+}
+/// The value of a checked constant, computed exactly as at run time.
+fn fold(e: &Expr) -> Result<EK, &'static str> {
+    let (op, l, r) = match &e.k {
+        EK::Neg(x) => {
+            return Ok(match fold(x)? {
+                EK::Int(v) => EK::Int(v.wrapping_neg()),
+                EK::Float(v) => EK::Float(-v),
+                k => k,
+            })
+        }
+        EK::Not(x) => return Ok(if let EK::Bool(v) = fold(x)? { EK::Bool(!v) } else { unreachable!() }),
+        EK::Bin(op, l, r) => (*op, l, r),
+        k => return Ok(k.clone()),
+    };
+    let l = fold(l)?;
+    match (op, &l) {
+        (Op::And, EK::Bool(false)) | (Op::Or, EK::Bool(true)) => return Ok(l),
+        (Op::And | Op::Or, _) => return fold(r),
+        _ => {}
+    }
+    fn cmp<T: PartialOrd>(op: Op, a: T, b: T) -> EK {
+        EK::Bool(match op {
+            Op::Eq => a == b,
+            Op::Ne => a != b,
+            Op::Lt => a < b,
+            Op::Le => a <= b,
+            Op::Gt => a > b,
+            _ => a >= b,
+        })
+    }
+    Ok(match (l, fold(r)?) {
+        (EK::Int(a), EK::Int(b)) if op.is_cmp() => cmp(op, a, b),
+        (EK::Float(a), EK::Float(b)) if op.is_cmp() => cmp(op, a, b),
+        (EK::Str(a), EK::Str(b)) if op.is_cmp() => cmp(op, a, b),
+        (EK::Bool(a), EK::Bool(b)) => cmp(op, a, b),
+        (EK::Str(a), EK::Str(b)) => EK::Str(a + &b),
+        (EK::Float(a), EK::Float(b)) => EK::Float(match op {
+            Op::Add => a + b,
+            Op::Sub => a - b,
+            Op::Mul => a * b,
+            _ => a / b,
+        }),
+        (EK::Int(a), EK::Int(b)) => EK::Int(match op {
+            Op::Add => a.wrapping_add(b),
+            Op::Sub => a.wrapping_sub(b),
+            Op::Mul => a.wrapping_mul(b),
+            Op::Div => a.checked_div(b).ok_or("this constant divides by zero or overflows")?,
+            Op::Rem => a.checked_rem(b).ok_or("this constant divides by zero or overflows")?,
+            Op::BitAnd => a & b,
+            Op::BitOr => a | b,
+            Op::BitXor => a ^ b,
+            Op::Shl => a.wrapping_shl(b as u32),
+            _ => a.wrapping_shr(b as u32),
+        }),
+        _ => unreachable!(),
+    })
 }
 /// `(a + b)` -> `a + b` when the brackets wrap the whole text
 fn strip(t: &str) -> &str {

@@ -16,9 +16,11 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime erro
 
 ## Program
 
-One file, with `fn`, `struct` and `test` items in any order. `main` takes nothing and returns nothing.
+One file, with `fn`, `struct`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
+const TAX = 0.2
+
 struct Item {
     name: str
     price: float
@@ -26,14 +28,14 @@ struct Item {
 
 fn total(items: [Item]) -> float {
     var sum = 0.0
-    for i in 0..len(items) {
-        sum += items[i].price
+    for x in items {
+        sum += x.price
     }
-    return sum
+    return sum * (1.0 + TAX)
 }
 
 test "total adds prices" {
-    assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 2.0 }]) == 3.5
+    assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
 }
 
 fn main() {
@@ -42,7 +44,10 @@ fn main() {
 ```
 
 Comments start with `//`. There are no semicolons: a statement ends at the line break.
-To continue on the next line, end the line with an operator, or be inside `( )` or `[ ]`.
+To continue on the next line, end the line with an operator, or be inside `( )`, `[ ]` or a literal's `{ }`.
+Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
+
+A `const` is a literal or an expression of literals, operators and earlier constants. There are no global variables.
 
 ## Types
 
@@ -53,12 +58,14 @@ To continue on the next line, end the line with an operator, or be inside `( )` 
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
 | `[T]` | growable array |
+| `{K: V}` | map; `K` is `int` or `str` |
 | `Name` | a struct |
 
 - No null and no implicit conversions. Convert with `int(x)`, `float(x)`, `str(x)`.
 - Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
-- Arrays and structs are shared: `let b = a` makes a second name for the same data.
-- An empty array needs a type: `let xs: [int] = []`.
+- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
+- Arrays, maps and structs are shared: `let b = a` makes a second name for the same data.
+- An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
 ## Statements
 
@@ -69,9 +76,11 @@ y = 3
 y += 1                     // also -= *= /= %=
 items[0] = 5               // allowed even when items is declared with let
 point.x = 1.5              // same for fields
+m["a"] = 1                 // adds the key or replaces its value
 if a < b { ... } else if a == b { ... } else { ... }
 while cond { ... }
 for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only
+for x in items { ... }     // items of an array, also those pushed meanwhile; or bytes of a str
 break
 continue
 return value               // always explicit
@@ -82,15 +91,15 @@ assert x == 4              // stops with both values if false
 - `if` is a statement, not a value.
 - A name may be reused in an inner block, not twice in the same block.
 - Only calls can stand alone as a statement.
-- A struct literal in an `if`, `while` or `for` header must be in `( )`.
+- A struct or map literal in an `if`, `while` or `for` header must be in `( )`.
 
 ## Operators, loosest first
 
-`||`, `&&`, comparisons `== != < <= > >=`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- !`
+`||`, `&&`, comparisons `== != < <= > >=`, `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- ! ~`
 
 - Both sides must have the same type.
-- `+` also joins strings. `==` and `!=` work on int, float, bool and str, not on arrays or structs.
-- `< <= > >=` work on int and float. `% & | ^ << >>` work on int only.
+- `+` also joins strings. `==` and `!=` work on int, float, bool and str, not on arrays, maps or structs.
+- `< <= > >=` work on int, float and str (by bytes). `% & | ^ << >> ~` work on int only.
 - Integer `/` rounds towards zero; `%` takes the sign of the left side.
 - `&&` and `||` skip the right side when the left side decides. Everything else runs left to right.
 - Comparisons do not chain.
@@ -103,14 +112,32 @@ assert x == 4              // stops with both values if false
 | `str(x)` | text of an int, float, bool or str |
 | `int(x)` | float to int, rounding towards zero, limited to the int range |
 | `float(x)` | int to float |
-| `len(x)` | items in an array, or bytes in a str |
+| `len(x)` | items in an array, keys in a map, or bytes in a str |
 | `push(a, x)` | adds to the end |
 | `pop(a)` | removes and returns the last item |
 | `array(n, x)` | new array with n copies of x (a struct or array x is shared, not copied) |
 | `slice(s, a, b)` | bytes a to b-1 of a str |
 | `s[i]` | byte of a str, as int |
 | `chr(n)` | one-byte str |
+| `split(s, sep)` | [str]; `split("", ",")` is `[""]`; `sep` must not be empty |
+| `join(parts, sep)` | one str from a [str] |
+| `find(s, sub)` | first position of `sub` in `s`, or -1 |
+| `abs(x)`, `min(a, b)`, `max(a, b)` | int or float, same type as the arguments |
 | `sqrt(x)`, `floor(x)` | float to float |
+| `sort(a)` | sorts [int], [float] (NaN last) or [str] in place, ascending |
+| `sort_by(a, less)` | stable sort in place of int, str, struct or array items; `less` is the name of a function `(T, T) -> bool`, true when the first comes first |
+
+Maps: `let m = {"a": 1, "b": 2}`
+
+| Call | Result |
+|---|---|
+| `m[k]` | the value; a missing key is a runtime error, also in `m[k] += 1` |
+| `has(m, k)` | bool |
+| `get(m, k, default)` | the value, or `default` when the key is missing (it is not added) |
+| `remove(m, k)` | removes the key if it is there |
+| `keys(m)` | new array of the keys, in the order they were added; loop with `for k in keys(m)` |
+
+A function of yours with the name of a built-in replaces it.
 
 There are no methods, closures, generics, modules, exceptions or macros.
 
@@ -119,8 +146,8 @@ There are no methods, closures, generics, modules, exceptions or macros.
 | Code | Meaning |
 |---|---|
 | E000 | the command itself failed (missing file, no main, no C compiler) |
-| E001 | invalid character, number or string |
-| E002 | syntax error |
+| E001 | invalid character, number, string or character literal |
+| E002 | syntax error, or a `const` that cannot be computed |
 | E003 | habit from another language (`;`, `let mut`); always has a fix |
 | E004 | name defined twice |
 | E005 | unknown name, type, field or function |
@@ -131,7 +158,7 @@ There are no methods, closures, generics, modules, exceptions or macros.
 Runtime errors stop the program, or fail the current test:
 R001 index out of range, R002 division by zero, R003 division overflow, R004 pop from empty array,
 R005 bad array size, R006 bad slice, R007 bad chr, R008 failed assert, R009 stack overflow,
-R010 out of memory.
+R010 out of memory, R011 missing map key, R012 empty separator in `split`.
 
 ## Limits of version 0.1
 

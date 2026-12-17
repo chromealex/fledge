@@ -28,6 +28,8 @@ macro_rules! runtime {
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_float,
     tn_str_bool, tn_print, tn_print_int, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
+    tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
 );
 
 const HELP: &str = "Fledge 0.1

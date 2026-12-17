@@ -8,6 +8,7 @@ pub enum Ty {
     Str,
     Void,
     Arr(Box<Ty>),
+    Map(Box<Ty>, Box<Ty>),
     Struct(usize),
     /// type of an expression that already produced an error
     Err,
@@ -17,6 +18,8 @@ pub enum Ty {
 pub enum TyEx {
     Name(String, Span),
     Arr(Box<TyEx>),
+    /// key, key span, value
+    Map(Box<TyEx>, Span, Box<TyEx>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,11 +35,15 @@ impl Op {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
     Print, Str, Len, Push, Pop, Array, Int, Float, Sqrt, Floor, Slice, Chr,
+    Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
     ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
+    ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
+    ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
+    ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -69,11 +76,16 @@ pub enum EK {
     Bin(Op, Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
+    /// `~x`; the checker rewrites it to `x ^ -1`, so backends never see it
+    Inv(Box<Expr>),
     Call(String, Span, Vec<Expr>, Callee),
     Index(Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String, Span, usize),
     Array(Vec<Expr>),
     Struct(String, Vec<Init>),
+    Map(Vec<(Expr, Expr)>),
+    /// a function name as the second argument of `sort_by`; set by the checker
+    Func(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +102,8 @@ pub enum SK {
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
     For(String, Span, Expr, Expr, Vec<Stmt>, usize),
+    /// `for x in items`: name, name span, array or str, body, local id
+    Each(String, Span, Expr, Vec<Stmt>, usize),
     Return(Option<Expr>),
     Break,
     Continue,
@@ -116,21 +130,38 @@ pub struct Struct {
     pub fields: Vec<(String, Span, TyEx)>,
     pub tys: Vec<Ty>,
 }
+#[derive(Clone, Debug)]
+pub struct Const {
+    pub name: String,
+    pub sp: Span,
+    pub ty: Option<TyEx>,
+    pub val: Expr,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
+    /// the checker replaces every use by the value, so backends ignore these
+    pub consts: Vec<Const>,
     pub funcs: Vec<Func>,
     pub structs: Vec<Struct>,
 }
 
 impl Expr {
-    /// True when evaluating this cannot call user code or resize an array.
+    /// True when evaluating this cannot call user code or change the size of an array or map.
     pub fn is_simple(&self) -> bool {
         match &self.k {
             EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
-            EK::Neg(x) | EK::Not(x) | EK::Field(x, ..) => x.is_simple(),
-            EK::Array(_) | EK::Struct(..) => false,
-            EK::Call(_, _, a, c) => !matches!(c, Callee::User(_) | Callee::Builtin(B::Push | B::Pop)) && a.iter().all(|x| x.is_simple()),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => x.is_simple(),
+            EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) => false,
+            // a whitelist: a new built-in counts as harmful until it is added here
+            EK::Call(_, _, a, Callee::Builtin(b)) => {
+                matches!(
+                    b,
+                    B::Str | B::Len | B::Array | B::Int | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
+                        | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
+                ) && a.iter().all(|x| x.is_simple())
+            }
+            EK::Call(..) => false,
         }
     }
 }

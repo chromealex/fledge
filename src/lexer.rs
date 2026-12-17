@@ -25,7 +25,7 @@ pub const KEYWORDS: &[&str] = &[
 const PUNCT: &[&str] = &[
     "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->", "..", "+",
     "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "(", ")", "{", "}", "[", "]", ",", ":",
-    ".", ";",
+    ".", ";", "~",
 ];
 
 pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
@@ -130,6 +130,16 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
                 }
             }
             T::Str(v)
+        } else if c == b'\'' {
+            let (v, n) = char_lit(&src[i..]).map_err(|(m, n, fix)| {
+                let d = Diag::new("E001", Span { s, e: s + n, line }, m);
+                match fix {
+                    Some(f) => d.fix(s, s + n, f),
+                    None => d,
+                }
+            })?;
+            i += n;
+            T::Int(v as i64)
         } else if let Some(p) = PUNCT.iter().find(|p| src[i..].starts_with(**p)) {
             i += p.len();
             T::P(p)
@@ -142,4 +152,39 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
     }
     out.push(Tok { t: T::Eof, sp: Span { s: b.len(), e: b.len(), line }, nl: true });
     Ok(out)
+}
+
+/// Reads 'a' at the start of `s`: its byte and length, or a message, the length of the bad text and a fix.
+fn char_lit(s: &str) -> Result<(u8, usize), (String, usize, Option<String>)> {
+    let b = s.as_bytes();
+    if b.get(1) == Some(&b'\\') {
+        let v = match b.get(2) {
+            Some(b'n') => b'\n',
+            Some(b't') => b'\t',
+            Some(b'r') => b'\r',
+            Some(b'0') => 0,
+            Some(c @ (b'\'' | b'"' | b'\\')) => *c,
+            _ => return Err(("unknown escape; allowed: \\n \\t \\r \\0 \\' \\\" \\\\".into(), 2, None)),
+        };
+        if b.get(3) == Some(&b'\'') {
+            return Ok((v, 4));
+        }
+    } else if b.len() > 2 && b[1].is_ascii() && b[1] != b'\n' && b[1] != b'\'' && b[2] == b'\'' {
+        return Ok((b[1], 3));
+    }
+    let line = s.lines().next().unwrap_or("");
+    let Some(n) = line[1..].find('\'').map(|n| n + 2) else {
+        return Err(("a character literal is not closed; write 'a' for one byte or \"...\" for text".into(), line.len(), None));
+    };
+    let t = &line[1..n - 1];
+    Err(match t.chars().count() {
+        0 => ("a character literal is empty; write \"\" for an empty string".into(), n, None),
+        1 => (format!("`{t}` is not ASCII, so it is more than one byte; write \"{t}\" for text"), n, None),
+        _ => {
+            // 'it's' is no text in single quotes
+            let odd = t.contains(['"', '\\']) || line[n..].starts_with(|c: char| c.is_alphanumeric());
+            let fix = if odd { None } else { Some(format!("\"{t}\"")) };
+            ("a character literal holds one ASCII character; text needs double quotes".into(), n, fix)
+        }
+    })
 }
