@@ -14,10 +14,57 @@ struct Reader {
     i: int
     n: int
     err: str
+    // for a file: more text can come; when a row reaches the end of s it is read again after more
+    _f: ptr
+    _more: bool
+    _short: bool
 }
 
+extern fn _open(path: str) -> ptr = "fdg_csv_open"
+extern fn _oserror() -> str = "fdg_csv_error"
+extern fn _read(f: ptr) -> long = "fdg_csv_read"
+extern fn _piece() -> str = "fdg_csv_piece"
+
 fn reader(text: str) -> Reader {
-    return Reader { s: text, i: 0, n: len(text), err: "" }
+    return Reader { s: text, i: 0, n: len(text), err: "", _f: _open(""), _more: false, _short: false }
+}
+
+fn open(path: str) -> Reader! {
+    let f = _open(path)
+    if _is_null(f) { fail("csv: cannot open " + path + ": " + _oserror()) }
+    return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
+}
+
+extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
+
+// Adds the next piece of the file to what is left of s.
+fn _fill(r: Reader) {
+    let k = _read(r._f)
+    if k <= 0 {
+        r._more = false
+        if k == -1 { r.err = "zero byte in the file" }
+        if k == -2 { r.err = "cannot read the file: " + _oserror() }
+        return
+    }
+    r.s = slice(r.s, r.i, r.n) + _piece()
+    r.i = 0
+    r.n = len(r.s)
+}
+
+fn next(r: Reader) -> [str]? {
+    while true {
+        let at = r.i
+        r._short = false
+        let f = row(r)
+        if r._short && r._more {
+            r.i = at
+            _fill(r)
+            continue
+        }
+        if r.err != "" || len(f) == 0 { return none }
+        return f
+    }
+    return none
 }
 
 // The fields of the next row, or an empty array at the end (or after an error). Empty lines are skipped.
@@ -31,6 +78,7 @@ fn row(r: Reader) -> [str] {
     }
     if i >= n {
         r.i = n
+        r._short = true
         return fields
     }
     while true {
@@ -42,6 +90,10 @@ fn row(r: Reader) -> [str] {
             while true {
                 while i < n && s[i] != '"' {
                     i += 1
+                }
+                if i >= n && r._more {
+                    r._short = true
+                    return []
                 }
                 if i >= n {
                     r.err = "quote opened in line " + str(_line(s, from)) + " is not closed"
@@ -73,16 +125,21 @@ fn row(r: Reader) -> [str] {
             if end > from && s[end - 1] == '\r' && (i == n || s[i] == '\n') { end -= 1 }
             push(fields, slice(s, from, end))
         }
-        if i >= n { break }
+        if i >= n {
+            r._short = true
+            break
+        }
         let c = s[i]
         i += 1
         if c == '\r' {
+            if i >= n { r._short = true }
             if i < n && s[i] == '\n' { i += 1 }
             break
         }
         if c == '\n' { break }
         // a comma: one more field, which may be empty at the end of the text
         if i >= n {
+            r._short = true
             push(fields, "")
             break
         }

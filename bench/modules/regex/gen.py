@@ -13,7 +13,7 @@ def rnd(n):
     global x
     x = (x * 1103515245 + 12345) & 0x7fffffff
     return (x >> 8) % n
-total, limit = [], 0, size * 1_000_000
+total, limit = 0, size * 1_000_000
 with open(path, "w") as f:
     while total < limit:
         lines = []

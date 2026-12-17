@@ -54,5 +54,47 @@ test "reader goes row by row" {
     assert r.err == ""
 }
 
+test "open reads a file row by row, also rows across pieces of 1 MB" {
+    var parts: [str] = ["id,note\n"]
+    for i in 0..60000 {
+        push(parts, str(i) + ",\"x, " + str(i) + "\nline\"\r\n")
+    }
+    push(parts, "last,end")
+    let text = join(parts, "")
+    assert len(text) > 1_100_000
+    let path = "/tmp/fledge_csv_test_open.csv"
+    write_file(path, text)
+    let r = csv.open(path)?
+    let head = csv.next(r) ?? []
+    assert join(head, "|") == "id|note"
+    var rows = 0
+    var last: [str] = []
+    while true {
+        if let f = csv.next(r) {
+            if rows < 60000 {
+                assert f[0] == str(rows)
+                assert f[1] == "x, " + str(rows) + "\nline"
+            }
+            last = f
+            rows += 1
+        } else {
+            break
+        }
+    }
+    assert rows == 60001
+    assert join(last, "|") == "last|end"
+    assert r.err == ""
+    let all = csv.parse(text)?
+    assert len(all) == 60002
+}
+
+test "open of a missing file is an error" {
+    if let r = csv.open("no/such/file.csv") {
+        assert false
+    } else e {
+        assert contains(e, "cannot open no/such/file.csv")
+    }
+}
+
 fn main() {
 }
