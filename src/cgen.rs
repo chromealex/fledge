@@ -195,7 +195,10 @@ fn c_call(x: &Ext, line: usize) -> String {
     let mut a = vec![];
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
-            Ty::Str => format!("tn_cstr(v{k})"),
+            Ty::Str => {
+                let _ = write!(o, "char b{k}[64]; ");
+                format!("tn_cstr_in(v{k}, b{k})")
+            }
             Ty::Arr(_) => format!("v{k}->p"),
             Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
                 let (lo, hi) = t.rg();

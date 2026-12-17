@@ -2497,8 +2497,9 @@ impl<'a> Checker<'a> {
             B::Unhandled => unreachable!("made by the checker"),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
-                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
-                    let m = format!("`{n}` takes int, float, bool or str, found {}{}", self.name(&a[0].ty), self.advice(&a[0].ty));
+                if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr) {
+                    let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
+                    let m = format!("`{n}` takes int, float, bool or str, found {}{hint}", self.name(&a[0].ty));
                     self.err("FDG0006", a[0].sp, m);
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
