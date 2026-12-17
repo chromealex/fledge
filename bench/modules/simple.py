@@ -8,6 +8,7 @@ FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 sys.path.insert(0, os.path.join(ROOT, "bench"))
 import marks  # noqa: E402
 
+TOKEN = r"[A-Za-z_][A-Za-z_0-9]*|\d+|\S"
 IS_MAC = sys.platform == "darwin"
 INTERPRETERS = ["fledge run", "fledge interp", "python", "node", "bun", "php", "ruby", "lua", "luajit"]
 
@@ -37,10 +38,8 @@ def source(path):
     t = re.sub(r'""".*?"""', "", t, flags=re.S)
     mark = "#" if path.endswith((".py", ".rb")) else "//"
     code = [l for l in t.splitlines() if l.strip() and not l.strip().startswith(mark) and l.strip() != "<?php"]
-    r = subprocess.run(["node", "-e", "const {encode}=require('gpt-tokenizer/encoding/o200k_base');"
-                        "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(encode(s).length))"],
-                       input="\n".join(code), capture_output=True, text=True, cwd=os.path.join(ROOT, "bench"))
-    return f"{len(code)} / {r.stdout.strip()}" if r.returncode == 0 and r.stdout.strip().isdigit() else str(len(code))
+    text = "\n".join(code)
+    return f"{len(code)} / {len(re.findall(TOKEN, text))}"  # rough tokens, as in common.py
 
 def fledge_builds(src, tmp):
     out = {}
@@ -58,6 +57,10 @@ def table(chart, cols, rows, higher=False):
     for label, cells in rows:
         out.append("| " + label + " | " + " | ".join(marks.mark_row(cells, higher)) + " |")
     return "\n".join(out) + "\n"
+
+def free_port():
+    import socket
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 def report(module, workloads, compiled, interp, runs, notes=""):
     """workloads: [(label, args, expected output)]; compiled/interp: column -> (command, source, binary) or None.

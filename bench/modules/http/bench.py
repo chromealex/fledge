@@ -24,6 +24,7 @@ RUNS = next((int(a) for a in ARGS if a.isdigit() and ARGS.index(a) == 0), 1)
 CONNS = 64
 N_DOWN, MB = 10, 64
 TMP = tempfile.mkdtemp()
+TOKEN = r"[A-Za-z_][A-Za-z_0-9]*|\d+|\S"
 IS_MAC = sys.platform == "darwin"
 
 def sh(c, **k):
@@ -61,13 +62,7 @@ def lines_tokens(path):
     mark = "#" if path.endswith((".py", ".rb")) else "//"
     code = [l for l in t.splitlines() if l.strip() and not l.strip().startswith(mark) and l.strip() != "<?php"]
     text = "\n".join(code)
-    tok = None
-    r = subprocess.run(["node", "-e", "const {encode}=require('gpt-tokenizer/encoding/o200k_base');"
-                        "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(encode(s).length))"],
-                       input=text, capture_output=True, text=True, cwd=os.path.join(ROOT, "bench"))
-    if r.returncode == 0 and r.stdout.strip().isdigit():
-        tok = int(r.stdout)
-    return f"{len(code)} / {tok}" if tok else str(len(code))
+    return f"{len(code)} / {len(re.findall(TOKEN, text))}"  # rough tokens, as in common.py
 
 # ---- what is measured ----
 def builds():
@@ -252,12 +247,14 @@ def main():
             ("JSON p50", [cell(res[c], lambda r: f"{r['json'][1]:.2f}") for c in cols]),
             ("JSON p99", [cell(res[c], lambda r: f"{r['json'][2]:.2f}") for c in cols]),
         ]))
-        o.append(f"### Server, {kind}: memory after the load, binary, source\n")
-        rows = [("memory, MB", [cell(res[c], lambda r: f"{r['mem'] / 1024:.1f}") for c in cols])]
+        o.append(f"### Server, {kind}: memory after the load, MB\n")
+        o.append(table(f'<!-- chart: http-{kind}-memory unit=" MB" title="http server ({kind}): memory" caption="{cap}" -->', cols,
+                       [("memory, MB", [cell(res[c], lambda r: f"{r['mem'] / 1024:.1f}") for c in cols])]))
+        rows = [("source: lines / tokens", [cell(res[c], lambda r: r["src"]) for c in cols])]
         if kind == "compiled":
-            rows.append(("binary, KB", [cell(res[c], lambda r: f"{r['size'] // 1024}") for c in cols]))
-        o.append(table(f'<!-- chart: http-{kind}-memory unit=" MB" title="http server ({kind}): memory" caption="{cap}" -->', cols, rows))
-        o.append("| source: lines / tokens | " + " | ".join(cell(res[c], lambda r: r["src"]) for c in cols) + " |\n")
+            rows.insert(0, ("binary, KB", [cell(res[c], lambda r: f"{r['size'] // 1024}") for c in cols]))
+        o.append(f"### Server, {kind}: size\n")
+        o.append(table(f'<!-- chart: http-{kind}-size unit="" title="http server ({kind}): size" caption="{cap}" -->', cols, rows))
     for kind, cols in (("compiled", list(comp_c)), ("interpreters", list(interp_c))):
         o.append(f"### Client, {kind}: download throughput, MB/s\n")
         o.append(table(f'<!-- chart: http-{kind}-download unit=" MB/s" higher title="http client ({kind}): download" caption="{cap}" -->', cols, [
