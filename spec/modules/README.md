@@ -1,0 +1,73 @@
+# Modules
+
+**Status: plan. None of these modules exists yet, and the calls below are sketches.**
+A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
+
+## Rules
+
+- The core language (SPEC.md) stays small. Everything that not every program needs is a module: `use json`.
+- A program pays only for what it uses, in tokens, compile time and size.
+- One page per module, at most 600 tokens: what it is for, all functions, one example. `fledge spec json` prints it.
+- Functions that can fail return `T!`. Missing values are `T?`. No module stops the program.
+- Names that models know from other languages. One way to do each thing.
+- A module needs a use in real programs, tests, and an owner before it is added.
+
+## First: almost every program
+
+| Module | For | Main calls |
+|---|---|---|
+| `json` | reading and writing JSON, also straight into structs | `json.parse(text)`, `json.read(User, text)`, `json.write(user)` |
+| `time` | now, dates, durations, formats | `time.now()`, `time.parse(s, format)`, `time.format(t, format)`, `time.sleep(ms)` |
+| `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
+| `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
+| `process` | running programs, environment | `process.run(command, args)`, `process.env(name)` |
+| `log` | messages with level and time | `log.info(text)`, `log.error(text)` |
+| `cli` | options and help for command-line programs | `cli.parse(options)` |
+
+## Second: services and web
+
+| Module | For | Main calls |
+|---|---|---|
+| `http` | client and server | `http.get(url)`, `http.post(url, body)`, `http.serve(port, handler)` |
+| `url` | parts, query strings, escaping | `url.parse(s)`, `url.encode(s)` |
+| `html` | pages from templates, with safe escaping | `html.render(template, data)`, `html.escape(s)` |
+| `sqlite` | database in a file | `db.run(sql, values)`, `db.query(Row, sql, values)` |
+| `postgres` | database server, with a pool of connections | same calls as `sqlite` |
+| `websocket` | live connections | `socket.send(text)`, `socket.receive()` |
+| `crypto` | hashes, passwords, random tokens, signatures | `crypto.sha256(data)`, `crypto.hash_password(s)`, `crypto.token(n)` |
+| `jobs` | work later or regularly | `jobs.every(seconds, task)`, `jobs.after(seconds, task)` |
+
+## Third: data and text
+
+| Module | For | Main calls |
+|---|---|---|
+| `regex` | patterns in text, in linear time | `regex.find(pattern, s)`, `regex.replace(pattern, s, to)` |
+| `csv` | tables as text | `csv.read(Row, text)`, `csv.write(rows)` |
+| `encoding` | base64, hex, bytes to numbers | `encoding.base64(data)`, `encoding.from_hex(s)` |
+| `unicode` | characters, width, upper and lower case beyond ASCII | `unicode.chars(s)`, `unicode.upper(s)` |
+| `math` | sin, cos, pow, log, rounding, constants | `math.sin(x)`, `math.pow(x, y)`, `math.PI` |
+| `zip` | gzip, zip archives | `zip.compress(data)`, `zip.extract(path, dir)` |
+| `config` | TOML and .env files | `config.read(Settings, path)` |
+| `collections` | heap, queue, set, ordered map | `collections.heap(items, key)` |
+
+## Later: special areas
+
+| Module | For |
+|---|---|
+| `image` | reading, scaling and writing PNG and JPEG |
+| `window` | window, keyboard, mouse, 2D drawing |
+| `audio` | playing and recording |
+| `vector` | vectors and matrices for graphics and games |
+| `terminal` | colours, tables, progress, key presses |
+| `mail` | sending messages |
+| `llm` | requests to language models, tools, streaming |
+| `c` | calling libraries written in C |
+
+## Order
+
+1. `json`, `time`, `random`, `fs`, `process`, `math`: small, and most programs need some of them.
+2. `c`: opens SQLite, TLS, image and audio libraries instead of writing them again.
+3. `http`, `url`, `sqlite`, `crypto`, `log`.
+4. The rest by demand.
+
+Encryption and TLS always come from established C libraries, never from new code.
