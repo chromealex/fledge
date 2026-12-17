@@ -282,6 +282,8 @@ pub struct Prog {
     pub funcs: Vec<Func>,
     pub structs: Vec<Struct>,
     pub enums: Vec<Enum>,
+    /// for runtime errors: first line and name of each file, see `tn_set_files`; empty for a single file
+    pub files: String,
 }
 
 impl Ty {

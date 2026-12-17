@@ -88,7 +88,32 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
     out[k] = 0;
 }
 
+// In a program of several files, lines count through all of them. This table has a line of text for each file:
+// the number of lines before it and its name in quotes. Generated code and the functions below know only the
+// line, and its file is looked up here when there is an error.
+static const char *tn_files;
+TN void tn_set_files(const char *t) { tn_files = t; }
+static void tn_place(void) {
+    char *at = strstr(tn_err, "\"line\":"), *end; // quotes inside of texts have a backslash
+    if (!tn_files || !at) return;
+    long long line = strtoll(at + 7, &end, 10), first = 0;
+    const char *name = 0;
+    for (const char *p = tn_files; *p;) {
+        char *q;
+        long long n = strtoll(p, &q, 10);
+        if (n >= line) break;
+        first = n; name = q + 1;
+        p = strchr(q, '\n') + 1;
+    }
+    char rest[sizeof tn_err], new[sizeof tn_err];
+    strcpy(rest, end);
+    if (!name) return;
+    int k = snprintf(new, sizeof new, "\"file\":%.*s,\"line\":%lld%s", (int)(strchr(name, '\n') - name), name, line - first, rest);
+    if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
+}
+
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
+    tn_place();
     if (tn_catching) longjmp(tn_jmp, 1);
     fflush(tn_o());
     fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s}\n", tn_err);

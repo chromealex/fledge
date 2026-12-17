@@ -25,11 +25,13 @@ test "total adds prices" {
 - **Errors are JSON with ready fixes.** `fledge fix` applies them, including habits from other languages such as `let mut`, `;`, `i32` or a missing `return`.
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
+- **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
 - **Tests are part of the language.** A failed `assert` reports both values.
 
 ## Use
 
-Needs Rust and a C compiler. Tested on Linux x86-64 only.
+Building Fledge from source needs Rust and a C compiler. Running programs (`check`, `fix`, `test`, `run`) needs nothing else;
+`build` uses the C compiler of the system to link and, with `--release`, to optimise. Tested on Linux x86-64 only.
 
 ```
 cargo build --release
@@ -95,4 +97,4 @@ Ten small programs do not describe a language; treat these numbers as a first lo
 
 ## Status
 
-Version 0.5, experimental. Memory is freed only where the compiler sees that it is safe, else at exit, and programs are single files.
+Version 0.5, experimental. Memory is freed only where the compiler sees that it is safe, else at exit.

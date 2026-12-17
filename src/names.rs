@@ -1,0 +1,145 @@
+//! The names that each file sees: its own ones as they are, and those of the files it uses as `shapes.area`.
+//! `Names` works like a HashMap from the point of view of the current file.
+use crate::modules::Files;
+use std::sync::OnceLock;
+use std::collections::hash_map::Entry;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
+
+/// Names are looked up for nearly every word of a program, so this hash is simple and fast.
+#[derive(Clone, Copy, Default)]
+pub struct Quick(u64);
+impl Hasher for Quick {
+    fn write(&mut self, b: &[u8]) {
+        for c in b.chunks(8) {
+            let mut x = [0; 8];
+            x[..c.len()].copy_from_slice(c);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(x)).wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+}
+type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Quick>>;
+
+/// For each file, the names of the files it uses.
+pub type Links = Arc<Vec<HashMap<String, usize>>>;
+
+pub fn links(files: &Files) -> Links {
+    Arc::new(files.all.iter().map(|f| f.uses.iter().filter_map(|u| Some((u.name.clone(), u.file?))).collect()).collect())
+}
+
+#[derive(Clone)]
+pub struct Names<V> {
+    all: Arc<Vec<HashMap<String, V>>>,
+    links: Links,
+    /// the current file
+    at: usize,
+    /// all visible names, once somebody asks
+    seen: OnceLock<Vec<String>>,
+}
+impl<V> Names<V> {
+    pub fn new(links: &Links) -> Names<V> {
+        Names { all: Arc::new(links.iter().map(|_| HashMap::default()).collect()), links: links.clone(), at: 0, seen: OnceLock::new() }
+    }
+    pub fn enter(&mut self, file: usize) {
+        self.at = file;
+        self.seen.take();
+    }
+    /// The file that has `n` if it is anywhere, and its name there.
+    pub fn place<'n>(&self, n: &'n str) -> Option<(usize, &'n str)> {
+        match n.split_once('.') {
+            None => Some((self.at, n)),
+            Some((_, x)) if x.starts_with('_') => None,
+            Some((m, x)) => Some((*self.links[self.at].get(m)?, x)),
+        }
+    }
+    pub fn get(&self, n: &str) -> Option<&V> {
+        let (f, n) = self.place(n)?;
+        self.all[f].get(n)
+    }
+    pub fn contains_key(&self, n: &str) -> bool {
+        self.get(n).is_some()
+    }
+    pub fn keys(&self) -> std::slice::Iter<'_, String> {
+        let all = || {
+            let used = self.links[self.at].iter().flat_map(|(m, f)| self.all[*f].keys().filter(|n| !n.starts_with('_')).map(move |n| format!("{m}.{n}")));
+            self.all[self.at].keys().cloned().chain(used).collect()
+        };
+        self.seen.get_or_init(all).iter()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &V)> {
+        self.keys().map(|k| (k, self.get(k).unwrap()))
+    }
+    /// The name `n` of another file.
+    pub fn of(&self, file: usize, n: &str) -> Option<&V> {
+        self.all[file].get(n)
+    }
+    // Only for the current file, and before `self` is cloned:
+    fn own(&mut self) -> &mut HashMap<String, V> {
+        self.seen.take();
+        &mut Arc::get_mut(&mut self.all).expect("names change only before the checks of functions")[self.at]
+    }
+    pub fn insert(&mut self, n: String, v: V) -> Option<V> {
+        self.own().insert(n, v)
+    }
+    pub fn get_mut(&mut self, n: &str) -> Option<&mut V> {
+        self.own().get_mut(n)
+    }
+    pub fn entry(&mut self, n: String) -> Entry<'_, String, V> {
+        self.own().entry(n)
+    }
+}
+
+/// The enums that have a variant of some name. One without a file in front means all that are visible.
+#[derive(Clone)]
+pub struct Variants {
+    names: Names<Vec<usize>>,
+    short: OnceLock<HashMap<String, Vec<usize>>>,
+    /// for each enum, whether other files see it
+    public: Arc<Vec<bool>>,
+}
+impl Variants {
+    pub fn new(links: &Links, public: Vec<bool>) -> Variants {
+        Variants { names: Names::new(links), short: OnceLock::new(), public: Arc::new(public) }
+    }
+    pub fn enter(&mut self, file: usize) {
+        self.names.enter(file);
+        self.short.take();
+    }
+    fn short(&self) -> &HashMap<String, Vec<usize>> {
+        let (names, at) = (&self.names, self.names.at);
+        self.short.get_or_init(|| {
+            let mut all = names.all[at].clone();
+            for f in names.links[at].values().filter(|f| **f != at) {
+                for (n, of) in &names.all[*f] {
+                    let of = of.iter().filter(|i| self.public[**i]);
+                    all.entry(n.clone()).or_default().extend(of);
+                }
+            }
+            all.retain(|_, v| !v.is_empty());
+            all.values_mut().for_each(|v| v.sort());
+            all
+        })
+    }
+    pub fn get(&self, n: &str) -> Option<&Vec<usize>> {
+        if self.names.links[self.names.at].is_empty() {
+            return self.names.get(n);
+        }
+        if !n.contains('.') {
+            return self.short().get(n);
+        }
+        self.names.get(n).filter(|v| v.iter().any(|i| self.public[*i]))
+    }
+    pub fn contains_key(&self, n: &str) -> bool {
+        self.get(n).is_some()
+    }
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.short().keys().chain(self.names.keys().filter(|n| n.contains('.')))
+    }
+    pub fn entry(&mut self, n: String) -> Entry<'_, String, Vec<usize>> {
+        self.short.take();
+        self.names.entry(n)
+    }
+}

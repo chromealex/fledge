@@ -16,7 +16,7 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime erro
 
 ## Program
 
-One file, with `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
+A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
 const TAX = 0.2
@@ -48,6 +48,15 @@ To go on in the next line, end with an operator, or be inside `( )`, `[ ]` or a 
 Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants. There are no global variables.
+
+## Several files
+
+`use shapes` at the top of a file gives it the items of shapes.fledge: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
+`use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
+
+- Names beginning with `_`, also fields, are private to their file.
+- Commands take the main file; `fix` and `test` then cover all files.
+- `fledge outline shapes.fledge` prints its headers: read this instead of the file. `fledge outline --calls shapes.area main.fledge` lists all uses.
 
 ## Types
 
@@ -198,7 +207,7 @@ Release builds run long loops of this kind without side effects on all cores, an
 
 A function of yours with the name of a built-in replaces it.
 
-There are no methods, closures, generics, modules, exceptions or macros.
+There are no methods, closures, generics, exceptions or macros.
 
 ## Errors
 
@@ -222,6 +231,5 @@ R015 text is not a number or out of range, R016 `exit` in a test, R017 int overf
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access,
-and a program is a single file. Only Linux has been tested.
+Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (R010). There is no network access. Only Linux has been tested.
 Endless recursion is R009, except in release builds, where it may become an endless loop.

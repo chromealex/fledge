@@ -2,8 +2,11 @@
 //! attaches a ready-to-apply fix when there is one obvious repair.
 use crate::ast::*;
 use crate::diag::{Diag, Span};
-use std::collections::{HashMap, HashSet};
+use crate::modules::{parallel_with, Files};
+use crate::names::{links, Names, Variants};
+use std::collections::HashSet;
 
+#[derive(Clone)]
 struct Local {
     name: String,
     id: usize,
@@ -12,19 +15,28 @@ struct Local {
     kw: Option<Span>,
 }
 
+/// Checks the functions of one file after the other; `enter` sets the file, and with it the visible names.
+#[derive(Clone)]
 pub struct Checker<'a> {
     src: &'a str,
+    files: &'a Files,
+    /// number of the current file
+    at: usize,
+    /// the files of the structs and enums
+    homes: (Vec<usize>, Vec<usize>),
+    /// where names are used, if somebody asks: place, then file and name of the function, type or constant
+    pub used: Option<Vec<(Span, usize, String)>>,
     pub errs: Vec<Diag>,
     structs: Vec<(String, Vec<(String, Ty)>)>,
-    snames: HashMap<String, usize>,
+    snames: Names<usize>,
     /// name and variants
     enums: Vec<(String, Vec<(String, Vec<Ty>)>)>,
-    enames: HashMap<String, Ty>,
+    enames: Names<Ty>,
     /// the enums that have a variant of this name
-    variants: HashMap<String, Vec<usize>>,
-    funcs: HashMap<String, (usize, Vec<Ty>, Ty)>,
+    variants: Variants,
+    funcs: Names<(usize, Vec<Ty>, Ty)>,
     /// a literal per constant; None until its definition is reached
-    consts: HashMap<String, Option<Expr>>,
+    consts: Names<Option<Expr>>,
     locals: Vec<Ty>,
     /// the values each local can have
     ranges: Vec<Rg>,
@@ -47,10 +59,31 @@ fn dist(a: &str, b: &str) -> usize {
     }
     row[b.len()]
 }
+/// The file in front of a name, if any, and the name there: `shapes.area`.
+fn split(n: &str) -> (&str, &str) {
+    n.split_once('.').unwrap_or(("", n))
+}
 /// The one clearly closest name, if any. Ties give no suggestion.
-fn nearest<'x>(n: &str, all: impl Iterator<Item = &'x str>) -> Option<String> {
+pub fn nearest<'x>(n: &str, all: impl Iterator<Item = &'x str>) -> Option<String> {
+    let (file, n) = split(n);
     let max = (n.len() / 3).max(1);
-    let mut c: Vec<(usize, &str)> = all.map(|x| (dist(n, x), x)).filter(|x| x.0 <= max && x.0 < n.len()).collect();
+    let mut elsewhere = vec![];
+    let mut near = |x: &'x str| {
+        let (f, short) = split(x);
+        if f == file {
+            return Some((dist(n, short), x));
+        }
+        if file == "" && short == n {
+            elsewhere.push(x); // `area` instead of `shapes.area`
+        }
+        None
+    };
+    let mut c: Vec<(usize, &str)> = all.filter_map(&mut near).filter(|x| x.0 <= max && x.0 < n.len()).collect();
+    elsewhere.sort();
+    elsewhere.dedup();
+    if let [x] = elsewhere[..] {
+        return if c.is_empty() { Some(x.into()) } else { None };
+    }
     c.sort();
     c.dedup();
     match c.as_slice() {
@@ -63,7 +96,8 @@ fn nearest<'x>(n: &str, all: impl Iterator<Item = &'x str>) -> Option<String> {
 /// Is `n` surely a misspelling of `x`? Short words and numbered names such as
 /// `dx`/`dy`, `sum`/`num` or `item1`/`item2` are more often two different things,
 /// so those get a hint in the message but no automatic fix.
-fn misspelt(n: &str, x: &str) -> bool {
+pub fn misspelt(n: &str, x: &str) -> bool {
+    let (n, x) = (split(n).1, split(x).1);
     let digits = |s: &str| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
     let (a, b): (Vec<&str>, Vec<&str>) = (n.split('_').collect(), x.split('_').collect());
     let words = if a.len() == b.len() { a.iter().zip(&b).all(|(a, b)| a == b || a.len() > 3) } else { n.len() > 3 };
@@ -204,17 +238,26 @@ fn breaks(b: &[Stmt]) -> bool {
     })
 }
 
-pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
+/// Below this many functions, starting threads costs more than it saves.
+const MIN_PARALLEL: usize = 300;
+
+/// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
+pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> Vec<Diag> {
+    let links = links(files);
     let mut c = Checker {
-        src,
+        src: &files.src,
+        files,
+        at: 0,
+        homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
+        used: uses.as_ref().map(|_| vec![]),
         errs: vec![],
         structs: vec![],
-        snames: HashMap::new(),
+        snames: Names::new(&links),
         enums: vec![],
-        enames: HashMap::new(),
-        variants: HashMap::new(),
-        funcs: HashMap::new(),
-        consts: HashMap::new(),
+        enames: Names::new(&links),
+        variants: Variants::new(&links, p.enums.iter().map(|e| !e.name.starts_with('_')).collect()),
+        funcs: Names::new(&links),
+        consts: Names::new(&links),
         locals: vec![],
         ranges: vec![],
         scopes: vec![],
@@ -222,12 +265,14 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         loops: 0,
     };
     for (i, s) in p.structs.iter().enumerate() {
+        c.define(&s.name, s.sp);
         if TYPES.contains(&s.name.as_str()) || c.snames.insert(s.name.clone(), i).is_some() {
             c.err("E004", s.sp, format!("type `{}` is already defined", s.name));
         }
         c.structs.push((s.name.clone(), vec![]));
     }
     for (i, e) in p.enums.iter().enumerate() {
+        c.define(&e.name, e.sp);
         let plain = e.variants.iter().all(|v| v.args.is_empty());
         let store = match e.variants.len() {
             _ if !plain => 0,
@@ -249,6 +294,7 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         }
     }
     for e in p.enums.iter_mut() {
+        c.enter(e.sp);
         for v in e.variants.iter_mut() {
             v.tys = v.args.iter().map(|t| c.stored(t)).collect();
             v.at = Layout::new(&v.tys, 4);
@@ -256,6 +302,7 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         c.enums.push((e.name.clone(), e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect()));
     }
     for (i, s) in p.structs.iter_mut().enumerate() {
+        c.enter(s.sp);
         for (n, sp, t) in &s.fields {
             let ty = c.stored(t);
             if c.structs[i].1.iter().any(|f| f.0 == *n) {
@@ -267,6 +314,7 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         s.at = Layout::new(&s.tys, 0);
     }
     for (i, f) in p.funcs.iter_mut().enumerate() {
+        c.enter(f.sp);
         let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
         f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |t| c.ty(t));
         f.nparams = ps.len();
@@ -274,6 +322,7 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         if f.is_test {
             continue;
         }
+        c.define(&f.name, f.sp);
         // a function named like a built-in replaces it
         if c.funcs.contains_key(&f.name) {
             c.err("E004", f.sp, format!("function `{}` is already defined", f.name));
@@ -285,15 +334,32 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
         }
     }
     for k in &p.consts {
+        c.define(&k.name, k.sp);
         if c.consts.insert(k.name.clone(), None).is_some() {
             c.err("E004", k.sp, format!("constant `{}` is already defined", k.name));
         }
     }
-    for k in p.consts.iter_mut() {
-        c.constant(k);
+    for i in c.const_order(&p.consts) {
+        c.enter(p.consts[i].sp);
+        c.constant(&mut p.consts[i]);
     }
-    for f in p.funcs.iter_mut() {
-        c.func(f);
+    // All signatures are known, so functions can be checked in any order. The results are joined in source order.
+    let many = p.funcs.len() >= MIN_PARALLEL;
+    let start = c.clone();
+    let copy = || Checker { errs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
+    let parts = parallel_with(p.funcs.chunks_mut(if many { 100 } else { usize::MAX }).collect(), many, copy, |c, part| {
+        for f in part {
+            c.enter(f.sp);
+            c.func(f);
+        }
+        (std::mem::take(&mut c.errs), c.used.as_mut().map(std::mem::take))
+    });
+    for (errs, used) in parts {
+        c.errs.extend(errs);
+        c.used.iter_mut().for_each(|u| u.extend(used.iter().flatten().cloned()));
+    }
+    if let Some(u) = uses {
+        u.extend(c.used.unwrap());
     }
     c.errs
 }
@@ -301,6 +367,110 @@ pub fn check(src: &str, p: &mut Prog) -> Vec<Diag> {
 impl<'a> Checker<'a> {
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
+    }
+    /// Go to the file of this place.
+    fn enter(&mut self, sp: Span) {
+        let f = self.files.at(sp.s);
+        if f != self.at {
+            self.at = f;
+            self.snames.enter(f);
+            self.enames.enter(f);
+            self.variants.enter(f);
+            self.funcs.enter(f);
+            self.consts.enter(f);
+        }
+    }
+    /// Go to the file of an item and report a name that it cannot have.
+    fn define(&mut self, n: &str, sp: Span) {
+        self.enter(sp);
+        self.no_file_name(n, sp);
+    }
+    fn is_file(&self, n: &str) -> bool {
+        self.files.all[self.at].uses.iter().any(|u| u.name == n)
+    }
+    fn no_file_name(&mut self, n: &str, sp: Span) {
+        if let Some(u) = self.files.all[self.at].uses.iter().find(|u| u.name == n) {
+            let m = format!("`{n}` is the name of a file here; pick another name, or rename the file: use {} as NAME", u.path);
+            self.err("E004", sp, m);
+        }
+    }
+    /// Note that `n`, as written in this file, is used here.
+    fn used(&mut self, n: &str, sp: Span) {
+        if let (Some(u), Some((f, n))) = (&mut self.used, self.funcs.place(n)) {
+            u.push((sp, f, n.into()));
+        }
+    }
+    fn used_enum(&mut self, en: usize, sp: Span) {
+        if let Some(u) = &mut self.used {
+            u.push((sp, self.homes.1[en], self.enums[en].0.clone()));
+        }
+    }
+    /// `n` as the current file calls it, if it is a struct or enum of the file `home`
+    fn called(&self, n: &str, home: usize) -> String {
+        if home == self.at {
+            return n.into();
+        }
+        let f = &self.files.all[home];
+        match self.files.all[self.at].uses.iter().find(|u| u.file == Some(home)) {
+            Some(u) => format!("{}.{n}", u.name),
+            None => format!("{}.{n}", f.path.rsplit('/').next().unwrap()),
+        }
+    }
+    /// The order in which constants get their values: as written, but those of other files before they are used.
+    fn const_order(&self, all: &[Const]) -> Vec<usize> {
+        if self.files.all.len() == 1 {
+            return (0..all.len()).collect();
+        }
+        let mut index: Names<usize> = Names::new(&links(self.files));
+        for (i, k) in all.iter().enumerate().rev() {
+            index.enter(self.files.at(k.sp.s));
+            index.insert(k.name.clone(), i);
+        }
+        fn vars<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
+            match &e.k {
+                EK::Var(n, _) => out.push(n),
+                EK::Neg(x) | EK::Not(x) | EK::Inv(x) => vars(x, out),
+                EK::Bin(_, l, r) => {
+                    vars(l, out);
+                    vars(r, out);
+                }
+                _ => {}
+            }
+        }
+        let mut order = vec![];
+        let mut state = vec![0u8; all.len()]; // 1 while the constants it needs are visited, 2 when done
+        let (mut wrong, mut right) = (vec![], vec![]);
+        for (i, k) in all.iter().enumerate() {
+            index.enter(self.files.at(k.sp.s));
+            let mut need = vec![];
+            vars(&k.val, &mut need);
+            // one that needs a later one is an error, also if another file needs the later one
+            let later = need.iter().any(|n| !n.contains('.') && index.get(n).is_some_and(|k| *k >= i));
+            if later { wrong.push(i) } else { right.push(i) }
+        }
+        for first in wrong.into_iter().chain(right) {
+            let mut open = vec![first];
+            while let Some(&i) = open.last() {
+                if state[i] != 0 {
+                    open.pop();
+                    if state[i] == 1 {
+                        state[i] = 2;
+                        order.push(i);
+                    }
+                    continue;
+                }
+                state[i] = 1;
+                index.enter(self.files.at(all[i].sp.s));
+                let mut need = vec![];
+                vars(&all[i].val, &mut need);
+                for n in need.into_iter().rev() {
+                    if let Some(&k) = index.get(n).filter(|k| state[**k] == 0 && (n.contains('.') || **k < i)) {
+                        open.push(k);
+                    }
+                }
+            }
+        }
+        order
     }
     fn text(&self, sp: Span) -> &'a str {
         &self.src[sp.s..sp.e]
@@ -324,8 +494,8 @@ impl<'a> Checker<'a> {
             Ty::Void => "nothing".into(),
             Ty::Arr(t) => format!("[{}]", self.name(t)),
             Ty::Map(k, v) => format!("{{{}: {}}}", self.name(k), self.name(v)),
-            Ty::Struct(i) => self.structs[*i].0.clone(),
-            Ty::Enum(i, _) => self.enums[*i].0.clone(),
+            Ty::Struct(i) => self.called(&self.structs[*i].0, self.homes.0[*i]),
+            Ty::Enum(i, _) => self.called(&self.enums[*i].0, self.homes.1[*i]),
             Ty::Err => "unknown".into(),
         }
     }
@@ -371,11 +541,10 @@ impl<'a> Checker<'a> {
                 "bool" => Ty::Bool,
                 "str" => Ty::Str,
                 _ => {
-                    if let Some(i) = self.snames.get(n) {
-                        return Ty::Struct(*i);
-                    }
-                    if let Some(t) = self.enames.get(n) {
-                        return t.clone();
+                    let known = self.snames.get(n).map(|i| Ty::Struct(*i)).or_else(|| self.enames.get(n).cloned());
+                    if let Some(t) = known {
+                        self.used(n, *sp);
+                        return t;
                     }
                     let mut sure = true;
                     let alias = match n.as_str() {
@@ -454,6 +623,7 @@ impl<'a> Checker<'a> {
         if self.scopes.last().unwrap().iter().any(|l| l.name == n) {
             self.err("E004", sp, format!("`{n}` is already defined in this block; pick another name"));
         }
+        self.no_file_name(n, sp);
         let id = self.locals.len();
         self.ranges.push(ty.rg());
         self.locals.push(ty);
@@ -803,6 +973,9 @@ impl<'a> Checker<'a> {
     fn is_local(&self, n: &str) -> bool {
         self.scopes.iter().flatten().any(|l| l.name == n)
     }
+    fn enum_name(&self, en: usize) -> String {
+        self.name(&Ty::Enum(en, 0))
+    }
     /// `Circle(float, int)`, as a variant is declared
     fn show(&self, en: usize, v: usize) -> String {
         let (n, ts) = &self.enums[en].1[v];
@@ -813,7 +986,7 @@ impl<'a> Checker<'a> {
     }
     fn no_variant(&mut self, en: usize, n: &str, sp: Span) {
         let vs: Vec<&str> = self.enums[en].1.iter().map(|v| v.0.as_str()).collect();
-        let mut d = Diag::new("E005", sp, format!("{} has no variant `{n}`; variants: {}", self.enums[en].0, vs.join(", ")));
+        let mut d = Diag::new("E005", sp, format!("{} has no variant `{n}`; variants: {}", self.enum_name(en), vs.join(", ")));
         if let Some(x) = nearest(n, vs.into_iter()).filter(|x| misspelt(n, x)) {
             d = d.fix(sp.s, sp.e, x);
         }
@@ -847,7 +1020,7 @@ impl<'a> Checker<'a> {
                     _ if skip.is_some() && BUILTINS.iter().any(|b| b.0 == n) => return None,
                     _ if of.len() == 1 => of[0],
                     _ => {
-                        let all: Vec<String> = of.iter().map(|i| format!("{}.{n}", self.enums[*i].0)).collect();
+                        let all: Vec<String> = of.iter().map(|i| format!("{}.{}", self.enum_name(*i), split(&n).1)).collect();
                         self.err("E005", nsp, format!("several enums have a variant `{n}`; write {}", all.join(" or ")));
                         return Some(Ty::Err);
                     }
@@ -857,8 +1030,10 @@ impl<'a> Checker<'a> {
         if let (EK::Call(_, _, a, _), Some(k)) = (&mut e.k, skip) {
             args = a.split_off(k);
         }
+        let n = split(&n).1; // `shapes.Circle`
+        self.used_enum(en, e.sp);
         let Some(v) = self.enums[en].1.iter().position(|v| v.0 == n) else {
-            self.no_variant(en, &n, nsp);
+            self.no_variant(en, n, nsp);
             for a in &mut args {
                 self.expr(a, None);
             }
@@ -878,7 +1053,7 @@ impl<'a> Checker<'a> {
                 None => self.expr(a, None),
             }
         }
-        let ty = self.enames[&self.enums[en].0].clone();
+        let ty = self.enames.of(self.homes.1[en], &self.enums[en].0).unwrap().clone();
         e.k = EK::Variant(en, v, args);
         Some(ty)
     }
@@ -1020,7 +1195,11 @@ impl<'a> Checker<'a> {
                 return None;
             }
             let lit = match self.consts.get(n.as_str()) {
-                Some(Some(c)) if of.is_none() && names.is_none() => c.clone(),
+                Some(Some(c)) if of.is_none() && names.is_none() => {
+                    let c = c.clone();
+                    self.used(n, sp);
+                    c
+                }
                 _ => {
                     let mut d = Diag::new("E005", sp, format!("a pattern for {} is a literal, a constant or `_`, found `{}`", self.name(on), self.text(sp)));
                     if n == "default" && of.is_none() && names.is_none() {
@@ -1034,14 +1213,19 @@ impl<'a> Checker<'a> {
             return self.pattern(p, on, many, binds);
         };
         let en = *en;
+        self.used_enum(en, sp);
         if let Some((q, qsp)) = of {
             match self.enames.get(q) {
                 Some(t) if t == on => {}
                 _ => {
-                    self.err("E006", *qsp, format!("this value is of type {}, not `{q}`", self.enums[en].0));
+                    let d = Diag::new("E006", *qsp, format!("this value is of type {}, not `{q}`", self.enum_name(en)));
+                    let same = *q == self.enums[en].0 && !self.enames.contains_key(q); // only the file is missing
+                    self.errs.push(if same { d.fix(qsp.s, qsp.e, self.enum_name(en)) } else { d });
                     return None;
                 }
             }
+        } else if n.contains('.') && self.variants.get(n).is_some_and(|v| v.contains(&en)) {
+            *n = split(n).1.into(); // `shapes.Circle`
         }
         let Some(v) = self.enums[en].1.iter().position(|v| v.0 == *n) else {
             if n == "default" {
@@ -1132,8 +1316,10 @@ impl<'a> Checker<'a> {
         if let EK::Var(n, _) = &e.k {
             if let Some(Some(c)) = self.consts.get(n) {
                 if !self.scopes.iter().flatten().any(|l| l.name == *n) {
-                    e.k = c.k.clone();
-                    return c.ty.clone();
+                    let (k, t) = (c.k.clone(), c.ty.clone());
+                    self.used(n, sp);
+                    e.k = k;
+                    return t;
                 }
             }
         }
@@ -1207,8 +1393,13 @@ impl<'a> Checker<'a> {
                     d.msg = "Fledge has no null; use an empty array, a flag or a special value".into();
                 } else if self.funcs.contains_key(n) {
                     d.msg = format!("`{n}` is a function; call it with ( )");
+                } else if self.is_file(n) {
+                    d.msg = format!("`{n}` is a file; write `{n}.` and the name of an item");
                 } else if self.consts.contains_key(n) {
                     d.msg = format!("constant `{n}` is not defined yet here; move it above this one");
+                    if n.contains('.') {
+                        d.msg = format!("the value of `{n}` needs this constant, so this one cannot need `{n}`");
+                    }
                 } else if let Some(x) = near {
                     d.msg += &format!("; did you mean `{x}`?");
                     if misspelt(n, &x) {
@@ -1255,12 +1446,18 @@ impl<'a> Checker<'a> {
                 self.expr(x, None);
                 match x.ty.clone() {
                     Ty::Struct(s) => {
+                        let home = self.homes.0[s];
+                        let hidden = |f: &str| f.starts_with('_') && home != self.at;
                         if let Some(i) = self.structs[s].1.iter().position(|f| f.0 == *n) {
                             *idx = i;
-                            return self.structs[s].1[i].1.val();
+                            let ty = self.structs[s].1[i].1.val();
+                            if hidden(n) {
+                                self.err("E005", *nsp, format!("the field `{n}` is private to {}, because its name begins with `_`", self.files.all[home].shown));
+                            }
+                            return ty;
                         }
-                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).collect();
-                        let mut d = Diag::new("E005", *nsp, format!("{} has no field `{n}`; fields: {}", self.structs[s].0, fs.join(", ")));
+                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).filter(|f| !hidden(f)).collect();
+                        let mut d = Diag::new("E005", *nsp, format!("{} has no field `{n}`; fields: {}", self.name(&x.ty), fs.join(", ")));
                         if let Some(x) = nearest(n, fs.into_iter()).filter(|x| misspelt(n, x)) {
                             d = d.fix(nsp.s, nsp.e, x);
                         }
@@ -1379,7 +1576,16 @@ impl<'a> Checker<'a> {
                     }
                     return Ty::Err;
                 };
+                self.used(n, sp);
                 let fields = self.structs[si].1.clone();
+                let home = self.homes.0[si];
+                if home != self.at && fields.iter().any(|f| f.0.starts_with('_')) {
+                    self.err("E005", sp, format!("{n} has private fields; only functions of {} can create it", self.files.all[home].shown));
+                    for i in inits.iter_mut() {
+                        self.expr(&mut i.val, None);
+                    }
+                    return Ty::Struct(si);
+                }
                 let mut seen = vec![false; fields.len()];
                 let mut typo = false;
                 for i in inits.iter_mut() {
@@ -1414,6 +1620,7 @@ impl<'a> Checker<'a> {
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
                     *callee = Callee::User(i);
+                    self.used(n, *nsp);
                     if ps.len() != args.len() {
                         let sig: Vec<String> = ps.iter().map(|t| self.name(t)).collect();
                         self.err("E006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
@@ -1496,12 +1703,15 @@ impl<'a> Checker<'a> {
         self.expr(&mut args[0], None);
         let (recv, argc) = (args[0].ty.clone(), args.len());
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
+        // c.area() for shapes.area(c)
+        let elsewhere = nearest(n, self.funcs.keys().map(|s| s.as_str()).filter(|x| x.contains('.'))).unwrap_or_default();
         let f = match (n, &recv) {
             _ if self.funcs.contains_key(n) => Some(n),
             ("contains" | "includes", Ty::Map(..)) => Some("has"),
             ("some", Ty::Arr(_)) => Some("any"),
             ("every", Ty::Arr(_)) => Some("all"),
             _ if known(n) => Some(n),
+            _ if !elsewhere.is_empty() => Some(elsewhere.as_str()),
             _ => alias(n),
         };
         let text = |e: &Expr| {
@@ -1572,6 +1782,7 @@ impl<'a> Checker<'a> {
                 self.errs.push(d);
                 return Ty::Err;
             };
+            self.used(name, sp);
             if want.iter().chain(ps).any(has_err) {
                 return Ty::Err;
             }
