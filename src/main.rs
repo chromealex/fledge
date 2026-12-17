@@ -1,16 +1,9 @@
-mod ast;
-mod cgen;
-mod check;
 mod clif;
-mod diag;
-mod fast;
-mod interp;
-mod lexer;
-mod modules;
-mod names;
-mod outline;
-mod parser;
 mod repl;
+
+// the compiler without the JIT is the library, see lib.rs
+use fledge::{ast, cgen, diag, fast, interp, modules, outline};
+pub use fledge::{die, need_main, set_files};
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -30,7 +23,7 @@ macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
         #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_files(t: *const std::ffi::c_char); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
@@ -94,15 +87,6 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     m.finalize_definitions().unwrap();
     unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
-}
-
-pub fn die(m: String) -> ! {
-    println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&m));
-    exit(2)
-}
-
-fn need_main(p: &ast::Prog) -> usize {
-    p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
 }
 
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
@@ -365,14 +349,6 @@ fn tools(cmd: &str, args: &[std::ffi::OsString]) {
             repl::watch(&text(&args[0]), what, &more, interpret)
         }
         _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
-    }
-}
-
-/// Tell the runtime which lines belong to which file, if there are several.
-fn set_files(p: &ast::Prog) {
-    if !p.files.is_empty() {
-        let table = std::ffi::CString::new(p.files.as_str()).unwrap();
-        unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
     }
 }
 

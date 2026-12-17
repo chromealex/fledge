@@ -1,7 +1,7 @@
 //! Fast backend: checked program -> machine code through Cranelift.
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
-use crate::cgen::key_str;
+use crate::cgen::{fold_op, key_str, text_type};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
@@ -1807,22 +1807,5 @@ impl<'a> G<'_, 'a> {
                 self.rt("tn_map_keys", &[a[0], k, l]).unwrap()
             }
         })
-    }
-}
-
-/// Which number tn_parse_int and tn_is_int look for.
-pub fn text_type(b: B) -> i64 {
-    match b {
-        B::Int | B::IsInt => 0,
-        B::Long | B::IsLong => 1,
-        _ => 2,
-    }
-}
-/// The `op` argument of tn_fold
-pub fn fold_op(b: B) -> i64 {
-    match b {
-        B::Sum => 0,
-        B::Min => 1,
-        _ => 2,
     }
 }

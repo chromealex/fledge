@@ -1,7 +1,6 @@
 //! Release backend: lowers the checked program to C, one temporary per step so
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
-use crate::clif::{fold_op, text_type};
 use crate::fast::{appended, chain, growing, only_reads, unroll, Facts, Sure};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -1158,4 +1157,21 @@ pub fn key_str(t: &Ty) -> i64 {
 /// The end of the name of a runtime function for arrays of `t`
 fn kind_name(t: &Ty) -> &'static str {
     ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "str", "i128", "u128"][t.kind() as usize]
+}
+
+/// Which number tn_parse_int and tn_is_int look for.
+pub fn text_type(b: B) -> i64 {
+    match b {
+        B::Int | B::IsInt => 0,
+        B::Long | B::IsLong => 1,
+        _ => 2,
+    }
+}
+/// The `op` argument of tn_fold
+pub fn fold_op(b: B) -> i64 {
+    match b {
+        B::Sum => 0,
+        B::Min => 1,
+        _ => 2,
+    }
 }

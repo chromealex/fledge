@@ -35,3 +35,30 @@ about 2 ms. On a terminal it shows `> `, and `. ` while an input goes on.
 `fledge watch FILE [run|test|check] [ARGS]` runs the command (default `run`) and again whenever the main file
 or a file it uses changes; a run that has not ended is stopped first. It looks at the files every 100 ms.
 After each run it writes `{"watch":"run","exit":0,"files":2}` to standard error. Stop it with Ctrl-C.
+
+## The interpreter
+
+`fledge run --interpret file.fdg a b` runs the program without making machine code.
+`fledge test --interpret`, `fledge eval --interpret` and `fledge repl --interpret` do the same.
+It uses the same checker and runtime, so output, errors and exit codes are the same as `fledge run`.
+tests/run.sh runs every program in tests/ok both ways and compares them.
+Loops are 5 to 20 times slower than machine code. Use it where machine code cannot be made.
+`bench/interp.py` measures it on the programs of bench/:
+
+<!-- chart: interp unit=" s" title="JIT and interpreter" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, busy machine" -->
+![JIT and interpreter](../bench/charts/interp.svg)
+
+| | fledge run | fledge run --interpret | interpreter / JIT |
+|---|---:|---:|---:|
+| fib | 🟢 **0.996** | 🔴 13 | 13.1x |
+| sieve | 🟢 **0.216** | 🔴 1.15 | 5.3x |
+| matmul | 🟢 **0.316** | 🔴 5.04 | 15.9x |
+| nbody | 🟢 **0.216** | 🔴 4.49 | 20.7x |
+| collatz | 🟢 **0.906** | 🔴 11.8 | 13.1x |
+| words | 🟢 **0.225** | 🔴 0.687 | 3.1x |
+| trees | 🟢 **0.078** | 🔴 0.543 | 7.0x |
+| sort | 🟢 **0.0903** | 🔴 0.162 | 1.8x |
+| text | 🟢 **0.153** | 🔴 0.239 | 1.6x |
+| pipeline | 🟢 **0.126** | 🔴 0.616 | 4.9x |
+
+🟢 best in row, 🔴 worst in row. Times include checking and, for the JIT, making machine code.

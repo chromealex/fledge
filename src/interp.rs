@@ -3,15 +3,14 @@
 //! Data is laid out in memory as in compiled code, and the built-in functions are those of the runtime in
 //! runtime.c, so results, texts of numbers and errors are the same as with `fledge run`.
 use crate::ast::*;
-use crate::cgen::key_str;
-use crate::clif::{fold_op, text_type};
+use crate::cgen::{fold_op, key_str, text_type};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
 
 /// Every value: an int, long, u64 or bool as a number of its type, a float by its bits, data by its address.
-type V = i128;
+pub type V = i128;
 type P = *mut u8;
 type E = Box<dyn Fn(&mut M) -> V>;
 type S = Box<dyn Fn(&mut M) -> Flow>;
@@ -103,7 +102,8 @@ extern "C" {
     fn tn_flush();
     fn tn_set_args(argc: i32, argv: *const *const c_char);
     fn tn_try(f: extern "C" fn()) -> *const c_char;
-    fn raise(sig: i32) -> i32;
+    fn tn_init_embedded();
+    fn tn_catch(f: extern "C" fn()) -> *const c_char;
 }
 
 /// Runtime error `code` (that of tn_panic) at `line`.
@@ -370,6 +370,9 @@ pub struct M {
     /// a `return`, `break` or `continue` in an arm of a `match` that gives a value
     pend: Flow,
     funcs: *const Vec<Fun>,
+    /// address in the stack of the thread where the program started, and how many bytes below it calls may use
+    sp: usize,
+    room: usize,
 }
 impl M {
     #[inline]
@@ -385,9 +388,9 @@ impl M {
         let funcs: &Vec<Fun> = unsafe { &*self.funcs };
         let fun = &funcs[f];
         self.depth += 1;
-        if self.depth > DEPTH {
-            // the handler of the runtime reports it, as for machine code
-            unsafe { raise(11) };
+        let here = &f as *const usize as usize;
+        if self.depth > DEPTH || self.sp.wrapping_sub(here) > self.room {
+            fail(9, 0, 0, 0); // stack overflow, as for machine code
         }
         let base = self.stack.len();
         self.stack.extend_from_slice(args);
@@ -866,7 +869,7 @@ impl<'a> C<'a> {
             EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
             EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
                 let c = self.expr(e);
-                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null() }))
+                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), sp: 0, room: 0 }))
             }
             EK::Widen(x) => self.opnd(x, peek),
             _ if peek => O::E(self.peek(e)),
@@ -2030,6 +2033,7 @@ thread_local! {
     /// For `sort_by` with a function of two items given by name: the interpreter and that function.
     static COMPARE: Cell<Option<(*mut M, usize, Ty)>> = const { Cell::new(None) };
     static TEST: Cell<Option<(*mut M, usize)>> = const { Cell::new(None) };
+    static CALL: Cell<Option<(*mut M, usize, *const V, usize, *mut V)>> = const { Cell::new(None) };
 }
 extern "C" fn compare(a: i64, b: i64) -> u8 {
     let c = COMPARE.take();
@@ -2039,6 +2043,10 @@ extern "C" fn compare(a: i64, b: i64) -> u8 {
     let v = |x: i64| if t.size() == 4 { x as i32 as V } else { norm(&t.val(), x as V) };
     let m = unsafe { &mut *m };
     (m.call(f, &[v(a), v(b)]) != 0) as u8
+}
+extern "C" fn one_call() {
+    let (m, f, a, n, out) = CALL.get().unwrap();
+    unsafe { *out = (*m).call(f, std::slice::from_raw_parts(a, n)) };
 }
 extern "C" fn one_test() {
     let (m, f) = TEST.get().unwrap();
@@ -2057,8 +2065,36 @@ impl Program {
             .collect();
         Program { funcs: Box::new(funcs) }
     }
-    fn machine(&self) -> M {
-        M { stack: Vec::with_capacity(1 << 16), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs }
+    /// A machine for this program; `room`: bytes of stack below this point that it may use.
+    fn machine(&self, room: usize) -> M {
+        let sp = &room as *const usize as usize;
+        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, sp, room }
+    }
+    /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
+    pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
+        self.funcs[f] = Fun {
+            nlocals: n,
+            body: Box::new(move |m| {
+                let args: Vec<V> = (0..n).map(|i| m.var(i)).collect();
+                m.ret = body(&args);
+                Flow::Return
+            }),
+        };
+    }
+    /// Call function `f` on this thread, which has at least `room` bytes of stack left. Gives its value, or the
+    /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
+    pub fn call(&self, f: usize, args: &[V], room: usize) -> Result<V, String> {
+        unsafe { tn_init_embedded() };
+        let mut m = self.machine(room);
+        let mut out: V = 0;
+        CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
+        let e = unsafe { tn_catch(one_call) };
+        CALL.set(None);
+        if e.is_null() {
+            Ok(out)
+        } else {
+            Err(unsafe { std::ffi::CStr::from_ptr(e) }.to_string_lossy().into_owned())
+        }
     }
 }
 
@@ -2083,7 +2119,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
         argv.extend(prog_args.iter().map(|a| a.as_ptr()));
         argv.push(std::ptr::null());
         let t = std::time::Instant::now();
-        let mut m = prog.machine();
+        let mut m = prog.machine(STACK - (1 << 20));
         unsafe {
             tn_init();
             crate::set_files(p);
@@ -2101,7 +2137,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
 pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_char) + Send)) {
     on_big_stack(|| {
         let prog = Program::new(p, true);
-        let mut m = prog.machine();
+        let mut m = prog.machine(STACK - (1 << 20));
         unsafe { tn_init() };
         crate::set_files(p);
         each(&mut |f| {
@@ -2113,3 +2149,39 @@ pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_ch
     })
 }
 
+
+// ---- for embed.rs ----
+
+/// A new text with these bytes, in the memory of the runtime.
+pub fn text(b: &[u8]) -> V {
+    unsafe {
+        let p = tn_alloc(4 + b.len() as i64);
+        *(p as *mut i32) = b.len() as i32;
+        std::ptr::copy_nonoverlapping(b.as_ptr(), p.add(4), b.len());
+        p as usize as V
+    }
+}
+/// The bytes of a text.
+/// # Safety
+/// `v` must be a text, which lives as long as the memory of the call that made it.
+pub unsafe fn bytes<'a>(v: V) -> &'a [u8] {
+    std::slice::from_raw_parts(ptr(v).add(4), len(v) as usize)
+}
+/// Where the memory of the runtime stands, so that `release` can free all that was made after.
+pub fn mark() -> usize {
+    unsafe { tn_mark() as usize }
+}
+pub fn release(m: usize) {
+    unsafe { tn_release(m as P) }
+}
+pub fn float(v: V) -> f64 {
+    fl(v)
+}
+pub fn of_float(x: f64) -> V {
+    fv(x)
+}
+/// Stop the program with an unhandled error, as `fail` does.
+pub fn unhandled(msg: &[u8]) -> ! {
+    unsafe { tn_unhandled(ptr(text(msg)), 0) };
+    unreachable!()
+}
