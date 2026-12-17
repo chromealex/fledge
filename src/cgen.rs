@@ -483,7 +483,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err => unreachable!(),
+            Ty::Err | Ty::Param(..) => unreachable!(),
         }
     }
     /// The type of an array item in memory.
@@ -1184,7 +1184,7 @@ impl<'a> C<'a> {
                 self.less.push(*f);
                 format!("less_{}", self.names[*f])
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
             // a function value: the address of the code, then the captured values
             EK::Closure(f, caps) if caps.is_empty() => {
                 self.n += 1;

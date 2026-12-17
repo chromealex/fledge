@@ -92,10 +92,11 @@ pub fn outline(src: &str) -> Result<String, Diag> {
                 }
                 text = Some(s);
             }
-            "struct" | "enum" if p(k + 2, "{") => {
-                let body = k + 2;
+            "struct" | "enum" if p(k + 2, "{") || word == "struct" && p(k + 2, "[") && p(close(k + 2), "{") => {
+                // struct Pair[A, B] { ... }
+                let body = if p(k + 2, "[") { close(k + 2) } else { k + 2 };
                 k = close(body);
-                text = Some(format!("{word} {} {}", id(start + 1), members(src, &t[body..k], word == "struct")));
+                text = Some(format!("{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k], word == "struct")));
             }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
@@ -188,7 +189,7 @@ fn comment_above(src: &str, at: usize) -> String {
 pub fn calls(files: &Files, p: &Prog, used: &[(Span, usize, String)], name: &str) -> Result<String, String> {
     let last = |p: &str| p.rsplit('/').next().unwrap().to_string();
     let (file, item) = name.rsplit_once('.').unwrap_or(("", name));
-    let items = p.funcs.iter().filter(|f| !f.is_test).map(|f| f.sp);
+    let items = p.funcs.iter().filter(|f| !f.is_test).map(|f| f.sp).chain(p.gfuncs.iter().map(|f| f.1.sp)).chain(p.gstructs.iter().map(|s| s.1.sp));
     let items = items.chain(p.structs.iter().map(|s| s.sp)).chain(p.enums.iter().map(|e| e.sp)).chain(p.consts.iter().map(|c| c.sp));
     let all: Vec<(usize, &str, Span)> = items.map(|sp| (files.at(sp.s), &files.src[sp.s..sp.e], sp)).collect();
     let full = |f: usize, n: &str| if f == 0 { n.to_string() } else { format!("{}.{n}", files.all[f].path.trim_start_matches("./")) };
