@@ -134,3 +134,5 @@ FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 
 would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location.
 
 SPIR-V and HLSL come from the WGSL through naga (the translator of wgpu), which also validates it.
+
+Benchmarks against hand-written MSL, WGSL, GLSL and HLSL: bench/shaders/README.md.
