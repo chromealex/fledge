@@ -231,6 +231,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0007 | assignment to something read-only |
 | FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
 | FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
+| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
