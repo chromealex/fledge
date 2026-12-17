@@ -1,4 +1,5 @@
 mod ast;
+mod cache;
 mod cgen;
 mod check;
 mod clif;
