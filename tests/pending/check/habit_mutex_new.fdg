@@ -1,0 +1,5 @@
+// expect FDG0003 fix
+// after: let m = mutex(0)
+fn main() {
+    let m = Mutex::new(0)
+}

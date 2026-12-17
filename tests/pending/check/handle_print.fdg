@@ -1,0 +1,5 @@
+// expect FDG0012 "print"
+fn main() {
+    let c: chan[int] = channel(1)
+    print(c)
+}

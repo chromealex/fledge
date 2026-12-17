@@ -1,0 +1,130 @@
+// channels, see spec/concurrency.md
+enum Msg {
+    Add(int)
+    Name(str)
+    Stop
+}
+
+struct Item {
+    id: int
+    tags: [str]
+}
+
+fn produce(c: chan[int], from: int, n: int) {
+    for i in from..from + n {
+        send(c, i)
+    }
+}
+
+fn produce_and_close(c: chan[int], n: int) {
+    produce(c, 0, n)
+    close(c)
+}
+
+fn square_all(input: chan[int], out: chan[long]) {
+    for x in input {
+        send(out, long(x) * x)
+    }
+}
+
+fn collect(c: chan[long], n: int) -> long {
+    var s: long = 0
+    for i in 0..n {
+        s += receive(c) ?? 0
+    }
+    return s
+}
+
+fn serve(c: chan[Msg]) -> str {
+    var total = 0
+    var names = ""
+    for m in c {
+        match m {
+            Add(n) => total += n
+            Name(s) => names = names + s
+            Stop => break
+        }
+    }
+    return names + str(total)
+}
+
+test "one producer, receiver in main" {
+    let c: chan[int] = channel(16)
+    spawn produce_and_close(c, 1000)
+    var total: long = 0
+    var count = 0
+    for x in c {
+        total += x
+        count += 1
+    }
+    assert total == 499_500
+    assert count == 1000
+    assert (receive(c) ?? -1) == -1
+}
+
+test "pipeline with several workers" {
+    let input: chan[int] = channel(64)
+    let out: chan[long] = channel(64)
+    let workers: [task] = []
+    for i in 0..4 {
+        push(workers, spawn square_all(input, out))
+    }
+    let sum = spawn collect(out, 10_000)
+    produce(input, 0, 10_000)
+    close(input)
+    for w in workers {
+        wait(w)
+    }
+    var want: long = 0
+    for i in 0..10_000 {
+        want += long(i) * i
+    }
+    assert wait(sum) == want
+}
+
+test "many senders" {
+    let c: chan[int] = channel(8)
+    let ts: [task] = []
+    for k in 0..8 {
+        push(ts, spawn produce(c, k * 100, 100))
+    }
+    var got: long = 0
+    for i in 0..800 {
+        got += receive(c) ?? -1_000_000
+    }
+    assert got == 319_600
+    for t in ts {
+        wait(t)
+    }
+}
+
+test "messages of an enum" {
+    let c: chan[Msg] = channel(4)
+    let t = spawn serve(c)
+    send(c, Add(2))
+    send(c, Name("a"))
+    send(c, Add(3))
+    send(c, Name("b"))
+    send(c, Stop)
+    assert wait(t) == "ab5"
+}
+
+test "sent values are copies" {
+    let c: chan[Item] = channel(2)
+    let it = Item { id: 1, tags: ["x"] }
+    send(c, it)
+    push(it.tags, "y")
+    it.id = 2
+    let back = receive(c) ?? Item { id: 0, tags: [] }
+    assert back.id == 1
+    assert len(back.tags) == 1
+}
+
+test "channel of channels" {
+    let reply: chan[int] = channel(1)
+    let c: chan[chan[int]] = channel(1)
+    send(c, reply)
+    let r = receive(c) ?? reply
+    send(r, 42)
+    assert (receive(reply) ?? 0) == 42
+}

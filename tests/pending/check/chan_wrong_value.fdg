@@ -1,0 +1,5 @@
+// expect FDG0006
+fn main() {
+    let c: chan[int] = channel(4)
+    send(c, "a")
+}

@@ -1,0 +1,6 @@
+// expect FDG0003 fix
+// after: atomic_add(a, 1)
+fn main() {
+    let a = atomic(0)
+    a.fetch_add(1, Ordering::SeqCst)
+}

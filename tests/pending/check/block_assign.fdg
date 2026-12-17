@@ -1,0 +1,7 @@
+// expect FDG0011 "x"
+fn main() {
+    var x = 0
+    parallel {
+        x = 1
+    }
+}

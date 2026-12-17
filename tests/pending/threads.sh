@@ -1,0 +1,74 @@
+#!/bin/bash
+# Tests of spec/concurrency.md. Pending: not run by tests/run.sh until the compiler has `parallel` and `spawn`.
+# Then ok/*.fdg move to tests/ok, and this file to tests/threads.sh with the paths below adjusted.
+# Usage: tests/pending/threads.sh [path to fledge] [--tsan]
+fledge=$(realpath "${1:-$(dirname "$0")/../../target/release/fledge}")
+here=$(cd "$(dirname "$0")" && pwd)
+tsan=0; [ "$2" = --tsan ] && tsan=1
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+bad=0
+fail() { echo "FAIL $*"; bad=1; }
+# runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
+limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
+
+# ok/: every test passes in run, build and build --release, with 1 and with 8 threads for `parallel`
+for f in "$here"/ok/*.fdg; do
+    for n in 1 8; do
+        out=$(FLEDGE_THREADS=$n "$fledge" test "$f") || fail "test $f ($n threads): $out"
+    done
+    python3 "$here/../../tools/tests_to_main.py" "$f" "$dir/all.fdg"
+    for mode in "" --release; do
+        "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
+        for i in 1 2 3; do "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
+    done
+    if [ $tsan = 1 ]; then
+        # ThreadSanitizer on the generated C: no report may appear
+        "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+        clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 ||
+            { fail "tsan build $f: $(head -c 600 "$dir/log")"; continue; }
+        TSAN_OPTIONS=halt_on_error=1 "$dir/tsan" >"$dir/out" 2>&1 || fail "tsan $f: $(grep -m3 -A8 WARNING "$dir/out")"
+    fi
+done
+
+# check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
+for f in "$here"/check/*.fdg; do
+    head=$(head -1 "$f")
+    code=$(echo "$head" | awk '{print $3}')
+    text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
+    cp "$f" "$dir/a.fdg"
+    "$fledge" check "$dir/a.fdg" >"$dir/out" && { fail "accepted: $f"; continue; }
+    grep -q "\"code\":\"$code\"" "$dir/out" || { fail "$f: want $code, got $(head -c 400 "$dir/out")"; continue; }
+    [ -z "$text" ] || grep -qF -- "$text" "$dir/out" || fail "$f: message without \"$text\": $(head -c 400 "$dir/out")"
+    if echo "$head" | grep -q ' fix$'; then
+        grep -q '"fix"' "$dir/out" || fail "$f: no fix"
+        after=$(sed -n 's,^// after: ,,p' "$f")
+        "$fledge" fix "$dir/a.fdg" >/dev/null 2>&1
+        [ -z "$after" ] || grep -qF -- "$after" "$dir/a.fdg" || fail "$f: fix did not write: $after"
+    fi
+done
+
+# runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code
+for f in "$here"/runtime/*.fdg; do
+    head=$(head -1 "$f")
+    code=$(echo "$head" | awk '{print $3}')
+    text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
+    for mode in run build; do
+        if [ $mode = run ]; then
+            limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$?
+        else
+            "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
+            limit 20 "$dir/p" >"$dir/out" 2>&1; st=$?
+        fi
+        if [ "$code" = exit ]; then
+            want=$(echo "$head" | awk '{print $4}')
+            [ $st = "$want" ] || fail "$mode $f: exit $st, want $want"
+            continue
+        fi
+        [ $st = 101 ] || { fail "$mode $f: exit $st, want 101 (124 is a hang): $(head -c 300 "$dir/out")"; continue; }
+        grep -q "$code" "$dir/out" || fail "$mode $f: want $code: $(head -c 300 "$dir/out")"
+        [ -z "$text" ] || grep -qF -- "$text" "$dir/out" || fail "$mode $f: without \"$text\": $(head -c 300 "$dir/out")"
+    done
+done
+[ $bad = 0 ] && echo "threads: all passed"
+exit $bad

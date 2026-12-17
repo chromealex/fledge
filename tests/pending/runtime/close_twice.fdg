@@ -1,0 +1,6 @@
+// expect FDG1019
+fn main() {
+    let c: chan[int] = channel(2)
+    close(c)
+    close(c)
+}

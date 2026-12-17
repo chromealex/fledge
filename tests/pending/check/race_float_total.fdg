@@ -1,0 +1,8 @@
+// expect FDG0011 "float"
+fn main() {
+    var total = 0.0
+    parallel for i in 0..100 {
+        total += float(i)
+    }
+    print(total)
+}

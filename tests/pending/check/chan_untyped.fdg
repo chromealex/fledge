@@ -1,0 +1,4 @@
+// expect FDG0006 "type"
+fn main() {
+    let c = channel(4)
+}

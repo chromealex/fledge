@@ -1,0 +1,9 @@
+// expect exit 3
+fn stop() {
+    exit(3)
+}
+fn main() {
+    let t = spawn stop()
+    wait(t)
+    print("never")
+}

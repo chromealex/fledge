@@ -1,0 +1,4 @@
+// expect FDG0006 "long"
+fn main() {
+    let a = atomic(1.5)
+}

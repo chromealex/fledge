@@ -1,0 +1,12 @@
+// expect FDG0003 fix
+// after: let rs = map(ts, t => wait(t))
+fn f(x: int) -> int {
+    return x * 2
+}
+fn g(x: int) {
+}
+fn main() {
+    let ts = [spawn f(1), spawn f(2)]
+    let rs = Promise.all(ts)
+    print(len(rs))
+}

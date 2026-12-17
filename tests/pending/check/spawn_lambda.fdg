@@ -1,0 +1,4 @@
+// expect FDG0012 "spawn"
+fn main() {
+    let t = spawn (x => x + 1)
+}
