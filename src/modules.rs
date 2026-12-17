@@ -238,7 +238,9 @@ impl Files {
         }
     }
     fn local(&self, path: &str) -> String {
-        self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned()
+        let p = self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned();
+        // names as on other systems: data/store.fdg, ../shapes.fdg (Windows takes / too)
+        if cfg!(windows) { p.replace('\\', "/") } else { p }
     }
     /// The standard module for `use path`, when there is no such file of the program.
     fn standard(&self, path: &str) -> Option<&'static crate::stdlib::Module> {

@@ -54,5 +54,5 @@ jobs:
         if: failure() && runner.os == 'Windows'
         run: |
           set +e +o pipefail
-          for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge 2>&1 | grep -B30 -A12 FAIL | head -150; done
+          for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true

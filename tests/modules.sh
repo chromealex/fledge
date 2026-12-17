@@ -49,6 +49,7 @@ grep -qF '{"name":"fails in another file","file":"main.fdg","ok":false,"error":{
 
 # all test programs as files of one program: equal names of types, functions and main do not mix
 mkdir "$dir/all"; cp "$here"/ok/*.fdg "$dir/all"; cd "$dir/all" || exit 1
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) sed -i "s#\"/tmp/#\"$(cygpath -m "$dir")/#g" *.fdg ;; esac # Windows has no /tmp
 names=$(basename -s .fdg *.fdg)
 { for n in $names; do echo "use $n"; done; echo "fn main() {"; for n in $names; do echo "    $n.main()"; done; echo "}"; } > everything.fdg
 for n in $names; do "$fledge" run "$n.fdg"; done > "$dir/one" 2>&1

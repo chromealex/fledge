@@ -749,7 +749,9 @@ static char **tn_argv;
 TN void tn_set_args(int argc, char **argv) {
 #ifdef _WIN32
     // a built program: the arguments of main are in the code page of the system, so take them again as UTF-8
-    if (argv == __argv) {
+    int same = argv == __argv || argc == __argc;
+    for (int i = 0; same && argv != __argv && i < argc; i++) same = !strcmp(argv[i], __argv[i]); // MinGW copies them
+    if (same) {
         wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &argc);
         char **u = w ? malloc(sizeof *u * ((size_t)argc + 1)) : 0;
         for (int i = 0; u && i < argc; i++) {
@@ -830,7 +832,7 @@ static wchar_t *tn_wide(const char *s) {
 static int tn_open(const char *s, int flags, int mode) {
     wchar_t *w = tn_wide(strcmp(s, "/dev/null") ? s : "NUL");
     int fd = w ? _wopen(w, flags | _O_BINARY, mode) : -1;
-    if (!w) errno = ENOENT;
+    if (!w || (errno == EINVAL && !(flags & (O_WRONLY | O_RDWR)))) errno = ENOENT; // no file has such a name
     if (fd < 0 && errno == EACCES) {
         DWORD a = GetFileAttributesW(w);
         if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY) errno = EISDIR;
