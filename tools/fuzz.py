@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""Differential fuzzer: random valid, terminating programs, run by both backends.
+
+  tools/fuzz.py --seed 1 --count 300 [--fledge PATH] [--dir DIR] [--jobs 2] [--aot] [--max-seconds N]
+  tools/fuzz.py --seed 1 --show 17        print program 17 and stop
+
+Program N of seed S depends only on S and N. Compares stdout, exit code and the
+runtime error JSON of `fledge run` and `fledge build --release` (with --aot also
+`fledge build`). Programs that differ stay in --dir. Exit code 1 on any difference.
+"""
+import argparse, os, random, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+INT, FLOAT, BOOL, STR = "int", "float", "bool", "str"
+SCALARS = [INT, FLOAT, BOOL, STR]
+INTS = [0, 1, 2, 3, 5, 7, 10, 63, 64, 255, 256, 1000003, 2**31 - 1, 2**31, 2**32, 2**53, 2**53 + 1,
+        2**63 - 1, 2**63 - 2, -1, -2, -7, -8, -128, -2**31, -2**63 + 1]
+FLOATS = ["0.0", "1.0", "0.1", "0.5", "2.5", "3.0", "1e9", "1e15", "1e16", "1e300", "1e-300", "5e-324",
+          "123456.789", "9.2233720368547758e18", "-0.0", "-1.0", "-1.5", "-2.0", "-1e19", "0.3333333333333333"]
+STRS = ['""', '"a"', '"b"', '"abc"', '"fledge"', r'"q\"\\"', r'"l\n\t."', '"héé"', r'"z\0z"']
+BUDGET = 3000  # statements one function may run
+
+
+class Gen:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+        self.out, self.ind, self.n = [], 0, 0
+        self.in_index = False
+        self.structs = {}  # name -> [(field, type)]
+        self.funcs = []    # (name, params, ret, cost)
+
+    def pick(self, xs):
+        return xs[self.r.randrange(len(xs))]
+
+    def chance(self, p):
+        return self.r.random() < p
+
+    def line(self, s):
+        self.out.append("    " * self.ind + s)
+
+    def name(self, p):
+        self.n += 1
+        return f"{p}{self.n}"
+
+    # ---- types ----
+    def type(self, depth=2):
+        x = self.r.random()
+        if x < 0.3 and depth:
+            return "[" + self.type(depth - 1) + "]"
+        if x < 0.45 and self.structs:
+            return self.pick(list(self.structs))
+        return self.pick([INT, INT, FLOAT, BOOL, STR])
+
+    # ---- expressions ----
+    def visible(self):
+        return {n: v for s in self.scopes for n, v in s.items()}  # inner names win
+
+    def vars(self, t, mutable=False):
+        return [n for n, (ty, m) in self.visible().items() if ty == t and (m or not mutable)]
+
+    def all_vars(self):
+        return [(n, ty) for n, (ty, _) in self.visible().items()]
+
+    def index(self, d):
+        """An index that is normally inside an array of 4 or more items."""
+        x = self.r.random()
+        if self.in_index or x < 0.5:
+            return str(self.r.randrange(4))
+        self.in_index = True  # an index inside an index is a literal, so this ends
+        e = self.expr(INT, d)
+        self.in_index = False
+        return e if x < 0.52 else f"({e}) & 3"
+
+    def call(self, t, d):
+        fs = [f for f in self.funcs if f[2] == t and f[3] * self.mult <= BUDGET - self.cost]
+        if not fs:
+            return None
+        f = self.pick(fs)
+        self.cost += f[3] * self.mult
+        return f"{f[0]}({', '.join(self.expr(p, d) for p in f[1])})"
+
+    def path(self, t):
+        """A read through an array item or a field of type t, or None."""
+        c = []
+        for n, ty in self.all_vars():
+            if ty == "[" + t + "]":
+                c.append(lambda n=n: f"{n}[{self.index(1)}]")
+            if ty == "[[" + t + "]]":
+                c.append(lambda n=n: f"{n}[{self.index(1)}][{self.index(1)}]")
+            for f, ft in self.structs.get(ty, []):
+                if ft == t:
+                    c.append(lambda n=n, f=f: f"{n}.{f}")
+                if ft == "[" + t + "]":
+                    c.append(lambda n=n, f=f: f"{n}.{f}[{self.index(1)}]")
+        return self.pick(c)() if c else None
+
+    def leaf(self, t):
+        x = self.r.random()
+        if x < 0.5 and self.vars(t):
+            return self.pick(self.vars(t))
+        if x < 0.75:
+            p = self.path(t)
+            if p:
+                return p
+        if t == INT:
+            return str(self.pick(INTS) if self.chance(0.5) else self.r.randrange(-9, 20))
+        if t == FLOAT:
+            return self.pick(FLOATS)
+        if t == BOOL:
+            return self.pick(["true", "false"])
+        if t == STR:
+            return self.pick(STRS)
+        if self.vars(t):
+            return self.pick(self.vars(t))
+        return self.fresh(t, 0)
+
+    def fresh(self, t, d):
+        if t[0] == "[":
+            el = t[1:-1]
+            if self.chance(0.3):
+                return f"array({self.r.randrange(4, 7)}, {self.expr(el, d)})"
+            return "[" + ", ".join(self.expr(el, d) for _ in range(self.r.randrange(4, 6))) + "]"
+        fs = list(self.structs[t])
+        self.r.shuffle(fs)  # values are evaluated in the written order
+        return t + " { " + ", ".join(f"{f}: {self.expr(ft, d)}" for f, ft in fs) + " }"
+
+    def expr(self, t, d):
+        if d <= 0 or self.chance(0.12):
+            return self.leaf(t)
+        if self.chance(0.22):
+            c = self.call(t, d - 1)
+            if c:
+                return c
+        e = lambda ty: self.expr(ty, d - 1)
+        if t == INT:
+            k = self.r.randrange(13)
+            if k < 5:
+                return f"({e(INT)} {self.pick('+ - * + - * & | ^ << >>'.split())} {e(INT)})"
+            if k == 5:
+                r = e(INT) if self.chance(0.12) else f"({e(INT)} | 1)"
+                return f"({e(INT)} {self.pick('/%')} {r})"
+            if k == 6:
+                return self.pick(["-{}", "- -{}"]).format(f"({e(INT)})")
+            if k == 7:
+                return f"int({e(self.pick([FLOAT, FLOAT, INT]))})"
+            if k == 8:
+                vs = [n for n, ty in self.all_vars() if ty[0] == "[" or ty == STR]
+                return f"len({self.pick(vs) if vs else e(STR)})"
+            if k == 9:
+                s = e(STR)
+                return f"({s} + \"wxyz\")[{self.index(d - 1)}]"
+            if k == 10 and self.vars("[int]"):
+                v = self.pick(self.vars("[int]"))
+                return self.pick([f"tick({v})", f"tick({v})", f"pop({v})" if self.chance(0.15) else f"tick({v})"])
+            return self.leaf(t)
+        if t == FLOAT:
+            k = self.r.randrange(9)
+            if k < 5:
+                return f"({e(FLOAT)} {self.pick('+-*/')} {e(FLOAT)})"
+            if k == 5:
+                return f"-({e(FLOAT)})"
+            if k == 6:
+                return f"{self.pick(['sqrt', 'floor'])}({e(FLOAT)})"
+            if k == 7:
+                return f"float({e(self.pick([INT, INT, FLOAT]))})"
+            return self.leaf(t)
+        if t == BOOL:
+            k = self.r.randrange(9)
+            if k < 3:
+                return f"({e(INT)} {self.pick('== != < <= > >='.split())} {e(INT)})"
+            if k == 3:
+                return f"({e(FLOAT)} {self.pick('== != < <= > >='.split())} {e(FLOAT)})"
+            if k == 4:
+                ty = self.pick([STR, BOOL])
+                return f"({e(ty)} {self.pick(['==', '!='])} {e(ty)})"
+            if k < 7:
+                return f"({e(BOOL)} {self.pick(['&&', '||'])} {e(BOOL)})"
+            if k == 7:
+                return f"!{e(BOOL)}" if self.chance(0.5) else f"!({e(BOOL)})"
+            return self.leaf(t)
+        if t == STR:
+            k = self.r.randrange(7)
+            if k < 2:
+                return f"({e(STR)} + {e(STR)})"
+            if k < 4:
+                return f"str({e(self.pick(SCALARS))})"
+            if k == 4:
+                if self.chance(0.06):
+                    return f"slice({e(STR)}, {self.r.randrange(-1, 3)}, {self.r.randrange(-1, 6)})"
+                return f"slice({e(STR)} + \"....\", {self.r.randrange(3)}, {self.r.randrange(2, 5)})"
+            if k == 5:
+                return f"chr({e(INT)}" + ("" if self.chance(0.06) else " & 255") + ")"
+            return self.leaf(t)
+        return self.fresh(t, d - 1)
+
+    # ---- statements ----
+    def declare(self, n, t, mutable):
+        self.scopes[-1][n] = (t, mutable)
+
+    def wrap(self, t, e):
+        return f"cut({e})" if t == STR else e  # keeps strings from doubling in a loop
+
+    def block(self, n):
+        self.ind += 1
+        self.scopes.append({})
+        for _ in range(n):
+            self.stmt()
+        self.scopes.pop()
+        self.ind -= 1
+
+    def let(self):
+        t = self.type()
+        v = self.name("v")
+        if self.chance(0.1):  # shadow a name of an outer block
+            names = [n for s in self.scopes[:-1] for n in s if n not in self.scopes[-1] and n not in self.keep]
+            v = self.pick(names) if names else v
+        e = self.expr(t, 3)
+        m = self.chance(0.65)
+        ann = f": {t}" if self.chance(0.3) else ""
+        self.line(f"{'var' if m else 'let'} {v}{ann} = {self.wrap(t, e)}")
+        self.declare(v, t, m)
+
+    def assign(self):
+        t = self.type(1)
+        vs = [v for v in self.vars(t, True) if v not in self.keep]
+        p = self.pick(vs) if vs and self.chance(0.6) else self.path(t)
+        if not p:
+            return self.let()
+        if t == INT and self.chance(0.5):
+            op = self.pick("+ - * / %".split())
+            r = self.expr(t, 2)
+            self.line(f"{p} {op}= " + (f"({r}) | 1" if op in "/%" and self.chance(0.95) else r))
+        elif t == FLOAT and self.chance(0.5):
+            self.line(f"{p} {self.pick('+-*/')}= {self.expr(t, 2)}")
+        elif t == STR and self.chance(0.2) and self.mult == 1:
+            self.line(f"{p} += {self.expr(t, 1)}")
+        else:
+            self.line(f"{p} = {self.wrap(t, self.expr(t, 3))}")
+
+    def stmt(self):
+        self.cost += self.mult
+        deep = len(self.scopes) > 5 or self.cost > BUDGET // 2
+        k = self.r.randrange(22)
+        if k < 5 or (deep and 12 <= k < 18):
+            self.let()
+        elif k < 10:
+            self.assign()
+        elif k < 12:
+            self.line(f"print({self.expr(self.pick(SCALARS), 3)})")
+        elif k < 14:
+            self.line(f"if {self.expr(BOOL, 3)} {{")
+            self.block(self.r.randrange(0, 4))
+            while self.chance(0.3):
+                self.line(f"}} else if {self.expr(BOOL, 2)} {{")
+                self.block(self.r.randrange(0, 3))
+            if self.chance(0.5):
+                self.line("} else {")
+                self.block(self.r.randrange(0, 3))
+            self.line("}")
+        elif k < 16:
+            self.for_loop()
+        elif k < 18:
+            w = self.name("w")
+            n = self.r.randrange(1, 7)
+            self.line(f"var {w} = {n}")
+            self.declare(w, INT, False)
+            self.keep.add(w)
+            self.line(f"while {w} > 0" + (f" && {self.expr(BOOL, 2)}" if self.chance(0.4) else "") + " {")
+            self.ind += 1
+            self.line(f"{w} -= 1")
+            self.ind -= 1
+            self.loop_body(n)
+            self.line("}")
+        elif k == 18:
+            vs = [(n, t) for n, t in self.all_vars() if t[0] == "["]
+            if vs:
+                n, t = self.pick(vs)
+                if self.chance(0.7):
+                    self.line(f"push({n}, {self.wrap(t[1:-1], self.expr(t[1:-1], 2))})")
+                elif self.chance(0.05):
+                    self.line(f"pop({n})")
+                else:
+                    self.line(f"if len({n}) > 4 {{")
+                    self.line(f"    pop({n})")
+                    self.line("}")
+        elif k == 19:
+            fs = [t for t in {f[2] for f in self.funcs} if t]
+            c = self.call(self.pick(sorted(fs) + [None]), 2) if fs else None
+            if c:
+                self.line(c)
+        elif k == 20:
+            t = self.pick(SCALARS)
+            e = self.expr(t, 2)
+            if self.chance(0.06):
+                self.line(f"assert {e} {'==' if t in (STR, BOOL) else '<='} {self.expr(t, 2)}")
+            elif t != FLOAT:
+                v = self.name("v")
+                self.line(f"let {v} = {self.wrap(t, e)}")
+                self.declare(v, t, False)
+                self.line(f"assert {v} == {v}")
+        elif self.ret is not False and len(self.scopes) > 2 and self.chance(0.4):
+            self.line("return" + (f" {self.wrap(self.ret, self.expr(self.ret, 2))}" if self.ret else ""))
+        else:
+            self.assign()
+
+    def for_loop(self):
+        i = self.pick(["i", "j", self.name("i")])
+        x = self.r.random()
+        n = self.r.randrange(1, 7)
+        if x < 0.45:
+            rng = f"0..{n}"
+        elif x < 0.55:  # the bound is a variable that the body may change
+            b = self.name("b")
+            self.line(f"var {b} = {n}")
+            self.declare(b, INT, True)
+            rng = f"{self.r.randrange(0, 2)}..{self.pick([b, b + ' + 1', b + ' - 1'])}"
+            n += 1
+        elif x < 0.65:
+            rng = f"{2**63 - 1 - n}..{2**63 - 1}"
+        elif x < 0.75:
+            rng = f"-{2**63 - 1} - 1..-{2**63 - 1 - n}"
+            n += 1
+        else:
+            rng = f"({self.expr(INT, 2)}) & 3..({self.expr(INT, 2)}) & 7"
+            n = 7
+        self.line(f"for {i} in {rng} {{")
+        self.scopes.append({i: (INT, False)})
+        self.loop_body(n)
+        self.scopes.pop()
+        self.line("}")
+
+    def loop_body(self, n):
+        old = self.mult
+        self.mult *= n
+        self.ind += 1
+        self.scopes.append({})
+        for _ in range(self.r.randrange(1, 5)):
+            self.stmt()
+        if self.chance(0.35):
+            self.line(f"if {self.expr(BOOL, 2)} {{")
+            self.line("    " + self.pick(["break", "continue"]))
+            self.line("}")
+            for _ in range(self.r.randrange(0, 3)):
+                self.stmt()
+        self.scopes.pop()
+        self.ind -= 1
+        self.mult = old
+
+    def show(self, e, t, depth=2):
+        if t in SCALARS:
+            self.line(f"print({e})")
+        elif t[0] == "[":
+            self.line(f"print(len({e}))")
+            if depth:
+                i = self.name("i")
+                self.line(f"for {i} in 0..len({e}) {{")
+                self.ind += 1
+                self.show(f"{e}[{i}]", t[1:-1], depth - 1)
+                self.ind -= 1
+                self.line("}")
+        elif depth:
+            for f, ft in self.structs[t]:
+                self.show(f"{e}.{f}", ft, depth - 1)
+
+    def func(self, name, params, ret, size):
+        self.scopes = [{}]
+        self.mult, self.cost, self.ret, self.keep = 1, 1, ret, set()
+        ps = [(self.name("p"), t) for t in params]
+        for n, t in ps:
+            self.declare(n, t, False)
+        self.line(f"fn {name}({', '.join(f'{n}: {t}' for n, t in ps)})" + (f" -> {ret}" if ret else "") + " {")
+        self.ind += 1
+        self.scopes.append({})
+        for _ in range(size):
+            self.stmt()
+        if name == "main":
+            for n, t in list(self.scopes[-1].items()):
+                self.show(n, t[0])
+        if ret:
+            self.line(f"return {self.wrap(ret, self.expr(ret, 3))}")
+        self.ind -= 1
+        self.line("}")
+        if name != "main":
+            self.funcs.append((name, params, ret, self.cost))
+
+    def program(self):
+        for _ in range(self.r.randrange(4)):
+            n = self.name("S")
+            fs = [(self.name("f"), self.type(1)) for _ in range(self.r.randrange(0, 6))]
+            self.structs[n] = fs
+            self.line(f"struct {n} {{")
+            for f, t in fs:
+                self.line(f"    {f}: {t}")
+            self.line("}")
+        self.out += ["fn cut(s: str) -> str {", "    if len(s) > 40 {", "        return slice(s, 0, 40)", "    }", "    return s", "}",
+                     "fn tick(a: [int]) -> int {", "    push(a, len(a))", "    a[0] += 1", "    return a[0]", "}"]
+        for _ in range(self.r.randrange(1, 6)):
+            ps = [self.type() for _ in range(self.r.randrange(0, 9 if self.chance(0.2) else 4))]
+            self.func(self.name("f"), ps, self.type() if self.chance(0.85) else None, self.r.randrange(1, 7))
+        self.func("main", [], None, self.r.randrange(6, 16))
+        return "\n".join(self.out) + "\n"
+
+
+def run(cmd, timeout):
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return "timeout", b"", b""
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--seed", type=int, default=1)
+    a.add_argument("--count", type=int, default=200)
+    a.add_argument("--start", type=int, default=0)
+    a.add_argument("--jobs", type=int, default=2)
+    a.add_argument("--max-seconds", type=float, default=600)
+    a.add_argument("--dir", default="/tmp/fledge-fuzz")
+    a.add_argument("--aot", action="store_true", help="also compare `fledge build`")
+    a.add_argument("--show", type=int)
+    a.add_argument("--fledge", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../target/release/fledge"))
+    o = a.parse_args()
+    make = lambda i: Gen(f"{o.seed}/{i}").program()
+    if o.show is not None:
+        print(make(o.show), end="")
+        return 0
+    os.makedirs(o.dir, exist_ok=True)
+    end = time.time() + o.max_seconds
+
+    def one(i):
+        if time.time() > end:
+            return None
+        base = os.path.join(o.dir, f"p{o.seed}_{i}")
+        with open(base + ".fledge", "w") as f:
+            f.write(make(i))
+        first = run([o.fledge, "run", base + ".fledge"], 20)
+        bad = None
+        if first[0] not in (0, 101):
+            bad = f"fledge run: {first[0]} {(first[1] + first[2])[-400:]!r}"
+        else:
+            for flags in [["--release"]] + ([[]] if o.aot else []):
+                b = run([o.fledge, "build", *flags, base + ".fledge", "-o", base + ".bin"], 120)
+                if b[0] != 0:
+                    bad = f"build {flags}: {b[0]} {(b[1] + b[2])[-400:]!r}"
+                    break
+                other = run([base + ".bin"], 20)
+                os.remove(base + ".bin")
+                if other != first:
+                    bad = f"build {flags} differs: exit {first[0]} / {other[0]}, stderr {first[2][-200:]!r} / {other[2][-200:]!r}"
+                    break
+        if bad:
+            print(f"{base}.fledge: {bad}", flush=True)
+            return "bad"
+        os.remove(base + ".fledge")
+        return first[2].decode(errors="replace").split('"code":"')[1][:4] if first[0] else "ok"
+
+    with ThreadPoolExecutor(o.jobs) as ex:
+        res = list(ex.map(one, range(o.start, o.start + o.count)))
+    tally = {}
+    for r in res:
+        tally["not run" if r is None else r] = tally.get("not run" if r is None else r, 0) + 1
+    print(f"seed {o.seed}: " + ", ".join(f"{k} {v}" for k, v in sorted(tally.items())))
+    return 1 if tally.get("bad") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

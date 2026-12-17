@@ -3,6 +3,8 @@ use crate::diag::{Diag, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub enum T {
     Int(i64),
+    /// 9223372036854775808, which is valid only after a unary `-`
+    MinInt,
     Float(f64),
     Str(String),
     Id(String),
@@ -94,6 +96,8 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
             let txt = src[s..i].replace('_', "");
             if fl {
                 T::Float(txt.parse().unwrap())
+            } else if txt.trim_start_matches('0') == "9223372036854775808" {
+                T::MinInt
             } else {
                 T::Int(txt.parse().map_err(|_| Diag::new("E001", sp, "integer does not fit in 64 bits"))?)
             }

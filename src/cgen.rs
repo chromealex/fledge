@@ -187,6 +187,8 @@ impl<'a> C<'a> {
             SK::For(_, _, a, b, body, id) => {
                 let a = self.expr(a);
                 let b = self.expr(b);
+                // the body may change variables used in the bound, so read it once
+                let b = self.tmp(&Ty::Int, b);
                 self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{"));
                 self.block(body);
                 self.line("}".into());

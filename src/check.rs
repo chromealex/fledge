@@ -51,6 +51,24 @@ fn nearest<'x>(n: &str, all: impl Iterator<Item = &'x str>) -> Option<String> {
     }
 }
 
+/// Is `n` surely a misspelling of `x`? Short words and numbered names such as
+/// `dx`/`dy`, `sum`/`num` or `item1`/`item2` are more often two different things,
+/// so those get a hint in the message but no automatic fix.
+fn misspelt(n: &str, x: &str) -> bool {
+    let digits = |s: &str| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
+    let (a, b): (Vec<&str>, Vec<&str>) = (n.split('_').collect(), x.split('_').collect());
+    let words = if a.len() == b.len() { a.iter().zip(&b).all(|(a, b)| a == b || a.len() > 3) } else { n.len() > 3 };
+    words && digits(n) == digits(x)
+}
+/// Does this int expression divide? Then `float(...)` around it would hide a lost fraction.
+fn divides(e: &Expr) -> bool {
+    match &e.k {
+        EK::Bin(op, l, r) => *op == Op::Div || divides(l) || divides(r),
+        EK::Neg(x) => divides(x),
+        _ => false,
+    }
+}
+
 fn returns(b: &[Stmt]) -> bool {
     b.iter().any(|s| match &s.k {
         SK::Return(_) => true,
@@ -151,17 +169,24 @@ impl<'a> Checker<'a> {
                     if let Some(i) = self.snames.get(n) {
                         return Ty::Struct(*i);
                     }
+                    let mut sure = true;
                     let alias = match n.as_str() {
                         "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "usize" | "isize" | "Int" | "integer" | "long" => Some("int".to_string()),
                         "f32" | "f64" | "double" | "Float" | "number" => Some("float".into()),
                         "String" | "string" | "Str" => Some("str".into()),
                         "boolean" | "Bool" => Some("bool".into()),
-                        _ => nearest(n, self.snames.keys().map(|s| s.as_str()).chain(["int", "float", "bool", "str"])),
+                        _ => {
+                            let x = nearest(n, self.snames.keys().map(|s| s.as_str()).chain(["int", "float", "bool", "str"]));
+                            sure = x.as_ref().is_some_and(|x| misspelt(n, x));
+                            x
+                        }
                     };
                     let mut d = Diag::new("E005", *sp, format!("unknown type `{n}`"));
                     if let Some(a) = alias {
                         d.msg += &format!("; did you mean `{a}`?");
-                        d = d.fix(sp.s, sp.e, a);
+                        if sure {
+                            d = d.fix(sp.s, sp.e, a);
+                        }
                     }
                     self.errs.push(d);
                     Ty::Err
@@ -190,8 +215,14 @@ impl<'a> Checker<'a> {
         }
         // `fn f() -> int { x + 1 }`: the Rust habit of leaving out `return`
         if f.ret_ty != Ty::Void {
-            if let Some(Stmt { k: SK::Expr(e), .. }) = f.body.last() {
-                let sp = e.sp;
+            let last = match f.body.last() {
+                // a call that cannot be the result, such as print(x), is an ordinary statement
+                Some(Stmt { k: SK::Expr(Expr { k: EK::Call(n, ..), .. }), .. })
+                    if self.funcs.get(n).map_or(n == "print" || n == "push", |x| x.2 != f.ret_ty) => None,
+                Some(Stmt { k: SK::Expr(e), .. }) => Some(e.sp),
+                _ => None,
+            };
+            if let Some(sp) = last {
                 let d = Diag::new("E008", sp, "the last value is not returned automatically; write `return`");
                 self.errs.push(d.fix(sp.s, sp.s, "return "));
                 let Some(Stmt { k: SK::Expr(e), sp }) = f.body.pop() else { unreachable!() };
@@ -229,14 +260,25 @@ impl<'a> Checker<'a> {
     /// Attach a conversion fix when one exists.
     fn conv(&self, d: Diag, e: &Expr, want: &Ty) -> Diag {
         let t = self.text(e.sp);
-        let wrap = |f: &str| if t.starts_with('(') && t.ends_with(')') && !matches!(e.k, EK::Bin(..)) { format!("{f}({t})") } else { format!("{f}({})", strip(t)) };
+        let t = if e.paren { &t[1..t.len() - 1] } else { t };
+        // `return(x)` must not become `returnfloat(x)`
+        let glued = self.src[..e.sp.s].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        let sep = if glued { " " } else { "" };
+        let wrap = |f: &str| format!("{sep}{f}({t})");
         match (&e.ty, want) {
             (Ty::Int, Ty::Float) => {
                 if let EK::Int(v) = e.k {
-                    return d.fix(e.sp.s, e.sp.e, format!("{v}.0"));
+                    return d.fix(e.sp.s, e.sp.e, format!("{sep}{v}.0"));
+                }
+                if divides(e) {
+                    let mut d = d;
+                    d.msg += "; `/` on ints drops the fraction: write float(a) / float(b) to keep it, or float(a / b)";
+                    return d;
                 }
                 d.fix(e.sp.s, e.sp.e, wrap("float"))
             }
+            // int(3.7) would silently be 3
+            (Ty::Float, Ty::Int) if matches!(e.k, EK::Float(v) if v.fract() != 0.0) => d,
             (Ty::Float, Ty::Int) => d.fix(e.sp.s, e.sp.e, wrap("int")),
             (Ty::Int | Ty::Float | Ty::Bool, Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
@@ -369,7 +411,7 @@ impl<'a> Checker<'a> {
                     return self.locals[l.id].clone();
                 }
                 let near = match n.as_str() {
-                    "True" => Some("true".into()),
+                    "True" => Some("true".to_string()),
                     "False" => Some("false".into()),
                     _ => nearest(n, self.scopes.iter().flatten().map(|l| l.name.as_str())),
                 };
@@ -380,7 +422,9 @@ impl<'a> Checker<'a> {
                     d.msg = format!("`{n}` is a function; call it with ( )");
                 } else if let Some(x) = near {
                     d.msg += &format!("; did you mean `{x}`?");
-                    d = d.fix(sp.s, sp.e, x);
+                    if misspelt(n, &x) {
+                        d = d.fix(sp.s, sp.e, x);
+                    }
                 }
                 self.errs.push(d);
                 Ty::Err
@@ -421,7 +465,7 @@ impl<'a> Checker<'a> {
                         }
                         let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).collect();
                         let mut d = Diag::new("E005", *nsp, format!("{} has no field `{n}`; fields: {}", self.structs[s].0, fs.join(", ")));
-                        if let Some(x) = nearest(n, fs.into_iter()) {
+                        if let Some(x) = nearest(n, fs.into_iter()).filter(|x| misspelt(n, x)) {
                             d = d.fix(nsp.s, nsp.e, x);
                         }
                         self.errs.push(d);
@@ -469,7 +513,9 @@ impl<'a> Checker<'a> {
                     let mut d = Diag::new("E005", sp, format!("unknown struct `{n}`"));
                     if let Some(x) = nearest(n, self.snames.keys().map(|s| s.as_str())) {
                         d.msg += &format!("; did you mean `{x}`?");
-                        d = d.fix(sp.s, sp.s + n.len(), x);
+                        if misspelt(n, &x) {
+                            d = d.fix(sp.s, sp.s + n.len(), x);
+                        }
                     }
                     self.errs.push(d);
                     for i in inits.iter_mut() {
@@ -492,7 +538,7 @@ impl<'a> Checker<'a> {
                         None => {
                             typo = true;
                             let mut d = Diag::new("E005", i.sp, format!("{n} has no field `{}`", i.name));
-                            if let Some(x) = nearest(&i.name, fields.iter().map(|f| f.0.as_str())) {
+                            if let Some(x) = nearest(&i.name, fields.iter().map(|f| f.0.as_str())).filter(|x| misspelt(&i.name, x)) {
                                 d = d.fix(i.sp.s, i.sp.e, x);
                             }
                             self.errs.push(d);
@@ -535,17 +581,24 @@ impl<'a> Checker<'a> {
                 for a in args.iter_mut() {
                     self.expr(a, None);
                 }
+                let mut sure = true;
                 let near = match n.as_str() {
                     "println" | "printf" | "echo" => Some("print".to_string()),
                     "to_string" | "string" | "String" => Some("str".into()),
                     "length" | "size" => Some("len".into()),
                     "append" => Some("push".into()),
-                    _ => nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().map(|b| b.0))),
+                    _ => {
+                        let x = nearest(n, self.funcs.keys().map(|s| s.as_str()).chain(BUILTINS.iter().map(|b| b.0)));
+                        sure = x.as_ref().is_some_and(|x| misspelt(n, x));
+                        x
+                    }
                 };
                 let mut d = Diag::new("E005", *nsp, format!("unknown function `{n}`"));
                 if let Some(x) = near {
                     d.msg += &format!("; did you mean `{x}`?");
-                    d = d.fix(nsp.s, nsp.e, x);
+                    if sure {
+                        d = d.fix(nsp.s, nsp.e, x);
+                    }
                 }
                 self.errs.push(d);
                 Ty::Err
@@ -569,6 +622,7 @@ impl<'a> Checker<'a> {
             let d = Diag::new("E006", sp, format!("both sides must have the same type, found {} and {}", self.name(&l.ty), self.name(&r.ty)));
             // convert towards float, or towards str for `+`
             let d = match (&l.ty, &r.ty) {
+                _ if matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) => d, // int only
                 (Ty::Int, Ty::Float) => self.conv(d, l, &Ty::Float),
                 (Ty::Float, Ty::Int) => self.conv(d, r, &Ty::Float),
                 (Ty::Str, Ty::Int | Ty::Float | Ty::Bool) if op == Op::Add => self.conv(d, r, &Ty::Str),
@@ -676,18 +730,4 @@ fn has_err(t: &Ty) -> bool {
         Ty::Arr(t) => has_err(t),
         _ => false,
     }
-}
-/// `(a + b)` -> `a + b` when the brackets wrap the whole text
-fn strip(t: &str) -> &str {
-    if !(t.starts_with('(') && t.ends_with(')')) {
-        return t;
-    }
-    let mut d = 0;
-    for (i, c) in t.char_indices() {
-        d += (c == '(') as i32 - (c == ')') as i32;
-        if d == 0 {
-            return if i + 1 == t.len() { &t[1..i] } else { t };
-        }
-    }
-    t
 }

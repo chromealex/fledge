@@ -51,6 +51,10 @@ pub struct Expr {
     pub k: EK,
     pub sp: Span,
     pub ty: Ty,
+    /// written in ( ), which `sp` includes
+    pub paren: bool,
+    /// levels below this one, so the parser can refuse trees too deep to walk
+    pub height: usize,
 }
 #[derive(Clone, Debug)]
 pub struct Init {
