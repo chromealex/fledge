@@ -54,7 +54,8 @@ err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' run '
 err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nfn main() { f(h) }\n' check 'argument 1 of `f` must be fn(int) -> int, found fn(long) -> long'
 err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` must be fn(int), found int'
 err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'an `extern fn` returns a number, bool, str or ptr, not fn(int)'
-err 'extern fn atexit(f: fn()) -> int\nfn main() { print(atexit(() => print(1))) }\n' 'run --interpret' 'cannot give a function value to C'
+# signal, not atexit: glibc keeps atexit out of libc.so, so dlsym does not find it
+err 'extern fn signal(sig: int, f: fn(int)) -> long\nfn main() { print(signal(15, x => print(x))) }\n' 'run --interpret' 'cannot give a function value to C'
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' 'run --interpret' '"message":"300 does not fit in u8","line":2'
 printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\n' > e.fdg
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'
