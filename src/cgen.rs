@@ -33,6 +33,8 @@ pub struct C<'a> {
     loops: Vec<(usize, bool)>,
     /// inside a C `switch` of the innermost loop, where `break` would leave only the switch
     in_switch: bool,
+    /// the place for the next struct literal, in a block made for all items of an array literal
+    slot: Option<String>,
 }
 
 pub fn emit(p: &Prog, runtime: &str) -> String {
@@ -53,6 +55,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         found: None,
         loops: vec![],
         in_switch: false,
+        slot: None,
     };
     c.o.push_str("#define TN static __attribute__((unused))\n");
     c.o.push_str(runtime);
@@ -840,7 +843,24 @@ impl<'a> C<'a> {
             }
             EK::Array(v) => {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
-                let vs: Vec<String> = v.iter().map(|x| self.stored(x, t)).collect();
+                // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
+                let block = match &**t {
+                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) => {
+                        let n = &self.p.structs[*si].name;
+                        Some(self.tmp(t, format!("tn_alloc({} * sizeof(S_{n}))", v.len())))
+                    }
+                    _ => None,
+                };
+                let vs: Vec<String> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        self.slot = block.as_ref().map(|b| format!("{b} + {i}"));
+                        let v = self.stored(x, t);
+                        self.slot = None;
+                        v
+                    })
+                    .collect();
                 let ct = self.item_ty(t);
                 let a = self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size()));
                 for (i, v) in vs.iter().enumerate() {
@@ -850,8 +870,9 @@ impl<'a> C<'a> {
             }
             EK::Struct(_, inits) => {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
+                let slot = self.slot.take();
                 let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
-                let s = self.tmp(&e.ty, format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name));
+                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->f{i} = {v};"));
                 }
