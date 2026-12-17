@@ -23,6 +23,14 @@ fn main() {
         syms.extend(exported(&std::fs::read_to_string(c).unwrap()));
     }
     b.compile("fledgert");
+    // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
+    let mut b = cc::Build::new();
+    b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
+    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-w"] {
+        b.flag_if_supported(f);
+    }
+    let objs = b.compile_intermediates();
+    std::fs::copy(&objs[0], std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("rt.o")).unwrap();
     println!("cargo:rustc-link-lib=m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`

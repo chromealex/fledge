@@ -1,0 +1,319 @@
+// Tables stored column by column, with indexes from a key to the ascending rows that hold it.
+
+struct Column {
+    name: str
+    is_text: bool
+    ints: [long]     // used when the column holds integers
+    texts: [str]     // used when it holds text
+}
+
+// An index maps a key to the ascending list of live rows with that key.
+struct Index {
+    col: int
+    is_text: bool
+    by_int: {long: [int]}
+    by_text: {str: [int]}
+}
+
+struct Table {
+    name: str
+    cols: [Column]
+    dead: [bool]     // one flag per row number
+    live: int        // number of rows that are not dead
+    indexes: [Index]
+}
+
+struct Db {
+    tables: [Table]
+}
+
+fn new_db() -> Db {
+    let ts: [Table] = []
+    return Db { tables: ts }
+}
+
+fn new_table(name: str) -> Table {
+    let cols: [Column] = []
+    let dead: [bool] = []
+    let idx: [Index] = []
+    return Table { name: name, cols: cols, dead: dead, live: 0, indexes: idx }
+}
+
+fn add_column(t: Table, name: str, is_text: bool) {
+    let ints: [long] = []
+    let texts: [str] = []
+    push(t.cols, Column { name: name, is_text: is_text, ints: ints, texts: texts })
+}
+
+// position of a table in the database, or -1
+fn find_table(db: Db, name: str) -> int {
+    for i in 0..len(db.tables) {
+        if db.tables[i].name == name {
+            return i
+        }
+    }
+    return -1
+}
+
+// position of a column, or -1
+fn col_index(t: Table, name: str) -> int {
+    for i in 0..len(t.cols) {
+        if t.cols[i].name == name {
+            return i
+        }
+    }
+    return -1
+}
+
+fn row_count(t: Table) -> int {
+    return len(t.dead)
+}
+
+fn is_live(t: Table, row: int) -> bool {
+    return !t.dead[row]
+}
+
+fn get_int(t: Table, row: int, col: int) -> long {
+    return t.cols[col].ints[row]
+}
+
+fn get_text(t: Table, row: int, col: int) -> str {
+    return t.cols[col].texts[row]
+}
+
+// all live row numbers, ascending
+fn live_rows(t: Table) -> [int] {
+    let rows: [int] = []
+    for r in 0..len(t.dead) {
+        if !t.dead[r] {
+            push(rows, r)
+        }
+    }
+    return rows
+}
+
+// Appends a row. ints[i] is used for integer columns, texts[i] for text columns.
+fn add_row(t: Table, ints: [long], texts: [str]) -> int {
+    let row = len(t.dead)
+    for i in 0..len(t.cols) {
+        let c = t.cols[i]
+        if c.is_text {
+            push(c.texts, texts[i])
+        } else {
+            push(c.ints, ints[i])
+        }
+    }
+    push(t.dead, false)
+    t.live += 1
+    for ix in t.indexes {
+        _index_add(t, ix, row)
+    }
+    return row
+}
+
+// ---- sorted row lists ----
+
+// first position in the ascending list whose value is >= row
+fn _lower_bound(list: [int], row: int) -> int {
+    var lo = 0
+    var hi = len(list)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if list[mid] < row {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+fn _insert_sorted(list: [int], row: int) {
+    let n = len(list)
+    if n == 0 || list[n - 1] < row {
+        push(list, row)
+        return
+    }
+    let at = _lower_bound(list, row)
+    push(list, list[n - 1])
+    var i = n - 1
+    while i > at {
+        list[i] = list[i - 1]
+        i -= 1
+    }
+    list[at] = row
+}
+
+// removes row from the list; returns the new length
+fn _remove_sorted(list: [int], row: int) -> int {
+    let at = _lower_bound(list, row)
+    if at >= len(list) || list[at] != row {
+        return len(list)
+    }
+    for i in at..len(list) - 1 {
+        list[i] = list[i + 1]
+    }
+    pop(list)
+    return len(list)
+}
+
+// ---- indexes ----
+
+// position of the index on a column in t.indexes, or -1
+fn find_index(t: Table, col: int) -> int {
+    for i in 0..len(t.indexes) {
+        if t.indexes[i].col == col {
+            return i
+        }
+    }
+    return -1
+}
+
+fn _index_add(t: Table, ix: Index, row: int) {
+    let c = t.cols[ix.col]
+    if ix.is_text {
+        let k = c.texts[row]
+        if has(ix.by_text, k) {
+            _insert_sorted(ix.by_text[k], row)
+        } else {
+            ix.by_text[k] = [row]
+        }
+    } else {
+        let k = c.ints[row]
+        if has(ix.by_int, k) {
+            _insert_sorted(ix.by_int[k], row)
+        } else {
+            ix.by_int[k] = [row]
+        }
+    }
+}
+
+fn _index_remove(t: Table, ix: Index, row: int) {
+    let c = t.cols[ix.col]
+    if ix.is_text {
+        let k = c.texts[row]
+        if has(ix.by_text, k) && _remove_sorted(ix.by_text[k], row) == 0 {
+            remove(ix.by_text, k)
+        }
+    } else {
+        let k = c.ints[row]
+        if has(ix.by_int, k) && _remove_sorted(ix.by_int[k], row) == 0 {
+            remove(ix.by_int, k)
+        }
+    }
+}
+
+// An index over the live rows of a column. Also used as the temporary hash table of a join.
+fn build_index(t: Table, col: int) -> Index {
+    let bi: {long: [int]} = {}
+    let bt: {str: [int]} = {}
+    let ix = Index { col: col, is_text: t.cols[col].is_text, by_int: bi, by_text: bt }
+    for r in 0..len(t.dead) {
+        if !t.dead[r] {
+            _index_add(t, ix, r)
+        }
+    }
+    return ix
+}
+
+// Creates an index on a column; false if the column already has one.
+fn create_index(t: Table, col: int) -> bool {
+    if find_index(t, col) >= 0 {
+        return false
+    }
+    push(t.indexes, build_index(t, col))
+    return true
+}
+
+// The rows of an integer key; an empty list if there are none. Callers must not change the list.
+fn rows_of_int(ix: Index, key: long) -> [int] {
+    if has(ix.by_int, key) {
+        return ix.by_int[key]
+    }
+    let none: [int] = []
+    return none
+}
+
+fn rows_of_text(ix: Index, key: str) -> [int] {
+    if has(ix.by_text, key) {
+        return ix.by_text[key]
+    }
+    let none: [int] = []
+    return none
+}
+
+// ---- changes ----
+
+fn set_int(t: Table, row: int, col: int, v: long) {
+    let c = t.cols[col]
+    if c.ints[row] == v {
+        return
+    }
+    let at = find_index(t, col)
+    if at >= 0 {
+        _index_remove(t, t.indexes[at], row)
+    }
+    c.ints[row] = v
+    if at >= 0 {
+        _index_add(t, t.indexes[at], row)
+    }
+}
+
+fn set_text(t: Table, row: int, col: int, v: str) {
+    let c = t.cols[col]
+    if c.texts[row] == v {
+        return
+    }
+    let at = find_index(t, col)
+    if at >= 0 {
+        _index_remove(t, t.indexes[at], row)
+    }
+    c.texts[row] = v
+    if at >= 0 {
+        _index_add(t, t.indexes[at], row)
+    }
+}
+
+// Marks a row dead and takes it out of every index.
+fn delete_row(t: Table, row: int) {
+    if t.dead[row] {
+        return
+    }
+    for ix in t.indexes {
+        _index_remove(t, ix, row)
+    }
+    t.dead[row] = true
+    t.live -= 1
+}
+
+test "sorted lists" {
+    let a = [1, 4, 9]
+    _insert_sorted(a, 5)
+    _insert_sorted(a, 0)
+    _insert_sorted(a, 12)
+    assert join(map(a, x => str(x)), ",") == "0,1,4,5,9,12"
+    assert _remove_sorted(a, 4) == 5
+    assert _remove_sorted(a, 7) == 5
+    assert a[2] == 5
+}
+
+test "index follows changes" {
+    let t = new_table("t")
+    add_column(t, "k", false)
+    add_column(t, "s", true)
+    let none: [str] = ["", ""]
+    for i in 0..6 {
+        add_row(t, [long(i % 2), 0], ["", "x"])
+    }
+    assert create_index(t, 0)
+    assert !create_index(t, 0)
+    let ix = t.indexes[0]
+    assert len(rows_of_int(ix, 1)) == 3
+    set_int(t, 1, 0, 0)
+    assert len(rows_of_int(ix, 0)) == 4
+    assert rows_of_int(ix, 0)[1] == 1
+    delete_row(t, 2)
+    assert len(rows_of_int(ix, 0)) == 3
+    assert t.live == 5
+    assert len(none) == 2
+}
