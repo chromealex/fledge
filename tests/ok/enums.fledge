@@ -38,7 +38,7 @@ fn area(s: Shape) -> float {
     }
 }
 
-fn eval(e: Expr) -> int {
+fn eval(e: Expr) -> long {
     return match e {
         Num(n) => n
         Add(a, b) => eval(a) + eval(b)
@@ -103,7 +103,7 @@ fn run(code: [Op], limit: int) -> [int] {
     return stack
 }
 
-fn kind(c: int) -> str {
+fn kind(c: long) -> str {
     return match c {
         ' ' | '\t' | '\n' => "space"
         PLUS | '-' | '*' | '/' => "op"

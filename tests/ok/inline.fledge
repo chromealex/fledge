@@ -64,11 +64,11 @@ fn clear(a: [P], n: int) -> int {
     }
     return 1
 }
-fn fact(n: int) -> int {
+fn fact(n: int) -> long {
     // the same inline function is active several times at once
     return sum([n], x => fact_if(x))
 }
-fn fact_if(n: int) -> int {
+fn fact_if(n: int) -> long {
     if n < 2 {
         return 1
     }
@@ -275,9 +275,9 @@ test "the function changes the array" {
 
 test "an inline function as part of other statements" {
     let a = [1, 2, 3]
-    a[1] += sum(a, x => x)
+    a[1] += int(sum(a, x => x))
     assert a[1] == 8
-    a[0] += sum(a, x => grow(a, x))
+    a[0] += int(sum(a, x => grow(a, x)))
     assert a[0] == 1 + 1 + 8 + 3 + sum(slice_from(a, 3))
     let m = {"n": 1}
     m["n"] += count(a, x => x == 8)

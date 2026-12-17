@@ -2,7 +2,10 @@ use crate::diag::Span;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ty {
+    /// 32 bits
     Int,
+    Long,
+    U64,
     Float,
     Bool,
     Str,
@@ -10,9 +13,17 @@ pub enum Ty {
     Arr(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Struct(usize),
-    /// index, and how it is stored: 1 or 8 is an int of that many bytes, for an enum without any values;
+    /// index, and how it is stored: 1, 2 or 4 is an int of that many bytes, for an enum without any values;
     /// 0 is a pointer to a tag and the values
     Enum(usize, u8),
+    // Only for stored data: array items, fields, values of enums and maps. Never the type of an expression
+    // or a variable; reading one gives `val()`.
+    I8,
+    I16,
+    U8,
+    U16,
+    U32,
+    F32,
     /// type of an expression that already produced an error
     Err,
 }
@@ -37,8 +48,8 @@ impl Op {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
-    Print, Str, Len, Push, Pop, Array, Int, Float, Sqrt, Floor, Slice, Chr,
-    Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsFloat, Exit,
+    Print, Str, Len, Push, Pop, Array, Int, Long, U64, Float, Sqrt, Floor, Slice, Chr,
+    Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy,
@@ -46,6 +57,7 @@ pub enum B {
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
     ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
+    ("long", B::Long, 1), ("u64", B::U64, 1), ("is_long", B::IsLong, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
     ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_float", B::IsFloat, 1), ("exit", B::Exit, 1),
@@ -77,7 +89,11 @@ pub struct Expr {
     pub paren: bool,
     /// levels below this one, so the parser can refuse trees too deep to walk
     pub height: usize,
+    /// smallest and largest value, for an int or long; set by the checker, so that backends can leave out checks
+    pub rg: Rg,
 }
+pub type Rg = (i64, i64);
+pub const ANY: Rg = (i64::MIN, i64::MAX);
 #[derive(Clone, Debug)]
 pub struct Init {
     pub name: String,
@@ -87,7 +103,9 @@ pub struct Init {
 }
 #[derive(Clone, Debug)]
 pub enum EK {
-    Int(i64),
+    Int(i128),
+    /// an int that becomes the wider type of this expression; set by the checker
+    Widen(Box<Expr>),
     Float(f64),
     Bool(bool),
     Str(String),
@@ -95,7 +113,6 @@ pub enum EK {
     Bin(Op, Box<Expr>, Box<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
-    /// `~x`; the checker rewrites it to `x ^ -1`, so backends never see it
     Inv(Box<Expr>),
     Call(String, Span, Vec<Expr>, Callee),
     Index(Box<Expr>, Box<Expr>),
@@ -197,6 +214,7 @@ pub struct Struct {
     pub sp: Span,
     pub fields: Vec<(String, Span, TyEx)>,
     pub tys: Vec<Ty>,
+    pub at: Layout,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -212,6 +230,38 @@ pub struct Variant {
     pub sp: Span,
     pub args: Vec<TyEx>,
     pub tys: Vec<Ty>,
+    pub at: Layout,
+}
+/// Where the fields of a struct or the values of a variant are, in bytes.
+#[derive(Clone, Debug, Default)]
+pub struct Layout {
+    pub off: Vec<i32>,
+    /// fields by position in memory
+    pub order: Vec<usize>,
+    pub size: i64,
+}
+impl Layout {
+    /// Places `tys` behind the first `start` bytes, large ones first unless a smaller one fills a gap. C places
+    /// fields in this order the same way.
+    pub fn new(tys: &[Ty], start: i64) -> Layout {
+        let mut l = Layout { off: vec![0; tys.len()], order: vec![], size: start };
+        // per size, the fields that are left, last one first
+        let mut left: [Vec<usize>; 5] = Default::default();
+        for (i, t) in tys.iter().enumerate().rev() {
+            left[t.size().trailing_zeros() as usize].push(i);
+        }
+        while l.order.len() < tys.len() {
+            let pad = |k: usize| (1i64 << k.min(3)) - 1; // nothing needs more than 8
+            let gap = |k: usize| -l.size & pad(k);
+            let k = (0..5).rev().filter(|k| !left[*k].is_empty()).min_by_key(|k| gap(*k)).unwrap();
+            let i = left[k].pop().unwrap();
+            let at = l.size + gap(k);
+            l.off[i] = at as i32;
+            l.size = at + (1 << k);
+            l.order.push(i);
+        }
+        l
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Const {
@@ -232,12 +282,138 @@ pub struct Prog {
 impl Ty {
     /// An enum without any values, which is just a number.
     pub fn is_plain_enum(&self) -> bool {
-        matches!(self, Ty::Enum(_, 1 | 8))
+        matches!(self, Ty::Enum(_, 1..))
     }
-    /// Bytes per item of an array.
+    /// Bytes in memory.
     pub fn size(&self) -> i64 {
-        if matches!(self, Ty::Bool | Ty::Enum(_, 1)) { 1 } else { 8 }
+        match self {
+            Ty::Bool | Ty::I8 | Ty::U8 | Ty::Enum(_, 1) => 1,
+            Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => 2,
+            Ty::Int | Ty::U32 | Ty::F32 | Ty::Enum(_, 4) => 4,
+            _ => 8,
+        }
     }
+    /// How the runtime reads this in memory: the TN_ constants in runtime.c.
+    pub fn kind(&self) -> i64 {
+        match self {
+            Ty::I8 => 0,
+            Ty::U8 | Ty::Bool | Ty::Enum(_, 1) => 1,
+            Ty::I16 => 2,
+            Ty::U16 | Ty::Enum(_, 2) => 3,
+            Ty::Int | Ty::Enum(_, 4) => 4,
+            Ty::U32 => 5,
+            Ty::U64 => 7,
+            Ty::F32 => 8,
+            Ty::Float => 9,
+            Ty::Str => 10,
+            _ => 6,
+        }
+    }
+    /// The type of an expression that reads this.
+    pub fn val(&self) -> Ty {
+        match self {
+            Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => Ty::Int,
+            Ty::U32 => Ty::Long,
+            Ty::F32 => Ty::Float,
+            t => t.clone(),
+        }
+    }
+    /// Only for stored data?
+    pub fn small(&self) -> bool {
+        matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32)
+    }
+    pub fn is_integer(&self) -> bool {
+        matches!(self, Ty::Int | Ty::Long | Ty::U64)
+    }
+    /// Does an expression of this type become a `to` by itself?
+    pub fn widens(&self, to: &Ty) -> bool {
+        matches!((self, to), (Ty::Int, Ty::Long))
+    }
+    /// Smallest and largest value, except that a u64 gives ANY.
+    pub fn rg(&self) -> Rg {
+        match self {
+            Ty::I8 => (-128, 127),
+            Ty::U8 => (0, 255),
+            Ty::I16 => (-32768, 32767),
+            Ty::U16 => (0, 65535),
+            Ty::Int => (i32::MIN as i64, i32::MAX as i64),
+            Ty::U32 => (0, u32::MAX as i64),
+            _ => ANY,
+        }
+    }
+}
+
+impl Prog {
+    /// How the variable, array item, field or map value `e` is stored.
+    pub fn place<'a>(&'a self, e: &'a Expr) -> &'a Ty {
+        match &e.k {
+            EK::Index(a, _) => match &a.ty {
+                Ty::Arr(t) | Ty::Map(_, t) => t,
+                _ => &e.ty,
+            },
+            EK::Field(x, _, _, i) => match &x.ty {
+                Ty::Struct(s) => &self.structs[*s].tys[*i],
+                _ => &e.ty,
+            },
+            _ => &e.ty,
+        }
+    }
+}
+
+/// Is all of `a` in `b`?
+pub fn within(a: Rg, b: Rg) -> bool {
+    a.0 >= b.0 && a.1 <= b.1
+}
+/// Can `l op r` leave the range of int, so that it needs a check? Only an int is checked; others wrap.
+pub fn overflows(op: Op, ty: &Ty, l: Rg, r: Rg) -> bool {
+    *ty == Ty::Int && matches!(op, Op::Add | Op::Sub | Op::Mul) && {
+        let (a, b) = exact(op, l, r);
+        a < i32::MIN as i128 || b > i32::MAX as i128
+    }
+}
+fn exact(op: Op, l: Rg, r: Rg) -> (i128, i128) {
+    let (a, b, c, d) = (l.0 as i128, l.1 as i128, r.0 as i128, r.1 as i128);
+    match op {
+        Op::Add => (a + c, b + d),
+        Op::Sub => (a - d, b - c),
+        _ => {
+            let p = [a * c, a * d, b * c, b * d];
+            (*p.iter().min().unwrap(), *p.iter().max().unwrap())
+        }
+    }
+}
+/// The range of `l op r`, computed as a `ty`.
+pub fn op_range(op: Op, ty: &Ty, l: Rg, r: Rg) -> Rg {
+    let full = ty.rg();
+    if !matches!(ty, Ty::Int | Ty::Long) {
+        return full;
+    }
+    let big = |x: Rg| x.0.unsigned_abs().max(x.1.unsigned_abs()) as i128;
+    let (a, b) = match op {
+        Op::Add | Op::Sub | Op::Mul => exact(op, l, r),
+        Op::BitAnd if l.0 >= 0 && r.0 >= 0 => (0, l.1.min(r.1) as i128),
+        Op::BitAnd if l.0 >= 0 => (0, l.1 as i128),
+        Op::BitAnd if r.0 >= 0 => (0, r.1 as i128),
+        Op::BitOr | Op::BitXor if l.0 >= 0 && r.0 >= 0 => (0, (1i128 << (64 - l.1.max(r.1).leading_zeros())) - 1),
+        Op::Shr if r.0 == r.1 && (0..32).contains(&r.0) => (l.0 as i128 >> r.0, l.1 as i128 >> r.0),
+        Op::Shr => (l.0.min(0) as i128, l.1.max(0) as i128),
+        Op::Shl if r.0 == r.1 && (0..32).contains(&r.0) => {
+            let x = ((l.0 as i128) << r.0, (l.1 as i128) << r.0);
+            return if x.0 >= full.0 as i128 && x.1 <= full.1 as i128 { (x.0 as i64, x.1 as i64) } else { full };
+        }
+        Op::Div if l.0 >= 0 && r.0 >= 0 => (0, l.1 as i128),
+        Op::Div => (-big(l), big(l)),
+        Op::Rem => {
+            let m = (big(r) - 1).max(0);
+            ((l.0 as i128).clamp(-m, 0), (l.1 as i128).clamp(0, m))
+        }
+        _ => return full,
+    };
+    if *ty == Ty::Long && (a < full.0 as i128 || b > full.1 as i128) {
+        return full; // it wraps
+    }
+    // what would leave the range of an int has stopped the program
+    (a.clamp(full.0 as i128, full.1 as i128) as i64, b.clamp(full.0 as i128, full.1 as i128) as i64)
 }
 
 impl Expr {
@@ -246,7 +422,7 @@ impl Expr {
         match &self.k {
             EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => true,
             EK::Bin(_, l, r) | EK::Index(l, r) => l.is_simple() && r.is_simple(),
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => x.is_simple(),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => x.is_simple(),
             EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Match(_) | EK::Known => false,
             EK::Variant(_, _, a) => a.iter().all(|x| x.is_simple()),
             EK::Fun(_, body) => body.is_simple(),
@@ -254,11 +430,11 @@ impl Expr {
             EK::Call(_, _, a, Callee::Builtin(b)) => {
                 matches!(
                     b,
-                    B::Str | B::Len | B::Array | B::Int | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
+                    B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
                         | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy
-                        | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsFloat
+                        | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat
                 ) && a.iter().all(|x| x.is_simple())
             }
             EK::Call(..) => false,

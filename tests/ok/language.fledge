@@ -79,7 +79,7 @@ test "floats" {
     assert float(3) == 3.0
     assert int(3.99) == 3
     assert int(-3.99) == -3
-    assert int(1e300) == 9223372036854775807
+    assert int(1e300) == 2147483647 && long(1e300) == 9223372036854775807
     assert sqrt(16.0) == 4.0
     assert floor(-1.5) == -2.0
     assert -1.5 < 0.0

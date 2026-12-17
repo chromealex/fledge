@@ -1,7 +1,7 @@
 //! Fast backend: checked program -> machine code through Cranelift.
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
-use crate::cgen::{key_kind, size, sort_kind};
+use crate::cgen::key_str;
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
 };
@@ -20,27 +20,29 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
     ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None),
-    ("tn_parse_int", &[I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
+    ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
-    ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I], None),
+    ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
-    ("tn_push", &[I, I, I], None), ("tn_fold", &[I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
+    ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
     ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
-    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I], None),
-    ("tn_sorter_new", &[I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
+    ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
+    ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
     match t {
         Ty::Float => F,
         Ty::Bool | Ty::Enum(_, 1) => types::I8,
+        Ty::Enum(_, 2) => types::I16,
+        Ty::Int | Ty::Enum(_, 4) => types::I32,
         _ => I,
     }
 }
@@ -122,8 +124,8 @@ fn define<M: Module>(m: &mut M, l: Lit) -> DataId {
     let id = m.declare_anonymous_data(false, false).unwrap();
     let mut d = DataDescription::new();
     let v = match l {
-        Lit::Str(s) => [&(s.len() as i64).to_ne_bytes(), s.as_bytes()].concat(),
-        Lit::Tag(t) => (t as i64).to_ne_bytes().to_vec(),
+        Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
+        Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
     };
     d.define(v.into());
     d.set_align(8);
@@ -138,7 +140,10 @@ const SHORT: usize = 6;
 fn short(e: &Expr, budget: &mut usize) -> bool {
     let ops = match &e.k {
         EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Var(..) => return true,
-        EK::Neg(_) | EK::Not(_) | EK::Bin(..) => 1,
+        EK::Neg(x) if overflows(Op::Sub, &e.ty, (0, 0), x.rg) => return false,
+        EK::Bin(op, l, r) if overflows(*op, &e.ty, l.rg, r.rg) => return false,
+        EK::Neg(_) | EK::Not(_) | EK::Inv(_) | EK::Bin(..) => 1,
+        EK::Widen(_) => 0,
         _ => return false,
     };
     if *budget < ops {
@@ -146,7 +151,7 @@ fn short(e: &Expr, budget: &mut usize) -> bool {
     }
     *budget -= ops;
     match &e.k {
-        EK::Neg(x) | EK::Not(x) => short(x, budget),
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) => short(x, budget),
         EK::Bin(op, l, r) => !matches!(op, Op::Div | Op::Rem) && l.ty != Ty::Str && short(l, budget) && short(r, budget),
         _ => unreachable!(),
     }
@@ -161,7 +166,7 @@ fn short_arm(b: &[Stmt], vars: &mut Vec<usize>, budget: &mut usize) -> bool {
         let ok = match l.ty {
             Ty::Float => false,
             Ty::Str => op.is_none(),
-            _ => !matches!(op, Some(Op::Div | Op::Rem)),
+            _ => !matches!(op, Some(Op::Div | Op::Rem)) && !op.is_some_and(|op| overflows(op, &l.ty, l.ty.rg(), r.rg)),
         };
         if !vars.contains(&id) {
             vars.push(id);
@@ -225,11 +230,11 @@ impl Scan {
                 }
                 true
             }
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) => self.expr(x),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => self.expr(x),
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
             EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known => false,
@@ -268,7 +273,7 @@ fn function<'a>(env: &Env, p: &'a Prog, f: &'a Func, ctx: &mut Context, fb: &mut
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![] };
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], loops: vec![], fails: vec![] };
     g.func(f);
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
@@ -324,6 +329,8 @@ struct G<'b, 'a> {
     vars: Vec<Variable>,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
+    /// where errors without details are raised: code, line, block
+    fails: Vec<(i64, usize, Block)>,
 }
 
 impl<'a> G<'_, 'a> {
@@ -349,6 +356,14 @@ impl<'a> G<'_, 'a> {
             self.b.ins().return_(&[]);
         } else {
             self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
+        }
+        for (code, line, b) in std::mem::take(&mut self.fails) {
+            self.b.set_cold_block(b);
+            self.b.switch_to_block(b);
+            self.b.seal_block(b);
+            let (c, l, z) = (self.int(code), self.int(line as i64), self.int(0));
+            self.rt("tn_panic", &[c, l, z, z]);
+            self.b.ins().trap(TrapCode::unwrap_user(1));
         }
     }
     /// After a terminator: following code is unreachable but still needs a block.
@@ -387,7 +402,87 @@ impl<'a> G<'_, 'a> {
     fn store(&mut self, m: Mem, v: Value, p: Value, off: i32) {
         self.b.ins().store(m.flags(), v, p, off);
     }
-    /// Stop with a runtime error when `bad` is true.
+    /// Read what is stored as a `t`; gives a `t.val()`.
+    fn get(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Value {
+        let (f, i) = (m.flags(), types::I32);
+        match t {
+            Ty::I8 => self.b.ins().sload8(i, f, p, off),
+            Ty::U8 => self.b.ins().uload8(i, f, p, off),
+            Ty::I16 => self.b.ins().sload16(i, f, p, off),
+            Ty::U16 => self.b.ins().uload16(i, f, p, off),
+            Ty::U32 => self.b.ins().uload32(f, p, off),
+            Ty::F32 => {
+                let v = self.load(m, types::F32, p, off);
+                self.b.ins().fpromote(F, v)
+            }
+            _ => self.load(m, ct(t), p, off),
+        }
+    }
+    /// Store a `t.val()`, or a long that fits, as a `t`.
+    fn set(&mut self, m: Mem, t: &Ty, v: Value, p: Value, off: i32) {
+        let f = m.flags();
+        match t {
+            Ty::I8 | Ty::U8 => self.b.ins().istore8(f, v, p, off),
+            Ty::I16 | Ty::U16 => self.b.ins().istore16(f, v, p, off),
+            Ty::U32 => self.b.ins().istore32(f, v, p, off),
+            Ty::F32 => {
+                let v = self.b.ins().fdemote(types::F32, v);
+                self.b.ins().store(f, v, p, off)
+            }
+            _ => self.b.ins().store(f, v, p, off),
+        };
+    }
+    /// Stop when `v`, with values in `rg`, does not fit in a `t`.
+    fn fit(&mut self, v: Value, rg: Rg, t: &Ty, line: usize) {
+        let to = t.rg();
+        if !matches!(t, Ty::Float | Ty::F32) && !within(rg, to) {
+            let x = if to.0 == 0 { v } else { self.b.ins().iadd_imm_s(v, -to.0) };
+            let bad = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, x, to.1 - to.0);
+            let k = self.int(t.kind());
+            self.guard(bad, 17, line, Some(v), Some(k));
+        }
+    }
+    /// The value of `e`, which will be stored as a `t`.
+    fn stored(&mut self, e: &'a Expr, t: &Ty) -> Value {
+        let v = self.expr(e);
+        if t.small() {
+            self.fit(v, e.rg, t, e.sp.line);
+        }
+        v
+    }
+    /// An int, bool or enum as 64 bits.
+    fn wide(&mut self, v: Value) -> Value {
+        match self.b.func.dfg.value_type(v) {
+            I | F => v,
+            types::I32 => self.b.ins().sextend(I, v),
+            _ => self.b.ins().uextend(I, v),
+        }
+    }
+    /// The length of an array, map or str, as 64 bits.
+    fn len(&mut self, m: Mem, x: Value) -> Value {
+        let n = self.load(m, types::I32, x, 0);
+        self.b.ins().uextend(I, n)
+    }
+    fn set_len(&mut self, x: Value, n: Value) {
+        let n = self.b.ins().ireduce(types::I32, n);
+        self.store(Mem::Header, n, x, 0);
+    }
+    /// Stop with a runtime error when `bad` is true. All of the same kind in a line share their code.
+    fn stop(&mut self, bad: Value, code: i64, line: usize) {
+        let fail = match self.fails.iter().rev().take(8).find(|f| (f.0, f.1) == (code, line)) {
+            Some(f) => f.2,
+            None => {
+                let b = self.b.create_block();
+                self.fails.push((code, line, b));
+                b
+            }
+        };
+        let ok = self.b.create_block();
+        self.b.ins().brif(bad, fail, &[], ok, &[]);
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+    }
+    /// The same with values for the message.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
         let (fail, ok) = (self.b.create_block(), self.b.create_block());
         self.b.set_cold_block(fail);
@@ -395,34 +490,69 @@ impl<'a> G<'_, 'a> {
         self.b.switch_to_block(fail);
         self.b.seal_block(fail);
         let (c, l, z) = (self.int(code), self.int(line as i64), self.int(0));
-        self.rt("tn_panic", &[c, l, a.unwrap_or(z), b.unwrap_or(z)]);
+        let (a, b) = (self.wide(a.unwrap_or(z)), self.wide(b.unwrap_or(z)));
+        self.rt("tn_panic", &[c, l, a, b]);
         self.b.ins().trap(TrapCode::unwrap_user(1));
         self.b.switch_to_block(ok);
         self.b.seal_block(ok);
     }
-    fn item(&mut self, a: Value, i: Value, t: &Ty, line: usize) -> Value {
-        let len = self.load(Mem::Header, I, a, 0);
+    /// Check index `i` of `x`, an int or long, and give it as 64 bits.
+    fn index(&mut self, m: Mem, x: Value, i: Value, line: usize) -> Value {
+        let mut len = self.load(m, types::I32, x, 0);
+        let long = self.b.func.dfg.value_type(i) == I;
+        if long {
+            len = self.b.ins().uextend(I, len);
+        }
         let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
         self.guard(bad, 1, line, Some(i), Some(len));
+        if long { i } else { self.b.ins().uextend(I, i) }
+    }
+    fn item(&mut self, a: Value, i: Value, t: &Ty, line: usize) -> Value {
+        let i = self.index(Mem::Header, a, i, line);
         self.slot(a, i, t)
     }
     fn slot(&mut self, a: Value, i: Value, t: &Ty) -> Value {
-        let data = self.load(Mem::Header, I, a, 16);
-        let off = if size(t) == 1 { i } else { self.b.ins().ishl_imm_s(i, 3) };
+        let data = self.load(Mem::Header, I, a, 8);
+        self.nth(data, i, t)
+    }
+    fn nth(&mut self, data: Value, i: Value, t: &Ty) -> Value {
+        let k = t.size().trailing_zeros() as i64;
+        let off = if k == 0 { i } else { self.b.ins().ishl_imm_s(i, k) };
         self.b.ins().iadd(data, off)
+    }
+    /// Add `v` to the end of `x`, an array of `t`.
+    fn push(&mut self, x: Value, t: &Ty, v: Value) {
+        let len = self.load(Mem::Header, types::I32, x, 0);
+        let cap = self.load(Mem::Header, types::I32, x, 4);
+        let (grow, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(grow);
+        let full = self.b.ins().icmp(IntCC::Equal, len, cap);
+        self.b.ins().brif(full, grow, &[], ok, &[]);
+        self.b.switch_to_block(grow);
+        self.b.seal_block(grow);
+        let s = self.int(t.size());
+        self.rt("tn_grow", &[x, s]);
+        self.b.ins().jump(ok, &[]);
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+        let i = self.b.ins().uextend(I, len);
+        let p = self.slot(x, i, t);
+        self.set(Mem::Item, t, v, p, 0);
+        let n = self.b.ins().iadd_imm_s(len, 1);
+        self.store(Mem::Header, n, x, 0);
     }
 
     /// Address of the value of a key, which must exist.
     fn map_at(&mut self, m: Value, k: Value, kt: &Ty, line: usize) -> Value {
-        let (s, l) = (self.int((*kt == Ty::Str) as i64), self.int(line as i64));
+        let (s, l) = (self.int(key_str(kt)), self.int(line as i64));
         let k = self.bits(kt, k);
         self.rt("tn_map_at", &[m, k, s, l]).unwrap()
     }
-    fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value) {
-        let s = self.int((*kt == Ty::Str) as i64);
+    fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value, vt: &Ty) {
+        let s = self.int(key_str(kt));
         let k = self.bits(kt, k);
         let p = self.rt("tn_map_put", &[m, k, s]).unwrap();
-        self.store(Mem::Item, v, p, 0);
+        self.set(Mem::Item, vt, v, p, 0);
     }
 
     fn block(&mut self, b: &'a [Stmt]) {
@@ -443,8 +573,7 @@ impl<'a> G<'_, 'a> {
                         let v = match op {
                             Some(op) => {
                                 let old = self.b.use_var(self.vars[*id]);
-                                let r = self.expr(r);
-                                self.arith(*op, &l.ty, old, r, ln)
+                                self.update(*op, &l.ty, old, r, ln)
                             }
                             None => self.expr(r),
                         };
@@ -452,56 +581,54 @@ impl<'a> G<'_, 'a> {
                     }
                     EK::Field(x, _, _, i) => {
                         let x = self.expr(x);
-                        let off = *i as i32 * 8;
+                        let (off, t) = self.field(l, *i);
                         let v = match op {
                             Some(op) => {
-                                let old = self.load(Mem::Field, ct(&l.ty), x, off);
-                                let r = self.expr(r);
-                                self.arith(*op, &l.ty, old, r, ln)
+                                let old = self.get(Mem::Field, t, x, off);
+                                self.update(*op, t, old, r, ln)
                             }
-                            None => self.expr(r),
+                            None => self.stored(r, t),
                         };
-                        self.store(Mem::Field, v, x, off);
+                        self.set(Mem::Field, t, v, x, off);
                     }
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                        let t = self.p.place(l);
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let Some(op) = op else {
-                            let v = self.expr(r);
-                            self.map_put(m, kv, &k.ty, v);
+                            let v = self.stored(r, t);
+                            self.map_put(m, kv, &k.ty, v, t);
                             return;
                         };
                         let mut p = self.map_at(m, kv, &k.ty, ln);
-                        let old = self.load(Mem::Item, ct(&l.ty), p, 0);
-                        let rv = self.expr(r);
-                        let v = self.arith(*op, &l.ty, old, rv, ln);
+                        let old = self.get(Mem::Item, t, p, 0);
+                        let v = self.update(*op, t, old, r, ln);
                         if !r.is_simple() {
                             // the map may have changed in between
                             p = self.map_at(m, kv, &k.ty, ln);
                         }
-                        self.store(Mem::Item, v, p, 0);
+                        self.set(Mem::Item, t, v, p, 0);
                     }
                     EK::Index(a, i) => {
+                        let t = self.p.place(l);
                         let a = self.expr(a);
                         let i = self.expr(i);
                         let v = match op {
                             Some(op) => {
-                                let p = self.item(a, i, &l.ty, ln);
-                                let old = self.load(Mem::Item, ct(&l.ty), p, 0);
-                                let simple = r.is_simple();
-                                let r = self.expr(r);
-                                let v = self.arith(*op, &l.ty, old, r, ln);
-                                if simple {
+                                let p = self.item(a, i, t, ln);
+                                let old = self.get(Mem::Item, t, p, 0);
+                                let v = self.update(*op, t, old, r, ln);
+                                if r.is_simple() {
                                     // nothing ran in between, so the array did not move
-                                    self.store(Mem::Item, v, p, 0);
+                                    self.set(Mem::Item, t, v, p, 0);
                                     return;
                                 }
                                 v
                             }
-                            None => self.expr(r),
+                            None => self.stored(r, t),
                         };
-                        let p = self.item(a, i, &l.ty, ln);
-                        self.store(Mem::Item, v, p, 0);
+                        let p = self.item(a, i, t, ln);
+                        self.set(Mem::Item, t, v, p, 0);
                     }
                     _ => unreachable!(),
                 }
@@ -557,14 +684,15 @@ impl<'a> G<'_, 'a> {
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
             }
-            SK::For(_, _, a, z, body, id) => {
-                let a = self.expr(a);
+            SK::For(_, _, from, z, body, id) => {
+                let a = self.expr(from);
                 let z = self.expr(z);
                 self.preload(body);
                 let var = self.vars[*id];
                 self.b.def_var(var, a);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
-                let c = self.b.ins().icmp(IntCC::SignedLessThan, a, z);
+                let less = if from.ty == Ty::U64 { IntCC::UnsignedLessThan } else { IntCC::SignedLessThan };
+                let c = self.b.ins().icmp(less, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
                 self.loops.push((next, end));
@@ -576,7 +704,7 @@ impl<'a> G<'_, 'a> {
                 let i = self.b.use_var(var);
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
-                let c = self.b.ins().icmp(IntCC::SignedLessThan, i, z);
+                let c = self.b.ins().icmp(less, i, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.seal_block(inner);
                 self.b.switch_to_block(end);
@@ -592,7 +720,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(head, &[]);
                 self.b.switch_to_block(head);
                 let iv = self.b.use_var(i);
-                let len = self.load(Mem::Header, I, x, 0); // again on every round: the body may push
+                let len = self.len(Mem::Header, x); // again on every round: the body may push
                 let c = self.b.ins().icmp(IntCC::SignedLessThan, iv, len);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
@@ -600,11 +728,11 @@ impl<'a> G<'_, 'a> {
                 let v = match &a.ty {
                     Ty::Arr(t) => {
                         let p = self.slot(x, iv, t);
-                        self.load(Mem::Item, ct(t), p, 0)
+                        self.get(Mem::Item, t, p, 0)
                     }
                     _ => {
                         let p = self.b.ins().iadd(x, iv);
-                        self.b.ins().uload8(I, MemFlagsData::trusted(), p, 8)
+                        self.b.ins().uload8(types::I32, MemFlagsData::trusted(), p, 4)
                     }
                 };
                 self.b.def_var(self.vars[*id], v);
@@ -661,7 +789,7 @@ impl<'a> G<'_, 'a> {
                 }
                 let c = self.expr(e);
                 let bad = self.b.ins().icmp_imm_s(IntCC::Equal, c, 0);
-                self.guard(bad, 8, ln, None, None);
+                self.stop(bad, 8, ln);
             }
             SK::Match(m) => {
                 self.matching(m, None);
@@ -694,10 +822,8 @@ impl<'a> G<'_, 'a> {
             let v = match m.on.ty {
                 // 32 bits are enough for a tag and save a check before the jump table
                 Ty::Enum(_, 1) => self.b.ins().uextend(types::I32, x),
-                Ty::Enum(_, store) => {
-                    let t = if store == 8 { x } else { self.load(Mem::Variant, I, x, 0) };
-                    self.b.ins().ireduce(types::I32, t)
-                }
+                Ty::Enum(_, 2) => self.b.ins().uextend(types::I32, x),
+                Ty::Enum(_, 0) => self.load(Mem::Variant, types::I32, x, 0),
                 _ => x,
             };
             // all cases are covered, so without `_` the last arm needs no test
@@ -706,7 +832,7 @@ impl<'a> G<'_, 'a> {
             for (a, to) in m.arms.iter().zip(&blocks).filter(|x| *x.1 != blocks[last]) {
                 for k in &a.keys {
                     let Key::Int(k) = k else { unreachable!() };
-                    s.set_entry(*k as u64 as u128, *to);
+                    s.set_entry(if m.on.ty == Ty::Int { *k as u32 as u128 } else { *k as u64 as u128 }, *to);
                 }
             }
             s.emit(&mut self.b, v, blocks[last]);
@@ -718,7 +844,8 @@ impl<'a> G<'_, 'a> {
                 let var = self.vars[*id];
                 let Ty::Enum(e, _) = m.on.ty else { unreachable!() };
                 let Key::Int(k) = a.keys[0] else { unreachable!() };
-                let v = self.load(Mem::Variant, ct(&self.p.enums[e].variants[k as usize].tys[*i]), x, 8 + 8 * *i as i32);
+                let of = &self.p.enums[e].variants[k as usize];
+                let v = self.get(Mem::Variant, &of.tys[*i], x, of.at.off[*i]);
                 self.b.def_var(var, v);
             }
             self.block(&a.body);
@@ -763,8 +890,8 @@ impl<'a> G<'_, 'a> {
         if s.block(body) {
             for id in s.arrays.iter().filter(|id| !s.changed.contains(id)) {
                 let a = self.b.use_var(self.vars[*id]);
-                self.load(Mem::Header, I, a, 0);
-                self.load(Mem::Header, I, a, 16);
+                self.load(Mem::Header, types::I32, a, 0);
+                self.load(Mem::Header, I, a, 8);
             }
         }
     }
@@ -789,7 +916,11 @@ impl<'a> G<'_, 'a> {
 
     fn to_str(&mut self, t: &Ty, v: Value) -> Value {
         match t {
-            Ty::Int => self.rt("tn_str_int", &[v]).unwrap(),
+            Ty::Int | Ty::Long => {
+                let v = self.wide(v);
+                self.rt("tn_str_int", &[v]).unwrap()
+            }
+            Ty::U64 => self.rt("tn_str_u64", &[v]).unwrap(),
             Ty::Float => self.rt("tn_str_float", &[v]).unwrap(),
             Ty::Bool => {
                 let v = self.b.ins().uextend(I, v);
@@ -808,7 +939,7 @@ impl<'a> G<'_, 'a> {
             Ty::Str if !matches!(op, Op::Eq | Op::Ne) => {
                 let r = self.rt("tn_strcmp", &[a, b]).unwrap();
                 let z = self.int(0);
-                self.cmp(op, &Ty::Int, r, z)
+                self.cmp(op, &Ty::Long, r, z)
             }
             Ty::Str => {
                 let r = self.rt("tn_streq", &[a, b]).unwrap();
@@ -834,7 +965,7 @@ impl<'a> G<'_, 'a> {
                     Op::Gt => IntCC::SignedGreaterThan,
                     _ => IntCC::SignedGreaterThanOrEqual,
                 };
-                self.b.ins().icmp(c, a, b)
+                self.b.ins().icmp(if *t == Ty::U64 { c.unsigned() } else { c }, a, b)
             }
         }
     }
@@ -845,7 +976,19 @@ impl<'a> G<'_, 'a> {
             _ => None,
         }
     }
-    fn arith(&mut self, op: Op, t: &Ty, a: Value, b: Value, ln: usize) -> Value {
+    /// `old op r`, where `old` is stored as a `t`.
+    fn update(&mut self, op: Op, t: &Ty, old: Value, r: &'a Expr, ln: usize) -> Value {
+        let v = self.expr(r);
+        // `+= x` of a small type is computed as a long when x is one
+        let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
+        let old = if ty == Ty::Long { self.wide(old) } else { old };
+        let x = self.arith(op, &ty, old, v, t.rg(), r.rg, ln);
+        if t.small() {
+            self.fit(x, op_range(op, &ty, t.rg(), r.rg), t, ln);
+        }
+        x
+    }
+    fn arith(&mut self, op: Op, t: &Ty, a: Value, b: Value, ra: Rg, rb: Rg, ln: usize) -> Value {
         match t {
             Ty::Str => return self.rt("tn_concat", &[a, b]).unwrap(),
             Ty::Float => {
@@ -862,28 +1005,42 @@ impl<'a> G<'_, 'a> {
         if matches!(op, Op::Div | Op::Rem) {
             // most divisors are literals, which need no check
             let known = self.constant(b);
-            if known.is_none_or(|d| d == 0) {
+            let least = t.rg().0;
+            if known.map_or(within((0, 0), rb), |d| d == 0) {
                 let z = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
-                self.guard(z, 2, ln, None, None);
+                self.stop(z, 2, ln);
             }
-            if known.is_none_or(|d| d == -1) {
+            if known.map_or(within((-1, -1), rb), |d| d == -1) && ra.0 == least && *t != Ty::U64 {
                 let m = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
-                let n = self.b.ins().icmp_imm_s(IntCC::Equal, a, i64::MIN);
+                let n = self.b.ins().icmp_imm_s(IntCC::Equal, a, least);
                 let o = self.b.ins().band(m, n);
-                self.guard(o, 3, ln, None, None);
+                self.stop(o, 3, ln);
             }
+        }
+        if overflows(op, t, ra, rb) {
+            let i = self.b.ins();
+            let (v, bad) = match op {
+                Op::Add => i.sadd_overflow(a, b),
+                Op::Sub => i.ssub_overflow(a, b),
+                _ => i.smul_overflow(a, b),
+            };
+            self.stop(bad, 217, ln);
+            return v;
         }
         let i = self.b.ins();
         match op {
             Op::Add => i.iadd(a, b),
             Op::Sub => i.isub(a, b),
             Op::Mul => i.imul(a, b),
+            Op::Div if *t == Ty::U64 => i.udiv(a, b),
+            Op::Rem if *t == Ty::U64 => i.urem(a, b),
             Op::Div => i.sdiv(a, b),
             Op::Rem => i.srem(a, b),
             Op::BitAnd => i.band(a, b),
             Op::BitOr => i.bor(a, b),
             Op::BitXor => i.bxor(a, b),
             Op::Shl => i.ishl(a, b),
+            Op::Shr if *t == Ty::U64 => i.ushr(a, b),
             Op::Shr => i.sshr(a, b),
             _ => unreachable!(),
         }
@@ -895,19 +1052,24 @@ impl<'a> G<'_, 'a> {
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         let ln = e.sp.line;
         Some(match &e.k {
-            EK::Int(v) => self.int(*v),
+            EK::Int(v) => self.b.ins().iconst(ct(&e.ty), if e.ty == Ty::Int { *v as u32 as i64 } else { *v as i64 }),
+            EK::Widen(x) => {
+                let v = self.expr(x);
+                self.b.ins().sextend(ct(&e.ty), v)
+            }
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
             EK::Str(s) => self.literal(Lit::Str(s)),
             EK::Variant(_, v, _) if e.ty.is_plain_enum() => self.b.ins().iconst(ct(&e.ty), *v as i64),
             EK::Variant(_, v, a) if a.is_empty() => self.literal(Lit::Tag(*v)),
-            EK::Variant(_, v, args) => {
-                let vs: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
-                let (n, tag) = (self.int(8 + 8 * vs.len() as i64), self.int(*v as i64));
+            EK::Variant(i, v, args) => {
+                let of = &self.p.enums[*i].variants[*v];
+                let vs: Vec<Value> = args.iter().zip(&of.tys).map(|(x, t)| self.stored(x, t)).collect();
+                let (n, tag) = (self.int(of.at.size), self.b.ins().iconst(types::I32, *v as i64));
                 let p = self.rt("tn_alloc", &[n]).unwrap();
                 self.store(Mem::Variant, tag, p, 0);
                 for (i, v) in vs.into_iter().enumerate() {
-                    self.store(Mem::Variant, v, p, 8 + 8 * i as i32);
+                    self.set(Mem::Variant, &of.tys[i], v, p, of.at.off[i]);
                 }
                 p
             }
@@ -915,11 +1077,22 @@ impl<'a> G<'_, 'a> {
             EK::Var(_, id) => self.b.use_var(self.vars[*id]),
             EK::Neg(x) => {
                 let v = self.expr(x);
-                if x.ty == Ty::Float { self.b.ins().fneg(v) } else { self.b.ins().ineg(v) }
+                if x.ty == Ty::Float {
+                    self.b.ins().fneg(v)
+                } else if overflows(Op::Sub, &e.ty, (0, 0), x.rg) {
+                    let z = self.b.ins().iconst(types::I32, 0);
+                    self.arith(Op::Sub, &e.ty, z, v, (0, 0), x.rg, ln)
+                } else {
+                    self.b.ins().ineg(v)
+                }
             }
             EK::Not(x) => {
                 let v = self.expr(x);
                 self.b.ins().icmp_imm_s(IntCC::Equal, v, 0)
+            }
+            EK::Inv(x) => {
+                let v = self.expr(x);
+                self.b.ins().bnot(v)
             }
             EK::Bin(op @ (Op::And | Op::Or), l, r) => {
                 let l = self.expr(l);
@@ -945,30 +1118,28 @@ impl<'a> G<'_, 'a> {
             EK::Bin(op, l, r) => {
                 let a = self.expr(l);
                 let b = self.expr(r);
-                if op.is_cmp() { self.cmp(*op, &l.ty, a, b) } else { self.arith(*op, &e.ty, a, b, ln) }
+                if op.is_cmp() { self.cmp(*op, &l.ty, a, b) } else { self.arith(*op, &e.ty, a, b, l.rg, r.rg, ln) }
             }
             EK::Index(a, i) if a.ty == Ty::Str => {
                 let a = self.expr(a);
                 let i = self.expr(i);
-                let len = self.load(Mem::StrLen, I, a, 0);
-                let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
-                self.guard(bad, 1, ln, Some(i), Some(len));
+                let i = self.index(Mem::StrLen, a, i, ln);
                 let p = self.b.ins().iadd(a, i);
-                self.b.ins().uload8(I, MemFlagsData::trusted(), p, 8)
+                self.b.ins().uload8(types::I32, MemFlagsData::trusted(), p, 4)
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
                 let kv = self.expr(k);
                 let p = self.map_at(m, kv, &k.ty, ln);
-                self.load(Mem::Item, ct(&e.ty), p, 0)
+                self.get(Mem::Item, self.p.place(e), p, 0)
             }
             EK::Map(v) => {
-                let Ty::Map(kt, _) = &e.ty else { unreachable!() };
-                let vs: Vec<(Value, Value)> = v.iter().map(|(k, x)| (self.expr(k), self.expr(x))).collect();
+                let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
+                let vs: Vec<(Value, Value)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
                 let n = self.int(vs.len() as i64);
                 let m = self.rt("tn_map_new", &[n]).unwrap();
                 for (k, x) in vs {
-                    self.map_put(m, k, kt, x);
+                    self.map_put(m, k, kt, x, vt);
                 }
                 m
             }
@@ -976,36 +1147,40 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Inv(_) | EK::Fun(..) | EK::Known => unreachable!(),
+            EK::Fun(..) | EK::Known => unreachable!(),
             EK::Index(a, i) => {
+                let t = self.p.place(e);
                 let a = self.expr(a);
                 let i = self.expr(i);
-                let p = self.item(a, i, &e.ty, ln);
-                self.load(Mem::Item, ct(&e.ty), p, 0)
+                let p = self.item(a, i, t, ln);
+                self.get(Mem::Item, t, p, 0)
             }
             EK::Field(x, _, _, i) => {
                 let x = self.expr(x);
-                self.load(Mem::Field, ct(&e.ty), x, *i as i32 * 8)
+                let (off, t) = self.field(e, *i);
+                self.get(Mem::Field, t, x, off)
             }
             EK::Array(v) => {
-                let vs: Vec<Value> = v.iter().map(|x| self.expr(x)).collect();
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
-                let (n, s, l) = (self.int(vs.len() as i64), self.int(size(t)), self.int(ln as i64));
+                let vs: Vec<Value> = v.iter().map(|x| self.stored(x, t)).collect();
+                let (n, s, l) = (self.int(vs.len() as i64), self.int(t.size()), self.int(ln as i64));
                 let a = self.rt("tn_arr_new", &[n, s, l]).unwrap();
                 if !vs.is_empty() {
-                    let d = self.load(Mem::Header, I, a, 16);
+                    let d = self.load(Mem::Header, I, a, 8);
                     for (i, v) in vs.iter().enumerate() {
-                        self.store(Mem::Item, *v, d, (i as i64 * size(t)) as i32);
+                        self.set(Mem::Item, t, *v, d, (i as i64 * t.size()) as i32);
                     }
                 }
                 a
             }
             EK::Struct(_, inits) => {
-                let vs: Vec<(usize, Value)> = inits.iter().map(|i| (i.idx, self.expr(&i.val))).collect();
-                let n = self.int(8 * vs.len().max(1) as i64);
+                let Ty::Struct(s) = e.ty else { unreachable!() };
+                let of = &self.p.structs[s];
+                let vs: Vec<(usize, Value)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &of.tys[i.idx]))).collect();
+                let n = self.int(of.at.size.max(8));
                 let p = self.rt("tn_alloc", &[n]).unwrap();
                 for (i, v) in vs {
-                    self.store(Mem::Field, v, p, i as i32 * 8);
+                    self.set(Mem::Field, &of.tys[i], v, p, of.at.off[i]);
                 }
                 p
             }
@@ -1030,9 +1205,22 @@ impl<'a> G<'_, 'a> {
     fn bits(&mut self, t: &Ty, v: Value) -> Value {
         match t {
             Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), v),
-            Ty::Bool | Ty::Enum(_, 1) => self.b.ins().uextend(I, v),
-            _ => v,
+            _ => self.wide(v),
         }
+    }
+    /// Offset and type of field `i` of a struct, where `e` is `struct.field`.
+    fn field(&self, e: &Expr, i: usize) -> (i32, &'a Ty) {
+        let EK::Field(x, ..) = &e.k else { unreachable!() };
+        let Ty::Struct(s) = x.ty else { unreachable!() };
+        let s = &self.p.structs[s];
+        (s.at.off[i], &s.tys[i])
+    }
+    /// The address of `v` in the stack frame, stored as a `t`.
+    fn spill(&mut self, t: &Ty, v: Value) -> Value {
+        let s = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, t.size() as u32, 3));
+        let p = self.b.ins().stack_addr(I, s, 0);
+        self.set(Mem::Item, t, v, p, 0);
+        p
     }
     /// A built-in with an inline function, as a loop over the array `a`.
     fn with_fun(&mut self, b: B, a: &'a Expr, f: &'a Expr, ty: &Ty, ln: usize) -> Option<Value> {
@@ -1044,7 +1232,8 @@ impl<'a> G<'_, 'a> {
         let (head, inner, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
         if ps.len() == 2 {
             // sort_by with (a, b) => bool: the runtime gives the pairs to compare
-            let q = self.rt("tn_sorter_new", &[x]).unwrap();
+            let s = self.int(t.size());
+            let q = self.rt("tn_sorter_new", &[x, s]).unwrap();
             let yes = self.b.append_block_param(head, I);
             self.b.ins().jump(head, &[BlockArg::from(zero)]);
             self.b.switch_to_block(head);
@@ -1053,7 +1242,8 @@ impl<'a> G<'_, 'a> {
             self.b.switch_to_block(inner);
             self.b.seal_block(inner);
             for (k, p) in ps.iter().enumerate() {
-                let v = self.load(Mem::Item, ct(t), q, k as i32 * 8);
+                let at = self.load(Mem::Item, I, q, k as i32 * 8);
+                let v = self.get(Mem::Item, t, at, 0);
                 self.b.def_var(self.vars[p.2], v);
             }
             let r = self.expr(body);
@@ -1065,25 +1255,31 @@ impl<'a> G<'_, 'a> {
             return None;
         }
         let rt = &body.ty;
+        // how the items of the result are stored
+        let out_t = match (b, ty) {
+            (B::Filter, _) => &**t,
+            (B::Map, Ty::Arr(t)) => t,
+            _ => rt,
+        };
         // A simple body cannot change the array, so its length and data are read only once,
         // and the result needs no checks for free space.
-        let fixed = body.is_simple().then(|| (self.load(Mem::Header, I, x, 0), self.load(Mem::Header, I, x, 16)));
+        let fixed = body.is_simple().then(|| (self.len(Mem::Header, x), self.load(Mem::Header, I, x, 8)));
         // the result: an array, a number or a bool
         let out = matches!(b, B::Map | B::Filter | B::SortBy).then(|| {
-            let (s, l) = (self.int(size(if b == B::Filter { t } else { rt })), self.int(ln as i64));
-            let n = self.load(Mem::Header, I, x, 0);
+            let (s, l) = (self.int(out_t.size()), self.int(ln as i64));
+            let n = self.len(Mem::Header, x);
             let o = self.rt("tn_arr_new", &[n, s, l]).unwrap();
             if fixed.is_none() || b == B::Filter {
-                self.store(Mem::Header, zero, o, 0);
+                self.set_len(o, zero);
             }
-            (o, s)
+            o
         });
-        let data = out.map(|o| self.load(Mem::Header, I, o.0, 16)); // moves when the array grows, so only for `fixed`
+        let data = out.map(|o| self.load(Mem::Header, I, o, 8)); // moves when the array grows, so only for `fixed`
         let acc = self.b.declare_var(if b == B::Sum { ct(rt) } else if matches!(b, B::Any | B::All) { types::I8 } else { I });
         let v = match b {
             B::Sum if *rt == Ty::Float => self.b.ins().f64const(0.0),
             B::Any | B::All => self.b.ins().iconst(types::I8, (b == B::All) as i64),
-            _ => zero,
+            _ => zero, // the sum of an int or long is a long
         };
         self.b.def_var(acc, v);
 
@@ -1092,40 +1288,33 @@ impl<'a> G<'_, 'a> {
         self.b.switch_to_block(head);
         let len = match fixed {
             Some(f) => f.0,
-            None => self.load(Mem::Header, I, x, 0),
+            None => self.len(Mem::Header, x),
         };
         let c = self.b.ins().icmp(IntCC::SignedLessThan, i, len);
         self.b.ins().brif(c, inner, &[], end, &[]);
         self.b.switch_to_block(inner);
         self.b.seal_block(inner);
-        let place = |g: &mut Self, p: Value, i: Value, t: &Ty| {
-            let off = if size(t) == 1 { i } else { g.b.ins().ishl_imm_s(i, 3) };
-            g.b.ins().iadd(p, off)
-        };
         let p = match fixed {
-            Some(f) => place(self, f.1, i, t),
+            Some(f) => self.nth(f.1, i, t),
             None => self.slot(x, i, t),
         };
-        let item = self.load(Mem::Item, ct(t), p, 0);
+        let item = self.get(Mem::Item, t, p, 0);
         self.b.def_var(var, item);
-        let r = self.expr(body);
+        let r = if b == B::Map { self.stored(body, out_t) } else { self.expr(body) };
         match b {
             B::Map | B::SortBy => {
-                let (o, s) = out.unwrap();
                 if fixed.is_some() {
-                    let p = place(self, data.unwrap(), i, rt);
-                    self.store(Mem::Item, r, p, 0);
+                    let p = self.nth(data.unwrap(), i, out_t);
+                    self.set(Mem::Item, out_t, r, p, 0);
                 } else {
-                    let r = self.bits(rt, r);
-                    self.rt("tn_push", &[o, r, s]);
+                    self.push(out.unwrap(), out_t, r);
                 }
             }
             B::Filter => {
-                let (o, s) = out.unwrap();
                 if fixed.is_some() {
                     let n = self.b.use_var(acc);
-                    let p = place(self, data.unwrap(), n, t);
-                    self.store(Mem::Item, item, p, 0);
+                    let p = self.nth(data.unwrap(), n, t);
+                    self.set(Mem::Item, t, item, p, 0);
                     let r = self.b.ins().uextend(I, r);
                     let n = self.b.ins().iadd(n, r);
                     self.b.def_var(acc, n);
@@ -1134,8 +1323,7 @@ impl<'a> G<'_, 'a> {
                     self.b.ins().brif(r, keep, &[], next, &[]);
                     self.b.switch_to_block(keep);
                     self.b.seal_block(keep);
-                    let v = self.bits(t, item);
-                    self.rt("tn_push", &[o, v, s]);
+                    self.push(out.unwrap(), t, item);
                     self.b.ins().jump(next, &[]);
                     self.b.switch_to_block(next);
                     self.b.seal_block(next);
@@ -1152,7 +1340,7 @@ impl<'a> G<'_, 'a> {
             _ => {
                 let old = self.b.use_var(acc);
                 let r = if b == B::Count { self.b.ins().uextend(I, r) } else { r };
-                let v = self.arith(Op::Add, ty, old, r, ln);
+                let v = self.arith(Op::Add, &if b == B::Count { Ty::Long } else { ty.clone() }, old, r, ANY, ANY, ln);
                 self.b.def_var(acc, v);
             }
         }
@@ -1162,16 +1350,20 @@ impl<'a> G<'_, 'a> {
         self.b.switch_to_block(end);
         self.b.seal_block(end);
         match (b, out) {
-            (B::SortBy, Some((o, _))) => {
-                let k = self.int(sort_kind(rt));
-                self.rt("tn_sort_keys", &[x, o, k])
+            (B::SortBy, Some(o)) => {
+                let (s, k) = (self.int(t.size()), self.int(rt.kind()));
+                self.rt("tn_sort_keys", &[x, s, o, k])
             }
-            (_, Some((o, _))) => {
+            (_, Some(o)) => {
                 if b == B::Filter && fixed.is_some() {
                     let n = self.b.use_var(acc);
-                    self.store(Mem::Header, n, o, 0);
+                    self.set_len(o, n);
                 }
                 Some(o)
+            }
+            (B::Count, _) => {
+                let n = self.b.use_var(acc);
+                Some(self.b.ins().ireduce(types::I32, n))
             }
             _ => Some(self.b.use_var(acc)),
         }
@@ -1181,7 +1373,8 @@ impl<'a> G<'_, 'a> {
         Some(match b {
             B::Print => {
                 let (f, v) = match args[0].ty {
-                    Ty::Int => ("tn_print_int", a[0]),
+                    Ty::Int | Ty::Long => ("tn_print_int", self.wide(a[0])),
+                    Ty::U64 => ("tn_print_u64", a[0]),
                     Ty::Float => ("tn_print_float", a[0]),
                     Ty::Bool => ("tn_print_bool", self.b.ins().uextend(I, a[0])),
                     _ => ("tn_print", self.to_str(&args[0].ty, a[0])),
@@ -1189,64 +1382,70 @@ impl<'a> G<'_, 'a> {
                 return self.rt(f, &[v]);
             }
             B::Str => self.to_str(&args[0].ty, a[0]),
-            B::Len => self.load(if args[0].ty == Ty::Str { Mem::StrLen } else { Mem::Header }, I, a[0], 0),
+            B::Len => self.load(if args[0].ty == Ty::Str { Mem::StrLen } else { Mem::Header }, types::I32, a[0], 0),
             B::Push => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                let x = a[0];
-                let len = self.load(Mem::Header, I, x, 0);
-                let cap = self.load(Mem::Header, I, x, 8);
-                let (grow, ok) = (self.b.create_block(), self.b.create_block());
-                self.b.set_cold_block(grow);
-                let full = self.b.ins().icmp(IntCC::Equal, len, cap);
-                self.b.ins().brif(full, grow, &[], ok, &[]);
-                self.b.switch_to_block(grow);
-                self.b.seal_block(grow);
-                let s = self.int(size(t));
-                self.rt("tn_grow", &[x, s]);
-                self.b.ins().jump(ok, &[]);
-                self.b.switch_to_block(ok);
-                self.b.seal_block(ok);
-                let p = self.slot(x, len, t);
-                self.store(Mem::Item, a[1], p, 0);
-                let n = self.b.ins().iadd_imm_s(len, 1);
-                self.store(Mem::Header, n, x, 0);
+                if t.small() {
+                    self.fit(a[1], args[1].rg, t, args[1].sp.line);
+                }
+                self.push(a[0], t, a[1]);
                 return None;
             }
             B::Pop => {
-                let len = self.load(Mem::Header, I, a[0], 0);
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let len = self.load(Mem::Header, types::I32, a[0], 0);
                 let bad = self.b.ins().icmp_imm_s(IntCC::Equal, len, 0);
-                self.guard(bad, 4, ln, None, None);
+                self.stop(bad, 4, ln);
                 let n = self.b.ins().iadd_imm_s(len, -1);
                 self.store(Mem::Header, n, a[0], 0);
-                let p = self.slot(a[0], n, ty);
-                self.load(Mem::Item, ct(ty), p, 0)
+                let n = self.b.ins().uextend(I, n);
+                let p = self.slot(a[0], n, t);
+                self.get(Mem::Item, t, p, 0)
             }
             B::Array => {
                 let Ty::Arr(t) = ty else { unreachable!() };
-                let bits = match **t {
-                    Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), a[1]),
-                    Ty::Bool | Ty::Enum(_, 1) => self.b.ins().uextend(I, a[1]),
-                    _ => a[1],
-                };
-                let (s, l) = (self.int(size(t)), self.int(ln as i64));
-                self.rt("tn_arr_fill", &[a[0], bits, s, l]).unwrap()
+                if t.small() {
+                    self.fit(a[1], args[1].rg, t, args[1].sp.line);
+                }
+                let x = self.spill(t, a[1]);
+                let (n, s, l) = (self.wide(a[0]), self.int(t.size()), self.int(ln as i64));
+                self.rt("tn_arr_fill", &[n, x, s, l]).unwrap()
             }
-            B::Int if args[0].ty == Ty::Float => self.b.ins().fcvt_to_sint_sat(I, a[0]),
-            B::Float if args[0].ty == Ty::Int => self.b.ins().fcvt_from_sint(F, a[0]),
-            B::Int | B::Float if args[0].ty == Ty::Str => {
+            B::Int | B::Long if args[0].ty == Ty::Float => self.b.ins().fcvt_to_sint_sat(ct(ty), a[0]),
+            B::U64 if args[0].ty == Ty::Float => self.b.ins().fcvt_to_uint_sat(I, a[0]),
+            B::Float if args[0].ty == Ty::U64 => self.b.ins().fcvt_from_uint(F, a[0]),
+            B::Float if args[0].ty.is_integer() => self.b.ins().fcvt_from_sint(F, a[0]),
+            B::Float if args[0].ty == Ty::Str => {
                 let l = self.int(ln as i64);
-                self.rt(if b == B::Int { "tn_parse_int" } else { "tn_parse_float" }, &[a[0], l]).unwrap()
+                self.rt("tn_parse_float", &[a[0], l]).unwrap()
             }
-            B::Int | B::Float => a[0],
+            B::Int | B::Long | B::U64 if args[0].ty == Ty::Str => {
+                let (t, l) = (self.int(text_type(b)), self.int(ln as i64));
+                let v = self.rt("tn_parse_int", &[a[0], t, l]).unwrap();
+                if b == B::Int { self.b.ins().ireduce(types::I32, v) } else { v }
+            }
+            B::Int if args[0].ty != Ty::Int => {
+                if args[0].ty == Ty::U64 {
+                    let bad = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, a[0], i32::MAX as i64);
+                    let k = self.int(ty.kind());
+                    self.guard(bad, 117, ln, Some(a[0]), Some(k));
+                } else {
+                    self.fit(a[0], args[0].rg, ty, ln);
+                }
+                self.b.ins().ireduce(types::I32, a[0])
+            }
+            B::Int | B::Long | B::U64 | B::Float => a[0],
             B::Sqrt => self.b.ins().sqrt(a[0]),
             B::Floor => self.b.ins().floor(a[0]),
             B::Slice => {
                 let l = self.int(ln as i64);
-                self.rt("tn_slice", &[a[0], a[1], a[2], l]).unwrap()
+                let (x, y) = (self.wide(a[1]), self.wide(a[2]));
+                self.rt("tn_slice", &[a[0], x, y, l]).unwrap()
             }
             B::Chr => {
                 let l = self.int(ln as i64);
-                self.rt("tn_chr", &[a[0], l]).unwrap()
+                let c = self.wide(a[0]);
+                self.rt("tn_chr", &[c, l]).unwrap()
             }
             B::Args => self.rt("tn_args", &[]).unwrap(),
             B::ReadInput => {
@@ -1257,11 +1456,14 @@ impl<'a> G<'_, 'a> {
                 let l = self.int(ln as i64);
                 self.rt("tn_read_file", &[a[0], l]).unwrap()
             }
-            B::FileExists | B::IsInt | B::IsFloat => {
+            B::FileExists | B::IsInt | B::IsLong | B::IsFloat => {
                 let l = self.int(ln as i64);
                 let r = match b {
                     B::FileExists => self.rt("tn_file_exists", &[a[0], l]),
-                    B::IsInt => self.rt("tn_is_int", &[a[0]]),
+                    B::IsInt | B::IsLong => {
+                        let t = self.int(text_type(b));
+                        self.rt("tn_is_int", &[a[0], t])
+                    }
                     _ => self.rt("tn_is_float", &[a[0], l]),
                 };
                 self.b.ins().icmp_imm_s(IntCC::NotEqual, r.unwrap(), 0)
@@ -1272,37 +1474,47 @@ impl<'a> G<'_, 'a> {
             }
             B::Exit => {
                 let l = self.int(ln as i64);
-                return self.rt("tn_exit", &[a[0], l]);
+                let c = self.wide(a[0]);
+                return self.rt("tn_exit", &[c, l]);
             }
-            B::Abs => if *ty == Ty::Float { self.b.ins().fabs(a[0]) } else { self.b.ins().iabs(a[0]) },
+            B::Abs if *ty == Ty::Float => self.b.ins().fabs(a[0]),
+            B::Abs => {
+                if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
+                    let bad = self.b.ins().icmp_imm_s(IntCC::Equal, a[0], i32::MIN as i64);
+                    self.stop(bad, 217, ln);
+                }
+                self.b.ins().iabs(a[0])
+            }
             B::Sum | B::Min | B::Max if args.len() == 1 => {
-                let op = match b {
-                    B::Sum => 0,
-                    B::Min => 2,
-                    _ => 4,
-                };
-                let (op, l) = (self.int(op + (*ty == Ty::Float) as i64), self.int(ln as i64));
-                let r = self.rt("tn_fold", &[a[0], op, l]).unwrap();
-                if *ty == Ty::Float { self.b.ins().bitcast(F, MemFlagsData::new(), r) } else { r }
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let (op, k, l) = (self.int(fold_op(b)), self.int(t.kind()), self.int(ln as i64));
+                let r = self.rt("tn_fold", &[a[0], op, k, l]).unwrap();
+                match ty {
+                    Ty::Float => self.b.ins().bitcast(F, MemFlagsData::new(), r),
+                    Ty::Int => self.b.ins().ireduce(types::I32, r),
+                    _ => r,
+                }
             }
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum => unreachable!(),
             B::Range => {
                 let l = self.int(ln as i64);
-                self.rt("tn_range", &[a[0], a[1], l]).unwrap()
+                let (x, y) = (self.wide(a[0]), self.wide(a[1]));
+                self.rt("tn_range", &[x, y, l]).unwrap()
             }
             B::Reverse => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                let s = self.int(size(t));
+                let s = self.int(t.size());
                 return self.rt("tn_reverse", &[a[0], s]);
             }
             B::Unique => {
-                let (s, l) = (self.int(key_kind(ty)), self.int(ln as i64));
+                let Ty::Arr(t) = ty else { unreachable!() };
+                let (s, l) = (self.int(t.kind()), self.int(ln as i64));
                 self.rt("tn_unique", &[a[0], s, l]).unwrap()
             }
             B::Contains | B::StartsWith | B::EndsWith => {
                 let r = match (b, &args[0].ty) {
                     (B::Contains, Ty::Arr(t)) => {
-                        let (x, k) = (self.bits(t, a[1]), self.int(if t.size() == 1 { 3 } else { sort_kind(t) }));
+                        let (x, k) = (self.bits(&args[1].ty, a[1]), self.int(t.kind()));
                         self.rt("tn_contains", &[a[0], x, k])
                     }
                     (B::Contains, _) => {
@@ -1325,11 +1537,11 @@ impl<'a> G<'_, 'a> {
             }
             B::Copy => match ty {
                 Ty::Map(k, _) => {
-                    let s = self.int((**k == Ty::Str) as i64);
+                    let s = self.int(key_str(k));
                     self.rt("tn_map_copy", &[a[0], s]).unwrap()
                 }
                 Ty::Arr(t) => {
-                    let (s, l) = (self.int(size(t)), self.int(ln as i64));
+                    let (s, l) = (self.int(t.size()), self.int(ln as i64));
                     self.rt("tn_arr_copy", &[a[0], s, l]).unwrap()
                 }
                 _ => unreachable!(),
@@ -1340,18 +1552,25 @@ impl<'a> G<'_, 'a> {
             }
             B::Sort => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                let k = self.int(sort_kind(t));
+                let k = self.int(t.kind());
                 return self.rt("tn_sort", &[a[0], k]);
             }
-            B::SortBy => return self.rt("tn_sort_by", a),
+            B::SortBy => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let s = self.int(t.size());
+                return self.rt("tn_sort_by", &[a[0], a[1], s]);
+            }
             B::Split => {
                 let l = self.int(ln as i64);
                 self.rt("tn_split", &[a[0], a[1], l]).unwrap()
             }
             B::Join => self.rt("tn_join", a).unwrap(),
-            B::Find => self.rt("tn_find", a).unwrap(),
+            B::Find => {
+                let p = self.rt("tn_find", a).unwrap();
+                self.b.ins().ireduce(types::I32, p)
+            }
             B::Has | B::Get | B::Remove => {
-                let s = self.int((args[1].ty == Ty::Str) as i64);
+                let s = self.int(key_str(&args[1].ty));
                 let k = self.bits(&args[1].ty, a[1]);
                 if b == B::Remove {
                     return self.rt("tn_map_del", &[a[0], k, s]);
@@ -1365,16 +1584,35 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().brif(p, hit, &[], end, &[BlockArg::from(a[2])]);
                 self.b.switch_to_block(hit);
                 self.b.seal_block(hit);
-                let v = self.load(Mem::Item, ct(ty), p, 0);
+                let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
+                let v = self.get(Mem::Item, t, p, 0);
                 self.b.ins().jump(end, &[BlockArg::from(v)]);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
                 out
             }
             B::Keys => {
-                let (k, l) = (self.int(key_kind(ty)), self.int(ln as i64));
+                let Ty::Arr(t) = ty else { unreachable!() };
+                let (k, l) = (self.int(t.kind()), self.int(ln as i64));
                 self.rt("tn_map_keys", &[a[0], k, l]).unwrap()
             }
         })
+    }
+}
+
+/// Which number tn_parse_int and tn_is_int look for.
+pub fn text_type(b: B) -> i64 {
+    match b {
+        B::Int | B::IsInt => 0,
+        B::Long | B::IsLong => 1,
+        _ => 2,
+    }
+}
+/// The `op` argument of tn_fold
+pub fn fold_op(b: B) -> i64 {
+    match b {
+        B::Sum => 0,
+        B::Min => 1,
+        _ => 2,
     }
 }

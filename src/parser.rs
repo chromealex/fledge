@@ -20,7 +20,6 @@ pub struct Parser {
 fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
-        T::MinInt => "`9223372036854775808`".into(),
         T::Float(v) => format!("`{v}`"),
         T::Str(_) => "a string".into(),
         T::Id(s) => format!("`{s}`"),
@@ -56,12 +55,20 @@ fn binop(p: &str) -> Option<(u8, Op)> {
 fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
-        EK::Neg(a) | EK::Not(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
+        EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
         EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
     };
-    Expr { k, sp, ty: Ty::Err, paren: false, height }
+    Expr { k, sp, ty: Ty::Err, paren: false, height, rg: ANY }
+}
+
+/// The literal `v`, or `-v`.
+fn int(v: u128, neg: bool, sp: Span) -> R<EK> {
+    if v >> 127 != 0 && !(neg && v == 1 << 127) {
+        return Err(Diag::new("E001", sp, "this number is too large for every type"));
+    }
+    Ok(EK::Int(if neg { (v as i128).wrapping_neg() } else { v as i128 }))
 }
 
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
@@ -173,7 +180,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            p.structs.push(Struct { name, sp, fields, tys: vec![] });
+            p.structs.push(Struct { name, sp, fields, tys: vec![], at: Layout::default() });
         } else if self.at_enum() {
             self.bump();
             let e = self.enumeration()?;
@@ -238,7 +245,7 @@ impl Parser {
                 }
                 self.expect(")", "after the types of a variant")?;
             }
-            variants.push(Variant { name, sp, args, tys: vec![] });
+            variants.push(Variant { name, sp, args, tys: vec![], at: Layout::default() });
             if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
                 return Err(Diag::new("E002", self.cur().sp, "separate variants with `,` or a new line"));
             }
@@ -280,6 +287,34 @@ impl Parser {
                 self.errs.push(Diag::new("E003", sp, format!("no `{n}` is needed: structs and enums are already references")).fix(sp.s, sp.e, ""));
             }
             return Ok(t);
+        }
+        if let T::Id(m) = &self.cur().t {
+            // C's types of several words; the checker knows those of one word
+            let cpp = ["unsigned", "signed", "long", "short", "int", "char", "double"];
+            if !self.cur().nl && cpp.contains(&n.as_str()) && cpp.contains(&m.as_str()) {
+                let mut all = vec![n];
+                let mut sp = s;
+                while let (T::Id(m), false) = (&self.cur().t, self.cur().nl) {
+                    all.push(m.clone());
+                    sp = sp.to(self.bump().sp);
+                }
+                let has = |x: &str| all.iter().any(|y| y == x);
+                let right = match (has("unsigned"), has("char"), has("short"), has("long"), has("double")) {
+                    (.., true) => "float",
+                    (true, true, ..) => "u8",
+                    (false, true, ..) => "i8",
+                    (true, _, true, ..) => "u16",
+                    (_, _, true, ..) => "i16",
+                    (true, _, _, true, _) => "u64",
+                    (true, ..) => "u32",
+                    (.., true, _) => "long",
+                    _ => "int",
+                };
+                let more = if matches!(right, "u8" | "i8" | "u16" | "i16") { "; a variable is int" } else if right == "u32" { "; a variable is long" } else { "" };
+                let d = Diag::new("E002", sp, format!("`{}` is {right} in Fledge{more}", all.join(" ")));
+                self.errs.push(if more == "" { Diag { code: "E003", ..d }.fix(sp.s, sp.e, right) } else { d });
+                return Ok(TyEx::Name(if more == "" { right } else { "?" }.into(), sp));
+            }
         }
         Ok(TyEx::Name(n, s))
     }
@@ -558,17 +593,16 @@ impl Parser {
         let sp = t.sp;
         let lit = |k, sp| Ok(Pat { k: PK::Lit(ex(k, sp)), sp });
         let (mut n, mut nsp) = match t.t {
-            T::Int(v) => return lit(EK::Int(v), sp),
+            T::Int(v) => return lit(int(v, false, sp)?, sp),
             T::Str(s) => return lit(EK::Str(s), sp),
             T::Kw(b @ ("true" | "false")) => return lit(EK::Bool(b == "true"), sp),
             T::P("-") => {
                 let v = match self.cur().t {
-                    T::Int(v) => v.wrapping_neg(),
-                    T::MinInt => i64::MIN,
+                    T::Int(v) => int(v, true, self.cur().sp)?,
                     _ => return Err(Diag::new("E002", self.cur().sp, format!("expected an integer after `-` in a pattern, found {}", show(&self.cur().t)))),
                 };
                 let end = self.bump().sp;
-                return lit(EK::Int(v), sp.to(end));
+                return lit(v, sp.to(end));
             }
             T::Kw("else") => {
                 self.errs.push(Diag::new("E003", sp, "the pattern for everything else is `_`").fix(sp.s, sp.e, "_"));
@@ -686,9 +720,12 @@ impl Parser {
         if self.at("-") || self.at("!") || self.at("~") {
             let (neg, inv) = (self.at("-"), self.at("~"));
             self.bump();
-            if neg && self.cur().t == T::MinInt {
-                let end = self.bump().sp;
-                return Ok(ex(EK::Int(i64::MIN), st.to(end)));
+            if let (true, T::Int(v)) = (neg, &self.cur().t) {
+                if v >> 127 != 0 {
+                    let v = int(*v, true, self.cur().sp)?;
+                    let end = self.bump().sp;
+                    return Ok(ex(v, st.to(end)));
+                }
             }
             self.deeper()?;
             let e = self.unary()?;
@@ -849,8 +886,7 @@ impl Parser {
         let t = self.bump();
         let sp = t.sp;
         Ok(match t.t {
-            T::Int(v) => ex(EK::Int(v), sp),
-            T::MinInt => return Err(Diag::new("E001", sp, "integer does not fit in 64 bits")),
+            T::Int(v) => ex(int(v, false, sp)?, sp),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
             T::Kw("true") => ex(EK::Bool(true), sp),

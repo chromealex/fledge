@@ -53,10 +53,10 @@ fn grow(a: Node, b: Node) -> bool {
 }
 fn random(n: int, range: int) -> [int] {
     let a: [int] = []
-    var x = 12345
+    var x: long = 12345
     for i in 0..n {
         x = (x * 1103515245 + 12345) % 2147483648
-        push(a, x / 256 % range - range / 2)
+        push(a, int(x / 256 % range - range / 2))
     }
     return a
 }

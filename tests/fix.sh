@@ -135,15 +135,58 @@ bad_file 'struct A { x: int }\nenum A { X }' E004 'type `A` is already defined'
 bad_file 'enum A { X { r: int } }' E002 'the values of a variant have no names'
 bad_file 'enum A { }' E002 'an enum needs at least one variant'
 bad_file 'enum A { X }\nenum B { X, Y }\nfn f() {\n    let a = X\n}' E005 'several enums have a variant `X`; write A.X or B.X'
-bad_file 'enum A { X(int) }\nfn f(m: {A: int}) {\n}' E006 'a map key must be int, str or an enum without values, found A'
+bad_file 'enum A { X(int) }\nfn f(m: {A: int}) {\n}' E006 'a map key must be int, long, u64, str or an enum without values, found A'
 bad_file 'enum A { X(int) }\nfn f(a: A) -> int {\n    while true {\n        let x = match a { X(n) => break }\n    }\n}' E008 'can end without returning'
 bad_file 'fn f() {\n    i64::max(1, 2)\n}' E002 'there is no `::`'
+prog() {
+    printf 'fn twice(x: int) -> int {\n    return x * 2\n}\nfn use(a: [int], x: float, n: long, h: u64) {\n    var y = 1\n    %s\n}\nfn main() {\n}\n' "$1"
+}
+# number types
+fixed 'let q: i32 = 5' 'let q: int = 5'
+fixed 'let q: i64 = 5' 'let q: long = 5'
+fixed 'let q: usize = 5' 'let q: long = 5'
+fixed 'let q: long long = 5' 'let q: long = 5'
+fixed 'let q: unsigned long long = 5' 'let q: u64 = 5'
+fixed 'let q: double = 5' 'let q: float = 5.0'
+fixed 'let q: u8 = 5' 'let q: int = 5'
+fixed 'let q: u32 = 5' 'let q: long = 5'
+fixed 'let q: f32 = 1.5' 'let q: float = 1.5'
+fixed 'let q: short = 5' 'let q: int = 5'
+fixed 'let q: [short] = [5]' 'let q: [i16] = [5]'
+fixed 'let q: [i32] = [5]' 'let q: [int] = [5]'
+fixed 'let q: [byte] = [5]' 'let q: [u8] = [5]'
+fixed 'let q: {u8: u8} = {}' 'let q: {int: u8} = {}'
+fixed 'let t = twice(n)' 'let t = twice(int(n))'
+fixed 'let t = chr(n + 1)' 'let t = chr(int(n + 1))'
+fixed 'let t: u64 = a[0]' 'let t: u64 = u64(a[0])'
+fixed 'let t: [f32] = [n, 5]' 'let t: [f32] = [float(n), 5.0]'
+fixed 'let t = "n" + n + h' 'let t = "n" + str(n) + str(h)'
+fixed 'let t = x * n' 'let t = x * float(n)'
+fixed 'let t = a[h]' 'let t = a[int(h)]'
+fixed 'let t = i64(5)' 'let t = long(5)'
+wrong 'let q: [unsigned char] = []' E002 '`unsigned char` is u8 in Fledge; a variable is int'
+wrong 'let q: [signed short int] = []' E002 '`signed short int` is i16 in Fledge'
+wrong 'let q: int = n' E006 '`q` must be int, found long; make it long too, or write int(x) if it always fits'
+wrong 'a[0] += n' E006 'the assigned value must be int, found long; make it long too'
+wrong 'let q = twice(3000000000)' E006 'this number is too large for an int'
+wrong 'let q = h + a[0]' E006 'both sides must have the same type, found u64 and int; convert one of them'
+wrong 'let q = h < n' E006 'found u64 and long; convert one of them'
+wrong 'let q: u64 = -5' E006 '-5 does not fit in u64'
+wrong 'let q = 10000000000000000000' E001 'too large for long; only a u64 holds it'
+wrong 'let q: u64 = 18446744073709551616' E001 'this number is too large for every type'
+wrong 'let q: [u8] = [1, 256]' E006 '256 does not fit in u8, which holds 0 to 255'
+wrong 'let q: [i8] = [-129]' E006 '-129 does not fit in i8, which holds -128 to 127'
+wrong 'let q: [u8] = a' E006 'must be [u8], found [int]; to convert all items, write map(items, x => x)'
+wrong 'let q = u8(5)' E005 'storing an int checks its range'
+wrong 'let q = 0xG1' E001 'invalid hexadecimal number'
+wrong 'let q = 0b12' E001 'invalid binary number'
+wrong 'h <<= 1.5' E006 'the assigned value must be u64, found float'
 eval "$plain"
 
 # runtime errors are the same in all modes
 panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    %s\n}\n' "$1" > r.fledge
-    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":4}}"
+    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\n' "$1" > r.fledge
+    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":8}}"
     "$fledge" build r.fledge -o fast > /dev/null; "$fledge" build --release r.fledge -o release > /dev/null
     for c in "$fledge run r.fledge" ./fast ./release; do
         got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "$want" ] || { echo "FAIL $c: $1: $got"; bad=1; }
@@ -152,7 +195,30 @@ panics() {
 panics 'print(min(e))' R013 'min or max of an empty array'
 panics 'print(max(f))' R013 'min or max of an empty array'
 panics 'print(replace("a", "", "b"))' R012 'replace needs a text to look for that is not empty'
-panics 'print(len(range(-9223372036854775807, 9223372036854775807)))' R005 'array size 9223372036854775807 is negative or too large'
+panics 'print(len(range(-2147483648, 2147483647)))' R005 'array size 4294967295 is negative or too large'
 panics 'print(sum([2, 1, 0], x => 4 / x))' R002 'division by zero'
 panics 'print(len(map([0, 5], x => [1, 2][x])))' R001 'index 5 is out of range for length 2'
+over='int overflow: the result does not fit in 32 bits; use long'
+for e in 'n + 1' 'm - 1' 'n * 2' 'm * -1' '-m' 'abs(m)' 'n - m'; do panics "print($e)" R017 "$over"; done
+panics 'push(u, n)' R017 '2147483647 does not fit in u8'
+panics 'u[0] -= 6' R017 '-1 does not fit in u8'
+panics 'u[0] *= 52' R017 '260 does not fit in u8'
+panics 'u[n - n] = w' R017 '4294967294 does not fit in u8'
+panics 'u[5] = n' R017 '2147483647 does not fit in u8'
+panics 'let q: [i8] = [m + n + 129]' R017 '128 does not fit in i8'
+panics 'let q: [i16] = array(3, m)' R017 '-2147483648 does not fit in i16'
+panics 'let q: [u16] = map([1, -1], x => x)' R017 '-1 does not fit in u16'
+panics 'let q: [u32] = [w, w + 2]' R017 '4294967296 does not fit in u32'
+panics 'let q: {int: i8} = {1: n}' R017 '2147483647 does not fit in i8'
+panics 'print(int(w))' R017 '4294967294 does not fit in int'
+panics 'print(int(u64(0) - 1))' R017 '18446744073709551615 does not fit in int'
+panics 'print(m / (n - n - 1))' R003 'division overflow: smallest int divided by -1'
+panics 'print(u64(5) / u64(n - n))' R002 'division by zero'
+panics 'print([1, 2][w])' R001 'index 4294967294 is out of range for length 2'
+panics 'print([1, 2][m])' R001 'index -2147483648 is out of range for length 2'
+panics 'print({u64(0) - 1: 1}[u64(w)])' R011 'key 4294967294 is not in the map'
+panics 'print({1: 1}[m])' R011 'key -2147483648 is not in the map'
+panics 'print(int(str(w)))' R015 '`4294967294` is out of range for int'
+panics 'print(u64("-1"))' R015 '`-1` is out of range for u64'
+panics 'print(long("x"))' R015 '`x` is not a valid long'
 exit $bad
