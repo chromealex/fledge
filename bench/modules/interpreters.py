@@ -12,7 +12,7 @@ LANGS = [  # column, command, file ending
     ("fledge interp", [FLEDGE, "run", "--interpret"], "fdg"),
     ("fledge run", [FLEDGE, "run"], "fdg"),
     ("python", [sys.executable], "py"),
-    ("php", ["php"], "php"),
+    ("php", ["php", "-d", "memory_limit=-1"], "php"),
     ("node", ["node"], "js"),
     ("bun", ["bun"], "js"),
     ("lua", ["lua"], "lua"),
