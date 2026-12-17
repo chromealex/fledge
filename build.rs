@@ -14,6 +14,17 @@ fn main() {
     cs.sort();
     let mut b = cc::Build::new();
     b.file("src/runtime.c").opt_level(2).pic(true);
+    // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
+    // which every build links; it is not pasted into release builds, so it may be large.
+    let lib = dir.join("lib");
+    let mut libs: Vec<_> = std::fs::read_dir(&lib).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
+    libs.sort();
+    for c in &libs {
+        println!("cargo:rerun-if-changed={}", c.display());
+        b.file(c);
+    }
+    println!("cargo:rerun-if-changed=vendor");
+    b.include("vendor").flag_if_supported("-w");
     let (mut list, mut syms) = (String::new(), vec![]);
     for c in &cs {
         println!("cargo:rerun-if-changed={}", c.display());

@@ -428,6 +428,9 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     let mut args = vec![s(&o), s(&a)];
     args.extend(native::link_args(p, "-O2").map_err(|e| format!("FDG0009: {e}"))?);
     args.extend(["-lm".into(), "-pthread".into(), "-o".into(), out.into()]);
+    if cfg!(target_os = "linux") {
+        args.push("-ldl".into()); // dlopen in standard modules, before glibc 2.34
+    }
     cc(&["cc", "clang", "gcc"], &args)
 }
 
@@ -448,5 +451,14 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool) 
         a.push("-march=native".into());
     }
     a.extend(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?);
+    if !p.native.std.is_empty() {
+        // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
+        let rt = dir.join("rt.a");
+        std::fs::write(&rt, RUNTIME_A).map_err(|e| e.to_string())?;
+        a.push(rt.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") {
+            a.push("-ldl".into());
+        }
+    }
     cc(&["clang", "gcc", "cc"], &a)
 }
