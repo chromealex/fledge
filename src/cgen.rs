@@ -97,12 +97,34 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
     let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
+    let mut home = vec![usize::MAX; p.funcs.len()];
+    for (u, g) in groups.iter().enumerate() {
+        for i in g {
+            home[*i] = u;
+        }
+    }
+    // small functions of standard modules that each unit gets a copy of, see inline.rs
+    let small: Vec<bool> = (0..p.funcs.len()).map(|i| fs.iter().position(|f| *f == i).is_some_and(|k| crate::inline::copied(p, &c.starts, i, sizes[k]))).collect();
+    let mut copies: Vec<HashSet<usize>> = vec![];
     let mut texts = vec![];
-    for g in &groups {
+    for (u, g) in groups.iter().enumerate() {
         c.reset();
         for i in g {
             c.func(*i);
         }
+        let mut mine = HashSet::new();
+        let mut seen = 0;
+        while seen < c.o.len() {
+            let new: Vec<usize> = idents(&c.o[seen..]).filter_map(|x| by_name.get(x).copied()).filter(|j| small[*j] && home[*j] != u && !mine.contains(j)).collect();
+            seen = c.o.len();
+            for j in new {
+                if mine.insert(j) {
+                    c.func(j);
+                }
+            }
+        }
+        copies.push(mine);
         if g.contains(&main) {
             let mut files = String::new();
             if !p.files.is_empty() {
@@ -123,36 +145,31 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         texts.push(w + &c.top + &c.o);
     }
     // which units use each function
-    let by_name: std::collections::HashMap<&str, usize> = fs.iter().map(|i| (c.names[*i].as_str(), *i)).collect();
     let used: Vec<Vec<usize>> = texts.iter().map(|t| idents(t).filter_map(|x| by_name.get(x).copied()).collect()).collect();
-    let mut home = vec![usize::MAX; p.funcs.len()];
-    for (u, g) in groups.iter().enumerate() {
-        for i in g {
-            home[*i] = u;
-        }
-    }
     let mut shared = vec![false; p.funcs.len()];
     for (u, l) in used.iter().enumerate() {
         for i in l {
-            shared[*i] |= home[*i] != u;
+            shared[*i] |= home[*i] != u && !copies[u].contains(i);
         }
     }
     let mut units = texts
         .into_iter()
         .zip(used)
-        .map(|(t, mut l)| {
+        .zip(copies)
+        .map(|((t, mut l), mine)| {
             l.sort();
             l.dedup();
             let mut u = head.clone();
+            let open = |i: usize| shared[i] && !mine.contains(&i);
             for i in l {
                 let s = c.sig(i, &p.funcs[i]);
-                let _ = writeln!(u, "{}{s};", if shared[i] { "" } else { "static " });
+                let _ = writeln!(u, "{}{s};", if open(i) { "" } else { "static " });
             }
             // a definition is marked with DEF, its function number, DEF
             let mut parts = t.split(DEF);
             u.push_str(parts.next().unwrap());
             while let (Some(i), Some(rest)) = (parts.next(), parts.next()) {
-                u.push_str(if shared[i.parse::<usize>().unwrap()] { "" } else { "static " });
+                u.push_str(if open(i.parse::<usize>().unwrap()) { "" } else { "static " });
                 u.push_str(rest);
             }
             u

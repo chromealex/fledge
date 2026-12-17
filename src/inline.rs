@@ -55,6 +55,15 @@ pub fn copies(p: &Prog) -> String {
     o
 }
 
+/// Does each unit that calls function `i` of the program get a copy of it, so that clang can inline it?
+/// Small functions of standard modules do: they wrap C or do a little work, so a call costs as much.
+/// `starts` are the lines before each file, as in `Prog::files`; `size` is the length of its C.
+pub fn copied(p: &Prog, starts: &[usize], i: usize, size: usize) -> bool {
+    let f = &p.funcs[i];
+    let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
+    file.is_some_and(|l| l.contains(" \"<std>/")) && size < 2000 && f.name != "main" && !f.is_test
+}
+
 /// Is C function `sym` defined in this C text by `private`, so that callers may use it by its name?
 pub fn defines(c: &str, sym: &str) -> bool {
     c.contains(&format!(" {sym}(")) || c.contains(&format!("*{sym}("))

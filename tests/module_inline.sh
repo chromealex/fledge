@@ -31,6 +31,34 @@ grep -q '^static inline int32_t fdg_random_int(' p.c || fail "fdg_random_int is 
 grep -q '^static inline void fdg_random_shuffle(' p.c || fail "fdg_random_shuffle is not static inline"
 grep -q '^#define x_sin sin$' p.c || fail "sin is not called by its name"
 grep -q '^#define x_ceil ceil$' p.c || fail "ceil is not called by its name"
+# units of several files share one generator: the copies of std/random.c in each keep their state in one place
+printf 'use random\n\nfn roll() -> int {\n    return random.int(1, 6) * 10 + int(random.bits() %% u64(7))\n}\n' > dice.fdg
+# large enough to be units of their own (see group in cgen.rs)
+filler() { for i in $(seq 200); do printf 'fn filler_%d(x: int) -> int {\n    return x * %d + %d\n}\n' "$i" "$i" "$i"; done; }
+filler >> dice.fdg
+cat > two.fdg <<'EOF'
+use random
+use dice
+
+fn main() {
+    random.seed(11)
+    var s = ""
+    for i in 0..6 {
+        s += str(dice.roll()) + " " + str(random.int(1, 100)) + " "
+    }
+    let a = [1, 2, 3, 4, 5, 6, 7, 8]
+    random.shuffle(a)
+    for i in 0..len(a) {
+        s += str(a[i])
+    }
+    print(s)
+}
+EOF
+filler >> two.fdg
+"$fledge" build --release --time two.fdg -o two 2>&1 >/dev/null | grep -q "of [3-9] units" || fail "two.fdg is not in several units"
+"$fledge" build --release two.fdg -o two > /dev/null || fail "build two"
+"$fledge" run two.fdg > want2 || fail "run two"
+./two > got2 && cmp -s want2 got2 || fail "units do not share the generator: $(cat got2) / $(cat want2)"
 # an extern fn with other types than libm's keeps a name of its own
 cat > q.fdg <<'EOF'
 extern fn labs(x: long) -> long
