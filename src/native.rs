@@ -1,28 +1,82 @@
 //! C code that a program brings along: libraries named by `link "z"`, C files named by `link "tiny.c"`, and the
 //! C functions of `extern fn`. `fledge run` and `fledge test` load them into the compiler; builds link them.
 use crate::ast::Prog;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::Command;
 
-extern "C" {
-    fn dlopen(file: *const c_char, mode: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlerror() -> *const c_char;
+#[cfg(unix)]
+mod sys {
+    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    extern "C" {
+        fn dlopen(file: *const c_char, mode: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+    }
+    const RTLD_NOW: c_int = 2;
+    #[cfg(target_os = "macos")]
+    const RTLD_GLOBAL: c_int = 8;
+    #[cfg(not(target_os = "macos"))]
+    const RTLD_GLOBAL: c_int = 0x100;
+    #[cfg(target_os = "macos")]
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    #[cfg(not(target_os = "macos"))]
+    const RTLD_DEFAULT: *mut c_void = std::ptr::null_mut();
+
+    pub fn open(path: &str) -> bool {
+        let c = CString::new(path).unwrap();
+        !unsafe { dlopen(c.as_ptr(), RTLD_NOW | RTLD_GLOBAL) }.is_null()
+    }
+    pub fn last_error() -> String {
+        let e = unsafe { dlerror() };
+        if e.is_null() { String::new() } else { unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned() }
+    }
+    /// The address of a C function in this process and the libraries loaded so far.
+    pub fn lookup(name: &str) -> Option<*const u8> {
+        let c = CString::new(name).ok()?;
+        let p = unsafe { dlsym(RTLD_DEFAULT, c.as_ptr()) };
+        (!p.is_null()).then_some(p as *const u8)
+    }
 }
-const RTLD_NOW: c_int = 2;
-#[cfg(target_os = "macos")]
-const RTLD_GLOBAL: c_int = 8;
-#[cfg(not(target_os = "macos"))]
-const RTLD_GLOBAL: c_int = 0x100;
-#[cfg(target_os = "macos")]
-const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-#[cfg(not(target_os = "macos"))]
-const RTLD_DEFAULT: *mut c_void = std::ptr::null_mut();
+
+#[cfg(windows)]
+mod sys {
+    use std::ffi::{c_void, CString};
+    type Module = *mut c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> Module;
+        fn GetProcAddress(m: Module, name: *const i8) -> *mut c_void;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32EnumProcessModules(p: *mut c_void, mods: *mut Module, size: u32, needed: *mut u32) -> i32;
+        fn GetLastError() -> u32;
+    }
+    pub fn open(path: &str) -> bool {
+        let w: Vec<u16> = path.encode_utf16().chain([0]).collect();
+        !unsafe { LoadLibraryW(w.as_ptr()) }.is_null()
+    }
+    pub fn last_error() -> String {
+        format!("Windows error {}", unsafe { GetLastError() })
+    }
+    /// The address of a C function in this program or any DLL it has loaded (the C runtime, and those of `link`).
+    pub fn lookup(name: &str) -> Option<*const u8> {
+        let c = CString::new(name).ok()?;
+        let mut mods: Vec<Module> = vec![std::ptr::null_mut(); 1024];
+        let mut need = 0u32;
+        let size = (mods.len() * std::mem::size_of::<Module>()) as u32;
+        if unsafe { K32EnumProcessModules(GetCurrentProcess(), mods.as_mut_ptr(), size, &mut need) } == 0 {
+            return None;
+        }
+        mods.truncate((need as usize / std::mem::size_of::<Module>()).min(mods.len()));
+        mods.iter().map(|m| unsafe { GetProcAddress(*m, c.as_ptr().cast()) }).find(|p| !p.is_null()).map(|p| p as *const u8)
+    }
+}
+pub use sys::lookup;
+use sys::{last_error, open};
 
 const MAC: bool = cfg!(target_os = "macos");
-const EXT: &str = if MAC { "dylib" } else { "so" };
+const WIN: bool = cfg!(windows);
+const EXT: &str = if MAC { "dylib" } else if WIN { "dll" } else { "so" };
 
 /// Folders with library `name` that the system does not search by itself: from pkg-config, and Homebrew on macOS.
 fn dirs(name: &str) -> Vec<String> {
@@ -49,30 +103,33 @@ fn dirs(name: &str) -> Vec<String> {
         }
     }
     let mut seen = std::collections::HashSet::new();
-    v.retain(|d| Path::new(d).join(format!("lib{name}.{EXT}")).exists() && seen.insert(d.clone()));
+    if WIN {
+        // MinGW: an import library in lib/, the DLL in bin/ next to it
+        v.retain(|d| ["a", "dll.a", "lib"].iter().any(|x| Path::new(d).join(format!("lib{name}.{x}")).exists()) && seen.insert(d.clone()));
+    } else {
+        v.retain(|d| Path::new(d).join(format!("lib{name}.{EXT}")).exists() && seen.insert(d.clone()));
+    }
     v
 }
 
-fn open(path: &str) -> bool {
-    let c = CString::new(path).unwrap();
-    !unsafe { dlopen(c.as_ptr(), RTLD_NOW | RTLD_GLOBAL) }.is_null()
-}
-fn last_error() -> String {
-    let e = unsafe { dlerror() };
-    if e.is_null() { String::new() } else { unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned() }
-}
 
 /// Load library `name` into this process, so that its functions can be found by name.
 fn open_lib(name: &str, dirs: &[String]) -> Result<(), String> {
     let mut tried: Vec<String> = dirs.iter().map(|d| format!("{d}/lib{name}.{EXT}")).collect();
     tried.push(format!("lib{name}.{EXT}"));
+    if WIN {
+        // zlib1.dll, libpng16-16.dll: names with a version; DLLs are found on PATH and next to the program
+        let files = [format!("{name}.dll"), format!("lib{name}-1.dll"), format!("{name}1.dll")];
+        tried.extend(dirs.iter().flat_map(|d| files.iter().map(move |f| format!("{d}/../bin/{f}"))));
+        tried.extend(files);
+    }
     if !MAC {
         tried.extend((0..10).map(|k| format!("lib{name}.so.{k}"))); // without the package for developers
     }
     if tried.iter().any(|p| open(p)) {
         return Ok(());
     }
-    Err(format!("C library `{name}` (lib{name}.{EXT}) was not found; install it (macOS: brew install NAME; Linux: apt install lib{name}-dev or the like) or check the name in `link \"{name}\"`"))
+    Err(format!("C library `{name}` (lib{name}.{EXT}) was not found; install it (macOS: brew install NAME; Linux: apt install lib{name}-dev or the like; Windows: put its DLL on PATH) or check the name in `link \"{name}\"`"))
 }
 
 /// Before `fledge run` and `fledge test`: load the libraries and C files, and make sure every C function is there.
@@ -91,8 +148,7 @@ pub fn load(p: &Prog) -> Result<(), String> {
         if crate::stdlib::STD_SYMS.iter().any(|s| s.0 == x.sym) {
             continue;
         }
-        let c = CString::new(x.sym.as_str()).unwrap();
-        if unsafe { dlsym(RTLD_DEFAULT, c.as_ptr()) }.is_null() {
+        if lookup(&x.sym).is_none() {
             let hint = if p.native.libs.is_empty() && p.native.cfiles.is_empty() {
                 "; name its library at the top of the file: link \"NAME\" (as for -lNAME), or its C file: link \"file.c\""
             } else {
@@ -125,7 +181,14 @@ fn shared(p: &Prog) -> Result<String, String> {
         a.extend(["-undefined", "dynamic_lookup"].map(String::from)); // functions of the libraries, loaded before
     }
     a.extend(p.native.cfiles.iter().cloned());
-    crate::cc(&["cc", "clang", "gcc"], &a)?;
+    if WIN {
+        // a DLL cannot leave functions open: name the libraries it uses
+        for lib in &p.native.libs {
+            a.extend(dirs(lib).iter().map(|d| format!("-L{d}")));
+            a.push(format!("-l{lib}"));
+        }
+    }
+    crate::cc(crate::CCS, &a)?;
     std::fs::rename(&tmp, &so).map_err(|e| e.to_string())?;
     Ok(so_s)
 }
@@ -141,7 +204,7 @@ pub fn link_args(p: &Prog, opt: &str) -> Result<Vec<String>, String> {
         let dirs = dirs(lib);
         open_lib(lib, &dirs)?;
         a.extend(dirs.iter().map(|d| format!("-L{d}")));
-        a.push(if MAC || has_dev_link(lib, &dirs) { format!("-l{lib}") } else { versioned(lib).unwrap_or(format!("-l{lib}")) });
+        a.push(if MAC || WIN || has_dev_link(lib, &dirs) { format!("-l{lib}") } else { versioned(lib).unwrap_or(format!("-l{lib}")) });
     }
     Ok(a)
 }

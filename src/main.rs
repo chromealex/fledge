@@ -77,6 +77,11 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
+    if cfg!(windows) {
+        // Windows commits the stack one guard page at a time, so frames of more than 4 KiB must touch each page
+        f.set("enable_probestack", "true").unwrap();
+        f.set("probestack_strategy", "inline").unwrap();
+    }
     f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
     cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
 }
@@ -85,6 +90,10 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
     for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
         b.symbol(*n, *f as *const u8);
+    }
+    if cfg!(windows) {
+        // memcpy, fmod and the functions of `extern fn` live in DLLs, not in fledge.exe
+        b.symbol_lookup_fn(Box::new(native::lookup));
     }
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
@@ -111,7 +120,6 @@ fn need_main(p: &ast::Prog) -> usize {
 
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
-    use std::os::unix::ffi::OsStringExt;
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
         if args[i] == "-o" || args[i] == "--emit-c" {
@@ -124,7 +132,17 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
         }
         i += 1;
     }
-    args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
+    args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(os_bytes(a)).unwrap()).collect()
+}
+
+/// The bytes of an argument: as they are on Unix, as UTF-8 on Windows (where the runtime expects UTF-8).
+#[cfg(unix)]
+fn os_bytes(a: std::ffi::OsString) -> Vec<u8> {
+    std::os::unix::ffi::OsStringExt::into_vec(a)
+}
+#[cfg(not(unix))]
+fn os_bytes(a: std::ffi::OsString) -> Vec<u8> {
+    a.to_string_lossy().into_owned().into_bytes()
 }
 
 fn main() {
@@ -296,7 +314,10 @@ fn main() {
         }
         _ => {
             need_main(&prog);
-            let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            let mut out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            if cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
+                out += ".exe"; // what the linker writes anyway, and what Windows runs
+            }
             let real = |p: &str| std::fs::canonicalize(p).ok();
             if let Some(f) = files.all.iter().find(|f| !f.std && real(&out) == real(&f.shown)) {
                 die(format!("the output would overwrite {}; choose another name with -o", f.shown));
@@ -368,6 +389,10 @@ fn headers(args: &[String]) {
     }
 }
 
+/// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
+const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+const CCS_RELEASE: &[&str] = if cfg!(windows) { CCS } else { &["clang", "gcc", "cc"] };
+
 fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
     for c in cmds {
         match Command::new(c).args(args).output() {
@@ -378,6 +403,9 @@ fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
     }
     Err(format!("none of these compilers is installed: {}", cmds.join(", ")))
 }
+
+/// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
+const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608"] } else { &[] };
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
@@ -435,7 +463,8 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     let mut args = vec![s(&o), s(&a)];
     args.extend(native::link_args(p, "-O2").map_err(|e| format!("FDG0009: {e}"))?);
     args.extend(["-lm".into(), "-pthread".into(), "-o".into(), out.into()]);
-    cc(&["cc", "clang", "gcc"], &args)
+    args.extend(STACK.iter().map(|a| a.to_string()));
+    cc(CCS, &args)
 }
 
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>) -> Result<(), String> {
@@ -455,5 +484,6 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         a.push("-march=native".into());
     }
     a.extend(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?);
-    cc(&["clang", "gcc", "cc"], &a)
+    a.extend(STACK.iter().map(|a| a.to_string()));
+    cc(CCS_RELEASE, &a)
 }
