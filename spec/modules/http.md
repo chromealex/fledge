@@ -1,6 +1,6 @@
 # http: web client and server
 
-Client: requests to any URL, HTTP/1.1 and 2, https, redirects, gzip (libcurl from the system). Server: HTTP/1.1 on
+Client: any URL, HTTP/1.1 and 2, https, redirects, gzip (libcurl). Server: HTTP/1.1 on
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
 ```
@@ -48,5 +48,4 @@ fn main() {
 }
 ```
 
-Needs libcurl for the client: part of macOS; Linux `apt install libcurl4`. `FLEDGE_HTTP_THREADS` sets the
-number of server threads.
+The client needs libcurl: part of macOS; Linux `apt install libcurl4`.

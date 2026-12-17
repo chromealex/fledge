@@ -21,6 +21,7 @@ pub const MODULES: &[Module] = &[
     module!("http"),
     module!("jobs"),
     module!("mail"),
+    module!("websocket"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {

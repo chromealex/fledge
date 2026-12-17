@@ -21,6 +21,14 @@ for mode in run debug release; do
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 done
+# websocket server against Node's WebSocket client, when Node 22 or newer is there
+if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
+    p=$(port)
+    "$fledge" run "$here/net/ws_server.fdg" $p 2> "$dir/err" &
+    pid=$!
+    wait_port $p && [ "$(node "$here/net/ws_client.mjs" $p)" = ok ] || { echo "FAIL websocket with node: $(cat "$dir/err")"; bad=1; }
+    kill $pid; wait $pid 2>/dev/null; pid=
+fi
 # mail to a local SMTP server
 p=$(port)
 mkdir -p "$dir/mails"
