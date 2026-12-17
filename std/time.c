@@ -1,23 +1,24 @@
-// Native part of the module time. A time is milliseconds since 1970-01-01 00:00 UTC; dates use the
+// C side of the standard module `time` (std/time.fdg). A time is milliseconds since 1970-01-01 00:00 UTC; dates use the
 // proleptic Gregorian calendar (algorithms of Howard Hinnant) and know no leap seconds.
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <errno.h>
 
-int64_t tm_now(void) {
+int64_t fdg_time_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-int64_t tm_monotonic(void) {
+int64_t fdg_time_monotonic(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
-void tm_sleep(int64_t ms) {
+void fdg_time_sleep(int64_t ms) {
     if (ms <= 0) return;
     struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
     while (nanosleep(&t, &t) && errno == EINTR) {}
@@ -36,7 +37,7 @@ static int64_t tm_days(int64_t y, int64_t m, int64_t d) {
 typedef struct { int64_t year, month, day, hour, minute, second, ms, weekday, yearday, offset; } tm_date;
 
 /* Minutes east of UTC of the local time zone at time t. */
-int64_t tm_offset(int64_t t) {
+int64_t fdg_time_offset(int64_t t) {
     time_t s = (time_t)tm_fdiv(t, 1000);
     struct tm x;
     if (!localtime_r(&s, &x)) return 0;
@@ -44,7 +45,7 @@ int64_t tm_offset(int64_t t) {
 }
 
 /* The date of time t seen at offset minutes east of UTC. */
-void tm_split(int64_t t, int64_t offset, tm_date *d) {
+static void tm_split(int64_t t, int64_t offset, tm_date *d) {
     t += offset * 60000;
     int64_t z = tm_fdiv(t, 86400000), ms = t - z * 86400000;
     d->weekday = ((z + 3) % 7 + 7) % 7;
@@ -60,7 +61,7 @@ void tm_split(int64_t t, int64_t offset, tm_date *d) {
 }
 
 /* Time of a UTC date; month and day may be out of range and carry over, as in C's timegm. */
-int64_t tm_make(int64_t year, int64_t month, int64_t day, int64_t hour, int64_t minute, int64_t second) {
+int64_t fdg_time_make(int64_t year, int64_t month, int64_t day, int64_t hour, int64_t minute, int64_t second) {
     int64_t m0 = month - 1;
     year += tm_fdiv(m0, 12);
     month = m0 - tm_fdiv(m0, 12) * 12 + 1;
@@ -83,7 +84,7 @@ static size_t tm_num(char *o, int64_t v, int width) {
 }
 
 /* Text of time t at offset minutes east of UTC into out, which has room for 32 * n bytes. Returns the length. */
-size_t tm_format(int64_t t, int64_t offset, const char *f, size_t n, char *out) {
+static size_t tm_format(int64_t t, int64_t offset, const char *f, size_t n, char *out) {
     tm_date d;
     tm_split(t, offset, &d);
     size_t o = 0;
@@ -131,7 +132,7 @@ static int tm_word(const char *s, size_t n, size_t *i, const char (*w)[4], int c
 
 /* Parses text s with format f into *t. Returns 0, or 1 if s does not match at *at, 2 if a field there
    is out of range, 3 if f has an unknown % code at *at (a position in f), 4 if s goes on after the end. */
-int tm_parse(const char *s, size_t n, const char *f, size_t m, int64_t *t, int64_t *at) {
+static int tm_parse(const char *s, size_t n, const char *f, size_t m, int64_t *t, int64_t *at) {
     int64_t y = 1970, mo = 1, d = 1, h = 0, mi = 0, sec = 0, ns = 0, off = 0, yday = 0, v, wd;
     size_t i = 0, start = 0;
     for (size_t j = 0; j < m; j++) {
@@ -185,7 +186,7 @@ int tm_parse(const char *s, size_t n, const char *f, size_t m, int64_t *t, int64
         static const int len[12] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
         if (d > len[mo - 1] || (mo == 2 && d == 29 && !((y % 4 == 0 && y % 100 != 0) || y % 400 == 0))) { *at = 0; return 2; }
     }
-    *t = tm_make(y, mo, d, h, mi, sec) + ns / 1000000 - off * 60000;
+    *t = fdg_time_make(y, mo, d, h, mi, sec) + ns / 1000000 - off * 60000;
     return 0;
 nomatch:
     *at = (int64_t)start;
@@ -196,7 +197,7 @@ range:
 }
 
 /* Text of a duration in milliseconds, as Go prints it: 1h2m3.5s, 2m0s, 250ms, 0s. out has room for 32 bytes. */
-size_t tm_duration(int64_t ms, char *out) {
+static size_t tm_duration(int64_t ms, char *out) {
     size_t o = 0;
     uint64_t u = ms < 0 ? -(uint64_t)ms : (uint64_t)ms;
     if (ms < 0) out[o++] = '-';
@@ -216,4 +217,34 @@ size_t tm_duration(int64_t ms, char *out) {
     }
     out[o++] = 's';
     return o;
+}
+
+/* The parts of time t at offset minutes east of UTC, into 10 longs: see tm_date. */
+void fdg_time_split(int64_t t, int64_t offset, void *out) { tm_split(t, offset, out); }
+
+static __thread char *tm_buf;
+static __thread size_t tm_cap;
+
+const char *fdg_time_format(int64_t t, int64_t offset, const char *f, int64_t n) {
+    size_t need = 32 * (size_t)n + 1;
+    if (need > tm_cap) {
+        free(tm_buf);
+        tm_cap = need < 256 ? 256 : need;
+        tm_buf = malloc(tm_cap);
+        if (!tm_buf) abort();
+    }
+    tm_buf[tm_format(t, offset, f, (size_t)n, tm_buf)] = 0;
+    return tm_buf;
+}
+
+/* out: the time, then the position of an error. Returns 0 or the kind of error, as tm_parse. */
+int32_t fdg_time_parse(const char *s, int64_t n, const char *f, int64_t m, void *out) {
+    int64_t *o = out;
+    return tm_parse(s, (size_t)n, f, (size_t)m, &o[0], &o[1]);
+}
+
+const char *fdg_time_duration(int64_t ms) {
+    static __thread char b[40];
+    b[tm_duration(ms, b)] = 0;
+    return b;
 }

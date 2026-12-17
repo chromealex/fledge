@@ -21,6 +21,7 @@ pub const MODULES: &[Module] = &[
     module!("encoding"),
     module!("math"),
     module!("random"),
+    module!("time"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {
