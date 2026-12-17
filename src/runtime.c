@@ -146,9 +146,10 @@ TN const char *tn_try(void (*f)(void)) {
 }
 TN void tn_flush(void) { fflush(tn_o()); }
 
-// Bump allocator, one per thread. It never frees: memory goes back to the OS at exit.
+// Bump allocator, one per thread. Nothing is freed by itself, but the compiler finds loops and functions after
+// which nothing made in them can be reached any more, and then goes back to a mark set before.
 #define TN_BIG ((size_t)1 << 21) // blocks from this size on come from mmap, in huge pages where the OS allows them
-#define TN_SMALL 1024            // array data up to this size comes from the bump allocator
+#define TN_SMALL 4096            // array data up to this size comes from the bump allocator
 static size_t tn_round(size_t n) { return (n + TN_BIG - 1) & ~(TN_BIG - 1); }
 // zeroed memory, or null
 static void *tn_big(size_t n) {
@@ -163,20 +164,45 @@ static void *tn_big(size_t n) {
 #endif
     return p + skip;
 }
+typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 static __thread char *tn_cur, *tn_end;
+static __thread tn_chunk *tn_now_chunk, *tn_spare;
 TN_COLD static void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
         return p;
     }
-    size_t size = tn_end ? (size_t)32 << 20 : (size_t)1 << 20;
-    char *p = tn_end ? tn_big(size) : malloc(size);
-    if (!p) p = malloc(size = (size_t)1 << 17);
-    if (!p) tn_panic(10, 0, 0, 0);
+    tn_chunk *c = tn_spare;
+    if (c) tn_spare = c->before;
+    else {
+        size_t size = tn_now_chunk ? (size_t)32 << 20 : (size_t)1 << 20;
+        c = tn_now_chunk ? tn_big(size) : malloc(size);
+        if (!c) c = malloc(size = (size_t)1 << 17);
+        if (!c) tn_panic(10, 0, 0, 0);
+        c->end = (char *)c + size;
+    }
+    c->before = tn_now_chunk;
+    tn_now_chunk = c;
+    char *p = (char *)(c + 1);
     tn_cur = p + n;
-    tn_end = p + size;
+    tn_end = c->end;
     return p;
+}
+// tn_release(m) frees everything this thread allocated since m = tn_mark(), except large blocks.
+TN char *tn_mark(void) { return tn_cur; }
+TN_COLD static void tn_release_slow(char *m) {
+    while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
+        tn_chunk *c = tn_now_chunk;
+        tn_now_chunk = c->before;
+        c->before = tn_spare;
+        tn_spare = c;
+    }
+    tn_cur = tn_now_chunk ? m : 0;
+    tn_end = tn_now_chunk ? tn_now_chunk->end : 0;
+}
+TN void tn_release(char *m) {
+    if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) tn_cur = m; else tn_release_slow(m);
 }
 TN void *tn_alloc(int64_t n) {
     n = (n + 7) & ~(int64_t)7;
@@ -719,14 +745,14 @@ static int tn_threads(void) {
 static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
     jmp_buf j;
-    int cut = 0, bad = 0;
+    volatile int cut = 0, bad = 0;
     tn_part = &j;
     if (setjmp(j) == 0) {
         for (int64_t i = q->lo[p], e = q->lo[p + 1]; i < e && p < __atomic_load_n(&q->stop, __ATOMIC_RELAXED); i += q->grain) {
             q->f(q->ctx, i, e - i < q->grain ? e : i + q->grain, &q->acc[p], q->lo[p]);
             if (q->mode & TN_PAR_FIRST && q->acc[p]) { cut = 1; break; }
         }
-    } else cut = bad = 1;
+    } else { cut = 1; bad = 1; }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
     q->ready[p] = 1;

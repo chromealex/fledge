@@ -14,11 +14,15 @@ pub struct Info {
     pub fails: bool,
     /// about the time of one run in quarters of a nanosecond; None when it has loops or recursion
     pub cost: Option<i64>,
+    /// makes texts, arrays and so on in the memory that `tn_release` frees
+    pub makes: bool,
+    /// may store something it made in data that existed before, or make such data larger
+    pub keeps: bool,
 }
-const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0) };
+const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0), makes: false, keeps: false };
 impl Info {
     fn and(self, o: Info) -> Info {
-        Info { pure: self.pure && o.pure, fails: self.fails || o.fails, cost: self.cost.zip(o.cost).map(|(a, b)| a + b) }
+        Info { pure: self.pure && o.pure, fails: self.fails || o.fails, cost: self.cost.zip(o.cost).map(|(a, b)| a + b), makes: self.makes || o.makes, keeps: self.keeps || o.keeps }
     }
 }
 
@@ -68,8 +72,14 @@ fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
     }
 }
 
+pub fn scalar(t: &Ty) -> bool {
+    matches!(t, Ty::Int | Ty::Float | Ty::Bool | Ty::Void)
+}
+
 pub struct Facts {
     funcs: Vec<Info>,
+    /// functions that free what they made when they return
+    pub tidy: Vec<bool>,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -94,7 +104,9 @@ impl Look<'_> {
                     EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)),
                     _ => false,
                 };
-                Info { pure: i.pure && mine, ..i }
+                let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
+                let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
+                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && (grows || !scalar(&l.ty)), ..i }
             }
             SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
             SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
@@ -109,21 +121,25 @@ impl Look<'_> {
         let mut i = NOTHING;
         parts(e, &mut |x| i = i.and(self.expr(x)));
         i.and(match &e.k {
-            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => cost(80),
+            EK::Bin(Op::Add, ..) if e.ty == Ty::Str => made(80),
             EK::Bin(op, l, r) => {
                 let i = cost(if op.is_cmp() && l.ty == Ty::Str { 20 } else { 1 });
                 if e.ty == Ty::Int { i.and(divides(*op, r)) } else { i }
             }
-            EK::Index(a, _) => Info { fails: true, cost: Some(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }), pure: true },
+            EK::Index(a, _) => Info { fails: true, ..cost(if matches!(a.ty, Ty::Map(..)) { 60 } else { 2 }) },
             EK::Field(..) => cost(2),
-            EK::Array(_) | EK::Struct(..) => cost(20),
-            EK::Map(_) => cost(400),
+            EK::Array(_) | EK::Struct(..) => made(20),
+            EK::Map(_) => made(400),
             EK::Call(_, _, _, Callee::User(f)) => {
                 self.calls.push(*f);
                 (self.known)(*f).and(cost(8))
             }
+            EK::Func(f) => {
+                self.calls.push(*f);
+                (self.known)(*f)
+            }
             EK::Call(_, _, a, Callee::Builtin(b)) => self.builtin(*b, a),
-            EK::Call(..) => Info { pure: false, fails: true, cost: None },
+            EK::Call(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true },
             _ => NOTHING,
         })
     }
@@ -153,8 +169,14 @@ impl Look<'_> {
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit => (false, true, None),
         };
-        Info { pure, fails, cost }
+        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Float | B::Chr | B::Print | B::Exit | B::WriteFile | B::FileExists)
+            && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
+            && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
+        Info { pure, fails, cost, makes, keeps: b == B::Push && !mine }
     }
+}
+fn made(n: i64) -> Info {
+    Info { makes: true, ..cost(n) }
 }
 fn cost(n: i64) -> Info {
     Info { cost: Some(n), ..NOTHING }
@@ -165,7 +187,7 @@ fn divides(op: Op, r: &Expr) -> Info {
         return NOTHING;
     }
     let sure = matches!(r.k, EK::Int(v) if v != 0 && v != -1);
-    Info { pure: true, fails: !sure, cost: Some(if sure { 3 } else { 12 }) }
+    Info { fails: !sure, ..cost(if sure { 3 } else { 12 }) }
 }
 
 impl Facts {
@@ -205,24 +227,82 @@ impl Facts {
                 funcs[i].fails = true; // recursion may be too deep
             }
         }
-        for what in 0..2 {
-            let bad = |i: &Info| if what == 0 { !i.pure } else { i.fails };
+        let mut tidy = vec![false; n];
+        for what in 0..4 {
+            if what == 3 {
+                for (i, f) in p.funcs.iter().enumerate() {
+                    tidy[i] = scalar(&f.ret_ty) && !funcs[i].keeps && f.name != "main" && !f.is_test && !ends_in_call(&f.body);
+                }
+            }
+            // a tidy function that makes something is not a reason for its callers to clean up
+            let bad = |i: &Info| [!i.pure, i.fails, i.keeps, i.makes][what];
             let mut todo: Vec<usize> = (0..n).filter(|i| bad(&funcs[*i])).collect();
             while let Some(f) = todo.pop() {
+                if what == 3 && tidy[f] {
+                    continue;
+                }
                 for c in &callers[f] {
-                    if !bad(&funcs[*c]) {
-                        if what == 0 { funcs[*c].pure = false } else { funcs[*c].fails = true }
+                    let i = &mut funcs[*c];
+                    if !bad(i) {
+                        match what {
+                            0 => i.pure = false,
+                            1 => i.fails = true,
+                            2 => i.keeps = true,
+                            _ => i.makes = true,
+                        }
                         todo.push(*c);
                     }
                 }
             }
         }
-        Facts { funcs }
+        for i in 0..n {
+            tidy[i] &= funcs[i].makes;
+            funcs[i].makes &= !tidy[i];
+        }
+        Facts { funcs, tidy }
+    }
+    /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
+    /// may still give such a thing back, because it ends the loop first.
+    pub fn cleans(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        let (mut own, mut bad) = (HashSet::new(), HashSet::new());
+        own_data(body, &mut own, &mut bad);
+        own.retain(|v| !bad.contains(v));
+        if sets_outer(body, &mut HashSet::new()) {
+            return false;
+        }
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f] };
+        let i = l.block(body);
+        let i = cond.map_or(i, |c| i.and(l.expr(c)));
+        i.makes && !i.keeps
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
         Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f] }.expr(e)
     }
+}
+
+/// True when `b` gives a text, array, map or struct to a variable from outside. `inside`: the other variables,
+/// as far as they are already known.
+fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>) -> bool {
+    b.iter().any(|s| match &s.k {
+        SK::Let(.., id) => {
+            inside.insert(*id);
+            false
+        }
+        SK::Assign(l, ..) => !scalar(&l.ty) && var(l).is_some_and(|v| !inside.contains(&v)),
+        SK::If(_, x, y) => sets_outer(x, inside) || sets_outer(y, inside),
+        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => sets_outer(x, inside),
+        _ => false,
+    })
+}
+/// A `return f(x)` is a jump in release builds, if nothing is left to do after the call.
+fn ends_in_call(b: &[Stmt]) -> bool {
+    b.iter().any(|s| match &s.k {
+        SK::Return(Some(e)) => matches!(e.k, EK::Call(_, _, _, Callee::User(_))),
+        SK::If(_, x, y) => ends_in_call(x) || ends_in_call(y),
+        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => ends_in_call(x),
+        _ => false,
+    })
 }
 
 /// Text variables that get longer in a loop. They keep free space behind the text, see `tn_append`.
@@ -392,6 +472,8 @@ impl C<'_> {
         if sink == Sink::Items {
             info = info.and(cost(2));
         }
+        // what one item needed can be freed, unless it is in the result
+        let clean = info.makes && (sink != Sink::Items || p.steps.iter().all(|s| scalar(&s.body.ty)));
         // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
         let floats = sink == Sink::Sum && *ty == Ty::Float;
         let short = matches!(sink, Sink::Any | Sink::All);
@@ -427,6 +509,9 @@ impl C<'_> {
             }
             let body = std::mem::take(&mut self.o);
             self.part = true;
+            if clean {
+                self.line(format!("char *m{n} = tn_mark();"));
+            }
             let kept = if sink == Sink::Items || floats { Sink::Items } else { sink };
             match kept {
                 Sink::Items if packed => self.line(format!("int64_t k{n} = base + *acc;")),
@@ -434,7 +519,13 @@ impl C<'_> {
                 _ => {}
             }
             self.line(format!("for (int64_t i{n} = lo; i{n} < hi; i{n}++) {{"));
+            if clean {
+                self.line(format!("tn_release(m{n});"));
+            }
             self.steps(&p, b, kept, n, &first, packed, "{ *acc = 1; return; }");
+            if clean {
+                self.line(format!("tn_release(m{n});"));
+            }
             match kept {
                 Sink::Items if packed => self.line(format!("*acc = k{n} - base;")),
                 Sink::Sum => self.line(format!("*acc = t{n};")),
@@ -467,9 +558,18 @@ impl C<'_> {
         if packed && sink == Sink::Items {
             self.line(format!("int64_t k{n} = 0;"));
         }
+        if clean {
+            self.line(format!("char *m{n} = tn_mark();"));
+        }
         self.line(format!("for (int64_t i{n} = 0; i{n} < n{n}; i{n}++) {{"));
+        if clean {
+            self.line(format!("tn_release(m{n});"));
+        }
         let found = format!("{{ t{n} = {}; break; }}", (sink == Sink::Any) as i32);
         self.steps(&p, b, sink, n, &first, packed, &found);
+        if clean {
+            self.line(format!("tn_release(m{n});"));
+        }
         if packed && sink == Sink::Items {
             self.line(format!("t{n}->len = k{n};"));
         }
@@ -548,8 +648,9 @@ impl C<'_> {
         let r = self.expr(body);
         self.part = part;
         let work = std::mem::replace(&mut self.o, before);
-        self.top += &format!("{c}}} c{n};\n{w}{work}return {r};\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
         let i = self.facts.expr(body);
+        let (mark, free) = if i.makes { ("char *m = tn_mark();\n", "tn_release(m);\n") } else { ("", "") };
+        self.top += &format!("{c}}} c{n};\n{w}{mark}{work}uint8_t r = {r};\n{free}return r;\n}}\nTN_SORT_BY(s{n}, {t}, c{n}, l{n})\n");
         let par = !i.fails && i.cost.is_some();
         self.line(format!("c{n} q{n} = {{ {init} }};\ns{n}(&q{n}, {x}, {});", par as i32));
     }

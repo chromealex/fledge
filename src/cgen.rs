@@ -19,6 +19,8 @@ pub struct C<'a> {
     /// of the current function: types of its variables, and the ones that hold a growing text
     pub locals: &'a [Ty],
     pub grow: HashSet<usize>,
+    /// type of what the current function returns, if it frees what it made
+    tidy: Option<&'a Ty>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
     found: Option<(usize, usize, String)>,
 }
@@ -34,6 +36,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         part: false,
         locals: &[],
         grow: HashSet::new(),
+        tidy: None,
         found: None,
     };
     c.o.push_str("#define TN static __attribute__((unused))\n");
@@ -72,7 +75,14 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         for k in own {
             let _ = writeln!(c.o, "int own{k} = 0;");
         }
+        c.tidy = c.facts.tidy[*i].then_some(&f.ret_ty);
+        if c.tidy.is_some() {
+            c.line("char *mark = tn_mark();".into());
+        }
         c.block(&f.body);
+        if c.tidy == Some(&Ty::Void) {
+            c.line("tn_release(mark);".into());
+        }
         c.o.push_str("}\n");
     }
     c.less.sort();
@@ -199,6 +209,18 @@ impl<'a> C<'a> {
         format!("(int64_t){k}, {}", (*t == Ty::Str) as i32)
     }
 
+    /// For a loop that can free what each round made: sets the mark, and gives the code for the start of a round
+    /// and after the loop.
+    fn cleaner(&mut self, cond: Option<&Expr>, body: &[Stmt]) -> String {
+        if !self.facts.cleans(cond, body) {
+            return String::new();
+        }
+        self.n += 1;
+        let n = self.n;
+        self.line(format!("char *m{n} = tn_mark();"));
+        format!("tn_release(m{n});")
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) => {
@@ -314,20 +336,22 @@ impl<'a> C<'a> {
                 self.line("}".into());
             }
             SK::While(c, b) => {
-                self.line("for (;;) {".into());
+                let free = self.cleaner(Some(c), b);
+                self.line(format!("for (;;) {{ {free}"));
                 let c = self.expr(c);
                 self.line(format!("if (!{c}) break;"));
                 self.block(b);
-                self.line("}".into());
+                self.line(format!("}} {free}"));
             }
             SK::For(_, _, a, b, body, id) => {
                 let a = self.expr(a);
                 let b = self.expr(b);
                 // the body may change variables used in the bound, so read it once
                 let b = self.tmp(&Ty::Int, b);
-                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{"));
+                let free = self.cleaner(None, body);
+                self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
                 self.block(body);
-                self.line("}".into());
+                self.line(format!("}} {free}"));
             }
             SK::Each(_, _, a, body, id) => {
                 let v = self.expr(a);
@@ -337,15 +361,22 @@ impl<'a> C<'a> {
                     Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.ty(t)),
                     _ => format!("(uint8_t){x}->d[i{x}]"),
                 };
-                self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{\nv{id} = {item};"));
+                let free = self.cleaner(None, body);
+                self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.block(body);
-                self.line("}".into());
+                self.line(format!("}} {free}"));
             }
             SK::Return(e) => match e {
                 Some(e) => {
                     let v = self.expr(e);
-                    self.line(format!("return {v};"));
+                    if self.tidy.is_some() {
+                        let v = self.tmp(&e.ty, v);
+                        self.line(format!("tn_release(mark); return {v};"));
+                    } else {
+                        self.line(format!("return {v};"));
+                    }
                 }
+                None if self.tidy.is_some() => self.line("{ tn_release(mark); return; }".into()),
                 None => self.line("return;".into()),
             },
             SK::Break => self.line("break;".into()),

@@ -27,7 +27,7 @@ macro_rules! runtime {
     };
 }
 runtime!(
-    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_float,
+    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_float,
     tn_str_bool, tn_print, tn_print_int, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,

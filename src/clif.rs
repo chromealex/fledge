@@ -2,7 +2,7 @@
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
 use crate::cgen::{size, sort_kind};
-use crate::fast::{appended, chain, growing, only_reads};
+use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, UserExternalName,
 };
@@ -35,6 +35,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)),
+    ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
 ];
 
@@ -57,6 +58,7 @@ struct Env<'a> {
     decls: &'a ModuleDeclarations,
     rt: HashMap<&'static str, FuncId>,
     ids: &'a [Option<FuncId>],
+    facts: &'a Facts,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -96,7 +98,8 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
             Some(m.declare_function(&name, link, &sig(m.isa(), f)).unwrap())
         })
         .collect();
-    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids });
+    let facts = Facts::new(p);
+    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, facts: &facts });
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut strs: HashMap<&str, DataId> = HashMap::new();
@@ -225,7 +228,7 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
         let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
         let mut done = vec![];
         while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-            done.push((*i, function(env, &p.funcs[*i], &mut ctx, &mut fb)));
+            done.push((*i, function(env, &p.funcs[*i], env.facts.tidy[*i], &mut ctx, &mut fb)));
         }
         done
     };
@@ -244,12 +247,12 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     codes
 }
 
-fn function<'a>(env: &Env, f: &'a Func, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
+fn function<'a>(env: &Env, f: &'a Func, tidy: bool, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), loops: vec![] };
-    g.func(f);
+    let mut g = G { b, env, strs: vec![], str_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, loops: vec![] };
+    g.func(f, tidy);
     let strs = g.strs;
     g.b.finalize(env.isa.frontend_config());
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
@@ -301,12 +304,14 @@ struct G<'b, 'a> {
     vars: Vec<Variable>,
     /// for texts that grow in a loop: 1 while nothing else refers to the text, see `tn_append`
     own: HashMap<usize, Variable>,
+    /// set when the function frees what it made
+    mark: Option<Value>,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
 }
 
 impl<'a> G<'_, 'a> {
-    fn func(&mut self, f: &'a Func) {
+    fn func(&mut self, f: &'a Func, tidy: bool) {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
@@ -323,6 +328,9 @@ impl<'a> G<'_, 'a> {
             let v = self.b.block_params(entry)[i];
             self.b.def_var(self.vars[i], v);
         }
+        if tidy {
+            self.mark = self.rt("tn_mark", &[]);
+        }
         let mut grow = HashSet::new();
         growing(&f.body, false, &mut grow);
         for id in grow {
@@ -332,6 +340,7 @@ impl<'a> G<'_, 'a> {
         }
         self.block(&f.body);
         if f.ret_ty == Ty::Void {
+            self.release(self.mark);
             self.b.ins().return_(&[]);
         } else {
             self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
@@ -342,6 +351,15 @@ impl<'a> G<'_, 'a> {
         let n = self.b.create_block();
         self.b.switch_to_block(n);
         self.b.seal_block(n);
+    }
+    /// For a loop that can free what each round made: the mark for `release` at the start of a round and after the loop
+    fn cleaner(&mut self, cond: Option<&Expr>, body: &[Stmt]) -> Option<Value> {
+        if self.env.facts.cleans(cond, body) { self.rt("tn_mark", &[]) } else { None }
+    }
+    fn release(&mut self, mark: Option<Value>) {
+        if let Some(m) = mark {
+            self.rt("tn_release", &[m]);
+        }
     }
     fn set_own(&mut self, id: usize, v: i64) {
         if let Some(o) = self.own.get(&id).copied() {
@@ -559,6 +577,7 @@ impl<'a> G<'_, 'a> {
             }
             SK::While(c, body) => {
                 self.preload(body);
+                let mark = self.cleaner(Some(c), body);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
                 // A short condition is tested before the loop and again at its end, which saves a jump per round.
                 let twice = short(c, &mut { SHORT });
@@ -572,6 +591,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.seal_block(inner);
                 }
+                self.release(mark);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -585,17 +605,20 @@ impl<'a> G<'_, 'a> {
                 }
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
+                self.release(mark);
             }
             SK::For(_, _, a, z, body, id) => {
                 let a = self.expr(a);
                 let z = self.expr(z);
                 self.preload(body);
+                let mark = self.cleaner(None, body);
                 let var = self.vars[*id];
                 self.b.def_var(var, a);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
                 let c = self.b.ins().icmp(IntCC::SignedLessThan, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
+                self.release(mark);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -610,10 +633,12 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(inner);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
+                self.release(mark);
             }
             SK::Each(_, _, a, body, id) => {
                 let x = self.expr(a);
                 self.preload(body);
+                let mark = self.cleaner(None, body);
                 let i = self.b.declare_var(I);
                 let z = self.int(0);
                 self.b.def_var(i, z);
@@ -637,6 +662,7 @@ impl<'a> G<'_, 'a> {
                     }
                 };
                 self.b.def_var(self.vars[*id], v);
+                self.release(mark);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -650,14 +676,17 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(head);
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
+                self.release(mark);
             }
             SK::Return(e) => {
                 match e {
                     Some(e) => {
                         let v = self.expr(e);
+                        self.release(self.mark);
                         self.b.ins().return_(&[v]);
                     }
                     None => {
+                        self.release(self.mark);
                         self.b.ins().return_(&[]);
                     }
                 }
@@ -1011,7 +1040,8 @@ impl<'a> G<'_, 'a> {
         let rt = &body.ty;
         // A simple body cannot change the array, so its length and data are read only once,
         // and the result needs no checks for free space.
-        let fixed = body.is_simple().then(|| (self.load(Mem::Header, I, x, 0), self.load(Mem::Header, I, x, 16)));
+        let info = self.env.facts.expr(body);
+        let fixed = (body.is_simple() || info.pure).then(|| (self.load(Mem::Header, I, x, 0), self.load(Mem::Header, I, x, 16)));
         // the result: an array, a number or a bool
         let out = matches!(b, B::Map | B::Filter | B::SortBy).then(|| {
             let (s, l) = (self.int(size(if b == B::Filter { t } else { rt })), self.int(ln as i64));
@@ -1031,6 +1061,8 @@ impl<'a> G<'_, 'a> {
         };
         self.b.def_var(acc, v);
 
+        // what one item needed can be freed, unless it is the result
+        let mark = if info.pure && info.makes && scalar(rt) { self.rt("tn_mark", &[]) } else { None };
         let i = self.b.append_block_param(head, I);
         self.b.ins().jump(head, &[BlockArg::from(zero)]);
         self.b.switch_to_block(head);
@@ -1052,6 +1084,7 @@ impl<'a> G<'_, 'a> {
         };
         let item = self.load(Mem::Item, ct(t), p, 0);
         self.b.def_var(var, item);
+        self.release(mark);
         let r = self.expr(body);
         match b {
             B::Map | B::SortBy => {
@@ -1105,6 +1138,7 @@ impl<'a> G<'_, 'a> {
         self.b.seal_block(head);
         self.b.switch_to_block(end);
         self.b.seal_block(end);
+        self.release(mark);
         match (b, out) {
             (B::SortBy, Some((o, _))) => {
                 let k = self.int(sort_kind(rt));
