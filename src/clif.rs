@@ -1,7 +1,7 @@
 //! Fast backend: checked program -> machine code through Cranelift.
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
-use crate::cgen::size;
+use crate::cgen::{size, sort_kind};
 use cranelift::codegen::ir::{BlockArg, FuncRef};
 use cranelift::prelude::*;
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
@@ -21,6 +21,10 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
     ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None),
     ("tn_parse_int", &[I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
+    ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
+    ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I], None),
+    ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
+    ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -172,6 +176,17 @@ impl<M: Module> G<'_, M> {
         self.b.ins().iadd(data, off)
     }
 
+    /// Address of the value of a key, which must exist.
+    fn map_at(&mut self, m: Value, k: Value, kt: &Ty, line: usize) -> Value {
+        let (s, l) = (self.int((*kt == Ty::Str) as i64), self.int(line as i64));
+        self.rt("tn_map_at", &[m, k, s, l]).unwrap()
+    }
+    fn map_put(&mut self, m: Value, k: Value, kt: &Ty, v: Value) {
+        let s = self.int((*kt == Ty::Str) as i64);
+        let p = self.rt("tn_map_put", &[m, k, s]).unwrap();
+        self.store(v, p, 0);
+    }
+
     fn block(&mut self, b: &[Stmt]) {
         for s in b {
             self.stmt(s);
@@ -209,6 +224,24 @@ impl<M: Module> G<'_, M> {
                             None => self.expr(r),
                         };
                         self.store(v, x, off);
+                    }
+                    EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                        let m = self.expr(a);
+                        let kv = self.expr(k);
+                        let Some(op) = op else {
+                            let v = self.expr(r);
+                            self.map_put(m, kv, &k.ty, v);
+                            return;
+                        };
+                        let mut p = self.map_at(m, kv, &k.ty, ln);
+                        let old = self.load(ct(&l.ty), p, 0);
+                        let rv = self.expr(r);
+                        let v = self.arith(*op, &l.ty, old, rv, ln);
+                        if !r.is_simple() {
+                            // the map may have changed in between
+                            p = self.map_at(m, kv, &k.ty, ln);
+                        }
+                        self.store(v, p, 0);
                     }
                     EK::Index(a, i) => {
                         let a = self.expr(a);
@@ -294,6 +327,45 @@ impl<M: Module> G<'_, M> {
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
             }
+            SK::Each(_, _, a, body, id) => {
+                let x = self.expr(a);
+                let i = self.b.declare_var(I);
+                let z = self.int(0);
+                self.b.def_var(i, z);
+                let (head, inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block(), self.b.create_block());
+                self.b.ins().jump(head, &[]);
+                self.b.switch_to_block(head);
+                let iv = self.b.use_var(i);
+                let len = self.load(I, x, 0); // again on every round: the body may push
+                let c = self.b.ins().icmp(IntCC::SignedLessThan, iv, len);
+                self.b.ins().brif(c, inner, &[], end, &[]);
+                self.b.switch_to_block(inner);
+                self.b.seal_block(inner);
+                let v = match &a.ty {
+                    Ty::Arr(t) => {
+                        let p = self.slot(x, iv, t);
+                        self.load(ct(t), p, 0)
+                    }
+                    _ => {
+                        let p = self.b.ins().iadd(x, iv);
+                        self.b.ins().uload8(I, MemFlagsData::trusted(), p, 8)
+                    }
+                };
+                self.b.def_var(self.vars[*id], v);
+                self.loops.push((next, end));
+                self.block(body);
+                self.loops.pop();
+                self.b.ins().jump(next, &[]);
+                self.b.switch_to_block(next);
+                self.b.seal_block(next);
+                let iv = self.b.use_var(i);
+                let iv = self.b.ins().iadd_imm_s(iv, 1);
+                self.b.def_var(i, iv);
+                self.b.ins().jump(head, &[]);
+                self.b.seal_block(head);
+                self.b.switch_to_block(end);
+                self.b.seal_block(end);
+            }
             SK::Return(e) => {
                 match e {
                     Some(e) => {
@@ -351,6 +423,11 @@ impl<M: Module> G<'_, M> {
     }
     fn cmp(&mut self, op: Op, t: &Ty, a: Value, b: Value) -> Value {
         match t {
+            Ty::Str if !matches!(op, Op::Eq | Op::Ne) => {
+                let r = self.rt("tn_strcmp", &[a, b]).unwrap();
+                let z = self.int(0);
+                self.cmp(op, &Ty::Int, r, z)
+            }
             Ty::Str => {
                 let r = self.rt("tn_streq", &[a, b]).unwrap();
                 self.b.ins().icmp_imm_s(if op == Op::Eq { IntCC::NotEqual } else { IntCC::Equal }, r, 0)
@@ -484,6 +561,27 @@ impl<M: Module> G<'_, M> {
                 let p = self.b.ins().iadd(a, i);
                 self.b.ins().uload8(I, MemFlagsData::trusted(), p, 8)
             }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let p = self.map_at(m, kv, &k.ty, ln);
+                self.load(ct(&e.ty), p, 0)
+            }
+            EK::Map(v) => {
+                let Ty::Map(kt, _) = &e.ty else { unreachable!() };
+                let vs: Vec<(Value, Value)> = v.iter().map(|(k, x)| (self.expr(k), self.expr(x))).collect();
+                let n = self.int(vs.len() as i64);
+                let m = self.rt("tn_map_new", &[n]).unwrap();
+                for (k, x) in vs {
+                    self.map_put(m, k, kt, x);
+                }
+                m
+            }
+            EK::Func(f) => {
+                let r = self.fref(self.ids[*f].unwrap());
+                self.b.ins().func_addr(I, r)
+            }
+            EK::Inv(_) => unreachable!(),
             EK::Index(a, i) => {
                 let a = self.expr(a);
                 let i = self.expr(i);
@@ -627,6 +725,47 @@ impl<M: Module> G<'_, M> {
             B::Exit => {
                 let l = self.int(ln as i64);
                 return self.rt("tn_exit", &[a[0], l]);
+            }
+            B::Abs => if *ty == Ty::Float { self.b.ins().fabs(a[0]) } else { self.b.ins().iabs(a[0]) },
+            B::Min | B::Max => {
+                let c = self.cmp(if b == B::Min { Op::Lt } else { Op::Gt }, ty, a[1], a[0]);
+                self.b.ins().select(c, a[1], a[0])
+            }
+            B::Sort => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let k = self.int(sort_kind(t));
+                return self.rt("tn_sort", &[a[0], k]);
+            }
+            B::SortBy => return self.rt("tn_sort_by", a),
+            B::Split => {
+                let l = self.int(ln as i64);
+                self.rt("tn_split", &[a[0], a[1], l]).unwrap()
+            }
+            B::Join => self.rt("tn_join", a).unwrap(),
+            B::Find => self.rt("tn_find", a).unwrap(),
+            B::Has | B::Get | B::Remove => {
+                let s = self.int((args[1].ty == Ty::Str) as i64);
+                if b == B::Remove {
+                    return self.rt("tn_map_del", &[a[0], a[1], s]);
+                }
+                let p = self.rt("tn_map_find", &[a[0], a[1], s]).unwrap();
+                if b == B::Has {
+                    return Some(self.b.ins().icmp_imm_s(IntCC::NotEqual, p, 0));
+                }
+                let (hit, end) = (self.b.create_block(), self.b.create_block());
+                let out = self.b.append_block_param(end, ct(ty));
+                self.b.ins().brif(p, hit, &[], end, &[BlockArg::from(a[2])]);
+                self.b.switch_to_block(hit);
+                self.b.seal_block(hit);
+                let v = self.load(ct(ty), p, 0);
+                self.b.ins().jump(end, &[BlockArg::from(v)]);
+                self.b.switch_to_block(end);
+                self.b.seal_block(end);
+                out
+            }
+            B::Keys => {
+                let l = self.int(ln as i64);
+                self.rt("tn_map_keys", &[a[0], l]).unwrap()
             }
         })
     }

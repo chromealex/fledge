@@ -1,0 +1,204 @@
+// Character literals, constants, loops over items, string order, `~`, abs/min/max, text helpers.
+const LIMIT = 10
+const HALF = LIMIT / 2
+const NAME = "fl"+"edge"
+const DEBUG = LIMIT > 5 && !(HALF == 4)
+const RATE: float = -1.5 * 2.0
+const MASK = ~0 ^ 1 << 3
+const NEWLINE = '\n'
+const SAFE = false && 1 / 0 == 1
+const NAN = 0.0 / 0.0
+
+struct Bag {
+    items: [int]
+}
+
+fn note(log: [int], n: int) -> int {
+    push(log, n)
+    return n
+}
+
+fn make(log: [int]) -> [int] {
+    push(log, 0)
+    return [1, 2, 3]
+}
+
+// a user function replaces the built-in with the same name
+fn max(a: int, b: int, c: int) -> int {
+    var m = a
+    for x in [b, c] {
+        if x > m {
+            m = x
+        }
+    }
+    return m
+}
+
+test "characters" {
+    assert 'a' == 97
+    assert '\n' == 10 && '\'' == 39 && '\\' == 92 && '"' == 34 && '\0' == 0 && '\t' == 9 && '\r' == 13
+    assert ' ' == 32
+    assert "abc"[1] == 'b'
+    assert chr('a' + 1) == "b"
+    assert 'z' - 'a' == 25
+    assert -'a' == -97
+}
+
+test "constants" {
+    assert HALF == 5
+    assert NAME == "fledge"
+    assert DEBUG
+    assert RATE == -3.0
+    assert MASK == -9
+    assert NEWLINE == 10
+    assert LIMIT - HALF - 1 == 4
+    assert !SAFE
+    assert NAN != NAN && str(NAN) == "nan"
+    let xs = [0, 0, 0, 0, 0, 7]
+    assert xs[HALF] == 7
+    let LIMIT = "mine"
+    assert LIMIT == "mine"
+    var sum = 0
+    for HALF in 0..HALF {
+        sum += HALF
+    }
+    assert sum == 10
+    let const = 1
+    assert const == 1
+}
+
+test "for over an array" {
+    let log: [int] = []
+    var sum = 0
+    for x in make(log) {
+        sum = sum * 10 + x
+    }
+    assert sum == 123 && len(log) == 1
+    // pushed items are visited too, and a smaller array ends the loop
+    let a = [3]
+    for x in a {
+        if x > 0 {
+            push(a, x - 1)
+        }
+    }
+    assert len(a) == 4
+    var n = 0
+    for x in a {
+        n += 1
+        pop(a)
+    }
+    assert n == 2
+    for x in a {
+        if len(a) == 1000 {
+            break
+        }
+        push(a, x)
+    }
+    assert len(a) == 1000
+    // the loop keeps its array when the variable changes
+    var b = [1, 2, 3]
+    sum = 0
+    for x in b {
+        b = [x]
+        sum += x
+    }
+    assert sum == 6
+    let none: [str] = []
+    for s in none {
+        assert false
+    }
+    for f in [0.5, 1.5] {
+        sum += int(f * 2.0)
+    }
+    assert sum == 10
+    n = 0
+    for t in [true, false, true] {
+        if !t {
+            continue
+        }
+        n += 1
+    }
+    assert n == 2
+    for bag in [Bag { items: [1] }, Bag { items: [2, 3] }] {
+        for i in bag.items {
+            if i == 2 {
+                break
+            }
+            n += i
+        }
+    }
+    assert n == 3
+    for row in [[1, 2], [3]] {
+        for x in row {
+            n += x
+        }
+    }
+    assert n == 9
+}
+
+test "for over a str" {
+    var n = 0
+    for c in "a1b22" {
+        if c >= '0' && c <= '9' {
+            n = n * 10 + c - '0'
+        }
+    }
+    assert n == 122
+    for c in "é" {
+        n += c
+    }
+    assert n == 122 + 195 + 169
+    for c in "" {
+        n = 0
+    }
+    assert n > 0
+    var s = "xy"
+    for c in s {
+        s += chr(c)
+    }
+    assert s == "xyxy"
+}
+
+test "strings are ordered by bytes" {
+    assert "a" < "b" && "a" <= "a" && "b" > "a" && "b" >= "b"
+    assert "ab" > "a" && "" < "a" && !("a" < "a") && !("" > "")
+    assert "Z" < "a" && "é" > "z"
+    assert "a\0b" > "a\0a"
+    assert "10" < "9"
+}
+
+test "bitwise not" {
+    assert ~5 == -6
+    let x = 6
+    assert ~x == -7 && ~~x == x && x & ~2 == 4 && -~x == 7
+}
+
+test "abs, min and max" {
+    assert abs(-5) == 5 && abs(5) == 5 && abs(-2.5) == 2.5
+    assert abs(-9223372036854775807 - 1) < 0
+    assert min(3, 2) == 2 && min(2, 3) == 2 && min(-1.5, 2.0) == -1.5
+    assert str(min(NAN, 1.0)) == "nan" && min(1.0, NAN) == 1.0
+    assert str(abs(-0.0)) == "0.0" && str(min(0.0, -0.0)) == "0.0"
+    assert max(1, 3, 2) == 3
+    let log: [int] = []
+    assert min(note(log, 2), note(log, 1)) == 1
+    assert log[0] == 2 && log[1] == 1
+}
+
+test "split, join and find" {
+    assert join(split("a,b,,c,", ","), "|") == "a|b||c|"
+    assert len(split("", ",")) == 1 && len(split("abc", "abc")) == 2
+    assert join(split("one, two, three", ", "), "") == "onetwothree"
+    assert split("aaa", "aa")[1] == "a"
+    let none: [str] = []
+    assert join(none, ",") == "" && join(["x"], ",") == "x"
+    assert find("hello", "l") == 2 && find("hello", "lo") == 3 && find("hello", "z") == -1
+    assert find("hello", "") == 0 && find("", "a") == -1 && find("ab", "abc") == -1
+    let log: [int] = []
+    assert join([str(note(log, 1)), str(note(log, 2))], str(note(log, 3))) == "132"
+    assert log[0] == 1 && log[2] == 3
+}
+
+fn main() {
+    print("ok")
+}

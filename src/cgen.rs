@@ -7,10 +7,12 @@ pub struct C<'a> {
     p: &'a Prog,
     o: String,
     n: usize,
+    /// functions passed to `sort_by`
+    less: Vec<usize>,
 }
 
 pub fn emit(p: &Prog, runtime: &str) -> String {
-    let mut c = C { p, o: String::new(), n: 0 };
+    let mut c = C { p, o: String::new(), n: 0, less: vec![] };
     c.o.push_str("#define TN static __attribute__((unused))\n");
     c.o.push_str(runtime);
     c.o.push_str("\nstatic inline int64_t tn_f2i(double x) { if (x != x) return 0; if (x >= 9223372036854775808.0) return INT64_MAX; if (x < -9223372036854775808.0) return INT64_MIN; return (int64_t)x; }\n");
@@ -31,6 +33,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         let s = c.sig(*i, f);
         let _ = writeln!(c.o, "{s};");
     }
+    let top = c.o.len();
     for (i, f) in &fs {
         let s = c.sig(*i, f);
         let _ = writeln!(c.o, "{s} {{");
@@ -41,6 +44,15 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         c.block(&f.body);
         c.o.push_str("}\n");
     }
+    c.less.sort();
+    c.less.dedup();
+    // the runtime calls them with raw bits, so each gets a wrapper with that signature
+    let mut w = String::new();
+    for i in &c.less {
+        let l = &p.funcs[*i].locals;
+        let _ = writeln!(w, "static uint8_t less{i}(int64_t a, int64_t b) {{ return fn{i}(({})a, ({})b); }}", c.ty(&l[0]), c.ty(&l[1]));
+    }
+    c.o.insert_str(top, &w);
     let m = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
     let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); tn_set_args(argc, argv); fn{m}(); tn_flush(); return 0; }}");
     c.o
@@ -55,6 +67,7 @@ impl<'a> C<'a> {
             Ty::Str => "tn_str *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
+            Ty::Map(..) => "tn_map *".into(),
             Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
             Ty::Err => unreachable!(),
         }
@@ -119,6 +132,11 @@ impl<'a> C<'a> {
         format!("(({} *){av}->p)[{iv}]", self.ty(t))
     }
 
+    /// key and key kind, as the map functions of the runtime take them
+    fn key(&self, t: &Ty, k: &str) -> String {
+        format!("(int64_t){k}, {}", (*t == Ty::Str) as i32)
+    }
+
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
             SK::Let(_, _, _, _, _, e, id) => {
@@ -133,6 +151,29 @@ impl<'a> C<'a> {
                     EK::Field(x, _, _, i) => {
                         let x = self.expr(x);
                         format!("{x}->f{i}")
+                    }
+                    EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                        let m = self.expr(a);
+                        let kv = self.expr(k);
+                        let key = self.key(&k.ty, &kv);
+                        let ty = self.ty(&l.ty);
+                        let Some(op) = op else {
+                            let rv = self.expr(r);
+                            self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {rv};"));
+                            return;
+                        };
+                        self.n += 1;
+                        let p = format!("t{}", self.n);
+                        self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
+                        let old = self.tmp(&l.ty, format!("*{p}"));
+                        let rv = self.expr(r);
+                        let v = self.arith(*op, &l.ty, &old, &rv, ln);
+                        if !r.is_simple() {
+                            // the map may have changed in between
+                            self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
+                        }
+                        self.line(format!("*{p} = {v};"));
+                        return;
                     }
                     EK::Index(a, i) => {
                         let av = self.expr(a);
@@ -193,6 +234,18 @@ impl<'a> C<'a> {
                 self.block(body);
                 self.line("}".into());
             }
+            SK::Each(_, _, a, body, id) => {
+                let v = self.expr(a);
+                // a copy: the body may assign to the variable that held the array
+                let x = self.tmp(&a.ty, v);
+                let item = match &a.ty {
+                    Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.ty(t)),
+                    _ => format!("(uint8_t){x}->d[i{x}]"),
+                };
+                self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{\nv{id} = {item};"));
+                self.block(body);
+                self.line("}".into());
+            }
             SK::Return(e) => match e {
                 Some(e) => {
                     let v = self.expr(e);
@@ -233,6 +286,12 @@ impl<'a> C<'a> {
         let v = match (op, t) {
             (Op::Eq, Ty::Str) => format!("(uint8_t)tn_streq({l}, {r})"),
             (Op::Ne, Ty::Str) => format!("(uint8_t)!tn_streq({l}, {r})"),
+            (_, Ty::Str) => {
+                let o = match op {
+                    Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", _ => ">=",
+                };
+                format!("(uint8_t)(tn_strcmp({l}, {r}) {o} 0)")
+            }
             _ => {
                 let o = match op {
                     Op::Eq => "==", Op::Ne => "!=", Op::Lt => "<", Op::Le => "<=", Op::Gt => ">", _ => ">=",
@@ -249,6 +308,7 @@ impl<'a> C<'a> {
             EK::Int(v) if *v == i64::MIN => "INT64_MIN".into(),
             EK::Int(v) => format!("INT64_C({v})"),
             EK::Float(v) if v.is_infinite() => format!("({}INFINITY)", if *v < 0.0 { "-" } else { "" }),
+            EK::Float(v) if v.is_nan() => "((double)NAN)".into(),
             EK::Float(v) => format!("({v:?})"),
             EK::Bool(v) => format!("{}", *v as i32),
             EK::Str(s) => {
@@ -295,6 +355,29 @@ impl<'a> C<'a> {
                 self.line(format!("if (__builtin_expect((uint64_t){i} >= (uint64_t){a}->len, 0)) tn_panic(1, {ln}, {i}, {a}->len);"));
                 self.tmp(&Ty::Int, format!("(uint8_t){a}->d[{i}]"))
             }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let key = self.key(&k.ty, &kv);
+                let ty = self.ty(&e.ty);
+                self.tmp(&e.ty, format!("*({ty} *)tn_map_at({m}, {key}, {ln})"))
+            }
+            EK::Map(v) => {
+                let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
+                let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.expr(x))).collect();
+                let m = self.tmp(&e.ty, format!("tn_map_new({})", vs.len()));
+                let ty = self.ty(vt);
+                for (k, x) in vs {
+                    let key = self.key(kt, &k);
+                    self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {x};"));
+                }
+                m
+            }
+            EK::Func(f) => {
+                self.less.push(*f);
+                format!("less{f}")
+            }
+            EK::Inv(_) => unreachable!(),
             EK::Index(a, i) => {
                 let p = self.item(a, i, &e.ty, ln);
                 self.tmp(&e.ty, p)
@@ -392,8 +475,50 @@ impl<'a> C<'a> {
                 self.line(format!("tn_exit({}, {ln});", a[0]));
                 return String::new();
             }
+            B::Abs => {
+                let x = self.atom(ty, &a[0]);
+                if *ty == Ty::Float { format!("fabs({x})") } else { format!("{x} < 0 ? -{x} : {x}") }
+            }
+            // like the Cranelift backend: the first value unless the second is really smaller or larger
+            B::Min | B::Max => {
+                let (x, y) = (self.atom(ty, &a[0]), self.atom(ty, &a[1]));
+                format!("{y} {} {x} ? {y} : {x}", if b == B::Min { "<" } else { ">" })
+            }
+            B::Sort => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                self.line(format!("tn_sort({}, {});", a[0], sort_kind(t)));
+                return String::new();
+            }
+            B::SortBy => {
+                self.line(format!("tn_sort_by({}, {});", a[0], a[1]));
+                return String::new();
+            }
+            B::Split => format!("tn_split({}, {}, {ln})", a[0], a[1]),
+            B::Join => format!("tn_join({}, {})", a[0], a[1]),
+            B::Find => format!("tn_find({}, {})", a[0], a[1]),
+            B::Has => format!("tn_map_find({}, {}) != 0", a[0], self.key(&args[1].ty, &a[1])),
+            B::Get => {
+                self.n += 1;
+                let (p, t) = (format!("t{}", self.n), self.ty(ty));
+                self.line(format!("{t} *{p} = tn_map_find({}, {});", a[0], self.key(&args[1].ty, &a[1])));
+                format!("{p} ? *{p} : {}", a[2])
+            }
+            B::Remove => {
+                self.line(format!("tn_map_del({}, {});", a[0], self.key(&args[1].ty, &a[1])));
+                return String::new();
+            }
+            B::Keys => format!("tn_map_keys({}, {ln})", a[0]),
         };
         self.tmp(ty, v)
+    }
+}
+
+/// The `kind` argument of tn_sort
+pub fn sort_kind(t: &Ty) -> i64 {
+    match t {
+        Ty::Int => 0,
+        Ty::Float => 1,
+        _ => 2,
     }
 }
 

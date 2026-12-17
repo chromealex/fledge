@@ -64,4 +64,4 @@ Five small programs do not describe a language; treat these numbers as a first l
 
 ## Status
 
-Version 0.1, experimental. Memory is never freed before exit and programs are single files. Programs can read arguments, standard input and files, and write files.
+Version 0.2, experimental. Memory is never freed before exit and programs are single files.

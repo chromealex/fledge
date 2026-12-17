@@ -127,7 +127,7 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at("test")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at("test") || self.at_const()))
                 {
                     self.bump();
                 }
@@ -175,13 +175,39 @@ impl Parser {
             };
             let body = self.block()?;
             p.funcs.push(Func { name, sp: t.sp, params: vec![], ret: None, body, is_test: true, nparams: 0, locals: vec![], ret_ty: Ty::Void });
+        } else if self.at_const() {
+            self.bump();
+            let (name, sp) = self.ident("a constant name")?;
+            let ty = if self.eat(":") { Some(self.ty()?) } else { None };
+            self.expect("=", "and a value")?;
+            let val = self.expr()?;
+            p.consts.push(Const { name, sp, ty, val });
+            if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
+                return Err(self.junk());
+            }
+        } else if self.at("let") || self.at("var") {
+            return Err(Diag::new("E002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
         } else {
-            return Err(Diag::new("E002", self.cur().sp, format!("expected `fn`, `struct` or `test` at the top level, found {}", show(&self.cur().t))));
+            return Err(Diag::new("E002", self.cur().sp, format!("expected `fn`, `struct`, `const` or `test` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
     }
 
+    /// `const` is not a keyword, so a variable may still have that name
+    fn at_const(&self) -> bool {
+        matches!(&self.cur().t, T::Id(s) if s == "const") && self.t.get(self.i + 1).is_some_and(|t| !t.nl && matches!(t.t, T::Id(_)))
+    }
+
     fn ty(&mut self) -> R<TyEx> {
+        if self.eat("{") {
+            let sp = self.cur().sp;
+            let k = self.ty()?;
+            let sp = sp.to(self.prev());
+            self.expect(":", "between the key type and the value type of a map")?;
+            let v = self.ty()?;
+            self.expect("}", "after the value type of a map")?;
+            return Ok(TyEx::Map(Box::new(k), sp, Box::new(v)));
+        }
         if self.eat("[") {
             self.deeper()?;
             let t = self.ty()?;
@@ -249,6 +275,10 @@ impl Parser {
 
     fn stmt(&mut self) -> R<Stmt> {
         let st = self.cur().sp;
+        if self.at_const() {
+            self.errs.push(Diag::new("E003", st, "`const` works only at the top level; write `let` here").fix(st.s, st.e, "let"));
+            self.t[self.i].t = T::Kw("let");
+        }
         let k = match self.cur().t.clone() {
             T::Kw(kw @ ("let" | "var")) => {
                 self.bump();
@@ -294,7 +324,11 @@ impl Parser {
                 self.expect("in", "after the loop variable")?;
                 let a = self.header()?;
                 if !self.at("..") {
-                    return Err(Diag::new("E002", self.cur().sp, "`for` loops over a range: for i in 0..len(items) { ... }"));
+                    if !self.at("{") {
+                        return Err(Diag::new("E002", self.cur().sp, format!("`for` needs a range or an array: for i in 0..10 {{ ... }} or for x in items {{ ... }}, found {}", show(&self.cur().t))));
+                    }
+                    let body = self.block()?;
+                    return Ok(Stmt { k: SK::Each(n, s, a, body, 0), sp: st.to(self.prev()) });
                 }
                 self.bump();
                 let b = self.header()?;
@@ -326,6 +360,7 @@ impl Parser {
                 }
                 SK::Assert(self.expr()?)
             }
+            T::P("{") => return Err(Diag::new("E002", st, "a block or map cannot stand alone here")),
             _ => {
                 let e = self.expr()?;
                 let op = match self.cur().t {
@@ -388,8 +423,8 @@ impl Parser {
 
     fn unary(&mut self) -> R<Expr> {
         let st = self.cur().sp;
-        if self.at("-") || self.at("!") {
-            let neg = self.at("-");
+        if self.at("-") || self.at("!") || self.at("~") {
+            let (neg, inv) = (self.at("-"), self.at("~"));
             self.bump();
             if neg && self.cur().t == T::MinInt {
                 let end = self.bump().sp;
@@ -403,6 +438,7 @@ impl Parser {
                 (true, EK::Int(v)) => ex(EK::Int(v.wrapping_neg()), sp),
                 (true, EK::Float(v)) => ex(EK::Float(-v), sp),
                 (true, _) => ex(EK::Neg(Box::new(e)), sp),
+                _ if inv => ex(EK::Inv(Box::new(e)), sp),
                 _ => ex(EK::Not(Box::new(e)), sp),
             });
         }
@@ -477,6 +513,23 @@ impl Parser {
                 let end = self.expect("]", "after the array items")?;
                 ex(EK::Array(v), sp.to(end))
             }
+            T::P("{") if !self.no_struct => {
+                let v = self.inside(|p| {
+                    let mut v = vec![];
+                    while !p.at("}") {
+                        let k = p.expr()?;
+                        p.expect(":", "and a value after the map key")?;
+                        v.push((k, p.expr()?));
+                        if !p.eat(",") {
+                            break;
+                        }
+                    }
+                    Ok(v)
+                })?;
+                let end = self.expect("}", "or `,` after a map item")?;
+                ex(EK::Map(v), sp.to(end))
+            }
+            T::P("{") => return Err(Diag::new("E002", sp, "expected a value, found `{`; a map literal in an `if`, `while` or `for` header must be in ( )")),
             T::Id(n) => {
                 if self.at("(") && !self.cur().nl {
                     self.bump();
