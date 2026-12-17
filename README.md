@@ -75,7 +75,7 @@ Build time in milliseconds for a generated program of 2,000 functions (32,003 li
 | debug build | 385 | 2240 | 586 | 912 |
 | optimised build | 6080 | 3480 | 2540 | 2840 |
 
-Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 11), December 2026; rustc 1.97, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 11), December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
 
 | | Fledge release | Rust | C | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|
