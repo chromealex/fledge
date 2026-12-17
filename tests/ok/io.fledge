@@ -1,0 +1,121 @@
+// Files, text to number, and arguments. See tests/io.sh for what needs a real process.
+fn path() -> str {
+    return "/tmp/fledge-io-test.txt"
+}
+fn all_bytes() -> str {
+    var s = ""
+    for i in 0..256 {
+        s += chr(i)
+    }
+    return s
+}
+fn log(a: [int], n: int, s: str) -> str {
+    push(a, n)
+    return s
+}
+fn stop(code: int) -> int {
+    if code == 0 {
+        return 7
+    }
+    exit(code)
+}
+
+test "write, read, replace" {
+    write_file(path(), "one\ntwo\n")
+    assert read_file(path()) == "one\ntwo\n"
+    write_file(path(), "x")
+    assert read_file(path()) == "x"
+    write_file(path(), "")
+    assert read_file(path()) == ""
+    assert file_exists(path())
+}
+test "files keep every byte" {
+    let s = all_bytes()
+    write_file(path(), s + s)
+    let back = read_file(path())
+    assert len(back) == 512
+    assert back == s + s
+    assert back[256] == 0 && back[511] == 255
+}
+test "a file larger than one read" {
+    var s = all_bytes()
+    while len(s) < 5000000 {
+        s += s
+    }
+    write_file(path(), s)
+    assert read_file(path()) == s
+    write_file(path(), "")
+}
+test "a file that does not tell its size" {
+    assert len(read_file("/proc/self/status")) > 100
+    assert read_file("/dev/null") == ""
+}
+test "file_exists" {
+    assert !file_exists("/tmp")
+    assert !file_exists("/no/such/file")
+    assert !file_exists("")
+    assert file_exists("/dev/null")
+}
+test "text to int" {
+    assert int("42") == 42
+    assert int(" \t-7\r\n") == -7
+    assert int("+5") == 5
+    assert int("-0") == 0
+    assert int("007") == 7
+    assert int("9223372036854775807") == 9223372036854775807
+    assert int("-9223372036854775808") == -9223372036854775807 - 1
+    assert int(str(123)) + int(2.9) + int(1) == 126
+}
+test "is_int" {
+    assert is_int("0") && is_int(" 12 ") && is_int("-9223372036854775808")
+    assert !is_int("") && !is_int(" ") && !is_int("-") && !is_int("+") && !is_int("- 1") && !is_int("--1")
+    assert !is_int("1 2") && !is_int("1.0") && !is_int("1e3") && !is_int("0x10") && !is_int("1_000")
+    assert !is_int("9223372036854775808") && !is_int("-9223372036854775809") && !is_int("99999999999999999999999")
+    assert !is_int("1" + chr(0)) && !is_int(chr(0) + "1")
+}
+test "text to float" {
+    assert float("2.5") == 2.5
+    assert float(" -1e3\n") == -1000.0
+    assert float("3") == 3.0
+    assert float(".5") + float("5.") == 5.5
+    assert float("+1.5E-1") == 0.15
+    assert float("1e-999") == 0.0
+    assert float("0.1") == 0.1
+    assert float("1.7976931348623157e308") == 1.7976931348623157e308
+    assert float("1.00000000000000000000000000000000000000000000000000000000000000000000000000") == 1.0
+    assert float(str(0.1 + 0.2)) == 0.1 + 0.2
+    assert float(2) + float(0.5) == 2.5
+}
+test "is_float" {
+    assert is_float("1") && is_float("-.5e+2") && is_float("\t1.\n")
+    assert !is_float("") && !is_float(".") && !is_float("-") && !is_float("e5") && !is_float("1e") && !is_float("1e+")
+    assert !is_float("inf") && !is_float("nan") && !is_float("0x1p3") && !is_float("1,5") && !is_float("1.2.3")
+    assert !is_float("1e999") && !is_float("-1e999") && !is_float("1.5" + chr(0))
+}
+test "left to right" {
+    let a: [int] = []
+    write_file(log(a, 1, path()), log(a, 2, "12"))
+    let n = int(read_file(log(a, 3, path()))) * 10 + int(log(a, 4, "5"))
+    assert n == 125
+    assert a[0] == 1 && a[1] == 2 && a[2] == 3 && a[3] == 4
+    assert read_file(path()) + log(a, 5, "!") == "12!"
+    var xs = [1, 2]
+    xs[int("1")] += int(read_file(path()))
+    assert xs[1] == 14
+}
+test "args is a fresh array" {
+    let a = args()
+    let n = len(a)
+    push(a, "x")
+    assert a[n] == "x"
+    assert len(args()) == n
+}
+test "exit counts as an end" {
+    assert stop(0) == 7
+    let ok = true
+    assert ok || is_int(str(stop(1)))
+}
+
+fn main() {
+    print("ok")
+}

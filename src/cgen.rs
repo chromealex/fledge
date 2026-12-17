@@ -42,7 +42,7 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         c.o.push_str("}\n");
     }
     let m = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
-    let _ = writeln!(c.o, "int main(void) {{ tn_init(); fn{m}(); tn_flush(); return 0; }}");
+    let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); tn_set_args(argc, argv); fn{m}(); tn_flush(); return 0; }}");
     c.o
 }
 
@@ -369,11 +369,27 @@ impl<'a> C<'a> {
             }
             B::Int if args[0].ty == Ty::Float => format!("tn_f2i({})", a[0]),
             B::Float if args[0].ty == Ty::Int => return format!("((double){})", a[0]),
+            B::Int if args[0].ty == Ty::Str => format!("tn_parse_int({}, {ln})", a[0]),
+            B::Float if args[0].ty == Ty::Str => format!("tn_parse_float({}, {ln})", a[0]),
             B::Int | B::Float => return a[0].clone(),
             B::Sqrt => format!("sqrt({})", a[0]),
             B::Floor => format!("floor({})", a[0]),
             B::Slice => format!("tn_slice({}, {}, {}, {ln})", a[0], a[1], a[2]),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
+            B::Args => "tn_args()".into(),
+            B::ReadInput => format!("tn_read_input({ln})"),
+            B::ReadFile => format!("tn_read_file({}, {ln})", a[0]),
+            B::WriteFile => {
+                self.line(format!("tn_write_file({}, {}, {ln});", a[0], a[1]));
+                return String::new();
+            }
+            B::FileExists => format!("tn_file_exists({}, {ln})", a[0]),
+            B::IsInt => format!("tn_is_int({})", a[0]),
+            B::IsFloat => format!("tn_is_float({}, {ln})", a[0]),
+            B::Exit => {
+                self.line(format!("tn_exit({}, {ln});", a[0]));
+                return String::new();
+            }
         };
         self.tmp(ty, v)
     }

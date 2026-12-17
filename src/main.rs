@@ -21,13 +21,15 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_float,
     tn_str_bool, tn_print, tn_print_int, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit,
+    tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
 );
 
 const HELP: &str = "Fledge 0.1
@@ -35,12 +37,12 @@ const HELP: &str = "Fledge 0.1
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to the file
   fledge test FILE                run the tests, print JSON
-  fledge run FILE                 compile in memory and run
+  fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge spec                     print the language reference (give it to your agent)
 
-Add --time to see how long each step took (on stderr).";
+Add --time before FILE to see how long each step took (on stderr).";
 
 fn front(src: &str) -> Result<ast::Prog, Vec<Diag>> {
     let toks = lexer::lex(src).map_err(|d| vec![d])?;
@@ -84,8 +86,28 @@ fn need_main(p: &ast::Prog) -> usize {
     p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
 }
 
+/// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
+fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
+    use std::os::unix::ffi::OsStringExt;
+    let (mut i, mut words) = (0, 0);
+    while i < args.len() && words < 2 {
+        if args[i] == "-o" {
+            i += 1;
+        } else if args[i] != "--release" && args[i] != "--time" && args[i] != "--help" {
+            if words == 0 && args[i] != "run" {
+                return vec![];
+            }
+            words += 1;
+        }
+        i += 1;
+    }
+    args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
+}
+
 fn main() {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let prog_args = split_prog_args(&mut args);
+    let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let mut out = None;
@@ -169,9 +191,14 @@ fn main() {
             let (m, c) = jit(&prog, false);
             tick("codegen", t);
             let f: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
+            // like in a built binary: program name first, null last
+            let mut argv = vec![c"fledge".as_ptr()];
+            argv.extend(prog_args.iter().map(|a| a.as_ptr()));
+            argv.push(std::ptr::null());
             let t = Instant::now();
             unsafe {
                 tn_init();
+                tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
                 f();
                 tn_flush();
             }
@@ -231,21 +258,31 @@ fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
     clif::compile(&mut m, p, false);
-    // int main() { tn_init(); fledge_main(); tn_flush(); return 0; }
+    // int main(int argc, char **argv) { tn_init(); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();
     let void = m.make_signature();
     ctx.func.signature.returns.push(AbiParam::new(types::I32));
+    ctx.func.signature.params.extend([AbiParam::new(types::I32), AbiParam::new(types::I64)]);
+    let mut args_sig = m.make_signature();
+    args_sig.params.clone_from(&ctx.func.signature.params);
     let sig = ctx.func.signature.clone();
     let id = m.declare_function("main", cranelift_module::Linkage::Export, &sig).unwrap();
     let mut b = FunctionBuilder::new(&mut ctx.func, &mut fb);
     let e = b.create_block();
     b.switch_to_block(e);
     b.seal_block(e);
+    b.append_block_params_for_function_params(e);
+    let argv = b.block_params(e).to_vec();
     for (n, l) in [("tn_init", cranelift_module::Linkage::Import), ("fledge_main", cranelift_module::Linkage::Export), ("tn_flush", cranelift_module::Linkage::Import)] {
         let f = m.declare_function(n, l, &void).unwrap();
         let r = m.declare_func_in_func(f, b.func);
         b.ins().call(r, &[]);
+        if n == "tn_init" {
+            let f = m.declare_function("tn_set_args", cranelift_module::Linkage::Import, &args_sig).unwrap();
+            let r = m.declare_func_in_func(f, b.func);
+            b.ins().call(r, &argv);
+        }
     }
     let z = b.ins().iconst(types::I32, 0);
     b.ins().return_(&[z]);

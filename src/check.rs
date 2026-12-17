@@ -54,10 +54,15 @@ fn nearest<'x>(n: &str, all: impl Iterator<Item = &'x str>) -> Option<String> {
 fn returns(b: &[Stmt]) -> bool {
     b.iter().any(|s| match &s.k {
         SK::Return(_) => true,
+        SK::Expr(e) => is_exit(e),
         SK::If(_, a, b) => returns(a) && returns(b),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
     })
+}
+/// `exit(..)` never comes back, so it ends a function like `return`.
+fn is_exit(e: &Expr) -> bool {
+    matches!(&e.k, EK::Call(n, ..) if n == "exit")
 }
 fn breaks(b: &[Stmt]) -> bool {
     b.iter().any(|s| match &s.k {
@@ -190,7 +195,7 @@ impl<'a> Checker<'a> {
         }
         // `fn f() -> int { x + 1 }`: the Rust habit of leaving out `return`
         if f.ret_ty != Ty::Void {
-            if let Some(Stmt { k: SK::Expr(e), .. }) = f.body.last() {
+            if let Some(Stmt { k: SK::Expr(e), .. }) = f.body.last().filter(|s| !matches!(&s.k, SK::Expr(e) if is_exit(e))) {
                 let sp = e.sp;
                 let d = Diag::new("E008", sp, "the last value is not returned automatically; write `return`");
                 self.errs.push(d.fix(sp.s, sp.s, "return "));
@@ -647,8 +652,8 @@ impl<'a> Checker<'a> {
             }
             B::Int | B::Float => {
                 self.expr(&mut a[0], None);
-                if !matches!(a[0].ty, Ty::Int | Ty::Float | Ty::Err) {
-                    self.err("E006", a[0].sp, format!("`{n}` takes a number, found {}", self.name(&a[0].ty)));
+                if !matches!(a[0].ty, Ty::Int | Ty::Float | Ty::Str | Ty::Err) {
+                    self.err("E006", a[0].sp, format!("`{n}` takes int, float or str, found {}", self.name(&a[0].ty)));
                 }
                 if b == B::Int { Ty::Int } else { Ty::Float }
             }
@@ -665,6 +670,21 @@ impl<'a> Checker<'a> {
             B::Chr => {
                 self.want(&mut a[0], &Ty::Int, &arg(1));
                 Ty::Str
+            }
+            B::Args => Ty::Arr(Box::new(Ty::Str)),
+            B::ReadInput => Ty::Str,
+            B::ReadFile | B::FileExists | B::IsInt | B::IsFloat => {
+                self.want(&mut a[0], &Ty::Str, &arg(1));
+                if b == B::ReadFile { Ty::Str } else { Ty::Bool }
+            }
+            B::WriteFile => {
+                self.want(&mut a[0], &Ty::Str, &arg(1));
+                self.want(&mut a[1], &Ty::Str, &arg(2));
+                Ty::Void
+            }
+            B::Exit => {
+                self.want(&mut a[0], &Ty::Int, &arg(1));
+                Ty::Void
             }
         }
     }

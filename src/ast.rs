@@ -32,11 +32,14 @@ impl Op {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
     Print, Str, Len, Push, Pop, Array, Int, Float, Sqrt, Floor, Slice, Chr,
+    Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsFloat, Exit,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
     ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
+    ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
+    ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_float", B::IsFloat, 1), ("exit", B::Exit, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
