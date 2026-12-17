@@ -1,7 +1,7 @@
 //! Release backend: lowers the checked program to C, one temporary per step so
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
-use crate::fast::{appended, chain, growing, only_reads, Facts};
+use crate::fast::{appended, chain, growing, only_reads, Facts, Sure};
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -19,6 +19,9 @@ pub struct C<'a> {
     /// of the current function: types of its variables, and the ones that hold a growing text
     pub locals: &'a [Ty],
     pub grow: HashSet<usize>,
+    /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
+    pub heads: Vec<(String, usize)>,
+    sure: Sure,
     /// type of what the current function returns, if it frees what it made
     tidy: Option<&'a Ty>,
     /// map lookup that `m[k] = ...` can use again: variables of the map and key, and the address of the value
@@ -36,6 +39,8 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
         part: false,
         locals: &[],
         grow: HashSet::new(),
+        heads: vec![],
+        sure: Sure::new(),
         tidy: None,
         found: None,
     };
@@ -200,6 +205,10 @@ impl<'a> C<'a> {
     }
     fn item_at(&mut self, av: &str, iv: &str, t: &Ty, line: usize) -> String {
         let iv = self.atom(&Ty::Int, iv);
+        if let Some(h) = self.head(av) {
+            self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t)l{h}, 0)) tn_panic(1, {line}, {iv}, l{h});"));
+            return format!("(({} *)d{h})[{iv}]", self.ty(t));
+        }
         self.line(format!("if (__builtin_expect((uint64_t){iv} >= (uint64_t){av}->len, 0)) tn_panic(1, {line}, {iv}, {av}->len);"));
         format!("(({} *){av}->p)[{iv}]", self.ty(t))
     }
@@ -285,6 +294,20 @@ impl<'a> C<'a> {
                         return;
                     }
                     EK::Index(a, i) => {
+                        if let Some(d) = self.sure.get(&(l as *const Expr)).cloned() {
+                            let iv = self.expr(i);
+                            let iv = self.atom(&Ty::Int, &iv);
+                            let p = format!("(({} *){d})[{iv}]", self.ty(&l.ty));
+                            let v = if let Some(op) = op {
+                                let old = self.tmp(&l.ty, p.clone());
+                                let rv = self.expr(r);
+                                self.arith(*op, &l.ty, &old, &rv, ln)
+                            } else {
+                                self.expr(r)
+                            };
+                            self.line(format!("{p} = {v};"));
+                            return;
+                        }
                         let av = self.expr(a);
                         let iv = self.expr(i);
                         let iv = self.atom(&Ty::Int, &iv);
@@ -336,22 +359,37 @@ impl<'a> C<'a> {
                 self.line("}".into());
             }
             SK::While(c, b) => {
+                let steady = if self.facts.expr(c).resizes { None } else { self.facts.steady(b) };
+                let heads = steady.map(|s| self.read_heads(b, &s)).unwrap_or(self.heads.len());
                 let free = self.cleaner(Some(c), b);
                 self.line(format!("for (;;) {{ {free}"));
                 let c = self.expr(c);
                 self.line(format!("if (!{c}) break;"));
                 self.block(b);
                 self.line(format!("}} {free}"));
+                self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
                 let a = self.expr(a);
                 let b = self.expr(b);
                 // the body may change variables used in the bound, so read it once
                 let b = self.tmp(&Ty::Int, b);
+                let steady = self.facts.steady(body);
+                let heads = steady.as_ref().map(|s| self.read_heads(body, s)).unwrap_or(self.heads.len());
                 let free = self.cleaner(None, body);
+                let a = self.atom(&Ty::Int, &a);
+                let quick = steady.and_then(|s| self.in_range(*id, &a, &b, body, &s));
+                if let Some((test, sure)) = quick {
+                    self.line(format!("if ({test}) {{\nfor (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
+                    self.sure = sure;
+                    self.block(body);
+                    self.sure.clear();
+                    self.line("}} else".into());
+                }
                 self.line(format!("for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
                 self.block(body);
                 self.line(format!("}} {free}"));
+                self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
                 let v = self.expr(a);
@@ -361,10 +399,14 @@ impl<'a> C<'a> {
                     Ty::Arr(t) => format!("(({} *){x}->p)[i{x}]", self.ty(t)),
                     _ => format!("(uint8_t){x}->d[i{x}]"),
                 };
+                let steady = self.facts.steady(body);
+                let len = if steady.is_some() || a.ty == Ty::Str { self.tmp(&Ty::Int, format!("{x}->len")) } else { format!("{x}->len") };
+                let heads = steady.map(|s| self.read_heads(body, &s)).unwrap_or(self.heads.len());
                 let free = self.cleaner(None, body);
-                self.line(format!("for (int64_t i{x} = 0; i{x} < {x}->len; i{x}++) {{ {free}\nv{id} = {item};"));
+                self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.block(body);
                 self.line(format!("}} {free}"));
+                self.heads.truncate(heads);
             }
             SK::Return(e) => match e {
                 Some(e) => {
@@ -531,6 +573,11 @@ impl<'a> C<'a> {
                 format!("less{f}")
             }
             EK::Inv(_) | EK::Fun(..) | EK::Known => unreachable!(),
+            EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
+                let d = self.sure[&(e as *const Expr)].clone();
+                let i = self.expr(i);
+                self.tmp(&e.ty, format!("(({} *){d})[{i}]", self.ty(&e.ty)))
+            }
             EK::Index(a, i) => {
                 let p = self.item(a, i, &e.ty, ln);
                 self.tmp(&e.ty, p)

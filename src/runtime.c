@@ -152,7 +152,7 @@ TN void tn_flush(void) { fflush(tn_o()); }
 #define TN_SMALL 4096            // array data up to this size comes from the bump allocator
 static size_t tn_round(size_t n) { return (n + TN_BIG - 1) & ~(TN_BIG - 1); }
 // zeroed memory, or null
-static void *tn_big(size_t n) {
+__attribute__((malloc)) static void *tn_big(size_t n) {
     n = tn_round(n);
     char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return 0;
@@ -204,7 +204,7 @@ TN_COLD static void tn_release_slow(char *m) {
 TN void tn_release(char *m) {
     if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) tn_cur = m; else tn_release_slow(m);
 }
-TN void *tn_alloc(int64_t n) {
+__attribute__((malloc)) TN void *tn_alloc(int64_t n) {
     n = (n + 7) & ~(int64_t)7;
     if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; return p; }
     return tn_alloc_slow(n);
@@ -447,6 +447,11 @@ TN tn_arr *tn_arr_fill(int64_t n, int64_t bits, int64_t size, int64_t line) {
     if (size == 1) { if (n) memset(a->p, (int)bits, (size_t)n); }
     else for (int64_t i = 0; i < n; i++) memcpy((char *)a->p + i * 8, &bits, 8);
     return a;
+}
+// whether c + i is an index for all i from a to b-1
+__attribute__((unused)) static inline int tn_fits(int64_t c, int64_t a, int64_t b, int64_t len) {
+    int64_t x, y;
+    return !__builtin_add_overflow(c, a, &x) && !__builtin_add_overflow(c, b, &y) && x >= 0 && y <= len;
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     int64_t old = a->cap, cap = old ? old * 2 : 4;
