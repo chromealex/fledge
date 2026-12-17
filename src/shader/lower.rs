@@ -54,7 +54,11 @@ pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
             walk_expr(a, f);
             walk_expr(b, f);
         }
-        EK::Call(_, _, v, _) | EK::Array(v) | EK::Variant(_, _, v) => v.iter().for_each(|x| walk_expr(x, f)),
+        EK::Call(_, _, v, _) | EK::Array(v) | EK::Variant(_, _, v) | EK::Fmt(v) => v.iter().for_each(|x| walk_expr(x, f)),
+        EK::CallFn(x, v) => {
+            walk_expr(x, f);
+            v.iter().for_each(|x| walk_expr(x, f));
+        }
         EK::Struct(_, v) => v.iter().for_each(|x| walk_expr(&x.val, f)),
         EK::Map(v) => v.iter().for_each(|(a, b)| {
             walk_expr(a, f);
@@ -225,6 +229,8 @@ pub struct Lower {
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
+    /// depth of inline functions, whose parameters have no types before checking
+    in_fun: usize,
     /// where the entry points start
     entries: HashSet<usize>,
     ret: G,
@@ -260,6 +266,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Diag> {
         structs: HashMap::new(),
         funcs: HashMap::new(),
         file: 0,
+        in_fun: 0,
         consts: HashMap::new(),
         scopes: vec![],
         params: HashSet::new(),
@@ -407,6 +414,7 @@ impl Lower {
                         TyEx::Name(_, sp) => *sp,
                         _ => Span::default(),
                     },
+                    TyEx::Fn(..) => Span::default(),
                 };
                 self.no_gpu(sp, &format!("{m} `{}`", crate::parser::show_ty(t)));
             }
@@ -683,6 +691,12 @@ impl Lower {
             (G::V(S::I, 1), G::V(S::U, _)) if lit(&a) => (U1, tb.clone()),
             _ => (ta, tb),
         };
+        let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
+        if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
+            let t = if vector(&ta) { &ta } else { &tb };
+            self.err("FDG0006", sp, format!("an operator on a {} with a parameter of an inline function: its type is not known here; call a function with typed parameters, as in fn plus(v: {}) -> {}", t.name(), t.name(), t.name()));
+            return (mk(EK::Known, sp), G::Other);
+        }
         if ta == G::Other || tb == G::Other || matches!(op, Op::And | Op::Or) || (ta.is_scalar() && tb.is_scalar()) {
             let t = if op.is_cmp() || matches!(op, Op::And | Op::Or) {
                 B1
@@ -876,13 +890,30 @@ impl Lower {
                 self.no_gpu(sp, "an inline function");
                 let sc = ps.iter().map(|p| (p.0.clone(), G::Other)).collect();
                 self.scopes.push(sc);
+                self.in_fun += 1;
                 self.ex(body);
+                self.in_fun -= 1;
                 self.scopes.pop();
                 G::Other
             }
             EK::Match(m) => {
                 self.no_gpu(sp, "`match`");
                 self.matching(m);
+                G::Other
+            }
+            EK::CallFn(f, args) => {
+                self.no_gpu(sp, "a call of a function value");
+                self.ex(f);
+                for a in args.iter_mut() {
+                    self.ex(a);
+                }
+                G::Other
+            }
+            EK::Fmt(v) => {
+                // its texts are strings, which say that they cannot run on the GPU
+                for x in v.iter_mut() {
+                    self.ex(x);
+                }
                 G::Other
             }
             _ => G::Other,

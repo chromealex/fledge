@@ -158,6 +158,7 @@ pub fn wanted(p: &Prog) -> bool {
             TyEx::Arr(t) | TyEx::Opt(t, _) => ty(t),
             TyEx::Map(k, _, v) => ty(k) || ty(v),
             TyEx::Res(v, e, _) => v.as_deref().is_some_and(ty) || e.as_deref().is_some_and(ty),
+            TyEx::Fn(a, r) => a.iter().any(ty) || r.as_deref().is_some_and(ty),
         }
     }
     p.structs.iter().any(|s| s.fields.iter().any(|f| ty(&f.2)))

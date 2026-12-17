@@ -117,6 +117,11 @@ fn main() {
     let v = vec3(1.0) + vec2(1.0)
 }
 F
+expect FDG0006 "parameter of an inline function" <<'F'
+fn main() {
+    let w = map([vec2(1.0)], v => v + vec2(2.0))
+}
+F
 expect FDG0006 "vec3 needs 3 numbers" <<'F'
 fn main() {
     let v = vec3(1.0, 2.0)
