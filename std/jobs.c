@@ -12,22 +12,54 @@ void tn_release(char *m);
 void tn_thread_init(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 
-typedef struct j_job { int64_t id, due, every; void (*task)(void); struct j_job *next; } j_job;
+typedef struct { int64_t id, due, every; void (*task)(void); } j_job;
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t changed;
-    j_job *jobs;      // ordered by due time
+    j_job **heap;             // waiting jobs: a binary heap, earliest first
+    int64_t n, cap;
     int64_t next_id, running; // running: the job that runs now, or 0
-    int stop_running;          // it was cancelled while it ran
+    int stop_running;         // it was cancelled while it ran
     int started;
 } j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
 static int64_t j_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
-static void j_insert(j_job *x) {
-    j_job **p = &j.jobs;
-    while (*p && (*p)->due <= x->due) p = &(*p)->next;
-    x->next = *p;
-    *p = x;
+static int j_before(const j_job *a, const j_job *b) { return a->due < b->due || (a->due == b->due && a->id < b->id); }
+static void j_up(int64_t i) {
+    while (i > 0) {
+        int64_t p = (i - 1) / 2;
+        if (!j_before(j.heap[i], j.heap[p])) break;
+        j_job *t = j.heap[i]; j.heap[i] = j.heap[p]; j.heap[p] = t;
+        i = p;
+    }
+}
+static void j_down(int64_t i) {
+    for (;;) {
+        int64_t l = 2 * i + 1, r = l + 1, m = i;
+        if (l < j.n && j_before(j.heap[l], j.heap[m])) m = l;
+        if (r < j.n && j_before(j.heap[r], j.heap[m])) m = r;
+        if (m == i) break;
+        j_job *t = j.heap[i]; j.heap[i] = j.heap[m]; j.heap[m] = t;
+        i = m;
+    }
+}
+// 0 when there is no memory
+static int j_insert(j_job *x) {
+    if (j.n == j.cap) {
+        int64_t c = j.cap ? j.cap * 2 : 64;
+        j_job **h = realloc(j.heap, (size_t)c * sizeof *h);
+        if (!h) return 0;
+        j.heap = h; j.cap = c;
+    }
+    j.heap[j.n++] = x;
+    j_up(j.n - 1);
+    return 1;
+}
+static j_job *j_take(int64_t i) {
+    j_job *x = j.heap[i];
+    j.heap[i] = j.heap[--j.n];
+    if (i < j.n) { j_down(i); j_up(i); }
+    return x;
 }
 static void j_call(void *u) { ((void (*)(void))u)(); }
 static void *j_loop(void *u) {
@@ -39,9 +71,9 @@ static void *j_loop(void *u) {
     pthread_sigmask(SIG_BLOCK, &all, 0);
     pthread_mutex_lock(&j.lock);
     for (;;) {
-        if (!j.jobs) { pthread_cond_wait(&j.changed, &j.lock); continue; }
+        if (!j.n) { pthread_cond_wait(&j.changed, &j.lock); continue; }
         int64_t now = j_now();
-        j_job *x = j.jobs;
+        j_job *x = j.heap[0];
         if (x->due > now) {
             // wait on the realtime clock of the condition, for the time that is left
             struct timespec t;
@@ -51,7 +83,7 @@ static void *j_loop(void *u) {
             pthread_cond_timedwait(&j.changed, &j.lock, &t);
             continue;
         }
-        j.jobs = x->next;
+        j_take(0);
         j.running = x->id;
         j.stop_running = 0;
         pthread_mutex_unlock(&j.lock);
@@ -66,7 +98,7 @@ static void *j_loop(void *u) {
             int64_t n = j_now();
             x->due += x->every;
             if (x->due <= n) x->due += ((n - x->due) / x->every + 1) * x->every;
-            j_insert(x);
+            if (!j_insert(x)) free(x);
         } else free(x);
         pthread_cond_broadcast(&j.changed);
     }
@@ -92,8 +124,8 @@ int64_t fdg_jobs_add(double after, double every, void (*task)(void)) {
         j.started = 1;
     }
     x->id = j.next_id++;
-    j_insert(x);
-    pthread_cond_broadcast(&j.changed);
+    if (!j_insert(x)) { pthread_mutex_unlock(&j.lock); free(x); return 0; }
+    if (j.heap[0] == x) pthread_cond_broadcast(&j.changed); // the scheduler waits for an earlier time now
     pthread_mutex_unlock(&j.lock);
     return x->id;
 }
@@ -101,8 +133,8 @@ int64_t fdg_jobs_add(double after, double every, void (*task)(void)) {
 _Bool fdg_jobs_cancel(int64_t id) {
     pthread_mutex_lock(&j.lock);
     int found = 0;
-    for (j_job **p = &j.jobs; *p; p = &(*p)->next)
-        if ((*p)->id == id) { j_job *x = *p; *p = x->next; free(x); found = 1; break; }
+    for (int64_t i = 0; i < j.n; i++)
+        if (j.heap[i]->id == id) { free(j_take(i)); found = 1; break; }
     if (!found && id && j.running == id && !j.stop_running) j.stop_running = found = 1;
     pthread_cond_broadcast(&j.changed);
     pthread_mutex_unlock(&j.lock);
@@ -112,14 +144,13 @@ _Bool fdg_jobs_cancel(int64_t id) {
 void fdg_jobs_wait(void) {
     fflush(stdout);
     pthread_mutex_lock(&j.lock);
-    while (j.jobs || j.running) pthread_cond_wait(&j.changed, &j.lock);
+    while (j.n || j.running) pthread_cond_wait(&j.changed, &j.lock);
     pthread_mutex_unlock(&j.lock);
 }
 // jobs waiting or running
 int32_t fdg_jobs_count(void) {
     pthread_mutex_lock(&j.lock);
-    int32_t n = j.running ? 1 : 0;
-    for (j_job *x = j.jobs; x; x = x->next) n++;
+    int32_t n = (int32_t)j.n + (j.running ? 1 : 0);
     pthread_mutex_unlock(&j.lock);
     return n;
 }

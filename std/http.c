@@ -31,6 +31,7 @@
 // ---- the runtime, as std/*.c sees it (see the end of src/runtime.c) ----
 char *tn_mark(void);
 void tn_release(char *m);
+void tn_module_map_free(void *m);
 void tn_thread_init(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 void *tn_module_text(const char *s, int64_t n);
@@ -586,6 +587,7 @@ typedef struct {
     int nheads, close, http10;
     h_handler handler;
     void *answer;     // the Response
+    void *heads_map;  // the headers of the Request, freed after the answer
 } h_req;
 
 static void h_call_handler(void *u) {
@@ -604,6 +606,7 @@ static void h_call_handler(void *u) {
     }
     h_set(r, RQ_HEADERS, m);
     h_set(r, RQ_BODY, h_text(q->body, q->body_n));
+    q->heads_map = m;
     q->answer = q->handler(r);
 }
 
@@ -618,8 +621,10 @@ static void h_simple(h_conn *c, h_worker *w, int status, const char *msg, int cl
 // Writes the answer of the handler for q to c->out.
 static void h_answer(h_conn *c, h_worker *w, h_req *q) {
     char *mark = tn_mark();
+    q->heads_map = 0;
     const char *err = tn_guarded(h_call_handler, q);
     if (err) {
+        if (q->heads_map) tn_module_map_free(q->heads_map);
         fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s,\"request\":\"%.*s %.*s\"}\n", err, (int)q->method_n, q->method,
                 (int)(q->target_n > 200 ? 200 : q->target_n), q->target);
         tn_release(mark);
@@ -654,6 +659,8 @@ static void h_answer(h_conn *c, h_worker *w, h_req *q) {
     h_put(&c->out, "\r\n", 2);
     int head = q->method_n == 4 && memcmp(q->method, "HEAD", 4) == 0;
     if (!nobody && !head) h_put(&c->out, h_data(body), (size_t)h_len(body));
+    if (hm != q->heads_map) tn_module_map_free(hm); // the handler may answer with the headers it got
+    tn_module_map_free(q->heads_map);
     tn_release(mark);
     if (q->close) c->closing = 1;
 }

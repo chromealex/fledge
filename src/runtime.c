@@ -1837,6 +1837,17 @@ TN const char *tn_guarded(void (*f)(void *), void *arg) {
 TN void *tn_module_text(const char *s, int64_t n) { return n ? tn_mk(s, n) : tn_mk("", 0); }
 TN void *tn_module_struct(int64_t n) { void *p = tn_alloc(n); memset(p, 0, (size_t)n); return p; }
 TN void *tn_module_map(void) { return tn_map_new(0); }
+// Frees what a map holds outside the bump allocator (its index; entries above TN_SMALL bytes), when the map is
+// no longer used: for modules that release the memory of a call (http handlers). The map itself stays readable empty.
+TN void tn_module_map_free(void *mp) {
+    tn_map *m = mp;
+    if (!m->cap) return;
+    size_t size = (size_t)m->cap * sizeof(tn_ent);
+    tn_tmp_free(m->idx, size);
+    if (size > TN_SMALL) tn_tmp_free(m->e, size);
+    free(m->dead);
+    memset(m, 0, sizeof *m);
+}
 TN void tn_module_map_set(void *m, void *k, void *v) { *(void **)tn_map_put(m, (int64_t)k, 1) = v; }
 // entry i of the map (in the order added) at *k and *v; 0 when there is no entry i
 TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {

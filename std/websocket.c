@@ -16,6 +16,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -160,6 +161,15 @@ static int w_fill(w_sock *s, size_t n) {
     return 1;
 }
 static void w_used(w_sock *s, size_t n) { memmove(s->buf, s->buf + n, s->n - n); s->n -= n; }
+// to[i] = p[i] ^ key[i % 4], eight bytes at a time
+static void w_mask(unsigned char *to, const unsigned char *p, size_t n, const unsigned char key[4]) {
+    uint64_t k8;
+    unsigned char kk[8] = { key[0], key[1], key[2], key[3], key[0], key[1], key[2], key[3] };
+    memcpy(&k8, kk, 8);
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) { uint64_t x; memcpy(&x, p + i, 8); x ^= k8; memcpy(to + i, &x, 8); }
+    for (; i < n; i++) to[i] = p[i] ^ key[i & 3];
+}
 static int w_frame(w_sock *s, int op, const unsigned char *p, size_t n) {
     unsigned char h[14];
     size_t k = 0;
@@ -175,11 +185,17 @@ static int w_frame(w_sock *s, int op, const unsigned char *p, size_t n) {
         memcpy(h + k, key, 4); k += 4;
         masked = malloc(n ? n : 1);
         if (!masked) return 0;
-        for (size_t i = 0; i < n; i++) masked[i] = p[i] ^ key[i & 3];
+        w_mask(masked, p, n, key);
         p = masked;
     }
     pthread_mutex_lock(&s->send_lock);
-    int ok = w_write_all(s->fd, h, k) && w_write_all(s->fd, p, n);
+    // header and payload in one call: one packet for small messages
+    struct iovec v[2] = { { h, k }, { (void *)p, n } };
+    int ok = 1;
+    ssize_t w = writev(s->fd, v, 2);
+    if (w < 0) ok = 0;
+    else if ((size_t)w < k) ok = w_write_all(s->fd, h + w, k - (size_t)w) && w_write_all(s->fd, p, n);
+    else if ((size_t)w < k + n) ok = w_write_all(s->fd, p + (w - (ssize_t)k), k + n - (size_t)w);
     pthread_mutex_unlock(&s->send_lock);
     free(masked);
     return ok;
@@ -217,7 +233,7 @@ void *fdg_websocket_receive(int64_t id) {
         size_t mk = masked ? 4 : 0;
         if (!w_fill(s, head + mk + (size_t)n)) break;
         unsigned char *p = s->buf + head + mk;
-        if (masked) for (size_t i = 0; i < n; i++) p[i] ^= s->buf[head + (i & 3)];
+        if (masked) w_mask(p, p, (size_t)n, s->buf + head);
         if (op == 9) { w_frame(s, 10, p, (size_t)n); w_used(s, head + mk + (size_t)n); continue; } // ping: pong
         if (op == 10) { w_used(s, head + mk + (size_t)n); continue; }
         if (op == 8) {
