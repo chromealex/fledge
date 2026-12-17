@@ -58,33 +58,44 @@ Where the comparison is not like for like:
 **The numbers below are older than the last changes to Fledge and cover only the first five programs; new ones for all ten, with memory and size, will follow.**
 Median of 7 runs on a 2-core Intel Xeon at 2.1 GHz; rustc 1.97 (LLVM 22), clang 18, NASM 2.16.
 
+🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie. Lower is better. `python3 bench/marks.py README.md && python3 bench/charts.py README.md` redraws marks and charts.
+
 Run time in seconds:
+
+<!-- chart: run-time-xeon unit=" s" title="Run time, 2-core Intel Xeon" caption="Intel Xeon 2.1 GHz, Linux, older Fledge" -->
+![Run time, 2-core Intel Xeon](bench/charts/run-time-xeon.svg)
 
 | | Fledge release | Fledge fast | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|---:|
-| fib(42) | 1.64 | 1.77 | 1.12 | 1.02 | 1.11 | 1.54 |
-| sieve, 50M | 0.29 | 0.32 | 0.36 | 0.31 | 0.30 | 0.34 |
-| matrix multiply, 800x800 | 0.19 | 0.49 | 0.18 | 0.19 | 0.17 | 0.20 |
-| n-body, 5M steps | 0.40 | 0.33 | 0.27 | 0.35 | 0.35 | 0.30 |
-| collatz, 5M | 1.01 | 1.40 | 1.06 | 0.99 | 1.02 | 1.01 |
+| fib(42) | 1.64 | 🔴 1.77 | 1.12 | 🟢 **1.02** | 1.11 | 1.54 |
+| sieve, 50M | 🟢 **0.29** | 0.32 | 🔴 0.36 | 0.31 | 0.30 | 0.34 |
+| matrix multiply, 800x800 | 0.19 | 🔴 0.49 | 0.18 | 0.19 | 🟢 **0.17** | 0.20 |
+| n-body, 5M steps | 🔴 0.40 | 0.33 | 🟢 **0.27** | 0.35 | 0.35 | 0.30 |
+| collatz, 5M | 🟢 **1.01** | 🔴 1.40 | 1.06 | 🟢 **0.99** | 🟢 **1.02** | 🟢 **1.01** |
 
 Build time in milliseconds for a generated program of 2,000 functions (32,003 lines of Fledge):
 
+<!-- chart: build-time-xeon unit=" ms" title="Build time, 2,000 functions" caption="Intel Xeon 2.1 GHz, Linux" -->
+![Build time, 2,000 functions](bench/charts/build-time-xeon.svg)
+
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 67 | 948 | 132 | 436 |
-| debug build | 385 | 2240 | 586 | 912 |
-| optimised build | 6080 | 3480 | 2540 | 2840 |
+| check only | 🟢 **67** | 🔴 948 | 132 | 436 |
+| debug build | 🟢 **385** | 🔴 2240 | 586 | 912 |
+| optimised build | 🔴 6080 | 3480 | 🟢 **2540** | 2840 |
 
 Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 11), December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
 
+<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, December 2026" -->
+![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
+
 | | Fledge release | Rust | C | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|
-| fib(42) | 0.41 | 0.75 | 0.71 | 0.95 | 0.56 |
-| sieve, 50M | 0.16 | 0.18 | 0.17 | 0.17 | 0.12 |
-| matrix multiply, 800x800 | 0.079 | 0.080 | 0.078 | 0.16 | 0.035 |
-| n-body, 5M steps | 0.16 | 0.13 | 0.13 | 0.21 | 0.12 |
-| collatz, 5M | 0.66 | 0.65 | 0.65 | 0.87 | 0.42 |
+| fib(42) | 🟢 **0.41** | 0.75 | 0.71 | 🔴 0.95 | 0.56 |
+| sieve, 50M | 0.16 | 🔴 0.18 | 0.17 | 0.17 | 🟢 **0.12** |
+| matrix multiply, 800x800 | 0.079 | 0.080 | 0.078 | 🔴 0.16 | 🟢 **0.035** |
+| n-body, 5M steps | 0.16 | 0.13 | 0.13 | 🔴 0.21 | 🟢 **0.12** |
+| collatz, 5M | 0.66 | 0.65 | 0.65 | 🔴 0.87 | 🟢 **0.42** |
 
 ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a time, values kept in memory, no unrolling or vector instructions.
 So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.
@@ -92,19 +103,22 @@ ASM ARM opt (`bench/*/*.arm64.opt.s`) does these things by hand and more (a 4x8 
 
 Size of the source code in tokens, without comments (`node bench/tokens.cjs`, tokenizer o200k_base):
 
+<!-- chart: tokens title="Size of the source in tokens" caption="tokenizer o200k_base" -->
+![Size of the source in tokens](bench/charts/tokens.svg)
+
 | | Fledge | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|
-| collatz | 122 | 144 | 152 | 148 | 279 |
-| fib | 50 | 55 | 66 | 67 | 225 |
-| matmul | 184 | 207 | 243 | 217 | 869 |
-| nbody | 905 | 904 | 899 | 897 | 1573 |
-| pipeline | 93 | 127 | 187 | 160 | – |
-| sieve | 97 | 128 | 139 | 134 | 254 |
-| sort | 203 | 222 | 441 | 283 | – |
-| text | 205 | 238 | 542 | 489 | – |
-| trees | 214 | 221 | 317 | 267 | – |
-| words | 265 | 303 | 889 | 410 | – |
-| **total** | 2338 | 2549 | 3875 | 3072 | – |
+| collatz | 🟢 **122** | 144 | 152 | 148 | 🔴 279 |
+| fib | 🟢 **50** | 55 | 66 | 67 | 🔴 225 |
+| matmul | 🟢 **184** | 207 | 243 | 217 | 🔴 869 |
+| nbody | 🟢 **905** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
+| pipeline | 🟢 **93** | 127 | 🔴 187 | 160 | – |
+| sieve | 🟢 **97** | 128 | 139 | 134 | 🔴 254 |
+| sort | 🟢 **203** | 222 | 🔴 441 | 283 | – |
+| text | 🟢 **205** | 238 | 🔴 542 | 489 | – |
+| trees | 🟢 **214** | 221 | 🔴 317 | 267 | – |
+| words | 🟢 **265** | 303 | 🔴 889 | 410 | – |
+| **total** | 🟢 **2338** | 2549 | 🔴 3875 | 3072 | – |
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
