@@ -46,6 +46,20 @@ runtime!(
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_cstr, tn_cstr_in, tn_from_cstr,
 );
 
+/// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
+#[cfg(windows)]
+macro_rules! wide {
+    ($($n:ident),*) => {
+        #[link(name = "fledgert", kind = "static")]
+        extern "C" { $(fn $n();)* }
+        const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
+    };
+}
+#[cfg(windows)]
+wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_contains_i128_w);
+#[cfg(not(windows))]
+const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
+
 const HELP: &str = "Fledge 0.5
 
   fledge check FILE               find errors, print JSON
@@ -88,7 +102,7 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
 
 fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
-    for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
+    for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS).chain(WIDE_SYMS) {
         b.symbol(*n, *f as *const u8);
     }
     if cfg!(windows) {

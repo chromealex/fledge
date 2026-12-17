@@ -6,6 +6,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
 bad=0
+win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac # Windows: arguments are UTF-16, no /dev/full
 
 cat > p.fdg <<'FLEDGE'
 fn main() {
@@ -60,7 +61,7 @@ for mode in run build release; do
     : > in
     check "no args" 0 "no args" ""
     check "args" 0 $'1:a\n0:\n3:b c\n6:--time\n9:--release\n2:-o\n6:--help\n2:--\n2:é' "" args a "" "b c" --time --release -o --help -- é
-    check "args bytes" 0 $'2:\xff\xfe' "" args $'\xff\xfe'
+    [ -z "$win" ] && check "args bytes" 0 $'2:\xff\xfe' "" args $'\xff\xfe'
     check "empty input" 0 "0::true" "" input
     printf 'a\0b\n\xff' > in
     check "binary input" 0 $'5:a@b\n\xff:true' "" input
@@ -69,7 +70,7 @@ for mode in run build release; do
     cmp -s in big || { echo "FAIL [$mode] copy differs"; bad=1; }
     printf 'xyz' | "${cmd[@]}" input > out; [ "$(cat out)" = "3:xyz:true" ] || { echo "FAIL [$mode] pipe"; bad=1; }
     "${cmd[@]}" input <&- > out; [ "$(cat out)" = "0::true" ] || { echo "FAIL [$mode] closed input"; bad=1; }
-    "${cmd[@]}" input < . 2> err; [ $? = 101 ] && [ "$(cat err)" = "$(rt FDG1014 'cannot read standard input: Is a directory' 13)" ] || { echo "FAIL [$mode] directory as input"; bad=1; }
+    [ -n "$win" ] || { "${cmd[@]}" input < . 2> err; [ $? = 101 ] && [ "$(cat err)" = "$(rt FDG1014 'cannot read standard input: Is a directory' 13)" ] || { echo "FAIL [$mode] directory as input"; bad=1; }; }
     : > in
     for c in "0 0" "3 3" "255 255" "256 255" "-1 255"; do
         check "exit ${c% *}" "${c#* }" "before" "" exit "${c% *}"
@@ -80,7 +81,7 @@ for mode in run build release; do
     check "write no folder" 101 "" "$(rt FDG1014 'cannot write `no/x`: No such file or directory' 26)" write no/x
     [ -e /dev/full ] && check "full disk" 101 "" "$(rt FDG1014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full  # no /dev/full on macOS
     check "NUL in path" 101 "" "$(rt FDG1014 'cannot check `a\u0000`: the path contains a NUL byte' 28)" nul
-    check "bad UTF-8 in path" 101 "before" "$(rt FDG1014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
+    [ -z "$win" ] && check "bad UTF-8 in path" 101 "before" "$(rt FDG1014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
     check "bad int" 101 "" "$(rt FDG1015 '`12x` is not a valid int' 30)" int 12x
     check "empty int" 101 "" "$(rt FDG1015 '`` is not a valid int' 30)" int ""
     check "large int" 101 "" "$(rt FDG1015 '`9223372036854775808` is out of range for int' 30)" int 9223372036854775808

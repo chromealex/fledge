@@ -494,6 +494,8 @@ impl Files {
                 match std::fs::canonicalize(&full) {
                     Ok(full) if full.is_file() => {
                         let full = full.to_string_lossy().into_owned();
+                        // Windows: \\?\C:\... is a path that C compilers do not take
+                        let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
                         if !p.native.cfiles.contains(&full) {
                             p.native.cfiles.push(full);
                         }

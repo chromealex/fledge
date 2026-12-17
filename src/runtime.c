@@ -825,13 +825,21 @@ static wchar_t *tn_wide(const char *s) {
     else errno = n > 0 ? ENOMEM : EINVAL;
     return w;
 }
+// The errors of Linux: a directory is EISDIR, not EACCES; no file has a name that is not UTF-8.
+// /dev/null is NUL, so that programs that use it work on every system.
 static int tn_open(const char *s, int flags, int mode) {
-    wchar_t *w = tn_wide(s);
+    wchar_t *w = tn_wide(strcmp(s, "/dev/null") ? s : "NUL");
     int fd = w ? _wopen(w, flags | _O_BINARY, mode) : -1;
+    if (!w) errno = ENOENT;
+    if (fd < 0 && errno == EACCES) {
+        DWORD a = GetFileAttributesW(w);
+        if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY) errno = EISDIR;
+    }
     free(w);
     return fd;
 }
 static int tn_is_file(const char *s) {
+    if (!strcmp(s, "/dev/null")) return 1;
     wchar_t *w = tn_wide(s);
     struct _stat64 st;
     int r = w ? _wstat64(w, &st) : -1;
@@ -1959,3 +1967,21 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
     q->n = 0;
     return 0;
 }
+
+#ifdef _WIN32
+// For code from Cranelift on Windows, where C passes an i128 by reference and returns it in xmm0: the same
+// functions with each i128 as two halves, and an i128 result written to *r.
+#define TN_W(x) ((tn_u128)x##1 << 64 | x##0)
+TN void tn_div_i128_w(tn_i128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_i128((tn_i128)TN_W(a), (tn_i128)TN_W(b), op, line); }
+TN void tn_div_u128_w(tn_u128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_u128(TN_W(a), TN_W(b), op, line); }
+TN double tn_i128_f_w(uint64_t x0, uint64_t x1) { return tn_i128_f((tn_i128)TN_W(x)); }
+TN double tn_u128_f_w(uint64_t x0, uint64_t x1) { return tn_u128_f(TN_W(x)); }
+TN tn_str *tn_str_i128_w(uint64_t x0, uint64_t x1) { return tn_str_i128((tn_i128)TN_W(x)); }
+TN tn_str *tn_str_u128_w(uint64_t x0, uint64_t x1) { return tn_str_u128(TN_W(x)); }
+__attribute__((noreturn)) TN void tn_no_fit_w(uint64_t x0, uint64_t x1, int64_t neg, int64_t kind, int64_t line) { tn_no_fit(TN_W(x), neg, kind, line); }
+TN tn_i128 *tn_box_w(uint64_t x0, uint64_t x1) { return tn_box((tn_i128)TN_W(x)); }
+TN void tn_fold_i128_w(tn_i128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_i128(a, op, line); }
+TN void tn_fold_u128_w(tn_u128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_u128(a, op, line); }
+TN int64_t tn_contains_i128_w(tn_arr *a, uint64_t x0, uint64_t x1) { return tn_contains_i128(a, (tn_i128)TN_W(x)); }
+#undef TN_W
+#endif

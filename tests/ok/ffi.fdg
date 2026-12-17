@@ -6,7 +6,7 @@ extern fn strlen(s: str) -> long
 extern fn length(s: str) -> long = "strlen"
 extern fn strcmp(a: str, b: str) -> int
 extern fn atoi(s: str) -> int
-extern fn labs(x: long) -> long
+extern fn llabs(x: long) -> long // not labs: C long has 32 bits on Windows
 extern fn strtoull(s: str, end: ptr, base: int) -> u64
 extern fn toupper(ch: u8) -> u8
 extern fn strchr(s: str, ch: int) -> ptr
@@ -53,7 +53,7 @@ test "texts go to C as copies that end in a zero byte" {
 }
 
 test "numbers of every size" {
-    assert labs(long(-3000000000)) == 3000000000
+    assert llabs(long(-3000000000)) == 3000000000
     assert toupper('q') == 'Q'
     assert map([97, 98], x => toupper(x))[1] == 'B'
     assert shout('z') == 'Z'
@@ -111,7 +111,7 @@ test "zlib" {
 test "C functions by name, pointers in data" {
     assert map([97, 98, 99], toupper)[2] == 'C'
     var xs = [long(-3), long(1), long(-2)]
-    sort_by(xs, labs)
+    sort_by(xs, llabs)
     assert xs[0] == 1 && xs[2] == -3
     let ps: [ptr] = array(3, c.null())
     assert all(ps, p => c.is_null(p))

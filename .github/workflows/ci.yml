@@ -50,3 +50,6 @@ jobs:
         run: cargo build --release
       - name: tests
         run: bash tests/run.sh
+      - name: details of failed shell tests
+        if: failure() && runner.os == 'Windows'
+        run: for s in tests/*.sh; do [ $s = tests/run.sh ] || bash $s | grep -A12 FAIL | head -60; done

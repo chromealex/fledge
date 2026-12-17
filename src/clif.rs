@@ -45,6 +45,11 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
 ];
 
+/// A runtime function that takes or returns an i128.
+pub fn wide(n: &str) -> bool {
+    RUNTIME.iter().any(|(m, ps, r)| *m == n && (ps.contains(&W) || *r == Some(W)))
+}
+
 fn ct(t: &Ty) -> Type {
     match t {
         Ty::Float => F,
@@ -68,6 +73,8 @@ struct Env<'a> {
     isa: &'a dyn TargetIsa,
     decls: &'a ModuleDeclarations,
     rt: HashMap<&'static str, FuncId>,
+    /// Windows: runtime functions with an i128 have other signatures, see compile()
+    win: bool,
     ids: &'a [Option<FuncId>],
     /// the C function of each `extern fn`
     ext: &'a [Option<FuncId>],
@@ -102,8 +109,18 @@ const MIN_PARALLEL: usize = 16;
 /// Compile everything into `m`. Tests are included only when `tests` is set.
 pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     let mut rt = HashMap::new();
+    let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
         let mut s = m.make_signature();
+        if win && wide(n) {
+            // Windows: C passes and returns an i128 in its own way, so these functions take it as two halves,
+            // and return it through a pointer, the first parameter (the functions that end in _w in runtime.c)
+            s.params.extend((*r == Some(W)).then(|| AbiParam::new(I)));
+            s.params.extend(ps.iter().flat_map(|t| if *t == W { vec![AbiParam::new(I); 2] } else { vec![AbiParam::new(*t)] }));
+            s.returns.extend(r.iter().filter(|t| **t != W).map(|t| AbiParam::new(*t)));
+            rt.insert(*n, m.declare_function(&format!("{n}_w"), Linkage::Import, &s).unwrap());
+            continue;
+        }
         s.params.extend(ps.iter().map(|t| AbiParam::new(*t)));
         s.returns.extend(r.iter().map(|t| AbiParam::new(*t)));
         rt.insert(*n, m.declare_function(n, Linkage::Import, &s).unwrap());
@@ -124,7 +141,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
         .collect();
     let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
     let facts = Facts::new(p);
-    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts });
+    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts });
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -566,6 +583,26 @@ impl<'a> G<'_, 'a> {
     }
     fn rt(&mut self, n: &str, a: &[Value]) -> Option<Value> {
         let r = self.fref(self.env.rt[n]);
+        if self.env.win && wide(n) {
+            // see compile(): i128 as two halves, an i128 result through memory
+            let ret = RUNTIME.iter().any(|(m, _, r)| *m == n && *r == Some(W));
+            let slot = ret.then(|| self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 4)));
+            let out = slot.map(|s| self.b.ins().stack_addr(I, s, 0));
+            let mut args: Vec<Value> = out.into_iter().collect();
+            for &v in a {
+                if self.b.func.dfg.value_type(v) == W {
+                    let (lo, hi) = self.b.ins().isplit(v);
+                    args.extend([lo, hi]);
+                } else {
+                    args.push(v);
+                }
+            }
+            let c = self.b.ins().call(r, &args);
+            return match out {
+                Some(p) => Some(self.b.ins().load(W, MemFlagsData::trusted(), p, 0)),
+                None => self.b.inst_results(c).first().copied(),
+            };
+        }
         let c = self.b.ins().call(r, a);
         self.b.inst_results(c).first().copied()
     }
