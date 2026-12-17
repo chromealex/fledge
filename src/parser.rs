@@ -321,6 +321,22 @@ impl Parser {
     }
 
     fn ty(&mut self) -> R<TyEx> {
+        if self.at("fn") {
+            let s = self.bump().sp;
+            self.expect("(", "after `fn` in a function type: fn(int, str) -> bool")?;
+            self.deeper()?;
+            let mut ps = vec![];
+            while !self.at(")") {
+                ps.push(self.ty()?);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.expect(")", "after the parameter types of a function type")?;
+            let r = if self.eat("->") { Some(Box::new(self.ty()?)) } else { None };
+            self.nest -= 1;
+            return Ok(TyEx::Fn(ps, r, s.to(self.prev())));
+        }
         if self.eat("{") {
             let sp = self.cur().sp;
             let k = self.ty()?;

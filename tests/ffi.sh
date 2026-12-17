@@ -17,6 +17,11 @@ for mode in "" --release; do
     "$dir/ffi" > "$dir/out" 2> "$dir/err"
     [ $? = 101 ] && cmp -s "$dir/out" want.txt && [ "$(cat "$dir/err")" = "$want_err" ] || { fail "build $mode ffi"; cat "$dir/out" "$dir/err"; }
 done
+# C calls Fledge functions given by name for `fn(...)` parameters
+"$fledge" run callback/main.fdg > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "run callback"; cat "$dir/out"; }
+for mode in "" --release; do
+    "$fledge" build $mode callback/main.fdg -o "$dir/cb" > "$dir/log" && "$dir/cb" > "$dir/out" 2>&1 && cmp -s "$dir/out" callback/want.txt || { fail "build $mode callback"; cat "$dir/log" "$dir/out"; }
+done
 # a file of the program comes before the standard module of that name
 [ "$("$fledge" run shadow/main.fdg)" = 7 ] || fail "shadow"
 "$fledge" spec c | grep -q '^# c: calling C' || fail "spec c"
@@ -42,6 +47,10 @@ err 'extern fn a(s: str) -> long = "strlen"\nextern fn b(s: str) -> int = "strle
 err 'extern fn f(x: int) -> int {\n    return x\n}\nfn main() {}\n' check 'an `extern fn` has no body'
 err 'fn main() { print(c.is_null(c.null())) }\n' check '"replace_with":"use c\n"'
 err 'extern fn toupper(ch: u8) -> u8\nfn main() { print(toupper(300)) }\n' run '"message":"300 does not fit in u8","line":2'
+err 'extern fn f(g: fn(int) -> int)\nfn h(x: long) -> long {\n    return x\n}\nfn main() { f(h) }\n' check 'argument 1 of `f` must be a function fn(int) -> int; `h` is fn(long) -> long'
+err 'extern fn f(g: fn(int))\nfn main() { f(3) }\n' check 'argument 1 of `f` is the name of a function fn(int)'
+err 'fn f(g: fn(int)) {}\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters of an `extern fn`'
+err 'extern fn f() -> fn(int)\nfn main() {}\n' check 'a function type `fn(...)` is only for parameters'
 printf 'extern "C" fn strlen(s: str) -> long\nfn main() { print(strlen("ab")) }\n' > e.fdg
 "$fledge" fix e.fdg > /dev/null && [ "$(head -1 e.fdg)" = 'extern fn strlen(s: str) -> long' ] && [ "$("$fledge" run e.fdg)" = 2 ] || fail 'extern "C"'
 # fix never writes a standard module, and builds never call it an output

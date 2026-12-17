@@ -1,0 +1,20 @@
+link "cb.c"
+extern fn apply_twice(f: fn(long) -> long, x: long) -> long
+extern fn each(f: fn(int), n: int)
+extern fn fold(f: fn(float, float) -> float, xs: [float], n: long) -> float
+
+fn add3(x: long) -> long {
+    return x + 3
+}
+fn show(i: int) {
+    print("item " + str(i))
+}
+fn bigger(a: float, b: float) -> float {
+    return max(a, b)
+}
+fn main() {
+    print(apply_twice(add3, 10))
+    each(show, 3)
+    let xs = [1.5, 7.25, 3.0]
+    print(fold(bigger, xs, long(len(xs))))
+}

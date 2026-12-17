@@ -35,6 +35,8 @@ pub struct Checker<'a> {
     /// the enums that have a variant of this name
     variants: Variants,
     funcs: Names<(usize, Vec<Ty>, Ty)>,
+    /// `fn(A) -> R` parameters of `extern fn`s: function and parameter number, then the types it wants
+    fn_params: std::sync::Arc<HashMap<(usize, usize), (Vec<Ty>, Ty)>>,
     /// a literal per constant; None until its definition is reached
     consts: Names<Option<Expr>>,
     locals: Vec<Ty>,
@@ -257,6 +259,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         enames: Names::new(&links),
         variants: Variants::new(&links, p.enums.iter().map(|e| !e.name.starts_with('_')).collect()),
         funcs: Names::new(&links),
+        fn_params: Default::default(),
         consts: Names::new(&links),
         locals: vec![],
         ranges: vec![],
@@ -319,6 +322,12 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let ps: Vec<Ty> = match &mut f.ext {
             Some(x) => {
                 x.params = f.params.iter().map(|p| c.c_type(&p.2, false)).collect();
+                for (k, p) in f.params.iter().enumerate() {
+                    if let TyEx::Fn(ps, r, _) = &p.2 {
+                        let sig = (ps.iter().map(|t| c.ty(t)).collect(), r.as_ref().map_or(Ty::Void, |t| c.ty(t)));
+                        std::sync::Arc::make_mut(&mut c.fn_params).insert((i, k), sig);
+                    }
+                }
                 x.ret = f.ret.as_ref().map_or(Ty::Void, |t| c.c_type(t, true));
                 f.ret_ty = x.ret.val();
                 c.symbol(x, f.sp, &mut syms);
@@ -411,6 +420,25 @@ impl<'a> Checker<'a> {
         if let (Some(u), Some((f, n))) = (&mut self.used, self.funcs.place(n)) {
             u.push((sp, f, n.into()));
         }
+    }
+    /// A function given by name for a `fn(A) -> R` parameter of an `extern fn`; C gets its address.
+    fn fn_arg(&mut self, a: &mut Expr, sig: &(Vec<Ty>, Ty), callee: &str, k: usize) {
+        let want = format!("fn({}){}", sig.0.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", "), if sig.1 == Ty::Void { String::new() } else { format!(" -> {}", self.name(&sig.1)) });
+        let found = match &a.k {
+            EK::Var(g, _) if !self.is_local(g) => self.funcs.get(g).cloned().map(|f| (g.clone(), f)),
+            _ => None,
+        };
+        let Some((g, (j, ps, r))) = found else {
+            self.expr(a, None);
+            return self.err("FDG0006", a.sp, format!("argument {} of `{callee}` is the name of a function {want}", k + 1));
+        };
+        self.used(&g, a.sp);
+        if ps != sig.0 || r != sig.1 {
+            let has = format!("fn({}){}", ps.iter().map(|t| self.name(t)).collect::<Vec<_>>().join(", "), if r == Ty::Void { String::new() } else { format!(" -> {}", self.name(&r)) });
+            self.err("FDG0006", a.sp, format!("argument {} of `{callee}` must be a function {want}; `{g}` is {has}", k + 1));
+        }
+        a.k = EK::Func(j);
+        a.ty = Ty::Ptr;
     }
     fn used_enum(&mut self, en: usize, sp: Span) {
         if let Some(u) = &mut self.used {
@@ -531,6 +559,9 @@ impl<'a> Checker<'a> {
     }
     /// A type that C sees in an `extern fn`: numbers, bool, str, ptr, and arrays of numbers or ptr as parameters.
     fn c_type(&mut self, t: &TyEx, ret: bool) -> Ty {
+        if let (TyEx::Fn(..), false) = (t, ret) {
+            return Ty::Ptr;
+        }
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Ptr | Ty::Bool) || t.small();
         let ok = match &ty {
@@ -582,6 +613,10 @@ impl<'a> Checker<'a> {
     /// The type of an array item, a field, or a value of an enum or map.
     fn stored(&mut self, t: &TyEx) -> Ty {
         match t {
+            TyEx::Fn(_, _, sp) => {
+                self.err("FDG0006", *sp, "a function type `fn(...)` is only for parameters of an `extern fn`; pass the function by name");
+                Ty::Err
+            }
             TyEx::Arr(t) => Ty::Arr(Box::new(self.stored(t))),
             TyEx::Map(k, sp, v) => {
                 let (k, v) = (self.ty(k), self.stored(v));
@@ -1690,6 +1725,10 @@ impl<'a> Checker<'a> {
                         self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), ps.len(), args.len()));
                     }
                     for (k, a) in args.iter_mut().enumerate() {
+                        if let Some(sig) = self.fn_params.get(&(i, k)).cloned() {
+                            self.fn_arg(a, &sig, n, k);
+                            continue;
+                        }
                         match ps.get(k) {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),

@@ -882,6 +882,7 @@ impl<'a> C<'a> {
                 }
                 m
             }
+            EK::Func(f) if e.ty == Ty::Ptr => format!("((void *)fn{f})"),
             EK::Func(f) => {
                 self.less.push(*f);
                 format!("less{f}")

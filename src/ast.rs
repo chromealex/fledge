@@ -39,6 +39,8 @@ pub enum TyEx {
     Arr(Box<TyEx>),
     /// key, key span, value
     Map(Box<TyEx>, Span, Box<TyEx>),
+    /// `fn(A, B) -> R`, only for parameters of an `extern fn`: C gets the address of a function given by name
+    Fn(Vec<TyEx>, Option<Box<TyEx>>, Span),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

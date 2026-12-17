@@ -19,6 +19,7 @@ An `extern fn` has no body. Its C function is found in the C library, libm, the 
 | `str` result | `const char *`, copied into a str; NULL gives "" |
 | `[T]` parameter | address of the items, `T *`; C may change items, not the length; pass `len(a)` yourself |
 | `ptr` | `void *`, any pointer or handle; only passed around |
+| `fn(A, B) -> R` parameter | address of a function of yours, given by name: `extern fn each(f: fn(int), n: int)`, `each(show, 3)` |
 
 Functions of `use c`:
 
@@ -44,6 +45,6 @@ fn main() {
 }
 ```
 
-Undefined (C can crash or corrupt the program): wrong types in an `extern fn`; C that keeps an address of a str or array after the call, or writes past its end; a `ptr` used after `free`. Structs, callbacks and variadic functions such as `printf` cannot be called; write a small C function for them. C that calls `exit` or crashes ends the program without a Fledge error.
+Undefined (C can crash or corrupt the program): wrong types in an `extern fn`; C that keeps an address of a str or array after the call, or writes past its end; a `ptr` used after `free`. C may call a function it got as `fn(...)` from any thread (see spec/concurrency.md). Structs and variadic functions such as `printf` cannot be called; write a small C function for them. C that calls `exit` or crashes ends the program without a Fledge error.
 
 Libraries come from the system: macOS `brew install sqlite`, Linux `apt install libsqlite3-dev`; pkg-config and Homebrew folders are searched. FDG0009: a library, C file or C function is missing.
