@@ -60,12 +60,12 @@ test "leftmost first, as in Perl and Rust" {
 test "replace with groups" {
     assert regex.replace("\\d+", "a1b22c333", "#") == "a#b#c#"
     assert regex.replace("(\\w+)@(\\w+)", "joe@ex ann@b", "$2 at $1") == "ex at joe b at ann"
-    assert regex.replace("(?P<y>\\d{{4}})-(?P<m>\\d\\d)", "2026-12", "${{m}}/${{y}}") == "12/2026"
+    assert regex.replace("(?P<y>\\d{4})-(?P<m>\\d\\d)", "2026-12", "${m}/${y}") == "12/2026"
     assert regex.replace("x", "axb", "$$") == "a$b"
     assert regex.replace("x", "axb", "$9") == "ab"
     assert regex.replace("x", "abc", "y") == "abc"
     assert regex.replace("", "ab", "-") == "-a-b-"
-    assert regex.replace("(a)", "ab", "${{1}}1") == "a1b"
+    assert regex.replace("(a)", "ab", "${1}1") == "a1b"
 }
 
 test "split" {
@@ -94,10 +94,10 @@ test "escape and error" {
     assert regex.is_match(regex.escape("1+1=2?"), "is 1+1=2?")
     assert regex.error("a(b") != ""
     assert regex.error("[z-a]") != ""
-    assert regex.error("a{{2,1}}") != ""
+    assert regex.error("a{2,1}") != ""
     assert regex.error("(?P<n>a)(?P<n>b)") != ""
     assert regex.error("a\\q") != ""
-    assert regex.error("(a|b)*c{{2,5}}?") == ""
+    assert regex.error("(a|b)*c{2,5}?") == ""
 }
 
 test "linear time where backtracking is not" {

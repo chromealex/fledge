@@ -74,7 +74,7 @@ test "captured values" {
     let p = P { name: "ann", n: 3 }
     let w: i128 = i128(1) << 100
     let u: u64 = 18446744073709551615
-    let all: fn(int) -> str = x => "{s} {f} {b} {col} {p.name} {p.n + x} {w} {u}"
+    let all: fn(int) -> str = x => $"{s} {f} {b} {col} {p.name} {p.n + x} {w} {u}"
     assert all(1) == "pre 1.5 true Green ann 4 1267650600228229401496703205376 18446744073709551615"
     // values are copied when the function is made
     var n = 1
@@ -92,7 +92,7 @@ test "function values in data" {
     let ops = [Op { name: "add", f: (a, b) => a + b }, Op { name: "mul", f: (a, b) => a * b }]
     var out = ""
     for o in ops {
-        out += "{o.name}={o.f(3, 4)} "
+        out += $"{o.name}={o.f(3, 4)} "
     }
     assert out == "add=7 mul=12 "
     let fs: [fn(int) -> int] = [double, adder(100), x => x - 1]
@@ -103,7 +103,7 @@ test "function values in data" {
     // made in a loop, each with its own value
     var made: [fn() -> int] = []
     for i in 0..1000 {
-        let t = "v{i}"
+        let t = $"v{i}"
         push(made, () => i + len(t))
     }
     let first = made[0]
@@ -159,5 +159,5 @@ test "optional values" {
 fn main() {
     let scale = 3
     let f: fn(int) -> int = x => x * scale
-    print("{f(14)} {twice(double, 5)}")
+    print($"{f(14)} {twice(double, 5)}")
 }

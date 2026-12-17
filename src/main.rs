@@ -201,8 +201,12 @@ fn main() {
         // fixing one error can reveal the next, so repeat until nothing changes
         for _ in 0..50 {
             let mut files = read(file, &changed);
-            let Err(errs) = files.front() else { break };
-            let mut fixes: Vec<_> = errs.into_iter().filter_map(|e| e.fix).collect();
+            // errors, and the warnings that have a fix
+            let errs = files.front().err().unwrap_or_default();
+            let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
+            if fixes.is_empty() {
+                break;
+            }
             fixes.sort_by_key(|f| (f.s, f.e));
             let mut fixes = fixes.into_iter().peekable();
             let before = n;

@@ -55,7 +55,7 @@ fn _render(t: str, data: {str: str}) -> _Out {
     let n = len(t)
     var i = 0
     while i < n {
-        let at = _find(t, "{{{{", i)
+        let at = _find(t, "{{", i)
         if at < 0 {
             if on { push(parts, slice(t, i, n)) }
             break
@@ -63,13 +63,13 @@ fn _render(t: str, data: {str: str}) -> _Out {
         if on && at > i { push(parts, slice(t, i, at)) }
         let raw = at + 2 < n && t[at + 2] == '{'
         var from = at + 2
-        var end = "}}}}"
+        var end = "}}"
         if raw {
             from += 1
-            end = "}}}}}}"
+            end = "}}}"
         }
         let close = _find(t, end, from)
-        if close < 0 { return _Out { text: "", err: end + " missing after {{{{ in line " + str(_line(t, at)) } }
+        if close < 0 { return _Out { text: "", err: end + " missing after {{ in line " + str(_line(t, at)) } }
         var name = trim(slice(t, from, close))
         i = close + len(end)
         var kind = ' '
@@ -77,10 +77,10 @@ fn _render(t: str, data: {str: str}) -> _Out {
             kind = name[0]
             name = trim(slice(name, 1, len(name)))
         }
-        if name == "" { return _Out { text: "", err: "empty {{{{ }}}} in line " + str(_line(t, at)) } }
+        if name == "" { return _Out { text: "", err: "empty {{ }} in line " + str(_line(t, at)) } }
         if kind == '/' {
             if len(names) == 0 || names[len(names) - 1] != name {
-                return _Out { text: "", err: "{{{{/" + name + "}}}} does not close an open section in line " + str(_line(t, at)) }
+                return _Out { text: "", err: "{{/" + name + "}} does not close an open section in line " + str(_line(t, at)) }
             }
             let gone = pop(names)
             on = pop(shown)
@@ -96,7 +96,7 @@ fn _render(t: str, data: {str: str}) -> _Out {
             if raw { push(parts, v) } else { push(parts, escape(v)) }
         }
     }
-    if len(names) > 0 { return _Out { text: "", err: "section `" + names[len(names) - 1] + "` is not closed with {{{{/" + names[len(names) - 1] + "}}}}" } }
+    if len(names) > 0 { return _Out { text: "", err: "section `" + names[len(names) - 1] + "` is not closed with {{/" + names[len(names) - 1] + "}}" } }
     return _Out { text: join(parts, ""), err: "" }
 }
 

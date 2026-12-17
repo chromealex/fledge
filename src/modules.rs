@@ -498,7 +498,12 @@ impl Files {
     /// Parse and check everything.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs) = self.join(None);
-        let (mut prog, errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
+        let (mut prog, mut errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
+        // warnings of the checker, once each, and not in the standard modules
+        let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
+        warns.dedup_by_key(|d| (d.span.s, d.code));
+        self.warns.retain(|w| !w.code.starts_with("FDG2") || w.code == "FDG2001");
+        self.warns.extend(warns);
         let errs = if errs.is_empty() { self.native(&mut prog) } else { errs };
         if !errs.is_empty() {
             return Err(errs);

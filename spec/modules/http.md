@@ -41,7 +41,7 @@ fn handle(r: http.Request) -> http.Response {
 
 fn main() {
     let s = http.start(0, handle)?
-    let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{{\"n\":1}}", "application/json")?
+    let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{\"n\":1}", "application/json")?
     print(str(a.status) + " " + a.body)      // 200 {"n":1}
     if let x = http.get("http://127.0.0.1:1/") { print(x.status) } else e { print("failed: " + e) }
     http.stop(s)
