@@ -19,6 +19,7 @@ macro_rules! module {
 pub const MODULES: &[Module] = &[
     module!("c"),
     module!("crypto"),
+    module!("sqlite"),
     module!("zip"),
 ];
 
