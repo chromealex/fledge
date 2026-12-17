@@ -78,7 +78,7 @@ for mode in run build release; do
     check "read a directory" 101 "before" "$(rt R014 'cannot read `.`: Is a directory' 24)" read .
     check "write a directory" 101 "" "$(rt R014 'cannot write `.`: Is a directory' 26)" write .
     check "write no folder" 101 "" "$(rt R014 'cannot write `no/x`: No such file or directory' 26)" write no/x
-    check "full disk" 101 "" "$(rt R014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full
+    [ -e /dev/full ] && check "full disk" 101 "" "$(rt R014 'cannot write `/dev/full`: No space left on device' 26)" write /dev/full  # no /dev/full on macOS
     check "NUL in path" 101 "" "$(rt R014 'cannot check `a\u0000`: the path contains a NUL byte' 28)" nul
     check "bad UTF-8 in path" 101 "before" "$(rt R014 'cannot read `�é`: No such file or directory' 24)" read $'\xffé'
     check "bad int" 101 "" "$(rt R015 '`12x` is not a valid int' 30)" int 12x

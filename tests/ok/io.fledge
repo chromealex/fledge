@@ -47,7 +47,9 @@ test "a file larger than one read" {
     write_file(path(), "")
 }
 test "a file that does not tell its size" {
-    assert len(read_file("/proc/self/status")) > 100
+    if file_exists("/proc/self/status") { // Linux only
+        assert len(read_file("/proc/self/status")) > 100
+    }
     assert read_file("/dev/null") == ""
 }
 test "file_exists" {
