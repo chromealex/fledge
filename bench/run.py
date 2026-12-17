@@ -3,6 +3,7 @@
 
 Every program computes the same answer; the script stops if any output differs.
 Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+       bench/run.py [runs] --scripting   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine.
 """
@@ -11,8 +12,9 @@ import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--native"]
-RUNS = int(ARGS[0]) if ARGS else 7
+SCRIPTING = "--scripting" in sys.argv
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+RUNS = int(ARGS[0]) if ARGS else 5 if SCRIPTING else 7
 # assembly: <name>.asm is x86-64 for Linux (nasm); <name>.arm64.s (baseline) and <name>.arm64.opt.s (optimised)
 # are AArch64 for macOS, turned into ELF syntax on Linux
 ASM_X86 = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
@@ -87,9 +89,10 @@ int main(int argc, char **argv) {
 sh(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH])
 
 def run(exe, threads=None):
-    """seconds, peak memory in KB, output"""
+    """seconds, peak memory in KB, output; exe is a path or a command list"""
     env = {**os.environ, **({"FLEDGE_THREADS": threads} if threads else {})}
-    r = subprocess.run([LAUNCH, LAUNCH + ".out", exe], capture_output=True, text=True, env=env)
+    exe = [shutil.which(exe[0]) or exe[0], *exe[1:]] if isinstance(exe, list) else [exe]
+    r = subprocess.run([LAUNCH, LAUNCH + ".out", *exe], capture_output=True, text=True, env=env)
     if r.returncode:
         sys.exit(f"{exe}: exit code {r.returncode}\n{r.stderr}")
     t, kb = open(LAUNCH + ".out").read().split()
@@ -120,6 +123,54 @@ def table(title, rows, cols, unit, spread=None, chart=None, unit_name=""):
     for name, vals in rows:
         tol = max([TOL] + [x for x in (spread or {}).get(name, {}).values()])
         print(f"| {name} | " + " | ".join(mark_row([f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols], tol=tol)) + " |")
+
+def scripting():
+    """--scripting: the programs run from source, compile time included. Runtimes not installed are left out.
+    PYTHON, RUBY, LUA (5.4) and FLEDGE_INTERP (a fledge with run --interpret) pick other executables."""
+    php = ["php", "-d", "memory_limit=-1", "-d", "opcache.enable_cli=1"]
+    fi = os.environ.get("FLEDGE_INTERP", FLEDGE)
+    rts = {  # column: (command, file extension)
+        "Fledge run": ([FLEDGE, "run"], "fdg"),
+        "Fledge interp": ([fi, "run", "--interpret"], "fdg"),
+        "Node.js": (["node"], "js"),
+        "Bun": (["bun"], "js"),
+        "Deno": (["deno", "run"], "js"),
+        "PHP": (php + ["-d", "opcache.jit=disable"], "php"),
+        "PHP JIT": (php + ["-d", "opcache.jit=tracing", "-d", "opcache.jit_buffer_size=64M"], "php"),
+        "Python": ([os.environ.get("PYTHON", "python3")], "py"),
+        "PyPy": (["pypy3"], "py"),
+        "Ruby YJIT": ([os.environ.get("RUBY", "ruby"), "--yjit"], "rb"),
+        "Lua 5.4": ([os.environ.get("LUA", "lua5.4")], "lua"),
+        "LuaJIT": (["luajit"], "lua"),
+    }
+    cols = list(rts)
+    hello = lambda c, e: [*c, os.path.join(HERE, "hello", "hello." + e)]
+    rts = {k: v for k, v in rts.items() if shutil.which(v[0][0])
+           and subprocess.run(hello(*v), capture_output=True, text=True).stdout.strip() == "hello"}
+    times, memory, spreads = [], [], {}
+    for b in [*BENCH, "hello"]:
+        runs = 20 if b == "hello" else RUNS
+        t, kb, out = {}, {}, {}
+        for _ in range(runs):        # interleaved, so slow moments hit everyone
+            for k, (c, e) in rts.items():
+                s, m, o = run([*c, os.path.join(HERE, b, f"{b}.{e}")])
+                t.setdefault(k, []).append(s)
+                kb.setdefault(k, []).append(m)
+                out[k] = o
+        if len(set(out.values())) != 1:
+            sys.exit(f"{b}: outputs differ: {out}")
+        print(f"{b}: " + ", ".join(f"{k} {statistics.median(v):.3g} s" for k, v in t.items()), file=sys.stderr, flush=True)
+        name = "hello world" if b == "hello" else b
+        spreads[name] = {k: noise(v) for k, v in t.items()}
+        times.append((name, {k: statistics.median(v) for k, v in t.items()}))
+        memory.append((name, {k: statistics.median(v) for k, v in kb.items()}))
+    table(f"Run time from source, seconds (median of {RUNS})", times[:-1], cols, 1, spreads, "scripting-run-time", " s")
+    table("Start-up: hello world, milliseconds (median of 20)", times[-1:], cols, 1000, spreads, "scripting-startup", " ms")
+    table("Peak memory, MB", memory, cols, 1 / 1024, chart="scripting-memory", unit_name=" MB")
+
+if SCRIPTING:
+    scripting()
+    sys.exit()
 
 times, memory, sizes, spreads = [], [], [], {}
 for b in BENCH:
