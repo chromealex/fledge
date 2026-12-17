@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-int64_t fdg_http_start(int32_t port, void *(*handler)(void *));
-const char *fdg_http_serve(int32_t port, void *(*handler)(void *));
+// the handler is a Fledge function value: a closure whose first word is the code, which gets the closure first
+const char *fdg_http_serve(int32_t port, void *handler);
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
 void *tn_module_map(void);
@@ -24,7 +24,8 @@ static void *answer(const char *type, const char *body, size_t n) {
     memcpy((char *)r + 16, &status, 4);
     return r;
 }
-static void *handle(void *req) {
+static void *handle(void *closure, void *req) {
+    (void)closure;
     void *path, *url;
     memcpy(&url, (char *)req + 8, 8);
     memcpy(&path, (char *)req + 16, 8);
@@ -49,6 +50,7 @@ static void *handle(void *req) {
 }
 int main(int argc, char **argv) {
     tn_init();
-    puts(fdg_http_serve(atoi(argv[1]), handle));
+    static void *const closure = (void *)handle;
+    puts(fdg_http_serve(atoi(argv[1]), (void *)&closure));
     return 1;
 }
