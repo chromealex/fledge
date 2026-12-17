@@ -8,12 +8,12 @@ flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [[bin]]
-name = "gzip"
-path = "../gzip.rs"
+name = "compress"
+path = "../compress.rs"
 
 [[bin]]
-name = "gunzip"
-path = "../gunzip.rs"
+name = "decompress"
+path = "../decompress.rs"
 
 [[bin]]
 name = "archive"
