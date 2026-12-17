@@ -18,6 +18,7 @@ macro_rules! module {
 /// One line per module, in alphabetical order.
 pub const MODULES: &[Module] = &[
     module!("c"),
+    module!("encoding"),
     module!("math"),
     module!("random"),
 ];

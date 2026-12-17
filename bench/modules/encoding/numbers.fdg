@@ -1,0 +1,21 @@
+// Writes 4 million u32 (little endian) and f64 (big endian) numbers as bytes, then reads them back.
+use encoding
+
+fn main() {
+    let n = 4_000_000
+    var data = ""
+    for i in 0..n {
+        data += encoding.u32_le(long(u64(i) * 2654435761 & 0xFFFFFFFF))
+        data += encoding.f64_be(float(i) * 0.5)
+    }
+    var ints: long = 0
+    var floats = 0.0
+    for k in 0..n {
+        let at = k * 12
+        ints += encoding.from_u32_le(data, at)
+        floats += encoding.from_f64_be(data, at + 4)
+    }
+    print(len(data))
+    print(ints)
+    print(long(floats))
+}
