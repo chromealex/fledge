@@ -249,9 +249,9 @@ impl Look<'_> {
             B::Push => (mine, matches!(&a[0].ty, Ty::Arr(t) if t.small()), Some(10)),
             B::Pop => (mine, true, Some(4)),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
-            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit => (false, true, None),
+            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
         };
-        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::WriteFile | B::FileExists)
+        let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         Info { pure, fails, cost, makes, keeps: b == B::Push && !mine, resizes: matches!(b, B::Push | B::Pop) && !mine }
