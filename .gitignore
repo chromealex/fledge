@@ -1,6 +1,7 @@
 /target
 *.o
 node_modules
+bench/modules/*/rust/target
 __pycache__
 bench/modules/*/rust/target
 # build output anywhere in the tree: never commit it

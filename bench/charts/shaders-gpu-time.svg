@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 690" width="700" height="690" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12">
+<style>text{fill:#7d8590}.t{fill:#7d8590;font-weight:600}.ax{stroke:#7d8590;stroke-opacity:.35}</style>
+<text class="t" x="0" y="18" font-size="15">shaders: GPU time, ms</text>
+<text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
+<rect x="0" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="18" y="60">fledge</text>
+<rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge via SPIR-V</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#6d9886"/><text x="368" y="60">msl</text>
+<rect x="525" y="50" width="12" height="12" rx="2" fill="#a68a64"/><text x="543" y="60">wgsl</text>
+<rect x="0" y="72" width="12" height="12" rx="2" fill="#7b8cde"/><text x="18" y="82">glsl</text>
+<rect x="175" y="72" width="12" height="12" rx="2" fill="#8e9aaf"/><text x="193" y="82">hlsl</text>
+<line class="ax" x1="170.0" y1="86" x2="170.0" y2="648"/><text class="m" x="170.0" y="662" text-anchor="middle">0x</text>
+<line class="ax" x1="397.0" y1="86" x2="397.0" y2="648"/><text class="m" x="397.0" y="662" text-anchor="middle">1x</text>
+<text x="160" y="143.0" text-anchor="end" font-weight="600">blur</text>
+<rect x="170" y="90" width="227.7" height="13" rx="2" fill="#f76707"/><text x="402.7" y="101" font-weight="600">0.342 ms</text>
+<rect x="170" y="106" width="436.0" height="13" rx="2" fill="#f76707"/><text x="611.0" y="117">0.655 ms</text>
+<rect x="170" y="122" width="228.3" height="13" rx="2" fill="#6d9886"/><text x="403.3" y="133" font-weight="600">0.343 ms</text>
+<rect x="170" y="138" width="440.0" height="13" rx="2" fill="#a68a64"/><text x="615.0" y="149">0.661 ms</text>
+<rect x="170" y="154" width="227.0" height="13" rx="2" fill="#7b8cde"/><text x="402.0" y="165" font-weight="600">0.341 ms</text>
+<rect x="170" y="170" width="229.0" height="13" rx="2" fill="#8e9aaf"/><text x="404.0" y="181" font-weight="600">0.344 ms</text>
+<text x="160" y="253.0" text-anchor="end" font-weight="600">mandel</text>
+<rect x="170" y="200" width="227.0" height="13" rx="2" fill="#f76707"/><text x="402.0" y="211" font-weight="600">0.331 ms</text>
+<rect x="170" y="216" width="332.6" height="13" rx="2" fill="#f76707"/><text x="507.6" y="227">0.485 ms</text>
+<rect x="170" y="232" width="227.0" height="13" rx="2" fill="#6d9886"/><text x="402.0" y="243" font-weight="600">0.331 ms</text>
+<rect x="170" y="248" width="335.3" height="13" rx="2" fill="#a68a64"/><text x="510.3" y="259">0.489 ms</text>
+<rect x="170" y="264" width="232.5" height="13" rx="2" fill="#7b8cde"/><text x="407.5" y="275" font-weight="600">0.339 ms</text>
+<rect x="170" y="280" width="234.5" height="13" rx="2" fill="#8e9aaf"/><text x="409.5" y="291">0.342 ms</text>
+<text x="160" y="363.0" text-anchor="end" font-weight="600">pbr</text>
+<rect x="170" y="310" width="227.5" height="13" rx="2" fill="#f76707"/><text x="402.5" y="321" font-weight="600">0.0432 ms</text>
+<rect x="170" y="326" width="293.9" height="13" rx="2" fill="#f76707"/><text x="468.9" y="337">0.0558 ms</text>
+<rect x="170" y="342" width="230.1" height="13" rx="2" fill="#6d9886"/><text x="405.1" y="353" font-weight="600">0.0437 ms</text>
+<rect x="170" y="358" width="230.1" height="13" rx="2" fill="#a68a64"/><text x="405.1" y="369" font-weight="600">0.0437 ms</text>
+<rect x="170" y="374" width="228.6" height="13" rx="2" fill="#7b8cde"/><text x="403.6" y="385" font-weight="600">0.0434 ms</text>
+<rect x="170" y="390" width="227.0" height="13" rx="2" fill="#8e9aaf"/><text x="402.0" y="401" font-weight="600">0.0431 ms</text>
+<text x="160" y="473.0" text-anchor="end" font-weight="600">reduce</text>
+<rect x="170" y="420" width="227.0" height="13" rx="2" fill="#f76707"/><text x="402.0" y="431" font-weight="600">0.118 ms</text>
+<rect x="170" y="436" width="246.2" height="13" rx="2" fill="#f76707"/><text x="421.2" y="447">0.128 ms</text>
+<rect x="170" y="452" width="238.5" height="13" rx="2" fill="#6d9886"/><text x="413.5" y="463">0.124 ms</text>
+<rect x="170" y="468" width="255.8" height="13" rx="2" fill="#a68a64"/><text x="430.8" y="479">0.133 ms</text>
+<rect x="170" y="484" width="244.3" height="13" rx="2" fill="#7b8cde"/><text x="419.3" y="495">0.127 ms</text>
+<rect x="170" y="500" width="267.4" height="13" rx="2" fill="#8e9aaf"/><text x="442.4" y="511">0.139 ms</text>
+<text x="160" y="583.0" text-anchor="end" font-weight="600">particles</text>
+<rect x="170" y="530" width="230.0" height="13" rx="2" fill="#f76707"/><text x="405.0" y="541" font-weight="600">0.378 ms</text>
+<rect x="170" y="546" width="227.6" height="13" rx="2" fill="#f76707"/><text x="402.6" y="557" font-weight="600">0.374 ms</text>
+<rect x="170" y="562" width="230.0" height="13" rx="2" fill="#6d9886"/><text x="405.0" y="573" font-weight="600">0.378 ms</text>
+<rect x="170" y="578" width="227.0" height="13" rx="2" fill="#a68a64"/><text x="402.0" y="589" font-weight="600">0.373 ms</text>
+<rect x="170" y="594" width="228.2" height="13" rx="2" fill="#7b8cde"/><text x="403.2" y="605" font-weight="600">0.375 ms</text>
+<rect x="170" y="610" width="230.6" height="13" rx="2" fill="#8e9aaf"/><text x="405.6" y="621" font-weight="600">0.379 ms</text>
+<text class="m" x="700" y="684" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8</text>
+</svg>

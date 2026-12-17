@@ -7,6 +7,9 @@ type R<X> = Result<X, Diag>;
 pub struct Parser {
     t: Vec<Tok>,
     i: usize,
+    /// attributes read, not yet given to the name that follows
+    attrs: Vec<Attr>,
+    done_attrs: Vec<Attr>,
     /// > 0 inside ( ) or [ ], where line breaks are ignored
     depth: usize,
     /// struct literals are not allowed directly in if/while/for headers
@@ -55,7 +58,7 @@ fn binop(p: &str) -> Option<(u8, Op)> {
 fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
-        EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) => 1 + a.height,
+        EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 1 + a.height,
         EK::Call(_, _, v, _) | EK::Array(v) | EK::Fmt(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
         EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
         _ => 0,
@@ -80,7 +83,25 @@ pub fn show_ty(t: &TyEx) -> String {
         TyEx::Opt(t, _) => format!("{}?", show_ty(t)),
         TyEx::Fn(ps, r) => format!("fn({}){}", ps.iter().map(show_ty).collect::<Vec<_>>().join(", "), r.as_ref().map_or(String::new(), |r| format!(" -> {}", show_ty(r)))),
         TyEx::Res(v, e, _) => format!("{}!{}", v.as_ref().map_or(String::new(), |v| show_ty(v)), e.as_ref().map_or(String::new(), |e| show_ty(e))),
+        TyEx::Gen(n, _, a) => format!("{n}[{}]", a.iter().map(show_ty).collect::<Vec<_>>().join(", ")),
     }
+}
+
+/// The Fledge constraint for a bound of another language: Some(None) for one that Fledge does not need.
+fn bound(n: &str) -> Option<Option<&'static str>> {
+    Some(match n {
+        "Ord" | "PartialOrd" | "Comparable" | "Ordered" | "cmp.Ordered" | "constraints.Ordered" | "Ordering" | "Ord_" => Some("ord"),
+        "Eq" | "PartialEq" | "Equatable" | "comparable" | "Equals" | "Equality" => Some("eq"),
+        "Hash" | "Hashable" | "Key" => Some("key"),
+        "Num" | "Number" | "Numeric" | "Integer" | "Float" | "Real" | "Add" | "Arithmetic" | "AdditiveArithmetic" | "BinaryInteger" | "FloatingPoint" | "Signed" | "constraints.Integer" | "constraints.Float" => Some("num"),
+        "Copy" | "Clone" | "Debug" | "Display" | "Sized" | "Send" | "Sync" | "Default" | "any" | "Any" | "AnyObject" | "Object" | "ToString" | "Show" | "Printable" | "CustomStringConvertible" => None,
+        _ => return None,
+    })
+}
+/// `[A, B: ord]` as written in Fledge.
+pub fn show_params(ps: &[TParam]) -> String {
+    let one = |p: &TParam| if p.cons.is_empty() { p.name.clone() } else { format!("{}: {}", p.name, p.cons.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(" + ")) };
+    format!("[{}]", ps.iter().map(one).collect::<Vec<_>>().join(", "))
 }
 
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
@@ -93,7 +114,7 @@ fn tall(e: &Expr) -> R<()> {
 
 impl Parser {
     pub fn new(t: Vec<Tok>) -> Parser {
-        Parser { t, i: 0, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![] }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![] }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -151,12 +172,13 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
                 {
                     self.bump();
                 }
             }
         }
+        p.attrs = std::mem::take(&mut self.done_attrs);
         for (n, sp) in std::mem::take(&mut self.paths) {
             let d = Diag::new("FDG0003", sp, format!("write `{n}.` before a variant"));
             self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("FDG0002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
@@ -169,7 +191,44 @@ impl Parser {
         matches!(&self.cur().t, T::Id(s) if s == w) && self.t.get(self.i + 1).is_some_and(|t| !t.nl)
     }
 
+    /// `@name` or `@name(a, b)`, any number of them, kept until the next name.
+    fn attributes(&mut self) -> R<()> {
+        while self.at("@") {
+            let st = self.bump().sp;
+            let (name, _) = self.ident("an attribute name after `@`")?;
+            let mut args = vec![];
+            if self.eat("(") {
+                while !self.at(")") {
+                    let t = self.bump();
+                    args.push(match t.t {
+                        T::Int(v) => v.to_string(),
+                        T::Id(s) => s,
+                        x => return Err(Diag::new("FDG0002", t.sp, format!("expected a number or a name in the attribute, found {}", show(&x)))),
+                    });
+                    if !self.eat(",") {
+                        break;
+                    }
+                }
+                self.expect(")", "after the arguments of the attribute")?;
+            }
+            self.attrs.push(Attr { name, args, sp: st.to(self.prev()), on: Span::default() });
+        }
+        Ok(())
+    }
+    /// Gives the attributes read to the name at `on`.
+    fn attach(&mut self, on: Span) {
+        for mut a in self.attrs.drain(..) {
+            a.on = on;
+            self.done_attrs.push(a);
+        }
+    }
+
     fn item(&mut self, p: &mut Prog) -> R<()> {
+        self.attrs.clear();
+        self.attributes()?;
+        if !self.attrs.is_empty() && !self.at("fn") {
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn` after the attribute, found {}", show(&self.cur().t))));
+        }
         if self.at_item_word("link") {
             let at = self.bump().sp;
             let t = self.bump();
@@ -211,15 +270,28 @@ impl Parser {
             }
         } else if self.eat("fn") {
             let (name, sp) = self.ident("a function name")?;
+            self.attach(sp);
+            let mut tps = self.type_params()?;
             let (params, ret) = self.signature()?;
+            self.where_clause(&mut tps);
+            self.canonical(&tps);
             let body = self.block()?;
-            p.funcs.push(Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+            let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
+            match tps {
+                Some((tps, ..)) => p.gfuncs.push((tps, f)),
+                None => p.funcs.push(f),
+            }
         } else if self.eat("struct") {
             let (name, sp) = self.ident("a struct name")?;
+            let mut tps = self.type_params()?;
+            self.where_clause(&mut tps);
+            self.canonical(&tps);
             self.expect("{", "after the struct name")?;
             let mut fields = vec![];
             while !self.at("}") {
+                self.attributes()?;
                 let (n, s) = self.ident("a field name")?;
+                self.attach(s);
                 self.expect(":", "and a type after the field name")?;
                 fields.push((n, s, self.ty()?));
                 if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
@@ -228,7 +300,11 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            p.structs.push(Struct { name, sp, fields, tys: vec![], at: Layout::default() });
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default() };
+            match tps {
+                Some((tps, ..)) => p.gstructs.push((tps, st)),
+                None => p.structs.push(st),
+            }
         } else if self.at_enum() {
             self.bump();
             let e = self.enumeration()?;
@@ -272,7 +348,9 @@ impl Parser {
         let mut params = vec![];
         self.expect("(", "after the function name")?;
         while !self.at(")") {
+            self.attributes()?;
             let (n, s) = self.ident("a parameter name")?;
+            self.attach(s);
             self.expect(":", "and a type after the parameter name")?;
             params.push((n, s, self.ty()?));
             if !self.eat(",") {
@@ -282,6 +360,200 @@ impl Parser {
         self.expect(")", "after the parameters")?;
         let ret = if self.eat("->") { Some(self.ty()?) } else { None };
         Ok((params, ret))
+    }
+
+    /// Type parameters `[T, U: ord]` after the name of a function or struct, also as `<T: Ord>` of other
+    /// languages: the parameters, the place of the list, and whether it was written the Fledge way.
+    #[allow(clippy::type_complexity)]
+    fn type_params(&mut self) -> R<Option<(Vec<TParam>, Span, bool)>> {
+        let angle = self.at("<");
+        if !angle && !self.at("[") {
+            return Ok(None);
+        }
+        let open = self.bump().sp;
+        let close = if angle { ">" } else { "]" };
+        let mut ps: Vec<TParam> = vec![];
+        let mut plain = !angle;
+        self.depth += 1;
+        while !self.at(close) {
+            let (name, sp) = self.ident("a type parameter, as in fn first[T](a: [T]) -> T?")?;
+            let mut cons = vec![];
+            if self.eat(":") || matches!(&self.cur().t, T::Id(x) if x == "extends") && { plain = false; self.bump(); true } {
+                plain &= self.bounds(&mut cons)?;
+            }
+            if ps.iter().any(|p| p.name == name) {
+                self.depth -= 1;
+                return Err(Diag::new("FDG0004", sp, format!("type parameter `{name}` is already defined")));
+            }
+            ps.push(TParam { name, sp, cons });
+            if !self.eat(",") {
+                break;
+            }
+        }
+        self.depth -= 1;
+        let end = self.expect(close, "after the type parameters")?;
+        if ps.is_empty() {
+            return Err(Diag::new("FDG0002", open.to(end), "a generic function or struct needs a type parameter, as in fn first[T](a: [T]) -> T?"));
+        }
+        Ok(Some((ps, open.to(end), plain)))
+    }
+    /// Constraints after `T:`, joined by `+` (or `&`); false if one is written as in another language.
+    fn bounds(&mut self, cons: &mut Vec<(String, Span)>) -> R<bool> {
+        let mut plain = true;
+        loop {
+            let (n, sp) = match &self.cur().t {
+                T::Id(_) => {
+                    let t = self.bump();
+                    let T::Id(n) = t.t else { unreachable!() };
+                    (n, t.sp)
+                }
+                _ => return Err(Diag::new("FDG0002", self.cur().sp, format!("expected a constraint after `:`: {}, found {}", CONS.iter().map(|c| c.0).collect::<Vec<_>>().join(", "), show(&self.cur().t)))),
+            };
+            // Comparable<T>
+            if self.at("<") {
+                plain = false;
+                let mut open = 0;
+                loop {
+                    if self.at("<") {
+                        open += 1;
+                    } else if self.at(">") {
+                        open -= 1;
+                    } else if self.at(">>") && open == 1 {
+                        // Comparable<T>> closes the list of type parameters too
+                        self.t[self.i].t = T::P(">");
+                        self.t[self.i].sp.s += 1;
+                        break;
+                    } else if self.at(">>") {
+                        open -= 2;
+                    } else if self.cur().t == T::Eof {
+                        break;
+                    }
+                    self.bump();
+                    if open <= 0 {
+                        break;
+                    }
+                }
+            }
+            match bound(&n) {
+                Some(Some(c)) => {
+                    plain = false;
+                    if !cons.iter().any(|x: &(String, Span)| x.0 == c) {
+                        cons.push((c.into(), sp));
+                    }
+                }
+                Some(None) => plain = false,
+                None => cons.push((n, sp)),
+            }
+            if self.at("&") {
+                plain = false;
+            } else if !self.at("+") {
+                return Ok(plain);
+            }
+            self.bump();
+        }
+    }
+    /// Rust's `where T: Ord` after the parameters: its constraints go into the list of type parameters.
+    #[allow(clippy::type_complexity)]
+    fn where_clause(&mut self, tps: &mut Option<(Vec<TParam>, Span, bool)>) {
+        if !matches!(&self.cur().t, T::Id(x) if x == "where") {
+            return;
+        }
+        let from = self.prev().e;
+        let st = self.bump().sp;
+        let mut bad = false;
+        while matches!(self.cur().t, T::Id(_)) {
+            let (n, sp) = match self.bump() {
+                Tok { t: T::Id(n), sp, .. } => (n, sp),
+                _ => unreachable!(),
+            };
+            if !self.eat(":") {
+                bad = true;
+                break;
+            }
+            let mut cons = vec![];
+            if self.bounds(&mut cons).is_err() {
+                bad = true;
+                break;
+            }
+            match tps.as_mut().and_then(|t| t.0.iter_mut().find(|p| p.name == n)) {
+                Some(p) => {
+                    for c in cons {
+                        if !p.cons.iter().any(|x| x.0 == c.0) {
+                            p.cons.push(c);
+                        }
+                    }
+                }
+                None => {
+                    self.errs.push(Diag::new("FDG0005", sp, format!("unknown type parameter `{n}`")));
+                    bad = true;
+                }
+            }
+            if !self.eat(",") {
+                break;
+            }
+        }
+        let d = Diag::new("FDG0003", st, "constraints go into the type parameters: fn max[T: ord](a: T, b: T) -> T");
+        self.errs.push(if bad || tps.is_none() { d } else { d.fix(from, self.cur().sp.s, " ") });
+        if let Some(t) = tps {
+            t.2 = false;
+        }
+    }
+    /// The fix for type parameters written as in another language.
+    #[allow(clippy::type_complexity)]
+    fn canonical(&mut self, tps: &Option<(Vec<TParam>, Span, bool)>) {
+        if let Some((ps, sp, false)) = tps {
+            let text = show_params(ps);
+            self.errs.push(Diag::new("FDG0003", *sp, format!("type parameters are written in [ ]: {text}")).fix(sp.s, sp.e, text));
+        }
+    }
+    /// A list of types up to `close`, after its opening bracket.
+    fn type_list(&mut self, close: &str) -> R<(Vec<TyEx>, Span)> {
+        let mut v = vec![];
+        self.depth += 1;
+        self.deeper()?;
+        while !self.at(close) && !(close == ">" && self.at(">>")) {
+            v.push(self.ty()?);
+            if !self.eat(",") {
+                break;
+            }
+        }
+        self.nest -= 1;
+        self.depth -= 1;
+        let end = if close == ">" && self.at(">>") {
+            // the first half of `>>` in Vec<Vec<int>>
+            let sp = self.cur().sp;
+            self.t[self.i].t = T::P(">");
+            self.t[self.i].sp.s += 1;
+            Span { e: sp.s + 1, ..sp }
+        } else {
+            self.expect(close, "after the type arguments")?
+        };
+        if v.is_empty() {
+            return Err(Diag::new("FDG0002", end, "expected a type"));
+        }
+        Ok((v, end))
+    }
+    /// After a name: `[` ... `]` that is followed by `(` or a struct literal `{` on this line, so it holds types.
+    fn at_type_args(&self) -> bool {
+        if !self.at("[") || self.cur().nl {
+            return false;
+        }
+        let mut open = 0;
+        for k in self.i..self.t.len() {
+            match &self.t[k].t {
+                T::P("[" | "(" | "{") => open += 1,
+                T::P("]" | ")" | "}") => {
+                    open -= 1;
+                    if open == 0 {
+                        let next = self.t.get(k + 1);
+                        return next.is_some_and(|n| !n.nl && (n.t == T::P("(") || n.t == T::P("{") && !self.no_struct));
+                    }
+                }
+                T::Id(_) | T::Kw("fn") | T::P("," | "?" | "!" | ":" | "->") => {}
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// `const` is not a keyword, so a variable may still have that name
@@ -465,6 +737,56 @@ impl Parser {
             self.bump();
             let (x, end) = self.ident("a type")?;
             return Ok(TyEx::Name(format!("{n}.{x}"), s.to(end)));
+        }
+        if self.at("[") && !self.cur().nl {
+            if self.t.get(self.i + 1).is_some_and(|t| t.t == T::P("]")) {
+                // Java's int[]
+                self.bump();
+                let end = self.bump().sp;
+                let sp = s.to(end);
+                self.errs.push(Diag::new("FDG0003", sp, format!("an array is written [{n}]")).fix(sp.s, sp.e, format!("[{n}]")));
+                return Ok(TyEx::Arr(Box::new(TyEx::Name(n, s))));
+            }
+            self.bump();
+            let (mut args, end) = self.type_list("]")?;
+            let sp = s.to(end);
+            // Python's list[int], dict[str, int], Optional[int]
+            let t = match (n.as_str(), args.len()) {
+                ("list" | "set" | "tuple", 1) => TyEx::Arr(Box::new(args.pop().unwrap())),
+                ("dict", 2) => {
+                    let v = args.pop().unwrap();
+                    TyEx::Map(Box::new(args.pop().unwrap()), sp, Box::new(v))
+                }
+                ("Optional", 1) => TyEx::Opt(Box::new(args.pop().unwrap()), sp),
+                _ => return Ok(TyEx::Gen(n, sp, args)),
+            };
+            let text = show_ty(&t);
+            self.errs.push(Diag::new("FDG0003", sp, format!("this type is written {text}")).fix(sp.s, sp.e, text));
+            return Ok(t);
+        }
+        if self.at("<") && !self.cur().nl {
+            // Vec<int>, HashMap<str, int>, Pair<int, str>
+            self.bump();
+            let (mut args, end) = self.type_list(">")?;
+            let sp = s.to(end);
+            let t = match (n.as_str(), args.len()) {
+                ("Vec" | "List" | "Array" | "ArrayList" | "LinkedList" | "VecDeque" | "Seq" | "Sequence" | "Slice" | "IList" | "Iterable" | "Collection" | "Set" | "HashSet" | "ReadonlyArray", 1) => TyEx::Arr(Box::new(args.pop().unwrap())),
+                ("HashMap" | "Map" | "Dict" | "Dictionary" | "BTreeMap" | "TreeMap" | "Record" | "IDictionary" | "OrderedDict", 2) => {
+                    let v = args.pop().unwrap();
+                    let k = args.pop().unwrap();
+                    TyEx::Map(Box::new(k), sp, Box::new(v))
+                }
+                _ => TyEx::Gen(n.clone(), sp, args),
+            };
+            let text = show_ty(&t);
+            let what = match &t {
+                TyEx::Arr(_) if n.contains("Set") => "an array is written [T]; `unique(a)` and `contains(a, x)` do what a set does",
+                TyEx::Arr(_) => "an array is written [T]",
+                TyEx::Map(..) => "a map is written {K: V}",
+                _ => "type arguments are written in [ ]",
+            };
+            self.errs.push(Diag::new("FDG0003", sp, format!("{what}: {text}")).fix(sp.s, sp.e, text));
+            return Ok(t);
         }
         Ok(TyEx::Name(n, s))
     }
@@ -1192,6 +1514,45 @@ impl Parser {
         Ok(e)
     }
 
+    /// `<int>(` or `<int, str>(` follows: types in angle brackets before a call.
+    fn angle_call(&self) -> bool {
+        let mut k = self.i + 1;
+        loop {
+            match self.t.get(k).map(|t| &t.t) {
+                Some(T::Id(_) | T::P("," | "[" | "]" | "?")) => k += 1,
+                Some(T::P(">")) => return k > self.i + 1 && self.t.get(k + 1).is_some_and(|t| t.t == T::P("(") && !t.nl),
+                _ => return false,
+            }
+        }
+    }
+    /// The call or struct literal after the type arguments of `n`.
+    fn primary_named(&mut self, n: String, sp: Span) -> R<Expr> {
+        if self.eat("(") {
+            let v = self.list(")")?;
+            let end = self.expect(")", "after the arguments")?;
+            return Ok(ex(EK::Call(n, sp, v, Callee::Unresolved), sp.to(end)));
+        }
+        self.expect("{", "after the type arguments")?;
+        let fs = self.fields()?;
+        let end = self.expect("}", "after the fields")?;
+        Ok(ex(EK::Struct(n, fs), sp.to(end)))
+    }
+    fn fields(&mut self) -> R<Vec<Init>> {
+        self.inside(|p| {
+            let mut v = vec![];
+            while !p.at("}") {
+                let (name, sp) = p.ident("a field name")?;
+                p.expect(":", "and a value after the field name")?;
+                let val = p.expr()?;
+                v.push(Init { name, sp, idx: 0, val });
+                if !p.eat(",") && !p.at("}") && !p.cur().nl {
+                    return Err(Diag::new("FDG0002", p.cur().sp, "separate fields with `,`"));
+                }
+            }
+            Ok(v)
+        })
+    }
+
     fn primary(&mut self) -> R<Expr> {
         if matches!(self.cur().t, T::Id(_) | T::P("(" | "|")) {
             if let Some(e) = self.arrow()? {
@@ -1264,6 +1625,24 @@ impl Parser {
                     let end = self.expect(")", "after the arguments")?;
                     return Ok(ex(EK::Call(format!("{n}!"), sp, v, Callee::Unresolved), sp.to(end)));
                 }
+                if self.at_type_args() {
+                    // first[int](a), Pair[int, str] { ... }
+                    self.bump();
+                    let (args, _) = self.type_list("]")?;
+                    let e = self.primary_named(n, sp)?;
+                    let all = sp.to(e.sp);
+                    return Ok(ex(EK::Generic(args, Box::new(e)), all));
+                }
+                if self.at("<") && !self.cur().nl && self.angle_call() {
+                    // TypeScript's and Java's first<int>(a)
+                    let open = self.bump().sp;
+                    let (args, end) = self.type_list(">")?;
+                    let text = format!("[{}]", args.iter().map(show_ty).collect::<Vec<_>>().join(", "));
+                    self.errs.push(Diag::new("FDG0003", open.to(end), format!("type arguments are written in [ ]: {n}{text}(...)")).fix(open.s, end.e, text));
+                    let e = self.primary_named(n, sp)?;
+                    let all = sp.to(e.sp);
+                    return Ok(ex(EK::Generic(args, Box::new(e)), all));
+                }
                 if self.at("(") && !self.cur().nl {
                     self.bump();
                     let v = self.list(")")?;
@@ -1276,19 +1655,7 @@ impl Parser {
                 }
                 if self.at("{") && !self.no_struct && !self.cur().nl {
                     self.bump();
-                    let fs = self.inside(|p| {
-                        let mut v = vec![];
-                        while !p.at("}") {
-                            let (name, sp) = p.ident("a field name")?;
-                            p.expect(":", "and a value after the field name")?;
-                            let val = p.expr()?;
-                            v.push(Init { name, sp, idx: 0, val });
-                            if !p.eat(",") && !p.at("}") && !p.cur().nl {
-                                return Err(Diag::new("FDG0002", p.cur().sp, "separate fields with `,`"));
-                            }
-                        }
-                        Ok(v)
-                    })?;
+                    let fs = self.fields()?;
                     let end = self.expect("}", "after the fields")?;
                     return Ok(ex(EK::Struct(n, fs), sp.to(end)));
                 }

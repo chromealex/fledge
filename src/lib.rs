@@ -4,6 +4,7 @@ pub mod ast;
 pub mod cache;
 pub mod cgen;
 pub mod check;
+pub mod derive;
 pub mod diag;
 pub mod embed;
 pub mod fast;
@@ -16,6 +17,7 @@ pub mod names;
 pub mod native;
 pub mod outline;
 pub mod parser;
+pub mod shader;
 pub mod stdlib;
 
 #[allow(clashing_extern_declarations)]

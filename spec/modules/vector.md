@@ -1,35 +1,30 @@
-# vector: vectors, matrices, quaternions
+# vector: camera, transforms, quaternions
 
-For graphics and games. Numbers are `float`. Functions return new values.
-
-Types: `Vec2 {x, y}`, `Vec3 {x, y, z}`, `Vec4 {x, y, z, w}`, `Quat {x, y, z, w}`,
-`Mat4 {xx, xy, xz, xw, yx, ..., ww}`: column-major as in OpenGL, translation in `wx, wy, wz`.
-
-Vector functions end in the size 2, 3 or 4: `vec3(x, y, z)`, `add3(a, b)`, `sub3`, `mul3` (item by item),
-`scale3(a, s)`, `dot3`, `length3(a)`, `distance3(a, b)`, `normalize3(a)` (zero stays zero), `lerp3(a, b, t)`.
-`cross(a, b)` is for Vec3 only.
+For graphics and games, on the built-in types `vec2`, `vec3`, `vec4` and `mat4`: operators (`a + b`, `v * 2.0`,
+`m * v`, `m * m`), swizzles (`v.xy`, `v.zyx`), `dot`, `cross`, `length`, `normalize`, `mix`, `transpose`,
+`determinant` and the rest need no `use`; they are the same in shaders (`fledge spec shaders`).
+Vectors and matrices are values: `let b = a` copies. Matrices are column-major as in OpenGL; `m[3]` is a column.
+A quaternion is a vec4: (x, y, z) the axis times sin(angle / 2), w cos(angle / 2).
 
 | Call | Result |
 |---|---|
-| `identity()`, `matmul(a, b)`, `transpose(m)`, `inverse(m)` | a * b applies b first; no inverse gives zeros |
-| `translation(v)`, `scaling(v)`, `rotation(q)` | Mat4 |
+| `identity()`, `inverse(m)` | mat4; no inverse gives zeros |
+| `translation(v)`, `scaling(v)`, `rotation(q)` | mat4 |
 | `perspective(fov_y, aspect, near, far)` | OpenGL, right-handed, depth -1 to 1, radians |
 | `ortho(left, right, bottom, top, near, far)` | orthographic |
 | `look_at(eye, target, up)` | camera |
-| `transform(m, v)`, `transform_point(m, p)`, `transform_dir(m, d)` | m * Vec4; Vec3 as (p, 1) divided by w; as (d, 0) |
-| `quat_identity()`, `quat_axis_angle(axis, angle)` | Quat |
-| `quat_mul(a, b)`, `quat_inverse(q)`, `quat_normalize(q)` | b turns first |
+| `transform_point(m, p)`, `transform_dir(m, d)` | vec3: m * (p, 1) divided by w; m * (d, 0) |
+| `quat_identity()`, `quat_axis_angle(axis, angle)` | vec4 |
+| `quat_mul(a, b)`, `quat_inverse(q)` | b turns first; normalize with `normalize(q)` |
 | `rotate(q, v)`, `slerp(a, b, t)` | v turned by q; between two turns |
 
 ```
 use vector
 
 fn main() {
-    let turn = vector.rotation(vector.quat_axis_angle(vector.vec3(0.0, 1.0, 0.0), 0.5))
-    let mvp = vector.matmul(vector.perspective(1.0, 1.5, 0.1, 100.0), turn)
-    let p = vector.transform_point(mvp, vector.vec3(1.0, 1.0, -5.0))
+    let turn = vector.rotation(vector.quat_axis_angle(vec3(0.0, 1.0, 0.0), 0.5))
+    let mvp = vector.perspective(1.0, 1.5, 0.1, 100.0) * turn
+    let p = vector.transform_point(mvp, vec3(1.0, 1.0, -5.0))
     print(p.x)
 }
 ```
-
-Each result is a new struct; a loop that keeps millions copies into old ones: `set3(a, b)` sets a to b.

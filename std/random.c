@@ -20,8 +20,16 @@
 #define FDG_SHARED static
 #endif
 
-FDG_SHARED uint64_t rn_s[4]; // one sequence for the whole program
-FDG_SHARED int rn_ready;
+// One sequence for the whole program. In the library, fledge run and fledge build read it directly (clif.rs).
+#if defined(TN_UNIT) || defined(TN_ONE)
+#define RN_STATE FDG_SHARED
+#else
+#define RN_STATE
+#endif
+RN_STATE uint64_t fdg_random_s[4];
+RN_STATE int32_t fdg_random_on;
+#define rn_s fdg_random_s
+#define rn_ready fdg_random_on
 
 static uint64_t rn_mix(uint64_t *x) {
     uint64_t z = (*x += 0x9e3779b97f4a7c15ull);
@@ -78,6 +86,16 @@ RN_HOT int64_t rn_int(uint64_t *s, int64_t a, int64_t b) {
         while ((uint64_t)m < t) m = (unsigned __int128)rn_step(s) * r;
     }
     return (int64_t)((uint64_t)a + (uint64_t)(m >> 64));
+}
+
+/* For fledge run and build: their code reads the state, so it is seeded when the program starts. */
+void fdg_random_start(void) { rn_state(); }
+
+/* For fledge run and build, whose code did the first draw of rn_int: m and h are its low and high bits. */
+uint64_t fdg_random_again(uint64_t m, uint64_t h, uint64_t r) {
+    uint64_t t = -r % r, *s = rn_state();
+    while (m < t) { unsigned __int128 x = (unsigned __int128)rn_step(s) * r; m = (uint64_t)x; h = (uint64_t)(x >> 64); }
+    return h;
 }
 
 double fdg_random_float(void) { return (double)(rn_step(rn_state()) >> 11) * 0x1.0p-53; }

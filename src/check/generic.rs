@@ -1,0 +1,589 @@
+//! Generic functions and structs (spec/generics.md). Each list of type arguments gets an instance: a copy of the
+//! function or struct with real types, checked and compiled like any other, so backends never see a type
+//! parameter. Type arguments are found from the arguments of a call; constraints are a fixed set (ast::CONS).
+use super::*;
+
+/// The generic functions and structs as written.
+pub struct Generics {
+    pub funcs: Vec<(Vec<TParam>, Func)>,
+    pub structs: Vec<(Vec<TParam>, Struct)>,
+}
+
+/// An instance of a generic function or struct.
+#[derive(Clone)]
+pub struct Inst {
+    /// the generic one, and the type arguments
+    pub t: usize,
+    pub args: Vec<Ty>,
+    /// number in Prog::funcs or Prog::structs
+    pub idx: usize,
+    /// of a function: parameter and result types
+    pub ps: Vec<Ty>,
+    pub ret: Ty,
+    /// how many instances led to this one
+    pub depth: usize,
+}
+
+/// More instances inside each other than this is a generic that calls itself with ever larger types.
+const DEEP: usize = 40;
+
+/// Constraints of a type parameter, as bits.
+fn bits(p: &TParam) -> u8 {
+    p.cons.iter().filter_map(|c| CONS.iter().find(|x| x.0 == c.0)).fold(0, |b, x| b | x.1)
+}
+/// Does `t` have the constraints `b`?
+pub fn satisfies(t: &Ty, b: u8) -> bool {
+    let t = t.val();
+    if let Ty::Param(_, c) = t {
+        return c & b == b;
+    }
+    let num = t.is_integer() || t == Ty::Float;
+    t == Ty::Err
+        || (b & EQ == 0 || num || matches!(t, Ty::Bool | Ty::Str | Ty::Enum(_, 1..)))
+            && (b & ORD == 0 || num || t == Ty::Str)
+            && (b & NUM == 0 || num)
+            && (b & KEY == 0 || matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Str | Ty::Enum(_, 1..)))
+}
+/// Does the type `te` use one of the type parameters?
+fn mentions(te: &TyEx, tps: &[TParam]) -> bool {
+    match te {
+        TyEx::Name(n, _) => tps.iter().any(|p| p.name == *n),
+        TyEx::Arr(x) | TyEx::Opt(x, _) => mentions(x, tps),
+        TyEx::Map(k, _, v) => mentions(k, tps) || mentions(v, tps),
+        TyEx::Res(v, e, _) => v.iter().chain(e.iter()).any(|x| mentions(x, tps)),
+        TyEx::Fn(ps, r) => ps.iter().chain(r.iter().map(|r| &**r)).any(|x| mentions(x, tps)),
+        TyEx::Gen(_, _, a) => a.iter().any(|x| mentions(x, tps)),
+    }
+}
+/// Are all type parameters that `te` uses known?
+fn known(te: &TyEx, tps: &[TParam], b: &[Option<Ty>]) -> bool {
+    tps.iter().zip(b).all(|(p, b)| b.is_some() || !mentions(te, std::slice::from_ref(p)))
+}
+/// An argument whose type depends on where it goes, so it is checked after the others: a number, `[]`, `{}`,
+/// `none` or an inline function.
+fn flexible(e: &Expr) -> bool {
+    match &e.k {
+        EK::Int(_) | EK::Huge(_) | EK::Array(_) | EK::Map(_) | EK::Fun(..) => true,
+        EK::Neg(x) => matches!(x.k, EK::Int(_)),
+        EK::Var(n, _) => NONES.contains(&n.as_str()),
+        _ => false,
+    }
+}
+/// Take `ty` as the type of a type parameter, which may already have one from another argument.
+fn bind(slot: &mut Option<Ty>, ty: &Ty) {
+    if has_err(ty) || *ty == Ty::Void {
+        return;
+    }
+    match slot {
+        None => *slot = Some(ty.clone()),
+        // an int beside a long makes it a long; an int beside a [u8] makes it a u8
+        Some(old) if old.widens(ty) || ty.small() && ty.val() == *old => *slot = Some(ty.clone()),
+        _ => {}
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// Names of the generic functions and structs, before anything else is checked.
+    pub(super) fn declare_generics(&mut self) {
+        let g = self.gen.clone();
+        for (i, (tps, f)) in g.funcs.iter().enumerate() {
+            self.define(&f.name, f.sp);
+            if self.gfuncs.insert(f.name.clone(), i).is_some() {
+                self.err("FDG0004", f.sp, format!("function `{}` is already defined", f.name));
+            }
+            self.no_shadow(tps);
+        }
+        for (i, (tps, s)) in g.structs.iter().enumerate() {
+            self.define(&s.name, s.sp);
+            if is_type(&s.name) || self.snames.contains_key(&s.name) || self.gstructs.insert(s.name.clone(), i).is_some() {
+                self.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
+            }
+            self.no_shadow(tps);
+        }
+    }
+    /// A type parameter must not have the name of a type, and its constraints must exist.
+    fn no_shadow(&mut self, tps: &[TParam]) {
+        for p in tps {
+            if is_type(&p.name) {
+                self.err("FDG0004", p.sp, format!("`{}` is a type; name type parameters T, U, K, V", p.name));
+            }
+            for (c, sp) in &p.cons {
+                if CONS.iter().any(|x| x.0 == c) {
+                    continue;
+                }
+                let all: Vec<String> = CONS.iter().map(|x| format!("{} ({})", x.0, x.2)).collect();
+                let mut d = Diag::new("FDG0005", *sp, format!("unknown constraint `{c}`; there are {}", all.join(", ")));
+                let low = c.to_lowercase();
+                if let Some(x) = nearest(&low, CONS.iter().map(|x| x.0)).filter(|x| misspelt(&low, x)) {
+                    d = d.fix(sp.s, sp.e, x);
+                }
+                self.errs.push(d);
+            }
+        }
+    }
+
+    /// Run `f` in the file `home` with the type parameters `env`.
+    fn within<R>(&mut self, home: usize, env: Vec<(String, Ty)>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let (at, old) = (self.at, std::mem::replace(&mut self.tenv, env));
+        self.enter_file(home);
+        let r = f(self);
+        self.tenv = old;
+        self.enter_file(at);
+        r
+    }
+    fn env(tps: &[TParam], args: &[Ty]) -> Vec<(String, Ty)> {
+        tps.iter().map(|p| p.name.clone()).zip(args.iter().cloned()).collect()
+    }
+    /// The type parameters that make `te` the type `ty`, as far as it tells; in the file `home`.
+    fn unify(&mut self, home: usize, te: &TyEx, ty: &Ty, tps: &[TParam], b: &mut [Option<Ty>]) {
+        let at = self.at;
+        self.enter_file(home);
+        self.unify_in(te, ty, tps, b);
+        self.enter_file(at);
+    }
+    fn unify_in(&self, te: &TyEx, ty: &Ty, tps: &[TParam], b: &mut [Option<Ty>]) {
+        match te {
+            TyEx::Name(n, _) => {
+                if let Some(k) = tps.iter().position(|p| p.name == *n) {
+                    bind(&mut b[k], ty);
+                }
+            }
+            TyEx::Arr(x) => {
+                if let Ty::Arr(y) = ty {
+                    self.unify_in(x, y, tps, b);
+                }
+            }
+            TyEx::Map(k, _, v) => {
+                if let Ty::Map(x, y) = ty {
+                    self.unify_in(k, x, tps, b);
+                    self.unify_in(v, y, tps, b);
+                }
+            }
+            TyEx::Opt(x, _) => match self.wrap_of(ty) {
+                Some((_, w)) if w.err.is_none() => self.unify_in(x, &w.val, tps, b),
+                Some(_) => {}
+                None => self.unify_in(x, ty, tps, b), // a T becomes a T?
+            },
+            TyEx::Res(v, e, _) => match self.wrap_of(ty) {
+                Some((_, w)) if w.err.is_some() => {
+                    if let Some(v) = v {
+                        self.unify_in(v, &w.val, tps, b);
+                    }
+                    if let (Some(e), Some(et)) = (e, &w.err) {
+                        self.unify_in(e, et, tps, b);
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    if let Some(v) = v {
+                        self.unify_in(v, ty, tps, b);
+                    }
+                }
+            },
+            TyEx::Fn(ps, r) => {
+                if let Ty::Fn(qs, s) = ty {
+                    ps.iter().zip(qs).for_each(|(p, q)| self.unify_in(p, q, tps, b));
+                    if let Some(r) = r {
+                        self.unify_in(r, s, tps, b);
+                    }
+                }
+            }
+            TyEx::Gen(n, _, args) => {
+                if let Ty::Struct(i) = ty {
+                    if let Some(si) = self.sinst.iter().find(|x| x.idx == *i) {
+                        if self.gstructs.get(n) == Some(&si.t) {
+                            args.iter().zip(&si.args).for_each(|(a, t)| self.unify_in(a, t, tps, b));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /// The type `te` of the generic one in `home`, with what is known of its type parameters.
+    fn bound_ty(&mut self, home: usize, tps: &[TParam], b: &[Option<Ty>], te: &TyEx) -> Ty {
+        let env = tps.iter().zip(b).filter_map(|(p, t)| Some((p.name.clone(), t.clone()?))).collect();
+        self.within(home, env, |c| c.ty(te))
+    }
+    /// Report a type argument without the constraints of its parameter.
+    fn fits(&mut self, tps: &[TParam], args: &[Ty], n: &str, sp: Span) -> bool {
+        for (p, t) in tps.iter().zip(args) {
+            let b = bits(p);
+            if !satisfies(t, b) {
+                let want: Vec<String> = p.cons.iter().filter_map(|c| CONS.iter().find(|x| x.0 == c.0)).map(|x| format!("{} ({})", x.0, x.2)).collect();
+                let mut m = format!("`{}` of `{n}` must be {}; {} is not", p.name, want.join(" and "), self.name(t));
+                if let Ty::Param(i, _) = t {
+                    m += &format!("; add the constraint: {}", self.add_cons(*i, p).1);
+                }
+                let mut d = Diag::new("FDG0016", sp, m);
+                if let Ty::Param(i, _) = t {
+                    let (at, text) = self.add_cons(*i, p);
+                    d = d.fix(at, at, text);
+                }
+                self.errs.push(d);
+                return false;
+            }
+        }
+        true
+    }
+    /// Where and what to write so that the type parameter `i` of the function being checked gets the constraints
+    /// of `want`.
+    fn add_cons(&self, i: usize, want: &TParam) -> (usize, String) {
+        let p = &self.tps[i];
+        let new: Vec<&str> = want.cons.iter().map(|c| c.0.as_str()).filter(|c| !p.cons.iter().any(|x| x.0 == *c)).collect();
+        match p.cons.last() {
+            None => (p.sp.e, format!(": {}", new.join(" + "))),
+            Some((_, sp)) => (sp.e, format!(" + {}", new.join(" + "))),
+        }
+    }
+    /// In a generic function checked for itself: does the type parameter `t` have the constraint `c`?
+    /// `what` is the operation that needs it.
+    pub(super) fn need(&mut self, t: &Ty, c: &str, what: &str, sp: Span) -> bool {
+        let Ty::Param(i, have) = *t else { return true };
+        let (_, b, desc) = *CONS.iter().find(|x| x.0 == c).unwrap();
+        if have & b == b {
+            return true;
+        }
+        let want = TParam { name: String::new(), sp, cons: vec![(c.into(), sp)] };
+        let (at, text) = self.add_cons(i, &want);
+        let p = &self.tps[i];
+        let m = format!("{what} needs `{}` to be {c} ({desc}); add the constraint: {}{}", p.name, p.name, if p.cons.is_empty() { text.clone() } else { format!(": ... {}", text.trim_start()) });
+        self.errs.push(Diag::new("FDG0016", sp, m).fix(at, at, text));
+        false
+    }
+
+    /// The instance of the generic function `t` for these types, made if it is new.
+    fn inst_func(&mut self, t: usize, args: Vec<Ty>, sp: Span) -> Option<Inst> {
+        if let Some(i) = self.finst.iter().find(|i| i.t == t && i.args == args) {
+            return Some(i.clone());
+        }
+        let g = self.gen.clone();
+        let (tps, f) = &g.funcs[t];
+        if self.depth >= DEEP {
+            let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
+            self.err("FDG0016", sp, format!("`{}` calls itself with ever larger types, here {}[{}]; generics are made for each type, so this never ends", f.name, f.name, shown.join(", ")));
+            return None;
+        }
+        let home = self.files.at(f.sp.s);
+        let n = self.errs.len();
+        let (ps, ret) = self.within(home, Self::env(tps, &args), |c| (f.params.iter().map(|p| c.ty(&p.2)).collect::<Vec<_>>(), f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r))));
+        if self.errs.len() > n {
+            // such as a T? for a T that is already a T?: show it at the call
+            let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
+            for d in &mut self.errs[n..] {
+                d.span = sp;
+                d.fix = None;
+                d.msg += &format!(", in the types of {}[{}]", f.name, shown.join(", "));
+            }
+            return None;
+        }
+        let inst = Inst { t, args, idx: self.nfuncs + self.finst.len(), ps, ret, depth: self.depth + 1 };
+        self.finst.push(inst.clone());
+        Some(inst)
+    }
+    /// The instance of the generic struct `t` for these types.
+    fn inst_struct(&mut self, t: usize, args: Vec<Ty>, sp: Span) -> Ty {
+        if let Some(i) = self.sinst.iter().find(|i| i.t == t && i.args == args) {
+            return Ty::Struct(i.idx);
+        }
+        let g = self.gen.clone();
+        let (tps, s) = &g.structs[t];
+        if self.sdepth >= DEEP {
+            self.err("FDG0016", sp, format!("struct `{}` holds itself with ever larger types; generics are made for each type, so this never ends", s.name));
+            return Ty::Err;
+        }
+        let home = self.files.at(s.sp.s);
+        let idx = self.structs.len();
+        let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
+        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![]));
+        self.homes.0.push(home);
+        self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, depth: 0 });
+        self.sdepth += 1;
+        let fields = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
+        self.sdepth -= 1;
+        self.structs[idx].1 = fields;
+        Ty::Struct(idx)
+    }
+
+    /// The type `Pair[int, str]`.
+    pub(super) fn generic_type(&mut self, n: &str, sp: Span, args: &[TyEx]) -> Ty {
+        let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
+        let Some(&t) = self.gstructs.get(n) else {
+            let mut d = Diag::new("FDG0005", sp, format!("unknown generic struct `{n}`"));
+            if self.snames.contains_key(n) || self.enames.contains_key(n) {
+                d = Diag::new("FDG0016", sp, format!("`{n}` has no type parameters; write `{n}`")).fix(sp.s, sp.e, n);
+            } else if let Some(x) = nearest(n, self.gstructs.keys().map(|s| s.as_str())) {
+                d.msg += &format!("; did you mean `{x}`?");
+                if misspelt(n, &x) {
+                    d = d.fix(sp.s, sp.s + n.len(), x);
+                }
+            }
+            self.errs.push(d);
+            return Ty::Err;
+        };
+        self.used(n, sp);
+        let g = self.gen.clone();
+        let tps = &g.structs[t].0;
+        if tys.len() != tps.len() {
+            self.err("FDG0016", sp, format!("`{n}` takes {} type argument(s): {n}{}, got {}", tps.len(), crate::parser::show_params(tps), tys.len()));
+            return Ty::Err;
+        }
+        if tys.iter().any(has_err) || !self.fits(tps, &tys, n, sp) {
+            return Ty::Err;
+        }
+        self.inst_struct(t, tys, sp)
+    }
+
+    /// A call of the generic function `t`, with the type arguments as written, if they are. Gives the instance
+    /// and the result type.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn generic_call(&mut self, t: usize, n: &str, nsp: Span, args: &mut [Expr], explicit: Option<Vec<TyEx>>, sp: Span, hint: Option<&Ty>) -> (Option<usize>, Ty) {
+        let g = self.gen.clone();
+        let (tps, f) = &g.funcs[t];
+        let home = self.files.at(f.sp.s);
+        self.used(n, nsp);
+        let fail = |c: &mut Self, args: &mut [Expr]| {
+            args.iter_mut().filter(|a| a.ty == Ty::Err && !matches!(a.k, EK::Known)).for_each(|a| c.expr(a, None));
+            (None, Ty::Err)
+        };
+        if f.params.len() != args.len() {
+            let sig: Vec<String> = f.params.iter().map(|p| crate::parser::show_ty(&p.2)).collect();
+            self.err("FDG0006", sp, format!("{n}({}) takes {} argument(s), got {}", sig.join(", "), f.params.len(), args.len()));
+            return fail(self, args);
+        }
+        let mut b: Vec<Option<Ty>> = vec![None; tps.len()];
+        let mut done = vec![false; args.len()];
+        if let Some(x) = explicit {
+            if x.len() != tps.len() {
+                self.err("FDG0016", nsp, format!("`{n}` takes {} type argument(s): {n}{}, got {}", tps.len(), crate::parser::show_params(tps), x.len()));
+                return fail(self, args);
+            }
+            for (k, te) in x.iter().enumerate() {
+                b[k] = Some(self.stored(te));
+            }
+            for (k, a) in args.iter_mut().enumerate() {
+                let ty = self.bound_ty(home, tps, &b, &f.params[k].2);
+                self.want(a, &ty, &format!("argument {} of `{n}`", k + 1));
+                done[k] = true;
+            }
+        } else {
+            // first the arguments whose type does not depend on where they go, inline functions last
+            for pass in 0..3 {
+                for (k, a) in args.iter_mut().enumerate() {
+                    let kind = if matches!(a.k, EK::Fun(..)) { 2 } else { flexible(a) as usize };
+                    if kind != pass {
+                        continue;
+                    }
+                    let pt = &f.params[k].2;
+                    if pass > 0 && known(pt, tps, &b) {
+                        let ty = self.bound_ty(home, tps, &b, pt);
+                        self.want(a, &ty, &format!("argument {} of `{n}`", k + 1));
+                        done[k] = true;
+                    } else if let (EK::Fun(..), TyEx::Fn(fps, _)) = (&a.k, pt) {
+                        if fps.iter().all(|x| known(x, tps, &b)) {
+                            let ps: Vec<Ty> = fps.iter().map(|x| self.bound_ty(home, tps, &b, x)).collect();
+                            let ty = self.lambda(a, &ps, None);
+                            a.ty = ty.clone();
+                            self.unify(home, pt, &ty, tps, &mut b);
+                            done[k] = true;
+                        } else {
+                            self.expr(a, None);
+                        }
+                    } else {
+                        self.expr(a, None);
+                        let ty = a.ty.clone();
+                        self.unify(home, pt, &ty, tps, &mut b);
+                    }
+                }
+            }
+            // the type that the result should have, for what is still unknown
+            if let (Some(h), Some(r)) = (hint, &f.ret) {
+                let mut more = vec![None; tps.len()];
+                self.unify(home, r, h, tps, &mut more);
+                b.iter_mut().zip(more).filter(|x| x.0.is_none()).for_each(|(x, m)| *x = m);
+            }
+        }
+        if let Some(k) = b.iter().position(|x| x.is_none()) {
+            if !args.iter().any(|a| has_err(&a.ty)) {
+                let p = &tps[k].name;
+                let mut list: Vec<String> = tps.iter().map(|p| p.name.clone()).collect();
+                list[k] = "int".into();
+                let m = format!("the arguments do not tell what `{p}` of `{n}` is; write it: {n}[{}](...)", list.join(", "));
+                self.err("FDG0016", nsp, m);
+            }
+            return (None, Ty::Err);
+        }
+        let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
+        if b.iter().any(has_err) || !self.fits(tps, &b, n, nsp) {
+            return (None, Ty::Err);
+        }
+        let Some(inst) = self.inst_func(t, b, nsp) else { return (None, Ty::Err) };
+        for (k, a) in args.iter_mut().enumerate().filter(|(k, _)| !done[*k]) {
+            self.same(a, &inst.ps[k], &format!("argument {} of `{n}`", k + 1));
+        }
+        (Some(inst.idx), inst.ret)
+    }
+
+    /// The instance for a struct literal of the generic struct `t`: from the type arguments as written, else from
+    /// the wanted type, else from the values. Values it checked are marked in `done`.
+    pub(super) fn generic_literal(&mut self, t: usize, n: &str, sp: Span, inits: &mut [Init], explicit: Option<Vec<TyEx>>, hint: Option<&Ty>, done: &mut [bool]) -> Ty {
+        let g = self.gen.clone();
+        let (tps, s) = &g.structs[t];
+        let home = self.files.at(s.sp.s);
+        self.used(n, sp);
+        if let Some(x) = explicit {
+            return self.generic_type(n, sp, &x);
+        }
+        if let Some(Ty::Struct(i)) = hint {
+            if let Some(si) = self.sinst.iter().find(|x| x.idx == *i && x.t == t) {
+                return Ty::Struct(si.idx);
+            }
+        }
+        let mut b: Vec<Option<Ty>> = vec![None; tps.len()];
+        for pass in [false, true] {
+            for (k, i) in inits.iter_mut().enumerate() {
+                let Some(f) = s.fields.iter().find(|f| f.0 == i.name) else { continue };
+                if flexible(&i.val) != pass {
+                    continue;
+                }
+                if pass && known(&f.2, tps, &b) {
+                    let env = tps.iter().zip(&b).filter_map(|(p, t)| Some((p.name.clone(), t.clone()?))).collect();
+                    let ty = self.within(home, env, |c| c.stored(&f.2));
+                    self.want(&mut i.val, &ty, &format!("field `{}`", i.name));
+                } else {
+                    self.expr(&mut i.val, None);
+                    let ty = i.val.ty.clone();
+                    self.unify(home, &f.2, &ty, tps, &mut b);
+                }
+                done[k] = true;
+            }
+        }
+        if let Some(k) = b.iter().position(|x| x.is_none()) {
+            if !inits.iter().any(|i| has_err(&i.val.ty)) {
+                let mut list: Vec<String> = tps.iter().map(|p| p.name.clone()).collect();
+                list[k] = "int".into();
+                let m = format!("the fields do not tell what `{}` of `{n}` is; write it: {n}[{}] {{ ... }}, or give the variable a type", tps[k].name, list.join(", "));
+                self.err("FDG0016", sp, m);
+            }
+            return Ty::Err;
+        }
+        let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
+        if b.iter().any(has_err) || !self.fits(tps, &b, n, sp) {
+            return Ty::Err;
+        }
+        self.inst_struct(t, b, sp)
+    }
+
+    /// The generic function `n` as a value where a function of type `want` is expected: an instance whose
+    /// parameters are those of `want`.
+    pub(super) fn generic_value(&mut self, n: &str, sp: Span, ps: &[Ty], ret: Option<&Ty>) -> Option<(usize, Vec<Ty>, Ty)> {
+        let &t = self.gfuncs.get(n)?;
+        let g = self.gen.clone();
+        let (tps, f) = &g.funcs[t];
+        let home = self.files.at(f.sp.s);
+        self.used(n, sp);
+        let mut b = vec![None; tps.len()];
+        if f.params.len() == ps.len() {
+            for (p, t) in f.params.iter().zip(ps) {
+                self.unify(home, &p.2, t, tps, &mut b);
+            }
+        }
+        if let (Some(r), Some(fr)) = (ret, &f.ret) {
+            let mut more = vec![None; tps.len()];
+            self.unify(home, fr, r, tps, &mut more);
+            b.iter_mut().zip(more).filter(|x| x.0.is_none()).for_each(|(x, m)| *x = m);
+        }
+        if b.iter().any(|x| x.is_none()) || f.params.len() != ps.len() {
+            let x: Vec<&str> = ["x", "y", "z", "w", "v", "u"].into_iter().take(f.params.len()).collect();
+            let m = format!("`{n}` is generic, so it is no value by itself; call it in an inline function: ({}) => {n}({})", x.join(", "), x.join(", "));
+            self.err("FDG0016", sp, m);
+            return Some((usize::MAX, vec![], Ty::Err));
+        }
+        let b: Vec<Ty> = b.into_iter().map(Option::unwrap).collect();
+        if !self.fits(tps, &b, n, sp) {
+            return Some((usize::MAX, vec![], Ty::Err));
+        }
+        let i = self.inst_func(t, b, sp)?;
+        Some((i.idx, i.ps, i.ret))
+    }
+
+    /// After the functions of the program: check each generic for itself, then the instances, which may make
+    /// more of them; add them to the program.
+    pub(super) fn generics(&mut self, p: &mut Prog, nstructs: usize) {
+        let g = self.gen.clone();
+        // each generic function, with its type parameters as types of their own (Ty::Param)
+        let mut bad = HashSet::new();
+        for (t, (tps, f)) in g.funcs.iter().enumerate() {
+            let mut c = self.clone();
+            c.errs = vec![];
+            c.enter(f.sp);
+            c.tps = tps.clone();
+            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+            let mut f = f.clone();
+            let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
+            f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r));
+            f.nparams = ps.len();
+            f.locals = ps;
+            c.func(&mut f);
+            if !c.errs.is_empty() {
+                bad.insert(t);
+            }
+            self.errs.append(&mut c.errs);
+            if let (Some(u), Some(mine)) = (&mut self.used, c.used) {
+                u.extend(mine.into_iter().skip(u.len()));
+            }
+        }
+        for (tps, s) in g.structs.iter() {
+            let mut c = self.clone();
+            c.errs = vec![];
+            c.enter(s.sp);
+            c.tps = tps.clone();
+            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+            let mut seen = HashSet::new();
+            for (n, sp, te) in &s.fields {
+                c.stored(te);
+                if !seen.insert(n) {
+                    c.err("FDG0004", *sp, format!("field `{n}` is already defined"));
+                }
+            }
+            self.errs.append(&mut c.errs);
+        }
+        // the instances of generic functions, which may need more instances
+        let mut k = 0;
+        while k < self.finst.len() {
+            let i = self.finst[k].clone();
+            let (tps, tf) = &g.funcs[i.t];
+            let mut f = tf.clone();
+            let shown: Vec<String> = i.args.iter().map(|t| self.name(t)).collect();
+            f.name = format!("{}[{}]", f.name, shown.join(", "));
+            f.ret_ty = i.ret.clone();
+            f.nparams = i.ps.len();
+            f.locals = i.ps.clone();
+            self.depth = i.depth;
+            let n = self.errs.len();
+            let home = self.files.at(f.sp.s);
+            self.within(home, Self::env(tps, &i.args), |c| c.func(&mut f));
+            self.depth = 0;
+            // an error in an instance that the generic function itself does not have: show the types
+            let new = self.errs.split_off(n);
+            if !bad.contains(&i.t) {
+                for mut d in new {
+                    if !self.errs.iter().any(|x| x.span == d.span && x.msg.starts_with(&d.msg)) {
+                        d.msg += &format!(" (in {}, where {})", f.name, tps.iter().zip(&shown).map(|(p, t)| format!("{} is {t}", p.name)).collect::<Vec<_>>().join(", "));
+                        d.fix = None;
+                        self.errs.push(d);
+                    }
+                }
+            }
+            p.funcs.push(f);
+            k += 1;
+        }
+        // the instances of generic structs, named for C
+        for i in nstructs..self.structs.len() {
+            let si = self.sinst.iter().find(|x| x.idx == i).unwrap();
+            let s = &g.structs[si.t].1;
+            let tys: Vec<Ty> = self.structs[i].1.iter().map(|f| f.1.clone()).collect();
+            let at = Layout::new(&tys, 0);
+            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at });
+        }
+    }
+}

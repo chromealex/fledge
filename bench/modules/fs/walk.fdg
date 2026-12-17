@@ -1,0 +1,11 @@
+// Walks a tree of 20,000 files; prints their number and total size.
+use fs
+
+fn main() {
+    var total: long = 0
+    let files = fs.walk(args()[0] + "/tree")?
+    for p in files {
+        total += fs.info(p)?.size
+    }
+    print(str(len(files)) + " " + str(total))
+}

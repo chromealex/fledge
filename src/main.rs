@@ -60,6 +60,7 @@ const HELP: &str = "Fledge 0.5
   fledge eval CODE [ARGS]         run statements and print the value of the last one
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
+  fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
 
@@ -87,6 +88,11 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
         b.symbol(*n, *f as *const u8);
     }
+    // the state of std/random.c, which code from clif.rs reads and changes
+    extern "C" {
+        static fdg_random_s: u64;
+    }
+    b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
@@ -203,6 +209,7 @@ fn main() {
         Some(args.remove(i))
     };
     let out = value("-o");
+    let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     if native && !release {
         die("--native works only with --release".into());
@@ -217,6 +224,7 @@ fn main() {
     if args[0] == "spec" {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
+            Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {
@@ -230,7 +238,7 @@ fn main() {
     if args[0] == "outline" && args.len() > 1 {
         return headers(&args[1..]);
     }
-    if args.len() != 2 || !["check", "fix", "test", "run", "build"].contains(&args[0].as_str()) {
+    if args.len() != 2 || !["check", "fix", "test", "run", "build", "shader"].contains(&args[0].as_str()) {
         eprintln!("{HELP}");
         exit(2);
     }
@@ -313,6 +321,23 @@ fn main() {
             println!("{{\"ok\":true{warns}}}");
             exit(0) // freeing the memory would take longer
         }
+        "shader" => {
+            let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv or hlsl".into()));
+            let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv and hlsl")));
+            let code = fledge::shader::compile(&prog, t).unwrap_or_else(|e| fail("FDG0000", e));
+            tick("shader", t0);
+            match out {
+                Some(o) => {
+                    std::fs::write(&o, code).unwrap_or_else(|e| die(format!("cannot write {o}: {e}")));
+                    println!("{{\"ok\":true,\"output\":{}}}", esc(&o));
+                }
+                None if t == fledge::shader::Target::Spirv => die("SPIR-V is binary: give a file with -o".into()),
+                None => {
+                    use std::io::Write;
+                    let _ = std::io::stdout().write_all(&code);
+                }
+            }
+        }
         "run" if interpret => interp::run(&prog, &prog_args, time),
         "run" => run_jit(&prog, &prog_args, time),
         "test" => {
@@ -357,7 +382,7 @@ fn main() {
             need_main(&prog);
             let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
             let real = |p: &str| std::fs::canonicalize(p).ok();
-            if let Some(f) = files.all.iter().find(|f| !f.std && real(&out) == real(&f.shown)) {
+            if let Some(f) = files.all.iter().find(|f| !f.std && real(&f.shown).is_some_and(|r| real(&out) == Some(r))) {
                 die(format!("the output would overwrite {}; choose another name with -o", f.shown));
             }
             let dir = temp_dir(t0);
