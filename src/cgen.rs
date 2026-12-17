@@ -87,7 +87,12 @@ pub fn emit(p: &Prog, runtime: &str) -> String {
     }
     c.o.insert_str(top, &w);
     let m = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
-    let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); tn_set_args(argc, argv); fn{m}(); tn_flush(); return 0; }}");
+    let mut files = String::new();
+    if !p.files.is_empty() {
+        let _ = writeln!(c.o, "static const char files[] = {{ {}0 }};", c_str(&p.files));
+        files = "tn_set_files(files); ".into();
+    }
+    let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); fn{m}(); tn_flush(); return 0; }}");
     c.o
 }
 
@@ -620,10 +625,10 @@ impl<'a> C<'a> {
                 }
                 a
             }
-            EK::Struct(n, inits) => {
+            EK::Struct(_, inits) => {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
                 let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
-                let s = self.tmp(&e.ty, format!("tn_alloc(sizeof(S_{n}))"));
+                let s = self.tmp(&e.ty, format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name));
                 for (i, v) in vs {
                     self.line(format!("{s}->f{i} = {v};"));
                 }

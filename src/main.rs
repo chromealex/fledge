@@ -4,13 +4,18 @@ mod check;
 mod clif;
 mod diag;
 mod lexer;
+mod modules;
+mod names;
+mod outline;
 mod parser;
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{default_libcall_names, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use diag::{esc, Diag};
+use diag::esc;
+use modules::Files;
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::process::{exit, Command};
 use std::time::Instant;
@@ -21,7 +26,7 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_files(t: *const std::ffi::c_char); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
@@ -40,26 +45,22 @@ runtime!(
 const HELP: &str = "Fledge 0.5
 
   fledge check FILE               find errors, print JSON
-  fledge fix FILE                 apply the suggested fixes to the file
+  fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
+  fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
+                                  --all: also of the files that FILE uses
+  fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
   fledge spec                     print the language reference (give it to your agent)
 
+FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
 
-fn front(src: &str) -> Result<ast::Prog, Vec<Diag>> {
-    let toks = lexer::lex(src).map_err(|d| vec![d])?;
-    let mut p = parser::Parser::new(toks);
-    let mut prog = p.program();
-    let mut errs = p.errs;
-    // Names cannot be resolved reliably when a whole item failed to parse.
-    if errs.iter().all(|e| e.code == "E003") {
-        errs.extend(check::check(src, &mut prog));
-    }
-    errs.sort_by_key(|e| e.span.s);
-    if errs.is_empty() { Ok(prog) } else { Err(errs) }
+/// Read the program that starts in `main`. `changed`: new contents of some files.
+fn read(main: &str, changed: &HashMap<String, String>) -> Files {
+    Files::read(main, changed.clone()).unwrap_or_else(|e| die(e))
 }
 
 fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
@@ -134,13 +135,15 @@ fn main() {
         print!("{}", include_str!("../SPEC.md"));
         return;
     }
+    if args[0] == "outline" && args.len() > 1 {
+        return headers(&args[1..]);
+    }
     if args.len() != 2 || !["check", "fix", "test", "run", "build"].contains(&args[0].as_str()) {
         eprintln!("{HELP}");
         exit(2);
     }
     let (cmd, file) = (args[0].as_str(), args[1].as_str());
     let t0 = Instant::now();
-    let mut src = std::fs::read_to_string(file).unwrap_or_else(|e| die(format!("cannot read {file}: {e}")));
     let tick = |what: &str, t: Instant| {
         if time {
             eprintln!("{what}: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -149,50 +152,71 @@ fn main() {
 
     if cmd == "fix" {
         let mut n = 0;
+        let mut changed = HashMap::new();
         // fixing one error can reveal the next, so repeat until nothing changes
         for _ in 0..50 {
-            let Err(errs) = front(&src) else { break };
+            let mut files = read(file, &changed);
+            let Err(errs) = files.front() else { break };
             let mut fixes: Vec<_> = errs.into_iter().filter_map(|e| e.fix).collect();
             fixes.sort_by_key(|f| (f.s, f.e));
-            let mut end = 0;
-            let mut res = String::new();
-            let mut k = 0;
-            for f in fixes {
-                if f.s < end || (k > 0 && f.s == end && f.e == f.s) {
-                    continue; // overlaps the previous fix; handled next round
+            let mut fixes = fixes.into_iter().peekable();
+            let before = n;
+            for part in &files.all {
+                let src = &files.src;
+                let mut end = part.base;
+                let mut res = String::new();
+                let mut k = 0;
+                while let Some(f) = fixes.next_if(|f| f.s <= part.end) {
+                    if f.s < end || (k > 0 && f.s == end && f.e == f.s) {
+                        continue; // overlaps the previous fix; handled next round
+                    }
+                    res.push_str(&src[end..f.s]);
+                    res.push_str(&f.text);
+                    end = f.e;
+                    k += 1;
                 }
-                res.push_str(&src[end..f.s]);
-                res.push_str(&f.text);
-                end = f.e;
-                k += 1;
+                res.push_str(&src[end..part.end]);
+                if k > 0 && res != src[part.base..part.end] {
+                    n += k;
+                    changed.insert(part.shown.clone(), res);
+                }
             }
-            res.push_str(&src[end..]);
-            if k == 0 || res == src {
+            if n == before {
                 break;
             }
-            n += k;
-            src = res;
         }
-        if n > 0 {
-            std::fs::write(file, &src).unwrap_or_else(|e| die(format!("cannot write {file}: {e}")));
+        for (f, src) in &changed {
+            std::fs::write(f, src).unwrap_or_else(|e| die(format!("cannot write {f}: {e}")));
         }
-        match front(&src) {
-            Ok(_) => println!("{{\"ok\":true,\"fixed\":{n}}}"),
+        let mut files = read(file, &changed);
+        let r = files.front();
+        let mut fixed = format!("\"fixed\":{n}");
+        if files.all.len() > 1 && n > 0 {
+            let mut names: Vec<String> = changed.keys().map(|f| esc(f)).collect();
+            names.sort();
+            fixed += &format!(",\"changed\":[{}]", names.join(","));
+        }
+        match r {
+            Ok(_) => println!("{{\"ok\":true,{fixed}}}"),
             Err(e) => {
-                println!("{}", diag::report(file, &src, &e).replacen("{\"ok\":false", &format!("{{\"ok\":false,\"fixed\":{n}"), 1));
+                println!("{}", diag::report(&files, &e).replacen("{\"ok\":false", &format!("{{\"ok\":false,{fixed}"), 1));
                 exit(1)
             }
         }
         return;
     }
 
-    let prog = front(&src).unwrap_or_else(|e| {
-        println!("{}", diag::report(file, &src, &e));
+    let mut files = read(file, &HashMap::new());
+    let prog = files.front().unwrap_or_else(|e| {
+        println!("{}", diag::report(&files, &e));
         exit(1)
     });
     tick("check", t0);
     match cmd {
-        "check" => println!("{{\"ok\":true}}"),
+        "check" => {
+            println!("{{\"ok\":true}}");
+            exit(0) // freeing the memory would take longer
+        }
         "run" => {
             let i = need_main(&prog);
             let t = Instant::now();
@@ -206,6 +230,7 @@ fn main() {
             let t = Instant::now();
             unsafe {
                 tn_init();
+                set_files(&prog);
                 tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
                 f();
                 tn_flush();
@@ -217,17 +242,19 @@ fn main() {
             let (m, c) = jit(&prog, true);
             tick("codegen", t);
             unsafe { tn_init() };
+            set_files(&prog);
             let (mut pass, mut fail, mut items) = (0, 0, vec![]);
             for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test) {
+                let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
                 let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
                 let r = unsafe { tn_try(p) };
                 if r.is_null() {
                     pass += 1;
-                    items.push(format!("{{\"name\":{},\"ok\":true}}", esc(&f.name)));
+                    items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
                 } else {
                     fail += 1;
                     let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                    items.push(format!("{{\"name\":{},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                    items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
                 }
             }
             println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
@@ -239,8 +266,8 @@ fn main() {
             need_main(&prog);
             let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
             let real = |p: &str| std::fs::canonicalize(p).ok();
-            if real(&out) == real(file) {
-                die(format!("the output would overwrite {file}; choose another name with -o"));
+            if let Some(f) = files.all.iter().find(|f| real(&out) == real(&f.shown)) {
+                die(format!("the output would overwrite {}; choose another name with -o", f.shown));
             }
             let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
             std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
@@ -252,6 +279,50 @@ fn main() {
             }
             tick("build", t);
             println!("{{\"ok\":true,\"output\":{}}}", esc(&out));
+        }
+    }
+}
+
+/// Tell the runtime which lines belong to which file, if there are several.
+fn set_files(p: &ast::Prog) {
+    if !p.files.is_empty() {
+        let table = std::ffi::CString::new(p.files.as_str()).unwrap();
+        unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
+    }
+}
+
+/// `fledge outline`
+fn headers(args: &[String]) {
+    let bad = |m: String| {
+        println!("{{\"ok\":false,\"errors\":[{{\"code\":\"E005\",\"message\":{}}}]}}", esc(&m));
+        exit(1)
+    };
+    if args[0] == "--calls" {
+        let [_, name, file] = args else { die("usage: fledge outline --calls NAME FILE".into()) };
+        let files = read(file, &HashMap::new());
+        return match files.calls(name) {
+            Ok(text) => println!("{text}"),
+            Err(m) => bad(m),
+        };
+    }
+    let all = args[0] == "--all";
+    let mut list = vec![]; // name and text
+    for f in &args[all as usize..] {
+        if f.starts_with("--") {
+            die(format!("unknown option {f}; usage: fledge outline [--all] FILE..."));
+        }
+        if all {
+            let files = read(f, &HashMap::new());
+            list.extend(files.all.iter().map(|f| (f.shown.clone(), files.src[f.base..f.end].to_string())));
+        } else {
+            list.push((f.clone(), std::fs::read_to_string(f).unwrap_or_else(|e| die(format!("cannot read {f}: {e}")))));
+        }
+    }
+    for (i, (name, src)) in list.iter().enumerate() {
+        match outline::outline(src) {
+            Ok(text) if list.len() == 1 => print!("{text}"),
+            Ok(text) => print!("{}// file {name}\n{text}", if i > 0 { "\n" } else { "" }),
+            Err(d) => bad(format!("{name}, line {}: {}", d.span.line, d.msg)),
         }
     }
 }
@@ -300,6 +371,16 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(c.traps, b.func));
             let t = b.ins().symbol_value(types::I64, t);
             b.ins().call(r, &[t]);
+            if !p.files.is_empty() {
+                let table = m.declare_anonymous_data(false, false).unwrap();
+                let mut d = cranelift_module::DataDescription::new();
+                d.define([p.files.as_bytes(), &[0]].concat().into());
+                m.define_data(table, &d).unwrap();
+                let f = m.declare_function("tn_set_files", cranelift_module::Linkage::Import, &sig).unwrap();
+                let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
+                let t = b.ins().symbol_value(types::I64, t);
+                b.ins().call(r, &[t]);
+            }
         }
     }
     let z = b.ins().iconst(types::I32, 0);

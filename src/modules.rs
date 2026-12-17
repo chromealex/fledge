@@ -1,0 +1,652 @@
+//! Programs of several files: reads the files, follows `use`, and joins them.
+//!
+//! All files stand one after the other in one text, the main file first, and spans count from its start. So a
+//! span says which file it is in, and nothing else has to carry a file around. Lines count through in the same way:
+//! a runtime error finds its file in a table only when it happens, and the code of a program is as fast as that of
+//! a single file.
+use crate::ast::*;
+use crate::check::{misspelt, nearest};
+use crate::diag::{Diag, Fix, Span};
+use crate::lexer::{self, Tok, KEYWORDS, T};
+use crate::parser::Parser;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub struct Use {
+    /// how this file calls the other one
+    pub name: String,
+    /// where it is: `net/http`
+    pub path: String,
+    /// None when there is no such file
+    pub file: Option<usize>,
+}
+pub struct File {
+    /// `net/http`, from the folder of the main file
+    pub path: String,
+    /// for messages
+    pub shown: String,
+    /// where its text starts and ends in `Files::src`
+    pub base: usize,
+    pub end: usize,
+    /// lines of the files before it
+    pub line: usize,
+    pub uses: Vec<Use>,
+    /// end of the `use` lines at its top: offset and line
+    head: (usize, usize),
+    /// where a new `use` line goes: offset, and whether it follows another one
+    room: (usize, bool),
+    errs: Vec<Diag>,
+}
+pub struct Files {
+    pub all: Vec<File>,
+    pub src: String,
+    folder: PathBuf,
+    /// contents that replace those on disk
+    changed: HashMap<String, String>,
+    by_path: HashMap<String, usize>,
+}
+
+/// Run `f` on each item, on all cores if `many`. The results are in order.
+pub fn parallel<X: Send, Y: Send>(items: Vec<X>, many: bool, f: impl Fn(X) -> Y + Sync) -> Vec<Y> {
+    parallel_with(items, many, || (), |_, x| f(x))
+}
+/// The same; each thread starts with `state()` and gives it to `f`.
+pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl Fn() -> S + Sync, f: impl Fn(&mut S, X) -> Y + Sync) -> Vec<Y> {
+    let threads = if many { std::thread::available_parallelism().map_or(1, |n| n.get()).min(items.len()) } else { 1 };
+    if threads < 2 {
+        let mut s = state();
+        return items.into_iter().map(|x| f(&mut s, x)).collect();
+    }
+    let next = Mutex::new(items.into_iter().enumerate());
+    let work = || {
+        let (mut done, mut s) = (vec![], state());
+        loop {
+            let Some((i, x)) = next.lock().unwrap().next() else { return done };
+            done.push((i, f(&mut s, x)));
+        }
+    };
+    let mut all = std::thread::scope(|s| {
+        // as in clif.rs: this thread works too, and nested expressions need a large stack
+        let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
+        let others: Vec<_> = (1..threads).filter_map(spawn).collect();
+        let mut all = work();
+        for t in others {
+            all.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        }
+        all
+    });
+    all.sort_unstable_by_key(|x| x.0);
+    all.into_iter().map(|x| x.1).collect()
+}
+
+fn is_name(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && !KEYWORDS.contains(&s)
+}
+fn is_path(s: &str) -> bool {
+    s.split('/').all(|p| p.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') && p.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')))
+}
+fn last(path: &str) -> &str {
+    path.rsplit('/').next().unwrap()
+}
+
+/// `use PATH` or `use PATH as NAME`
+fn plain_use(line: &str) -> Option<(&str, Option<&str>)> {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    match w.as_slice() {
+        ["use", p] if is_path(p) => Some((p, None)),
+        ["use", p, "as", n] if is_path(p) => Some((p, Some(n))),
+        _ => None,
+    }
+}
+fn without_comment(line: &str) -> &str {
+    line.find("//").filter(|i| !line[..*i].contains('"')).map_or(line, |i| &line[..i]).trim()
+}
+
+/// Does this source define `name` (`fn name`, `struct name`, ...) for other files?
+fn defines(src: &str, name: &str) -> bool {
+    !name.starts_with('_') && defines_kind(src, name, &["fn", "struct", "enum", "const"])
+}
+fn defines_kind(src: &str, name: &str, kinds: &[&str]) -> bool {
+    src.lines().any(|l| {
+        let rest = l.trim_start().split_once(' ').filter(|x| kinds.contains(&x.0)).map(|x| x.1.trim_start());
+        rest.and_then(|r| r.strip_prefix(name)).is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    })
+}
+fn is_builtin(n: &str) -> bool {
+    BUILTINS.iter().any(|b| b.0 == n)
+}
+
+/// What a line in the style of another language can mean: files with their names, and the items it names in
+/// the one file. `*` stands for all items. The first that fits what exists is right.
+type Meaning = (Vec<(String, Option<String>)>, Vec<String>);
+
+fn foreign(line: &str) -> Option<Vec<Meaning>> {
+    let line = line.trim_end_matches(';').trim_end();
+    let line = line.strip_prefix("pub ").unwrap_or(line);
+    let (word, _) = line.split_once([' ', '\t', '"', '<'])?;
+    let rest = line[word.len()..].trim();
+    if word != "#include" && rest.len() == line.len() - word.len() {
+        return None; // no space in between
+    }
+    // `shapes`, `"./net/http.h"`, `net.http`, `crate::shapes` as a path
+    let path = |t: &str| -> Option<String> {
+        let t = t.trim();
+        let quoted = t.len() > 2 && (t.starts_with('"') && t.ends_with('"') || t.starts_with('\'') && t.ends_with('\'') || t.starts_with('<') && t.ends_with('>'));
+        let mut t = if quoted { t[1..t.len() - 1].to_string() } else { t.to_string() };
+        while let Some(x) = ["./", "crate::", "self::", "."].iter().find_map(|p| t.strip_prefix(p)) {
+            t = x.to_string();
+        }
+        for end in [".fledge", ".hpp", ".h", ".cpp", ".c", ".js", ".ts", ".py", ".rs"] {
+            if let Some(x) = t.strip_suffix(end).filter(|_| quoted || end == ".fledge") {
+                t = x.to_string();
+                break;
+            }
+        }
+        let t = if quoted { t } else { t.replace("::", "/").replace('.', "/") };
+        is_path(&t).then_some(t)
+    };
+    let list = |t: &str| -> Vec<String> { t.trim().trim_start_matches(['{', '(']).trim_end_matches(['}', ')']).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect() };
+    // `a`, `a as b`
+    let module = |t: &str, inside: &str| -> Option<(String, Option<String>)> {
+        let (p, n) = t.split_once(" as ").map_or((t, None), |(p, n)| (p, Some(n.trim().to_string())));
+        let p = path(p)?;
+        let n = n.filter(|n| n != last(&p));
+        Some((if inside.is_empty() { p } else { format!("{inside}/{p}") }, n))
+    };
+    // items of `p`, or files in the folder `p`
+    let items = |p: &str, names: &[String]| -> Vec<Meaning> {
+        let mut v = vec![(vec![(p.to_string(), None)], names.to_vec())];
+        if let Some(all) = names.iter().map(|n| module(n, p)).collect::<Option<Vec<_>>>() {
+            v.push((all, vec![]));
+        }
+        v
+    };
+    Some(match word {
+        "mod" | "#include" => vec![(vec![(path(rest)?, None)], vec![])],
+        "from" => {
+            let (from, names) = rest.split_once(" import ")?;
+            match path(from) {
+                Some(p) => items(&p, &list(names)),
+                None if from.trim() == "." => vec![(list(names).iter().map(|n| module(n, "")).collect::<Option<Vec<_>>>()?, vec![])],
+                None => return None,
+            }
+        }
+        "import" if rest.contains(" from ") => {
+            let (names, from) = rest.split_once(" from ")?;
+            let p = path(from)?;
+            if names.trim().starts_with('{') {
+                items(&p, &list(names))
+            } else {
+                let n = names.trim().trim_start_matches("* as ").to_string();
+                vec![(vec![(p.clone(), Some(n).filter(|n| n != last(&p)))], vec![])]
+            }
+        }
+        "use" | "import" => {
+            if let Some((p, names)) = rest.split_once("::{").or_else(|| rest.split_once(".{")) {
+                return Some(items(&path(p)?, &list(names)));
+            }
+            if let Some(p) = rest.strip_suffix("::*").or_else(|| rest.strip_suffix(".*")) {
+                return Some(vec![(vec![(path(p)?, None)], vec!["*".into()])]);
+            }
+            let all = list(rest).iter().map(|t| module(t, "")).collect::<Option<Vec<_>>>()?;
+            let mut v = vec![(all.clone(), vec![])];
+            if let [(p, None)] = &all[..] {
+                if let Some((p, n)) = p.rsplit_once('/') {
+                    v.push((vec![(p.to_string(), None)], vec![n.to_string()]));
+                }
+            }
+            v
+        }
+        _ => return None,
+    })
+}
+
+/// What stands above the items of a file. Offsets and lines count from its start.
+struct Head {
+    uses: Vec<(Option<String>, String)>,
+    errs: Vec<Diag>,
+    end: (usize, usize),
+    room: (usize, bool),
+}
+
+impl Files {
+    /// Read `main` and all files it uses. `changed` has new contents for some of them.
+    pub fn read(main: &str, changed: HashMap<String, String>) -> Result<Files, String> {
+        let text = match changed.get(main) {
+            Some(t) => t.clone(),
+            None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
+        };
+        let (folder, path) = home(main, &text);
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new() };
+        let head = f.head(&text);
+        if let Some(p) = &path {
+            f.by_path.insert(p.clone(), 0);
+        }
+        f.add(path.unwrap_or_default(), main.to_string(), text, head);
+        f.follow(0);
+        Ok(f)
+    }
+    fn shown(&self, path: &str) -> String {
+        self.folder.join(format!("{path}.fledge")).to_string_lossy().into_owned()
+    }
+    fn text(&self, path: &str) -> std::io::Result<String> {
+        let f = self.shown(path);
+        match self.changed.get(&f) {
+            Some(t) => Ok(t.clone()),
+            None => std::fs::read_to_string(f),
+        }
+    }
+    fn exists(&self, path: &str) -> bool {
+        is_path(path) && Path::new(&self.shown(path)).is_file()
+    }
+
+    fn add(&mut self, path: String, shown: String, text: String, mut h: Head) {
+        if !self.all.is_empty() {
+            self.src.push('\n');
+        }
+        let (base, line) = (self.src.len(), self.all.last().map_or(0, |f| f.line + self.src[f.base..].bytes().filter(|c| *c == b'\n').count()));
+        let shift = |s: &mut Span| *s = Span { s: s.s + base, e: s.e + base, line: s.line + line };
+        for d in &mut h.errs {
+            shift(&mut d.span);
+            if let Some(f) = &mut d.fix {
+                *f = Fix { s: f.s + base, e: f.e + base, text: std::mem::take(&mut f.text) };
+            }
+        }
+        let uses = h.uses.into_iter().map(|(name, path)| Use { name: name.unwrap_or_else(|| last(&path).to_string()), path, file: None }).collect();
+        self.src.push_str(&text);
+        let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
+        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, head, room, errs: h.errs });
+    }
+
+    /// Read what the files from number `from` on use, until nothing is missing.
+    fn follow(&mut self, mut from: usize) {
+        while from < self.all.len() {
+            let mut new = vec![];
+            for u in self.all[from..].iter().flat_map(|f| &f.uses) {
+                if !self.by_path.contains_key(&u.path) && !new.contains(&u.path) {
+                    new.push(u.path.clone());
+                }
+            }
+            from = self.all.len();
+            let many = new.len() >= 8;
+            let this = &*self;
+            let read = parallel(new, many, |p| {
+                let t = this.text(&p);
+                let h = t.as_ref().map(|t| this.head(t)).ok();
+                (p, t, h)
+            });
+            for (p, t, h) in read {
+                if let (Ok(t), Some(h)) = (t, h) {
+                    self.by_path.insert(p.clone(), self.all.len());
+                    let shown = self.shown(&p);
+                    self.add(p, shown, t, h);
+                }
+            }
+        }
+        for f in &mut self.all {
+            for u in &mut f.uses {
+                u.file = self.by_path.get(&u.path).copied();
+            }
+        }
+    }
+
+    /// Read the `use` lines at the top of `text`.
+    fn head(&self, text: &str) -> Head {
+        let mut h = Head { uses: vec![], errs: vec![], end: (0, 1), room: (0, false) };
+        let (mut at, mut no) = (0, 0);
+        let mut top = true;
+        while at < text.len() {
+            let rest = &text[at..];
+            let len = rest.find('\n').map_or(rest.len(), |i| i + 1);
+            let full = &rest[..len];
+            no += 1;
+            let line = without_comment(full);
+            let word = line.split(|c: char| c.is_whitespace() || c == '"' || c == '<').next().unwrap_or("");
+            let ours = matches!(word, "use" | "import" | "from" | "mod" | "#include") || word == "pub" && line.starts_with("pub mod ");
+            if !line.is_empty() {
+                if !ours {
+                    if top {
+                        (h.end, top) = ((at, no), false);
+                    }
+                    // a `use` line can be nothing else, wherever it stands
+                    match rest.find("\nuse ") {
+                        Some(i) => {
+                            no += rest[..i].bytes().filter(|c| *c == b'\n').count();
+                            at += i + 1;
+                            continue;
+                        }
+                        None => break,
+                    }
+                }
+                let s = at + full.find(line).unwrap();
+                let sp = Span { s, e: s + line.len(), line: no };
+                if top {
+                    h.room = (sp.e, true);
+                    self.use_line(line, sp, at + len, &mut h);
+                } else if let Some((p, n)) = plain_use(line) {
+                    h.errs.push(Diag::new("E003", sp, "`use` lines stand at the top of the file, above everything else").fix(at, at + len, ""));
+                    let d = Diag::new("E003", sp, format!("`{line}` belongs here, at the top of the file"));
+                    let (at, after) = h.room;
+                    h.errs.push(d.fix(at, at, if after { format!("\n{line}") } else { format!("{line}\n") }));
+                    h.uses.push((n.map(String::from), p.to_string()));
+                }
+            }
+            at += len;
+        }
+        if top {
+            h.end = (text.len(), no.max(1));
+        }
+        h
+    }
+
+    /// One line at the top of a file. `next` is the start of the line that follows.
+    fn use_line(&self, line: &str, sp: Span, next: usize, h: &mut Head) {
+        if let Some((p, n)) = plain_use(line) {
+            let name = n.unwrap_or(last(p));
+            if !is_name(name) {
+                let d = Diag::new("E002", sp, format!("`{name}` cannot be a name here; give another one: use {p} as NAME"));
+                let better = name.replace('-', "_");
+                h.errs.push(if n.is_none() && is_name(&better) { d.fix(sp.e, sp.e, format!(" as {better}")) } else { d });
+                return;
+            }
+            if let Some(old) = h.uses.iter().find(|u| u.1 == p) {
+                let called = old.0.as_deref().unwrap_or(last(p));
+                let d = Diag::new("E004", sp, format!("{p}.fledge is already used above, as `{called}`"));
+                let same = called == name;
+                h.errs.push(if same { d.fix(sp.s, next, "") } else { d });
+                if same {
+                    return;
+                }
+            } else if h.uses.iter().any(|u| u.0.as_deref().unwrap_or(last(&u.1)) == name) {
+                h.errs.push(Diag::new("E004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
+                return;
+            }
+            if !self.exists(p) {
+                h.errs.push(self.no_file(p, sp));
+            }
+            return h.uses.push((n.map(String::from), p.to_string()));
+        }
+        let meanings = foreign(line).unwrap_or_default();
+        for (files, names) in &meanings {
+            let fits = files.iter().all(|f| self.exists(&f.0)) && (names.is_empty() || self.text(&files[0].0).is_ok_and(|t| {
+                // `area` without `shapes.` is found and repaired later, but not if a built-in has that name
+                names.iter().all(|n| if n == "*" { !BUILTINS.iter().any(|b| defines_kind(&t, b.0, &["fn"])) } else { defines(&t, n) && !is_builtin(n) })
+            }));
+            if !fits || files.is_empty() {
+                continue;
+            }
+            let text: Vec<String> = files.iter().map(|(p, n)| format!("use {p}{}", n.as_ref().map_or(String::new(), |n| format!(" as {n}")))).collect();
+            let m = format!("write `{}`; then write `{}.` before each name of that file", text.join("` and `"), files[0].1.as_deref().unwrap_or(last(&files[0].0)));
+            h.errs.push(Diag::new("E003", sp, m).fix(sp.s, sp.e, text.join("\n")));
+            return h.uses.extend(files.iter().map(|(p, n)| (n.clone(), p.clone())));
+        }
+        if line.starts_with("#include <") || line.starts_with("use std::") {
+            return h.errs.push(Diag::new("E003", sp, "built-in functions need no `use`; there is no other library").fix(sp.s, next, ""));
+        }
+        h.errs.push(match meanings.first().and_then(|m| m.0.iter().find(|f| !self.exists(&f.0))) {
+            Some((p, _)) => Diag::new("E005", sp, format!("there is no file {}; `use NAME` is for your own files, built-in functions need none", self.shown(p))),
+            None => Diag::new("E002", sp, "write `use shapes` to get the items of shapes.fledge as shapes.NAME; folders: `use net/http`; another name: `use shapes as s`"),
+        });
+    }
+    fn no_file(&self, p: &str, sp: Span) -> Diag {
+        let mut d = Diag::new("E005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
+        let dir = p.rsplit_once('/').map_or("", |x| x.0);
+        let here: Vec<String> = std::fs::read_dir(self.folder.join(dir).join("."))
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".fledge").map(|n| n.to_string()))
+            .collect();
+        if let Some(x) = nearest(last(p), here.iter().map(|s| s.as_str())) {
+            let full = if dir.is_empty() { x.clone() } else { format!("{dir}/{x}") };
+            d.msg = format!("there is no file {}; did you mean `use {full}`?", self.shown(p));
+            if misspelt(last(p), &x) && is_path(&x) {
+                d = d.fix(sp.s + 4, sp.s + 4 + p.len(), full);
+            }
+        }
+        d
+    }
+
+    /// Number of the file that has this place.
+    pub fn at(&self, offset: usize) -> usize {
+        self.all.partition_point(|f| f.base <= offset) - 1
+    }
+    /// For the runtime: the first line and the name of each file. Empty for a single file.
+    pub fn table(&self) -> String {
+        if self.all.len() == 1 {
+            return String::new();
+        }
+        self.all.iter().map(|f| format!("{} {}\n", f.line, crate::diag::esc(&f.shown))).collect()
+    }
+    fn tokens(&self, f: &File) -> Result<Vec<Tok>, Diag> {
+        lexer::lex_from(&self.src[..f.end], f.head.0, f.head.1)
+    }
+
+    fn parse(&self, f: &File) -> (Prog, Vec<Diag>, bool) {
+        let mut errs = f.errs.clone();
+        let mut t = match self.tokens(f) {
+            Ok(t) => t,
+            Err(d) => {
+                errs.push(d);
+                return (Prog::default(), errs, false);
+            }
+        };
+        if !f.uses.is_empty() {
+            t = join_names(t, &f.uses, &mut errs);
+        }
+        let mut p = Parser::new(t);
+        let prog = p.program();
+        // a `use` below the top has its own message
+        p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));
+        let ok = p.errs.iter().all(|e| e.code == "E003");
+        errs.extend(p.errs);
+        (prog, errs, ok)
+    }
+
+    /// Parse and check everything.
+    pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
+        let (p, errs) = self.join(None);
+        let (mut prog, errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        // the backends need different names; a digit at the start keeps these apart from all others
+        for s in &mut prog.structs {
+            if let i @ 1.. = self.at(s.sp.s) {
+                s.name = format!("{i}_{}", s.name);
+            }
+        }
+        for f in &mut prog.funcs {
+            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
+                f.name = "other main".into();
+            }
+        }
+        Ok(prog)
+    }
+    /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
+    pub fn calls(&self, name: &str) -> Result<String, String> {
+        let mut used = vec![];
+        let (p, _) = self.join(Some(&mut used));
+        crate::outline::calls(self, &p, &used, name)
+    }
+    /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
+    fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>) {
+        let one = self.all.len() == 1;
+        let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
+        let mut prog = Prog { files: self.table(), ..Prog::default() };
+        let (mut errs, mut good) = (vec![], vec![]);
+        for (p, e, ok) in parts {
+            // a new field of Prog must be joined here too
+            let Prog { consts, funcs, structs, enums, files: _ } = p;
+            prog.consts.extend(consts);
+            prog.funcs.extend(funcs);
+            prog.structs.extend(structs);
+            prog.enums.extend(enums);
+            errs.extend(e);
+            good.push(ok);
+        }
+        // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
+        if !one || good[0] || uses.is_some() {
+            let found = crate::check::check(self, &mut prog, uses);
+            errs.extend(found.into_iter().filter_map(|d| {
+                let f = &self.all[self.at(d.span.s)];
+                let sound = good[self.at(d.span.s)] && f.uses.iter().all(|u| u.file.is_none_or(|i| good[i]));
+                if sound { self.explain(d, f) } else { None }
+            }));
+        }
+        errs.sort_by_key(|e| e.span.s);
+        (prog, errs)
+    }
+
+    /// Improve an error about an unknown name of another file.
+    fn explain(&self, mut d: Diag, f: &File) -> Option<Diag> {
+        if d.code != "E005" || f.uses.is_empty() {
+            return Some(d);
+        }
+        let word = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
+        let t = &self.src[d.span.s..f.end];
+        let m = &t[..word(t)];
+        let Some(n) = t[m.len()..].strip_prefix('.') else { return Some(d) };
+        let n = &n[..word(n)];
+        let Some(u) = f.uses.iter().find(|u| u.name == m) else { return Some(d) };
+        let file = &self.all[u.file?]; // a missing file has its own error
+        if n.starts_with('_') && defines_kind(&self.src[file.base..file.end], n, &["fn", "struct", "enum", "const"]) {
+            d.msg = format!("`{n}` is private to {}, because its name begins with `_`", file.shown);
+            d.fix = None;
+        } else if d.msg.ends_with('`') {
+            d.msg += &format!("; `fledge outline {}` shows what there is", file.shown);
+        }
+        Some(d)
+    }
+
+    /// Find files whose names are used without a `use` line, and add them with an error that has the fix.
+    /// True if there were any.
+    fn forgotten(&mut self) -> bool {
+        let mut add = vec![];
+        for (i, f) in self.all.iter().enumerate() {
+            let Ok(t) = self.tokens(f) else { continue };
+            let mut seen = HashSet::new();
+            for k in 0..t.len() {
+                let Some((m, n)) = dotted(&t, k) else { continue };
+                if f.uses.iter().any(|u| u.name == m || last(&u.path) == m) || !seen.insert(m.to_string()) || !is_name(m) || !unbound(&t, m) {
+                    continue;
+                }
+                let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m).collect();
+                if paths.is_empty() && self.exists(m) {
+                    paths.push(m);
+                }
+                let [p] = paths[..] else { continue };
+                if p != f.path && self.text(p).is_ok_and(|t| defines(&t, n)) {
+                    let d = Diag::new("E005", t[k].sp, format!("`{m}` is not known in this file; write `use {p}` at its top"));
+                    let (at, after) = f.room;
+                    add.push((i, p.to_string(), d.fix(at, at, if after { format!("\nuse {p}") } else { format!("use {p}\n") })));
+                }
+            }
+        }
+        let (any, from) = (!add.is_empty(), self.all.len());
+        for (i, path, d) in add {
+            let f = &mut self.all[i];
+            f.uses.push(Use { name: last(&path).to_string(), file: None, path });
+            f.errs.push(d);
+        }
+        if any {
+            // the files before `from` have new uses too
+            let missing: Vec<String> = self.all.iter().flat_map(|f| &f.uses).map(|u| u.path.clone()).filter(|p| !self.by_path.contains_key(p)).collect();
+            for p in missing {
+                if let (false, Ok(t)) = (self.by_path.contains_key(&p), self.text(&p)) {
+                    let h = self.head(&t);
+                    self.by_path.insert(p.clone(), self.all.len());
+                    let shown = self.shown(&p);
+                    self.add(p, shown, t, h);
+                }
+            }
+            self.follow(from);
+        }
+        any
+    }
+}
+
+/// The folder from which paths count, and the path of `main` in it. Usually the folder of `main`. For a file
+/// in a subfolder of a program, which names other files from the folder of its main file, a folder above.
+fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
+    let main = Path::new(main);
+    let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
+    let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fledge"));
+    let uses: Vec<&str> = text.lines().map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
+    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fledge")).is_file());
+    let first = (folder.clone(), stem.map(String::from));
+    if all(&folder) {
+        return first;
+    }
+    let Ok(full) = std::fs::canonicalize(folder.join(".")) else { return first };
+    let mut path = stem.unwrap_or_default().to_string();
+    for part in full.components().rev() {
+        let std::path::Component::Normal(part) = part else { break };
+        path = format!("{}/{path}", part.to_string_lossy());
+        folder = match folder.file_name() {
+            Some(_) => folder.parent().unwrap().to_path_buf(),
+            None => folder.join(".."),
+        };
+        if all(&folder) {
+            return (folder, stem.map(|_| path));
+        }
+    }
+    first
+}
+
+/// `m.n` or `m::n` at token `k`, if it is not part of a longer chain
+fn dotted(t: &[Tok], k: usize) -> Option<(&str, &str)> {
+    let dot = |t: &Tok| matches!(t.t, T::P("." | "::"));
+    if k > 0 && dot(&t[k - 1]) {
+        return None;
+    }
+    match &t[k..] {
+        [Tok { t: T::Id(m), .. }, d, Tok { t: T::Id(n), .. }, ..] if dot(d) => Some((m, n)),
+        _ => None,
+    }
+}
+/// Does the name `m` stand only before a `.`, so that it is no variable or item of this file?
+fn unbound(t: &[Tok], m: &str) -> bool {
+    let dot = |t: &Tok| matches!(t.t, T::P("." | "::"));
+    (0..t.len()).all(|k| !matches!(&t[k].t, T::Id(x) if x == m) || k > 0 && dot(&t[k - 1]) || dot(&t[k + 1]))
+}
+
+/// Make one name of `shapes . area` for each file in `uses`, so that the parser sees `shapes.area` like any name.
+fn join_names(mut t: Vec<Tok>, uses: &[Use], errs: &mut Vec<Diag>) -> Vec<Tok> {
+    let mut names: HashMap<&str, &str> = uses.iter().map(|u| (u.name.as_str(), u.name.as_str())).collect();
+    for u in uses {
+        let m = last(&u.path);
+        if !names.contains_key(m) && unbound(&t, m) {
+            names.insert(m, &u.name); // renamed with `as`, but called by its old name
+        }
+    }
+    let mut out: Vec<Tok> = Vec::with_capacity(t.len());
+    let mut k = 0;
+    while k < t.len() {
+        let hit = match dotted(&t, k) {
+            Some((m, n)) => names.get(m).map(|as_| (m, *as_, n)),
+            None => None,
+        };
+        let Some((m, name, n)) = hit else {
+            out.push(t[k].take());
+            k += 1;
+            continue;
+        };
+        if m != name {
+            let sp = t[k].sp;
+            errs.push(Diag::new("E005", sp, format!("{m}.fledge is called `{name}` in this file")).fix(sp.s, sp.e, name));
+        }
+        out.push(Tok { t: T::Id(format!("{name}.{n}")), sp: t[k].sp.to(t[k + 2].sp), nl: t[k].nl });
+        let mut colons = |d: &Tok| errs.push(Diag::new("E003", d.sp, "write `.` after the name of a file or enum").fix(d.sp.s, d.sp.e, "."));
+        if t[k + 1].t == T::P("::") {
+            colons(&t[k + 1]);
+        }
+        k += 3;
+        if t[k].t == T::P("::") && matches!(t[k + 1].t, T::Id(_)) {
+            colons(&t[k]); // shapes::Shape::Circle
+            out.push(Tok { t: T::P("."), ..t[k].clone() });
+            k += 1;
+        }
+    }
+    out
+}

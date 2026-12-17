@@ -18,6 +18,18 @@ pub struct Tok {
     pub nl: bool,
 }
 
+impl Tok {
+    /// This token, with its text moved out: the text of a name or string is read only once.
+    pub fn take(&mut self) -> Tok {
+        let t = match &mut self.t {
+            T::Id(s) => T::Id(std::mem::take(s)),
+            T::Str(s) => T::Str(std::mem::take(s)),
+            t => t.clone(),
+        };
+        Tok { t, ..*self }
+    }
+}
+
 pub const KEYWORDS: &[&str] = &[
     "fn", "struct", "test", "let", "var", "if", "else", "while", "for", "in", "return", "break",
     "continue", "assert", "true", "false", "match",
@@ -28,10 +40,11 @@ const PUNCT: &[&str] = &[
     ".", ";", "~",
 ];
 
-pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
+/// Reads `src` from the offset `i` on, which is in this line.
+pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Diag> {
     let b = src.as_bytes();
-    let (mut i, mut line, mut nl) = (0, 1, true);
-    let mut out = vec![];
+    let mut nl = true;
+    let mut out = Vec::with_capacity((b.len() - i) / 4 + 1);
     while i < b.len() {
         let c = b[i];
         if c == b'\n' {
@@ -44,7 +57,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
             i += 1;
             continue;
         }
-        if src[i..].starts_with("//") {
+        if c == b'/' && src[i..].starts_with("//") {
             while i < b.len() && b[i] != b'\n' {
                 i += 1;
             }
@@ -155,7 +168,7 @@ pub fn lex(src: &str) -> Result<Vec<Tok>, Diag> {
             })?;
             i += n;
             T::Int(v as u128)
-        } else if let Some(p) = PUNCT.iter().find(|p| src[i..].starts_with(**p)) {
+        } else if let Some(p) = PUNCT.iter().find(|p| p.as_bytes()[0] == c && src[i..].starts_with(**p)) {
             i += p.len();
             T::P(p)
         } else {

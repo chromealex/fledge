@@ -93,7 +93,7 @@ impl Parser {
         matches!(&self.cur().t, T::P(q) | T::Kw(q) if *q == p)
     }
     fn bump(&mut self) -> Tok {
-        let t = self.t[self.i].clone();
+        let t = self.t[self.i].take();
         if self.i + 1 < self.t.len() {
             self.i += 1;
         }
@@ -101,8 +101,8 @@ impl Parser {
     }
     fn eat(&mut self, p: &str) -> bool {
         let y = self.at(p);
-        if y {
-            self.bump();
+        if y && self.i + 1 < self.t.len() {
+            self.i += 1;
         }
         y
     }
@@ -114,10 +114,13 @@ impl Parser {
     }
     fn ident(&mut self, what: &str) -> R<(String, Span)> {
         match &self.cur().t {
-            T::Id(s) => {
-                let s = s.clone();
-                Ok((s, self.bump().sp))
+            T::Id(s) if s.contains('.') && what != "a type" => {
+                Err(Diag::new("E002", self.cur().sp, format!("expected {what}, found `{s}`, a name of another file")))
             }
+            T::Id(_) => match self.bump() {
+                Tok { t: T::Id(s), sp, .. } => Ok((s, sp)),
+                _ => unreachable!(),
+            },
             t => Err(Diag::new("E002", self.cur().sp, format!("expected {what}, found {}", show(t)))),
         }
     }
@@ -144,7 +147,7 @@ impl Parser {
         }
         for (n, sp) in std::mem::take(&mut self.paths) {
             let d = Diag::new("E003", sp, format!("write `{n}.` before a variant"));
-            self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("E002", sp, "there is no `::`; everything is in one file and built-ins are called by their name") });
+            self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("E002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
         }
         p
     }
@@ -202,6 +205,13 @@ impl Parser {
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
+        } else if matches!(&self.cur().t, T::Id(s) if matches!(s.as_str(), "use" | "import" | "from" | "mod")) {
+            let sp = self.cur().sp;
+            while self.cur().t != T::Eof && (self.cur().sp == sp || !self.cur().nl) {
+                self.bump();
+            }
+            let d = Diag::new("E002", sp.to(self.prev()), "write `use shapes` for shapes.fledge, at the top of the file, above everything else");
+            self.errs.push(d);
         } else if self.at("let") || self.at("var") {
             return Err(Diag::new("E002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
         } else {
@@ -383,7 +393,12 @@ impl Parser {
             self.errs.push(Diag::new("E003", st, "write `match`").fix(st.s, st.e, "match"));
             self.t[self.i].t = T::Kw("match");
         }
-        let k = match self.cur().t.clone() {
+        let head = match &self.cur().t {
+            T::Kw(k) => T::Kw(k),
+            T::P(p) => T::P(p),
+            _ => T::Eof, // any expression
+        };
+        let k = match head {
             T::Kw(kw @ ("let" | "var")) => {
                 self.bump();
                 let mut mutable = kw == "var";

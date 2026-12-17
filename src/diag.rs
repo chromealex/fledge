@@ -1,4 +1,5 @@
 //! Errors, their automatic fixes, and JSON output.
+use crate::modules::Files;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Span {
@@ -69,16 +70,21 @@ fn range(src: &str, s: usize, e: usize) -> String {
     format!("\"line\":{l},\"col\":{c},\"end_line\":{el},\"end_col\":{ec}")
 }
 
-pub fn report(file: &str, src: &str, ds: &[Diag]) -> String {
+/// A program of one file is named once, in front; with more, each error has its file.
+pub fn report(files: &Files, ds: &[Diag]) -> String {
     let items: Vec<String> = ds
         .iter()
         .map(|d| {
+            let f = &files.all[files.at(d.span.s)];
+            let (src, file) = (&files.src[f.base..f.end], if files.all.len() > 1 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
+            let range = |src: &str, s: usize, e: usize| range(src, s - f.base, e - f.base);
+            let pos = |src: &str, off: usize| pos(src, off - f.base);
             let text = src.lines().nth(pos(src, d.span.s).0 - 1).unwrap_or("").trim();
             let fix = d.fix.as_ref().map_or(String::new(), |f| {
                 format!(",\"fix\":{{{},\"replace_with\":{}}}", range(src, f.s, f.e), esc(&f.text))
             });
             format!(
-                "{{\"code\":\"{}\",\"message\":{},{},\"source\":{}{}}}",
+                "{{\"code\":\"{}\",\"message\":{}{file},{},\"source\":{}{}}}",
                 d.code,
                 esc(&d.msg),
                 range(src, d.span.s, d.span.e),
@@ -87,5 +93,5 @@ pub fn report(file: &str, src: &str, ds: &[Diag]) -> String {
             )
         })
         .collect();
-    format!("{{\"ok\":false,\"file\":{},\"errors\":[{}]}}", esc(file), items.join(","))
+    format!("{{\"ok\":false,\"file\":{},\"errors\":[{}]}}", esc(&files.all[0].shown), items.join(","))
 }
