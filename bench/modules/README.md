@@ -1,221 +1,183 @@
 # Benchmarks of the standard modules
 
-`bench/run.py --modules [name ...] [--runs N] [--readme]` (or `bench/modules/run.py`) builds and runs every
-workload of bench/modules/<module>/ in Fledge (`build --release`), Rust (well-known crates, cargo --release),
-C (the same C library as the Fledge module, clang -O3) and Python, checks that all print the same, and writes
-one section per module here, with charts. Time is wall time of the whole program, memory its peak resident set,
-size the built program (Python: none), tokens o200k of the source without comments.
+Each module has a folder here with 2–4 typical workloads, written in Fledge, Rust (a Cargo project of its own,
+built with `--release`), C where natural, and Python for reference. `bench.py` in the folder builds and runs them,
+checks that all print the same, and prints the tables below. Shared code: `common.py`.
 
-Machine: Apple M3 Ultra (28 cores), macOS 15.6, 2026-12-18; Rust 1.99.1, Apple clang 17, Python 3.10;
-SQLite 3.54 and libpq 17 from Homebrew, zlib of macOS, libzip 1.12, libsodium 1.0.22, PostgreSQL 17 server
-on a Unix socket (fsync off). Up to 12 other agents shared the machine (load average about 14).
+```
+python3 bench/run.py --modules          # all modules
+python3 bench/run.py --modules c 7      # one module, median of 7 runs
+```
 
-Notes:
-- The Fledge and C programs call the same C libraries; their difference is the cost of the module.
-- crypto: Rust uses the RustCrypto crates (sha2 with the SHA instructions of ARM, blake2, argon2, ed25519-dalek,
-  chacha20poly1305), C and Fledge use libsodium, Python hashlib. Python has no Argon2, Ed25519 or AEAD in its
-  standard library, so those rows have no Python value.
-- zip: Rust uses flate2 (miniz_oxide) and the zip crate; C zlib and libzip; Python gzip and zipfile.
-- postgres: Rust uses the postgres crate; Python has no PostgreSQL driver in its standard library.
+Columns: `fledge --release` is `fledge build --release`, `fledge` is `fledge build`, `fledge run` compiles in
+memory and runs (its time includes compiling). 🟢 best in row, 🔴 worst in row; values within 3% (or within
+run-to-run noise) of each other count as a tie. Run benchmarks when `uptime` shows a load below ~16.
 
-### crypto
+## c
 
-Median of 5 runs. 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
+Call overhead of a trivial C function. `add`: `s = add(s, i)` with `int64_t add(int64_t, int64_t)`, 300M times.
+`text`: a 13-byte text to `int64_t text_len(const char *)`, 50M times. add.c is compiled on its own, so no
+version can inline it. Fledge copies a text for C, because C wants a zero byte at its end (on the stack below 64
+bytes); C passes its pointer; Rust makes a `CString` per call; Python uses ctypes, with fewer calls, scaled up.
 
-<!-- chart: modules-crypto-time unit=" s" title="crypto: run time, s" caption="arm64 Darwin, 2026-12-18" -->
-![crypto: run time, s](../charts/modules-crypto-time.svg)
+Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, load about 13 (other agents); median of 5 runs.
+rustc 1.99.1, Apple clang 17.0.0, Python 3.10.
+### Run time, seconds
 
-| workload | Fledge | Rust | C | Python |
+<!-- chart: c-run-time unit=" s" title="c: Run time" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Run time](../charts/c-run-time.svg)
+
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add, 300M calls | 🟢 **0.259** | 🟢 **0.261** | 0.349 | 🟢 **0.262** | 🟢 **0.263** | 🔴 116 |
+| text, 50M calls | 🟢 **0.284** | 0.64 | 0.678 | 🟢 **0.282** | 1.64 | 🔴 10.4 |
+
+### Time per call, nanoseconds (the loop included)
+
+<!-- chart: c-per-call unit=" ns" title="c: Time per call" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Time per call](../charts/c-per-call.svg)
+
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add | 🟢 **0.86** | 🟢 **0.87** | 1.16 | 🟢 **0.87** | 🟢 **0.88** | 🔴 385.69 |
+| text | 🟢 **5.68** | 12.79 | 13.57 | 🟢 **5.65** | 32.83 | 🔴 207.20 |
+
+### Peak memory, MB
+
+<!-- chart: c-memory unit=" MB" title="c: Peak memory" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Peak memory](../charts/c-memory.svg)
+
+| | fledge --release | fledge | fledge run | c | rust | python |
+|---|---:|---:|---:|---:|---:|---:|
+| add | 🟢 **1.2** | 🟢 **1.2** | 4.5 | 🟢 **1.2** | 1.4 | 🔴 9.6 |
+| text | 🟢 **1.2** | 🟢 **1.2** | 4.5 | 🟢 **1.2** | 2.2 | 🔴 9.4 |
+
+### Size of the program, KB
+
+<!-- chart: c-size unit=" KB" title="c: Size of the program" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the program](../charts/c-size.svg)
+
+| | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| encrypt | 🔴 0.316 | 0.281 | 🟢 **0.267** | – |
-| hash | 🔴 0.943 | 0.815 | 🔴 0.934 | 🟢 **0.411** |
-| password | 🟢 **1.47** | 🟢 **1.31** | 🔴 1.48 | – |
-| sign | 🔴 1.69 | 🟢 **1.29** | 🔴 1.69 | – |
+| calls | 51 | 126 | 🟢 **33** | 🔴 444 |
 
-<!-- chart: modules-crypto-memory unit=" MB" title="crypto: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
-![crypto: peak memory, MB](../charts/modules-crypto-memory.svg)
+### Size of the source: lines / tokens
 
-| workload | Fledge | Rust | C | Python |
+<!-- chart: c-source unit="" title="c: Size of the source" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+![c: Size of the source](../charts/c-source.svg)
+
+| | fledge --release | c | rust | python |
 |---|---:|---:|---:|---:|
-| encrypt | 🔴 522 | 105 | 🟢 **67.4** | – |
-| hash | 🔴 129 | 🟢 **65.6** | 🟢 **65.3** | 76.1 |
-| password | 68 | 65.9 | 68.1 | – |
-| sign | 🟢 **1.42** | 🔴 2.19 | 🟢 **1.38** | – |
+| lines | 19 | 17 | 🔴 22 | 🟢 **13** |
+| tokens | 🟢 **120** | 172 | 🔴 221 | 143 |
 
-<!-- chart: modules-crypto-size unit=" KB" title="crypto: program size, KB" caption="arm64 Darwin, 2026-12-18" -->
-![crypto: program size, KB](../charts/modules-crypto-size.svg)
+A call from Fledge costs what it costs from C and Rust: about 1 ns, in a loop that waits for each result.
+`fledge build` and `fledge run` call a runtime function to copy each text; `fledge --release` copies it inline.
 
-| workload | Fledge | Rust | C |
+## regex
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.5; median of 5 runs. A 100 MB web server log (gen.py). C is PCRE2 with its JIT; Rust the regex crate; Python re. ips: count IPv4 addresses with \b; captures: sum a group over 5xx lines; replace: mask e-mails; ignorecase: count (?i)timeout|refused.
+
+Fledge passes the text to C once per call (a copy with a zero byte), and builds a `regex.Match` for each match;
+the engine alone (std/regex.c, called from C) takes captures 0.15, ignorecase 0.08, ips 0.10, replace 0.17 s. Rust and PCRE2 find literals
+inside the pattern (`@example.com`) with SIMD, which this engine does only for prefixes. url and html have
+no benchmark: they work on short texts.
+
+### Run time, seconds
+
+<!-- chart: regex-time unit=" s" title="regex: run time" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.5; median of 5 runs" -->
+![regex: run time](../charts/regex-time.svg)
+
+| | fledge --release | fledge | rust | c | python |
+|---|---:|---:|---:|---:|---:|
+| captures | 🔴 0.2 | 🔴 0.197 | 0.052 | 🟢 **0.0364** | 0.156 |
+| ignorecase | 0.116 | 0.117 | 🟢 **0.0402** | 0.0697 | 🔴 1.67 |
+| ips | 0.154 | 0.154 | 🟢 **0.103** | 0.144 | 🔴 1.25 |
+| replace | 0.221 | 0.223 | 🟢 **0.0865** | 0.155 | 🔴 2.28 |
+
+### Peak memory, MB
+
+<!-- chart: regex-memory unit=" MB" title="regex: peak memory" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.5; median of 5 runs" -->
+![regex: peak memory](../charts/regex-memory.svg)
+
+| | fledge --release | fledge | rust | c | python |
+|---|---:|---:|---:|---:|---:|
+| captures | 🔴 226.6 | 🔴 226.6 | 🟢 **99.5** | 🟢 **98.1** | 202.5 |
+| ignorecase | 🔴 215.5 | 🔴 215.6 | 🟢 **99.1** | 🟢 **98.1** | 🔴 213.1 |
+| ips | 🔴 303.5 | 🔴 303.5 | 🟢 **99.5** | 🟢 **98.1** | 253.5 |
+| replace | 🔴 414.5 | 🔴 414.6 | 🟢 **189.6** | 🟢 **188.5** | 344.2 |
+
+### Size of the program, KB
+
+<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.5; median of 5 runs" -->
+![regex: program size](../charts/regex-size.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| captures | 87 | 160 | 🔴 1731 | 🟢 **34** |
+| ignorecase | 86 | 160 | 🔴 1730 | 🟢 **34** |
+| ips | 86 | 160 | 🔴 1729 | 🟢 **33** |
+| replace | 87 | 160 | 🔴 1732 | 🟢 **33** |
+
+### Size of the source: lines / tokens
+
+| | fledge | rust | c | python |
+|---|---:|---:|---:|---:|
+| captures | 10 / 99 | 12 / 165 | 35 / 332 | 7 / 82 |
+| ignorecase | 5 / 49 | 7 / 109 | 33 / 290 | 3 / 49 |
+| ips | 5 / 89 | 7 / 140 | 33 / 330 | 3 / 80 |
+| replace | 5 / 58 | 7 / 116 | 30 / 300 | 3 / 56 |
+
+
+## csv
+
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1; median of 5 runs. A table of 1M rows, 50 MB (gen.py), some fields quoted. Rust: the csv crate (with serde for read); Python: csv. read: into structs; parse: into rows of texts; write: 1M rows to text; stream: a file row by row.
+
+csv.read into structs needs `csv.read(Row, text)`, which waits for the code that json.read makes
+(claude/modules-io); until then it has no Fledge column. stream: Fledge keeps the memory of every row, because
+the reader is changed in the loop and the compiler does not free what it may still hold.
+
+### Run time, seconds
+
+<!-- chart: csv-time unit=" s" title="csv: run time" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1; median of 5 runs" -->
+![csv: run time](../charts/csv-time.svg)
+
+| | fledge --release | fledge | rust | python |
+|---|---:|---:|---:|---:|
+| parse | 🟢 **0.121** | 0.171 | 0.26 | 🔴 2.12 |
+| read | – | – | 🟢 **0.323** | 🔴 2.47 |
+| stream | 🟢 **0.145** | 0.201 | 0.199 | 🔴 0.686 |
+| write | 🟢 **0.122** | 0.226 | 0.145 | 🔴 0.636 |
+
+### Peak memory, MB
+
+<!-- chart: csv-memory unit=" MB" title="csv: peak memory" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1; median of 5 runs" -->
+![csv: peak memory](../charts/csv-memory.svg)
+
+| | fledge --release | fledge | rust | python |
+|---|---:|---:|---:|---:|
+| parse | 272.7 | 271.8 | 🟢 **259.6** | 🔴 525.5 |
+| read | – | – | 🟢 **268.4** | 🔴 494.5 |
+| stream | 🔴 326.9 | 🔴 326.9 | 🟢 **2.2** | 10.3 |
+| write | 255.2 | 🔴 269.7 | 🟢 **31.0** | 76.7 |
+
+### Size of the program, KB
+
+<!-- chart: csv-size unit=" KB" title="csv: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.1; median of 5 runs" -->
+![csv: program size](../charts/csv-size.svg)
+
+| | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| encrypt | 53 | 🔴 448 | 🟢 **34** |
-| hash | 52 | 🔴 461 | 🟢 **33** |
-| password | 52 | 🔴 501 | 🟢 **33** |
-| sign | 52 | 🔴 519 | 🟢 **33** |
+| parse | 🟢 **54** | 143 | 🔴 467 |
+| read | – | – | 503 |
+| stream | 🟢 **53** | 143 | 🔴 466 |
+| write | 🟢 **52** | 144 | 🔴 463 |
 
-<!-- chart: modules-crypto-tokens unit="" title="crypto: source tokens" caption="arm64 Darwin, 2026-12-18" -->
-![crypto: source tokens](../charts/modules-crypto-tokens.svg)
+### Size of the source: lines / tokens
 
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| encrypt | 🟢 **113** | 223 | 🔴 375 | – |
-| hash | 70 | 163 | 🔴 228 | 🟢 **65** |
-| password | 🟢 **82** | 213 | 🔴 231 | – |
-| sign | 🟢 **94** | 131 | 🔴 222 | – |
-
-<!-- chart: modules-crypto-lines unit="" title="crypto: source lines" caption="arm64 Darwin, 2026-12-18" -->
-![crypto: source lines](../charts/modules-crypto-lines.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| encrypt | 🟢 **16** | 19 | 🔴 32 | – |
-| hash | 12 | 15 | 🔴 22 | 🟢 **7** |
-| password | 🟢 **12** | 16 | 🔴 18 | – |
-| sign | 🟢 **13** | 14 | 🔴 20 | – |
-
-### zip
-
-Median of 5 runs. 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
-
-<!-- chart: modules-zip-time unit=" s" title="zip: run time, s" caption="arm64 Darwin, 2026-12-18" -->
-![zip: run time, s](../charts/modules-zip-time.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| archive | 0.122 | 0.121 | 🟢 **0.112** | 🔴 0.161 |
-| compress | 0.356 | 🔴 0.369 | 🟢 **0.341** | 🔴 0.37 |
-| decompress | 0.0601 | 0.0638 | 🟢 **0.0387** | 🔴 0.0686 |
-
-<!-- chart: modules-zip-memory unit=" MB" title="zip: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
-![zip: peak memory, MB](../charts/modules-zip-memory.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| archive | 🔴 72.3 | 44.2 | 🟢 **16.8** | 52 |
-| compress | 🔴 178 | 78.5 | 🟢 **69.5** | 118 |
-| decompress | 🔴 126 | 🟢 **45.9** | 53.4 | 81.6 |
-
-<!-- chart: modules-zip-size unit=" KB" title="zip: program size, KB" caption="arm64 Darwin, 2026-12-18" -->
-![zip: program size, KB](../charts/modules-zip-size.svg)
-
-| workload | Fledge | Rust | C |
+| | fledge | rust | python |
 |---|---:|---:|---:|
-| archive | 54 | 🔴 775 | 🟢 **34** |
-| compress | 53 | 🔴 535 | 🟢 **34** |
-| decompress | 53 | 🔴 498 | 🟢 **33** |
-
-<!-- chart: modules-zip-tokens unit="" title="zip: source tokens" caption="arm64 Darwin, 2026-12-18" -->
-![zip: source tokens](../charts/modules-zip-tokens.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| archive | 150 | 264 | 🔴 395 | 🟢 **136** |
-| compress | 🟢 **47** | 146 | 🔴 403 | 52 |
-| decompress | 47 | 103 | 🔴 353 | 🟢 **40** |
-
-<!-- chart: modules-zip-lines unit="" title="zip: source lines" caption="arm64 Darwin, 2026-12-18" -->
-![zip: source lines](../charts/modules-zip-lines.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| archive | 17 | 23 | 🔴 37 | 🟢 **13** |
-| compress | 7 | 12 | 🔴 37 | 🟢 **5** |
-| decompress | 6 | 9 | 🔴 36 | 🟢 **4** |
-
-### sqlite
-
-Median of 5 runs. 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
-
-<!-- chart: modules-sqlite-time unit=" s" title="sqlite: run time, s" caption="arm64 Darwin, 2026-12-18" -->
-![sqlite: run time, s](../charts/modules-sqlite-time.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| insert | 🟢 **0.077** | 🟢 **0.0747** | 0.0782 | 🔴 0.191 |
-| lookup | 🟢 **0.489** | 🟢 **0.471** | 🟢 **0.486** | 🔴 0.607 |
-| query | 0.197 | 🟢 **0.131** | 🟢 **0.105** | 🔴 0.514 |
-
-<!-- chart: modules-sqlite-memory unit=" MB" title="sqlite: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
-![sqlite: peak memory, MB](../charts/modules-sqlite-memory.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| insert | 🔴 30.8 | 5.53 | 🟢 **4.84** | 13.6 |
-| lookup | 🔴 22 | 🟢 **4.55** | 🟢 **4.36** | 13.6 |
-| query | 🔴 140 | 🟢 **5.27** | 🟢 **4.47** | 12.9 |
-
-<!-- chart: modules-sqlite-size unit=" KB" title="sqlite: program size, KB" caption="arm64 Darwin, 2026-12-18" -->
-![sqlite: program size, KB](../charts/modules-sqlite-size.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 72 | 🔴 473 | 🟢 **34** |
-| lookup | 71 | 🔴 471 | 🟢 **33** |
-| query | 71 | 🔴 474 | 🟢 **33** |
-
-<!-- chart: modules-sqlite-tokens unit="" title="sqlite: source tokens" caption="arm64 Darwin, 2026-12-18" -->
-![sqlite: source tokens](../charts/modules-sqlite-tokens.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| insert | 178 | 227 | 🔴 387 | 🟢 **137** |
-| lookup | 103 | 132 | 🔴 209 | 🟢 **71** |
-| query | 133 | 213 | 🔴 240 | 🟢 **94** |
-
-<!-- chart: modules-sqlite-lines unit="" title="sqlite: source lines" caption="arm64 Darwin, 2026-12-18" -->
-![sqlite: source lines](../charts/modules-sqlite-lines.svg)
-
-| workload | Fledge | Rust | C | Python |
-|---|---:|---:|---:|---:|
-| insert | 15 | 18 | 🔴 30 | 🟢 **10** |
-| lookup | 11 | 12 | 🔴 20 | 🟢 **6** |
-| query | 17 | 17 | 🔴 24 | 🟢 **12** |
-
-### postgres
-
-Median of 5 runs. 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
-
-<!-- chart: modules-postgres-time unit=" s" title="postgres: run time, s" caption="arm64 Darwin, 2026-12-18" -->
-![postgres: run time, s](../charts/modules-postgres-time.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 🟢 **0.363** | 🔴 0.749 | 🟢 **0.365** |
-| lookup | 🟢 **0.389** | 🔴 0.766 | 🟢 **0.36** |
-| query | 🔴 0.0658 | 🟢 **0.0539** | 🟢 **0.0547** |
-
-<!-- chart: modules-postgres-memory unit=" MB" title="postgres: peak memory, MB" caption="arm64 Darwin, 2026-12-18" -->
-![postgres: peak memory, MB](../charts/modules-postgres-memory.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 🔴 7.77 | 🟢 **4.56** | 🟢 **4.27** |
-| lookup | 🔴 10.2 | 🟢 **4.47** | 🟢 **4.92** |
-| query | 🔴 46.4 | 29.4 | 🟢 **13** |
-
-<!-- chart: modules-postgres-size unit=" KB" title="postgres: program size, KB" caption="arm64 Darwin, 2026-12-18" -->
-![postgres: program size, KB](../charts/modules-postgres-size.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 72 | 🔴 1456 | 🟢 **34** |
-| lookup | 71 | 🔴 1398 | 🟢 **33** |
-| query | 71 | 🔴 1398 | 🟢 **34** |
-
-<!-- chart: modules-postgres-tokens unit="" title="postgres: source tokens" caption="arm64 Darwin, 2026-12-18" -->
-![postgres: source tokens](../charts/modules-postgres-tokens.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 🟢 **181** | 235 | 🔴 501 |
-| lookup | 🟢 **108** | 161 | 🔴 290 |
-| query | 🟢 **136** | 212 | 🔴 331 |
-
-<!-- chart: modules-postgres-lines unit="" title="postgres: source lines" caption="arm64 Darwin, 2026-12-18" -->
-![postgres: source lines](../charts/modules-postgres-lines.svg)
-
-| workload | Fledge | Rust | C |
-|---|---:|---:|---:|
-| insert | 🟢 **13** | 15 | 🔴 38 |
-| lookup | 🟢 **11** | 14 | 🔴 27 |
-| query | 🟢 **17** | 19 | 🔴 30 |
-
+| parse | 5 / 66 | 8 / 169 | 4 / 65 |
+| read | – | 21 / 252 | 15 / 177 |
+| stream | 16 / 98 | 11 / 135 | 9 / 71 |
+| write | 10 / 151 | 13 / 216 | 9 / 163 |

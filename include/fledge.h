@@ -1,0 +1,59 @@
+/* libfledge: run Fledge code inside a C program. See spec/embedding.md.
+ * Build: cargo build --release, then link target/release/libfledge.a (and -lm; on Linux also -lpthread -ldl).
+ * Programs run in the Fledge interpreter. One call runs at a time; calls from several threads wait for each other. */
+#ifndef FLEDGE_H
+#define FLEDGE_H
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct fledge_program fledge_program;
+
+enum { FLEDGE_NONE, FLEDGE_INT, FLEDGE_FLOAT, FLEDGE_BOOL, FLEDGE_STR, FLEDGE_ERROR };
+
+/* A value. int and long are FLEDGE_INT in i, float is f, bool is i (0 or 1).
+ * A str is s with len bytes (len -1: up to the first 0 byte). A str that Fledge gives stays valid until the
+ * next fledge_call on the same program. A host function gives FLEDGE_ERROR with a message in s to fail. */
+typedef struct fledge_value {
+    int32_t kind;
+    int64_t i;
+    double f;
+    const char *s;
+    int64_t len;
+} fledge_value;
+
+static inline fledge_value fledge_int(int64_t i) { fledge_value v = {FLEDGE_INT, i, 0, 0, 0}; return v; }
+static inline fledge_value fledge_float(double f) { fledge_value v = {FLEDGE_FLOAT, 0, f, 0, 0}; return v; }
+static inline fledge_value fledge_bool(int b) { fledge_value v = {FLEDGE_BOOL, b != 0, 0, 0, 0}; return v; }
+static inline fledge_value fledge_str(const char *s) { fledge_value v = {FLEDGE_STR, 0, 0, s, -1}; return v; }
+static inline fledge_value fledge_error(const char *message) { fledge_value v = {FLEDGE_ERROR, 0, 0, message, -1}; return v; }
+
+/* A function of the host that Fledge code can call. */
+typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int32_t n);
+
+/* Add a host function for the programs compiled after this. header is its Fledge header, such as
+ * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, float, bool and str.
+ * Gives 0, or 1 when the header is not one. */
+int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
+
+/* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
+ * them; free with fledge_free_error). error may be NULL. */
+fledge_program *fledge_compile(const char *source, char **error);
+
+/* Call function name with n values and put its value in *result (may be NULL). Gives 0 when it worked,
+ * 1 when there is no such function or the values do not fit it, 101 for a runtime error such as a failed
+ * index or an unhandled error; then *error has the JSON, as `fledge run` prints it. */
+int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
+
+/* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
+void fledge_set_stack(fledge_program *p, uint64_t bytes);
+
+void fledge_free(fledge_program *p);
+void fledge_free_error(char *error);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

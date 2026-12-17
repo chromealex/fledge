@@ -17,7 +17,7 @@ Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
 | `crypto.sign(secret, message)` | `str!`: 64-byte Ed25519 signature |
 | `crypto.verify(public, message, sig)` | bool |
 | `crypto.key()` | a new random 32-byte key for `encrypt` |
-| `crypto.encrypt(key, data)` | `str!`: XChaCha20-Poly1305 with a random nonce: nonce (24 bytes), then data and tag (16 bytes) |
+| `crypto.encrypt(key, data)` | `str!`: XChaCha20-Poly1305 secretbox, random nonce: nonce (24 bytes), tag (16), data |
 | `crypto.decrypt(key, box)` | `str!`: the data again; an error if the key is wrong or box was changed |
 
 - Hash passwords only with `hash_password`, never `sha256`; it is slow (0.1 s, 64 MB) on purpose.

@@ -1,4 +1,5 @@
 /target
 *.o
 node_modules
+__pycache__
 bench/modules/*/rust/target

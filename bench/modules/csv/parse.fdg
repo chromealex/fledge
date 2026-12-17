@@ -1,0 +1,6 @@
+use csv
+
+fn main() {
+    let rows = csv.parse(read_file(args()[0] + "/sales.csv"))?
+    print(str(len(rows)) + " " + str(count(rows, r => r[6] != "")))
+}

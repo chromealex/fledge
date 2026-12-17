@@ -19,8 +19,12 @@ macro_rules! module {
 pub const MODULES: &[Module] = &[
     module!("c"),
     module!("crypto"),
+    module!("csv"),
+    module!("html"),
     module!("postgres"),
+    module!("regex"),
     module!("sqlite"),
+    module!("url"),
     module!("zip"),
 ];
 

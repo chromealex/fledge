@@ -26,6 +26,7 @@ test "total adds prices" {
 - **Sized numbers.** `int` has 32 bits and stops on overflow instead of giving a wrong result; `long`, `u64`, `i128` and `u128` are there for more, and arrays and structs can store `u8` to `f32`.
 - **Two backends.** Cranelift for instant runs and tests, C through clang or gcc for optimised builds.
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
+- **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
 - **Tests are part of the language.** A failed `assert` reports both values.
 
 ## Use
@@ -39,7 +40,7 @@ target/release/fledge test tests/ok/language.fdg
 target/release/fledge build --release bench/nbody/nbody.fdg -o nbody
 ```
 
-`--release --native` builds for the processor of this machine only. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
+`--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off.
 
 ## Benchmarks
 
@@ -83,18 +84,26 @@ Build time in milliseconds for a generated program of 2,000 functions (32,003 li
 | debug build | 🟢 **385** | 🔴 2240 | 586 | 912 |
 | optimised build | 🔴 6080 | 3480 | 🟢 **2540** | 2840 |
 
-Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 11), December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 14), 18 December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
 
-<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, December 2026" -->
+<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
 
-| | Fledge release | Rust | C | ASM ARM | ASM ARM opt |
-|---|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.41** | 0.75 | 0.71 | 🔴 0.95 | 0.56 |
-| sieve, 50M | 0.16 | 🔴 0.18 | 0.17 | 0.17 | 🟢 **0.12** |
-| matrix multiply, 800x800 | 0.079 | 0.080 | 0.078 | 🔴 0.16 | 🟢 **0.035** |
-| n-body, 5M steps | 0.16 | 0.13 | 0.13 | 🔴 0.21 | 🟢 **0.12** |
-| collatz, 5M | 0.66 | 0.65 | 0.65 | 🔴 0.87 | 🟢 **0.42** |
+| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **0.419** | 🟢 **0.416** | 🔴 1.03 | 0.78 | 0.735 | 0.743 | 0.984 | 0.592 |
+| sieve, 50M | 0.179 | 0.18 | 🔴 0.219 | 0.19 | 0.195 | 0.194 | 0.185 | 🟢 **0.136** |
+| matrix multiply, 800x800 | 0.0798 | 0.0795 | 🔴 0.302 | 0.0798 | 0.0779 | 0.0801 | 0.158 | 🟢 **0.0376** |
+| n-body, 5M steps | 0.131 | 0.127 | 🔴 0.217 | 0.136 | 0.13 | 0.129 | 0.21 | 🟢 **0.122** |
+| collatz, 5M | 0.662 | 0.666 | 🔴 0.914 | 0.67 | 0.661 | 0.662 | 🔴 0.899 | 🟢 **0.435** |
+| words | 0.175 | 0.177 | 0.217 | 🔴 0.261 | 🟢 **0.0894** | 0.202 | – | – |
+| trees | 🟢 **0.0291** | 🟢 **0.0291** | 0.0652 | 0.19 | 🔴 0.351 | 0.338 | – | – |
+| sort | 🟢 **0.0593** | 0.0863 | 0.0815 | 0.312 | 🔴 0.368 | 0.245 | – | – |
+| text | 0.105 | 🟢 **0.101** | 0.15 | 0.169 | 0.143 | 🔴 0.25 | – | – |
+| pipeline | 🟢 **0.0137** | 0.0611 | 🔴 0.126 | 0.0502 | 0.0481 | 0.0699 | – | – |
+
+n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
+Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
 
 ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a time, values kept in memory, no unrolling or vector instructions.
 So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.

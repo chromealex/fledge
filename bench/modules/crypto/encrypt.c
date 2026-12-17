@@ -1,4 +1,4 @@
-// XChaCha20-Poly1305: 64 MB encrypted and decrypted in pieces of 1 MB; prints the bytes that came back.
+// XChaCha20-Poly1305 (libsodium secretbox, as the Fledge module): 64 MB encrypted and decrypted in pieces of 1 MB; prints the bytes that came back.
 // pkg: libsodium
 #include <sodium.h>
 #include <stdio.h>
@@ -17,17 +17,15 @@ int main(int argc, char **argv) {
     fread(data, 1, n, f);
     fclose(f);
     unsigned char key[32];
-    crypto_aead_xchacha20poly1305_ietf_keygen(key);
+    randombytes_buf(key, 32);
     const long piece = 1 << 20;
     unsigned char *box = malloc(24 + piece + 16), *out = malloc(piece);
     long back = 0;
     for (long at = 0; at < n; at += piece) {
         long m = n - at < piece ? n - at : piece;
         randombytes_buf(box, 24);
-        crypto_aead_xchacha20poly1305_ietf_encrypt(box + 24, NULL, data + at, m, NULL, 0, NULL, box, key);
-        unsigned long long got;
-        if (crypto_aead_xchacha20poly1305_ietf_decrypt(out, &got, NULL, box + 24, m + 16, NULL, 0, box, key) == 0 &&
-            got == (unsigned long long)m && memcmp(out, data + at, m) == 0)
+        crypto_secretbox_xchacha20poly1305_easy(box + 24, data + at, m, box, key);
+        if (crypto_secretbox_xchacha20poly1305_open_easy(out, box + 24, m + 16, box, key) == 0 && memcmp(out, data + at, m) == 0)
             back += m;
     }
     printf("%ld\n", back);

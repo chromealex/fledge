@@ -11,6 +11,7 @@ extern fn strtoull(s: str, end: ptr, base: int) -> u64
 extern fn toupper(ch: u8) -> u8
 extern fn strchr(s: str, ch: int) -> ptr
 extern fn memset(p: [u8], ch: int, n: long) -> ptr
+extern fn getenv(name: str) -> ptr
 extern fn cos(x: float) -> float
 extern fn pow(x: float, y: float) -> float
 extern fn sqrtf(x: f32) -> f32
@@ -21,6 +22,8 @@ extern fn adler32(adler: u64, data: [u8], n: u32) -> u64
 extern fn compressBound(n: u64) -> u64
 extern fn compress(dest: [u8], dest_len: [u64], src: [u8], src_len: u64) -> int
 extern fn uncompress(dest: [u8], dest_len: [u64], src: [u8], src_len: u64) -> int
+
+enum Found { At(ptr), Nowhere }
 
 struct Handle {
     p: ptr
@@ -103,6 +106,22 @@ test "zlib" {
     assert uncompress(back, m, packed, n[0]) == 0
     assert m[0] == u64(len(src))
     assert back[0] == 'f' && back[len(back) - 1] == ' '
+}
+
+test "C functions by name, pointers in data" {
+    assert map([97, 98, 99], toupper)[2] == 'C'
+    var xs = [long(-3), long(1), long(-2)]
+    sort_by(xs, labs)
+    assert xs[0] == 1 && xs[2] == -3
+    let ps: [ptr] = array(3, c.null())
+    assert all(ps, p => c.is_null(p))
+    let m: {str: ptr} = {"path": getenv("PATH"), "none": getenv("NO_SUCH_VARIABLE_HERE")}
+    assert len(c.text(m["path"])) > 0 && c.is_null(m["none"])
+    let f = At(getenv("PATH"))
+    match f {
+        At(p) => assert c.text(p) == c.text(m["path"])
+        Nowhere => assert false
+    }
 }
 
 fn main() {
