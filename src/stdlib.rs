@@ -19,6 +19,7 @@ macro_rules! module {
 pub const MODULES: &[Module] = &[
     module!("c"),
     module!("http"),
+    module!("jobs"),
 ];
 
 pub fn get(name: &str) -> Option<&'static Module> {
