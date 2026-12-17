@@ -230,6 +230,10 @@ fn main() {
         _ => {
             need_main(&prog);
             let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            let real = |p: &str| std::fs::canonicalize(p).ok();
+            if real(&out) == real(file) {
+                die(format!("the output would overwrite {file}; choose another name with -o"));
+            }
             let dir = std::env::temp_dir().join(format!("fledge-{}-{}", std::process::id(), t0.elapsed().as_nanos()));
             std::fs::create_dir(&dir).unwrap_or_else(|e| die(format!("cannot create a temporary folder: {e}")));
             let t = Instant::now();
@@ -301,6 +305,6 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), 
     if let Ok(keep) = std::env::var("FLEDGE_EMIT_C") {
         std::fs::copy(&c, keep).map_err(|e| e.to_string())?;
     }
-    let a = ["-O3", "-fwrapv", "-fno-math-errno", "-w", "-o", out, &c.to_string_lossy(), "-lm"].map(String::from);
+    let a = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-o", out, &c.to_string_lossy(), "-lm"].map(String::from);
     cc(&["clang", "gcc", "cc"], &a)
 }

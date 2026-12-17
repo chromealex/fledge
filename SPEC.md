@@ -93,6 +93,7 @@ assert x == 4              // stops with both values if false
 - `< <= > >=` work on int and float. `% & | ^ << >>` work on int only.
 - Integer `/` rounds towards zero; `%` takes the sign of the left side.
 - `&&` and `||` skip the right side when the left side decides. Everything else runs left to right.
+- Shifts use the low 6 bits of the right side.
 - Comparisons do not chain.
 
 ## Built-in functions
@@ -144,3 +145,4 @@ R010 out of memory, R014 file or input error, R015 text is not a number or out o
 
 Memory is never freed before the program ends. There is no network access,
 and a program is a single file. Only Linux has been tested.
+Endless recursion is R009, except in release builds, where it may become an endless loop.

@@ -1,0 +1,53 @@
+// One test per bug that was found and fixed. Run it through `fledge build --release` too
+// (see tools/tests_to_main.py): some of these bugs were in one backend only.
+fn ident(x: int) -> int {
+    return x
+}
+
+test "a range end is read once, before the loop" {
+    var n = 3
+    var rounds = 0
+    for i in 0..n {
+        n = i
+        rounds += 1
+    }
+    assert rounds == 3
+    for i in 0..n + 1 {
+        n = 100
+        rounds += 1
+    }
+    assert rounds == 6
+}
+
+test "the smallest int can be written" {
+    let low = -9223372036854775808
+    assert low == -9223372036854775807 - 1
+    assert str(low) == "-9223372036854775808"
+    assert -low == low
+    var rounds = 0
+    for i in -9223372036854775808..-9223372036854775806 {
+        rounds += 1
+    }
+    assert rounds == 2
+}
+
+test "comparisons in brackets may be compared" {
+    assert (1 < ident(2)) == true
+    assert true == (ident(1) < ident(2))
+    assert (ident(1) < ident(2)) == (ident(3) < ident(4))
+}
+
+test "mut is an ordinary name" {
+    let mut = 5
+    var mut2: int = mut
+    mut2 += 1
+    assert mut2 == 6
+}
+
+test "assert with a negated bracket" {
+    assert !(1 == 2)
+}
+
+fn main() {
+    print("ok")
+}

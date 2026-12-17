@@ -18,6 +18,7 @@ pub struct Parser {
 fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
+        T::MinInt => "`9223372036854775808`".into(),
         T::Float(v) => format!("`{v}`"),
         T::Str(_) => "a string".into(),
         T::Id(s) => format!("`{s}`"),
@@ -51,7 +52,22 @@ fn binop(p: &str) -> Option<(u8, Op)> {
 }
 
 fn ex(k: EK, sp: Span) -> Expr {
-    Expr { k, sp, ty: Ty::Err }
+    let height = match &k {
+        EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
+        EK::Neg(a) | EK::Not(a) | EK::Field(a, ..) => 1 + a.height,
+        EK::Call(_, _, v, _) | EK::Array(v) => 1 + v.iter().map(|x| x.height).max().unwrap_or(0),
+        EK::Struct(_, v) => 1 + v.iter().map(|x| x.val.height).max().unwrap_or(0),
+        _ => 0,
+    };
+    Expr { k, sp, ty: Ty::Err, paren: false, height }
+}
+
+/// Later steps walk an expression recursively; a deeper one could overflow the stack.
+fn tall(e: &Expr) -> R<()> {
+    if e.height > 3000 {
+        return Err(Diag::new("E002", e.sp, "this expression is too long; split it with a variable"));
+    }
+    Ok(())
 }
 
 impl Parser {
@@ -145,11 +161,12 @@ impl Parser {
                 let (n, s) = self.ident("a field name")?;
                 self.expect(":", "and a type after the field name")?;
                 fields.push((n, s, self.ty()?));
-                if !self.eat(",") && !self.at("}") && !self.cur().nl {
+                if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
                     return Err(Diag::new("E002", self.cur().sp, "separate fields with `,` or a new line"));
                 }
             }
             self.expect("}", "after the fields")?;
+            self.semicolons("");
             p.structs.push(Struct { name, sp, fields, tys: vec![] });
         } else if self.eat("test") {
             let t = self.bump();
@@ -166,7 +183,9 @@ impl Parser {
 
     fn ty(&mut self) -> R<TyEx> {
         if self.eat("[") {
+            self.deeper()?;
             let t = self.ty()?;
+            self.nest -= 1;
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));
         }
@@ -191,17 +210,24 @@ impl Parser {
                 return Err(Diag::new("E002", open, "this `{` is never closed"));
             }
             v.push(self.stmt()?);
-            if self.at(";") {
-                let sp = self.cur().sp;
-                self.errs.push(Diag::new("E003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, if self.t[self.i + 1].nl || matches!(self.t[self.i + 1].t, T::P("}")) { "" } else { "\n" }));
-                self.bump();
-            } else if !self.at("}") && !self.cur().nl {
+            if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
                 return Err(self.junk());
             }
         }
         self.bump();
         self.nest -= 1;
         Ok(v)
+    }
+
+    /// Report `;` and skip it. `instead` replaces one that separates things on a line.
+    fn semicolons(&mut self, instead: &str) -> bool {
+        let found = self.at(";");
+        while self.at(";") {
+            let sp = self.bump().sp;
+            let text = if self.cur().nl || self.at("}") || self.at(";") { "" } else { instead };
+            self.errs.push(Diag::new("E003", sp, "Fledge has no semicolons; end statements with a line break").fix(sp.s, sp.e, text));
+        }
+        found
     }
 
     fn junk(&self) -> Diag {
@@ -228,7 +254,7 @@ impl Parser {
                 self.bump();
                 let mut mutable = kw == "var";
                 if let T::Id(m) = &self.cur().t {
-                    if m == "mut" {
+                    if m == "mut" && matches!(self.t[self.i + 1].t, T::Id(_)) {
                         mutable = true;
                         let m = self.bump().sp;
                         self.errs.push(Diag::new("E003", m, "write `var` for a variable that changes").fix(st.s, m.e, "var"));
@@ -292,6 +318,12 @@ impl Parser {
             }
             T::Kw("assert") => {
                 self.bump();
+                let not = self.cur().sp;
+                if self.at("!") && not.s == st.e && self.t[self.i + 1].sp.s == not.e && matches!(self.t[self.i + 1].t, T::P("(")) {
+                    // without this, Rust's `assert!(x)` would mean `assert !(x)`
+                    self.errs.push(Diag::new("E003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
+                    self.bump();
+                }
                 SK::Assert(self.expr()?)
             }
             _ => {
@@ -342,13 +374,14 @@ impl Parser {
             let r = self.bin(prec + 1)?;
             if op.is_cmp() {
                 if let EK::Bin(o2, ..) = &l.k {
-                    if o2.is_cmp() && self.t[..self.i].iter().rev().find(|t| t.sp.s < osp.s).is_some_and(|t| t.t != T::P(")")) {
+                    if o2.is_cmp() && !l.paren {
                         return Err(Diag::new("E002", osp, "comparisons cannot be chained; write a < b && b < c"));
                     }
                 }
             }
             let sp = l.sp.to(r.sp);
             l = ex(EK::Bin(op, Box::new(l), Box::new(r)), sp);
+            tall(&l)?;
         }
         Ok(l)
     }
@@ -358,6 +391,10 @@ impl Parser {
         if self.at("-") || self.at("!") {
             let neg = self.at("-");
             self.bump();
+            if neg && self.cur().t == T::MinInt {
+                let end = self.bump().sp;
+                return Ok(ex(EK::Int(i64::MIN), st.to(end)));
+            }
             self.deeper()?;
             let e = self.unary()?;
             self.nest -= 1;
@@ -390,6 +427,7 @@ impl Parser {
             } else {
                 break;
             }
+            tall(&e)?;
         }
         Ok(e)
     }
@@ -422,6 +460,7 @@ impl Parser {
         let sp = t.sp;
         Ok(match t.t {
             T::Int(v) => ex(EK::Int(v), sp),
+            T::MinInt => return Err(Diag::new("E001", sp, "integer does not fit in 64 bits")),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
             T::Kw("true") => ex(EK::Bool(true), sp),
@@ -430,6 +469,7 @@ impl Parser {
                 let mut e = self.inside(|p| p.expr())?;
                 let end = self.expect(")", "to close the bracket")?;
                 e.sp = sp.to(end);
+                e.paren = true;
                 e
             }
             T::P("[") => {
