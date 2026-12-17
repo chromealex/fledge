@@ -25,7 +25,7 @@ test "values of every printable type" {
     assert "{l} {u}" == "5000000000 18446744073709551615"
     assert "{w}" == "1267650600228229401496703205376"
     assert "{f} {b} {c} {s}" == "2.5 true Green str"
-    assert "{-i}|{1.0 / 4.0}|{false}" == "-5|0.25|false"
+    assert "{-i}|{f - 2.25}|{false}" == "-5|0.25|false"
     let bytes: [u8] = [200]
     assert "{bytes[0]}" == "200"
 }

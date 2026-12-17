@@ -18,6 +18,8 @@ print("{{braces}} and \$")                               // {braces} and $
   (FDG0006); for a `[str]` write `{join(items, ", ")}`.
 - `{{` is `{` and `}}` is `}`. A lone `{` or `}` is an error (FDG0001) with a fix that doubles it.
 - A value must not start with a string literal: `"{" + x + "}"` is an error with the fix `"{{" + x + "}}"`.
+- A value must not start with a digit either: `"\\d{4}"` is an error with the fix `"\\d{{4}}"`, as a regex needs.
+  Templates and regex replacements in string literals double their braces: `"{{{{name}}}}"`, `"${{1}}"`.
 - Strings in a value may hold values of their own: `"<{upper("n{n}")}>"`.
 - The string is built once, like `a + str(x) + b`; `s += "{i},"` in a loop grows `s` in place.
 - A string with values is not a constant and not a `match` pattern.

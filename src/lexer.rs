@@ -169,6 +169,11 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                         out.push(Tok { t: T::Fmt(std::mem::take(&mut v), inner.to_string(), dollar, !parts), sp: Span { s: from, e: i, line }, nl });
                         nl = false;
                         // `{}` and `{:?}` of other languages stay empty; the parser reports them
+                        if inner.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+                            // a count in a regex, such as \\d{4}, is not meant as the number 4
+                            let m = format!("a value in a string cannot start with a digit; for the text {{{inner}}}, as in a regex, write {{{{{inner}}}}}");
+                            return Err(Diag::new("FDG0001", Span { s: i, e: z + 1, line }, m).fix(i, z + 1, format!("{{{{{inner}}}}}")));
+                        }
                         if inner.trim_start().starts_with('"') {
                             // "{" + x + "}" was meant, or text in a value that could be written directly
                             return Err(braces(i, z, inner, line));

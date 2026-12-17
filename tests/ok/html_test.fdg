@@ -8,18 +8,18 @@ test "escape" {
 
 test "render escapes values unless in three braces" {
     let d = {"title": "Tom & Jerry", "body": "<p>hi</p>"}
-    assert html.render("<h1>{{title}}</h1>{{{body}}}", d)? == "<h1>Tom &amp; Jerry</h1><p>hi</p>"
-    assert html.render("<a title=\"{{ title }}\">{{{ body }}}</a>", d)? == "<a title=\"Tom &amp; Jerry\"><p>hi</p></a>"
+    assert html.render("<h1>{{{{title}}}}</h1>{{{{{{body}}}}}}", d)? == "<h1>Tom &amp; Jerry</h1><p>hi</p>"
+    assert html.render("<a title=\"{{{{ title }}}}\">{{{{{{ body }}}}}}</a>", d)? == "<a title=\"Tom &amp; Jerry\"><p>hi</p></a>"
     assert html.render("no tags", d)? == "no tags"
     assert html.render("", d)? == ""
-    assert html.render("{ {not} }", d)? == "{ {not} }"
+    assert html.render("{{ {{not}} }}", d)? == "{{ {{not}} }}"
 }
 
 test "sections" {
-    let t = "{{#new}}<b>new</b>{{/new}}{{^new}}old{{/new}}:{{name}}"
+    let t = "{{{{#new}}}}<b>new</b>{{{{/new}}}}{{{{^new}}}}old{{{{/new}}}}:{{{{name}}}}"
     assert html.render(t, {"new": "yes", "name": "a"})? == "<b>new</b>:a"
     assert html.render(t, {"new": "", "name": "a"})? == "old:a"
-    let nested = "{{#a}}A{{#b}}B{{/b}}{{^b}}b{{/b}}{{/a}}."
+    let nested = "{{{{#a}}}}A{{{{#b}}}}B{{{{/b}}}}{{{{^b}}}}b{{{{/b}}}}{{{{/a}}}}."
     assert html.render(nested, {"a": "1", "b": "1"})? == "AB."
     assert html.render(nested, {"a": "1", "b": ""})? == "Ab."
     assert html.render(nested, {"a": "", "b": "1"})? == "."
@@ -28,9 +28,9 @@ test "sections" {
 test "parts rendered one by one and joined" {
     var rows: [str] = []
     for name in ["tea", "<jam>"] {
-        push(rows, html.render("<li>{{name}}</li>", {"name": name})?)
+        push(rows, html.render("<li>{{{{name}}}}</li>", {"name": name})?)
     }
-    let page = html.render("<ul>{{{items}}}</ul>", {"items": join(rows, "")})?
+    let page = html.render("<ul>{{{{{{items}}}}}}</ul>", {"items": join(rows, "")})?
     assert page == "<ul><li>tea</li><li>&lt;jam&gt;</li></ul>"
 }
 

@@ -1159,7 +1159,7 @@ impl Parser {
         loop {
             if dollar {
                 let d = sp.e - 1;
-                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; write \\$ for the sign").fix(d, d + 1, ""));
+                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; for the text ${x}, as in a regex, write ${{x}}").fix(d, d + 1, ""));
             }
             // the text, at its place in the source
             let at = Span { e: sp.e - dollar as usize, ..sp };
