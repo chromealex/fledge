@@ -60,6 +60,7 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     f.set("opt_level", "speed").unwrap();
     f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
     f.set("use_colocated_libcalls", "false").unwrap();
+    f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
     f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
     cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
 }

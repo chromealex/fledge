@@ -16,3 +16,9 @@ cc = "1"
 
 [profile.release]
 opt-level = 3
+
+# For published binaries: about 10% faster compiler, but minutes to build.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
