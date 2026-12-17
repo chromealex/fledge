@@ -3,6 +3,10 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700 // for ucontext_t
+#define _DARWIN_C_SOURCE  // and still everything else (MAP_ANONYMOUS, memmem, sigaltstack)
+#endif
 #include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
@@ -10,7 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifdef __linux__
 #include <stdio_ext.h>
+#endif
 #include <unistd.h>
 #include <float.h>
 #include <pthread.h>
@@ -22,6 +28,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ucontext.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 #ifndef TN
 #define TN
@@ -165,7 +174,11 @@ static void tn_segv(int s) {
     TN_IN_PART();
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
+#ifdef __APPLE__
+    size_t n = stdout->_bf._base == (unsigned char *)tn_buf ? (size_t)(stdout->_p - stdout->_bf._base) : 0, k = 0;
+#else
     size_t n = __fpending(stdout), k = 0;
+#endif
     while (k < n) { ssize_t w = write(1, tn_buf + k, n - k); if (w <= 0) break; k += (size_t)w; }
     static const char m[] = "{\"ok\":false,\"runtime_error\":" TN_R009 "}\n";
     ssize_t r = write(2, m, sizeof m - 1); (void)r;
@@ -178,7 +191,11 @@ typedef struct { char *start; uint32_t n, first; } tn_fn;
 static const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
 static void tn_ill(int s, siginfo_t *i, void *u) {
-#if defined(__x86_64__)
+#if defined(__APPLE__) && defined(__aarch64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
+#elif defined(__APPLE__) && defined(__x86_64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__rip;
+#elif defined(__x86_64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
 #elif defined(__aarch64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext.pc;
@@ -298,8 +315,14 @@ static void *tn_resize(void *p, size_t old, size_t n) {
     if (old >= TN_BIG && n >= TN_BIG) {
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
+#ifdef MREMAP_MAYMOVE
         if (q) q = mremap(p, tn_round(old), tn_round(n), MREMAP_MAYMOVE | MREMAP_FIXED, q);
         if (!q || q == MAP_FAILED) tn_panic(10, 0, 0, 0);
+#else // no mremap: copy the pages
+        if (!q) tn_panic(10, 0, 0, 0);
+        memcpy(q, p, old < n ? old : n);
+        munmap(p, tn_round(old));
+#endif
         return q;
     }
     if (old > TN_SMALL && old < TN_BIG && n > TN_SMALL && n < TN_BIG) {
@@ -431,6 +454,7 @@ static const double tn_p10[] = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e
 static uint64_t tn_shortest(double x, int *ex) {
     int e2;
     double f = frexp(x, &e2);
+    (void)f; // only the long double way below needs it
     if (e2 > -20 && e2 < 70) {
         int e = (int)((e2 - 1) * 0.30103 + 64) - 64; // x is about 10^e
         // any text of 15 digits comes back from a double unchanged, so if one reads back as x, it has all the digits
@@ -512,6 +536,9 @@ TN tn_str *tn_str_float(double x) { char b[64]; return tn_mk(b, tn_fmt(b, x)); }
 TN tn_str *tn_str_float_at(char *b, double x) { tn_str *r = (tn_str *)b; r->len = tn_fmt(r->d, x); return r; }
 static const struct { tn_len len; char d[8]; } tn_bools[] = { { 5, "false" }, { 4, "true" } };
 TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
+#ifndef __GLIBC__
+#define fwrite_unlocked fwrite
+#endif
 TN void tn_print(tn_str *s) { FILE *o = tn_o(); fwrite_unlocked(s->d, 1, (size_t)s->len, o); putc_unlocked('\n', o); }
 static void tn_put(char *b, int n) { b[n] = '\n'; fwrite_unlocked(b, 1, (size_t)n + 1, tn_o()); }
 TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
@@ -624,10 +651,14 @@ TN tn_arr *tn_args(void) {
 static tn_str *tn_slurp(int fd, int64_t line) {
     struct stat st;
     size_t n = 0, cap = 4096;
-    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) cap = (size_t)st.st_size + 1; // +1 to see the end without growing
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
+        if (st.st_size > INT32_MAX) { if (fd != 0) close(fd); tn_panic(10, line, 0, 0); } // longer than any text
+        cap = (size_t)st.st_size + 1; // +1 to see the end without growing
+    }
     tn_str *r = malloc(8 + cap);
     ssize_t k = 0;
-    while (r && (k = read(fd, r->d + n, cap - n)) > 0) {
+    // at most 1 GiB a call: macOS refuses reads of more than INT_MAX bytes
+    while (r && (k = read(fd, r->d + n, cap - n < (1 << 30) ? cap - n : (1 << 30))) > 0) {
         n += (size_t)k;
         if (n == cap) {
             tn_str *q = realloc(r, 8 + (cap *= 2));
@@ -716,7 +747,7 @@ static int tn_scan_int(tn_str *s, int64_t type, int64_t *out) {
     if (a == z || tn_digits(a, z) != z) return 1;
     uint64_t v = 0;
     if (z - a <= 18) for (; a < z; a++) v = v * 10 + (uint64_t)(*a - '0'); // cannot be out of range for 64 bits
-    for (; a < z; a++) big |= __builtin_mul_overflow(v, 10, &v) | __builtin_add_overflow(v, (uint64_t)(*a - '0'), &v);
+    for (; a < z; a++) big |= (int)__builtin_mul_overflow(v, 10, &v) | (int)__builtin_add_overflow(v, (uint64_t)(*a - '0'), &v);
     uint64_t most = type == 0 ? INT32_MAX : type == 1 ? INT64_MAX : UINT64_MAX;
     if (big || v > (neg ? type == 2 ? 0 : most + 1 : most)) return 2;
     *out = (int64_t)(neg ? 0 - v : v);
@@ -887,8 +918,18 @@ static struct {
 static int tn_threads(void) {
     if (!tn_pool.threads) {
         const char *e = getenv("FLEDGE_THREADS");
+#ifdef __linux__
         cpu_set_t set;
         int n = e ? atoi(e) : sched_getaffinity(0, sizeof set, &set) == 0 ? CPU_COUNT(&set) : 1;
+#elif defined(__APPLE__)
+        // performance cores only: a loop split into equal parts waits for its slowest one
+        int p = 0; size_t sz = sizeof p;
+        if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        int n = e ? atoi(e) : p > 0 ? p : 1;
+#else
+        long c = sysconf(_SC_NPROCESSORS_ONLN);
+        int n = e ? atoi(e) : c > 0 ? (int)c : 1;
+#endif
         tn_pool.threads = n < 1 ? 1 : n > 16 ? 16 : n;
     }
     return tn_pool.threads;
