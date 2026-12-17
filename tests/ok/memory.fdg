@@ -1,0 +1,218 @@
+// Loops that free each round although they store into older data (spec/memory.md).
+struct Person {
+    name: str
+    tags: [str]
+    age: int
+}
+
+struct Box {
+    label: str
+    items: [Person]
+}
+
+enum Shape {
+    Circle(str, int)
+    Named(Person)
+    Empty
+}
+
+fn words(n: int) -> [str] {
+    let out: [str] = []
+    for i in 0..n {
+        let s = "w" + str(i * 7) + "-" + str(i)
+        push(out, upper(s))
+    }
+    return out
+}
+
+test "pushed strings survive the round" {
+    let w = words(5000)
+    assert len(w) == 5000
+    assert w[0] == "W0-0"
+    assert w[4999] == "W34993-4999"
+}
+
+test "an outer variable gets a copy" {
+    var last = ""
+    var longest = ""
+    for i in 0..3000 {
+        let s = "item" + str(i * i)
+        last = upper(s)
+        if len(s) >= len(longest) {
+            longest = s
+        }
+    }
+    assert last == "ITEM8994001"
+    assert longest == "item8994001"
+}
+
+test "maps keep keys and values" {
+    let m: {str: str} = {}
+    let counts: {str: int} = {}
+    for i in 0..4000 {
+        let k = "k" + str(i % 700)
+        m[k] = str(i) + "!"
+        counts[k] = get(counts, k, 0) + 1
+    }
+    assert len(m) == 700
+    assert m["k3"] == "3503!"
+    assert counts["k699"] == 5
+    assert counts["k0"] == 6
+}
+
+test "struct, array and enum literals are made in the older arena" {
+    let people: [Person] = []
+    let shapes: [Shape] = []
+    for i in 0..2000 {
+        let n = "p" + str(i)
+        push(people, Person { name: n + "x", tags: [n, "t" + str(i % 3), "fixed"], age: i })
+        push(shapes, Circle(slice(n, 0, 1) + str(i), i))
+        push(shapes, Named(Person { name: n, tags: [], age: 1 }))
+        push(shapes, Empty)
+    }
+    assert len(people) == 2000
+    assert people[1999].name == "p1999x"
+    assert people[1234].tags[0] == "p1234"
+    assert people[1234].tags[1] == "t1"
+    var total = 0
+    for s in shapes {
+        match s {
+            Circle(t, r) => total += len(t) + r
+            Named(p) => total += len(p.name)
+            Empty => total += 1
+        }
+    }
+    assert total == count_shapes(shapes)
+    assert total == 2018780
+}
+
+fn count_shapes(shapes: [Shape]) -> int {
+    var total = 0
+    for s in shapes {
+        match s {
+            Circle(t, r) => total += len(t) + r
+            Named(p) => total += len(p.name)
+            Empty => total += 1
+        }
+    }
+    return total
+}
+
+test "old values keep their identity" {
+    let a = Person { name: "a", tags: [], age: 1 }
+    let all: [Person] = []
+    for i in 0..100 {
+        let junk = split("x,y,z," + str(i), ",")
+        push(all, a)
+        assert len(junk) == 4
+    }
+    a.age = 7
+    assert all[50].age == 7
+    all[3].age = 9
+    assert a.age == 9
+}
+
+test "stores into elements and fields" {
+    let names: [str] = array(50, "")
+    let b = Box { label: "", items: [] }
+    for i in 0..1000 {
+        names[i % 50] = "n" + str(i)
+        b.label = trim("  label " + str(i) + "  ")
+        push(b.items, Person { name: lower("P" + str(i)), tags: ["a" + str(i)], age: i })
+    }
+    assert names[0] == "n950"
+    assert names[49] == "n999"
+    assert b.label == "label 999"
+    assert b.items[500].name == "p500"
+    assert b.items[500].tags[0] == "a500"
+}
+
+test "nested loops keep into the right arena" {
+    let rows: [[str]] = []
+    var all = ""
+    for i in 0..60 {
+        let row: [str] = []
+        for j in 0..40 {
+            push(row, str(i) + ":" + str(j))
+        }
+        push(rows, row)
+        let more: [str] = []
+        for j in 0..30 {
+            push(more, "m" + str(j))
+            all += str(j % 10)
+        }
+        assert more[29] == "m29"
+    }
+    assert len(rows) == 60
+    assert rows[59][39] == "59:39"
+    assert rows[0][0] == "0:0"
+    assert len(all) == 1800
+}
+
+fn first_long(n: int) -> str {
+    let seen: [str] = []
+    for i in 0..n {
+        let s = "value" + str(i * 31)
+        push(seen, s)
+        if len(s) > 9 {
+            return s + "/" + str(len(seen))
+        }
+    }
+    return "none"
+}
+
+fn count_after_break(n: int) -> int {
+    let kept: [str] = []
+    var i = 0
+    while i < n {
+        let s = str(i) + "abc"
+        if i == 77 {
+            break
+        }
+        push(kept, s)
+        i += 1
+    }
+    return len(kept) + len(kept[76])
+}
+
+test "return and break leave the loop" {
+    assert first_long(1000) == "value10013/324"
+    assert first_long(3) == "none"
+    assert count_after_break(1000) == 77 + 5
+}
+
+fn depth(n: int) -> [str] {
+    let out: [str] = []
+    for i in 0..3 {
+        push(out, "d" + str(n) + "." + str(i))
+        if n > 0 {
+            for s in depth(n - 1) {
+                push(out, s + "<")
+            }
+        }
+    }
+    return out
+}
+
+test "recursion with keep loops" {
+    let d = depth(4)
+    assert len(d) == 363
+    assert d[0] == "d4.0"
+    assert d[362] == "d0.2<<<<"
+}
+
+test "rounds that make more than one chunk" {
+    let big: [str] = []
+    for i in 0..30 {
+        var t = ""
+        for j in 0..20000 {
+            t += "abcdefgh" + str(j)
+        }
+        push(big, slice(t, 0, 10) + str(len(t)))
+    }
+    assert big[29] == "abcdefgh0a248890"
+}
+
+fn main() {
+    print("memory")
+}

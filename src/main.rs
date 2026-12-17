@@ -2,7 +2,7 @@ mod clif;
 mod repl;
 
 // the compiler without the JIT is the library, see lib.rs
-use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, stdlib};
+use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
 use fledge::cc;
 pub use fledge::{die, need_main, set_files};
 
@@ -40,6 +40,7 @@ runtime!(
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
+    tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
 );
 
 const HELP: &str = "Fledge 0.5
