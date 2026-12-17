@@ -23,7 +23,7 @@ Defaults: ANTHROPIC_API_KEY, OPENAI_API_KEY, ANTHROPIC_BASE_URL, OPENAI_BASE_URL
 | `llm.user(s)`, `llm.assistant(s)`, `llm.system(s)` | a Message |
 | `llm.message(reply)`, `llm.result(call, text)` | the reply as a Message; the answer to a call |
 | `llm.tool(name, description, schema, run)` | a Tool; an error of run goes to the model |
-| `llm.field(json, path)` | `"items.0.name"`: a string decoded, else JSON; "" if missing |
+| `llm.field(json, path)` | `"items.0.name"`: a string decoded, else JSON; "" if missing (or `json.read(Args, input)`) |
 | `llm.is_json(s)` | bool |
 
 429, 5xx and lost connections are retried (`retry-after`, else 0.5 s, 1 s, 2 s). Errors: `anthropic: 401 authentication_error: ...`.
