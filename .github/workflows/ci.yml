@@ -13,16 +13,14 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    # Windows support is new: the job may fail until it passes; remove this once it is green.
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86-64, os: ubuntu-latest, experimental: false }
-          - { name: linux-arm64, os: ubuntu-24.04-arm, experimental: false }
-          - { name: macos-arm64, os: macos-latest, experimental: false }
-          - { name: windows-x64, os: windows-latest, experimental: true }
+          - { name: linux-x86-64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
     defaults:
       run:
         shell: bash # Git Bash on Windows
