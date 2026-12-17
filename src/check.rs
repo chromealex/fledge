@@ -1558,6 +1558,9 @@ impl<'a> Checker<'a> {
                 self.err("FDG0006", sp, format!("{} has no error to name, only none; write `else {{`", self.name(on)));
                 *names = None;
             }
+            if !ok && w.err.is_some() && names.is_none() {
+                *names = Some(vec![("_".into(), sp)]);
+            }
         }
         let Ty::Enum(en, _) = on else {
             for (x, xsp) in names.iter().flatten().filter(|x| x.0 != "_" && x.0 != "..") {
@@ -2495,7 +2498,8 @@ impl<'a> Checker<'a> {
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
                 if matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes int, float, bool or str, found {}", self.name(&a[0].ty)));
+                    let m = format!("`{n}` takes int, float, bool or str, found {}{}", self.name(&a[0].ty), self.advice(&a[0].ty));
+                    self.err("FDG0006", a[0].sp, m);
                 }
                 if b == B::Print { Ty::Void } else { Ty::Str }
             }
