@@ -23,6 +23,7 @@ for _ in range(100):
     except OSError:
         time.sleep(0.05)
 url = f"smtp://127.0.0.1:{port}"
+subprocess.run([c, url, "2000"], capture_output=True)  # warms up the server (Node's JIT)
 p = lambda name: os.path.join(HERE, name)
 compiled = {
     "fledge --release": ([fb["fledge --release"], url], src, fb["fledge --release"]),

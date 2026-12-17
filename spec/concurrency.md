@@ -53,8 +53,10 @@ handler the thread notes the place in its memory (`tn_mark`); after the answer i
 (`tn_release`). All memory of a request is freed in one step, with no garbage collector and no pause. The same
 holds for each run of a job.
 
-Known limit: array data above 4 KB comes from malloc and is not freed this way (as in loops, see SPEC.md,
-Limits). A handler that builds such arrays on every request makes the server grow.
+The header maps of the request and of the answer keep their index outside the bump memory; the server frees
+them after each answer (`tn_module_map_free`). Known limit: maps that a handler makes for itself, and array
+data above 4 KB, come from malloc and are not freed this way (as in loops, see SPEC.md, Limits). A handler that
+builds such values on every request makes the server grow.
 
 ## Errors
 
@@ -82,7 +84,7 @@ C code of a module uses these functions of the runtime (end of src/runtime.c):
 | `tn_thread_init()` | once on each new thread: signal stack, so endless recursion is FDG1009 |
 | `tn_guarded(f, arg)` | runs `f(arg)`; a runtime error inside returns its JSON instead of ending the program |
 | `tn_mark()`, `tn_release(m)` | memory of one call |
-| `tn_module_text`, `tn_module_struct`, `tn_module_map`, `tn_module_map_set`, `tn_module_map_entry` | make and read Fledge values |
+| `tn_module_text`, `tn_module_struct`, `tn_module_map`, `tn_module_map_set`, `tn_module_map_entry`, `tn_module_map_free` | make, read and free Fledge values |
 
 Fields of a struct are placed as `Layout::new` in src/ast.rs says: fields of 8 bytes in the order written,
 then the smaller ones. Modules keep their structs simple so that the C side can rely on it, and test it.

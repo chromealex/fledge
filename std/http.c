@@ -495,8 +495,11 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
         h_put(&m, p, 1);
     }
     if (m.n < 2 || memcmp(m.p + m.n - 2, "\r\n", 2) != 0) h_puts(&m, "\r\n");
-    CURL *e = curl.easy_init();
-    if (!e) { free(m.p); curl.slist_free_all(rcpt); return "libcurl could not start"; }
+    // a handle of its own, kept: libcurl then sends the next message over the same connection
+    static __thread CURL *mail_easy;
+    if (!mail_easy && !(mail_easy = curl.easy_init())) { free(m.p); curl.slist_free_all(rcpt); return "libcurl could not start"; }
+    CURL *e = mail_easy;
+    curl.reset(e);
     char eb[256] = "";
     h_src src = { m.p, m.n, 0 };
     curl.setopt(e, C_URL, server);
@@ -515,7 +518,6 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     int res = curl.perform(e);
     snprintf(err, sizeof err, "%s", res == 0 ? "" : eb[0] ? eb : curl.strerror(res));
     curl.slist_free_all(rcpt);
-    curl.cleanup(e);
     free(m.p);
     return err;
 }
