@@ -1,8 +1,12 @@
 [package]
-name = "fledge"
+name = "fledgelang"
 version = "0.2.0"
 edition = "2021"
 description = "Fledge: a small compiled language designed for AI coding agents"
+
+[[bin]]
+name = "fledge"
+path = "src/main.rs"
 
 [dependencies]
 cranelift = "0.138"
