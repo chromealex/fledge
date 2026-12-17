@@ -86,6 +86,7 @@ done:
     add x2, x2, x14
     sub x2, x2, x13
     str x2, [sp]                // printf's variadic argument goes on the stack
+    mov x1, x2                  // (in x1 on Linux)
     adrp x0, fmt@PAGE
     add x0, x0, fmt@PAGEOFF
     bl _printf

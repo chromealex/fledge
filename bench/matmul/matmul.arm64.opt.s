@@ -122,6 +122,7 @@ sum:
     faddp d0, v0.2d
     fcvtzs x0, d0
     str x0, [sp]                // printf's variadic argument goes on the stack
+    mov x1, x0                  // (in x1 on Linux)
     adrp x0, fmt@PAGE
     add x0, x0, fmt@PAGEOFF
     bl _printf

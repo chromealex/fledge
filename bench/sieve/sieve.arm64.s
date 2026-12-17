@@ -34,6 +34,7 @@ next:
     cmp x3, x19
     b.le outer
     str x2, [sp]                // printf's variadic argument goes on the stack
+    mov x1, x2                  // (in x1 on Linux)
     adrp x0, fmt@PAGE
     add x0, x0, fmt@PAGEOFF
     bl _printf

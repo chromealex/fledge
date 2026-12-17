@@ -32,6 +32,7 @@ _main:
     bl fib
     sxtw x0, w0
     str x0, [sp]                // printf's variadic argument goes on the stack on Apple arm64
+    mov x1, x0                  // (in x1 on Linux)
     adrp x0, fmt@PAGE
     add x0, x0, fmt@PAGEOFF
     bl _printf

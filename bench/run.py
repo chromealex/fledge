@@ -2,7 +2,7 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the assembly programs)
+Usage: bench/run.py [runs] [--native]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine.
 """
@@ -13,18 +13,36 @@ FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != "--native"]
 RUNS = int(ARGS[0]) if ARGS else 7
-# the assembly programs are x86-64 for Linux
-ASM = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
+# assembly: <name>.asm is x86-64 for Linux (nasm); <name>.arm64.s (baseline) and <name>.arm64.opt.s (optimised)
+# are AArch64 for macOS, turned into ELF syntax on Linux
+ASM_X86 = platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("nasm") is not None
+ASM_ARM = platform.machine() in ("arm64", "aarch64")
+ASM_SRC = {"ASM x86": ".asm", "ASM ARM": ".arm64.s", "ASM ARM opt": ".arm64.opt.s"}
 TMP = tempfile.mkdtemp()
 BENCH = ["fib", "sieve", "matmul", "nbody", "collatz", "words", "trees", "sort", "text", "pipeline"]
 ONE = "fledge --release, 1 thread"
-COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "asm"]
+COLS = ["fledge --release", ONE, "fledge", "rust", "c", "c++", "ASM x86", "ASM ARM", "ASM ARM opt"]
+
+def arm_asm(src, out):
+    """path of the AArch64 assembly to build: the Apple file itself, or an ELF copy of it on Linux"""
+    if platform.system() == "Darwin" or not os.path.exists(src):
+        return src
+    import re
+    t = open(src).read()
+    t = re.sub(r"\b_(main|printf|malloc|calloc)\b", r"\1", t)
+    t = re.sub(r"(\w+)@PAGEOFF", r":lo12:\1", t).replace("@PAGE", "")
+    t = re.sub(r"\.section __TEXT,__(cstring|literal8).*", ".section .rodata", t).replace(".section __DATA,__data", ".data")
+    dst = out + "." + os.path.basename(src)
+    open(dst, "w").write(t)
+    return dst
 
 def cmds(src, out):
     """language -> list of commands that build src.<ext> into out"""
     m = ["-march=native"] if NATIVE else []
     return {
-        "asm": [["nasm", "-f", "elf64", src + ".asm", "-o", out + ".o"], ["cc", out + ".o", "-o", out]],
+        "ASM x86": [["nasm", "-f", "elf64", src + ".asm", "-o", out + ".o"], ["cc", out + ".o", "-o", out]],
+        "ASM ARM": [["clang", arm_asm(src + ".arm64.s", out), "-o", out]] if ASM_ARM else [],
+        "ASM ARM opt": [["clang", arm_asm(src + ".arm64.opt.s", out), "-o", out]] if ASM_ARM else [],
         "c clang": [["clang", "-O3", *m, src + ".c", "-o", out, "-lm"]],
         "c gcc": [["gcc", "-O3", *m, src + ".c", "-o", out, "-lm"]],
         "c++": [["clang++", "-std=c++17", "-O3", *m, src + ".cpp", "-o", out]],
@@ -87,7 +105,7 @@ for b in BENCH:
     src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
     for lang in cmds("", ""):
         x = os.path.join(TMP, b + lang.replace(" ", ""))
-        if lang == "asm" and not (ASM and os.path.exists(src + ".asm")):
+        if lang in ASM_SRC and not ({"ASM x86": ASM_X86}.get(lang, ASM_ARM) and os.path.exists(src + ASM_SRC[lang])):
             continue
         for c in cmds(src, x)[lang]:
             sh(c)
