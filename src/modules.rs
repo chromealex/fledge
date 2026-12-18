@@ -51,6 +51,9 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
+    /// Only the GPU backends follow (`fledge shader`): the functions of the shader prelude are declared without
+    /// bodies, which only the CPU runs, and are not checked.
+    pub gpu: bool,
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -229,7 +232,7 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, gpu: false };
         let path = path.map(|p| f.key(&p, false));
         let head = f.head(&text, false);
         if let Some(p) = &path {
@@ -504,8 +507,35 @@ impl Files {
         (prog, errs, ok)
     }
 
-    /// Parse and check everything.
+    /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
+        let mut prog = self.check_all()?;
+        crate::lift::lift(&mut prog);
+        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
+        // functions that lowering made (the same answers)
+        crate::values::decide(&mut prog);
+        crate::conc::lower(&mut prog);
+        crate::values::decide(&mut prog);
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
+    /// CPU backends.
+    pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
+        let mut prog = self.check_all()?;
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// `main` of a file other than the main file is an ordinary function. After conc::lower, which makes every
+    /// `main` wait for its tasks.
+    fn other_mains(&self, prog: &mut Prog) {
+        for f in &mut prog.funcs {
+            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
+                f.name = "other main".into();
+            }
+        }
+    }
+    fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
         let (p, errs, needs) = self.join(None);
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
@@ -534,17 +564,6 @@ impl Files {
         for s in &mut prog.structs {
             if let i @ 1.. = self.at(s.sp.s) {
                 s.name = format!("{i}_{}", s.name);
-            }
-        }
-        crate::lift::lift(&mut prog);
-        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
-        // functions that lowering made (the same answers)
-        crate::values::decide(&mut prog);
-        crate::conc::lower(&mut prog);
-        crate::values::decide(&mut prog);
-        for f in &mut prog.funcs {
-            if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
-                f.name = "other main".into();
             }
         }
         Ok(prog)
@@ -639,7 +658,7 @@ impl Files {
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
-            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label));
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

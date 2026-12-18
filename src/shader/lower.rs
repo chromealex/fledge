@@ -275,7 +275,7 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
 
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
-pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
     let mut l = Lower {
         structs: HashMap::new(),
         skeys: HashMap::new(),
@@ -345,7 +345,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.file = file_of(f.sp.s);
         l.func(f, gpu.contains(&i));
     }
-    let src = super::prelude::source(&l.need, &l.structs);
+    let src = super::prelude::source(&l.need, &l.structs, bodies);
     match crate::lexer::lex_from(&src, 0, 1) {
         Ok(mut t) => {
             // the prelude belongs to the main file, which starts at 0 (names.rs lets all files see it)

@@ -63,7 +63,9 @@ fn conv(e: &str, from: S, to: S, more: &mut Vec<String>) -> String {
 }
 
 /// Source of the prelude: all types, and the functions in `need` with those they call.
-pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>) -> String {
+/// Without `bodies` (only the GPU backends follow) each function is only declared, with an empty body that the
+/// checker skips, and the functions that the bodies call are left out.
+pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)>>, bodies: bool) -> String {
     let mut out = String::new();
     for (p, t) in [("", "float"), ("i", "int"), ("u", "u32"), ("b", "bool")] {
         for n in 2..=4 {
@@ -83,9 +85,20 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
             continue;
         }
         let mut more = vec![];
-        out.push_str(&func(&n, &mut more, structs));
+        let f = func(&n, &mut more, structs);
+        match f.find('{') {
+            // the signature: all up to the `{` of the body (types have no braces)
+            Some(i) if !bodies => {
+                out.push_str(&f[..i]);
+                out.push_str("{}");
+            }
+            // with the body, or an `extern fn` of C, which has none
+            _ => {
+                out.push_str(&f);
+                todo.extend(more);
+            }
+        }
         out.push('\n');
-        todo.extend(more);
     }
     out
 }

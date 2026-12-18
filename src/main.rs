@@ -377,7 +377,11 @@ fn main() {
     }
 
     let mut files = read(file, &HashMap::new());
-    let prog = files.front().unwrap_or_else(|e| {
+    // the shader backends need only the signatures of the prelude (src/shader/prelude.rs)
+    files.gpu = cmd == "shader";
+    // check and shader need none of the passes for the CPU backends
+    let prog = if matches!(cmd, "check" | "shader") { files.checked() } else { files.front() };
+    let prog = prog.unwrap_or_else(|e| {
         println!("{}", diag::report(&files, &e));
         exit(1)
     });
@@ -404,9 +408,12 @@ fn main() {
                 None if t == fledge::shader::Target::Spirv => die("SPIR-V is binary: give a file with -o".into()),
                 None => {
                     use std::io::Write;
-                    let _ = std::io::stdout().write_all(&code);
+                    let mut o = std::io::stdout().lock();
+                    let _ = o.write_all(&code);
+                    let _ = o.flush();
                 }
             }
+            exit(0) // freeing the program would take longer
         }
         "run" if interpret => interp::run(&prog, &prog_args, time),
         "run" => run_jit(&prog, &prog_args, time),

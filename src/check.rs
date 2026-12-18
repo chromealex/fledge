@@ -558,12 +558,15 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
     let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
+    // a function of the shader prelude declared without body, for `fledge shader` (shader/prelude.rs)
+    let gpu = files.gpu;
+    let bodiless = |f: &Func| gpu && f.body.is_empty() && f.sp.e == 0 && f.name.starts_with("shader_");
     c.grow = !many;
     if many {
         let start = c.clone();
         let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
         let parts = parallel_with(p.funcs.chunks_mut(100).collect(), many, copy, |c, part| {
-            for f in part.iter_mut().filter(|f| f.ext.is_none()) {
+            for f in part.iter_mut().filter(|f| f.ext.is_none() && !bodiless(f)) {
                 c.enter(f.sp);
                 c.func(f);
             }
@@ -576,7 +579,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.used.iter_mut().for_each(|u| u.extend(used.iter().flatten().cloned()));
         }
     } else {
-        for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        for f in p.funcs.iter_mut().filter(|f| f.ext.is_none() && !bodiless(f)) {
             c.enter(f.sp);
             c.func(f);
         }
