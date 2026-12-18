@@ -71,8 +71,8 @@ def start_code(t):
     """The braces source of every file at the start of the task (planted bugs applied)."""
     files = {}
     for name in sorted(os.listdir(CORPUS)):
-        if name.endswith(".fdg"):
-            files[name] = open(os.path.join(CORPUS, name)).read()
+        if name.endswith(".fdg.txt"):  # stored as .txt so that tests/fmt.sh leaves the 4-space corpus alone
+            files[name[:-4]] = open(os.path.join(CORPUS, name)).read()
     for f, old, new in t.get("plant", []):
         assert files[f].count(old) == 1, (t["id"], old)
         files[f] = files[f].replace(old, new)
@@ -142,6 +142,11 @@ def check(tid, variant, run, quiet=False):
     leaked = 0  # lone } lines in indent answers
     for f in written:
         files[f] = open(os.path.join(out, f)).read()
+    # the answers are kept as NAME.fdg.txt after a run (tests/fmt.sh checks every tracked .fdg)
+    for f in sorted(os.listdir(out)) if not written and os.path.isdir(out) else []:
+        if f.endswith(".fdg.txt"):
+            written.append(f[:-4])
+            files[f[:-4]] = open(os.path.join(out, f)).read()
     if variant != "braces":  # the files the agent did not write are in the compact syntax too
         for f in files:
             if f not in written:

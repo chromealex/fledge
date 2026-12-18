@@ -8,6 +8,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import toks
 from tasks import TASKS
+import compact, run
 base = {r["task"]: r for r in json.load(open(os.path.join(HERE, "results_exp_indent.json"))) if r["variant"] == "braces"}
 rows, texts = [], {}
 use = {"x++ / x--": 0, "field-init shorthand": 0, "grouped names": 0}
@@ -17,10 +18,12 @@ for t in TASKS:
     res = json.load(open(os.path.join(d, "result.json")))
     rounds = json.load(open(os.path.join(d, "rounds.json")))
     ag = json.load(open(os.path.join(d, "agent.json")))
+    start = {k: compact.to_compact(v) for k, v in run.start_code(t).items()}
     out = ""
     for f in res["written"]:
-        new = open(os.path.join(d, "out", f)).read()
-        old = open(os.path.join(d, "in", f)).read() if os.path.exists(os.path.join(d, "in", f)) else ""
+        o = os.path.join(d, "out", f)
+        new = open(o if os.path.exists(o) else o + ".txt").read()
+        old = start.get(f, "")
         out += new
         added = [l[1:] for l in difflib.unified_diff(old.split("\n"), new.split("\n"), n=0, lineterm="") if l.startswith("+") and not l.startswith("+++")]
         for l in added:
@@ -36,8 +39,9 @@ for t in TASKS:
 cnt = toks.count(texts)
 for r in rows:
     r["answer_tokens"] = cnt[r["task"]][0]
-inp = "".join(open(os.path.join(HERE, "corpus_compact", f)).read() for f in sorted(os.listdir(os.path.join(HERE, "corpus_compact"))))
+import compact
 inb = "".join(open(os.path.join(HERE, "corpus", f)).read() for f in sorted(os.listdir(os.path.join(HERE, "corpus"))))
+inp = "".join(compact.to_compact(open(os.path.join(HERE, "corpus", f)).read()) for f in sorted(os.listdir(os.path.join(HERE, "corpus"))))
 code = toks.count({"c": inp, "b": inb})
 same = [r for r in rows if base[r["task"]]["files"] == r["files"]]
 summ = {
