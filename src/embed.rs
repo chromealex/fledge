@@ -81,6 +81,7 @@ pub struct Program {
     profile_names: Mutex<Vec<String>>,
     folded_profile: Mutex<String>,
     profile_session: std::sync::atomic::AtomicU64,
+    profile_context: AtomicUsize,
     speedscope_profile: Mutex<String>,
     trace_enabled: std::sync::atomic::AtomicBool,
     trace_profile: Mutex<String>,
@@ -92,10 +93,11 @@ pub struct Program {
     cancel_epoch: std::sync::atomic::AtomicU64,
 }
 
-extern "C" { fn tn_task_retire_session(session: u64); }
+extern "C" { fn tn_task_retire_session(session: u64); fn tn_profile_context_new(id: u64) -> *mut c_void; fn tn_profile_context_swap(p: *mut c_void) -> *mut c_void; fn tn_profile_context_retire(p: *mut c_void); }
 impl Drop for Program {
     fn drop(&mut self) {
         let session = self.profile_session.load(Ordering::Relaxed);
+        unsafe { tn_profile_context_retire(self.profile_context.load(Ordering::Relaxed) as *mut c_void); }
         if session != 0 { unsafe { tn_task_retire_session(session); } }
     }
 }
@@ -380,7 +382,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), profile_session: std::sync::atomic::AtomicU64::new(0), speedscope_profile: Mutex::new(String::new()), trace_enabled: std::sync::atomic::AtomicBool::new(false), trace_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), profile_session: std::sync::atomic::AtomicU64::new(0), profile_context: AtomicUsize::new(0), speedscope_profile: Mutex::new(String::new()), trace_enabled: std::sync::atomic::AtomicBool::new(false), trace_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -571,12 +573,16 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let session = if profiling {
         NEXT_SESSION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).unwrap_or(0)
     } else { 0 };
+    let context = if session != 0 { unsafe { tn_profile_context_new(session) } } else { std::ptr::null_mut() };
+    let old_context = unsafe { tn_profile_context_swap(context) };
     let old_session = unsafe { tn_profile_swap_session(session) };
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
-    unsafe { tn_profile_swap_session(old_session); }
+    unsafe { tn_profile_swap_session(old_session); tn_profile_context_swap(old_context); }
+    let previous_context = p.profile_context.swap(context as usize, Ordering::AcqRel);
+    unsafe { tn_profile_context_retire(previous_context as *mut c_void); }
     let previous_session = p.profile_session.swap(session, Ordering::AcqRel);
     if previous_session != 0 && previous_session != session {
         unsafe { tn_task_retire_session(previous_session); }
