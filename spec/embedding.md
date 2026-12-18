@@ -54,6 +54,13 @@ A host function gives `fledge_error(message)` to stop the call with FDG1018, as 
 A text that a host function gives is copied at once.
 A host function must not call `fledge_call`.
 
+## Capabilities (EXPERIMENTAL)
+
+An embedded program may not touch files, the network, the environment or other programs: a `use` of what needs
+that is FDG0018 when it compiles. `fledge_allow("read:./data,net:api.example.com", &err)` grants capabilities to
+the programs compiled after it; `"all"` lifts every limit, `"none"` is the start. The program's own `allow` lines
+grant nothing. Paths and hosts outside the grant stop the call with FDG1027. Names: spec/permissions.md.
+
 ## Limits
 
 Programs run in the interpreter (`fledge run --interpret`), not as machine code.

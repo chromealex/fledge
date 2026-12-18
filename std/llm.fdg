@@ -73,6 +73,8 @@ extern fn _count_l(json: str, path: str) -> long = "fdg_llm_count"
 extern fn _valid(json: str) -> long = "fdg_llm_valid"
 extern fn _quote(s: str) -> str = "fdg_llm_quote"
 extern fn _piece(line: str, openai: long) -> str = "fdg_llm_piece"
+// the next connection is this module's, which `allow llm` permits without `net` (spec/permissions.md)
+extern fn _net() = "fdg_llm_net"
 
 const _ANTHROPIC = "https://api.anthropic.com"
 const _OPENAI = "https://api.openai.com/v1"
@@ -427,7 +429,9 @@ fn _post(c: _Conf, body: str, o: Options) -> http.Response! {
 	var why = ""
 	for n in 0..max(o.retries, 0) + 1 {
 		if n > 0 { _wait(n - 1, h) }
-		if let a = http.send(_request(c, body, o)) {
+		let rq = _request(c, body, o)
+		_net()
+		if let a = http.send(rq) {
 			if a.status >= 200 && a.status < 300 { return a }
 			why = _error(c, a.status, a.body)
 			if !_retryable(a.status) { fail(why) }
@@ -446,7 +450,9 @@ fn _open(c: _Conf, body: str, o: Options) -> http.Stream! {
 	var why = ""
 	for n in 0..max(o.retries, 0) + 1 {
 		if n > 0 { _wait(n - 1, h) }
-		if let s = http.open(_request(c, body, o)) {
+		let rq = _request(c, body, o)
+		_net()
+		if let s = http.open(rq) {
 			if s.status >= 200 && s.status < 300 { return s }
 			var text = ""
 			while true {

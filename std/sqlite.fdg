@@ -35,6 +35,7 @@ extern fn _transient() -> ptr = "fdg_sqlite_transient"
 extern fn _dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
 extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
 extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
+extern fn _allow(path: str) = "fdg_sqlite_allow"
 
 // A value of a column or a `?` parameter: SQLite's five kinds.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -53,6 +54,7 @@ const _KEEP = 200
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
 	let out: [ptr] = [_null()]
+	_allow(path)
 	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI
 	let r = sqlite3_open_v2(path, out, 2 + 4 + 64, _null())
 	if r != 0 {

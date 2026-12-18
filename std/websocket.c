@@ -59,6 +59,8 @@ void *tn_module_struct(int64_t n);
 // std/http.c
 const char *h_tls_error(void);
 void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn);
+// capabilities (spec/permissions.md): the checks stop the program when something is not allowed
+void tn_cap_net(const char *host, int32_t port, int32_t listen);
 void h_tls_context_free(void *c);
 void *h_tls_new(void *ctx, int fd, const char *host);
 int h_tls_read(void *s, void *p, size_t n);
@@ -533,6 +535,7 @@ static __thread char w_start_err[400];
 const char *fdg_websocket_start_error(void) { return w_start_err; }
 // Starts a server on port (0: a free one); TLS when cert is not "". Its number, or 0 and w_start_err.
 int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, const char *key) {
+    tn_cap_net("*", port, 1);
     snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
     w_server *s = calloc(1, sizeof *s);
@@ -634,6 +637,7 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
         memcpy(port, p, pn); port[pn] = 0;
         p += pn;
     }
+    tn_cap_net(host, atoi(port), 0);
     if (*p) {
         if (strlen(p) + 2 >= sizeof path) return w_conn_result(0, "the URL is too long");
         snprintf(path, sizeof path, "%s%s", *p == '?' ? "/" : "", p);

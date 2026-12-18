@@ -8,6 +8,9 @@
 #include <time.h>
 #include <unistd.h>
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_path(const char *path, int32_t how);
+
 static int log_fd = 2, log_min = 1, log_json = 0;
 static char log_why[256];
 
@@ -21,6 +24,7 @@ const char *fdg_log_why(void) { return log_why; }
 int32_t fdg_log_to(const char *path) {
     int fd = 2;
     if (*path) {
+        tn_cap_path(path, 1);
 #ifdef O_BINARY
         fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_BINARY, 0644); // Windows: no \r before \n
 #else

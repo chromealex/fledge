@@ -18,6 +18,11 @@
 extern char **environ;
 #endif
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_need(int32_t kind, const char *what);
+void tn_cap_env(const char *name);
+void tn_cap_path(const char *path, int32_t how);
+
 typedef struct { char *d; size_t len, cap; } pbuf;
 static _Thread_local pbuf p_out, p_err;
 static _Thread_local char p_why[256];
@@ -95,6 +100,7 @@ static DWORD WINAPI p_writer(void *u) {
     return 0;
 }
 int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char *input, int64_t in_len) {
+    tn_cap_need('p', "run a program");
     p_out.len = p_err.len = 0;
     p_add(&p_out, "", 0);
     p_add(&p_err, "", 0);
@@ -144,6 +150,7 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
 
 static _Thread_local char *p_env;
 int32_t fdg_process_has_env(const char *name) {
+    tn_cap_env(name);
     wchar_t *w = p_wide(name);
     DWORD n = w ? GetEnvironmentVariableW(w, 0, 0) : 0;
     int has = n > 0 || (w && GetLastError() != ERROR_ENVVAR_NOT_FOUND);
@@ -151,6 +158,7 @@ int32_t fdg_process_has_env(const char *name) {
     return has;
 }
 const char *fdg_process_env(const char *name) {
+    tn_cap_env(name);
     wchar_t *w = p_wide(name);
     DWORD n = w ? GetEnvironmentVariableW(w, 0, 0) : 0;
     wchar_t *v = n ? malloc(n * sizeof *v) : 0;
@@ -166,6 +174,7 @@ const char *fdg_process_env(const char *name) {
 }
 // SetEnvironmentVariableW for children, _wputenv_s for getenv in this process
 int32_t fdg_process_set_env(const char *name, const char *value) {
+    tn_cap_env(name);
     wchar_t *n = p_wide(name), *v = p_wide(value);
     int ok = n && v && *n && !wcschr(n, L'=') && SetEnvironmentVariableW(n, v);
     if (ok) _wputenv_s(n, v); // an empty value takes it out of getenv's copy, but GetEnvironmentVariableW has it
@@ -174,6 +183,7 @@ int32_t fdg_process_set_env(const char *name, const char *value) {
     return ok ? 0 : -1;
 }
 int32_t fdg_process_unset_env(const char *name) {
+    tn_cap_env(name);
     wchar_t *n = p_wide(name);
     int ok = n && *n && !wcschr(n, L'=');
     if (ok) { SetEnvironmentVariableW(n, 0); _wputenv_s(n, L""); }
@@ -191,6 +201,7 @@ const char *fdg_process_cwd(void) {
     return p_utf8(w, p_cwd, sizeof p_cwd);
 }
 int32_t fdg_process_cd(const char *dir) {
+    tn_cap_path(dir, 0);
     wchar_t *w = p_wide(dir);
     int ok = w && SetCurrentDirectoryW(w);
     if (!ok) p_win_why();
@@ -201,6 +212,7 @@ int32_t fdg_process_cd(const char *dir) {
 // Runs cmd with the arguments in args (n of them, each ended by a zero byte), feeding it input, and keeps what it
 // writes to stdout and stderr. The exit code, 128 + the signal that ended it, or -1 if it could not start.
 int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char *input, int64_t in_len) {
+    tn_cap_need('p', "run a program");
     p_out.len = p_err.len = 0;
     p_add(&p_out, "", 0);
     p_add(&p_err, "", 0);
@@ -289,18 +301,20 @@ int32_t fdg_process_run(const char *cmd, const char *args, int32_t n, const char
     return WEXITSTATUS(st);
 }
 
-int32_t fdg_process_has_env(const char *name) { return getenv(name) != 0; }
+int32_t fdg_process_has_env(const char *name) { tn_cap_env(name); return getenv(name) != 0; }
 const char *fdg_process_env(const char *name) {
+    tn_cap_env(name);
     const char *v = getenv(name);
     return v ? v : "";
 }
-int32_t fdg_process_set_env(const char *name, const char *value) { return setenv(name, value, 1) ? -1 : 0; }
-int32_t fdg_process_unset_env(const char *name) { return unsetenv(name) ? -1 : 0; }
+int32_t fdg_process_set_env(const char *name, const char *value) { tn_cap_env(name); return setenv(name, value, 1) ? -1 : 0; }
+int32_t fdg_process_unset_env(const char *name) { tn_cap_env(name); return unsetenv(name) ? -1 : 0; }
 int32_t fdg_process_pid(void) { return (int32_t)getpid(); }
 
 static _Thread_local char p_cwd[4096];
 const char *fdg_process_cwd(void) { return getcwd(p_cwd, sizeof p_cwd) ? p_cwd : ""; }
 int32_t fdg_process_cd(const char *dir) {
+    tn_cap_path(dir, 0);
     if (chdir(dir)) {
         snprintf(p_why, sizeof p_why, "%s", strerror(errno));
         return -1;

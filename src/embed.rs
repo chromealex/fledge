@@ -41,6 +41,8 @@ struct Host {
     f: HostFn,
     user: usize,
 }
+/// What programs compiled from now on may do (spec/permissions.md): nothing until fledge_allow.
+static GRANT: Mutex<Vec<crate::caps::Item>> = Mutex::new(vec![]);
 /// Functions of the host, for all programs compiled after they were added.
 static HOSTS: Mutex<Vec<Host>> = Mutex::new(vec![]);
 /// The runtime keeps one error at a time, so one call runs at a time.
@@ -122,6 +124,23 @@ fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
     r
 }
 
+/// Grant capabilities to programs compiled from now on (EXPERIMENTAL, spec/permissions.md): a list such as
+/// `net:api.example.com,read:./data`, `all`, or `none` (the start). Replaces the earlier grant. Gives 0, or 1 and
+/// the reason as JSON in `*error` when the list is not one.
+#[no_mangle]
+pub extern "C" fn fledge_allow(caps: *const c_char, error: *mut *mut c_char) -> i32 {
+    match crate::caps::parse(unsafe { text(caps) }, true) {
+        Ok(v) => {
+            *GRANT.lock().unwrap_or_else(|e| e.into_inner()) = v;
+            0
+        }
+        Err((m, _, _)) => {
+            give(error, self::error("FDG0002", &m));
+            1
+        }
+    }
+}
+
 /// Add a function of the host, for programs compiled from now on. `header` is its Fledge header, such as
 /// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
 #[no_mangle]
@@ -169,6 +188,13 @@ fn compile(src: &str) -> Result<Program, String> {
     }
     let name = "embedded.fdg";
     let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
+    // the host decides what the program may do; `allow` lines of the program grant nothing here
+    let grant = GRANT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if grant.iter().any(|i| i.name == "all") {
+        files.caps.declared = None;
+    } else {
+        files.caps.host = Some(grant);
+    }
     let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
     let mut names = HashMap::new();
@@ -248,7 +274,9 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
             }
         }
     }
+    crate::set_caps(p.prog.caps.as_deref());
     let r = p.code.call(i, &vals, p.room);
+    crate::set_caps(None);
     let code = match r {
         Ok(v) => {
             if !result.is_null() {

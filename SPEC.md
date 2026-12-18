@@ -60,6 +60,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
 Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`.
+`allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
 Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
 
@@ -252,13 +253,14 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
+| FDG0018 | a use of something that needs a capability the program does not `allow` (spec/permissions.md) |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1027 a path, host or variable that the program does not `allow`.
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits of version 0.5

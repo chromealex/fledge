@@ -1340,6 +1340,7 @@ TN tn_str *tn_read_input(int64_t line) {
 }
 
 // path as a C string; the caller frees it
+TN void tn_cap_path(const char *path, int32_t write); // see capabilities, below
 static char *tn_path(tn_str *p, const char *what, int64_t line) {
     if (memchr(p->d, 0, (size_t)p->len)) tn_fail(14, line, what, p, ": the path contains a NUL byte");
     char *s = malloc((size_t)p->len + 1);
@@ -1388,6 +1389,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *wha
 }
 TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot read ", line);
+    tn_cap_path(s, 0);
     int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
@@ -1397,6 +1399,7 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
+    tn_cap_path(s, 1);
     int fd = tn_open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     free(s);
     if (fd < 0) tn_io_fail("cannot write ", p, line);
@@ -1409,6 +1412,7 @@ TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
 }
 TN int64_t tn_file_exists(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot check ", line);
+    tn_cap_path(s, 0);
     int r = tn_is_file(s);
     free(s);
     return r;
@@ -2653,6 +2657,245 @@ TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
         if (m->dead && m->dead[at]) continue;
         if (i-- == 0) { *k = (void *)m->e[at].key; *v = (void *)m->e[at].val; return 1; }
     }
+    return 0;
+}
+
+// ---- capabilities (spec/permissions.md, EXPERIMENTAL): what the program may do outside itself ----
+// tn_caps_set gets the list of src/caps.rs, "net:api.x.com,read:./data,process"; without a call (or with null)
+// everything is allowed and the checks below cost one test of tn_caps_on. Kinds: r read, w write, n net, p process,
+// e env, f ffi, l llm, d device. Paths are made absolute with realpath when the list is set, so a later `cd`
+// changes nothing; paths to check are resolved the same way, which follows links and `..`.
+#ifndef _WIN32
+#include <strings.h>
+#endif
+typedef struct { char kind; char *arg; } tn_capent;
+TN_VAR int tn_caps_on TN_INIT(0);
+TN_VAR int tn_ncaps TN_INIT(0);
+TN_VAR tn_capent *tn_capv TN_INIT(0);
+TN_VAR char *tn_caps_given TN_INIT(0);
+// the llm module's next connection: allowed by `llm` without `net` (see fdg_llm_net in std/llm.c)
+TN_VAR __thread int tn_cap_llm_next TN_INIT(0);
+#define TN_CAP_PATH 4096
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#endif
+
+// Absolute form of path in out: realpath of the longest part that exists, then the rest, which must not hold `..`.
+// 0 when that cannot be known (a link that leads nowhere, a `..` below a missing folder): the check fails then.
+static int tn_cap_canon(const char *path, char *out) {
+    char abs[TN_CAP_PATH], rest[TN_CAP_PATH] = "", tmp[TN_CAP_PATH];
+#ifdef _WIN32
+    if (!_fullpath(out, path, TN_CAP_PATH)) return 0; // no links to follow; `..` is removed by the text
+    for (char *p = out; *p; p++) if (*p == '\\') *p = '/';
+    size_t n = strlen(out);
+    while (n > 3 && out[n - 1] == '/') out[--n] = 0;
+    (void)abs; (void)rest; (void)tmp;
+    return 1;
+#else
+    if (path[0] == '/') snprintf(abs, sizeof abs, "%s", path);
+    else {
+        if (!getcwd(tmp, sizeof tmp)) return 0;
+        if (snprintf(abs, sizeof abs, "%s/%s", tmp, path) >= (int)sizeof abs) return 0;
+    }
+    for (;;) {
+        size_t n = strlen(abs);
+        while (n > 1 && abs[n - 1] == '/') abs[--n] = 0;
+        if (realpath(abs, tmp)) {
+            if (*rest && snprintf(out, TN_CAP_PATH, "%s%s%s", tmp, strcmp(tmp, "/") ? "/" : "", rest) >= TN_CAP_PATH) return 0;
+            if (!*rest) snprintf(out, TN_CAP_PATH, "%s", tmp);
+            return 1;
+        }
+        struct stat st;
+        if (errno != ENOENT || !lstat(abs, &st)) return 0; // there, but cannot be resolved: a link to nowhere, no access
+        char *slash = strrchr(abs, '/');
+        if (!slash || slash == abs && !abs[1]) return 0;
+        const char *last = slash + 1;
+        if (!strcmp(last, "..")) return 0;
+        if (strcmp(last, ".") && *last) {
+            char r[TN_CAP_PATH];
+            if (snprintf(r, sizeof r, "%s%s%s", last, *rest ? "/" : "", rest) >= (int)sizeof r) return 0;
+            memcpy(rest, r, strlen(r) + 1);
+        }
+        if (slash == abs) { abs[1] = 0; } else *slash = 0;
+    }
+#endif
+}
+
+TN void tn_caps_set(const char *spec) {
+    for (int i = 0; i < tn_ncaps; i++) free(tn_capv[i].arg);
+    free(tn_capv); free(tn_caps_given);
+    tn_capv = 0; tn_ncaps = 0; tn_caps_given = 0;
+    tn_caps_on = spec != 0;
+    if (!spec) return;
+    tn_caps_given = strdup(spec);
+    size_t n = strlen(spec);
+    tn_capv = calloc(2 * n + 2, sizeof *tn_capv); // at most two entries (fs) per byte
+    if (!tn_caps_given || !tn_capv) { fprintf(stderr, "out of memory\n"); exit(101); }
+    for (const char *p = spec; *p;) {
+        const char *e = p;
+        int quoted = 0;
+        while (*e && (quoted || *e != ',')) { if (*e == '"') quoted = !quoted; e++; }
+        const char *colon = memchr(p, ':', (size_t)(e - p));
+        size_t nl = (size_t)((colon ? colon : e) - p);
+        char arg[TN_CAP_PATH] = "";
+        if (colon) {
+            const char *a = colon + 1, *z = e;
+            if (*a == '"' && z > a + 1 && z[-1] == '"') { a++; z--; }
+            snprintf(arg, sizeof arg, "%.*s", (int)(z - a), a);
+        }
+        char kinds[3] = {0};
+        if (nl == 2 && !strncmp(p, "fs", 2)) { kinds[0] = 'r'; kinds[1] = 'w'; }
+        else if (nl == 4 && !strncmp(p, "read", 4)) kinds[0] = 'r';
+        else if (nl == 5 && !strncmp(p, "write", 5)) kinds[0] = 'w';
+        else if (nl == 3 && !strncmp(p, "net", 3)) kinds[0] = 'n';
+        else if (nl == 7 && !strncmp(p, "process", 7)) kinds[0] = 'p';
+        else if (nl == 3 && !strncmp(p, "env", 3)) kinds[0] = 'e';
+        else if (nl == 3 && !strncmp(p, "ffi", 3)) kinds[0] = 'f';
+        else if (nl == 3 && !strncmp(p, "llm", 3)) kinds[0] = 'l';
+        else if (nl == 6 && !strncmp(p, "device", 6)) kinds[0] = 'd';
+        for (int k = 0; kinds[k]; k++) {
+            char full[TN_CAP_PATH];
+            const char *v = arg;
+            if ((kinds[k] == 'r' || kinds[k] == 'w') && *arg) {
+                // a folder that does not exist yet still limits: it is made absolute as far as it can be
+                if (!tn_cap_canon(arg, full)) snprintf(full, sizeof full, "\x01"); // matches nothing
+                v = full;
+            }
+            tn_capv[tn_ncaps].kind = kinds[k];
+            tn_capv[tn_ncaps++].arg = strdup(v);
+        }
+        p = *e ? e + 1 : e;
+    }
+}
+
+// FDG1027: what was not allowed, and what the program has.
+__attribute__((noreturn, noinline, cold)) static void tn_cap_deny(const char *what, const char *thing) {
+    TN_IN_PART();
+    char a[1200], b[1200];
+    tn_json_str(a, sizeof a, thing, (int64_t)strlen(thing));
+    const char *g = tn_caps_given && *tn_caps_given ? tn_caps_given : "nothing";
+    tn_json_str(b, sizeof b, g, (int64_t)strlen(g));
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1027\",\"message\":\"not allowed: %s %s; this program may: %s. Add what it needs to its `allow` line, or grant it with fledge run --allow\"}", what, a, b);
+    tn_raise();
+}
+static int tn_cap_under(const char *p, const char *dir) {
+    size_t n = strlen(dir);
+    if (!*dir) return 1;
+#ifdef _WIN32
+    if (_strnicmp(p, dir, n)) return 0;
+#else
+    if (strncmp(p, dir, n)) return 0;
+#endif
+    return !p[n] || p[n] == '/' || (n && dir[n - 1] == '/');
+}
+// Stops the program unless it may read (how 0) or write (1) path. With 2 added the last part of the path is not
+// followed if it is a link: for acts on the name itself (remove, rename), not on what it leads to.
+TN void tn_cap_path(const char *path, int32_t how) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    char c[TN_CAP_PATH];
+    int write = how & 1, known;
+    const char *slash = how & 2 ? strrchr(path, '/') : 0;
+    const char *last = how & 2 ? (slash ? slash + 1 : path) : 0;
+    if (last && *last && strcmp(last, ".") && strcmp(last, "..")) {
+        char dir[TN_CAP_PATH];
+        snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - path) + (slash == path) : 1, slash ? path : ".");
+        known = tn_cap_canon(dir, c) && strlen(c) + strlen(last) + 2 < sizeof c;
+        if (known) { if (strcmp(c, "/")) strcat(c, "/"); strcat(c, last); }
+    } else known = tn_cap_canon(path, c);
+    for (int i = 0; known && i < tn_ncaps; i++)
+        if (tn_capv[i].kind == (write ? 'w' : 'r') && tn_cap_under(c, tn_capv[i].arg)) return;
+    tn_cap_deny(write ? "write" : "read", known ? c : path);
+}
+// Whether the program may connect to host:port, or (listen) serve on port. Port 0: any.
+TN int32_t tn_cap_net_ok(const char *host, int32_t port, int32_t listen) {
+    if (TN_LIKELY(!tn_caps_on)) return 1;
+    size_t hn = strlen(host);
+    for (int i = 0; i < tn_ncaps; i++) {
+        if (tn_capv[i].kind != 'n') continue;
+        const char *a = tn_capv[i].arg;
+        if (!*a) return 1;
+        // HOST, HOST:PORT, *.DOMAIN, *, *:PORT, [v6]:PORT
+        const char *colon = a[0] == '[' ? strchr(a, ']') : a;
+        colon = colon ? strrchr(colon, ':') : 0;
+        size_t an = colon ? (size_t)(colon - a) : strlen(a);
+        if (colon && atoi(colon + 1) != port) continue;
+        if (an == 1 && a[0] == '*') return 1;
+        if (listen) continue;
+        const char *h = host;
+        size_t n = hn;
+        if (n > 2 && h[0] == '[' && h[n - 1] == ']') { h++; n -= 2; }
+        const char *pa = a;
+        size_t pn = an;
+        if (pn > 2 && pa[0] == '[' && pa[pn - 1] == ']') { pa++; pn -= 2; }
+        if (pn > 2 && pa[0] == '*' && pa[1] == '.') {
+            if (n > pn - 1 && !strncasecmp(h + n - (pn - 1), pa + 1, pn - 1)) return 1;
+        } else if (pn == n && !strncasecmp(h, pa, n)) return 1;
+    }
+    return 0;
+}
+// Stops the program unless tn_cap_net_ok.
+TN void tn_cap_net(const char *host, int32_t port, int32_t listen) {
+    if (tn_cap_net_ok(host, port, listen)) return;
+    char t[600];
+    if (listen) snprintf(t, sizeof t, "port %d", (int)port);
+    else if (port) snprintf(t, sizeof t, "%s:%d", host, (int)port);
+    else snprintf(t, sizeof t, "%s", host);
+    tn_cap_deny(listen ? "serve on" : "connect to", t);
+}
+// The host and port of a URL, scheme://user@host:port/path; port is the default when it names none.
+static void tn_cap_split_url(const char *url, char *host, size_t hcap, int32_t *port) {
+    const char *s = strstr(url, "://");
+    s = s ? s + 3 : (url[0] == '/' && url[1] == '/') ? url + 2 : url;
+    const char *end = s + strcspn(s, "/?#");
+    const char *at = 0;
+    for (const char *q = s; q < end; q++) if (*q == '@') at = q;
+    if (at) s = at + 1;
+    const char *hend = end, *after = s;
+    if (*s == '[') { const char *b = memchr(s, ']', (size_t)(end - s)); if (b) { hend = b + 1; after = hend; } }
+    const char *colon = memchr(after, ':', (size_t)(end - after));
+    if (colon) { if (*s != '[') hend = colon; *port = atoi(colon + 1); }
+    snprintf(host, hcap, "%.*s", (int)(hend - s), s);
+}
+TN int32_t tn_cap_url_ok(const char *url, int32_t port) {
+    if (TN_LIKELY(!tn_caps_on)) return 1;
+    char host[512];
+    tn_cap_split_url(url, host, sizeof host, &port);
+    return tn_cap_net_ok(host, port, 0);
+}
+// Stops the program unless it may connect to the host of url.
+TN void tn_cap_url(const char *url, int32_t port) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    char host[512];
+    tn_cap_split_url(url, host, sizeof host, &port);
+    tn_cap_net(host, port, 0);
+}
+// Stops the program unless it may read or change the environment variable name.
+TN void tn_cap_env(const char *name) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    for (int i = 0; i < tn_ncaps; i++) {
+        if (tn_capv[i].kind != 'e') continue;
+        const char *a = tn_capv[i].arg;
+        size_t n = strlen(a);
+        if (!n || !strcmp(a, name) || (a[n - 1] == '*' && !strncmp(a, name, n - 1))) return;
+    }
+    tn_cap_deny("the environment variable", name);
+}
+// Stops the program unless it has capability kind ('p' process, 'd' device, 'f' ffi, 'l' llm); what names the act.
+TN void tn_cap_need(int32_t kind, const char *what) {
+    if (TN_LIKELY(!tn_caps_on)) return;
+    for (int i = 0; i < tn_ncaps; i++) if (tn_capv[i].kind == kind) return;
+    tn_cap_deny(what, kind == 'p' ? "(needs process)" : kind == 'd' ? "(needs device)" : kind == 'l' ? "(needs llm)" : "(needs ffi)");
+}
+// Whether the program has no limits; modules ask before work that only matters then.
+TN int32_t tn_caps_limited(void) { return tn_caps_on; }
+// The llm module calls this right before its request (fdg_llm_net); http then asks tn_cap_take_llm whether the
+// request is llm's: with `llm` the module may reach its provider without `net` (spec/permissions.md).
+TN void tn_cap_llm(void) { tn_cap_llm_next = 1; }
+TN int32_t tn_cap_take_llm(void) {
+    int was = tn_cap_llm_next;
+    tn_cap_llm_next = 0;
+    if (!was || !tn_caps_on) return 0;
+    for (int i = 0; i < tn_ncaps; i++) if (tn_capv[i].kind == 'l') return 1;
     return 0;
 }
 

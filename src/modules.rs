@@ -39,6 +39,8 @@ pub struct File {
     /// where a new `use` line goes: offset, and whether it follows another one
     room: (usize, bool),
     errs: Vec<Diag>,
+    /// `allow` lines at its top: the list after `allow`, and where that list is
+    allow: Vec<(String, Span)>,
 }
 pub struct Files {
     pub all: Vec<File>,
@@ -51,6 +53,8 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
+    /// capabilities: the `allow` lines of the main file, and what --allow or the host adds (src/caps.rs)
+    pub caps: crate::caps::Policy,
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -104,6 +108,10 @@ fn plain_use(line: &str) -> Option<(&str, Option<&str>)> {
         ["use", p, "as", n] if is_path(p) => Some((p, Some(n))),
         _ => None,
     }
+}
+/// `allow net, read:./data`: a line of capabilities (src/caps.rs). Not `allow = 1` or `allow(x)`.
+fn is_allow(line: &str) -> bool {
+    line.strip_prefix("allow").is_some_and(|r| r.starts_with([' ', '\t']) && r.trim_start().starts_with(|c: char| c.is_ascii_lowercase()))
 }
 fn without_comment(line: &str) -> &str {
     line.find("//").filter(|i| !line[..*i].contains('"')).map_or(line, |i| &line[..i]).trim()
@@ -219,6 +227,7 @@ struct Head {
     std: bool,
     end: (usize, usize),
     room: (usize, bool),
+    allow: Vec<(String, Span)>,
 }
 
 impl Files {
@@ -229,7 +238,7 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, caps: Default::default() };
         let path = path.map(|p| f.key(&p, false));
         let head = f.head(&text, false);
         if let Some(p) = &path {
@@ -237,7 +246,36 @@ impl Files {
         }
         f.add(path.unwrap_or_default(), main.to_string(), text, head);
         f.follow(0);
+        f.declared();
         Ok(f)
+    }
+    /// The `allow` lines: those of the main file declare the program's capabilities; other files have none.
+    fn declared(&mut self) {
+        let mut items = vec![];
+        let mut last = None;
+        for k in 0..self.all.len() {
+            for (text, sp) in std::mem::take(&mut self.all[k].allow) {
+                if k > 0 {
+                    let d = Diag::new("FDG0002", sp, "only the main file has `allow` lines: they say what the whole program may do; move this one there");
+                    let line_start = self.src[..sp.s].rfind('\n').map_or(0, |i| i + 1);
+                    let line_end = self.src[sp.e..].find('\n').map_or(self.src.len(), |i| sp.e + i + 1);
+                    self.all[k].errs.push(d.fix(line_start, line_end, ""));
+                    continue;
+                }
+                match crate::caps::parse(&text, false) {
+                    Ok(v) => items.extend(v),
+                    Err((m, s, e)) => self.all[0].errs.push(Diag::new("FDG0002", Span { s: sp.s + s, e: sp.s + e.max(s + 1).min(text.len()), line: sp.line }, m)),
+                }
+                last = Some(sp);
+            }
+        }
+        if let Some(sp) = last {
+            self.caps.declared = Some((items, sp));
+        }
+    }
+    /// Where a new `allow` line goes in the main file: offset, and whether it follows another header line.
+    pub fn allow_room(&self) -> (usize, bool) {
+        self.all[0].room
     }
     fn shown(&self, path: &str) -> String {
         match self.standard(path) {
@@ -283,6 +321,9 @@ impl Files {
         }
         let (base, line) = (self.src.len(), self.all.last().map_or(0, |f| f.line + self.src[f.base..].bytes().filter(|c| *c == b'\n').count()));
         let shift = |s: &mut Span| *s = Span { s: s.s + base, e: s.e + base, line: s.line + line };
+        for a in &mut h.allow {
+            shift(&mut a.1);
+        }
         for d in h.errs.iter_mut().chain(&mut h.warns) {
             shift(&mut d.span);
             if let Some(f) = &mut d.fix {
@@ -294,7 +335,7 @@ impl Files {
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
         let std = shown.starts_with("<std>/");
         self.warns.append(&mut h.warns);
-        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs });
+        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs, allow: h.allow });
     }
 
     /// Read what the files from number `from` on use, until nothing is missing.
@@ -331,7 +372,7 @@ impl Files {
 
     /// Read the `use` lines at the top of `text`.
     fn head(&self, text: &str, std: bool) -> Head {
-        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, end: (0, 1), room: (0, false) };
+        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, end: (0, 1), room: (0, false), allow: vec![] };
         let (mut at, mut no) = (0, 0);
         if text.starts_with("#!") {
             // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
@@ -348,7 +389,7 @@ impl Files {
             no += 1;
             let line = without_comment(full);
             let word = line.split(|c: char| c.is_whitespace() || c == '"' || c == '<').next().unwrap_or("");
-            let ours = matches!(word, "use" | "import" | "from" | "mod" | "#include") || word == "pub" && line.starts_with("pub mod ");
+            let ours = matches!(word, "use" | "import" | "from" | "mod" | "#include") || word == "pub" && line.starts_with("pub mod ") || is_allow(line);
             if !line.is_empty() {
                 if !ours {
                     if top {
@@ -366,7 +407,12 @@ impl Files {
                 }
                 let s = at + full.find(line).unwrap();
                 let sp = Span { s, e: s + line.len(), line: no };
-                if top {
+                if top && is_allow(line) {
+                    h.room = (sp.e, true);
+                    let list = line[5..].trim_start();
+                    let s = sp.e - list.len();
+                    h.allow.push((list.to_string(), Span { s, e: sp.e, line: no }));
+                } else if top {
                     h.room = (sp.e, true);
                     self.use_line(line, sp, at + len, &mut h);
                 } else if let Some((p, n)) = plain_use(line) {
@@ -526,10 +572,12 @@ impl Files {
         if !errs.is_empty() {
             return Err(errs);
         }
-        let errs = self.native(&mut prog);
+        let mut errs = crate::caps::check(self, &prog, &self.caps);
+        errs.extend(self.native(&mut prog));
         if !errs.is_empty() {
             return Err(errs);
         }
+        prog.caps = self.caps.spec();
         // the backends need different names; a digit at the start keeps these apart from all others
         for s in &mut prog.structs {
             if let i @ 1.. = self.at(s.sp.s) {
@@ -623,7 +671,7 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, caps: _ } = p;
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);

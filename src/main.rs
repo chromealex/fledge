@@ -80,13 +80,20 @@ const HELP: &str = "Fledge 0.5
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
+  --allow LIST (check, fix, test, run, build)  grant capabilities: net,read:./data (spec/permissions.md);
+                                  `fledge fix --allow none FILE` adds the `allow` line a program needs
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
 
+/// Capabilities of --allow, for every reading of the program.
+static ALLOW: std::sync::OnceLock<Option<Vec<fledge::caps::Item>>> = std::sync::OnceLock::new();
+
 /// Read the program that starts in `main`. `changed`: new contents of some files.
 fn read(main: &str, changed: &HashMap<String, String>) -> Files {
-    Files::read(main, changed.clone()).unwrap_or_else(|e| die(e))
+    let mut f = Files::read(main, changed.clone()).unwrap_or_else(|e| die(e));
+    f.caps.cli = ALLOW.get().cloned().flatten();
+    f
 }
 
 fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
@@ -138,7 +145,7 @@ fn fail(code: &str, m: String) -> ! {
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if args[i] == "-o" || args[i] == "--emit-c" {
+        if args[i] == "-o" || args[i] == "--emit-c" || args[i] == "--allow" {
             i += 1;
         } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
@@ -266,12 +273,14 @@ fn main() {
     let mut value = |n: &str| {
         let i = args.iter().position(|a| a == n)?;
         if i + 1 >= args.len() {
-            die(format!("{n} needs a file name"));
+            die(format!("{n} needs {}", if n == "--allow" { "a list such as net,read:./data" } else { "a file name" }));
         }
         args.remove(i);
         Some(args.remove(i))
     };
     let out = value("-o");
+    let allow = value("--allow").map(|a| fledge::caps::parse(&a, true).unwrap_or_else(|(m, _, _)| die(format!("--allow {a}: {m}"))));
+    let _ = ALLOW.set(allow);
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     if native && !release {
@@ -288,6 +297,7 @@ fn main() {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
             Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
+            Some(n) if n == "permissions" => print!("{}", include_str!("../spec/permissions.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {
@@ -634,6 +644,17 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
                 d.define([p.files.as_bytes(), &[0]].concat().into());
                 m.define_data(table, &d).unwrap();
                 let f = m.declare_function("tn_set_files", cranelift_module::Linkage::Import, &sig).unwrap();
+                let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
+                let t = b.ins().symbol_value(types::I64, t);
+                b.ins().call(r, &[t]);
+            }
+            if let Some(caps) = &p.caps {
+                // what the program may do (spec/permissions.md), before any of its code runs
+                let table = m.declare_anonymous_data(false, false).unwrap();
+                let mut d = cranelift_module::DataDescription::new();
+                d.define([caps.as_bytes(), &[0]].concat().into());
+                m.define_data(table, &d).unwrap();
+                let f = m.declare_function("tn_caps_set", cranelift_module::Linkage::Import, &sig).unwrap();
                 let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
                 let t = b.ins().symbol_value(types::I64, t);
                 b.ins().call(r, &[t]);

@@ -37,6 +37,10 @@ typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int
  * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
  * Gives 0, or 1 when the header is not one. */
 int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
+/* EXPERIMENTAL (spec/permissions.md): what the programs compiled after this may do, such as
+ * "net:api.example.com,read:./data", "all", or "none" (the start). Gives 0, or 1 and JSON in *error (free with
+ * fledge_free_error; error may be NULL) when the list is not one. */
+int32_t fledge_allow(const char *caps, char **error);
 
 /* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
  * them; free with fledge_free_error). error may be NULL. */

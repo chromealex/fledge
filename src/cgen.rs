@@ -142,6 +142,10 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
                 let _ = writeln!(c.o, "{} const char tn_prog_files[]{};", if one { "static" } else { "extern" }, if one { format!(" = {{ {}0 }}", c_str(&p.files)) } else { String::new() });
                 files = "tn_set_files(tn_prog_files); ".into();
             }
+            if let Some(caps) = &p.caps {
+                // what the program may do (spec/permissions.md), before any of its code runs
+                files += &format!("tn_caps_set((const char[]){{ {}0 }}); ", c_str(caps));
+            }
             let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); tn_flush(); return 0; }}", c.names[main]);
         }
         c.less.sort();

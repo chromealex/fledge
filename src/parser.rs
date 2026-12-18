@@ -343,13 +343,18 @@ impl Parser {
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
-        } else if matches!(&self.cur().t, T::Id(s) if matches!(s.as_str(), "use" | "import" | "from" | "mod")) {
+        } else if matches!(&self.cur().t, T::Id(s) if matches!(s.as_str(), "use" | "import" | "from" | "mod" | "allow")) {
+            let allow = matches!(&self.cur().t, T::Id(s) if s == "allow");
             let sp = self.cur().sp;
             while self.cur().t != T::Eof && (self.cur().sp == sp || !self.cur().nl) {
                 self.bump();
             }
-            let d = Diag::new("FDG0002", sp.to(self.prev()), "write `use shapes` for shapes.fdg, at the top of the file, above everything else");
-            self.errs.push(d);
+            let m = if allow {
+                "`allow` lines stand at the top of the main file, with the `use` lines (spec/permissions.md)"
+            } else {
+                "write `use shapes` for shapes.fdg, at the top of the file, above everything else"
+            };
+            self.errs.push(Diag::new("FDG0002", sp.to(self.prev()), m));
         } else if self.at("let") || self.at("var") {
             return Err(Diag::new("FDG0002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
         } else {

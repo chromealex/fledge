@@ -467,6 +467,8 @@ pub struct Prog {
     pub gstructs: Vec<(Vec<TParam>, Struct)>,
     /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
     pub attrs: Vec<Attr>,
+    /// what the program may do (src/caps.rs), for `tn_caps_set`; None: everything
+    pub caps: Option<String>,
 }
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]

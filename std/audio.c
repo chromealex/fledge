@@ -11,6 +11,10 @@
 #include <unistd.h>
 #endif
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_path(const char *path, int32_t how);
+void tn_cap_need(int32_t kind, const char *what);
+
 // waits us microseconds (Windows: rounded up to milliseconds)
 int32_t fdg_audio_sleep(uint32_t us) {
 #ifdef _WIN32
@@ -34,17 +38,17 @@ void fdgma_sound_take(void *x, float *to);
 int fdgma_write_wav(const char *path, const float *s, int64_t frames, int channels, int rate);
 
 const char *fdg_audio_error(void) { return fdgma_error(); }
-_Bool fdg_audio_play(const float *s, int64_t frames, int32_t channels, int32_t rate) { return fdgma_play(s, frames, channels, rate); }
+_Bool fdg_audio_play(const float *s, int64_t frames, int32_t channels, int32_t rate) { tn_cap_need('d', "play sound"); return fdgma_play(s, frames, channels, rate); }
 int32_t fdg_audio_playing(void) { return fdgma_playing(); }
 void fdg_audio_stop(void) { fdgma_stop(); }
-int64_t fdg_audio_record(float *s, int64_t frames, int32_t channels, int32_t rate) { return fdgma_record(s, frames, channels, rate); }
-void *fdg_audio_load(const char *path) { return fdgma_load(path); }
+int64_t fdg_audio_record(float *s, int64_t frames, int32_t channels, int32_t rate) { tn_cap_need('d', "record sound"); return fdgma_record(s, frames, channels, rate); }
+void *fdg_audio_load(const char *path) { tn_cap_path(path, 0); return fdgma_load(path); }
 _Bool fdg_audio_null(const void *p) { return p == 0; }
 int64_t fdg_audio_sound_frames(void *x) { return fdgma_sound_frames(x); }
 int32_t fdg_audio_sound_channels(void *x) { return fdgma_sound_channels(x); }
 int32_t fdg_audio_sound_rate(void *x) { return fdgma_sound_rate(x); }
 void fdg_audio_sound_take(void *x, float *to) { fdgma_sound_take(x, to); }
-_Bool fdg_audio_write_wav(const char *path, const float *s, int64_t frames, int32_t channels, int32_t rate) { return fdgma_write_wav(path, s, frames, channels, rate); }
+_Bool fdg_audio_write_wav(const char *path, const float *s, int64_t frames, int32_t channels, int32_t rate) { tn_cap_path(path, 1); return fdgma_write_wav(path, s, frames, channels, rate); }
 
 // n samples of a wave at freq Hz: shape 0 sine, 1 square, 2 saw, 3 triangle; amplitude 1
 void fdg_audio_tone(float *out, int64_t n, double freq, int32_t rate, int32_t shape) {

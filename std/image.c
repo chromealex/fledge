@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_path(const char *path, int32_t how);
+
 unsigned char *stbi_load(const char *filename, int *x, int *y, int *comp, int req_comp);
 unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp, int req_comp);
 const char *stbi_failure_reason(void);
@@ -41,6 +44,7 @@ static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char
     return b;
 }
 void *fdg_image_load(const char *path) {
+    tn_cap_path(path, 0);
     int w = 0, h = 0, c;
     unsigned char *px = stbi_load(path, &w, &h, &c, 4); // before reading w and h: C may evaluate arguments in any order
     return fdg_image_wrap(px, w, h, path);
@@ -214,6 +218,7 @@ void fdg_image_fill(unsigned char *px, int64_t n, int64_t rgba) {
 
 // Encodes and writes a file; false with a reason in fdg_image_error when that fails.
 _Bool fdg_image_write(const char *path, const unsigned char *px, int32_t w, int32_t h, int32_t format, int32_t quality) {
+    tn_cap_path(path, 1);
     fdg_image_buf *b = fdg_image_encode(px, w, h, format, quality);
     if (!b) return 0;
     FILE *f = fopen(path, "wb");
