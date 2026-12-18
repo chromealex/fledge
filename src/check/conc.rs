@@ -10,8 +10,18 @@ impl Checker<'_> {
             args.insert(0, made(EK::Int(op::SPAWN), sp, Ty::Int));
             return Some(self.conc_builtin(args, hint));
         }
-        let &(_, o, cnt) = op::NAMES.iter().find(|x| x.0 == n)?;
-        if args.len() != cnt {
+        let &(_, mut o, cnt) = op::NAMES.iter().find(|x| x.0 == n)?;
+        // atomic_add(a, i, x) and the others with an index work on atomics; job(g, f, after) waits for jobs
+        let more = matches!(o, op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::JOB);
+        if more && args.len() == cnt + 1 {
+            o = match o {
+                op::ATOMIC_ADD => op::ATOMICS_ADD,
+                op::ATOMIC_GET => op::ATOMICS_GET,
+                op::ATOMIC_SET => op::ATOMICS_SET,
+                op::ATOMIC_CAS => op::ATOMICS_CAS,
+                _ => o,
+            };
+        } else if args.len() != cnt {
             for a in args.iter_mut() {
                 self.expr(a, None);
             }
@@ -27,7 +37,14 @@ impl Checker<'_> {
     pub(super) fn conc_builtin(&mut self, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let EK::Int(o) = a[0].k else { unreachable!() };
         let sp = a[0].sp;
-        let n = op::NAMES.iter().find(|x| x.1 == o).map_or("spawn", |x| x.0);
+        let o1 = match o {
+            op::ATOMICS_ADD => op::ATOMIC_ADD,
+            op::ATOMICS_GET => op::ATOMIC_GET,
+            op::ATOMICS_SET => op::ATOMIC_SET,
+            op::ATOMICS_CAS => op::ATOMIC_CAS,
+            _ => o,
+        };
+        let n = op::NAMES.iter().find(|x| x.1 == o1).map_or("spawn", |x| x.0);
         // the handle in a[1], of kind k
         let handle = |c: &mut Self, a: &mut [Expr], k: u8| -> Option<Ty> {
             c.expr(&mut a[1], None);
@@ -35,7 +52,7 @@ impl Checker<'_> {
                 Ty::Handle(h, t) if *h == k => Some((**t).clone()),
                 Ty::Err => None,
                 t => {
-                    let what = ["a task", "a channel", "a mutex", "an atomic"][k as usize];
+                    let what = ["a task", "a channel", "a mutex", "an atomic", "atomics", "a ring", "a graph"][k as usize];
                     let m = format!("`{n}` needs {what}, found {}", c.name(t));
                     c.err("FDG0006", a[1].sp, m);
                     None
@@ -146,7 +163,102 @@ impl Checker<'_> {
                     t => Ty::Handle(MUTEX, Box::new(t.clone())),
                 }
             }
+            op::FREEZE => {
+                self.expr(&mut a[1], hint);
+                let t = a[1].ty.clone();
+                if t == Ty::Void {
+                    self.err("FDG0006", a[1].sp, "`freeze` needs a value");
+                    return Ty::Err;
+                }
+                if let Some(what) = self.stays(&t) {
+                    self.err("FDG0012", a[1].sp, format!("{what} cannot be frozen: threads share a frozen value"));
+                    return Ty::Err;
+                }
+                t
+            }
+            op::ATOMICS_NEW => {
+                self.want(&mut a[1], &Ty::Int, "the number of atomics");
+                Ty::Handle(ATOMICS, Box::new(Ty::Void))
+            }
+            op::ATOMICS_ADD | op::ATOMICS_GET | op::ATOMICS_SET | op::ATOMICS_CAS => {
+                handle(self, a, ATOMICS);
+                self.want(&mut a[2], &Ty::Int, "an index of atomics");
+                for x in a[3..].iter_mut() {
+                    self.want(x, &Ty::Long, "a value of an atomic (a long)");
+                }
+                match o {
+                    op::ATOMICS_SET => Ty::Void,
+                    op::ATOMICS_CAS => Ty::Bool,
+                    _ => Ty::Long,
+                }
+            }
+            op::RING_NEW => {
+                self.want(&mut a[1], &Ty::Int, "the number of values a ring holds");
+                match hint {
+                    Some(t @ Ty::Handle(RING, x)) => {
+                        if !self.plain_data(x, &mut vec![]) {
+                            let m = format!("a ring holds plain values (numbers, bool, enums without values and structs of these), found {}; use a channel", self.name(x));
+                            self.err("FDG0012", sp, m);
+                            return Ty::Err;
+                        }
+                        t.clone()
+                    }
+                    _ => {
+                        self.err("FDG0006", sp, "`ring(n)` needs a known type: let r: ring[f32] = ring(4096)");
+                        Ty::Err
+                    }
+                }
+            }
+            op::RING_PUSH => {
+                let Some(t) = handle(self, a, RING) else {
+                    self.expr(&mut a[2], None);
+                    return Ty::Bool;
+                };
+                self.want(&mut a[2], &t, "the value pushed");
+                Ty::Bool
+            }
+            op::RING_POP => {
+                let Some(t) = handle(self, a, RING) else { return Ty::Err };
+                self.wrap_ty(Wrap { val: t, err: None }, sp)
+            }
+            op::RING_READ | op::RING_WRITE => {
+                let Some(t) = handle(self, a, RING) else {
+                    self.expr(&mut a[2], None);
+                    return Ty::Int;
+                };
+                self.want(&mut a[2], &Ty::Arr(Box::new(t)), if o == op::RING_READ { "the array that gets the values" } else { "the values written" });
+                Ty::Int
+            }
+            op::GRAPH_NEW => Ty::Handle(GRAPH, Box::new(Ty::Void)),
+            op::JOB => {
+                handle(self, a, GRAPH);
+                let f = Ty::Fn(vec![], Box::new(Ty::Void));
+                self.want(&mut a[2], &f, "the job, a function: () => f(x)");
+                if a.len() > 3 {
+                    self.want(&mut a[3], &Ty::Arr(Box::new(Ty::Int)), "the jobs it waits for");
+                }
+                Ty::Int
+            }
+            op::RUN => {
+                handle(self, a, GRAPH);
+                Ty::Void
+            }
             _ => unreachable!("made by src/conc.rs"),
+        }
+    }
+
+    /// Data without pointers: numbers, bool, enums without values, and structs of these.
+    fn plain_data(&self, t: &Ty, seen: &mut Vec<usize>) -> bool {
+        match t {
+            Ty::Struct(i) => {
+                if seen.contains(i) {
+                    return false;
+                }
+                seen.push(*i);
+                self.structs.get(*i).is_some_and(|s| s.1.iter().all(|f| self.plain_data(&f.1, seen)))
+            }
+            Ty::Enum(_, k) => *k > 0,
+            t => t.is_integer() || matches!(t, Ty::Float | Ty::F32 | Ty::Bool | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::I128 | Ty::U128),
         }
     }
 
@@ -161,6 +273,7 @@ impl Checker<'_> {
             match t {
                 Ty::Ptr => Some("a ptr"),
                 Ty::Fn(..) => Some("a function value"),
+                Ty::Handle(GRAPH, _) => Some("a job graph"),
                 Ty::Arr(x) => go(c, x, seen),
                 Ty::Map(k, v) => go(c, k, seen).or_else(|| go(c, v, seen)),
                 Ty::Struct(i) => c.structs.get(*i)?.1.iter().find_map(|f| go(c, &f.1, seen)),
@@ -452,6 +565,75 @@ fn effects(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
         }
     }
 }
+/// Function values that may change data: the types of inline functions that change what they capture or get
+/// (or call such values), and of named functions used as values that change a parameter; and the functions that
+/// call such values (`calls`). Calls of these cannot be checked like calls of known functions, so parallel code
+/// may not make them and a job that makes them may change all it holds.
+struct FnFx {
+    types: Vec<Ty>,
+    calls: Vec<bool>,
+}
+impl FnFx {
+    fn new(p: &Prog, ls: &[Locals], ch: &[Vec<bool>]) -> FnFx {
+        let mut fx = FnFx { types: vec![], calls: vec![false; p.funcs.len()] };
+        loop {
+            let mut more = false;
+            for (fi, f) in p.funcs.iter().enumerate() {
+                if f.ext.is_some() {
+                    continue;
+                }
+                let l = &ls[fi];
+                let mut new_types: Vec<Ty> = vec![];
+                let mut calls = false;
+                visit(&f.body, &mut |n| {
+                    calls |= fx.risky(n);
+                    let Node::E(e) = n else { return };
+                    match &e.k {
+                        EK::Func(g) if ch[*g].iter().any(|x| *x) || fx.calls[*g] => new_types.push(e.ty.clone()),
+                        EK::Closure(LAMBDA, v) => {
+                            let EK::Fun(params, body) = &v[0].k else { return };
+                            let num = |x: &Expr| if let EK::Int(n) = x.k { n as usize } else { 0 };
+                            let own = num(&v[1])..num(&v[2]);
+                            let ps: Vec<usize> = params.iter().map(|x| x.2).collect();
+                            let mut m = false;
+                            visit_expr(body, &mut |n| {
+                                m |= fx.risky(n);
+                                let mut hit = |r: usize| m |= !own.contains(&r) || l.of[r].iter().any(|b| !own.contains(b) || ps.contains(b));
+                                changed(n, ch, &mut |r, _, _| hit(r));
+                            });
+                            if m {
+                                new_types.push(e.ty.clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                });
+                if calls && !fx.calls[fi] {
+                    fx.calls[fi] = true;
+                    more = true;
+                }
+                for t in new_types {
+                    if !fx.types.contains(&t) {
+                        fx.types.push(t);
+                        more = true;
+                    }
+                }
+            }
+            if !more {
+                return fx;
+            }
+        }
+    }
+    /// Is node n a call of a function value that may change data, or of a function that makes one?
+    fn risky(&self, n: Node) -> bool {
+        match n {
+            Node::E(Expr { k: EK::CallFn(x, _), .. }) => self.types.contains(&x.ty),
+            Node::E(Expr { k: EK::Call(_, _, _, Callee::User(g)), .. }) => self.calls.get(*g) == Some(&true),
+            _ => false,
+        }
+    }
+}
+
 /// The changes that node `n` makes to data: `f(root local, span, the function that changes it, if not an
 /// assignment)`. Plain assignments of names are not included.
 fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str>)) {
@@ -462,6 +644,12 @@ fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str
             }
         }
         Node::E(Expr { k: EK::Call(name, _, a, c), sp, .. }) => match c {
+            // ring_read(r, out) fills out
+            Callee::Builtin(B::Conc) if matches!(a[0].k, EK::Int(op::RING_READ)) => {
+                if let Some(r) = root(&a[2]) {
+                    f(r, *sp, Some("ring_read"))
+                }
+            }
             Callee::Builtin(b) if changes_first(*b) && !a.is_empty() => {
                 if let Some(r) = root(&a[0]) {
                     f(r, *sp, Some(name))
@@ -484,12 +672,20 @@ fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str
 
 /// FDG0011 and FDG0012 of parallel code: what it may change (spec/concurrency.md, "The rule").
 pub(super) fn races(p: &Prog) -> Vec<Diag> {
+    let mut errs = vec![];
+    for f in p.funcs.iter().filter(|f| f.ext.is_none()) {
+        visit(&f.body, &mut |n| {
+            if let Some((cl, sp)) = job_of(n) {
+                job_values(p, f, cl, sp, &mut errs);
+            }
+        });
+    }
     if !p.funcs.iter().any(|f| f.ext.is_none() && has_parallel(&f.body)) {
-        return vec![];
+        return errs;
     }
     let ls: Vec<Locals> = p.funcs.iter().map(Locals::new).collect();
     let ch = effects(p, &ls);
-    let mut errs = vec![];
+    let fx = FnFx::new(p, &ls, &ch);
     for (fi, f) in p.funcs.iter().enumerate() {
         if f.ext.is_some() || !has_parallel(&f.body) {
             continue;
@@ -500,14 +696,14 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
             match &**c {
                 Conc::For { body, id, end, each, .. } => {
                     let inside = |v: usize| v >= *id && v < *end;
-                    par_body(body, &inside, Some((*id, *each, *sp)), l, &ch, &mut errs);
+                    par_body(p, &fx, body, &inside, Some((*id, *each, *sp)), l, &ch, &mut errs);
                     jumps(body, 0, &mut errs);
                 }
                 Conc::Block { lines, .. } => {
                     for ln in lines {
                         let inside = |v: usize| v >= ln.start && v < ln.end;
                         let one = [Stmt { k: SK::Expr(ln.e.clone()), sp: ln.sp }];
-                        par_body(&one, &inside, None, l, &ch, &mut errs);
+                        par_body(p, &fx, &one, &inside, None, l, &ch, &mut errs);
                         jumps(&one, 1, &mut errs);
                     }
                 }
@@ -569,7 +765,7 @@ fn jumps<'a>(b: &'a [Stmt], depth: usize, errs: &mut Vec<Diag>) {
 
 /// The checks of one body of `parallel for` (`lp` is its loop variable, whether it loops over items, and the
 /// statement) or one line of `parallel { }`.
-fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], errs: &mut Vec<Diag>) {
+fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], errs: &mut Vec<Diag>) {
     let f = l.f;
     let first = errs.len();
     // the outside local that data of local r is part of
@@ -590,6 +786,21 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
         }
     };
     visit(body, &mut |n| {
+        if let Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), sp, .. }) = n {
+            if let EK::Int(o @ (op::JOB | op::RUN)) = a[0].k {
+                let m = format!("no `{}` in parallel code: the jobs of a graph change data that other parts may read; run the graph before or after", if o == op::JOB { "job" } else { "run" });
+                errs.push(Diag::new("FDG0012", *sp, m));
+            }
+        }
+        if fx.risky(n) {
+            if let Node::E(e) = n {
+                let m = match &e.k {
+                    EK::Call(name, ..) => format!("`{name}` calls a function value, and a function value of that type changes data (it pushes to or writes what it captured or gets), which parts of parallel code may not do; call the functions directly"),
+                    _ => "this function value may change data (a function value of its type pushes to or writes what it captured or gets), which parts of parallel code may not do; call the function directly".to_string(),
+                };
+                errs.push(Diag::new("FDG0011", e.sp, m));
+            }
+        }
         // `out[i] = v` of a vector or matrix is a call after shader lowering (src/shader/lower.rs)
         let assign = match n {
             Node::S(Stmt { k: SK::Assign(place, op, _), sp }) => Some((place, op, sp)),
@@ -639,8 +850,8 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
                     } else if each || !matches!(k.k, EK::Var(_, x) if x == i) {
                         let m = format!("{name}{made} gets slots only at the loop variable of a range: {}[i] with `parallel for i in a..b`; other items belong to other parts", l.names.get(&o).map_or("out", |n| n.0));
                         bad(errs, Diag::new("FDG0011", *sp, m), o);
-                    } else if !fresh(l, out, at) {
-                        let m = format!("{name}{made} is not a fresh array: slots of `parallel for` go into an array made in this function (array(n, x), [], map, copy) that nothing else has yet; write let {0} = copy({0}) before the loop", l.names.get(&o).map_or("out", |n| n.0));
+                    } else if !fresh(l, out, at) && !shared_slots(p, l, out, body, inside) {
+                        let m = format!("{name}{made} is not a fresh array: slots of `parallel for` go into an array made in this function (array(n, x), [], map, copy) that nothing else has yet, or into an array of plain values (numbers, value structs of numbers) when the body reads no other data that could hold it; write let {0} = copy({0}) before the loop", l.names.get(&o).map_or("out", |n| n.0));
                         bad(errs, Diag::new("FDG0011", *sp, m), o);
                     } else {
                         slots.push((out, a.sp));
@@ -672,11 +883,21 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
     if errs.len() > first {
         return;
     }
-    // slot arrays and sums are not read in the body
+    // slot arrays and sums are not read in the body, but for the item of the part: out[i]
+    let mut own: Vec<Span> = vec![];
+    if let Some((i, false, _)) = lp {
+        visit(body, &mut |n| {
+            if let Node::E(Expr { k: EK::Index(a, k), .. }) = n {
+                if matches!(k.k, EK::Var(_, x) if x == i) && matches!(a.k, EK::Var(_, v) if slots.iter().any(|s| s.0 == v)) {
+                    own.push(a.sp);
+                }
+            }
+        });
+    }
     visit(body, &mut |n| {
         let Node::E(Expr { k: EK::Var(_, v), sp, .. }) = n else { return };
-        if slots.iter().any(|s| s.0 == *v) && !slots.iter().any(|s| s.1 == *sp) {
-            let m = format!("{}{} gets slots in this loop, so its other items are being written: the body may only write {}[i]; read a copy made before the loop", l.name(*v), l.made(*v), l.names.get(v).map_or("out", |n| n.0));
+        if slots.iter().any(|s| s.0 == *v) && !slots.iter().any(|s| s.1 == *sp) && !own.contains(sp) {
+            let m = format!("{}{} gets slots in this loop, so its other items are being written: the body may only write and read {}[i]; read a copy made before the loop", l.name(*v), l.made(*v), l.names.get(v).map_or("out", |n| n.0));
             bad(errs, Diag::new("FDG0011", *sp, m), *v);
         }
         if sums.iter().any(|s| s.0 == *v) && !sums.iter().any(|s| s.1 == *sp) {
@@ -684,6 +905,59 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
             bad(errs, Diag::new("FDG0011", *sp, m), *v);
         }
     });
+}
+
+/// Can `parallel for` write slots of `out`, an array that other names may share: its items are plain (so a slot
+/// is a store of bytes in place), and the body reads no other data that could hold out (an array of another type
+/// that holds such arrays, a struct, a map, a function value). Another name of the same type may be out itself:
+/// src/conc.rs compares them before the loop and runs the loop on one thread when they are the same.
+fn shared_slots(p: &Prog, l: &Locals, out: usize, body: &[Stmt], inside: &dyn Fn(usize) -> bool) -> bool {
+    let t = &l.f.locals[out];
+    let Ty::Arr(item) = t else { return false };
+    if !plain(p, item, &mut vec![]) {
+        return false;
+    }
+    let mut ok = true;
+    visit(body, &mut |n| {
+        if let Node::E(Expr { k: EK::Var(_, v), ty, .. }) = n {
+            if !inside(*v) && *v != out && ty != t {
+                ok &= !holds(p, ty, t, &mut vec![]);
+            }
+        }
+    });
+    ok
+}
+/// Numbers, bool, enums without values and structs of these.
+pub(crate) fn plain(p: &Prog, t: &Ty, seen: &mut Vec<usize>) -> bool {
+    match t {
+        Ty::Struct(i) => {
+            if seen.contains(i) {
+                return false;
+            }
+            seen.push(*i);
+            p.structs[*i].tys.iter().all(|f| plain(p, f, seen))
+        }
+        Ty::Enum(_, k) => *k > 0,
+        Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Void | Ty::Err => false,
+        _ => true,
+    }
+}
+/// May a value of type t hold (or be) a value of type x? Function values may hold anything.
+fn holds(p: &Prog, t: &Ty, x: &Ty, seen: &mut Vec<Ty>) -> bool {
+    if t == x || matches!(t, Ty::Fn(..)) {
+        return true;
+    }
+    if seen.contains(t) {
+        return false;
+    }
+    seen.push(t.clone());
+    match t {
+        Ty::Arr(y) => holds(p, y, x, seen),
+        Ty::Map(k, v) => holds(p, k, x, seen) || holds(p, v, x, seen),
+        Ty::Struct(i) => p.structs[*i].tys.iter().any(|f| holds(p, f, x, seen)),
+        Ty::Enum(i, 0) => p.enums[*i].variants.iter().flat_map(|v| v.tys.iter()).any(|f| holds(p, f, x, seen)),
+        _ => false,
+    }
 }
 
 /// Is `out` made in this function by a value of its own, and only read, written by item, measured or pushed to
@@ -718,4 +992,189 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
         _ => {}
     });
     uses.iter().all(|u| u.s >= at.s || ok.contains(u))
+}
+
+/// The function of a `job(g, f)` call and the span of the call.
+fn job_of(n: Node<'_>) -> Option<(&Expr, Span)> {
+    let Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Conc)), sp, .. }) = n else { return None };
+    matches!(a[0].k, EK::Int(op::JOB)).then(|| (&a[2], *sp))
+}
+/// The locals of `f` that the inline function `cl` (EK::Closure before `lift`) captures, and its own locals.
+fn captured(cl: &Expr) -> Option<(Vec<usize>, std::ops::Range<usize>, &Expr)> {
+    let EK::Closure(LAMBDA, v) = &cl.k else { return None };
+    let num = |x: &Expr| if let EK::Int(n) = x.k { n as usize } else { 0 };
+    let own = num(&v[1])..num(&v[2]);
+    let EK::Fun(_, body) = &v[0].k else { return None };
+    let mut caps = vec![];
+    visit_expr(body, &mut |n| {
+        if let Node::E(Expr { k: EK::Var(_, id), .. }) = n {
+            if !own.contains(id) && !caps.contains(id) {
+                caps.push(*id);
+            }
+        }
+    });
+    Some((caps, own, body))
+}
+/// What in a value of type t cannot go to another thread (as Checker::stays, from the program).
+fn stays_in(p: &Prog, t: &Ty, seen: &mut Vec<Ty>) -> Option<&'static str> {
+    if seen.contains(t) {
+        return None;
+    }
+    seen.push(t.clone());
+    match t {
+        Ty::Ptr => Some("a ptr"),
+        Ty::Fn(..) => Some("a function value"),
+        Ty::Handle(GRAPH, _) => Some("a job graph"),
+        Ty::Arr(x) => stays_in(p, x, seen),
+        Ty::Map(k, v) => stays_in(p, k, seen).or_else(|| stays_in(p, v, seen)),
+        Ty::Struct(i) => p.structs.get(*i)?.tys.iter().find_map(|t| stays_in(p, t, seen)),
+        Ty::Enum(i, 0) => p.enums.get(*i)?.variants.iter().flat_map(|v| v.tys.iter()).find_map(|t| stays_in(p, t, seen)),
+        _ => None,
+    }
+}
+/// FDG0012 for the function of a job: an inline function or a function by name, whose captured values may go to
+/// other threads.
+fn job_values(p: &Prog, f: &Func, cl: &Expr, sp: Span, errs: &mut Vec<Diag>) {
+    if matches!(cl.k, EK::Func(_)) {
+        return; // a function by name captures nothing
+    }
+    let Some((caps, _, _)) = captured(cl) else {
+        errs.push(Diag::new("FDG0012", cl.sp, "`job` needs an inline function or the name of a function, so that the compiler sees what it changes: job(g, () => step(xs))"));
+        return;
+    };
+    for c in caps {
+        if let Some(what) = f.locals.get(c).and_then(|t| stays_in(p, t, &mut vec![])) {
+            errs.push(Diag::new("FDG0012", sp, format!("the job uses {what}, which cannot go to another thread: jobs run on the threads of the pool")));
+            return;
+        }
+    }
+}
+
+/// For each `job(g, f)`: which captured locals f may change, and whether it may also store memory into them
+/// (push, insert, a map entry, or a value of a type that holds pointers), for src/conc.rs. Added to the call as a
+/// text "id:grows ...", where id -1 stands for every captured value.
+pub(crate) fn jobs(p: &mut Prog) {
+    let any = p.funcs.iter().any(|f| {
+        let mut y = false;
+        visit(&f.body, &mut |n| y |= job_of(n).is_some());
+        y
+    });
+    if !any {
+        return;
+    }
+    let ls: Vec<Locals> = p.funcs.iter().map(Locals::new).collect();
+    let ch = effects(p, &ls);
+    let gr = grows(p, &ls);
+    let fx = FnFx::new(p, &ls, &ch);
+    let mut found: Vec<(usize, Span, String)> = vec![];
+    for (fi, f) in p.funcs.iter().enumerate() {
+        if f.ext.is_some() {
+            continue;
+        }
+        visit(&f.body, &mut |n| {
+            let Some((cl, sp)) = job_of(n) else { return };
+            if matches!(cl.k, EK::Func(_)) {
+                found.push((fi, sp, String::new()));
+                return;
+            }
+            let Some((caps, own, body)) = captured(cl) else { return };
+            let one = [Stmt { k: SK::Expr(body.clone()), sp }];
+            let mut w: Vec<(i64, bool)> = vec![];
+            let mut add = |id: i64, g: bool| match w.iter_mut().find(|x| x.0 == id) {
+                Some(x) => x.1 |= g,
+                None => w.push((id, g)),
+            };
+            visit(&one, &mut |n| {
+                if fx.risky(n) {
+                    add(-1, true);
+                }
+                let mut hits = vec![];
+                changed(n, &ch, &mut |r, _, _| hits.push((r, false)));
+                grown(n, &gr, &mut |r| hits.push((r, true)));
+                for (r, g) in hits {
+                    if own.contains(&r) {
+                        // a local of the inline function may be data of a captured value
+                        add(-1, g);
+                    } else if caps.contains(&r) {
+                        // other names of the same data are found when the graph runs
+                        add(r as i64, g);
+                    }
+                }
+            });
+            let text: Vec<String> = w.iter().map(|(id, g)| format!("{id}:{}", *g as u8)).collect();
+            found.push((fi, sp, text.join(" ")));
+        });
+    }
+    for (fi, sp, text) in found {
+        let mut body = std::mem::take(&mut p.funcs[fi].body);
+        crate::conc::each_expr_mut(&mut body, &mut |e: &mut Expr| {
+            if e.sp == sp {
+                if let EK::Call(_, _, a, Callee::Builtin(B::Conc)) = &mut e.k {
+                    if matches!(a[0].k, EK::Int(op::JOB)) && a.len() < 5 {
+                        if a.len() == 3 {
+                            a.push(made(EK::Int(0), sp, Ty::Int));
+                        }
+                        a.push(made(EK::Str(text.clone()), sp, Ty::Str));
+                    }
+                }
+            }
+        });
+        p.funcs[fi].body = body;
+    }
+}
+
+/// What each function may grow of its parameters (push, insert, a new entry of a map), for all functions together.
+fn grows(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
+    let mut gr: Vec<Vec<bool>> = p.funcs.iter().map(|f| vec![false; f.nparams]).collect();
+    loop {
+        let mut more = false;
+        for (fi, f) in p.funcs.iter().enumerate() {
+            if f.ext.is_some() || f.nparams == 0 {
+                continue;
+            }
+            let l = &ls[fi];
+            let mut hit = vec![];
+            visit(&f.body, &mut |n| grown(n, &gr, &mut |r| hit.push(r)));
+            for r in hit {
+                for &b in &l.of[r] {
+                    if b < f.nparams && !gr[fi][b] {
+                        gr[fi][b] = true;
+                        more = true;
+                    }
+                }
+            }
+        }
+        if !more {
+            return gr;
+        }
+    }
+}
+/// The data that node n may grow: push and insert, an entry of a map, and calls that do so to an argument. (Stores
+/// of values that hold pointers can only go into data whose type holds pointers, which src/conc.rs looks at.)
+fn grown(n: Node, gr: &[Vec<bool>], f: &mut dyn FnMut(usize)) {
+    match n {
+        Node::S(Stmt { k: SK::Assign(l, _, _), .. }) if matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) => {
+            if let Some(x) = root(l) {
+                f(x)
+            }
+        }
+        Node::E(Expr { k: EK::Call(_, _, a, c), .. }) => match c {
+            Callee::Builtin(B::Push | B::Insert) if !a.is_empty() => {
+                if let Some(r) = root(&a[0]) {
+                    f(r)
+                }
+            }
+            Callee::User(g) if *g < gr.len() => {
+                for (k, x) in a.iter().enumerate() {
+                    if gr[*g].get(k) == Some(&true) {
+                        if let Some(r) = root(x) {
+                            f(r)
+                        }
+                    }
+                }
+            }
+            _ => {}
+        },
+        _ => {}
+    }
 }

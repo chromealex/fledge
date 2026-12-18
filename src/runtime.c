@@ -461,6 +461,15 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
     tn_raise();
 }
 
+// Frozen values (freeze, spec/concurrency.md) lie in one range of addresses reserved once, read-only after they
+// are made; a write there stops with FDG1029 (see tn_segv_info), and copies for other threads give the address.
+TN_VAR char *tn_fz_lo, *tn_fz_hi;
+static inline int tn_frozen(const void *p) { return (const char *)p >= tn_fz_lo && (const char *)p < tn_fz_hi; }
+__attribute__((noreturn, noinline, cold)) static void tn_frozen_fault(void) {
+    TN_IN_PART();
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1029\",\"message\":\"a frozen value was changed: a value made by freeze() can only be read; change a copy: copy(x)\",\"line\":0}");
+    tn_raise();
+}
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
@@ -503,6 +512,7 @@ static void tn_trap_at(char *pc) {
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
     if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip);
+    else if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2 && tn_frozen((void *)e->ExceptionRecord->ExceptionInformation[1])) tn_frozen_fault();
     else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -536,6 +546,12 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
     (void)i;
     signal(s, SIG_DFL); // not ours: happens again and kills the program
 }
+// a write into a frozen value, else a stack overflow
+static void tn_segv_info(int s, siginfo_t *i, void *u) {
+    (void)u;
+    if (tn_frozen(i->si_addr)) tn_frozen_fault();
+    tn_segv(s);
+}
 TN void tn_init(void) {
     tn_bytes_init();
     setvbuf(stdout, tn_buf, isatty(1) ? _IOLBF : _IOFBF, sizeof tn_buf);
@@ -544,10 +560,10 @@ TN void tn_init(void) {
     ss.ss_sp = alt; ss.ss_size = sizeof alt;
     sigaltstack(&ss, 0);
     struct sigaction sa; memset(&sa, 0, sizeof sa);
-    sa.sa_handler = tn_segv; sa.sa_flags = SA_ONSTACK | SA_NODEFER; // NODEFER: a test may overflow after another did
+    sa.sa_sigaction = tn_segv_info; sa.sa_flags = SA_ONSTACK | SA_NODEFER | SA_SIGINFO; // NODEFER: a test may overflow after another did
     sigaction(SIGSEGV, &sa, 0);
     sigaction(SIGBUS, &sa, 0);
-    sa.sa_sigaction = tn_ill; sa.sa_flags |= SA_SIGINFO;
+    sa.sa_sigaction = tn_ill;
     sigaction(SIGILL, &sa, 0);
 }
 #endif
@@ -804,6 +820,7 @@ static void *tn_data(size_t n, int64_t line) {
 }
 static void *tn_resize(void *p, size_t old, size_t n) {
     void *q;
+    if (tn_frozen(p)) tn_frozen_fault();
     if (old >= TN_BIG && n >= TN_BIG) {
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
@@ -835,7 +852,10 @@ static void *tn_tmp(size_t n) {
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
-static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); }
+static void tn_tmp_free(void *p, size_t n) {
+    if (tn_frozen(p)) tn_frozen_fault();
+    if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n));
+}
 
 // memcpy and equality that are quick for a few bytes
 static inline void tn_cp(char *to, const char *s, int64_t n) {
@@ -2744,6 +2764,7 @@ static int64_t tn_cp_fields(const tn_desc *d, const int *y, int64_t v) {
 }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
     const int *x = d->ent[t];
+    if (tn_frozen((void *)v)) return v; // read only: shared as it is
     switch (x[0]) {
     case 's': { tn_str *s = (tn_str *)v; return (int64_t)tn_mk(s->d, s->len); }
     case 'b': { void *p = tn_alloc(16); memcpy(p, (void *)v, 16); return (int64_t)p; }
@@ -3002,6 +3023,8 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
 }
 
 // a hint to the core that this thread waits for another
+// threads of job graphs that wait for a ready job and take parts of other groups meanwhile (tn_job_part)
+TN_VAR int tn_graph_wait;
 static inline void tn_pause(void) {
 #if defined(__aarch64__)
     __asm__ volatile("yield");
@@ -3041,6 +3064,7 @@ typedef struct tn_group {
     int nest;        // of `parallel { }` blocks around the lines
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
+    void *graph;     // a job graph: each part runs a job that is ready (tn_job_part)
 } tn_group;
 TN_VAR struct {
     pthread_mutex_t mu;
@@ -3072,7 +3096,9 @@ TN_VAR __thread int tn_nest;
 // from this depth on, the lines run as plain code (src/conc.rs asks with op 19): the same on every machine, so
 // that errors read the same; 2^16 pieces are enough for 256 cores
 #define TN_DEEP 16
+static void tn_job_part(tn_group *g);
 static char *tn_part_guarded(tn_group *g, int64_t p) {
+    if (g->graph) { tn_job_part(g); return 0; }
     if (g->lines) {
         int before = tn_nest;
         tn_nest = g->nest + 1;
@@ -3140,7 +3166,9 @@ static tn_group *tn_take(tn_group *not) {
     for (tn_group **p = &tn_q.q; *p;) {
         tn_group *g = *p;
         if (__atomic_load_n(&g->take, __ATOMIC_RELAXED) >= g->parts) { *p = g->next; continue; }
-        if (g != not) { __atomic_add_fetch(&g->users, 1, __ATOMIC_ACQ_REL); return g; }
+        // a thread inside a part (a job, a part of a loop) takes no job of a graph: that job could wait for the
+        // part's own job to end, which needs this thread
+        if (g != not && !(g->graph && tn_in_part)) { __atomic_add_fetch(&g->users, 1, __ATOMIC_ACQ_REL); return g; }
         p = &g->next;
     }
     return 0;
@@ -3241,8 +3269,11 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
+    // bits above the first: a slot array is also read under another name (src/conc.rs), so one thread runs it
+    int serial = keeps >> 1;
+    keeps &= 1;
     if (n <= 0) return nred ? tn_arr_new(nred, 8, 0) : 0;
-    if (threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+    if (serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED))) {
         tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
         tn_call_cl(cl, 3, lo, hi, (int64_t)acc);
@@ -3280,7 +3311,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     void **each = lines->p;
     int threads = tn_cores(), split = 3;
     for (int t = threads - 1; t > 0; t >>= 1) split++; // log2(threads) + 3 levels give work to idle threads
-    if (threads < 2 || n < 2 || tn_nest >= split || (__atomic_load_n(&tn_q.started, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+    if (threads < 2 || n < 2 || tn_nest >= split || (__atomic_load_n(&tn_q.started, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED))) {
         tn_nest++;
         for (int64_t p = 0; p < n && !err; p++) if ((err = tn_run_guarded(each[p], 0, 0, 0, 0))) bad = p;
         tn_nest--;
@@ -3487,10 +3518,26 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
 // a copy of the item at p, of type 0 of d, for another thread
 // A value struct or enum of more than 16 bytes (`n Z`, see src/conc.rs) is kept in a box of its own in a slot.
 static int tn_boxed(const tn_desc *d, int t) { return d->ent[t][0] == 'n' && d->ent[t][1] > 16; }
-static tn_slot tn_slot_of(const tn_desc *d, const void *p) {
+// An array of plain items whose data is a block of its own (more than TN_SMALL bytes, listed by the record of a
+// release) can give that block to another array: its own record then frees nothing.
+static int tn_movable(const tn_desc *d, int t, const tn_arr *a) {
+    const int *x = d->ent[t];
+    return x[0] == 'a' && tn_plain(d, x[2]) && a && !tn_frozen(a) && (int64_t)a->cap * x[1] > TN_SMALL;
+}
+static tn_arr *tn_take_data(tn_arr *a, int size) {
+    tn_arr *h = tn_alloc(sizeof(tn_arr));
+    *h = *a;
+    tn_own_big(h, size);
+    a->len = a->cap = 0;
+    a->p = 0;
+    return h;
+}
+// a copy of the item at p; with `move`, an array of plain items that the sender does not use any more gives its data
+static tn_slot tn_slot_of(const tn_desc *d, const void *p, int move) {
     tn_slot s;
     memset(&s, 0, sizeof s);
     if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
+    if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { memcpy(s.v, p, 8); return s; } // shared as it is
     tn_arena own, a;
     tn_arena_get(&own);
     tn_arena_small(&a);
@@ -3499,17 +3546,18 @@ static tn_slot tn_slot_of(const tn_desc *d, const void *p) {
         char *b = tn_alloc(tn_desc_size(d, 0));
         memcpy(b, p, (size_t)tn_desc_size(d, 0));
         s.v[0] = (int64_t)b;
-    } else tn_cp_item(d, 0, (char *)s.v, p);
+    } else if (move && tn_movable(d, 0, *(tn_arr *const *)p)) s.v[0] = (int64_t)tn_take_data(*(tn_arr *const *)p, d->ent[0][1]);
+    else tn_cp_item(d, 0, (char *)s.v, p);
     s.a = malloc(sizeof(tn_arena));
     tn_arena_get(s.a);
     tn_arena_set(&own);
     return s;
 }
 static void tn_slot_drop(tn_slot *s) { if (s->a) { tn_arena_free(s->a); free(s->a); s->a = 0; } }
-static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line) {
+static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int move) {
     tn_desc d;
     tn_desc_of(&d, desc);
-    tn_slot s = tn_slot_of(&d, x->p);
+    tn_slot s = tn_slot_of(&d, x->p, move);
     tn_desc_done(&d);
     pthread_mutex_lock(&c->mu);
     for (int k = 0; k < 200 && !c->closed && c->n == c->cap; k++) tn_spin(&c->mu);
@@ -3540,6 +3588,7 @@ static int tn_receive(tn_chan *c, const tn_desc *d, int t, char *to, int64_t lin
     tn_wake(&c->send, 0);
     pthread_mutex_unlock(&c->mu);
     if (tn_boxed(d, t)) memcpy(to, (char *)s.v[0], (size_t)tn_desc_size(d, t));
+    else if (s.a && tn_movable(d, t, (tn_arr *)s.v[0])) { tn_arr *h = tn_take_data((tn_arr *)s.v[0], d->ent[t][1]); memcpy(to, &h, 8); } // no second copy
     else if (s.a) tn_cp_item(d, t, to, (char *)s.v);
     else memcpy(to, s.v, (size_t)tn_desc_size(d, t));
     tn_slot_drop(&s);
@@ -3560,7 +3609,7 @@ static tn_mx *tn_mutex(tn_arr *x, const tn_str *desc) {
     tn_mutex_init(&m->mu);
     tn_desc d;
     tn_desc_of(&d, desc);
-    tn_slot s = tn_slot_of(&d, x->p);
+    tn_slot s = tn_slot_of(&d, x->p, 0);
     tn_desc_done(&d);
     memcpy(m->v, s.v, sizeof m->v);
     m->a = s.a;
@@ -3593,7 +3642,7 @@ static tn_arr *tn_lock(tn_mx *m, const tn_str *desc, int64_t line) {
 static void tn_unlock(tn_mx *m, tn_arr *x, const tn_str *desc) {
     tn_desc d;
     tn_desc_of(&d, desc);
-    tn_slot s = tn_slot_of(&d, x->p);
+    tn_slot s = tn_slot_of(&d, x->p, 0);
     tn_desc_done(&d);
     if (m->a) { tn_arena_free(m->a); free(m->a); }
     memcpy(m->v, s.v, sizeof m->v);
@@ -3604,17 +3653,626 @@ static void tn_unlock(tn_mx *m, tn_arr *x, const tn_str *desc) {
     tn_mx_free(m);
 }
 
+// ---- freeze: values that threads share without copies (spec/concurrency.md) ----
+// tn_fz_lo..tn_fz_hi is reserved once. Each frozen value is a deep copy on pages of its own after tn_fz_top,
+// which are made read-only when it is done; copies of it for other threads give the address itself (tn_cp_val).
+// Frozen values live until the program ends.
+TN_VAR pthread_mutex_t tn_fz_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR char *tn_fz_top, *tn_fz_cur, *tn_fz_end; // under tn_fz_mu: next free page; the value being made; writable until
+TN_VAR pthread_once_t tn_fz_once TN_INIT(PTHREAD_ONCE_INIT);
+static size_t tn_page_size(void) {
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwPageSize;
+#else
+    long n = sysconf(_SC_PAGESIZE);
+    return n > 0 ? (size_t)n : 4096;
+#endif
+}
+static void tn_fz_reserve(void) {
+    for (size_t n = (size_t)1 << 38; n >= (size_t)1 << 28; n >>= 1) {
+#ifdef _WIN32
+        char *p = VirtualAlloc(0, n, MEM_RESERVE, PAGE_NOACCESS);
+        if (!p) continue;
+#else
+        char *p = mmap(0, n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (p == MAP_FAILED) continue;
+#endif
+        tn_fz_top = tn_fz_end = p;
+        __atomic_store_n(&tn_fz_hi, p + n, __ATOMIC_RELEASE);
+        __atomic_store_n(&tn_fz_lo, p, __ATOMIC_RELEASE);
+        return;
+    }
+}
+static size_t tn_up(size_t n, size_t to) { return (n + to - 1) / to * to; }
+// n bytes of the value being frozen; pages become writable 64 KB at a time
+static void *tn_fz_alloc(int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (n > tn_fz_end - tn_fz_cur) {
+        char *want = (char *)tn_up((size_t)(tn_fz_cur + n), 65536);
+        if (want > tn_fz_hi || want < tn_fz_cur) tn_panic(10, 0, 0, 0);
+#ifdef _WIN32
+        if (!VirtualAlloc(tn_fz_end, (size_t)(want - tn_fz_end), MEM_COMMIT, PAGE_READWRITE)) tn_panic(10, 0, 0, 0);
+#else
+        if (mprotect(tn_fz_end, (size_t)(want - tn_fz_end), PROT_READ | PROT_WRITE)) tn_panic(10, 0, 0, 0);
+#endif
+        tn_fz_end = want;
+    }
+    void *p = tn_fz_cur;
+    tn_fz_cur += n;
+    return p;
+}
+static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v);
+static tn_str *tn_fz_str(tn_str *s) {
+    if (tn_frozen(s) || ((char *)s >= (char *)tn_bytes && (char *)s < (char *)(tn_bytes + 257))) return s;
+    tn_str *r = tn_fz_alloc(4 + (int64_t)s->len);
+    r->len = s->len;
+    memcpy(r->d, s->d, (size_t)s->len);
+    return r;
+}
+static void tn_fz_item(const tn_desc *d, int t, char *to, const char *from) {
+    if (tn_plain(d, t)) { memcpy(to, from, (size_t)tn_desc_size(d, t)); return; }
+    int64_t v;
+    memcpy(&v, from, 8);
+    v = tn_fz_val(d, t, v);
+    memcpy(to, &v, 8);
+}
+static int64_t tn_fz_fields(const tn_desc *d, const int *y, int64_t v) {
+    int z = y[0], n = y[1];
+    char *p = tn_fz_alloc(z);
+    memcpy(p, (char *)v, (size_t)z);
+    for (int k = 0; k < n; k++) tn_fz_item(d, y[3 + 2 * k], p + y[2 + 2 * k], (char *)v + y[2 + 2 * k]);
+    return (int64_t)p;
+}
+static int64_t tn_fz_val(const tn_desc *d, int t, int64_t v) {
+    if (!v || tn_frozen((void *)v)) return v;
+    const int *x = d->ent[t];
+    switch (x[0]) {
+    case 's': {
+        return (int64_t)tn_fz_str((tn_str *)v);
+    }
+    case 'b': { void *p = tn_fz_alloc(16); memcpy(p, (void *)v, 16); return (int64_t)p; }
+    case 'a': {
+        tn_arr *a = (tn_arr *)v;
+        int s = x[1], it = x[2];
+        tn_arr *r = tn_fz_alloc((int64_t)sizeof(tn_arr) + (int64_t)a->len * s);
+        r->len = r->cap = a->len;
+        r->p = a->len ? r + 1 : 0;
+        if (tn_plain(d, it)) { if (a->len) memcpy(r->p, a->p, (size_t)a->len * (size_t)s); }
+        else for (int64_t i = 0; i < a->len; i++) tn_fz_item(d, it, (char *)r->p + i * s, (char *)a->p + i * s);
+        return (int64_t)r;
+    }
+    case 'm': {
+        // the same entries and index: keys hash the same
+        tn_map *m = (tn_map *)v;
+        int k = x[1], it = x[2];
+        tn_map *r = tn_fz_alloc(sizeof(tn_map));
+        *r = *m;
+        if (m->cap) {
+            r->e = tn_fz_alloc(m->cap * (int64_t)sizeof(tn_ent));
+            r->idx = tn_fz_alloc(m->cap * 16);
+            memcpy(r->idx, m->idx, (size_t)m->cap * 16);
+            r->dead = m->dead ? tn_fz_alloc(m->n) : 0;
+            if (m->dead) memcpy(r->dead, m->dead, (size_t)m->n);
+            for (int64_t i = 0; i < m->n; i++) {
+                r->e[i] = m->e[i];
+                if (m->dead && m->dead[i]) continue;
+                if (k == 1) r->e[i].key = (int64_t)tn_fz_str((tn_str *)m->e[i].key);
+                if (!tn_plain(d, it)) r->e[i].val = tn_fz_val(d, it, m->e[i].val);
+            }
+        }
+        return (int64_t)r;
+    }
+    case 'r': return tn_fz_fields(d, x + 1, v);
+    case 'e': {
+        const int *y = x + 2;
+        for (int32_t tag = *(int32_t *)v; tag > 0; tag--) y += 2 + 2 * y[1];
+        return y[0] ? tn_fz_fields(d, y, v) : v;
+    }
+    default: return v;
+    }
+}
+// freeze(x): x is an array of one item of type 0 of desc; gives such an array with the frozen copy
+static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
+    tn_desc d;
+    tn_desc_of(&d, desc);
+    tn_arr *r = tn_arr_new(1, tn_desc_size(&d, 0), 0);
+    if (tn_plain(&d, 0)) memcpy(r->p, x->p, (size_t)tn_desc_size(&d, 0));
+    else {
+        pthread_once(&tn_fz_once, tn_fz_reserve);
+        if (!tn_fz_lo) tn_panic(10, 0, 0, 0);
+        pthread_mutex_lock(&tn_fz_mu);
+        char *start = tn_fz_cur = tn_fz_top;
+        tn_fz_item(&d, 0, r->p, x->p);
+        char *top = (char *)tn_up((size_t)tn_fz_cur, tn_page_size());
+        if (top > start) {
+#ifdef _WIN32
+            DWORD old;
+            VirtualProtect(start, (size_t)(top - start), PAGE_READONLY, &old);
+#else
+            mprotect(start, (size_t)(top - start), PROT_READ);
+#endif
+        }
+        tn_fz_top = top;
+        if (tn_fz_end < top) tn_fz_end = top;
+        pthread_mutex_unlock(&tn_fz_mu);
+    }
+    tn_desc_done(&d);
+    return r;
+}
+
+// ---- atomics: arrays of atomic longs (spec/concurrency.md) ----
+typedef struct { int64_t n; int64_t v[]; } tn_atomics;
+static tn_atomics *tn_atomics_new(int64_t n, int64_t line) {
+    if (n < 0 || n > INT32_MAX) tn_panic(5, line, n, 0);
+    tn_atomics *a = tn_handle(8 + 8 * (size_t)n); // zeroed
+    a->n = n;
+    return a;
+}
+// the item at i, where b is i in the low 32 bits and the line above them
+static int64_t *tn_atomics_at(tn_atomics *a, int64_t b) {
+    int64_t i = (int32_t)(uint32_t)b, line = b >> 32;
+    if (i < 0 || i >= a->n) tn_panic(1, line, i, a->n);
+    return &a->v[i];
+}
+
+// ---- rings: fixed queues of plain values that never allocate or lock (spec/concurrency.md) ----
+// A bounded queue for any number of threads (D. Vyukov's): each cell has a sequence number that says whether it
+// is free for the push of round `pos` or full for its pop. Items are `size` bytes in place (`n Z` descriptors);
+// the interpreter keeps structs on the heap (`r Z 0`), whose bytes are copied in and out of their boxes.
+typedef struct {
+    int64_t cap, size, boxed;
+    char pad0[40];
+    int64_t tail; // next push
+    char pad1[56];
+    int64_t head; // next pop
+    char pad2[56];
+    int64_t *seq;
+    char *data;
+} tn_ring;
+static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
+    if (n < 1 || n > INT32_MAX) {
+        char m[120];
+        snprintf(m, sizeof m, "a ring holds 1 or more values, got %lld", (long long)n);
+        tn_conc_fail("FDG1005", m, line);
+    }
+    tn_desc d;
+    tn_desc_of(&d, desc);
+    tn_ring *r = tn_handle(sizeof *r);
+    r->boxed = d.ent[0][0] == 'r';
+    r->size = r->boxed ? d.ent[0][1] : tn_desc_size(&d, 0);
+    tn_desc_done(&d);
+    r->cap = n;
+    r->seq = malloc(sizeof(int64_t) * (size_t)n);
+    r->data = calloc((size_t)n, (size_t)r->size);
+    if (!r->seq || !r->data) tn_panic(10, line, 0, 0);
+    for (int64_t i = 0; i < n; i++) r->seq[i] = i;
+    return r;
+}
+// puts the item at p in; 0 when the ring is full
+static int tn_ring_put(tn_ring *r, const void *p) {
+    int64_t pos = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
+    for (;;) {
+        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - pos;
+        if (dif == 0) {
+            if (__atomic_compare_exchange_n(&r->tail, &pos, pos + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+                memcpy(r->data + c * r->size, r->boxed ? *(void *const *)p : p, (size_t)r->size);
+                __atomic_store_n(&r->seq[c], pos + 1, __ATOMIC_RELEASE);
+                return 1;
+            }
+        } else if (dif < 0) return 0;
+        else pos = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
+    }
+}
+// takes the next item to p; 0 when the ring is empty
+static int tn_ring_get(tn_ring *r, void *p) {
+    int64_t pos = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
+    for (;;) {
+        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - (pos + 1);
+        if (dif == 0) {
+            if (__atomic_compare_exchange_n(&r->head, &pos, pos + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+                if (r->boxed) {
+                    void *b = tn_alloc(r->size);
+                    memcpy(b, r->data + c * r->size, (size_t)r->size);
+                    *(void **)p = b;
+                } else memcpy(p, r->data + c * r->size, (size_t)r->size);
+                __atomic_store_n(&r->seq[c], pos + r->cap, __ATOMIC_RELEASE);
+                return 1;
+            }
+        } else if (dif < 0) return 0;
+        else pos = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
+    }
+}
+static int64_t tn_ring_len(tn_ring *r) {
+    int64_t n = __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE) - __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);
+    return n < 0 ? 0 : n > r->cap ? r->cap : n;
+}
+// ring_write(r, xs): as many items of xs as fit, in order; ring_read(r, out): fills out from the start
+static int64_t tn_ring_write(tn_ring *r, tn_arr *xs) {
+    int64_t k = 0, s = r->boxed ? 8 : r->size;
+    while (k < xs->len && tn_ring_put(r, (char *)xs->p + k * s)) k++;
+    return k;
+}
+static int64_t tn_ring_read(tn_ring *r, tn_arr *out) {
+    int64_t k = 0, s = r->boxed ? 8 : r->size;
+    while (k < out->len && tn_ring_get(r, (char *)out->p + k * s)) k++;
+    return k;
+}
+// For C code of modules (an audio callback): up to n items of a ring of plain values to `to`; gives how many.
+// Never allocates, locks or waits.
+TN int64_t tn_ring_take(void *ring, void *to, int64_t n) {
+    tn_ring *r = ring;
+    int64_t k = 0;
+    if (r->boxed) return 0;
+    while (k < n && tn_ring_get(r, (char *)to + k * r->size)) k++;
+    return k;
+}
+TN int64_t tn_ring_give(void *ring, const void *from, int64_t n) {
+    tn_ring *r = ring;
+    int64_t k = 0;
+    if (r->boxed) return 0;
+    while (k < n && tn_ring_put(r, (const char *)from + k * r->size)) k++;
+    return k;
+}
+
+// ---- job graphs: functions that run each time the graph runs, after the jobs they depend on (spec/concurrency.md) ----
+// A job is a closure made by src/conc.rs with a text "line keeps w1 w2 ...;desc": the line of `job`, whether it
+// stores memory into older data (then it runs in a loan arena, as parts of `parallel` that keep), the offsets in
+// the closure of the values it may change (-1: all), and the descriptor of the closure. Before each run, the data
+// that each job can reach from its closure is listed (frozen values, texts and plain items aside); two jobs that
+// reach the same array, map or struct, one of them changing it, run in the order they were added. So `run` gives
+// the results of running the jobs one after the other in that order, as `parallel` does.
+typedef struct {
+    void *cl;
+    int64_t line;
+    int keeps, all, nw;
+    int *w;            // offsets of the values it may change
+    tn_str *desc;      // of the closure
+    int *after; int nafter;
+    // of one run
+    int64_t preds;     // atomic: jobs it still waits for
+    int skip;          // a job it waits for failed or was skipped
+    int *succ; int nsucc;
+} tn_job;
+typedef struct { void *p; int32_t job, w; } tn_touch;
+typedef struct {
+    tn_job *jobs; int n, cap;
+    tn_touch *last; int64_t nlast;  // what the jobs reached before the last run, sorted
+    int64_t *edges; int64_t nedges; // a before b as a << 32 | b, found for the last run
+    // of one run, under spin
+    int spin;
+    int *ready; int64_t rhead, rtail;
+    int64_t left;      // atomic: jobs not ended
+    int bad;           // first job that failed, or -1
+    char *err;
+    int running;
+} tn_graph;
+static void tn_g_lock(tn_graph *g) {
+    while (__atomic_exchange_n(&g->spin, 1, __ATOMIC_ACQUIRE))
+        while (__atomic_load_n(&g->spin, __ATOMIC_RELAXED)) tn_pause();
+}
+static void tn_g_unlock(tn_graph *g) { __atomic_store_n(&g->spin, 0, __ATOMIC_RELEASE); }
+static tn_graph *tn_graph_new(void) { return tn_handle(sizeof(tn_graph)); }
+static int64_t tn_job_add(tn_graph *g, void *cl, const tn_str *info, tn_arr *after) {
+    const char *s = info->d, *e = info->d + info->len, *semi = memchr(s, ';', (size_t)info->len);
+    char *q;
+    int64_t line = strtoll(s, &q, 10);
+    if (g->running) tn_conc_fail("FDG1030", "job added to a graph while it runs", line);
+    if (g->n == g->cap) {
+        int c = g->cap ? g->cap * 2 : 16;
+        tn_job *j = realloc(g->jobs, sizeof(tn_job) * (size_t)c);
+        if (!j) tn_panic(10, line, 0, 0);
+        g->jobs = j; g->cap = c;
+    }
+    tn_job *j = &g->jobs[g->n];
+    memset(j, 0, sizeof *j);
+    j->line = line;
+    s = q;
+    int keeps = (int)strtol(s, &q, 10); // compiled code in bit 0, the interpreter in bit 1
+    j->keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
+    s = q;
+    j->w = malloc(sizeof(int) * (size_t)(semi - s + 1));
+    j->desc = malloc(sizeof(tn_str) + (size_t)(e - semi));
+    if (!j->w || !j->desc) tn_panic(10, line, 0, 0);
+    while (s < semi) {
+        long o = strtol(s, &q, 10);
+        if (q == s) break;
+        s = q;
+        if (o < 0) j->all = 1; else j->w[j->nw++] = (int)o;
+    }
+    j->desc->len = (int32_t)(e - semi - 1);
+    memcpy(j->desc->d, semi + 1, (size_t)j->desc->len);
+    j->cl = cl;
+    if (after && after->len) {
+        j->after = malloc(sizeof(int) * (size_t)after->len);
+        if (!j->after) tn_panic(10, line, 0, 0);
+        for (int64_t k = 0; k < after->len; k++) {
+            int64_t a = ((int32_t *)after->p)[k];
+            if (a < 0 || a >= g->n) {
+                char m[200];
+                snprintf(m, sizeof m, "job %d cannot wait for job %lld: a job waits only for jobs added to its graph before it (0 to %d)", g->n, (long long)a, g->n - 1);
+                tn_conc_fail("FDG1030", m, line);
+            }
+            j->after[j->nafter++] = (int)a;
+        }
+    }
+    return g->n++;
+}
+
+// What jobs reach: a growing list, and a set of the addresses one job has seen (it may reach one by many ways).
+typedef struct { tn_touch *t; int64_t n, cap; void **seen; int64_t nseen, cseen; } tn_reach;
+static int tn_reach_new(tn_reach *r, void *p) {
+    if (r->nseen * 2 >= r->cseen) {
+        int64_t c = r->cseen ? r->cseen * 2 : 256;
+        void **s = calloc((size_t)c, sizeof(void *));
+        if (!s) tn_panic(10, 0, 0, 0);
+        for (int64_t i = 0; i < r->cseen; i++)
+            if (r->seen[i]) {
+                uint64_t h = ((uint64_t)r->seen[i] * 0x9E3779B97F4A7C15u) >> 20;
+                while (s[h & (uint64_t)(c - 1)]) h++;
+                s[h & (uint64_t)(c - 1)] = r->seen[i];
+            }
+        free(r->seen);
+        r->seen = s; r->cseen = c;
+    }
+    uint64_t h = ((uint64_t)p * 0x9E3779B97F4A7C15u) >> 20, m = (uint64_t)(r->cseen - 1);
+    for (; r->seen[h & m]; h++) if (r->seen[h & m] == p) return 0;
+    r->seen[h & m] = p;
+    r->nseen++;
+    return 1;
+}
+static void tn_reach_add(tn_reach *r, void *p, int job, int w) {
+    if (r->n == r->cap) {
+        int64_t c = r->cap ? r->cap * 2 : 256;
+        tn_touch *t = realloc(r->t, sizeof(tn_touch) * (size_t)c);
+        if (!t) tn_panic(10, 0, 0, 0);
+        r->t = t; r->cap = c;
+    }
+    r->t[r->n++] = (tn_touch){ p, job, w };
+}
+static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int job, int w);
+static void tn_reach_item(tn_reach *r, const tn_desc *d, int t, const char *at, int job, int w) {
+    if (tn_plain(d, t)) return;
+    int64_t v;
+    memcpy(&v, at, 8);
+    tn_reach_val(r, d, t, v, job, w);
+}
+static void tn_reach_fields(tn_reach *r, const tn_desc *d, const int *y, int64_t v, int job, int w) {
+    for (int k = 0; k < y[1]; k++) tn_reach_item(r, d, y[3 + 2 * k], (char *)v + y[2 + 2 * k], job, w);
+}
+static void tn_reach_val(tn_reach *r, const tn_desc *d, int t, int64_t v, int job, int w) {
+    if (!v || tn_frozen((void *)v)) return;
+    const int *x = d->ent[t];
+    switch (x[0]) {
+    case 'a': {
+        if (!tn_reach_new(r, (void *)v)) return;
+        tn_reach_add(r, (void *)v, job, w);
+        tn_arr *a = (tn_arr *)v;
+        if (!tn_plain(d, x[2])) for (int64_t i = 0; i < a->len; i++) tn_reach_item(r, d, x[2], (char *)a->p + i * x[1], job, w);
+        return;
+    }
+    case 'm': {
+        if (!tn_reach_new(r, (void *)v)) return;
+        tn_reach_add(r, (void *)v, job, w);
+        tn_map *m = (tn_map *)v;
+        if (!tn_plain(d, x[2]))
+            for (int64_t i = 0; i < m->n; i++) if (!(m->dead && m->dead[i])) tn_reach_val(r, d, x[2], m->e[i].val, job, w);
+        return;
+    }
+    case 'r':
+        if (!tn_reach_new(r, (void *)v)) return;
+        tn_reach_add(r, (void *)v, job, w);
+        tn_reach_fields(r, d, x + 1, v, job, w);
+        return;
+    case 'e': { // the values of a variant do not change, but may be arrays that do
+        const int *y = x + 2;
+        for (int32_t tag = *(int32_t *)v; tag > 0; tag--) y += 2 + 2 * y[1];
+        if (y[0] && tn_reach_new(r, (void *)v)) tn_reach_fields(r, d, y, v, job, w);
+        return;
+    }
+    default: return; // texts, boxes and plain values do not change; handles are for threads
+    }
+}
+static int tn_touch_cmp(const void *a, const void *b) {
+    const tn_touch *x = a, *y = b;
+    if (x->p != y->p) return (char *)x->p < (char *)y->p ? -1 : 1;
+    return x->job - y->job;
+}
+static int tn_i64_cmp(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return x < y ? -1 : x > y;
+}
+// The order of the jobs of g for this run: g->edges
+static void tn_graph_order(tn_graph *g) {
+    tn_reach r;
+    memset(&r, 0, sizeof r);
+    for (int k = 0; k < g->n; k++) {
+        tn_job *j = &g->jobs[k];
+        tn_desc d;
+        tn_desc_of(&d, j->desc);
+        r.nseen = 0;
+        if (r.seen) memset(r.seen, 0, sizeof(void *) * (size_t)r.cseen);
+        // the values of the closure: `r Z N (o t)*`
+        const int *y = d.ent[0] + 1;
+        for (int f = 0; f < y[1]; f++) {
+            int o = y[2 + 2 * f], w = j->all;
+            for (int i = 0; i < j->nw && !w; i++) w = j->w[i] == o;
+            tn_reach_item(&r, &d, y[3 + 2 * f], (char *)j->cl + o, k, w);
+        }
+        tn_desc_done(&d);
+    }
+    free(r.seen);
+    if (r.n) qsort(r.t, (size_t)r.n, sizeof(tn_touch), tn_touch_cmp);
+    if (g->edges && r.n == g->nlast && (!r.n || memcmp(r.t, g->last, sizeof(tn_touch) * (size_t)r.n) == 0)) {
+        free(r.t); // as before
+        return;
+    }
+    free(g->last);
+    g->last = r.t; g->nlast = r.n;
+    int64_t ne = 0, ce = 64;
+    int64_t *e = malloc(sizeof(int64_t) * (size_t)ce);
+    if (!e) tn_panic(10, 0, 0, 0);
+#define TN_EDGE(a, b) do { \
+        if (ne == ce) { ce *= 2; int64_t *e2 = realloc(e, sizeof(int64_t) * (size_t)ce); if (!e2) tn_panic(10, 0, 0, 0); e = e2; } \
+        e[ne++] = (int64_t)(a) << 32 | (int64_t)(b); } while (0)
+    for (int k = 0; k < g->n; k++)
+        for (int i = 0; i < g->jobs[k].nafter; i++) TN_EDGE(g->jobs[k].after[i], k);
+    for (int64_t i = 0; i < r.n;) {
+        int64_t end = i, writes = 0;
+        while (end < r.n && r.t[end].p == r.t[i].p) writes += r.t[end++].w;
+        if (writes)
+            for (int64_t a = i; a < end; a++)
+                for (int64_t b = a + 1; b < end; b++)
+                    if ((r.t[a].w || r.t[b].w) && r.t[a].job != r.t[b].job) TN_EDGE(r.t[a].job, r.t[b].job);
+        i = end;
+    }
+#undef TN_EDGE
+    if (ne) qsort(e, (size_t)ne, sizeof(int64_t), tn_i64_cmp);
+    int64_t u = 0;
+    for (int64_t i = 0; i < ne; i++) if (!u || e[i] != e[u - 1]) e[u++] = e[i];
+    free(g->edges);
+    g->edges = e; g->nedges = u;
+}
+static void tn_ready_push(tn_graph *g, int k) {
+    tn_g_lock(g);
+    g->ready[g->rtail++] = k;
+    tn_g_unlock(g);
+}
+static int tn_ready_pop(tn_graph *g) {
+    if (__atomic_load_n(&g->rtail, __ATOMIC_ACQUIRE) == __atomic_load_n(&g->rhead, __ATOMIC_ACQUIRE)) return -1;
+    tn_g_lock(g);
+    int k = g->rhead < g->rtail ? g->ready[g->rhead++] : -1;
+    tn_g_unlock(g);
+    return k;
+}
+// A part of the group of a graph: one job, when one is ready. Waits for one meanwhile, working on other groups.
+static tn_group *tn_take(tn_group *not);
+static void tn_unuse_group(tn_group *g);
+static void tn_work_on(tn_group *g);
+static void tn_job_part(tn_group *grp) {
+    tn_graph *g = grp->graph;
+    int k = tn_ready_pop(g);
+    if (k < 0) {
+        // no job is ready: help the parallel loops of running jobs (they split while threads wait here), else
+        // wait, more and more slowly
+        __atomic_add_fetch(&tn_graph_wait, 1, __ATOMIC_SEQ_CST);
+        // the queue is looked at when a group was posted since the last look (it holds this graph's group too)
+        int64_t seen = -1;
+        for (int spins = 0; (k = tn_ready_pop(g)) < 0; spins++) {
+            int64_t posted = __atomic_load_n(&tn_q.posted, __ATOMIC_ACQUIRE);
+            if (posted != seen || (spins & 1023) == 1023) {
+                seen = posted;
+                tn_q_lock();
+                tn_group *h = tn_take(grp);
+                tn_q_unlock();
+                if (h) {
+                    __atomic_sub_fetch(&tn_graph_wait, 1, __ATOMIC_SEQ_CST);
+                    tn_work_on(h);
+                    tn_unuse_group(h);
+                    __atomic_add_fetch(&tn_graph_wait, 1, __ATOMIC_SEQ_CST);
+                    spins = 0;
+                    seen = -1;
+                    continue;
+                }
+            }
+            if (spins < 1000) tn_pause();
+#ifdef _WIN32
+            else Sleep(0);
+#else
+            else { struct timespec ts = { 0, spins < 5000 ? 2000 : 50000 }; nanosleep(&ts, 0); }
+#endif
+        }
+        __atomic_sub_fetch(&tn_graph_wait, 1, __ATOMIC_SEQ_CST);
+    }
+    tn_job *j = &g->jobs[k];
+    char *err = 0;
+    if (!__atomic_load_n(&j->skip, __ATOMIC_ACQUIRE)) {
+        if (j->keeps) err = tn_run_guarded(j->cl, 0, 0, 0, 0);
+        else {
+            char *m = tn_mark();
+            err = tn_run_guarded(j->cl, 0, 0, 0, 0);
+            tn_release(m);
+        }
+    }
+    if (err) {
+        tn_g_lock(g);
+        if (g->bad < 0 || k < g->bad) { free(g->err); g->err = err; g->bad = k; }
+        else free(err);
+        tn_g_unlock(g);
+    }
+    int stop = err || j->skip;
+    for (int i = 0; i < j->nsucc; i++) {
+        tn_job *s = &g->jobs[j->succ[i]];
+        if (stop) __atomic_store_n(&s->skip, 1, __ATOMIC_RELEASE);
+        if (__atomic_sub_fetch(&s->preds, 1, __ATOMIC_ACQ_REL) == 0) tn_ready_push(g, j->succ[i]);
+    }
+}
+static void tn_group_run(tn_group *g);
+static void tn_graph_run(tn_graph *g, int64_t line) {
+    if (g->running) tn_conc_fail("FDG1030", "run of a graph that runs already: a job runs its own graph", line);
+    if (!g->n) return;
+    tn_graph_order(g);
+    // successors and waits
+    int *cnt = calloc((size_t)g->n, sizeof(int));
+    int *all = malloc(sizeof(int) * (size_t)(g->nedges + 1));
+    g->ready = malloc(sizeof(int) * (size_t)g->n);
+    if (!cnt || !all || !g->ready) tn_panic(10, line, 0, 0);
+    for (int64_t i = 0; i < g->nedges; i++) cnt[g->edges[i] >> 32]++;
+    int64_t at = 0;
+    for (int k = 0; k < g->n; k++) {
+        tn_job *j = &g->jobs[k];
+        j->succ = all + at; j->nsucc = 0; at += cnt[k];
+        j->preds = 0; j->skip = 0;
+    }
+    for (int64_t i = 0; i < g->nedges; i++) {
+        tn_job *a = &g->jobs[g->edges[i] >> 32];
+        int b = (int)(g->edges[i] & 0xFFFFFFFF);
+        a->succ[a->nsucc++] = b;
+        g->jobs[b].preds++;
+    }
+    g->rhead = g->rtail = 0;
+    g->bad = -1; g->err = 0;
+    int keeps = 0;
+    for (int k = 0; k < g->n; k++) {
+        if (!g->jobs[k].preds) g->ready[g->rtail++] = k;
+        keeps |= g->jobs[k].keeps;
+    }
+    g->running = 1;
+    tn_group grp;
+    memset(&grp, 0, sizeof grp);
+    grp.graph = g; grp.parts = g->n; grp.keeps = keeps; grp.lines = 1;
+    if (tn_cores() < 2 || g->n < 2) for (int k = 0; k < g->n; k++) tn_job_part(&grp);
+    else tn_group_run(&grp);
+    g->running = 0;
+    free(cnt);
+    free(all);
+    free(g->ready);
+    g->ready = 0;
+    if (g->err) {
+        char note[96];
+        snprintf(note, sizeof note, " (in the job of line %lld, the first job that failed)", tn_line_of(g->jobs[g->bad].line));
+        char *e = g->err;
+        g->err = 0;
+        tn_reraise(e, note);
+    }
+}
+
 // The operations; the numbers are those of `op` in src/ast.rs.
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
+    case 36: { // the same array data under two names?
+        tn_arr *x = (tn_arr *)a, *y = (tn_arr *)b;
+        return x == y || (x && y && x->p && x->p == y->p);
+    }
     case 1: tn_par_lines((tn_arr *)a, (int)b, (tn_str *)c); return 0;
     case 2: { tn_arr *r = tn_arr_new(1, a, 0); memset(r->p, 0, (size_t)a); return (int64_t)r; }
     case 3: return (int64_t)tn_spawn((void *)a, (tn_str *)b, (tn_str *)c, d);
     case 4: return (int64_t)tn_wait((tn_task *)a, (tn_str *)b, c);
     case 5: tn_join_all(a); return 0;
     case 6: return (int64_t)tn_chan_new(a, b);
-    case 7: tn_send((tn_chan *)a, (tn_arr *)b, (tn_str *)c, d); return 0;
+    case 7: case 35: tn_send((tn_chan *)a, (tn_arr *)b, (tn_str *)c, d, op == 35); return 0;
     case 8: case 9: {
         tn_desc ds;
         tn_desc_of(&ds, (tn_str *)b);
@@ -3643,6 +4301,31 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     case 17: return (int64_t)tn_lock((tn_mx *)a, (tn_str *)b, c);
     case 18: tn_unlock((tn_mx *)a, (tn_arr *)b, (tn_str *)c); return 0;
     case 19: return tn_nest >= TN_DEEP;
+    case 20: return (int64_t)tn_freeze((tn_arr *)a, (tn_str *)b);
+    case 21: return (int64_t)tn_atomics_new(a, b);
+    case 22: return __atomic_add_fetch(tn_atomics_at((tn_atomics *)a, b), c, __ATOMIC_SEQ_CST);
+    case 23: return __atomic_load_n(tn_atomics_at((tn_atomics *)a, b), __ATOMIC_SEQ_CST);
+    case 24: __atomic_store_n(tn_atomics_at((tn_atomics *)a, b), c, __ATOMIC_SEQ_CST); return 0;
+    case 25: return __atomic_compare_exchange_n(tn_atomics_at((tn_atomics *)a, b), &c, d, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    case 26: return b == 4 ? ((tn_atomics *)a)->n : tn_ring_len((tn_ring *)a); // len of atomics or of a ring
+    case 27: return (int64_t)tn_ring_new(a, (tn_str *)b, c);
+    case 28: return tn_ring_put((tn_ring *)a, ((tn_arr *)b)->p);
+    case 29: { // ring_pop: a T? as for receive
+        static const int32_t none[2] = { 1, 0 };
+        tn_desc ds;
+        tn_desc_of(&ds, (tn_str *)b);
+        const int *x = ds.ent[0];
+        char *blk = tn_alloc(x[1]);
+        memset(blk, 0, (size_t)x[1]);
+        int64_t r = tn_ring_get((tn_ring *)a, blk + x[2]) ? (int64_t)blk : (int64_t)none;
+        tn_desc_done(&ds);
+        return r;
+    }
+    case 30: return tn_ring_read((tn_ring *)a, (tn_arr *)b);
+    case 31: return tn_ring_write((tn_ring *)a, (tn_arr *)b);
+    case 32: return (int64_t)tn_graph_new();
+    case 33: return tn_job_add((tn_graph *)a, (void *)b, (tn_str *)c, (tn_arr *)d);
+    case 34: tn_graph_run((tn_graph *)a, b); return 0;
     default: return 0;
     }
 }

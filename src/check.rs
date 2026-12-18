@@ -586,6 +586,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
     }
+    // what each job may change, for the runtime that orders jobs (src/conc.rs)
+    if c.errs.is_empty() {
+        conc::jobs(p);
+    }
     // the enums of all `T?` and `T!E`
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
@@ -1028,8 +1032,10 @@ impl<'a> Checker<'a> {
             }
             Ty::Param(i, _) => self.tps.get(*i).map_or("T".into(), |p| p.name.clone()),
             Ty::Handle(ATOMIC, _) => "atomic".into(),
+            Ty::Handle(ATOMICS, _) => "atomics".into(),
+            Ty::Handle(GRAPH, _) => "graph".into(),
             Ty::Handle(TASK, t) if **t == Ty::Void => "task".into(),
-            Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex"][*k as usize], self.name(t)),
+            Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex", "atomic", "atomics", "ring", "graph"][*k as usize], self.name(t)),
             Ty::Err => "unknown".into(),
         }
     }
@@ -1046,7 +1052,7 @@ impl<'a> Checker<'a> {
             TyEx::Name(..) => return,
             TyEx::Gen(n, sp, a) => {
                 a.iter().for_each(|x| self.make_wraps(x));
-                if n == "chan" && a.len() == 1 {
+                if (n == "chan" || n == "ring") && a.len() == 1 {
                     // receive(c) gives a T?
                     self.make_wraps(&TyEx::Opt(Box::new(a[0].clone()), *sp));
                 }
@@ -1248,8 +1254,8 @@ impl<'a> Checker<'a> {
             }
             TyEx::Gen(n, sp, args) => self.generic_type(n, *sp, args),
             TyEx::Name(n, _) if self.tenv.iter().any(|x| x.0 == *n) => self.tenv.iter().rev().find(|x| x.0 == *n).unwrap().1.clone(),
-            TyEx::Name(n, _) if matches!(n.as_str(), "atomic" | "task") && !self.snames.contains_key(n) && !self.enames.contains_key(n) => {
-                Ty::Handle(if n == "atomic" { ATOMIC } else { TASK }, Box::new(Ty::Void))
+            TyEx::Name(n, _) if matches!(n.as_str(), "atomic" | "task" | "atomics" | "graph") && !self.snames.contains_key(n) && !self.enames.contains_key(n) => {
+                Ty::Handle(handle_kind(n).unwrap(), Box::new(Ty::Void))
             }
             TyEx::Name(n, sp) => match type_named(n) {
                 Some(t) => t,
@@ -1859,7 +1865,7 @@ impl<'a> Checker<'a> {
     /// Is this a call that does not give `ret`?
     fn no_result(&self, e: &Expr, ret: &Ty) -> bool {
         let EK::Call(n, ..) = &e.k else { return false };
-        let void = matches!(n.as_str(), "print" | "push" | "insert" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?" | "spawn ");
+        let void = matches!(n.as_str(), "print" | "push" | "insert" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?" | "spawn " | "run" | "send" | "close" | "atomic_set");
         self.funcs.get(n).map_or(void, |x| x.2 != *ret)
     }
     /// Is the body of this arm in { }?
@@ -3602,7 +3608,7 @@ impl<'a> Checker<'a> {
             _ => false,
         };
         if !ok && matches!(l.ty, Ty::Handle(..)) {
-            let m = format!("`{}` does not work on {}: tasks, channels, mutexes and atomics are not compared", ["==", "!="][(op == Op::Ne) as usize], self.name(&l.ty));
+            let m = format!("`{}` does not work on {}: tasks, channels, mutexes, atomics, rings and graphs are not compared", ["==", "!="][(op == Op::Ne) as usize], self.name(&l.ty));
             self.err(if op.is_cmp() { "FDG0012" } else { "FDG0006" }, sp, m);
             return if op.is_cmp() { Ty::Bool } else { Ty::Err };
         }
@@ -3630,7 +3636,7 @@ impl<'a> Checker<'a> {
                     self.need(&a[0].ty.clone(), "eq", &format!("`{n}`"), a[0].sp);
                 }
                 if let Ty::Handle(..) = a[0].ty {
-                    let m = format!("`{n}` does not work on {}: tasks, channels, mutexes and atomics have no text", self.name(&a[0].ty));
+                    let m = format!("`{n}` does not work on {}: tasks, channels, mutexes, atomics, rings and graphs have no text", self.name(&a[0].ty));
                     self.err("FDG0012", a[0].sp, m);
                     return if b == B::Print { Ty::Void } else { Ty::Str };
                 }
@@ -3645,7 +3651,7 @@ impl<'a> Checker<'a> {
             }
             B::Len => {
                 self.expr(&mut a[0], None);
-                if !matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Str | Ty::Err) {
+                if !matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Str | Ty::Err | Ty::Handle(ATOMICS | RING, _)) {
                     self.err("FDG0006", a[0].sp, format!("`len` takes an array, map or str, found {}", self.name(&a[0].ty)));
                 }
                 Ty::Int
@@ -4106,6 +4112,9 @@ pub(crate) fn handle_kind(n: &str) -> Option<u8> {
         "chan" => Some(CHAN),
         "mutex" => Some(MUTEX),
         "atomic" => Some(ATOMIC),
+        "atomics" => Some(ATOMICS),
+        "ring" => Some(RING),
+        "graph" => Some(GRAPH),
         _ => None,
     }
 }

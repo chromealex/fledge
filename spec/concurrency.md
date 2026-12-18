@@ -16,7 +16,7 @@ The compiler makes sure of it; there is nothing to remember:
 - **Parallel code only reads what was there before it.** Inside `parallel` nothing may change a variable, array,
   map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
-  safe operations only.
+  safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
 
 So there are no data races, and `parallel` gives the same results as the same code without it.
 There are no global variables and no closures in Fledge, which is what makes this cheap to check.
@@ -168,15 +168,140 @@ fn visit(m: mutex[Stats], hits: atomic, page: str) {
   (FDG1020 below). Parallel code inside `lock m` that locks m waits forever for now: the thread that holds m
   waits for the parts, and is not counted as waiting.
 
+## Sharing without copies: freeze (EXPERIMENTAL)
+
+```
+let table = freeze(load_table())   // a deep copy in read-only memory, once
+let t1 = spawn lookup(table, "a")  // no copy: the task reads the same memory
+send(c, table)                     // no copy either
+```
+
+- `freeze(x)` gives a deep copy of x that no thread can change. Copies of a frozen value for other threads
+  (`spawn`, `send`, `mutex`, `wait`) give the value itself, so big read-only data (tables, meshes, maps of
+  settings) is shared for free. `parallel` code and jobs read it as any other value.
+- A change of a frozen value (`xs[i] = v`, `push`, `t.name = ...`, a map store) stops the program with FDG1029,
+  also inside a function that got it as an argument. Change a copy: `let c = copy(t.rows)`.
+- Frozen values live until the program ends: freeze big data once, not small values in a loop. Each one takes
+  whole pages (16 KB on Apple chips). A frozen value may hold channels, mutexes and atomics (they are shared),
+  but no function values or `ptr` (FDG0012).
+
+## Moves into channels
+
+`send(c, x)` copies x. When x is an array made in the same block (by `array`, `[]`, `map`, `copy`, ...) that
+was only indexed, measured or pushed to before the send and is not used after it, nothing can see x any more,
+and the data of an array of numbers or value structs goes to the receiver without a copy. The receiver of an
+array of more than 4 KB of plain items never copies it a second time. So a producer that fills a new buffer
+each round and sends it costs no copies:
+
+```
+for k in 0..rounds {
+	let buf = array(4096, 0.0)
+	fill(buf, k)        // a call that takes buf: copied at the send
+	send(c, buf)
+}
+```
+
+Here `fill(buf, k)` gives buf to a function, so it is copied; `for i in 0..n { buf[i] = ... }` in place of the
+call keeps the move.
+
+## Atomic arrays
+
+| Call | Result |
+|---|---|
+| `atomics(n)` | n atomic longs, all 0, of type `atomics`; passed as itself like an atomic |
+| `atomic_add(a, i, x)`, `atomic_get(a, i)`, `atomic_set(a, i, x)`, `atomic_cas(a, i, old, new)` | as for `atomic`, on item i |
+| `len(a)` | n |
+
+`parallel` code may use them (counters, histograms, bins of a sort, visited flags). An index out of range is
+FDG1001.
+
+## Rings: the real-time path (EXPERIMENTAL)
+
+A `ring[T]` is a queue of a fixed size for plain values (numbers, bool, enums without values, structs of these).
+Its operations never allocate, lock, wait or call the system, so one end of it may be an audio callback, a render
+thread or a C callback, and any number of threads may push and pop (a bounded queue of D. Vyukov, lock-free).
+
+| Call | Result |
+|---|---|
+| `ring(n)` | new `ring[T]` holding up to n values; needs a known type: `let r: ring[f32] = ring(4096)` |
+| `ring_write(r, xs)` | puts items of xs in, in order, until r is full; gives how many |
+| `ring_read(r, out)` | takes items into out from its start, until out is full or r empty; gives how many |
+| `ring_push(r, x)` | puts x in; false when r is full |
+| `ring_pop(r)` | the next value as `T?`, `none` when r is empty |
+| `len(r)` | values waiting |
+
+`ring_write` and `ring_read` with arrays made beforehand are the real-time path: no allocation in compiled code.
+`ring_push` and `ring_pop` make a small value (the argument array and the `T?`), so use them outside of the
+real-time thread. A full or empty ring does not wait: the caller decides (drop, retry, play silence). C code of a
+module reads and writes a ring with `tn_ring_take(r, to, n)` and `tn_ring_give(r, from, n)`, which have the same
+guarantees.
+
+## Job graphs (EXPERIMENTAL)
+
+A graph holds jobs, functions that run on the threads of the pool every time the graph runs. It is built once
+and run every frame, as the systems of an ECS:
+
+```
+fn integrate(pos: [Vec3], vel: [Vec3], dt: [f32]) {
+	parallel for i in 0..len(pos) {     // the job splits its own work too
+		pos[i] = pos[i] + vel[i] * dt[0]
+	}
+}
+
+fn main() {
+	let pos = array(n, Vec3 { x: 0.0, y: 0.0, z: 0.0 })
+	...
+	let g = graph()
+	job(g, () => gravity(vel, dt))     // changes vel
+	job(g, () => integrate(pos, vel, dt))  // reads vel: runs after gravity
+	job(g, () => age(ages))            // shares nothing: runs at the same time as both
+	let draw = job(g, () => collect(pos, out))
+	job(g, () => present(out), [draw]) // after: waits for these jobs as well
+	for frame in 0..frames {
+		dt[0] = step_time()
+		run(g)                         // returns when every job has ended
+	}
+}
+```
+
+| Call | Result |
+|---|---|
+| `graph()` | a new, empty `graph` |
+| `job(g, f)`, `job(g, f, after)` | adds `f`, an inline function `() => call` or a function name; gives its number (0, 1, ...). `after`: numbers of jobs added before it that it waits for |
+| `run(g)` | runs every job once and returns when all have ended |
+
+- **The order is that of adding, where it matters.** The compiler knows which captured values a job may change
+  (as for `parallel`); before each run the runtime lists the arrays, maps and structs that each job can reach.
+  Two jobs that reach the same one, one of them changing it, run in the order they were added; others run at
+  the same time. So `run(g)` gives the results of running the jobs one after the other in the order added,
+  whatever the number of threads. `after` adds an order where no data is shared (output, files).
+- Arrays of numbers or value structs count as one thing (their items are not looked at), frozen values and texts
+  not at all, so a graph of systems over component arrays costs little to order; the order is kept from run to
+  run while the data the jobs reach stays the same.
+- Jobs may use `parallel`, `spawn`, channels and locks. Idle threads take ready jobs and parts of the `parallel`
+  loops of running jobs (one pool for both).
+- A runtime error in a job skips the jobs that wait for it; the others finish; `run` then reports the error of
+  the first failing job (in the order added). A job that waits for another job through a channel may wait
+  forever: order such jobs with `after`.
+- A job captures its values when it is added, like any inline function: arrays, maps and structs are shared,
+  numbers are copied. Give a job values that change between runs in an array (`dt[0]`) or an atomic.
+- `job` and `run` are not allowed in `parallel` code, and a graph cannot go to another thread (FDG0012). Graphs
+  live until the program ends.
+- Memory: a job that only writes numbers or value structs into the arrays it gets frees what it made when it
+  ends. A job that pushes to outside arrays or stores texts or arrays into outside data keeps its memory as long
+  as the function that called `run`, as a call of a function value does.
+
 ## Errors
 
 | Code | Meaning |
 |---|---|
 | FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that is not fresh, or `+=` on an int or f64 total. Fix: write a slot, use a `long` total, or `copy` the data first |
-| FDG0012 | misuse of `spawn`, `parallel`, channels or locks: `spawn` without a call, `break`/`return` in `parallel for`, a line of `parallel { }` that is not `let` or a call or uses another line's name, a `ptr` sent to another thread, `==` or `print` of a task, channel, mutex or atomic |
+| FDG0012 | misuse of `spawn`, `parallel`, channels or locks: `spawn` without a call, `break`/`return` in `parallel for`, a line of `parallel { }` that is not `let` or a call or uses another line's name, a `ptr` sent to another thread, `==` or `print` of a task, channel, mutex or atomic, `job`/`run` in parallel code, a job graph or a function value given to another thread, a `ring` of values that are not plain |
 | FDG1019 | `send` on a closed channel, or `close` of a closed one |
 | FDG1020 | deadlock: every task waits (for a channel, a task or a lock) and none can go on. Lists what each waits for |
 | FDG1021 | the system gives no more threads for `spawn` |
+| FDG1029 | a frozen value was changed (`freeze`); change a copy |
+| FDG1030 | a job graph used wrongly: `after` names a job that is not added before it, or `job`/`run` while the graph runs |
 
 Habits from other languages are FDG0003, with a fix where one is clear:
 
@@ -194,7 +319,8 @@ Habits from other languages are FDG0003, with a fix where one is clear:
 
 ## Limits of the design
 
-- No `select`, no timeouts on `receive`, no cancelling of a task. A channel of an enum serves several kinds of
+- No `select`, no timeouts on `receive`, no cancelling of a task. No grain size for `parallel for` (it makes
+  up to 8 parts per thread). A channel of an enum serves several kinds of
   message; a task ends when it returns.
 - `extern fn` (C code) is outside the rule: C code that keeps pointers across threads is its own business.
 - `parallel` inside an `http` handler or a job runs on the pool too; the handler thread helps while it waits.

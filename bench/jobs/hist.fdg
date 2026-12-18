@@ -1,0 +1,17 @@
+// A histogram of 50M hashed numbers into 1024 bins of an atomic array, from `parallel for`.
+fn bins(a: atomics, n: int) {
+	parallel for i in 0..n {
+		let h = (long(i)*2654435761)%1024
+		atomic_add(a, int(h), 1)
+	}
+}
+
+fn main() {
+	let a = atomics(1024)
+	bins(a, 50000000)
+	var check: long = 0
+	for k in 0..1024 {
+		check += atomic_get(a, k)*long(k%7)
+	}
+	print(check)
+}

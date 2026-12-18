@@ -1,0 +1,9 @@
+// expect FDG0011 "gets slots in this loop"
+fn smooth(w: [f64]) {
+	parallel for i in 1..len(w) {
+		w[i] = w[i - 1]*0.5
+	}
+}
+fn main() {
+	smooth(array(10, 1.0))
+}

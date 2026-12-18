@@ -168,7 +168,7 @@ fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
 fn threads(b: &[Stmt], p: &Prog, enums: &mut Vec<bool>) {
     fn expr(e: &Expr, p: &Prog, enums: &mut Vec<bool>) {
         if let (EK::Call(_, _, a, Callee::Builtin(B::Conc)), Ty::Enum(i, 0)) = (&e.k, &e.ty) {
-            if matches!(a[0].k, EK::Int(o) if o == op::RECV) {
+            if matches!(a[0].k, EK::Int(o) if o == op::RECV || o == op::RING_POP) {
                 enums[*i] = true;
             }
         }

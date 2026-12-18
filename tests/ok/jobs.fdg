@@ -1,0 +1,109 @@
+// job graphs, see spec/concurrency.md
+struct V {
+	x: f64
+	y: f64
+}
+
+fn integrate(pos: [V], vel: [V], dt: f64) {
+	parallel for i in 0..len(pos) {
+		let p = pos[i]
+		let v = vel[i]
+		pos[i] = V { x: p.x+v.x*dt, y: p.y+v.y*dt }
+	}
+}
+
+fn gravity(vel: [V], g: f64) {
+	for i in 0..len(vel) {
+		let v = vel[i]
+		vel[i] = V { x: v.x, y: v.y-g }
+	}
+}
+
+fn age(ages: [int]) {
+	for i in 0..len(ages) {
+		ages[i] += 1
+	}
+}
+
+fn total_y(pos: [V], out: [f64]) {
+	var s = 0.0
+	for p in pos {
+		s += p.y
+	}
+	out[0] = s
+}
+
+fn log_line(log: [str], s: str) {
+	push(log, s)
+}
+
+test "a graph orders jobs that share data" {
+	let n = 1000
+	let pos = array(n, V { x: 0.0, y: 0.0 })
+	let vel = array(n, V { x: 1.0, y: 0.0 })
+	let ages = array(n, 0)
+	let out = array(1, 0.0)
+	let g = graph()
+	let a = job(g, () => gravity(vel, 1.0))
+	job(g, () => integrate(pos, vel, 0.5))
+	job(g, () => age(ages))
+	job(g, () => total_y(pos, out))
+	assert a == 0
+	for frame in 0..10 {
+		run(g)
+	}
+	// as if one after the other: gravity, integrate, age, sum
+	assert ages[5] == 10
+	assert pos[0].x == 5.0
+	assert pos[3].y == -27.5
+	assert out[0] == -27500.0
+}
+
+test "after: an order without shared data" {
+	let log: [str] = []
+	let g = graph()
+	let a = job(g, () => log_line(log, "a"))
+	let b = job(g, () => log_line(log, "b"), [a])
+	job(g, () => log_line(log, "c"), [a, b])
+	run(g)
+	run(g)
+	assert len(log) == 6
+	assert log[0] == "a" && log[1] == "b" && log[2] == "c" && log[5] == "c"
+}
+
+fn count(c: atomic) {
+	atomic_add(c, 1)
+}
+
+test "many independent jobs" {
+	let c = atomic(0)
+	let g = graph()
+	for k in 0..64 {
+		job(g, () => count(c))
+	}
+	for frame in 0..100 {
+		run(g)
+	}
+	assert atomic_get(c) == 6400
+	let empty = graph()
+	run(empty)
+}
+
+fn blend(w: [f64], a: [f64]) {
+	parallel for i in 0..len(w) {
+		w[i] = w[i]*0.5 + a[i]
+	}
+}
+
+test "parallel for writes slots of arrays it gets" {
+	let w = array(100000, 2.0)
+	let a = array(100000, 1.0)
+	blend(w, a)
+	assert w[0] == 2.0 && w[99999] == 2.0
+	// the same array under two names: one thread
+	blend(w, w)
+	assert w[0] == 3.0 && w[99999] == 3.0
+}
+
+fn main() {
+}
