@@ -1130,6 +1130,34 @@ static void fdg_png_average(signed char *dst, const unsigned char *src, const un
    for (; i < count; ++i) dst[i] = (signed char)(src[i]-((left[i]+above[i])>>1));
 }
 
+// Paeth distances fit signed 16-bit lanes (maximum 510).
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+static uint8x8_t fdg_png_paeth8(uint8x8_t l, uint8x8_t u, uint8x8_t ul)
+{
+   int16x8_t a = vreinterpretq_s16_u16(vmovl_u8(l));
+   int16x8_t b = vreinterpretq_s16_u16(vmovl_u8(u));
+   int16x8_t c = vreinterpretq_s16_u16(vmovl_u8(ul));
+   int16x8_t ac = vsubq_s16(a,c), bc = vsubq_s16(b,c);
+   int16x8_t pa = vabsq_s16(bc), pb = vabsq_s16(ac), pc = vabsq_s16(vaddq_s16(ac,bc));
+   uint16x8_t choose_a = vandq_u16(vcleq_s16(pa,pb),vcleq_s16(pa,pc));
+   int16x8_t pred = vbslq_s16(choose_a,a,vbslq_s16(vcleq_s16(pb,pc),b,c));
+   return vmovn_u16(vreinterpretq_u16_s16(pred));
+}
+#endif
+static void fdg_png_paeth(signed char *dst, const unsigned char *src, const unsigned char *left, const unsigned char *above, const unsigned char *corner, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t l = vld1q_u8(left+i), u = vld1q_u8(above+i), c = vld1q_u8(corner+i);
+      uint8x16_t pred = vcombine_u8(fdg_png_paeth8(vget_low_u8(l),vget_low_u8(u),vget_low_u8(c)),
+                                  fdg_png_paeth8(vget_high_u8(l),vget_high_u8(u),vget_high_u8(c)));
+      vst1q_u8((unsigned char *)dst+i,vsubq_u8(vld1q_u8(src+i),pred));
+   }
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(src[i]-stbiw__paeth(left[i],above[i],corner[i]));
+}
+
 static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer)
 {
    static int mapping[] = { 0,1,2,3,4 };
@@ -1160,7 +1188,7 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
       case 1: fdg_png_subtract(line_buffer+n, z+n, z, width*n-n); break;
       case 2: fdg_png_subtract(line_buffer+n, z+n, z+n-signed_stride, width*n-n); break;
       case 3: fdg_png_average(line_buffer+n, z+n, z, z+n-signed_stride, width*n-n); break;
-      case 4: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], z[i-signed_stride], z[i-signed_stride-n]); break;
+      case 4: fdg_png_paeth(line_buffer+n, z+n, z, z+n-signed_stride, z-signed_stride, width*n-n); break;
       case 5: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - (z[i-n]>>1); break;
       case 6: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], 0,0); break;
    }
