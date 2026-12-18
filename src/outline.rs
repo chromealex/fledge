@@ -133,10 +133,10 @@ fn tidy(src: &str, t: &[Tok]) -> String {
 }
 
 /// The `{ }` of a struct or enum: one line, or one per member if there are comments.
-fn members(src: &str, t: &[Tok], fields: bool) -> String {
+fn members(src: &str, t: &[Tok], _fields: bool) -> String {
     let end = t.len().saturating_sub(1).max(1);
     // each member starts after a `,` or a line break outside of brackets
-    let (mut all, mut open, mut hidden) = (vec![], 0, false);
+    let (mut all, mut open) = (vec![], 0);
     let mut from = 1;
     for k in 1..=end.min(t.len() - 1) {
         if open == 0 && k > from && (k == end || t[k].nl || matches!(t[k - 1].t, T::P(","))) {
