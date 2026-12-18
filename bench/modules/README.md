@@ -1088,8 +1088,8 @@ language with a small vector class (Lua a metatable, Ruby a Struct).
 
 `vec3` and `mat4` are the built-in vector types, the same as in shaders (`a + b * dt`, `v.y = -v.y`), and values
 (spec/values.md): an array of vec3 holds the numbers inline, and operators work in registers, so the release build
-is as fast as C. Before f32 and value structs it took 0.52 s and 0.46 s (vec3 on the heap, f64). glam's
-`normalize_or_zero` tests the length for a finite reciprocal, which keeps `particles` in Rust from vectorizing.
+is as fast as C. Before f32 and value structs it took 0.52 s and 0.46 s (vec3 on the heap, f64).
+Rust with glam is 3 times slower in `particles` (not looked into).
 
 Output check: the compiled versions print the same numbers, except that clang and rustc join sin and cos of one
 angle into one sincos call on macOS, whose last bit can differ from sinf and cosf, which every Fledge mode calls;
