@@ -1,0 +1,11 @@
+intro: 12 words, longest "sleeps", distinct 8
+skip: empty document empty
+poem: 15 words, longest "quicker", distinct 5
+notes: 10 words, longest "remember", distinct 4
+all: 37 words, 12 distinct
+1. dog 4
+2. remember 4
+3. cat 3
+4. fox 3
+5. quick 2
+rare q-words: quicker

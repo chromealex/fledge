@@ -1,0 +1,15 @@
+fn fib(n: i32) -> i32 {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+pub fn main(world: World) -> Void raises {
+    var buf: [16]u8 = [0; 16]
+    let text: Maybe<Span<u8>> = std.fmt.i32(buf, fib(42))
+    if text.has {
+        check world.out.write(text.value)
+    }
+    check world.out.write("\n")
+}
