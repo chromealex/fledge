@@ -1,0 +1,1331 @@
+[
+ {
+  "id": "str_plus_int",
+  "kind": "types",
+  "what": "a number joined to a text without converting it",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 112,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0006 both sides must have the same type, found str and int",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 82,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "float_times_int",
+  "kind": "types",
+  "what": "an f64 multiplied by an integer literal",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 113,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0006 both sides must have the same type, found f64 and int",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 235,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0277 cannot multiply `f64` by `{integer}`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "narrow_sum",
+  "kind": "types",
+  "what": "a 32-bit integer for a sum that passes 2^31",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 86,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 the assigned value must be int, found long; make it long too, or write int(x) if it always fits",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 5,
+   "warnings": 0,
+   "tokens": 800,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "optional_as_value",
+  "kind": "types",
+  "what": "the result of a search used without checking that it found something",
+  "fdg": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 121,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0005 regex.Match? has no fields",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 146,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0608 cannot index into a value of type `std::option::Option<regex::Captures<'_>>`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "swapped_args",
+  "kind": "types",
+  "what": "two arguments in the wrong order",
+  "fdg": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 147,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 argument 1 of `info_of` must be {str: UserInfo}, found str",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 221,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0308 arguments to this function are incorrect",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "missing_arg",
+  "kind": "types",
+  "what": "an argument left out",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 77,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 route_rows(AccessPart, int) takes 2 argument(s), got 1",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 155,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0061 this function takes 2 arguments but 1 argument was supplied",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "no_return",
+  "kind": "types",
+  "what": "the value at the end of a function not returned",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 93,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0008 the last value is not returned automatically; write `return`",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 122,
+   "fixes_offered": 1,
+   "right_line": false,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "missing_field",
+  "kind": "types",
+  "what": "a field left out of a struct literal",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 77,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 missing fields in HourAcc: errors: long",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 71,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0063 missing field `errors` in initializer of `HourOut`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "char_vs_text",
+  "kind": "types",
+  "what": "a byte compared with a one-letter text",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 118,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0006 both sides must have the same type, found int and str",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 573,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "field_typo",
+  "kind": "names",
+  "what": "a misspelt field",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 101,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0005 RouteAcc has no field `request`; fields: requests, errors, bytes, lat",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 93,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0609 no field `request` on type `&mut RouteAcc`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "fn_typo",
+  "kind": "names",
+  "what": "a misspelt function of the program",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 141,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0005 unknown function `scan_apps`; did you mean `scan_app`?",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 147,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0425 cannot find function `scan_apps` in this scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "missing_import",
+  "kind": "names",
+  "what": "the import of the regex library left out",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 118,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0005 `regex` is not known in this file; write `use regex` at its top",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 10,
+   "warnings": 0,
+   "tokens": 696,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0425 cannot find type `Regex` in this scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "undefined_var",
+  "kind": "names",
+  "what": "a variable that was never defined",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 66,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0005 unknown name `latency`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 67,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0425 cannot find value `latency` in this scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "method_call",
+  "kind": "habits",
+  "what": "a method call (Fledge: Rust/Python habit; Rust: Python's startswith)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 107,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 there are no methods; call a function: starts_with(value, ...)",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 104,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0599 no method named `startswith` found for reference `&str` in the current scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "len_habit",
+  "kind": "habits",
+  "what": "length the way another language writes it (Fledge: row.len(); Rust: len(row))",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 102,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 there are no methods; call a function: len(value, ...)",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 115,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0425 cannot find function `len` in this scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "semicolons",
+  "kind": "habits",
+  "what": "semicolon habits (Fledge: added; Rust: left out)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 99,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 Fledge has no semicolons; end statements with a line break",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 62,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": " expected `;`, found keyword `if`",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "mutability",
+  "kind": "habits",
+  "what": "mutability marker (Fledge: Rust's let mut; Rust: mut left out)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 96,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 write `var` for a variable that changes",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 116,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0384 cannot assign twice to immutable variable `start`",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "null",
+  "kind": "habits",
+  "what": "null from Java or JavaScript",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 89,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 a missing value is written `none`",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 90,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0425 cannot find value `null` in this scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "increment",
+  "kind": "habits",
+  "what": "x++ from C or Java",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 65,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0002 expected a value, found `+`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 68,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": " Rust has no postfix increment operator",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "python_bool_ops",
+  "kind": "habits",
+  "what": "not and and from Python",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 83,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0002 expected `{` to open a block, found `o`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 233,
+   "fixes_offered": 2,
+   "right_line": true,
+   "first_error": " unexpected `o` after identifier",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "js_strict_eq",
+  "kind": "habits",
+  "what": "!== from JavaScript",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 69,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0002 expected a value, found `=`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 75,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": " invalid comparison operator `!==`",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "closure_syntax",
+  "kind": "habits",
+  "what": "the closure syntax of the other language (Fledge: Rust's |h|; Rust: JavaScript's =>)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 118,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 an inline function is written x => value",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 124,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": " expected one of `)`, `,`, `.`, `?`, or an operator, found `=>`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "missing_interpolation",
+  "kind": "habits",
+  "what": "braces in a text that is not formatted (Fledge: no $; Rust: no format!)",
+  "fdg": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 1,
+   "tokens": 121,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "",
+   "run": "wrong report",
+   "detected": "warning",
+   "run_error": "{\"ok\":true,\"warnings\":[{\"code\":\"FDG2002\",\"message\":\"`{method}` stays text in a plain string, but `method` is a variable here; values go in with `$`: $\\\"... {method} ...\\\"\",\"file\":\"logscope.fdg\",\"line\":268,\"col\":10,\"end_line\":268,\"end_col\":18,\"source\":\"return \\\"{method} {r}\\\"\",\"fix\":{\"line\":268,\"col\"",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 2,
+   "tokens": 326,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "wrong report",
+   "detected": "warning",
+   "run_error": "",
+   "clippy": [
+    "unused variable: `r`"
+   ],
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "append",
+  "kind": "habits",
+  "what": "append from Python",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 102,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 there are no methods; call a function: push(value, ...)",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 183,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "unwrap",
+  "kind": "habits",
+  "what": "Rust's unwrap() (correct Rust, a habit in Fledge)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 138,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0003 there is no unwrap: `x?` passes the error or none on, `if let v = x { ... } else { ... }` handles it, `x ?? default` replaces it",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  }
+ },
+ {
+  "id": "python_parallel",
+  "kind": "habits",
+  "what": "parallel loop of another library (Fledge: rayon's par_iter; Rust: rayon prelude not imported)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 83,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0003 items are spread over the cores with parallel for x in xs { ... }",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 4,
+   "warnings": 0,
+   "tokens": 460,
+   "fixes_offered": 4,
+   "right_line": true,
+   "first_error": "E0599 no method named `par_chunks` found for struct `Vec<&str>` in the current scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "unhandled_error",
+  "kind": "errors",
+  "what": "a call that can fail, used without handling the error",
+  "fdg": {
+   "compile_error": true,
+   "errors": 15,
+   "warnings": 0,
+   "tokens": 1167,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0005 AccessPart! has no fields",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 14,
+   "warnings": 0,
+   "tokens": 1796,
+   "fixes_offered": 7,
+   "right_line": true,
+   "first_error": "E0609 no field `lines` on type `Result<AccessPart, Box<dyn StdError>>`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "unhandled_error2",
+  "kind": "errors",
+  "what": "the result of parsing a file used without handling the error",
+  "fdg": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 221,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 `len` takes an array, map or str, found [[str]]!",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 448,
+   "fixes_offered": 2,
+   "right_line": true,
+   "first_error": "E0599 no method named `len` found for enum `Result<T, E>` in the current scope",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "compile error",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "question_mark_misplaced",
+  "kind": "errors",
+  "what": "? in a function that does not return an error",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 117,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 `?` returns the error, a str, from this function, so it must return a T! or T?, not AccessPart; or handle it here with `if let x = value { ... } else { ... }` or `??`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 142,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0277 the `?` operator can only be used in a function that returns `Result` or `Option` (or another type that implements `FromResidual`)",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "bad_regex",
+  "kind": "errors",
+  "what": "a regex with an unclosed group",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 80,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0010 not a valid pattern: missing ) (at byte 53)",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 0,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "\nthread '<unnamed>' (35332422) panicked at src/main.rs:25:74:\ncalled `Result::unwrap()` on an `Err` value: Syntax(\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nregex parse error:\n    slow query \\((\\d+ ms\\): (SELECT|UPDATE|INSERT|DELETE)\n                 ^\nerror: un",
+   "clippy": [
+    "regex syntax error: unclosed group"
+   ],
+   "cargo fix": "run-time error",
+   "clippy --fix": "run-time error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "regex_escape",
+  "kind": "errors",
+  "what": "a regex in a plain string, so \\d is an escape",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 131,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0001 unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\. A @\"...\" string, as for a regex or a path, has no escapes",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 142,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": " unknown character escape: `d`",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "last_index",
+  "kind": "logic",
+  "what": "off by one: the item after the last",
+  "fdg": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 5,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1001\",\"message\":\"index 13 is out of range for length 13\",\"file\":\"logscope.fdg\",\"line\":655}}\n",
+   "fledge fix": "run-time error"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 0,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "\nthread '<unnamed>' (35334680) panicked at src/main.rs:661:24:\nindex out of bounds: the len is 22 but the index is 22\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' (35334702) panicked at src/main.rs:661:24:\nindex out of bounds: the len is 22 but th",
+   "clippy": [],
+   "cargo fix": "run-time error",
+   "clippy --fix": "run-time error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "percentile_bound",
+  "kind": "logic",
+  "what": "off by one in a percentile index",
+  "fdg": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 5,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1001\",\"message\":\"index 9238 is out of range for length 9238\",\"file\":\"logscope.fdg\",\"line\":275}}\n",
+   "fledge fix": "run-time error"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 0,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "\nthread '<unnamed>' (35336377) panicked at src/main.rs:325:5:\nindex out of bounds: the len is 1 but the index is 1\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' (35336386) panicked at src/main.rs:325:5:\nindex out of bounds: the len is 1 but the ind",
+   "clippy": [],
+   "cargo fix": "run-time error",
+   "clippy --fix": "run-time error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "missing_key",
+  "kind": "logic",
+  "what": "a counter incremented before its key exists",
+  "fdg": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 5,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1011\",\"message\":\"key 201 is not in the map\",\"file\":\"logscope.fdg\",\"line\":306}}\n",
+   "fledge fix": "run-time error"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 0,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "",
+   "run": "run-time error",
+   "detected": "run-time error",
+   "run_error": "\nthread '<unnamed>' (35338033) panicked at src/main.rs:342:41:\ncalled `Option::unwrap()` on a `None` value\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread '<unnamed>' (35338018) panicked at src/main.rs:342:41:\ncalled `Option::unwrap()` on a `None` value\n\nthread ",
+   "clippy": [],
+   "cargo fix": "run-time error",
+   "clippy --fix": "run-time error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "wrong_comparison",
+  "kind": "logic",
+  "what": "> where >= was meant (a silent logic error)",
+  "fdg": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 5,
+   "fixes_offered": 0,
+   "right_line": false,
+   "first_error": "",
+   "run": "wrong report",
+   "detected": "wrong report",
+   "run_error": "",
+   "fledge fix": "wrong report"
+  },
+  "rs": {
+   "compile_error": false,
+   "errors": 0,
+   "warnings": 0,
+   "tokens": 0,
+   "fixes_offered": 0,
+   "right_line": false,
+   "first_error": "",
+   "run": "wrong report",
+   "detected": "wrong report",
+   "run_error": "",
+   "clippy": [],
+   "cargo fix": "wrong report",
+   "clippy --fix": "wrong report",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "borrow_missing",
+  "kind": "ownership",
+  "what": "a value passed where a reference is expected",
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 176,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "move_out_of_borrow",
+  "kind": "ownership",
+  "what": "a field moved out of a borrowed struct",
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 137,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0507 cannot move out of `a.user` which is behind a shared reference",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "lifetime",
+  "kind": "ownership",
+  "what": "references returned without a lifetime",
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 191,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0106 missing lifetime specifiers",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "string_vs_str",
+  "kind": "ownership",
+  "what": "a String where a &str is expected",
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 172,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0308 mismatched types",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "mut_self",
+  "kind": "ownership",
+  "what": "a method that changes its struct through &self",
+  "rs": {
+   "compile_error": true,
+   "errors": 4,
+   "warnings": 0,
+   "tokens": 493,
+   "fixes_offered": 4,
+   "right_line": true,
+   "first_error": "E0596 cannot borrow `self.routes` as mutable, as it is behind a `&` reference",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "sort_shared",
+  "kind": "threads",
+  "what": "sorting data that other threads read (Fledge: no copy; Rust: no clone)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 92,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0011 `sort` changes `a` (made at line 640), which is from outside of parallel code; collect values in slots, or in an array made in the body",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 149,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0507 cannot move out of `u.times` which is behind a shared reference",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "compile error"
+  }
+ },
+ {
+  "id": "shared_merge",
+  "kind": "threads",
+  "what": "merging into one shared result from a parallel loop",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 125,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0011 `merge_access` changes its argument `all` (made at line 415), which is from outside of parallel code; give it a copy (copy(x)) or a value made in the body",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 2,
+   "warnings": 0,
+   "tokens": 313,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0594 cannot assign to `all`, as it is a captured variable in a `Fn` closure",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "parallel_counter",
+  "kind": "threads",
+  "what": "a plain counter increased from a parallel loop",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 128,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "FDG0011 `count` (made at line 642) is a int; a sum of `parallel for` is a long, so that parts can be added in any order: var total: long = 0",
+   "detected": "compile error",
+   "fledge fix": "fixed"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 196,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "E0594 cannot assign to `count`, as it is a captured variable in a `Fn` closure",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ },
+ {
+  "id": "shadowing",
+  "kind": "fledge rules",
+  "what": "a name defined twice in one block (shadowing, fine in Rust)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 75,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0004 `rows` is already defined in this block; pick another name",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  }
+ },
+ {
+  "id": "assign_param",
+  "kind": "fledge rules",
+  "what": "assignment to a parameter (Rust: without mut)",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 83,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0007 `path` is a parameter, loop or pattern variable and cannot be changed; copy it into a `var`",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 99,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0384 cannot assign to immutable argument `path`",
+   "detected": "compile error",
+   "cargo fix": "fixed",
+   "clippy --fix": "fixed",
+   "machine-applicable": "fixed",
+   "any suggestion": "fixed"
+  }
+ },
+ {
+  "id": "untyped_empty",
+  "kind": "fledge rules",
+  "what": "an empty collection without a type",
+  "fdg": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 73,
+   "fixes_offered": 0,
+   "right_line": true,
+   "first_error": "FDG0006 an empty array needs a type: var items: [int] = []",
+   "detected": "compile error",
+   "fledge fix": "compile error"
+  },
+  "rs": {
+   "compile_error": true,
+   "errors": 1,
+   "warnings": 0,
+   "tokens": 145,
+   "fixes_offered": 1,
+   "right_line": true,
+   "first_error": "E0282 type annotations needed",
+   "detected": "compile error",
+   "cargo fix": "compile error",
+   "clippy --fix": "compile error",
+   "machine-applicable": "no suggestion",
+   "any suggestion": "no suggestion"
+  }
+ }
+]

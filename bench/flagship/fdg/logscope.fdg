@@ -1,0 +1,768 @@
+// logscope: reads access logs (JSON lines), application logs (CSV) and a user table (SQLite),
+// and prints one JSON report: routes with latency percentiles, hours, status codes, top users,
+// plans and countries (a join with the user table), sessions, timeouts, failed logins and slow queries.
+//
+//   logscope DIR [--since TS] [--until TS] [--top N] [--routes N] [--bots]
+//
+// DIR holds access.jsonl, app.csv and users.db (bench/flagship/gen.py makes them).
+use cli
+use csv
+use json
+use regex
+use sqlite
+
+const RE_ID = @"/\d+"
+const RE_BOT = @"(?i)bot|crawler|spider"
+const RE_TIMEOUT = @"timeout after (\d+)ms calling ([\w.-]+)"
+const RE_LOGIN = @"(?i)login failed for user (u\d+) from (\d{1,3}(?:\.\d{1,3}){3})"
+const RE_SLOW = @"slow query \((\d+) ms\): (SELECT|UPDATE|INSERT|DELETE)"
+const SESSION_GAP = 1800
+const CHUNKS = 64
+
+struct Options {
+	dir: str
+	since: str
+	until: str
+	top: int
+	routes: int
+	bots: bool
+}
+
+// one line of access.jsonl; other keys of the line are skipped
+struct Access {
+	ts: str
+	host: str
+	method: str
+	path: str
+	status: int
+	latency_ms: f64
+	bytes: long
+	user: str
+	ua: str
+}
+
+struct RouteAcc {
+	requests: long
+	errors: long
+	bytes: long
+	lat: [int]
+}
+
+struct HourAcc {
+	requests: long
+	errors: long
+}
+
+struct UserAcc {
+	requests: long
+	errors: long
+	lat_us: long
+	times: [long]
+}
+
+// what one chunk of access lines adds up to
+struct AccessPart {
+	lines: long
+	bad: long
+	bots: long
+	skipped: long
+	routes: {str: RouteAcc}
+	hours: {str: HourAcc}
+	status: {int: long}
+	users: {str: UserAcc}
+}
+
+struct TimeoutAcc {
+	count: long
+	total_ms: long
+	max_ms: int
+}
+
+struct LoginAcc {
+	count: long
+	ips: {str: bool}
+}
+
+struct AppPart {
+	lines: long
+	bad: long
+	levels: {str: long}
+	timeouts: {str: TimeoutAcc}
+	logins: {str: LoginAcc}
+	slow: {str: [int]}
+}
+
+struct UserInfo {
+	plan: str
+	country: str
+}
+
+struct Summary {
+	access_lines: long
+	bad_access_lines: long
+	bot_requests: long
+	filtered_out: long
+	requests: long
+	app_lines: long
+	bad_app_lines: long
+	users_seen: long
+	users_in_db: long
+}
+
+struct StatusOut {
+	status: int
+	count: long
+}
+
+struct RouteOut {
+	route: str
+	requests: long
+	errors: long
+	error_bp: long
+	p50_us: int
+	p90_us: int
+	p99_us: int
+	max_us: int
+	bytes: long
+}
+
+struct HourOut {
+	hour: str
+	requests: long
+	errors: long
+}
+
+struct UserOut {
+	user: str
+	requests: long
+	errors: long
+	avg_latency_us: long
+	plan: str
+	country: str
+}
+
+struct PlanOut {
+	plan: str
+	users: long
+	requests: long
+	errors: long
+	avg_latency_us: long
+}
+
+struct CountryOut {
+	country: str
+	users: long
+	requests: long
+}
+
+struct SessionOut {
+	sessions: long
+	users: long
+	requests_per_session_x1000: long
+	p50_duration_s: long
+	p90_duration_s: long
+	max_duration_s: long
+}
+
+struct TimeoutOut {
+	target: str
+	count: long
+	avg_ms: long
+	max_ms: int
+}
+
+struct LoginOut {
+	user: str
+	failures: long
+	ips: long
+}
+
+struct SlowOut {
+	kind: str
+	count: long
+	p50_ms: int
+	p95_ms: int
+	max_ms: int
+}
+
+struct LevelOut {
+	service: str
+	level: str
+	count: long
+}
+
+struct Report {
+	summary: Summary
+	status: [StatusOut]
+	routes: [RouteOut]
+	hours: [HourOut]
+	top_users: [UserOut]
+	plans: [PlanOut]
+	countries: [CountryOut]
+	sessions: SessionOut
+	timeouts: [TimeoutOut]
+	failed_logins: [LoginOut]
+	slow_queries: [SlowOut]
+	levels: [LevelOut]
+}
+
+fn parse_options(words: [str]) -> Options! {
+	let o = cli.options("logscope", "report on access and application logs")
+	cli.arg(o, "dir", "folder with access.jsonl, app.csv and users.db")
+	cli.value(o, "since", "", "", "only requests at or after this time prefix, e.g. 2026-03-14T06")
+	cli.value(o, "until", "", "", "only requests before this time prefix")
+	cli.value(o, "top", "", "10", "rows in the top lists")
+	cli.value(o, "routes", "", "15", "rows in the route list")
+	cli.flag(o, "bots", "", "keep requests of crawlers")
+	let p = cli.parse_args(o, words)?
+	if p.help {
+		print(cli.help(o))
+		exit(0)
+	}
+	let top = p.values["top"]
+	let routes = p.values["routes"]
+	if !is_int(top) || !is_int(routes) {
+		fail("--top and --routes take a number")
+	}
+	return Options {
+		dir: p.values["dir"]
+		since: p.values["since"]
+		until: p.values["until"]
+		top: int(top)
+		routes: int(routes)
+		bots: p.flags["bots"]
+	}
+}
+
+// seconds since 1970 of a time like 2026-03-14T12:34:56Z (days from civil, H. Hinnant)
+fn parse_ts(ts: str) -> long! {
+	if len(ts) < 19 || ts[4] != '-' || ts[10] != 'T' {
+		fail("bad time: " + ts)
+	}
+	var y: long = long(ts[0..4])
+	let m: long = long(ts[5..7])
+	let d: long = long(ts[8..10])
+	if m <= 2 {
+		y -= 1
+	}
+	let era = y / 400
+	let yoe = y - era * 400
+	var mp = m + 9
+	if m > 2 {
+		mp = m - 3
+	}
+	let doy = (153 * mp + 2) / 5 + d - 1
+	let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+	let days = era * 146097 + doe - 719468
+	return days * 86400 + long(ts[11..13]) * 3600 + long(ts[14..16]) * 60 + long(ts[17..19])
+}
+
+// "GET /api/v1/users/42?x=1" becomes "GET /api/v1/users/:id"
+fn route_of(method: str, path: str) -> str {
+	var base = path
+	let q = find(path, "?")
+	if q >= 0 {
+		base = path[..q]
+	}
+	return method + " " + regex.replace(RE_ID, base, "/:id")
+}
+
+// nearest rank on a sorted array
+fn pct(sorted: [int], p: int) -> int {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(len(sorted) - 1) * p / 100]
+}
+
+fn pct_long(sorted: [long], p: int) -> long {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(len(sorted) - 1) * p / 100]
+}
+
+fn new_access_part() -> AccessPart {
+	return AccessPart { lines: 0, bad: 0, bots: 0, skipped: 0, routes: {}, hours: {}, status: {}, users: {} }
+}
+
+fn add_access(part: AccessPart, a: Access, secs: long) {
+	let err = a.status >= 500
+	let us = int(a.latency_ms * 1000.0 + 0.5)
+	let route = route_of(a.method, a.path)
+	if !has(part.routes, route) {
+		part.routes[route] = RouteAcc { requests: 0, errors: 0, bytes: 0, lat: [] }
+	}
+	let r = part.routes[route]
+	r.requests += 1
+	r.bytes += a.bytes
+	push(r.lat, us)
+	let hour = a.ts[0..13]
+	if !has(part.hours, hour) {
+		part.hours[hour] = HourAcc { requests: 0, errors: 0 }
+	}
+	let h = part.hours[hour]
+	h.requests += 1
+	part.status[a.status] = get(part.status, a.status, 0) + 1
+	if a.user != "-" {
+		if !has(part.users, a.user) {
+			part.users[a.user] = UserAcc { requests: 0, errors: 0, lat_us: 0, times: [] }
+		}
+		let u = part.users[a.user]
+		u.requests += 1
+		u.lat_us += us
+		push(u.times, secs)
+		if err {
+			u.errors += 1
+		}
+	}
+	if err {
+		r.errors += 1
+		h.errors += 1
+	}
+}
+
+// the lines lo..hi-1 of access.jsonl
+fn scan_access(lines: [str], lo: int, hi: int, o: Options) -> AccessPart {
+	let part = new_access_part()
+	for i in lo..hi {
+		let line = lines[i]
+		if len(line) == 0 {
+			continue
+		}
+		part.lines += 1
+		if let a = json.read(Access, line) {
+			if o.since != "" && a.ts < o.since || o.until != "" && a.ts >= o.until {
+				part.skipped += 1
+				continue
+			}
+			if !o.bots && regex.is_match(RE_BOT, a.ua) {
+				part.bots += 1
+				continue
+			}
+			if let secs = parse_ts(a.ts) {
+				add_access(part, a, secs)
+			} else {
+				part.bad += 1
+			}
+		} else {
+			part.bad += 1
+		}
+	}
+	return part
+}
+
+fn merge_access(into: AccessPart, p: AccessPart) {
+	into.lines += p.lines
+	into.bad += p.bad
+	into.bots += p.bots
+	into.skipped += p.skipped
+	for k in keys(p.routes) {
+		let r = p.routes[k]
+		if let t = get_route(into.routes, k) {
+			t.requests += r.requests
+			t.errors += r.errors
+			t.bytes += r.bytes
+			for x in r.lat {
+				push(t.lat, x)
+			}
+		} else {
+			into.routes[k] = r
+		}
+	}
+	for k in keys(p.hours) {
+		let h = p.hours[k]
+		if has(into.hours, k) {
+			into.hours[k].requests += h.requests
+			into.hours[k].errors += h.errors
+		} else {
+			into.hours[k] = h
+		}
+	}
+	for k in keys(p.status) {
+		into.status[k] = get(into.status, k, 0) + p.status[k]
+	}
+	for k in keys(p.users) {
+		let u = p.users[k]
+		if has(into.users, k) {
+			let t = into.users[k]
+			t.requests += u.requests
+			t.errors += u.errors
+			t.lat_us += u.lat_us
+			for x in u.times {
+				push(t.times, x)
+			}
+		} else {
+			into.users[k] = u
+		}
+	}
+}
+
+fn get_route(m: {str: RouteAcc}, k: str) -> RouteAcc? {
+	if has(m, k) {
+		return m[k]
+	}
+	return none
+}
+
+fn read_access(o: Options) -> AccessPart! {
+	let path = o.dir + "/access.jsonl"
+	if !file_exists(path) {
+		fail("missing " + path)
+	}
+	let lines = split(read_file(path), "\n")
+	let n = len(lines)
+	let parts = array(CHUNKS, new_access_part())
+	parallel for c in 0..CHUNKS {
+		parts[c] = scan_access(lines, n * c / CHUNKS, n * (c + 1) / CHUNKS, o)
+	}
+	let all = new_access_part()
+	for p in parts {
+		merge_access(all, p)
+	}
+	return all
+}
+
+fn new_app_part() -> AppPart {
+	return AppPart { lines: 0, bad: 0, levels: {}, timeouts: {}, logins: {}, slow: {} }
+}
+
+// rows lo..hi-1 of app.csv: ts, host, service, level, message
+fn scan_app(rows: [[str]], lo: int, hi: int, o: Options) -> AppPart {
+	let part = new_app_part()
+	for i in lo..hi {
+		let row = rows[i]
+		part.lines += 1
+		if len(row) != 5 {
+			part.bad += 1
+			continue
+		}
+		if o.since != "" && row[0] < o.since || o.until != "" && row[0] >= o.until {
+			continue
+		}
+		let key = row[2] + "/" + row[3]
+		part.levels[key] = get(part.levels, key, 0) + 1
+		let msg = row[4]
+		if starts_with(msg, "timeout") {
+			if let m = regex.find(RE_TIMEOUT, msg) {
+				let ms = int(m.groups[1])
+				let target = m.groups[2]
+				if !has(part.timeouts, target) {
+					part.timeouts[target] = TimeoutAcc { count: 0, total_ms: 0, max_ms: 0 }
+				}
+				let t = part.timeouts[target]
+				t.count += 1
+				t.total_ms += ms
+				t.max_ms = max(t.max_ms, ms)
+			}
+		} else if starts_with(msg, "slow") {
+			if let m = regex.find(RE_SLOW, msg) {
+				let kind = m.groups[2]
+				if !has(part.slow, kind) {
+					part.slow[kind] = []
+				}
+				push(part.slow[kind], int(m.groups[1]))
+			}
+		} else if let m = regex.find(RE_LOGIN, msg) {
+			let user = m.groups[1]
+			if !has(part.logins, user) {
+				part.logins[user] = LoginAcc { count: 0, ips: {} }
+			}
+			let l = part.logins[user]
+			l.count += 1
+			l.ips[m.groups[2]] = true
+		}
+	}
+	return part
+}
+
+fn merge_app(into: AppPart, p: AppPart) {
+	into.lines += p.lines
+	into.bad += p.bad
+	for k in keys(p.levels) {
+		into.levels[k] = get(into.levels, k, 0) + p.levels[k]
+	}
+	for k in keys(p.timeouts) {
+		let t = p.timeouts[k]
+		if has(into.timeouts, k) {
+			let a = into.timeouts[k]
+			a.count += t.count
+			a.total_ms += t.total_ms
+			a.max_ms = max(a.max_ms, t.max_ms)
+		} else {
+			into.timeouts[k] = t
+		}
+	}
+	for k in keys(p.logins) {
+		let l = p.logins[k]
+		if has(into.logins, k) {
+			let a = into.logins[k]
+			a.count += l.count
+			for ip in keys(l.ips) {
+				a.ips[ip] = true
+			}
+		} else {
+			into.logins[k] = l
+		}
+	}
+	for k in keys(p.slow) {
+		if !has(into.slow, k) {
+			into.slow[k] = []
+		}
+		for x in p.slow[k] {
+			push(into.slow[k], x)
+		}
+	}
+}
+
+fn read_app(o: Options) -> AppPart! {
+	let rows = csv.parse(read_file(o.dir + "/app.csv"))?
+	let n = len(rows)
+	if n == 0 {
+		fail("app.csv is empty")
+	}
+	let parts = array(CHUNKS, new_app_part())
+	// row 0 is the header
+	parallel for c in 0..CHUNKS {
+		parts[c] = scan_app(rows, 1 + (n - 1) * c / CHUNKS, 1 + (n - 1) * (c + 1) / CHUNKS, o)
+	}
+	let all = new_app_part()
+	for p in parts {
+		merge_app(all, p)
+	}
+	return all
+}
+
+fn read_users(path: str) -> {str: UserInfo}! {
+	let db = sqlite.open(path)?
+	let users: {str: UserInfo} = {}
+	for r in sqlite.rows(db, "select id, plan, country from users", [])? {
+		users[sqlite.as_text(r[0])] = UserInfo { plan: sqlite.as_text(r[1]), country: sqlite.as_text(r[2]) }
+	}
+	sqlite.close(db)
+	return users
+}
+
+fn route_rows(a: AccessPart, limit: int) -> [RouteOut] {
+	let names = keys(a.routes)
+	let out = array(len(names), RouteOut { route: "", requests: 0, errors: 0, error_bp: 0, p50_us: 0, p90_us: 0, p99_us: 0, max_us: 0, bytes: 0 })
+	parallel for i in 0..len(names) {
+		let r = a.routes[names[i]]
+		let lat = copy(r.lat)
+		sort(lat)
+		out[i] = RouteOut {
+			route: names[i]
+			requests: r.requests
+			errors: r.errors
+			error_bp: r.errors * 10000 / r.requests
+			p50_us: pct(lat, 50)
+			p90_us: pct(lat, 90)
+			p99_us: pct(lat, 99)
+			max_us: pct(lat, 100)
+			bytes: r.bytes
+		}
+	}
+	sort_by(out, (x, y) => x.requests > y.requests || x.requests == y.requests && x.route < y.route)
+	return out[..min(limit, len(out))]
+}
+
+fn hour_rows(a: AccessPart) -> [HourOut] {
+	let hours = keys(a.hours)
+	sort(hours)
+	return map(hours, h => HourOut { hour: h, requests: a.hours[h].requests, errors: a.hours[h].errors })
+}
+
+fn status_rows(a: AccessPart) -> [StatusOut] {
+	let codes = keys(a.status)
+	sort(codes)
+	return map(codes, c => StatusOut { status: c, count: a.status[c] })
+}
+
+fn info_of(users: {str: UserInfo}, id: str) -> UserInfo {
+	return get(users, id, UserInfo { plan: "unknown", country: "unknown" })
+}
+
+fn user_rows(a: AccessPart, users: {str: UserInfo}, limit: int) -> [UserOut] {
+	let ids = keys(a.users)
+	sort_by(ids, (x, y) => a.users[x].requests > a.users[y].requests || a.users[x].requests == a.users[y].requests && x < y)
+	let out: [UserOut] = []
+	for id in ids[..min(limit, len(ids))] {
+		let u = a.users[id]
+		let info = info_of(users, id)
+		push(out, UserOut { user: id, requests: u.requests, errors: u.errors, avg_latency_us: u.lat_us / u.requests, plan: info.plan, country: info.country })
+	}
+	return out
+}
+
+fn plan_rows(a: AccessPart, users: {str: UserInfo}) -> [PlanOut] {
+	let plans: {str: PlanOut} = {}
+	let lat: {str: long} = {}
+	for id in keys(a.users) {
+		let u = a.users[id]
+		let plan = info_of(users, id).plan
+		if !has(plans, plan) {
+			plans[plan] = PlanOut { plan: plan, users: 0, requests: 0, errors: 0, avg_latency_us: 0 }
+			lat[plan] = 0
+		}
+		let p = plans[plan]
+		p.users += 1
+		p.requests += u.requests
+		p.errors += u.errors
+		lat[plan] += u.lat_us
+	}
+	let names = keys(plans)
+	sort(names)
+	let out: [PlanOut] = []
+	for n in names {
+		let p = plans[n]
+		p.avg_latency_us = lat[n] / p.requests
+		push(out, p)
+	}
+	return out
+}
+
+fn country_rows(a: AccessPart, users: {str: UserInfo}, limit: int) -> [CountryOut] {
+	let by: {str: CountryOut} = {}
+	for id in keys(a.users) {
+		let c = info_of(users, id).country
+		if !has(by, c) {
+			by[c] = CountryOut { country: c, users: 0, requests: 0 }
+		}
+		by[c].users += 1
+		by[c].requests += a.users[id].requests
+	}
+	let out = map(keys(by), k => by[k])
+	sort_by(out, (x, y) => x.requests > y.requests || x.requests == y.requests && x.country < y.country)
+	return out[..min(limit, len(out))]
+}
+
+// a session ends after SESSION_GAP seconds without a request
+fn session_rows(a: AccessPart) -> SessionOut {
+	let ids = keys(a.users)
+	let empty: [long] = []
+	let lens = array(len(ids), empty)
+	parallel for i in 0..len(ids) {
+		let t = copy(a.users[ids[i]].times)
+		sort(t)
+		let durs: [long] = []
+		var start = t[0]
+		for j in 1..len(t) {
+			if t[j] - t[j - 1] > SESSION_GAP {
+				push(durs, t[j - 1] - start)
+				start = t[j]
+			}
+		}
+		push(durs, t[len(t) - 1] - start)
+		lens[i] = durs
+	}
+	let all: [long] = []
+	var requests: long = 0
+	for id in ids {
+		requests += a.users[id].requests
+	}
+	for d in lens {
+		for x in d {
+			push(all, x)
+		}
+	}
+	sort(all)
+	let n = long(len(all))
+	return SessionOut {
+		sessions: n
+		users: long(len(ids))
+		requests_per_session_x1000: requests * 1000 / max(n, 1)
+		p50_duration_s: pct_long(all, 50)
+		p90_duration_s: pct_long(all, 90)
+		max_duration_s: pct_long(all, 100)
+	}
+}
+
+fn timeout_rows(p: AppPart) -> [TimeoutOut] {
+	let out = map(keys(p.timeouts), k => TimeoutOut { target: k, count: p.timeouts[k].count, avg_ms: p.timeouts[k].total_ms / p.timeouts[k].count, max_ms: p.timeouts[k].max_ms })
+	sort_by(out, (x, y) => x.count > y.count || x.count == y.count && x.target < y.target)
+	return out
+}
+
+fn login_rows(p: AppPart, limit: int) -> [LoginOut] {
+	let out = map(keys(p.logins), k => LoginOut { user: k, failures: p.logins[k].count, ips: long(len(p.logins[k].ips)) })
+	sort_by(out, (x, y) => x.failures > y.failures || x.failures == y.failures && x.user < y.user)
+	return out[..min(limit, len(out))]
+}
+
+fn slow_rows(p: AppPart) -> [SlowOut] {
+	let kinds = keys(p.slow)
+	sort(kinds)
+	let out: [SlowOut] = []
+	for k in kinds {
+		let ms = copy(p.slow[k])
+		sort(ms)
+		push(out, SlowOut { kind: k, count: long(len(ms)), p50_ms: pct(ms, 50), p95_ms: pct(ms, 95), max_ms: pct(ms, 100) })
+	}
+	return out
+}
+
+fn level_rows(p: AppPart) -> [LevelOut] {
+	let names = keys(p.levels)
+	sort(names)
+	return map(names, k => LevelOut { service: split(k, "/")[0], level: split(k, "/")[1], count: p.levels[k] })
+}
+
+fn report(o: Options) -> Report! {
+	let a = read_access(o)?
+	let app = read_app(o)?
+	let users = read_users(o.dir + "/users.db")?
+	var requests: long = 0
+	for k in keys(a.routes) {
+		requests += a.routes[k].requests
+	}
+	let summary = Summary {
+		access_lines: a.lines
+		bad_access_lines: a.bad
+		bot_requests: a.bots
+		filtered_out: a.skipped
+		requests: requests
+		app_lines: app.lines
+		bad_app_lines: app.bad
+		users_seen: long(len(a.users))
+		users_in_db: count(keys(a.users), id => has(users, id))
+	}
+	return Report {
+		summary: summary
+		status: status_rows(a)
+		routes: route_rows(a, o.routes)
+		hours: hour_rows(a)
+		top_users: user_rows(a, users, o.top)
+		plans: plan_rows(a, users)
+		countries: country_rows(a, users, o.top)
+		sessions: session_rows(a)
+		timeouts: timeout_rows(app)
+		failed_logins: login_rows(app, o.top)
+		slow_queries: slow_rows(app)
+		levels: level_rows(app)
+	}
+}
+
+fn main() {
+	let o = parse_options(args())?
+	print(json.pretty(report(o)?))
+}
+
+test "times" {
+	assert parse_ts("1970-01-01T00:00:00Z")? == 0
+	assert parse_ts("2026-03-14T00:00:00Z")? == 1773446400
+	assert parse_ts("2024-02-29T23:59:59Z")? == 1709251199
+	assert (parse_ts("garbage") ?? -1) == -1
+}
+
+test "routes" {
+	assert route_of("GET", "/api/v1/users/42?x=1") == "GET /api/v1/users/:id"
+	assert route_of("PUT", "/cart/7/items/9") == "PUT /cart/:id/items/:id"
+	assert route_of("GET", "/") == "GET /"
+}
+
+test "percentiles" {
+	assert pct([], 50) == 0
+	assert pct([5], 99) == 5
+	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50) == 5
+	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 100) == 10
+}
