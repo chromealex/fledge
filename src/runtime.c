@@ -534,6 +534,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
+    case 221: snprintf(m, sizeof m, "worker creation disabled by host policy"); break;
     case 220: snprintf(m, sizeof m, "arena allocation budget exhausted"); break;
     case 219: snprintf(m, sizeof m, "execution cancelled or deadline exceeded"); break;
     case 218: snprintf(m, sizeof m, "bytecode instruction budget exhausted"); break;
@@ -4582,7 +4583,15 @@ static void tn_unlock(tn_mx *m, tn_arr *x, const tn_str *desc) {
 }
 
 // The operations; the numbers are those of `op` in src/ast.rs.
+static __thread int tn_deny_workers;
+TN int tn_swap_deny_workers(int deny) {
+    int old = tn_deny_workers;
+    tn_deny_workers = deny;
+    return old;
+}
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+    // Deny worker-producing operations before any task or pool is created.
+    if (tn_deny_workers && (op == 0 || op == 1 || op == 3)) tn_panic(221, 0, 0, 0);
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
     case 1: tn_par_lines((tn_arr *)a, (int)b, (tn_str *)c); return 0;
