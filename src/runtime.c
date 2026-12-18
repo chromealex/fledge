@@ -534,6 +534,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
+    case 223: snprintf(m, sizeof m, "print output budget exhausted"); break;
     case 221: snprintf(m, sizeof m, "worker creation disabled by host policy"); break;
     case 220: snprintf(m, sizeof m, "arena allocation budget exhausted"); break;
     case 219: snprintf(m, sizeof m, "execution cancelled or deadline exceeded"); break;
@@ -1338,7 +1339,20 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 #endif
 // Set once the program has threads of its own (spec/concurrency.md): then each print writes its line at once.
 TN_VAR int tn_mt;
+static __thread uint64_t tn_print_budget = UINT64_MAX;
+TN uint64_t tn_swap_print_budget(uint64_t bytes) {
+    uint64_t old = tn_print_budget;
+    tn_print_budget = bytes;
+    return old;
+}
+static inline void tn_charge_print(uint64_t bytes) {
+    if (tn_print_budget != UINT64_MAX) {
+        if (bytes > tn_print_budget) tn_panic(223, 0, 0, 0);
+        tn_print_budget -= bytes;
+    }
+}
 TN void tn_print(tn_str *s) {
+    tn_charge_print((uint64_t)s->len + 1);
     FILE *o = tn_o();
     int mt = __atomic_load_n(&tn_mt, __ATOMIC_RELAXED);
     if (mt) flockfile(o);
@@ -1346,6 +1360,7 @@ TN void tn_print(tn_str *s) {
     if (mt) funlockfile(o);
 }
 static void tn_put(char *b, int n) {
+    tn_charge_print((uint64_t)n + 1);
     b[n] = '\n';
     if (__atomic_load_n(&tn_mt, __ATOMIC_RELAXED)) fwrite(b, 1, (size_t)n + 1, tn_o());
     else fwrite_unlocked(b, 1, (size_t)n + 1, tn_o());
@@ -1354,7 +1369,7 @@ TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
 TN void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
 TN void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
 TN void tn_print_f32(float x) { char b[64]; tn_put(b, tn_fmt_as(b, x, 1)); }
-TN void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
+TN void tn_print_bool(int64_t x) { tn_charge_print(x ? 5 : 6); fputs(x ? "true\n" : "false\n", tn_o()); }
 
 static int tn_fmt_128(char *b, tn_u128 x, int neg) {
     char t[40];
