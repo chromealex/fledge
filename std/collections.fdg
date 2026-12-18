@@ -485,6 +485,68 @@ fn _sift_down[T: ord](h: Heap[T], at: int) {
     a[i] = x
 }
 
+// a[0] is free: move the better child up along one path to a leaf, then x up from there (as Rust's pop does:
+// fewer comparisons than sifting x down)
+fn _sift_hole[T: ord](h: Heap[T], x: T) {
+    let a = h._a
+    let n: long = len(a)
+    var i: long = 0
+    if h._max {
+        while true {
+            var c = 2 * i + 1
+            if c >= n {
+                break
+            }
+            var y = a[c]
+            if c + 1 < n {
+                let z = a[c + 1]
+                if z > y {
+                    c += 1
+                    y = z
+                }
+            }
+            a[i] = y
+            i = c
+        }
+        while i > 0 {
+            let p = (i - 1) >> 1
+            let y = a[p]
+            if y >= x {
+                break
+            }
+            a[i] = y
+            i = p
+        }
+    } else {
+        while true {
+            var c = 2 * i + 1
+            if c >= n {
+                break
+            }
+            var y = a[c]
+            if c + 1 < n {
+                let z = a[c + 1]
+                if z < y {
+                    c += 1
+                    y = z
+                }
+            }
+            a[i] = y
+            i = c
+        }
+        while i > 0 {
+            let p = (i - 1) >> 1
+            let y = a[p]
+            if y <= x {
+                break
+            }
+            a[i] = y
+            i = p
+        }
+    }
+    a[i] = x
+}
+
 fn heap_push[T: ord](h: Heap[T], x: T) {
     push(h._a, x)
     _sift_up(h, len(h._a) - 1)
@@ -498,8 +560,7 @@ fn heap_pop[T: ord](h: Heap[T]) -> T? {
     let top = h._a[0]
     let last = pop(h._a)
     if n > 1 {
-        h._a[0] = last
-        _sift_down(h, 0)
+        _sift_hole(h, last)
     }
     return top
 }
@@ -536,7 +597,7 @@ fn heap_sorted[T: ord](h: Heap[T]) -> [T] {
 
 // ---- SortedMap: keys in order, kept in sorted chunks (as Python's sortedcontainers) ----
 
-const _CHUNK = 512
+const _CHUNK = 256
 
 struct SortedMap[K: ord, V] {
     _keys: [[K]]
@@ -786,8 +847,12 @@ fn counter_of[T: key](items: [T]) -> Counter[T] {
 }
 
 fn counter_add[T: key](c: Counter[T], x: T) {
-    let i = _put(c._t, x, 0)
-    c._t.vals[i] += 1
+    let t = c._t
+    var i = _find(t, x)
+    if i < 0 {
+        i = _put(t, x, 0)
+    }
+    t.vals[i] += 1
 }
 
 fn counter_push[T: key](c: Counter[T], x: T) {
@@ -849,6 +914,10 @@ fn counter_keys[T: key](c: Counter[T]) -> [T] {
 
 // the n most frequent items, most frequent first
 fn counter_most_common[T: key](c: Counter[T], n: int) -> [T] {
+    if n <= 0 {
+        let none_: [T] = []
+        return none_
+    }
     let t = c._t
     let cs = t.ctrl
     var idx: [int] = []
@@ -858,9 +927,28 @@ fn counter_most_common[T: key](c: Counter[T], n: int) -> [T] {
         }
     }
     let vs = t.vals
-    sort_by(idx, i => -vs[i])
-    if n < len(idx) {
-        idx = idx[..max(n, 0)]
+    if n <= 64 {
+        // the n largest, by insertion into a short list; equal counts keep the order of the slots, as sort_by does
+        var top: [int] = []
+        for j in idx {
+            let v = vs[j]
+            if len(top) < n || v > vs[top[len(top) - 1]] {
+                var k = len(top)
+                while k > 0 && vs[top[k - 1]] < v {
+                    k -= 1
+                }
+                insert(top, k, j)
+                if len(top) > n {
+                    pop(top)
+                }
+            }
+        }
+        idx = top
+    } else {
+        sort_by(idx, i => -vs[i])
+        if n < len(idx) {
+            idx = idx[..n]
+        }
     }
     let ks = t.keys
     return map(idx, i => ks[i])

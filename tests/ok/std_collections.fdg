@@ -109,8 +109,9 @@ test "counter" {
     add(c, "c")
     add(c, "c")
     add_n(c, "d", 5)
-    update(c, ["d"])
-    assert join(most_common(c, 2), ",") == "d,a"
+    update(c, ["d", "a"])
+    assert join(most_common(c, 2), ",") == "d,a" && len(most_common(c, 0)) == 0 && len(most_common(c, -1)) == 0
+    assert join(most_common(c, 100), ",") == join(most_common(c, 4), ",")
     remove(c, "d")
     assert !has(c, "d")
 }
@@ -179,6 +180,14 @@ test "random operations agree with plain arrays" {
     }
     let top = most_common(c, 1)[0]
     assert counts[top] == max(counts)
+    let cs = copy(counts)
+    sort(cs)
+    reverse(cs)
+    let mc = most_common(c, 10)
+    let all = most_common(c, 100)
+    for i in 0..10 {
+        assert get(c, mc[i]) == cs[i] && mc[i] == all[i]
+    }
     // Deque against an array
     let d = collections.deque[int]()
     var q: [int] = []
