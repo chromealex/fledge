@@ -71,6 +71,8 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
 /* Aggregate string argument bytes per call; UINT64_MAX disables (default).
  * Finite limits require explicit lengths for non-NULL strings. Not a heap limit. */
 void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
+/* Maximum returned string bytes, excluding trailing NUL. Not stdout/stderr. */
+void fledge_set_output_limit(fledge_program *p, uint64_t bytes);
 
 /* Experimental bytecode dispatch budget on calling thread; UINT64_MAX disables.
  * Does not bound tree interpreter, native functions, workers or wall time. */
