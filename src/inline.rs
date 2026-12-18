@@ -35,6 +35,13 @@ pub fn libm(x: &Ext) -> bool {
     LIBM.iter().any(|m| m.0 == name && m.1 == x.params.len()) && x.ret == t && x.params.iter().all(|p| *p == t)
 }
 
+/// sin and cos of libm under names of their own (see `libm`), but without side effects all the same: C may compute
+/// sin(x) once for two calls, and move it out of a loop.
+pub fn pure(x: &Ext) -> bool {
+    let t = if x.sym.ends_with('f') { Ty::F32 } else { Ty::Float };
+    ["sin", "cos", "sinf", "cosf"].contains(&x.sym.as_str()) && x.params.len() == 1 && x.params[0] == t && x.ret == t
+}
+
 /// The C of a standard module for the program's C file: every `fdg_` function (found as build.rs finds them:
 /// a line that starts with its return type) becomes `static inline`.
 pub fn private(code: &str) -> String {
