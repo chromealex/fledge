@@ -69,3 +69,7 @@ test "scope and counts" {
 	assert com.release_all(s) == 1 && com.release_all(s) == 0
 	assert com.live() == 0
 }
+
+fn main() {
+	print(com.guid_text(com.guid("6102DEE4-AF59-4B09-B999-B44D73F09B24")))
+}
