@@ -1323,7 +1323,8 @@ impl<'a> Checker<'a> {
             self.expr(&mut k.val, None);
         }
         let mut v = Expr { k: EK::Int(0), sp: k.val.sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
-        if self.errs.len() == n {
+        // a constant that uses a wrong one (FDG0005 there, type Err) is not folded again
+        if self.errs.len() == n && !uses_err(&k.val) {
             match fold(&k.val) {
                 Ok(x) => v = Expr { k: x, sp: k.val.sp, ty: k.val.ty.clone(), paren: false, height: 0, rg: ANY },
                 Err(m) => self.err("FDG0002", k.val.sp, m),
@@ -4143,6 +4144,16 @@ fn fit(v: i128, ty: &Ty) -> Result<i128, &'static str> {
     }
 }
 /// The value of a checked constant, computed exactly as at run time.
+/// Does the constant expression use a value whose check failed?
+fn uses_err(e: &Expr) -> bool {
+    has_err(&e.ty)
+        || match &e.k {
+            EK::Bin(_, l, r) => uses_err(l) || uses_err(r),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) => uses_err(x),
+            _ => false,
+        }
+}
+
 fn fold(e: &Expr) -> Result<EK, &'static str> {
     let (op, l, r) = match &e.k {
         EK::Widen(x) => return fold(x),
