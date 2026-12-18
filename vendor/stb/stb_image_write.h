@@ -1254,6 +1254,8 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
    signed char *line_buffer;
    int j,zlen;
 
+   // Filter storage and compressor lengths use signed int.
+   if (x <= 0 || y <= 0 || n < 1 || n > 4 || x > (2147483647 - 1) / n || y > 2147483647 / (x*n+1)) return 0;
    if (stride_bytes == 0)
       stride_bytes = x * n;
 
@@ -1296,8 +1298,9 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
    if (!zlib) return 0;
 
    // each tag requires 12 bytes of overhead
+   if (zlen < 0 || zlen > 2147483647 - 57) { STBIW_FREE(zlib); return 0; }
    out = (unsigned char *) STBIW_MALLOC(8 + 12+13 + 12+zlen + 12);
-   if (!out) return 0;
+   if (!out) { STBIW_FREE(zlib); return 0; }
    *out_len = 8 + 12+13 + 12+zlen + 12;
 
    o=out;
