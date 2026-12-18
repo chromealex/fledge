@@ -78,6 +78,7 @@ const HELP: &str = "Fledge 0.5
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
+  fledge lsp                      language server for editors, over standard input and output
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
   fledge add|remove|update|fetch|vendor|hash|publish|yank|search   packages (EXPERIMENTAL): fledge add --help
@@ -191,7 +192,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "lsp"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -259,6 +260,9 @@ fn main() {
             exit(1);
         }
         return;
+    }
+    if args.len() == 1 && args[0] == "lsp" {
+        exit(fledge::lsp::serve());
     }
     if args.len() >= 4 && args[0] == "__child" {
         return child(&args[1..]);
