@@ -22,6 +22,8 @@ pub enum PKind {
     Texture,
     Image,
     Sampler,
+    /// `@workgroup(n) name: [T]`: n items shared by the invocations of a workgroup
+    Workgroup(u32),
 }
 #[derive(Clone, Debug)]
 pub struct Param {
@@ -77,13 +79,15 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "vertex" | "fragment" => a.args.is_empty() && p.funcs.iter().any(|f| f.sp == a.on),
             "compute" => p.funcs.iter().any(|f| f.sp == a.on),
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            "workgroup" => entry_params.contains(&(a.on.s, a.on.e)),
             _ => false,
         };
         if !ok {
             let m = match a.name.as_str() {
                 "vertex" | "fragment" | "compute" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n) and @builtin(name)"),
+                "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n), @builtin(name) and @workgroup(n)"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -117,7 +121,19 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         let mut bad = None;
         for (name, sp, t) in &f.params {
             let g = lower::g_in(t, structs, lowered);
+            let shared = attrs_on(p, *sp).find(|a| a.name == "workgroup");
             let kind = match io_attr(p, *sp) {
+                _ if shared.is_some() => {
+                    let a = shared.unwrap();
+                    let n = a.args.first().and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n));
+                    match (n, &g) {
+                        (Some(n), G::Buf(_)) if stage == Stage::Compute => PKind::Workgroup(n),
+                        _ => {
+                            bad = Some(e15(a.sp, "@workgroup(n) stands before an array parameter of a compute shader, n a number: @workgroup(256) tile: [float]".into()));
+                            break;
+                        }
+                    }
+                }
                 Some(PKind::Builtin(b)) => {
                     let Some(&(_, at)) = BUILTINS_IN.iter().find(|x| x.0 == b) else {
                         let d = Diag::new("FDG0015", *sp, format!("there is no builtin `{b}` for an input; there are {}", BUILTINS_IN.iter().filter(|x| x.1 == st).map(|x| x.0).collect::<Vec<_>>().join(", ")));
@@ -142,7 +158,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                     let want: &[G] = match b.as_str() {
                         "position" => &[G::V(S::F, 4)],
                         "front_facing" => &[B1],
-                        "vertex_index" | "instance_index" | "local_invocation_index" => &[I1, U1],
+                        "vertex_index" | "instance_index" | "local_invocation_index" | "subgroup_invocation_id" | "subgroup_size" => &[I1, U1],
                         _ => &[G::V(S::U, 3), G::V(S::I, 3)],
                     };
                     if !want.contains(&g) {
@@ -160,7 +176,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 }
                 _ => match &g {
                     G::Buf(_) => PKind::Storage,
-                    G::Tex => PKind::Texture,
+                    G::Tex | G::Cube => PKind::Texture,
                     G::Img => PKind::Image,
                     G::Smp => PKind::Sampler,
                     G::St(n) if structs[n].len() == structs[n].iter().enumerate().filter(|(k, _)| has_io(p, n, *k)).count() && !structs[n].is_empty() => {
@@ -391,7 +407,7 @@ impl E<'_> {
             return r.clone();
         }
         let words = if self.msl() { MSL_WORDS } else { WGSL_WORDS };
-        if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
+        if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
             format!("{n}_")
         } else {
             n.into()
@@ -430,6 +446,8 @@ impl E<'_> {
             G::M(n) => format!("mat{n}x{n}<f32>"),
             G::Tex if m => "texture2d<float>".into(),
             G::Tex => "texture_2d<f32>".into(),
+            G::Cube if m => "texturecube<float>".into(),
+            G::Cube => "texture_cube<f32>".into(),
             G::Img if m => "texture2d<float, access::write>".into(),
             G::Img => "texture_storage_2d<rgba32float, write>".into(),
             G::Smp => "sampler".into(),
@@ -550,6 +568,8 @@ impl E<'_> {
                         "local_invocation_id" => (G::V(S::U, 3), "thread_position_in_threadgroup"),
                         "workgroup_id" => (G::V(S::U, 3), "threadgroup_position_in_grid"),
                         "num_workgroups" => (G::V(S::U, 3), "threadgroups_per_grid"),
+                        "subgroup_invocation_id" => (U1, "thread_index_in_simdgroup"),
+                        "subgroup_size" => (U1, "threads_per_simdgroup"),
                         _ => (U1, "thread_index_in_threadgroup"),
                     };
                     let raw = if native == x.g { id.clone() } else { format!("{id}_in") };
@@ -570,6 +590,16 @@ impl E<'_> {
                 }
                 PKind::StageIn => {
                     ps.push(if m { format!("{} {id} [[stage_in]]", self.ty(t)) } else { format!("{id}: {}", self.ty(t)) });
+                }
+                PKind::Workgroup(n) => {
+                    let G::Buf(el) = &x.g else { unreachable!() };
+                    if m {
+                        pre.push(format!("threadgroup {} {id}[{n}];", self.g(el)));
+                    } else {
+                        let glob = format!("{name}_{}", x.name);
+                        self.rename.insert(x.name.clone(), glob.clone());
+                        let _ = writeln!(self.out, "var<workgroup> {glob}: array<{}, {n}>;", self.g(el));
+                    }
                 }
                 k => {
                     let glob = if m { id.clone() } else { format!("{name}_{}", x.name) };
@@ -655,6 +685,30 @@ impl E<'_> {
     fn stmt(&mut self, s: &Stmt, d: usize) {
         let m = self.msl();
         match &s.k {
+            SK::Let(n, _, _, _, _, v, id) if lower::private_array(v) => {
+                // array(N, x): N items of this invocation, each set to x
+                let EK::Call(_, _, a, _) = &v.k else { unreachable!() };
+                let Ty::Arr(el) = self.locals[*id].clone() else { unreachable!() };
+                let EK::Int(k) = a[0].k else { unreachable!() };
+                let x = self.ex(&a[1]);
+                let (i, el) = (self.id(n), self.ty(&el));
+                self.tmp += 1;
+                let j = format!("i_{}", self.tmp);
+                self.ind(d);
+                if m {
+                    let _ = writeln!(self.out, "{el} {i}[{k}];");
+                    self.ind(d);
+                    let _ = writeln!(self.out, "for (int {j} = 0; {j} < {k}; {j}++) {{ {i}[{j}] = {}; }}", strip(&x));
+                } else if k <= 64 {
+                    // naga writes the HLSL of a constructor that every HLSL compiler reads
+                    let all = vec![strip(&x).to_string(); k as usize].join(", ");
+                    let _ = writeln!(self.out, "var {i} = array<{el}, {k}>({all});");
+                } else {
+                    let _ = writeln!(self.out, "var {i}: array<{el}, {k}>;");
+                    self.ind(d);
+                    let _ = writeln!(self.out, "for (var {j} = 0; {j} < {k}; {j}++) {{ {i}[{j}] = {}; }}", strip(&x));
+                }
+            }
             SK::Let(n, _, _, _, _, v, id) => {
                 let t = self.locals[*id].clone();
                 let v = self.ex(v);
@@ -785,6 +839,10 @@ impl E<'_> {
                 let base = self.place(&args[0]);
                 let (i, v) = (self.ex(&args[1]), self.ex(&args[2]));
                 format!("{pad}{base}[{}] = {};\n", strip(&i), strip(&v))
+            }
+            "x" if parts[1] == "barrier" || parts[1] == "sbarrier" => {
+                let (msl, wgsl) = if parts[1] == "barrier" { ("threadgroup_barrier(mem_flags::mem_threadgroup)", "workgroupBarrier()") } else { ("threadgroup_barrier(mem_flags::mem_device)", "storageBarrier()") };
+                format!("{pad}{};\n", if self.msl() { msl } else { wgsl })
             }
             "tex" if parts[1] == "store" => {
                 let (t, c, v) = (self.ex(&args[0]), self.ex(&args[1]), self.ex(&args[2]));
@@ -994,6 +1052,56 @@ impl E<'_> {
                     ("normalize", _) if tys[0].is_scalar() => format!("sign({j})"),
                     ("saturate", false) => format!("clamp({j}, 0.0, 1.0)"),
                     _ => format!("{f}({j})"),
+                }
+            }
+            "x" => {
+                let f = parts[1];
+                let j = a.iter().map(st).collect::<Vec<_>>().join(", ");
+                let bc = |e: &Self, s: S| e.g(&res.with(s));
+                match (f, m) {
+                    ("sgadd", true) => format!("simd_sum({j})"),
+                    ("sgadd", false) => format!("subgroupAdd({j})"),
+                    ("sgincl", true) => format!("simd_prefix_inclusive_sum({j})"),
+                    ("sgincl", false) => format!("subgroupInclusiveAdd({j})"),
+                    ("sgexcl", true) => format!("simd_prefix_exclusive_sum({j})"),
+                    ("sgexcl", false) => format!("subgroupExclusiveAdd({j})"),
+                    ("sgmin", true) => format!("simd_min({j})"),
+                    ("sgmin", false) => format!("subgroupMin({j})"),
+                    ("sgmax", true) => format!("simd_max({j})"),
+                    ("sgmax", false) => format!("subgroupMax({j})"),
+                    ("sgshuffle", true) => format!("simd_shuffle({}, ushort({}))", st(&a[0]), st(&a[1])),
+                    ("sgshuffle", false) => format!("subgroupShuffle({}, u32({}))", st(&a[0]), st(&a[1])),
+                    ("sgbcast", true) => format!("simd_broadcast({}, ushort({}))", st(&a[0]), st(&a[1])),
+                    // WGSL's broadcast takes a constant lane
+                    ("sgbcast", false) => match args[1].k {
+                        EK::Int(v) => format!("subgroupBroadcast({}, {v}u)", st(&a[0])),
+                        _ => format!("subgroupShuffle({}, u32({}))", st(&a[0]), st(&a[1])),
+                    },
+                    ("bcf", true) => format!("as_type<{}>({j})", bc(self, S::F)),
+                    ("bcu", true) => format!("as_type<{}>({j})", bc(self, S::U)),
+                    ("bci", true) => format!("as_type<{}>({j})", bc(self, S::I)),
+                    ("bcf", false) => format!("bitcast<{}>({j})", bc(self, S::F)),
+                    ("bcu", false) => format!("bitcast<{}>({j})", bc(self, S::U)),
+                    ("bci", false) => format!("bitcast<{}>({j})", bc(self, S::I)),
+                    ("popc", true) => format!("popcount({j})"),
+                    ("popc", false) => format!("countOneBits({j})"),
+                    ("clz", true) => format!("clz({j})"),
+                    ("clz", false) => format!("countLeadingZeros({j})"),
+                    ("ctz", true) => format!("ctz({j})"),
+                    ("ctz", false) => format!("countTrailingZeros({j})"),
+                    ("rev", true) => format!("reverse_bits({j})"),
+                    ("rev", false) => format!("reverseBits({j})"),
+                    ("gather", _) => {
+                        let EK::Int(c) = args[3].k else { unreachable!() };
+                        if m {
+                            format!("{}.gather({}, {}, int2(0), component::{})", a[0], st(&a[1]), st(&a[2]), ["x", "y", "z", "w"][c as usize])
+                        } else {
+                            format!("textureGather({c}, {}, {}, {})", a[0], st(&a[1]), st(&a[2]))
+                        }
+                    }
+                    ("lod", true) => format!("{}.sample({}, {}, level({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("lod", false) => format!("textureSampleLevel({}, {}, {}, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    _ => format!("/*{r}*/"),
                 }
             }
             "tex" => match (parts[1], m) {

@@ -9,7 +9,8 @@
 //   buf:PATH          a buffer with the bytes of PATH; written back to PATH.out after the run
 //   tex:W:H:PATH      an rgba32float texture from PATH
 //   img:W:H:OUTPATH   a writable rgba32float texture, written to OUTPATH after the run
-//   smp:linear|nearest  a clamp-to-edge sampler
+//   cube:SIZE:LEVELS:PATH  an rgba32float cube texture: for each level the faces +x, -x, +y, -y, +z, -z
+//   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
 // Options before FILE: --repeat N runs N times and prints the median GPU time in ms (GPU timestamps).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -61,11 +62,27 @@ int main(int argc, char **argv) {
                     [imgOut addObject:@[ t, [NSString stringWithUTF8String:path] ]];
                 }
                 [texs addObject:t];
+            } else if (!strncmp(r, "cube:", 5)) {
+                int n, levels; char path[4096];
+                if (sscanf(r + 5, "%d:%d:%4095s", &n, &levels, path) != 3) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float size:n mipmapped:levels > 1];
+                td.mipmapLevelCount = levels;
+                td.usage = MTLTextureUsageShaderRead;
+                td.storageMode = MTLStorageModeShared;
+                id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+                NSData *d = readAll(path);
+                const char *p = d.bytes;
+                for (int l = 0, m = n; l < levels; l++, m = m > 1 ? m / 2 : 1)
+                    for (int f = 0; f < 6; f++, p += (size_t)m * m * 16)
+                        [t replaceRegion:MTLRegionMake2D(0, 0, m, m) mipmapLevel:l slice:f withBytes:p bytesPerRow:m * 16 bytesPerImage:(size_t)m * m * 16];
+                [texs addObject:t];
             } else if (!strncmp(r, "smp:", 4)) {
                 MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
-                MTLSamplerMinMagFilter f = !strcmp(r + 4, "linear") ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
+                int lin = !strncmp(r + 4, "linear", 6);
+                MTLSamplerMinMagFilter f = lin ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
                 sd.minFilter = f; sd.magFilter = f;
-                sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+                sd.mipFilter = lin ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
+                sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = strstr(r, ":repeat") ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
         }

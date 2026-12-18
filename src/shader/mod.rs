@@ -31,6 +31,8 @@ pub enum G {
     /// an array: a storage buffer in an entry point
     Buf(Box<G>),
     Tex,
+    /// a cube texture: six square faces, with mip levels
+    Cube,
     Img,
     Smp,
     Void,
@@ -72,6 +74,7 @@ impl G {
             G::St(n) => n.clone(),
             G::Buf(t) => format!("[{}]", t.name()),
             G::Tex => "texture2d".into(),
+            G::Cube => "texturecube".into(),
             G::Img => "image2d".into(),
             G::Smp => "sampler".into(),
             G::Void => "nothing".into(),
@@ -86,6 +89,7 @@ impl G {
             "u32" => U1,
             "bool" => B1,
             "texture2d" => G::Tex,
+            "texturecube" => G::Cube,
             "image2d" => G::Img,
             "sampler" => G::Smp,
             _ => {
@@ -138,7 +142,7 @@ impl G {
 }
 
 pub const VEC_NAMES: &[&str] = &[
-    "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "image2d", "sampler",
+    "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
 ];
 
 /// A name of the prelude, which every file sees.

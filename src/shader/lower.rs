@@ -103,6 +103,8 @@ pub const BUILTINS_IN: &[(&str, &str)] = &[
     ("workgroup_id", "compute"),
     ("num_workgroups", "compute"),
     ("local_invocation_index", "compute"),
+    ("subgroup_invocation_id", "compute"),
+    ("subgroup_size", "compute"),
 ];
 
 /// Built-in functions of shaders: name, and how they treat their arguments.
@@ -134,6 +136,16 @@ pub const FUNCS: &[(&str, usize, Fk)] = &[
 ];
 /// Texture functions: sample(t, s, uv), load(t, xy), store(img, xy, color), size(t).
 pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1)];
+/// Functions of the GPU itself: Fledge name, short name in the prelude (`shader_x_SHORT_types`), arguments.
+/// On the CPU an invocation is alone: barriers do nothing, a subgroup has one lane.
+pub const INTR: &[(&str, &str, usize)] = &[
+    ("barrier", "barrier", 0), ("storage_barrier", "sbarrier", 0),
+    ("subgroup_add", "sgadd", 1), ("subgroup_inclusive_add", "sgincl", 1), ("subgroup_exclusive_add", "sgexcl", 1),
+    ("subgroup_min", "sgmin", 1), ("subgroup_max", "sgmax", 1), ("subgroup_shuffle", "sgshuffle", 2), ("subgroup_broadcast", "sgbcast", 2),
+    ("bitcast_float", "bcf", 1), ("bitcast_u32", "bcu", 1), ("bitcast_int", "bci", 1),
+    ("count_ones", "popc", 1), ("count_leading_zeros", "clz", 1), ("count_trailing_zeros", "ctz", 1), ("reverse_bits", "rev", 1),
+    ("gather", "gather", 4), ("sample_level", "lod", 4),
+];
 /// Fledge built-ins that also run on the GPU.
 const GPU_BUILTINS: &[&str] = &["int", "float", "f32", "sqrt", "floor", "abs", "min", "max"];
 
@@ -553,7 +565,7 @@ impl Lower<'_> {
                         tv
                     }
                 };
-                if self.gpu && matches!(g, G::Buf(_) | G::Tex | G::Img | G::Smp) {
+                if self.gpu && matches!(g, G::Buf(_) | G::Tex | G::Cube | G::Img | G::Smp) && !private_array(v) {
                     self.err("FDG0013", v.sp, "on the GPU, a buffer or texture is used by the name of its parameter only");
                 }
                 self.copy(v, &g);
@@ -1039,16 +1051,17 @@ impl Lower<'_> {
         };
         if let Some(g) = G::builtin(&name).filter(|g| !g.is_scalar() || name == "u32") {
             match &g {
-                G::Tex | G::Img | G::Smp => {
+                G::Tex | G::Cube | G::Img | G::Smp => {
                     self.no_gpu(nsp, "making a texture or sampler");
                     let want: &[G] = match g {
-                        G::Tex => &[I1, I1, G::Buf(Box::new(F1))],
+                        G::Tex | G::Cube => &[I1, I1, G::Buf(Box::new(F1))],
                         G::Img => &[I1, I1],
                         _ => &[B1],
                     };
                     if args.len() != want.len() {
                         self.err("FDG0006", sp, match g {
                             G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row",
+                            G::Cube => "texturecube(size, levels, rgba) takes the size of a face, the number of mip levels, and 4 floats per pixel: for each level the faces +x, -x, +y, -y, +z, -z, row by row",
                             G::Img => "image2d(width, height) takes the size",
                             _ => "sampler(linear) takes a bool: true for linear filtering, false for the nearest pixel",
                         });
@@ -1099,6 +1112,17 @@ impl Lower<'_> {
                 _ => {}
             }
         }
+        if let Some(&(_, short, n)) = INTR.iter().find(|f| f.0 == name) {
+            if args.len() != n {
+                self.err("FDG0006", sp, format!("{name} takes {n} argument{}", if n == 1 { "" } else { "s" }));
+                return G::Other;
+            }
+            let Some(r) = self.intr_ty(&name, &mut ts, &args, sp) else { return G::Other };
+            let names: Vec<String> = ts.iter().map(|t| t.name()).collect();
+            let helper = if names.is_empty() { format!("shader_x_{short}") } else { format!("shader_x_{short}_{}", names.join("_")) };
+            rewrite(self, helper, args);
+            return r;
+        }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
             if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_))) {
                 // not shader types, as max(array): Fledge's built-in, or the checker reports it
@@ -1136,6 +1160,7 @@ impl Lower<'_> {
         }
         if let Some(&(_, n)) = TEX.iter().find(|f| f.0 == name) {
             let want: Vec<G> = match name.as_str() {
+                "sample" if ts.first() == Some(&G::Cube) => vec![G::Cube, G::Smp, G::V(S::F, 3)],
                 "sample" => vec![G::Tex, G::Smp, G::V(S::F, 2)],
                 "load" => vec![if ts.first() == Some(&G::Img) { G::Img } else { G::Tex }, G::V(S::I, 2)],
                 "store" => vec![G::Img, G::V(S::I, 2), G::V(S::F, 4)],
@@ -1157,6 +1182,16 @@ impl Lower<'_> {
                 "size" => G::V(S::I, 2),
                 _ => G::V(S::F, 4),
             };
+        }
+        // in GPU code, array(N, v) with a literal N is an array of the invocation: a local of N items
+        if self.gpu && name == "array" && args.len() == 2 && matches!(args[0].k, EK::Int(n) if (1..=4096).contains(&n)) && matches!(ts[1], G::V(S::F | S::I | S::U, _)) {
+            let t = ts[1].clone();
+            if t.is_value() {
+                rewrite(self, format!("shader_fill_{}", t.name()), args);
+            } else if let EK::Call(_, _, a, _) = &mut e.k {
+                *a = args;
+            }
+            return G::Buf(Box::new(t));
         }
         // copies of a vector for each item
         if name == "array" && args.len() == 2 && ts[1].is_value() {
@@ -1189,6 +1224,77 @@ impl Lower<'_> {
             "float" | "f32" | "sqrt" | "floor" => F1,
             "abs" | "min" | "max" => ts.first().cloned().unwrap_or(G::Other),
             _ => G::Other,
+        }
+    }
+
+    /// Checks the arguments of a function of the GPU (INTR) and gives its type. Integer literals become the
+    /// type the function needs.
+    fn intr_ty(&mut self, name: &str, ts: &mut [G], args: &[Expr], sp: Span) -> Option<G> {
+        let lit = |i: usize| matches!(args[i].k, EK::Int(_));
+        let fail = |l: &mut Self, m: String| {
+            l.err("FDG0006", sp, m);
+            None
+        };
+        let int_like = |t: &G| matches!(t, G::V(S::I | S::U, _));
+        match name {
+            "barrier" | "storage_barrier" => Some(G::Void),
+            "subgroup_shuffle" | "subgroup_broadcast" => {
+                if !matches!(ts[0], G::V(S::F | S::I | S::U, _)) || !matches!(ts[1], G::V(S::I | S::U, 1)) {
+                    return fail(self, format!("{name}(value, lane): a number or vector, and the lane as an int or u32"));
+                }
+                if lit(1) {
+                    ts[1] = U1;
+                }
+                Some(ts[0].clone())
+            }
+            n if n.starts_with("subgroup_") => {
+                if !matches!(ts[0], G::V(S::F | S::I | S::U, _)) {
+                    return fail(self, format!("{name} takes a number or a vector of numbers"));
+                }
+                Some(ts[0].clone())
+            }
+            "bitcast_float" | "bitcast_u32" | "bitcast_int" => {
+                let to = match name {
+                    "bitcast_float" => S::F,
+                    "bitcast_u32" => S::U,
+                    _ => S::I,
+                };
+                if lit(0) || !matches!(ts[0], G::V(S::F | S::I | S::U, _)) {
+                    return fail(self, format!("{name} takes a variable or expression of 32 bits: a float, int or u32, or a vector of them"));
+                }
+                Some(ts[0].with(to))
+            }
+            "count_ones" | "count_leading_zeros" | "count_trailing_zeros" | "reverse_bits" => {
+                if !int_like(&ts[0]) || lit(0) {
+                    return fail(self, format!("{name} takes an int or u32 that is not a literal, or a vector of them"));
+                }
+                Some(ts[0].clone())
+            }
+            "gather" => {
+                let c = match args[3].k {
+                    EK::Int(c) if (0..4).contains(&c) => c,
+                    _ => -1,
+                };
+                if ts[..3] != [G::Tex, G::Smp, G::V(S::F, 2)] || c < 0 {
+                    return fail(self, "gather(t, s, uv, c) takes a texture2d, a sampler, a vec2 and the lane 0 to 3 as a literal; it gives that lane of the 4 pixels a linear sample would mix".into());
+                }
+                Some(G::V(S::F, 4))
+            }
+            _ => {
+                let want = match ts[0] {
+                    G::Cube => [G::Cube, G::Smp, G::V(S::F, 3), F1],
+                    _ => [G::Tex, G::Smp, G::V(S::F, 2), F1],
+                };
+                if let EK::Int(v) = args[3].k {
+                    let d = Diag::new("FDG0006", args[3].sp, format!("the level is a float: write {v}.0")).fix(args[3].sp.s, args[3].sp.e, format!("{v}.0"));
+                    self.errs.push(d);
+                    return None;
+                }
+                if ts[..] != want[..] {
+                    return fail(self, "sample_level(t, s, uv, level) takes a texture2d, a sampler, a vec2 and a float, or a texturecube, a sampler, a vec3 direction and a float".into());
+                }
+                Some(G::V(S::F, 4))
+            }
         }
     }
 
@@ -1271,6 +1377,14 @@ fn item(t: &G) -> G {
     match t {
         G::M(n) => G::V(S::F, *n),
         t => G::V(t.kind().unwrap(), 1),
+    }
+}
+
+/// `array(N, v)` with a literal N, after lowering: an array of one invocation in GPU code.
+pub fn private_array(v: &Expr) -> bool {
+    match &v.k {
+        EK::Call(n, _, a, _) if n == "array" || n.starts_with("shader_fill_") => a.len() == 2 && matches!(a[0].k, EK::Int(_)),
+        _ => false,
     }
 }
 
