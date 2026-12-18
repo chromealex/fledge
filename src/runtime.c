@@ -2209,6 +2209,8 @@ TN_VAR struct {
     _Alignas(16) char ctx[1024];
     int64_t lo[TN_PARTS + 1], acc[TN_PARTS], grain;
     int parts, mode, failed;
+    int profile_job;
+    uint64_t profile_alloc, profile_print;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
@@ -2250,6 +2252,8 @@ static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
     jmp_buf j;
     volatile int cut = 0, bad = 0;
+    int collect = q->profile_job && !tn_profile_on;
+    if (collect) tn_profile_begin(1);
     tn_part = &j;
     if (setjmp(j) == 0) {
         for (int64_t i = q->lo[p], e = q->lo[p + 1]; i < e && p < __atomic_load_n(&q->stop, __ATOMIC_RELAXED); i += q->grain) {
@@ -2259,6 +2263,12 @@ static void tn_part_run(int p) {
     } else { cut = 1; bad = 1; }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
+    if (collect) {
+        uint64_t a, b;
+        tn_profile_end(&a, &b);
+        q->profile_alloc = a > UINT64_MAX - q->profile_alloc ? UINT64_MAX : q->profile_alloc + a;
+        q->profile_print = b > UINT64_MAX - q->profile_print ? UINT64_MAX : q->profile_print + b;
+    }
     q->ready[p] = 1;
     if (cut && p < q->stop) { __atomic_store_n(&q->stop, p + 1, __ATOMIC_RELAXED); q->failed = bad; }
     pthread_cond_signal(&q->ended);
@@ -2335,6 +2345,8 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
         if (tn_pool.failed) { pthread_mutex_unlock(&tn_pool.lock); return 0; }
         pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     }
+    tn_pool.profile_job = tn_profile_on;
+    tn_pool.profile_alloc = tn_pool.profile_print = 0;
     tn_pool.f = f;
     memcpy(tn_pool.ctx, ctx, size);
     memset(tn_pool.acc, 0, sizeof tn_pool.acc);
@@ -2356,6 +2368,10 @@ static int64_t tn_par_go(void) {
         if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.ended, &tn_pool.lock); // parts after `stop`
     int ok = !tn_pool.failed;
+    if (ok && tn_pool.profile_job) {
+        tn_profile_add(&tn_profile_alloc, tn_pool.profile_alloc);
+        tn_profile_add(&tn_profile_print, tn_pool.profile_print);
+    }
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
 }
