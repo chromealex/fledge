@@ -40,7 +40,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get install -y zlib1g-dev clang ;; # clang with its ASan/UBSan runtime: tests/memory.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang libvulkan-dev mesa-vulkan-drivers ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe: tests/vk.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac

@@ -45,6 +45,7 @@ pub const MODULES: &[Module] = &[
     module!("unicode"),
     module!("url"),
     module!("vector"),
+    module!("vk"),
     module!("websocket"),
     module!("window"),
     module!("zip"),
