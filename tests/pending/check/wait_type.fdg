@@ -1,4 +1,4 @@
 // expect FDG0006 "task"
 fn main() {
-    print(wait(3))
+	print(wait(3))
 }

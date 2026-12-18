@@ -3,7 +3,7 @@ extern fn malloc(n: long) -> ptr
 fn keep(p: ptr) {
 }
 fn main() {
-    let p = malloc(16)
-    let t = spawn keep(p)
-    wait(t)
+	let p = malloc(16)
+	let t = spawn keep(p)
+	wait(t)
 }

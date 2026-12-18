@@ -1,4 +1,4 @@
 // a file of the program with the name of a standard module comes first
 fn null() -> int {
-    return 7
+	return 7
 }

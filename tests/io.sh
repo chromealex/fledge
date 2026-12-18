@@ -39,7 +39,7 @@ fn main() {
     } else if c == "int" {
         print(int(a[1]))
     } else if c == "float" {
-        print(float(a[1]))
+        print(f64(a[1]))
     }
 }
 FLEDGE
@@ -84,8 +84,8 @@ for mode in run interpret build release; do
     check "bad int" 101 "" "$(rt FDG1015 '`12x` is not a valid int' 30)" int 12x
     check "empty int" 101 "" "$(rt FDG1015 '`` is not a valid int' 30)" int ""
     check "large int" 101 "" "$(rt FDG1015 '`9223372036854775808` is out of range for int' 30)" int 9223372036854775808
-    check "bad float" 101 "" "$(rt FDG1015 '`nan` is not a valid float' 32)" float nan
-    check "large float" 101 "" "$(rt FDG1015 '`-1e999` is out of range for float' 32)" float -1e999
+    check "bad float" 101 "" "$(rt FDG1015 '`nan` is not a valid f64' 32)" float nan
+    check "large float" 101 "" "$(rt FDG1015 '`-1e999` is out of range for f64' 32)" float -1e999
     long=$(printf 'é%.0s' {1..2000})
     "${cmd[@]}" int "$long" 2> err; python3 -c 'import json; e=json.load(open("err"))["runtime_error"]; assert e["code"]=="FDG1015" and len(e["message"])<600' || { echo "FAIL [$mode] long text"; bad=1; }
     # a sparse file far larger than memory

@@ -1,23 +1,23 @@
 link "cb.c"
 extern fn apply_twice(f: fn(long) -> long, x: long) -> long
 extern fn each(f: fn(int), n: int)
-extern fn fold(f: fn(float, float) -> float, xs: [float], n: long) -> float
+extern fn fold(f: fn(f64, f64) -> f64, xs: [f64], n: long) -> f64
 
 fn add3(x: long) -> long {
-    return x + 3
+	return x + 3
 }
 fn show(i: int) {
-    print("item " + str(i))
+	print("item " + str(i))
 }
-fn bigger(a: float, b: float) -> float {
-    return max(a, b)
+fn bigger(a: f64, b: f64) -> f64 {
+	return max(a, b)
 }
 fn main() {
-    print(apply_twice(add3, 10))
-    each(show, 3)
-    let xs = [1.5, 7.25, 3.0]
-    print(fold(bigger, xs, long(len(xs))))
-    let k: long = 100
-    print(apply_twice(x => x * 2 + k, 1))
-    each(i => print("seen " + str(i * int(k))), 2)
+	print(apply_twice(add3, 10))
+	each(show, 3)
+	let xs = [1.5, 7.25, 3.0]
+	print(fold(bigger, xs, long(len(xs))))
+	let k: long = 100
+	print(apply_twice(x => x * 2 + k, 1))
+	each(i => print("seen " + str(i * int(k))), 2)
 }

@@ -1,10 +1,10 @@
 // expect FDG0003 fix
 // after: spawn g(1)
 fn f(x: int) -> int {
-    return x * 2
+	return x * 2
 }
 fn g(x: int) {
 }
 fn main() {
-    go g(1)
+	go g(1)
 }

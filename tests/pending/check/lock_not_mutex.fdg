@@ -1,7 +1,7 @@
 // expect FDG0006 "mutex"
 fn main() {
-    let x = 3
-    lock x as v {
-        print(v)
-    }
+	let x = 3
+	lock x as v {
+		print(v)
+	}
 }

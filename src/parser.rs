@@ -18,7 +18,23 @@ pub struct Parser {
     pub errs: Vec<Diag>,
     /// each `A::b`: the name A and the place of `::`
     paths: Vec<(String, Span)>,
+    /// the name of the standard module collections in this file, if it uses it
+    pub coll: Option<String>,
 }
+
+/// The struct of the standard module collections for a type of another language with `n` type arguments.
+fn coll_type(n: &str, args: usize) -> Option<&'static str> {
+    Some(match (n, args) {
+        ("HashSet" | "Set" | "set" | "frozenset" | "BTreeSet" | "TreeSet", 1) => "Set",
+        ("VecDeque" | "ArrayDeque" | "Deque" | "deque", 1) => "Deque",
+        ("BinaryHeap" | "PriorityQueue" | "Heap", 1) => "Heap",
+        ("BTreeMap" | "TreeMap" | "SortedMap" | "SortedDict", 2) => "SortedMap",
+        ("Counter", 1) => "Counter",
+        _ => return None,
+    })
+}
+/// Names of collection types whose `X::new()` the checker turns into a function of collections.
+pub const COLL_NAMES: &[&str] = &["HashSet", "BTreeSet", "VecDeque", "BinaryHeap", "BTreeMap", "HashMap"];
 
 fn show(t: &T) -> String {
     match t {
@@ -114,7 +130,7 @@ fn tall(e: &Expr) -> R<()> {
 
 impl Parser {
     pub fn new(t: Vec<Tok>) -> Parser {
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![] }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -312,7 +328,7 @@ impl Parser {
         } else if self.eat("test") {
             let t = self.bump();
             let T::Str(name) = t.t else {
-                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write {{ and }} for braces" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
+                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write it without `$`" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
                 return Err(Diag::new("FDG0002", t.sp, m));
             };
             let body = self.block()?;
@@ -573,7 +589,7 @@ impl Parser {
             let (name, sp) = self.ident("a variant name")?;
             let mut args = vec![];
             if self.at("{") || self.at("=") {
-                let m = if self.at("{") { "the values of a variant have no names: write Rect(float, float)" } else { "a variant has no number; use a function with `match` to get one" };
+                let m = if self.at("{") { "the values of a variant have no names: write Rect(f64, f64)" } else { "a variant has no number; use a function with `match` to get one" };
                 return Err(Diag::new("FDG0002", self.cur().sp, m));
             }
             if self.eat("(") {
@@ -716,7 +732,7 @@ impl Parser {
                 }
                 let has = |x: &str| all.iter().any(|y| y == x);
                 let right = match (has("unsigned"), has("char"), has("short"), has("long"), has("double")) {
-                    (.., true) => "float",
+                    (.., true) => "f64",
                     (true, true, ..) => "u8",
                     (false, true, ..) => "i8",
                     (true, _, true, ..) => "u16",
@@ -752,6 +768,9 @@ impl Parser {
             let sp = s.to(end);
             // Python's list[int], dict[str, int], Optional[int]
             let t = match (n.as_str(), args.len()) {
+                (_, k) if self.coll.is_some() && matches!(n.as_str(), "set" | "deque" | "frozenset") && coll_type(&n, k).is_some() => {
+                    TyEx::Gen(format!("{}.{}", self.coll.as_ref().unwrap(), coll_type(&n, k).unwrap()), sp, args)
+                }
                 ("list" | "set" | "tuple", 1) => TyEx::Arr(Box::new(args.pop().unwrap())),
                 ("dict", 2) => {
                     let v = args.pop().unwrap();
@@ -770,6 +789,7 @@ impl Parser {
             let (mut args, end) = self.type_list(">")?;
             let sp = s.to(end);
             let t = match (n.as_str(), args.len()) {
+                (_, k) if self.coll.is_some() && coll_type(&n, k).is_some() => TyEx::Gen(format!("{}.{}", self.coll.as_ref().unwrap(), coll_type(&n, k).unwrap()), sp, args),
                 ("Vec" | "List" | "Array" | "ArrayList" | "LinkedList" | "VecDeque" | "Seq" | "Sequence" | "Slice" | "IList" | "Iterable" | "Collection" | "Set" | "HashSet" | "ReadonlyArray", 1) => TyEx::Arr(Box::new(args.pop().unwrap())),
                 ("HashMap" | "Map" | "Dict" | "Dictionary" | "BTreeMap" | "TreeMap" | "Record" | "IDictionary" | "OrderedDict", 2) => {
                     let v = args.pop().unwrap();
@@ -780,7 +800,8 @@ impl Parser {
             };
             let text = show_ty(&t);
             let what = match &t {
-                TyEx::Arr(_) if n.contains("Set") => "an array is written [T]; `unique(a)` and `contains(a, x)` do what a set does",
+                TyEx::Gen(..) if self.coll.is_some() => "this type of the standard module collections is written",
+                TyEx::Arr(_) if coll_type(&n, 1).is_some() || coll_type(&n, 2).is_some() => "an array is written [T], or `use collections` for its sets, deques, heaps and sorted maps",
                 TyEx::Arr(_) => "an array is written [T]",
                 TyEx::Map(..) => "a map is written {K: V}",
                 _ => "type arguments are written in [ ]",
@@ -1224,7 +1245,7 @@ impl Parser {
             }
             T::Id(n) if n == "_" => return Ok(Pat { k: PK::Rest, sp }),
             T::Id(n) => (n, sp),
-            T::Float(_) => return Err(Diag::new("FDG0002", sp, "a pattern cannot be a float; use `if`")),
+            T::Float(_) => return Err(Diag::new("FDG0002", sp, "a pattern cannot be an f64; use `if`")),
             t => return Err(Diag::new("FDG0002", sp, format!("expected a pattern (a variant, a literal, a constant or `_`), found {}", show(&t)))),
         };
         let mut of = None;
@@ -1378,6 +1399,19 @@ impl Parser {
         let mut e = self.primary()?;
         loop {
             if let (T::P("::"), EK::Var(n, _)) = (&self.cur().t, &e.k) {
+                // Rust's HashSet::new(), VecDeque::with_capacity(n), BTreeMap::from(...): the checker gives the fix
+                let next = |k: usize| self.t.get(self.i + k).map(|t| &t.t);
+                if COLL_NAMES.contains(&n.as_str()) && matches!(next(1), Some(T::Id(f)) if matches!(f.as_str(), "new" | "with_capacity" | "default" | "from" | "from_iter")) && next(2) == Some(&T::P("(")) {
+                    let n = n.clone();
+                    self.bump();
+                    let keep = matches!(self.bump().t, T::Id(f) if f.starts_with("from"));
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    let sp = e.sp.to(end);
+                    e = ex(EK::Call(n, e.sp, if keep { v } else { vec![] }, Callee::Unresolved), sp);
+                    continue;
+                }
                 self.paths.push((n.clone(), self.cur().sp));
                 self.t[self.i].t = T::P(".");
             }
@@ -1542,18 +1576,13 @@ impl Parser {
         Ok(Some(e))
     }
 
-    /// A string with values in it, after its first part.
-    fn format(&mut self, mut text: String, mut inner: String, mut dollar: bool, mut sp: Span) -> R<Expr> {
-        let start = Span { s: sp.s - 1, ..sp };
+    /// A $"..." string with values in it, after its first part; it starts at `at`.
+    fn format(&mut self, mut text: String, mut inner: String, at: usize, mut sp: Span) -> R<Expr> {
+        let start = Span { s: at, ..sp };
         let mut parts = vec![];
         loop {
-            if dollar {
-                let d = sp.e - 1;
-                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; for the text ${x}, as in a regex, write ${{x}}").fix(d, d + 1, ""));
-            }
             // the text, at its place in the source
-            let at = Span { e: sp.e - dollar as usize, ..sp };
-            parts.push(ex(EK::Str(text), at));
+            parts.push(ex(EK::Str(text), sp));
             let open = sp.e;
             let close = open + 1 + inner.len();
             let t = inner.trim();
@@ -1569,7 +1598,7 @@ impl Parser {
             let t = self.bump();
             sp = t.sp;
             match t.t {
-                T::Fmt(a, b, c, _) => (text, inner, dollar) = (a, b, c),
+                T::Fmt(a, b, _) => (text, inner) = (a, b),
                 T::FmtEnd(a) => {
                     parts.push(ex(EK::Str(a), Span { e: sp.e - 1, ..sp }));
                     break;
@@ -1633,7 +1662,7 @@ impl Parser {
             T::Int(v) => ex(int(v, false, sp)?, sp),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
-            T::Fmt(text, inner, dollar, _) => return self.format(text, inner, dollar, sp),
+            T::Fmt(text, inner, at) => return self.format(text, inner, at, sp),
             T::Kw("true") => ex(EK::Bool(true), sp),
             T::Kw("false") => ex(EK::Bool(false), sp),
             T::P("(") => {
@@ -1674,15 +1703,26 @@ impl Parser {
                 let all = sp.to(e.sp);
                 ex(EK::Call("?".into(), e.sp, vec![e], Callee::Unresolved), all)
             }
+            T::Id(n) if n == "new" && matches!(self.cur().t, T::Id(_)) && !self.cur().nl && self.t.get(self.i + 1).is_some_and(|t| matches!(t.t, T::P("(" | "<"))) => {
+                // JavaScript's and Java's `new Set()`
+                let next = self.cur().sp;
+                self.errs.push(Diag::new("FDG0003", sp, "there is no `new`: call the function that makes the value").fix(sp.s, next.s, ""));
+                if self.t.get(self.i + 1).is_some_and(|t| t.t == T::P("<")) && self.t.get(self.i + 2).is_some_and(|t| t.t == T::P(">")) {
+                    // Java's diamond, new HashSet<>()
+                    self.t.remove(self.i + 1);
+                    self.t.remove(self.i + 1);
+                }
+                return self.primary();
+            }
             T::Id(n) => {
                 let quote = match self.cur().t {
                     T::Str(_) => self.cur().sp.s,
-                    T::Fmt(.., true) => self.cur().sp.s - 1,
+                    T::Fmt(_, _, at) => at,
                     _ => 0,
                 };
                 if matches!(n.as_str(), "f" | "F") && quote == sp.e {
                     // Python's f"..."
-                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as \"n = {n}\" without `f`").fix(sp.s, sp.e, ""));
+                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as $\"n = {n}\"").fix(sp.s, sp.e, if matches!(self.cur().t, T::Str(_)) { "$" } else { "" }));
                     return self.primary();
                 }
                 if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.t[self.i + 1].t, T::P("(")) {

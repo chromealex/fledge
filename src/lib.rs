@@ -9,6 +9,7 @@ pub mod derive;
 pub mod diag;
 pub mod embed;
 pub mod fast;
+pub mod fmt;
 pub mod inline;
 pub mod interp;
 pub mod lexer;

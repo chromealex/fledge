@@ -1121,6 +1121,7 @@ impl<'a> C<'a> {
             Ty::I128 => format!("tn_str_i128({v})"),
             Ty::U128 => format!("tn_str_u128({v})"),
             Ty::Float => format!("tn_str_float({v})"),
+            Ty::F32 => format!("tn_str_f32({v})"),
             Ty::Bool => format!("tn_str_bool({v})"),
             Ty::Arr(_) => format!("tn_str_bytes({v})"),
             Ty::Enum(i, _) => format!("tn_name((tn_str *)&names{i}, {v})"),
@@ -1163,8 +1164,9 @@ impl<'a> C<'a> {
                 let v = self.expr(x);
                 format!("(({}){v})", self.ty(&e.ty))
             }
-            EK::Float(v) if v.is_infinite() => format!("({}INFINITY)", if *v < 0.0 { "-" } else { "" }),
-            EK::Float(v) if v.is_nan() => "((double)NAN)".into(),
+            EK::Float(v) if v.is_infinite() => format!("(({}){}INFINITY)", self.ty(&e.ty), if *v < 0.0 { "-" } else { "" }),
+            EK::Float(v) if v.is_nan() => format!("(({})NAN)", self.ty(&e.ty)),
+            EK::Float(v) if e.ty == Ty::F32 => format!("({:?}f)", *v as f32),
             EK::Float(v) => format!("({v:?})"),
             EK::Bool(v) => format!("{}", *v as i32),
             EK::Str(s) => {
@@ -1422,7 +1424,7 @@ impl<'a> C<'a> {
     }
     /// A value as the runtime takes values of any type.
     fn bits(&self, t: &Ty, v: &str) -> String {
-        if *t == Ty::Float { format!("tn_bits({v})") } else { format!("(int64_t){v}") }
+        if t.is_float() { format!("tn_bits({v})") } else { format!("(int64_t){v}") }
     }
     /// A built-in with an inline function, as a loop over the array `a`. Works like the same function in clif.rs.
     fn with_fun(&mut self, b: B, a: &Expr, f: &Expr, ty: &Ty, ln: usize) -> String {
@@ -1509,7 +1511,7 @@ impl<'a> C<'a> {
         let v = match b {
             B::Print => {
                 let f = match args[0].ty {
-                    Ty::Int | Ty::Long => "_int", Ty::U64 => "_u64", Ty::Float => "_float", Ty::Bool => "_bool", _ => "",
+                    Ty::Int | Ty::Long => "_int", Ty::U64 => "_u64", Ty::Float => "_float", Ty::F32 => "_f32", Ty::Bool => "_bool", _ => "",
                 };
                 let v = if let Ty::Enum(..) | Ty::I128 | Ty::U128 = args[0].ty { self.to_str(&args[0].ty, &a[0]) } else { a[0].clone() };
                 self.line(format!("tn_print{f}({v});"));
@@ -1533,10 +1535,13 @@ impl<'a> C<'a> {
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
                 format!("tn_arr_fill({}, &({}){{ {v} }}, {}, {ln})", a[0], self.ty(t), t.size())
             }
-            B::Int if args[0].ty == Ty::Float => format!("tn_f2i32({})", a[0]),
-            B::Long if args[0].ty == Ty::Float => format!("tn_f2i({})", a[0]),
-            B::U64 if args[0].ty == Ty::Float => format!("tn_f2u({})", a[0]),
-            B::Float if args[0].ty.is_integer() => return format!("((double){})", a[0]),
+            B::Int if args[0].ty.is_float() => format!("tn_f2i32({})", a[0]),
+            B::Long if args[0].ty.is_float() => format!("tn_f2i({})", a[0]),
+            B::U64 if args[0].ty.is_float() => format!("tn_f2u({})", a[0]),
+            B::Float if args[0].ty.is_integer() || args[0].ty == Ty::F32 => return format!("((double){})", a[0]),
+            // C converts every integer to float with one rounding
+            B::F32 if args[0].ty.is_integer() || args[0].ty == Ty::Float => return format!("((float){})", a[0]),
+            B::F32 if args[0].ty == Ty::Str => format!("tn_parse_f32({}, {ln})", a[0]),
             B::Int | B::Long | B::U64 if args[0].ty == Ty::Str => format!("tn_parse_int({}, {}, {ln})", a[0], text_type(b)),
             B::Float if args[0].ty == Ty::Str => format!("tn_parse_float({}, {ln})", a[0]),
             B::Int if args[0].ty == Ty::U64 => {
@@ -1555,8 +1560,10 @@ impl<'a> C<'a> {
                 let v = self.fit(&a[0], &Ty::Long, args[0].rg, ty, ln);
                 return format!("((int32_t){v})");
             }
-            B::Int | B::Float => return a[0].clone(),
+            B::Int | B::Float | B::F32 => return a[0].clone(),
             B::Long | B::U64 | B::I128 | B::U128 => return format!("(({}){})", self.ty(ty), a[0]),
+            B::Sqrt if *ty == Ty::F32 => format!("sqrtf({})", a[0]),
+            B::Floor if *ty == Ty::F32 => format!("floorf({})", a[0]),
             B::Sqrt => format!("sqrt({})", a[0]),
             B::Floor => format!("floor({})", a[0]),
             B::Slice => {
@@ -1621,12 +1628,20 @@ impl<'a> C<'a> {
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {
                     self.line(format!("if (__builtin_expect({x} == INT32_MIN, 0)) tn_panic(217, {ln}, 0, 0);"));
                 }
-                if *ty == Ty::Float { format!("fabs({x})") } else { format!("{x} < 0 ? -{x} : {x}") }
+                match ty {
+                    Ty::Float => format!("fabs({x})"),
+                    Ty::F32 => format!("fabsf({x})"),
+                    _ => format!("{x} < 0 ? -{x} : {x}"),
+                }
             }
             B::Sum | B::Min | B::Max if args.len() == 1 => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = format!("tn_fold_{}({}, {}, {ln})", kind_name(t), a[0], fold_op(b));
-                if *ty == Ty::Float { format!("tn_f({v})") } else { v }
+                match ty {
+                    Ty::Float => format!("tn_f({v})"),
+                    Ty::F32 => format!("((float)tn_f({v}))"),
+                    _ => v,
+                }
             }
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum => unreachable!(),
             B::Range => format!("tn_range({}, {}, {ln})", a[0], a[1]),
@@ -1635,6 +1650,7 @@ impl<'a> C<'a> {
                 self.line(format!("tn_reverse({}, {});", a[0], t.size()));
                 return String::new();
             }
+            B::Hash => format!("tn_hash64((int64_t)({}), {})", a[0], (args[0].ty == Ty::Str) as i32),
             B::Unique | B::Keys => {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 format!("{}({}, {}, {ln})", if b == B::Keys { "tn_map_keys" } else { "tn_unique" }, a[0], t.kind())

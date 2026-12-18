@@ -18,8 +18,7 @@ match, `groups[i]` group i. A group that took no part is `""`.
 
 Syntax: `.` any character but `\n`, `[abc] [^a-z] [[:alpha:]] \d \w \s \D \W \S`; `* + ? {n} {n,} {n,m}`,
 lazy with `?` after them; `a|b`; `(x)`, `(?:x)`, `(?P<name>x)`; `^ $` start and end, `\b \B` word edge;
-`\n \t \x{263A}`, `\` before a sign. In a string literal of the program braces are doubled, as `"\\d{{4}}"` and `"${{name}}"`,
-because `{x}` puts a value into a string. Flags: `(?i)` any case, `(?m)` `^ $` at lines, `(?s)` `.` takes
+`\n \t \x{263A}`, `\` before a sign. Write patterns as `@"\d{4}"`: a @-string keeps backslashes; `"${name}"` works as it stands. Flags: `(?i)` any case, `(?m)` `^ $` at lines, `(?s)` `.` takes
 `\n`; `(?i:x)`. Classes take whole UTF-8 characters; `\d \w \s \b (?i)` know ASCII only.
 No back-references, no look-around.
 
@@ -29,11 +28,11 @@ An invalid pattern stops the program; `fledge check` finds literal ones. Check o
 use regex
 
 fn main() {
-    let log = "GET /a 200\nGET /b 500"
-    for m in regex.find_all("(?m)^GET (\\S+) (?P<code>\\d+)", log) {
-        print(m.groups[1] + " " + regex.group(m, "code"))
-    }
-    print(regex.replace("(\\d+)", log, "<$1>"))
-    print(join(regex.split(" +", "a  b c"), ","))  // a,b,c
+	let log = "GET /a 200\nGET /b 500"
+	for m in regex.find_all("(?m)^GET (\\S+) (?P<code>\\d+)", log) {
+		print(m.groups[1] + " " + regex.group(m, "code"))
+	}
+	print(regex.replace("(\\d+)", log, "<$1>"))
+	print(join(regex.split(" +", "a  b c"), ","))  // a,b,c
 }
 ```

@@ -2,29 +2,29 @@
 use config
 
 struct Limits {
-    cpu: int
-    mem: int
+	cpu: int
+	mem: int
 }
 
 struct Server {
-    name: str
-    ip: str
-    port: int
-    weight: float
-    active: bool
-    tags: [str]
-    limits: Limits
+	name: str
+	ip: str
+	port: int
+	weight: f64
+	active: bool
+	tags: [str]
+	limits: Limits
 }
 
 struct Fleet {
-    title: str
-    version: int
-    servers: [Server]
+	title: str
+	version: int
+	servers: [Server]
 }
 
 fn main() {
-    let f = config.read(Fleet, args()[0] + "/servers.toml")?
-    let ports = sum(f.servers, s => s.port)
-    let cpus = sum(f.servers, s => s.limits.cpu)
-    print(str(len(f.servers)) + " " + str(ports) + " " + str(cpus))
+	let f = config.read(Fleet, args()[0] + "/servers.toml")?
+	let ports = sum(f.servers, s => s.port)
+	let cpus = sum(f.servers, s => s.limits.cpu)
+	print(str(len(f.servers)) + " " + str(ports) + " " + str(cpus))
 }

@@ -489,6 +489,7 @@ impl Files {
             t = join_names(t, &f.uses, &mut errs);
         }
         let mut p = Parser::new(t);
+        p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();
         // a `use` below the top has its own message
         p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));
@@ -511,6 +512,11 @@ impl Files {
             all.extend(needs);
             (prog, errs, needs) = self.derive(&prog, &all)?;
         }
+        // warnings of the checker, once each, and not in the standard modules
+        let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
+        warns.dedup_by_key(|d| (d.span.s, d.code));
+        self.warns.retain(|w| !w.code.starts_with("FDG2") || w.code == "FDG2001");
+        self.warns.extend(warns);
         if !errs.is_empty() {
             return Err(errs);
         }

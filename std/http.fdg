@@ -4,49 +4,49 @@
 // A request: made by http.request for the client, given to the handler by the server.
 // The fields of 8 bytes come first: std/http.c reads and writes them at fixed places.
 struct Request {
-    method: str
-    url: str              // client: the whole URL; server: the target as sent, "/items?id=3"
-    path: str             // server: the url without the query, "/items"
-    headers: {str: str}   // names in lower case
-    body: str
-    timeout: float        // client: seconds; 0 is 30
+	method: str
+	url: str              // client: the whole URL; server: the target as sent, "/items?id=3"
+	path: str             // server: the url without the query, "/items"
+	headers: {str: str}   // names in lower case
+	body: str
+	timeout: f64        // client: seconds; 0 is 30
 }
 
 // An answer: from the client, or what a handler gives back.
 struct Response {
-    status: int
-    headers: {str: str}   // names in lower case
-    body: str
+	status: int
+	headers: {str: str}   // names in lower case
+	body: str
 }
 
 // A server of http.start.
 struct Server {
-    _id: long
-    port: int
+	_id: long
+	port: int
 }
 
 // An answer that comes in parts: http.open, http.read, http.close.
 struct Stream {
-    _id: long
-    status: int
-    headers: {str: str}
+	_id: long
+	status: int
+	headers: {str: str}
 }
 
 // What the C code gives: an answer, or why there is none (status 0)
 struct _Reply {
-    status: int
-    headers: {str: str}
-    body: str
-    error: str
+	status: int
+	headers: {str: str}
+	body: str
+	error: str
 }
 struct _Opened {
-    _id: long
-    status: int
-    headers: {str: str}
-    error: str
+	_id: long
+	status: int
+	headers: {str: str}
+	error: str
 }
 struct _Part {
-    data: str
+	data: str
 }
 
 extern fn _send(r: Request) -> _Reply = "fdg_http_send"
@@ -61,119 +61,119 @@ extern fn _stop(server: long) = "fdg_http_stop"
 
 // Answers requests on port with handler, on several threads, until the program ends.
 fn serve(port: int, handler: fn(Request) -> Response) -> ! {
-    let e = _serve(port, handler)
-    if e != "" { fail(e) }
+	let e = _serve(port, handler)
+	if e != "" { fail(e) }
 }
 
 // The same, but returns at once; port 0 takes a free port, see server.port.
 fn start(port: int, handler: fn(Request) -> Response) -> Server! {
-    let id = _start(port, handler)
-    if id == 0 { fail("cannot serve on port " + str(port)) }
-    return Server { _id: id, port: _port(id) }
+	let id = _start(port, handler)
+	if id == 0 { fail("cannot serve on port " + str(port)) }
+	return Server { _id: id, port: _port(id) }
 }
 
 fn stop(s: Server) {
-    _stop(s._id)
+	_stop(s._id)
 }
 
 fn send(r: Request) -> Response! {
-    let a = _send(r)
-    if a.status == 0 { fail(a.error) }
-    return Response { status: a.status, headers: a.headers, body: a.body }
+	let a = _send(r)
+	if a.status == 0 { fail(a.error) }
+	return Response { status: a.status, headers: a.headers, body: a.body }
 }
 
 // status and headers; the body comes with read
 fn open(r: Request) -> Stream! {
-    let a = _open(r)
-    if a._id == 0 { fail(a.error) }
-    return Stream { _id: a._id, status: a.status, headers: a.headers }
+	let a = _open(r)
+	if a._id == 0 { fail(a.error) }
+	return Stream { _id: a._id, status: a.status, headers: a.headers }
 }
 
 fn request(method: str, url: str) -> Request {
-    let h: {str: str} = {}
-    return Request { method: upper(method), url: url, path: "", headers: h, body: "", timeout: 0.0 }
+	let h: {str: str} = {}
+	return Request { method: upper(method), url: url, path: "", headers: h, body: "", timeout: 0.0 }
 }
 
 fn get(url: str) -> Response! {
-    return send(request("GET", url))
+	return send(request("GET", url))
 }
 
 fn post(url: str, body: str, content_type: str) -> Response! {
-    let r = request("POST", url)
-    r.headers["content-type"] = content_type
-    r.body = body
-    return send(r)
+	let r = request("POST", url)
+	r.headers["content-type"] = content_type
+	r.body = body
+	return send(r)
 }
 
 // the next part of the body; "" at the end
 fn read(s: Stream) -> str! {
-    let d = _read(s._id).data
-    if d == "" {
-        let e = _stream_error(s._id)
-        if e != "" { fail(e) }
-    }
-    return d
+	let d = _read(s._id).data
+	if d == "" {
+		let e = _stream_error(s._id)
+		if e != "" { fail(e) }
+	}
+	return d
 }
 
 fn close(s: Stream) {
-    _close(s._id)
+	_close(s._id)
 }
 
 fn response(status: int, body: str, content_type: str) -> Response {
-    let h = {"content-type": content_type}
-    return Response { status: status, headers: h, body: body }
+	let h = {"content-type": content_type}
+	return Response { status: status, headers: h, body: body }
 }
 
 fn text(status: int, body: str) -> Response {
-    return response(status, body, "text/plain; charset=utf-8")
+	return response(status, body, "text/plain; charset=utf-8")
 }
 
 fn json(status: int, body: str) -> Response {
-    return response(status, body, "application/json")
+	return response(status, body, "application/json")
 }
 
 fn html(status: int, body: str) -> Response {
-    return response(status, body, "text/html; charset=utf-8")
+	return response(status, body, "text/html; charset=utf-8")
 }
 
 fn _hex(c: int) -> int {
-    if c >= '0' && c <= '9' { return c - '0' }
-    if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
-    if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
-    return -1
+	if c >= '0' && c <= '9' { return c - '0' }
+	if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
+	if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+	return -1
 }
 
 // %XX and + of a query or form value
 fn decode(s: str) -> str {
-    if find(s, "%") < 0 && find(s, "+") < 0 { return s }
-    var out = ""
-    var i = 0
-    while i < len(s) {
-        let c = s[i]
-        if c == '+' {
-            out += " "
-        } else if c == '%' && i + 2 < len(s) && _hex(s[i + 1]) >= 0 && _hex(s[i + 2]) >= 0 {
-            out += chr(_hex(s[i + 1]) * 16 + _hex(s[i + 2]))
-            i += 2
-        } else {
-            out += chr(c)
-        }
-        i += 1
-    }
-    return out
+	if find(s, "%") < 0 && find(s, "+") < 0 { return s }
+	var out = ""
+	var i = 0
+	while i < len(s) {
+		let c = s[i]
+		if c == '+' {
+			out += " "
+		} else if c == '%' && i + 2 < len(s) && _hex(s[i + 1]) >= 0 && _hex(s[i + 2]) >= 0 {
+			out += chr(_hex(s[i + 1]) * 16 + _hex(s[i + 2]))
+			i += 2
+		} else {
+			out += chr(c)
+		}
+		i += 1
+	}
+	return out
 }
 
 // value of `name` in the query of the url, decoded; "" when it is missing
 fn query(r: Request, name: str) -> str {
-    let q = find(r.url, "?")
-    if q < 0 { return "" }
-    for part in split(slice(r.url, q + 1, len(r.url)), "&") {
-        let eq = find(part, "=")
-        if eq < 0 {
-            if decode(part) == name { return "" }
-        } else if decode(slice(part, 0, eq)) == name {
-            return decode(slice(part, eq + 1, len(part)))
-        }
-    }
-    return ""
+	let q = find(r.url, "?")
+	if q < 0 { return "" }
+	for part in split(slice(r.url, q + 1, len(r.url)), "&") {
+		let eq = find(part, "=")
+		if eq < 0 {
+			if decode(part) == name { return "" }
+		} else if decode(slice(part, 0, eq)) == name {
+			return decode(slice(part, eq + 1, len(part)))
+		}
+	}
+	return ""
 }

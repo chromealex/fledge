@@ -51,7 +51,7 @@ void *tn_arr_new(int64_t n, int64_t size, int64_t line);
     X(FOR) X(NEXT) X(LDF) X(LDF64) X(STF) X(STF64) X(LDX) X(LDX64) X(STX) X(STX64) X(LDB) X(LEN) X(SQRT) X(ITOF) \
     X(CALL) X(RET) X(RET0) X(EX) X(ST) X(MARK) X(REL) X(ADDFX) X(ADDFF) X(SUBFF) X(MULLK) \
     X(DIVL) X(REML) X(DIVI) X(REMI) X(DIVLK) X(REMLK) X(DIVIK) X(REMIK) X(NEW) X(NEWA) X(SETA) \
-    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT)
+    X(ADDFRF) X(SUBFRF) X(MULFRF) X(DIVFRF) X(SUBFFR) X(DIVFFR) X(ADDFFF) X(SUBFFF) X(MULFFF) X(DIVFFF) X(MULADDF) X(JANDZ) X(JANDNZ) X(APPEND) X(TOINT) X(ROUNDF)
 #define FVM_ENUM(n) O_##n,
 enum { FVM_OPS(FVM_ENUM) O_COUNT };
 int64_t fvm_nops(void) { return O_COUNT; }
@@ -263,6 +263,7 @@ L_LDB: {
 }
 L_LEN: r[ip->a] = LEN(r[ip->b]); STEP();
 L_SQRT: r[ip->a] = FV(sqrt(F(r[ip->b]))); STEP();
+L_ROUNDF: r[ip->a] = FV((double)(float)F(r[ip->b])); STEP();
 L_ITOF: r[ip->a] = FV((double)(int64_t)r[ip->b]); STEP();
 L_CALL: {
     const fvm_code *callee = e->codes[ip->t];

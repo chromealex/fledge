@@ -1,8 +1,8 @@
 // expect FDG0012 "spawn"
 fn f() -> int {
-    return 1
+	return 1
 }
 fn main() {
-    let t = spawn f
-    print(wait(t))
+	let t = spawn f
+	print(wait(t))
 }

@@ -81,7 +81,7 @@ impl G {
     /// The built-in type of this name.
     pub fn builtin(n: &str) -> Option<G> {
         Some(match n {
-            "float" => F1,
+            "float" | "f32" => F1,
             "int" => I1,
             "u32" => U1,
             "bool" => B1,

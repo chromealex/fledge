@@ -26,23 +26,23 @@ Errors name the file: `config app.toml: toml: expected `=` after the key at line
 use config
 
 struct Db {
-    url: str
-    pool: int
+	url: str
+	pool: int
 }
 
 struct Settings {
-    name: str
-    debug: bool
-    db: Db
+	name: str
+	debug: bool
+	db: Db
 }
 
 struct Secrets {
-    api_key: str
+	api_key: str
 }
 
 fn main() {
-    let s = config.read(Settings, "app.toml")?    // name = "shop"  debug = true  [db] url = "…" pool = 4
-    let k = config.read(Secrets, ".env")?          // API_KEY=abc
-    print(s.name + " " + str(s.db.pool) + " " + k.api_key)
+	let s = config.read(Settings, "app.toml")?    // name = "shop"  debug = true  [db] url = "…" pool = 4
+	let k = config.read(Secrets, ".env")?          // API_KEY=abc
+	print(s.name + " " + str(s.db.pool) + " " + k.api_key)
 }
 ```

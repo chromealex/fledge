@@ -1,12 +1,12 @@
 // expect FDG0012 "return"
 fn find(xs: [int]) -> int {
-    parallel for i in 0..len(xs) {
-        if xs[i] == 3 {
-            return i
-        }
-    }
-    return -1
+	parallel for i in 0..len(xs) {
+		if xs[i] == 3 {
+			return i
+		}
+	}
+	return -1
 }
 fn main() {
-    print(find([1, 3]))
+	print(find([1, 3]))
 }

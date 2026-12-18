@@ -135,7 +135,7 @@ pub const FUNCS: &[(&str, usize, Fk)] = &[
 /// Texture functions: sample(t, s, uv), load(t, xy), store(img, xy, color), size(t).
 pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1)];
 /// Fledge built-ins that also run on the GPU.
-const GPU_BUILTINS: &[&str] = &["int", "float", "sqrt", "floor", "abs", "min", "max"];
+const GPU_BUILTINS: &[&str] = &["int", "float", "f32", "sqrt", "floor", "abs", "min", "max"];
 
 fn op_name(op: Op) -> Option<&'static str> {
     Some(match op {
@@ -495,7 +495,13 @@ impl Lower {
                         }
                         g
                     }
-                    None => tv,
+                    None => {
+                        // a float of GPU code is an f32, also `var total = 0.0`, as on the GPU
+                        if self.gpu && tv == F1 {
+                            *t = Some(TyEx::Name("f32".into(), v.sp));
+                        }
+                        tv
+                    }
                 };
                 if self.gpu && matches!(g, G::Buf(_) | G::Tex | G::Img | G::Smp) {
                     self.err("FDG0013", v.sp, "on the GPU, a buffer or texture is used by the name of its parameter only");
@@ -1130,7 +1136,7 @@ impl Lower {
         }
         match name.as_str() {
             "int" | "len" => I1,
-            "float" | "sqrt" | "floor" => F1,
+            "float" | "f32" | "sqrt" | "floor" => F1,
             "abs" | "min" | "max" => ts.first().cloned().unwrap_or(G::Other),
             _ => G::Other,
         }

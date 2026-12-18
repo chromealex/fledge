@@ -15,10 +15,10 @@
 
 ```
 struct Parsed {
-    flags: {str: bool}    // every flag
-    values: {str: str}    // every value and arg, as text
-    rest: [str]           // the words of `rest`
-    help: bool
+	flags: {str: bool}    // every flag
+	values: {str: str}    // every value and arg, as text
+	rest: [str]           // the words of `rest`
+	help: bool
 }
 ```
 
@@ -29,19 +29,19 @@ Convert values yourself: `int(p.values["count"])`.
 use cli
 
 fn main() {
-    let o = cli.options("lines", "prints the first lines of files")
-    cli.flag(o, "verbose", "v", "print file names")
-    cli.value(o, "count", "n", "10", "lines per file")
-    cli.arg(o, "file", "the first file")
-    cli.rest(o, "more", "more files")
-    let p = cli.parse(o)
-    let files = [p.values["file"]]
-    for f in p.rest { push(files, f) }
-    for f in files {
-        if p.flags["verbose"] { print("== " + f) }
-        let lines = split(read_file(f), "\n")
-        for i in 0..min(int(p.values["count"]), len(lines)) { print(lines[i]) }
-    }
+	let o = cli.options("lines", "prints the first lines of files")
+	cli.flag(o, "verbose", "v", "print file names")
+	cli.value(o, "count", "n", "10", "lines per file")
+	cli.arg(o, "file", "the first file")
+	cli.rest(o, "more", "more files")
+	let p = cli.parse(o)
+	let files = [p.values["file"]]
+	for f in p.rest { push(files, f) }
+	for f in files {
+		if p.flags["verbose"] { print("== " + f) }
+		let lines = split(read_file(f), "\n")
+		for i in 0..min(int(p.values["count"]), len(lines)) { print(lines[i]) }
+	}
 }
 ```
 

@@ -12,7 +12,7 @@ An `extern fn` has no body. Its C function comes from libc, libm, the `link` lib
 
 | Fledge | C |
 |---|---|
-| `int long u64 float bool` | `int32_t int64_t uint64_t double bool` |
+| `int long u64 f64 bool` | `int32_t int64_t uint64_t double bool` |
 | `i8 u8 i16 u16 u32 f32` | the same; a value out of range stops (FDG1017) |
 | `str` parameter | `const char *` to a copy with a zero byte at the end |
 | `str` result | `const char *`, copied; NULL gives "" |
@@ -36,10 +36,10 @@ use c
 extern fn getenv(name: str) -> ptr
 
 fn main() {
-    let home = getenv("HOME")
-    if !c.is_null(home) {
-        print(c.text(home))
-    }
+	let home = getenv("HOME")
+	if !c.is_null(home) {
+		print(c.text(home))
+	}
 }
 ```
 

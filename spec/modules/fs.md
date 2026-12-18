@@ -18,11 +18,11 @@
 
 ```
 struct Info {
-    size: long
-    modified: float    // seconds since 1970-01-01 UTC
-    is_dir: bool
-    is_file: bool
-    mode: int          // permission bits: 0o644 is 420
+	size: long
+	modified: f64    // seconds since 1970-01-01 UTC
+	is_dir: bool
+	is_file: bool
+	mode: int          // permission bits: 0o644 is 420
 }
 ```
 
@@ -33,17 +33,17 @@ Links to folders are not followed by `walk` and `remove`. Paths are text as the 
 use fs
 
 fn main() {
-    let out = "build/pages"
-    fs.make_dir(out)?
-    var total: long = 0
-    for p in fs.walk("pages")? {
-        if fs.ext(p) == ".md" {
-            total += fs.info(p)?.size
-            fs.copy(p, fs.join(out, fs.base(p)))?
-        }
-    }
-    print("copied " + str(total) + " bytes")
-    let tmp = fs.temp_dir()?
-    fs.remove(tmp)?
+	let out = "build/pages"
+	fs.make_dir(out)?
+	var total: long = 0
+	for p in fs.walk("pages")? {
+		if fs.ext(p) == ".md" {
+			total += fs.info(p)?.size
+			fs.copy(p, fs.join(out, fs.base(p)))?
+		}
+	}
+	print("copied " + str(total) + " bytes")
+	let tmp = fs.temp_dir()?
+	fs.remove(tmp)?
 }
 ```

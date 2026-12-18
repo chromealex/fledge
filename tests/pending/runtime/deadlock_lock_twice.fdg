@@ -1,9 +1,9 @@
 // expect FDG1020 "lock"
 fn main() {
-    let m = mutex(0)
-    lock m as a {
-        lock m as b {
-            b += 1
-        }
-    }
+	let m = mutex(0)
+	lock m as a {
+		lock m as b {
+			b += 1
+		}
+	}
 }

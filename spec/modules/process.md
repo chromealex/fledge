@@ -16,9 +16,9 @@
 
 ```
 struct Output {
-    code: int    // exit code; 128 + the signal number if a signal ended it
-    out: str     // what it wrote to stdout
-    err: str     // what it wrote to stderr
+	code: int    // exit code; 128 + the signal number if a signal ended it
+	out: str     // what it wrote to stdout
+	err: str     // what it wrote to stderr
 }
 ```
 
@@ -31,16 +31,16 @@ struct Output {
 use process
 
 fn main() {
-    let o = process.run("git", ["log", "--oneline", "-3"])?
-    if o.code != 0 {
-        print("git failed: " + o.err)
-        exit(1)
-    }
-    for line in split(trim(o.out), "\n") {
-        print(line)
-    }
-    let home = process.env("HOME") ?? "/tmp"
-    let n = process.shell("ls " + home + " | wc -l")?
-    print(trim(n.out) + " entries in " + home)
+	let o = process.run("git", ["log", "--oneline", "-3"])?
+	if o.code != 0 {
+		print("git failed: " + o.err)
+		exit(1)
+	}
+	for line in split(trim(o.out), "\n") {
+		print(line)
+	}
+	let home = process.env("HOME") ?? "/tmp"
+	let n = process.shell("ls " + home + " | wc -l")?
+	print(trim(n.out) + " entries in " + home)
 }
 ```

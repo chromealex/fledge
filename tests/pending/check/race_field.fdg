@@ -1,10 +1,10 @@
 // expect FDG0011 "p"
 struct P {
-    n: int
+	n: int
 }
 fn main() {
-    let ps = array(10, P { n: 0 })
-    parallel for i in 0..10 {
-        ps[i].n = i
-    }
+	let ps = array(10, P { n: 0 })
+	parallel for i in 0..10 {
+		ps[i].n = i
+	}
 }

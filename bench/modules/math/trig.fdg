@@ -2,10 +2,10 @@
 use math
 
 fn main() {
-    var s = 0.0
-    for i in 0..5_000_000 {
-        let x = float(i) * 0.000002
-        s += math.sin(x) * math.cos(x) + math.tan(x * 0.1) + math.atan2(x, 1.0 + x) + math.hypot(x, 2.0) + math.asin(math.sin(x) * 0.5)
-    }
-    print(long(s))
+	var s = 0.0
+	for i in 0..5_000_000 {
+		let x = f64(i) * 0.000002
+		s += math.sin(x) * math.cos(x) + math.tan(x * 0.1) + math.atan2(x, 1.0 + x) + math.hypot(x, 2.0) + math.asin(math.sin(x) * 0.5)
+	}
+	print(long(s))
 }

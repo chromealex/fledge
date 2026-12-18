@@ -29,11 +29,11 @@ Keys: "a" to "z", "0" to "9", "space", "enter", "escape", "tab", "backspace", "l
 use window
 
 fn main() {
-    let w = window.open("game", 320, 240)?
-    while window.frame(w) && !window.pressed(w, "escape") {
-        window.clear(w, window.rgb(0, 0, 40))
-        window.rect(w, window.mouse_x(w), 100, 20, 20, 0xFFCC00)
-        window.text(w, 4, 4, "hello", 2, 0xFFFFFF)
-    }
+	let w = window.open("game", 320, 240)?
+	while window.frame(w) && !window.pressed(w, "escape") {
+		window.clear(w, window.rgb(0, 0, 40))
+		window.rect(w, window.mouse_x(w), 100, 20, 20, 0xFFCC00)
+		window.text(w, 4, 4, "hello", 2, 0xFFFFFF)
+	}
 }
 ```

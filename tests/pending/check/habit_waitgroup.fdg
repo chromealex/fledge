@@ -1,4 +1,4 @@
 // expect FDG0003 "wait"
 fn main() {
-    var wg sync.WaitGroup
+	var wg sync.WaitGroup
 }

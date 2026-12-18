@@ -1,4 +1,4 @@
 // expect FDG1005
 fn main() {
-    let c: chan[int] = channel(0)
+	let c: chan[int] = channel(0)
 }

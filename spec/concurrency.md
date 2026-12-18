@@ -273,14 +273,14 @@ goes into a `mutex` or channel given to the server, or into a file or database (
 use http
 
 fn handle(r: http.Request) -> http.Response {
-    if r.path == "/" {
-        return http.text(200, "hello")
-    }
-    return http.text(404, "no page " + r.path)
+	if r.path == "/" {
+		return http.text(200, "hello")
+	}
+	return http.text(404, "no page " + r.path)
 }
 
 fn main() {
-    http.serve(8080, handle)?    // runs until the program ends
+	http.serve(8080, handle)?    // runs until the program ends
 }
 ```
 

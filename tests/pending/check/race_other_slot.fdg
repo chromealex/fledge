@@ -1,7 +1,7 @@
 // expect FDG0011 "loop variable"
 fn main() {
-    let out = array(100, 0)
-    parallel for i in 0..99 {
-        out[i + 1] = i
-    }
+	let out = array(100, 0)
+	parallel for i in 0..99 {
+		out[i + 1] = i
+	}
 }

@@ -1,5 +1,5 @@
 // expect FDG1020 "receive"
 fn main() {
-    let c: chan[int] = channel(2)
-    let x = receive(c)
+	let c: chan[int] = channel(2)
+	let x = receive(c)
 }

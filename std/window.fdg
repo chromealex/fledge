@@ -3,10 +3,10 @@
 use image as _img
 
 struct Window {
-    width: int
-    height: int
-    pixels: [u8]
-    _h: ptr
+	width: int
+	height: int
+	pixels: [u8]
+	_h: ptr
 }
 
 extern fn _open(title: str, w: int, h: int, real: bool) -> ptr = "fdg_window_open"
@@ -26,118 +26,118 @@ extern fn _circle(px: [u8], w: int, h: int, x: int, y: int, r: int, color: int) 
 extern fn _text(px: [u8], w: int, h: int, x: int, y: int, s: str, size: int, color: int) -> int = "fdg_window_text"
 extern fn _error() -> str = "fdg_window_error"
 // seconds from some fixed moment, for animation
-extern fn time() -> float = "fdg_window_time"
+extern fn time() -> f64 = "fdg_window_time"
 
 fn _make(title: str, width: int, height: int, real: bool) -> Window! {
-    let h = _open(title, width, height, real)
-    if _null(h) {
-        fail(_error())
-    }
-    let px: [u8] = array(width * height * 4, 0)
-    _clear(px, width, height, 0)
-    return Window { width: width, height: height, pixels: px, _h: h }
+	let h = _open(title, width, height, real)
+	if _null(h) {
+		fail(_error())
+	}
+	let px: [u8] = array(width * height * 4, 0)
+	_clear(px, width, height, 0)
+	return Window { width: width, height: height, pixels: px, _h: h }
 }
 
 // a window on the screen, black; fails without SDL2 or a display
 fn open(title: str, width: int, height: int) -> Window! {
-    return _make(title, width, height, true)?
+	return _make(title, width, height, true)?
 }
 
 // the same without a screen, for tests and pictures; frame() returns true
 fn offscreen(width: int, height: int) -> Window! {
-    return _make("", width, height, false)?
+	return _make("", width, height, false)?
 }
 
 // shows the pixels, reads keys and mouse, waits for the next frame; false once the window is closed
 fn frame(w: Window) -> bool {
-    return _frame(w._h, w.pixels)
+	return _frame(w._h, w.pixels)
 }
 
 fn close(w: Window) {
-    _close(w._h)
+	_close(w._h)
 }
 
 // a colour from red, green and blue, 0 to 255 each
 fn rgb(r: int, g: int, b: int) -> int {
-    return (r & 255) << 16 | (g & 255) << 8 | (b & 255)
+	return (r & 255) << 16 | (g & 255) << 8 | (b & 255)
 }
 
 fn clear(w: Window, color: int) {
-    _clear(w.pixels, w.width, w.height, color)
+	_clear(w.pixels, w.width, w.height, color)
 }
 
 fn pixel(w: Window, x: int, y: int, color: int) {
-    _pixel(w.pixels, w.width, w.height, x, y, color)
+	_pixel(w.pixels, w.width, w.height, x, y, color)
 }
 
 // a filled rectangle
 fn rect(w: Window, x: int, y: int, width: int, height: int, color: int) {
-    _rect(w.pixels, w.width, w.height, x, y, width, height, color)
+	_rect(w.pixels, w.width, w.height, x, y, width, height, color)
 }
 
 fn line(w: Window, x0: int, y0: int, x1: int, y1: int, color: int) {
-    _line(w.pixels, w.width, w.height, x0, y0, x1, y1, color)
+	_line(w.pixels, w.width, w.height, x0, y0, x1, y1, color)
 }
 
 // a filled circle
 fn circle(w: Window, x: int, y: int, radius: int, color: int) {
-    _circle(w.pixels, w.width, w.height, x, y, radius, color)
+	_circle(w.pixels, w.width, w.height, x, y, radius, color)
 }
 
 // ASCII text with its top left at (x, y), 6 x 8 pixels a letter times size; returns the width
 fn text(w: Window, x: int, y: int, s: str, size: int, color: int) -> int {
-    return _text(w.pixels, w.width, w.height, x, y, s, size, color)
+	return _text(w.pixels, w.width, w.height, x, y, s, size, color)
 }
 
 // draws a picture with its top left at (x, y), blending by its alpha
 fn image(w: Window, img: _img.Image, x: int, y: int) {
-    _img.paste(_img.Image { width: w.width, height: w.height, pixels: w.pixels }, img, x, y)
+	_img.paste(_img.Image { width: w.width, height: w.height, pixels: w.pixels }, img, x, y)
 }
 
 // the pixels as a picture, to save with image.write
 fn picture(w: Window) -> _img.Image {
-    return _img.Image { width: w.width, height: w.height, pixels: copy(w.pixels) }
+	return _img.Image { width: w.width, height: w.height, pixels: copy(w.pixels) }
 }
 
 // whether the key is held: "a" to "z", "0" to "9", "space", "enter", "escape", "left", "up", "shift", "f1", ...
 fn down(w: Window, key: str) -> bool {
-    return _key(w._h, key, 0)
+	return _key(w._h, key, 0)
 }
 
 // whether the key went down since the last frame
 fn pressed(w: Window, key: str) -> bool {
-    return _key(w._h, key, 1)
+	return _key(w._h, key, 1)
 }
 
 fn mouse_x(w: Window) -> int {
-    return _mouse(w._h, 0)
+	return _mouse(w._h, 0)
 }
 
 fn mouse_y(w: Window) -> int {
-    return _mouse(w._h, 1)
+	return _mouse(w._h, 1)
 }
 
 // steps of the wheel since the last frame, up is positive
 fn wheel(w: Window) -> int {
-    return _mouse(w._h, 2)
+	return _mouse(w._h, 2)
 }
 
 // button 1 left, 2 middle, 3 right: held
 fn mouse_down(w: Window, button: int) -> bool {
-    return _button(w._h, button, 0)
+	return _button(w._h, button, 0)
 }
 
 // the button went down since the last frame
 fn clicked(w: Window, button: int) -> bool {
-    return _button(w._h, button, 1)
+	return _button(w._h, button, 1)
 }
 
 // for tests offscreen: the key goes down or up as if typed
 fn send_key(w: Window, key: str, is_down: bool) {
-    _feed_key(w._h, key, is_down)
+	_feed_key(w._h, key, is_down)
 }
 
 // for tests offscreen: the mouse moves to (x, y); button 0 for none
 fn send_mouse(w: Window, x: int, y: int, button: int, is_down: bool) {
-    _feed_mouse(w._h, x, y, button, is_down)
+	_feed_mouse(w._h, x, y, button, is_down)
 }

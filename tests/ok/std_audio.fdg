@@ -1,65 +1,65 @@
 // Standard module audio: making, mixing and files. Playing and recording: tests/audio.sh (null device).
 use audio
 
-fn near(a: float, b: float) -> bool {
-    return abs(a - b) < 1e-5
+fn near(a: f32, b: f32) -> bool {
+	return abs(a - b) < 1e-5
 }
 
 test "tones have the right shape and length" {
-    let s = audio.tone(441.0, 0.5, "sine")
-    assert s.rate == audio.RATE && s.channels == 1
-    assert len(s.samples) == 22050 && audio.frames(s) == 22050 && audio.seconds(s) == 0.5
-    assert s.samples[0] == 0.0
-    assert near(s.samples[25], 1.0) && near(s.samples[75], -1.0)
-    let q = audio.tone(441.0, 0.01, "square")
-    assert q.samples[10] == 1.0 && q.samples[60] == -1.0
-    let w = audio.tone(441.0, 0.01, "saw")
-    assert w.samples[0] == -1.0 && near(w.samples[50], 0.0)
-    let t = audio.tone(441.0, 0.01, "triangle")
-    assert t.samples[0] == -1.0 && near(t.samples[50], 1.0)
-    assert len(audio.silence(-1.0).samples) == 0
+	let s = audio.tone(441.0, 0.5, "sine")
+	assert s.rate == audio.RATE && s.channels == 1
+	assert len(s.samples) == 22050 && audio.frames(s) == 22050 && audio.seconds(s) == 0.5
+	assert s.samples[0] == 0.0
+	assert near(s.samples[25], 1.0) && near(s.samples[75], -1.0)
+	let q = audio.tone(441.0, 0.01, "square")
+	assert q.samples[10] == 1.0 && q.samples[60] == -1.0
+	let w = audio.tone(441.0, 0.01, "saw")
+	assert w.samples[0] == -1.0 && near(w.samples[50], 0.0)
+	let t = audio.tone(441.0, 0.01, "triangle")
+	assert t.samples[0] == -1.0 && near(t.samples[50], 1.0)
+	assert len(audio.silence(-1.0).samples) == 0
 }
 
 test "noise is in range and repeats for a seed" {
-    let a = audio.noise(0.1, 7)
-    let b = audio.noise(0.1, 7)
-    let c = audio.noise(0.1, 8)
-    assert a.samples[100] == b.samples[100] && a.samples[100] != c.samples[100]
-    assert all(a.samples, x => x >= -1.0 && x <= 1.0)
-    assert abs(sum(a.samples) / float(len(a.samples))) < 0.05
+	let a = audio.noise(0.1, 7)
+	let b = audio.noise(0.1, 7)
+	let c = audio.noise(0.1, 8)
+	assert a.samples[100] == b.samples[100] && a.samples[100] != c.samples[100]
+	assert all(a.samples, x => x >= -1.0 && x <= 1.0)
+	assert abs(sum(a.samples) / f32(len(a.samples))) < 0.05
 }
 
 test "mix adds at an offset and stops at the end" {
-    let base = audio.silence(1.0)
-    let beep = audio.tone(441.0, 0.5, "square")
-    audio.mix(base, beep, 0.75, 0.5)
-    assert base.samples[33074] == 0.0 && base.samples[33075] == 0.5 && base.samples[33125] == -0.5 && base.samples[44099] == 0.5
-    audio.mix(base, beep, -0.25, 1.0)
-    assert base.samples[0] == 1.0 && base.samples[11025] == 0.0
-    audio.gain(base, 2.0)
-    assert base.samples[0] == 2.0
-    let stereo = audio.Sound { rate: audio.RATE, channels: 2, samples: array(200, 0.0) }
-    audio.mix(stereo, audio.tone(441.0, 1.0, "square"), 0.0, 1.0)
-    assert stereo.samples[20] == 1.0 && stereo.samples[21] == 1.0 && audio.frames(stereo) == 100
-    let both = audio.concat(audio.tone(441.0, 0.25, "square"), audio.silence(0.25))
-    assert audio.seconds(both) == 0.5 && both.samples[1] == 1.0 && both.samples[20000] == 0.0
+	let base = audio.silence(1.0)
+	let beep = audio.tone(441.0, 0.5, "square")
+	audio.mix(base, beep, 0.75, 0.5)
+	assert base.samples[33074] == 0.0 && base.samples[33075] == 0.5 && base.samples[33125] == -0.5 && base.samples[44099] == 0.5
+	audio.mix(base, beep, -0.25, 1.0)
+	assert base.samples[0] == 1.0 && base.samples[11025] == 0.0
+	audio.gain(base, 2.0)
+	assert base.samples[0] == 2.0
+	let stereo = audio.Sound { rate: audio.RATE, channels: 2, samples: array(200, 0.0) }
+	audio.mix(stereo, audio.tone(441.0, 1.0, "square"), 0.0, 1.0)
+	assert stereo.samples[20] == 1.0 && stereo.samples[21] == 1.0 && audio.frames(stereo) == 100
+	let both = audio.concat(audio.tone(441.0, 0.25, "square"), audio.silence(0.25))
+	assert audio.seconds(both) == 0.5 && both.samples[1] == 1.0 && both.samples[20000] == 0.0
 }
 
 test "WAV files keep the sound to 16 bits" {
-    let s = audio.tone(1000.0, 0.2, "sine")
-    audio.write("/tmp/fledge_std_audio_test.wav", s)?
-    let r = audio.read("/tmp/fledge_std_audio_test.wav")?
-    assert r.rate == audio.RATE && r.channels == 1 && len(r.samples) == len(s.samples)
-    assert all(range(0, len(s.samples)), i => abs(r.samples[i] - s.samples[i]) < 0.0001)
-    if let _ = audio.read("/no/such.wav") {
-        assert false
-    } else e {
-        assert starts_with(e, "/no/such.wav: ")
-    }
+	let s = audio.tone(1000.0, 0.2, "sine")
+	audio.write("/tmp/fledge_std_audio_test.wav", s)?
+	let r = audio.read("/tmp/fledge_std_audio_test.wav")?
+	assert r.rate == audio.RATE && r.channels == 1 && len(r.samples) == len(s.samples)
+	assert all(range(0, len(s.samples)), i => abs(r.samples[i] - s.samples[i]) < 0.0001)
+	if let _ = audio.read("/no/such.wav") {
+		assert false
+	} else e {
+		assert starts_with(e, "/no/such.wav: ")
+	}
 }
 
 fn main() {
-    let s = audio.tone(441.0, 0.1, "triangle")
-    audio.mix(s, audio.noise(0.1, 1), 0.0, 0.0)
-    print(str(audio.frames(s)) + " " + str(s.samples[50]))
+	let s = audio.tone(441.0, 0.1, "triangle")
+	audio.mix(s, audio.noise(0.1, 1), 0.0, 0.0)
+	print(str(audio.frames(s)) + " " + str(s.samples[50]))
 }

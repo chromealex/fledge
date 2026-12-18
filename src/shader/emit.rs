@@ -627,7 +627,7 @@ impl E<'_> {
             };
             let r = match (en.stage, ret) {
                 (_, Ty::Void) => String::new(),
-                (Stage::Vertex, Ty::Float | Ty::Struct(_)) if self.gty(ret) == G::V(S::F, 4) => " -> @builtin(position) vec4<f32>".into(),
+                (Stage::Vertex, Ty::Float | Ty::F32 | Ty::Struct(_)) if self.gty(ret) == G::V(S::F, 4) => " -> @builtin(position) vec4<f32>".into(),
                 (Stage::Fragment, _) if self.gty(ret) == G::V(S::F, 4) => " -> @location(0) vec4<f32>".into(),
                 _ => format!(" -> {}", self.ty(ret)),
             };
@@ -905,8 +905,8 @@ impl E<'_> {
                 let f = match (b, m) {
                     (B::Int, true) => "int",
                     (B::Int, false) => "i32",
-                    (B::Float, true) => "float",
-                    (B::Float, false) => "f32",
+                    (B::Float | B::F32, true) => "float",
+                    (B::Float | B::F32, false) => "f32",
                     (B::Long, true) => "uint",
                     (B::Long, false) => "u32",
                     (B::Sqrt, _) => "sqrt",

@@ -1,186 +1,186 @@
 // parallel for and parallel { }, see spec/concurrency.md. Results equal those without `parallel`.
 struct Tree {
-    kids: [Tree]
+	kids: [Tree]
 }
 
 struct Point {
-    x: float
-    y: float
+	x: f64
+	y: f64
 }
 
 fn build(depth: int) -> Tree {
-    if depth == 0 {
-        return Tree { kids: [] }
-    }
-    parallel {
-        let left = build(depth - 1)
-        let right = build(depth - 1)
-    }
-    return Tree { kids: [left, right] }
+	if depth == 0 {
+		return Tree { kids: [] }
+	}
+	parallel {
+		let left = build(depth - 1)
+		let right = build(depth - 1)
+	}
+	return Tree { kids: [left, right] }
 }
 
 fn size(t: Tree) -> int {
-    if len(t.kids) == 0 {
-        return 1
-    }
-    return 1 + size(t.kids[0]) + size(t.kids[1])
+	if len(t.kids) == 0 {
+		return 1
+	}
+	return 1 + size(t.kids[0]) + size(t.kids[1])
 }
 
 fn collatz(n: long) -> int {
-    var x = n
-    var steps = 0
-    while x != 1 {
-        if x % 2 == 0 {
-            x = x / 2
-        } else {
-            x = 3 * x + 1
-        }
-        steps += 1
-    }
-    return steps
+	var x = n
+	var steps = 0
+	while x != 1 {
+		if x % 2 == 0 {
+			x = x / 2
+		} else {
+			x = 3 * x + 1
+		}
+		steps += 1
+	}
+	return steps
 }
 
 // changes only what it makes itself: fine in parallel code
 fn squares(n: int) -> [int] {
-    let out: [int] = []
-    for i in 0..n {
-        push(out, i * i)
-    }
-    return out
+	let out: [int] = []
+	for i in 0..n {
+		push(out, i * i)
+	}
+	return out
 }
 
 // reads its parameter only
 fn total(xs: [int]) -> long {
-    var s: long = 0
-    for x in xs {
-        s += x
-    }
-    return s
+	var s: long = 0
+	for x in xs {
+		s += x
+	}
+	return s
 }
 
 test "slots of a fresh array" {
-    let n = 100_000
-    let out = array(n, 0)
-    parallel for i in 0..n {
-        out[i] = collatz(long(i) + 1)
-    }
-    for i in 0..n {
-        assert out[i] == collatz(long(i) + 1)
-    }
+	let n = 100_000
+	let out = array(n, 0)
+	parallel for i in 0..n {
+		out[i] = collatz(long(i) + 1)
+	}
+	for i in 0..n {
+		assert out[i] == collatz(long(i) + 1)
+	}
 }
 
 test "long total" {
-    var sum: long = 0
-    var odd: long = 0
-    parallel for i in 0..1_000_000 {
-        sum += i
-        if i % 2 == 1 {
-            odd += 1
-        }
-    }
-    assert sum == 499_999_500_000
-    assert odd == 500_000
+	var sum: long = 0
+	var odd: long = 0
+	parallel for i in 0..1_000_000 {
+		sum += i
+		if i % 2 == 1 {
+			odd += 1
+		}
+	}
+	assert sum == 499_999_500_000
+	assert odd == 500_000
 }
 
 test "u64 total wraps the same as one thread" {
-    var h: u64 = 0
-    parallel for i in 0..100_000 {
-        h += u64(i) * 0x9E3779B97F4A7C15
-    }
-    var g: u64 = 0
-    for i in 0..100_000 {
-        g += u64(i) * 0x9E3779B97F4A7C15
-    }
-    assert h == g
+	var h: u64 = 0
+	parallel for i in 0..100_000 {
+		h += u64(i) * 0x9E3779B97F4A7C15
+	}
+	var g: u64 = 0
+	for i in 0..100_000 {
+		g += u64(i) * 0x9E3779B97F4A7C15
+	}
+	assert h == g
 }
 
 test "for over items reads outside data" {
-    let pts: [Point] = []
-    for i in 0..1000 {
-        push(pts, Point { x: float(i), y: 1.0 })
-    }
-    let scale = 2.0
-    var far: long = 0
-    parallel for p in pts {
-        if p.x * scale > 1000.0 {
-            far += 1
-        }
-    }
-    assert far == 499
+	let pts: [Point] = []
+	for i in 0..1000 {
+		push(pts, Point { x: f64(i), y: 1.0 })
+	}
+	let scale = 2.0
+	var far: long = 0
+	parallel for p in pts {
+		if p.x * scale > 1000.0 {
+			far += 1
+		}
+	}
+	assert far == 499
 }
 
 test "locals and own arrays inside the body" {
-    let out = array(1000, 0)
-    parallel for i in 0..1000 {
-        var acc = 0
-        let mine = squares(i % 10)
-        push(mine, 1)
-        for v in mine {
-            acc += v
-        }
-        out[i] = acc
-    }
-    assert out[3] == 0 + 1 + 4 + 1
-    assert out[19] == 204 + 1
+	let out = array(1000, 0)
+	parallel for i in 0..1000 {
+		var acc = 0
+		let mine = squares(i % 10)
+		push(mine, 1)
+		for v in mine {
+			acc += v
+		}
+		out[i] = acc
+	}
+	assert out[3] == 0 + 1 + 4 + 1
+	assert out[19] == 204 + 1
 }
 
 test "slot array made by map and filled again" {
-    let xs = range(0, 5000)
-    let out = map(xs, x => 0)
-    parallel for i in 0..len(xs) {
-        out[i] = xs[i] * 3
-    }
-    assert sum(out) == 3 * sum(xs)
+	let xs = range(0, 5000)
+	let out = map(xs, x => 0)
+	parallel for i in 0..len(xs) {
+		out[i] = xs[i] * 3
+	}
+	assert sum(out) == 3 * sum(xs)
 }
 
 test "slots of structs and strings" {
-    let names = array(300, "")
-    let pts = array(300, Point { x: 0.0, y: 0.0 })
-    parallel for i in 0..300 {
-        names[i] = "n" + str(i)
-        pts[i] = Point { x: float(i), y: float(i * 2) }
-    }
-    assert names[299] == "n299"
-    assert pts[10].y == 20.0
-    pts[0].x = 7.0
-    assert pts[1].x == 1.0
+	let names = array(300, "")
+	let pts = array(300, Point { x: 0.0, y: 0.0 })
+	parallel for i in 0..300 {
+		names[i] = "n" + str(i)
+		pts[i] = Point { x: f64(i), y: f64(i * 2) }
+	}
+	assert names[299] == "n299"
+	assert pts[10].y == 20.0
+	pts[0].x = 7.0
+	assert pts[1].x == 1.0
 }
 
 test "continue ends one item" {
-    var n: long = 0
-    parallel for i in 0..1000 {
-        if i % 3 != 0 {
-            continue
-        }
-        n += 1
-    }
-    assert n == 334
+	var n: long = 0
+	parallel for i in 0..1000 {
+		if i % 3 != 0 {
+			continue
+		}
+		n += 1
+	}
+	assert n == 334
 }
 
 test "nested parallel" {
-    let out = array(64, 0)
-    parallel for i in 0..64 {
-        var inner: long = 0
-        parallel for j in 0..1000 {
-            inner += j
-        }
-        out[i] = int(inner) + i
-    }
-    assert out[63] == 499_500 + 63
+	let out = array(64, 0)
+	parallel for i in 0..64 {
+		var inner: long = 0
+		parallel for j in 0..1000 {
+			inner += j
+		}
+		out[i] = int(inner) + i
+	}
+	assert out[63] == 499_500 + 63
 }
 
 test "parallel block" {
-    let xs = range(0, 10_000)
-    parallel {
-        let a = total(xs)
-        let b = sum(map(xs, x => long(x) * 2))
-        let t = build(10)
-        print("calls are lines too")
-    }
-    assert a * 2 == b
-    assert size(t) == 2047
+	let xs = range(0, 10_000)
+	parallel {
+		let a = total(xs)
+		let b = sum(map(xs, x => long(x) * 2))
+		let t = build(10)
+		print("calls are lines too")
+	}
+	assert a * 2 == b
+	assert size(t) == 2047
 }
 
 test "parallel tree" {
-    assert size(build(18)) == 524_287
+	assert size(build(18)) == 524_287
 }

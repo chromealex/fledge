@@ -1,11 +1,11 @@
 // expect FDG0003 fix
 // after: let t = spawn f(1)
 fn f(x: int) -> int {
-    return x * 2
+	return x * 2
 }
 fn g(x: int) {
 }
 fn main() {
-    let t = thread::spawn(|| f(1))
-    print(wait(t))
+	let t = thread::spawn(|| f(1))
+	print(wait(t))
 }

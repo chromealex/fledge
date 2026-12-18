@@ -1,14 +1,14 @@
 // expect FDG1020 "receive"
 fn consume(c: chan[int]) -> long {
-    var s: long = 0
-    for x in c {
-        s += x
-    }
-    return s
+	var s: long = 0
+	for x in c {
+		s += x
+	}
+	return s
 }
 fn main() {
-    let c: chan[int] = channel(4)
-    let t = spawn consume(c)
-    send(c, 1)
-    // forgot close(c): main waits for t at the end, t waits for c
+	let c: chan[int] = channel(4)
+	let t = spawn consume(c)
+	send(c, 1)
+	// forgot close(c): main waits for t at the end, t waits for c
 }
