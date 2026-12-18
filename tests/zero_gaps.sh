@@ -5,6 +5,7 @@
 # 2. a write that fails: FDG1014 at run time, nothing after it runs (Fledge has no write result to ignore)
 # 3. an int sum that a loop with literal bounds takes past 32 bits: warning FDG2005 with the fix `: long`;
 #    unfixed it stops with FDG1017 at run time
+# 5. fs.write and fs.append return failures (missing folder, permission denied, /dev/full where it exists) as errors
 # Usage: tests/zero_gaps.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 seeds=$(cd "$(dirname "$0")/fuzz/seeds" && pwd)
@@ -84,6 +85,65 @@ fn main() {
 FLEDGE
 c=$("$fledge" check d.fdg)
 [ "$c" = '{"ok":true}' ] || fail "4: unexpected: $c"
+
+# 5. fs.write and fs.append return a failure as an error value (write_file stops the program)
+mkdir -p ro && chmod 555 ro
+cat > w.fdg <<'FLEDGE'
+use fs
+
+fn try(path: str) {
+	if let _ = fs.write(path, "x") {
+		print("wrote " + fs.base(path))
+	} else e {
+		print("error")
+	}
+}
+
+fn main() {
+	fs.write("out.txt", "a\n")?
+	fs.append("out.txt", "b\n")?
+	fs.append("new.txt", "c")?
+	print(read_file("out.txt") + read_file("new.txt"))
+	try("missing/dir/x.txt")
+	try("ro/x.txt")
+	for p in args() {
+		try(p)
+	}
+	print("after")
+}
+FLEDGE
+full=""
+[ -w /dev/full ] && full=/dev/full || echo "SKIP full disk: no /dev/full here"
+want=$'a\nb\nc\nerror\nerror'
+[ -n "$full" ] && want+=$'\nerror'
+want+=$'\nafter'
+if [ "$(id -u)" = 0 ]; then
+	echo "SKIP permission denied: running as root"
+else
+	for m in $modes; do
+		rm -f out.txt new.txt
+		case $m in
+		run) o=$("$fledge" run w.fdg $full 2>&1) ;;
+		interp) o=$("$fledge" run --interpret w.fdg $full 2>&1) ;;
+		fast) "$fledge" build w.fdg -o wprog >/dev/null 2>&1 && o=$(./wprog $full 2>&1) ;;
+		release) "$fledge" build --release w.fdg -o wprog >/dev/null 2>&1 && o=$(./wprog $full 2>&1) ;;
+		esac
+		[ "$o" = "$want" ] || fail "5 $m: $o"
+	done
+fi
+cat > e.fdg <<'FLEDGE'
+use fs
+
+fn main() {
+	if let _ = fs.write("missing/x.txt", "x") {
+	} else e {
+		print(e)
+	}
+}
+FLEDGE
+o=$("$fledge" run e.fdg)
+[ "$o" = "fs: cannot write missing/x.txt: No such file or directory" ] || fail "5: message: $o"
+chmod 755 ro
 
 [ $bad = 0 ] && echo "zero gaps: ok"
 exit $bad

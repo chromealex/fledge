@@ -1,6 +1,6 @@
 # fs: folders, paths, copies, file details
 
-`use fs`. Reading and writing whole files stays with the built-ins `read_file`, `write_file` and `file_exists`.
+`use fs`. Whole files: built-ins `read_file`, `write_file` (a failure stops the program), `file_exists`.
 
 | Call | Result |
 |---|---|
@@ -12,6 +12,7 @@
 | `fs.remove(path)` | `!`: removes a file, or a folder with everything in it |
 | `fs.copy(from, to)` | `!`: copies a file, or a folder with everything in it |
 | `fs.rename(from, to)` | `!`: moves or renames |
+| `fs.write(path, s)`, `fs.append(path, s)` | `!`: replace or add to a file (made if missing); a failure is an error value |
 | `fs.temp_file()`, `fs.temp_dir()` | `str!`: path of a new empty file or folder in the temporary folder |
 | `fs.join(a, b)` | `a/b`, with one `/`; `b` alone if it starts with `/` |
 | `fs.dir(p)`, `fs.base(p)`, `fs.ext(p)` | `a/b.txt` gives `a`, `b.txt`, `.txt`; a path without folder has dir `.` |

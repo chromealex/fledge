@@ -196,7 +196,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `args()` | program arguments as `[str]`, without the program name |
 | `read_input()` | all of standard input as str |
 | `read_file(path)` | whole file as str |
-| `write_file(path, s)` | creates or replaces a file |
+| `write_file(path, s)` | creates or replaces a file; a failure stops the program (FDG1014), `fs.write` returns it as an error |
 | `file_exists(path)` | bool; false for a directory |
 | `exit(code)` | ends the program with code 0 to 255; fails a test |
 
