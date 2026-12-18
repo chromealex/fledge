@@ -1877,6 +1877,18 @@ mod rev2_package_safety_tests {
         assert!(J::parse(r#"{"name":"a","nested":{"name":"b"}}"#).is_ok());
     }
     #[test]
+    fn publication_preserves_existing_tree() {
+        let root = std::env::temp_dir().join(format!("fledge-publish-test-{}-{:?}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = root.join("pkg");
+        let first = vec![("a".to_string(), vec![1])];
+        let second = vec![("a".to_string(), vec![2])];
+        write_files(&dir, &first).unwrap();
+        write_files(&dir, &first).unwrap();
+        assert!(write_files(&dir, &second).is_err());
+        assert_eq!(dir_files(&dir).unwrap(), first);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn rejects_invalid_hashes() {
         assert!(valid_hash(&format!("sha256-{}", "a".repeat(64))));
         for h in ["", "sha256-../../outside", "sha256-abc", "sha256-AAAAAAAA"] {
