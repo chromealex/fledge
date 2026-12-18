@@ -872,13 +872,16 @@ TN uint64_t tn_swap_alloc_budget(uint64_t bytes) {
     tn_alloc_budget = bytes;
     return old;
 }
+static inline void tn_charge_alloc(uint64_t n) {
+    if (tn_alloc_budget != UINT64_MAX) {
+        if (n > tn_alloc_budget) tn_panic(220, 0, 0, 0);
+        tn_alloc_budget -= n;
+    }
+}
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
     if (n < 0 || n > INT64_MAX - 7) tn_panic(10, 0, 0, 0);
     n = (n + 7) & ~(int64_t)7;
-    if (tn_alloc_budget != UINT64_MAX) {
-        if ((uint64_t)n > tn_alloc_budget) tn_panic(220, 0, 0, 0);
-        tn_alloc_budget -= (uint64_t)n;
-    }
+    tn_charge_alloc((uint64_t)n);
     if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_slow(n);
 }
@@ -979,6 +982,7 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
         if (rs) { void *p = tn_reuse(rs, ((int64_t)n + 7) & ~(int64_t)7); if (p) return p; }
         return tn_alloc((int64_t)n);
     }
+    tn_charge_alloc(n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
@@ -988,6 +992,7 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
     void *q;
     if (old >= TN_BIG && n >= TN_BIG) {
         if (tn_round(old) == tn_round(n)) return p;
+        tn_charge_alloc(n);
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
         if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
@@ -1002,6 +1007,7 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         return q;
     }
     if (old > TN_SMALL && old < TN_BIG && n > TN_SMALL && n < TN_BIG) {
+        tn_charge_alloc(n);
         q = realloc(p, n);
         if (!q) tn_panic(10, 0, 0, 0);
         return q;
@@ -1014,6 +1020,7 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
 static void *tn_resize(void *p, size_t old, size_t n) { return tn_resize_rs(p, old, n, 0); }
 // memory for a while
 static void *tn_tmp(size_t n) {
+    tn_charge_alloc(n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
@@ -1420,6 +1427,7 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
+    tn_charge_alloc(all);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     tn_own_big(a, size);
