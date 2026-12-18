@@ -1059,7 +1059,6 @@ impl E<'_> {
                     ("length", _) if tys[0].is_scalar() => format!("abs({j})"),
                     ("distance", _) if tys[0].is_scalar() => format!("abs({} - {})", a[0], a[1]),
                     ("normalize", _) if tys[0].is_scalar() => format!("sign({j})"),
-                    ("saturate", false) => format!("clamp({j}, 0.0, 1.0)"),
                     _ => format!("{f}({j})"),
                 }
             }

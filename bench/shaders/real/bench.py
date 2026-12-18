@@ -243,7 +243,7 @@ def trim_c(text, entry):
     items.append(cur)
     funcs = {}
     for i, it in enumerate(items):
-        m = re.match(r"\s*(?:\[[^\]]*\]\s*)*[\w<>, ]+?\s+(\w+)\s*\([^;{]*\)\s*(?::\s*\w+\s*)?\{", it, re.S)
+        m = re.match(r"\s*(?:\[[^\]]*\]\s*|@\w+(?:\([^)]*\))?\s*)*[\w<>, ]+?\s+(\w+)\s*\([^;{]*\)\s*(?::\s*\w+\s*|->[^{;]*)?\{", it, re.S)
         if m and m.group(1) not in ("struct", "cbuffer"):
             funcs.setdefault(m.group(1), []).append(i)
     keep, todo = set(), [entry]
@@ -261,12 +261,13 @@ def trim_c(text, entry):
 def source_of(s, which):
     """A file with the source of the original as counted: preprocessed and trimmed for GLSL and HLSL."""
     o = s[which]
+    out = os.path.join(TMP, f"{s['name']}.{which}.counted.{o['lang']}")
     if o["lang"] == "wgsl":
-        return o["file"]
+        open(out, "w").write(trim_c(open(o["file"]).read(), o.get("entry", s["entry"])))
+        return out
     cmd = ["glslangValidator", "-E"] + (["-D"] if o["lang"] == "hlsl" else []) + ["-S", s["stage"]]
     cmd += [f"-D{d}" for d in o.get("defines", [])] + [f"-I{d}" for d in o.get("include", [])] + [o["file"]]
     text = sh(cmd)
-    out = os.path.join(TMP, f"{s['name']}.{which}.counted.{o['lang']}")
     open(out, "w").write(trim_c(text, o.get("entry", "main")))
     return out
 

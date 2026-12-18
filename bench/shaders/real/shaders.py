@@ -238,3 +238,48 @@ def rcas_res(size):
 
 
 fsr("rcas", "AMD FidelityFX FSR 1 RCAS, robust contrast adaptive sharpening (fp32), compute", rcas_res, ["SAMPLE_EASU=0", "SAMPLE_RCAS=1"])
+
+
+def bloom_uniforms(w, h):
+    threshold, softness = 1.0, 0.5
+    knee = threshold * softness
+    return f32(threshold, threshold - knee, 2.0 * knee, 0.25 / (knee + 0.00001), 0, 0, 1, 1, 1, 1, w / h, 0)
+
+
+BLOOM_ALIAS = {"original": {"texture:0": "input", "sampler:1": "s", "buffer:2": "u"}}
+
+
+shader(
+    name="bloom_down", group="post", what="Bevy bloom, first downsample: 13 taps, Karis average, soft threshold (half size)",
+    up=[BEVY + (["crates/bevy_post_process/src/bloom/bloom.wesl"],)],
+    entry="bloom_down", stage="frag", kind="render", sizes=SCREENS, target=lambda s: (s[0] // 2, s[1] // 2),
+    res=lambda s: {"input": ("tex", scene.render(*s)["hdr"]), "s": ("smp", "linear"), "u": ("buf", bloom_uniforms(*s))},
+    original={"lang": "wgsl", "file": f"{ORIG}/bloom.wgsl", "entry": "downsample_first"},
+    alias=BLOOM_ALIAS, out="target0", tol=1e-3, frac=0.001,
+)
+
+shader(
+    name="bloom_up", group="post", what="Bevy bloom, upsample: 3 x 3 tent filter (to double size)",
+    up=[BEVY + (["crates/bevy_post_process/src/bloom/bloom.wesl"],)],
+    entry="bloom_up", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s,
+    res=lambda s: {"input": ("tex", scene.render(s[0] // 2, s[1] // 2)["hdr"]), "s": ("smp", "linear"), "u": ("buf", bloom_uniforms(*s))},
+    original={"lang": "wgsl", "file": f"{ORIG}/bloom.wgsl", "entry": "upsample"},
+    alias=BLOOM_ALIAS, out="target0", tol=1e-3, frac=0.001,
+)
+
+
+def tonemap_res(size):
+    g = f32(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+    for v in [(1.1, 1.0, 0.9), (1.05, 1.0, 1.1), (1.0, 1.1, 0.95), (1.0, 1.0, 1.05), (0.01, 0.0, -0.01)]:
+        g += f32(*v, 0)
+    g += f32(0.2, 0.7, 0.3, 0.0, 1.1, 0, 0, 0)
+    return {"g": ("buf", g), "hdr": ("tex", scene.render(*size)["hdr"]), "s": ("smp", "linear")}
+
+
+shader(
+    name="tonemap", group="post", what="Bevy tone mapping: sectional color grading, fitted ACES, deband dither",
+    up=[BEVY + (["crates/bevy_core_pipeline/src/tonemapping/tonemapping.wesl", "tonemapping_frag.wesl"],)],
+    entry="tonemap", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=tonemap_res,
+    original={"lang": "wgsl", "file": f"{ORIG}/tonemapping.wgsl", "entry": "fragment"},
+    alias={"original": {"buffer:0": "g", "texture:1": "hdr", "sampler:2": "s"}}, out="target0", tol=1e-3, frac=0.001,
+)
