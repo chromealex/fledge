@@ -23,24 +23,24 @@ const MAX_DIGITS = 18
 
 fn is_keyword(w: str) -> bool {
 	return match w {
-		"SELECT" | "FROM" | "JOIN" | "ON" | "WHERE" | "GROUP" | "BY" | "ORDER" | "LIMIT" => true
-		"EXPLAIN" | "INSERT" | "INTO" | "VALUES" | "UPDATE" | "SET" | "DELETE" | "CREATE" => true
-		"INDEX" | "AS" | "ASC" | "DESC" | "AND" | "OR" | "NOT" | "CONTAINS" | "STARTS" => true
-		"COUNT" | "SUM" | "MIN" | "MAX" | "AVG" => true
+		"SELECT"|"FROM"|"JOIN"|"ON"|"WHERE"|"GROUP"|"BY"|"ORDER"|"LIMIT" => true
+		"EXPLAIN"|"INSERT"|"INTO"|"VALUES"|"UPDATE"|"SET"|"DELETE"|"CREATE" => true
+		"INDEX"|"AS"|"ASC"|"DESC"|"AND"|"OR"|"NOT"|"CONTAINS"|"STARTS" => true
+		"COUNT"|"SUM"|"MIN"|"MAX"|"AVG" => true
 		_ => false
 	}
 }
 
 fn _is_digit(c: int) -> bool {
-	return c >= '0' && c <= '9'
+	return c>='0'&&c<='9'
 }
 
 fn _is_letter(c: int) -> bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+	return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_'
 }
 
 fn _is_space(c: int) -> bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+	return c==' '||c=='\t'||c=='\n'||c=='\r'
 }
 
 fn _tok(kind: Tok, src: str, pos: int, end: int) -> Token {
@@ -52,19 +52,19 @@ fn _tok(kind: Tok, src: str, pos: int, end: int) -> Token {
 fn _symbol_len(src: str, i: int) -> int {
 	let c = src[i]
 	let next = _next_byte(src, i)
-	if (c == '!' || c == '<' || c == '>') && next == '=' {
+	if (c=='!'||c=='<'||c=='>')&&next=='=' {
 		return 2
 	}
 	return match c {
-		',' | '(' | ')' | '*' | '+' | '-' | '/' | '%' | '.' | '=' | '<' | '>' | ';' => 1
+		','|'('|')'|'*'|'+'|'-'|'/'|'%'|'.'|'='|'<'|'>'|';' => 1
 		_ => 0
 	}
 }
 
 // the byte after i, or 0 at the end
 fn _next_byte(src: str, i: int) -> int {
-	if i + 1 < len(src) {
-		return src[i + 1]
+	if i+1<len(src) {
+		return src[i+1]
 	}
 	return 0
 }
@@ -74,7 +74,7 @@ fn tokenize(src: str) -> [Token] {
 	let toks: [Token] = []
 	let n = len(src)
 	var i = 0
-	while i < n {
+	while i<n {
 		let c = src[i]
 		if _is_space(c) {
 			i += 1
@@ -82,18 +82,18 @@ fn tokenize(src: str) -> [Token] {
 		}
 		let start = i
 		if _is_digit(c) {
-			while i < n && _is_digit(src[i]) {
+			while i<n&&_is_digit(src[i]) {
 				i += 1
 			}
 			let t = _tok(TNum, src, start, i)
-			if len(t.text) > MAX_DIGITS {
+			if len(t.text)>MAX_DIGITS {
 				t.kind = TBad
 			} else {
 				t.num = long(t.text)
 			}
 			push(toks, t)
 		} else if _is_letter(c) {
-			while i < n && (_is_letter(src[i]) || _is_digit(src[i])) {
+			while i<n&&(_is_letter(src[i])||_is_digit(src[i])) {
 				i += 1
 			}
 			let t = _tok(TIdent, src, start, i)
@@ -101,26 +101,26 @@ fn tokenize(src: str) -> [Token] {
 			if is_keyword(up) {
 				t.kind = TKeyword
 				t.word = up
-			} else if t.text != lower(t.text) {
+			} else if t.text!=lower(t.text) {
 				t.kind = TBad
 			}
 			push(toks, t)
-		} else if c == '\'' {
+		} else if c=='\'' {
 			i += 1
-			while i < n && src[i] != '\'' {
+			while i<n&&src[i]!='\'' {
 				i += 1
 			}
-			if i >= n {
+			if i>=n {
 				push(toks, _tok(TBad, src, start, n))
 			} else {
 				i += 1
 				let t = _tok(TStr, src, start, i)
-				t.word = slice(src, start + 1, i - 1)
+				t.word = slice(src, start+1, i-1)
 				push(toks, t)
 			}
 		} else {
 			let k = _symbol_len(src, i)
-			if k == 0 {
+			if k==0 {
 				i += 1
 				push(toks, _tok(TBad, src, start, i))
 			} else {
@@ -140,19 +140,19 @@ fn _kinds(src: str) -> str {
 
 test "tokens of a select" {
 	let toks = tokenize("Select name, price*2 FROM products WHERE name <= 'Ka lo'")
-	assert len(toks) == 13
-	assert toks[0].kind == TKeyword && toks[0].word == "SELECT"
-	assert toks[1].kind == TIdent && toks[1].text == "name"
-	assert toks[3].text == "price" && toks[4].text == "*" && toks[5].num == 2
-	assert toks[10].text == "<=" && toks[10].pos == 46
-	assert toks[11].kind == TStr && toks[11].word == "Ka lo"
-	assert toks[12].kind == TEnd && toks[12].pos == 56
+	assert len(toks)==13
+	assert toks[0].kind==TKeyword&&toks[0].word=="SELECT"
+	assert toks[1].kind==TIdent&&toks[1].text=="name"
+	assert toks[3].text=="price"&&toks[4].text=="*"&&toks[5].num==2
+	assert toks[10].text=="<="&&toks[10].pos==46
+	assert toks[11].kind==TStr&&toks[11].word=="Ka lo"
+	assert toks[12].kind==TEnd&&toks[12].pos==56
 }
 
 test "bad tokens" {
-	assert _kinds("a ! b") == "TIdent TBad TIdent TEnd"
-	assert _kinds("a != b") == "TIdent TSym TIdent TEnd"
-	assert _kinds("Orders") == "TBad TEnd"
-	assert _kinds("'open") == "TBad TEnd"
-	assert _kinds("x1 >= 10;") == "TIdent TSym TNum TSym TEnd"
+	assert _kinds("a ! b")=="TIdent TBad TIdent TEnd"
+	assert _kinds("a != b")=="TIdent TSym TIdent TEnd"
+	assert _kinds("Orders")=="TBad TEnd"
+	assert _kinds("'open")=="TBad TEnd"
+	assert _kinds("x1 >= 10;")=="TIdent TSym TNum TSym TEnd"
 }

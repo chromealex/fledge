@@ -8,8 +8,8 @@ fn main() {
 	terminal.set_color(true)
 	var total: long = 0
 	for i in 0..n {
-		if a[0] == "style" {
-			let s = terminal.color(terminal.bold("item " + str(i)), "green") + " " + terminal.background(str(i), "blue")
+		if a[0]=="style" {
+			let s = terminal.color(terminal.bold("item "+str(i)), "green")+" "+terminal.background(str(i), "blue")
 			total += len(terminal.strip(s))
 		} else {
 			total += len(terminal.progress(i, n, 40))

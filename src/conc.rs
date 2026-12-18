@@ -727,7 +727,7 @@ fn kids(e: &mut Expr) -> Vec<&mut Expr> {
 }
 
 /// Calls `f` for every expression in `b` (inner ones first) and `id` for every local that it declares.
-fn walk(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn walk(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     for s in b {
         match &mut s.k {
             SK::Let(.., e, i) => {
@@ -788,7 +788,7 @@ fn walk_match(m: &mut Match, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&m
         }
     }
 }
-fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     match &mut e.k {
         EK::Match(m) => walk_match(m, f, id),
         EK::Fun(names, x) => {

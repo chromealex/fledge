@@ -34,7 +34,7 @@ fn main() {
 		[postgres.Text("tea"), postgres.Float(1.5)])?
 	print(postgres.as_int(ids[0][0]))
 	for r in postgres.rows(db, "select name, price from items where price < $1", [postgres.Float(10.0)])? {
-		print(postgres.as_text(r[0]) + ": " + str(postgres.as_float(r[1])))
+		print(postgres.as_text(r[0])+": "+str(postgres.as_float(r[1])))
 	}
 	postgres.close(db)
 }

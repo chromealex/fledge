@@ -1,7 +1,7 @@
 // expect FDG0003 fix
 // after: print(wait(t))
 fn f(x: int) -> int {
-	return x * 2
+	return x*2
 }
 fn g(x: int) {
 }

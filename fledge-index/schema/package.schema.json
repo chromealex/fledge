@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chromealex.github.io/fledge-index/schema/package.schema.json",
+  "title": "Fledge index entry: packages/NAME.json",
+  "type": "object",
+  "required": ["name", "versions"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "$ref": "#/$defs/name" },
+    "description": { "type": "string", "maxLength": 300 },
+    "repository": { "type": "string", "pattern": "^https://" },
+    "versions": { "type": "array", "items": { "$ref": "#/$defs/version" } }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+    "semver": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "version": {
+      "type": "object",
+      "required": ["version", "git", "tag", "rev", "hash", "deps", "yanked"],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "$ref": "#/$defs/semver" },
+        "git": { "type": "string", "pattern": "^https://" },
+        "tag": { "type": "string", "minLength": 1 },
+        "rev": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "hash": { "type": "string", "pattern": "^sha256-[0-9a-f]{64}$" },
+        "deps": { "type": "object", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/semver" } },
+        "capabilities": { "type": "array", "items": { "type": "string" } },
+        "yanked": { "type": "boolean" }
+      }
+    }
+  }
+}

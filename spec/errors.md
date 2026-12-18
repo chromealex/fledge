@@ -8,7 +8,7 @@ There are no exceptions and no null: the type says what can go wrong, and the ch
 ```
 fn find(xs: [int], x: int) -> int? {
 	for i in 0..len(xs) {
-		if xs[i] == x {
+		if xs[i]==x {
 			return i          // an int becomes an int? where one is expected
 		}
 	}
@@ -22,7 +22,7 @@ if let i = find(xs, 7) {      // i is an int here
 } else {
 	print("missing")
 }
-let i = find(xs, 7) ?? -1     // the value, or -1
+let i = find(xs, 7)??-1       // the value, or -1
 ```
 
 - A `T` becomes a `T?` by itself in a `let` with a type, an assignment, an argument, a field, an array item, a map value and a `return`.
@@ -34,10 +34,10 @@ let i = find(xs, 7) ?? -1     // the value, or -1
 
 ```
 fn half(n: int) -> int! {
-	if n % 2 != 0 {
-		fail("odd: " + str(n))    // returns the error
+	if n%2!=0 {
+		fail("odd: "+str(n))      // returns the error
 	}
-	return n / 2                  // an int becomes the int! result
+	return n/2                    // an int becomes the int! result
 }
 
 fn quarter(n: int) -> int! {
@@ -75,15 +75,15 @@ fn quarter(n: int) -> int! {
 enum ParseError { Empty, BadDigit(int) }
 
 fn parse(s: str) -> int!ParseError {
-	if len(s) == 0 {
+	if len(s)==0 {
 		fail(Empty)
 	}
 	var n = 0
 	for c in s {
-		if c < '0' || c > '9' {
+		if c<'0'||c>'9' {
 			fail(BadDigit(c))
 		}
-		n = n * 10 + c - '0'
+		n = n*10+c-'0'
 	}
 	return n
 }
@@ -100,7 +100,7 @@ fn main() {
 	if let t = total(split(read_input(), " ")) {
 		print(t)
 	} else e {
-		print("not a number: " + e)
+		print("not a number: "+e)
 	}
 }
 ```

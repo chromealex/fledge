@@ -334,7 +334,8 @@ impl Scan<'_> {
         let mods = ["pub", "public", "private", "protected", "static", "export", "async", "inline", "internal", "override", "final", "virtual", "extern"];
         let ret_first: Vec<&String> = words.iter().filter(|w| !mods.contains(&w.as_str()) && !kw.contains(&w.as_str()) && w.as_str() != "fn").collect();
         let has_kw = words.iter().any(|w| kw.contains(&w.as_str()) || w == "fn");
-        if words.is_empty() || words.iter().any(|w| ["if", "while", "for", "match", "switch", "return", "let", "var", "else"].contains(&w.as_str())) {
+        // `requires len(xs) > 0` and `ensures ...` are contracts of the header above (spec/contracts.md)
+        if words.is_empty() || words.iter().any(|w| ["if", "while", "for", "match", "switch", "return", "let", "var", "else", "requires", "ensures"].contains(&w.as_str())) {
             return;
         }
         // C style needs one type word before the name, at the top level
@@ -348,7 +349,8 @@ impl Scan<'_> {
         if words.len() == 1 && words[0] == "fn" {
             // Fledge's own header; only `): T` and Go's `) T` are habits
             let Some(c) = self.close(n + 1) else { return };
-            if (c + 1 == k || self.p(c + 1, "->")) && !(n..k).any(|j| self.p(j, "&")) {
+            let contract = matches!(self.word(c + 1), Some("requires" | "ensures"));
+            if (c + 1 == k || self.p(c + 1, "->") || contract) && !(n..k).any(|j| self.p(j, "&")) {
                 return;
             }
         }
@@ -455,7 +457,8 @@ impl Scan<'_> {
         }
     }
     fn field(&mut self, a: usize, b: usize, go: bool) {
-        if a >= b {
+        // `invariant lo <= hi` (spec/contracts.md), not a field named invariant
+        if a >= b || self.word(a) == Some("invariant") && !self.p(a + 1, ":") {
             return;
         }
         let mut s = a;

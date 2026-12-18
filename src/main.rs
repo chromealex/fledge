@@ -14,7 +14,6 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::process::exit;
 use std::time::Instant;
 
@@ -27,14 +26,14 @@ macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
         #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); fn tn_snap_set_mode(m: i64); }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled,
+    tn_args, tn_globals, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled, tn_contract, tn_call_at, tn_call_take,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
@@ -42,7 +41,8 @@ runtime!(
     tn_fold, tn_hash64, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_at, tn_cstr_reset, tn_from_cstr,
     tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
-    tn_conc,
+    tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop, tn_map_new_in,
+    tn_conc, tn_tr_enter, tn_tr_set, tn_tr_line,
 );
 
 /// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
@@ -59,12 +59,22 @@ wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_i128_f32_w, tn_
 #[cfg(not(windows))]
 const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
-const HELP: &str = "Fledge 0.5
+/// `fledge --version`: the version of Cargo.toml, and the commit when built from git (build.rs).
+fn version() -> String {
+    match option_env!("FLEDGE_COMMIT").filter(|c| !c.is_empty()) {
+        Some(c) => format!("fledge {} ({c})", env!("CARGO_PKG_VERSION")),
+        None => format!("fledge {}", env!("CARGO_PKG_VERSION")),
+    }
+}
+
+const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to all files of the program
-  fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
+  fledge fmt [--check] FILE...    one tab per block level, no spaces around binary operators;
+                                  --check only lists the files
   fledge test FILE                run the tests, print JSON
+  fledge test --seed N --cases N FILE  property tests (`use prop`) from seed N, N cases each
   fledge test --update FILE       also rewrite snapshots of snap() that differ; --ci: write none
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
@@ -72,9 +82,15 @@ const HELP: &str = "Fledge 0.5
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
+  fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
+  --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
+                                  set target.os and target.arch (spec/conditional.md)
+  fledge build -g FILE            debug build for lldb and gdb (C, no optimisation); with --release: optimised
+  fledge run --trace FILE         runtime errors list the calls that led to them (also test, build)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -84,18 +100,28 @@ const HELP: &str = "Fledge 0.5
   fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge lsp                      language server for editors, over standard input and output
+  fledge dap                      debug adapter for editors (DAP over lldb-dap); launch a .fdg `program`
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of a topic (codes, errors, generics, ...) or of the
                                   standard module NAME (`use NAME`)
   fledge explain FDG0005          what an error code means, a wrong and a fixed example; also 0005 or 5,
                                   or the JSON of a command on standard input: fledge check F | fledge explain
+  fledge add|remove|update|fetch|vendor|hash|publish|yank|search   packages (EXPERIMENTAL): fledge add --help
+  --allow LIST (check, fix, test, run, build)  grant capabilities: net,read:./data (spec/permissions.md);
+                                  `fledge fix --allow none FILE` adds the `allow` line a program needs
+  fledge --version                print the version (also -V)
 
 FILE is the main file of a program; the files it uses are found from there.
-Add --time before FILE to see how long each step took (on stderr).";
+Add --time before FILE to see how long each step took (on stderr).");
+
+/// Capabilities of --allow, for every reading of the program.
+static ALLOW: std::sync::OnceLock<Option<Vec<fledge::caps::Item>>> = std::sync::OnceLock::new();
 
 /// Read the program that starts in `main`. `changed`: new contents of some files.
 fn read(main: &str, changed: &HashMap<String, String>) -> Files {
-    Files::read(main, changed.clone()).unwrap_or_else(|e| die(e))
+    let mut f = Files::read(main, changed.clone()).unwrap_or_else(|e| die(e));
+    f.caps.cli = ALLOW.get().cloned().flatten();
+    f
 }
 
 fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
@@ -128,8 +154,10 @@ fn jit(p: &ast::Prog, tests: bool, hot: Option<usize>) -> (JITModule, clif::Comp
     // the state of std/random.c, which code from clif.rs reads and changes
     extern "C" {
         static fdg_random_s: u64;
+        static tn_call_line: i64;
     }
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
+    b.symbol("tn_call_line", std::ptr::addr_of!(tn_call_line) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests, hot);
@@ -147,9 +175,9 @@ fn fail(code: &str, m: String) -> ! {
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if args[i] == "-o" || args[i] == "--emit-c" {
+        if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch"].iter().any(|f| args[i] == *f) {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot", "--no-contracts", "--contracts=all", "--trace", "-g"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -218,7 +246,7 @@ fn from_page(lang: &str) -> Option<&'static str> {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain", "lsp"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain", "lsp", "dap"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -271,6 +299,10 @@ fn migrate_float(files: &[std::ffi::OsString]) {
 
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
+        println!("{}", version());
+        return;
+    }
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
@@ -278,8 +310,24 @@ fn main() {
         let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
         exit(fledge::explain::run(&codes));
     }
+    if let Some(cmd) = args.first().and_then(|a| a.to_str()).filter(|c| fledge::pkg::COMMANDS.contains(c)) {
+        let cmd = cmd.to_string();
+        let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        if rest.iter().any(|a| a == "--help") {
+            println!("{}", fledge::pkg::HELP);
+            return;
+        }
+        if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            exit(1);
+        }
+        return;
+    }
     if args.len() == 1 && args[0] == "lsp" {
         exit(fledge::lsp::serve());
+    }
+    if args.len() == 1 && args[0] == "dap" {
+        exit(fledge::dap::serve());
     }
     if args.len() >= 4 && args[0] == "__child" {
         return child(&args[1..]);
@@ -293,14 +341,21 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let debug = flag("-g");
+    if flag("--trace") || debug {
+        fledge::TRACE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let interpret = flag("--interpret");
     let hot = flag("--hot");
+    let no_contracts = flag("--no-contracts");
+    let all_contracts = flag("--contracts=all");
     let list_all = is_test && flag("--all");
     // snapshots (spec/tools.md): `fledge test --update` rewrites those that differ, `--ci` writes none
     let (update, ci) = (is_test && flag("--update"), is_test && flag("--ci"));
     if update || ci {
         // before any thread starts
         std::env::set_var("FLEDGE_SNAP", if update { "update" } else { "ci" });
+        unsafe { tn_snap_set_mode(if update { 1 } else { 2 }) };
     }
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
@@ -308,14 +363,36 @@ fn main() {
     let mut value = |n: &str| {
         let i = args.iter().position(|a| a == n)?;
         if i + 1 >= args.len() {
-            die(format!("{n} needs a file name"));
+            die(format!("{n} needs {}", if n == "--allow" { "a list such as net,read:./data" } else { "a file name" }));
         }
         args.remove(i);
         Some(args.remove(i))
     };
     let out = value("-o");
+    let allow = value("--allow").map(|a| fledge::caps::parse(&a, true).unwrap_or_else(|(m, _, _)| die(format!("--allow {a}: {m}"))));
+    let _ = ALLOW.set(allow);
+    // conditional compilation (spec/conditional.md): features, and a target other than this machine for `check`
+    let mut features = vec![];
+    while let Some(f) = value("--feature") {
+        features.extend(f.split(',').map(String::from));
+    }
+    let (os, arch) = (value("--target-os"), value("--target-arch"));
+    fledge::cfg::set(features, os, arch);
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
+    // property tests (src/prop.rs): `fledge test --seed N --cases N`
+    let mut number = |n: &str| -> Option<u64> {
+        let i = args.iter().position(|a| a == n)?;
+        match args.get(i + 1).and_then(|v| v.parse::<u64>().ok()) {
+            Some(v) if is_test && (n == "--seed" || v > 0) => {
+                args.drain(i..i + 2);
+                Some(v)
+            }
+            _ if !is_test => die(format!("{n} works only with test")),
+            _ => die(format!("{n} needs a number: fledge test {n} 42 FILE")),
+        }
+    };
+    let popts = fledge::prop::Opts { seed: Some(number("--seed").unwrap_or_else(fledge::prop::new_seed)), cases: number("--cases").map(|n| n.min(i64::MAX as u64) as i64) };
     if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {
         ast::set_ptr32(); // sizes of items in arrays, from the start: the checker uses them too
     }
@@ -325,8 +402,14 @@ fn main() {
     if native && !release {
         die("--native works only with --release".into());
     }
-    if emit_c.is_some() && !release && target.is_none() {
-        die("--emit-c works only with --release or --target".into());
+    if emit_c.is_some() && !release && !debug && target.is_none() {
+        die("--emit-c works only with --release, -g or --target".into());
+    }
+    if debug && args.first().is_some_and(|a| a != "build") {
+        die("-g works only with build: `fledge build -g FILE` (see `fledge spec debugging`)".into());
+    }
+    if no_contracts && all_contracts {
+        die("--no-contracts and --contracts=all do not go together".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -429,6 +512,8 @@ fn main() {
     }
 
     let mut files = read(file, &HashMap::new());
+    // spec/contracts.md: a release build keeps only `requires` unless asked for all
+    files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
     let prog = files.front().unwrap_or_else(|e| {
         println!("{}", diag::report(&files, &e));
         exit(1)
@@ -471,16 +556,20 @@ fn main() {
                     // the file of a test is named when it is not the main file
                     let k = files.at(f.sp.s);
                     let from = if k > 0 { format!(",\"file\":{}", esc(&files.all[k].shown)) } else { String::new() };
-                    let r = run(i);
-                    if r.is_null() {
-                        pass += 1;
-                        if list_all {
-                            items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                    // a test that draws values with `prop` runs many times (src/prop.rs)
+                    let r = fledge::prop::test(&mut || run(i), popts, list_all);
+                    let extra = r.extra;
+                    match r.err {
+                        None => {
+                            pass += 1;
+                            if list_all {
+                                items.push(format!("{{\"name\":{}{from},\"ok\":true{extra}}}", esc(&f.name)));
+                            }
                         }
-                    } else {
-                        fail += 1;
-                        let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                        items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                        Some(e) => {
+                            fail += 1;
+                            items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}{extra}}}", esc(&f.name)));
+                        }
                     }
                 }
                 // only the tests that fail are listed, unless --all
@@ -501,6 +590,7 @@ fn main() {
                 tick("codegen", t);
                 unsafe { tn_init() };
                 set_files(&prog);
+                fledge::set_trace(&prog);
                 report(&mut |i| {
                     let p: extern "C" fn() = unsafe { std::mem::transmute(m.get_finalized_function(c.ids[i].unwrap())) };
                     unsafe { tn_try(p) }
@@ -532,10 +622,11 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
+            let dbg = debug.then(|| debug_info(&files));
             let ok = if let Some(kind) = wasm {
                 wasm::build(&prog, &dir, &out, kind, emit_c.as_deref(), time, RUNTIME_C)
-            } else if release {
-                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time)
+            } else if release || debug {
+                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time, dbg.as_ref().map(|d| (d, release)))
             } else {
                 build_fast(&prog, &dir, &out)
             };
@@ -618,6 +709,7 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, ho
         unsafe {
             tn_init();
             set_files(prog);
+            fledge::set_trace(prog);
             tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
             f();
             tn_flush();
@@ -746,12 +838,34 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
             let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(c.traps, b.func));
             let t = b.ins().symbol_value(types::I64, t);
             b.ins().call(r, &[t]);
+            if fledge::trace() {
+                let names = fledge::trace_names(p);
+                let table = m.declare_anonymous_data(false, false).unwrap();
+                let mut d = cranelift_module::DataDescription::new();
+                d.define([names.as_bytes(), &[0]].concat().into());
+                m.define_data(table, &d).unwrap();
+                let f = m.declare_function("tn_set_trace", cranelift_module::Linkage::Import, &sig).unwrap();
+                let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
+                let t = b.ins().symbol_value(types::I64, t);
+                b.ins().call(r, &[t]);
+            }
             if !p.files.is_empty() {
                 let table = m.declare_anonymous_data(false, false).unwrap();
                 let mut d = cranelift_module::DataDescription::new();
                 d.define([p.files.as_bytes(), &[0]].concat().into());
                 m.define_data(table, &d).unwrap();
                 let f = m.declare_function("tn_set_files", cranelift_module::Linkage::Import, &sig).unwrap();
+                let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
+                let t = b.ins().symbol_value(types::I64, t);
+                b.ins().call(r, &[t]);
+            }
+            if let Some(caps) = &p.caps {
+                // what the program may do (spec/permissions.md), before any of its code runs
+                let table = m.declare_anonymous_data(false, false).unwrap();
+                let mut d = cranelift_module::DataDescription::new();
+                d.define([caps.as_bytes(), &[0]].concat().into());
+                m.define_data(table, &d).unwrap();
+                let f = m.declare_function("tn_caps_set", cranelift_module::Linkage::Import, &sig).unwrap();
                 let (r, t) = (m.declare_func_in_func(f, b.func), m.declare_data_in_func(table, b.func));
                 let t = b.ins().symbol_value(types::I64, t);
                 b.ins().call(r, &[t]);
@@ -777,17 +891,42 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     cc(fledge::CCS, &args)
 }
 
-fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
+/// Where the files of the program are, for a debug build. Standard modules are copied to the cache, so that
+/// debuggers can show them too.
+fn debug_info(files: &Files) -> fledge::debuginfo::Debug {
+    let files = files
+        .all
+        .iter()
+        .map(|f| {
+            let path = if f.std {
+                let text = &files.src[f.base..f.end];
+                let d = cache_dir().unwrap_or_else(std::env::temp_dir).join(format!("src/{:032x}", hash(&[text.as_bytes()])));
+                let file = d.join(format!("{}.fdg", f.path));
+                if !file.exists() {
+                    let _ = std::fs::create_dir_all(&d).and_then(|_| std::fs::write(&file, text));
+                }
+                file
+            } else {
+                std::fs::canonicalize(&f.shown).unwrap_or_else(|_| std::path::PathBuf::from(&f.shown))
+            };
+            (f.line, path.to_string_lossy().into_owned())
+        })
+        .collect();
+    fledge::debuginfo::Debug { files }
+}
+
+/// `dbg`: a debug build (`-g`), and whether it is also optimised (`--release -g`).
+fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>) -> Result<(), String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit(p, RUNTIME_C, &std_c, false);
+    let c = cgen::emit_with(p, RUNTIME_C, &std_c, false, dbg.map(|d| d.0), fledge::trace());
     if let Some(keep) = keep {
         // the whole program in one file
-        std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        std::fs::write(keep, &cgen::emit_with(p, RUNTIME_C, &std_c, true, dbg.map(|d| d.0), fledge::trace()).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
     if time {
         eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
@@ -796,9 +935,21 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     let ccs: &[&str] = if cfg!(windows) { fledge::CCS } else { &["clang", "gcc", "cc"] };
     let cc = ccs.iter().find_map(|c| which(c)).ok_or(format!("none of these compilers is installed: {}", ccs.join(", ")))?;
     let version = compiler_version(&cc)?;
-    let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
-    // nothing unwinds through Fledge code
-    flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    let opt = match dbg {
+        Some((_, false)) => "-O0",
+        _ => "-O3",
+    };
+    let mut flags: Vec<String> = [opt, "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
+    if dbg.is_some() {
+        // line tables, variables, and all types for tools/lldb/fledge.py; frames that debuggers can walk
+        flags.extend(["-g", "-fno-omit-frame-pointer"].map(String::from));
+        if cc.to_string_lossy().contains("clang") || String::from_utf8_lossy(&version).contains("clang") {
+            flags.push("-fno-eliminate-unused-debug-types".into());
+        }
+    } else {
+        // nothing unwinds through Fledge code
+        flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    }
     if !cfg!(target_os = "macos") {
         // one section per function, so that the linker can drop unused ones (macOS does this by itself)
         flags.extend(["-ffunction-sections", "-fdata-sections"].map(String::from));
@@ -922,6 +1073,17 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     if time {
         eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if dbg.is_some() && cfg!(target_os = "macos") {
+        // the debug information stays in the object files on macOS, which are temporary: collect it in OUT.dSYM
+        let t = Instant::now();
+        let o = std::process::Command::new("dsymutil").arg(out).output().map_err(|e| format!("dsymutil: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("dsymutil failed: {}", String::from_utf8_lossy(&o.stderr)));
+        }
+        if time {
+            eprintln!("dsymutil: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+        }
     }
     if let Some(d) = &cache {
         prune(d);

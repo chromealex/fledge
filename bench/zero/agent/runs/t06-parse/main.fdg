@@ -1,20 +1,20 @@
 fn parse_field(s: str) -> int! {
 	var i = 0
 	var neg = false
-	if len(s) > 0 && s[0] == '-' {
+	if len(s)>0&&s[0]=='-' {
 		neg = true
 		i = 1
 	}
-	if i >= len(s) {
-		fail("not a number: " + s)
+	if i>=len(s) {
+		fail("not a number: "+s)
 	}
 	var n = 0
-	while i < len(s) {
+	while i<len(s) {
 		let c = s[i]
-		if c < '0' || c > '9' {
-			fail("not a number: " + s)
+		if c<'0'||c>'9' {
+			fail("not a number: "+s)
 		}
-		n = n * 10 + (c - '0')
+		n = n*10+(c-'0')
 		i += 1
 	}
 	if neg {
@@ -30,7 +30,7 @@ fn main() {
 	var best = 0
 	for f in split(text, ",") {
 		if let v = parse_field(f) {
-			if count == 0 || v > best {
+			if count==0||v>best {
 				best = v
 			}
 			count += 1

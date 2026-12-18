@@ -2,8 +2,8 @@
 
 const PI = 3.141592653589793
 const E = 2.718281828459045
-const INF = 1.0 / 0.0
-const NAN = 0.0 / 0.0
+const INF = 1.0/0.0
+const NAN = 0.0/0.0
 
 extern fn sin(x: f64) -> f64
 extern fn cos(x: f64) -> f64
@@ -42,15 +42,15 @@ extern fn hypotf(x: f32, y: f32) -> f32
 
 // also for ints and str: generic, see spec/generics.md
 fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
-	if x < lo {
+	if x<lo {
 		return lo
 	}
-	if x > hi {
+	if x>hi {
 		return hi
 	}
 	return x
 }
 
 fn is_nan(x: f64) -> bool {
-	return x != x
+	return x!=x
 }

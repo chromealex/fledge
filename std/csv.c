@@ -5,10 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+// the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
+void tn_cap_path(const char *path, int32_t how);
+
 #define CSV_PIECE (1 << 20)
 static _Thread_local char *csv_buf;
 
 void *fdg_csv_open(const char *path) {
+    tn_cap_path(path, 0);
     return fopen(path, "rb");
 }
 

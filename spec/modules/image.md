@@ -31,9 +31,9 @@ use image
 
 fn main() {
 	let photo = image.read("photo.jpg")?
-	let small = image.resize(photo, photo.width / 4, photo.height / 4)
+	let small = image.resize(photo, photo.width/4, photo.height/4)
 	image.paste(small, image.new(16, 16, 0xFF000080), 0, 0)
 	image.write("thumb.png", image.gray(small))?
-	print(str(small.width) + "x" + str(small.height))
+	print(str(small.width)+"x"+str(small.height))
 }
 ```

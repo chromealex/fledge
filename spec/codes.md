@@ -1,9 +1,9 @@
 # Error codes
 
-FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors (exit code 101, or a failed test), FDG2xxx:
-warnings (the program still runs). Every error is JSON with `code`, `message`, `line`, and a `fix` where one is
-obvious: `fledge fix FILE` applies it. `fledge explain FDG0005` (or `5`, or that JSON piped in) prints one entry:
-what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
+`fledge explain FDG0005` prints one entry. FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors
+(exit code 101, or a failed test), FDG2xxx: warnings (the program still runs). Every error is JSON with
+`code`, `message`, its place `at` (`"12:5-9"`: line 12, columns 5 to 9; spec/tools.md), and a `fix` where one is obvious: `fledge fix FILE` applies it.
+An entry shows what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
 tests/explain.sh runs every example; an entry stays at most 120 tokens.
 
 ## FDG0000 the command failed
@@ -51,14 +51,14 @@ The code does not parse: a block without `{`, an unclosed bracket, a global `let
 ```wrong
 fn main() {
 	let n = 1
-	if n > 0 print(n)
+	if n>0 print(n)
 }
 ```
 
 ```right
 fn main() {
 	let n = 1
-	if n > 0 {
+	if n>0 {
 		print(n)
 	}
 }
@@ -110,7 +110,7 @@ fn g() -> int {
 	return 2
 }
 fn main() {
-	print(f() + g())
+	print(f()+g())
 }
 ```
 
@@ -182,7 +182,7 @@ A path without `return`, an unused value, `break` outside a loop, or a `match` t
 
 ```wrong
 fn sign(x: int) -> int {
-	if x > 0 {
+	if x>0 {
 		return 1
 	}
 }
@@ -191,7 +191,7 @@ fn main() {}
 
 ```right
 fn sign(x: int) -> int {
-	if x > 0 {
+	if x>0 {
 		return 1
 	}
 	return 0
@@ -357,14 +357,14 @@ A type argument lacks the constraint the generic code needs, or cannot be inferr
 
 ```wrong
 fn big[T](a: T, b: T) -> bool {
-	return a > b
+	return a>b
 }
 fn main() {}
 ```
 
 ```right
 fn big[T: ord](a: T, b: T) -> bool {
-	return a > b
+	return a>b
 }
 fn main() {}
 ```
@@ -390,6 +390,66 @@ fn main() {
 
 fledge fix: no
 
+## FDG0018 capability not allowed
+
+The program has `allow` lines, and a call needs a capability they do not name (spec/permissions.md). Add it to the `allow` line.
+
+```wrong
+allow read:./data
+fn main() {
+	write_file("out.txt", "hi")
+}
+```
+
+```right
+allow read:./data, write
+fn main() {
+	write_file("out.txt", "hi")
+}
+```
+
+fledge fix: yes
+
+## FDG0020 global read before it is set
+
+The globals are set in order before `main`; a value read one that is set later, also through a function it calls. Set that global first.
+
+```wrong
+var total = start+1
+var start = 5
+fn main() {
+	print(total)
+}
+```
+
+```right
+var start = 5
+var total = start+1
+fn main() {
+	print(total)
+}
+```
+
+fledge fix: no
+
+## FDG0021 unknown build name
+
+A `target.` name that does not exist, `feature` without a name in quotes, or a top-level `if` on other names (spec/conditional.md).
+
+```wrong
+fn main() {
+	print(target.cpu)
+}
+```
+
+```right
+fn main() {
+	print(target.arch)
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -404,7 +464,7 @@ fn main() {
 ```right
 fn main() {
 	let xs = [1, 2]
-	if 2 < len(xs) {
+	if 2<len(xs) {
 		print(xs[2])
 	}
 }
@@ -419,15 +479,15 @@ Integer `/` or `%` by 0 at run time (floats give inf or NaN). Check the divisor 
 ```wrong
 fn main() {
 	let n = len(args())
-	print(10 / n)
+	print(10/n)
 }
 ```
 
 ```right
 fn main() {
 	let n = len(args())
-	if n != 0 {
-		print(10 / n)
+	if n!=0 {
+		print(10/n)
 	}
 }
 ```
@@ -440,17 +500,17 @@ The smallest int or long divided by -1 at run time. Use a wider type.
 
 ```wrong
 fn main() {
-	let m = -2147483647 - len(args()) - 1
-	let d = len(args()) - 1
-	print(m / d)
+	let m = -2147483647-len(args())-1
+	let d = len(args())-1
+	print(m/d)
 }
 ```
 
 ```right
 fn main() {
-	let m = -2147483647 - len(args()) - 1
-	let d = len(args()) - 1
-	print(long(m) / d)
+	let m = -2147483647-len(args())-1
+	let d = len(args())-1
+	print(long(m)/d)
 }
 ```
 
@@ -470,7 +530,7 @@ fn main() {
 ```right
 fn main() {
 	var xs: [int] = []
-	if len(xs) > 0 {
+	if len(xs)>0 {
 		print(pop(xs))
 	}
 }
@@ -484,14 +544,14 @@ A negative or too large size for `array`, `range` or a channel at run time. Chec
 
 ```wrong
 fn main() {
-	let n = len(args()) - 1
+	let n = len(args())-1
 	print(len(array(n, 0)))
 }
 ```
 
 ```right
 fn main() {
-	let n = max(len(args()) - 1, 0)
+	let n = max(len(args())-1, 0)
 	print(len(array(n, 0)))
 }
 ```
@@ -524,14 +584,14 @@ fledge fix: no
 
 ```wrong
 fn main() {
-	let n = 300 + len(args())
+	let n = 300+len(args())
 	print(chr(n))
 }
 ```
 
 ```right
 fn main() {
-	let n = 65 + len(args())
+	let n = 65+len(args())
 	print(chr(n))
 }
 ```
@@ -544,13 +604,13 @@ An `assert` was false; the error shows both sides of a comparison. Fix the code 
 
 ```wrong
 fn main() {
-	assert len(args()) == 1
+	assert len(args())==1
 }
 ```
 
 ```right
 fn main() {
-	assert len(args()) == 0
+	assert len(args())==0
 }
 ```
 
@@ -562,7 +622,7 @@ Recursion too deep at run time. End the recursion, or loop with an array as a st
 
 ```wrong
 fn down(n: int) -> int {
-	return down(n + 1)
+	return down(n+1)
 }
 fn main() {
 	print(down(0))
@@ -571,10 +631,10 @@ fn main() {
 
 ```right
 fn down(n: int) -> int {
-	if n == 0 {
+	if n==0 {
 		return 0
 	}
-	return down(n - 1)
+	return down(n-1)
 }
 fn main() {
 	print(down(9))
@@ -597,7 +657,7 @@ fn main() {
 ```right
 fn main() {
 	let mb = join(array(1000000, "x"), "")
-	print(3000 * long(len(mb)))
+	print(3000*long(len(mb)))
 }
 ```
 
@@ -655,7 +715,7 @@ fn main() {
 ```right
 fn main() {
 	let xs: [int] = []
-	if len(xs) > 0 {
+	if len(xs)>0 {
 		print(max(xs))
 	}
 }
@@ -711,7 +771,7 @@ A test called `exit`, maybe through the tested code. Let that code return a valu
 
 ```wrong
 fn check(n: int) {
-	if n < 0 {
+	if n<0 {
 		exit(1)
 	}
 }
@@ -722,7 +782,7 @@ test "negative" {
 
 ```right
 fn check(n: int) -> bool {
-	return n >= 0
+	return n>=0
 }
 test "negative" {
 	assert !check(-1)
@@ -737,15 +797,15 @@ An `int` `+ - *` left 32 bits at run time, or a value did not fit its type (`int
 
 ```wrong
 fn main() {
-	let n = 2147483647 + len(args())
-	print(n + 1)
+	let n = 2147483647+len(args())
+	print(n+1)
 }
 ```
 
 ```right
 fn main() {
-	let n = 2147483647 + long(len(args()))
-	print(n + 1)
+	let n = 2147483647+long(len(args()))
+	print(n+1)
 }
 ```
 
@@ -769,7 +829,7 @@ fn f() -> int! {
 	fail("no")
 }
 fn main() {
-	print(f() ?? 0)
+	print(f()??0)
 }
 ```
 
@@ -804,7 +864,7 @@ Every thread waits: a `receive` nobody sends to, a `wait` on a waiting task, a l
 ```wrong
 fn main() {
 	let c: chan[int] = channel(1)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
 ```
 
@@ -812,7 +872,7 @@ fn main() {
 fn main() {
 	let c: chan[int] = channel(1)
 	close(c)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
 ```
 
@@ -861,6 +921,50 @@ fn main() {
 fn main() {
 	snap("a", 1)
 	snap("b", 2)
+}
+```
+
+fledge fix: no
+
+## FDG1027 outside what is allowed
+
+At run time a path, host, port or variable was outside what the `allow` lines (or `--allow`) name. Allow it, or stay inside.
+
+```wrong
+allow read:./data
+fn main() {
+	print(file_exists("secret.txt"))
+}
+```
+
+```right
+allow read:./data
+fn main() {
+	print(file_exists("data/notes.txt"))
+}
+```
+
+fledge fix: no
+
+## FDG1028 contract broken
+
+A `requires`, `ensures` or `invariant` is false. For `requires`, "line" is the call to fix.
+
+```wrong
+fn f(n: int) -> int requires n>0 {
+	return n
+}
+fn main() {
+	print(f(0))
+}
+```
+
+```right
+fn f(n: int) -> int requires n>0 {
+	return n
+}
+fn main() {
+	print(f(1))
 }
 ```
 
@@ -929,6 +1033,32 @@ fn main() {
 fn main() {
 	let x: f64 = 3.14159265358979
 	print(x)
+}
+```
+
+fledge fix: yes
+
+## FDG2005 int sum passes 32 bits
+
+A loop with literal bounds adds to an `int` (32 bits) past 2147483647, which stops the program with FDG1017. Make the variable `long`.
+
+```wrong
+fn main() {
+	var total = 0
+	for i in 0..3000 {
+		total += 1000000
+	}
+	print(total)
+}
+```
+
+```right
+fn main() {
+	var total: long = 0
+	for i in 0..3000 {
+		total += 1000000
+	}
+	print(total)
 }
 ```
 

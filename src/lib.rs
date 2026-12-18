@@ -2,10 +2,15 @@
 //! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
 pub mod ast;
 pub mod cache;
+pub mod caps;
+pub mod cfg;
 pub mod cgen;
 pub mod check;
 pub mod conc;
+pub mod contracts;
 pub mod derive;
+pub mod debuginfo;
+pub mod dap;
 pub mod diag;
 pub mod embed;
 pub mod explain;
@@ -24,6 +29,8 @@ pub mod native;
 pub mod outline;
 pub mod own;
 pub mod parser;
+pub mod pkg;
+pub mod prop;
 pub mod shader;
 pub mod stdlib;
 pub mod values;
@@ -31,6 +38,7 @@ pub mod values;
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_set_files(t: *const std::ffi::c_char);
+    fn tn_caps_set(spec: *const std::ffi::c_char);
 }
 
 /// The command itself failed: JSON on standard output, exit code 2.
@@ -43,12 +51,43 @@ pub fn need_main(p: &ast::Prog) -> usize {
     p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
 }
 
-/// Tell the runtime which lines belong to which file, if there are several.
+/// `--trace` (and `build -g`): compiled code and the interpreters keep the calls that run, so that a runtime
+/// error lists them (spec/debugging.md). Set once, before anything is compiled.
+pub static TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn trace() -> bool {
+    TRACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[allow(clashing_extern_declarations)]
+extern "C" {
+    fn tn_set_trace(t: *const std::ffi::c_char);
+}
+/// The names of the functions for traces, one per line, as JSON text without the quotes.
+pub fn trace_names(p: &ast::Prog) -> String {
+    p.funcs.iter().map(|f| format!("{}\n", &diag::esc(&f.name)[1..diag::esc(&f.name).len() - 1])).collect()
+}
+/// Give the runtime the names of the functions, for traces, when they are kept.
+pub fn set_trace(p: &ast::Prog) {
+    if trace() {
+        let names = trace_names(p);
+        let table = std::ffi::CString::new(names).unwrap();
+        unsafe { tn_set_trace(table.into_raw()) };
+    }
+}
+
+/// Tell the runtime which lines belong to which file, if there are several, and what the program may do.
 pub fn set_files(p: &ast::Prog) {
+    set_caps(p.caps.as_deref());
     if !p.files.is_empty() {
         let table = std::ffi::CString::new(p.files.as_str()).unwrap();
         unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
     }
+}
+
+/// What the program may do from now on (spec/permissions.md); None: everything.
+pub fn set_caps(spec: Option<&str>) {
+    let c = spec.map(|s| std::ffi::CString::new(s).unwrap_or_default());
+    unsafe { tn_caps_set(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) }; // the runtime copies it
 }
 
 /// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
@@ -62,7 +101,8 @@ pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
     &["-Wl,--gc-sections"]
 };
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
-pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608"] } else { &[] };
+/// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
+pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };
 
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {

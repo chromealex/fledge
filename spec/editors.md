@@ -21,7 +21,7 @@ Positions count UTF-16 units, as LSP wants; `fledge check` counts characters.
 
 editors/vscode is the extension: highlighting, the language server, format on save, tabs.
 
-```sh
+```text
 cd editors/vscode
 npm install
 npx @vscode/vsce package --out fledge.vsix

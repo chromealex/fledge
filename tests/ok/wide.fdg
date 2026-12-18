@@ -15,100 +15,100 @@ fn small(x: int) -> int {
 	return x
 }
 fn many(a: i128, b: int, c: u128, d: i128, e: i128, f: u128, g: long) -> i128 {
-	return a + b - d * e + g + i128(c) + i128(f)
+	return a+b-d*e+g+i128(c)+i128(f)
 }
 // (a * b) % m without overflow
 fn mulmod(a: long, b: long, m: long) -> long {
-	let p: i128 = a * b
-	return long(p % m)
+	let p: i128 = a*b
+	return long(p%m)
 }
 fn gcd(a: u128, b: u128) -> u128 {
-	if b == 0 {
+	if b==0 {
 		return a
 	}
-	return gcd(b, a % b)
+	return gcd(b, a%b)
 }
 
 test "text and limits" {
-	assert str(TOP) == "340282366920938463463374607431768211455" && str(LOW) == "-170141183460469231731687303715884105728"
-	assert str(id(0)) == "0" && str(id(-7)) == "-7" && "n" + str(un(10)) == "n10"
-	assert TOP == ~u128(0) && TOP + 1 == 0 && PRIME + 1 == LOW && -LOW == LOW && abs(LOW + 1) == PRIME && u128(-1) == TOP
-	assert un(TOP) == 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF && id(LOW) - 1 == PRIME
+	assert str(TOP)=="340282366920938463463374607431768211455"&&str(LOW)=="-170141183460469231731687303715884105728"
+	assert str(id(0))=="0"&&str(id(-7))=="-7"&&"n"+str(un(10))=="n10"
+	assert TOP==~u128(0)&&TOP+1==0&&PRIME+1==LOW&&-LOW==LOW&&abs(LOW+1)==PRIME&&u128(-1)==TOP
+	assert un(TOP)==0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF&&id(LOW)-1==PRIME
 }
 test "arithmetic" {
 	let a = small(2000000000)
-	let x: i128 = a * a * a * a
-	assert str(x) == "16000000000000000000000000000000000000"
-	assert x / a == id(8000000000000000000000000000) && x % 1000000007 == id(x) % 1000000007 && -x / 3 == id(-5333333333333333333333333333333333333)
-	assert -x % 7 == -(x % 7) && x / -1 == -x && x > a && a < x && x != 0 && id(5) <= 5
+	let x: i128 = a*a*a*a
+	assert str(x)=="16000000000000000000000000000000000000"
+	assert x/a==id(8000000000000000000000000000)&&x%1000000007==id(x)%1000000007&&-x/3==id(-5333333333333333333333333333333333333)
+	assert -x%7==-(x%7)&&x/-1==-x&&x>a&&a<x&&x!=0&&id(5)<=5
 	let h: u128 = 0x6c62272e07bb014262b821756295c58d
-	assert (h ^ 'a') * 0x0000000001000000000000000000013B == 0xd228cb696f1a8caf78912b704e4a8964
-	assert h / 10 * 10 + h % 10 == h && un(TOP) / 2 == 170141183460469231731687303715884105727 && un(TOP) > 5 && TOP % 1000 == 455
-	assert id(1) << 100 == 1267650600228229401496703205376 && un(1) << 127 >> 127 == 1 && LOW >> 127 == -1 && TOP >> 64 == 18446744073709551615
-	assert id(1) << 128 == 1 && id(1) << small(129) == 2 && (id(6) & 3) == 2 && (id(6) | 1) == 7 && id(6) ^ 2 == 4 && ~id(5) == -6
-	assert mulmod(9000000000000000000, 8999999999999999999, 1000000007) == 194040
-	assert gcd(340282366920938463463374607431768211455, 18446744073709551615) == 18446744073709551615
-	assert many(1, 2, 3, 4, 5, 6, 7) == -1
+	assert (h^'a')*0x0000000001000000000000000000013B==0xd228cb696f1a8caf78912b704e4a8964
+	assert h/10*10+h%10==h&&un(TOP)/2==170141183460469231731687303715884105727&&un(TOP)>5&&TOP%1000==455
+	assert id(1)<<100==1267650600228229401496703205376&&un(1)<<127>>127==1&&LOW>>127==-1&&TOP>>64==18446744073709551615
+	assert id(1)<<128==1&&id(1)<<small(129)==2&&(id(6)&3)==2&&(id(6)|1)==7&&id(6)^2==4&&~id(5)==-6
+	assert mulmod(9000000000000000000, 8999999999999999999, 1000000007)==194040
+	assert gcd(340282366920938463463374607431768211455, 18446744073709551615)==18446744073709551615
+	assert many(1, 2, 3, 4, 5, 6, 7)==-1
 	var f = id(1)
 	for i in 1..31 { f *= i }
-	assert str(f) == "265252859812191058636308480000000"
+	assert str(f)=="265252859812191058636308480000000"
 	f /= 1000
 	f -= 1
 	f += long(1)
 	f %= 1000000000000
 	f <<= 2
-	assert f == 2545233920000
+	assert f==2545233920000
 }
 test "conversions" {
 	let l: i128 = 9223372036854775807
-	assert long(l) == 9223372036854775807 && int(id(-5)) == -5 && long(id(-9223372036854775808)) < 0 && long(un(7)) == 7
-	assert u64(id(-1)) == 0xFFFFFFFFFFFFFFFF && u64(l * 4) == 0xFFFFFFFFFFFFFFFC && f64(id(-3)) == -3.0 && f64(TOP) > 3.4e38
+	assert long(l)==9223372036854775807&&int(id(-5))==-5&&long(id(-9223372036854775808))<0&&long(un(7))==7
+	assert u64(id(-1))==0xFFFFFFFFFFFFFFFF&&u64(l*4)==0xFFFFFFFFFFFFFFFC&&f64(id(-3))==-3.0&&f64(TOP)>3.4e38
 	let u: u64 = 0xFFFFFFFFFFFFFFFF
-	let w: u128 = u * u
-	let s: i128 = u - 1 - u
-	assert str(w) == "340282366920938463426481119284349108225" && s == -1 && i128(u) == 18446744073709551615 && i128(u * 2) == 36893488147419103230
-	assert i128(small(3)) + 4 == 7 && u128(small(3)) == 3 && i128(un(TOP)) == -1 && u128(id(-1)) == TOP && l + u == 27670116110564327422
-	assert min(id(3), 4) == 3 && max(un(TOP), 4) == TOP && min(l, 5) == 5 && abs(id(-5)) == 5
+	let w: u128 = u*u
+	let s: i128 = u-1-u
+	assert str(w)=="340282366920938463426481119284349108225"&&s==-1&&i128(u)==18446744073709551615&&i128(u*2)==36893488147419103230
+	assert i128(small(3))+4==7&&u128(small(3))==3&&i128(un(TOP))==-1&&u128(id(-1))==TOP&&l+u==27670116110564327422
+	assert min(id(3), 4)==3&&max(un(TOP), 4)==TOP&&min(l, 5)==5&&abs(id(-5))==5
 }
 test "stored data" {
 	let p = Pair { a: 1, hi: LOW, b: 2, lo: TOP }
 	p.hi += 1
 	p.lo -= 1
-	assert p.a == 1 && p.b == 2 && p.hi == -PRIME && p.lo == TOP - 1
+	assert p.a==1&&p.b==2&&p.hi==-PRIME&&p.lo==TOP-1
 	let a: [i128] = [5, -3, 100000000000000000000, small(0)]
 	push(a, 7)
 	a[1] *= 100000000000000000000
-	assert len(a) == 5 && a[1] == -300000000000000000000 && sum(a) == -199999999999999999988 && min(a) == a[1] && max(a) == a[2]
+	assert len(a)==5&&a[1]==-300000000000000000000&&sum(a)==-199999999999999999988&&min(a)==a[1]&&max(a)==a[2]
 	sort(a)
-	assert a[0] == -300000000000000000000 && a[4] == 100000000000000000000 && contains(a, 7) && !contains(a, 8)
-	sort_by(a, x => int(x % 4))
-	assert a[4] == 7 && pop(a) == 7
-	sort_by(a, (x, y) => x > y)
-	assert a[0] == 100000000000000000000 && a[3] < a[2]
+	assert a[0]==-300000000000000000000&&a[4]==100000000000000000000&&contains(a, 7)&&!contains(a, 8)
+	sort_by(a, x => int(x%4))
+	assert a[4]==7&&pop(a)==7
+	sort_by(a, (x, y) => x>y)
+	assert a[0]==100000000000000000000&&a[3]<a[2]
 	reverse(a)
-	assert copy(a)[3] == 100000000000000000000 && sum(a, x => x * 2) == -399999999999999999990 && count(a, x => x > 0) == 2
-	let b = map([1, 2, 3], x => i128(x) << 100)
-	assert b[2] == 3802951800684688204490109616128 && len(filter(b, x => x > b[0])) == 2
+	assert copy(a)[3]==100000000000000000000&&sum(a, x => x*2)==-399999999999999999990&&count(a, x => x>0)==2
+	let b = map([1, 2, 3], x => i128(x)<<100)
+	assert b[2]==3802951800684688204490109616128&&len(filter(b, x => x>b[0]))==2
 	let c: [u128] = array(3, TOP)
-	assert max(c) == TOP && sum(c) == TOP - 2 && len(array(2, id(0))) == 2
+	assert max(c)==TOP&&sum(c)==TOP-2&&len(array(2, id(0)))==2
 	sort(c)
 	let z: [i128] = map([1, 2], x => x)
-	assert z[1] == 2
+	assert z[1]==2
 	let m: {str: i128} = {"a": 1, "b": LOW}
 	m["a"] += 99999999999999999999
 	m["c"] = small(4)
 	let k = copy(m)
 	k["a"] = 0
-	assert m["a"] == 100000000000000000000 && m["b"] == LOW && get(m, "c", 0) == 4 && get(m, "d", -1) == -1 && len(m) == 3
+	assert m["a"]==100000000000000000000&&m["b"]==LOW&&get(m, "c", 0)==4&&get(m, "d", -1)==-1&&len(m)==3
 	var out = ""
 	for n in [Big(LOW), Two(200, TOP, true), None] {
 		match n {
-			Big(x) => out += str(x + 1)
-			Two(x, y, z) => out += " " + str(y - u128(x)) + str(z)
+			Big(x) => out += str(x+1)
+			Two(x, y, z) => out += " "+str(y-u128(x))+str(z)
 			None => out += "."
 		}
 	}
-	assert out == "-170141183460469231731687303715884105727 340282366920938463463374607431768211255true."
+	assert out=="-170141183460469231731687303715884105727 340282366920938463463374607431768211255true."
 }
 
 fn main() {

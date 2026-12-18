@@ -25,7 +25,7 @@ fn main() {
 X
 out=$("$fledge" check bad.fdg)
 echo "$out" | grep -qF 'json cannot reach `_x` of `P`' || fail "private field: $out"
-echo "$out" | grep -qF '`E` has values' || fail "enum with values: $out"
+echo "$out" | grep -qF 'E` has values' && fail "enums with values are written now (spec/modules/reflect.md): $out"
 printf 'use json\nfn main() {\n    let z = json.read(5, "")\n}\n' > bad.fdg
 "$fledge" check bad.fdg | grep -qF 'the first argument of `json.read` is a type' || fail "not a type"
 # a file json.fdg of the program is no standard module: no json.read there

@@ -27,7 +27,7 @@ struct Customer {
 }
 
 fn total(o: Order) -> int {
-	return o.quantity * o.price
+	return o.quantity*o.price
 }
 
 fn spent(c: Customer) -> int {
@@ -39,16 +39,16 @@ fn spent(c: Customer) -> int {
 }
 
 fn is_digits(s: str) -> bool {
-	if len(s) == 0 { return false }
+	if len(s)==0 { return false }
 	for b in s {
-		if b < '0' || b > '9' { return false }
+		if b<'0'||b>'9' { return false }
 	}
 	return true
 }
 
 fn parse_line(line: str) -> Order! {
 	let parts = map(split(line, ","), p => trim(p))
-	if len(parts) != 5 {
+	if len(parts)!=5 {
 		fail($"expected 5 fields, got {len(parts)}")
 	}
 	let oid = parts[0]
@@ -56,7 +56,7 @@ fn parse_line(line: str) -> Order! {
 	let product = parts[2]
 	let qty = parts[3]
 	let price = parts[4]
-	if len(product) == 0 {
+	if len(product)==0 {
 		fail($"order {oid}: no product")
 	}
 	if !is_digits(qty) {
@@ -66,15 +66,15 @@ fn parse_line(line: str) -> Order! {
 }
 
 fn money(cents: int) -> str {
-	let r = cents % 100
+	let r = cents%100
 	var rs = str(r)
-	if r < 10 { rs = "0" + rs }
+	if r<10 { rs = "0"+rs }
 	return $"{cents / 100}.{rs}"
 }
 
 fn discount_for(name: str) -> int? {
-	if name == "alice" { return 10 }
-	if name == "erin" { return 5 }
+	if name=="alice" { return 10 }
+	if name=="erin" { return 5 }
 	return none
 }
 
@@ -82,7 +82,7 @@ fn main() {
 	let customers: {str: Customer} = {}
 	let errors: [str] = []
 	for line in split(DATA, "\n") {
-		if len(line) == 0 || starts_with(line, "#") { continue }
+		if len(line)==0||starts_with(line, "#") { continue }
 		if let order = parse_line(line) {
 			if !has(customers, order.customer) {
 				let empty: [Order] = []
@@ -96,13 +96,13 @@ fn main() {
 
 	print("errors:")
 	for e in errors {
-		print("  " + e)
+		print("  "+e)
 	}
 
 	let per_product: {str: int} = {}
 	for k in keys(customers) {
 		for o in customers[k].orders {
-			per_product[o.product] = get(per_product, o.product, 0) + o.quantity
+			per_product[o.product] = get(per_product, o.product, 0)+o.quantity
 		}
 	}
 
@@ -115,8 +115,8 @@ fn main() {
 		var s = spent(c)
 		var note = ""
 		if let d = discount_for(c.name) {
-			s = s - s * d / 100
-			if d != 0 { note = $" (-{d}%)" }
+			s = s-s*d/100
+			if d!=0 { note = $" (-{d}%)" }
 		}
 		grand += s
 		print($"  {i + 1}. {c.name}: {money(s)}{note}, {len(c.orders)} orders")
@@ -131,10 +131,10 @@ fn main() {
 	let big: [int] = []
 	for k in keys(customers) {
 		for o in customers[k].orders {
-			if total(o) > 10000 { push(big, o.id) }
+			if total(o)>10000 { push(big, o.id) }
 		}
 	}
 	sort(big)
-	print("big orders: " + join(map(big, x => str(x)), ", "))
-	print("total: " + money(grand))
+	print("big orders: "+join(map(big, x => str(x)), ", "))
+	print("total: "+money(grand))
 }

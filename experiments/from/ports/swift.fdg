@@ -82,7 +82,7 @@ fn schedule(p: Planner) -> [Task]!PlanError {
 	let done: [str] = []
 	let visiting: [str] = []
 	let roots = copy(p.order)
-	sort_by(roots, (a, b) => rank(p.tasks[a].priority) > rank(p.tasks[b].priority) || (rank(p.tasks[a].priority) == rank(p.tasks[b].priority) && a < b))
+	sort_by(roots, (a, b) => rank(p.tasks[a].priority)>rank(p.tasks[b].priority)||(rank(p.tasks[a].priority)==rank(p.tasks[b].priority)&&a<b))
 	for id in roots {
 		visit(p, id, done, visiting)?
 	}
@@ -93,12 +93,12 @@ fn report(p: Planner) {
 	if let plan = schedule(p) {
 		var clock = 9
 		for t in plan {
-			let end = clock + t.hours
+			let end = clock+t.hours
 			print($"{clock}:00-{end}:00 {t.id} {t.title} [{label(t.priority)}]")
 			clock = end
 		}
 		let total = sum(plan, t => t.hours)
-		let urgent = map(filter(plan, t => t.priority == High), t => t.id)
+		let urgent = map(filter(plan, t => t.priority==High), t => t.id)
 		print($"total {total}h, high: {join(urgent, ", ")}")
 	} else e {
 		match e {
@@ -130,7 +130,7 @@ fn main() {
 	var best = -1
 	for k in keys(p.tasks) {
 		let t = p.tasks[k]
-		if t.hours > best {
+		if t.hours>best {
 			best = t.hours
 			longest = t.title
 		}

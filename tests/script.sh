@@ -24,7 +24,7 @@ same "#! line" "$(PATH="$PWD/bin:$PATH" ./hello q)" "$(printf '2\nq')"
 
 # lines count from the first line of the file, the `#!` line too
 printf '#!/usr/bin/env fledge\nfn main() {\n    print([1][3])\n}\n' > e.fdg
-same "runtime error" "$("$fledge" e.fdg 2>&1)" '{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 3 is out of range for length 1","line":3}}'
+same "runtime error" "$("$fledge" e.fdg 2>&1)" '{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 3 is out of range for length 1","at":"3"}}'
 # fix keeps the line, also when it moves a `use` to the top
 printf '#!/usr/bin/env fledge\nfn main() {\n    let mut x = lib.twice(1);\n    print(x)\n}\nuse lib\n' > f.fdg
 "$fledge" fix f.fdg > /dev/null

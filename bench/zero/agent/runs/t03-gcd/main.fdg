@@ -1,8 +1,8 @@
 fn gcd(a: int, b: int) -> int {
 	var x = a
 	var y = b
-	while y != 0 {
-		let t = x % y
+	while y!=0 {
+		let t = x%y
 		x = y
 		y = t
 	}
@@ -10,7 +10,7 @@ fn gcd(a: int, b: int) -> int {
 }
 
 fn lcm(a: int, b: int) -> int {
-	return a / gcd(a, b) * b
+	return a/gcd(a, b)*b
 }
 
 fn main() {

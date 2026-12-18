@@ -43,7 +43,7 @@ EOF
 build() { "$fledge" build --release --time main.fdg -o prog 2> time.txt > log.txt || { fail "build: $(cat log.txt)"; return 1; }; }
 crash() { # line of the error in lib.fdg
     ./prog x 2> err.txt > /dev/null
-    grep -q "\"file\":\"lib.fdg\",\"line\":$1}" err.txt || fail "crash at line $1: $(cat err.txt)"
+    grep -q "\"file\":\"lib.fdg\",\"at\":\"$1\"}" err.txt || fail "crash at line $1: $(cat err.txt)"
 }
 
 build && [ "$(./prog)" = 11 ] || fail "first build: $(./prog)"
