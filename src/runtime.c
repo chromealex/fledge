@@ -11,7 +11,9 @@
 #define __USE_MINGW_ANSI_STDIO 1 // printf as C99 says, not as msvcrt does
 #endif
 #include <setjmp.h>
+#ifndef __wasi__
 #include <signal.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +44,21 @@
 #include <shellapi.h>
 #undef far // macros of old Windows that clash with names in C code
 #undef near
+#elif defined(__wasi__)
+// WebAssembly with WASI (`fledge build --target wasm32-wasi`, experimental, see spec/wasm.md): no signals, mmap,
+// rlimits or ucontext, and one thread. setjmp/longjmp come from wasm exceptions (-mllvm -wasm-enable-sjlj).
+#include <pthread.h>
+#include <sched.h>
+typedef struct { void *ss_sp; int ss_flags; size_t ss_size; } stack_t;
+#define SS_DISABLE 4
+static inline int sigaltstack(const stack_t *a, stack_t *b) { (void)a; (void)b; return 0; }
+struct rlimit { unsigned long long rlim_cur, rlim_max; };
+#define RLIMIT_STACK 3
+#define RLIM_INFINITY (~0ULL)
+static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return -1; }
+#define sigjmp_buf jmp_buf
+#define sigsetjmp(b, mask) setjmp(b)
+#define siglongjmp longjmp
 #else
 #include <pthread.h>
 #include <sched.h>
@@ -461,6 +478,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
     tn_raise();
 }
 
+#ifndef __wasi__ // wasm has no signals: a stack overflow there is a trap of the engine
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
@@ -480,6 +498,7 @@ static void tn_segv(int s) {
     ssize_t r = write(2, m, sizeof m - 1); (void)r;
     _exit(101);
 }
+#endif
 static void tn_bytes_init(void);
 // Generated machine code stops with an illegal instruction when an int overflows and for other errors whose
 // message needs no values. The compiler gives a table of these places, see trap_table in clif.rs.
@@ -518,6 +537,11 @@ TN void tn_init(void) {
     SetThreadStackGuarantee(&g);
     static int added;
     if (!added) added = AddVectoredExceptionHandler(1, tn_exception) != 0;
+}
+#elif defined(__wasi__)
+TN void tn_init(void) {
+    tn_bytes_init();
+    setvbuf(stdout, tn_buf, _IOFBF, sizeof tn_buf);
 }
 #else
 static void tn_ill(int s, siginfo_t *i, void *u) {
@@ -617,6 +641,15 @@ void __lsan_unregister_root_region(const void *p, size_t size);
 // VirtualAlloc gives zeroed pages; a block is always freed whole, so tn_unmap does not need its size
 __attribute__((malloc)) static void *tn_big(size_t n) { return VirtualAlloc(0, tn_round(n), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
 static void tn_unmap(void *p, size_t n) { (void)n; VirtualFree(p, 0, MEM_RELEASE); }
+#elif defined(__wasi__)
+// no mmap: aligned blocks from malloc, which wasm grows in pages that start zeroed but are reused after a free
+__attribute__((malloc)) static void *tn_big(size_t n) {
+    n = tn_round(n);
+    void *p = aligned_alloc(TN_BIG, n);
+    if (p) memset(p, 0, n);
+    return p;
+}
+static void tn_unmap(void *p, size_t n) { (void)n; free(p); }
 #else
 static void tn_unmap(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
 __attribute__((malloc)) static void *tn_big(size_t n) {
@@ -1293,7 +1326,7 @@ TN void tn_set_args(int argc, char **argv) {
     if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
 }
 TN tn_arr *tn_args(void) {
-    tn_arr *a = tn_arr_new(tn_argc, 8, 0);
+    tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
     for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
     return a;
 }
@@ -1534,10 +1567,10 @@ static int64_t tn_find_from(tn_str *s, int64_t i, tn_str *x) {
 TN int64_t tn_find(tn_str *s, tn_str *x) { return tn_find_from(s, 0, x); }
 TN tn_arr *tn_split(tn_str *s, tn_str *sep, int64_t line) {
     if (sep->len == 0) tn_panic(12, line, 0, 0);
-    tn_arr *a = tn_arr_new(0, 8, line);
+    tn_arr *a = tn_arr_new(0, sizeof(tn_str *), line);
     for (int64_t i = 0;;) {
         int64_t k = tn_find_from(s, i, sep), e = k < 0 ? s->len : k;
-        if (a->len == a->cap) tn_grow(a, 8);
+        if (a->len == a->cap) tn_grow(a, sizeof(tn_str *));
         ((tn_str **)a->p)[a->len++] = tn_mk(s->d + i, e - i);
         if (k < 0) return a;
         i = k + sep->len;
@@ -1633,6 +1666,9 @@ static int tn_threads(void) {
         int p = 0; size_t sz = sizeof p;
         if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = (int)sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : p > 0 ? p : 1;
+#elif defined(__wasi__) && !defined(_REENTRANT)
+        int n = 1; // one thread (wasm32-wasip1 has no threads)
+        (void)e;
 #elif defined(_WIN32)
         SYSTEM_INFO si;
         GetSystemInfo(&si);
@@ -1839,7 +1875,8 @@ static inline int64_t tn_get(const void *p, int64_t i, int64_t kind) {
     default: return (int64_t)((tn_str *const *)p)[i];
     }
 }
-static inline int64_t tn_size(int64_t kind) { return kind < 2 ? 1 : kind < 4 ? 2 : kind < 6 || kind == 8 ? 4 : 8; }
+// a text is a pointer: 8 bytes, 4 in wasm32 (where Ty::size and Ty::kind give 4 and i32 for every pointer)
+static inline int64_t tn_size(int64_t kind) { return kind < 2 ? 1 : kind < 4 ? 2 : kind < 6 || kind == 8 ? 4 : kind == TN_STR ? (int64_t)sizeof(void *) : 8; }
 // copies one item
 static inline void tn_move(void *to, const void *from, int64_t size) {
     switch (size) {

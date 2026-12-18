@@ -19,6 +19,7 @@ fledge run --interpret file.fdg  # no machine code: an interpreter; also for tes
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
+WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md.
 
 ## Program
 
@@ -252,6 +253,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
+| FDG0017 | a module, `link` library or `spawn` that the build target lacks (wasm32); see spec/wasm.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

@@ -1,5 +1,6 @@
 mod clif;
 mod repl;
+mod wasm;
 
 // the compiler without the JIT is the library, see lib.rs
 use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
@@ -71,6 +72,8 @@ const HELP: &str = "Fledge 0.5
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
+  fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
+                                  OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -274,11 +277,14 @@ fn main() {
     let out = value("-o");
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
+    if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {
+        ast::set_ptr32(); // sizes of items in arrays, from the start: the checker uses them too
+    }
     if native && !release {
         die("--native works only with --release".into());
     }
-    if emit_c.is_some() && !release {
-        die("--emit-c works only with --release".into());
+    if emit_c.is_some() && !release && target.is_none() {
+        die("--emit-c works only with --release or --target".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -288,6 +294,7 @@ fn main() {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
             Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
+            Some(n) if n == "wasm" => print!("{}", include_str!("../spec/wasm.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {
@@ -456,8 +463,18 @@ fn main() {
         }
         _ => {
             need_main(&prog);
-            let mut out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
-            if cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
+            let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}", wasm::TARGETS))));
+            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog)) {
+                fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
+            }
+            if wasm.is_some() && native {
+                die("--native is for this machine; it does not go with --target".into());
+            }
+            let mut out: String = out.unwrap_or_else(|| {
+                let stem = std::path::Path::new(file).file_stem().unwrap().to_string_lossy();
+                if wasm.is_some() { format!("{stem}.wasm") } else { stem.into() }
+            });
+            if wasm.is_none() && cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
                 out += ".exe"; // what the linker writes anyway, and what Windows runs
             }
             let real = |p: &str| std::fs::canonicalize(p).ok();
@@ -466,7 +483,13 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref(), time) } else { build_fast(&prog, &dir, &out) };
+            let ok = if let Some(kind) = wasm {
+                wasm::build(&prog, &dir, &out, kind, emit_c.as_deref(), time, RUNTIME_C)
+            } else if release {
+                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time)
+            } else {
+                build_fast(&prog, &dir, &out)
+            };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 match e.strip_prefix("FDG0009: ") {
