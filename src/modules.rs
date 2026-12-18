@@ -568,6 +568,22 @@ impl Files {
                     }
                     _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
                 }
+            } else if let Some(stem) = name.strip_suffix(".js") {
+                // JavaScript for the browser target: its exported functions are what `extern fn` imports
+                let text = if f.std {
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.js"), m.1.to_string()))
+                } else {
+                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                };
+                match text {
+                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                        p.native.js_syms.extend(js_exports(&t));
+                        p.native.js.push((n, t));
+                    }
+                    Some(_) => {}
+                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
+                }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
             } else {
@@ -805,6 +821,23 @@ fn join_names(mut t: Vec<Tok>, uses: &[Use], errs: &mut Vec<Diag>) -> Vec<Tok> {
             colons(&t[k]); // shapes::Shape::Circle
             out.push(Tok { t: T::P("."), ..t[k].clone() });
             k += 1;
+        }
+    }
+    out
+}
+
+/// Names a JavaScript module exports: `export function f`, `export async function f`, `export const f`.
+pub fn js_exports(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    for l in text.lines() {
+        let Some(rest) = l.trim_start().strip_prefix("export ") else { continue };
+        let rest = rest.trim_start();
+        let rest = ["async function ", "function ", "const ", "let "].iter().find_map(|k| rest.strip_prefix(k));
+        if let Some(r) = rest {
+            let n: String = r.trim_start().trim_start_matches('*').trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '$').collect();
+            if !n.is_empty() && !out.contains(&n) {
+                out.push(n);
+            }
         }
     }
     out
