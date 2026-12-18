@@ -34,9 +34,44 @@ pub enum Ty {
     /// a type parameter while a generic function is checked for itself: its number, and the constraints it
     /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
     Param(usize, u8),
+    /// a task, channel, mutex or atomic (spec/concurrency.md): kind (TASK, CHAN, MUTEX, ATOMIC) and what it
+    /// holds (Void for `task` and `atomic`). Only in the checker: src/conc.rs makes it a Ptr for the backends.
+    Handle(u8, Box<Ty>),
     /// type of an expression that already produced an error
     Err,
 }
+/// Operations of B::Conc, the same numbers as in tn_conc (src/runtime.c).
+pub mod op {
+    pub const PAR_FOR: i128 = 0;
+    pub const PAR_LINES: i128 = 1;
+    pub const NEW_SLOT: i128 = 2;
+    pub const SPAWN: i128 = 3;
+    pub const WAIT: i128 = 4;
+    pub const JOIN_ALL: i128 = 5;
+    pub const CHAN_NEW: i128 = 6;
+    pub const SEND: i128 = 7;
+    pub const RECV: i128 = 8;
+    pub const RECV_ARR: i128 = 9;
+    pub const CLOSE: i128 = 10;
+    pub const ATOMIC_NEW: i128 = 11;
+    pub const ATOMIC_ADD: i128 = 12;
+    pub const ATOMIC_GET: i128 = 13;
+    pub const ATOMIC_SET: i128 = 14;
+    pub const ATOMIC_CAS: i128 = 15;
+    pub const MUTEX_NEW: i128 = 16;
+    pub const LOCK: i128 = 17;
+    pub const UNLOCK: i128 = 18;
+    /// built-ins of the program, by name, and how many arguments they take
+    pub const NAMES: &[(&str, i128, usize)] = &[
+        ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),
+        ("atomic", ATOMIC_NEW, 1), ("atomic_add", ATOMIC_ADD, 2), ("atomic_get", ATOMIC_GET, 1), ("atomic_set", ATOMIC_SET, 2),
+        ("atomic_cas", ATOMIC_CAS, 3), ("mutex", MUTEX_NEW, 1),
+    ];
+}
+pub const TASK: u8 = 0;
+pub const CHAN: u8 = 1;
+pub const MUTEX: u8 = 2;
+pub const ATOMIC: u8 = 3;
 
 /// Constraints of type parameters, see spec/generics.md: name, bits it gives, the types that have it.
 pub const EQ: u8 = 1;
@@ -92,6 +127,9 @@ pub enum B {
     StartsWith, EndsWith, Copy, Insert,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
+    /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
+    /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
+    Conc,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
@@ -212,6 +250,31 @@ pub enum SK {
     Continue,
     Assert(Expr),
     Match(Match),
+    /// `parallel` and `lock` (spec/concurrency.md); src/conc.rs turns them into other statements before the backends
+    Conc(Box<Conc>),
+}
+/// A statement of spec/concurrency.md.
+#[derive(Clone, Debug)]
+pub enum Conc {
+    /// `parallel for i in a..b { }` (`items` None) or `parallel for x in items { }` (`b` is the items, `a` unused).
+    /// Filled in by the checker: local id of the variable, the end of the local ids of the body, the outside
+    /// variables that are sums, and whether a part keeps values it makes (slots of data, not of numbers).
+    For { name: String, nsp: Span, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, end: usize, sums: Vec<usize>, keeps: bool },
+    /// `parallel { }`: its lines, each a `let` (with the local id) or a call, and the local ids each line makes
+    Block { lines: Vec<Line>, keeps: bool },
+    /// `lock m as s { }`, with the local id of s
+    Lock { m: Expr, name: String, nsp: Span, body: Vec<Stmt>, id: usize },
+}
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub name: Option<(String, Span)>,
+    pub ty: Option<TyEx>,
+    pub e: Expr,
+    pub sp: Span,
+    /// local id of the name, and the first and the end of the local ids made in the expression
+    pub id: usize,
+    pub start: usize,
+    pub end: usize,
 }
 #[derive(Clone, Debug)]
 pub struct Match {

@@ -89,6 +89,7 @@ pub(crate) fn declares(s: &Stmt) -> Vec<usize> {
 /// The expressions of a statement, not those in its blocks, and whether they are always computed
 pub(crate) fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
     let mut v = match &s.k {
+        SK::Conc(_) => unreachable!("lowered by conc.rs"),
         SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, _) | SK::Each(_, _, e, ..) => vec![e],
         SK::Assign(l, _, r) => vec![l, r],
         SK::For(_, _, a, b, ..) => vec![a, b],
@@ -156,6 +157,7 @@ impl Look<'_> {
     fn stmt(&mut self, s: &Stmt) -> Info {
         let looped = |i: Info| Info { cost: None, ..i };
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(.., e, _) | SK::Expr(e) => self.expr(e),
             SK::Assign(l, op, r) => {
                 let i = self.expr(l).and(self.expr(r));
@@ -264,6 +266,8 @@ impl Look<'_> {
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
+            // threads: what the closures do is not known here
+            B::Conc => return Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
         };
         let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)

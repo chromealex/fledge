@@ -69,6 +69,7 @@ impl Scan {
     }
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(.., e, id) => {
                 *self.set.entry(*id).or_default() += 1;
                 self.expr(e, true);

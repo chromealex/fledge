@@ -1,0 +1,760 @@
+//! Turns `parallel`, `spawn`, `lock`, channels, mutexes and atomics (spec/concurrency.md) into plain code after
+//! `lift`: closures made here and calls of the runtime (B::Conc, `tn_conc` in src/runtime.c), so that the backends
+//! need nothing else. A body of `parallel for`, a line of `parallel { }` and a call of `spawn` become functions
+//! of their own whose first parameter is the closure, like the functions that `lift` makes. Values that go to
+//! another thread are copied by the runtime as a descriptor of their type says (`Desc`). At the end, every
+//! task, channel, mutex and atomic is a Ptr.
+use crate::ast::*;
+use crate::diag::Span;
+use std::collections::HashMap;
+
+pub fn lower(p: &mut Prog) {
+    let mut spawns = false;
+    for f in &p.funcs {
+        each_expr(&f.body, &mut |e| spawns |= is_op(e, op::SPAWN));
+    }
+    for i in 0..p.funcs.len() {
+        if p.funcs[i].ext.is_some() {
+            continue;
+        }
+        let mut body = std::mem::take(&mut p.funcs[i].body);
+        let mut l = Low { p, f: i };
+        l.block(&mut body);
+        let f = &p.funcs[i];
+        if spawns && (f.name == "main" || f.is_test) {
+            // `main` and each test wait for their tasks at the end
+            let sp = f.sp;
+            let join = || Stmt { k: SK::Expr(conc(op::JOIN_ALL, vec![int(sp.line as i128, sp)], sp, Ty::Void)), sp };
+            before_returns(&mut body, &join);
+            if !matches!(body.last(), Some(Stmt { k: SK::Return(_), .. })) {
+                body.push(join());
+            }
+        }
+        p.funcs[i].body = body;
+    }
+    // handles are addresses for the backends
+    for f in &mut p.funcs {
+        f.locals.iter_mut().for_each(plain);
+        plain(&mut f.ret_ty);
+        each_expr_mut(&mut f.body, &mut |e| plain(&mut e.ty));
+    }
+    p.structs.iter_mut().for_each(|s| s.tys.iter_mut().for_each(plain));
+    p.enums.iter_mut().for_each(|e| e.variants.iter_mut().for_each(|v| v.tys.iter_mut().for_each(plain)));
+}
+
+fn plain(t: &mut Ty) {
+    match t {
+        Ty::Handle(..) => *t = Ty::Ptr,
+        Ty::Arr(x) => plain(x),
+        Ty::Map(k, v) => {
+            plain(k);
+            plain(v)
+        }
+        Ty::Fn(ps, r) => {
+            ps.iter_mut().for_each(plain);
+            plain(r)
+        }
+        _ => {}
+    }
+}
+
+fn is_op(e: &Expr, o: i128) -> bool {
+    matches!(&e.k, EK::Call(_, _, a, Callee::Builtin(B::Conc)) if matches!(a[0].k, EK::Int(x) if x == o))
+}
+fn ex(k: EK, sp: Span, ty: Ty) -> Expr {
+    Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 }
+}
+fn int(v: i128, sp: Span) -> Expr {
+    Expr { k: EK::Int(v), sp, ty: Ty::Int, paren: false, height: 1, rg: (v as i64, v as i64) }
+}
+fn text(s: String, sp: Span) -> Expr {
+    ex(EK::Str(s), sp, Ty::Str)
+}
+fn var(id: usize, ty: &Ty, sp: Span) -> Expr {
+    ex(EK::Var(format!("v{id}"), id), sp, ty.clone())
+}
+fn conc(o: i128, args: Vec<Expr>, sp: Span, ty: Ty) -> Expr {
+    let mut a = vec![int(o, sp)];
+    a.extend(args);
+    ex(EK::Call("conc".into(), sp, a, Callee::Builtin(B::Conc)), sp, ty)
+}
+fn long(e: Expr) -> Expr {
+    if e.ty == Ty::Long {
+        return e;
+    }
+    let sp = e.sp;
+    ex(EK::Widen(Box::new(e)), sp, Ty::Long)
+}
+fn item(a: Expr, ty: &Ty) -> Expr {
+    let sp = a.sp;
+    ex(EK::Index(Box::new(a), Box::new(int(0, sp))), sp, ty.clone())
+}
+fn stmt(k: SK, sp: Span) -> Stmt {
+    Stmt { k, sp }
+}
+fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
+    let sp = e.sp;
+    stmt(SK::Let(format!("v{id}"), sp, sp, mutable, None, e, id), sp)
+}
+/// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
+fn bits(t: &Ty) -> bool {
+    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..))
+}
+
+/// The descriptor of a type for the runtime, see tn_cp_val in src/runtime.c.
+struct Desc<'a> {
+    p: &'a Prog,
+    ents: Vec<String>,
+    seen: Vec<(Ty, usize)>,
+}
+impl<'a> Desc<'a> {
+    fn new(p: &'a Prog) -> Self {
+        Desc { p, ents: vec![], seen: vec![] }
+    }
+    fn of(p: &Prog, t: &Ty) -> String {
+        let mut d = Desc::new(p);
+        d.ent(t);
+        d.ents.join("|")
+    }
+    fn ent(&mut self, t: &Ty) -> usize {
+        if let Some((_, i)) = self.seen.iter().find(|x| x.0 == *t) {
+            return *i;
+        }
+        let i = self.ents.len();
+        self.ents.push(String::new());
+        self.seen.push((t.clone(), i));
+        let s = match t {
+            Ty::Str => "s".to_string(),
+            Ty::Arr(x) => format!("a {} {}", x.size(), self.ent(x)),
+            Ty::Map(k, v) => {
+                let v = if v.is_128() {
+                    self.ents.push("b".into());
+                    self.ents.len() - 1
+                } else {
+                    self.ent(v)
+                };
+                format!("m {} {v}", crate::cgen::key_str(k))
+            }
+            Ty::Struct(s) => {
+                let st = &self.p.structs[*s];
+                let (size, tys, off) = (st.at.size, st.tys.clone(), st.at.off.clone());
+                format!("r {}", self.fields(size, &tys, &off))
+            }
+            Ty::Enum(e, 0) => {
+                let vs: Vec<(i64, Vec<Ty>, Vec<i32>)> = self.p.enums[*e].variants.iter().map(|v| (v.at.size, v.tys.clone(), v.at.off.clone())).collect();
+                let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
+                format!("e {} {}", vs.len(), all.join(" "))
+            }
+            Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
+            _ => format!("n {}", t.size()),
+        };
+        self.ents[i] = s;
+        i
+    }
+    /// `Z N (o t)*` of a block of `size` bytes
+    fn fields(&mut self, size: i64, tys: &[Ty], off: &[i32]) -> String {
+        let mut v = vec![];
+        for (k, t) in tys.iter().enumerate() {
+            if !bits(t) || matches!(t, Ty::Fn(..)) {
+                let e = self.ent(t);
+                v.push(format!("{} {e}", off[k]));
+            }
+        }
+        format!("{size} {} {}", v.len(), v.join(" ")).trim_end().to_string()
+    }
+}
+
+struct Low<'a> {
+    p: &'a mut Prog,
+    f: usize,
+}
+impl Low<'_> {
+    fn local(&mut self, t: Ty) -> usize {
+        let l = &mut self.p.funcs[self.f].locals;
+        l.push(t);
+        l.len() - 1
+    }
+    fn ty(&self, id: usize) -> Ty {
+        self.p.funcs[self.f].locals[id].clone()
+    }
+    fn block(&mut self, b: &mut Vec<Stmt>) {
+        for s in std::mem::take(b) {
+            self.stmt(s, b);
+        }
+    }
+    fn matching(&mut self, m: &mut Match) {
+        self.expr(&mut m.on);
+        for a in &mut m.arms {
+            self.block(&mut a.body);
+            if let Some(v) = &mut a.value {
+                self.expr(v);
+            }
+        }
+    }
+    fn stmt(&mut self, mut s: Stmt, out: &mut Vec<Stmt>) {
+        // what is inside first
+        match &mut s.k {
+            SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => self.expr(e),
+            SK::Assign(l, _, r) => {
+                self.expr(l);
+                self.expr(r);
+            }
+            SK::If(c, a, b) => {
+                self.expr(c);
+                self.block(a);
+                self.block(b);
+            }
+            SK::While(c, b) => {
+                self.expr(c);
+                self.block(b);
+            }
+            SK::For(_, _, a, b, body, _) => {
+                self.expr(a);
+                self.expr(b);
+                self.block(body);
+            }
+            SK::Each(_, _, e, body, _) => {
+                self.expr(e);
+                self.block(body);
+            }
+            SK::Match(m) => self.matching(m),
+            SK::Conc(c) => match &mut **c {
+                Conc::For { a, b, body, .. } => {
+                    self.expr(a);
+                    self.expr(b);
+                    self.block(body);
+                }
+                Conc::Block { lines, .. } => lines.iter_mut().for_each(|l| self.expr(&mut l.e)),
+                Conc::Lock { m, body, .. } => {
+                    self.expr(m);
+                    self.block(body);
+                }
+            },
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+        let sp = s.sp;
+        match s.k {
+            SK::Conc(c) => match *c {
+                Conc::For { a, b, each, body, id, .. } => self.par_for(a, b, each, body, id, sp, out),
+                Conc::Block { lines, .. } => self.par_lines(lines, sp, out),
+                Conc::Lock { m, body, id, .. } => self.lock(m, body, id, sp, out),
+            },
+            SK::Each(_, _, c, body, id) if matches!(c.ty, Ty::Handle(CHAN, _)) => self.receive_all(c, body, id, sp, out),
+            k => out.push(stmt(k, sp)),
+        }
+    }
+    fn expr(&mut self, e: &mut Expr) {
+        if let EK::Match(m) = &mut e.k {
+            return self.matching(m);
+        }
+        kids(e).into_iter().for_each(|x| self.expr(x));
+        let EK::Call(_, _, a, Callee::Builtin(B::Conc)) = &mut e.k else { return };
+        let EK::Int(o) = a[0].k else { unreachable!() };
+        let (sp, line) = (e.sp, int(e.sp.line as i128, e.sp));
+        let mut a: Vec<Expr> = std::mem::take(a).into_iter().skip(1).collect();
+        let inner = |t: &Ty| match t {
+            Ty::Handle(_, x) => (**x).clone(),
+            _ => unreachable!(),
+        };
+        *e = match o {
+            op::SPAWN => self.spawn(a.pop().unwrap(), sp, e.ty.clone()),
+            op::WAIT => {
+                let r = inner(&a[0].ty);
+                if r == Ty::Void {
+                    conc(o, vec![a.pop().unwrap(), text(String::new(), sp), line], sp, Ty::Void)
+                } else {
+                    let arr = Ty::Arr(Box::new(r.clone()));
+                    item(conc(o, vec![a.pop().unwrap(), text(Desc::of(self.p, &arr), sp), line], sp, arr), &r)
+                }
+            }
+            op::CHAN_NEW | op::CLOSE => {
+                a.push(line);
+                conc(o, a, sp, e.ty.clone())
+            }
+            op::SEND => {
+                let t = inner(&a[0].ty);
+                let x = a.pop().unwrap();
+                let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t.clone())));
+                conc(o, vec![a.pop().unwrap(), one, text(Desc::of(self.p, &t), sp), line], sp, Ty::Void)
+            }
+            op::RECV => {
+                let t = inner(&a[0].ty);
+                let Ty::Enum(w, 0) = e.ty else { unreachable!() };
+                let some = &self.p.enums[w].variants[0].at;
+                let mut d = Desc::new(self.p);
+                d.ents.push(String::new());
+                let v = d.ent(&t);
+                d.ents[0] = format!("o {} {} {v}", some.size, some.off[0]);
+                conc(o, vec![a.pop().unwrap(), text(d.ents.join("|"), sp), line], sp, e.ty.clone())
+            }
+            op::MUTEX_NEW => {
+                let t = inner(&e.ty);
+                let x = a.pop().unwrap();
+                let one = ex(EK::Array(vec![x]), sp, Ty::Arr(Box::new(t.clone())));
+                conc(o, vec![one, text(Desc::of(self.p, &t), sp)], sp, e.ty.clone())
+            }
+            _ => conc(o, a, sp, e.ty.clone()),
+        };
+    }
+
+    /// `spawn f(x, y)`: a function of the closure and an array for the result, which calls f with the values
+    /// in the closure
+    fn spawn(&mut self, call: Expr, sp: Span, ty: Ty) -> Expr {
+        let r = call.ty.clone();
+        let (g, args) = match call.k {
+            EK::Call(n, nsp, args, c) => (Err((n, nsp, c)), args),
+            EK::CallFn(g, args) => (Ok(*g), args),
+            _ => unreachable!(),
+        };
+        let mut caps: Vec<Expr> = vec![];
+        if let Ok(g) = &g {
+            caps.push(g.clone());
+        }
+        caps.extend(args);
+        let env = Layout::new(&caps.iter().map(|c| c.ty.clone()).collect::<Vec<_>>(), 8);
+        let out = Ty::Arr(Box::new(r.clone()));
+        let fty = Ty::Fn(vec![out.clone()], Box::new(Ty::Void));
+        let me = ex(EK::Var("closure".into(), 0), sp, fty.clone());
+        let mut vals: Vec<Expr> = caps.iter().enumerate().map(|(k, c)| ex(EK::Cap(Box::new(me.clone()), env.off[k]), c.sp, c.ty.clone())).collect();
+        let body = match g {
+            Ok(_) => {
+                let g = vals.remove(0);
+                ex(EK::CallFn(Box::new(g), vals), sp, r.clone())
+            }
+            Err((n, nsp, c)) => ex(EK::Call(n, nsp, vals, c), sp, r.clone()),
+        };
+        let body = if r == Ty::Void { body } else { ex(EK::Call("push".into(), sp, vec![var(1, &out, sp), body], Callee::Builtin(B::Push)), sp, Ty::Void) };
+        // what the runtime copies for the task: the closure with the values in it
+        let mut d = Desc::new(self.p);
+        d.ents.push(String::new());
+        let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
+        let f = d.fields(env.size, &tys, &env.off);
+        d.ents[0] = format!("r {f}");
+        let env_desc = d.ents.join("|");
+        let res = if r == Ty::Void { String::new() } else { Desc::of(self.p, &r) };
+        let parent = &self.p.funcs[self.f];
+        self.p.funcs.push(Func {
+            name: format!("{} spawn", parent.name),
+            sp,
+            params: vec![],
+            ret: None,
+            body: vec![stmt(SK::Expr(body), sp)],
+            is_test: false,
+            ext: None,
+            nparams: 2,
+            locals: vec![fty.clone(), out],
+            ret_ty: Ty::Void,
+            env,
+        });
+        let cl = ex(EK::Closure(self.p.funcs.len() - 1, caps), sp, fty);
+        conc(op::SPAWN, vec![cl, text(env_desc, sp), text(res, sp), int(sp.line as i128, sp)], sp, ty)
+    }
+
+    /// Makes a function of `body` (written with the local ids of this function), whose parameters after the
+    /// closure are the locals `params`. Locals that `body` declares become locals of the new function, others
+    /// it reads are captured; `sums` are locals that become new ones. Gives the closure.
+    fn outline(&mut self, mut body: Vec<Stmt>, params: &[usize], what: &str) -> Expr {
+        let sp = body.first().map_or(Span::default(), |s| s.sp);
+        let mut decl = vec![];
+        declared(&body, &mut decl);
+        decl.sort_unstable();
+        decl.dedup();
+        let parent = &self.p.funcs[self.f];
+        let ptys: Vec<Ty> = params.iter().map(|i| parent.locals[*i].clone()).collect();
+        let fty = Ty::Fn(ptys.clone(), Box::new(Ty::Void));
+        let mut locals = vec![fty.clone()];
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        for (k, p) in params.iter().enumerate() {
+            map.insert(*p, k + 1);
+            locals.push(ptys[k].clone());
+        }
+        for d in &decl {
+            if !map.contains_key(d) {
+                map.insert(*d, locals.len());
+                locals.push(parent.locals[*d].clone());
+            }
+        }
+        // the captured variables, by first use
+        let mut caps: Vec<usize> = vec![];
+        each_expr(&body, &mut |e| {
+            if let EK::Var(_, id) = e.k {
+                if !map.contains_key(&id) && !caps.contains(&id) {
+                    caps.push(id);
+                }
+            }
+        });
+        let ctys: Vec<Ty> = caps.iter().map(|c| parent.locals[*c].clone()).collect();
+        let env = Layout::new(&ctys, 8);
+        let me = ex(EK::Var("closure".into(), 0), sp, fty.clone());
+        walk(&mut body, &mut |e| {
+            if let EK::Var(_, id) = e.k {
+                e.k = match map.get(&id) {
+                    Some(n) => EK::Var(format!("v{n}"), *n),
+                    None => EK::Cap(Box::new(me.clone()), env.off[caps.iter().position(|c| *c == id).unwrap()]),
+                };
+            }
+        }, &mut |id| *id = map[id]);
+        let name = format!("{} {what}", parent.name);
+        let cl: Vec<Expr> = caps.iter().zip(&ctys).map(|(c, t)| var(*c, t, sp)).collect();
+        self.p.funcs.push(Func { name, sp, params: vec![], ret: None, body, is_test: false, ext: None, nparams: 1 + params.len(), locals, ret_ty: Ty::Void, env });
+        ex(EK::Closure(self.p.funcs.len() - 1, cl), sp, fty)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn par_for(&mut self, a: Expr, b: Expr, each: bool, body: Vec<Stmt>, id: usize, sp: Span, out: &mut Vec<Stmt>) {
+        let mut decl = vec![id];
+        declared(&body, &mut decl);
+        // the sums: `total += e` of a long or u64 from outside
+        let mut sums: Vec<usize> = vec![];
+        each_stmt(&body, &mut |s| {
+            if let SK::Assign(Expr { k: EK::Var(_, v), .. }, Some(Op::Add), _) = &s.k {
+                if !decl.contains(v) && !sums.contains(v) {
+                    sums.push(*v);
+                }
+            }
+        });
+        let st = sums.first().map_or(Ty::Long, |v| self.ty(*v));
+        let mut keeps = false;
+        each_stmt(&body, &mut |s| {
+            if let SK::Assign(l, _, r) = &s.k {
+                keeps |= root(l).is_some_and(|v| !decl.contains(&v)) && !bits(&r.ty);
+            }
+        });
+        let (lo, hi, acc) = (self.local(Ty::Long), self.local(Ty::Long), self.local(Ty::Arr(Box::new(st.clone()))));
+        let rs: Vec<usize> = sums.iter().map(|_| self.local(st.clone())).collect();
+        let (from, to) = if each {
+            let items = self.local(b.ty.clone());
+            let n = ex(EK::Call("len".into(), sp, vec![var(items, &b.ty, sp)], Callee::Builtin(B::Len)), sp, Ty::Int);
+            out.push(let_(items, b, false));
+            (long(int(0, sp)), long(n))
+        } else {
+            (long(a), long(b))
+        };
+        // the part: items lo to hi-1
+        let mut body = body;
+        if !sums.is_empty() {
+            let map: HashMap<usize, usize> = sums.iter().copied().zip(rs.iter().copied()).collect();
+            walk(&mut body, &mut |e| {
+                if let EK::Var(_, v) = e.k {
+                    if let Some(r) = map.get(&v) {
+                        e.k = EK::Var(format!("v{r}"), *r);
+                    }
+                }
+            }, &mut |_| {});
+        }
+        let narrow = |v: usize| {
+            let x = var(v, &Ty::Long, sp);
+            ex(EK::Call("int".into(), sp, vec![x], Callee::Builtin(B::Int)), sp, Ty::Int)
+        };
+        let lt = self.ty(id);
+        let mut part: Vec<Stmt> = rs.iter().map(|r| let_(*r, ex(EK::Int(0), sp, st.clone()), true)).collect();
+        if each {
+            let Ty::Arr(it) = self.ty(match &out.last().unwrap().k {
+                SK::Let(.., i) => *i,
+                _ => unreachable!(),
+            }) else {
+                unreachable!()
+            };
+            let items = match &out.last().unwrap().k {
+                SK::Let(.., i) => *i,
+                _ => unreachable!(),
+            };
+            let j = self.local(Ty::Int);
+            let mut inner = vec![let_(id, ex(EK::Index(Box::new(var(items, &Ty::Arr(it.clone()), sp)), Box::new(var(j, &Ty::Int, sp))), sp, lt.clone()), false)];
+            inner.extend(body);
+            part.push(stmt(SK::For(format!("v{j}"), sp, narrow(lo), narrow(hi), inner, j), sp));
+        } else if lt == Ty::Long {
+            part.push(stmt(SK::For(format!("v{id}"), sp, var(lo, &Ty::Long, sp), var(hi, &Ty::Long, sp), body, id), sp));
+        } else {
+            part.push(stmt(SK::For(format!("v{id}"), sp, narrow(lo), narrow(hi), body, id), sp));
+        }
+        let at = Ty::Arr(Box::new(st.clone()));
+        for (k, r) in rs.iter().enumerate() {
+            let slot = ex(EK::Index(Box::new(var(acc, &at, sp)), Box::new(int(k as i128, sp))), sp, st.clone());
+            part.push(stmt(SK::Assign(slot, None, var(*r, &st, sp)), sp));
+        }
+        let cl = self.outline(part, &[lo, hi, acc], "parallel for");
+        let flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
+        let call = conc(op::PAR_FOR, vec![from, to, cl, flags], sp, if sums.is_empty() { Ty::Void } else { at.clone() });
+        if sums.is_empty() {
+            out.push(stmt(SK::Expr(call), sp));
+            return;
+        }
+        let got = self.local(at.clone());
+        out.push(let_(got, call, false));
+        for (k, v) in sums.iter().enumerate() {
+            let x = ex(EK::Index(Box::new(var(got, &at, sp)), Box::new(int(k as i128, sp))), sp, st.clone());
+            out.push(stmt(SK::Assign(var(*v, &st, sp), Some(Op::Add), x), sp));
+        }
+    }
+
+    fn par_lines(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
+        let mut cls = vec![];
+        let mut keeps = false;
+        let mut named = vec![];
+        let at: Vec<String> = lines.iter().map(|l| l.sp.line.to_string()).collect();
+        for l in lines {
+            let lsp = l.sp;
+            let body = match &l.name {
+                Some(_) => {
+                    let t = l.e.ty.clone();
+                    let at = Ty::Arr(Box::new(t.clone()));
+                    let slot = self.local(at.clone());
+                    out.push(let_(slot, conc(op::NEW_SLOT, vec![int(t.size() as i128, lsp)], lsp, at.clone()), false));
+                    keeps |= !bits(&t);
+                    named.push((l.name.clone().unwrap(), l.id, slot, t.clone(), lsp));
+                    stmt(SK::Assign(item(var(slot, &at, lsp), &t), None, l.e), lsp)
+                }
+                None => stmt(SK::Expr(l.e), lsp),
+            };
+            cls.push(self.outline(vec![body], &[], "parallel line"));
+        }
+        let ft = Ty::Fn(vec![], Box::new(Ty::Void));
+        let arr = ex(EK::Array(cls), sp, Ty::Arr(Box::new(ft)));
+        out.push(stmt(SK::Expr(conc(op::PAR_LINES, vec![arr, int(keeps as i128, sp), text(at.join(" "), sp)], sp, Ty::Void)), sp));
+        for ((n, nsp), id, slot, t, lsp) in named {
+            let v = item(var(slot, &Ty::Arr(Box::new(t.clone())), lsp), &t);
+            out.push(stmt(SK::Let(n, nsp, lsp, false, None, v, id), lsp));
+        }
+    }
+
+    fn lock(&mut self, m: Expr, mut body: Vec<Stmt>, id: usize, sp: Span, out: &mut Vec<Stmt>) {
+        let t = self.ty(id);
+        let mv = match m.k {
+            EK::Var(_, v) => v,
+            _ => {
+                let v = self.local(m.ty.clone());
+                out.push(let_(v, m, false));
+                v
+            }
+        };
+        let mt = self.ty(mv);
+        let desc = Desc::of(self.p, &t);
+        let at = Ty::Arr(Box::new(t.clone()));
+        let line = int(sp.line as i128, sp);
+        let got = conc(op::LOCK, vec![var(mv, &mt, sp), text(desc.clone(), sp), line.clone()], sp, at.clone());
+        out.push(stmt(SK::Let(format!("v{id}"), sp, sp, true, None, item(got, &t), id), sp));
+        let unlock = || {
+            let one = ex(EK::Array(vec![var(id, &t, sp)]), sp, at.clone());
+            stmt(SK::Expr(conc(op::UNLOCK, vec![var(mv, &mt, sp), one, text(desc.clone(), sp), line.clone()], sp, Ty::Void)), sp)
+        };
+        let ret = self.p.funcs[self.f].ret_ty.clone();
+        let hold = |l: &mut Self| l.local(ret.clone());
+        leave(&mut body, 0, &unlock, &mut |e| {
+            let r = hold(self);
+            (let_(r, e, false), var(r, &ret, sp))
+        });
+        body.push(unlock());
+        out.extend(body);
+    }
+
+    /// `for x in c`: receives until c is closed and empty
+    fn receive_all(&mut self, c: Expr, mut body: Vec<Stmt>, id: usize, sp: Span, out: &mut Vec<Stmt>) {
+        let t = self.ty(id);
+        let cv = match c.k {
+            EK::Var(_, v) => v,
+            _ => {
+                let v = self.local(c.ty.clone());
+                out.push(let_(v, c, false));
+                v
+            }
+        };
+        let ct = self.ty(cv);
+        let at = Ty::Arr(Box::new(t.clone()));
+        let m = self.local(at.clone());
+        let got = conc(op::RECV_ARR, vec![var(cv, &ct, sp), text(Desc::of(self.p, &t), sp), int(sp.line as i128, sp)], sp, at.clone());
+        let n = ex(EK::Call("len".into(), sp, vec![var(m, &at, sp)], Callee::Builtin(B::Len)), sp, Ty::Int);
+        let empty = ex(EK::Bin(Op::Eq, Box::new(n), Box::new(int(0, sp))), sp, Ty::Bool);
+        let mut each = vec![let_(m, got, false), stmt(SK::If(empty, vec![stmt(SK::Break, sp)], vec![]), sp), let_(id, item(var(m, &at, sp), &t), false)];
+        each.append(&mut body);
+        out.push(stmt(SK::While(ex(EK::Bool(true), sp, Ty::Bool), each), sp));
+    }
+}
+
+/// The local at the root of a place: `x`, `x[i]`, `x.f[i]`.
+fn root(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Var(_, v) => Some(*v),
+        EK::Index(x, _) | EK::Field(x, ..) => root(x),
+        _ => None,
+    }
+}
+
+/// Puts `unlock` before each way out of a lock block: `return` (its value first held in a local made by
+/// `hold`), and `break` and `continue` of loops outside of it.
+fn leave(b: &mut Vec<Stmt>, depth: usize, unlock: &dyn Fn() -> Stmt, hold: &mut dyn FnMut(Expr) -> (Stmt, Expr)) {
+    for s in std::mem::take(b) {
+        let sp = s.sp;
+        match s.k {
+            SK::Return(Some(e)) => {
+                let (h, v) = hold(e);
+                b.extend([h, unlock(), stmt(SK::Return(Some(v)), sp)]);
+            }
+            SK::Return(None) => b.extend([unlock(), stmt(SK::Return(None), sp)]),
+            SK::Break | SK::Continue if depth == 0 => b.extend([unlock(), s]),
+            mut k => {
+                match &mut k {
+                    SK::If(_, x, y) => {
+                        leave(x, depth, unlock, hold);
+                        leave(y, depth, unlock, hold);
+                    }
+                    SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => leave(x, depth + 1, unlock, hold),
+                    SK::Match(m) => m.arms.iter_mut().for_each(|a| leave(&mut a.body, depth, unlock, hold)),
+                    SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) => {
+                        if let EK::Match(m) = &mut e.k {
+                            m.arms.iter_mut().for_each(|a| leave(&mut a.body, depth, unlock, hold));
+                        }
+                    }
+                    _ => {}
+                }
+                b.push(stmt(k, sp));
+            }
+        }
+    }
+}
+
+/// Puts `join` before every `return` of a function.
+fn before_returns(b: &mut Vec<Stmt>, join: &dyn Fn() -> Stmt) {
+    for s in std::mem::take(b) {
+        let mut s = s;
+        match &mut s.k {
+            SK::Return(_) => b.push(join()),
+            SK::If(_, x, y) => {
+                before_returns(x, join);
+                before_returns(y, join);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => before_returns(x, join),
+            SK::Match(m) => m.arms.iter_mut().for_each(|a| before_returns(&mut a.body, join)),
+            SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) => {
+                if let EK::Match(m) = &mut e.k {
+                    m.arms.iter_mut().for_each(|a| before_returns(&mut a.body, join));
+                }
+            }
+            _ => {}
+        }
+        b.push(s);
+    }
+}
+
+/// The direct parts of an expression, except those of a match.
+fn kids(e: &mut Expr) -> Vec<&mut Expr> {
+    match &mut e.k {
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) | EK::Fun(_, x) | EK::Generic(_, x) => vec![&mut **x],
+        EK::Bin(_, l, r) | EK::Index(l, r) => vec![&mut **l, &mut **r],
+        EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Fmt(a) | EK::Closure(_, a) => a.iter_mut().collect(),
+        EK::CallFn(g, a) => {
+            let mut v = vec![&mut **g];
+            v.extend(a.iter_mut());
+            v
+        }
+        EK::Struct(_, v) => v.iter_mut().map(|i| &mut i.val).collect(),
+        EK::Map(v) => v.iter_mut().flat_map(|(k, x)| [k, x]).collect(),
+        _ => vec![],
+    }
+}
+
+/// Calls `f` for every expression in `b` (inner ones first) and `id` for every local that it declares.
+fn walk(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    for s in b {
+        match &mut s.k {
+            SK::Let(.., e, i) => {
+                walk_expr(e, f, id);
+                id(i);
+            }
+            SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => walk_expr(e, f, id),
+            SK::Assign(l, _, r) => {
+                walk_expr(l, f, id);
+                walk_expr(r, f, id);
+            }
+            SK::If(c, x, y) => {
+                walk_expr(c, f, id);
+                walk(x, f, id);
+                walk(y, f, id);
+            }
+            SK::While(c, x) => {
+                walk_expr(c, f, id);
+                walk(x, f, id);
+            }
+            SK::For(_, _, a, b, x, i) => {
+                walk_expr(a, f, id);
+                walk_expr(b, f, id);
+                id(i);
+                walk(x, f, id);
+            }
+            SK::Each(_, _, e, x, i) => {
+                walk_expr(e, f, id);
+                id(i);
+                walk(x, f, id);
+            }
+            SK::Match(m) => walk_match(m, f, id),
+            SK::Conc(c) => match &mut **c {
+                Conc::For { a, b, body, id: i, .. } => {
+                    walk_expr(a, f, id);
+                    walk_expr(b, f, id);
+                    id(i);
+                    walk(body, f, id);
+                }
+                Conc::Block { lines, .. } => lines.iter_mut().for_each(|l| walk_expr(&mut l.e, f, id)),
+                Conc::Lock { m, body, id: i, .. } => {
+                    walk_expr(m, f, id);
+                    id(i);
+                    walk(body, f, id);
+                }
+            },
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+    }
+}
+fn walk_match(m: &mut Match, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    walk_expr(&mut m.on, f, id);
+    for a in &mut m.arms {
+        a.binds.iter_mut().for_each(|b| id(&mut b.1));
+        walk(&mut a.body, f, id);
+        if let Some(v) = &mut a.value {
+            walk_expr(v, f, id);
+        }
+    }
+}
+fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+    match &mut e.k {
+        EK::Match(m) => walk_match(m, f, id),
+        EK::Fun(names, x) => {
+            names.iter_mut().for_each(|n| id(&mut n.2));
+            walk_expr(x, f, id);
+        }
+        _ => kids(e).into_iter().for_each(|x| walk_expr(x, f, id)),
+    }
+    f(e);
+}
+/// The locals that `b` declares.
+fn declared(b: &[Stmt], out: &mut Vec<usize>) {
+    let mut b = b.to_vec();
+    walk(&mut b, &mut |_| {}, &mut |i| out.push(*i));
+}
+fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
+    let mut b = b.to_vec();
+    walk(&mut b, &mut |e| f(e), &mut |_| {});
+}
+fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
+    walk(b, f, &mut |_| {});
+}
+/// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.
+fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {
+    for s in b {
+        f(s);
+        match &s.k {
+            SK::If(_, x, y) => {
+                each_stmt(x, f);
+                each_stmt(y, f);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => each_stmt(x, f),
+            SK::Match(m) => m.arms.iter().for_each(|a| each_stmt(&a.body, f)),
+            SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => {
+                if let EK::Match(m) = &e.k {
+                    m.arms.iter().for_each(|a| each_stmt(&a.body, f));
+                }
+            }
+            _ => {}
+        }
+    }
+}

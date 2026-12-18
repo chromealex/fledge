@@ -493,7 +493,7 @@ impl<'a> C<'a> {
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
-            Ty::Err | Ty::Param(..) => unreachable!(),
+            Ty::Err | Ty::Param(..) | Ty::Handle(..) => unreachable!(),
         }
     }
     /// The type of an array item in memory.
@@ -720,6 +720,7 @@ impl<'a> C<'a> {
 
     fn stmt(&mut self, s: &Stmt) {
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
                 self.line(format!("v{id} = {v};"));
@@ -1594,6 +1595,22 @@ impl<'a> C<'a> {
             B::Exit => {
                 self.line(format!("tn_exit({}, {ln});", a[0]));
                 return String::new();
+            }
+            B::Conc => {
+                // spec/concurrency.md: the operation, then up to four ints and addresses
+                let mut v: Vec<String> = args.iter().zip(a).map(|(x, s)| if matches!(x.ty, Ty::Int | Ty::Long | Ty::U64 | Ty::Bool) { format!("(int64_t)({s})") } else { format!("(int64_t)(intptr_t)({s})") }).collect();
+                v.resize(5, "0".into());
+                let call = format!("tn_conc({})", v.join(", "));
+                return match ty {
+                    Ty::Void => {
+                        self.line(format!("{call};"));
+                        String::new()
+                    }
+                    // a call that is a statement of its own still runs
+                    Ty::Bool => self.tmp(ty, format!("({call} != 0)")),
+                    Ty::Long => self.tmp(ty, call),
+                    t => self.tmp(ty, format!("(({})(intptr_t){call})", self.ty(t))),
+                };
             }
             B::Unhandled => {
                 self.line(format!("tn_unhandled({}, {ln});", a[0]));
