@@ -28,14 +28,14 @@ Data and keys are `str`, which may hold any byte. Hashes come as lower-case hex.
 use crypto
 
 fn main() {
-    let h = crypto.hash_password("hunter2")?
-    print(crypto.verify_password(h, "hunter2"))     // true
-    let k = crypto.key()
-    print(crypto.decrypt(k, crypto.encrypt(k, "secret note")?)?)
-    let me = crypto.sign_keys()
-    let sig = crypto.sign(me.secret, "hello")?
-    print(crypto.verify(me.public, "hello", sig))   // true
-    print(crypto.sha256("abc"))
+	let h = crypto.hash_password("hunter2")?
+	print(crypto.verify_password(h, "hunter2"))     // true
+	let k = crypto.key()
+	print(crypto.decrypt(k, crypto.encrypt(k, "secret note")?)?)
+	let me = crypto.sign_keys()
+	let sig = crypto.sign(me.secret, "hello")?
+	print(crypto.verify(me.public, "hello", sig))   // true
+	print(crypto.sha256("abc"))
 }
 ```
 

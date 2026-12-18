@@ -2,18 +2,18 @@
 use postgres
 
 fn main() {
-    let db = postgres.open(trim(read_file(args()[0] + "/url.txt")))?
-    var ages: long = 0
-    var names: long = 0
-    var score = 0.0
-    for k in 0..4 {
-        for r in postgres.rows(db, "select id, name, age, score from users", [])? {
-            names += len(postgres.as_text(r[1]))
-            ages += postgres.as_int(r[2])
-            score += postgres.as_float(r[3])
-        }
-    }
-    print(ages)
-    print(names)
-    print(int(score))
+	let db = postgres.open(trim(read_file(args()[0] + "/url.txt")))?
+	var ages: long = 0
+	var names: long = 0
+	var score = 0.0
+	for k in 0..4 {
+		for r in postgres.rows(db, "select id, name, age, score from users", [])? {
+			names += len(postgres.as_text(r[1]))
+			ages += postgres.as_int(r[2])
+			score += postgres.as_float(r[3])
+		}
+	}
+	print(ages)
+	print(names)
+	print(int(score))
 }

@@ -3,12 +3,12 @@ const RATE: int = 20
 const HALF = RATE / 2
 
 fn show(n: int) -> str {
-    return str(n) + " coins"
+	return str(n) + " coins"
 }
 fn less(a: int, b: int) -> bool {
-    return a < b
+	return a < b
 }
 // a file may have its own main
 fn main() {
-    print(show(1))
+	print(show(1))
 }

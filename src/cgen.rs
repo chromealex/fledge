@@ -2,7 +2,8 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::cache;
-use crate::fast::{appended, chain, growing, only_reads, unroll, Facts, Sure};
+use crate::fast::{appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
+use crate::own::{self, Keep};
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -39,6 +40,10 @@ pub struct C<'a> {
     cached: Option<(usize, Vec<(usize, String)>)>,
     /// inside a loop that has such a plan, where inner loops get none
     caching: bool,
+    /// loops of the current function that keep values in older data, see own.rs
+    keep: Keep,
+    /// for the next struct, array or enum literal: the saved arena (`&sv{n}`) it is made in
+    keep_to: Option<usize>,
     /// C names of the functions
     names: Vec<String>,
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
@@ -79,6 +84,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         slot: None,
         cached: None,
         caching: false,
+        keep: Keep::default(),
+        keep_to: None,
         names: names(p),
         base: (0, 0),
         starts: starts(p),
@@ -443,6 +450,8 @@ impl<'a> C<'a> {
             self.locals = &f.locals;
             self.grow.clear();
             growing(&f.body, false, &mut self.grow);
+            self.keep = own::plan(&self.facts, f);
+            self.grow.extend(self.keep.texts.iter().copied());
             let mut own: Vec<_> = self.grow.iter().copied().collect();
             own.sort();
             for k in own {
@@ -668,14 +677,45 @@ impl<'a> C<'a> {
 
     /// For a loop that can free what each round made: sets the mark, and gives the code for the start of a round
     /// and after the loop.
-    fn cleaner(&mut self, cond: Option<&Expr>, body: &[Stmt]) -> String {
-        if !self.facts.cleans(cond, body) {
-            return String::new();
+    /// The second string goes after the loop: for a keep loop (own.rs) it leaves the side arena.
+    fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (String, String) {
+        let side = self.keep.of_loop(s);
+        if side.is_none() && !self.facts.cleans(cond, body) {
+            return (String::new(), String::new());
         }
         self.n += 1;
         let n = self.n;
+        let exit = match side {
+            Some(k) => {
+                self.line(format!("tn_side sv{k}; tn_side_enter(&sv{k});"));
+                format!("tn_side_exit(&sv{k});")
+            }
+            None => String::new(),
+        };
         self.line(format!("char *m{n} = tn_mark();"));
-        format!("tn_release(m{n});")
+        (format!("tn_release(m{n});"), exit)
+    }
+    /// The value of a store, kept when the store goes into older data
+    fn value(&mut self, e: &Expr, ty: &Ty, keep: Option<usize>) -> String {
+        match keep {
+            Some(t) => self.kept(e, ty, t),
+            None => self.stored(e, ty),
+        }
+    }
+    fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
+        match keep {
+            Some(t) if *ty == Ty::Str => self.tmp(&Ty::Str, format!("tn_keep_str({v}, &sv{t})")),
+            _ => v,
+        }
+    }
+    /// A value stored into data of the arena below keep loop `t`
+    fn kept(&mut self, e: &Expr, ty: &Ty, t: usize) -> String {
+        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
+            self.keep_to = Some(t);
+        }
+        let v = self.stored(e, ty);
+        self.keep_to = None;
+        if e.ty == Ty::Str { self.tmp(&Ty::Str, format!("tn_keep_str({v}, &sv{t})")) } else { v }
     }
 
     fn stmt(&mut self, s: &Stmt) {
@@ -691,6 +731,7 @@ impl<'a> C<'a> {
                 // left side first, then the value, then the bounds check and store
                 let ln = self.ln(l.sp.line);
                 let pt = self.p.place(l);
+                let keep = self.keep.of_store(s);
                 if let EK::Var(_, id) = l.k {
                     if self.grow.contains(&id) {
                         if let Some(x) = appended(id, *op, r) {
@@ -699,10 +740,16 @@ impl<'a> C<'a> {
                                 v = vec![self.concat(&v)]; // the variable changes with the first piece
                             }
                             for x in v {
-                                self.line(format!("v{id} = tn_append(v{id}, own{id}, {x}); own{id} = 1;"));
+                                match keep {
+                                    Some(t) => self.line(format!("v{id} = tn_append_in(v{id}, own{id}, {x}, &sv{t}); own{id} = 1;")),
+                                    None => self.line(format!("v{id} = tn_append(v{id}, own{id}, {x}); own{id} = 1;")),
+                                }
                             }
-                        } else {
+                        } else if let (Some(t), None) = (keep, op) {
                             let v = self.expr(r);
+                            self.line(format!("v{id} = tn_set_in(v{id}, own{id}, {v}, &sv{t}); own{id} = 1;"));
+                        } else {
+                            let v = self.value(r, pt, keep);
                             self.line(format!("v{id} = {v}; own{id} = 0;"));
                         }
                         return;
@@ -724,14 +771,20 @@ impl<'a> C<'a> {
                         let Some(op) = op else {
                             self.found = None;
                             let rv = match (var(a), var(k)) {
-                                (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() => self.value_of_get(r, m, k),
-                                _ => self.stored(r, pt),
+                                (Some(m), Some(k)) if r.is_simple() && !pt.small() && !pt.is_128() && (keep.is_none() || scalar(pt)) => self.value_of_get(r, m, k),
+                                _ => self.value(r, pt, keep),
                             };
                             if let Some((_, _, p)) = self.found.take() {
                                 // `get` found the place of the value, and nothing changed the map since
                                 self.line(format!("if ({p}) *{p} = {rv}; else"));
                             }
-                            self.map_put(&m, &key, pt, &rv);
+                            match keep {
+                                Some(t) => {
+                                    let ty = self.map_ty(pt);
+                                    self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, &sv{t}) = {rv};"));
+                                }
+                                None => self.map_put(&m, &key, pt, &rv),
+                            }
                             return;
                         };
                         let ty = self.map_ty(pt);
@@ -740,6 +793,7 @@ impl<'a> C<'a> {
                         self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
                         let old = self.tmp(&l.ty, format!("{}*{p}", if pt.is_128() { "*" } else { "" }));
                         let v = self.update(*op, pt, &old, r, ln);
+                        let v = self.keep_str(v, pt, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
@@ -754,9 +808,10 @@ impl<'a> C<'a> {
                             let p = format!("(({} *){d})[{iv}]", self.item_ty(pt));
                             let v = if let Some(op) = op {
                                 let old = self.tmp(&l.ty, p.clone());
-                                self.update(*op, pt, &old, r, ln)
+                                let v = self.update(*op, pt, &old, r, ln);
+                                self.keep_str(v, pt, keep)
                             } else {
-                                self.stored(r, pt)
+                                self.value(r, pt, keep)
                             };
                             self.line(format!("{p} = {v};"));
                             return;
@@ -767,10 +822,11 @@ impl<'a> C<'a> {
                             let p = self.item_at(&av, &iv, pt, ln);
                             let old = self.tmp(&l.ty, p.clone());
                             let v = self.update(*op, pt, &old, r, ln);
+                            let v = self.keep_str(v, pt, keep);
                             let p = if r.is_simple() { p } else { self.item_at(&av, &iv, pt, ln) };
                             self.line(format!("{p} = {v};"));
                         } else {
-                            let rv = self.stored(r, pt);
+                            let rv = self.value(r, pt, keep);
                             let p = self.item_at(&av, &iv, pt, ln);
                             self.line(format!("{p} = {rv};"));
                         }
@@ -787,12 +843,13 @@ impl<'a> C<'a> {
                             chain(r, &mut v);
                             let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
                             let v = self.concat(&v);
+                            let v = self.keep_str(v, pt, keep);
                             self.line(format!("{place} = {v};"));
                             return;
                         }
                         self.update(*op, pt, &old, r, ln)
                     }
-                    None => self.stored(r, pt),
+                    None => self.value(r, pt, keep),
                 };
                 self.line(format!("{place} = {v};"));
             }
@@ -812,12 +869,13 @@ impl<'a> C<'a> {
             SK::While(c, b) => {
                 let steady = if self.facts.expr(c).resizes { None } else { self.facts.steady(b) };
                 let heads = steady.map(|s| self.read_heads(b, &s)).unwrap_or(self.heads.len());
-                let free = self.cleaner(Some(c), b);
+                let (free, exit) = self.cleaner(s, Some(c), b);
                 self.line(format!("for (;;) {{ {free}"));
                 let c = self.expr(c);
                 self.line(format!("if (!{c}) break;"));
                 self.body(b);
                 self.line(free);
+                self.line(exit);
                 self.heads.truncate(heads);
             }
             SK::For(_, _, a, b, body, id) => {
@@ -832,7 +890,7 @@ impl<'a> C<'a> {
                 let b = if b.bytes().all(|c| c.is_ascii_digit()) { b } else { self.tmp(of, b) };
                 let steady = self.facts.steady(body);
                 let heads = steady.as_ref().map(|s| self.read_heads(body, s)).unwrap_or(self.heads.len());
-                let free = self.cleaner(None, body);
+                let (free, exit) = self.cleaner(s, None, body);
                 let a = self.atom(of, &a);
                 let quick = steady.filter(|_| *of != Ty::U64).and_then(|s| self.in_range(*id, &a, &b, body, &s));
                 let keep = plan.as_ref().map(|p| self.keep(p));
@@ -852,6 +910,7 @@ impl<'a> C<'a> {
                 if let Some((p, k)) = plan {
                     self.line(Self::store_kept(p.a, k));
                 }
+                self.line(exit);
                 self.heads.truncate(heads);
             }
             SK::Each(_, _, a, body, id) => {
@@ -869,10 +928,11 @@ impl<'a> C<'a> {
                     s.changed.insert(*id);
                     heads = self.read_heads(body, &s);
                 }
-                let free = self.cleaner(None, body);
+                let (free, exit) = self.cleaner(s, None, body);
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
                 self.line(free);
+                self.line(exit);
                 self.heads.truncate(heads);
             }
             SK::Return(e) => match e {
@@ -1172,9 +1232,16 @@ impl<'a> C<'a> {
                 self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if e.ty.is_128() { "*" } else { "" }))
             }
             EK::Map(v) => {
+                let to = self.keep_to.take();
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
-                let m = self.tmp(&e.ty, format!("tn_map_new({})", vs.len()));
+                let m = match to {
+                    Some(t) => self.tmp(&e.ty, format!("(tn_use(&sv{t}), tn_map_new({}))", vs.len())),
+                    None => self.tmp(&e.ty, format!("tn_map_new({})", vs.len())),
+                };
+                if let Some(t) = to {
+                    self.line(format!("tn_unuse(&sv{t});"));
+                }
                 for (k, x) in vs {
                     let key = self.key(kt, &k);
                     self.map_put(&m, &key, vt, &x);
@@ -1236,12 +1303,14 @@ impl<'a> C<'a> {
                 self.tmp(&e.ty, format!("{x}->f{i}"))
             }
             EK::Array(v) => {
+                let to = self.keep_to.take();
+                let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in(&sv{k}, "));
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
                     Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) => {
                         let n = &self.p.structs[*si].name;
-                        Some(self.tmp(t, format!("tn_alloc({} * sizeof(S_{n}))", v.len())))
+                        Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
                     _ => None,
                 };
@@ -1250,13 +1319,16 @@ impl<'a> C<'a> {
                     .enumerate()
                     .map(|(i, x)| {
                         self.slot = block.as_ref().map(|b| format!("{b} + {i}"));
-                        let v = self.stored(x, t);
+                        let v = self.value(x, t, to);
                         self.slot = None;
                         v
                     })
                     .collect();
                 let ct = self.item_ty(t);
-                let a = self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size()));
+                let a = match to {
+                    Some(k) => self.tmp(&e.ty, format!("tn_arr_new_in(&sv{k}, {}, {}, {ln})", vs.len(), t.size())),
+                    None => self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size())),
+                };
                 for (i, v) in vs.iter().enumerate() {
                     self.line(format!("(({ct} *){a}->p)[{i}] = {v};"));
                 }
@@ -1264,9 +1336,11 @@ impl<'a> C<'a> {
             }
             EK::Struct(_, inits) => {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
+                let to = self.keep_to.take();
                 let slot = self.slot.take();
-                let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
-                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("tn_alloc(sizeof(S_{}))", self.p.structs[si].name)));
+                let vs: Vec<(usize, String)> = inits.iter().map(|i| (i.idx, self.value(&i.val, &self.p.structs[si].tys[i.idx], to))).collect();
+                let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in(&sv{k}, "));
+                let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
                     self.line(format!("{s}->f{i} = {v};"));
                 }
@@ -1275,9 +1349,11 @@ impl<'a> C<'a> {
             EK::Variant(_, v, _) if e.ty.is_plain_enum() => format!("{v}"),
             EK::Variant(_, v, args) if args.is_empty() => format!("((tn_enum *)&tags[{v}])"),
             EK::Variant(i, v, args) => {
+                let to = self.keep_to.take();
                 let tys = &self.p.enums[*i].variants[*v].tys;
-                let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.stored(x, t)).collect();
-                let p = self.tmp(&e.ty, format!("tn_alloc(sizeof(V{i}_{v}))"));
+                let vs: Vec<String> = args.iter().zip(tys).map(|(x, t)| self.value(x, t, to)).collect();
+                let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in(&sv{k}, "));
+                let p = self.tmp(&e.ty, format!("{alloc}sizeof(V{i}_{v}))"));
                 self.line(format!("{p}->tag = {v};"));
                 for (k, x) in vs.iter().enumerate() {
                     self.line(format!("((V{i}_{v} *){p})->f{k} = {x};"));
@@ -1321,6 +1397,15 @@ impl<'a> C<'a> {
                     if let Some(v) = self.with_pure_fun(*b, &args[0], None, &e.ty, ln) {
                         return v;
                     }
+                }
+                if let Some(k) = self.keep.of_push(e) {
+                    // a push into an array older than the round: the value is kept, and new room comes from that arena
+                    let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                    let x = self.expr(&args[0]);
+                    let v = self.kept(&args[1], t, k);
+                    self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow_in({x}, {}, &sv{k});", t.size()));
+                    self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
+                    return String::new();
                 }
                 let a: Vec<String> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 self.builtin(*b, args, &a, &e.ty, ln)

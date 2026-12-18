@@ -1,30 +1,30 @@
 // The first example of spec/shaders.md, with its test.
 struct Params {
-    width: int
-    height: int
-    iters: int
+	width: int
+	height: int
+	iters: int
 }
 
 @compute(64)
 fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
-    let i = int(id.x)
-    if i >= p.width * p.height {
-        return
-    }
-    let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
-    var z = vec2(0.0, 0.0)
-    var n = 0
-    while n < p.iters && dot(z, z) < 4.0 {
-        z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
-        n += 1
-    }
-    out[i] = float(n)
+	let i = int(id.x)
+	if i >= p.width * p.height {
+		return
+	}
+	let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
+	var z = vec2(0.0, 0.0)
+	var n = 0
+	while n < p.iters && dot(z, z) < 4.0 {
+		z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
+		n += 1
+	}
+	out[i] = float(n)
 }
 
 test "the center is in the set" {
-    let out = array(8, 0.0)
-    mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
-    assert out[6] == 50.0
+	let out = array(8, 0.0)
+	mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
+	assert out[6] == 50.0
 }
 
 fn main() {

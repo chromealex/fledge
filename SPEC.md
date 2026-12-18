@@ -8,6 +8,7 @@ This file is the whole language: what is not described here does not exist.
 ```
 fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fdg      # apply those fixes to the file
+fledge fmt file.fdg      # indent with tabs, one per block level
 fledge test file.fdg     # JSON: result of each test
 fledge run file.fdg a b  # run main; a and b go to the program
 fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge
@@ -27,24 +28,24 @@ A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main`
 const TAX = 0.2
 
 struct Item {
-    name: str
-    price: float
+	name: str
+	price: float
 }
 
 fn total(items: [Item]) -> float {
-    var sum = 0.0
-    for x in items {
-        sum += x.price
-    }
-    return sum * (1.0 + TAX)
+	var sum = 0.0
+	for x in items {
+		sum += x.price
+	}
+	return sum * (1.0 + TAX)
 }
 
 test "total adds prices" {
-    assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
+	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
 }
 
 fn main() {
-    print("total: " + str(total([])))
+	print("total: " + str(total([])))
 }
 ```
 
@@ -87,8 +88,8 @@ Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `f
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `float(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
-- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`, and `\$`.
-- `"n = {n}, next {f(n) + 1}"` puts values that `str` takes into a string; `{{` and `}}` are braces. See spec/strings.md.
+- `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
+- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
@@ -127,14 +128,14 @@ let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the rig
 enum Expr { Num(int), Add(Expr, Expr), Nil }  // or one per line, without commas
 let e = Add(Num(1), Nil)
 match e {
-    Num(n) => print(n)     // one statement or a block
-    Add(a, _) => { work(a) }
-    Nil => {}
+	Num(n) => print(n)     // one statement or a block
+	Add(a, _) => { work(a) }
+	Nil => {}
 }
 let kind = match c {       // a value only after `=` or `return`; each arm is an expression
-    '+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
-    0 => return            // or leaves with return, break, continue or exit, also in { }
-    _ => 2                 // everything else
+	'+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
+	0 => return            // or leaves with return, break, continue or exit, also in { }
+	_ => 2                 // everything else
 }
 ```
 
@@ -254,9 +255,9 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test.
-Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name.
+Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`).
 
 ## Limits of version 0.5
 
-Memory is freed after a loop round or function only when the compiler sees that nothing made there can still be used; the rest stays until the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Network and threads only through modules: `fledge spec http`, spec/concurrency.md. Tested on Linux x86-64 and macOS arm64.
+Memory is freed without a collector or pauses, by regions: a loop round frees what it made when the rest is only stored into older data (then moved there), and a function that returns a number frees what it made (spec/memory.md). Other memory, and values replaced in a long-lived array or map, stay until an outer region or the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Network and threads only through modules: `fledge spec http`, spec/concurrency.md. Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.

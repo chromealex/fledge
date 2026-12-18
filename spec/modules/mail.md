@@ -23,12 +23,12 @@ struct Message { from: str, to: [str], subject: str, body: str }
 use mail
 
 fn main() {
-    let s = mail.Server { url: "smtps://smtp.example.com:465", user: "me@example.com", password: read_file("smtp.key") }
-    let m = mail.Message { from: "me@example.com", to: ["you@example.com"], subject: "Report", body: "All done.\n" }
-    if let _ = mail.send(s, m) {
-        print("sent")
-    } else e {
-        print("not sent: " + e)
-    }
+	let s = mail.Server { url: "smtps://smtp.example.com:465", user: "me@example.com", password: read_file("smtp.key") }
+	let m = mail.Message { from: "me@example.com", to: ["you@example.com"], subject: "Report", body: "All done.\n" }
+	if let _ = mail.send(s, m) {
+		print("sent")
+	} else e {
+		print("not sent: " + e)
+	}
 }
 ```

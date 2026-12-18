@@ -2,60 +2,60 @@
 use zip
 
 fn log(n: int) -> str {
-    var parts: [str] = []
-    for i in 0..n {
-        push(parts, "GET /item/" + str(i % 97) + " 200 " + str(i * 7 % 1000) + "\n")
-    }
-    return join(parts, "")
+	var parts: [str] = []
+	for i in 0..n {
+		push(parts, "GET /item/" + str(i % 97) + " 200 " + str(i * 7 % 1000) + "\n")
+	}
+	return join(parts, "")
 }
 
 test "gzip round trips" {
-    let text = log(20000)
-    let g = zip.compress(text)?
-    assert len(g) < len(text) / 5
-    assert g[0] == 31 && g[1] == 139
-    assert zip.decompress(g)? == text
-    assert zip.decompress(zip.compress("")?)? == ""
-    var all = ""
-    for b in 0..256 { all = all + chr(b) }
-    assert zip.decompress(zip.compress(all)?)? == all
-    // two members, as from `cat a.gz b.gz`
-    assert zip.decompress(zip.compress("one ")? + zip.compress("two")?)? == "one two"
+	let text = log(20000)
+	let g = zip.compress(text)?
+	assert len(g) < len(text) / 5
+	assert g[0] == 31 && g[1] == 139
+	assert zip.decompress(g)? == text
+	assert zip.decompress(zip.compress("")?)? == ""
+	var all = ""
+	for b in 0..256 { all = all + chr(b) }
+	assert zip.decompress(zip.compress(all)?)? == all
+	// two members, as from `cat a.gz b.gz`
+	assert zip.decompress(zip.compress("one ")? + zip.compress("two")?)? == "one two"
 }
 
 test "bad gzip is an error" {
-    let g = zip.compress(log(100))?
-    assert (zip.decompress("not gzip at all") ?? "bad") == "bad"
-    assert (zip.decompress(slice(g, 0, len(g) / 2)) ?? "bad") == "bad"
-    if let _ = zip.decompress("xx") { assert false } else e { assert starts_with(e, "zip: decompress") }
+	let g = zip.compress(log(100))?
+	assert (zip.decompress("not gzip at all") ?? "bad") == "bad"
+	assert (zip.decompress(slice(g, 0, len(g) / 2)) ?? "bad") == "bad"
+	if let _ = zip.decompress("xx") { assert false } else e { assert starts_with(e, "zip: decompress") }
 }
 
 test "archives" {
-    let path = "/tmp/fledge-zip-test.zip"
-    let text = log(500)
-    zip.write(path, [zip.File { name: "index.html", data: "<h1>hi</h1>" },
-                     zip.File { name: "css/main.css", data: text },
-                     zip.File { name: "bin", data: "a" + chr(0) + "b" }])?
-    let es = zip.list(path)?
-    assert len(es) == 3
-    assert es[0].name == "index.html" && es[0].size == 11
-    assert es[1].name == "css/main.css" && es[1].size == long(len(text)) && es[1].packed < es[1].size
-    assert zip.read(path, "css/main.css")? == text
-    assert zip.read(path, "bin")? == "a" + chr(0) + "b"
-    assert (zip.read(path, "nope") ?? "missing") == "missing"
-    let all = zip.read_all(path)?
-    assert len(all) == 3 && all[1].name == "css/main.css" && all[1].data == text && all[2].data == "a" + chr(0) + "b"
-    let dir = "/tmp/fledge-zip-test-out"
-    assert zip.extract(path, dir)? == 3
-    assert read_file(dir + "/css/main.css") == text
-    assert read_file(dir + "/index.html") == "<h1>hi</h1>"
+	let path = "/tmp/fledge-zip-test.zip"
+	let text = log(500)
+	zip.write(path, [zip.File { name: "index.html", data: "<h1>hi</h1>" },
+		zip.File { name: "css/main.css", data: text },
+		zip.File { name: "bin", data: "a" + chr(0) + "b" }])?
+	let es = zip.list(path)?
+	assert len(es) == 3
+	assert es[0].name == "index.html" && es[0].size == 11
+	assert es[1].name == "css/main.css" && es[1].size == long(len(text)) && es[1].packed < es[1].size
+	assert zip.read(path, "css/main.css")? == text
+	assert zip.read(path, "bin")? == "a" + chr(0) + "b"
+	assert (zip.read(path, "nope") ?? "missing") == "missing"
+	let all = zip.read_all(path)?
+	assert len(all) == 3 && all[1].name == "css/main.css" && all[1].data == text && all[2].data == "a" + chr(0) + "b"
+	let dir = "/tmp/fledge-zip-test-out"
+	assert zip.extract(path, dir)? == 3
+	assert read_file(dir + "/css/main.css") == text
+	assert read_file(dir + "/index.html") == "<h1>hi</h1>"
 }
 
 test "names that leave the folder and missing archives are errors" {
-    if let _ = zip.write("/tmp/fledge-zip-bad.zip", [zip.File { name: "../evil", data: "x" }]) { assert false } else e { assert contains(e, "unsafe") }
-    if let _ = zip.list("/tmp/no-such-archive.zip") { assert false } else e { assert starts_with(e, "zip: /tmp/no-such-archive.zip") }
-    write_file("/tmp/fledge-zip-junk.zip", "junk")
-    if let _ = zip.list("/tmp/fledge-zip-junk.zip") { assert false }
+	if let _ = zip.write("/tmp/fledge-zip-bad.zip", [zip.File { name: "../evil", data: "x" }]) { assert false } else e { assert contains(e, "unsafe") }
+	if let _ = zip.list("/tmp/no-such-archive.zip") { assert false } else e { assert starts_with(e, "zip: /tmp/no-such-archive.zip") }
+	write_file("/tmp/fledge-zip-junk.zip", "junk")
+	if let _ = zip.list("/tmp/fledge-zip-junk.zip") { assert false }
 }
 
 fn main() {

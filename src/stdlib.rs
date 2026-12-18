@@ -31,6 +31,7 @@ pub const MODULES: &[Module] = &[
     module!("image"),
     module!("jobs"),
     module!("json"),
+    module!("llm"),
     module!("log"),
     module!("mail"),
     module!("math"),

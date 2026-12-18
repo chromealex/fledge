@@ -28,15 +28,15 @@ enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
 use sqlite
 
 fn main() {
-    let db = sqlite.open("shop.db")?
-    sqlite.run(db, "create table if not exists items(id integer primary key, name text, price real)", [])?
-    sqlite.begin(db)?
-    sqlite.run(db, "insert into items(name, price) values(?, ?)", [sqlite.Text("tea"), sqlite.Float(1.5)])?
-    sqlite.commit(db)?
-    for r in sqlite.rows(db, "select name, price from items where price < ?", [sqlite.Float(10.0)])? {
-        print(sqlite.as_text(r[0]) + ": " + str(sqlite.as_float(r[1])))
-    }
-    sqlite.close(db)
+	let db = sqlite.open("shop.db")?
+	sqlite.run(db, "create table if not exists items(id integer primary key, name text, price real)", [])?
+	sqlite.begin(db)?
+	sqlite.run(db, "insert into items(name, price) values(?, ?)", [sqlite.Text("tea"), sqlite.Float(1.5)])?
+	sqlite.commit(db)?
+	for r in sqlite.rows(db, "select name, price from items where price < ?", [sqlite.Float(10.0)])? {
+		print(sqlite.as_text(r[0]) + ": " + str(sqlite.as_float(r[1])))
+	}
+	sqlite.close(db)
 }
 ```
 
