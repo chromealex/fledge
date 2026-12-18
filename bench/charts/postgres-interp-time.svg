@@ -4,21 +4,21 @@
 <text class="m" x="0" y="36">lower is better · bars relative to the best of each row (1x)</text>
 <rect x="0" y="50" width="12" height="12" rx="2" fill="#ffd8a8"/><text x="18" y="60">fledge interp</text>
 <rect x="175" y="50" width="12" height="12" rx="2" fill="#f76707"/><text x="193" y="60">fledge run</text>
-<rect x="350" y="50" width="12" height="12" rx="2" fill="#6d9886"/><text x="368" y="60">php</text>
+<rect x="350" y="50" width="12" height="12" rx="2" fill="#7d86b8"/><text x="368" y="60">php</text>
 <line class="ax" x1="170.0" y1="64" x2="170.0" y2="262"/><text class="m" x="170.0" y="276" text-anchor="middle">0x</text>
 <line class="ax" x1="366.1" y1="64" x2="366.1" y2="262"/><text class="m" x="366.1" y="276" text-anchor="middle">1x</text>
 <line class="ax" x1="562.1" y1="64" x2="562.1" y2="262"/><text class="m" x="562.1" y="276" text-anchor="middle">2x</text>
 <text x="160" y="97.0" text-anchor="end" font-weight="600">insert</text>
 <rect x="170" y="68" width="252.5" height="13" rx="2" fill="#ffd8a8"/><text x="427.5" y="79">0.555 s</text>
 <rect x="170" y="84" width="217.5" height="13" rx="2" fill="#f76707"/><text x="392.5" y="95">0.478 s</text>
-<rect x="170" y="100" width="196.1" height="13" rx="2" fill="#6d9886"/><text x="371.1" y="111" font-weight="600">0.431 s</text>
+<rect x="170" y="100" width="196.1" height="13" rx="2" fill="#7d86b8"/><text x="371.1" y="111" font-weight="600">0.431 s</text>
 <text x="160" y="159.0" text-anchor="end" font-weight="600">lookup</text>
 <rect x="170" y="130" width="233.3" height="13" rx="2" fill="#ffd8a8"/><text x="408.3" y="141">0.526 s</text>
 <rect x="170" y="146" width="213.4" height="13" rx="2" fill="#f76707"/><text x="388.4" y="157">0.481 s</text>
-<rect x="170" y="162" width="196.1" height="13" rx="2" fill="#6d9886"/><text x="371.1" y="173" font-weight="600">0.442 s</text>
+<rect x="170" y="162" width="196.1" height="13" rx="2" fill="#7d86b8"/><text x="371.1" y="173" font-weight="600">0.442 s</text>
 <text x="160" y="221.0" text-anchor="end" font-weight="600">query</text>
 <rect x="170" y="192" width="440.0" height="13" rx="2" fill="#ffd8a8"/><text x="615.0" y="203">0.285 s</text>
 <rect x="170" y="208" width="245.5" height="13" rx="2" fill="#f76707"/><text x="420.5" y="219">0.159 s</text>
-<rect x="170" y="224" width="196.1" height="13" rx="2" fill="#6d9886"/><text x="371.1" y="235" font-weight="600">0.127 s</text>
+<rect x="170" y="224" width="196.1" height="13" rx="2" fill="#7d86b8"/><text x="371.1" y="235" font-weight="600">0.127 s</text>
 <text class="m" x="700" y="298" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs</text>
 </svg>
