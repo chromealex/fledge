@@ -100,7 +100,7 @@ taken off.
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| calls | 180 | 164 | 🟢 **33** | 🔴 444 |
+| calls | 52 | 53 | 🟢 **33** | 🔴 444 |
 
 ### c, compiled: size of the source, lines / tokens
 
@@ -177,10 +177,10 @@ counts both words.
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| captures | 216 | 199 | 🔴 1731 | 🟢 **34** |
-| ignorecase | 216 | 199 | 🔴 1730 | 🟢 **34** |
-| ips | 216 | 199 | 🔴 1729 | 🟢 **33** |
-| replace | 233 | 199 | 🔴 1732 | 🟢 **33** |
+| captures | 105 | 106 | 🔴 1731 | 🟢 **34** |
+| ignorecase | 105 | 106 | 🔴 1730 | 🟢 **34** |
+| ips | 105 | 106 | 🔴 1729 | 🟢 **33** |
+| replace | 106 | 106 | 🔴 1732 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -261,10 +261,10 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 199 | 🟢 **166** | 🔴 467 |
+| parse | 🟢 **72** | 🟢 **71** | 🔴 467 |
 | read | – | – | 503 |
-| stream | 199 | 🟢 **166** | 🔴 466 |
-| write | 181 | 🟢 **166** | 🔴 463 |
+| stream | 🟢 **71** | 🟢 **71** | 🔴 466 |
+| write | 🟢 **53** | 70 | 🔴 463 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -793,8 +793,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 164 | 166 | 🔴 425 | 🟢 **33** |
-| trig | 164 | 166 | 🔴 425 | 🟢 **33** |
+| explog | 51 | 52 | 🔴 425 | 🟢 **33** |
+| trig | 51 | 51 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -856,9 +856,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 milli
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| floats | 180 | 165 | 🔴 425 | 🟢 **33** |
-| ints | 180 | 165 | 🔴 425 | 🟢 **33** |
-| shuffle | 180 | 165 | 🔴 425 | 🟢 **33** |
+| floats | 51 | 52 | 🔴 425 | 🟢 **33** |
+| ints | 51 | 52 | 🔴 425 | 🟢 **33** |
+| shuffle | 52 | 69 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -925,9 +925,9 @@ ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NE
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| base64 | 198 | 183 | 🔴 446 | 🟢 **33** |
-| hex | 182 | 183 | 🔴 445 | 🟢 **33** |
-| numbers | 181 | 183 | 🔴 425 | 🟢 **33** |
+| base64 | 70 | 72 | 🔴 446 | 🟢 **33** |
+| hex | 70 | 72 | 🔴 445 | 🟢 **33** |
+| numbers | 52 | 71 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -992,9 +992,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. A millio
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| format | 181 | 182 | 🔴 461 | 🟢 **33** |
-| now | 181 | 182 | 🔴 426 | 🟢 **33** |
-| parse | 198 | 182 | 🔴 484 | 🟢 **33** |
+| format | 52 | 70 | 🔴 461 | 🟢 **33** |
+| now | 51 | 53 | 🔴 426 | 🟢 **33** |
+| parse | 70 | 71 | 🔴 484 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -1059,9 +1059,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper an
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| case | 🟢 **310** | 🟢 **311** | 🔴 447 |
-| count | 🟢 **311** | 🟢 **311** | 🔴 463 |
-| nfc | 310 | 🟢 **295** | 🔴 560 |
+| case | 🟢 **199** | 🟢 **200** | 🔴 447 |
+| count | 🟢 **102** | 🟢 **102** | 🔴 463 |
+| nfc | 🟢 **199** | 🟢 **200** | 🔴 560 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -1142,7 +1142,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c | rust glam |
 |---|---:|---:|---:|---:|
-| vec | 181 | 182 | 🟢 **33** | 🔴 443 |
+| vec | 69 | 70 | 🟢 **33** | 🔴 443 |
 
 ### vector: size of the source
 
@@ -1188,15 +1188,14 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 A 4000 x 3000 picture with gradients, stripes and noise (gen.fdg), as PNG (30 MB) and JPEG (5 MB). `resize`,
 `png-write` and `jpeg-write` read the JPEG first. Fledge uses stb_image (with the system's zlib to read PNG) and
-stb_image_write, its own resize (triangle filter) and its own PNG encoder (std/lib/png.c: 29.8 MB here, stb with
-zlib at level 2 27.8 MB); `c stb` is stb as it comes; Rust is the image crate (its default PNG compression,
-fdeflate). Interpreters:
-Python with Pillow 12.3, PHP with GD; Node.js, Lua and Ruby have no image library of their own and are left out.
-The interpreter rows show that the work is in the libraries: Fledge's interpreter calls the same C code.
+stb_image_write, its own resize (triangle filter) and its own PNG encoder (std/lib/png.c); `c stb` is stb as it
+comes; Rust is the image crate. Interpreters: Python with Pillow 12.3, PHP with GD; Node.js, Lua and Ruby have no
+image library of their own and are left out. The interpreter rows show that the work is in the libraries:
+Fledge's interpreter calls the same C code.
 
-The PNG files differ: Fledge (zlib level 2) 26.5 MB, Pillow 24.8 MB, the image crate (fast mode) 31.9 MB, plain
-stb 36 MB. Reading is half as fast as Rust's decoders: stb decodes more slowly, and Fledge copies the pixels once
-more into its array. C has no `resize`: stb_image_resize2 is not vendored.
+The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 26.5 MB, 5 times as slowly), Pillow 24.8 MB, the
+image crate (fast mode) 31.9 MB, plain stb 36 MB. Reading JPEG is slower than with Rust's decoder: stb decodes
+more slowly, and Fledge copies the pixels once more into its array. C has no `resize`: stb_image_resize2 is not vendored.
 
 Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10 (Pillow), PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 18-20 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
 
@@ -1233,7 +1232,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c stb | rust image |
 |---|---:|---:|---:|---:|
-| img | 340 | 324 | 🟢 **208** | 🔴 1242 |
+| img | 🟢 **191** | 🟢 **192** | 208 | 🔴 1242 |
 
 ### image: size of the source
 
@@ -1320,7 +1319,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| snd | 🔴 746 | 🔴 731 | 🟢 **33** | 444 |
+| snd | 53 | 337 | 🟢 **33** | 🔴 444 |
 
 ### audio: size of the source
 
@@ -1408,7 +1407,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c | rust |
 |---|---:|---:|---:|---:|
-| draw | 341 | 326 | 🟢 **33** | 🔴 443 |
+| draw | 70 | 71 | 🟢 **33** | 🔴 443 |
 
 ### window: size of the source
 
@@ -1485,7 +1484,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 
 | | fledge --release | fledge | c | rust colored |
 |---|---:|---:|---:|---:|
-| term | 199 | 167 | 🟢 **33** | 🔴 468 |
+| term | 71 | 71 | 🟢 **33** | 🔴 468 |
 
 ### terminal: size of the source
 
@@ -1588,10 +1587,10 @@ Workloads: hash: SHA-256 and BLAKE2b of 64 MB, four times; password: Argon2id (t
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| encrypt | 182 | 168 | 🔴 448 | 🟢 **34** |
-| hash | 181 | 168 | 🔴 461 | 🟢 **33** |
-| password | 181 | 168 | 🔴 501 | 🟢 **33** |
-| sign | 181 | 168 | 🔴 519 | 🟢 **33** |
+| encrypt | 54 | 71 | 🔴 448 | 🟢 **34** |
+| hash | 54 | 72 | 🔴 461 | 🟢 **33** |
+| password | 53 | 54 | 🔴 501 | 🟢 **33** |
+| sign | 53 | 54 | 🔴 519 | 🟢 **33** |
 
 ### Compiled: source tokens
 
@@ -1700,9 +1699,9 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| archive | 200 | 184 | 🔴 775 | 🟢 **34** |
-| compress | 183 | 184 | 🔴 535 | 🟢 **34** |
-| decompress | 183 | 184 | 🔴 498 | 🟢 **33** |
+| archive | 72 | 73 | 🔴 775 | 🟢 **34** |
+| compress | 71 | 73 | 🔴 535 | 🟢 **34** |
+| decompress | 71 | 73 | 🔴 498 | 🟢 **33** |
 
 ### Compiled: source tokens
 
@@ -1805,9 +1804,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| insert | 202 | 184 | 🔴 473 | 🟢 **34** |
-| lookup | 200 | 184 | 🔴 471 | 🟢 **33** |
-| query | 201 | 184 | 🔴 474 | 🟢 **33** |
+| insert | 91 | 73 | 🔴 473 | 🟢 **34** |
+| lookup | 73 | 72 | 🔴 471 | 🟢 **33** |
+| query | 89 | 73 | 🔴 474 | 🟢 **33** |
 
 ### Compiled: source tokens
 
@@ -1910,9 +1909,9 @@ Workloads against a PostgreSQL 17 server of the benchmark's own on a Unix socket
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| insert | 201 | 183 | 🔴 1456 | 🟢 **34** |
-| lookup | 201 | 183 | 🔴 1398 | 🟢 **33** |
-| query | 217 | 183 | 🔴 1398 | 🟢 **34** |
+| insert | 90 | 90 | 🔴 1456 | 🟢 **34** |
+| lookup | 90 | 90 | 🔴 1398 | 🟢 **33** |
+| query | 90 | 90 | 🔴 1398 | 🟢 **34** |
 
 ### Compiled: source tokens
 
@@ -1999,9 +1998,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. 10.5 MB,
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 220 | 🟢 **183** | 🔴 485 |
-| read | 240 | 🟢 **184** | 🔴 545 |
-| write | 259 | 🟢 **184** | 🔴 546 |
+| parse | 108 | 🟢 **72** | 🔴 485 |
+| read | 129 | 🟢 **89** | 🔴 545 |
+| write | 148 | 🟢 **90** | 🔴 546 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2064,8 +2063,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.9; median of 3 runs. toml: 2.
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 293 | 🟢 **201** | 🔴 467 |
-| toml | 332 | 🟢 **201** | 🔴 668 |
+| env | 🟢 **89** | 106 | 🔴 467 |
+| toml | 206 | 🟢 **125** | 🔴 668 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2125,8 +2124,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.3; median of 3 runs. A tree o
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| copy | 219 | 🟢 **183** | 🔴 488 | – |
-| walk | 183 | 183 | 🔴 469 | 🟢 **33** |
+| copy | 90 | 🟢 **73** | 🔴 488 | – |
+| walk | 70 | 71 | 🔴 469 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2186,8 +2185,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.8; median of 3 runs. spawn: r
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| capture | 183 | 🟢 **167** | 🔴 468 |
-| spawn | 182 | 🟢 **167** | 🔴 466 |
+| capture | 🟢 **70** | 🟢 **71** | 🔴 468 |
+| spawn | 🟢 **54** | 71 | 🔴 466 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2247,8 +2246,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.3; median of 3 runs. text: 20
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| jsonl | 220 | 🟢 **184** | 🔴 486 |
-| text | 220 | 🟢 **184** | 🔴 487 |
+| jsonl | 🟢 **88** | 🟢 **90** | 🔴 486 |
+| text | 🟢 **72** | 90 | 🔴 487 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2308,8 +2307,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 1
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| help | 199 | 🟢 **182** | 🔴 629 |
-| parse | 219 | 🟢 **183** | 🔴 787 |
+| help | 🟢 **72** | 🟢 **72** | 🔴 629 |
+| parse | 🟢 **90** | 🟢 **89** | 🔴 787 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
@@ -2378,12 +2377,12 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.8; median of 3 runs. One work
 
 | | fledge --release | fledge | rust | c++ |
 |---|---:|---:|---:|---:|
-| counter | 198 | 164 | 🔴 444 | 🟢 **35** |
-| deque | 180 | 164 | 🔴 426 | 🟢 **34** |
-| heap | 180 | 164 | 🔴 426 | 🟢 **34** |
-| lru | 181 | 165 | 🔴 443 | 🟢 **35** |
-| set | 180 | 165 | 🔴 426 | 🟢 **34** |
-| sorted_map | 182 | 164 | 🔴 442 | 🟢 **33** |
+| counter | 87 | 87 | 🔴 444 | 🟢 **35** |
+| deque | 52 | 53 | 🔴 426 | 🟢 **34** |
+| heap | 52 | 53 | 🔴 426 | 🟢 **34** |
+| lru | 53 | 53 | 🔴 443 | 🟢 **35** |
+| set | 52 | 53 | 🔴 426 | 🟢 **34** |
+| sorted_map | 70 | 53 | 🔴 442 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
