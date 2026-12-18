@@ -36,7 +36,7 @@ fn main() {
 }
 FLEDGE
 err='{"ok":false,"runtime_error":{"code":"FDG1009","message":"stack overflow: recursion is too deep"}}'
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"deep but fine","ok":true},{"name":"too deep","ok":false,"error":{"code":"FDG1009","message":"stack overflow: recursion is too deep"}},{"name":"too deep again","ok":false,"error":{"code":"FDG1009","message":"stack overflow: recursion is too deep"}}]}'
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"too deep","ok":false,"error":{"code":"FDG1009","message":"stack overflow: recursion is too deep"}},{"name":"too deep again","ok":false,"error":{"code":"FDG1009","message":"stack overflow: recursion is too deep"}}]}'
 [ "$("$fledge" test p.fdg 2>&1)" = "$want" ] || fail "test: $("$fledge" test p.fdg 2>&1)"
 "$fledge" build p.fdg -o fast > /dev/null || fail "build"
 "$fledge" build --release p.fdg -o release > /dev/null || fail "build --release"

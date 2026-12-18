@@ -68,10 +68,15 @@ fn range(src: &str, s: usize, e: usize, map: &dyn Fn(usize) -> usize) -> String 
     let (l, c) = pos(src, s);
     let (el, ec) = pos(src, e);
     let (l, el) = (map(l), map(el));
-    format!("\"line\":{l},\"col\":{c},\"end_line\":{el},\"end_col\":{ec}")
+    // most spans end in the line they start in: then end_line is left out
+    if l == el {
+        format!("\"line\":{l},\"col\":{c},\"end_col\":{ec}")
+    } else {
+        format!("\"line\":{l},\"col\":{c},\"end_line\":{el},\"end_col\":{ec}")
+    }
 }
 
-/// A program of one file is named once, in front; with more, each error has its file.
+/// The main file is named once, in front; an error in another file of the program has its own "file".
 pub fn report(files: &Files, ds: &[Diag]) -> String {
     report_lines(files, ds, &|l| l)
 }
@@ -87,12 +92,28 @@ pub fn warnings(files: &Files) -> String {
     format!(",\"warnings\":[{}]", items(files, &files.warns, &|l| l).join(","))
 }
 fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String> {
+    // an error without a fix that repeats an earlier one (same code, message and file) is not shown again:
+    // its line goes into "more_lines" of the first one
+    let same = |a: &Diag, b: &Diag| a.code == b.code && a.msg == b.msg && a.fix.is_none() && b.fix.is_none() && files.at(a.span.s) == files.at(b.span.s);
+    let mut more: Vec<Vec<usize>> = vec![vec![]; ds.len()];
+    let mut shown = vec![true; ds.len()];
+    for (i, d) in ds.iter().enumerate() {
+        if let Some(j) = (0..i).find(|&j| shown[j] && same(&ds[j], d)) {
+            shown[i] = false;
+            let f = &files.all[files.at(d.span.s)];
+            let l = pos(&files.src[f.base..f.end], d.span.s - f.base).0;
+            more[j].push(if files.at(d.span.s) == 0 { map(l) } else { l });
+        }
+    }
     ds
         .iter()
-        .map(|d| {
+        .enumerate()
+        .filter(|(i, _)| shown[*i])
+        .map(|(i, d)| (d, &more[i]))
+        .map(|(d, more)| {
             let k = files.at(d.span.s);
             let f = &files.all[k];
-            let (src, file) = (&files.src[f.base..f.end], if files.all.len() > 1 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
+            let (src, file) = (&files.src[f.base..f.end], if k > 0 { format!(",\"file\":{}", esc(&f.shown)) } else { String::new() });
             let map = |l: usize| if k == 0 { map(l) } else { l };
             let range = |src: &str, s: usize, e: usize| range(src, s - f.base, e - f.base, &map);
             let pos = |src: &str, off: usize| pos(src, off - f.base);
@@ -100,8 +121,9 @@ fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String
             let fix = d.fix.as_ref().map_or(String::new(), |f| {
                 format!(",\"fix\":{{{},\"replace_with\":{}}}", range(src, f.s, f.e), esc(&f.text))
             });
+            let more = if more.is_empty() { String::new() } else { format!(",\"more_lines\":{:?}", more) };
             format!(
-                "{{\"code\":\"{}\",\"message\":{}{file},{},\"source\":{}{}}}",
+                "{{\"code\":\"{}\",\"message\":{}{file},{},\"source\":{}{}{more}}}",
                 d.code,
                 esc(&d.msg),
                 range(src, d.span.s, d.span.e),

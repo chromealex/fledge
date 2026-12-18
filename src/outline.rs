@@ -170,7 +170,7 @@ fn members(src: &str, t: &[Tok], fields: bool) -> String {
     if all.iter().all(|m| m.0.is_empty() && m.2.is_empty()) {
         return format!("{{ {} }}", all.iter().map(|m| m.1.as_str()).collect::<Vec<_>>().join(", "));
     }
-    let line = |m: &(String, String, String)| format!("{}    {}{}\n", m.0.lines().map(|l| format!("    {l}\n")).collect::<String>(), m.1, m.2);
+    let line = |m: &(String, String, String)| format!("{}\t{}{}\n", m.0.lines().map(|l| format!("\t{l}\n")).collect::<String>(), m.1, m.2);
     format!("{{\n{}}}", all.iter().map(line).collect::<String>())
 }
 

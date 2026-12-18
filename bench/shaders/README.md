@@ -33,50 +33,50 @@ SPIR-V makes `blur` take twice as long and `mandel` half again as long: naga put
 `mandel` because a `cbuffer`'s fields are global names; WGSL needs the most, mostly for `vec3<f32>` and the
 `@group(0) @binding(n) var<...>` line of every resource.
 
-Apple M3 Ultra, macOS 15.6, naga 31 (`naga-cli`), glslang 16.6, SPIRV-Cross from Homebrew, 2026-12-18, load 17 to 22
-(other agents), so 3 runs instead of 5.
+Apple M3 Ultra, macOS 15.6, naga 31 (`naga-cli`), glslang 16.6, SPIRV-Cross from Homebrew, 2026-12-18, load 24 to 28
+(other agents), 5 runs (median; bench.py has no --min), measured again after all merges.
 ### GPU time, ms
 
-<!-- chart: shaders-gpu-time unit=" ms" title="shaders: GPU time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-gpu-time unit=" ms" title="shaders: GPU time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: GPU time, ms](../charts/shaders-gpu-time.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **0.342** | 🔴 0.655 | 🟢 **0.343** | 🔴 0.661 | 🟢 **0.341** | 🟢 **0.344** |
-| mandel | 🟢 **0.331** | 🔴 0.485 | 🟢 **0.331** | 🔴 0.489 | 🟢 **0.339** | 0.342 |
-| pbr | 🟢 **0.0432** | 🔴 0.0558 | 🟢 **0.0437** | 🟢 **0.0437** | 🟢 **0.0434** | 🟢 **0.0431** |
-| reduce | 🟢 **0.118** | 0.128 | 0.124 | 0.133 | 0.127 | 🔴 0.139 |
-| particles | 0.378 | 0.374 | 0.378 | 0.373 | 0.375 | 0.379 |
+| blur | 🟢 **0.338** | 🔴 0.663 | 🟢 **0.338** | 🔴 0.654 | 🟢 **0.338** | 🟢 **0.339** |
+| mandel | 🟢 **0.343** | 🔴 0.484 | 🟢 **0.343** | 🔴 0.482 | 🟢 **0.339** | 🟢 **0.343** |
+| pbr | 0.0558 | 0.0562 | 0.056 | 0.0561 | 0.056 | 0.0561 |
+| reduce | 🔴 0.153 | 🔴 0.155 | 🟢 **0.147** | 🟢 **0.149** | 🟢 **0.145** | 🔴 0.153 |
+| particles | 0.379 | 0.378 | 0.378 | 0.38 | 0.382 | 0.379 |
 
 ### compile time, ms
 
-<!-- chart: shaders-compile-time unit=" ms" title="shaders: compile time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-compile-time unit=" ms" title="shaders: compile time, ms" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: compile time, ms](../charts/shaders-compile-time.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **5.1** | 5.4 | 🔴 108.9 | 5.8 | 72.0 | 22.5 |
-| mandel | 6.5 | 🟢 **6.0** | 32.4 | 6.4 | 🔴 70.6 | 22.8 |
-| pbr | 🟢 **5.6** | 6.1 | 36.1 | 6.4 | 🔴 148.3 | 51.9 |
-| reduce | 8.5 | 🟢 **7.6** | 41.9 | 8.7 | 🔴 81.2 | 26.4 |
-| particles | 🟢 **6.6** | 8.4 | 41.4 | 8.2 | 🔴 83.6 | 29.7 |
+| blur | 7.5 | 8.9 | 🔴 114.4 | 🟢 **4.7** | 72.7 | 24.3 |
+| mandel | 6.5 | 7.4 | 39.1 | 🟢 **4.6** | 🔴 68.6 | 21.1 |
+| pbr | 8.2 | 6.7 | 34.5 | 🟢 **5.0** | 🔴 139.3 | 43.6 |
+| reduce | 8.8 | 8.8 | 49.6 | 🟢 **6.3** | 🔴 76.3 | 24.8 |
+| particles | 🟢 **8.5** | 🟢 **8.6** | 40.4 | 8.9 | 🔴 92.2 | 24.3 |
 
 ### source, tokens (o200k_base)
 
-<!-- chart: shaders-tokens unit="" title="shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-tokens unit="" title="shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: source, tokens (o200k_base)](../charts/shaders-tokens.svg)
 
 | | fledge | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|
-| blur | 🟢 **219** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **221** | 237 | 🔴 277 | 244 | 🟢 **219** |
-| pbr | 719 | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
-| reduce | 🟢 **113** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **178** | 204 | 🔴 227 | 191 | 🟢 **180** |
+| blur | 🟢 **211** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **210** | 237 | 🔴 277 | 244 | 219 |
+| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
+| reduce | 🟢 **105** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **167** | 204 | 🔴 227 | 191 | 180 |
 
 ### source, lines
 
-<!-- chart: shaders-lines unit="" title="shaders: source, lines" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-lines unit="" title="shaders: source, lines" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: source, lines](../charts/shaders-lines.svg)
 
 | | fledge | msl | wgsl | glsl | hlsl |
@@ -89,7 +89,7 @@ Apple M3 Ultra, macOS 15.6, naga 31 (`naga-cli`), glslang 16.6, SPIRV-Cross from
 
 ### MSL given to Metal, KB
 
-<!-- chart: shaders-msl-size unit=" KB" title="shaders: MSL given to Metal, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-msl-size unit=" KB" title="shaders: MSL given to Metal, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: MSL given to Metal, KB](../charts/shaders-msl-size.svg)
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
@@ -102,7 +102,7 @@ Apple M3 Ultra, macOS 15.6, naga 31 (`naga-cli`), glslang 16.6, SPIRV-Cross from
 
 ### SPIR-V, KB
 
-<!-- chart: shaders-spirv-size unit=" KB" title="shaders: SPIR-V, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 21.8" -->
+<!-- chart: shaders-spirv-size unit=" KB" title="shaders: SPIR-V, KB" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 27.8" -->
 ![shaders: SPIR-V, KB](../charts/shaders-spirv-size.svg)
 
 | | fledge via SPIR-V | wgsl | glsl | hlsl |

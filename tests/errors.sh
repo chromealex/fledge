@@ -89,9 +89,34 @@ for mode in run interpret build release; do
 end" ] || { echo "FAIL [$mode] other"; cat out; bad=1; }
 done
 
-"$fledge" test p.fdg > out
+# only failing tests are listed; --all lists the passing ones too
+"$fledge" test --all p.fdg > out
 want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"passes","ok":true},{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","line":51}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","line":56}}]}'
+[ "$(cat out)" = "$want" ] || { echo "FAIL test --all"; cat out; bad=1; }
+"$fledge" test p.fdg > out
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","line":51}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","line":56}}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL test"; cat out; bad=1; }
 "$fledge" test --interpret p.fdg > out
 [ "$(cat out)" = "$want" ] || { echo "FAIL test --interpret"; cat out; bad=1; }
+# a T! used as a T: one error for the variable, not one per use
+cat > u.fdg <<'FLEDGE'
+struct P {
+	x: int
+	y: int
+}
+fn get() -> P! {
+	return P { x: 1, y: 2 }
+}
+fn show(p: P) {
+	print(p.x)
+}
+fn main() {
+	let p = get()
+	print(p.x + p.y)
+	show(p)
+}
+FLEDGE
+"$fledge" check u.fdg > out
+want='{"ok":false,"file":"u.fdg","errors":[{"code":"FDG0005","message":"P! has no fields; it may be an error: `f()?` passes it on, `if let x = f() { ... } else e { ... }` handles it, `f() ?? default` replaces it","line":13,"col":10,"end_col":11,"source":"print(p.x + p.y)"}]}'
+[ "$(cat out)" = "$want" ] || { echo "FAIL one error per variable"; cat out; bad=1; }
 exit $bad
