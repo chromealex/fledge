@@ -259,6 +259,7 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
+Embedded programs (spec/embedding.md): FDG1023 memory limit, FDG1024 step limit, FDG1025 time limit, FDG1026 stopped by the host, FDG1027 capability not granted.
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits of version 0.5

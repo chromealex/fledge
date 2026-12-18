@@ -1270,6 +1270,8 @@ struct Env {
 #[allow(improper_ctypes)]
 extern "C" {
     fn fvm_exec(e: &mut Env, c: *const CCode, base: usize) -> V;
+    /// the same, counting steps for limits (see vm_loop.h)
+    fn fvm_exec_counted(e: &mut Env, c: *const CCode, base: usize) -> V;
     fn fvm_nops() -> i64;
 }
 
@@ -1357,6 +1359,8 @@ mod o {
     pub const TOINT: u8 = 106;
     pub const ROUNDF: u8 = 107;
     pub const COUNT: i64 = 108;
+    // opcode + 128 marks a jump back (lower)
+    const _: () = assert!(COUNT <= 128);
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1474,16 +1478,16 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::Rel(a) => abc(o::REL, a, 0, 0),
         })
         .collect();
-    // a jump back takes a step (TICK in vm.c): k 1 marks it
+    // a jump back takes a step when steps are counted (vm_loop.h): opcode + 128 marks it
     for (pc, (op, x)) in ops.iter().zip(&mut ins).enumerate() {
         let jump = matches!(
             op,
-            I::J(_) | I::Jz(..) | I::Jnz(..) | I::JAndZ(..) | I::JAndNz(..) | I::JEq(..) | I::JNe(..) | I::JLt(..) | I::JLe(..) | I::JGt(..) | I::JGe(..)
+            I::J(_) | I::For(..) | I::Jz(..) | I::Jnz(..) | I::JAndZ(..) | I::JAndNz(..) | I::JEq(..) | I::JNe(..) | I::JLt(..) | I::JLe(..) | I::JGt(..) | I::JGe(..)
                 | I::JEqK(..) | I::JNeK(..) | I::JLtK(..) | I::JLeK(..) | I::JGtK(..) | I::JGeK(..) | I::JFEq(..) | I::JFNe(..) | I::JFLt(..) | I::JFLe(..)
                 | I::JFGt(..) | I::JFGe(..) | I::JFNEq(..) | I::JFNNe(..) | I::JFNLt(..) | I::JFNLe(..) | I::JFNGt(..) | I::JFNGe(..)
         );
         if jump && x.t as usize <= pc {
-            x.k = 1;
+            x.op += 128;
         }
     }
     ins
@@ -1572,7 +1576,9 @@ pub(super) fn run(m: &mut M, c: &Code) {
         refuel: cb_refuel,
     };
     let (base, depth) = (m.base, m.depth);
-    let v = unsafe { fvm_exec(&mut e, &c.c, base) };
+    // only a call with limits counts steps: without them bytecode runs as fast as before
+    let counted = !m.gauge.is_null();
+    let v = unsafe { if counted { fvm_exec_counted(&mut e, &c.c, base) } else { fvm_exec(&mut e, &c.c, base) } };
     let m = unsafe { &mut *e.m };
     // callbacks set m.depth to the depth of the bytecode calls of that moment; this call is back at its own
     (m.base, m.ret, m.depth) = (base, v, depth);

@@ -54,10 +54,59 @@ A host function gives `fledge_error(message)` to stop the call with FDG1018, as 
 A text that a host function gives is copied at once.
 A host function must not call `fledge_call`.
 
-## Limits
+## How calls run
 
 Programs run in the interpreter (`fledge run --interpret`), not as machine code.
 One call runs at a time. Calls from other threads wait.
 Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
-A runtime error leaks memory that the frames it skips over held: a few bytes for each.
+A runtime error frees all memory of the call, as a return does.
+
+## Limits (EXPERIMENTAL)
+
+Each limit counts for one call of a program, and 0 means none (the default).
+A call that reaches one stops with a runtime error (101), and the program can be called again.
+
+```c
+fledge_set_memory(p, 8 << 20);   // bytes the call may hold: FDG1023
+fledge_set_steps(p, 1000000);    // steps: FDG1024
+fledge_set_time(p, 2000);        // microseconds: FDG1025
+fledge_interrupt(p);             // from any thread: stops the call that runs now, FDG1026
+uint64_t n = fledge_steps(p);    // steps the last call took
+```
+
+- Memory counts all the call holds: texts, arrays, maps, structs. All is freed when the call stops.
+- A step is one call of a function or one round of a loop. The same budget stops a call at the same place,
+  with the same output, in every run: replays of a game stay the same. Steps of a function may change
+  between versions of Fledge.
+- Time and `fledge_interrupt` are seen within about 10,000 steps.
+- A single built-in (sorting a large array, `sleep`) is not stopped in the middle. Memory limits it.
+- Embedded calls always count steps, so that `fledge_interrupt` works: about 3% on the interpreter benchmarks.
+  Limits add nothing more. `fledge run --interpret` does not count (bench/embed/limits.py).
+
+## Contexts and capabilities (EXPERIMENTAL)
+
+A context holds host functions and capabilities. Programs compiled in it get them; each has its own limits.
+`NULL` is the default context, which `fledge_host` and `fledge_compile` use.
+
+```c
+fledge_context *cx = fledge_context_new();
+fledge_context_host(cx, "fn setting(key: str) -> str", setting, NULL);
+fledge_allow(cx, "fs");                       // gives 1 for an unknown name
+fledge_program *p = fledge_context_compile(cx, source, &err);
+fledge_context_free(cx);                      // p keeps working
+```
+
+A program can do nothing outside its memory unless the host grants it.
+Calling something that needs a capability that is missing stops the call with FDG1027.
+
+| capability | what needs it |
+|---|---|
+| `fs` | `read_file`, `write_file`, `file_exists`, modules `fs` and `sqlite`, loading and saving files in `image`, `audio`, `csv`, `zip`, `log`; `use` of a file of the program (refused at compile time) |
+| `net` | modules `http`, `websocket`, `mail`, `postgres`, requests of `llm` |
+| `process` | `read_input`, `args`, modules `process`, `terminal`, `window`, `jobs`, sound devices, `time.sleep` |
+| `env` | environment variables (`process.env`, keys of `llm`) |
+| `ffi` | `extern fn` of the program, `use c`, `link` (refused at compile time) |
+
+`"all"` grants every one. Other modules only compute and need none.
+`spawn` and `parallel` do not run in embedded programs (FDG1027).

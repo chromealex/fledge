@@ -78,6 +78,9 @@ pub struct Program {
     stop: AtomicBool,
     /// steps that the last call took
     used: AtomicU64,
+    /// capabilities granted when it was compiled (bits of caps::NAMES)
+    #[allow(dead_code)]
+    caps: u32,
 }
 
 fn error(code: &str, msg: &str) -> String {
@@ -305,7 +308,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         );
     }
     let zero = || AtomicU64::new(0);
-    Ok(Program { prog, code, names, last: Mutex::new(CString::default()), room: AtomicU64::new(1 << 20), memory: zero(), steps: zero(), micros: zero(), stop: AtomicBool::new(false), used: zero() })
+    Ok(Program { prog, code, names, last: Mutex::new(CString::default()), room: AtomicU64::new(1 << 20), memory: zero(), steps: zero(), micros: zero(), stop: AtomicBool::new(false), used: zero(), caps: granted })
 }
 
 /// Call function `name` of `p` with `n` values. Gives 0 and the value in `*result`; 1 when there is no such
