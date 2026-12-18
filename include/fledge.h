@@ -45,6 +45,8 @@ int32_t fledge_allow(const char *caps, char **error);
 /* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
  * them; free with fledge_free_error). error may be NULL. */
 fledge_program *fledge_compile(const char *source, char **error);
+/* Explicit capabilities, no registered host callbacks. Reload retains original grants and callbacks. */
+fledge_program *fledge_compile_isolated(const char *source, const char *caps, char **error);
 
 /* Call function name with n values and put its value in *result (may be NULL). Gives 0 when it worked,
  * 1 when there is no such function or the values do not fit it, 101 for a runtime error such as a failed
