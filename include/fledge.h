@@ -94,6 +94,15 @@ uint64_t fledge_last_host_calls(fledge_program *p);
  * or NULL for unit costs. Costs are copied at compile time. */
 void fledge_set_host_cost_budget(fledge_program *p, uint64_t units);
 uint64_t fledge_last_host_cost(fledge_program *p);
+
+/* Version 1 snapshot of last runtime execution, excluding argument/result
+ * conversion. measured_flags: bit 0 allocation, bit 1 fuel (finite budgets only).
+ * runtime_failed describes runtime execution, not final FFI return status. */
+typedef struct fledge_execution_stats_v1 {
+    uint64_t version, elapsed_ns, runtime_failed, host_calls;
+    uint64_t host_cost, alloc_bytes, fuel_used, measured_flags;
+} fledge_execution_stats_v1;
+int32_t fledge_execution_stats(fledge_program *p, fledge_execution_stats_v1 *out);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
