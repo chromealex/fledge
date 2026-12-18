@@ -23,6 +23,21 @@ Memory is given back by regions, never one value at a time:
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
   listed in their region and freed with it.
 
+- **Replaced values.** A store in such a loop that replaces a text, array, map, struct or enum in older data
+  (`w.labels[i] = ...`, `w.focus = Ent { ... }`, `m[k] = ...`, `w.ents = []`) frees the old value with its parts
+  when this run of the loop made it, and the memory is used again from the next round on. Memory then stays flat
+  however often a long-lived array, map, field or variable is overwritten (a game loop of 10^7 frames). Data that a
+  push or a map outgrows is freed the same way. The rules that make this safe:
+  - a text stored into older data is a copy of its own in such a loop, unless it is a literal;
+  - a value of another type read from older data and stored again (`w.focus = w.ents[3]`) has two places: the
+    function never frees values of that type;
+  - "made by this run" is checked by address against the arena below the loop, so values made before the loop
+    began, or by an earlier call, are never freed;
+  - what a round read stays valid until the round ends; values of the round are gone then, and functions it
+    called cannot keep anything (a call that stores into older data makes the loop an ordinary one).
+  Texts of more than 4 KB and items of old arrays and maps that are not overwritten (`pop`, `remove`) are not
+  freed this way.
+
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
 keeps what it gets) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
@@ -42,15 +57,18 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 ## Limits
 
-- A value stored into a long-lived container stays as long as the container, also when a later store replaces
-  it (`m[k] = v` a million times with new texts keeps a million texts). Only str variables reuse their buffer.
+- A value stored into a long-lived container stays as long as the container when the store is not in a keep loop
+  (see "Replaced values"), or when the loop also stores a value of its type read from older data.
 - Texts of more than 64 KB come from `malloc` and are freed only at exit.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
-  `Facts::cleans` only. Its hook is `own::plan`, as in the backends.
+  `Facts::cleans` only. Its hook is `own::plan`, as in the backends; with keep loops it needs `Keep::drops` and
+  `Keep::reuse` too (tn_side_enter_f, tn_side_round, tn_drop_in, tn_keep_new, tn_map_put_drop).
 
 ## For the compiler
 
 `src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at three places:
 the loop (`tn_side_enter`, a release per round, `tn_side_exit`), each store into older data (`tn_keep_str`,
 `tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals) and each push (`tn_grow_in`).
-Threads that share data will need counts or a shared arena only at these points.
+Loops that free replaced values (`Keep::reuse`) enter with `tn_side_enter_f`, call `tn_side_round` at the start of
+each round, call `tn_drop_in` with the shape of the old value (`own::shape`) before a store of `Keep::drops`, and
+keep texts with `tn_keep_new`, map values with `tn_map_put_drop`. Threads that share data will need counts or a shared arena only at these points.

@@ -48,7 +48,8 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
-    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
+    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None),
+    ("tn_keep_new", &[I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)),
 ];
 
@@ -112,6 +113,19 @@ enum Lit<'a> {
     Tag(usize),
     /// a function value without captures: the address of a function
     Fn(usize),
+    /// the shape of what a store frees (own::shape)
+    Shape(&'a [i32]),
+}
+/// A shape for `Lit::Shape`, kept for as long as the compiler runs: there are few of them.
+fn shape_lit(v: &[i32]) -> &'static [i32] {
+    static ALL: std::sync::Mutex<Vec<&'static [i32]>> = std::sync::Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap();
+    if let Some(s) = all.iter().find(|s| **s == v) {
+        return s;
+    }
+    let s: &'static [i32] = Box::leak(v.to_vec().into_boxed_slice());
+    all.push(s);
+    s
 }
 /// Cranelift uses namespace 0 for functions and 1 for data.
 const DATA: u32 = 2;
@@ -222,6 +236,7 @@ fn define<M: Module>(m: &mut M, l: Lit, ids: &[Option<FuncId>]) -> DataId {
         Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
         Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
         Lit::Fn(_) => vec![0; 8], // filled in by the relocation below
+        Lit::Shape(v) => v.iter().flat_map(|x| x.to_ne_bytes()).collect(),
     };
     d.define(v.into());
     d.set_align(8);
@@ -383,7 +398,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(&env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None };
+            let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -420,7 +435,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(&env.facts, f) }, svs: HashMap::new(), keep_to: None };
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), keep_to: None };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -757,13 +772,28 @@ impl<'a> G<'_, 'a> {
     /// The second value is the saved arena of a keep loop (own.rs), which `exit` leaves after the loop.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
         if let Some(k) = self.keep.of_loop(s) {
-            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3)); // a tn_side
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
-            self.rt("tn_side_enter", &[sv]);
+            self.rt(if self.keep.reuse.contains(&k) { "tn_side_enter_f" } else { "tn_side_enter" }, &[sv]);
             self.svs.insert(k, sv);
             return (self.rt("tn_mark", &[]), Some(sv));
         }
         (if self.env.facts.cleans(cond, body) { self.rt("tn_mark", &[]) } else { None }, None)
+    }
+    /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
+    fn round(&mut self, mark: Option<Value>, sv: Option<Value>) {
+        self.release(mark);
+        if let Some(sv) = sv.filter(|_| self.keep.frees()) {
+            self.rt("tn_side_round", &[sv]);
+        }
+    }
+    /// Before a store that frees what it replaces (own.rs): frees `old`
+    fn drop_old(&mut self, s: &Stmt, keep: Option<usize>, old: Value) {
+        if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
+            let d = self.literal(Lit::Shape(shape_lit(d)));
+            let sv = self.svs[&t];
+            self.rt("tn_drop_in", &[sv, old, d]);
+        }
     }
     fn exit(&mut self, sv: Option<Value>) {
         if let Some(sv) = sv {
@@ -777,6 +807,11 @@ impl<'a> G<'_, 'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
+        if e.ty == Ty::Str && matches!(e.k, EK::Str(_)) {
+            // a literal is never freed, so it needs no copy
+            let sv = self.svs[&t];
+            return self.rt("tn_keep_str", &[v, sv]).unwrap();
+        }
         self.keep_str(v, &e.ty, Some(t))
     }
     fn value(&mut self, e: &'a Expr, ty: &Ty, keep: Option<usize>) -> Value {
@@ -789,7 +824,7 @@ impl<'a> G<'_, 'a> {
         match keep {
             Some(t) if *ty == Ty::Str => {
                 let sv = self.svs[&t];
-                self.rt("tn_keep_str", &[v, sv]).unwrap()
+                self.rt(if self.keep.frees() { "tn_keep_new" } else { "tn_keep_str" }, &[v, sv]).unwrap()
             }
             _ => v,
         }
@@ -1275,6 +1310,10 @@ impl<'a> G<'_, 'a> {
                             }
                             None => self.value(r, &l.ty, keep),
                         };
+                        if self.keep.of_drop(s).is_some() {
+                            let old = self.b.use_var(self.vars[*id]);
+                            self.drop_old(s, keep, old);
+                        }
                         self.b.def_var(self.vars[*id], v);
                     }
                     EK::Field(x, _, _, i) => {
@@ -1288,6 +1327,10 @@ impl<'a> G<'_, 'a> {
                             }
                             None => self.value(r, t, keep),
                         };
+                        if self.keep.of_drop(s).is_some() {
+                            let old = self.get(Mem::Field, t, x, off);
+                            self.drop_old(s, keep, old);
+                        }
                         self.set(Mem::Field, t, v, x, off);
                     }
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
@@ -1297,6 +1340,15 @@ impl<'a> G<'_, 'a> {
                         let Some(op) = op else {
                             let v = self.value(r, t, keep);
                             match keep {
+                                Some(to) if self.keep.frees() => {
+                                    let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.svs[&to]);
+                                    let d = match self.keep.of_drop(s) {
+                                        Some(d) => self.literal(Lit::Shape(shape_lit(d))),
+                                        None => self.int(0),
+                                    };
+                                    let p = self.rt("tn_map_put_drop", &[m, kb, sk, sv, d]).unwrap();
+                                    self.set_val(t, v, p);
+                                }
                                 Some(to) => {
                                     let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.svs[&to]);
                                     let p = self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap();
@@ -1314,6 +1366,10 @@ impl<'a> G<'_, 'a> {
                             // the map may have changed in between
                             p = self.map_at(m, kv, &k.ty, ln);
                         }
+                        if self.keep.of_drop(s).is_some() {
+                            let old = self.load(Mem::Item, I, p, 0);
+                            self.drop_old(s, keep, old);
+                        }
                         self.set_val(t, v, p);
                     }
                     EK::Index(a, i) => {
@@ -1328,6 +1384,9 @@ impl<'a> G<'_, 'a> {
                                 let v = self.keep_str(v, t, keep);
                                 if r.is_simple() {
                                     // nothing ran in between, so the array did not move
+                                    if self.keep.of_drop(s).is_some() {
+                                        self.drop_old(s, keep, old);
+                                    }
                                     self.set(Mem::Item, t, v, p, 0);
                                     return;
                                 }
@@ -1336,6 +1395,10 @@ impl<'a> G<'_, 'a> {
                             None => self.value(r, t, keep),
                         };
                         let p = self.item(a, i, t, ln);
+                        if self.keep.of_drop(s).is_some() {
+                            let old = self.get(Mem::Item, t, p, 0);
+                            self.drop_old(s, keep, old);
+                        }
                         self.set(Mem::Item, t, v, p, 0);
                     }
                     _ => unreachable!(),
@@ -1380,7 +1443,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.seal_block(inner);
                 }
-                self.release(mark);
+                self.round(mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -1409,7 +1472,7 @@ impl<'a> G<'_, 'a> {
                 let c = self.b.ins().icmp(less, a, z);
                 self.b.ins().brif(c, inner, &[], end, &[]);
                 self.b.switch_to_block(inner);
-                self.release(mark);
+                self.round(mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -1454,7 +1517,7 @@ impl<'a> G<'_, 'a> {
                     }
                 };
                 self.def_local(*id, v);
-                self.release(mark);
+                self.round(mark, sv);
                 self.loops.push((next, end));
                 self.block(body);
                 self.loops.pop();
@@ -1922,6 +1985,14 @@ impl<'a> G<'_, 'a> {
                     let b = self.boxed(&t, &vs, keep);
                     let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
                     let p = match keep {
+                        Some(to) if self.keep.frees() => {
+                            let sv = self.svs[&to];
+                            let d = match self.keep.of_drop(s) {
+                                Some(d) => self.literal(Lit::Shape(shape_lit(d))),
+                                None => self.int(0),
+                            };
+                            self.rt("tn_map_put_drop", &[m, kb, sk, sv, d]).unwrap()
+                        }
                         Some(to) => {
                             let sv = self.svs[&to];
                             self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap()
@@ -2148,13 +2219,16 @@ impl<'a> G<'_, 'a> {
                     })
                     .collect();
                 let n = self.int(vs.len() as i64);
-                if let Some(sv) = to {
-                    self.rt("tn_use", &[sv]);
-                }
-                let m = self.rt("tn_map_new", &[n]).unwrap();
-                if let Some(sv) = to {
-                    self.rt("tn_unuse", &[sv]);
-                }
+                let m = match to {
+                    Some(sv) if vs.is_empty() => self.rt("tn_map_new_in", &[sv]).unwrap(),
+                    Some(sv) => {
+                        self.rt("tn_use", &[sv]);
+                        let m = self.rt("tn_map_new", &[n]).unwrap();
+                        self.rt("tn_unuse", &[sv]);
+                        m
+                    }
+                    None => self.rt("tn_map_new", &[n]).unwrap(),
+                };
                 for (k, x) in vs {
                     self.map_put(m, k, kt, x, vt);
                 }

@@ -26,6 +26,13 @@ pub struct Keep {
     /// str variables that such a store sets: they keep one buffer, which a new value overwrites while nothing
     /// else has seen the old one (the `own` flag of growing texts, see `tn_set_in`)
     pub texts: HashSet<usize>,
+    /// stores that free the value they replace (spec/memory.md, "Replaced values"): the shape of the place, for
+    /// `tn_drop_in` (see `shape`)
+    pub drops: HashMap<*const Stmt, Vec<i32>>,
+    /// keep loops that reuse freed memory: `tn_side_enter_f` instead of `tn_side_enter`, and `tn_side_round` each
+    /// round. When there is one, every kept str is a copy of its own (`tn_keep_new`), unless it is a literal, and so
+    /// is every new str key of a map (`tn_map_put_drop`).
+    pub reuse: HashSet<usize>,
 }
 impl Keep {
     pub fn of_loop(&self, s: &Stmt) -> Option<usize> {
@@ -36,6 +43,14 @@ impl Keep {
     }
     pub fn of_push(&self, e: &Expr) -> Option<Target> {
         self.pushes.get(&(e as *const Expr)).copied()
+    }
+    /// The shape of what a store replaces, when it frees that
+    pub fn of_drop(&self, s: &Stmt) -> Option<&[i32]> {
+        self.drops.get(&(s as *const Stmt)).map(|v| v.as_slice())
+    }
+    /// Does this function free replaced values? Then kept texts are copies of their own.
+    pub fn frees(&self) -> bool {
+        !self.reuse.is_empty()
     }
 }
 
@@ -54,9 +69,12 @@ struct Site<'a> {
     boxed: bool,
     /// `v = text`, without an operator
     text: bool,
+    /// the place of an assignment, and its operator
+    place: Option<(&'a Expr, Option<Op>)>,
 }
 
 struct Walk<'a> {
+    p: &'a Prog,
     facts: &'a Facts,
     /// loops around the declaration of each variable, outermost first
     decl: HashMap<usize, Vec<*const Stmt>>,
@@ -65,8 +83,8 @@ struct Walk<'a> {
     loops: Vec<(*const Stmt, Option<&'a Expr>, &'a [Stmt])>,
 }
 
-pub fn plan(facts: &Facts, f: &Func) -> Keep {
-    let mut w = Walk { facts, decl: HashMap::new(), sites: vec![], loops: vec![] };
+pub fn plan(p: &Prog, facts: &Facts, f: &Func) -> Keep {
+    let mut w = Walk { p, facts, decl: HashMap::new(), sites: vec![], loops: vec![] };
     w.block(&f.body, &mut vec![]);
     // variables made by this run of the function: their data is as old as their declaration
     let (mut own, mut bad) = (HashSet::new(), HashSet::new());
@@ -79,7 +97,7 @@ pub fn plan(facts: &Facts, f: &Func) -> Keep {
             continue;
         }
         let (_, keeps) = facts.cleans_but_stores(*cond, body);
-        if !keeps && w.waste(*s, *cond, body) {
+        if !keeps && (w.waste(*s, *cond, body) || w.replaces(*s)) {
             keep.push(*s);
         }
     }
@@ -115,7 +133,205 @@ pub fn plan(facts: &Facts, f: &Func) -> Keep {
             }
         }
     }
+    frees(p, &w, &mut k);
     k
+}
+
+/// Which stores free the value they replace, and which keep loops reuse that memory (spec/memory.md, "Replaced
+/// values"). A keep loop makes everything it keeps in the arena below its side arena. What it made there since
+/// it began is held only by the places it stored it into, and by values of the round, which are gone when the
+/// round ends: a store into older data copies every text that is not a literal, and builds every other value
+/// in place, except a value read from older data (`w.focus = w.ents[3]`), which is shared. So a store that
+/// replaces a value made since the loop began may free it, with all of its parts, except the types that some
+/// store of the function shares; the memory is reused from the next round on. The runtime checks "made since
+/// the loop began" by address (tn_young_in), so values made before, also in an earlier run of the same loop,
+/// are never freed.
+fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
+    let mut shared = HashSet::new();
+    for site in w.sites.iter().filter(|s| k.stores.contains_key(&s.stmt) || s.push.is_some_and(|e| k.pushes.contains_key(&e))) {
+        aliases(site.value, &mut shared);
+        if let Some(key) = site.key {
+            aliases(key, &mut shared);
+        }
+    }
+    for site in &w.sites {
+        if !k.stores.contains_key(&site.stmt) {
+            continue;
+        }
+        if site.push.is_some() || site.text {
+            continue;
+        }
+        let Some((l, op)) = site.place else { continue };
+        let ty = p.place(l);
+        // a str variable keeps one buffer (`texts`), and other variables change only by `=`
+        if matches!(l.k, EK::Var(..)) && (k.texts.contains(&site.root.unwrap_or(usize::MAX)) || *ty == Ty::Str || op.is_some()) {
+            continue;
+        }
+        if op.is_some() && *ty != Ty::Str {
+            continue;
+        }
+        let map = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
+        let sh = if map && (ty.is_128() || p.is_value(ty)) { boxed(p, ty) } else { shape(p, ty, &shared) };
+        if !sh.is_empty() {
+            k.drops.insert(site.stmt, sh);
+        }
+    }
+    if k.drops.is_empty() {
+        k.reuse.clear();
+        return;
+    }
+    // every keep loop of the function reuses memory, so that its stores copy texts
+    k.reuse.extend(k.loops.values().copied());
+}
+
+/// Can a store into `p` free the value it replaces?
+fn replaced(prog: &Prog, p: &Expr, op: Option<Op>, text: bool) -> bool {
+    let boxed = matches!(&p.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..))) && (prog.is_value(&p.ty) || p.ty.is_128());
+    let heap = boxed || matches!(p.ty, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0)) && !prog.is_value(&p.ty);
+    heap && !text && match p.k {
+        EK::Var(..) => op.is_none() && p.ty != Ty::Str,
+        _ => op.is_none() || p.ty == Ty::Str,
+    }
+}
+
+/// Adds the types of values read from older data that a stored value holds: such a value then has two places.
+/// Texts are copied (`Keep::reuse`), so they never count.
+fn aliases(e: &Expr, shared: &mut HashSet<String>) {
+    match &e.k {
+        EK::Struct(_, v) => v.iter().for_each(|i| aliases(&i.val, shared)),
+        EK::Array(v) | EK::Variant(_, _, v) => v.iter().for_each(|x| aliases(x, shared)),
+        EK::Map(v) => v.iter().for_each(|(a, b)| {
+            aliases(a, shared);
+            aliases(b, shared)
+        }),
+        _ if e.ty != Ty::Str && !scalar(&e.ty) => {
+            shared.insert(format!("{:?}", e.ty));
+        }
+        _ => {}
+    }
+}
+
+/// Kinds of shapes, as in tn_drop_v of src/runtime.c
+const STR: i32 = 1;
+const ARR: i32 = 2;
+const STRUCT: i32 = 3;
+const MAP: i32 = 4;
+const ENUM: i32 = 5;
+const BOX: i32 = 6;
+
+/// What `tn_drop_in` of the runtime frees of a value of type `t`, and where the pointers in it are: a list of
+/// numbers that starts with 0, then the shape of `t` at index 1; a part of the value refers to its own shape by
+/// index (0 for nothing to do), so a type that holds itself needs no more room. Empty when nothing is freed.
+/// - str: STR (4 bytes of length, the text)
+/// - array: ARR, item size, shape of an item (items that are pointers)
+/// - struct: STRUCT, size, number of pointer fields, then offset and shape of each
+/// - map: MAP, 1 for str keys else 0, shape of a value, size of the box of a value (0: none)
+/// - enum with values: ENUM, number of variants, index of each variant: size, number of pointer values, offset
+///   and shape of each
+/// - box of a map value: BOX, size
+/// Types in `shared` are never freed, nor what they hold.
+pub fn shape(p: &Prog, t: &Ty, shared: &HashSet<String>) -> Vec<i32> {
+    let mut s = Shape { p, shared, v: vec![0], at: HashMap::new() };
+    if s.node(t) == 0 {
+        return vec![];
+    }
+    s.v
+}
+/// The shape of a box of a map value (a value struct or a 128-bit number)
+fn boxed(p: &Prog, t: &Ty) -> Vec<i32> {
+    vec![0, BOX, box_size(p, t) as i32]
+}
+fn box_size(p: &Prog, t: &Ty) -> i64 {
+    match (p.value(t), p.venum(t)) {
+        (Some(s), _) => p.structs[s].vat.size.max(8),
+        (_, Some(e)) => p.enums[e].vat.size.max(8),
+        _ => 16,
+    }
+}
+struct Shape<'a> {
+    p: &'a Prog,
+    shared: &'a HashSet<String>,
+    v: Vec<i32>,
+    at: HashMap<String, i32>,
+}
+impl Shape<'_> {
+    /// Is a `t` a pointer to memory that a keep loop may have made?
+    fn heap(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Str | Ty::Arr(_) | Ty::Map(..) => true,
+            Ty::Struct(_) => !self.p.is_value(t),
+            Ty::Enum(_, 0) => !self.p.is_value(t),
+            _ => false,
+        }
+    }
+    fn size(&self, t: &Ty) -> i64 {
+        match (self.p.value(t), self.p.venum(t)) {
+            (Some(s), _) => self.p.structs[s].vat.size,
+            (_, Some(e)) => self.p.enums[e].vat.size,
+            _ => t.size(),
+        }
+    }
+    fn node(&mut self, t: &Ty) -> i32 {
+        if !self.heap(t) {
+            return 0;
+        }
+        let key = format!("{t:?}");
+        if self.shared.contains(&key) {
+            return 0;
+        }
+        if let Some(i) = self.at.get(&key) {
+            return *i;
+        }
+        let i = self.v.len() as i32;
+        self.at.insert(key, i);
+        match t {
+            Ty::Str => self.v.push(STR),
+            Ty::Arr(x) => {
+                self.v.extend([ARR, self.size(x) as i32, 0]);
+                let c = self.node(x);
+                self.v[i as usize + 2] = c;
+            }
+            Ty::Map(k, x) => {
+                let boxed = x.is_128() || self.p.is_value(x);
+                self.v.extend([MAP, (**k == Ty::Str) as i32, 0, if boxed { box_size(self.p, x) as i32 } else { 0 }]);
+                if !boxed {
+                    let c = self.node(x);
+                    self.v[i as usize + 2] = c;
+                }
+            }
+            Ty::Struct(s) => {
+                let st = &self.p.structs[*s];
+                let f: Vec<(i32, Ty)> = (0..st.tys.len()).filter(|j| self.heap(&st.tys[*j])).map(|j| (st.vat.off[j], st.tys[j].clone())).collect();
+                self.v.extend([STRUCT, st.vat.size.max(8) as i32, f.len() as i32]);
+                self.fields(&f);
+            }
+            Ty::Enum(e, _) => {
+                let vs = &self.p.enums[*e].variants;
+                self.v.extend([ENUM, vs.len() as i32]);
+                let start = self.v.len();
+                self.v.extend(vs.iter().map(|_| 0));
+                for (k, var) in vs.iter().enumerate() {
+                    self.v[start + k] = self.v.len() as i32;
+                    let f: Vec<(i32, Ty)> = (0..var.tys.len()).filter(|j| self.heap(&var.tys[*j])).map(|j| (var.vat.off[j], var.tys[j].clone())).collect();
+                    self.v.extend([var.vat.size as i32, f.len() as i32]);
+                    self.fields(&f);
+                }
+            }
+            _ => unreachable!(),
+        }
+        i
+    }
+    /// Offsets and shapes of pointer fields: room first, as a part may refer back to this shape
+    fn fields(&mut self, f: &[(i32, Ty)]) {
+        let at = self.v.len();
+        for (o, _) in f {
+            self.v.extend([*o, 0]);
+        }
+        for (j, (_, t)) in f.iter().enumerate() {
+            let c = self.node(t);
+            self.v[at + 2 * j + 1] = c;
+        }
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -139,13 +355,13 @@ impl<'a> Walk<'a> {
                 };
                 let map = key.is_some();
                 if !scalar(&l.ty) || map {
-                    self.sites.push(Site { stmt: s, push: None, around: around.clone(), root, whole, value: r, key, boxed, text });
+                    self.sites.push(Site { stmt: s, push: None, around: around.clone(), root, whole, value: r, key, boxed, text, place: Some((l, *op)) });
                 }
             }
             SK::Expr(e) => {
                 if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
                     let v = &a[1];
-                    self.sites.push(Site { stmt: s, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false, text: false });
+                    self.sites.push(Site { stmt: s, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false, text: false, place: None });
                 }
             }
             _ => {}
@@ -200,6 +416,12 @@ impl<'a> Walk<'a> {
             EK::Field(x, ..) | EK::Index(x, _) => self.old(x, l),
             _ => false,
         }
+    }
+    /// Does a round replace a value in older data that it may free (see `frees`)? Then it needs the side arena
+    /// even when it makes nothing else.
+    fn replaces(&self, l: *const Stmt) -> bool {
+        // only when the new value takes memory: a loop that moves values around (`a[i] = a[j]`) frees nothing
+        self.sites.iter().any(|s| s.around.contains(&l) && self.facts.expr(s.value).makes && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)))
     }
     /// Does a round make something that it does not keep? Else a keep loop would only cost time.
     fn waste(&self, l: *const Stmt, cond: Option<&Expr>, body: &[Stmt]) -> bool {
