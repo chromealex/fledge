@@ -1,5 +1,6 @@
 mod clif;
 mod repl;
+mod wasm;
 
 // the compiler without the JIT is the library, see lib.rs
 use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
@@ -26,14 +27,14 @@ macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
         #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
+    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
@@ -64,6 +65,7 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
   fledge test FILE                run the tests, print JSON
+  fledge test --update FILE       also rewrite snapshots of snap() that differ; --ci: write none
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
   fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
@@ -75,12 +77,15 @@ const HELP: &str = "Fledge 0.5
   fledge build --lib static|shared [--asan] FILE  a debug library: stops a call that gets an expired result
                                   (FDG1031); --asan: built with AddressSanitizer. --prefix NAME_ before
                                   the C names of either kind
+  fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
+                                  OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
   fledge eval CODE [ARGS]         run statements and print the value of the last one
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
+  fledge watch --hot FILE [ARGS]  EXPERIMENTAL: put changed functions into the running program
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge lsp                      language server for editors, over standard input and output
   fledge spec                     print the language reference (give it to your agent)
@@ -114,7 +119,8 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
 }
 
-fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
+/// `hot`: see clif::Env::hot.
+fn jit(p: &ast::Prog, tests: bool, hot: Option<usize>) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
     for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS).chain(WIDE_SYMS) {
         b.symbol(*n, *f as *const u8);
@@ -130,9 +136,8 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
-    let c = clif::compile(&mut m, p, tests);
+    let c = clif::compile(&mut m, p, tests, hot);
     m.finalize_definitions().unwrap();
-    unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
 }
 
@@ -148,7 +153,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if args[i] == "-o" || args[i] == "--emit-c" {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -195,6 +200,25 @@ fn fmt(args: &[String]) {
         exit(1);
     }
     println!("{{\"ok\":true,\"formatted\":[{list}]}}");
+}
+
+/// `fledge spec from-LANG`: moving to Fledge from another language (spec/from/*.md). The first name is the one listed.
+const FROM: &[(&[&str], &str)] = &[
+    (&["python", "py"], include_str!("../spec/from/python.md")),
+    (&["js", "javascript", "ts", "typescript"], include_str!("../spec/from/javascript.md")),
+    (&["rust", "rs"], include_str!("../spec/from/rust.md")),
+    (&["go", "golang"], include_str!("../spec/from/go.md")),
+    (&["csharp", "cs", "c#"], include_str!("../spec/from/csharp.md")),
+    (&["java", "kotlin", "kt"], include_str!("../spec/from/java.md")),
+    (&["c", "cpp", "c++"], include_str!("../spec/from/c.md")),
+    (&["lua"], include_str!("../spec/from/lua.md")),
+    (&["php"], include_str!("../spec/from/php.md")),
+    (&["swift"], include_str!("../spec/from/swift.md")),
+    (&["ruby", "rb"], include_str!("../spec/from/ruby.md")),
+];
+fn from_page(lang: &str) -> Option<&'static str> {
+    let l = lang.to_ascii_lowercase();
+    FROM.iter().find(|f| f.0.contains(&l.as_str())).map(|f| f.1)
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
@@ -275,7 +299,14 @@ fn main() {
     let native = flag("--native");
     let asan = flag("--asan");
     let interpret = flag("--interpret");
+    let hot = flag("--hot");
     let list_all = is_test && flag("--all");
+    // snapshots (spec/tools.md): `fledge test --update` rewrites those that differ, `--ci` writes none
+    let (update, ci) = (is_test && flag("--update"), is_test && flag("--ci"));
+    if update || ci {
+        // before any thread starts
+        std::env::set_var("FLEDGE_SNAP", if update { "update" } else { "ci" });
+    }
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
     }
@@ -310,11 +341,17 @@ fn main() {
             die(format!("--prefix takes the start of a C name, as geo_, that does not start with tn_, f_, fdg_, x_ or fl_; got `{x}`"));
         }
     }
+    if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {
+        ast::set_ptr32(); // sizes of items in arrays, from the start: the checker uses them too
+    }
+    if hot && args.first().map_or("", |a| a.as_str()) != "run" {
+        die("--hot works only with run and watch".into());
+    }
     if native && !release {
         die("--native works only with --release".into());
     }
-    if emit_c.is_some() && !release {
-        die("--emit-c works only with --release".into());
+    if emit_c.is_some() && !release && target.is_none() {
+        die("--emit-c works only with --release or --target".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -323,6 +360,10 @@ fn main() {
     if args[0] == "spec" {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
+            Some(n) if n.starts_with("from-") => match from_page(&n[5..]) {
+                Some(p) => print!("{p}"),
+                None => die(format!("no page `{n}`; there are: {}", FROM.iter().map(|f| format!("from-{}", f.0[0])).collect::<Vec<_>>().join(", "))),
+            },
             Some(n) => match stdlib::page(n) {
                 Some(p) => print!("{p}"),
                 None => {
@@ -444,8 +485,8 @@ fn main() {
                 }
             }
         }
-        "run" if interpret => interp::run(&prog, &prog_args, time),
-        "run" => run_jit(&prog, &prog_args, time),
+        "run" if interpret => interp::run(&prog, &prog_args, time, hot.then_some(file)),
+        "run" => run_jit(&prog, &prog_args, time, hot.then_some(file)),
         "test" => {
             let t = Instant::now();
             // each test: its number in prog.funcs, and what it gives: an error or null
@@ -469,7 +510,10 @@ fn main() {
                 }
                 // only the tests that fail are listed, unless --all
                 let list = if items.is_empty() { String::new() } else { format!(",\"tests\":[{}]", items.join(",")) };
-                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{list}}}", fail == 0);
+                let mut snaps = [0i64; 2];
+                unsafe { tn_snap_stats(snaps.as_mut_ptr()) };
+                let snaps = if snaps == [0, 0] { String::new() } else { format!(",\"snapshots\":{{\"written\":{},\"updated\":{}}}", snaps[0], snaps[1]) };
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{snaps}{list}}}", fail == 0);
                 fail
             };
             let fail = if interpret {
@@ -477,7 +521,8 @@ fn main() {
                 interp::test(&prog, &mut |run| fail = report(run));
                 fail
             } else {
-                let (m, c) = jit(&prog, true);
+                let (m, c) = jit(&prog, true, None);
+                unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
                 tick("codegen", t);
                 unsafe { tn_init() };
                 set_files(&prog);
@@ -509,8 +554,18 @@ fn main() {
         }
         _ => {
             need_main(&prog);
-            let mut out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
-            if cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
+            let wasm = target.as_deref().map(|t| wasm::parse(t).unwrap_or_else(|| die(format!("there is no build target `{t}`; there are {}", wasm::TARGETS))));
+            if let Some(Err(e)) = wasm.map(|_| wasm::check(&files, &prog)) {
+                fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
+            }
+            if wasm.is_some() && native {
+                die("--native is for this machine; it does not go with --target".into());
+            }
+            let mut out: String = out.unwrap_or_else(|| {
+                let stem = std::path::Path::new(file).file_stem().unwrap().to_string_lossy();
+                if wasm.is_some() { format!("{stem}.wasm") } else { stem.into() }
+            });
+            if wasm.is_none() && cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
                 out += ".exe"; // what the linker writes anyway, and what Windows runs
             }
             let real = |p: &str| std::fs::canonicalize(p).ok();
@@ -519,7 +574,13 @@ fn main() {
             }
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = if release { build_release(&prog, &dir, &out, native, emit_c.as_deref(), time) } else { build_fast(&prog, &dir, &out) };
+            let ok = if let Some(kind) = wasm {
+                wasm::build(&prog, &dir, &out, kind, emit_c.as_deref(), time, RUNTIME_C)
+            } else if release {
+                build_release(&prog, &dir, &out, native, emit_c.as_deref(), time)
+            } else {
+                build_fast(&prog, &dir, &out)
+            };
             let _ = std::fs::remove_dir_all(&dir);
             if let Err(e) = ok {
                 match e.strip_prefix("FDG0009: ") {
@@ -540,11 +601,33 @@ fn temp_dir(t0: Instant) -> std::path::PathBuf {
     dir
 }
 
-/// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program.
-pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
+extern "C" {
+    #[link_name = "_exit"]
+    fn libc_exit(code: i32) -> !;
+}
+
+/// `fledge run`: compile `prog` in memory and run its main; `prog_args` go to the program. With `hot`, the main
+/// file, functions are replaced when the files of the program change (`--hot`, src/hot.rs): calls go through a
+/// table of code addresses, and each reload compiles the program into a module of its own.
+pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool, hot: Option<&str>) {
+    use std::sync::atomic::{AtomicPtr, Ordering};
     let i = need_main(prog);
     let t = Instant::now();
-    let (m, c) = jit(prog, false);
+    // lives as long as the process: code of other threads may still call through it
+    let table: &'static [AtomicPtr<u8>] = match hot {
+        Some(_) => Box::leak((0..prog.funcs.len() + fledge::hot::ROOM).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect()),
+        None => &[],
+    };
+    let fill = |m: &JITModule, c: &clif::Compiled, which: &mut dyn Iterator<Item = usize>| {
+        for i in which {
+            if let Some(id) = c.ids[i] {
+                table[i].store(m.get_finalized_function(id) as *mut u8, Ordering::Release);
+            }
+        }
+    };
+    let (m, c) = jit(prog, false, hot.map(|_| table.as_ptr() as usize));
+    unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
+    fill(&m, &c, &mut (0..table.len().min(c.ids.len())));
     if time {
         eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
@@ -554,13 +637,35 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
     argv.extend(prog_args.iter().map(|a| a.as_ptr()));
     argv.push(std::ptr::null());
     let t = Instant::now();
-    unsafe {
-        tn_init();
-        set_files(prog);
-        tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
-        f();
-        tn_flush();
-    }
+    std::thread::scope(|s| {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        if let Some(file) = hot {
+            let cur = prog.clone();
+            s.spawn(move || {
+                fledge::hot::watch(file, cur, table.len(), true, stopped, &mut |plan| {
+                    let (m, c) = jit(&plan.prog, false, Some(table.as_ptr() as usize));
+                    // no room for its traps: errors of the new code would have no line
+                    if unsafe { tn_add_traps(m.get_finalized_data(c.traps).0) } == 0 {
+                        eprintln!("{{\"hot\":\"restart\",\"reason\":{{\"what\":\"fn\",\"name\":\"\",\"why\":\"too many reloads\"}}}}");
+                        unsafe {
+                            tn_flush();
+                            libc_exit(fledge::hot::RESTART)
+                        }
+                    }
+                    fill(&m, &c, &mut plan.install.iter().copied());
+                    std::mem::forget(m); // frames and function values may still use the old code
+                })
+            });
+        }
+        unsafe {
+            tn_init();
+            set_files(prog);
+            tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+            f();
+            tn_flush();
+        }
+        drop(stop);
+    });
     if time {
         eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
@@ -578,14 +683,16 @@ fn child(a: &[std::ffi::OsString]) {
     });
     let args: Vec<std::ffi::CString> = a[3..].iter().map(|x| std::ffi::CString::new(os_bytes(x.clone())).unwrap()).collect();
     if a[0] == "1" {
-        interp::run(&prog, &args, false);
+        interp::run(&prog, &args, false, None);
     } else {
-        run_jit(&prog, &args, false);
+        run_jit(&prog, &args, false, None);
     }
 }
 
 /// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
 fn tools(cmd: &str, args: &[std::ffi::OsString]) {
+    let hot = cmd == "watch" && args.first().is_some_and(|a| a == "--hot");
+    let args = &args[hot as usize..];
     let interpret = args.first().is_some_and(|a| a == "--interpret");
     let args = &args[interpret as usize..];
     let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
@@ -598,15 +705,15 @@ fn tools(cmd: &str, args: &[std::ffi::OsString]) {
         "repl" if args.is_empty() => repl::repl(interpret),
         "watch" if !args.is_empty() => {
             let what = args.get(1).map(text);
-            let what = what.as_deref().unwrap_or("run");
+            let what = if hot { "run" } else { what.as_deref().unwrap_or("run") };
             if !["run", "test", "check"].contains(&what) {
                 die(format!("fledge watch runs run, test or check, not {what}"));
             }
-            let more: Vec<String> = args.iter().skip(2).map(text).collect();
+            let more: Vec<String> = args.iter().skip(if hot { 1 } else { 2 }).map(text).collect();
             if what == "check" && interpret {
                 die("--interpret works only with run and test".into());
             }
-            repl::watch(&text(&args[0]), what, &more, interpret)
+            repl::watch(&text(&args[0]), what, &more, interpret, hot)
         }
         _ => die(format!("usage: fledge {cmd}{}", if cmd == "repl" { "" } else { " FILE [run|test|check] [ARGS]" })),
     }
@@ -650,7 +757,7 @@ fn headers(args: &[String]) {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    let c = clif::compile(&mut m, p, false);
+    let c = clif::compile(&mut m, p, false, None);
     // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();

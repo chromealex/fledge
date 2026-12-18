@@ -32,6 +32,8 @@ What may change in 1.x even when stable:
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | experimental | which structs are kept as values; results never depend on it |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
+| `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
+| `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
 
 ## Standard modules
 

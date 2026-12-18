@@ -24,13 +24,15 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage or a command that
 More in `fledge spec tools`; what stays the same in 1.x: `fledge spec stability`.
 Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 C programs run Fledge code with libfledge: spec/embedding.md; or call `@export fn`s of a library made by `fledge build --release --lib static|shared`: spec/export.md (experimental).
+Coming from another language: `fledge spec from-python`, also `from-js`, `from-rust`, `from-go`, `from-csharp`, `from-java` (Kotlin), `from-c` (C++), `from-lua`, `from-php`, `from-swift`, `from-ruby`.
+WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md.
 
 ## Program
 
 A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
-const TAX = 0.2
+const TAX = 0.2             // numbers, str, bool only; for a map or array write a fn that returns it
 
 struct Item {
 	name: str
@@ -97,7 +99,7 @@ Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `f
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `f32(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`; they take the expected type, else f64. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
-- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. See spec/strings.md.
+- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. No format specs (`{n:02}`, `{s,-5}`) or padding. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
   Small structs that are never changed are kept as values by the compilers (spec/values.md); results are the same.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
@@ -120,7 +122,7 @@ break
 continue
 return value               // always explicit
 assert x == 4              // stops with both values if false
-if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error
+if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error (str, or your E); `if let _ = f()` for `-> !`
 fail("bad input")          // returns the error from a function that returns T! (or `-> !`)
 let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the right side
 ```
@@ -207,6 +209,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `write_file(path, s)` | creates or replaces a file |
 | `file_exists(path)` | bool; false for a directory |
 | `exit(code)` | ends the program with code 0 to 255 (others give 255); fails a test |
+| `snap(name, x)` | fails if the text of x differs from snapshot `name` in `__snapshots__/`; see spec/tools.md (experimental) |
 
 Maps: `let m = {"a": 1, "b": 2}`
 
@@ -261,6 +264,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
+| FDG0017 | a module, `link` library or `spawn` that the build target lacks (wasm32); see spec/wasm.md |
 | FDG0019 | an `@export fn` whose types cannot cross to C, a C name exported twice, or a `@c struct` C cannot lay out; see spec/export.md |
 
 Runtime errors stop the program, or fail the current test:
@@ -268,7 +272,7 @@ FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1031 a debug library got a result that has expired (call `X_keep()`; spec/export.md).
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1022 a value differs from its snapshot (spec/tools.md), FDG1031 a debug library got a result that has expired (call `X_keep()`; spec/export.md).
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits
