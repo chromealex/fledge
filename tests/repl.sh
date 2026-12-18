@@ -13,6 +13,7 @@ same() { [ "$2" = "$3" ] || { echo "FAIL $1: got"; echo "$2"; echo "wanted"; ech
 same "int" "$("$fledge" eval '1 + 2 * 3')" 7
 same "float" "$("$fledge" eval 'sqrt(2.0)')" 1.4142135623730951
 same "str" "$("$fledge" eval '"a" + "b"')" ab
+same "value before an item" "$("$fledge" eval $'let x = 2\nx + 1\nfn f() -> int {\n\treturn 1\n}')" 3
 same "statements" "$("$fledge" eval "$(printf 'var x = 2\nx *= 5\n// the value\nx + 1')")" 11
 same "print" "$("$fledge" eval 'print("hi")')" hi
 same "no value" "$("$fledge" eval 'let x = 1')" ""

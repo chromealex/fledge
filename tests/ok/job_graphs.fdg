@@ -125,5 +125,28 @@ test "slots of a parameter, and of an array with two names" {
 	assert out[0] == 0 && out[99] == 99
 }
 
+fn after_first(w: [int], a: [int]) {
+	parallel for i in 0..len(w) {
+		w[i] = a[0] + 1
+	}
+}
+
+test "two parameters that are the same array: one thread, in order" {
+	let x = array(100000, 5)
+	after_first(x, x)
+	// in order, item 0 becomes 6 before the others read it; parts at the same time would read 5
+	assert x[0] == 6 && x[1] == 7 && x[99999] == 7
+	var sixes = 0
+	for v in x {
+		if v == 6 {
+			sixes += 1
+		}
+	}
+	assert sixes == 1
+	let y = array(100000, 5)
+	after_first(y, copy(y))
+	assert y[0] == 6 && y[99999] == 6
+}
+
 fn main() {
 }
