@@ -44,6 +44,13 @@
       rust-gpu in the shader tables (claude/bench-parallel, claude/bench-langs, claude/shaders-slang).
 - [ ] **Final tuning** that is measured and passing tonight (claude/final-tuning).
 
+- [ ] **Website on GitHub Pages**: std docs with search, generated from the code (/docs), and a playground that runs
+      Fledge in the browser with no server (/play) (claude/site).
+- [ ] **COMPATIBILITY.md**: what 1.0 promises not to break (language, std, CLI, FDG codes), what is experimental,
+      editions, deprecation (claude/release-extras).
+- [ ] **Reproducible benchmarks**: `bench/reproduce.sh` regenerates the tables and charts on any machine (claude/release-extras).
+- [ ] **Signed and notarized macOS binaries** (Developer ID, hardened runtime). Windows stays unsigned (the owner, 18 Dec).
+
 ## Explicitly after 1.0
 
 - **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
@@ -60,7 +67,7 @@
 - Peak memory below C and Rust in every table (claude/memory-footprint) beyond what lands before the release.
 - Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
 - Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
-- Signed and notarised macOS binaries and Windows code signing (need the owner's certificates).
+- Windows code signing (no certificate).
 
 ## Release itself
 
