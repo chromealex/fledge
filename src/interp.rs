@@ -29,6 +29,7 @@ enum Flow {
 
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
+    fn fvm_tick_fuel(line: i64);
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
     fn tn_cstr_reset();
     fn tn_str_bytes(a: P) -> P;
@@ -434,6 +435,7 @@ impl M {
         unsafe { &*(*self.funcs.add(f)).load(Ordering::Acquire) }
     }
     fn call(&mut self, f: usize, args: &[V]) -> V {
+        unsafe { fvm_tick_fuel(0) };
         let fun = self.fun(f);
         self.depth += 1;
         let here = &f as *const usize as usize;
@@ -1081,6 +1083,7 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     while c(m) != 0 {
+                        unsafe { fvm_tick_fuel(0) };
                         if clean {
                             unsafe { tn_release(mark) };
                         }
@@ -1107,6 +1110,7 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
+                        unsafe { fvm_tick_fuel(0) };
                         m.put(id, i);
                         if clean {
                             unsafe { tn_release(mark) };
@@ -1138,6 +1142,7 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
+                        unsafe { fvm_tick_fuel(0) };
                         let v = unsafe {
                             match &t {
                                 Some(t) => get(t, data(x).add(i as usize * t.size() as usize)),
