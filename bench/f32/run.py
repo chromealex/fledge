@@ -6,7 +6,8 @@ C and C++ are built with -ffp-contract=off, as Fledge builds its C, so that all 
 Lua, PHP and Ruby have no 32-bit float, so the interpreters table has no column for them.
 
 Usage: bench/f32/run.py [--runs 5] [--base PATH]    prints markdown tables (see bench/f32/README.md)
-  --base PATH: also the f64 programs of bench/ with another fledge binary, to see that f64 did not get slower.
+  --base PATH [--base-tree DIR]: also the f64 programs of bench/ with another fledge binary (and the sources of
+  its tree, written before `float` became f32), to see that f64 did not get slower.
 """
 import argparse, os, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -18,6 +19,7 @@ FLEDGE = os.path.join(HERE, "..", "..", "target", "release", "fledge")
 a = argparse.ArgumentParser()
 a.add_argument("--runs", type=int, default=5)
 a.add_argument("--base")
+a.add_argument("--base-tree")
 o = a.parse_args()
 TMP = tempfile.mkdtemp()
 # program: (argument of the compiled table, argument of the interpreters table)
@@ -93,10 +95,11 @@ if o.base:  # f64 programs of bench/: this compiler against another one
     for b in ["fib", "sieve", "matmul", "nbody", "collatz", "sort"]:
         s = os.path.join(HERE, "..", b, b + ".fdg")
         cmds = {}
-        for who, f in [("before", o.base), ("after", FLEDGE)]:
+        old = os.path.join(o.base_tree, "bench", b, b + ".fdg") if o.base_tree else s
+        for who, f, src in [("before", o.base, old), ("after", FLEDGE, s)]:
             for mode, flag in [("release", ["--release"]), ("fast", [])]:
                 x = os.path.join(TMP, f"{b}-{who}-{mode}")
-                sh([f, "build", *flag, s, "-o", x])
+                sh([f, "build", *flag, src, "-o", x])
                 cmds[f"{mode} {who}"] = [x]
         rows.append((b, measure(cmds, None)))
         print(f"{b}: f64 done", file=sys.stderr, flush=True)
