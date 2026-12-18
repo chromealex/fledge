@@ -1514,7 +1514,7 @@ class Gen:
         self.emit(f"print(wait({n}))")
 
     def module_stmt(self):
-        c = self.r.randint(0, 9)
+        c = self.r.randint(0, 11)
         s = self.flush(lambda: self.expr(STR, 1))
         if c == 0:
             self.uses.add("json")
@@ -1624,6 +1624,41 @@ class Gen:
                 self.emit(f"\tprint(str(k) + \"=\" + (get({n}, k) ?? \"\"))")
                 self.emit("}")
                 self.emit(f"print(floor({n}, {self.r.randint(-3, 10)}) ?? -99)")
+        elif c >= 10:
+            k = self.r.randint(0, 3)
+            if k == 0:
+                self.uses.add("time")
+                t = self.flush(lambda: self.expr(LONG, 2))
+                fmt = q(self.pick(["%Y-%m-%d %H:%M:%S", "%a %b %j %%", "%f %z", "%Y"]))
+                self.emit(f"print(time.format(({t}) % long(253402300799000), {fmt}))")
+                self.emit(f"print(time.duration(({t}) % long(100000000000)))")
+                self.emit(f"print(time.parse({q(self.pick(['2024-02-29 12:00:00', '1970-01-01 00:00:00', '2023-02-29 00:00:00', 'x']))}, \"%Y-%m-%d %H:%M:%S\") ?? long(-1))")
+                self.emit(f"print(time.make({self.r.randint(1, 9999)}, {self.r.randint(1, 12)}, {self.r.randint(1, 28)}, {self.r.randint(0, 23)}, 0, 0))")
+            elif k == 1:
+                self.uses.add("zip")
+                n = self.name("z")
+                self.emit(f"if let {n} = zip.compress({s}) {{")
+                self.emit(f"\tprint((zip.decompress({n}) ?? \"bad\") == {s})")
+                self.emit("}")
+                self.emit(f"print(zip.decompress({s}) ?? \"not gzip\")")
+            elif k == 2:
+                self.uses.add("config")
+                self.uses.add("json")
+                src = q(self.pick(['a = 1\\n[b]\\nc = \\"x\\"', 'x = [1, 2]\\ny = 0x1F', 'bad =', 'k = 1e3\\nk2 = true'])) if self.chance(0.7) else s
+                self.emit(f"if let v = config.parse_toml({src}) {{")
+                self.emit("\tprint(json.write(v))")
+                self.emit("} else e {")
+                self.emit("\tprint(e)")
+                self.emit("}")
+            else:
+                self.uses.add("vector")
+                a = self.flush(lambda: self.expr(F32, 2))
+                self.emit(f"let mv = vector.translation(vec3({a}, 1.0, -2.0)) * vector.scaling(vec3(2.0))")
+                self.emit(f"let pv = vector.transform_point(mv, vec3(1.0, {a}, 0.5))")
+                self.emit("print($\"{pv.x} {pv.y} {pv.z}\")")
+                self.emit(f"let qv = vector.quat_axis_angle(normalize(vec3(0.0, 1.0, {a})), {a})")
+                self.emit("let rv = vector.rotate(qv, vec3(1.0, 0.0, 0.0))")
+                self.emit("print($\"{rv.x} {rv.y} {rv.z} {length(rv)}\")")
         else:
             self.uses.add("random")
             self.emit(f"random.seed(long({self.r.randint(0, 1000)}))")
