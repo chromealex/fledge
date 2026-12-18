@@ -552,6 +552,9 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
     unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
     extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
+    extern "C" { fn tn_install_vm_event_hook(hook: unsafe extern "C" fn(Option<extern "C" fn(*mut c_void, usize, i32)>, *mut c_void)); }
+    static INSTALL_VM_EVENTS: std::sync::Once = std::sync::Once::new();
+    INSTALL_VM_EVENTS.call_once(|| unsafe { tn_install_vm_event_hook(fvm_function_events); });
     extern "C" { fn tn_profile_clock_ns() -> u64; }
     let mut timing = FunctionTiming { trace: if profiling && p.trace_enabled.load(Ordering::Relaxed) { Some(Vec::new()) } else { None }, origin: std::time::Instant::now(), clock_origin: unsafe { tn_profile_clock_ns() }, paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
@@ -949,6 +952,24 @@ pub unsafe extern "C" fn fledge_profile_task_vm(p: *mut Program, out: *mut Fledg
     if session == 0 { return 0; }
     extern "C" { fn tn_task_vm_profiles(session: u64, out: *mut FledgeTaskVmProfile, capacity: usize) -> usize; }
     tn_task_vm_profiles(session, out, capacity)
+}
+
+#[repr(C)]
+pub struct FledgeWorkerEvent {
+    pub task: u64,
+    pub thread: u64,
+    pub slot: u64,
+    pub start_ns: u64,
+    pub duration_ns: u64,
+    pub exclusive_ns: u64,
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_worker_events(p: *mut Program, out: *mut FledgeWorkerEvent, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let session = p.profile_session.load(Ordering::Acquire);
+    if session == 0 { return 0; }
+    extern "C" { fn tn_task_function_events(session: u64, out: *mut FledgeWorkerEvent, capacity: usize) -> usize; }
+    tn_task_function_events(session, out, capacity)
 }
 
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
