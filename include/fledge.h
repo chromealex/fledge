@@ -33,6 +33,16 @@ static inline fledge_value fledge_error(const char *message) { fledge_value v = 
 /* A function of the host that Fledge code can call. */
 typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int32_t n);
 
+typedef struct fledge_host_binding {
+    const char *header;
+    fledge_host_fn callback;
+    void *user;
+} fledge_host_binding;
+/* Descriptors copied; callback and user context must remain valid until program
+ * and its workers are quiescent and freed. No global callbacks are inherited. */
+fledge_program *fledge_compile_with_hosts(const char *source, const char *caps,
+    const fledge_host_binding *bindings, size_t count, char **error);
+
 /* Add a host function for the programs compiled after this. header is its Fledge header, such as
  * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
  * Gives 0, or 1 when the header is not one. */
