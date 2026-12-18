@@ -1,0 +1,17 @@
+{
+ "task": "t01-offset",
+ "variant": "compact",
+ "run": "1",
+ "written": [
+  "ast.fdg",
+  "exec.fdg",
+  "lexer.fdg",
+  "parser.fdg",
+  "plan.fdg"
+ ],
+ "leaked_braces": 0,
+ "compiles": true,
+ "visible_tests_ok": true,
+ "passed": true,
+ "why": []
+}

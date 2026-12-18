@@ -33,30 +33,30 @@ Rust is built with `lto = "thin"`, `codegen-units = 1`; it is formatted by rustf
 
 `python3 bench/flagship/bench.py 5` (writes [results.json](results.json)), then `python3 bench/flagship/tables.py`.
 Apple M3 Ultra (28 cores), macOS 15.6, rustc 1.99.1, Apple clang 17, 18 December 2026. The machine was shared
-with other jobs (load average 48 to 55 during the runs), so every number is the best of 5 runs, with the versions
+with other jobs (load average 25 to 30 during the runs; measured again after all merges), so every number is the best of 5 runs, with the versions
 alternating run by run; memory is the median. Treat differences under ~15% as noise.
 
 🟢 best in row, 🔴 worst in row; values within 3% of each other count as a tie.
 
 Run time in seconds, whole program (read, parse, aggregate, join, print):
 
-<!-- chart: flagship-run unit=" s" title="logscope run time" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~50, best of 5" -->
+<!-- chart: flagship-run unit=" s" title="logscope run time" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~26, best of 5" -->
 ![logscope run time](../charts/flagship-run.svg)
 
 | | Fledge release | Fledge fast | Rust |
 |---|---:|---:|---:|
-| all cores | 🟢 **0.726** | 1.11 | 🔴 1.27 |
-| 1 thread | 🟢 **2.42** | – | 🔴 2.65 |
+| all cores | 🟢 **0.647** | 0.86 | 🔴 1.06 |
+| 1 thread | 🟢 **2.03** | – | 🔴 2.1 |
 
 Peak memory in MB:
 
-<!-- chart: flagship-memory unit=" MB" title="logscope peak memory" caption="M3 Ultra, macOS 15.6, 2026-12-18" -->
+<!-- chart: flagship-memory unit=" MB" title="logscope peak memory" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~26" -->
 ![logscope peak memory](../charts/flagship-memory.svg)
 
 | | Fledge release | Fledge fast | Rust |
 |---|---:|---:|---:|
-| all cores | 🔴 2003 | 🔴 2001 | 🟢 **807** |
-| 1 thread | 🔴 1986 | – | 🟢 **719** |
+| all cores | 🔴 2000 | 🔴 1999 | 🟢 **797** |
+| 1 thread | 🔴 1983 | – | 🟢 **713** |
 
 Without machine code (no Python or other scripting version was written, so this table has Fledge only):
 
@@ -65,23 +65,23 @@ Without machine code (no Python or other scripting version was written, so this 
 
 | | Fledge run (JIT) | Fledge interp |
 |---|---:|---:|
-| all cores, s | 🟢 **1.17** | 🔴 2.53 |
+| all cores, s | 🟢 **0.945** | 🔴 2.28 |
 
 Build time in seconds. Fledge has no dependencies to build; for Rust "clean" builds serde, regex, rayon, csv
 and rusqlite too, and the next row starts with them built. A change of one function edits the text of an error
 in `parse_ts`. Rust debug builds are incremental (the default); release builds are not (also the default).
 
-<!-- chart: flagship-build unit=" s" title="logscope build time" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~50, best of 5" -->
+<!-- chart: flagship-build unit=" s" title="logscope build time" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~26, best of 5" -->
 ![logscope build time](../charts/flagship-build.svg)
 
 | | Fledge | Rust |
 |---|---:|---:|
-| check only | 🟢 **0.0259** | 🔴 0.218 |
-| fast / debug build, clean | 🟢 **0.139** | 🔴 1.09 |
-| fast / debug build after a change of one function | 🟢 **0.12** | 🔴 0.489 |
-| release build, clean | 🟢 **0.921** | 🔴 10 |
-| release build, clean, dependencies already built | 🟢 **0.921** | 🔴 5.72 |
-| release build after a change of one function | 🟢 **0.485** | 🔴 6.02 |
+| check only | 🟢 **0.0161** | 🔴 0.176 |
+| fast / debug build, clean | 🟢 **0.102** | 🔴 0.811 |
+| fast / debug build after a change of one function | 🟢 **0.102** | 🔴 0.455 |
+| release build, clean | 🟢 **0.916** | 🔴 9.95 |
+| release build, clean, dependencies already built | 🟢 **0.916** | 🔴 5.47 |
+| release build after a change of one function | 🟢 **0.36** | 🔴 5.18 |
 
 Size of the program in KB. Both link libsqlite3 dynamically (Fledge Homebrew's, Rust the one of macOS):
 
@@ -221,7 +221,7 @@ All 46 mistakes, each in the versions where it is one:
 
 ## What this shows, and where Fledge loses
 
-- **Speed.** Fledge release is 1.7x faster than Rust on all cores and 9% faster on one thread. Most of the gap on
+- **Speed.** Fledge release is 1.6x faster than Rust on all cores and about as fast (3%) on one thread. Most of the gap on
   all cores is CPU time Rust spends in std `HashMap` (SipHash) and per-line `String`s for serde: in one run Rust
   used 6.2 s of CPU against Fledge's 2.2 s. A tuned Rust (FxHashMap, borrowed `&str` fields, a faster JSON parser) would close
   much of it; this is the idiomatic version, not the fastest one.
