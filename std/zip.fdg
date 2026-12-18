@@ -228,12 +228,12 @@ fn _safe(name: str) -> bool {
 }
 
 fn _make_dirs(dir: str, name: str) {
-	let parts = split(name, "/")
-	var at = dir
-	for k in 0..len(parts)-1 {
-		at = at+"/"+parts[k]
-		_allow(at, 1)
-		mkdir(at, 493)
+	for i in 0..len(name) {
+		if name[i]=='/' {
+			let at = dir+"/"+slice(name, 0, i)
+			_allow(at, 1)
+			mkdir(at, 493)
+		}
 	}
 }
 
