@@ -289,9 +289,20 @@ fn parameter_calls(body: &[Stmt], out: &mut Vec<(usize, Vec<Option<usize>>)>) {
 }
 fn propagate_parameter_effects(p: &Prog, effects: &mut [Vec<ParamEffects>]) {
     let calls: Vec<_> = p.funcs.iter().map(|f| {
+        let aliases = parameter_aliases(f);
         let mut edges = Vec::new();
         parameter_calls(&f.body, &mut edges);
-        edges
+        edges.into_iter().map(|(callee, args)| {
+            let roots: Vec<Vec<usize>> = args.into_iter().map(|root| {
+                root.and_then(|id| aliases.get(&id))
+                    .map(|set| {
+                        let mut v: Vec<_> = set.iter().copied().collect();
+                        v.sort_unstable();
+                        v
+                    }).unwrap_or_default()
+            }).collect();
+            (callee, roots)
+        }).collect::<Vec<_>>()
     }).collect();
     let mut reverse = vec![Vec::new(); effects.len()];
     for (caller, edges) in calls.iter().enumerate() {
@@ -306,12 +317,13 @@ fn propagate_parameter_effects(p: &Prog, effects: &mut [Vec<ParamEffects>]) {
         let mut changed = false;
         for (callee, args) in &calls[caller] {
             for (index, root) in args.iter().enumerate() {
-                let Some(root) = *root else { continue };
                 let Some(source) = effects.get(*callee).and_then(|v| v.get(index)).copied() else { continue };
-                let Some(target) = effects[caller].get_mut(root) else { continue };
-                let old = *target;
-                target.merge(source);
-                changed |= old != *target;
+                for &id in root {
+                    let Some(target) = effects[caller].get_mut(id) else { continue };
+                    let old = *target;
+                    target.merge(source);
+                    changed |= old != *target;
+                }
             }
         }
         if changed {
