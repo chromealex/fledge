@@ -179,7 +179,7 @@ fix $'fn main() {\n\tlet x = 1\n\tassert x > 0, "x must be positive"\n}' \
 mkdir mf
 printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo <= hi\n}\n\nfn make(a: int, b: int) -> Range requires a <= b {\n\treturn Range { lo: a, hi: b }\n}\n' > mf/shapes.fdg
 printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(1, 2).hi)\n\tlet r = shapes.Range { lo: 9, hi: 1 }\n\tprint(r.lo)\n}\n' > mf/main.fdg
-want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"shapes.fdg","line":4}}'
+want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"mf/shapes.fdg","line":4}}'
 for m in "" --interpret; do
     out=$("$fledge" run $m mf/main.fdg 2>&1)
     [ "$out" = "2"$'\n'"$want" ] || fail "two files $m: $out"
