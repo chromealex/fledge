@@ -1,0 +1,331 @@
+// Checks a change of the index (a pull request): every packages/NAME.json of NEW against the same file in OLD.
+//
+//   fledge run tools/validate.fdg NEW [OLD] [--allow-local]
+//
+// NEW is the index after the change, OLD before it (the base branch). For each package file: the JSON shape of
+// schema/package.schema.json, the name rules, versions that are new are fetched by `fledge hash URL@TAG` and must
+// have the commit and hash the entry says, with the same name, version and dependencies as the package's
+// fledge.toml; versions of OLD may not change or vanish, only `yanked` may. --allow-local takes git URLs that are
+// local paths (tests). Prints one line per problem; exit code 1 if there is any. FLEDGE names the fledge binary.
+use json
+use fs
+use process
+
+fn text(v: json.Value, k: str) -> str {
+	match json.get(v, k) {
+		json.Str(s) => return s
+		_ => return ""
+	}
+}
+
+fn is_name(s: str) -> bool {
+	if len(s) == 0 || len(s) > 64 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for c in s {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+fn is_version(s: str) -> bool {
+	let parts = split(s, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for p in parts {
+		if len(p) == 0 || len(p) > 18 || len(p) > 1 && p[0] == '0' {
+			return false
+		}
+		for c in p {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+fn is_hex(s: str, n: int) -> bool {
+	if len(s) != n {
+		return false
+	}
+	for c in s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+fn fledge() -> str {
+	return process.env("FLEDGE") ?? "fledge"
+}
+
+// a standard module of Fledge has this name: `fledge spec NAME` knows it
+fn is_std(name: str) -> bool {
+	if let o = process.run(fledge(), ["spec", name]) {
+		return o.code == 0
+	}
+	return false
+}
+
+// the versions of an entry by their version text
+fn versions(e: json.Value) -> {str: json.Value} {
+	let m: {str: json.Value} = {}
+	match json.get(e, "versions") {
+		json.Arr(a) => {
+			for v in a {
+				m[text(v, "version")] = v
+			}
+		}
+		_ => {}
+	}
+	return m
+}
+
+// a version without `yanked`, as text, to compare old and new
+fn fixed(v: json.Value) -> str {
+	match v {
+		json.Obj(m) => {
+			let c = copy(m)
+			remove(c, "yanked")
+			return json.write(json.Obj(c))
+		}
+		_ => return json.write(v)
+	}
+}
+
+struct Check {
+	problems: [str]
+	new_dir: str
+	local: bool
+}
+
+fn bad(c: Check, file: str, m: str) {
+	push(c.problems, file + ": " + m)
+}
+
+// the shape of one version; true if it is fine to go on
+fn shape(c: Check, file: str, v: json.Value) -> bool {
+	let keys_ok = ["version", "git", "tag", "rev", "hash", "deps", "capabilities", "yanked"]
+	match v {
+		json.Obj(m) => {
+			for k in keys(m) {
+				if !contains(keys_ok, k) {
+					bad(c, file, "unknown key `" + k + "` in a version")
+				}
+			}
+		}
+		_ => {
+			bad(c, file, "each version is an object")
+			return false
+		}
+	}
+	let ver = text(v, "version")
+	var ok = true
+	if !is_version(ver) {
+		bad(c, file, "version `" + ver + "` is not MAJOR.MINOR.PATCH")
+		ok = false
+	}
+	let git = text(v, "git")
+	if !starts_with(git, "https://") && !(c.local && starts_with(git, "/")) {
+		bad(c, file, ver + ": git must be an https:// URL of a public repository")
+		ok = false
+	}
+	if text(v, "tag") == "" {
+		bad(c, file, ver + ": tag is missing")
+		ok = false
+	}
+	if !is_hex(text(v, "rev"), 40) {
+		bad(c, file, ver + ": rev must be the full commit hash (40 hex digits)")
+		ok = false
+	}
+	let h = text(v, "hash")
+	if !starts_with(h, "sha256-") || !is_hex(h[7..], 64) {
+		bad(c, file, ver + ": hash must be sha256- and 64 hex digits (fledge hash URL@TAG)")
+		ok = false
+	}
+	match json.get(v, "yanked") {
+		json.Bool(_) => {}
+		_ => {
+			bad(c, file, ver + ": yanked must be true or false")
+			ok = false
+		}
+	}
+	match json.get(v, "deps") {
+		json.Obj(d) => {
+			for k in keys(d) {
+				let want = match d[k] {
+					json.Str(s) => s
+					_ => ""
+				}
+				if !is_name(k) || !is_version(want) {
+					bad(c, file, ver + ": dependency `" + k + "` needs a name and a version")
+					ok = false
+				} else if !has_version(c, k, want) {
+					bad(c, file, ver + ": dependency " + k + " " + want + " is not in the index")
+					ok = false
+				}
+			}
+		}
+		_ => {
+			bad(c, file, ver + ": deps must be an object of name to version")
+			ok = false
+		}
+	}
+	match json.get(v, "capabilities") {
+		json.Arr(_) => {}
+		json.Null => {}
+		_ => {
+			bad(c, file, ver + ": capabilities must be an array of names")
+			ok = false
+		}
+	}
+	return ok
+}
+
+fn has_version(c: Check, name: str, version: str) -> bool {
+	let f = fs.join(c.new_dir, "packages/" + name + ".json")
+	if !file_exists(f) {
+		return false
+	}
+	let e = json.parse(read_file(f)) ?? json.Null
+	return has(versions(e), version)
+}
+
+// fetch the tag and compare it with the entry
+fn verify(c: Check, file: str, name: str, v: json.Value) {
+	let ver = text(v, "version")
+	let src = text(v, "git") + "@" + text(v, "tag")
+	if let o = process.run(fledge(), ["hash", src]) {
+		let r = json.parse(o.out) ?? json.Null
+		if o.code != 0 || text(r, "hash") == "" {
+			bad(c, file, ver + ": cannot fetch " + src + ": " + trim(o.out + o.err))
+			return
+		}
+		if text(r, "rev") != text(v, "rev") {
+			bad(c, file, ver + ": tag " + text(v, "tag") + " is commit " + text(r, "rev") + ", the entry says " + text(v, "rev"))
+		}
+		if text(r, "hash") != text(v, "hash") {
+			bad(c, file, ver + ": hash mismatch: the tag has " + text(r, "hash") + ", the entry says " + text(v, "hash"))
+		}
+		if text(r, "name") != name {
+			bad(c, file, ver + ": fledge.toml of the tag names the package `" + text(r, "name") + "`")
+		}
+		let e = json.get(r, "entry")
+		if text(e, "version") != ver {
+			bad(c, file, ver + ": fledge.toml of the tag has version " + text(e, "version"))
+		}
+		if json.write(json.get(e, "deps")) != json.write(json.get(v, "deps")) {
+			bad(c, file, ver + ": deps differ from fledge.toml of the tag: " + json.write(json.get(e, "deps")))
+		}
+	} else m {
+		bad(c, file, "cannot run fledge: " + m)
+	}
+}
+
+fn check_file(c: Check, old_dir: str, f: str) {
+	let file = "packages/" + f
+	if !ends_with(f, ".json") {
+		bad(c, file, "only NAME.json files belong in packages/")
+		return
+	}
+	let name = f[..len(f) - 5]
+	if !is_name(name) {
+		bad(c, file, "a name has lower-case letters, digits and _, starts with a letter, at most 64")
+		return
+	}
+	let p = fs.join(c.new_dir, file)
+	let e = json.parse(read_file(p)) ?? json.Null
+	match e {
+		json.Obj(m) => {
+			for k in keys(m) {
+				if !contains(["name", "description", "repository", "versions"], k) {
+					bad(c, file, "unknown key `" + k + "`")
+				}
+			}
+		}
+		_ => {
+			bad(c, file, "not a JSON object")
+			return
+		}
+	}
+	if text(e, "name") != name {
+		bad(c, file, "name must be `" + name + "`, as the file")
+	}
+	let old_file = fs.join(old_dir, file)
+	let old = match old_dir != "" && file_exists(old_file) {
+		true => json.parse(read_file(old_file)) ?? json.Null
+		false => json.Null
+	}
+	let was = versions(old)
+	if len(was) == 0 && is_std(name) {
+		bad(c, file, "`" + name + "` is a standard module of Fledge; pick another name")
+	}
+	let now = versions(e)
+	var n = 0
+	match json.get(e, "versions") {
+		json.Arr(a) => n = len(a)
+		_ => bad(c, file, "versions must be an array")
+	}
+	if len(now) != n {
+		bad(c, file, "a version is listed twice")
+	}
+	for k in keys(was) {
+		if !has(now, k) {
+			bad(c, file, k + ": published versions may not be removed; set \"yanked\": true")
+		} else if fixed(was[k]) != fixed(now[k]) {
+			bad(c, file, k + ": published versions may not change, only \"yanked\"")
+		}
+	}
+	for k in keys(now) {
+		if !has(was, k) && shape(c, file, now[k]) {
+			verify(c, file, name, now[k])
+		}
+	}
+}
+
+fn main() {
+	var dirs: [str] = []
+	var local = false
+	for a in args() {
+		if a == "--allow-local" {
+			local = true
+		} else {
+			push(dirs, a)
+		}
+	}
+	if len(dirs) == 0 {
+		print("usage: fledge run tools/validate.fdg NEW [OLD] [--allow-local]")
+		exit(2)
+	}
+	let c = Check { problems: [], new_dir: dirs[0], local: local }
+	let old_dir = match len(dirs) > 1 {
+		true => dirs[1]
+		false => ""
+	}
+	let files = fs.list(fs.join(c.new_dir, "packages")) ?? []
+	for f in files {
+		if f != ".gitkeep" {
+			check_file(c, old_dir, f)
+		}
+	}
+	// a removed package file
+	if old_dir != "" {
+		for f in fs.list(fs.join(old_dir, "packages")) ?? [] {
+			if f != ".gitkeep" && !contains(files, f) {
+				bad(c, "packages/" + f, "packages may not be removed; yank their versions")
+			}
+		}
+	}
+	for p in c.problems {
+		print(p)
+	}
+	if len(c.problems) > 0 {
+		exit(1)
+	}
+	print("ok: " + str(len(files)) + " package files")
+}
