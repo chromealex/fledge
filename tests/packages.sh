@@ -4,6 +4,7 @@
 # Usage: tests/packages.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
+case $(uname -s) in MINGW* | MSYS*) echo "SKIP packages: not checked on Windows yet (symbolic links, MSYS paths)"; exit 0;; esac
 command -v git > /dev/null || { echo "SKIP packages: no git"; exit 0; }
 command -v curl > /dev/null || { echo "SKIP packages: no curl"; exit 0; }
 dir=$(mktemp -d)

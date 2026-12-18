@@ -499,7 +499,8 @@ fn gits(dir: Option<&Path>, args: &[&str]) -> R<String> {
 /// A git URL we accept: https, http, ssh, git@host:path, file:// or a local path. Never `ext::` or an option.
 pub fn check_url(u: &str) -> R<()> {
     let ok = !u.starts_with('-') && !u.contains("::") && !u.chars().any(|c| c.is_control() || c == ' ')
-        && (u.starts_with("https://") || u.starts_with("http://") || u.starts_with("ssh://") || u.starts_with("file://") || u.starts_with("git@") || u.starts_with('/') || u.starts_with("./") || u.starts_with("../"));
+        && (u.starts_with("https://") || u.starts_with("http://") || u.starts_with("ssh://") || u.starts_with("file://") || u.starts_with("git@") || u.starts_with('/') || u.starts_with("./") || u.starts_with("../")
+            || u.len() > 2 && u.as_bytes()[0].is_ascii_alphabetic() && u[1..].starts_with(":/") && cfg!(windows));
     if ok { Ok(()) } else { Err(format!("`{u}` is not a git URL fledge takes: https://, ssh://, git@host:path, file:// or a path")) }
 }
 

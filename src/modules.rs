@@ -453,9 +453,10 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            if !self.exists(&self.key(p, h.std, h.owner.as_deref())) {
+            let k = self.key(p, h.std, h.owner.as_deref());
+            if !k.starts_with("./") && !self.exists(&k) {
                 h.errs.push(self.no_file(p, sp));
-            } else if self.key(p, h.std, h.owner.as_deref()).starts_with("./") {
+            } else if k.starts_with("./") {
                 let m = format!("{p}.fdg of this program hides the standard module {p}; `use {p}` loads your file. For the standard one, rename your file and its `use` lines");
                 h.warns.push(Diag::new("FDG2001", sp, m));
             }
