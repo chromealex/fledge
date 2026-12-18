@@ -52,6 +52,15 @@
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+// The guards of parallel code are left by siglongjmp from the handler of a stack overflow, which runs on the
+// alternate signal stack. On macOS only a jump that restores the signal mask (savemask 1, through longjmp) also tells
+// the kernel that the thread left that stack; otherwise the next overflow of the thread finds it "in use", cannot run
+// the handler and the kernel kills the program with SIGILL (endless recursion in `parallel { }`).
+#ifdef __APPLE__
+#define TN_ALT_MASK 1
+#else
+#define TN_ALT_MASK 0
+#endif
 #ifdef _WIN32
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
@@ -2989,7 +2998,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
     volatile int held = tn_held_n;
     tn_guard = &j;
-    if (sigsetjmp(j, 0)) {
+    if (sigsetjmp(j, TN_ALT_MASK)) {
         tn_guard = before;
         tn_unlock_to(held);
         char *e = strdup(tn_err);
@@ -3290,7 +3299,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         tn_guard = &j;
-        if (sigsetjmp(j, 0) == 0) tn_group_run(&g);
+        if (sigsetjmp(j, TN_ALT_MASK) == 0) tn_group_run(&g);
         else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
         tn_guard = before;
     }
