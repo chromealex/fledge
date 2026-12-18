@@ -58,9 +58,13 @@ int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *arg
  * {"ok":false,"restart":{"what":..,"name":..,"why":..}}. On 1 and 2 p stays as it was. See spec/hot.md. */
 int32_t fledge_reload(fledge_program *p, const char *source, char **error);
 
-/* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
+/* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009.
+ * May run concurrently with calls; each call snapshots its stack budget. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
+/* The host must stop and join all users of p before freeing it. No calls, reloads,
+ * stack updates or reads of borrowed result strings may overlap destruction.
+ * Free exactly once; NULL is allowed. */
 void fledge_free(fledge_program *p);
 void fledge_free_error(char *error);
 
