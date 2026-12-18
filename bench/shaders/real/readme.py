@@ -32,19 +32,19 @@ def table(title, chart, unit, rows, cols, fmt):
 big = {}
 for name, vals in d["gpu"]:
     big[name.split(" ")[0]] = (name, vals)
-cols = ["fledge", "fledge via SPIR-V", "original", "hlsl"]
+cols = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 part = [
     "<!-- real shaders -->",
     "### Real shaders\n",
     "Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD "
-    "FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge and run on "
+    "FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge, Slang and Rust (rust-gpu) and run on "
     "Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches "
     "its original's. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).\n",
     table("real shaders: GPU time at 4K (compute: the larger size), ms", "real-shaders-gpu-time-big", " ms",
           list(big.values()), cols, "{:.3g}"),
     table("real shaders: compile time, ms", "real-shaders-compile-time-main", " ms", d["comp"], cols, "{:.1f}"),
     table("real shaders: source, tokens (o200k_base)", "real-shaders-tokens-main", "", d["toks"],
-          ["fledge", "original", "hlsl"], "{:.0f}"),
+          ["fledge", "original", "hlsl", "slang", "rust-gpu"], "{:.0f}"),
     "<!-- /real shaders -->",
 ]
 main = os.path.join(ROOT, "README.md")

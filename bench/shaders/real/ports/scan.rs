@@ -62,7 +62,7 @@ pub fn scan(
     if laneid == 0 {
         wg_reduce[sid as usize] = prev;
     }
-    unsafe { workgroup_memory_barrier_with_group_sync() };
+    workgroup_memory_barrier_with_group_sync();
 
     // a scan of the subgroup totals, by levels of the subgroup size
     let mut offset0 = 0;
@@ -78,7 +78,7 @@ pub fn scan(
         if pred0 {
             wg_reduce[i0 as usize] = t0;
         }
-        unsafe { workgroup_memory_barrier_with_group_sync() };
+        workgroup_memory_barrier_with_group_sync();
         if j != lane_count {
             let rshift = j >> lane_log;
             let i1 = threadid + rshift;
@@ -91,7 +91,7 @@ pub fn scan(
         offset1 += lane_log;
         j <<= lane_log;
     }
-    unsafe { workgroup_memory_barrier_with_group_sync() };
+    workgroup_memory_barrier_with_group_sync();
 
     // add the blocks before and the subgroups before
     let mut before = 0;

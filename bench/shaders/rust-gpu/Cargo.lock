@@ -156,6 +156,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scan"
+version = "0.0.0"
+dependencies = [
+ "spirv-std",
+]
+
+[[package]]
 name = "shadow"
 version = "0.0.0"
 dependencies = [
