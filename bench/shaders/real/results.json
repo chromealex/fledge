@@ -351,6 +351,8 @@
 "cas",
 {
 "fledge": 690,
+"slang": 641,
+"rust-gpu": 772,
 "original": 4965,
 "hlsl": 4873
 }
@@ -359,6 +361,8 @@
 "easu",
 {
 "fledge": 2354,
+"slang": 2263,
+"rust-gpu": 2187,
 "original": 3516
 }
 ],
@@ -366,6 +370,8 @@
 "rcas",
 {
 "fledge": 717,
+"slang": 632,
+"rust-gpu": 756,
 "original": 2078
 }
 ],
@@ -373,6 +379,8 @@
 "bloom_down",
 {
 "fledge": 837,
+"slang": 681,
+"rust-gpu": 803,
 "original": 1072
 }
 ],
@@ -380,6 +388,8 @@
 "bloom_up",
 {
 "fledge": 333,
+"slang": 341,
+"rust-gpu": 412,
 "original": 500
 }
 ],
@@ -387,6 +397,8 @@
 "tonemap",
 {
 "fledge": 1036,
+"slang": 959,
+"rust-gpu": 1205,
 "original": 1423
 }
 ],
@@ -394,7 +406,37 @@
 "taa",
 {
 "fledge": 1835,
+"slang": 1780,
+"rust-gpu": 1772,
 "original": 2169
+}
+],
+[
+"nbody",
+{
+"fledge": 380,
+"slang": 376,
+"rust-gpu": 521,
+"original": 402,
+"hlsl": 487
+}
+],
+[
+"cloth",
+{
+"fledge": 1101,
+"slang": 987,
+"rust-gpu": 1191,
+"original": 1238
+}
+],
+[
+"scan",
+{
+"fledge": 933,
+"slang": 896,
+"rust-gpu": 1087,
+"original": 1329
 }
 ]
 ],
@@ -440,6 +482,8 @@
 "cas",
 {
 "fledge": 49,
+"slang": 45,
+"rust-gpu": 56,
 "original": 245,
 "hlsl": 241
 }
@@ -448,6 +492,8 @@
 "easu",
 {
 "fledge": 138,
+"slang": 129,
+"rust-gpu": 130,
 "original": 186
 }
 ],
@@ -455,6 +501,8 @@
 "rcas",
 {
 "fledge": 46,
+"slang": 50,
+"rust-gpu": 58,
 "original": 111
 }
 ],
@@ -462,6 +510,8 @@
 "bloom_down",
 {
 "fledge": 49,
+"slang": 48,
+"rust-gpu": 46,
 "original": 72
 }
 ],
@@ -469,6 +519,8 @@
 "bloom_up",
 {
 "fledge": 24,
+"slang": 27,
+"rust-gpu": 27,
 "original": 31
 }
 ],
@@ -476,6 +528,8 @@
 "tonemap",
 {
 "fledge": 84,
+"slang": 77,
+"rust-gpu": 90,
 "original": 115
 }
 ],
@@ -483,7 +537,37 @@
 "taa",
 {
 "fledge": 121,
+"slang": 128,
+"rust-gpu": 120,
 "original": 137
+}
+],
+[
+"nbody",
+{
+"fledge": 48,
+"slang": 44,
+"rust-gpu": 55,
+"original": 56,
+"hlsl": 54
+}
+],
+[
+"cloth",
+{
+"fledge": 100,
+"slang": 82,
+"rust-gpu": 110,
+"original": 112
+}
+],
+[
+"scan",
+{
+"fledge": 94,
+"slang": 93,
+"rust-gpu": 99,
+"original": 123
 }
 ]
 ],

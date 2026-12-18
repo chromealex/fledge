@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
-Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu]
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources]
 
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
@@ -36,6 +36,9 @@ GPU = "--no-gpu" not in ARGS
 ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--cols"), None)
 # --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
 TEST = "--test" in ARGS
+# --sources: only the tokens and lines of the sources (no GPU, no compile times), kept with the earlier rows
+SOURCES = "--sources" in ARGS
+GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
@@ -350,7 +353,7 @@ def main():
     for s in SHADERS:
         if ONLY and s["name"] not in ONLY:
             continue
-        msl, cc = build(s)
+        msl, cc = ({}, {}) if SOURCES else build(s)
         cols = [c for c in COLS if c in msl and (not ONLY_COLS or c in ONLY_COLS or c == "original")]
         for label, size in [("test", s.get("test", (192, 108)))] if TEST else s["sizes"]:
             if not GPU or (SIZES and label not in SIZES):
@@ -383,7 +386,8 @@ def main():
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
         if TEST or ONLY_COLS:
             continue
-        comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
+        if not SOURCES:
+            comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
         files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
         for col, ext in (("slang", "slang"), ("rust-gpu", "rs")):
             if os.path.exists(os.path.join(PORTS, f"{s['name']}.{ext}")):
