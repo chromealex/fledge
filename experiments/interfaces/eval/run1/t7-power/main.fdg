@@ -1,0 +1,28 @@
+interface Num {
+	fn *(a: Self, b: Self) -> Self
+}
+
+struct Mod7 {
+	v: int
+}
+
+fn *(a: Mod7, b: Mod7) -> Mod7 {
+	return Mod7 { v: (a.v * b.v) % 7 }
+}
+
+impl Num for long {}
+impl Num for Mod7 {}
+
+fn power[T: Num](x: T, n: int, one: T) -> T {
+	var r = one
+	for i in 0..n {
+		r = r * x
+	}
+	return r
+}
+
+fn main() {
+	print(power(long(3), 13, long(1)))
+	print(power(Mod7 { v: 3 }, 13, Mod7 { v: 1 }).v)
+	print(power(Mod7 { v: 5 }, 0, Mod7 { v: 1 }).v)
+}

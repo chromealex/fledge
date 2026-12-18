@@ -20,6 +20,8 @@ pub struct Parser {
     paths: Vec<(String, Span)>,
     /// the name of the standard module collections in this file, if it uses it
     pub coll: Option<String>,
+    /// the interfaces this file declares: `[T: Real]` is then the interface, not another language's `num`
+    ifaces: Vec<String>,
 }
 
 /// The struct of the standard module collections for a type of another language with `n` type arguments.
@@ -133,7 +135,15 @@ fn tall(e: &Expr) -> R<()> {
 
 impl Parser {
     pub fn new(t: Vec<Tok>) -> Parser {
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None }
+        let mut ifaces = vec![];
+        for (k, w) in t.iter().enumerate() {
+            if let (T::Id(x), Some(Tok { t: T::Id(n), .. })) = (&w.t, t.get(k + 1)) {
+                if (x == "interface" || x == "trait") && (k == 0 || t[k].nl) {
+                    ifaces.push(n.clone());
+                }
+            }
+        }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -221,7 +231,7 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_value_struct() || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_value_struct() || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link") || self.at_iface_word()))
                 {
                     self.bump();
                 }
@@ -317,10 +327,15 @@ impl Parser {
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
+        } else if self.at_iface_word() {
+            self.iface_item(p)?;
         } else if self.eat("fn") {
-            let (name, sp) = self.ident("a function name")?;
+            let (name, sp) = self.fn_name()?;
             self.attach(sp);
-            let mut tps = self.type_params()?;
+            if is_op_name(&name) && (self.at("[") || self.at("<")) {
+                return Err(Diag::new("FDG0002", self.cur().sp, format!("an operator cannot be generic; write one for each type: fn {name}(a: Fixed, b: Fixed) -> Fixed")));
+            }
+            let mut tps = if is_op_name(&name) { None } else { self.type_params()? };
             let (params, ret) = self.signature()?;
             self.where_clause(&mut tps);
             self.canonical(&tps);
@@ -428,7 +443,7 @@ impl Parser {
                 return Err(self.junk());
             }
         } else {
-            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
+            return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `interface`, `impl`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
     }
@@ -570,6 +585,101 @@ impl Parser {
         self.bump();
         self.bump();
     }
+    /// `interface`, `impl` and `trait` are no keywords: only at the start of an item, before a name
+    fn at_iface_word(&self) -> bool {
+        matches!(&self.cur().t, T::Id(s) if s == "interface" || s == "impl" || s == "trait") && self.t.get(self.i + 1).is_some_and(|t| !t.nl && matches!(t.t, T::Id(_)))
+    }
+    /// The name after `fn`: a name, or an operator for `fn +(a: Fixed, b: Fixed) -> Fixed`.
+    fn fn_name(&mut self) -> R<(String, Span)> {
+        let sp = self.cur().sp;
+        let op = match &self.cur().t {
+            T::P(q) => *q,
+            _ => return self.ident("a function name"),
+        };
+        if op == "[" {
+            self.bump();
+            let end = self.expect("]", "after `[`: fn [](g: Grid, i: int) -> f64 reads an item, fn []=(g: Grid, i: int, x: f64) stores one")?;
+            if self.at("=") && self.cur().sp.s == end.e {
+                let e = self.bump().sp;
+                return Ok(("[]=".into(), sp.to(e)));
+            }
+            return Ok(("[]".into(), sp.to(end)));
+        }
+        if OPS.contains(&op) {
+            self.bump();
+            return Ok((op.into(), sp));
+        }
+        let m = match op {
+            "!=" => "`!=` comes from `==`: define fn ==(a: T, b: T) -> bool".to_string(),
+            ">" | "<=" | ">=" => format!("`{op}` comes from `<`: define fn <(a: T, b: T) -> bool"),
+            "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" => format!("`{op}` comes from `{}`: define that one", &op[..op.len() - 1]),
+            "&&" | "||" | "!" | "??" | "?" | ".." => format!("`{op}` cannot be defined"),
+            _ => return self.ident("a function name"),
+        };
+        Err(Diag::new("FDG0002", sp, m))
+    }
+    /// `interface Shape { ... }` or `impl Shape for Circle { ... }` (spec/interfaces.md).
+    fn iface_item(&mut self, p: &mut Prog) -> R<()> {
+        let w = self.bump();
+        let T::Id(word) = w.t else { unreachable!() };
+        if word == "trait" {
+            self.errs.push(Diag::new("FDG0003", w.sp, "write `interface`").fix(w.sp.s, w.sp.e, "interface"));
+        }
+        if word == "impl" {
+            let (iface, isp) = self.ident("an interface name")?;
+            if !self.at("for") {
+                let m = format!("there are no methods; write the functions at the top level, as fn area(x: {iface}) -> f64, or implement an interface: impl Shape for {iface} {{ ... }}");
+                self.errs.push(Diag::new("FDG0002", isp, m));
+                if self.at("{") {
+                    self.members(false)?;
+                }
+                return Ok(());
+            }
+            self.bump();
+            let ty = self.ty()?;
+            let funcs = self.members(false)?.into_iter().map(|x| x.0).collect();
+            p.impls.push(Impl { iface, isp, ty, sp: w.sp, funcs, fns: vec![], of: None, variant: 0 });
+            return Ok(());
+        }
+        let (name, sp) = self.ident("an interface name")?;
+        if self.at("[") || self.at("<") {
+            return Err(Diag::new("FDG0002", self.cur().sp, "an interface takes no type parameters; generic functions take the interface as a constraint: fn total[T: Shape](items: [T])"));
+        }
+        let members = self.members(true)?.into_iter().map(|(f, default)| Member { default, f, generic: None, dispatch: None }).collect();
+        p.ifaces.push(Iface { name, sp, members, en: None, impls: vec![] });
+        Ok(())
+    }
+    /// The functions in `{ }` of an interface (`sigs`: the body may be left out) or an impl, and whether each
+    /// has a body.
+    fn members(&mut self, sigs: bool) -> R<Vec<(Func, bool)>> {
+        self.expect("{", "to open the list of functions")?;
+        let mut out = vec![];
+        while !self.at("}") {
+            if self.cur().t == T::Eof {
+                return Err(Diag::new("FDG0002", self.cur().sp, "expected `}` at the end of the list of functions"));
+            }
+            if !self.eat("fn") {
+                let m = if sigs { "an interface holds only functions: fn area(s: Self) -> f64" } else { "an impl holds only functions: fn area(c: Circle) -> f64 { ... }" };
+                return Err(Diag::new("FDG0002", self.cur().sp, format!("{m}; found {}", show(&self.cur().t))));
+            }
+            let (name, sp) = self.fn_name()?;
+            if self.at("[") || self.at("<") {
+                return Err(Diag::new("FDG0002", self.cur().sp, "a function of an interface or impl takes no type parameters"));
+            }
+            let (params, ret) = self.signature()?;
+            let mut body = vec![];
+            let has = self.at("{") || !sigs;
+            if has {
+                body = self.block()?;
+            } else if !self.semicolons("\n") && !self.at("}") && !self.cur().nl {
+                return Err(self.junk());
+            }
+            out.push((Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() }, has));
+        }
+        self.bump();
+        self.semicolons("");
+        Ok(out)
+    }
 
     /// `(a: int, b: str) -> T` of a function
     #[allow(clippy::type_complexity)]
@@ -624,7 +734,7 @@ impl Parser {
                 self.depth -= 1;
                 return Err(Diag::new("FDG0004", sp, format!("type parameter `{name}` is already defined")));
             }
-            ps.push(TParam { name, sp, cons });
+            ps.push(TParam { name, sp, cons, ifs: vec![] });
             if !self.eat(",") {
                 break;
             }
@@ -673,7 +783,7 @@ impl Parser {
                     }
                 }
             }
-            match bound(&n) {
+            match if self.ifaces.contains(&n) { None } else { bound(&n) } {
                 Some(Some(c)) => {
                     plain = false;
                     if !cons.iter().any(|x: &(String, Span)| x.0 == c) {

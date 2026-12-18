@@ -18,6 +18,7 @@ pub mod fast;
 pub mod fmt;
 pub mod foreign;
 pub mod hot;
+pub mod iface;
 pub mod inline;
 pub mod interp;
 pub mod lexer;

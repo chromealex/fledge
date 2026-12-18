@@ -88,11 +88,13 @@ pub const CONS: &[(&str, u8, &str)] = &[
     ("key", KEY | EQ, "int, long, u64, str and enums without values"),
 ];
 /// A type parameter of a generic function or struct: name, span, and its constraints as written.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TParam {
     pub name: String,
     pub sp: Span,
     pub cons: Vec<(String, Span)>,
+    /// the interfaces among `cons` (indices in Prog::ifaces), found by the checker
+    pub ifs: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -498,6 +500,9 @@ pub struct Prog {
     pub globals: Vec<Global>,
     /// `requires`, `ensures` and struct `invariant` clauses; src/contracts.rs turns them into code before checking
     pub contracts: Vec<Clause>,
+    /// `interface` and `impl` items (spec/interfaces.md); src/iface.rs adds what they need before checking
+    pub ifaces: Vec<Iface>,
+    pub impls: Vec<Impl>,
 }
 pub const REQUIRES: u8 = 0;
 pub const ENSURES: u8 = 1;
@@ -513,6 +518,48 @@ pub struct Clause {
 }
 /// The name of the struct of module-level variables; a digit at the start keeps it apart from user names.
 pub const GLOBALS: &str = "0globals";
+/// `interface Shape { fn area(s: Self) -> f64 ... }`. Members are signatures, with a body for a default.
+#[derive(Clone, Debug)]
+pub struct Iface {
+    pub name: String,
+    pub sp: Span,
+    pub members: Vec<Member>,
+    /// filled in by src/iface.rs: the enum that holds a value of the interface (none while nothing implements
+    /// it), and the impls of it, in Prog::impls
+    pub en: Option<usize>,
+    pub impls: Vec<usize>,
+}
+#[derive(Clone, Debug)]
+pub struct Member {
+    /// the signature, and the default body if there is one; never in Prog::funcs
+    pub f: Func,
+    pub default: bool,
+    /// src/iface.rs: the default as a generic function over Self (in Prog::gfuncs), and the function that
+    /// dispatches on a value of the interface (in Prog::funcs) when one can
+    pub generic: Option<usize>,
+    pub dispatch: Option<usize>,
+}
+/// `impl Shape for Circle { ... }`: the interface as written, its span, the type, and the span of `impl`.
+#[derive(Clone, Debug)]
+pub struct Impl {
+    pub iface: String,
+    pub isp: Span,
+    pub ty: TyEx,
+    pub sp: Span,
+    /// the functions written in it, moved to Prog::funcs by src/iface.rs, which also sets `of` (the interface)
+    /// and `variant` (in the interface's enum)
+    pub funcs: Vec<Func>,
+    pub fns: Vec<usize>,
+    pub of: Option<usize>,
+    pub variant: usize,
+}
+/// Is this the name of an operator function, `fn +(a: Fixed, b: Fixed) -> Fixed`?
+pub fn is_op_name(n: &str) -> bool {
+    n.starts_with(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+}
+/// Operator names a program can define, and those made from `==` and `<`.
+pub const OPS: &[&str] = &["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "==", "<", "~", "[]", "[]="];
+pub const MADE_OPS: &[&str] = &["!=", ">", "<=", ">="];
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]
 pub struct Attr {

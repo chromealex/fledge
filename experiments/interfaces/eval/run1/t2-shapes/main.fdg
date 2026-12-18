@@ -1,0 +1,60 @@
+interface Shape {
+	fn area(s: Self) -> f64
+	fn perimeter(s: Self) -> f64
+	fn label(s: Self) -> str {
+		return "shape"
+	}
+}
+
+struct Circle {
+	r: f64
+}
+
+struct Square {
+	a: f64
+}
+
+struct Rect {
+	w: f64
+	h: f64
+}
+
+impl Shape for Circle {
+	fn area(c: Circle) -> f64 {
+		return 3.0 * c.r * c.r
+	}
+	fn perimeter(c: Circle) -> f64 {
+		return 2.0 * 3.0 * c.r
+	}
+}
+
+impl Shape for Square {
+	fn area(s: Square) -> f64 {
+		return s.a * s.a
+	}
+	fn perimeter(s: Square) -> f64 {
+		return 4.0 * s.a
+	}
+	fn label(s: Square) -> str {
+		return "square"
+	}
+}
+
+impl Shape for Rect {
+	fn area(r: Rect) -> f64 {
+		return r.w * r.h
+	}
+	fn perimeter(r: Rect) -> f64 {
+		return 2.0 * (r.w + r.h)
+	}
+}
+
+fn main() {
+	let shapes: [Shape] = [Circle { r: 1.0 }, Square { a: 2.0 }, Rect { w: 2.0, h: 5.0 }]
+	var total = 0.0
+	for s in shapes {
+		print(label(s) + " " + str(area(s)) + " " + str(perimeter(s)))
+		total += area(s)
+	}
+	print(str(total))
+}

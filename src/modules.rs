@@ -735,9 +735,11 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
+            prog.ifaces.extend(ifaces);
+            prog.impls.extend(impls);
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
@@ -756,6 +758,11 @@ impl Files {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
             let label = |f: usize| last(&self.all[f].path).to_string();
             errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label));
+        }
+        // interfaces and operators become enums, functions and generic functions: src/iface.rs
+        if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
+            let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
+            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses));
         }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {

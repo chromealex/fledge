@@ -11,6 +11,8 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `struct` by value, `std::vector<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
+| virtual functions, abstract class (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
+| `operator+`, `operator[]` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
 | `NULL`, error codes | `return none`; `fn f() -> int! { fail("bad") }` (a str or enum, not int) |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `int main(int argc, char** argv)` | `fn main() { }`, `args()`, `exit(1)` |

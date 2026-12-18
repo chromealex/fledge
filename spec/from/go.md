@@ -1,6 +1,6 @@
 # From Go to Fledge
 
-Close to Go. Errors are a result type, not `(T, error)`; no methods, interfaces or `defer`.
+Close to Go. Errors are a result type, not `(T, error)`; no methods or `defer`; interfaces are implemented explicitly.
 
 | Go | Fledge |
 |---|---|
@@ -14,6 +14,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods, interfaces 
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `go`, `chan`, `WaitGroup`, `Mutex` | `let t = spawn work(5)`, `wait(t)` is its result, `let c: chan[int] = channel(10)`, `let mu = mutex(0)`, `lock mu as v { v += 1 }` |
 | `package`, `import` | `use util` loads util.fdg; `_name` is private |
+| interfaces (experimental, `fledge spec interfaces`; implemented explicitly) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
 
 ## Habits that are wrong in Fledge
 
