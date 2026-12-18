@@ -887,6 +887,13 @@ TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
 }
 
 static __thread uint64_t tn_profile_session;
+typedef struct tn_profile_context { uint64_t id; size_t refs; int retired; } tn_profile_context;
+static __thread tn_profile_context *tn_profile_ctx;
+static void tn_profile_ctx_retain(tn_profile_context *p) { if (p) __atomic_add_fetch(&p->refs, 1, __ATOMIC_RELAXED); }
+static void tn_profile_ctx_release(tn_profile_context *p) { if (p && __atomic_sub_fetch(&p->refs, 1, __ATOMIC_ACQ_REL) == 0) free(p); }
+TN void *tn_profile_context_new(uint64_t id) { tn_profile_context *p = calloc(1, sizeof *p); if (p) { p->id = id; p->refs = 1; } return p; }
+TN void *tn_profile_context_swap(void *p) { void *old = tn_profile_ctx; tn_profile_ctx = p; return old; }
+TN void tn_profile_context_retire(void *ptr) { tn_profile_context *p = ptr; if (p) { __atomic_store_n(&p->retired, 1, __ATOMIC_RELEASE); tn_profile_ctx_release(p); } }
 static __thread uint64_t tn_task_profile_current;
 TN uint64_t tn_profile_swap_session(uint64_t id) { uint64_t old = tn_profile_session; tn_profile_session = id; return old; }
 static __thread uint64_t tn_profile_alloc, tn_profile_print;
@@ -4078,6 +4085,7 @@ typedef struct tn_group {
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
     uint64_t profile_group_session, profile_group_parent;
+    tn_profile_context *profile_group_ctx;
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
@@ -4131,7 +4139,8 @@ static void tn_work_on(tn_group *g) {
     uint64_t saved_alloc = tn_profile_alloc, saved_print = tn_profile_print;
     // A helper may be the owner of another group. Isolate its counters.
     uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
-    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); tn_task_profile_current = g->profile_group_parent; }
+    tn_profile_context *saved_ctx = tn_profile_ctx;
+    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); tn_task_profile_current = g->profile_group_parent; tn_profile_ctx = g->profile_group_ctx; }
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4182,6 +4191,7 @@ static void tn_work_on(tn_group *g) {
         tn_profile_on = saved_on; tn_profile_alloc = saved_alloc; tn_profile_print = saved_print;
         tn_profile_swap_session(saved_session);
         tn_task_profile_current = saved_parent;
+        tn_profile_ctx = saved_ctx;
         tn_awake_less();
     }
     if (loaned && loan.chunk) {
@@ -4253,6 +4263,7 @@ static void tn_group_run(tn_group *g) {
     g->profile_enabled = tn_profile_on;
     g->profile_group_session = tn_profile_session;
     g->profile_group_parent = tn_task_profile_current;
+    g->profile_group_ctx = tn_profile_ctx;
     g->profile_alloc = g->profile_print = 0;
     g->stop = g->parts;
     tn_q_lock();
@@ -4423,6 +4434,7 @@ typedef struct tn_task {
     tn_worker_interval *profile_events;
     size_t profile_event_count;
     int profile_retired;
+    tn_profile_context *profile_ctx;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4446,6 +4458,8 @@ static void tn_task_body(tn_task *t) {
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
     tn_task_profile_current = t->profile_id;
     uint64_t old_session = tn_profile_swap_session(t->profile_session);
+    tn_profile_context *old_ctx = tn_profile_ctx;
+    tn_profile_ctx = t->profile_ctx;
     void (*vm_begin)(int) = __atomic_load_n(&tn_vm_profile_begin_hook, __ATOMIC_ACQUIRE);
     uint64_t (*vm_end)(void) = __atomic_load_n(&tn_vm_profile_end_hook, __ATOMIC_ACQUIRE);
     if (vm_begin && vm_end) vm_begin(t->profile_enabled);
@@ -4474,6 +4488,7 @@ static void tn_task_body(tn_task *t) {
     tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_task_profile_current = 0;
     tn_profile_swap_session(old_session);
+    tn_profile_ctx = old_ctx;
     tn_arena_get(&task);
     if (!err && has && out->len) {
         tn_arena r;
@@ -4488,7 +4503,8 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&own);
     tn_arena_free(&task);
     pthread_mutex_lock(&tn_tk_mu);
-    if (t->profile_retired) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
+    if (t->profile_retired || (t->profile_ctx && __atomic_load_n(&t->profile_ctx->retired, __ATOMIC_ACQUIRE))) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
+    tn_profile_ctx_release(t->profile_ctx); t->profile_ctx = 0;
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
@@ -4525,6 +4541,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     t->line = line; t->res_desc = res;
     t->profile_enabled = tn_profile_on;
     t->profile_session = tn_profile_session;
+    t->profile_ctx = tn_profile_ctx;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
     tn_desc_of(&d, env);
@@ -4536,6 +4553,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_arena_get(&t->a);
     tn_arena_set(&own);
     tn_desc_done(&d);
+    tn_profile_ctx_retain(t->profile_ctx);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_lock(&tn_tk_mu);
     if (t->profile_enabled && tn_task_profile_next != UINT64_MAX) {
@@ -4561,6 +4579,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     if (!ok) tn_tasks = t->all;
     pthread_mutex_unlock(&tn_tk_mu);
     if (!ok) {
+        tn_profile_ctx_release(t->profile_ctx); t->profile_ctx = 0;
         __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         tn_arena_free(&t->a);
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
