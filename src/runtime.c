@@ -4056,6 +4056,8 @@ typedef struct tn_group {
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
     int users;       // atomic: threads that may still take parts
     int nest;        // of `parallel { }` blocks around the lines
+    int profile_enabled;
+    uint64_t profile_alloc, profile_print;
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
@@ -4105,6 +4107,10 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
 // user of g meanwhile, so g stays.
 static void tn_work_on(tn_group *g) {
     int own = g->owner == (void *)&tn_held_n;
+    int saved_on = tn_profile_on;
+    uint64_t saved_alloc = tn_profile_alloc, saved_print = tn_profile_print;
+    // A helper may be the owner of another group. Isolate its counters.
+    if (!own) tn_profile_begin(g->profile_enabled);
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4143,7 +4149,18 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
-    if (!own) tn_awake_less();
+    if (!own) {
+        uint64_t a, b;
+        tn_profile_end(&a, &b);
+        if (g->profile_enabled) {
+            tn_q_lock();
+            g->profile_alloc = a > UINT64_MAX - g->profile_alloc ? UINT64_MAX : g->profile_alloc + a;
+            g->profile_print = b > UINT64_MAX - g->profile_print ? UINT64_MAX : g->profile_print + b;
+            tn_q_unlock();
+        }
+        tn_profile_on = saved_on; tn_profile_alloc = saved_alloc; tn_profile_print = saved_print;
+        tn_awake_less();
+    }
     if (loaned && loan.chunk) {
         tn_q_lock();
         tn_arena *l = realloc(g->loans, sizeof(tn_arena) * (size_t)(g->nloans + 1));
@@ -4210,6 +4227,8 @@ static int tn_group_ended(tn_group *g) {
 static void tn_group_run(tn_group *g) {
     pthread_once(&tn_q_once, tn_q_init);
     g->owner = &tn_held_n;
+    g->profile_enabled = tn_profile_on;
+    g->profile_alloc = g->profile_print = 0;
     g->stop = g->parts;
     tn_q_lock();
     tn_group **p = &tn_q.q;
@@ -4245,6 +4264,10 @@ static void tn_group_run(tn_group *g) {
         if (!tn_group_ended(g)) pthread_cond_wait(&tn_q.done, &tn_q.mu);
         __atomic_sub_fetch(&tn_q.waiting, 1, __ATOMIC_SEQ_CST);
         pthread_mutex_unlock(&tn_q.mu);
+    }
+    if (g->profile_enabled) {
+        tn_profile_add(&tn_profile_alloc, g->profile_alloc);
+        tn_profile_add(&tn_profile_print, g->profile_print);
     }
     for (int i = 0; i < g->nloans; i++) {
         tn_arena *l = malloc(sizeof *l);
