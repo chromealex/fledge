@@ -5,7 +5,7 @@ use audio
 fn total(s: audio.Sound) -> long {
 	var t = 0.0
 	for x in s.samples {
-		t += x
+		t += f64(x)
 	}
 	return long(t * 1000.0)
 }

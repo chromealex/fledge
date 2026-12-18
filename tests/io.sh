@@ -116,7 +116,7 @@ test "c" {
     print(read_file("/nope"))
 }
 FLEDGE
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","line":2}},{"name":"b","ok":true},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","line":2}},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
 for i in "" --interpret; do
     got=$("$fledge" test $i t.fdg < /dev/null); code=$?
     [ "$got" = "$want" ] && [ $code = 1 ] || { echo "FAIL exit in a test $i: $code $got"; bad=1; }

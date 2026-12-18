@@ -30,9 +30,10 @@ out=$(cd "$dir" && printf 'use llm\nfn main() {\n    if let a = llm.ask("hi") { 
       env -u ANTHROPIC_BASE_URL -u ANTHROPIC_API_KEY -u OPENAI_BASE_URL "$fledge" run nokey.fdg)
 [ "$out" = "llm: no API key: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or options.key, or options.base_url for a local server" ] ||
     { echo "FAIL no key: $out"; bad=1; }
-# SDK habits point to the module
+# SDK habits point to the module (the second, with the same message, goes into more_lines of the first)
 printf 'fn main() {\n    let r = client.messages.create("hi")\n    let s = openai.ChatCompletion.create("x")\n}\n' > "$dir/habit.fdg"
-[ "$("$fledge" check "$dir/habit.fdg" | grep -o '"code":"FDG0003","message":"language models are called through the module llm' | wc -l | tr -d ' ')" = 2 ] ||
+"$fledge" check "$dir/habit.fdg" | grep -q '"more_lines":\[3\]' &&
+[ "$("$fledge" check "$dir/habit.fdg" | grep -o '"code":"FDG0003","message":"language models are called through the module llm' | wc -l | tr -d ' ')" = 1 ] ||
     { echo "FAIL habit: $("$fledge" check "$dir/habit.fdg")"; bad=1; }
 kill $pid; wait $pid 2>/dev/null; pid=
 exit $bad
