@@ -218,6 +218,19 @@ fn f(@builtin(global_invocation_id) id: uvec3, img: image2d) {
 	put(img, ivec2(int(id.x), 0))
 }
 F
+expect FDG0006 "the offset is ivec2(dx, dy) of integer literals from -8 to 7" <<'F'
+@fragment
+fn f(@location(0) uv: vec2, t: texture2d, s: sampler) -> vec4 {
+	let k = 1
+	return sample(t, s, uv, ivec2(k, 0))
+}
+F
+expect FDG0006 "the offset is ivec2(dx, dy) of integer literals from -8 to 7" <<'F'
+@fragment
+fn f(@location(0) uv: vec2, t: texture2d, s: sampler) -> vec4 {
+	return sample(t, s, uv, ivec2(8, 0))
+}
+F
 expect FDG0015 "workgroup size" <<'F'
 @compute
 fn k(@builtin(global_invocation_id) id: uvec3) {
