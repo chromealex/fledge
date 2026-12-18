@@ -1,0 +1,3 @@
+# Rev2 handoff 07 — retained code diagnostics
+
+Audited interpreter function storage, worker callbacks and bytecode tables. Reclamation deferred: frames and worker callbacks can retain raw code pointers, and no proven quiescence protocol exists. Freeing old versions now risks UAF. Added serialized retained-version count (interp.rs, embed.rs, include/fledge.h) and regression test. Also reset thread-local stack boundary for each embedded call, restore after tn_catch, and use saturating subtraction in machine setup. No automatic reclamation implemented. Count is versions, not bytes. Tests not run. Next: prove worker/frame quiescence and code/literal ownership before reclamation; run full tests and sanitizers. All work on rev2.
