@@ -345,6 +345,9 @@ Every table, with its own README:
 - [bench/generics](bench/generics/README.md): generic code against hand-written code
 - [bench/f32](bench/f32/README.md): f32 against f64
 
+To get the same tables on your machine: `bench/reproduce.sh` (tool versions, machine info, variance and the
+colour marks are explained in [bench/REPRODUCE.md](bench/REPRODUCE.md)).
+
 ## Shaders
 
 `fledge shader` turns Fledge into Metal Shading Language or SPIR-V. Five classic shaders were written in Fledge and by hand in MSL, WGSL, GLSL and HLSL, and run on Metal on the same inputs (Apple M3 Ultra). Every result matches the hand-written MSL. Full tables, method and the remaining charts: [bench/shaders](bench/shaders/README.md).
@@ -469,3 +472,7 @@ calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 ## Status
 
 Version 0.5, experimental. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
+
+Compatibility: what 1.x promises not to break (language, standard modules, the command line and its JSON, FDG
+codes), what is experimental, deprecation and editions are in [COMPATIBILITY.md](COMPATIBILITY.md)
+(`fledge spec compatibility`); the list of stable and experimental parts is `fledge spec stability`.
