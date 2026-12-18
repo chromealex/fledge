@@ -14,17 +14,20 @@ database, the server and the load generator together, with one concurrency level
   (2026-03-23), sparse checkout in `upstream/` (not in git): the test rules (`toolset/test_types`), wrk scripts
   (`toolset/wrk`), database setup (`toolset/databases/postgres`) and the entries below.
 - Licence: BSD-3-Clause, Copyright (c) 2021 TechEmpower, Inc. (`LICENSE`); each entry is under its authors'
-  terms (may-minihttp: MIT/Apache-2.0 crates).
+  terms (axum and may-minihttp: their crates under MIT/Apache-2.0).
 
 ## Servers
 
 - **Fledge**: `fdg/server.fdg`, the http, postgres and html modules; `build --release --native` and `build`.
   Queries use prepared statements, updates one `UPDATE ... CASE` statement (as may-minihttp does).
-- **may-minihttp** (Rust, stackful coroutines; among the fastest entries in recent rounds):
-  `programs/may-minihttp`, unchanged. At build time its database host (`tfb-database`) and listening address
-  (`0.0.0.0:8080`) are replaced by the local ones; nothing else.
-- Not run: the C entries (h2o needs Linux io_uring, BPF and libnuma; lwan builds only partly on macOS), other
-  Rust entries (axum's crate set adds MongoDB drivers; left out for disk space), and entries in interpreted
+- **axum** (Rust, tokio and hyper; the suite's most-used Rust framework): `programs/axum`, unchanged, as its
+  `benchmark_config.json` runs it: the `axum` binary for json and plaintext, `axum-pg` (tokio-postgres) for the
+  database tests, with `POSTGRES_URL` and its Dockerfile's pool size 56; port 8000; queries as `?q=`.
+- **may-minihttp** (Rust, stackful coroutines; among the fastest entries in recent rounds): `programs/may-minihttp`,
+  unchanged except its database host and listening address. It builds, but panics at start on macOS arm64 (in
+  its coroutine library: generator 0.8.5, `yield_.rs:127`, from may_postgres' connection), so it is not measured;
+  `bench.py may` builds and starts it.
+- Not run: the C entries (h2o needs Linux io_uring, BPF and libnuma; lwan builds only partly on macOS), and entries in interpreted
   languages (they need framework installs through pip/npm/composer). Fledge's interpreter cannot run a server
   (the http module calls a Fledge function from C threads), so there is no interpreter table.
 

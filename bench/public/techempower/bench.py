@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """TechEmpower Framework Benchmarks test types, run locally: json, plaintext, db, queries, fortunes, updates.
 
-Servers: Fledge (fdg/server.fdg, release and fast builds) and may-minihttp (Rust, one of the fastest entries
-of the suite; programs/may-minihttp unchanged, its database host and port set at build time). Database: a private
+Servers: Fledge (fdg/server.fdg, release and fast builds) and axum (Rust, programs/axum unchanged: its `axum`
+binary for json and plaintext, `axum-pg` for the database tests, as in its benchmark_config.json; database
+from POSTGRES_URL with its pool size 56). may-minihttp (programs/may-minihttp) panics at start on macOS arm64
+(generator 0.8.5, yield_.rs:127), so it is built by `bench.py may` only. Database: a private
 PostgreSQL 17 (tools/pg.sh) with the suite's hello_world data. Load: wrk as in the suite's toolset/wrk scripts,
 one concurrency level per test. Nothing here is a TechEmpower submission.
 
@@ -23,12 +25,14 @@ TESTS = {
     "json": ("/json", 256, 1),
     "plaintext": ("/plaintext", 1024, 16),
     "db": ("/db", 256, 1),
-    "queries": ("/queries?queries=20", 256, 1),
+    "queries": ("/queries?{q}=20", 256, 1),
     "fortunes": ("/fortunes", 256, 1),
-    "updates": ("/updates?queries=20", 256, 1),
+    "updates": ("/updates?{q}=20", 256, 1),
 }
 SECONDS = 10
-COLS = ["Fledge release", "Fledge fast", "may-minihttp (Rust)"]
+COLS = ["Fledge release", "Fledge fast", "axum (Rust)"]
+OTHER = "axum (Rust)"
+DBTESTS = {"db", "queries", "fortunes", "updates"}
 
 
 def sh(cmd, **kw):
@@ -50,30 +54,45 @@ def db_url():
     return sh([os.path.join(HERE, "tools", "pg.sh"), "start"]).strip()
 
 
+def cargo(name, bins):
+    """a copy of programs/<name> under target/, built; gives its target/release folder"""
+    d = os.path.join(OUT, name)
+    shutil.copytree(os.path.join(HERE, "programs", name), d, dirs_exist_ok=True)
+    return d, [a for b in bins for a in ("--bin", b)]
+
+
 def builds():
-    """column -> command with {port} and {db}"""
+    """column -> [(command with {port} and {db}, fixed port or None, query parameter, tests)]"""
     os.makedirs(OUT, exist_ok=True)
     out = {}
     for col, flags in (("Fledge release", ["--release", "--native"]), ("Fledge fast", [])):
         b = os.path.join(OUT, "server-" + ("release" if flags else "fast"))
         sh([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", "server.fdg"), "-o", b])
-        out[col] = [b, "{port}", "{db}"]
-    # may-minihttp: a copy whose database host (tfb-database) and port (8080) point at the local ones
-    d = os.path.join(OUT, "may-minihttp")
-    if os.path.exists(d):
-        shutil.rmtree(os.path.join(d, "src"))
-    shutil.copytree(os.path.join(HERE, "programs", "may-minihttp"), d, dirs_exist_ok=True)
+        out[col] = [([b, "{port}", "{db}"], None, "queries", set(TESTS))]
+    d, bins = cargo("axum", ["axum", "axum-pg"])
+    sh(["cargo", "build", "--release", "-q", *bins], cwd=d, env=dict(os.environ, RUSTFLAGS="-C target-cpu=native"))
+    rel = os.path.join(d, "target", "release")
+    out["axum (Rust)"] = [
+        ([os.path.join(rel, "axum")], 8000, "q", {"json", "plaintext"}),
+        (["env", "POSTGRES_URL={db}", "POSTGRES_MIN_POOL_SIZE=56", "POSTGRES_MAX_POOL_SIZE=56",
+          os.path.join(rel, "axum-pg")], 8000, "q", DBTESTS)]
+    return out
+
+
+def may():
+    """may-minihttp: a copy whose database host (tfb-database) and port (8080) point at the local ones"""
+    d, _ = cargo("may-minihttp", [])
     main = os.path.join(d, "src", "main.rs")
     src = open(main).read()
     src = src.replace("@tfb-database/", "@127.0.0.1:54330/").replace('"0.0.0.0:8080"', 'std::env::var("PORT").unwrap().as_str()')
     open(main, "w").write(src)
     sh(["cargo", "build", "--release", "-q"], cwd=d, env=dict(os.environ, RUSTFLAGS="-C target-cpu=native"))
-    out["may-minihttp (Rust)"] = ["env", "PORT=127.0.0.1:{port}", os.path.join(d, "target", "release", "may-minihttp")]
-    return out
+    p, port = start(["env", "PORT=127.0.0.1:{port}", os.path.join(d, "target", "release", "may-minihttp")], db_url())
+    p.terminate()
 
 
-def start(cmd, db):
-    port = free_port()
+def start(cmd, db, port=None):
+    port = port or free_port()
     p = subprocess.Popen([c.replace("{port}", str(port)).replace("{db}", db) for c in cmd],
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     for _ in range(200):
@@ -93,8 +112,17 @@ def get(port, path):
         return r.status, dict((k.lower(), v) for k, v in r.headers.items()), r.read().decode()
 
 
-def check(port):
+def check(port, q="queries", tests=frozenset(TESTS)):
     """the suite's requirements of each test type (toolset/test_types), in short; returns the problems"""
+    bad = []
+    if "json" in tests:
+        bad += check_plain(port)
+    if "db" in tests:
+        bad += check_db(port, q)
+    return bad
+
+
+def check_plain(port):
     bad = []
     s, h, b = get(port, "/json")
     if s != 200 or json.loads(b) != {"message": "Hello, World!"} or "application/json" not in h.get("content-type", ""):
@@ -102,9 +130,16 @@ def check(port):
     s, h, b = get(port, "/plaintext")
     if s != 200 or b != "Hello, World!" or "text/plain" not in h.get("content-type", ""):
         bad.append(f"plaintext: {s} {b[:80]}")
-    for path, n in (("/db", None), ("/queries?queries=20", 20), ("/queries?queries=0", 1), ("/queries?queries=x", 1),
-                    ("/queries?queries=600", 500), ("/updates?queries=5", 5)):
-        s, h, b = get(port, path)
+    if "date" not in h or "server" not in h:
+        bad.append("headers Date and Server are required")
+    return bad
+
+
+def check_db(port, q):
+    bad = []
+    for path, n in (("/db", None), ("/queries?{q}=20", 20), ("/queries?{q}=0", 1), ("/queries?{q}=x", 1),
+                    ("/queries?{q}=600", 500), ("/updates?{q}=5", 5)):
+        s, h, b = get(port, path.replace("{q}", q))
         try:
             v = json.loads(b)
             rows = [v] if n is None else v
@@ -146,13 +181,15 @@ def wrk(port, path, conns, depth):
 def verify():
     db = db_url()
     ok = True
-    for col, cmd in builds().items():
-        p, port = start(cmd, db)
-        try:
-            bad = check(port)
-        finally:
-            p.terminate()
-            p.wait()
+    for col, servers in builds().items():
+        bad = []
+        for cmd, fixed, q, tests in servers:
+            p, port = start(cmd, db, fixed)
+            try:
+                bad += check(port, q, tests)
+            finally:
+                p.terminate()
+                p.wait()
         print(("ok " if not bad else "FAIL ") + col, "; ".join(bad))
         ok = ok and not bad
     return ok
@@ -162,24 +199,29 @@ def measure(runs):
     db = db_url()
     res = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(os.getloadavg()[0], 1), "runs": runs,
            "seconds": SECONDS, "rps": {}, "mb": {}, "errors": {}}
-    for col, cmd in builds().items():
-        p, port = start(cmd, db)
-        try:
-            if check(port):
-                sys.exit(f"{col} fails the checks")
-            for t, (path, conns, depth) in TESTS.items():
-                wrk(port, path, 8, 1)  # primer, as the suite's scripts
-                best = 0.0
-                for _ in range(runs):
-                    rps, errs = wrk(port, path, conns, depth)
-                    best = max(best, rps)
-                    res["errors"].setdefault(t, {})[col] = res["errors"].get(t, {}).get(col, 0) + errs
-                res["rps"].setdefault(t, {})[col] = round(best)
-                print(t, col, round(best), flush=True)
-            res["mb"][col] = rss_mb(p.pid)
-        finally:
-            p.terminate()
-            p.wait()
+    for col, servers in builds().items():
+        for cmd, fixed, q, tests in servers:
+            p, port = start(cmd, db, fixed)
+            try:
+                if check(port, q, tests):
+                    sys.exit(f"{col} fails the checks")
+                for t, (path, conns, depth) in TESTS.items():
+                    if t not in tests:
+                        continue
+                    path = path.replace("{q}", q)
+                    wrk(port, path, 8, 1)  # primer, as the suite's scripts
+                    best = 0.0
+                    for _ in range(runs):
+                        rps, errs = wrk(port, path, conns, depth)
+                        best = max(best, rps)
+                        res["errors"].setdefault(t, {})[col] = res["errors"].get(t, {}).get(col, 0) + errs
+                    res["rps"].setdefault(t, {})[col] = round(best)
+                    print(t, col, round(best), flush=True)
+                mb = rss_mb(p.pid)
+                res["mb"][col] = max(res["mb"].get(col) or 0, mb or 0)
+            finally:
+                p.terminate()
+                p.wait()
     res["load_after"] = round(os.getloadavg()[0], 1)
     json.dump(res, open(os.path.join(HERE, "results.json"), "w"), indent=1)
 
@@ -192,11 +234,11 @@ def tables():
     for t in TESTS:
         v = res["rps"][t]
         rows.append(f"| {t} | " + " | ".join(mark_row([f"{v[c]:,}" if c in v else "–" for c in COLS], True)) + " |")
-        f, other = v["Fledge release"], v["may-minihttp (Rust)"]
+        f, other = v["Fledge release"], v[OTHER]
         k = "tie" if abs(f - other) <= 0.03 * max(f, other) else ("win" if f > other else "loss")
         summary[k].append(f"{t} ({f:,} vs {other:,} req/s)")
     mem = ["| | " + " | ".join(COLS) + " |", "|---|" + "---:|" * len(COLS),
-           "| peak memory after all tests, MB | " + " | ".join(mark_row([str(res["mb"].get(c, "–")) for c in COLS])) + " |"]
+           "| memory after the tests, MB (largest server) | " + " | ".join(mark_row([str(res["mb"].get(c, "–")) for c in COLS])) + " |"]
     errs = {t: {c: n for c, n in v.items() if n} for t, v in res["errors"].items()}
     errs = {t: v for t, v in errs.items() if v}
     text = (f'### requests per second\n\n<!-- chart: public-techempower-rps unit=" req/s" title="TechEmpower test types, '
@@ -220,6 +262,8 @@ if __name__ == "__main__":
         sys.exit(0 if verify() else 1)
     elif a and a[0] == "measure":
         measure(int(a[1]) if len(a) > 1 else 5)
+    elif a and a[0] == "may":
+        may()
     elif a and a[0] == "tables":
         tables()
     else:
