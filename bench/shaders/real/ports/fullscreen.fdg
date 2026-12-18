@@ -1,0 +1,11 @@
+// The vertex shader of every full-screen pass: one triangle over the target, uv from 0 to 1.
+struct VOut {
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: int) -> VOut {
+	let uv = vec2(float((i << 1) & 2), float(i & 2))
+	return VOut { pos: vec4(uv * 2.0 - 1.0, 0.0, 1.0), uv: uv }
+}

@@ -1,0 +1,50 @@
+// A cube texture with mip levels, sample_level, and gather of a texture2d.
+@compute(16)
+fn look(@builtin(global_invocation_id) id: uvec3, env: texturecube, smp: sampler, t: texture2d, near: sampler, out: [vec4]) {
+	let i = int(id.x)
+	let a = float(i) * 0.7
+	// near the middle of a face: the GPU filters across the edges of faces, the CPU does not
+	let o = vec2(sin(a), cos(a)) * 0.25
+	var d = vec3(o.x, o.y, 1.0)
+	if i % 3 == 0 {
+		d = vec3(1.0, o.x, o.y)
+	} else if i % 3 == 1 {
+		d = vec3(o.y, 1.0, o.x)
+	}
+	if i % 2 == 1 {
+		d = -d
+	}
+	out[i * 4] = sample(env, smp, d)
+	out[i * 4 + 1] = sample_level(env, smp, d, float(i % 3) * 0.45)
+	let uv = vec2(fract(a * 0.31), fract(a * 0.17))
+	out[i * 4 + 2] = gather(t, near, uv, 1)
+	out[i * 4 + 3] = sample_level(t, smp, uv, 0.0)
+}
+
+fn texel(i: int) -> float {
+	return float((i * 37) % 101) / 101.0
+}
+
+fn main() {
+	// faces of 4, 2 and 1 pixels
+	let cd: [float] = []
+	for i in 0..(6 * (16 + 4 + 1) * 4) {
+		push(cd, texel(i))
+	}
+	let td: [float] = []
+	for i in 0..(8 * 8 * 4) {
+		push(td, texel(i * 3 + 1))
+	}
+	let env = texturecube(4, 3, cd)
+	let t = texture2d(8, 8, td)
+	let out: [vec4] = array(64, vec4(0.0))
+	for i in 0..16 {
+		look(uvec3(i, 0, 0), env, sampler(true), t, sampler(false), out)
+	}
+	for v in out {
+		print(v.x)
+		print(v.y)
+		print(v.z)
+		print(v.w)
+	}
+}

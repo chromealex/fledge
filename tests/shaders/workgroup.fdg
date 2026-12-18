@@ -1,0 +1,46 @@
+// Shared memory of a workgroup, barriers and subgroups: the sum of each 64 numbers. On the CPU an invocation
+// runs alone, so main prints the sums that the GPU must give.
+@compute(64)
+fn wsum(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) wid: uvec3, @builtin(subgroup_size) lanes: u32, xs: [float], out: [float], @workgroup(64) tile: [float]) {
+	let i = int(lid.x)
+	tile[i] = xs[int(wid.x) * 64 + i]
+	barrier()
+	var step = 32
+	while step > 0 {
+		if i < step {
+			tile[i] = tile[i] + tile[i + step]
+		}
+		barrier()
+		step = step / 2
+	}
+	// every lane adds 1: the sum is the size of the subgroup
+	let s = subgroup_add(1.0)
+	let first = subgroup_broadcast(float(i), 0)
+	if i == 0 {
+		out[int(wid.x) * 3] = tile[0]
+		out[int(wid.x) * 3 + 1] = s - float(lanes)
+		out[int(wid.x) * 3 + 2] = first
+	}
+}
+
+fn main() {
+	for g in 0..4 {
+		var sum: float = 0.0
+		for i in 0..64 {
+			sum += float(g * 64 + i) * 0.25 - 7.0
+		}
+		print(sum)
+		print(0.0)
+		print(0.0)
+	}
+}
+
+test "an invocation alone: its subgroup is itself" {
+	let xs: [float] = array(64, 1.5)
+	let out: [float] = array(3, 0.0)
+	let tile: [float] = array(64, 0.0)
+	wsum(uvec3(0, 0, 0), uvec3(0, 0, 0), u32(1), xs, out, tile)
+	assert out[1] == 0.0
+	assert out[2] == 0.0
+	assert tile[0] == 1.5
+}
