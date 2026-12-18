@@ -428,29 +428,53 @@ impl<'a> Locals<'a> {
 
 /// What each function changes of its parameters, found for all functions together.
 fn effects(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
+    let n = p.funcs.len();
     let mut ch: Vec<Vec<bool>> = p.funcs.iter().map(|f| vec![false; f.nparams]).collect();
-    loop {
-        let mut more = false;
-        for (fi, f) in p.funcs.iter().enumerate() {
-            if f.ext.is_some() || f.nparams == 0 {
-                continue;
+    // A function is looked at again only when one that it calls changes more: a long chain of calls takes
+    // one pass, not one pass of the whole program per link.
+    let mut callers: Vec<Vec<usize>> = vec![vec![]; n];
+    for (fi, f) in p.funcs.iter().enumerate() {
+        if f.ext.is_some() || f.nparams == 0 {
+            continue;
+        }
+        visit(&f.body, &mut |x| {
+            if let Node::E(Expr { k: EK::Call(_, _, _, Callee::User(g)), .. }) = x {
+                if *g < n && callers[*g].last() != Some(&fi) {
+                    callers[*g].push(fi);
+                }
             }
-            let l = &ls[fi];
-            let mut hit = vec![];
-            visit(&f.body, &mut |n| changed(n, &ch, &mut |r, _, _| hit.push(r)));
-            for r in hit {
-                for &b in &l.of[r] {
-                    if b < f.nparams && !ch[fi][b] {
-                        ch[fi][b] = true;
-                        more = true;
-                    }
+        });
+    }
+    let mut todo: Vec<usize> = (0..n).rev().collect();
+    let mut waiting = vec![true; n];
+    while let Some(fi) = todo.pop() {
+        waiting[fi] = false;
+        let f = &p.funcs[fi];
+        if f.ext.is_some() || f.nparams == 0 {
+            continue;
+        }
+        let l = &ls[fi];
+        let mut hit = vec![];
+        visit(&f.body, &mut |n| changed(n, &ch, &mut |r, _, _| hit.push(r)));
+        let mut more = false;
+        for r in hit {
+            for &b in &l.of[r] {
+                if b < f.nparams && !ch[fi][b] {
+                    ch[fi][b] = true;
+                    more = true;
                 }
             }
         }
-        if !more {
-            return ch;
+        if more {
+            for &c in &callers[fi] {
+                if !waiting[c] {
+                    waiting[c] = true;
+                    todo.push(c);
+                }
+            }
         }
     }
+    ch
 }
 /// The changes that node `n` makes to data: `f(root local, span, the function that changes it, if not an
 /// assignment)`. Plain assignments of names are not included.
@@ -487,7 +511,7 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
     if !p.funcs.iter().any(|f| f.ext.is_none() && has_parallel(&f.body)) {
         return vec![];
     }
-    let ls: Vec<Locals> = p.funcs.iter().map(Locals::new).collect();
+    let ls: Vec<Locals> = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= super::MIN_PARALLEL, Locals::new);
     let ch = effects(p, &ls);
     let mut errs = vec![];
     for (fi, f) in p.funcs.iter().enumerate() {

@@ -54,6 +54,16 @@ pub struct Files {
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
+/// `--time`: the phases of `front` print their times to standard error.
+pub static TIME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Prints the time since `t` for `what` if `--time` was given, and starts the next phase.
+pub fn phase(what: &str, t: &mut std::time::Instant) {
+    if TIME.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("  {what}: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    *t = std::time::Instant::now();
+}
+
 pub fn parallel<X: Send, Y: Send>(items: Vec<X>, many: bool, f: impl Fn(X) -> Y + Sync) -> Vec<Y> {
     parallel_with(items, many, || (), |_, x| f(x))
 }
@@ -536,12 +546,15 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
+        let mut t = std::time::Instant::now();
         crate::lift::lift(&mut prog);
+        phase("lift", &mut t);
         // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
         // functions that lowering made (the same answers)
         crate::values::decide(&mut prog);
         crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
+        phase("values and threads", &mut t);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();
@@ -618,7 +631,9 @@ impl Files {
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
+        let mut t = std::time::Instant::now();
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
+        phase("parse", &mut t);
         let mut prog = Prog { files: self.table(), ..Prog::default() };
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
@@ -644,6 +659,7 @@ impl Files {
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
             let (found, n) = crate::check::check(self, &mut prog, uses);
+            phase("check", &mut t);
             needs = n;
             errs.extend(found.into_iter().filter_map(|d| {
                 let f = &self.all[self.at(d.span.s)];

@@ -792,12 +792,99 @@ fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut
 }
 /// The locals that `b` declares.
 fn declared(b: &[Stmt], out: &mut Vec<usize>) {
-    let mut b = b.to_vec();
-    walk(&mut b, &mut |_| {}, &mut |i| out.push(*i));
+    look(b, &mut |_| {}, &mut |i| out.push(i));
 }
 fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
-    let mut b = b.to_vec();
-    walk(&mut b, &mut |e| f(e), &mut |_| {});
+    look(b, f, &mut |_| {});
+}
+/// `walk` without changing anything: the same order of calls.
+fn look(b: &[Stmt], f: &mut dyn FnMut(&Expr), id: &mut dyn FnMut(usize)) {
+    for s in b {
+        match &s.k {
+            SK::Let(.., e, i) => {
+                look_expr(e, f, id);
+                id(*i);
+            }
+            SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) => look_expr(e, f, id),
+            SK::Assign(l, _, r) => {
+                look_expr(l, f, id);
+                look_expr(r, f, id);
+            }
+            SK::If(c, x, y) => {
+                look_expr(c, f, id);
+                look(x, f, id);
+                look(y, f, id);
+            }
+            SK::While(c, x) => {
+                look_expr(c, f, id);
+                look(x, f, id);
+            }
+            SK::For(_, _, a, b, x, i) => {
+                look_expr(a, f, id);
+                look_expr(b, f, id);
+                id(*i);
+                look(x, f, id);
+            }
+            SK::Each(_, _, e, x, i) => {
+                look_expr(e, f, id);
+                id(*i);
+                look(x, f, id);
+            }
+            SK::Match(m) => look_match(m, f, id),
+            SK::Conc(c) => match &**c {
+                Conc::For { a, b, body, id: i, .. } => {
+                    look_expr(a, f, id);
+                    look_expr(b, f, id);
+                    id(*i);
+                    look(body, f, id);
+                }
+                Conc::Block { lines, .. } => lines.iter().for_each(|l| look_expr(&l.e, f, id)),
+                Conc::Lock { m, body, id: i, .. } => {
+                    look_expr(m, f, id);
+                    id(*i);
+                    look(body, f, id);
+                }
+            },
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+    }
+}
+fn look_match(m: &Match, f: &mut dyn FnMut(&Expr), id: &mut dyn FnMut(usize)) {
+    look_expr(&m.on, f, id);
+    for a in &m.arms {
+        a.binds.iter().for_each(|b| id(b.1));
+        look(&a.body, f, id);
+        if let Some(v) = &a.value {
+            look_expr(v, f, id);
+        }
+    }
+}
+fn look_expr(e: &Expr, f: &mut dyn FnMut(&Expr), id: &mut dyn FnMut(usize)) {
+    match &e.k {
+        EK::Match(m) => look_match(m, f, id),
+        EK::Fun(names, x) => {
+            names.iter().for_each(|n| id(n.2));
+            look_expr(x, f, id);
+        }
+        // the same parts as `kids`
+        EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) | EK::Generic(_, x) => look_expr(x, f, id),
+        EK::Bin(_, l, r) | EK::Index(l, r) => {
+            look_expr(l, f, id);
+            look_expr(r, f, id);
+        }
+        EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Fmt(a) | EK::Closure(_, a) => a.iter().for_each(|x| look_expr(x, f, id)),
+        EK::CallFn(g, a) => {
+            look_expr(g, f, id);
+            a.iter().for_each(|x| look_expr(x, f, id));
+        }
+        EK::Struct(_, v) => v.iter().for_each(|i| look_expr(&i.val, f, id)),
+        EK::Map(v) => v.iter().for_each(|(k, x)| {
+            look_expr(k, f, id);
+            look_expr(x, f, id);
+        }),
+        _ => {}
+    }
+    f(e);
 }
 fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     walk(b, f, &mut |_| {});

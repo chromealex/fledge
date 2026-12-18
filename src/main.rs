@@ -309,6 +309,7 @@ fn main() {
         exit(2);
     }
     let (cmd, file) = (args[0].as_str(), args[1].as_str());
+    fledge::modules::TIME.store(time, std::sync::atomic::Ordering::Relaxed);
     let t0 = Instant::now();
     let tick = |what: &str, t: Instant| {
         if time {

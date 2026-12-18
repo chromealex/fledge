@@ -389,6 +389,7 @@ const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+    let mut t = std::time::Instant::now();
     let links = links(files);
     let mut c = Checker {
         src: &files.src,
@@ -557,6 +558,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     }
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
+    crate::modules::phase("declarations", &mut t);
     let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
     c.grow = !many;
     if many {
@@ -581,11 +583,14 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.func(f);
         }
     }
+    crate::modules::phase("functions", &mut t);
     c.generics(p, nstructs);
+    crate::modules::phase("generics", &mut t);
     // what parallel code changes, once all functions have types
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
     }
+    crate::modules::phase("races", &mut t);
     // the enums of all `T?` and `T!E`
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();

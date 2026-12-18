@@ -31,22 +31,25 @@ pub fn decide(p: &mut Prog) {
     // structs whose fields are assigned somewhere, or that C sees
     let mut changed = vec![false; n];
     let mut seen_enums = vec![false; p.enums.len()];
-    for f in &p.funcs {
-        match &f.ext {
-            Some(_) => {
-                let mut seen = vec![false; n];
-                for t in f.locals[..f.nparams].iter().chain([&f.ret_ty]) {
-                    reach(p, t, &mut seen, &mut seen_enums);
-                }
-                for (i, s) in seen.into_iter().enumerate() {
-                    changed[i] |= s;
-                }
-            }
-            None => {
-                block(&f.body, p, &mut changed);
-                threads(&f.body, p, &mut seen_enums);
-            }
+    for f in p.funcs.iter().filter(|f| f.ext.is_some()) {
+        let mut seen = vec![false; n];
+        for t in f.locals[..f.nparams].iter().chain([&f.ret_ty]) {
+            reach(p, t, &mut seen, &mut seen_enums);
         }
+        for (i, s) in seen.into_iter().enumerate() {
+            changed[i] |= s;
+        }
+    }
+    // the functions one by one (on all cores for a large program): the structs they change, the enums they receive
+    let found = crate::modules::parallel(p.funcs.iter().filter(|f| f.ext.is_none()).collect(), p.funcs.len() >= 1000, |f| {
+        let (mut ch, mut en) = (vec![], vec![]);
+        block(&f.body, p, &mut ch);
+        threads(&f.body, p, &mut en);
+        (ch, en)
+    });
+    for (ch, en) in found {
+        ch.into_iter().for_each(|i| changed[i] = true);
+        en.into_iter().for_each(|i| seen_enums[i] = true);
     }
     let scalar = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32) || t.is_plain_enum();
     // grows from nothing, so that a struct that holds itself never qualifies
@@ -165,11 +168,11 @@ fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
 
 /// Marks the enums that `receive` gives (op RECV of src/conc.rs): the runtime makes them, on the heap. All other
 /// values go to other threads in place, see Desc in src/conc.rs.
-fn threads(b: &[Stmt], p: &Prog, enums: &mut Vec<bool>) {
-    fn expr(e: &Expr, p: &Prog, enums: &mut Vec<bool>) {
+fn threads(b: &[Stmt], p: &Prog, enums: &mut Vec<usize>) {
+    fn expr(e: &Expr, p: &Prog, enums: &mut Vec<usize>) {
         if let (EK::Call(_, _, a, Callee::Builtin(B::Conc)), Ty::Enum(i, 0)) = (&e.k, &e.ty) {
             if matches!(a[0].k, EK::Int(o) if o == op::RECV) {
-                enums[*i] = true;
+                enums.push(*i);
             }
         }
         if let EK::Match(m) = &e.k {
@@ -189,7 +192,7 @@ fn threads(b: &[Stmt], p: &Prog, enums: &mut Vec<bool>) {
     }
 }
 
-fn block(b: &[Stmt], p: &Prog, changed: &mut [bool]) {
+fn block(b: &[Stmt], p: &Prog, changed: &mut Vec<usize>) {
     for s in b {
         if let SK::Assign(l, ..) = &s.k {
             if let EK::Field(x, ..) = &l.k {
@@ -206,11 +209,11 @@ fn block(b: &[Stmt], p: &Prog, changed: &mut [bool]) {
 }
 
 /// `x` changes in place: so do the structs it is a field of, which hold it in place.
-fn inside(x: &Expr, changed: &mut [bool]) {
+fn inside(x: &Expr, changed: &mut Vec<usize>) {
     let mut e = x;
     loop {
         if let Ty::Struct(i) = e.ty {
-            changed[i] = true;
+            changed.push(i);
         }
         match &e.k {
             EK::Field(b, ..) => e = b,
@@ -219,7 +222,7 @@ fn inside(x: &Expr, changed: &mut [bool]) {
     }
 }
 
-fn expr(e: &Expr, p: &Prog, changed: &mut [bool]) {
+fn expr(e: &Expr, p: &Prog, changed: &mut Vec<usize>) {
     if let EK::Call(_, _, a, Callee::User(f)) = &e.k {
         // the prelude functions that change a vector or matrix in place, see shader/lower.rs
         let n = &p.funcs[*f].name;
