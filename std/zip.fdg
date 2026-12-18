@@ -229,13 +229,13 @@ fn read_all(path: str) -> [File]! {
 
 // A name that stays inside the target folder: relative, without `..` parts.
 fn _safe(name: str) -> bool {
-	if name==""||starts_with(name, "/")||contains(name, "\\")||contains(name, ":") {
-		return false
-	}
 	let n = len(name)
+	if n==0||name[0]=='/' { return false }
 	var start = 0
 	for i in 0..n {
-		if name[i]=='/' {
+		let ch = name[i]
+		if ch==92||ch==':' { return false }
+		if ch=='/' {
 			if i-start==2&&name[start]=='.'&&name[start+1]=='.' { return false }
 			start = i+1
 		}
