@@ -2,7 +2,7 @@
 component an array of structs changed in place (`vel[i].lin.y -= g * dt`), 1000 frames.
 
 Columns: Fledge with `value struct` (stored inline), Fledge with plain `struct` (shared, a heap box per entity),
-C and Rust (structs by value). Interpreters on 1/10 of the entities and 1/10 of the frames.
+C (also without fused multiply-add, as Fledge) and Rust (structs by value). Interpreters on 1/10 of the entities and 1/10 of the frames.
 Usage: python3 bench/ecs/bench.py [runs] [--min]
 """
 import os, shutil, sys, tempfile
@@ -20,6 +20,9 @@ for col, src, args in [("fledge --release", "ecs.fdg", ["--release"]), ("fledge"
     sh([FLEDGE, "build", *args, os.path.join(HERE, src), "-o", exe[col]])
 exe["c"] = os.path.join(TMP, "c")
 sh(["clang", "-O3", os.path.join(HERE, "ecs.c"), "-o", exe["c"]])
+# Fledge does not fuse a * b + c (spec: the same result on every target); clang -O3 does on arm64
+exe["c, no fma"] = os.path.join(TMP, "cnofma")
+sh(["clang", "-O3", "-ffp-contract=off", os.path.join(HERE, "ecs.c"), "-o", exe["c, no fma"]])
 exe["rust"] = os.path.join(TMP, "rust")
 sh(["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", os.path.join(HERE, "ecs.rs"), "-o", exe["rust"]])
 
