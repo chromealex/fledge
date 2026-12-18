@@ -1,0 +1,29 @@
+pub fn main(world: World) -> Void raises {
+    let limit: i32 = 5000000
+    var best: i32 = 0
+    var best_n: i32 = 0
+    var i: i32 = 1
+    while i < limit {
+        var n: i64 = i as i64
+        var steps: i32 = 0
+        while n != 1 {
+            if n % 2 == 0 {
+                n = n / 2
+            } else {
+                n = 3 * n + 1
+            }
+            steps = steps + 1
+        }
+        if steps > best {
+            best = steps
+            best_n = i
+        }
+        i = i + 1
+    }
+    var buf: [16]u8 = [0; 16]
+    let text: Maybe<Span<u8>> = std.fmt.i32(buf, best_n)
+    if text.has {
+        check world.out.write(text.value)
+    }
+    check world.out.write("\n")
+}
