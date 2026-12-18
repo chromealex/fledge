@@ -9,7 +9,7 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
 cd "$here/ffi" || exit 1
-want_err='{"ok":false,"runtime_error":{"code":"FDG1017","message":"40000 does not fit in i16","file":"main.fdg","line":44}}'
+want_err='{"ok":false,"runtime_error":{"code":"FDG1017","message":"40000 does not fit in i16","line":44}}'
 for mode in "" --interpret; do
     "$fledge" run $mode main.fdg > "$dir/out" 2> "$dir/err"
     [ $? = 101 ] && cmp -s "$dir/out" want.txt && [ "$(cat "$dir/err")" = "$want_err" ] || { fail "run $mode ffi"; cat "$dir/out" "$dir/err"; }

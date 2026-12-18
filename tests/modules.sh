@@ -19,11 +19,13 @@ for mode in "" --release; do
     cmp "$dir/out" want.txt || { fail "build $mode shop"; cat "$dir/log"; }
 done
 # tests of all files, with their names; also from another file and from a subfolder
-want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other files","file":"main.fdg","ok":true},{"name":"norm","file":"shapes.fdg","ok":true},{"name":"total","file":"data/store.fdg","ok":true}]}'
-[ "$("$fledge" test main.fdg)" = "$want" ] || fail "test shop"
+# (--all: the passing ones too; the main file is not named)
+want='{"ok":true,"passed":3,"failed":0,"tests":[{"name":"constants of other files","ok":true},{"name":"norm","file":"shapes.fdg","ok":true},{"name":"total","file":"data/store.fdg","ok":true}]}'
+[ "$("$fledge" test --all main.fdg)" = "$want" ] || fail "test shop"
+[ "$("$fledge" test main.fdg)" = '{"ok":true,"passed":3,"failed":0}' ] || fail "test shop, short"
 "$fledge" test shapes.fdg | grep -q '"ok":true,"passed":3' || fail "test shapes"
-(cd data && "$fledge" test store.fdg) | grep -q '"ok":true,"passed":3.*"file":"../shapes.fdg"' || fail "test store"
-[ "$(cd data && "$fledge" test money.fdg)" = '{"ok":true,"passed":0,"failed":0,"tests":[]}' ] || fail "test money"
+(cd data && "$fledge" test --all store.fdg) | grep -q '"ok":true,"passed":3.*"file":"../shapes.fdg"' || fail "test store"
+[ "$(cd data && "$fledge" test money.fdg)" = '{"ok":true,"passed":0,"failed":0}' ] || fail "test money"
 [ "$("$fledge" run data/money.fdg)" = "1 coins" ] || fail "run money"
 "$fledge" build main.fdg -o shapes.fdg | grep -q 'would overwrite shapes.fdg' || fail "overwrite"
 
@@ -45,10 +47,10 @@ crash divide FDG1002 '"message":"division by zero","file":"other.fdg","line":4'
 crash overflow FDG1017 '"message":"int overflow: the result does not fit in 32 bits; use long","file":"other.fdg","line":7'
 crash number FDG1015 '"message":"`x` is not a valid int","file":"other.fdg","line":10'
 crash slice FDG1006 '"message":"slice end 9 is out of range for length 3","file":"other.fdg","line":13'
-crash here FDG1001 '"message":"index 3 is out of range for length 3","file":"main.fdg","line":14'
+crash here FDG1001 '"message":"index 3 is out of range for length 3","line":14'
 "$fledge" test main.fdg > "$dir/out" && fail "crash passes"
 "$fledge" test --interpret main.fdg > "$dir/out2"; cmp -s "$dir/out" "$dir/out2" || fail "test --interpret crash"
-grep -qF '{"name":"fails in another file","file":"main.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
+grep -qF '{"name":"fails in another file","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
 
 # all test programs as files of one program: equal names of types, functions and main do not mix
 mkdir "$dir/all"; cp "$here"/ok/*.fdg "$dir/all"; cd "$dir/all" || exit 1
@@ -155,8 +157,8 @@ use data/store
 const MAX = store.LIMIT + _extra
 // a point in meters
 struct Point {
-    x: int  // to the right
-    y: int
+	x: int  // to the right
+	y: int
 }
 enum Shape { Circle(f64), Square(f64), Dot }
 enum Kind { Small, Big }
