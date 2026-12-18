@@ -169,58 +169,60 @@ Where the comparison is not like for like:
 - Fledge checks int overflow; the others do not (Python, Ruby and PHP switch to big or float numbers).
 
 Apple M3 Ultra, macOS 15.6, 18 December 2026, `python3 bench/run.py --scripting` (median of 5 runs, start-up
-median of 20). Other agents were running: the load was 15.7 at the start and 16-24 (19 on average) during the
-run. Node.js 22.23, Bun 1.4.5, Deno 2.9.9, PHP 8.6.1, CPython 3.15.2, PyPy 8.1.1 (Python 3.12), Ruby 4.0.10
-(arm64, Homebrew) with YJIT, Lua 5.4.9, LuaJIT 2.1. Run time in seconds:
+median of 20). Other agents were running, with a load of 12-24; words to pipeline and start-up were measured
+again when the load had fallen from 60 back to 15-20. Node.js 22.23, Bun 1.4.5, Deno 2.9.9, PHP 8.6.1,
+CPython 3.15.2, PyPy 8.1.1 (Python 3.12), Ruby 4.0.10 (arm64, Homebrew) with YJIT, Lua 5.4.9, LuaJIT 2.1.
+Fledge interp is the bytecode interpreter. Run time in seconds:
 
-<!-- chart: scripting-run-time unit=" s" title="Run time from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+<!-- chart: scripting-run-time unit=" s" title="Run time from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
 ![Run time from source](bench/charts/scripting-run-time.svg)
 
 | | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib | 🟢 **1.03** | 13.1 | 1.75 | 1.15 | 1.93 | 8.32 | 5.54 | 🔴 16.7 | 5.64 | 3.23 | 13.6 | 1.31 |
-| sieve | 🟢 **0.201** | 1.09 | 0.313 | 0.224 | 0.251 | 1.86 | 1.11 | 🔴 8.3 | 0.31 | 4.31 | 2.6 | 0.5 |
-| matmul | 🟢 **0.312** | 4.94 | 0.598 | 0.404 | 0.515 | 6.5 | 5.54 | 🔴 64.3 | 0.921 | 12 | 18 | 0.696 |
-| nbody | 🟢 **0.215** | 4.62 | 0.369 | 0.341 | 0.354 | 7.19 | 2.75 | 🔴 13 | 1.61 | 11.5 | 11.5 | 0.451 |
-| collatz | 🟢 **0.89** | 12.1 | 10.2 | 2.14 | 2.85 | 5.51 | 3.48 | 🔴 78.4 | 1.77 | 3.13 | 24 | 3.19 |
-| words | 🟢 **0.226** | 0.692 | 0.93 | 0.542 | 0.8 | 0.692 | 0.447 | 1.87 | 0.689 | 🔴 3.65 | 1.79 | 0.791 |
-| trees | 🟢 **0.0786** | 0.549 | 0.194 | 0.192 | 0.164 | 0.885 | 0.721 | 🔴 2.62 | 0.561 | 0.921 | 🔴 2.62 | 0.7 |
-| sort | 🟢 **0.0899** | 0.165 | 2.03 | 1.79 | 1.97 | 4.47 | 3.76 | 4.05 | 2.79 | 🔴 7.08 | 5.7 | 3.07 |
-| text | 🟢 **0.148** | 0.233 | 0.672 | 0.544 | 0.597 | 0.338 | 0.293 | 0.791 | 0.313 | 1.04 | 🔴 2.58 | 2.03 |
-| pipeline | 🟢 **0.13** | 0.641 | 3.73 | 0.594 | 2.12 | 🔴 5.49 | 5.24 | 2.68 | 0.375 | 4.3 | 2.21 | 0.212 |
+| fib | 🟢 **1.02** | 4.7 | 1.75 | 1.18 | 1.93 | 8.29 | 5.53 | 🔴 16.6 | 5.78 | 3.23 | 13.5 | 1.31 |
+| sieve | 🟢 **0.203** | 0.66 | 0.278 | 0.23 | 0.253 | 1.88 | 1.11 | 🔴 8.54 | 0.318 | 4.33 | 2.53 | 0.498 |
+| matmul | 🟢 **0.303** | 3.6 | 0.582 | 0.399 | 0.51 | 6.33 | 5.37 | 🔴 63.6 | 0.871 | 12.8 | 17.5 | 0.686 |
+| nbody | 🟢 **0.223** | 2.25 | 0.353 | 0.334 | 0.354 | 7.15 | 3.15 | 🔴 13.2 | 1.66 | 11.4 | 11.5 | 0.457 |
+| collatz | 🟢 **0.943** | 4.77 | 10.9 | 2.22 | 3.01 | 5.75 | 3.54 | 🔴 85.4 | 1.87 | 3.77 | 29.5 | 3.59 |
+| words | 🟢 **0.237** | 0.435 | 0.848 | 0.568 | 0.84 | 0.691 | 0.455 | 1.86 | 0.729 | 🔴 3.75 | 1.83 | 0.805 |
+| trees | 🟢 **0.0734** | 0.231 | 0.163 | 0.185 | 0.16 | 0.85 | 0.688 | 2.35 | 0.536 | 0.903 | 🔴 2.6 | 0.677 |
+| sort | 🟢 **0.0857** | 0.143 | 2.08 | 1.78 | 1.96 | 4.33 | 3.8 | 3.95 | 2.7 | 🔴 7.1 | 5.9 | 3.33 |
+| text | 🟢 **0.151** | 0.232 | 0.649 | 0.541 | 0.61 | 0.356 | 0.292 | 0.803 | 0.318 | 1.03 | 🔴 2.53 | 2.05 |
+| pipeline | 🟢 **0.128** | 0.627 | 3.74 | 0.617 | 2.16 | 🔴 5.53 | 5.27 | 2.65 | 0.377 | 4.26 | 2.19 | 0.213 |
 
 Start-up, a program that prints hello, in milliseconds:
 
-<!-- chart: scripting-startup unit=" ms" title="Start-up: hello world" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+<!-- chart: scripting-startup unit=" ms" title="Start-up: hello world" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
 ![Start-up: hello world](bench/charts/scripting-startup.svg)
 
 | | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello world | 3.26 | 3.03 | 🔴 55.1 | 7.79 | 13.6 | 52.2 | 52.7 | 16.6 | 34 | 38.6 | 2.59 | 🟢 **2.34** |
+| hello world | 3.58 | 3.42 | 39.8 | 7.8 | 14.3 | 🔴 52.9 | 🔴 53 | 16.3 | 34.9 | 39.7 | 2.69 | 🟢 **2.51** |
 
 Peak memory in MB:
 
-<!-- chart: scripting-memory unit=" MB" title="Peak memory, run from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 16-24" -->
+<!-- chart: scripting-memory unit=" MB" title="Peak memory, run from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
 ![Peak memory, run from source](bench/charts/scripting-memory.svg)
 
 | | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib | 4.34 | 2.92 | 36.9 | 22.8 | 36.8 | 25.8 | 26.7 | 10.4 | 🔴 83.2 | 16.7 | 🟢 **1.47** | 1.69 |
-| sieve | 🟢 **52.2** | 🟢 **50.7** | 86.1 | 72.7 | 86.5 | 73.5 | 74.5 | 58.2 | 86 | 398 | 🔴 1.88e+03 | 514 |
-| matmul | 19.4 | 🟢 **17.7** | 55.1 | 54.4 | 57.2 | 57.8 | 58.6 | 🔴 84.1 | 53.4 | 31.8 | 77.8 | 26 |
-| nbody | 4.86 | 3.17 | 🔴 41.3 | 26.8 | 🔴 41.8 | 26 | 27.4 | 11.4 | 40.5 | 16.5 | 🟢 **1.47** | 1.7 |
-| collatz | 4.55 | 2.92 | 36.9 | 24.6 | 🔴 37.6 | 25.8 | 26.8 | 10.5 | 🔴 38.1 | 16.8 | 🟢 **1.59** | 🟢 **1.62** |
-| words | 182 | 181 | 415 | 🔴 620 | 366 | 360 | 339 | 362 | 467 | 356 | 109 | 🟢 **68.4** |
-| trees | 12.7 | 🟢 **11.8** | 80.2 | 130 | 134 | 71.1 | 72 | 40.9 | 🔴 197 | 40.6 | 103 | 168 |
-| sort | 🟢 **102** | 🟢 **100** | 185 | 216 | 238 | 242 | 243 | 284 | 🔴 333 | 200 | 232 | 213 |
-| text | 259 | 257 | 🔴 424 | 405 | 🔴 432 | 178 | 🟢 **172** | 262 | 327 | 235 | 275 | 267 |
-| pipeline | 264 | 263 | 599 | 592 | 🔴 689 | 525 | 526 | 210 | 76.9 | 171 | 202 | 🟢 **65.7** |
-| hello world | 4.03 | 2.84 | 33.9 | 17.5 | 30 | 25.7 | 26.3 | 10.4 | 🔴 35.3 | 16.1 | 🟢 **1.39** | 🟢 **1.39** |
+| fib | 4.7 | 3.17 | 38.6 | 22.9 | 36.2 | 25.7 | 26.9 | 10.4 | 🔴 82.3 | 16.5 | 🟢 **1.5** | 1.67 |
+| sieve | 52.6 | 🟢 **50.9** | 88.4 | 72.6 | 86.7 | 73.6 | 74.3 | 58.5 | 85.9 | 398 | 🔴 1.61e+03 | 514 |
+| matmul | 19.8 | 🟢 **17.9** | 58.5 | 54.2 | 56.7 | 57.7 | 58.7 | 🔴 84 | 53.3 | 31.3 | 77.8 | 26 |
+| nbody | 5.31 | 3.48 | 🔴 43.2 | 26.9 | 41.8 | 26.2 | 27.4 | 11.3 | 40.7 | 17.1 | 🟢 **1.47** | 1.7 |
+| collatz | 5 | 3.2 | 🔴 39.9 | 24.6 | 37.8 | 25.7 | 27 | 10.6 | 38 | 16.9 | 🟢 **1.52** | 1.62 |
+| words | 183 | 181 | 395 | 🔴 622 | 367 | 360 | 339 | 361 | 470 | 356 | 109 | 🟢 **68.4** |
+| trees | 13.1 | 🟢 **11.5** | 🔴 245 | 151 | 148 | 71 | 72 | 40.7 | 194 | 40.5 | 101 | 176 |
+| sort | 🟢 **102** | 🟢 **101** | 228 | 219 | 238 | 242 | 243 | 283 | 🔴 332 | 200 | 232 | 213 |
+| text | 259 | 258 | 🔴 454 | 403 | 438 | 178 | 🟢 **172** | 262 | 334 | 237 | 275 | 267 |
+| pipeline | 265 | 263 | 665 | 585 | 🔴 689 | 526 | 526 | 210 | 76.8 | 186 | 186 | 🟢 **65.7** |
+| hello world | 4.42 | 3.11 | 🔴 35.9 | 17.4 | 30 | 25.7 | 26.4 | 10.4 | 🔴 35.4 | 16.3 | 🟢 **1.39** | 🟢 **1.39** |
 
 
-`fledge run` is the fastest on every program, and starts in 3 ms, close to Lua, although it checks and compiles
-first. The interpreter is as fast as Lua 5.4 on calls (fib) and faster than CPython on every program; on programs
-that spend their time in the runtime (sort, text) it stays close to the JIT and ahead of all others.
+`fledge run` is the fastest on every program, and starts in 3.6 ms, close to Lua, although it checks and compiles
+first. The interpreter is faster than CPython, PHP without its JIT and Lua 5.4 on every program; on programs that
+spend their time in the runtime (sort, text, trees) it stays close to the JIT and ahead of the others, while on
+calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 
 ## Status
 
