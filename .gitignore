@@ -20,3 +20,4 @@ bench/**/bin/
 .DS_Store
 bench/flagship/data/
 /dist/
+editors/vscode/*.vsix

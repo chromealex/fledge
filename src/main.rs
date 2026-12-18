@@ -86,6 +86,7 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
   fledge repl                     read code from standard input; definitions stay
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
+  fledge lsp                      language server for editors, over standard input and output
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
   fledge --version                print the version (also -V)
@@ -199,7 +200,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "lsp"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -259,6 +260,9 @@ fn main() {
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
+    if args.len() == 1 && args[0] == "lsp" {
+        exit(fledge::lsp::serve());
+    }
     if args.len() >= 4 && args[0] == "__child" {
         return child(&args[1..]);
     }
@@ -267,10 +271,12 @@ fn main() {
     }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let is_test = args.first().is_some_and(|a| a == "test");
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
     let interpret = flag("--interpret");
+    let list_all = is_test && flag("--all");
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
     }
@@ -427,18 +433,24 @@ fn main() {
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
                 let (mut pass, mut fail, mut items) = (0, 0, vec![]);
                 for (i, f) in prog.funcs.iter().enumerate().filter(|f| f.1.is_test && !files.all[files.at(f.1.sp.s)].std) {
-                    let from = if files.all.len() > 1 { format!(",\"file\":{}", esc(&files.all[files.at(f.sp.s)].shown)) } else { String::new() };
+                    // the file of a test is named when it is not the main file
+                    let k = files.at(f.sp.s);
+                    let from = if k > 0 { format!(",\"file\":{}", esc(&files.all[k].shown)) } else { String::new() };
                     let r = run(i);
                     if r.is_null() {
                         pass += 1;
-                        items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                        if list_all {
+                            items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                        }
                     } else {
                         fail += 1;
                         let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
                         items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
                     }
                 }
-                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
+                // only the tests that fail are listed, unless --all
+                let list = if items.is_empty() { String::new() } else { format!(",\"tests\":[{}]", items.join(",")) };
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{list}}}", fail == 0);
                 fail
             };
             let fail = if interpret {
