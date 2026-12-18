@@ -76,6 +76,7 @@ pub struct Program {
     profiling: std::sync::atomic::AtomicBool,
     last_profile: Mutex<FledgeProfileStats>,
     function_counts: Mutex<Vec<u64>>,
+    function_times: Mutex<Vec<FledgeFunctionTime>>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -364,7 +365,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -537,10 +538,17 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     extern "C" { fn fvm_function_profile(counts: *mut u64, len: usize); }
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
     unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
+    extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
+    let mut timing = FunctionTiming { frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
+    if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
+    unsafe { fvm_function_events(None, std::ptr::null_mut()); }
+    // Runtime errors may bypass exits through longjmp; do not publish partial timing.
+    if runtime_failed || !timing.valid || !timing.frames.is_empty() { timing.slots.clear(); }
+    *p.function_times.lock().unwrap_or_else(|e| e.into_inner()) = timing.slots;
     unsafe { fvm_function_profile(std::ptr::null_mut(), 0); }
     *p.function_counts.lock().unwrap_or_else(|e| e.into_inner()) = function_counts;
     let (mut alloc, mut printed) = (0, 0);
@@ -672,6 +680,44 @@ pub unsafe extern "C" fn fledge_profile_stats(p: *mut Program, out: *mut FledgeP
     if stats.version == 0 { return 1; }
     out.write(stats);
     0
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FledgeFunctionTime {
+    pub completed_calls: u64,
+    pub inclusive_ns: u64,
+    pub exclusive_ns: u64,
+}
+struct FunctionTiming {
+    frames: Vec<(usize, std::time::Instant, u64)>,
+    slots: Vec<FledgeFunctionTime>,
+    valid: bool,
+}
+extern "C" fn function_event(ctx: *mut c_void, id: usize, enter: i32) {
+    let t = unsafe { &mut *ctx.cast::<FunctionTiming>() };
+    if !t.valid { return; }
+    if enter != 0 {
+        if t.frames.try_reserve(1).is_err() { t.valid = false; return; }
+        t.frames.push((id, std::time::Instant::now(), 0));
+    } else if let Some((id, start, child)) = t.frames.pop() {
+        let ns = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        if let Some(s) = t.slots.get_mut(id) {
+            s.completed_calls = s.completed_calls.saturating_add(1);
+            s.inclusive_ns = s.inclusive_ns.saturating_add(ns);
+            s.exclusive_ns = s.exclusive_ns.saturating_add(ns.saturating_sub(child));
+        }
+        if let Some(parent) = t.frames.last_mut() { parent.2 = parent.2.saturating_add(ns); }
+    } else { t.valid = false; }
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_function_times(p: *mut Program, out: *mut FledgeFunctionTime, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let times = p.function_times.lock().unwrap_or_else(|e| e.into_inner());
+    if !out.is_null() && capacity != 0 {
+        std::ptr::copy_nonoverlapping(times.as_ptr(), out, capacity.min(times.len()));
+    }
+    times.len()
 }
 
 /// Copy last profiled function entry counts by stable runtime slot.
