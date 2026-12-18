@@ -46,6 +46,11 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Tools
 
+- Editor support: `fledge lsp`, a language server (diagnostics, go to definition, hover with types, fixes as code
+  actions, format on save), a VS Code extension (editors/vscode) and a TextMate grammar for other editors
+  (editors/textmate); see spec/editors.md.
+- Shorter output for agents: `fledge test` lists only failing tests (`--all` lists every one), errors name their
+  file only when it is not the main file, repeated errors are folded.
 - `fledge run --interpret` and `test --interpret`: a bytecode interpreter that makes no machine code; also for
   `eval`, `repl` and `watch`.
 - `fledge eval`, `fledge repl` and `fledge watch`.
