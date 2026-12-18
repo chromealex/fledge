@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/fledge-logo-white.svg">
+    <img alt="Fledge" src="assets/logo/fledge-logo.svg" width="360">
+  </picture>
+</p>
+
 # Fledge
 
 A small compiled language designed for AI coding agents: quick to check, quick to build, easy to repair.
