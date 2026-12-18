@@ -23,6 +23,7 @@ _Bool fdg_websocket_is_open(int64_t id) { (void)id; return 0; }
 int64_t fdg_websocket_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
 int32_t fdg_websocket_port(int64_t id) { (void)id; return 0; }
 void fdg_websocket_stop(int64_t id) { (void)id; }
+const char *fdg_websocket_start_error(void) { return w_no; }
 const char *fdg_websocket_serve(int32_t port, void *handler) { (void)port; (void)handler; return w_no; }
 void *fdg_websocket_connect(const char *url, int32_t timeout_ms) { (void)url; (void)timeout_ms; return w_pair(0, w_no); }
 #else
