@@ -34,6 +34,10 @@ struct fvm_env {
     void (*grow)(fvm_env *e, size_t need);
     V (*slow)(fvm_env *e, const fvm_code *c, size_t pc, V a, V b);
     V ret; // the value of a `return` in a statement of the tree interpreter
+    // Steps left before `refuel` is asked (the counter of the call, in its M): each call and each jump back
+    // takes one. refuel gives more, or stops the call (limits of embedded programs, see embed.rs).
+    int64_t *fuel;
+    void (*refuel)(fvm_env *e, int64_t line);
 };
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
@@ -118,6 +122,7 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
     size_t first = VF->top; // frames from here on are calls inside this call of fvm_exec
     int64_t depth0 = e->depth;
     size_t limit = first + (size_t)(DEPTH - depth0); // calls may go this deep
+    int64_t fuel = *e->fuel; // kept here, and written back before Rust code runs
 #define DEPTH_NOW() (e->depth = depth0 + (int64_t)(VF->top - first))
 #define LINE() ((int64_t)c->lines[ip - c->ops])
 // Every instruction has its own jump to the next one: the empty asm with a number of its own (%=) keeps the
@@ -125,7 +130,11 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
 #define NEXT() do { void *to_ = lab[ip->op]; __asm__ volatile("/* %= */" : "+r"(to_)); goto *to_; } while (0)
 #define STEP() do { ip++; NEXT(); } while (0)
 #define RELOAD() (r = e->st + base)
-#define JUMP(cond) do { if (cond) { ip = c->ops + ip->t; NEXT(); } STEP(); } while (0)
+// k is 1 on a jump back (vm.rs lower), which takes a step
+#define TICK() do { if (__builtin_expect(--fuel < 0, 0)) { *e->fuel = fuel; DEPTH_NOW(); e->refuel(e, LINE()); fuel = *e->fuel; } } while (0)
+#define OUT() (*e->fuel = fuel)
+#define IN() (fuel = *e->fuel)
+#define JUMP(cond) do { if (cond) { if (ip->k) TICK(); ip = c->ops + ip->t; NEXT(); } STEP(); } while (0)
     NEXT();
 L_MOV: r[ip->a] = r[ip->b]; STEP();
 L_K: r[ip->a] = c->consts[ip->t]; STEP();
@@ -206,7 +215,7 @@ L_CMPF: { double x = F(r[ip->b]), y = F(r[ip->c]); r[ip->a] = ICMP(ip->k, x, y);
 L_NOT: r[ip->a] = r[ip->b] == 0; STEP();
 L_NEGI: { int32_t v; if (__builtin_sub_overflow(0, (int32_t)r[ip->b], &v)) fail(FVM_OVERFLOW, LINE(), 0, 0); r[ip->a] = v; STEP(); }
 L_NEGF: r[ip->a] = FV(-F(r[ip->b])); STEP();
-L_J: ip = c->ops + ip->t; NEXT();
+L_J: if (ip->k) TICK(); ip = c->ops + ip->t; NEXT();
 L_JZ: JUMP(r[ip->a] == 0);
 L_JNZ: JUMP(r[ip->a] != 0);
 L_JEQ: JUMP(r[ip->a] == r[ip->b]);
@@ -233,7 +242,7 @@ L_JFNLT: JUMP(!(F(r[ip->a]) < F(r[ip->b])));
 L_JFNLE: JUMP(!(F(r[ip->a]) <= F(r[ip->b])));
 L_JFNGT: JUMP(!(F(r[ip->a]) > F(r[ip->b])));
 L_JFNGE: JUMP(!(F(r[ip->a]) >= F(r[ip->b])));
-L_FOR: { V v = r[ip->a] + 1; r[ip->a] = v; JUMP(v < r[ip->b]); }
+L_FOR: { V v = r[ip->a] + 1; r[ip->a] = v; if (v < r[ip->b]) { TICK(); ip = c->ops + ip->t; NEXT(); } STEP(); }
 L_NEXT: {
     V a = r[ip->b], n = r[ip->c];
     if (n >= LEN(a)) { ip = c->ops + ip->t; NEXT(); }
@@ -269,12 +278,15 @@ L_CALL: {
     const fvm_code *callee = e->codes[ip->t];
     if (!callee) {
         DEPTH_NOW();
+        OUT();
         V v = e->call(e, ip->t, base + ip->b);
+        IN();
         RELOAD();
         r[ip->a] = v;
         STEP();
     }
     if (VF->top >= limit) fail(9, 0, 0, 0);
+    TICK();
     if (VF->top == VF->cap) {
         VF->cap = VF->cap ? VF->cap * 2 : 1024;
         VF->frames = realloc(VF->frames, VF->cap * sizeof(frame));
@@ -292,7 +304,7 @@ L_RET0:
 L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
     if (c->tidy) tn_release(mark);
-    if (VF->top == first) return v;
+    if (VF->top == first) { OUT(); return v; }
     frame f = VF->frames[--VF->top];
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
     RELOAD();
@@ -301,23 +313,32 @@ L_RET: {
 }
 L_EX: {
     DEPTH_NOW();
+    OUT();
     V v = e->ex(e, c, ip->t, base);
+    IN();
     RELOAD();
     r[ip->a] = v;
     STEP();
 }
 L_ST: {
     DEPTH_NOW();
+    OUT();
     int32_t f = e->stmt(e, c, ip->t, base);
+    IN();
     RELOAD();
     switch (f) {
     case 0: STEP();
     case 1: ip = c->ops + (uint32_t)ip->i; NEXT();                        // break
-    case 2: ip = c->ops + ((uint32_t)ip->b | (uint32_t)ip->c << 16); NEXT(); // continue
+    case 2: {                                                             // continue
+        const fvm_ins *to = c->ops + ((uint32_t)ip->b | (uint32_t)ip->c << 16);
+        if (to <= ip) TICK();
+        ip = to;
+        NEXT();
+    }
     default: {                                                            // return, with the value in m.ret
         V v = e->ret;
         if (c->tidy) tn_release(mark);
-        if (VF->top == first) return v;
+        if (VF->top == first) { OUT(); return v; }
         frame fr = VF->frames[--VF->top];
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
         RELOAD();

@@ -2,6 +2,7 @@
 //! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
 pub mod ast;
 pub mod cache;
+pub mod caps;
 pub mod cgen;
 pub mod check;
 pub mod conc;
