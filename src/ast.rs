@@ -125,6 +125,8 @@ impl Op {
 pub enum B {
     Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, F32, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
+    /// `snap(name, x)`; the checker makes it (name, text of x, place of the snapshot file), see tn_snap
+    Snap,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy, Insert, Hash,
@@ -141,6 +143,7 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
     ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_f64", B::IsFloat, 1), ("exit", B::Exit, 1),
+    ("snap", B::Snap, 2),
     ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
     ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
     ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
@@ -479,6 +482,15 @@ pub struct Attr {
     pub on: Span,
 }
 
+/// Pointers of 4 bytes: set once, before the program is read, by builds for wasm32 (see src/wasm.rs).
+static PTR32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_ptr32() {
+    PTR32.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn ptr32() -> bool {
+    PTR32.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Ty {
     /// An enum without any values, which is just a number.
     pub fn is_plain_enum(&self) -> bool {
@@ -491,8 +503,13 @@ impl Ty {
             Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => 2,
             Ty::Int | Ty::U32 | Ty::F32 | Ty::Enum(_, 4) => 4,
             Ty::I128 | Ty::U128 => 16,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 8,
         }
+    }
+    /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Ty::Str | Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {
@@ -509,6 +526,7 @@ impl Ty {
             Ty::Str => 10,
             Ty::I128 => 11,
             Ty::U128 => 12,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 6,
         }
     }

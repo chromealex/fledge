@@ -1,0 +1,29 @@
+# From C# to Fledge
+
+Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for every type.
+
+| C# | Fledge |
+|---|---|
+| `int`, `long`, `double`, `float` | the same; `double` is `f64`, `float` is `f32` |
+| `string`, `List<int>`, `Dictionary<string, int>` | `str`, `[int]`, `{str: int}` |
+| `int?`, `null` | `int?`, `return none`; other types are never none |
+| `throw`, `try`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |
+| class, record | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
+| LINQ `Where`, `Select`, `Sum`, `Any` | `map(filter(xs, v => v > 1), v => v * 2)`, `sum(xs)`, `any(xs, v => v > 2)` |
+| `TryGetValue` | `get(m, "a", 0)` |
+| `switch` expression | `let q = match n { 1 => "one", _ => "many" }` |
+| generics | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
+| `Task.Run`, `await`, `Parallel.For`, `lock` | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }`, `lock mu as v { }` |
+| `using` | `use util` loads util.fdg |
+
+## Habits that are wrong in Fledge
+
+| Habit | Fledge | fix |
+|---|---|---|
+| `int q = 5`, `string t = "a"` | `var q: int = 5`, `var t: str = "a"` | yes |
+| `foreach (var w in words) { }`, `for (int i = 0; i < n; i++) { }` | `for w in words { }`, `for i in 0..n { }` | yes |
+| `static int F(int a) { return a }` | `fn F(a: int) -> int { return a }` | yes |
+| `Console.WriteLine(n)`, `int.Parse(s)`, `s.ToUpper()`, `words.Add("c")`, `words.Count` | `print(n)`, `int(s)`, `upper(s)`, `push(words, "c")`, `len(words)` | yes |
+| `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
+| `let q = xs.Where(v => v > 1)` | `let q = filter(xs, v => v > 1)` | no |
+| `n++` | `n += 1` | no |

@@ -1,0 +1,64 @@
+// Reads a small access log (status, bytes, latency in ms per line) and prints a summary.
+const LOG = "200 512 35\n404 128 12\n200 2048 120\n500 64 950\n200 1024 48\n301 0 5\nbad line\n200 4096 210\n503 32 1200\n200 256 22\n404 96 9\n200 768 61\n"
+
+struct Stat {
+	lines: int
+	bad: int
+	errors: int
+	bytes: long
+	max_ms: int
+}
+
+fn parse_num(text: str) -> int! {
+	if !is_int(text) {
+		fail("bad number: " + text)
+	}
+	return int(text)
+}
+
+fn add_line(stat: Stat, status: int, bytes: int, ms: int) {
+	stat.lines += 1
+	if status >= 500 {
+		stat.errors += 1
+	}
+	stat.bytes += bytes
+	if ms > stat.max_ms {
+		stat.max_ms = ms
+	}
+}
+
+fn pct(sorted: [int], p: int) -> int {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(len(sorted) - 1) * p / 100]
+}
+
+fn main() {
+	let stat = Stat { lines: 0, bad: 0, errors: 0, bytes: 0, max_ms: 0 }
+	let times: [int] = []
+	for line in split(trim(LOG), "\n") {
+		let f = split(line, " ")
+		if len(f) != 3 {
+			stat.bad += 1
+			continue
+		}
+		let status = parse_num(f[0]) ?? -1
+		let bytes = parse_num(f[1]) ?? -1
+		let ms = parse_num(f[2]) ?? -1
+		if status < 0 || bytes < 0 || ms < 0 {
+			stat.bad += 1
+		} else {
+			add_line(stat, status, bytes, ms)
+			push(times, ms)
+		}
+	}
+	sort(times)
+	print($"lines {stat.lines}")
+	print($"bad {stat.bad}")
+	print($"errors {stat.errors}")
+	print($"bytes {stat.bytes}")
+	print($"max_ms {stat.max_ms}")
+	print($"p50 {pct(times, 50)}")
+	print($"p90 {pct(times, 90)}")
+}

@@ -11,6 +11,15 @@ use std::collections::HashMap;
 mod habits;
 pub use habits::habits;
 
+/// The function with the first `spawn` of the lowered program, if any: wasm32 builds have no threads for it.
+pub fn first_spawn(p: &Prog) -> Option<&str> {
+    p.funcs.iter().find(|f| {
+        let mut found = false;
+        each_expr(&f.body, &mut |e| found |= is_op(e, op::SPAWN));
+        found
+    }).map(|f| f.name.as_str())
+}
+
 pub fn lower(p: &mut Prog) {
     let mut spawns = false;
     for f in &p.funcs {

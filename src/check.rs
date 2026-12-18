@@ -230,8 +230,80 @@ fn alias(n: &str) -> Option<&'static str> {
         "index_of" | "indexOf" | "index" => "find",
         "substring" => "slice",
         "isize" | "usize" => "long",
+        // other languages: spec/from/*.md
+        "parseInt" | "intval" | "atoi" => "int",
+        "parseFloat" | "floatval" | "tonumber" | "Number" | "atof" => "f64",
+        "file_get_contents" => "read_file",
+        "file_put_contents" => "write_file",
+        "ToUpper" | "ToUpperInvariant" | "uppercase" | "uppercased" | "upcase" => "upper",
+        "ToLower" | "ToLowerInvariant" | "lowercase" | "lowercased" | "downcase" => "lower",
+        "Trim" => "trim",
+        "Contains" => "contains",
+        "StartsWith" | "hasPrefix" => "starts_with",
+        "EndsWith" | "hasSuffix" => "ends_with",
+        "Replace" => "replace",
+        "IndexOf" => "find",
+        "Split" => "split",
+        "ContainsKey" => "has",
+        "add" | "Add" | "push_back" | "add_last" | "addLast" => "push",
+        "ToString" => "str",
+        "clone" | "Clone" => "copy",
         _ => return None,
     })
+}
+/// A function of PHP or Lua with `argc` arguments: the built-in, and which arguments it takes in which order.
+fn php_call(n: &str, argc: usize) -> Option<(&'static str, &'static [usize])> {
+    Some(match (n, argc) {
+        ("strlen" | "count" | "sizeof", 1) => ("len", &[0]),
+        ("explode", 2) => ("split", &[1, 0]),
+        ("implode", 2) => ("join", &[1, 0]),
+        ("str_replace", 3) => ("replace", &[2, 0, 1]),
+        ("strpos", 2) => ("find", &[0, 1]),
+        ("array_push", 2) => ("push", &[0, 1]),
+        ("in_array", 2) => ("contains", &[1, 0]),
+        ("array_key_exists", 2) => ("has", &[1, 0]),
+        ("strtoupper", 1) => ("upper", &[0]),
+        ("strtolower", 1) => ("lower", &[0]),
+        ("str_contains", 2) => ("contains", &[0, 1]),
+        ("str_starts_with", 2) => ("starts_with", &[0, 1]),
+        ("str_ends_with", 2) => ("ends_with", &[0, 1]),
+        ("array_sum", 1) => ("sum", &[0]),
+        ("array_keys", 1) => ("keys", &[0]),
+        ("array_map", 2) => ("map", &[1, 0]),
+        ("array_filter", 2) => ("filter", &[0, 1]),
+        ("tostring" | "strval", 1) => ("str", &[0]),
+        _ => return None,
+    })
+}
+/// The $"..." string of a printf format `f` (its source, in quotes) with the values `args`, if each `%` is a
+/// plain %d, %i, %u, %s, %v, %f, %g or %%. With `line`, the format must end in \n, which print adds.
+fn printf_text(f: &str, args: &[String], line: bool) -> Option<String> {
+    let body = f.strip_prefix('"')?.strip_suffix('"')?;
+    let body = if line { body.strip_suffix("\\n")? } else { body };
+    let (mut out, mut k, mut it) = (String::new(), 0, body.chars().peekable());
+    while let Some(c) = it.next() {
+        match c {
+            '{' => out.push_str("{{"),
+            '}' => out.push_str("}}"),
+            '%' => match it.next()? {
+                '%' => out.push('%'),
+                'd' | 'i' | 'u' | 's' | 'v' | 'f' | 'g' => {
+                    out.push_str(&format!("{{{}}}", args.get(k)?));
+                    k += 1;
+                }
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+    (k == args.len()).then(|| if k == 0 { format!("\"{body}\"") } else { format!("$\"{out}\"") })
+}
+/// Values printed with spaces between them, as Python's print(a, b) and console.log(a, b) do: one str.
+fn spaced(list: &[String]) -> String {
+    let lit = |a: &str| a.len() >= 2 && a.starts_with('"') && a.ends_with('"') && !a[1..a.len() - 1].contains(['{', '}', '\\', '"']);
+    let parts: Vec<String> = list.iter().map(|a| if lit(a) { a[1..a.len() - 1].to_string() } else { format!("{{{a}}}") }).collect();
+    let all = parts.join(" ");
+    if list.iter().all(|a| lit(a)) { format!("\"{all}\"") } else { format!("$\"{all}\"") }
 }
 /// Does this int expression divide? Then `float(...)` around it would hide a lost fraction.
 fn divides(e: &Expr) -> bool {
@@ -763,6 +835,43 @@ impl<'a> Checker<'a> {
             self.want(a, &ps[k], &format!("argument {} of `{n}`", k + 1));
         }
         Some(ret)
+    }
+    /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
+    /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
+    /// in Fledge's form, which the runtime lays out in lines.
+    fn snap(&mut self, args: &mut Vec<Expr>, sp: Span) -> Ty {
+        self.want(&mut args[0], &Ty::Str, "argument 1 of `snap`");
+        self.expr(&mut args[1], None);
+        let t = args[1].ty.clone();
+        if has_err(&t) {
+            return Ty::Void;
+        }
+        if let Ty::Param(..) = t {
+            return Ty::Void; // each instance of the generic function is checked with its types
+        }
+        let kind = if t == Ty::Str {
+            '='
+        } else {
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
+            match found {
+                Some((i, _, _)) => {
+                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                    let xsp = x.sp;
+                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
+                }
+                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            }
+            '~'
+        };
+        let file = &self.files.all[self.files.at(sp.s)];
+        let path = std::path::Path::new(&file.shown);
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
+        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
+        let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
+        args.push(made(EK::Str(at), sp, Ty::Str));
+        Ty::Void
     }
     /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
@@ -2534,6 +2643,20 @@ impl<'a> Checker<'a> {
                             d.msg = "use len(value)".into();
                             d = d.fix(sp.s, sp.e, format!("len({})", self.text(x.sp)));
                         }
+                        // Ruby's s.upcase and n.to_s, Swift's xs.count, C#'s s.Length: properties of other languages
+                        let to = match (n.as_str(), &t) {
+                            ("count" | "Count" | "Length", Ty::Arr(_) | Ty::Map(..) | Ty::Str) => Some("len"),
+                            ("to_i", Ty::Str | Ty::Float) => Some("int"),
+                            ("to_f", Ty::Str | Ty::Int | Ty::Long) => Some("f64"),
+                            ("to_s", _) => Some("str"),
+                            (_, Ty::Str) => alias(n).filter(|a| matches!(*a, "upper" | "lower" | "trim")),
+                            _ => None,
+                        };
+                        if let Some(to) = to {
+                            d.code = "FDG0003";
+                            d.msg = format!("there are no methods or properties: {to}(value)");
+                            d = d.fix(sp.s, sp.e, format!("{to}({})", self.text(x.sp)));
+                        }
                         self.errs.push(d);
                     }
                 }
@@ -2788,8 +2911,20 @@ impl<'a> Checker<'a> {
                         if b == B::Range && argc == 1 && matches!(args[0].ty, Ty::Int | Ty::Long) {
                             d = d.fix(args[0].sp.s, args[0].sp.s, "0, ");
                         }
+                        if b == B::Count && argc == 1 {
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, format!("len({})", self.text(args[0].sp)));
+                        }
+                        if b == B::Print && argc != 1 {
+                            // Python's print(a, b) and print()
+                            let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+                            let text = format!("print({})", spaced(&list));
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, text);
+                        }
                         self.errs.push(d);
                         return Ty::Err;
+                    }
+                    if b == B::Snap {
+                        return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
@@ -2809,6 +2944,17 @@ impl<'a> Checker<'a> {
                 for a in args.iter_mut() {
                     self.expr(a, None);
                 }
+                if let Some((to, order)) = php_call(n, argc) {
+                    // PHP's explode(",", s), Lua's tostring(n): a built-in with its arguments in another order
+                    let list: Vec<&str> = order.iter().map(|&k| self.text(args[k].sp)).collect();
+                    let msg = format!("this is the built-in {to}(...)");
+                    self.errs.push(Diag::new("FDG0003", *nsp, msg).fix(sp.s, sp.e, format!("{to}({})", list.join(", "))));
+                    return Ty::Err;
+                }
+                if matches!(n.as_str(), "printf" | "sprintf") && matches!(args.first().map(|a| &a.k), Some(EK::Str(_))) {
+                    let to = n.clone();
+                    return self.printf(&to, *nsp, sp, std::mem::take(args));
+                }
                 let mut sure = true;
                 let near = match alias(n) {
                     Some(x) => Some(x.to_string()),
@@ -2820,6 +2966,17 @@ impl<'a> Checker<'a> {
                         x
                     }
                 };
+                if let Some(&si) = self.snames.get(n.as_str()) {
+                    // Point(1.0, 2.0) or new Point(1.0, 2.0): a constructor of another language
+                    let fs: Vec<String> = self.structs[si].1.iter().map(|f| f.0.clone()).collect();
+                    let mut d = Diag::new("FDG0003", sp, format!("a struct is made as {n} {{ {} }}", fs.iter().map(|f| format!("{f}: ...")).collect::<Vec<_>>().join(", ")));
+                    if fs.len() == argc && argc > 0 {
+                        let vals: Vec<String> = fs.iter().zip(args.iter()).map(|(f, a)| format!("{f}: {}", self.text(a.sp))).collect();
+                        d = d.fix(sp.s, sp.e, format!("{n} {{ {} }}", vals.join(", ")));
+                    }
+                    self.errs.push(d);
+                    return Ty::Struct(si);
+                }
                 let mut d = Diag::new("FDG0005", *nsp, format!("unknown function `{n}`"));
                 if n == "Err" {
                     d.msg = "an error is returned with `fail(...)`".into();
@@ -3157,8 +3314,8 @@ impl<'a> Checker<'a> {
         let mut k = 0;
         while k < body.len() {
             if let Some(&(a, z)) = hits.iter().find(|h| h.0 == k) {
-                if body[..a].ends_with('$') && out.ends_with('$') && out.len() > 2 {
-                    out.pop(); // JavaScript's ${x}
+                if (body[..a].ends_with('$') && out.ends_with('$') || body[..a].ends_with('#') && out.ends_with('#')) && out.len() > 2 {
+                    out.pop(); // JavaScript's ${x}, Ruby's #{x}
                 }
                 out += &body[a..z];
                 k = z;
@@ -3276,6 +3433,103 @@ impl<'a> Checker<'a> {
         if m == "format" { Ty::Str } else { Ty::Void }
     }
 
+    /// `console.log(x)`, `Integer.parseInt(s)`, `Math.max(a, b)`, `strings.Split(s, ",")`: a call of a library of
+    /// another language, whose receiver is no name of the program. FDG0003 with the built-in to call.
+    fn foreign_call(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Option<Ty> {
+        let rt = self.text(args[0].sp).to_string();
+        let first = rt.split('.').next().unwrap_or("");
+        if !first.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || self.is_local(first) || self.consts.contains_key(first) || self.files.all[self.at].uses.iter().any(|u| u.name == first) {
+            return None;
+        }
+        let argc = args.len() - 1;
+        let (to, swap) = match (rt.as_str(), n) {
+            ("console", "log") | ("System.out", "println") | ("Console", "WriteLine") | ("fmt", "Println") => ("print", false),
+            ("Integer", "parseInt" | "valueOf") | ("Int32" | "int", "Parse") | ("strconv", "Atoi") | ("Number", "parseInt") | ("Convert", "ToInt32") => ("int", false),
+            ("Long", "parseLong") | ("Int64" | "long", "Parse") | ("Convert", "ToInt64") => ("long", false),
+            ("Double", "parseDouble") | ("Double" | "double", "Parse") | ("Number", "parseFloat") | ("Convert", "ToDouble") => ("f64", false),
+            ("Float", "parseFloat") | ("Single" | "float", "Parse") => ("f32", false),
+            ("String", "valueOf") | ("Integer" | "Long" | "Double", "toString") | ("strconv", "Itoa") | ("Convert", "ToString") => ("str", false),
+            ("Math" | "math", "max" | "Max" | "min" | "Min" | "abs" | "Abs" | "sqrt" | "Sqrt" | "floor" | "Floor") => ("", false),
+            ("strings", "Split" | "Join" | "Contains" | "HasPrefix" | "HasSuffix" | "ToUpper" | "ToLower" | "TrimSpace" | "ReplaceAll" | "Index") => ("", false),
+            ("string" | "String" | "str", "Join" | "join") => ("join", true),
+            ("Object", "keys") => ("keys", false),
+            ("fmt", "Sprintf") | ("String" | "string", "format" | "Format") => ("sprintf", false),
+            ("table", "insert") if argc == 2 => ("push", false),
+            ("table", "remove") if argc == 1 => ("pop", false),
+            ("table", "concat") => ("join", false),
+            ("table", "sort") if argc == 1 => ("sort", false),
+            ("string", "upper") => ("upper", false),
+            ("string", "lower") => ("lower", false),
+            ("string", "len") => ("len", false),
+            ("fmt", "Printf") => ("printf", false),
+            ("System" | "os" | "process" | "sys" | "Environment", "exit" | "Exit") => ("exit", false),
+            ("File", "ReadAllText" | "read") | ("fs", "readFileSync") | ("Files", "readString") => ("read_file", false),
+            ("File", "WriteAllText" | "write") | ("fs", "writeFileSync") | ("Files", "writeString") => ("write_file", false),
+            _ => return None,
+        };
+        let to = match (to, n) {
+            ("", "HasPrefix") => "starts_with",
+            ("", "HasSuffix") => "ends_with",
+            ("", "TrimSpace") => "trim",
+            ("", "ReplaceAll") => "replace",
+            ("", "Index") => "find",
+            ("", _) => match n {
+                "ToUpper" => "upper",
+                "ToLower" => "lower",
+                _ => return Some(self.foreign_to(&n.to_ascii_lowercase(), nsp, args, sp, hint, false)),
+            },
+            (t, _) => t,
+        };
+        let keep = match to {
+            "read_file" if argc >= 1 => 1, // fs.readFileSync(p, "utf8")
+            "write_file" if argc >= 2 => 2,
+            _ => argc,
+        };
+        args.truncate(keep + 1);
+        Some(self.foreign_to(to, nsp, args, sp, hint, swap))
+    }
+    fn foreign_to(&mut self, to: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>, swap: bool) -> Ty {
+        let r = args[0].sp;
+        self.errs.retain(|e| !(e.span.s >= r.s && e.span.e <= r.e));
+        if matches!(to, "sprintf" | "printf") {
+            let rest: Vec<Expr> = args.drain(1..).collect();
+            return self.printf(to, nsp, sp, rest);
+        }
+        let mut rest: Vec<Expr> = args.drain(1..).collect();
+        if swap && rest.len() == 2 {
+            rest.swap(0, 1);
+        }
+        let list: Vec<String> = rest.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let fix = match (to, list.len()) {
+            ("print", 1) => format!("print({})", list[0]),
+            ("print", _) => format!("print({})", spaced(&list)),
+            _ => format!("{to}({})", list.join(", ")),
+        };
+        let msg = format!("this is the built-in {to}(...); see `fledge spec` for the others");
+        self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+        if to == "print" && rest.len() != 1 {
+            rest.iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
+        }
+        let mut call = Expr { k: EK::Call(to.to_string(), nsp, rest, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
+        let at = self.errs.len();
+        self.expr(&mut call, hint);
+        self.errs.truncate(at);
+        call.ty
+    }
+
+    /// C's printf("%d items\n", n), sprintf, Go's fmt.Sprintf, Java's String.format: a $"..." string.
+    fn printf(&mut self, to: &str, nsp: Span, sp: Span, mut args: Vec<Expr>) -> Ty {
+        let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let mut d = Diag::new("FDG0003", nsp, "values go into a string as $\"n = {n}\"; there are no format widths");
+        if let Some(text) = list.first().and_then(|f| printf_text(f, &list[1..], to == "printf")) {
+            d = d.fix(sp.s, sp.e, if to == "printf" { format!("print({text})") } else { text });
+        }
+        self.errs.push(d);
+        args.iter_mut().for_each(|a| self.expr(a, None));
+        if to == "printf" { Ty::Void } else { Ty::Str }
+    }
+
     /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
     fn method(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Ty {
         if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
@@ -3289,7 +3543,27 @@ impl<'a> Checker<'a> {
             self.err("FDG0003", sp, "language models are called through the module llm: `use llm`, then llm.ask(prompt) or llm.chat(msgs, llm.options()); `fledge spec llm` shows it all");
             return Ty::Err;
         }
+        if let Some(t) = self.foreign_call(n, nsp, args, sp, hint) {
+            return t;
+        }
         let (recv, argc) = (args[0].ty.clone(), args.len());
+        // s.isEmpty(), xs.is_empty(); Rust's s.clone() and s.to_owned() of a str
+        let empty = matches!(n, "isEmpty" | "is_empty" | "IsEmpty" | "empty") && argc == 1;
+        let same = matches!(n, "clone" | "to_owned" | "Clone") && argc == 1 && !matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Err);
+        if (empty && matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Str)) || same {
+            let r = self.text(args[0].sp).to_string();
+            let fix = if same { r } else if self.top { format!("len({r}) == 0") } else { format!("(len({r}) == 0)") };
+            let msg = if same { "values are shared or immutable: write the value alone; copy(xs) copies an array or map" } else { "there are no methods: len(x) == 0" };
+            self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+            return if same { recv } else { Ty::Bool };
+        }
+        if let (Ty::Map(..), "insert" | "put" | "set" | "Add" | "set_item" | "store", 3) = (&recv, n, argc) {
+            // m.insert(k, v): an assignment
+            let fix = format!("{}[{}] = {}", self.text(args[0].sp), self.text(args[1].sp), self.text(args[2].sp));
+            self.errs.push(Diag::new("FDG0003", nsp, "a key is set with m[k] = v").fix(sp.s, sp.e, fix));
+            args[1..].iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
+        }
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
         let elsewhere = nearest(n, self.funcs.keys().map(|s| s.as_str()).filter(|x| x.contains('.'))).unwrap_or_default();
@@ -3628,6 +3902,7 @@ impl<'a> Checker<'a> {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
             B::Unhandled => unreachable!("made by the checker"),
+            B::Snap => unreachable!("see snap"),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);

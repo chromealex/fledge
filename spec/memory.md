@@ -57,7 +57,6 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 - A value stored into a long-lived container stays as long as the container, also when a later store replaces
   it (`m[k] = v` a million times with new texts keeps a million texts). Only str variables reuse their buffer.
-- Texts of more than 64 KB come from `malloc` or `mmap`, listed in their region like large arrays.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends.
 
