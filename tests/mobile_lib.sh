@@ -6,6 +6,7 @@
 # in node for the browser. Prints SKIP for what this machine lacks.
 # Usage: tests/mobile_lib.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
+case "$(uname)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP mobile_lib: phones are built from macOS and Linux"; exit 0 ;; esac
 fledge=${1:-target/release/fledge}
 fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT

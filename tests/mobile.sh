@@ -5,6 +5,7 @@
 # or "booted"), and on Android when FLEDGE_ADB=1 and `adb` sees a device or emulator. Prints SKIP for what this machine lacks.
 # Usage: tests/mobile.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
+case "$(uname)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP mobile: phones are built from macOS and Linux"; exit 0 ;; esac
 fledge=${1:-target/release/fledge}
 fledge=$(cd "$(dirname "$fledge")" && pwd)/$(basename "$fledge")
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
