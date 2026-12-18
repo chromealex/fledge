@@ -2,8 +2,7 @@
 """Generates the standard module vk (std/vk.fdg, std/vk.c) from the Vulkan registry vk.xml.
 
     curl -sSLo vk.xml https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/v1.3.296/registry/vk.xml
-    python3 -I tools/vkgen.py vk.xml            # writes std/vk.fdg, std/vk.c
-    python3 -I tools/vkgen.py vk.xml --check F  # also writes F: C that checks every offset against <vulkan/vulkan.h>
+    python3 -I tools/vkgen.py vk.xml   # writes std/vk.fdg, std/vk.c; tests/vk.sh checks the layouts against vulkan.h
 
 What is generated (spec/modules/vk.md):
 - every command of Vulkan 1.0-1.3 and of the extensions in EXTENSIONS: `extern fn` to a C wrapper that calls
@@ -150,12 +149,7 @@ class Gen:
             x = self.r.exts[n]
             reqs += [(r, x) for r in x.findall("require") if api_ok(r) and depends_ok(r.get("depends"), have)]
         seen_t, seen_c = set(), set()
-        prot = {pl.get("name"): pl.get("protect") for pl in self.r.root.find("platforms")}
-        self.protect = {}
         for r, x in reqs:
-            if x is not None and x.get("platform"):
-                for e in r.findall("type"):
-                    self.protect[e.get("name")] = prot[x.get("platform")]
             for e in r:
                 if e.tag == "type" and e.get("name") not in seen_t:
                     seen_t.add(e.get("name"))
@@ -404,16 +398,9 @@ class Gen:
         # structs
         fd.append("// structs: size, new_S(m) zeroed with sType, S_field(p, v) sets, get_S_field(p) reads,")
         fd.append("// S_field(p) of a struct or array field is its address; array_S(m, n), at_S(p, i) for arrays")
-        checks = []
         for sn in structs:
             size, align, ms = self.layout(sn)
             short = sn[2:]
-            if checks and checks[-1] != "#endif" and any(l.startswith("#ifdef") for l in checks[-200:]) and \
-                    max(i for i, l in enumerate(checks) if l.startswith("#ifdef")) > max([i for i, l in enumerate(checks) if l == "#endif"] or [-1]):
-                checks.append("#endif")
-            if sn in self.protect:
-                checks.append(f"#ifdef {self.protect[sn]}")
-            checks.append(f"_Static_assert(sizeof({sn}) == {size}, \"{sn}\");")
             stype = None
             for m in self.members(sn):
                 if m.find("name").text == "sType" and m.get("values"):
@@ -427,8 +414,6 @@ class Gen:
                 fd.append(f"fn array_{short}(m: ptr, n: int) -> ptr {{\n\treturn _alloc(m, long(n) * {size})\n}}")
             fd.append(f"fn at_{short}(p: ptr, i: int) -> ptr {{\n\treturn _off(p, long(i) * {size})\n}}")
             for (name, off, kind, ft, n, extra) in ms:
-                if kind != "bits":
-                    checks.append(f"_Static_assert(offsetof({sn}, {name}) == {off}, \"{sn}.{name}\");")
                 if name == "sType" and stype:
                     continue
                 f = f"{short}_{name}"
@@ -449,8 +434,6 @@ class Gen:
                 fd.append(f"fn {f}(p: ptr, v: {ft}) {{\n\t{put}(p, {off}, v)\n}}")
                 fd.append(f"fn get_{f}(p: ptr) -> {ft} {{\n\treturn {get}(p, {off})\n}}")
         fd.append("")
-        if max([i for i, l in enumerate(checks) if l.startswith("#ifdef")] or [-1]) > max([i for i, l in enumerate(checks) if l == "#endif"] or [-1]):
-            checks.append("#endif")
         # commands
         fd.append("// commands: the name without vk; handles and pointers are ptr")
         table = []
@@ -485,7 +468,6 @@ class Gen:
             fparams = ", ".join(f"{_fdg_name(pn)}: {t}" for pn, t in sig)
             fd.append(f"extern fn {fname}({fparams}){' -> ' + ret if ret else ''} = \"fdg_vk_{fname}\"")
             cparams = ", ".join(f"{CT[t]} a{j}" for j, (_, t) in enumerate(sig)) or "void"
-            cargs = ", ".join(f"a{j}" for j in range(len(sig)))
             cret = CT[ret] if ret else "void"
             # the real C types: u32 for long of 4 bytes, VkBool32 as uint32_t
             real = []
@@ -511,13 +493,12 @@ class Gen:
                 c.append(f"{cret} fdg_vk_{fname}({cparams}) {{ return ({cret}){call}; }}")
             else:
                 c.append(f"{cret} fdg_vk_{fname}({cparams}) {{ {call}; }}")
-            _ = cargs
         head = [f"static void *fdg_vk_fp[{len(table)}];",
                 "static const char *const fdg_vk_names[] = {" + ", ".join(f'"{n}"' for n, _ in table) + "};",
                 "static const unsigned char fdg_vk_level[] = {" + ", ".join(
                     {"global": "0", "instance": "1", "device": "2"}[l] for _, l in table) + "};",
                 f"#define FDG_VK_COUNT {len(table)}"]
-        return fd, head + c, checks, structs
+        return fd, head + c, structs
 
 
 def _fdg_name(n):
@@ -528,15 +509,12 @@ def main():
     a = sys.argv[1:]
     reg = Reg(a[0])
     g = Gen(reg)
-    fd, c, checks, structs = g.emit()
+    fd, c, structs = g.emit()
     root = __file__.rsplit("/tools/", 1)[0]
     fhead = open(root + "/tools/vk_head.fdg").read()
     chead = open(root + "/tools/vk_head.c").read()
     open(root + "/std/vk.fdg", "w").write(fhead + "\n// ---- generated by tools/vkgen.py from vk.xml; do not edit below ----\n\n" + "\n".join(fd) + "\n")
     open(root + "/std/vk.c", "w").write(chead.replace("// @TABLE\n", "\n".join(c[:4]) + "\n") + "\n// ---- generated by tools/vkgen.py from vk.xml; do not edit below ----\n" + "\n".join(c[4:]) + "\n")
-    if "--check" in a:
-        out = a[a.index("--check") + 1]
-        open(out, "w").write("#define VK_ENABLE_BETA_EXTENSIONS\n#include <stddef.h>\n#include <vulkan/vulkan.h>\n" + "\n".join(checks) + "\nint main(void) { return 0; }\n")
     print(f"vk: {len(structs)} structs, {sum(1 for l in c if l.startswith(('int', 'void', 'int64', '_Bool', 'float')))} commands", file=sys.stderr)
 
 
