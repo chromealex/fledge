@@ -19,6 +19,7 @@ fledge run --interpret file.fdg  # no machine code: an interpreter; also for tes
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
 Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
+Debugging: `fledge run --trace` lists the calls of a runtime error; `fledge build -g` is for lldb/gdb; `fledge dap` for editors. See spec/debugging.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
 
 ## Program

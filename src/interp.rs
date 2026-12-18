@@ -33,6 +33,9 @@ extern "C" {
     fn tn_str_bytes(a: P) -> P;
     fn tn_from_cstr(p: P) -> P;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
+    fn tn_tr_enter(f: i64) -> i64;
+    fn tn_tr_set(n: i64);
+    fn tn_tr_line(line: i64);
     fn tn_assert_cmp(line: i64, l: P, r: P) -> !;
     fn tn_alloc(n: i64) -> P;
     fn tn_concat(a: P, b: P) -> P;
@@ -430,7 +433,13 @@ impl M {
         self.stack.extend_from_slice(args);
         self.stack.resize(base + fun.nlocals, 0);
         let old = std::mem::replace(&mut self.base, base);
-        (fun.body)(self);
+        if crate::trace() {
+            let d = unsafe { tn_tr_enter(f as i64) };
+            (fun.body)(self);
+            unsafe { tn_tr_set(d) };
+        } else {
+            (fun.body)(self);
+        }
         self.base = old;
         self.stack.truncate(base);
         self.depth -= 1;
@@ -875,7 +884,8 @@ impl<'a> C<'a> {
 
     /// Function `i` in bytecode where it can be, else as closures.
     fn compiled(&mut self, i: usize) -> Fun {
-        if self.p.funcs[i].ext.is_none() {
+        // with --trace every call goes through M::call, which keeps it; bytecode calls stay in vm.c
+        if self.p.funcs[i].ext.is_none() && !crate::trace() {
             if let Some(code) = vm::compile(self, i) {
                 let c: *const vm::Code = &*code;
                 return Fun {
@@ -1639,11 +1649,15 @@ impl<'a> C<'a> {
             EK::CallFn(g, args) => {
                 let g = self.expr(g);
                 let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                let tr = crate::trace();
                 Box::new(move |m| {
                     let c = g(m);
                     let mut v = vec![c];
                     v.extend(a.iter().map(|x| x(m)));
                     let f = unsafe { *(ptr(c) as *const u64) } as usize;
+                    if tr {
+                        unsafe { tn_tr_line(ln) };
+                    }
                     m.call(f, &v)
                 })
             }
@@ -1707,6 +1721,16 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let v: Vec<V> = a.iter().map(|x| x(m)).collect();
                     call_c(&x, addr, &v, ln)
+                })
+            }
+            EK::Call(_, _, args, Callee::User(f)) if crate::trace() => {
+                // the same, with the line of the call for traces
+                let f = *f;
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                Box::new(move |m| {
+                    let v: Vec<V> = a.iter().map(|x| x(m)).collect();
+                    unsafe { tn_tr_line(ln) };
+                    m.call(f, &v)
                 })
             }
             EK::Call(_, _, args, Callee::User(f)) => {
@@ -2349,6 +2373,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
         unsafe {
             tn_init();
             crate::set_files(p);
+            crate::set_trace(p);
             tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
             m.call(i, &[]);
             tn_flush();
@@ -2368,6 +2393,7 @@ pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_ch
         start_threads(&prog);
         unsafe { tn_init() };
         crate::set_files(p);
+        crate::set_trace(p);
         each(&mut |f| {
             TEST.set(Some((&mut m as *mut M, f)));
             m.stack.clear();

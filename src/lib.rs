@@ -6,6 +6,8 @@ pub mod cgen;
 pub mod check;
 pub mod conc;
 pub mod derive;
+pub mod debuginfo;
+pub mod dap;
 pub mod diag;
 pub mod embed;
 pub mod fast;
@@ -38,6 +40,30 @@ pub fn die(m: String) -> ! {
 
 pub fn need_main(p: &ast::Prog) -> usize {
     p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
+}
+
+/// `--trace` (and `build -g`): compiled code and the interpreters keep the calls that run, so that a runtime
+/// error lists them (spec/debugging.md). Set once, before anything is compiled.
+pub static TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn trace() -> bool {
+    TRACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[allow(clashing_extern_declarations)]
+extern "C" {
+    fn tn_set_trace(t: *const std::ffi::c_char);
+}
+/// The names of the functions for traces, one per line, as JSON text without the quotes.
+pub fn trace_names(p: &ast::Prog) -> String {
+    p.funcs.iter().map(|f| format!("{}\n", &diag::esc(&f.name)[1..diag::esc(&f.name).len() - 1])).collect()
+}
+/// Give the runtime the names of the functions, for traces, when they are kept.
+pub fn set_trace(p: &ast::Prog) {
+    if trace() {
+        let names = trace_names(p);
+        let table = std::ffi::CString::new(names).unwrap();
+        unsafe { tn_set_trace(table.into_raw()) };
+    }
 }
 
 /// Tell the runtime which lines belong to which file, if there are several.
