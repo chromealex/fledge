@@ -93,6 +93,14 @@ pub fn set_caps(spec: Option<&str>) {
 
 /// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
 pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+/// Linker flags that drop functions and data nothing refers to (the runtime has many a program does not use).
+pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
+    &["-Wl,-dead_strip"]
+} else if cfg!(windows) {
+    &[]
+} else {
+    &["-Wl,--gc-sections"]
+};
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
 /// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
 pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };

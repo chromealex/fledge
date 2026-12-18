@@ -63,6 +63,9 @@ pub struct C<'a> {
 /// With `one`, a single unit that holds everything, for `--emit-c`.
 pub struct Units {
     pub units: Vec<String>,
+    /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
+    /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
+    pub head: usize,
 }
 
 /// The start of every unit, and the pieces of C that define the types and C names of the program. A unit of a
@@ -170,6 +173,8 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let needs = Needs::new(&head);
+    // the part before the program's own types, the same in every unit of the program: a precompiled header
+    let shared_head = if one { 0 } else { head.start.len() };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let many = fs.len() >= 1000;
@@ -271,7 +276,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
                 u.push_str(if open(i.parse::<usize>().unwrap()) { "" } else { "static " });
                 u.push_str(rest);
             }
-            if one { head.all() + &u } else { needs.head(&head, &u) + &u }
+            if one || dbg.is_some() { head.all() + &u } else { needs.head(&head, &u) + &u }
         });
     if !p.files.is_empty() && !one {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
@@ -279,7 +284,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units }
+    Units { units, head: shared_head }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when
@@ -390,16 +395,12 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
-    let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
             Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
-                if Some(k) == first_str {
-                    o.push_str("tn_cstr_reset(); "); // the buffers of large texts are free again (see tn_cstr)
-                }
-                // in order, so that each large text gets its own buffer
-                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_in(v{k}, b{k}); ");
+                // a large text goes to buffer k (see tn_cstr_at)
+                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_at(v{k}, b{k}, {k}); ");
                 format!("s{k}")
             }
             Ty::Arr(_) => format!("v{k}->p"),
@@ -456,9 +457,6 @@ impl<'a> C<'a> {
         }
         if !p.enums.is_empty() {
             h.add(vec!["tn_enum".into()], "typedef struct { int32_t tag; } tn_enum;\n".into());
-        }
-        if self.dbg.is_some() {
-            o.push_str(&crate::debuginfo::typedefs(p, &o));
         }
         // value structs first, each after those it holds (spec/values.md)
         let mut order: Vec<usize> = vec![];
@@ -554,8 +552,14 @@ impl<'a> C<'a> {
             } else if syms.insert(&x.sym) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
-                h.add(vec![format!("x_{}", x.sym)], format!("extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");\n", c_ty(&x.ret), x.sym, x.sym));
+                let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
+                h.add(vec![format!("x_{}", x.sym)], format!("extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym, x.sym));
             }
+        }
+        if self.dbg.is_some() {
+            // names of the program's types for debuggers; a debug build's units get the whole head (see emit_with)
+            let t = crate::debuginfo::typedefs(p, &h.all());
+            h.add(vec![], t);
         }
         h
     }
