@@ -190,9 +190,52 @@ fn memory_effects(body: &[Stmt], values: &Vals) -> MemoryEffects {
     out
 }
 
+/// Diagnostic parameter effects. Unknown provenance is deliberately not a proof of non-escape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ParamEffects {
+    pub scalar_write: bool,
+    pub reference_write: bool,
+    pub may_escape: bool,
+}
+impl ParamEffects {
+    fn merge(&mut self, o: Self) {
+        self.scalar_write |= o.scalar_write;
+        self.reference_write |= o.reference_write;
+        self.may_escape |= o.may_escape;
+    }
+}
+fn param_root(e: &Expr) -> Option<usize> {
+    match &e.k {
+        EK::Var(_, id) => Some(*id),
+        EK::Field(x, ..) | EK::Index(x, _) => param_root(x),
+        _ => None,
+    }
+}
+fn parameter_effects(f: &Func, values: &Vals) -> Vec<ParamEffects> {
+    fn walk(b: &[Stmt], values: &Vals, out: &mut [ParamEffects]) {
+        for s in b {
+            if let SK::Assign(l, _, _) = &s.k {
+                if !matches!(l.k, EK::Var(..)) {
+                    if let Some(p) = param_root(l).and_then(|i| out.get_mut(i)) {
+                        if plain(&l.ty, values) { p.scalar_write = true; }
+                        else { p.reference_write = true; }
+                    }
+                }
+            }
+            // Until alias and call-argument propagation are proven, no negative
+            // escape result may be inferred from this diagnostic summary.
+            for child in blocks(s) { walk(child, values, out); }
+        }
+    }
+    let mut out = vec![ParamEffects { may_escape: true, ..ParamEffects::default() }; f.nparams];
+    walk(&f.body, values, &mut out);
+    out
+}
+
 pub struct Facts {
     funcs: Vec<Info>,
     memory_effects: Vec<MemoryEffects>,
+    parameter_effects: Vec<Vec<ParamEffects>>,
     /// of a function of parallel code (src/conc.rs): the captured values it stores into, by index
     stores: Vec<Vec<usize>>,
     /// functions that free what they made when they return
@@ -534,7 +577,11 @@ impl Facts {
                 if old != memory_effects[caller] { pending.push(caller); }
             }
         }
-        Facts { funcs, stores, tidy, values, memory_effects }
+        let parameter_effects = p.funcs.iter().map(|f| parameter_effects(f, &values)).collect();
+        Facts { funcs, stores, tidy, values, memory_effects, parameter_effects }
+    }
+    pub fn parameter_effects(&self, i: usize) -> &[ParamEffects] {
+        &self.parameter_effects[i]
     }
     pub fn memory_effects(&self, i: usize) -> MemoryEffects {
         self.memory_effects[i]
