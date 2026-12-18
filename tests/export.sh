@@ -58,10 +58,12 @@ $cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I"$dir/static" -c "$dir/t.c" -o "
 cp "$dir/t.c" "$dir/t.cpp"
 [ -n "$cxx" ] && { $cxx -std=c++11 -Wall -Wextra -Wpedantic -Werror -I"$dir/static" -c "$dir/t.cpp" -o "$dir/t2.o" || fail "header is not strict C++11"; }
 
-# a library of two files, linked together with another Fledge library: two runtimes side by side
+# a library of two files that uses a standard module, linked together with another Fledge library: two runtimes
+# side by side
 cd two || exit 1
 if "$fledge" build --release --lib static main.fdg -o "$dir/libmain.a" > "$dir/log" 2>&1; then
-    $cc $flags -I"$dir" -I"$dir/static" host.c "$dir/libmain.a" "$dir/static/libgeo.a" -lm -pthread -o "$dir/two" > "$dir/log" 2>&1 || fail "two: host does not build: $(head -c 1500 "$dir/log")"
+    link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
+    $cc $flags -I"$dir" -I"$dir/static" host.c "$dir/libmain.a" "$dir/static/libgeo.a" $link -pthread -o "$dir/two" > "$dir/log" 2>&1 || fail "two: host does not build: $(head -c 1500 "$dir/log")"
     [ -f "$dir/two" ] || [ -f "$dir/two.exe" ] && check "two libraries" "$dir/two" want.txt
 else
     fail "build two: $(head -c 800 "$dir/log")"
