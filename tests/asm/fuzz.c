@@ -33,8 +33,9 @@ static void test_memmem(int lvl) {
                 tn_simd_level = lvl;
                 const char *got = tn_memmem_fast((const char *)h, n, (const char *)nd, nn);
                 free(nb);
-                if (got != want) free(base);
-                CHECK(got == want, "memmem n=%zu nn=%zu: %td, want %td", n, nn, got ? got - (const char *)h : -1, want ? want - (const char *)h : -1);
+                long g = got ? (long)(got - (const char *)h) : -1, w = want ? (long)(want - (const char *)h) : -1;
+                if (g != w) free(base);
+                CHECK(g == w, "memmem n=%zu nn=%zu: %ld, want %ld", n, nn, g, w);
             }
             free(base);
         }
