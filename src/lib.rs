@@ -12,6 +12,7 @@ pub mod explain;
 pub mod fast;
 pub mod fmt;
 pub mod foreign;
+pub mod hot;
 pub mod inline;
 pub mod interp;
 pub mod lexer;

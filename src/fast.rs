@@ -477,6 +477,10 @@ impl Facts {
         }
         Facts { funcs, stores, tidy, values }
     }
+    /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
+    pub fn info(&self, i: usize) -> (Info, bool) {
+        (self.funcs[i], self.tidy[i])
+    }
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
         self.tidy[i] || self.funcs[i].makes
