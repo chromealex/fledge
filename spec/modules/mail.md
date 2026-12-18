@@ -1,7 +1,7 @@
 # mail: sending messages
 
 Sends plain-text mail through an SMTP server, with TLS and login (libcurl from the system: part of macOS; Linux
-`apt install libcurl4`).
+`apt install libcurl4`; Windows: as for `http`).
 
 ```
 struct Server { url: str, user: str, password: str }
