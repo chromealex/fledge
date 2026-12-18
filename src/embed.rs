@@ -60,6 +60,7 @@ pub struct Program {
     last: Mutex<Vec<u8>>,
     /// bytes of stack a call may use
     room: AtomicUsize,
+    max_input_bytes: AtomicUsize,
 }
 
 fn error(code: &str, msg: &str) -> String {
@@ -261,7 +262,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX) })
 }
 
 /// Only one fledge_reload at a time.
@@ -360,6 +361,31 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
         give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, f64, bool or str")));
         return 1;
     }
+    // Check the aggregate string input budget before entering the runtime arena.
+    let mut remaining = p.max_input_bytes.load(Ordering::Relaxed);
+    for (arg, ty) in args.iter().zip(&tys) {
+        if *ty != Ty::Str || arg.kind != FLEDGE_STR { continue; }
+        if arg.len < -1 || arg.len > isize::MAX as i64 || (arg.s.is_null() && arg.len > 0) {
+            give(error_out, error("FDG0006", "invalid string metadata"));
+            return 1;
+        }
+        let len = if arg.s.is_null() { 0 } else if arg.len >= 0 { arg.len as usize } else {
+            // With a finite budget, require explicit lengths rather than scanning
+            // an unbounded C string.
+            if remaining != usize::MAX {
+                give(error_out, error("FDG0006", "finite input budget requires explicit string lengths"));
+                return 1;
+            }
+            unsafe { CStr::from_ptr(arg.s).to_bytes().len() }
+        };
+        if remaining != usize::MAX {
+            let Some(left) = remaining.checked_sub(len) else {
+                give(error_out, error("FDG0006", "string input budget exceeded"));
+                return 1;
+            };
+            remaining = left;
+        }
+    }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     INSIDE.set(true);
     let mark = interp::mark();
@@ -423,6 +449,14 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
 pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
+    }
+}
+
+/// Limit aggregate string input bytes per call; UINT64_MAX disables the limit.
+#[no_mangle]
+pub extern "C" fn fledge_set_input_limit(p: *mut Program, bytes: u64) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.max_input_bytes.store(if bytes == u64::MAX { usize::MAX } else { usize::try_from(bytes).unwrap_or(usize::MAX - 1).min(usize::MAX - 1) }, Ordering::Relaxed);
     }
 }
 
