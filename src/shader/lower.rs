@@ -219,8 +219,13 @@ enum Place {
     At(G),
 }
 
-pub struct Lower {
+pub struct Lower<'a> {
+    /// fields of each struct by its key: its name, or `file.Name` when another file has a struct of that name
     pub structs: HashMap<String, Vec<(String, G)>>,
+    /// key in `structs` of each struct: by file and name
+    skeys: HashMap<(usize, String), String>,
+    /// the file that a file calls `name` in its `use` lines
+    uses: &'a dyn Fn(usize, &str) -> Option<usize>,
     /// by file and name
     funcs: HashMap<(usize, String), (Vec<G>, G, bool)>,
     /// file of each function
@@ -238,10 +243,6 @@ pub struct Lower {
     pub errs: Vec<Diag>,
 }
 
-/// The type a written type stands for; user structs by name.
-pub fn g_of(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>) -> G {
-    g_in(t, structs, false)
-}
 /// The same after `lower`, which writes u32 variables as long: in GPU code a long is a u32.
 pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool) -> G {
     if let (TyEx::Name(n, _), true) = (t, lowered) {
@@ -260,10 +261,13 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
     }
 }
 
-/// Lowers `p` in place. Gives the errors found.
-pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Diag> {
+/// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
+/// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
+pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String) -> Vec<Diag> {
     let mut l = Lower {
         structs: HashMap::new(),
+        skeys: HashMap::new(),
+        uses,
         funcs: HashMap::new(),
         file: 0,
         in_fun: 0,
@@ -280,17 +284,37 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Diag> {
         if VEC_NAMES.contains(&s.name.as_str()) {
             l.errs.push(Diag::new("FDG0004", s.sp, format!("`{}` is a built-in type of shaders; choose another name", s.name)));
         }
-        l.structs.insert(s.name.clone(), vec![]);
     }
-    l.structs = emit::struct_map(p, false);
+    // a struct is known by its file and name: two files may each have a `Body`
+    let mut files_of: HashMap<&str, HashSet<usize>> = HashMap::new();
+    for s in &p.structs {
+        files_of.entry(s.name.as_str()).or_default().insert(file_of(s.sp.s));
+    }
+    for s in &p.structs {
+        let f = file_of(s.sp.s);
+        let key = if files_of[s.name.as_str()].len() == 1 { s.name.clone() } else { format!("{}.{}", label(f), s.name) };
+        l.skeys.insert((f, s.name.clone()), key.clone());
+        l.structs.insert(key, vec![]);
+    }
+    for s in &p.structs {
+        l.file = file_of(s.sp.s);
+        let fs: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), l.g(&f.2))).collect();
+        let key = l.skeys[&(l.file, s.name.clone())].clone();
+        l.structs.insert(key, fs);
+    }
     for f in p.funcs.iter().filter(|f| !f.is_test) {
-        let ps = f.params.iter().map(|x| g_of(&x.2, &l.structs)).collect();
-        let r = f.ret.as_ref().map_or(G::Void, |t| g_of(t, &l.structs));
-        l.funcs.entry((file_of(f.sp.s), f.name.clone())).or_insert((ps, r, f.ext.is_some()));
+        l.file = file_of(f.sp.s);
+        let ps = f.params.iter().map(|x| l.g(&x.2)).collect();
+        let r = f.ret.as_ref().map_or(G::Void, |t| l.g(t));
+        l.funcs.entry((l.file, f.name.clone())).or_insert((ps, r, f.ext.is_some()));
     }
+    l.file = 0;
     for c in &p.consts {
         let g = match (&c.ty, &c.val.k) {
-            (Some(t), _) => g_of(t, &l.structs),
+            (Some(t), _) => {
+                l.file = file_of(c.sp.s);
+                l.g(t)
+            }
             (None, EK::Float(_)) => F1,
             (None, EK::Int(_)) => I1,
             (None, EK::Bool(_)) => B1,
@@ -329,7 +353,28 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> Vec<Diag> {
     l.errs
 }
 
-impl Lower {
+impl Lower<'_> {
+    /// The key in `structs` of the struct `n` as the current file writes it: `Body`, or `shapes.Body` of a
+    /// file it uses.
+    fn skey(&self, n: &str) -> Option<String> {
+        let (file, name) = match n.split_once('.') {
+            Some((m, x)) => ((self.uses)(self.file, m)?, x),
+            None => (self.file, n),
+        };
+        if let Some(k) = self.skeys.get(&(file, name.to_string())) {
+            return Some(k.clone());
+        }
+        // a struct of the prelude, or of a file whose `use` is missing (the checker reports it)
+        self.structs.contains_key(name).then(|| name.to_string())
+    }
+    /// The type a written type stands for in the current file.
+    fn g(&self, t: &TyEx) -> G {
+        match t {
+            TyEx::Name(n, _) => G::builtin(n.rsplit('.').next().unwrap()).or_else(|| self.skey(n).map(G::St)).unwrap_or(G::Other),
+            TyEx::Arr(t) => G::Buf(Box::new(self.g(t))),
+            _ => G::Other,
+        }
+    }
     fn err(&mut self, code: &'static str, sp: Span, m: impl Into<String>) {
         self.errs.push(Diag::new(code, sp, m));
     }
@@ -399,12 +444,14 @@ impl Lower {
 
     /// The type of a written type; makes a u32 variable a long, and reports types the GPU lacks.
     fn ty(&mut self, t: &mut TyEx, buf: bool) -> G {
-        let g = g_of(t, &self.structs);
+        let g = self.g(t);
         if self.gpu {
             let bad = match (&g, &*t) {
                 (_, TyEx::Name(n, _)) if n == "long" => Some("a long; GPUs have 32-bit integers: int or u32"),
                 (G::Other, _) => Some("this type"),
                 (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point,"),
+                (G::St(k), _) if k.contains('.') => Some("a struct whose name a struct of another file has too (rename one)"),
+                (G::Buf(i), _) if matches!(&**i, G::St(k) if k.contains('.')) => Some("a struct whose name a struct of another file has too (rename one)"),
                 _ => None,
             };
             if let Some(m) = bad {
@@ -434,7 +481,10 @@ impl Lower {
         if let Some(f) = self.funcs.get(&(self.file, n.to_string())) {
             return Some((f.1.clone(), f.2));
         }
-        let (_, short) = n.split_once('.')?;
+        let (m, short) = n.split_once('.')?;
+        if let Some(f) = (self.uses)(self.file, m).and_then(|file| self.funcs.get(&(file, short.to_string()))) {
+            return Some((f.1.clone(), f.2));
+        }
         let all: Vec<_> = self.funcs.iter().filter(|((f, x), _)| *f != self.file && x == short).map(|(_, v)| v).collect();
         let first = all.first()?;
         all.iter().all(|v| v.1 == first.1).then(|| (first.1.clone(), first.2))
@@ -863,7 +913,7 @@ impl Lower {
             }
             EK::Struct(n, inits) => {
                 let n = n.clone();
-                let g = G::builtin(&n).unwrap_or(G::St(n.clone()));
+                let g = G::builtin(&n).unwrap_or_else(|| G::St(self.skey(&n).unwrap_or(n.clone())));
                 for x in inits.iter_mut() {
                     let t = self.ex(&mut x.val);
                     self.copy(&mut x.val, &t);

@@ -3,11 +3,11 @@
 Each step makes a new Point from every point and stores it back, sums them weighted (functions that take and
 return Points), then counts the points near the center. Compiled: Fledge, C, C++, Rust (structs by value).
 Interpreters (bench/modules/interpreters.py) on 1/10 of the points and 1/5 of the steps.
-Usage: python3 bench/points/bench.py [runs]
+Usage: python3 bench/points/bench.py [runs] [--min]
 """
 import os, shutil, sys, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules"))
-from common import FLEDGE, RUNS, sh, measure, table, lines, tokens, machine
+from common import FLEDGE, RUNS, STAT_NAME, sh, measure, table, lines, tokens, machine
 from interpreters import interpreter_tables
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,7 +27,7 @@ sh(["rustc", "-Copt-level=3", "-Ccodegen-units=1", "--edition=2021", os.path.joi
 
 cols = list(exe)
 t, mb = measure({v: [x, str(N), str(K)] for v, x in exe.items()})
-print(f"\n## points\n\n{machine()}; median of {RUNS} runs.")
+print(f"\n## points\n\n{machine()}; {STAT_NAME} of {RUNS} runs.")
 table("points: run time, seconds", [(f"{N // 1000}k points x {K}", t)], cols, chart="points-run-time", unit=" s")
 table("points: peak memory, MB", [("points", mb)], cols, "{:.1f}", chart="points-memory", unit=" MB")
 size = {v: os.path.getsize(x) / 1024 for v, x in exe.items()}

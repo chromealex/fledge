@@ -991,6 +991,18 @@ __attribute__((unused)) static inline int tn_fits(int64_t c, int64_t a, int64_t 
 }
 // whether c + i is an int for all i from a to b-1
 __attribute__((unused)) static inline int tn_fits_int(int64_t c, int64_t a, int64_t b) { return c + a >= INT32_MIN && c + b - 1 <= INT32_MAX; }
+// whether an int v that changes by at most d a round (d of one sign, |d| < 2^30) stays an int for n rounds
+__attribute__((unused)) static inline int tn_counts(int64_t v, int64_t d, int64_t n) {
+    if (n <= 0) return 1;
+    if (n > (INT64_C(1) << 32)) return 0;
+    int64_t r = v + d * n;
+    return r >= INT32_MIN && r <= INT32_MAX;
+}
+// the same for the rounds of a loop from a to b-1
+__attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int64_t a, int64_t b) {
+    int64_t n;
+    return !__builtin_sub_overflow(b, a, &n) && tn_counts(v, d, n);
+}
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);

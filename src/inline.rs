@@ -11,13 +11,14 @@
 //!   is code there (`random` in clif.rs), on the state of std/random.c.
 //! - Module C that takes a str and its length gets the bytes in place (`in_place`): no copy, nothing to free.
 //! - An `extern fn` of a function of C's libm (sin, pow, ceil, ...) with the types of <math.h> calls it by its
-//!   own name, so clang knows it: it computes `sin(x)` once for two calls, `sin` and `cos` together, and
-//!   `ceil` or `trunc` in one instruction.
+//!   own name, so clang knows it: it computes `exp(x)` once for two calls, and `ceil` or `trunc` in one
+//!   instruction. Not sin and cos: clang would join them into one sincos call, whose last bit differs on macOS
+//!   (__sincosf_stret), and every mode must give the same bits (spec/numbers.md).
 use crate::ast::{Callee, Expr, Ext, Prog, Stmt, Ty, EK, SK};
 
 /// Functions of <math.h> on doubles, and their float versions with `f` at the end.
 const LIBM: &[(&str, usize)] = &[
-    ("sin", 1), ("cos", 1), ("tan", 1), ("asin", 1), ("acos", 1), ("atan", 1), ("atan2", 2),
+    ("tan", 1), ("asin", 1), ("acos", 1), ("atan", 1), ("atan2", 2),
     ("sinh", 1), ("cosh", 1), ("tanh", 1), ("asinh", 1), ("acosh", 1), ("atanh", 1),
     ("exp", 1), ("exp2", 1), ("expm1", 1), ("log", 1), ("log2", 1), ("log10", 1), ("log1p", 1),
     ("pow", 2), ("sqrt", 1), ("cbrt", 1), ("hypot", 2), ("fabs", 1), ("fmod", 2), ("fmin", 2), ("fmax", 2),
@@ -139,10 +140,12 @@ mod tests {
     #[test]
     fn knows_libm() {
         let x = |s: &str, p: Vec<Ty>, r: Ty| Ext { sym: s.into(), params: p, ret: r };
-        assert!(libm(&x("sin", vec![Ty::Float], Ty::Float)));
+        assert!(libm(&x("tan", vec![Ty::Float], Ty::Float)));
+        assert!(!libm(&x("sin", vec![Ty::Float], Ty::Float)));
+        assert!(!libm(&x("cosf", vec![Ty::F32], Ty::F32)));
         assert!(libm(&x("atan2", vec![Ty::Float, Ty::Float], Ty::Float)));
-        assert!(libm(&x("sinf", vec![Ty::F32], Ty::F32)));
-        assert!(!libm(&x("sin", vec![Ty::Long], Ty::Float)));
+        assert!(libm(&x("tanf", vec![Ty::F32], Ty::F32)));
+        assert!(!libm(&x("tan", vec![Ty::Long], Ty::Float)));
         assert!(!libm(&x("pow", vec![Ty::Float], Ty::Float)));
         assert!(!libm(&x("fdg_random_int", vec![], Ty::Int)));
     }

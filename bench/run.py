@@ -2,11 +2,12 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [--native] [--build-time]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+Usage: bench/run.py [runs] [--native] [--build-time] [--min]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
-all instructions of this machine. --build-time: only the build times of bench/big.
+all instructions of this machine. --build-time: only the build times of bench/big. --min: the best run
+instead of the median, for a busy machine.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -19,6 +20,8 @@ FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")
 NATIVE = "--native" in sys.argv
 BUILD_ONLY = "--build-time" in sys.argv
 SCRIPTING = "--scripting" in sys.argv
+MIN = "--min" in sys.argv
+STAT, STAT_NAME = (min, "min") if MIN else (statistics.median, "median")
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 RUNS = int(ARGS[0]) if ARGS and ARGS[0].isdigit() else 5 if SCRIPTING else 7
 # assembly: <name>.asm is x86-64 for Linux (nasm); <name>.arm64.s (baseline) and <name>.arm64.opt.s (optimised)
@@ -201,8 +204,8 @@ for b in [] if BUILD_ONLY else BENCH:
     if len(set(out.values())) != 1:
         sys.exit(f"{b}: outputs differ: {out}")
     spread = {k: noise(v) for k, v in t.items()}
-    t = {k: statistics.median(v) for k, v in t.items()}
-    kb = {k: statistics.median(v) for k, v in kb.items()}
+    t = {k: STAT(v) for k, v in t.items()}
+    kb = {k: STAT(v) for k, v in kb.items()}
     size = {k: os.path.getsize(x) for k, x in exe.items()}
     best = min(["c clang", "c gcc"], key=t.get)
     print(f"{b}: C with clang {t['c clang']:.3g} s, with gcc {t['c gcc']:.3g} s", file=sys.stderr, flush=True)
@@ -214,7 +217,7 @@ for b in [] if BUILD_ONLY else BENCH:
     memory.append((b, kb))
     sizes.append((b, size))
 if not BUILD_ONLY:
-    table(f"Run time, seconds (median of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
+    table(f"Run time, seconds ({STAT_NAME} of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
 if not BUILD_ONLY:
     table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
 if not BUILD_ONLY:

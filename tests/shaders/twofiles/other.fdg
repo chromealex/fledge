@@ -1,0 +1,21 @@
+// The other Body: a vec2 position and a vec4 spin.
+struct Body {
+	pos: vec2
+	spin: vec4
+}
+
+fn start() -> Body {
+	return Body { pos: vec2(1.0, 2.0), spin: vec4(0.0, 0.0, 0.0, 9.0) }
+}
+
+fn spun() -> vec2 {
+	var body = start()
+	body.pos.yx = vec2(5.0, 6.0)
+	body.spin.wz = body.pos
+	return body.pos + body.spin.zw
+}
+
+test "a swizzle of a field of this file's Body" {
+	let v = spun()
+	assert v.x == 11.0 && v.y == 11.0
+}

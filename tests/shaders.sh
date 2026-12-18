@@ -55,6 +55,38 @@ for f in "$here"/*.fdg; do
     fi
 done
 
+# Two files with a struct of the same name: swizzles of their fields find the struct of their own file
+tw="$here/twofiles"
+for mode in run "run --interpret"; do
+    "$fledge" $mode "$tw/main.fdg" >"$dir/tw.out" 2>&1; cmp -s "$dir/tw.out" "$tw/want.txt" || fail "twofiles $mode: $(head -c 600 "$dir/tw.out")"
+done
+for mode in "" --release; do
+    "$fledge" build $mode "$tw/main.fdg" -o "$dir/tw" >"$dir/log" 2>&1 && "$dir/tw" >"$dir/tw.out" 2>&1
+    cmp -s "$dir/tw.out" "$tw/want.txt" || fail "twofiles build $mode: $(head -c 600 "$dir/log" "$dir/tw.out")"
+done
+"$fledge" test "$tw/main.fdg" | grep -q '"ok":true,"passed":2' || fail "twofiles test: $("$fledge" test "$tw/main.fdg" | head -c 600)"
+# on the GPU such a struct would be ambiguous
+mkdir -p "$dir/gpu2"
+cp "$tw/other.fdg" "$dir/gpu2/"
+cat >"$dir/gpu2/main.fdg" <<'F'
+use other
+
+struct Body {
+    pos: vec3
+}
+
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, bs: [Body]) {
+    bs[int(id.x)].pos.xz = vec2(1.0)
+}
+
+fn main() {
+    print(other.spun().x)
+}
+F
+out=$("$fledge" check "$dir/gpu2/main.fdg")
+case $out in *'"FDG0013"'*"another file has too"*) ;; *) fail "twofiles gpu: $out" ;; esac
+
 # Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
 expect() {
     local code=$1 part=$2

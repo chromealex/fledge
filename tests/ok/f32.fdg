@@ -166,6 +166,16 @@ test "builtins and math" {
 	assert math.sin(0.5) == 0.479425538604203
 }
 
+test "sin and cos of one value give the same bits in every mode" {
+	// clang would join them into one sincos call, which rounds some values differently (run.sh compares the output)
+	var acc = 0.0
+	for i in 0..100 {
+		let t = f32(i) * 0.005
+		acc += f64(math.sin(t)) * f64(i) + f64(math.cos(t)) + math.sin(f64(t)) * math.cos(f64(t))
+	}
+	print(acc)
+}
+
 test "NaN and infinity" {
 	let inf = id(1.0) / 0.0
 	let nan = id(0.0) / 0.0
