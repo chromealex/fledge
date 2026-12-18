@@ -67,6 +67,101 @@ F64S = ["0.0", "1.0", "0.5", "0.1", "2.5", "-1.5", "3.14159", "1e10", "1e-7", "1
 
 F32S = ["0.0", "1.0", "0.5", "2.5", "-1.5", "0.25", "100.0", "3.0", "1e10", "-0.0", "7.75", "0.1", "1e30"]
 
+SIZED = {"u8": (0, 255), "i8": (-128, 127), "u16": (0, 65535), "i16": (-32768, 32767), "u32": (0, 4294967295)}
+VECS = ["vec2", "vec3", "vec4"]
+
+
+def lib_file(r, name):
+    """A second file mixing GPU-style code (vectors, a compute kernel, u32 buffers) with sized integer fields and
+    arrays used on the CPU: a whole class of bugs (u32 typed as the GPU u32 once vectors appear) hid here.
+    Gives (source of NAME.fdg, lines for main)."""
+    vt = r.choice(VECS)
+    n = int(vt[-1])
+    fields = []
+    for j in range(r.randint(2, 6)):
+        fields.append((f"s{j}", r.choice(list(SIZED) + ["int", "float", vt])))
+    if not any(t == vt for _, t in fields):
+        fields.append(("vv", vt))
+    lanes = "xyzw"[:n]
+    k = r.randint(1, 9)
+    src = [f"struct P {{", "\tn: int", "\tk: u32", "\ts: float", "}", "struct Rec {"]
+    src += [f"\t{f}: {t}" for f, t in fields]
+    src += ["}"]
+    op = r.choice(["+", "*", "^", "|"])
+    src += [f"@compute({r.choice([1, 8, 64])})",
+            "fn kern(@builtin(global_invocation_id) id: uvec3, p: P, out: [u32], fl: [float]) {",
+            "\tlet i = int(id.x)",
+            "\tif i >= p.n {", "\t\treturn", "\t}",
+            f"\tlet v = {vt}(" + ", ".join(["float(i)", "p.s", "1.5", "-0.25"][:n]) + f") * {r.choice(['2.0', '0.5', '-1.0'])}",
+            f"\tout[i] = (p.k {op} u32(i) + u32({r.randint(0, 99)})) % u32({r.choice([7, 1000, 65536])})",
+            f"\tfl[i] = dot(v, {vt}({r.choice(['0.5', '1.0', '-2.0'])})) + length(v.{lanes[:2]}) + {r.choice(['floor', 'fract', 'abs', 'sqrt'])}(v.{lanes[0]})",
+            "}"]
+    body = []
+    for f, t in fields:
+        x = r.randint(-3, 300)
+        if t in SIZED:
+            lo, hi = SIZED[t]
+            if r.random() < 0.97:
+                body.append(f"\tr.{f} = (r.{f} + x * {x}) % {hi + 1}" if lo == 0 else f"\tr.{f} = (r.{f} + x) % {hi}")
+            else:
+                body.append(f"\tr.{f} = r.{f} * {r.randint(2, 70000)} + x")
+        elif t == "int":
+            body.append(f"\tr.{f} = r.{f} * 3 + x")
+        elif t == "float":
+            body.append(f"\tr.{f} = r.{f} * 0.5 + float(x)")
+        else:
+            body.append(f"\tr.{f} = r.{f} + {vt}(float(x))")
+            body.append(f"\tr.{f}.{r.choice(lanes)} = r.{f}.{lanes[0]} * 2.0")
+    src += ["fn bump(r: Rec, x: int) -> Rec {"] + body + ["\treturn r", "}"]
+    show = []
+    for f, t in fields:
+        if t in VECS:
+            show.append(f"{{r.{f}.{lanes[0]}}} {{r.{f}.{lanes[-1]}}}")
+        else:
+            show.append(f"{{r.{f}}}")
+    src += ["fn show(r: Rec) -> str {", '\treturn $"' + " ".join(show) + '"', "}"]
+    src += ["fn total(rs: [Rec]) -> long {", "\tvar t: long = 0", "\tfor r in rs {"]
+    for f, t in fields:
+        if t in SIZED or t == "int":
+            src.append(f"\t\tt += long(r.{f})")
+    src += ["\t}", "\treturn t", "}"]
+    src += ["fn grow(xs: [u32], ys: [i16]) {", "\tfor i in 0..len(xs) {",
+            f"\t\txs[i] = xs[i] * {r.choice([2, 3, 65537, 70000])} % 4294967296" if r.random() < 0.8 else "\t\txs[i] = xs[i] * 65537",
+            f"\t\tys[i % len(ys)] = (ys[i % len(ys)] + {r.randint(1, 9000)}) % 32768", "\t}", "}"]
+    def init(t):
+        if t in SIZED:
+            lo, hi = SIZED[t]
+            return str(r.choice([lo, hi, r.randint(lo, hi), 0]))
+        if t == "int":
+            return str(r.randint(-100, 100))
+        if t == "float":
+            return r.choice(["0.5", "-2.0", "100.25"])
+        return f"{vt}({r.choice(['1.0', '0.0', '-3.5'])})"
+    lit = f"{name}.Rec {{ " + ", ".join(f"{f}: {init(t)}" for f, t in fields) + " }"
+    m = r.randint(1, 12)
+    main = [f"let ln = {m}",
+            "let lo: [u32] = array(ln, 0)",
+            "let lf: [float] = array(ln, 0.0)",
+            "for i in 0..ln {",
+            f"\t{name}.kern(uvec3(i, 0, 0), {name}.P {{ n: ln, k: {r.randint(0, 99999)}, s: {r.choice(['1.5', '0.25', '-7.0'])} }}, lo, lf)",
+            "}",
+            "print(join(map(lo, x => str(x)), \",\"))",
+            "print(join(map(lf, x => str(x)), \",\"))",
+            f"var lr = {lit}",
+            f"for i in 0..{r.randint(1, 6)} {{",
+            f"\tlr = {name}.bump(lr, i * {r.randint(1, 50)})",
+            f"\tprint({name}.show(lr))",
+            "}",
+            f"let lrs: [{name}.Rec] = [lr, {name}.bump(lr, {r.randint(0, 9)}), {lit}]",
+            f"print({name}.total(lrs))",
+            f"let lu: [u32] = [{r.randint(0, 4294967295)}, {r.randint(0, 99)}, 4294967295]",
+            f"let li: [i16] = [{r.randint(-32768, 32767)}, -1]",
+            f"{name}.grow(lu, li)",
+            "print(join(map(lu, x => str(x)), \",\"))",
+            "print(join(map(li, x => str(x)), \",\"))",
+            "print(sum(lu) + long(lu[0]) + long(lu[0]))"]
+    return "\n".join(src) + "\n", main
+
 
 class Gen:
     def __init__(self, seed, modules=True):
@@ -1596,6 +1691,14 @@ class Gen:
         for _ in range(self.r.randint(5, 25)):
             self.stmt(0)
         self.emit(f"print(rec({self.r.randint(0, 30)}, long(1)))")
+        extra = ""
+        if self.chance(0.3):
+            lname = self.pick(["gpu", "lib", "shapes"])
+            lsrc, lmain = lib_file(self.r, lname)
+            self.uses.add(lname)
+            for l in lmain:
+                self.emit(l)
+            extra = f"//// FILE {lname}.fdg\n" + lsrc
         for v in self.vars(lambda v: v["t"] in PRINTABLE and not v["n"].startswith("C")):
             self.emit(f"print({v['n']})")
         main = ["fn main() {"] + self.lines + ["}"]
@@ -1611,7 +1714,7 @@ class Gen:
             types.append(f"enum {e} {{ " + ", ".join(vs) + " }")
         types += GENERICS
         types += [f"const {n} = {v}" for n, _, v in self.consts]
-        return "\n".join(head + types + body + rec + main) + "\n"
+        return "\n".join(head + types + body + rec + main) + "\n" + extra
 
     def function(self, f):
         self.cur = f["idx"]

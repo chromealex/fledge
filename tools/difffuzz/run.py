@@ -28,7 +28,7 @@ import gen  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 TIMEOUT = 20
-MODES = ["jit", "vm", "tree", "fast", "release", "noasm"]
+MODES = ["jit", "vm", "tree", "fast", "release", "noasm", "meta"]
 
 
 def clean_env():
@@ -84,6 +84,8 @@ def outcome(rc, out, err):
             try:
                 j = json.loads(l)["runtime_error"]
                 code, line = j.get("code"), j.get("line")
+                if j.get("file") and line is not None and os.path.basename(j["file"]) != "p.fdg":
+                    line = f"{os.path.basename(j['file'])}:{line}"
             except Exception:
                 code = "unparsed"
         elif "panicked at" in l or "AddressSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
@@ -104,9 +106,7 @@ class Runner:
 
     def run(self, src, modes, asan=False):
         """Outcome of each mode, or None if the program does not compile (a generator bug)."""
-        p = os.path.join(self.w, "p.fdg")
-        with open(p, "w") as fh:
-            fh.write(src)
+        p = write_files(src, self.w)
         rc, out, err = sh([self.f, "check", p])
         if rc != 0:
             if rc == 1 and b'"ok":false' in out:
@@ -135,6 +135,18 @@ class Runner:
                     res[m] = outcome(*sh([br]))
                 elif os.path.exists(br):
                     res[m] = outcome(*sh([br], env=dict(ENV, FLEDGE_NO_ASM="1")))
+        if "meta" in modes:
+            # the same program with a file of GPU code that main touches: nothing may change (u32 items once
+            # wrapped as on the GPU in every mode as soon as a program used vector types)
+            d = os.path.join(self.w, "meta")
+            os.makedirs(d, exist_ok=True)
+            mp = write_files(meta(src), d)
+            o = outcome(*sh([self.f, "run", mp]))
+            if len(o) == 4 and isinstance(o[3], int):
+                # meta() added a line at the top of the main file and one at the start of main
+                mline = src.split("//// FILE ")[0].split("\n").index("fn main() {") + 1
+                o = o[:3] + (o[3] - 1 if o[3] - 1 <= mline else o[3] - 2,)
+            res["meta"] = o
         if asan:
             a = self.asan(p)
             if a is not None:
@@ -158,6 +170,45 @@ class Runner:
         env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:detect_stack_use_after_return=0",
                    UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
         return outcome(*sh([b], env=env, timeout=120))
+
+
+SHADE = """struct Pv {
+	a: float
+	n: int
+}
+@compute(64)
+fn zz_kern(@builtin(global_invocation_id) id: uvec3, p: Pv, out: [float]) {
+	let i = int(id.x)
+	if i < p.n {
+		out[i] = length(vec3(p.a, float(i), 1.0)) + dot(vec2(1.0), vec2(p.a))
+	}
+}
+fn touch() -> int {
+	let out: [float] = array(2, 0.0)
+	zz_kern(uvec3(1, 0, 0), Pv { a: 2.0, n: 2 }, out)
+	let m = mat2(1.0) * vec2(out[1], 1.0)
+	return int(m.x)
+}
+"""
+
+
+def write_files(src, d):
+    """Writes the files of a program (others after lines `//// FILE name.fdg`); gives the path of the main one."""
+    parts = src.split("//// FILE ")
+    p = os.path.join(d, "p.fdg")
+    with open(p, "w") as fh:
+        fh.write(parts[0])
+    for part in parts[1:]:
+        name, _, text = part.partition("\n")
+        with open(os.path.join(d, name.strip()), "w") as fh:
+            fh.write(text)
+    return p
+
+
+def meta(src):
+    main, sep, rest = src.partition("//// FILE ")
+    main = "use zz_shade\n" + main.replace("fn main() {\n", "fn main() {\n\tlet zz_touched = zz_shade.touch()\n", 1)
+    return main + sep + rest + "//// FILE zz_shade.fdg\n" + SHADE
 
 
 def differs(res):
