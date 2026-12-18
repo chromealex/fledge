@@ -2,6 +2,8 @@
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
 Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu]
+                                  [--save part.json] [--from part1.json,part2.json]
+--save keeps the rows of this call, --from writes results.md from saved calls (one short benchmark call per group).
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
 Every version runs on Metal (tests/shaders/host/metalrun.m) on the same inputs (scene.py): the Fledge port as
@@ -32,6 +34,8 @@ ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"
 SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
 GPU = "--no-gpu" not in ARGS
 # --cols a,b: only these columns (and the original, the reference)
+SAVE = next((ARGS[i + 1] for i, a in enumerate(ARGS) if a == "--save"), None)
+FROM = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--from"), None)
 ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--cols"), None)
 REPEAT = 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
@@ -337,6 +341,12 @@ def table(title, chart, unit, rows, cols, fmt, caption):
 
 
 def main():
+    if FROM:
+        parts = [json.load(open(f)) for f in FROM]
+        rows = {k: [r for p in parts for r in p[k]] for k in ("gpu", "comp", "toks", "nlines")}
+        loads = [l for p in parts for l in p["loads"]]
+        shutil.rmtree(TMP, ignore_errors=True)
+        return write(rows["gpu"], rows["comp"], rows["toks"], rows["nlines"], loads, parts[0]["date"])
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
@@ -389,8 +399,16 @@ def main():
         counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
         toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
+    if SAVE:
+        json.dump({"gpu": gpu, "comp": comp, "toks": toks, "nlines": nlines, "loads": loads, "date": time.strftime("%Y-%m-%d")},
+                  open(SAVE, "w"))
+    write(gpu, comp, toks, nlines, loads, time.strftime("%Y-%m-%d"))
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+def write(gpu, comp, toks, nlines, loads, date):
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
-    cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
+    cap = f"{machine()}, {date}, {load}"
     src_cols = ["fledge", "original", "hlsl", "slang", "rust-gpu"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
     if gpu:
@@ -401,7 +419,6 @@ def main():
     out = os.path.join(HERE, "results.md")
     open(out, "w").write("\n".join(md))
     print("\n".join(md))
-    shutil.rmtree(TMP, ignore_errors=True)
 
 
 if __name__ == "__main__":
