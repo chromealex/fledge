@@ -51,6 +51,12 @@ fledge_program *fledge_compile(const char *source, char **error);
  * index or an unhandled error; then *error has the JSON, as `fledge run` prints it. */
 int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
 
+/* Same as fledge_call, but a successful string result is independently owned.
+ * Free its s with fledge_free_string((char *)result.s, result.len).
+ * Copying occurs before the call releases its runtime lock. The program must
+ * remain alive throughout the call. Non-string results need no extra cleanup. */
+int32_t fledge_call_owned(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
+
 /* EXPERIMENTAL: replace the functions of p with those of source, also while a call runs (from a host
  * function, or another thread): running calls finish with the old code, the next call of each function
  * runs the new one. Gives 0; 1 when source has errors (JSON in *error, as fledge_compile); 2 when the change
