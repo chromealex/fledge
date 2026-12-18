@@ -2439,42 +2439,42 @@ take and return them in registers. C, C++ and Rust use structs by value. `near +
 Fledge checks for overflow; release builds check once before the loop that the count cannot overflow, and run a
 copy of the loop without the check (tests/counters.sh), which clang vectorizes: 0.213 s before, 0.09 s now.
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load about 10 (other agents); best of 5 runs (`bench.py 5 --min`).
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load about 30 (other agents); best of 5 runs (`bench.py 5 --min`), after all merges.
 
 ### Compiled: run time, seconds
 
-<!-- chart: points-run-time unit=" s" title="points: run time, compiled" caption="Apple M3 Ultra, 2026-12-18, load 10; best of 5 runs" -->
+<!-- chart: points-run-time unit=" s" title="points: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 31.8" -->
 ![points: run time, compiled](../charts/points-run-time.svg)
 
-| | fledge --release | fledge | rust | c | c++ |
+| | fledge --release | fledge | c | c++ | rust |
 |---|---:|---:|---:|---:|---:|
-| 1000k points x 50 | 0.0899 | 🔴 0.379 | 🟢 **0.0757** | 0.0808 | 0.08 |
+| 1000k points x 50 | 0.0921 | 🔴 0.381 | 0.0835 | 0.083 | 🟢 **0.0773** |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: points-memory unit=" MB" title="points: peak memory, compiled" caption="Apple M3 Ultra, 2026-12-18" -->
+<!-- chart: points-memory unit=" MB" title="points: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 31.8" -->
 ![points: peak memory, compiled](../charts/points-memory.svg)
 
-| | fledge --release | fledge | rust | c | c++ |
+| | fledge --release | fledge | c | c++ | rust |
 |---|---:|---:|---:|---:|---:|
-| points | 🔴 34.3 | 🔴 34.3 | 🟢 **31.9** | 🟢 **31.7** | 🟢 **31.7** |
+| points | 🔴 34.3 | 🔴 34.3 | 🟢 **31.7** | 🟢 **31.7** | 🟢 **31.9** |
 
 ### Interpreters: run time, seconds
 
 100k points, 10 steps.
 
-<!-- chart: points-interp-run-time unit=" s" title="points: run time, interpreters" caption="Apple M3 Ultra, 2026-12-18, load 12; best of 5 runs" -->
+<!-- chart: points-interp-run-time unit=" s" title="points: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 30.0" -->
 ![points: run time, interpreters](../charts/points-interp-run-time.svg)
 
 | | fledge interp | fledge run | python | node | bun | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 100k points x 10 | 0.0837 | 🟢 **0.0137** | 🔴 1.4 | 0.114 | 0.0667 | 1.2 | 0.0646 |
+| 100k points x 10 | 0.0856 | 🟢 **0.0142** | 1.11 | 0.124 | 0.073 | 🔴 1.33 | 0.0708 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: points-interp-memory unit=" MB" title="points: peak memory, interpreters" caption="Apple M3 Ultra, 2026-12-18" -->
+<!-- chart: points-interp-memory unit=" MB" title="points: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 30.0" -->
 ![points: peak memory, interpreters](../charts/points-interp-memory.svg)
 
 | | fledge interp | fledge run | python | node | bun | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 100k points x 10 | 99.9 | 🟢 **11.4** | 29.6 | 🔴 141.8 | 67.3 | 53.9 | 63.0 |
+| 100k points x 10 | 100.0 | 🟢 **11.6** | 32.5 | 🔴 143.9 | 69.9 | 58.1 | 63.1 |
