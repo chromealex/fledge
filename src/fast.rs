@@ -232,6 +232,54 @@ fn parameter_effects(f: &Func, values: &Vals) -> Vec<ParamEffects> {
     out
 }
 
+/// Direct call argument provenance, for diagnostic effect propagation.
+fn parameter_calls(body: &[Stmt], out: &mut Vec<(usize, Vec<Option<usize>>)>) {
+    fn visit(e: &Expr, out: &mut Vec<(usize, Vec<Option<usize>>)>) {
+        if let EK::Call(_, _, args, Callee::User(f)) = &e.k {
+            out.push((*f, args.iter().map(param_root).collect()));
+        }
+        parts(e, &mut |x| visit(x, out));
+    }
+    for s in body {
+        for (e, _) in exprs(s) { visit(e, out); }
+        for b in blocks(s) { parameter_calls(b, out); }
+    }
+}
+fn propagate_parameter_effects(p: &Prog, effects: &mut [Vec<ParamEffects>]) {
+    let calls: Vec<_> = p.funcs.iter().map(|f| {
+        let mut edges = Vec::new();
+        parameter_calls(&f.body, &mut edges);
+        edges
+    }).collect();
+    let mut reverse = vec![Vec::new(); effects.len()];
+    for (caller, edges) in calls.iter().enumerate() {
+        for (callee, _) in edges {
+            if let Some(r) = reverse.get_mut(*callee) { r.push(caller); }
+        }
+    }
+    let mut pending: Vec<_> = (0..effects.len()).collect();
+    let mut queued = vec![true; effects.len()];
+    while let Some(caller) = pending.pop() {
+        queued[caller] = false;
+        let mut changed = false;
+        for (callee, args) in &calls[caller] {
+            for (index, root) in args.iter().enumerate() {
+                let Some(root) = *root else { continue };
+                let Some(source) = effects.get(*callee).and_then(|v| v.get(index)).copied() else { continue };
+                let Some(target) = effects[caller].get_mut(root) else { continue };
+                let old = *target;
+                target.merge(source);
+                changed |= old != *target;
+            }
+        }
+        if changed {
+            for &parent in &reverse[caller] {
+                if !queued[parent] { queued[parent] = true; pending.push(parent); }
+            }
+        }
+    }
+}
+
 pub struct Facts {
     funcs: Vec<Info>,
     memory_effects: Vec<MemoryEffects>,
@@ -577,7 +625,8 @@ impl Facts {
                 if old != memory_effects[caller] { pending.push(caller); }
             }
         }
-        let parameter_effects = p.funcs.iter().map(|f| parameter_effects(f, &values)).collect();
+        let mut parameter_effects: Vec<_> = p.funcs.iter().map(|f| parameter_effects(f, &values)).collect();
+        propagate_parameter_effects(p, &mut parameter_effects);
         Facts { funcs, stores, tidy, values, memory_effects, parameter_effects }
     }
     pub fn parameter_effects(&self, i: usize) -> &[ParamEffects] {
