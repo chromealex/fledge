@@ -549,7 +549,8 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
     unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
     extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
-    let mut timing = FunctionTiming { trace: if profiling && p.trace_enabled.load(Ordering::Relaxed) { Some(Vec::new()) } else { None }, origin: std::time::Instant::now(), paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
+    extern "C" { fn tn_profile_clock_ns() -> u64; }
+    let mut timing = FunctionTiming { trace: if profiling && p.trace_enabled.load(Ordering::Relaxed) { Some(Vec::new()) } else { None }, origin: std::time::Instant::now(), clock_origin: unsafe { tn_profile_clock_ns() }, paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
     extern "C" { fn tn_profile_swap_session(id: u64) -> u64; }
     static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -627,7 +628,22 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
             for (i, (slot, start, duration)) in events.into_iter().enumerate() {
                 if i != 0 { trace_json.push(','); }
                 let name = profile_names.get(slot).map(String::as_str).unwrap_or("slot");
-                let _ = write!(trace_json, "{{\"name\":{},\"cat\":\"fledge\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":{}.{:03},\"dur\":{}.{:03}}}", crate::diag::esc(&format!("{name}#{slot}")), start / 1000, start % 1000, duration / 1000, duration % 1000);
+                let _ = write!(trace_json, "{{\"name\":{},\"cat\":\"fledge\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":{}.{:03},\"dur\":{}.{:03}}}", crate::diag::esc(&format!("{name}#{slot}")), timing.clock_origin.saturating_add(start) / 1000, timing.clock_origin.saturating_add(start) % 1000, duration / 1000, duration % 1000);
+            }
+            extern "C" { fn tn_task_timeline(session: u64, out: *mut FledgeTaskTimeline, capacity: usize) -> usize; }
+            if session != 0 {
+                let count = unsafe { tn_task_timeline(session, std::ptr::null_mut(), 0) };
+                let mut tasks = Vec::<FledgeTaskTimeline>::new();
+                if tasks.try_reserve_exact(count).is_ok() {
+                    let actual = unsafe { tn_task_timeline(session, tasks.as_mut_ptr(), count) };
+                    unsafe { tasks.set_len(actual.min(count)); }
+                    for task in tasks {
+                        if task.thread == 0 || task.start_ns == 0 || task.end_ns < task.start_ns { continue; }
+                        if !trace_json.ends_with('[') { trace_json.push(','); }
+                        let duration = task.end_ns - task.start_ns;
+                        let _ = write!(trace_json, "{{\"name\":\"spawn#{}\",\"cat\":\"task\",\"ph\":\"X\",\"pid\":1,\"tid\":{},\"ts\":{}.{:03},\"dur\":{}.{:03},\"args\":{{\"parent\":{},\"state\":{}}}}}", task.id, task.thread.saturating_add(1), task.start_ns / 1000, task.start_ns % 1000, duration / 1000, duration % 1000, task.parent, task.state);
+                    }
+                }
             }
             trace_json.push_str("],\"displayTimeUnit\":\"ns\"}");
         }
@@ -778,6 +794,7 @@ pub struct FledgeFunctionTime {
 struct FunctionTiming {
     trace: Option<Vec<(usize, u64, u64)>>,
     origin: std::time::Instant,
+    clock_origin: u64,
     paths: HashMap<Vec<usize>, u64>,
     edges: HashMap<(usize, usize), (u64, u64)>,
     frames: Vec<(usize, std::time::Instant, u64)>,
