@@ -1143,6 +1143,21 @@ static uint8x8_t fdg_png_paeth8(uint8x8_t l, uint8x8_t u, uint8x8_t ul)
    int16x8_t pred = vbslq_s16(choose_a,a,vbslq_s16(vcleq_s16(pb,pc),b,c));
    return vmovn_u16(vreinterpretq_u16_s16(pred));
 }
+#elif defined(__SSE2__)
+static __m128i fdg_png_abs16(__m128i x)
+{
+   __m128i sign = _mm_srai_epi16(x,15);
+   return _mm_sub_epi16(_mm_xor_si128(x,sign),sign);
+}
+static __m128i fdg_png_paeth16(__m128i a, __m128i b, __m128i c)
+{
+   __m128i ac = _mm_sub_epi16(a,c), bc = _mm_sub_epi16(b,c);
+   __m128i pa = fdg_png_abs16(bc), pb = fdg_png_abs16(ac), pc = fdg_png_abs16(_mm_add_epi16(ac,bc));
+   __m128i not_a = _mm_or_si128(_mm_cmpgt_epi16(pa,pb),_mm_cmpgt_epi16(pa,pc));
+   __m128i choose_c = _mm_cmpgt_epi16(pb,pc);
+   __m128i bc_pred = _mm_or_si128(_mm_and_si128(choose_c,c),_mm_andnot_si128(choose_c,b));
+   return _mm_or_si128(_mm_and_si128(not_a,bc_pred),_mm_andnot_si128(not_a,a));
+}
 #endif
 static void fdg_png_paeth(signed char *dst, const unsigned char *src, const unsigned char *left, const unsigned char *above, const unsigned char *corner, int count)
 {
@@ -1153,6 +1168,17 @@ static void fdg_png_paeth(signed char *dst, const unsigned char *src, const unsi
       uint8x16_t pred = vcombine_u8(fdg_png_paeth8(vget_low_u8(l),vget_low_u8(u),vget_low_u8(c)),
                                   fdg_png_paeth8(vget_high_u8(l),vget_high_u8(u),vget_high_u8(c)));
       vst1q_u8((unsigned char *)dst+i,vsubq_u8(vld1q_u8(src+i),pred));
+   }
+#elif defined(__SSE2__)
+   const __m128i zero = _mm_setzero_si128();
+   for (; i <= count - 16; i += 16) {
+      __m128i l = _mm_loadu_si128((const __m128i *)(const void *)(left+i));
+      __m128i u = _mm_loadu_si128((const __m128i *)(const void *)(above+i));
+      __m128i c = _mm_loadu_si128((const __m128i *)(const void *)(corner+i));
+      __m128i lo = fdg_png_paeth16(_mm_unpacklo_epi8(l,zero),_mm_unpacklo_epi8(u,zero),_mm_unpacklo_epi8(c,zero));
+      __m128i hi = fdg_png_paeth16(_mm_unpackhi_epi8(l,zero),_mm_unpackhi_epi8(u,zero),_mm_unpackhi_epi8(c,zero));
+      __m128i pred = _mm_packus_epi16(lo,hi);
+      _mm_storeu_si128((__m128i *)(void *)(dst+i),_mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(src+i)),pred));
    }
 #endif
    for (; i < count; ++i) dst[i] = (signed char)(src[i]-stbiw__paeth(left[i],above[i],corner[i]));
