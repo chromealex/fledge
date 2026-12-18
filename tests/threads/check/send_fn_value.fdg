@@ -4,5 +4,5 @@ struct Job {
 }
 fn main() {
 	let c: chan[Job] = channel(1)
-	send(c, Job { run: x => x + 1 })
+	send(c, Job { run: x => x+1 })
 }

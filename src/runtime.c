@@ -426,25 +426,28 @@ static long long tn_where(long long line, const char **name) {
     if (at_file > 0) *name = nm;
     return line - first;
 }
-// `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main one
-static void tn_place_key(const char *key, const char *fkey) {
+// `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main
+// one; with `at_form`, as "at":"LINE"
+static void tn_place_key(const char *key, const char *fkey, int at_form) {
     char pat[24];
     snprintf(pat, sizeof pat, "\"%s\":", key);
     char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
-    if (!tn_files || !at) return;
+    if (!at || (!tn_files && !at_form)) return;
     long long line = strtoll(at + strlen(pat), &end, 10);
     const char *name;
     line = tn_where(line, &name);
     char rest[sizeof tn_err], new[sizeof tn_err];
     strcpy(rest, end);
-    // the main file (the first one) is not named: errors name only the other files of the program
-    int k = !name ? snprintf(new, sizeof new, "%s%lld%s", pat, line, rest)
-                  : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line, rest);
+    // the place is "at":"LINE" as in compile errors (spec/codes.md); the main file (the first one) is not named
+    int k = !at_form ? (!name ? snprintf(new, sizeof new, "%s%lld%s", pat, line, rest)
+                              : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line, rest))
+          : !name ? snprintf(new, sizeof new, "\"at\":\"%lld\"%s", line, rest)
+                  : snprintf(new, sizeof new, "\"%s\":%.*s,\"at\":\"%lld\"%s", fkey, (int)(strchr(name, '\n') - name), name, line, rest);
     if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
 }
 static void tn_place(void) {
-    tn_place_key("clause_line", "clause_file");
-    tn_place_key("line", "file");
+    tn_place_key("clause_line", "clause_file", 0);
+    tn_place_key("line", "file", 1);
 }
 
 // ---- stack traces (spec/debugging.md) ----

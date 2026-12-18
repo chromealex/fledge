@@ -45,15 +45,15 @@ fn total(items: [Item]) -> f64 {
 	for x in items {
 		sum += x.price
 	}
-	return sum * (1.0 + TAX)
+	return sum*(1.0+TAX)
 }
 
 test "total adds prices" {
-	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
+	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }])==6.0
 }
 
 fn main() {
-	print("total: " + str(total([])))
+	print("total: "+str(total([])))
 }
 ```
 
@@ -61,7 +61,8 @@ Comments start with `//`. There are no semicolons: a statement ends at the line 
 To go on in the next line, end with an operator, start it with `.`, or be inside `( )`, `[ ]` or a literal's `{ }`.
 Keywords: `fn struct test let var if else while for in return break continue assert true false match`.
 `enum const use extern link parallel spawn lock` are special only where they start an item or statement.
-Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
+`fledge fmt` writes binary operators without spaces (`x = a+b*2`, `i<n&&ok`); either way is valid.
+`a, b: int` gives fields or parameters one type; `Point { x, y }` is `Point { x: x, y: y }`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type.
 Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md (EXPERIMENTAL).
@@ -117,20 +118,21 @@ let x = 1                  // cannot be reassigned
 var y: int = 2             // can be reassigned
 y = 3
 y += 1                     // also -= *= /= %= &= |= ^= <<= >>=
+y++                        // y += 1; also y--, items[i]++; only as a statement
 items[0] = 5               // allowed even when items is declared with let
 point.x = 1.5              // same for fields
 m["a"] = 1                 // adds the key or replaces its value
-if a < b { ... } else if a == b { ... } else { ... }
+if a<b { ... } else if a==b { ... } else { ... }
 while cond { ... }
 for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only, and a long if n is
 for x in items { ... }     // items of an array, also those pushed meanwhile; or bytes of a str
 break
 continue
 return value               // always explicit
-assert x == 4              // stops with both values if false
+assert x==4                // stops with both values if false
 if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error (str, or your E); `if let _ = f()` for `-> !`
 fail("bad input")          // returns the error from a function that returns T! (or `-> !`)
-let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the right side
+let n = f()?+(g()??0)      // ?: else return its none or error; ??: else the right side
 ```
 
 - Parameters and loop variables are read-only. Copy into a `var` to change them.
@@ -152,7 +154,7 @@ match e {
 }
 let c = read_input()[0]
 let kind = match c {       // a value only after `=` or `return`; each arm is an expression
-	'+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
+	'+'|'-'|STAR => 1      // literals and constants of an integer, str or bool
 	0 => return            // or leaves with return, break, continue or exit, also in { }
 	_ => 2                 // everything else
 }
@@ -252,38 +254,7 @@ There are no methods, exceptions or macros.
 
 ## Errors
 
-Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source files end in `.fdg`.
-
-| Code | Meaning |
-|---|---|
-| FDG0000 | the command itself failed (missing file, no main, no C compiler) |
-| FDG0001 | invalid character, number, string or character literal |
-| FDG0002 | syntax error, or a `const` that cannot be computed |
-| FDG0003 | habit from another language (`;`, `let mut`, `s.trim()`, `null`); nearly always has a fix |
-| FDG0004 | name defined twice |
-| FDG0005 | unknown name, type, field or function |
-| FDG0006 | wrong type or number of arguments |
-| FDG0007 | assignment to something read-only |
-| FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
-| FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
-| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
-| FDG0011 | `parallel` code that changes data another thread may read (fix: a slot `out[i] = ...`, a `long` sum); see spec/concurrency.md |
-| FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
-| FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
-| FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
-| FDG0017 | a module, `link` library or `spawn` that the build target lacks (wasm32); see spec/wasm.md |
-| FDG0018 | a use of something that needs a capability the program does not `allow` (spec/permissions.md) |
-| FDG0020 | a global read before it is set; see spec/globals.md |
-| FDG0021 | an unknown `target.` name, or a top-level `if` on other names; see spec/conditional.md |
-
-Runtime errors stop the program, or fail the current test:
-FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
-FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
-FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
-FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1022 a value differs from its snapshot (spec/tools.md), FDG1027 a path, host or variable that the program does not `allow`,
-FDG1028 a false `requires`, `ensures` or `invariant` (experimental).
-Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps; FDG2005 an int sum that a loop with literal bounds takes past 32 bits (fix: `: long`).
+Codes: FDG0xxx compile errors, FDG1xxx runtime errors (stop the program or fail the current test), FDG2xxx warnings (in `"warnings"` of the JSON; the program still runs). Source files end in `.fdg`. Every code, with an example and the fix: `fledge spec codes`; one of them: `fledge explain FDG0005`.
 
 ## Limits of version 1.0
 

@@ -1,6 +1,6 @@
 // expect FDG1002
 fn div(a: int, b: int) {
-	print(a / b)
+	print(a/b)
 }
 fn main() {
 	spawn div(1, 0)

@@ -71,7 +71,8 @@ const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to all files of the program
-  fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
+  fledge fmt [--check] FILE...    one tab per block level, no spaces around binary operators;
+                                  --check only lists the files
   fledge test FILE                run the tests, print JSON
   fledge test --seed N --cases N FILE  property tests (`use prop`) from seed N, N cases each
   fledge test --update FILE       also rewrite snapshots of snap() that differ; --ci: write none

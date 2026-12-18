@@ -26,7 +26,7 @@ compile() {
 }
 
 runtime $'use random\nfn main() {\n    print(random.int(3, 1))\n}' '"code":"FDG1008","message":"assertion failed","file":"<std>/random.fdg"'
-runtime $'use random\nfn main() {\n    let e: [str] = []\n    print(random.pick(e))\n}' '"code":"FDG1001","message":"index -1 is out of range for length 0","line":4'
+runtime $'use random\nfn main() {\n    let e: [str] = []\n    print(random.pick(e))\n}' '"code":"FDG1001","message":"index -1 is out of range for length 0","at":"4"'
 compile $'use random\nfn f() -> [int] {\n    return [1]\n}\nfn main() {\n    print(random.pick(f()))\n}' 'so it takes a name'
 compile $'use random\nfn main() {\n    random.shuffle("abc")\n}' '`random.shuffle` needs an array, found str'
 compile $'use random\nfn main() {\n    random.shuffle([1], [2])\n}' 'FDG0006'

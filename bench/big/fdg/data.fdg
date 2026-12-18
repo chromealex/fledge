@@ -15,13 +15,13 @@ fn new_rng() -> Rng {
 
 // next raw value, 0 .. 2^31-1
 fn next(r: Rng) -> long {
-	r.state = (r.state * 1103515245 + 12345) % 2147483648
+	r.state = (r.state*1103515245+12345)%2147483648
 	return r.state
 }
 
 // a value in 0 .. n-1
 fn rand(r: Rng, n: int) -> int {
-	return int(next(r) / 256 % long(n))
+	return int(next(r)/256%long(n))
 }
 
 // k random syllables, the first letter in upper case
@@ -30,7 +30,7 @@ fn word(r: Rng, k: int) -> str {
 	for i in 0..k {
 		w += r.syllables[rand(r, 16)]
 	}
-	return upper(slice(w, 0, 1)) + slice(w, 1, len(w))
+	return upper(slice(w, 0, 1))+slice(w, 1, len(w))
 }
 
 // one item of a list of choices
@@ -41,15 +41,15 @@ fn pick(r: Rng, choices: [str]) -> str {
 test "rng sequence" {
 	let r = new_rng()
 	let a = next(r)
-	assert a == (12345 * 1103515245 + 12345) % 2147483648
-	assert rand(r, 10) >= 0
+	assert a==(12345*1103515245+12345)%2147483648
+	assert rand(r, 10)>=0
 }
 
 test "word is capitalised" {
 	let r = new_rng()
 	let w = word(r, 3)
-	assert len(w) == 6
-	assert w[0] >= 'A' && w[0] <= 'Z'
+	assert len(w)==6
+	assert w[0]>='A'&&w[0]<='Z'
 }
 
 // ---- generation ----
@@ -85,11 +85,11 @@ fn statuses() -> [str] {
 fn _cities(r: Rng) -> str {
 	let lines = ["id:int,name:text,region:text,pop:int\n"]
 	let reg = regions()
-	for i in 1..N_CITIES + 1 {
-		let name = word(r, 2 + rand(r, 2))
+	for i in 1..N_CITIES+1 {
+		let name = word(r, 2+rand(r, 2))
 		let region = pick(r, reg)
-		let pop = 1000 + rand(r, 900000)
-		push(lines, str(i) + "," + name + "," + region + "," + str(pop) + "\n")
+		let pop = 1000+rand(r, 900000)
+		push(lines, str(i)+","+name+","+region+","+str(pop)+"\n")
 	}
 	return join(lines, "")
 }
@@ -97,13 +97,13 @@ fn _cities(r: Rng) -> str {
 fn _customers(r: Rng) -> str {
 	let lines = ["id:int,name:text,city:int,age:int,tier:text\n"]
 	let tier = tiers()
-	for i in 1..N_CUSTOMERS + 1 {
+	for i in 1..N_CUSTOMERS+1 {
 		let first = word(r, 2)
 		let last = word(r, 3)
-		let city = 1 + rand(r, N_CITIES)
-		let age = 18 + rand(r, 60)
+		let city = 1+rand(r, N_CITIES)
+		let age = 18+rand(r, 60)
 		let t = pick(r, tier)
-		push(lines, str(i) + "," + first + " " + last + "," + str(city) + "," + str(age) + "," + t + "\n")
+		push(lines, str(i)+","+first+" "+last+","+str(city)+","+str(age)+","+t+"\n")
 	}
 	return join(lines, "")
 }
@@ -111,12 +111,12 @@ fn _customers(r: Rng) -> str {
 fn _products(r: Rng) -> str {
 	let lines = ["id:int,name:text,category:text,price:int,stock:int\n"]
 	let cats = categories()
-	for i in 1..N_PRODUCTS + 1 {
+	for i in 1..N_PRODUCTS+1 {
 		let name = word(r, 3)
 		let cat = pick(r, cats)
-		let price = 100 + rand(r, 50000)
+		let price = 100+rand(r, 50000)
 		let stock = rand(r, 1000)
-		push(lines, str(i) + "," + name + "," + cat + "," + str(price) + "," + str(stock) + "\n")
+		push(lines, str(i)+","+name+","+cat+","+str(price)+","+str(stock)+"\n")
 	}
 	return join(lines, "")
 }
@@ -124,14 +124,14 @@ fn _products(r: Rng) -> str {
 fn _orders(r: Rng) -> str {
 	let lines = ["id:int,cust:int,product:int,qty:int,day:int,status:text\n"]
 	let st = statuses()
-	for i in 1..N_ORDERS + 1 {
-		let cust = 1 + rand(r, N_CUSTOMERS)
-		let product = 1 + rand(r, N_PRODUCTS)
-		let qty = 1 + rand(r, 10)
+	for i in 1..N_ORDERS+1 {
+		let cust = 1+rand(r, N_CUSTOMERS)
+		let product = 1+rand(r, N_PRODUCTS)
+		let qty = 1+rand(r, 10)
 		let day = rand(r, 365)
 		let status = pick(r, st)
-		push(lines, str(i) + "," + str(cust) + "," + str(product) + "," + str(qty) + "," + str(day) + "," +
-			status + "\n")
+		push(lines, str(i)+","+str(cust)+","+str(product)+","+str(qty)+","+str(day)+"," +
+			status+"\n")
 	}
 	return join(lines, "")
 }
@@ -151,13 +151,13 @@ fn generate() -> Dataset {
 fn parse_long(s: str) -> long {
 	var neg = false
 	var i = 0
-	if len(s) > 0 && s[0] == '-' {
+	if len(s)>0&&s[0]=='-' {
 		neg = true
 		i = 1
 	}
 	var v: long = 0
-	while i < len(s) {
-		v = v * 10 + long(s[i] - '0')
+	while i<len(s) {
+		v = v*10+long(s[i]-'0')
 		i += 1
 	}
 	if neg {
@@ -172,14 +172,14 @@ fn load(name: str, text: str) -> table.Table {
 	let lines = split(text, "\n")
 	for part in split(lines[0], ",") {
 		let nt = split(part, ":")
-		table.add_column(t, nt[0], nt[1] == "text")
+		table.add_column(t, nt[0], nt[1]=="text")
 	}
 	let n = len(t.cols)
 	let ints: [long] = array(n, long(0))
 	let texts: [str] = array(n, "")
 	for li in 1..len(lines) {
 		let line = lines[li]
-		if len(line) == 0 {
+		if len(line)==0 {
 			continue
 		}
 		let fields = split(line, ",")
@@ -196,16 +196,16 @@ fn load(name: str, text: str) -> table.Table {
 }
 
 test "parse numbers" {
-	assert parse_long("0") == 0
-	assert parse_long("123456789012") == 123456789012
-	assert parse_long("-42") == -42
+	assert parse_long("0")==0
+	assert parse_long("123456789012")==123456789012
+	assert parse_long("-42")==-42
 }
 
 test "load csv" {
 	let t = load("t", "id:int,name:text\n1,Ann\n2,Bob\n")
-	assert len(t.cols) == 2
+	assert len(t.cols)==2
 	assert t.cols[1].is_text
-	assert table.row_count(t) == 2
-	assert table.get_text(t, 1, 1) == "Bob"
-	assert table.get_int(t, 0, 0) == 1
+	assert table.row_count(t)==2
+	assert table.get_text(t, 1, 1)=="Bob"
+	assert table.get_int(t, 0, 0)==1
 }

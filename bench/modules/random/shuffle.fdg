@@ -12,5 +12,5 @@ fn main() {
 		picked += random.pick(items)
 	}
 	print(sum(items))
-	print(picked > 0)
+	print(picked>0)
 }

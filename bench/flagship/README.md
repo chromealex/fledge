@@ -102,7 +102,7 @@ Rust counts main.rs and Cargo.toml.
 | | Fledge | Rust |
 |---|---:|---:|
 | lines | 🟢 **695** | 🔴 754 |
-| tokens | 🟢 **5855** | 🔴 6214 |
+| tokens | 🟢 **5747** | 🔴 6214 |
 
 ## Agent repair without an LLM
 
@@ -232,7 +232,7 @@ All 46 mistakes, each in the versions where it is one:
 - **Build and size.** Fledge checks in 26 ms and builds an optimised binary in under a second; Rust needs 10 s
   from clean (5.7 s with dependencies built) and 6 s for a release rebuild after a one-line change. Binaries are
   3.8x smaller.
-- **Tokens.** Only 6% fewer tokens and 8% fewer lines. Fledge declares one struct field per line and has no
+- **Tokens.** Only 8% fewer tokens and 8% fewer lines. Fledge declares one struct field per line and has no
   `#[derive]` or `impl` noise, but it has no `entry().or_default()`, so maps of structs take `if !has(...)` blocks.
 - **Repair.** On the 39 shared mistakes both compilers find all but the run-time and logic ones, and point to the
   right line almost always (rustc misses once: a stray `;` gets the return type marked). `fledge fix` alone

@@ -13,10 +13,10 @@ fn work(n: int) -> long {
 }
 
 fn half(n: int) -> int! {
-	if n % 2 != 0 {
-		fail("odd: " + str(n))
+	if n%2!=0 {
+		fail("odd: "+str(n))
 	}
-	return n / 2
+	return n/2
 }
 
 fn grow(j: Job) -> Job {
@@ -43,13 +43,13 @@ fn many(n: int) -> int {
 }
 
 fn half_or(n: int) -> int {
-	return half(n * 2) ?? -1
+	return half(n*2)??-1
 }
 
 test "wait gives the result" {
 	let t = spawn work(1000)
-	assert wait(t) == 499_500
-	assert wait(t) == 499_500
+	assert wait(t)==499_500
+	assert wait(t)==499_500
 }
 
 test "many tasks" {
@@ -58,18 +58,18 @@ test "many tasks" {
 		push(ts, spawn work(i))
 	}
 	let rs = map(ts, t => wait(t))
-	assert rs[10] == 45
-	assert len(rs) == 200
+	assert rs[10]==45
+	assert len(rs)==200
 }
 
 test "errors are values of wait" {
 	let a = spawn half(4)
 	let b = spawn half(5)
-	assert (wait(a) ?? 0) == 2
+	assert (wait(a)??0)==2
 	if let v = wait(b) {
 		assert false
 	} else e {
-		assert e == "odd: 5"
+		assert e=="odd: 5"
 	}
 }
 
@@ -77,12 +77,12 @@ test "arguments are copies" {
 	let j = Job { id: 1, data: [1, 2] }
 	let t = spawn grow(j)
 	let r = wait(t)
-	assert len(r.data) == 3
-	assert r.id == 101
-	assert len(j.data) == 2
-	assert j.id == 1
+	assert len(r.data)==3
+	assert r.id==101
+	assert len(j.data)==2
+	assert j.id==1
 	push(r.data, 9)
-	assert len(j.data) == 2
+	assert len(j.data)==2
 }
 
 test "a task that returns nothing" {
@@ -93,12 +93,12 @@ test "a task that returns nothing" {
 
 test "tasks start tasks" {
 	let t = spawn many(20)
-	assert wait(t) == 190
+	assert wait(t)==190
 }
 
 test "parallel inside a task" {
 	let t = spawn sum_slots(10_000)
-	assert wait(t) == 49_995_000
+	assert wait(t)==49_995_000
 }
 
 fn sum_slots(n: int) -> long {

@@ -40,9 +40,8 @@ missing=$(comm -23 "$tmp/used" "$tmp/documented" | tr '\n' ' ')
 [ -z "$missing" ] || fail "codes without an entry in spec/codes.md: $missing"
 extra=$(comm -13 "$tmp/used" "$tmp/documented" | tr '\n' ' ')
 [ -z "$extra" ] || fail "entries in spec/codes.md of codes nothing gives: $extra"
-for c in $(cat "$tmp/documented"); do
-    grep -q "| $c \|$c " SPEC.md || fail "$c is not in the Errors section of SPEC.md"
-done
+# SPEC.md keeps one index line that points to the page
+grep -q '`fledge spec codes`' SPEC.md || fail "SPEC.md does not point to fledge spec codes"
 while read -r c; do
     out=$("$fledge" explain "$c") && echo "$out" | head -1 | grep -q "^## $c" || fail "fledge explain $c: $(echo "$out" | head -c 200)"
 done < "$tmp/used"

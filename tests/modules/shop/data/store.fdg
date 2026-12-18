@@ -21,11 +21,11 @@ fn total(s: Store) -> int {
 	for k in keys(s._items) {
 		sum += s._items[k]
 	}
-	return main.scale(sum) / money.RATE
+	return main.scale(sum)/money.RATE
 }
 
 test "total" {
 	let s = create()
 	add(s, "tea", 3)
-	assert total(s) == 3
+	assert total(s)==3
 }

@@ -41,14 +41,14 @@ gets 400 and a close. Repeated headers are joined with ", ".
 use http
 
 fn handle(r: http.Request) -> http.Response {
-	if r.path == "/echo" { return http.json(200, r.body) }
-	return http.text(404, "no page " + r.path)
+	if r.path=="/echo" { return http.json(200, r.body) }
+	return http.text(404, "no page "+r.path)
 }
 
 fn main() {
 	let s = http.start(0, handle)?
-	let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{\"n\":1}", "application/json")?
-	print(str(a.status) + " " + a.body)      // 200 {"n":1}
+	let a = http.post("http://127.0.0.1:"+str(s.port)+"/echo", "{\"n\":1}", "application/json")?
+	print(str(a.status)+" "+a.body)          // 200 {"n":1}
 	http.stop(s)
 }
 ```

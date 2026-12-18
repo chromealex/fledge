@@ -120,7 +120,7 @@ fn _new_binder(src: str, q: Query) -> Binder {
 }
 
 fn _fail(b: Binder, msg: str) {
-	if b.err == "" {
+	if b.err=="" {
 		b.err = msg
 	}
 }
@@ -130,7 +130,7 @@ fn _text_of(b: Binder, n: ast.Node) -> str {
 }
 
 fn _mismatch(b: Binder, n: ast.Node) {
-	_fail(b, "type mismatch in " + _text_of(b, n))
+	_fail(b, "type mismatch in "+_text_of(b, n))
 }
 
 fn _bad() -> Bound {
@@ -138,26 +138,26 @@ fn _bad() -> Bound {
 }
 
 fn _col_name(qual: str, col: str) -> str {
-	if qual == "" {
+	if qual=="" {
 		return col
 	}
-	return qual + "." + col
+	return qual+"."+col
 }
 
 // Finds a column: table.col, or col alone if exactly one visible table has it.
 fn _resolve(b: Binder, qual: str, col: str) -> ColPos {
 	let none = ColPos { ok: false, slot: -1, col: -1, is_text: false }
-	if qual != "" {
+	if qual!="" {
 		for s in 0..b.visible {
-			if b.names[s] == qual {
+			if b.names[s]==qual {
 				let ci = table.col_index(b.tables[s], col)
-				if ci < 0 {
+				if ci<0 {
 					break
 				}
 				return ColPos { ok: true, slot: s, col: ci, is_text: b.tables[s].cols[ci].is_text }
 			}
 		}
-		_fail(b, "unknown column " + _col_name(qual, col))
+		_fail(b, "unknown column "+_col_name(qual, col))
 		return none
 	}
 	var found = -1
@@ -165,20 +165,20 @@ fn _resolve(b: Binder, qual: str, col: str) -> ColPos {
 	var count = 0
 	for s in 0..b.visible {
 		let ci = table.col_index(b.tables[s], col)
-		if ci >= 0 {
+		if ci>=0 {
 			count += 1
-			if found < 0 {
+			if found<0 {
 				found = s
 				found_col = ci
 			}
 		}
 	}
-	if count == 0 {
-		_fail(b, "unknown column " + col)
+	if count==0 {
+		_fail(b, "unknown column "+col)
 		return none
 	}
-	if count > 1 {
-		_fail(b, "ambiguous column " + col)
+	if count>1 {
+		_fail(b, "ambiguous column "+col)
 		return none
 	}
 	return ColPos { ok: true, slot: found, col: found_col, is_text: b.tables[found].cols[found_col].is_text }
@@ -192,7 +192,7 @@ fn _col_code(p: ColPos) -> Code {
 }
 
 fn _aggregate(b: Binder, n: ast.Node, func: int, has_arg: bool, arg: ast.Node) -> Bound {
-	if !b.aggs_ok || b.in_agg {
+	if !b.aggs_ok||b.in_agg {
 		_fail(b, "aggregate not allowed here")
 		return _bad()
 	}
@@ -201,32 +201,32 @@ fn _aggregate(b: Binder, n: ast.Node, func: int, has_arg: bool, arg: ast.Node) -
 		b.in_agg = true
 		let x = bind(b, arg)
 		b.in_agg = false
-		if b.err != "" {
+		if b.err!="" {
 			return _bad()
 		}
-		if x.is_text && func != ast.AGG_COUNT {
+		if x.is_text&&func!=ast.AGG_COUNT {
 			_mismatch(b, n)
 			return _bad()
 		}
 		code = x.code
 	}
 	push(b.aggs, AggSpec { func: func, arg: code })
-	return Bound { code: AggVal(len(b.aggs) - 1), is_text: false }
+	return Bound { code: AggVal(len(b.aggs)-1), is_text: false }
 }
 
 fn _binary(b: Binder, n: ast.Node, op: int, l: Bound, r: Bound) -> Bound {
-	if op == ast.OP_CONTAINS || op == ast.OP_STARTS {
-		if !l.is_text || !r.is_text {
+	if op==ast.OP_CONTAINS||op==ast.OP_STARTS {
+		if !l.is_text||!r.is_text {
 			_mismatch(b, n)
 			return _bad()
 		}
-		if op == ast.OP_CONTAINS {
+		if op==ast.OP_CONTAINS {
 			return Bound { code: Contains(l.code, r.code), is_text: false }
 		}
 		return Bound { code: Starts(l.code, r.code), is_text: false }
 	}
-	if op >= ast.OP_EQ && op <= ast.OP_GE {
-		if l.is_text != r.is_text {
+	if op>=ast.OP_EQ&&op<=ast.OP_GE {
+		if l.is_text!=r.is_text {
 			_mismatch(b, n)
 			return _bad()
 		}
@@ -236,14 +236,14 @@ fn _binary(b: Binder, n: ast.Node, op: int, l: Bound, r: Bound) -> Bound {
 		return Bound { code: CmpInt(op, l.code, r.code), is_text: false }
 	}
 	// arithmetic, AND, OR: integers only
-	if l.is_text || r.is_text {
+	if l.is_text||r.is_text {
 		_mismatch(b, n)
 		return _bad()
 	}
-	if op == ast.OP_AND {
+	if op==ast.OP_AND {
 		return Bound { code: And(l.code, r.code), is_text: false }
 	}
-	if op == ast.OP_OR {
+	if op==ast.OP_OR {
 		return Bound { code: Or(l.code, r.code), is_text: false }
 	}
 	return Bound { code: Arith(op, l.code, r.code), is_text: false }
@@ -251,7 +251,7 @@ fn _binary(b: Binder, n: ast.Node, op: int, l: Bound, r: Bound) -> Bound {
 
 // Binds an expression; on an error b.err is set and the result is a placeholder.
 fn bind(b: Binder, n: ast.Node) -> Bound {
-	if b.err != "" {
+	if b.err!="" {
 		return _bad()
 	}
 	match n.e {
@@ -266,14 +266,14 @@ fn bind(b: Binder, n: ast.Node) -> Bound {
 		}
 		Unary(op, a) => {
 			let x = bind(b, a)
-			if b.err != "" {
+			if b.err!="" {
 				return _bad()
 			}
 			if x.is_text {
 				_mismatch(b, n)
 				return _bad()
 			}
-			if op == ast.OP_NEG {
+			if op==ast.OP_NEG {
 				return Bound { code: Neg(x.code), is_text: false }
 			}
 			return Bound { code: Not(x.code), is_text: false }
@@ -281,7 +281,7 @@ fn bind(b: Binder, n: ast.Node) -> Bound {
 		Binary(op, a, c) => {
 			let l = bind(b, a)
 			let r = bind(b, c)
-			if b.err != "" {
+			if b.err!="" {
 				return _bad()
 			}
 			return _binary(b, n, op, l, r)
@@ -295,7 +295,7 @@ fn bind(b: Binder, n: ast.Node) -> Bound {
 fn _bind_cond(b: Binder, n: ast.Node) -> Code {
 	b.aggs_ok = false
 	let x = bind(b, n)
-	if b.err == "" && x.is_text {
+	if b.err==""&&x.is_text {
 		_mismatch(b, n)
 	}
 	return x.code
@@ -303,8 +303,8 @@ fn _bind_cond(b: Binder, n: ast.Node) -> Code {
 
 fn _add_table(q: Query, db: table.Db, name: str) -> bool {
 	let at = table.find_table(db, name)
-	if at < 0 {
-		q.err = "unknown table " + name
+	if at<0 {
+		q.err = "unknown table "+name
 		return false
 	}
 	push(q.tables, db.tables[at])
@@ -318,7 +318,7 @@ fn _add_table(q: Query, db: table.Db, name: str) -> bool {
 fn _conjuncts(n: ast.Node, out: [ast.Node]) {
 	match n.e {
 		Binary(op, a, c) => {
-			if op == ast.OP_AND {
+			if op==ast.OP_AND {
 				_conjuncts(a, out)
 				_conjuncts(c, out)
 				return
@@ -358,11 +358,11 @@ fn _try_index(b: Binder, q: Query, col: ast.Node, lit: ast.Node) -> bool {
 		return false
 	}
 	let p = _resolve(b, qual, name)
-	if !p.ok || p.slot != 0 {
+	if !p.ok||p.slot!=0 {
 		return false
 	}
 	let at = table.find_index(q.tables[0], p.col)
-	if at < 0 {
+	if at<0 {
 		return false
 	}
 	q.access.use_index = true
@@ -383,7 +383,7 @@ fn _choose_access(b: Binder, q: Query, has_where: bool, cond: ast.Node) {
 	for n in parts {
 		match n.e {
 			Binary(op, a, c) => {
-				if op == ast.OP_EQ && (_try_index(b, q, a, c) || _try_index(b, q, c, a)) {
+				if op==ast.OP_EQ&&(_try_index(b, q, a, c)||_try_index(b, q, c, a)) {
 					return
 				}
 			}
@@ -395,8 +395,8 @@ fn _choose_access(b: Binder, q: Query, has_where: bool, cond: ast.Node) {
 // ---- statements ----
 
 fn _plan_join(b: Binder, q: Query, k: int, j: ast.Join) {
-	let slot = k + 1
-	b.visible = slot + 1
+	let slot = k+1
+	b.visible = slot+1
 	b.aggs_ok = false
 	var lq = ""
 	var lc = ""
@@ -433,14 +433,14 @@ fn _plan_join(b: Binder, q: Query, k: int, j: ast.Join) {
 	}
 	var mine = lp
 	var other = rp
-	if rp.slot == slot && lp.slot < slot {
+	if rp.slot==slot&&lp.slot<slot {
 		mine = rp
 		other = lp
-	} else if !(lp.slot == slot && rp.slot < slot) {
-		_fail(b, "unknown column " + right_text)
+	} else if !(lp.slot==slot&&rp.slot<slot) {
+		_fail(b, "unknown column "+right_text)
 		return
 	}
-	if mine.is_text != other.is_text {
+	if mine.is_text!=other.is_text {
 		_mismatch(b, j.cond)
 		return
 	}
@@ -452,23 +452,23 @@ fn _plan_join(b: Binder, q: Query, k: int, j: ast.Join) {
 fn _plan_order(q: Query, s: ast.Select) {
 	for o in s.order {
 		var col = -1
-		if o.name == "" {
-			if o.position >= 1 && o.position <= len(q.outs) {
-				col = int(o.position) - 1
+		if o.name=="" {
+			if o.position>=1&&o.position<=len(q.outs) {
+				col = int(o.position)-1
 			}
 		} else {
 			for i in 0..len(q.outs) {
-				if q.outs[i].name == o.name {
+				if q.outs[i].name==o.name {
 					col = i
 					break
 				}
 			}
 		}
-		if col < 0 {
-			if o.name == "" {
-				q.err = "unknown column " + str(o.position)
+		if col<0 {
+			if o.name=="" {
+				q.err = "unknown column "+str(o.position)
 			} else {
-				q.err = "unknown column " + o.name
+				q.err = "unknown column "+o.name
 			}
 			return
 		}
@@ -493,7 +493,7 @@ fn plan_select(db: table.Db, s: ast.Select, src: str) -> Query {
 			let t = q.tables[slot]
 			for ci in 0..len(t.cols) {
 				let p = ColPos { ok: true, slot: slot, col: ci, is_text: t.cols[ci].is_text }
-				push(q.outs, OutCol { name: t.name + "." + t.cols[ci].name, code: _col_code(p), is_text: p.is_text })
+				push(q.outs, OutCol { name: t.name+"."+t.cols[ci].name, code: _col_code(p), is_text: p.is_text })
 			}
 		}
 	} else {
@@ -501,14 +501,14 @@ fn plan_select(db: table.Db, s: ast.Select, src: str) -> Query {
 			b.aggs_ok = true
 			let x = bind(b, it.expr)
 			var name = it.text
-			if it.alias != "" {
+			if it.alias!="" {
 				name = it.alias
 			}
 			push(q.outs, OutCol { name: name, code: x.code, is_text: x.is_text })
 		}
 	}
 	for k in 0..len(s.joins) {
-		if b.err == "" {
+		if b.err=="" {
 			_plan_join(b, q, k, s.joins[k])
 		}
 	}
@@ -523,14 +523,14 @@ fn plan_select(db: table.Db, s: ast.Select, src: str) -> Query {
 		push(q.group, x.code)
 		push(q.group_text, x.is_text)
 	}
-	if b.err != "" {
+	if b.err!="" {
 		q.err = b.err
 		return q
 	}
 	q.aggs = b.aggs
-	q.grouped = len(q.group) > 0 || len(q.aggs) > 0
+	q.grouped = len(q.group)>0||len(q.aggs)>0
 	_plan_order(q, s)
-	if q.err != "" {
+	if q.err!="" {
 		return q
 	}
 	q.has_limit = s.has_limit
@@ -549,13 +549,13 @@ fn plan_update(db: table.Db, u: ast.Update, src: str) -> Query {
 	let t = q.tables[0]
 	for a in u.sets {
 		let ci = table.col_index(t, a.col)
-		if ci < 0 {
-			_fail(b, "unknown column " + a.col)
+		if ci<0 {
+			_fail(b, "unknown column "+a.col)
 			break
 		}
 		b.aggs_ok = false
 		let x = bind(b, a.expr)
-		if b.err == "" && x.is_text != t.cols[ci].is_text {
+		if b.err==""&&x.is_text!=t.cols[ci].is_text {
 			_mismatch(b, a.expr)
 		}
 		push(q.outs, OutCol { name: a.col, code: x.code, is_text: x.is_text })
@@ -565,7 +565,7 @@ fn plan_update(db: table.Db, u: ast.Update, src: str) -> Query {
 		q.has_filter = true
 		q.filter = _bind_cond(b, u.cond)
 	}
-	if b.err != "" {
+	if b.err!="" {
 		q.err = b.err
 		return q
 	}
@@ -583,7 +583,7 @@ fn plan_delete(db: table.Db, d: ast.Delete, src: str) -> Query {
 		q.has_filter = true
 		q.filter = _bind_cond(b, d.cond)
 	}
-	if b.err != "" {
+	if b.err!="" {
 		q.err = b.err
 		return q
 	}
@@ -598,33 +598,33 @@ fn explain(q: Query) -> [str] {
 	if q.access.use_index {
 		var value = str(q.access.key_int)
 		if q.access.is_text {
-			value = "'" + q.access.key_text + "'"
+			value = "'"+q.access.key_text+"'"
 		}
-		push(lines, "index " + t.name + "." + t.cols[q.access.col].name + " = " + value)
+		push(lines, "index "+t.name+"."+t.cols[q.access.col].name+" = "+value)
 	} else {
-		push(lines, "scan " + t.name)
+		push(lines, "scan "+t.name)
 	}
 	for j in q.joins {
 		let jt = q.tables[j.slot]
 		var how = "hash"
-		if j.index >= 0 {
+		if j.index>=0 {
 			how = "index"
 		}
-		push(lines, "join " + jt.name + " by " + how + " " + jt.name + "." + jt.cols[j.col].name)
+		push(lines, "join "+jt.name+" by "+how+" "+jt.name+"."+jt.cols[j.col].name)
 	}
 	if q.has_filter {
 		push(lines, "filter")
 	}
-	if len(q.group) > 0 {
-		push(lines, "group by " + str(len(q.group)) + " columns")
-	} else if len(q.aggs) > 0 {
+	if len(q.group)>0 {
+		push(lines, "group by "+str(len(q.group))+" columns")
+	} else if len(q.aggs)>0 {
 		push(lines, "aggregate")
 	}
-	if len(q.keys) > 0 {
-		push(lines, "sort by " + str(len(q.keys)) + " keys")
+	if len(q.keys)>0 {
+		push(lines, "sort by "+str(len(q.keys))+" keys")
 	}
 	if q.has_limit {
-		push(lines, "limit " + str(q.limit))
+		push(lines, "limit "+str(q.limit))
 	}
 	return lines
 }

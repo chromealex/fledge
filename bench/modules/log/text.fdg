@@ -2,15 +2,15 @@
 use log
 
 fn main() {
-	let path = args()[0] + "/text.log"
+	let path = args()[0]+"/text.log"
 	write_file(path, "")
 	log.to_file(path)?
 	for i in 0..200000 {
-		if i % 4 == 0 {
-			log.debug("skipped " + str(i))
+		if i%4==0 {
+			log.debug("skipped "+str(i))
 		} else {
 			log.with(log.Info, "request done", {"n": str(i)})
 		}
 	}
-	print(len(split(read_file(path), "\n")) - 1)
+	print(len(split(read_file(path), "\n"))-1)
 }

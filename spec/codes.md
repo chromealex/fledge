@@ -1,9 +1,9 @@
 # Error codes
 
-FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors (exit code 101, or a failed test), FDG2xxx:
-warnings (the program still runs). Every error is JSON with `code`, `message`, `line`, and a `fix` where one is
-obvious: `fledge fix FILE` applies it. `fledge explain FDG0005` (or `5`, or that JSON piped in) prints one entry:
-what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
+`fledge explain FDG0005` prints one entry. FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors
+(exit code 101, or a failed test), FDG2xxx: warnings (the program still runs). Every error is JSON with
+`code`, `message`, its place `at` (`"12:5-9"`: line 12, columns 5 to 9; spec/tools.md), and a `fix` where one is obvious: `fledge fix FILE` applies it.
+An entry shows what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
 tests/explain.sh runs every example; an entry stays at most 120 tokens.
 
 ## FDG0000 the command failed
@@ -191,7 +191,7 @@ fn main() {}
 
 ```right
 fn sign(x: int) -> int {
-	if x > 0 {
+	if x>0 {
 		return 1
 	}
 	return 0
@@ -357,7 +357,7 @@ A type argument lacks the constraint the generic code needs, or cannot be inferr
 
 ```wrong
 fn big[T](a: T, b: T) -> bool {
-	return a > b
+	return a>b
 }
 fn main() {}
 ```
@@ -604,7 +604,7 @@ An `assert` was false; the error shows both sides of a comparison. Fix the code 
 
 ```wrong
 fn main() {
-	assert len(args()) == 1
+	assert len(args())==1
 }
 ```
 
@@ -797,8 +797,8 @@ An `int` `+ - *` left 32 bits at run time, or a value did not fit its type (`int
 
 ```wrong
 fn main() {
-	let n = 2147483647 + len(args())
-	print(n + 1)
+	let n = 2147483647+len(args())
+	print(n+1)
 }
 ```
 

@@ -39,11 +39,11 @@ const _TAG = 16
 
 // libsodium is ready after this; it fails only without a source of randomness, which then stops the program
 fn _init() {
-	assert sodium_init() >= 0
+	assert sodium_init()>=0
 }
 
 fn _hex(b: [u8]) -> str {
-	let out: [u8] = array(2 * len(b) + 1, 0)
+	let out: [u8] = array(2*len(b)+1, 0)
 	return sodium_bin2hex(out, u64(len(out)), b, u64(len(b)))
 }
 
@@ -101,13 +101,13 @@ fn token(n: int) -> str {
 	_init()
 	let b: [u8] = array(n, 0)
 	randombytes_buf(b, u64(n))
-	let out: [u8] = array(4 * (n + 2) / 3 + 1, 0)
+	let out: [u8] = array(4*(n+2)/3+1, 0)
 	return sodium_bin2base64(out, u64(len(out)), b, u64(n), 7)
 }
 
 // Whether a and b are the same, in a time that does not depend on where they differ.
 fn equal(a: str, b: str) -> bool {
-	return len(a) == len(b) && sodium_memcmp(a, b, u64(len(a))) == 0
+	return len(a)==len(b)&&sodium_memcmp(a, b, u64(len(a)))==0
 }
 
 // The password as an Argon2id hash with a random salt, in the usual text form "$argon2id$v=19$...".
@@ -116,11 +116,11 @@ fn hash_password(password: str) -> str! {
 	let out: [u8] = array(128, 0)
 	let ops = crypto_pwhash_argon2id_opslimit_interactive()
 	let mem = crypto_pwhash_argon2id_memlimit_interactive()
-	if crypto_pwhash_argon2id_str(out, password, u64(len(password)), ops, mem) != 0 {
+	if crypto_pwhash_argon2id_str(out, password, u64(len(password)), ops, mem)!=0 {
 		fail("crypto: out of memory for the password hash")
 	}
 	var n = 0
-	while out[n] != 0 {
+	while out[n]!=0 {
 		n += 1
 	}
 	return slice(str(out), 0, n)
@@ -129,7 +129,7 @@ fn hash_password(password: str) -> str! {
 // Whether password gives hash, a result of hash_password.
 fn verify_password(hash: str, password: str) -> bool {
 	_init()
-	return crypto_pwhash_argon2id_str_verify(hash, password, u64(len(password))) == 0
+	return crypto_pwhash_argon2id_str_verify(hash, password, u64(len(password)))==0
 }
 
 // A new random Ed25519 key pair.
@@ -143,8 +143,8 @@ fn sign_keys() -> KeyPair {
 
 // The 64-byte Ed25519 signature of message with the secret key.
 fn sign(secret: str, message: str) -> str! {
-	if len(secret) != 64 {
-		fail("crypto: a secret key for sign has 64 bytes, got " + str(len(secret)))
+	if len(secret)!=64 {
+		fail("crypto: a secret key for sign has 64 bytes, got "+str(len(secret)))
 	}
 	let sig: [u8] = array(64, 0)
 	crypto_sign_ed25519_detached(sig, [u64(0)], message, u64(len(message)), secret)
@@ -153,10 +153,10 @@ fn sign(secret: str, message: str) -> str! {
 
 // Whether signature is a valid signature of message for the public key.
 fn verify(public: str, message: str, signature: str) -> bool {
-	if len(public) != 32 || len(signature) != 64 {
+	if len(public)!=32||len(signature)!=64 {
 		return false
 	}
-	return crypto_sign_ed25519_verify_detached(signature, message, u64(len(message)), public) == 0
+	return crypto_sign_ed25519_verify_detached(signature, message, u64(len(message)), public)==0
 }
 
 // A new random key for encrypt and decrypt: 32 bytes.
@@ -165,8 +165,8 @@ fn key() -> str {
 }
 
 fn _key(k: str) -> ! {
-	if len(k) != 32 {
-		fail("crypto: a key for encrypt and decrypt has 32 bytes (crypto.key()), got " + str(len(k)))
+	if len(k)!=32 {
+		fail("crypto: a key for encrypt and decrypt has 32 bytes (crypto.key()), got "+str(len(k)))
 	}
 }
 
@@ -176,20 +176,20 @@ fn encrypt(k: str, data: str) -> str! {
 	_init()
 	let nonce: [u8] = array(_NONCE, 0)
 	randombytes_buf(nonce, u64(_NONCE))
-	let out: [u8] = array(len(data) + _TAG, 0)
+	let out: [u8] = array(len(data)+_TAG, 0)
 	crypto_secretbox_xchacha20poly1305_easy(out, data, u64(len(data)), nonce, k)
-	return str(nonce) + str(out)
+	return str(nonce)+str(out)
 }
 
 // The data of a result of encrypt; an error if the key is wrong or the box was changed.
 fn decrypt(k: str, box: str) -> str! {
 	_key(k)?
-	if len(box) < _NONCE + _TAG {
+	if len(box)<_NONCE+_TAG {
 		fail("crypto: decrypt: the data is too short to come from encrypt")
 	}
-	let out: [u8] = array(len(box) - _NONCE - _TAG, 0)
+	let out: [u8] = array(len(box)-_NONCE-_TAG, 0)
 	let ct = slice(box, _NONCE, len(box))
-	if crypto_secretbox_xchacha20poly1305_open_easy(out, ct, u64(len(ct)), slice(box, 0, _NONCE), k) != 0 {
+	if crypto_secretbox_xchacha20poly1305_open_easy(out, ct, u64(len(ct)), slice(box, 0, _NONCE), k)!=0 {
 		fail("crypto: decrypt: wrong key, or the data was changed")
 	}
 	return str(out)

@@ -32,8 +32,8 @@ fn main() {
     var total: long = 0
     parallel for i in 0..len(xs) {
         let v = sqrt(f64(xs[i]))
-        out[i] = v * 2.0          // own slot: allowed
-        total += long(xs[i] % 7)  // sum: allowed
+        out[i] = v*2.0            // own slot: allowed
+        total += long(xs[i]%7)    // sum: allowed
     }
     print(total)
 }
@@ -62,12 +62,12 @@ struct Tree {
 }
 
 fn build(depth: int) -> Tree {
-    if depth == 0 {
+    if depth==0 {
         return Tree { kids: [] }
     }
     parallel {
-        let left = build(depth - 1)
-        let right = build(depth - 1)
+        let left = build(depth-1)
+        let right = build(depth-1)
     }
     return Tree { kids: [left, right] }
 }
@@ -290,10 +290,10 @@ goes into a `mutex` or channel given to the server, or into a file or database (
 use http
 
 fn handle(r: http.Request) -> http.Response {
-	if r.path == "/" {
+	if r.path=="/" {
 		return http.text(200, "hello")
 	}
-	return http.text(404, "no page " + r.path)
+	return http.text(404, "no page "+r.path)
 }
 
 fn main() {
