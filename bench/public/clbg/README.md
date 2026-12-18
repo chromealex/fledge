@@ -34,14 +34,17 @@ printed something else here (often a macOS `fork`/`spawn` difference in Python).
 | spectralnorm | #3 (4 faster skipped) | #1 (3 faster skipped) | #5 (1 faster skipped) | #4 | #3 | #3 (1 faster skipped) | #8 (1 faster skipped) | #6 | #4 | #1 | #5 | #1 |
 | binarytrees | #5 (2 faster skipped) | #5 (1 faster skipped) | #5 | #2 | #7 | #7 | #4 | #6 | #4 | #7 | #4 (1 faster skipped) | #4 |
 | mandelbrot | #8 (7 faster skipped) | #9 (4 faster skipped) | #4 | #2 (3 faster skipped) | #2 | #7 | #7 | #3 | #2 (1 faster skipped) | #3 | #2 (1 faster skipped) | #6 |
-| fasta | #3 | #5 (2 faster skipped) | #7 | #2 | #4 (2 faster skipped) | #9 | #3 | #5 | #3 (1 faster skipped) | #3 | #6 | #2 |
+| fasta | #3 | #5 (2 faster skipped) | #7 | #2 | #4 (2 faster skipped) | #9 | #3 | #8 (1 faster skipped) | #3 (1 faster skipped) | #3 | #6 | #2 |
 | knucleotide | #1 | none | #7 | #7 | #3 (1 faster skipped) | #6 (1 faster skipped) | #2 | #2 (1 faster skipped) | #8 (3 faster skipped) | #8 (1 faster skipped) | #1 | #2 |
 | revcomp | #9 (1 faster skipped) | #1 (1 faster skipped) | #1 | #6 | #6 | #7 (1 faster skipped) | #1 | #2 | #5 | #3 | #4 | #2 |
 | pidigits | #2 | #4 | #4 | #6 (4 faster skipped) | #1 (3 faster skipped) | #7 (3 faster skipped) | none | #2 (1 faster skipped) | #3 | #5 | #1 | none |
 | regexredux | #5 | #6 | #6 (1 faster skipped) | #3 (2 faster skipped) | #3 (1 faster skipped) | #5 (1 faster skipped) | #4 | #3 | #2 | #1 | #3 | none |
 
 none: C++ k-nucleotide (all three need GCC's `ext/pb_ds`), Swift pidigits (needs a `gmp` Swift module), Lua pidigits
-and regex-redux (need the site's `bn` and regex C modules).
+and regex-redux (need the site's `bn` and regex C modules). Node.js fasta #5 (worker threads) passes at the check size
+but gives different bytes from run to run at n=2,500,000, so #8 runs. PHP fannkuch-redux #4 (forks, and shares
+memory under a key made from its file name and the clock) once printed a wrong checksum while other programs ran;
+alone it agrees with C.
 
 Builds follow the published make lines, with the same meaning on macOS: `gcc`/`g++` → Apple clang 17 with the same
 `-O3 -fomit-frame-pointer`, `-std=`, `-D` and libraries, `-march=ivybridge` → `-mcpu=native`, `-fopenmp` → Homebrew

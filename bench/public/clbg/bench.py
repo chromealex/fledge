@@ -54,6 +54,10 @@ def sh(cmd, **kw):
 
 # ---------------------------------------------------------------- published programs
 
+# programs that pass the check size but give wrong output at the measured sizes here (found by `verify`)
+EXCLUDE = {("fasta", "node", "5"): "output at n=2500000 differs from C and from run to run (its worker threads)"}
+
+
 def candidates(task, lang):
     """(id, seconds) of the published programs, fastest first, at the largest n"""
     rows = [r for r in csv.DictReader(open(os.path.join(PUB, "data", "data.csv")))
@@ -231,6 +235,9 @@ def select(langs, tasks):
             for pid, secs in candidates(task, lang):
                 name = source_name(task, lang, pid)
                 src = os.path.join(SRC, task, name)
+                if (task, lang, pid) in EXCLUDE:
+                    tried.append(f"#{pid}: {EXCLUDE[(task, lang, pid)]}")
+                    continue
                 if not os.path.exists(src):
                     tried.append(f"#{pid}: not in the source archive")
                     continue
