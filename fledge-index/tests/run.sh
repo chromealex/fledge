@@ -60,9 +60,9 @@ index yank "hello={\"name\":\"hello\",\"description\":\"says hi\",\"versions\":[
 pass "yank" yank base
 
 # pull requests that fail
-index h "hello={\"name\":\"hello\",\"versions\":[$(printf '%s' "$h2" | sed 's/sha256-./sha256-0/')]}"
+index h "hello={\"name\":\"hello\",\"versions\":[$(printf '%s' "$h2" | sed 's/"hash":"sha256-[0-9a-f]*"/"hash":"sha256-0000000000000000000000000000000000000000000000000000000000000000"/')]}"
 reject "changed hash" h empty "hash"
-index r "hello={\"name\":\"hello\",\"versions\":[$(printf '%s' "$h2" | sed 's/"rev":"./"rev":"0/')]}"
+index r "hello={\"name\":\"hello\",\"versions\":[$(printf '%s' "$h2" | sed 's/"rev":"[0-9a-f]*"/"rev":"0000000000000000000000000000000000000000"/')]}"
 reject "wrong rev" r empty "is commit"
 index t "hello={\"name\":\"hello\",\"versions\":[$(printf '%s' "$h1" | sed 's/"tag":"v1.0.0"/"tag":"v9.9.9"/; s/"version":"1.0.0"/"version":"9.9.9"/')]}"
 reject "tag of another version" t empty "has version 1.0.0"
