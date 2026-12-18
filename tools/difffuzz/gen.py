@@ -1683,19 +1683,23 @@ class Gen:
         for k in range(nst):
             s = f"S{k}"
             fs = []
+            # a struct of numbers and value structs that no statement changes is a value struct (spec/values.md)
+            value = k == 0 or ("S0" not in self.mutable and self.chance(0.4))
             for j in range(self.r.randint(1, 4)):
                 if k == 0:
                     ft = self.pick([INT, F64, BOOL, LONG, F32])
+                elif value:
+                    ft = self.pick([INT, F64, BOOL, F32, ("struct", "S0"), ("struct", f"S{k - 1}")])
                 else:
                     ft = self.pick([INT, F64, STR, BOOL, arr(INT), arr(STR), LONG, ("struct", "S0")])
                 fs.append((f"f{j}", ft))
             self.structs[s] = fs
-            if k > 0 or self.chance(0.3):
+            if not value or (k == 0 and self.chance(0.3)) or any(t[1] in self.mutable for _, t in fs if isinstance(t, tuple)):
                 self.mutable.add(s)
         for k in range(self.r.randint(1, 2)):
             vs = []
             for j in range(self.r.randint(1, 4)):
-                ts = [self.pick([INT, STR, F64, BOOL]) for _ in range(self.r.randint(0, 2))]
+                ts = [self.pick([INT, STR, F64, BOOL, ("struct", "S0")]) for _ in range(self.r.randint(0, 2))]
                 vs.append((f"V{k}x{j}", ts))
             self.enums[f"E{k}"] = vs
         self.kinds["K0"] = [f"K0v{j}" for j in range(self.r.randint(1, 4))]

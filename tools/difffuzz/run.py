@@ -230,6 +230,9 @@ def differs(res):
         # everything timing out alike (an endless loop in the program) is no finding
         if ref[0] == "timeout" and all(o[0] == "timeout" for o in res.values()):
             return []
+        # the same, where the system killed the ASan build (SIGKILL, no report) for its memory
+        if ref[0] == "timeout" and all(o[0] == "timeout" or (m == "asan" and o[:3] == ("crash", -9, None)) for m, o in res.items()):
+            return []
     return sorted(set(bad))
 
 
