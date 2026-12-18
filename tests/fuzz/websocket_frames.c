@@ -6,9 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
+#ifndef _WIN32
+#include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 // ---- the runtime and std/http.c, as far as websocket.c needs them ----
 static void *kept[4096];
@@ -38,6 +40,29 @@ void h_tls_free(void *s, int polite) { (void)s; (void)polite; }
 
 #include "../../std/websocket.c"
 
+#ifdef _WIN32
+// Windows has no socketpair: two ends of a TCP connection on 127.0.0.1
+static int socketpair(int domain, int type, int proto, int sv[2]) {
+    (void)domain; (void)type; (void)proto;
+    nc_startup();
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0), a = INVALID_SOCKET, b = INVALID_SOCKET;
+    struct sockaddr_in in = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    int al = sizeof in;
+    if (l != INVALID_SOCKET && bind(l, (struct sockaddr *)&in, sizeof in) == 0 && listen(l, 1) == 0 && getsockname(l, (struct sockaddr *)&in, &al) == 0 &&
+        (a = socket(AF_INET, SOCK_STREAM, 0)) != INVALID_SOCKET && connect(a, (struct sockaddr *)&in, sizeof in) == 0) b = accept(l, 0, 0);
+    if (l != INVALID_SOCKET) closesocket(l);
+    if (b == INVALID_SOCKET) { if (a != INVALID_SOCKET) closesocket(a); return -1; }
+    sv[0] = (int)a; sv[1] = (int)b;
+    return 0;
+}
+#define write(fd, p, n) nc_send((fd), (p), (n))
+#define read(fd, p, n) nc_recv((fd), (p), (n))
+#define close(fd) nc_close(fd)
+static int64_t f_now_ns(void) { return nc_ms() * 1000000; }
+#else
+static int64_t f_now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec; }
+#endif
+
 static uint64_t rng = 88172645463325252ull;
 static uint64_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; }
 
@@ -60,9 +85,9 @@ static void run(const unsigned char *d, size_t n) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) abort();
     int big = 1 << 22;
-    setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
-    setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
-    setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &big, sizeof big);
+    setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big);
+    setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, (const char *)&big, sizeof big);
+    setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, (const char *)&big, sizeof big);
     if (n && write(sv[0], d, n) != (ssize_t)n) abort();
     shutdown(sv[0], SHUT_WR);
     w_io io;
@@ -98,14 +123,10 @@ int main(int argc, char **argv) {
     enum { CAP = 1 << 18 };
     unsigned char *d = malloc(CAP), *pay = malloc(70000);
     for (int i = 0; i < 70000; i++) pay[i] = (unsigned char)rnd();
-    struct timespec t0, t1;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int64_t t0 = f_now_ns();
     long runs = 0;
     for (;; runs++) {
-        if ((runs & 63) == 0) {
-            clock_gettime(CLOCK_MONOTONIC, &t1);
-            if ((double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9 > seconds) break;
-        }
+        if ((runs & 63) == 0 && (double)(f_now_ns() - t0) / 1e9 > seconds) break;
         // a row of frames
         size_t n = 0;
         int frames = 1 + (int)(rnd() % 6);
