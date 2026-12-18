@@ -197,6 +197,24 @@ EOF
 modes cd.fdg -- data a.txt; expect "after cd, paths are checked where they lead" '^inside$'
 modes cd.fdg -- other o.txt; expect "cd outside" "$denied"
 
+cat > db.fdg <<'EOF'
+use sqlite
+allow fs:./data
+fn main() {
+	if let db = sqlite.open(args()[0]) {
+		print("opened")
+		if let _ = sqlite.run(db, "ATTACH 'escaped.db' AS e", []) { print("attached") } else e { print("no attach") }
+	} else e {
+		print(e)
+	}
+}
+EOF
+modes db.fdg -- data/x.db; expect "a database inside" '^opened$'
+expect "no ATTACH with limits" '^no attach$'
+[ -e escaped.db ] && fail "ATTACH made a file outside"
+modes db.fdg -- x.db; expect "a database outside" "$denied"
+modes db.fdg -- "file:x.db?mode=rwc"; expect "a database outside, as a URI" "$denied"
+
 # net: a local server with a page and a redirect to another name of the same machine
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cat > server.py <<EOF

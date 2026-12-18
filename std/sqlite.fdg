@@ -36,6 +36,8 @@ extern fn _dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
 extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
 extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
 extern fn _allow(path: str) = "fdg_sqlite_allow"
+extern fn _limited() -> bool = "fdg_sqlite_limited"
+extern fn sqlite3_limit(db: ptr, what: int, value: int) -> int
 
 // A value of a column or a `?` parameter: SQLite's five kinds.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -63,6 +65,10 @@ fn open(path: str) -> Db! {
 		fail("sqlite: " + path + ": " + m)
 	}
 	sqlite3_busy_timeout(out[0], 5000)
+	// with capabilities limited, SQL cannot open other files: no ATTACH (also no VACUUM, which attaches one)
+	if _limited() {
+		sqlite3_limit(out[0], 7, 0)
+	}
 	let cache: {str: ptr} = {}
 	return Db { path: path, _h: out[0], _cache: cache }
 }

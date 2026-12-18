@@ -7,6 +7,8 @@
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_path(const char *path, int32_t how);
+int32_t tn_caps_limited(void);
+_Bool fdg_sqlite_limited(void) { return tn_caps_limited() != 0; }
 // sqlite.open's file must be one the program may read and write; ":memory:", "" (a temporary database) and
 // file: names with mode=memory touch no file of the program
 void fdg_sqlite_allow(const char *path) {

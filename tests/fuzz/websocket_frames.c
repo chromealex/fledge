@@ -19,6 +19,7 @@ char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
 void tn_thread_init(void) {}
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
+void tn_cap_net(const char *host, int32_t port, int32_t listen) { (void)host; (void)port; (void)listen; } // allows all
 void *tn_module_text(const char *s, int64_t n) {
     char *p = keep(malloc((size_t)n + 4));
     int32_t k = (int32_t)n;
