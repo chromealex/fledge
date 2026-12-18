@@ -37,12 +37,12 @@ fn main() {
 	fs.make_dir(out)?
 	var total: long = 0
 	for p in fs.walk("pages")? {
-		if fs.ext(p) == ".md" {
+		if fs.ext(p)==".md" {
 			total += fs.info(p)?.size
 			fs.copy(p, fs.join(out, fs.base(p)))?
 		}
 	}
-	print("copied " + str(total) + " bytes")
+	print("copied "+str(total)+" bytes")
 	let tmp = fs.temp_dir()?
 	fs.remove(tmp)?
 }

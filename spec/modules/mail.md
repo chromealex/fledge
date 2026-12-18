@@ -28,7 +28,7 @@ fn main() {
 	if let _ = mail.send(s, m) {
 		print("sent")
 	} else e {
-		print("not sent: " + e)
+		print("not sent: "+e)
 	}
 }
 ```

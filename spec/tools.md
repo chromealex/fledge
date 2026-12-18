@@ -21,8 +21,13 @@ Rust code reads `at` with `fledge::diag::parse_at`.
 
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one
 line count once, a line after an operator gets one more), removes blanks at line ends and empty lines at the
-end, and ends the file with one newline. Nothing else changes: lines are not joined or split, and the text of
-strings, also of @"..." strings over several lines, stays as it is. Running it twice changes nothing.
+end, and ends the file with one newline. It removes the blanks around binary operators: `+ - * / % == != < > <= >=
+&& || ?? & | ^ << >> ..` where a value comes before them (`x = a+b*(c-1)`, `if i<n&&ok {`, but `return -1`); blanks
+stay around `=`, `+=` and the other assignments, `=>`, `->`, after `,` and where two signs would read as one
+(`a- -b`). Measured on all Fledge code of the repository this saves 3.3% of the tokens (o200k_base); also leaving
+out the blanks around `=` would save 1.3% more, but `x=a+b` hides where the assignment is. Nothing else changes:
+lines are not joined or split, and the text of strings and comments, also of @"..." strings over several lines,
+stays as it is. Running it twice changes nothing.
 `fledge fmt --check FILE...` changes no file; it prints `{"ok":false,"unformatted":[...]}` and exits with 1
 if some file would change. Tabs are blanks everywhere, and error columns count a tab as one character.
 `.editorconfig` sets tabs for editors.

@@ -2201,6 +2201,16 @@ impl<'a> Checker<'a> {
 
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
         if let Some(op) = op {
+            let signs = self.text(r.sp);
+            if (signs == "++" || signs == "--") && !l.ty.is_integer() && !l.ty.is_float() && l.ty != Ty::Err {
+                // `x++`: its 1 has the place of the two signs
+                self.err("FDG0006", r.sp, format!("`{signs}` works on numbers, not on {}", self.name(&l.ty)));
+                r.ty = l.ty.clone();
+                return;
+            }
+            if (signs == "++" || signs == "--") && l.ty.is_float() {
+                r.k = EK::Float(1.0);
+            }
             let ok = l.ty.is_integer() || l.ty.is_float() || l.ty == Ty::Err || (l.ty == Ty::Str && op == Op::Add);
             if let Ty::Param(..) = l.ty {
                 if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {

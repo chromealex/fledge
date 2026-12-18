@@ -41,15 +41,15 @@ fn total(items: [Item]) -> f64 {
 	for x in items {
 		sum += x.price
 	}
-	return sum * (1.0 + TAX)
+	return sum*(1.0+TAX)
 }
 
 test "total adds prices" {
-	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }]) == 6.0
+	assert total([Item { name: "tea", price: 1.5 }, Item { name: "jam", price: 3.5 }])==6.0
 }
 
 fn main() {
-	print("total: " + str(total([])))
+	print("total: "+str(total([])))
 }
 ```
 
@@ -57,7 +57,8 @@ Comments start with `//`. There are no semicolons: a statement ends at the line 
 To go on in the next line, end with an operator, start it with `.`, or be inside `( )`, `[ ]` or a literal's `{ }`.
 Keywords: `fn struct test let var if else while for in return break continue assert true false match`.
 `enum const use extern link parallel spawn lock` are special only where they start an item or statement.
-Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
+`fledge fmt` writes binary operators without spaces (`x = a+b*2`, `i<n&&ok`); either way is valid.
+`a, b: int` gives fields or parameters one type; `Point { x, y }` is `Point { x: x, y: y }`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type. There are no global variables.
 
@@ -108,20 +109,21 @@ let x = 1                  // cannot be reassigned
 var y: int = 2             // can be reassigned
 y = 3
 y += 1                     // also -= *= /= %= &= |= ^= <<= >>=
+y++                        // y += 1; also y--, items[i]++; only as a statement
 items[0] = 5               // allowed even when items is declared with let
 point.x = 1.5              // same for fields
 m["a"] = 1                 // adds the key or replaces its value
-if a < b { ... } else if a == b { ... } else { ... }
+if a<b { ... } else if a==b { ... } else { ... }
 while cond { ... }
 for i in 0..n { ... }      // 0, 1, ..., n-1; i is read-only, and a long if n is
 for x in items { ... }     // items of an array, also those pushed meanwhile; or bytes of a str
 break
 continue
 return value               // always explicit
-assert x == 4              // stops with both values if false
+assert x==4                // stops with both values if false
 if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error
 fail("bad input")          // returns the error from a function that returns T! (or `-> !`)
-let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the right side
+let n = f()?+(g()??0)      // ?: else return its none or error; ??: else the right side
 ```
 
 - Parameters and loop variables are read-only. Copy into a `var` to change them.
@@ -143,7 +145,7 @@ match e {
 }
 let c = read_input()[0]
 let kind = match c {       // a value only after `=` or `return`; each arm is an expression
-	'+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
+	'+'|'-'|STAR => 1      // literals and constants of an integer, str or bool
 	0 => return            // or leaves with return, break, continue or exit, also in { }
 	_ => 2                 // everything else
 }

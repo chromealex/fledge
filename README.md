@@ -17,7 +17,7 @@ fn total(items: [Item]) -> f64 {
 }
 
 test "total adds prices" {
-	assert total([Item { name: "tea", price: 1.5 }]) == 1.5
+	assert total([Item { name: "tea", price: 1.5 }])==1.5
 }
 ```
 

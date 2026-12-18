@@ -41,7 +41,7 @@ fn main() {
 	let users = json.read([User], read_file("users.json"))?
 	users[0].age += 1
 	write_file("users.json", json.pretty(users))
-	let v = json.parse("{\"a\": [1, 2]}") ?? json.Null
+	let v = json.parse("{\"a\": [1, 2]}")??json.Null
 	match json.at(json.get(v, "a"), 1) {
 		json.Num(n) => print(n)
 		_ => print("no number")

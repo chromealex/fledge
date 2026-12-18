@@ -62,7 +62,8 @@ const HELP: &str = "Fledge 0.5
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to all files of the program
-  fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
+  fledge fmt [--check] FILE...    one tab per block level, no spaces around binary operators;
+                                  --check only lists the files
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)

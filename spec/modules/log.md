@@ -41,7 +41,7 @@ fn main() {
 			log.with(log.Warn, "missing file", {"name": f})
 			continue
 		}
-		log.debug("reading " + f)
+		log.debug("reading "+f)
 	}
 	log.error("done with errors")
 }

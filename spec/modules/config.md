@@ -43,6 +43,6 @@ struct Secrets {
 fn main() {
 	let s = config.read(Settings, "app.toml")?    // name = "shop"  debug = true  [db] url = "…" pool = 4
 	let k = config.read(Secrets, ".env")?          // API_KEY=abc
-	print(s.name + " " + str(s.db.pool) + " " + k.api_key)
+	print(s.name+" "+str(s.db.pool)+" "+k.api_key)
 }
 ```
