@@ -215,9 +215,15 @@ fn _safe(name: str) -> bool {
 	if name==""||starts_with(name, "/")||contains(name, "\\")||contains(name, ":") {
 		return false
 	}
-	for part in split(name, "/") {
-		if part==".." { return false }
+	let n = len(name)
+	var start = 0
+	for i in 0..n {
+		if name[i]=='/' {
+			if i-start==2&&name[start]=='.'&&name[start+1]=='.' { return false }
+			start = i+1
+		}
 	}
+	if n-start==2&&name[start]=='.'&&name[start+1]=='.' { return false }
 	return true
 }
 
