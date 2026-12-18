@@ -30,6 +30,7 @@ enum Flow {
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
     fn fvm_tick_fuel(line: i64);
+    fn fvm_function_enter(id: usize);
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
     fn tn_cstr_reset();
     fn tn_str_bytes(a: P) -> P;
@@ -435,7 +436,7 @@ impl M {
         unsafe { &*(*self.funcs.add(f)).load(Ordering::Acquire) }
     }
     fn call(&mut self, f: usize, args: &[V]) -> V {
-        unsafe { fvm_tick_fuel(0) };
+        unsafe { fvm_tick_fuel(0); fvm_function_enter(f); }
         let fun = self.fun(f);
         self.depth += 1;
         let here = &f as *const usize as usize;
