@@ -7,7 +7,7 @@
 
 - [ ] **CI green** on all four platforms (Linux x64, Linux arm64, macOS arm64, Windows x64) on the release commit,
       including the net, data, llm, threads and memory suites.
-- [ ] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
+- [x] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
       claude/windows-net).
 - [ ] **No known miscompiles**: the differential fuzzer (JIT, release C build, bytecode VM, closure interpreter
       give the same output) runs at least 24 hours in total over all modules with nothing new; every finding is

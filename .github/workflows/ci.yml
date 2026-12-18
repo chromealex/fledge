@@ -46,16 +46,7 @@ jobs:
           esac
       - name: build
         run: cargo build --release
-      - name: net suites (Windows, debug)
-        if: runner.os == 'Windows'
-        timeout-minutes: 14
-        continue-on-error: true
-        run: |
-          set +e +o pipefail
-          which -a openssl curl grep; openssl version; ls "/c/Program Files/Git/mingw64/bin" | grep -i "curl\|ssl\|crypto"; ls "/c/Program Files/OpenSSL"*/bin 2>/dev/null | head
-          for s in net; do echo "== $s"; timeout 300 bash -x tests/$s.sh target/release/fledge > log.$s 2>&1; echo "exit $?"; grep -v "^+* *\(seq\|python3 -c\|for _\)" log.$s | head -400; done
       - name: tests
-        if: runner.os != 'Windows'
         run: bash tests/run.sh
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
