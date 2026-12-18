@@ -24,3 +24,13 @@ python3 ../../tools/objc_bindgen.py $(cat bindgen.args) -o apple.fdg
 ```
 
 `tests/objc.sh` does all of this on macOS. The page of the runtime part: `fledge spec objc`.
+
+## Limits
+
+- arm64 only (Apple silicon, iOS): the generator lowers structs by value with the arm64 calling convention.
+- Objects are `ptr`; ownership is manual (no ARC): +1 results need `objc.release`, the rest live until the pool
+  is drained.
+- `fledge run --interpret` cannot make blocks or classes (it cannot give function values to C).
+- Messages that return a struct and take more than two integer arguments, or float arguments, are left out (listed
+  at the end of the generated file).
+- A function value given to a block or a method must outlive it: a named function, or one made in `main`.
