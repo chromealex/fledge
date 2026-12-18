@@ -2364,6 +2364,13 @@ impl Program {
         self.codes[i].store(code, Ordering::Release);
         self.funcs[i].store(at, Ordering::Release);
     }
+    /// Number of retained function versions. Caller must serialize with all
+    /// installs and native replacements. This is diagnostic only: old code
+    /// cannot be reclaimed while any interpreter frame may reference it.
+    pub unsafe fn retained_versions(&self) -> usize {
+        (&*self.all.get()).len()
+    }
+
     /// How many functions the table has room for.
     pub fn room(&self) -> usize {
         self.funcs.len()
@@ -2383,7 +2390,7 @@ impl Program {
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
         if BOTTOM.get() == 0 {
-            BOTTOM.set(sp - room);
+            BOTTOM.set(sp.saturating_sub(room));
         }
         M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: self.funcs.as_ptr(), codes: self.codes.as_ptr() as *const *const vm::CCode, sp, room }
     }
@@ -2413,11 +2420,13 @@ impl Program {
     /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
     pub fn call(&self, f: usize, args: &[V], room: usize) -> Result<V, String> {
         unsafe { tn_init_embedded() };
+        let previous_bottom = BOTTOM.replace(0);
         let mut m = self.machine(room);
         let mut out: V = 0;
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
         CALL.set(None);
+        BOTTOM.set(previous_bottom);
         if e.is_null() {
             Ok(out)
         } else {
