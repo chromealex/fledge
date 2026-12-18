@@ -1,0 +1,10 @@
+9:00-11:00 T1 write spec [high]
+11:00-14:00 T2 build parser [normal]
+14:00-15:00 T3 tests [high]
+15:00-16:00 T4 docs [low]
+16:00-17:00 T5 release [normal]
+total 8h, high: T1, T3
+no task T9
+longest: build parser
+error: unknown task T7
+error: cycle T7 -> T8 -> T7

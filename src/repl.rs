@@ -282,9 +282,9 @@ fn run_child(p: &Prog, _: &Built, _: &str, capture: bool, stdin_null: bool, args
                 dup2(n.as_raw_fd(), 0);
             }
             if interpret {
-                crate::interp::run(p, args, false);
+                crate::interp::run(p, args, false, None);
             } else {
-                crate::run_jit(p, args, false);
+                crate::run_jit(p, args, false, None);
             }
             _exit(0);
         }
@@ -337,6 +337,8 @@ impl Session {
         let mut next = self.clone();
         let mut value = None;
         let all = chunks(text);
+        // the value of the last statement is printed, also when items come after it
+        let last = all.iter().rposition(|c| matches!(kind(&c.0), Kind::Stmt));
         for (i, c) in all.iter().enumerate() {
             match kind(&c.0) {
                 Kind::Use if !next.uses.iter().any(|u| u.0 == c.0) => next.uses.push(c.clone()),
@@ -345,7 +347,7 @@ impl Session {
                     Some(old) => old.1 = c.clone(),
                     None => next.items.push((k, c.clone())),
                 },
-                Kind::Stmt if i + 1 == all.len() => value = Some(c.clone()),
+                Kind::Stmt if Some(i) == last => value = Some(c.clone()),
                 Kind::Stmt => next.stmts.push(c.clone()),
             }
         }
@@ -451,25 +453,13 @@ pub fn repl(interpret: bool) {
 
 /// `fledge watch FILE [CMD] [ARGS]`: run the command again whenever a file of the program changes.
 /// Looks at the times of change every 100 ms, which works on every system and costs next to nothing.
-pub fn watch(file: &str, cmd: &str, rest: &[String], interpret: bool) -> ! {
+pub fn watch(file: &str, cmd: &str, rest: &[String], interpret: bool, hot: bool) -> ! {
     let exe = std::env::current_exe().unwrap_or_else(|e| crate::die(format!("cannot find fledge itself: {e}")));
-    let stamp = || -> Vec<(String, Option<std::time::SystemTime>, u64)> {
-        let names = match Files::read(file, HashMap::new()) {
-            Ok(f) => f.all.iter().map(|f| f.shown.clone()).collect(),
-            Err(_) => vec![file.to_string()],
-        };
-        names
-            .into_iter()
-            .map(|n| {
-                let m = std::fs::metadata(&n).ok();
-                let t = m.as_ref().and_then(|m| m.modified().ok());
-                (n, t, m.map_or(0, |m| m.len()))
-            })
-            .collect()
-    };
+    let stamp = || fledge::hot::stamp(file);
     loop {
-        let before = stamp();
-        let mut child = std::process::Command::new(&exe).arg(cmd).args(interpret.then_some("--interpret")).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
+        let mut before = stamp();
+        let flags = [interpret.then_some("--interpret"), hot.then_some("--hot")];
+        let mut child = std::process::Command::new(&exe).arg(cmd).args(flags.into_iter().flatten()).arg(file).args(rest).spawn().unwrap_or_else(|e| crate::die(format!("cannot run fledge: {e}")));
         let mut done = false;
         loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -478,9 +468,18 @@ pub fn watch(file: &str, cmd: &str, rest: &[String], interpret: bool) -> ! {
                     done = true;
                     let code = st.code().map_or("null".to_string(), |c| c.to_string());
                     eprintln!("{{\"watch\":{},\"exit\":{code},\"files\":{}}}", crate::diag::esc(cmd), before.len());
+                    // --hot: the program found a change it cannot take while it runs (src/hot.rs)
+                    if hot && st.code() == Some(fledge::hot::RESTART) {
+                        break;
+                    }
+                    // --hot: changes up to now are in the run that ended; the next change starts a new one
+                    if hot {
+                        before = stamp();
+                    }
                 }
             }
-            if stamp() != before {
+            // --hot: the program reloads itself while it runs
+            if (done || !hot) && stamp() != before {
                 if !done {
                     let _ = child.kill();
                     let _ = child.wait();

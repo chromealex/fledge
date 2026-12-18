@@ -4,6 +4,7 @@ Anthropic (default model `claude-opus-5-5`) or OpenAI-compatible servers (OpenAI
 
 ```
 struct Message { role: str, content: str, calls: [ToolCall], call_id: str, error: bool, raw: str }
+struct Usage { input_tokens: int, output_tokens: int }
 struct ToolCall { id: str, name: str, input: str }       // input: JSON text
 struct Tool { name: str, description: str, schema: str, run: fn(str) -> str! }
 struct Reply { text: str, calls: [ToolCall], stop: str, usage: Usage, model: str, raw: str }

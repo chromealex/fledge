@@ -1,0 +1,128 @@
+// Bank ledger: applies transactions to accounts, rejects bad ones with typed errors, prints balances.
+
+enum Kind {
+	Deposit
+	Withdraw
+	Transfer(str)
+}
+
+enum LedgerError {
+	UnknownAccount(str)
+	Insufficient(str, long, long)
+	BadAmount(long)
+	Frozen(str)
+}
+
+struct Account {
+	owner: str
+	balance: long
+	frozen: bool
+	history: [long]
+}
+
+struct Tx {
+	id: str
+	kind: Kind
+	amount: long
+}
+
+fn describe(e: LedgerError) -> str {
+	return match e {
+		UnknownAccount(a) => "unknown account " + a
+		Insufficient(a, needed, available) => $"{a} needs {needed} but has {available}"
+		BadAmount(n) => $"bad amount {n}"
+		Frozen(a) => $"account {a} is frozen"
+	}
+}
+
+fn kind_text(k: Kind) -> str {
+	return match k {
+		Deposit => "Deposit"
+		Withdraw => "Withdraw"
+		Transfer(to) => "Transfer(\"" + to + "\")"
+	}
+}
+
+fn open(accounts: {str: Account}, id: str, owner: str, balance: long) {
+	accounts[id] = Account { owner: owner, balance: balance, frozen: false, history: [balance] }
+}
+
+fn get_acc(accounts: {str: Account}, id: str) -> Account!LedgerError {
+	if !has(accounts, id) {
+		fail(UnknownAccount(id))
+	}
+	let acc = accounts[id]
+	if acc.frozen {
+		fail(Frozen(id))
+	}
+	return acc
+}
+
+fn apply(accounts: {str: Account}, id: str, kind: Kind, amount: long) -> long!LedgerError {
+	if amount <= 0 {
+		fail(BadAmount(amount))
+	}
+	match kind {
+		Deposit => {
+			let acc = get_acc(accounts, id)?
+			acc.balance += amount
+			push(acc.history, acc.balance)
+			return acc.balance
+		}
+		Withdraw => {
+			let acc = get_acc(accounts, id)?
+			if acc.balance < amount {
+				fail(Insufficient(id, amount, acc.balance))
+			}
+			acc.balance -= amount
+			push(acc.history, acc.balance)
+			return acc.balance
+		}
+		Transfer(to) => {
+			let dest = get_acc(accounts, to)?
+			let left = apply(accounts, id, Withdraw, amount)?
+			let after = apply(accounts, to, Deposit, amount)?
+			return left
+		}
+	}
+}
+
+fn main() {
+	let ledger: {str: Account} = {}
+	open(ledger, "A1", "Ann", 500)
+	open(ledger, "B2", "Ben", 120)
+	open(ledger, "C3", "Cid", 0)
+	let c3 = ledger["C3"]
+	c3.frozen = true
+
+	let txs = [
+		Tx { id: "A1", kind: Deposit, amount: 250 },
+		Tx { id: "B2", kind: Withdraw, amount: 200 },
+		Tx { id: "A1", kind: Transfer("B2"), amount: 300 },
+		Tx { id: "B2", kind: Withdraw, amount: 200 },
+		Tx { id: "D4", kind: Deposit, amount: 10 },
+		Tx { id: "A1", kind: Withdraw, amount: -5 },
+		Tx { id: "B2", kind: Transfer("C3"), amount: 10 },
+		Tx { id: "A1", kind: Withdraw, amount: 450 }
+	]
+	var failed = 0
+	for i in 0..len(txs) {
+		let t = txs[i]
+		if let balance = apply(ledger, t.id, t.kind, t.amount) {
+			print($"#{i + 1} {t.id} {kind_text(t.kind)} {t.amount} -> {balance}")
+		} else e {
+			failed += 1
+			print($"#{i + 1} rejected: {describe(e)}")
+		}
+	}
+	let ids = keys(ledger)
+	sort(ids)
+	var total: long = 0
+	for id in ids {
+		let acc = ledger[id]
+		let peak = max(acc.history)
+		print($"{id} {acc.owner}: balance {acc.balance} peak {peak} moves {len(acc.history) - 1}")
+		total += acc.balance
+	}
+	print($"total {total} failed {failed}")
+}

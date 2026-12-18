@@ -11,6 +11,15 @@ use std::collections::HashMap;
 mod habits;
 pub use habits::habits;
 
+/// The function with the first `spawn` of the lowered program, if any: wasm32 builds have no threads for it.
+pub fn first_spawn(p: &Prog) -> Option<&str> {
+    p.funcs.iter().find(|f| {
+        let mut found = false;
+        each_expr(&f.body, &mut |e| found |= is_op(e, op::SPAWN));
+        found
+    }).map(|f| f.name.as_str())
+}
+
 pub fn lower(p: &mut Prog) {
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
     let found = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
