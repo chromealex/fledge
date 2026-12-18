@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Checks the entries of `fledge explain`, spec/codes/FDGxxxx.md.
+"""Checks the entries of `fledge explain`: the `## FDGxxxx` sections of spec/codes.md.
 
 Usage: explain_check.py [--fmt] FLEDGE [CODE...]
---fmt: first rewrite the examples of the entries as `fledge fmt` writes them.
+--fmt: first rewrite the examples in spec/codes.md as `fledge fmt` writes them.
 Prints `FAIL ...` lines and exits 1 if any check fails:
-- every code that src/, std/ or include/ can give has an entry, listed in src/explain.rs, and no entry is of a
-  code that nothing gives;
-- an entry is `# FDGxxxx title`, text, a ```wrong block, a ```right block and `fledge fix: yes` or `no`;
+- every code that src/, std/ or include/ can give has an entry, and no entry is of a code that nothing gives;
+- an entry is `## FDGxxxx title`, text, a ```wrong block, a ```right block and `fledge fix: yes` or `no`;
 - the wrong example gives exactly its code (compile codes and warnings from `fledge check`, FDG0000 and FDG0009
   from `fledge run`, runtime codes from `fledge run`, or `fledge test` when it has tests);
 - both examples are as `fledge fmt` writes them;
@@ -63,8 +62,8 @@ def used_codes():
 def parse(code, text):
     """(title, wrong, right, fix) of an entry, or None after reporting what is wrong."""
     lines = text.split("\n")
-    if not re.match(r"# %s \S" % code, lines[0]):
-        fail(f"{code}: the first line should be `# {code} title`: {lines[0]!r}")
+    if not re.match(r"## %s \S" % code, lines[0]):
+        fail(f"{code}: the first line should be `## {code} title`: {lines[0]!r}")
         return None
     blocks = dict(re.findall(r"^```(wrong|right)\n(.*?)^```$", text, re.M | re.S))
     if set(blocks) != {"wrong", "right"} or len(re.findall(r"^```\w", text, re.M)) != 2:
@@ -134,7 +133,7 @@ def formatted(example, d):
     return "\n".join(parts)
 
 
-def fmt_entry(path, tmp):
+def fmt_page(path, tmp):
     text = open(path, encoding="utf-8").read()
     new = re.sub(r"^```(wrong|right)\n(.*?)^```$", lambda m: f"```{m.group(1)}\n{formatted(m.group(2), os.path.join(tmp, 'fmt'))}\n```",
                  text, flags=re.M | re.S)
@@ -143,8 +142,7 @@ def fmt_entry(path, tmp):
         print(f"formatted {path}")
 
 
-def check_entry(code, path, tmp):
-    text = open(path, encoding="utf-8").read()
+def check_entry(code, text, tmp):
     if len(text.encode()) > MAX_BYTES:
         fail(f"{code}: {len(text.encode())} bytes, at most {MAX_BYTES}")
     p = parse(code, text)
@@ -215,28 +213,26 @@ def main():
     FLEDGE = os.path.realpath(args[0])
     only = set(args[1:])
     os.chdir(ROOT)
-    files = {os.path.basename(p)[:-3]: p for p in glob.glob("spec/codes/FDG*.md")}
-    listed = re.findall(r'"(FDG\d{4})"', open("src/explain.rs", encoding="utf-8").read().split("ENTRIES")[1].split(");")[0])
+    page = "spec/codes.md"
     used = used_codes()
-    for c in sorted(used - set(files)):
-        fail(f"{c} can be given but has no entry spec/codes/{c}.md")
-    for c in sorted(set(files) - used):
-        fail(f"spec/codes/{c}.md: nothing gives {c}")
-    for c in sorted(set(files) ^ set(listed)):
-        fail(f"{c}: spec/codes/{c}.md and the list ENTRIES in src/explain.rs differ")
     tmp = tempfile.mkdtemp()
     try:
         if do_fmt:
-            for c in sorted(files):
-                if not only or c in only:
-                    fmt_entry(files[c], tmp)
-        for c in sorted(files):
+            fmt_page(page, tmp)
+        sections = re.split(r"\n(?=## FDG)", open(page, encoding="utf-8").read())[1:]
+        entries = {t[3:10]: t.rstrip("\n") + "\n" for t in sections}
+        if len(entries) != len(sections):
+            fail(f"{page}: a code has two entries")
+        for c in sorted(used - set(entries)):
+            fail(f"{c} can be given but has no entry in {page}")
+        for c in sorted(set(entries) - used):
+            fail(f"{page}: nothing gives {c}")
+        for c in sorted(entries):
             if not only or c in only:
-                check_entry(c, files[c], tmp)
+                check_entry(c, entries[c], tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    texts = {c: open(p, encoding="utf-8").read() for c, p in files.items()}
-    n = tokens(texts)
+    n = tokens(entries)
     if n is None:
         print("SKIP token count: no node with gpt-tokenizer (npm install --no-save gpt-tokenizer)")
     else:
@@ -245,7 +241,7 @@ def main():
                 fail(f"{c}: {n[c]} tokens, at most {MAX_TOKENS}")
         v = sorted(n.values())
         print(f"entries: {len(v)}, tokens: median {v[len(v) // 2]}, max {v[-1]}, total {sum(v)}")
-    print(f"codes: {len(used & set(files))} of {len(used)} have an entry")
+    print(f"codes: {len(used & set(entries))} of {len(used)} have an entry")
     sys.exit(1 if bad else 0)
 
 

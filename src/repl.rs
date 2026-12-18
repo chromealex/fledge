@@ -337,6 +337,8 @@ impl Session {
         let mut next = self.clone();
         let mut value = None;
         let all = chunks(text);
+        // the value of the last statement is printed, also when items come after it
+        let last = all.iter().rposition(|c| matches!(kind(&c.0), Kind::Stmt));
         for (i, c) in all.iter().enumerate() {
             match kind(&c.0) {
                 Kind::Use if !next.uses.iter().any(|u| u.0 == c.0) => next.uses.push(c.clone()),
@@ -345,7 +347,7 @@ impl Session {
                     Some(old) => old.1 = c.clone(),
                     None => next.items.push((k, c.clone())),
                 },
-                Kind::Stmt if i + 1 == all.len() => value = Some(c.clone()),
+                Kind::Stmt if Some(i) == last => value = Some(c.clone()),
                 Kind::Stmt => next.stmts.push(c.clone()),
             }
         }

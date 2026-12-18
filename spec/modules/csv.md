@@ -6,15 +6,14 @@ A field in double quotes may hold commas, line breaks and `""` for a quote.
 | Call | Result |
 |---|---|
 | `csv.parse(text)` | the rows, each a list of fields: `[[str]]!` |
-| `csv.read(Row, text)` | one `Row` per line after the first, `[Row]!` (not yet: needs the code json.read makes) |
-| `csv.write(rows)` | text of `[[str]]`, or of `[Row]` with a first line of field names |
+| `csv.write(rows)` | text of `[[str]]` |
+| `csv.line(fields)` | text of one row, with its `\n` |
 | `csv.open(path)` | a `csv.Reader!` that reads a file of any size row by row |
-| `csv.next(r)` | the next row of the reader, `[str]?`; none at the end |
+| `csv.reader(text)` | a `csv.Reader` of a text |
+| `csv.next(r)` | the next row of the reader, `[str]?`; none at the end or after an error (`r.err`) |
 
-`csv.read` takes the field names from the first line, in any order; columns that `Row` does not have are skipped.
-Fields of `Row` can be `str`, `int`, `long`, `f64` and `bool` (`true`, `false`). A missing column, a row
-with too few fields or a number that does not fit is an error that names the line and column.
-`csv.write` quotes a field only when it needs it and ends every row with `\n`.
+`csv.write` and `csv.line` quote a field only when it needs it and end every row with `\n`.
+Reading rows into structs (`csv.read(Row, text)`) is not there yet.
 
 Errors: a quote that is not closed, or text after a closing quote, with the line.
 An empty text has no rows; empty lines are skipped.
@@ -22,15 +21,10 @@ An empty text has no rows; empty lines are skipped.
 ```
 use csv
 
-struct Sale {
-	city: str
-	amount: f64
-}
-
 fn main() {
 	let text = "city,amount,note\nOslo,12.5,\"cash, card\"\nRiga,3,\n"
-	let sales = csv.read(Sale, text)?
-	print(sales[0].city)                              // Oslo
+	let rows = csv.parse(text)?
+	print(rows[1][2])                                 // cash, card
 	print(csv.write([["a", "b,c"], ["1", "say \"hi\""]]))
 	let r = csv.open("big.csv")?
 	while true {
