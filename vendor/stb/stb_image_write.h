@@ -1089,6 +1089,25 @@ static unsigned char stbiw__paeth(int a, int b, int c)
 }
 
 // @OPTIMIZE: provide an option that always forces left-predict or paeth predict
+// Fledge: exact byte subtraction for PNG Sub and Up filters.
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+static void fdg_png_subtract(signed char *dst, const unsigned char *a, const unsigned char *b, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16)
+      vst1q_u8((unsigned char *)dst + i, vsubq_u8(vld1q_u8(a+i), vld1q_u8(b+i)));
+#elif defined(__SSE2__)
+   for (; i <= count - 16; i += 16)
+      _mm_storeu_si128((__m128i *)(void *)(dst+i), _mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(a+i)), _mm_loadu_si128((const __m128i *)(const void *)(b+i))));
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(a[i]-b[i]);
+}
+
 static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer)
 {
    static int mapping[] = { 0,1,2,3,4 };
@@ -1116,8 +1135,8 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
       }
    }
    switch (type) {
-      case 1: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - z[i-n]; break;
-      case 2: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - z[i-signed_stride]; break;
+      case 1: fdg_png_subtract(line_buffer+n, z+n, z, width*n-n); break;
+      case 2: fdg_png_subtract(line_buffer+n, z+n, z+n-signed_stride, width*n-n); break;
       case 3: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - ((z[i-n] + z[i-signed_stride])>>1); break;
       case 4: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], z[i-signed_stride], z[i-signed_stride-n]); break;
       case 5: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - (z[i-n]>>1); break;
