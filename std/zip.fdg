@@ -55,7 +55,8 @@ struct File {
 
 // data compressed as gzip (level 6), as the gzip program and HTTP `Content-Encoding: gzip` use it.
 fn compress(data: str) -> str! {
-	let s = _stream(data, long(len(data)), long(len(data))/3+1024)
+	let n = long(len(data))
+	let s = _stream(data, n, n/3+1024)
 	if _is_null(s) { fail("zip: out of memory") }
 	if deflateInit2_(s, 6, 8, 31, 8, 0, zlibVersion(), _zsize())!=0 {
 		_stream_free(s)
@@ -97,7 +98,8 @@ fn _ok_len(s: ptr, err: str) -> int {
 
 // The data of gzip or zlib data; several gzip members one after another are joined.
 fn decompress(data: str) -> str! {
-	let s = _stream(data, long(len(data)), long(len(data))*4+1024)
+	let n = long(len(data))
+	let s = _stream(data, n, n*4+1024)
 	if _is_null(s) { fail("zip: out of memory") }
 	if inflateInit2_(s, 47, zlibVersion(), _zsize())!=0 {
 		_stream_free(s)
@@ -293,7 +295,9 @@ fn write(path: str, files: [File]) -> ! {
 			zip_discard(z)
 			fail("zip: unsafe name "+f.name)
 		}
-		let src = zip_source_buffer(z, _copy(f.data, long(len(f.data))), u64(len(f.data)), 1)
+		let data = f.data
+		let n = len(data)
+		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 1)
 		if _is_null(src) {
 			let m = zip_strerror(z)
 			zip_discard(z)
