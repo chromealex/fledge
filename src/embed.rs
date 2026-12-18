@@ -186,6 +186,42 @@ pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char)
     }
 }
 
+/// Explicit host callback descriptor; copied during compilation.
+#[repr(C)]
+pub struct FledgeHostBinding {
+    pub header: *const c_char,
+    pub callback: Option<HostFn>,
+    pub user: *mut c_void,
+}
+
+/// Compile with explicit capabilities and callback bindings, never global defaults.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: *const c_char, bindings: *const FledgeHostBinding, count: usize, error_out: *mut *mut c_char) -> *mut Program {
+    let build = || -> Result<Program, String> {
+        if count > 4096 || (count != 0 && bindings.is_null()) {
+            return Err(error("FDG0006", "invalid host binding array"));
+        }
+        let grant = crate::caps::parse(text(caps), true).map_err(|(m, _, _)| error("FDG0002", &m))?;
+        let entries = if count == 0 { &[][..] } else { std::slice::from_raw_parts(bindings, count) };
+        let mut hosts: Vec<Host> = Vec::with_capacity(count);
+        for entry in entries {
+            let f = entry.callback.ok_or_else(|| error("FDG0006", "null host callback"))?;
+            let header = text(entry.header).trim().to_string();
+            let rest = header.strip_prefix("fn ").ok_or_else(|| error("FDG0006", "invalid host header"))?;
+            let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            if name.is_empty() || !header.contains('(') || header.contains(['{', '}', '\n', '\r', ';']) || hosts.iter().any(|h| h.name == name) {
+                return Err(error("FDG0006", "invalid or duplicate host binding"));
+            }
+            hosts.push(Host { header, name, f, user: entry.user as usize });
+        }
+        compile_with(text(source), grant, hosts)
+    };
+    match build() {
+        Ok(p) => Box::into_raw(Box::new(p)),
+        Err(e) => { give(error_out, e); std::ptr::null_mut() }
+    }
+}
+
 /// Compile with explicit capabilities and no registered host callbacks.
 #[no_mangle]
 pub unsafe extern "C" fn fledge_compile_isolated(source: *const c_char, caps: *const c_char, error_out: *mut *mut c_char) -> *mut Program {
