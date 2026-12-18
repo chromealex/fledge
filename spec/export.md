@@ -106,5 +106,6 @@ inside a call work as in a program.
 the C values, calls the Fledge function under `sigsetjmp` (`tn_lib_enter` in src/runtime.c) and converts the
 result. A static library is one object made with `cc -r`, in which only the exported names stay global (ld64
 `-exported_symbols_list`, elsewhere `objcopy --keep-global-symbols`); a shared one is linked with an export list
-(macOS), a version script (Linux) or `__declspec(dllexport)` (Windows). Tests: tests/export.sh with the C and
+(macOS), a version script (Linux) or `__declspec(dllexport)` (Windows). Units of libraries are compiled with
+`-fvisibility=hidden`, `-fPIC`, and on Windows `-mcmodel=small` (no `.refptr` sections shared by two libraries). Tests: tests/export.sh with the C and
 C++ hosts in tests/export.

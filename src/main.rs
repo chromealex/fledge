@@ -849,6 +849,11 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
         flags.push("-fvisibility=hidden".into());
         if !cfg!(windows) {
             flags.push("-fPIC".into());
+        } else {
+            // MinGW reaches variables of other units through .refptr COMDAT sections, which the linker merges by
+            // name across libraries: two Fledge libraries would share one runtime's variables. The small model
+            // reaches them directly (the library is far below 2 GB).
+            flags.push("-mcmodel=small".into());
         }
     }
     if time {

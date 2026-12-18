@@ -59,9 +59,12 @@ int main(void) {
     geo_init();
     printf("add: %d\n", add(2, 40));
     printf("mul_long: %lld\n", (long long)mul_long(3000000000LL, 3));
-    printf("mix: %g %g\n", mix(1, 0.5, 0.25f, false), mix(1, 0.5, 0.25f, true));
-    printf("negate: %d %d\n", negate(true), negate(false));
-    printf("sides: %d %d %d, next: %d\n", sides(Shape_Ball), sides(Shape_Box), sides(Shape_Capsule), next_shape(Shape_Capsule));
+    double x1 = mix(1, 0.5, 0.25f, false), x2 = mix(1, 0.5, 0.25f, true);
+    printf("mix: %g %g\n", x1, x2);
+    bool n1 = negate(true), n2 = negate(false);
+    printf("negate: %d %d\n", n1, n2);
+    int32_t s1 = sides(Shape_Ball), s2 = sides(Shape_Box), s3 = sides(Shape_Capsule);
+    printf("sides: %d %d %d, next: %d\n", s1, s2, s3, next_shape(Shape_Capsule));
     Vec3 a = { 1, 2, 3 }, b = { 0.5f, 0.25f, 0.125f };
     Vec3 v = vadd(a, b);
     printf("vadd: %g %g %g\n", v.x, v.y, v.z);
@@ -106,7 +109,8 @@ int main(void) {
     printf("find_word z: %d %d error %s\n", st, at, geo_error() ? geo_error() : "none");
     printf("find_word no out: %d\n", find_word((fl_arr_str){ parts, 3 }, fl_cstr("a"), NULL));
     int32_t ten = 10;
-    printf("half_or: %d %d\n", half_or(&ten, 7), half_or(NULL, 7));
+    int32_t h1 = half_or(&ten, 7), h2 = half_or(NULL, 7);
+    printf("half_or: %d %d\n", h1, h2);
     fl_str bob = fl_cstr("bob");
     show("name_or", name_or(&bob));
     show("name_or none", name_or(NULL));
@@ -124,7 +128,8 @@ int main(void) {
     printf("checked -1: %d error %s code %d\n", st, geo_error(), geo_error_code());
     st = checked(5000, &n);
     printf("checked 5000: %d error %s code %d\n", st, geo_error(), geo_error_code());
-    printf("must_even: %d %d\n", must_even(4), must_even(3));
+    int32_t m4 = must_even(4), m3 = must_even(3); // C leaves the order of arguments open: one call per statement
+    printf("must_even: %d %d\n", m4, m3);
     printf("must_even error: %s\n", geo_error());
     Vec3 neg = { 0, 0, 0 };
     double ds2[3] = { 1, -2.5, -3 };
@@ -141,7 +146,8 @@ int main(void) {
 
     int calls = 0;
     fl_fn_int__int tw = { twice, &calls };
-    printf("apply: %d (calls %d)\n", apply(tw, 5), calls);
+    int32_t ap = apply(tw, 5);
+    printf("apply: %d (calls %d)\n", ap, calls);
     show("apply_str", apply_str((fl_fn_str__str){ shout, NULL }, fl_cstr("loud")));
     each_vec((fl_fn_Vec3_int__void){ seen, NULL }, (fl_arr_Vec3){ ps, 2 });
     int64_t ls[4] = { 3, 9, -2, 7 };
@@ -149,7 +155,8 @@ int main(void) {
     printf("nested: %d\n", apply((fl_fn_int__int){ nested, NULL }, 1));
 
     fl_fn_int__int add5 = adder(5);
-    printf("adder: %d %d\n", add5.fn(add5.ctx, 1), add5.fn(add5.ctx, 10));
+    int32_t a1 = add5.fn(add5.ctx, 1), a10 = add5.fn(add5.ctx, 10);
+    printf("adder: %d %d\n", a1, a10);
     fl_fn_str_f64__str tg = tagger(fl_cstr("t"));
     show("tagger", tg.fn(tg.ctx, fl_cstr("x"), 1.5));
     fl_fn_Vec3__Vec3 mv = mover(b);
@@ -173,12 +180,15 @@ int main(void) {
     // runtime errors: the call gives zero, geo_error() the JSON, and the handler sees it
     geo_on_error(on_error, NULL);
     int32_t three[3] = { 1, 2, 3 };
-    printf("item: %d error %s\n", item((fl_arr_int){ three, 3 }, 1), geo_error() ? geo_error() : "none");
+    int32_t it = item((fl_arr_int){ three, 3 }, 1);
+    printf("item: %d error %s\n", it, geo_error() ? geo_error() : "none");
     printf("item 7: %d\n", item((fl_arr_int){ three, 3 }, 7));
     printf("item 7 error: %s\n", geo_error());
     printf("checked_item: %d\n", checked_item((fl_arr_int){ three, 3 }, -1, &n));
-    printf("checked_item 9: %d %s\n", checked_item((fl_arr_int){ three, 3 }, 9, &n), geo_error());
-    printf("add after errors: %d error %s\n", add(1, 1), geo_error() ? geo_error() : "none");
+    st = checked_item((fl_arr_int){ three, 3 }, 9, &n);
+    printf("checked_item 9: %d %s\n", st, geo_error());
+    it = add(1, 1);
+    printf("add after errors: %d error %s\n", it, geo_error() ? geo_error() : "none");
     printf("overflow: %d\n", add(2147483647, 1));
     quit(3);
     printf("quit: %s\n", geo_error());

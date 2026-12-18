@@ -1,3 +1,5 @@
+use regex
+
 fn scaled(x: long, k: long) -> long {
 	return x * k
 }
@@ -9,4 +11,9 @@ fn pick(i: int) -> int {
 
 @export(helper_len) fn text_len(s: str) -> int {
 	return len(s)
+}
+
+// a standard module with C code: its runtime library goes into the library too
+@export fn count_numbers(s: str) -> int {
+	return len(regex.find_all("[0-9]+", s))
 }
