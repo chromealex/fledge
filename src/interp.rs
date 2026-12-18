@@ -28,8 +28,7 @@ enum Flow {
 
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
-    fn tn_cstr_in(s: P, b: *mut u8) -> P;
-    fn tn_cstr_reset();
+    fn tn_cstr_at(s: P, b: *mut u8, k: i64) -> P;
     fn tn_str_bytes(a: P) -> P;
     fn tn_from_cstr(p: P) -> P;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
@@ -2550,7 +2549,6 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     // Windows: parameters by position, and which of the first four are floats
     let (mut pos, mut floats) = ([0u64; 8], 0u8);
     let mut bufs = [[0u8; 64]; 8];
-    unsafe { tn_cstr_reset() }; // the buffers of large texts are free again (see tn_cstr)
     for (k, t) in x.params.iter().enumerate() {
         let v = args[k];
         if matches!(t, Ty::Float | Ty::F32) && k < 4 {
@@ -2562,7 +2560,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
             _ => {
                 i[ni] = match t {
                     Ty::Str if crate::inline::in_place(x, k) => ptr(v) as i64 + 4, // the bytes after the length
-                    Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
+                    Ty::Str => unsafe { tn_cstr_at(ptr(v), bufs[ni].as_mut_ptr(), k as i64) as i64 }, // large: buffer k
                     Ty::Arr(_) => unsafe { data(v) as i64 },
                     Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
                         fit(t, v, line);

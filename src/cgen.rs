@@ -301,16 +301,12 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
-    let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
             Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
-                if Some(k) == first_str {
-                    o.push_str("tn_cstr_reset(); "); // the buffers of large texts are free again (see tn_cstr)
-                }
-                // in order, so that each large text gets its own buffer
-                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_in(v{k}, b{k}); ");
+                // a large text goes to buffer k (see tn_cstr_at)
+                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_at(v{k}, b{k}, {k}); ");
                 format!("s{k}")
             }
             Ty::Arr(_) => format!("v{k}->p"),

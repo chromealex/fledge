@@ -44,7 +44,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
-    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_at", &[I, I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
     ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
@@ -645,18 +645,15 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
-        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
                 Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
-                    if Some(k) == first_str {
-                        self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
-                    }
                     let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
                     let b = self.b.ins().stack_addr(I, slot, 0);
-                    self.rt("tn_cstr_in", &[v, b]).unwrap()
+                    let k = self.b.ins().iconst(I, k as i64);
+                    self.rt("tn_cstr_at", &[v, b, k]).unwrap() // a large text goes to buffer k
                 }
                 Ty::Arr(_) => self.load(Mem::Header, I, v, 8), // the address of the items; they stay in place during the call
                 Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {
