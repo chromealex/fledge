@@ -49,7 +49,8 @@ After each run it writes `{"watch":"run","exit":0,"files":2}` to standard error.
 ## The interpreter
 
 `fledge run --interpret file.fdg a b` runs the program without making machine code.
-`fledge test --interpret`, `fledge eval --interpret` and `fledge repl --interpret` do the same.
+`fledge test --interpret`, `fledge eval --interpret`, `fledge repl --interpret` and `fledge watch --interpret`
+do the same; `--interpret` comes right after the command word.
 It uses the same checker and runtime, so output, errors and exit codes are the same as `fledge run`.
 tests/run.sh runs every program in tests/ok both ways and compares them.
 `tools/fuzz.py --interpret` compares both on random programs.
@@ -83,3 +84,24 @@ Loops run 5 to 20 times slower than machine code.
 
 🟢 best in row, 🔴 worst in row. Times include checking. Lua 5.4 was not installed; Lua 5.5.1 was.
 The Lua programs are those of the branch claude/bench-scripting.
+
+## All commands
+
+`fledge --help` lists them. Besides those above:
+
+- `fledge check FILE`, `fix FILE`, `test FILE`: JSON on standard output; `fix` applies the fixes of the errors
+  and warnings to all files of the program and repeats until nothing changes.
+- `fledge build FILE [-o OUT]`: a native program from the JIT's code generator, quick to make.
+  `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--emit-c C` (or
+  `FLEDGE_EMIT_C=C`) also keeps the generated C. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
+- `fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]`: see `fledge spec shaders`.
+- `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
+- `fledge spec [NAME]`, `fledge explain FDGxxxx`: the pages of the spec and of error codes.
+- `fledge fix --migrate-float FILE...`: `float` meant f64 before 1.0; rewrites it to `f64` (spec/numbers.md).
+- `--time` before FILE prints how long each step took, on standard error.
+
+Exit codes: 0 success; 1 compile errors or failed tests; 2 wrong usage, or the command failed (FDG0000: missing
+file, no `main`, no C compiler); 101 runtime error; a program's own `exit(code)`.
+
+Environment: `FLEDGE_THREADS` (threads for parallel work, 1: none), `FLEDGE_NO_ASM=1` (no hand-written vector
+code), `FLEDGE_CACHE`, `FLEDGE_EMIT_C`; `FLEDGE_TREE`, `FLEDGE_DUMP` for the interpreter (above).
