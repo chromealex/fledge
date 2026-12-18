@@ -489,6 +489,7 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
     }
     let ls: Vec<Locals> = p.funcs.iter().map(Locals::new).collect();
     let ch = effects(p, &ls);
+    let bv: Vec<bool> = p.structs.iter().map(|s| s.by_value).collect();
     let mut errs = vec![];
     for (fi, f) in p.funcs.iter().enumerate() {
         if f.ext.is_some() || !has_parallel(&f.body) {
@@ -500,14 +501,14 @@ pub(super) fn races(p: &Prog) -> Vec<Diag> {
             match &**c {
                 Conc::For { body, id, end, each, .. } => {
                     let inside = |v: usize| v >= *id && v < *end;
-                    par_body(body, &inside, Some((*id, *each, *sp)), l, &ch, &mut errs);
+                    par_body(body, &inside, Some((*id, *each, *sp)), l, &ch, &bv, &mut errs);
                     jumps(body, 0, &mut errs);
                 }
                 Conc::Block { lines, .. } => {
                     for ln in lines {
                         let inside = |v: usize| v >= ln.start && v < ln.end;
                         let one = [Stmt { k: SK::Expr(ln.e.clone()), sp: ln.sp }];
-                        par_body(&one, &inside, None, l, &ch, &mut errs);
+                        par_body(&one, &inside, None, l, &ch, &bv, &mut errs);
                         jumps(&one, 1, &mut errs);
                     }
                 }
@@ -569,9 +570,23 @@ fn jumps<'a>(b: &'a [Stmt], depth: usize, errs: &mut Vec<Diag>) {
 
 /// The checks of one body of `parallel for` (`lp` is its loop variable, whether it loops over items, and the
 /// statement) or one line of `parallel { }`.
-fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], errs: &mut Vec<Diag>) {
+fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], bv: &[bool], errs: &mut Vec<Diag>) {
     let f = l.f;
     let first = errs.len();
+    // `ts[i].pos.x += 1.0` in `parallel for i in a..b`, for an array of value structs, which holds them inline: each
+    // part changes only its own item (spec/values.md). Gives the array.
+    let in_place = |place: &Expr| -> Option<usize> {
+        let (i, each, _) = lp?;
+        let mut e = place;
+        while let EK::Field(x, ..) = &e.k {
+            e = x;
+        }
+        let EK::Index(a, k) = &e.k else { return None };
+        let EK::Var(_, out) = a.k else { return None };
+        let by_value = matches!(&f.locals[out], Ty::Arr(t) if matches!(**t, Ty::Struct(s) if bv.get(s) == Some(&true)));
+        (by_value && !each && !inside(out) && matches!(k.k, EK::Var(_, x) if x == i) && l.of[out].len() == 1).then_some(out)
+    };
+    let mut items: Vec<usize> = vec![];
     // the outside local that data of local r is part of
     let outside = |r: usize| -> Option<usize> {
         if !inside(r) {
@@ -591,6 +606,16 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
     };
     visit(body, &mut |n| {
         // `out[i] = v` of a vector or matrix is a call after shader lowering (src/shader/lower.rs)
+        // changes of an item of its own, also of a vector in it (src/shader/lower.rs makes those calls)
+        let place = match n {
+            Node::S(Stmt { k: SK::Assign(place, ..), .. }) => Some(place),
+            Node::S(Stmt { k: SK::Expr(Expr { k: EK::Call(name, _, a, Callee::User(_)), .. }), .. }) if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| name.starts_with(p)) => a.first(),
+            _ => None,
+        };
+        if let Some(out) = place.and_then(|p| in_place(p)) {
+            items.push(out);
+            return;
+        }
         let assign = match n {
             Node::S(Stmt { k: SK::Assign(place, op, _), sp }) => Some((place, op, sp)),
             Node::S(Stmt { k: SK::Expr(Expr { k: EK::Call(name, _, a, Callee::User(_)), .. }), sp }) if name.starts_with("shader_assign_") && a.len() == 2 => Some((&a[0], &None, sp)),
@@ -671,6 +696,24 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
     });
     if errs.len() > first {
         return;
+    }
+    // arrays changed in place, and all others of their type, which may be the same: only item i, and len
+    if let Some((i, ..)) = lp.filter(|_| !items.is_empty()) {
+        let tys: Vec<&Ty> = items.iter().map(|v| &f.locals[*v]).collect();
+        let watched = |v: usize| !inside(v) && tys.contains(&&f.locals[v]);
+        let mut fine: Vec<Span> = vec![];
+        visit(body, &mut |n| match n {
+            Node::E(Expr { k: EK::Index(a, k), .. }) if matches!(k.k, EK::Var(_, x) if x == i) => fine.push(a.sp),
+            Node::E(Expr { k: EK::Call(_, _, a, Callee::Builtin(B::Len)), .. }) => fine.push(a[0].sp),
+            _ => {}
+        });
+        visit(body, &mut |n| {
+            let Node::E(Expr { k: EK::Var(_, v), sp, .. }) = n else { return };
+            if watched(*v) && !fine.contains(sp) {
+                let m = format!("{}{} has items that parts of this loop change in place, so the body may only use item i of it ({}[i]) and its length", l.name(*v), l.made(*v), l.names.get(v).map_or("items", |n| n.0));
+                bad(errs, Diag::new("FDG0011", *sp, m), *v);
+            }
+        });
     }
     // slot arrays and sums are not read in the body
     visit(body, &mut |n| {

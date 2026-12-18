@@ -221,7 +221,7 @@ impl Parser {
                 }
                 // resume at the next top-level item
                 while self.cur().t != T::Eof
-                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
+                    && !(self.cur().nl && (self.at("fn") || self.at("@") || self.at("struct") || self.at_value_struct() || self.at_enum() || self.at("test") || self.at_const() || self.at_item_word("extern") || self.at_item_word("link")))
                 {
                     self.bump();
                 }
@@ -331,7 +331,13 @@ impl Parser {
                 Some((tps, ..)) => p.gfuncs.push((tps, f)),
                 None => p.funcs.push(f),
             }
-        } else if self.eat("struct") {
+        } else if self.at("struct") || self.at_value_struct() {
+            // `value struct`: copied on assignment (spec/values.md)
+            let by_value = !self.eat("struct");
+            if by_value {
+                self.bump();
+                self.bump();
+            }
             let (name, sp) = self.ident("a struct name")?;
             let mut tps = self.type_params()?;
             self.where_clause(&mut tps);
@@ -369,7 +375,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default() };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),
@@ -792,6 +798,11 @@ impl Parser {
     /// `const` is not a keyword, so a variable may still have that name
     fn at_const(&self) -> bool {
         matches!(&self.cur().t, T::Id(s) if s == "const") && self.t.get(self.i + 1).is_some_and(|t| !t.nl && matches!(t.t, T::Id(_)))
+    }
+
+    /// `value` is no keyword: only right before `struct`
+    fn at_value_struct(&self) -> bool {
+        matches!(&self.cur().t, T::Id(s) if s == "value") && self.t.get(self.i + 1).is_some_and(|t| !t.nl && matches!(t.t, T::Kw("struct")))
     }
 
     /// `enum` is no keyword either

@@ -289,6 +289,8 @@ impl Look<'_> {
             B::Split | B::Replace => (true, !full(&a[1]), Some(200)),
             B::Join => (true, false, Some(200)),
             // these take as long as their array; a loop over it counts like one in the source
+            // the copy of a value struct (values::copies) is free in compiled code
+            B::Copy if plain(&a[0].ty, self.values) => (true, false, Some(0)),
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Keys | B::Unique | B::Copy => (true, false, None),
             B::Sum => (true, false, None),
             B::Min | B::Max | B::Array | B::Range => (true, true, None),
@@ -305,7 +307,8 @@ impl Look<'_> {
         };
         let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
-            && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
+            && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
+            && !(b == B::Copy && plain(&a[0].ty, self.values));
         // own.rs makes pushes into older arrays safe, not inserts
         Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
     }

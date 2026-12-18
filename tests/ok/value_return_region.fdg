@@ -1,0 +1,36 @@
+// A function that makes an array and returns a small struct (a value struct in compiled code): the struct must
+// outlive the call in every mode. The interpreter once freed it on return (found by bench/public fannkuch-redux).
+struct Result {
+	checksum: int
+	maxflips: int
+}
+
+fn make(i: int) -> Result {
+	let count = array(4, 0)
+	count[1] = i
+	return Result { checksum: count[1], maxflips: i * 2 }
+}
+
+test "results stored in an array stay" {
+	let rs = array(3, Result { checksum: 0, maxflips: 0 })
+	for i in 0..3 {
+		rs[i] = make(i + 1)
+	}
+	assert sum(rs, r => r.checksum) == 6
+	assert max(map(rs, r => r.maxflips)) == 6
+}
+
+test "a result kept in a variable stays after the next call" {
+	let a = make(1)
+	let b = make(2)
+	assert a.checksum == 1
+	assert b.checksum == 2
+}
+
+fn main() {
+	let rs = array(2, Result { checksum: 0, maxflips: 0 })
+	rs[0] = make(1)
+	let q = make(2)
+	rs[1] = q
+	print($"{rs[0].checksum} {rs[1].checksum}")
+}

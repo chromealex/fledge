@@ -968,7 +968,8 @@ impl<'c, 'a> Bc<'c, 'a> {
                 l.breaks.push(skip);
                 self.end_loop(l, next, mark);
             }
-            SK::Each(_, _, a, body, id) => {
+            // over value structs: the tree interpreter copies each item
+            SK::Each(_, _, a, body, id) if !matches!(&a.ty, Ty::Arr(t) if matches!(**t, Ty::Struct(s) if self.c.p.structs[s].by_value)) => {
                 let clean = self.c.cleans(None, body);
                 let k = match &a.ty {
                     Ty::Arr(t) => kind(t),

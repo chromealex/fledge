@@ -44,7 +44,8 @@ pub struct Checker<'a> {
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
     f32_at: Option<Span>,
-    structs: Vec<(String, Vec<(String, Ty)>)>,
+    /// name, fields, and whether it is a `value struct`
+    structs: Vec<(String, Vec<(String, Ty)>, bool)>,
     snames: Names<usize>,
     /// name and variants
     enums: Vec<(String, Vec<(String, Vec<Ty>)>)>,
@@ -557,7 +558,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         if is_type(&s.name) || c.snames.insert(s.name.clone(), i).is_some() {
             c.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
         }
-        c.structs.push((s.name.clone(), vec![]));
+        c.structs.push((s.name.clone(), vec![], s.by_value));
     }
     c.declare_globals(p);
     c.declare_generics();
@@ -627,6 +628,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             }
             s.tys.push(ty.clone());
             c.structs[i].1.push((n.clone(), ty));
+        }
+        if s.by_value {
+            let fs = c.structs[i].1.clone();
+            c.value_fields(&s.name, &fs, &s.fields.iter().map(|f| f.1).collect::<Vec<_>>());
         }
         s.at = Layout::new(&s.tys, 0);
     }
@@ -1330,6 +1335,65 @@ impl<'a> Checker<'a> {
     }
     /// A type that C sees in an `extern fn`: numbers, bool, str, ptr, and arrays of numbers or ptr as parameters.
     /// `at`: where to point when the type has no place of its own (a fn type)
+    /// Fields of a `value struct`: numbers, bool, enums without values, vectors and other value structs.
+    fn value_fields(&mut self, name: &str, fs: &[(String, Ty)], sps: &[Span]) {
+        for (k, (n, t)) in fs.iter().enumerate() {
+            let ok = match t {
+                Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::Err => true,
+                t if t.is_plain_enum() => true,
+                Ty::Struct(j) => self.structs[*j].2 || crate::values::is_vector(&self.structs[*j].0),
+                _ => false,
+            };
+            if !ok {
+                let sp = sps.get(k).copied().unwrap_or_default();
+                let m = format!("field `{n}` of value struct `{name}` is {}: a value struct holds numbers, bool, enums without values, vectors and other value structs; drop `value` to share it instead", self.name(t));
+                self.err("FDG0022", sp, m);
+            }
+        }
+    }
+    /// The struct `t` is a `value struct`.
+    fn by_value(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Struct(i) if self.structs.get(*i).is_some_and(|s| s.2))
+    }
+    /// `place` changes part of a value struct: the variable that holds it must be a `var` (spec/values.md).
+    fn value_root(&mut self, place: &Expr) {
+        let mut e = place;
+        let mut through = false;
+        while let EK::Field(x, ..) = &e.k {
+            if !self.by_value(&x.ty) {
+                break;
+            }
+            through = true;
+            e = x;
+        }
+        if !through {
+            return;
+        }
+        let what = self.name(&e.ty);
+        match &e.k {
+            EK::Var(n, _) => {
+                let hit = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).cloned();
+                let Some(v) = hit else { return };
+                if v.id < self.fence {
+                    self.err("FDG0007", place.sp, format!("this function has its own copy of `{n}`, made when the function was made, and cannot change it"));
+                } else if !v.mutable {
+                    let mut d = Diag::new("FDG0007", place.sp, format!("`{n}` cannot be changed: {what} is a value struct, so `{n}` is a copy of its own; declare it with `var`"));
+                    match v.kw {
+                        Some(k) => {
+                            if !self.errs.iter().any(|e| e.code == "FDG0007" && e.fix.as_ref().is_some_and(|f| f.s == k.s)) {
+                                d = d.fix(k.s, k.e, "var");
+                            }
+                        }
+                        None => d.msg = format!("`{n}` is a parameter, loop or pattern variable, and {what} is a value struct: `{n}` is a copy, and changing it would change nothing else. Change the original (`items[i].x = ...`, with `for i in 0..len(items)`), or copy it into a `var` and return it"),
+                    }
+                    self.errs.push(d);
+                }
+            }
+            EK::Index(..) | EK::Field(..) | EK::Known => {}
+            _ => self.err("FDG0007", place.sp, format!("{what} here is a value that is not stored anywhere, so changing it changes nothing; store it in a `var` first")),
+        }
+    }
+
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
         let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool) || t.small();
@@ -1576,6 +1640,14 @@ impl<'a> Checker<'a> {
             self.err("FDG0008", f.sp, format!("`{}` can end without returning {}", f.name, self.name(&f.ret_ty)));
         }
         f.locals = self.locals.clone();
+        let vars: Vec<bool> = self.locals.iter().map(|t| self.by_value(t)).collect();
+        if vars.contains(&true) {
+            for (sp, n, init) in crate::values::lost(&f.body, &vars) {
+                let from = init.map(|i| self.text(i).to_string()).map(|t| format!(", a copy of `{t}`,")).unwrap_or_default();
+                let m = format!("this changes `{n}`{from} and nothing reads `{n}` afterwards, so the change is lost: a value struct is copied where it is stored. Change the original in place (`items[i].x = ...`), or store `{n}` back");
+                self.errs.push(Diag::new("FDG2004", sp, m));
+            }
+        }
     }
 
     fn block(&mut self, b: &mut [Stmt]) {
@@ -1884,7 +1956,8 @@ impl<'a> Checker<'a> {
                         }
                     }
                     EK::Index(a, _) if a.ty == Ty::Str => self.err("FDG0007", l.sp, "strings cannot be changed; build a new one"),
-                    EK::Index(..) | EK::Field(..) => {}
+                    EK::Index(..) => {}
+                    EK::Field(..) => self.value_root(l),
                     _ => self.err("FDG0007", l.sp, "only a variable, a field or an array item can be assigned"),
                 }
                 self.top = true;
@@ -1893,6 +1966,13 @@ impl<'a> Checker<'a> {
             SK::Expr(e) => {
                 self.top = true;
                 self.expr(e, None);
+                // `t.pos.x = 1.0` for a vector field, made a call by shader/lower.rs
+                if let EK::Call(n, _, a, _) = &e.k {
+                    if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) && matches!(a[0].k, EK::Field(..)) {
+                        let x = a[0].clone();
+                        self.value_root(&x);
+                    }
+                }
                 if let EK::Match(m) = &mut e.k {
                     // `f()?` alone: its value is not needed
                     m.arms.iter_mut().for_each(|a| a.value = None);

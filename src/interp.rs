@@ -207,6 +207,32 @@ unsafe fn len(x: V) -> i64 {
 unsafe fn data(x: V) -> P {
     *(ptr(x).add(8) as *const P)
 }
+/// How to copy a value struct (values::copies): its size, and where its fields that are value structs or vectors
+/// are, which the copy holds copies of. None for other types.
+pub(crate) struct Plan {
+    size: i64,
+    subs: Vec<(usize, Plan)>,
+}
+pub(crate) fn plan(p: &Prog, t: &Ty) -> Option<Plan> {
+    let Ty::Struct(s) = t else { return None };
+    let st = &p.structs[*s];
+    if !st.by_value && !crate::values::is_vector(&st.name) {
+        return None;
+    }
+    let subs = st.tys.iter().enumerate().filter_map(|(i, t)| Some((st.at.off[i] as usize, plan(p, t)?))).collect();
+    Some(Plan { size: st.at.size.max(8), subs })
+}
+pub(crate) unsafe fn copy_plan(pl: &Plan, x: P) -> P {
+    let y = tn_alloc(pl.size);
+    std::ptr::copy_nonoverlapping(x as *const u8, y as *mut u8, pl.size as usize);
+    for (off, sub) in &pl.subs {
+        let at = (y as *mut u8).add(*off) as *mut P;
+        if !(*at).is_null() {
+            *at = copy_plan(sub, *at);
+        }
+    }
+    y
+}
 unsafe fn push(x: V, t: &Ty, v: V) {
     let a = ptr(x) as *mut i32;
     let size = t.size();
@@ -1131,6 +1157,8 @@ impl<'a> C<'a> {
                     Ty::Arr(t) => Some((**t).clone()),
                     _ => None,
                 };
+                // a value struct: the variable holds a copy, as in compiled code
+                let pl = t.as_ref().and_then(|t| plan(self.p, t).filter(|_| matches!(t, Ty::Struct(s) if self.p.structs[*s].by_value)));
                 let (x, body, id) = (self.expr(a), self.block(body), *id);
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
@@ -1138,16 +1166,20 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
-                        let v = unsafe {
+                        let mut v = unsafe {
                             match &t {
                                 Some(t) => get(t, data(x).add(i as usize * t.size() as usize)),
                                 None => *ptr(x).add(4 + i as usize) as V,
                             }
                         };
-                        m.put(id, v);
                         if clean {
                             unsafe { tn_release(mark) };
                         }
+                        // after the release: the copy belongs to this round
+                        if let Some(pl) = &pl {
+                            v = unsafe { copy_plan(pl, ptr(v)) as usize as V };
+                        }
+                        m.put(id, v);
                         match body(m) {
                             Flow::Return => return Flow::Return,
                             Flow::Break => break,
@@ -1771,8 +1803,34 @@ impl<'a> C<'a> {
                     }),
                 }
             }
-            EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => self.with_fun(*b, &args[0], &args[1], &e.ty, ln),
-            EK::Call(_, _, args, Callee::Builtin(b)) => self.builtin(*b, args, &e.ty, ln),
+            // the copy of a value struct (values::copies)
+            EK::Call(_, _, args, Callee::Builtin(B::Copy)) if matches!(e.ty, Ty::Struct(_)) => {
+                let (pl, x) = (plan(self.p, &e.ty).unwrap(), self.expr(&args[0]));
+                Box::new(move |m| unsafe { copy_plan(&pl, ptr(x(m))) as usize as V })
+            }
+            EK::Call(_, _, args, Callee::Builtin(b)) => {
+                let x = match matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) {
+                    true => self.with_fun(*b, &args[0], &args[1], &e.ty, ln),
+                    false => self.builtin(*b, args, &e.ty, ln),
+                };
+                // new arrays of value structs hold copies of their own
+                match (b, &e.ty) {
+                    (B::Copy | B::Slice | B::Filter | B::Array, Ty::Arr(t)) if plan(self.p, t).is_some() => {
+                        let pl = plan(self.p, t).unwrap();
+                        Box::new(move |m| {
+                            let a = x(m);
+                            unsafe {
+                                for k in 0..len(a) as usize {
+                                    let at = data(a).add(k * 8) as *mut P;
+                                    *at = copy_plan(&pl, *at);
+                                }
+                            }
+                            a
+                        })
+                    }
+                    _ => x,
+                }
+            }
             EK::Call(..) => unreachable!(),
         }
     }

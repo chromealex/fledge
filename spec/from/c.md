@@ -10,6 +10,7 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
+| `struct` by value, `std::vector<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
 | `NULL`, error codes | `return none`; `fn f() -> int! { fail("bad") }` (a str or enum, not int) |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `int main(int argc, char** argv)` | `fn main() { }`, `args()`, `exit(1)` |

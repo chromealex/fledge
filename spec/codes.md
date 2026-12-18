@@ -450,6 +450,26 @@ fn main() {
 
 fledge fix: no
 
+## FDG0022 value struct field
+
+A `value struct` holds only numbers, bool, enums without values, vectors and other value structs. Drop `value` to share the data instead.
+
+```wrong
+value struct Name {
+	text: str
+}
+fn main() {}
+```
+
+```right
+struct Name {
+	text: str
+}
+fn main() {}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -1037,6 +1057,35 @@ fn main() {
 ```
 
 fledge fix: yes
+
+## FDG2004 change to a lost copy
+
+A `var` copy of a value struct is changed and nothing reads it afterwards, so the original is unchanged. Change the original in place.
+
+```wrong
+value struct P {
+	x: int
+}
+fn main() {
+	let ps = [P { x: 1 }]
+	var p = ps[0]
+	p.x = 2
+	print(ps[0].x)
+}
+```
+
+```right
+value struct P {
+	x: int
+}
+fn main() {
+	let ps = [P { x: 1 }]
+	ps[0].x = 2
+	print(ps[0].x)
+}
+```
+
+fledge fix: no
 
 ## FDG2005 int sum passes 32 bits
 

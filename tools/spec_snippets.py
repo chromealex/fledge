@@ -5,13 +5,13 @@ Usage: spec_snippets.py OUTDIR PAGE.md...
 Prints one line per block: `FILE<TAB>EXPECT<TAB>PAGE:LINE`. EXPECT is `ok` (must pass `fledge check`) or,
 in spec/codes.md, the code the block must give. Skipped: fences with a language (```text, ```c),
 blocks with `...` (a placeholder), and blocks of shell commands (lines starting with `fledge `).
-Lines outside top-level items (fn, struct, enum, const, test, use, link, extern, allow, @) are put into `fn main`.
+Lines outside top-level items (fn, struct, value struct, enum, const, test, use, link, extern, allow, @) are put into `fn main`.
 """
 import os
 import re
 import sys
 
-ITEM = re.compile(r"^(fn |struct |enum |const |test |use |link |extern |allow |@)", re.M)
+ITEM = re.compile(r"^(fn |struct |value struct |enum |const |test |use |link |extern |allow |@)", re.M)
 
 
 def blocks(text):
