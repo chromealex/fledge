@@ -18,7 +18,7 @@ pub fn blur(
     #[spirv(descriptor_set = 0, binding = 0)] src: &Image!(2D, type=f32, sampled),
     #[spirv(descriptor_set = 0, binding = 1)] dst: &Image!(2D, format = rgba32f, sampled = false),
 ) {
-    let dim = src.query_size::<UVec2>().as_ivec2();
+    let dim = src.query_size_lod::<UVec2>(0).as_ivec2();
     let p = id.truncate().as_ivec2();
     if p.x >= dim.x || p.y >= dim.y {
         return;

@@ -2,9 +2,9 @@
 // FSR_Pass.glsl; MIT). 12 taps from 4 gathers per channel, a direction and length of the local edge from the
 // luma, a Lanczos-like kernel stretched along the edge, the result clamped to the 4 nearest taps.
 #![no_std]
-use spirv_std::glam::{UVec2, UVec3, UVec4, Vec2, Vec3, Vec4, Vec4Swizzles};
-use spirv_std::image::{Image2d, StorageImage2d};
-use spirv_std::{Sampler, spirv};
+use spirv_std::glam::{UVec2, UVec3, UVec4, Vec2, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
+use spirv_std::image::Image2d;
+use spirv_std::{Image, Sampler, spirv};
 
 #[repr(C)]
 pub struct Consts {
@@ -45,7 +45,7 @@ impl Quad {
     }
 
     fn color(&self, i: usize) -> Vec3 {
-        Vec3::new(self.r[i], self.g[i], self.b[i])
+        Vec3::new(self.r.to_array()[i], self.g.to_array()[i], self.b.to_array()[i])
     }
 }
 
@@ -94,14 +94,14 @@ fn easu_filter(src: &Image2d, smp: Sampler, ip: UVec2, c: &Consts) -> Vec3 {
     edge(&mut e, (1.0 - pp.x) * pp.y, fl, il, jl, kl, nl);
     edge(&mut e, pp.x * pp.y, gl, jl, kl, ll, ol);
     let mut dir = e.xy();
-    let dir_r = dir.dot(dir);
-    let dir_r = if dir_r < 1.0 / 32768.0 {
+    let mut dir_r = dir.dot(dir);
+    let zro = dir_r < 1.0 / 32768.0;
+    dir_r = rsq_lo(dir_r);
+    if zro {
+        dir_r = 1.0;
         dir.x = 1.0;
-        1.0
-    } else {
-        rsq_lo(dir_r)
-    };
-    let dir = dir * dir_r;
+    }
+    dir *= dir_r;
     let len = e.z * 0.5;
     let len = len * len;
     let stretch = dir.dot(dir) * rcp_lo(dir.x.abs().max(dir.y.abs()));
@@ -134,7 +134,7 @@ pub fn easu(
     #[spirv(workgroup_id)] gid: UVec3,
     #[spirv(uniform, descriptor_set = 0, binding = 0)] c: &Consts,
     #[spirv(descriptor_set = 0, binding = 1)] src: &Image2d,
-    #[spirv(descriptor_set = 0, binding = 2)] dst: &StorageImage2d,
+    #[spirv(descriptor_set = 0, binding = 2)] dst: &Image!(2D, format = rgba32f, sampled = false),
     #[spirv(descriptor_set = 0, binding = 3)] smp: &Sampler,
 ) {
     let a = lid.x;

@@ -3,8 +3,6 @@
 #![no_std]
 use spirv_std::glam::{Mat3, Mat4, UVec2, Vec2, Vec4, Vec4Swizzles};
 use spirv_std::image::Image2d;
-#[cfg(target_arch = "spirv")]
-use spirv_std::num_traits::Float;
 use spirv_std::{Sampler, spirv};
 
 #[repr(C)]

@@ -3,8 +3,8 @@
 // A workgroup of 64 sharpens 16 x 16 pixels, 4 per invocation.
 #![no_std]
 use spirv_std::glam::{IVec2, UVec3, UVec4, Vec3, Vec4, Vec4Swizzles};
-use spirv_std::image::{Image2d, StorageImage2d};
-use spirv_std::spirv;
+use spirv_std::image::Image2d;
+use spirv_std::{Image, spirv};
 
 #[repr(C)]
 pub struct Consts {
@@ -53,7 +53,7 @@ pub fn cas(
     #[spirv(workgroup_id)] gid: UVec3,
     #[spirv(uniform, descriptor_set = 0, binding = 0)] c: &Consts,
     #[spirv(descriptor_set = 0, binding = 1)] src: &Image2d,
-    #[spirv(descriptor_set = 0, binding = 2)] dst: &StorageImage2d,
+    #[spirv(descriptor_set = 0, binding = 2)] dst: &Image!(2D, format = rgba32f, sampled = false),
 ) {
     // local xy in a swizzle like a pixel shader's (ARmp8x8)
     let a = lid.x;

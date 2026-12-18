@@ -20,6 +20,7 @@ pub struct Light {
     inner_cone_cos: f32,
     outer_cone_cos: f32,
     kind: i32,
+    _pad: [i32; 2],
 }
 
 #[repr(C)]

@@ -1,6 +1,7 @@
 # Benchmarks of GPU shaders
 
-Five classic shaders written in Fledge and, by hand, in Metal Shading Language, WGSL, GLSL and HLSL (`src/`):
+Five classic shaders written in Fledge and, by hand, in Metal Shading Language, WGSL, GLSL, HLSL, Slang and Rust
+(rust-gpu) (`src/`):
 
 - `blur`: a 5 x 5 Gaussian blur of a 2048 x 2048 rgba32float texture into an image (texture loads, stores).
 - `mandel`: the Mandelbrot set, 2048 x 2048 pixels, up to 256 iterations (a data-dependent loop).
@@ -12,20 +13,33 @@ Five classic shaders written in Fledge and, by hand, in Metal Shading Language, 
 cd bench/shaders && npm install --no-save gpt-tokenizer && python3 bench.py 5
 ```
 
-Everything runs on Metal (`tests/shaders/host/metalrun.m`) on the same inputs. `fledge` and `msl` are given to
-Metal as they are; the rest go through SPIR-V (`naga` for WGSL and for `fledge via SPIR-V`, `glslangValidator`
-for GLSL and HLSL) and SPIRV-Cross back to MSL, the road such shaders take to a Mac. The output of every version
+Slang and rust-gpu live outside the repository (paths in `tools.py`): Slang is the official release
+`slang-2026.24.1-macos-aarch64.tar.gz` of github.com/shader-slang/slang (its sha256 matches the release's digest),
+unpacked as it is; rust-gpu is `spirv-builder` 0.11.0 (release v0.11.0 of github.com/Rust-GPU/rust-gpu) with the
+nightly it pins, `nightly-2026-08-15`, in their own `RUSTUP_HOME` and `CARGO_HOME`. `rust-gpu/builder` builds the
+codegen backend once; each shader is a crate in `rust-gpu/shaders` whose source is `src/NAME.rs` (or
+`real/ports/NAME.rs`), compiled in release mode for `spirv-unknown-vulkan1.2`.
+
+Everything runs on Metal (`tests/shaders/host/metalrun.m`) on the same inputs. `fledge`, `msl` and `slang`
+(slangc's own Metal output, `-target metal`) are given to Metal as they are; the rest go through SPIR-V (`naga`
+for WGSL and for `fledge via SPIR-V`, `glslangValidator` for GLSL and HLSL, `slangc -target spirv` for `slang via
+SPIR-V`, rust-gpu for `rust-gpu`) and the same SPIRV-Cross call back to MSL, the road such shaders take to a Mac.
+Slang lays out a constant buffer for Metal by Metal's rules (a `float3` takes 16 bytes), so the benchmark fills
+the `slang` column's buffers as a Slang host does, by the offsets of Slang's reflection (`tools.py`); the data
+are the same. The output of every version
 is compared with the hand-written MSL (relative 1e-4, PBR 1e-3; at most 0.1% of the pixels of `mandel` and `pbr`
 may differ, from fast math). GPU time: Metal's GPU timestamps of a command buffer with one dispatch or draw, the
 median of 100, then the median of the runs.
 
 Compile time is the wall time of one call of each compiler: `fledge shader` to MSL or SPIR-V, `xcrun metal -c`
 (MSL to AIR, which also optimizes, so it is not the same work), `naga` (WGSL to SPIR-V), `glslangValidator` (GLSL
-to SPIR-V, two calls for the two files of `pbr`; HLSL to SPIR-V, one call per entry point). Tokens: o200k_base,
+to SPIR-V, two calls for the two files of `pbr`; HLSL to SPIR-V, one call per entry point), `slangc` (one call
+per target), and for rust-gpu the `builder` process that runs cargo and rustc with the rust-gpu backend on the
+shader crate after its source is touched (spirv-std and glam already built, as in an edit-compile loop). Tokens: o200k_base,
 without comments and blank lines (`tokens.cjs`); lines without comments and blank lines.
 
-Not measured: Slang and rust-gpu. Neither is installed here (no Homebrew formula for Slang; rust-gpu needs its own
-nightly toolchain and codegen backend), and fetching their binaries or toolchains was not approved for this run.
+Tokens and lines of rust-gpu count the shader's `.rs` file, not the crate's `Cargo.toml`. The Rust shaders are
+plain safe Rust where rust-gpu allows it (slices for buffers, so indexing is bounds-checked as Rust does).
 
 Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader. Going through
 SPIR-V makes `blur` take twice as long and `mandel` half again as long: naga puts a counter on every loop that it cannot prove ends

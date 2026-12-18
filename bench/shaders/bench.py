@@ -18,7 +18,7 @@ import functools, json, os, re, shutil, statistics, struct, subprocess, sys, tem
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules"))
 from common import FLEDGE, RUNS, table, lines, machine
-from tools import SLANGC, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack
+from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack
 
 SRC = os.path.join(HERE, "src")
 TMP = tempfile.mkdtemp()
@@ -128,7 +128,7 @@ def run(name, files, repeat, col=None):
     kind, entries, tg, grid, res = SHADERS[name][:5]
     w = os.path.join(TMP, f"{name}.run")
     os.makedirs(w, exist_ok=True)
-    args, outs = [], []
+    args, outs, sizes = [], [], {}
     layouts = iter(slang_buffers(name)) if col == "slang" else None
     for i, (k, data) in enumerate(res):
         p = os.path.join(w, f"r{i}")
@@ -137,6 +137,7 @@ def run(name, files, repeat, col=None):
                 # Slang's MSL wants its buffers in Metal's layout, as its reflection gives it
                 data = slang_repack(data, *next(layouts))
             open(p, "wb").write(data)
+            sizes[len(sizes)] = len(data)
             args.append("buf:" + p)
             outs.append(p + ".out")
         elif k == "tex":
@@ -156,12 +157,15 @@ def run(name, files, repeat, col=None):
         src = re.sub(rf"^(kernel void {e}\()", f"// workgroup size {tg[0]} {tg[1]} {tg[2]}\n\\1", src, count=1, flags=re.M)
         msl = os.path.join(w, "k.metal")
         open(msl, "w").write(src)
-        cmd = [METALRUN, "--repeat", str(repeat), msl, "compute", e, *map(str, grid), *args]
+        extra = buffer_sizes(src, sizes, os.path.join(w, "sizes"))
+        cmd = [METALRUN, "--repeat", str(repeat), msl, "compute", e, *map(str, grid), *args] + [extra] * bool(extra)
     else:
         (vp, ve), (fp, fe) = files["vert"], files["frag"]
         target = os.path.join(w, "target.out")
         outs.append(target)
+        extra = buffer_sizes(open(fp).read(), sizes, os.path.join(w, "sizes"))
         cmd = [METALRUN, "--repeat", str(repeat), fp, "render", f"{ve}@{vp}", fe, str(grid[0]), str(grid[1]), target, *args]
+        cmd += [extra] * bool(extra)
     ms = float(sh(cmd).split()[0])
     return ms, outs
 

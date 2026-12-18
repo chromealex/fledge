@@ -118,3 +118,17 @@ def slang_repack(data, src, dst):
         end = max(o + b for o, b in s_leaves)
         out += data[end:]
     return bytes(out)
+
+
+def buffer_sizes(msl, sizes, path):
+    """SPIRV-Cross reads the length of a runtime array (rust-gpu checks indices against it) from a buffer of sizes,
+    spvBufferSizeConstants: the host gives it, one uint32 per buffer index. Returns metalrun's argument for it, or
+    None if the MSL has none. sizes: {buffer index: bytes}."""
+    import re
+    import struct
+    m = re.search(r"spvBufferSizeConstants \[\[buffer\((\d+)\)\]\]", msl)
+    if not m:
+        return None
+    n = int(m.group(1))
+    open(path, "wb").write(struct.pack(f"<{n}I", *(sizes.get(i, 0) for i in range(n))))
+    return f"buf@{n}:{path}"

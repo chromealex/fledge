@@ -23,7 +23,7 @@ from marks import mark_row  # noqa: E402
 import scene  # noqa: E402
 from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "bench", "shaders"))
-from tools import SLANGC, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
+from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
 
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 ARGS = sys.argv[1:]
@@ -183,8 +183,10 @@ def write_inputs(s, size):
 def bind(s, col, path, entry, args, run_dir):
     """metalrun's resource arguments for this version, by the names in its MSL."""
     alias = s.get("alias", {}).get(col if col in ("original", "hlsl") else "fledge", {})
-    out, files = [], {}
+    out, files, sizes = [], {}, {}
     for kind, idx, name in signature(path, entry):
+        if name == "spvBufferSizeConstants":
+            continue
         # by name, or by kind and binding (alias "buffer:4") where SPIRV-Cross names a block _NN
         if col in ("fledge via SPIR-V", "slang via SPIR-V", "rust-gpu"):
             n = BINDINGS[s["name"]].get(idx, name)
@@ -206,10 +208,12 @@ def bind(s, col, path, entry, args, run_dir):
                 open(p, "wb").write(slang_repack(open(v, "rb").read(), spv[n], metal[n]))
             v = p
             files[n] = p + ".out"
+            sizes[idx] = os.path.getsize(p)
         elif k == "img":
             files[n] = v.rsplit(":", 1)[1]
         out.append(f"{k}@{idx}:{v}")
-    return out, files
+    extra = buffer_sizes(open(path).read(), sizes, os.path.join(run_dir, "sizes"))
+    return out + [extra] * bool(extra), files
 
 
 def run(s, col, msl, size, args, repeat):

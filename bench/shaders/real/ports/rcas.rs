@@ -2,8 +2,8 @@
 // FSR_Pass.glsl; MIT). The most negative lobe that does not clip the 3 x 3 cross, per channel, then a 5-tap filter.
 #![no_std]
 use spirv_std::glam::{IVec2, UVec2, UVec3, UVec4, Vec3, Vec4Swizzles};
-use spirv_std::image::{Image2d, StorageImage2d};
-use spirv_std::spirv;
+use spirv_std::image::Image2d;
+use spirv_std::{Image, spirv};
 
 #[repr(C)]
 pub struct Consts {
@@ -48,7 +48,7 @@ pub fn rcas(
     #[spirv(workgroup_id)] gid: UVec3,
     #[spirv(uniform, descriptor_set = 0, binding = 0)] c: &Consts,
     #[spirv(descriptor_set = 0, binding = 1)] src: &Image2d,
-    #[spirv(descriptor_set = 0, binding = 2)] dst: &StorageImage2d,
+    #[spirv(descriptor_set = 0, binding = 2)] dst: &Image!(2D, format = rgba32f, sampled = false),
 ) {
     let a = lid.x;
     let mut p = UVec2::new((a >> 1) & 7, ((a >> 3) & 6) | (a & 1)) + (gid.truncate() << 4);
