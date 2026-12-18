@@ -4150,6 +4150,45 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
 // in a loan arena; parts that keep nothing give their memory back at once. A thread other than the owner is a
 // user of g meanwhile, so g stays.
+typedef struct { size_t slot; uint64_t start, child; } tn_worker_frame;
+typedef struct { uint64_t slot, start_ns, duration_ns, exclusive_ns; } tn_worker_interval;
+typedef struct {
+    tn_worker_frame *frames;
+    tn_worker_interval *events;
+    size_t depth, frame_cap, count, event_cap;
+    int failed;
+} tn_worker_trace;
+static int tn_trace_reserve(void **ptr, size_t *cap, size_t need, size_t elem) {
+    if (need <= *cap) return 1;
+    if (need > SIZE_MAX / elem) return 0;
+    size_t next = *cap && *cap <= SIZE_MAX / 2 ? *cap * 2 : need;
+    if (next < need || next > SIZE_MAX / elem) next = need;
+    void *p = realloc(*ptr, next * elem);
+    if (!p) return 0;
+    *ptr = p; *cap = next; return 1;
+}
+static void tn_worker_event(void *ctx, size_t slot, int enter) {
+    tn_worker_trace *t = ctx;
+    if (t->failed) return;
+    uint64_t now = tn_profile_clock_ns();
+    if (enter) {
+        if (t->depth == SIZE_MAX || !tn_trace_reserve((void **)&t->frames, &t->frame_cap, t->depth + 1, sizeof *t->frames)) { t->failed = 1; return; }
+        t->frames[t->depth++] = (tn_worker_frame){slot, now, 0};
+    } else {
+        if (!t->depth || t->count == SIZE_MAX || !tn_trace_reserve((void **)&t->events, &t->event_cap, t->count + 1, sizeof *t->events)) { t->failed = 1; return; }
+        tn_worker_frame f = t->frames[--t->depth];
+        uint64_t ns = now >= f.start ? now - f.start : 0;
+        t->events[t->count++] = (tn_worker_interval){f.slot, f.start, ns, ns >= f.child ? ns - f.child : 0};
+        if (t->depth) {
+            uint64_t *child = &t->frames[t->depth-1].child;
+            *child = ns > UINT64_MAX - *child ? UINT64_MAX : *child + ns;
+        }
+    }
+}
+static void (*tn_vm_get_events_hook)(tn_vm_event_fn *, void **);
+TN void tn_install_vm_get_events_hook(void (*hook)(tn_vm_event_fn *, void **)) {
+    __atomic_store_n(&tn_vm_get_events_hook, hook, __ATOMIC_RELEASE);
+}
 static void tn_work_on(tn_group *g) {
     int own = g->owner == (void *)&tn_held_n;
     int saved_on = tn_profile_on;
@@ -4158,6 +4197,13 @@ static void tn_work_on(tn_group *g) {
     uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
     tn_profile_context *saved_ctx = tn_profile_ctx;
     if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); tn_task_profile_current = g->profile_group_parent; tn_profile_ctx = g->profile_group_ctx; }
+    tn_worker_trace trace = {0};
+    tn_vm_event_fn previous_event = 0;
+    void *previous_ctx = 0;
+    void (*set_events)(tn_vm_event_fn, void *) = __atomic_load_n(&tn_vm_events_hook, __ATOMIC_ACQUIRE);
+    void (*get_events)(tn_vm_event_fn *, void **) = __atomic_load_n(&tn_vm_get_events_hook, __ATOMIC_ACQUIRE);
+    int trace_active = !own && g->profile_enabled && set_events && get_events;
+    if (trace_active) { get_events(&previous_event, &previous_ctx); set_events(tn_worker_event, &trace); }
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4196,6 +4242,7 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
+    if (trace_active) { set_events(previous_event, previous_ctx); free(trace.frames); free(trace.events); }
     if (!own) {
         uint64_t a, b;
         tn_profile_end(&a, &b);
@@ -4400,41 +4447,6 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
 }
 
 // Tasks: a thread each, from threads that ended a task less than a second ago when there are some.
-typedef struct { size_t slot; uint64_t start, child; } tn_worker_frame;
-typedef struct { uint64_t slot, start_ns, duration_ns, exclusive_ns; } tn_worker_interval;
-typedef struct {
-    tn_worker_frame *frames;
-    tn_worker_interval *events;
-    size_t depth, frame_cap, count, event_cap;
-    int failed;
-} tn_worker_trace;
-static int tn_trace_reserve(void **ptr, size_t *cap, size_t need, size_t elem) {
-    if (need <= *cap) return 1;
-    if (need > SIZE_MAX / elem) return 0;
-    size_t next = *cap && *cap <= SIZE_MAX / 2 ? *cap * 2 : need;
-    if (next < need || next > SIZE_MAX / elem) next = need;
-    void *p = realloc(*ptr, next * elem);
-    if (!p) return 0;
-    *ptr = p; *cap = next; return 1;
-}
-static void tn_worker_event(void *ctx, size_t slot, int enter) {
-    tn_worker_trace *t = ctx;
-    if (t->failed) return;
-    uint64_t now = tn_profile_clock_ns();
-    if (enter) {
-        if (t->depth == SIZE_MAX || !tn_trace_reserve((void **)&t->frames, &t->frame_cap, t->depth + 1, sizeof *t->frames)) { t->failed = 1; return; }
-        t->frames[t->depth++] = (tn_worker_frame){slot, now, 0};
-    } else {
-        if (!t->depth || t->count == SIZE_MAX || !tn_trace_reserve((void **)&t->events, &t->event_cap, t->count + 1, sizeof *t->events)) { t->failed = 1; return; }
-        tn_worker_frame f = t->frames[--t->depth];
-        uint64_t ns = now >= f.start ? now - f.start : 0;
-        t->events[t->count++] = (tn_worker_interval){f.slot, f.start, ns, ns >= f.child ? ns - f.child : 0};
-        if (t->depth) {
-            uint64_t *child = &t->frames[t->depth-1].child;
-            *child = ns > UINT64_MAX - *child ? UINT64_MAX : *child + ns;
-        }
-    }
-}
 typedef struct tn_task {
     struct tn_task *all, *next;
     void *cl;
