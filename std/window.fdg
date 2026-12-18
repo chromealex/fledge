@@ -25,6 +25,11 @@ extern fn _line(px: [u8], w: int, h: int, x0: int, y0: int, x1: int, y1: int, co
 extern fn _circle(px: [u8], w: int, h: int, x: int, y: int, r: int, color: int) = "fdg_window_circle"
 extern fn _text(px: [u8], w: int, h: int, x: int, y: int, s: str, size: int, color: int) -> int = "fdg_window_text"
 extern fn _error() -> str = "fdg_window_error"
+extern fn _open_gpu(title: str, w: int, h: int, hidden: bool) -> ptr = "fdg_window_open_gpu"
+extern fn _native_kind(h: ptr) -> int = "fdg_window_native_kind"
+extern fn _native_ptr(h: ptr, what: int) -> ptr = "fdg_window_native_ptr"
+extern fn _pixel_size(h: ptr, what: int) -> int = "fdg_window_pixel_size"
+extern fn _resized(h: ptr) -> bool = "fdg_window_resized"
 // seconds from some fixed moment, for animation
 extern fn time() -> f64 = "fdg_window_time"
 
@@ -46,6 +51,52 @@ fn open(title: str, width: int, height: int) -> Window! {
 // the same without a screen, for tests and pictures; frame() returns true
 fn offscreen(width: int, height: int) -> Window! {
 	return _make("", width, height, false)?
+}
+
+// a window drawn by a GPU API such as Vulkan (see native); its pixels are not shown. EXPERIMENTAL
+fn open_gpu(title: str, width: int, height: int, hidden: bool) -> Window! {
+	let h = _open_gpu(title, width, height, hidden)
+	if _null(h) {
+		fail(_error())
+	}
+	// pixels to draw into, as in other windows, though frame() does not show them
+	let px: [u8] = array(width * height * 4, 0)
+	return Window { width: width, height: height, pixels: px, _h: h }
+}
+
+// what a GPU API needs to draw into the window: kind "metal" (handle: a CAMetalLayer), "xlib" (display, handle:
+// the X11 Window), "wayland" (display, handle: the wl_surface), "win32" (display: the HINSTANCE, handle: the HWND);
+// kind "" for other windows
+struct Native {
+	kind: str
+	display: ptr
+	handle: ptr
+}
+
+fn native(w: Window) -> Native {
+	let k = _native_kind(w._h)
+	let kind = match k {
+		1 => "metal"
+		2 => "xlib"
+		3 => "wayland"
+		4 => "win32"
+		_ => ""
+	}
+	return Native { kind: kind, display: _native_ptr(w._h, 1), handle: _native_ptr(w._h, 2) }
+}
+
+// the size of the drawing area in pixels, larger than width and height on HiDPI screens
+fn pixel_width(w: Window) -> int {
+	return _pixel_size(w._h, 0)
+}
+
+fn pixel_height(w: Window) -> int {
+	return _pixel_size(w._h, 1)
+}
+
+// whether the window changed size during the last frame
+fn resized(w: Window) -> bool {
+	return _resized(w._h)
 }
 
 // shows the pixels, reads keys and mouse, waits for the next frame; false once the window is closed

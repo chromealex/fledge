@@ -11,6 +11,8 @@ struct Window { width: int, height: int, pixels: [u8] }
 |---|---|
 | `open(title, width, height)`, `close(w)` | `Window!`; the picture scales with the window |
 | `offscreen(width, height)` | `Window!` without screen or SDL2, for tests |
+| `open_gpu(title, width, height, hidden)` | `Window!` drawn by Vulkan (EXPERIMENTAL): pixels not shown |
+| `native(w)`, `pixel_width(w)`, `pixel_height(w)`, `resized(w)` | `Native { kind, display, handle }` for `vk.create_surface`; drawable size; resized in the last frame |
 | `frame(w)` | shows the pixels, reads input, waits for the next frame; false once closed |
 | `rgb(r, g, b)` | a colour `0xRRGGBB` as int; colours here are opaque |
 | `clear(w, c)`, `pixel(w, x, y, c)`, `line(w, x0, y0, x1, y1, c)` | |
