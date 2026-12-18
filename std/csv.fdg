@@ -26,7 +26,7 @@ extern fn _read(f: ptr) -> long = "fdg_csv_read"
 extern fn _piece() -> str = "fdg_csv_piece"
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", _f: _open(""), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), err: "", _f: _null(), _more: false, _short: false }
 }
 
 fn open(path: str) -> Reader! {
@@ -35,6 +35,7 @@ fn open(path: str) -> Reader! {
 	return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
 }
 
+extern fn _null() -> ptr = "fdg_csv_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
 
 // Adds the next piece of the file to what is left of s.
@@ -138,7 +139,7 @@ fn row(r: Reader) -> [str] {
 			}
 			var end = i
 			if end>from&&s[end-1]=='\r'&&(i==n||s[i]=='\n') { end -= 1 }
-			push(fields, slice(s, from, end))
+			if from==end { push(fields, "") } else { push(fields, slice(s, from, end)) }
 		}
 		if i>=n {
 			r._short = true
