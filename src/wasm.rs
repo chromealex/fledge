@@ -87,7 +87,7 @@ pub fn build(p: &ast::Prog, dir: &Path, out: &str, kind: Kind, keep: Option<&str
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit(p, runtime, &std_c, true).units.swap_remove(0);
+    let c = cgen::emit(p, runtime, &std_c, true, None).units.swap_remove(0);
     if let Some(keep) = keep {
         std::fs::write(keep, &c).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
