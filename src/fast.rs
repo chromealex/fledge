@@ -75,6 +75,11 @@ pub(crate) fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
     match &s.k {
         SK::If(_, x, y) => vec![x, y],
         SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => vec![x],
+        // before src/conc.rs (values::decide runs there too)
+        SK::Conc(c) => match &**c {
+            Conc::For { body, .. } | Conc::Lock { body, .. } => vec![body],
+            Conc::Block { .. } => vec![],
+        },
         _ => match_of(s).map_or(vec![], |m| m.arms.iter().map(|a| &a.body[..]).collect()),
     }
 }
@@ -89,7 +94,11 @@ pub(crate) fn declares(s: &Stmt) -> Vec<usize> {
 /// The expressions of a statement, not those in its blocks, and whether they are always computed
 pub(crate) fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
     let mut v = match &s.k {
-        SK::Conc(_) => unreachable!("lowered by conc.rs"),
+        SK::Conc(c) => match &**c {
+            Conc::For { a, b, .. } => vec![a, b],
+            Conc::Block { lines, .. } => lines.iter().map(|l| &l.e).collect(),
+            Conc::Lock { m, .. } => vec![m],
+        },
         SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, _) | SK::Each(_, _, e, ..) => vec![e],
         SK::Assign(l, _, r) => vec![l, r],
         SK::For(_, _, a, b, ..) => vec![a, b],

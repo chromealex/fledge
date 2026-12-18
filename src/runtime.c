@@ -70,6 +70,16 @@
 #define pthread_cond_wait(c, m) SleepConditionVariableSRW((c), (m), INFINITE, 0)
 #define pthread_cond_signal WakeConditionVariable
 #define pthread_cond_broadcast WakeAllConditionVariable
+// and those of threads (spec/concurrency.md): see also tn_thread and tn_own_thread
+#define pthread_cond_init(c, a) InitializeConditionVariable(c)
+#define pthread_cond_destroy(c) ((void)(c))
+#define sched_yield() SwitchToThread()
+#define flockfile _lock_file
+#define funlockfile _unlock_file
+#define pthread_once_t INIT_ONCE
+#define PTHREAD_ONCE_INIT INIT_ONCE_STATIC_INIT
+static BOOL CALLBACK tn_once_run(PINIT_ONCE o, PVOID f, PVOID *c) { (void)o; (void)c; ((void (*)(void))(uintptr_t)f)(); return TRUE; }
+#define pthread_once(o, f) InitOnceExecuteOnce((o), tn_once_run, (PVOID)(uintptr_t)(f), NULL)
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 0
 #endif
@@ -2466,7 +2476,7 @@ static void tn_chunk_free(tn_chunk *c) {
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
     }
-    if (n >= TN_BIG) munmap(c, tn_round(n)); else free(c);
+    if (n >= TN_BIG) tn_unmap(c, tn_round(n)); else free(c);
 }
 static void tn_arena_free(tn_arena *a) {
     for (tn_bigrec *r = a->bigs, *n; r; r = n) { n = r->next; tn_drop(r); } // the records lie in the chunks
@@ -2483,6 +2493,8 @@ static void tn_arena_sized(tn_arena *a, size_t size) {
 static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 
 typedef struct { int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
+// set by the interpreter, which runs parallel code on machines of its own
+TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
 static void tn_desc_of(tn_desc *d, const tn_str *s) {
     int cnt = 1;
     for (int i = 0; i < s->len; i++) cnt += s->d[i] == '|';
@@ -2491,6 +2503,9 @@ static void tn_desc_of(tn_desc *d, const tn_str *s) {
     if (!d->ent || !d->buf) tn_panic(10, 0, 0, 0);
     int k = 0, j = 0;
     const char *p = s->d, *e = s->d + s->len;
+    // "compiled#interpreter" (src/conc.rs): the interpreter keeps value structs on the heap
+    const char *h = memchr(p, '#', (size_t)s->len);
+    if (h) { if (tn_conc_hook) p = h + 1; else e = h; }
     d->ent[k++] = d->buf;
     while (p < e) {
         if (*p == '|') { d->ent[k++] = d->buf + j; p++; }
@@ -2579,16 +2594,17 @@ __attribute__((noreturn, noinline, cold)) static void tn_conc_fail(const char *c
 static long long tn_line_of(int64_t line) { return (long long)(line >> 24 ? line & 0xFFFFFF : line); }
 
 // For the interpreter, which calls closures in its own way; tn_conc_stack: stack size of new threads.
-TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
 TN_VAR size_t tn_conc_stack;
 TN void tn_set_conc_hook(void (*f)(void *, int64_t, int64_t, int64_t, int64_t), int64_t stack) { tn_conc_hook = f; tn_conc_stack = (size_t)stack; }
 // a closure made by src/conc.rs, with n values after itself
 static void tn_call_cl(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     if (tn_conc_hook) { tn_conc_hook(cl, n, a, b, c); return; }
     void *f = *(void **)cl;
+    // the types of the functions that src/conc.rs makes (checked by -fsanitize=function): a line of
+    // `parallel { }`, a task (the array for its result), a part of `parallel for` (from, to, its sums)
     if (n == 0) ((void (*)(void *))f)(cl);
-    else if (n == 1) ((void (*)(void *, int64_t))f)(cl, a);
-    else ((void (*)(void *, int64_t, int64_t, int64_t))f)(cl, a, b, c);
+    else if (n == 1) ((void (*)(void *, tn_arr *))f)(cl, (tn_arr *)a);
+    else ((void (*)(void *, int64_t, int64_t, tn_arr *))f)(cl, a, b, (tn_arr *)c);
 }
 
 // What threads wait for, and finding deadlocks. tn_awake counts the threads that can go on: main, tasks that
@@ -2685,10 +2701,40 @@ static void tn_awake_less(void) {
     if (__atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST) == 0) tn_dl_found(0);
 }
 static size_t tn_stack_size(void) {
+#ifdef _WIN32
+    size_t s = tn_conc_stack ? tn_conc_stack : (size_t)8 << 20;
+#else
     struct rlimit r;
     size_t s = tn_conc_stack ? tn_conc_stack : getrlimit(RLIMIT_STACK, &r) == 0 && r.rlim_cur != RLIM_INFINITY && r.rlim_cur > 1 << 20 ? (size_t)r.rlim_cur : (size_t)8 << 20;
+#endif
     return (s + 65535) & ~(size_t)65535;
 }
+#ifdef _WIN32
+typedef struct { void *(*f)(void *); void *arg; } tn_start;
+static DWORD WINAPI tn_thread_start(LPVOID x) {
+    tn_start s = *(tn_start *)x;
+    free(x);
+    s.f(s.arg);
+    return 0;
+}
+static int tn_thread(void *(*f)(void *), void *arg) {
+    tn_start *s = malloc(sizeof *s);
+    if (!s) return 0;
+    s->f = f; s->arg = arg;
+    __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED);
+    HANDLE h = CreateThread(0, tn_stack_size(), tn_thread_start, s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
+    if (!h) { free(s); return 0; }
+    CloseHandle(h);
+    return 1;
+}
+// room on the stack for the exception handler after a stack overflow, as tn_thread_init
+static void *tn_own_thread(void) {
+    ULONG g = 65536;
+    SetThreadStackGuarantee(&g);
+    return 0;
+}
+static void tn_own_thread_end(void *alt) { (void)alt; }
+#else
 static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_t at;
     pthread_t t;
@@ -2713,6 +2759,7 @@ static void tn_own_thread_end(void *alt) {
     sigaltstack(&ss, 0);
     free(alt);
 }
+#endif
 
 // Mutexes that this thread holds, so that an error gives them free.
 typedef struct tn_mx { pthread_mutex_t mu; int held; void *owner; tn_waiter *w; int64_t v[2]; tn_arena *a; } tn_mx;
@@ -2755,6 +2802,9 @@ static inline void tn_pause(void) {
 // A mutex that goes to the first thread that asks: the default of macOS is fair, which costs a call of the
 // system on each contended lock.
 static void tn_mutex_init(pthread_mutex_t *mu) {
+#ifdef _WIN32
+    InitializeSRWLock(mu);
+#else
     pthread_mutexattr_t at;
     pthread_mutexattr_init(&at);
 #if defined(__APPLE__) && defined(PTHREAD_MUTEX_POLICY_FIRSTFIT_NP)
@@ -2762,6 +2812,7 @@ static void tn_mutex_init(pthread_mutex_t *mu) {
 #endif
     pthread_mutex_init(mu, &at);
     pthread_mutexattr_destroy(&at);
+#endif
 }
 // The pool of `parallel`: one worker per core but one, which take parts of the groups in a queue. The thread
 // that starts a group works on it too, and helps with other groups while it waits for the last parts.
@@ -2830,6 +2881,9 @@ static void tn_work_on(tn_group *g) {
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
+    // a worker that runs parts can go on (see tn_awake); the owner counts already, also while it waits for the
+    // parts of others, so that a part that sleeps (in lock, receive) is no deadlock while others work
+    if (!own) __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     tn_in_part++;
     for (;;) {
         int64_t p = __atomic_fetch_add(&g->take, 1, __ATOMIC_RELAXED);
@@ -2862,6 +2916,7 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
+    if (!own) tn_awake_less();
     if (loaned && loan.chunk) {
         tn_q_lock();
         tn_arena *l = realloc(g->loans, sizeof(tn_arena) * (size_t)(g->nloans + 1));
@@ -3094,10 +3149,16 @@ static void *tn_task_thread(void *x) {
         tn_task_body(t);
         pthread_mutex_lock(&tn_tk_mu);
         tn_tk_idle++;
+        // idle for a second at most
+#ifdef _WIN32
+        for (ULONGLONG until = GetTickCount64() + 1000, now; !tn_pending && (now = GetTickCount64()) < until;)
+            if (!SleepConditionVariableSRW(&tn_tk_cv, &tn_tk_mu, (DWORD)(until - now), 0)) break;
+#else
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
         until.tv_sec += 1;
         while (!tn_pending && pthread_cond_timedwait(&tn_tk_cv, &tn_tk_mu, &until) == 0) {}
+#endif
         t = tn_pending; // the spawn that put it there counted this thread as busy already
         if (t) tn_pending = t->next;
         else tn_tk_idle--;
@@ -3214,15 +3275,21 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
     return c;
 }
 // a copy of the item at p, of type 0 of d, for another thread
+// A value struct or enum of more than 16 bytes (`n Z`, see src/conc.rs) is kept in a box of its own in a slot.
+static int tn_boxed(const tn_desc *d, int t) { return d->ent[t][0] == 'n' && d->ent[t][1] > 16; }
 static tn_slot tn_slot_of(const tn_desc *d, const void *p) {
     tn_slot s;
     memset(&s, 0, sizeof s);
-    if (tn_plain(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
+    if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
     tn_arena own, a;
     tn_arena_get(&own);
     tn_arena_small(&a);
     tn_arena_set(&a);
-    tn_cp_item(d, 0, (char *)s.v, p);
+    if (tn_boxed(d, 0)) {
+        char *b = tn_alloc(tn_desc_size(d, 0));
+        memcpy(b, p, (size_t)tn_desc_size(d, 0));
+        s.v[0] = (int64_t)b;
+    } else tn_cp_item(d, 0, (char *)s.v, p);
     s.a = malloc(sizeof(tn_arena));
     tn_arena_get(s.a);
     tn_arena_set(&own);
@@ -3262,8 +3329,10 @@ static int tn_receive(tn_chan *c, const tn_desc *d, int t, char *to, int64_t lin
     c->n--;
     tn_wake(&c->send, 0);
     pthread_mutex_unlock(&c->mu);
-    if (s.a) { tn_cp_item(d, t, to, (char *)s.v); tn_slot_drop(&s); }
+    if (tn_boxed(d, t)) memcpy(to, (char *)s.v[0], (size_t)tn_desc_size(d, t));
+    else if (s.a) tn_cp_item(d, t, to, (char *)s.v);
     else memcpy(to, s.v, (size_t)tn_desc_size(d, t));
+    tn_slot_drop(&s);
     return 1;
 }
 static void tn_close(tn_chan *c, int64_t line) {
@@ -3305,7 +3374,8 @@ static tn_arr *tn_lock(tn_mx *m, const tn_str *desc, int64_t line) {
     tn_desc d;
     tn_desc_of(&d, desc);
     tn_arr *r = tn_arr_new(1, tn_desc_size(&d, 0), 0);
-    if (m->a) tn_cp_item(&d, 0, r->p, (char *)m->v);
+    if (tn_boxed(&d, 0)) memcpy(r->p, (char *)m->v[0], (size_t)tn_desc_size(&d, 0));
+    else if (m->a) tn_cp_item(&d, 0, r->p, (char *)m->v);
     else memcpy(r->p, m->v, (size_t)tn_desc_size(&d, 0));
     tn_desc_done(&d);
     return r;

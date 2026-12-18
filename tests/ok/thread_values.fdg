@@ -1,0 +1,199 @@
+// Value structs and enums of numbers (spec/values.md) that go to other threads (spec/concurrency.md): they and
+// what holds them stay on the heap, and come out the same in every mode.
+use vector
+
+struct Point {
+	x: f64
+	y: f64
+}
+
+enum Shape {
+	Dot(Point)
+	Circle(Point, f64)
+	None
+}
+
+struct Named {
+	at: Point
+	name: str
+}
+
+// more than the 16 bytes of a slot of a channel or mutex
+struct Point3 {
+	x: f64
+	y: f64
+	z: f64
+}
+
+// a value that never goes to another thread
+struct Local {
+	a: int
+	b: int
+}
+
+fn mid(a: Point, b: Point) -> Point {
+	return Point { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 }
+}
+
+fn far(p: Point, n: int) -> Point {
+	var q = p
+	for i in 0..n {
+		q = Point { x: q.x + 1.0, y: q.y * 2.0 }
+	}
+	return q
+}
+
+fn area(s: Shape) -> f64 {
+	return match s {
+		Dot(_) => 0.0
+		Circle(_, r) => 3.0 * r * r
+		None => -1.0
+	}
+}
+
+fn send_points(c: chan[Point], n: int) {
+	for i in 0..n {
+		send(c, Point { x: f64(i), y: f64(i * 2) })
+	}
+	close(c)
+}
+
+fn send_shapes(c: chan[Shape]) {
+	send(c, Dot(Point { x: 1.0, y: 2.0 }))
+	send(c, Circle(Point { x: 0.0, y: 0.0 }, 2.0))
+	send(c, None)
+	close(c)
+}
+
+test "spawn with value arguments and results" {
+	let t = spawn mid(Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 6.0 })
+	let m = wait(t)
+	assert(m.x == 2.0 && m.y == 4.0)
+	let u = spawn far(m, 3)
+	let f = wait(u)
+	assert(f.x == 5.0 && f.y == 32.0)
+	let s = spawn area(Circle(m, 1.0))
+	assert(wait(s) == 3.0)
+}
+
+test "channels of values, optionals of values" {
+	let c: chan[Point] = channel(4)
+	let t = spawn send_points(c, 100)
+	var sx = 0.0
+	var sy = 0.0
+	for p in c {
+		sx += p.x
+		sy += p.y
+	}
+	wait(t)
+	assert(sx == 4950.0 && sy == 9900.0)
+	let d: chan[Point] = channel(1)
+	send(d, Point { x: 7.0, y: 8.0 })
+	close(d)
+	let none_point = Point { x: -1.0, y: -1.0 }
+	let got = receive(d) ?? none_point
+	assert(got.x == 7.0 && got.y == 8.0)
+	assert((receive(d) ?? none_point).x == -1.0)
+}
+
+test "channels of enums with values" {
+	let c: chan[Shape] = channel(2)
+	let t = spawn send_shapes(c)
+	var total = 0.0
+	for s in c {
+		total += area(s)
+	}
+	wait(t)
+	assert(total == 11.0)
+}
+
+test "mutex of a struct that holds a value" {
+	let m = mutex(Named { at: Point { x: 0.0, y: 0.0 }, name: "start" })
+	parallel for i in 0..100 {
+		lock m as n {
+			n = Named { at: Point { x: n.at.x + 1.0, y: n.at.y + f64(i) }, name: "moved" }
+		}
+	}
+	lock m as n {
+		assert(n.at.x == 100.0 && n.at.y == 4950.0 && n.name == "moved")
+	}
+}
+
+test "parallel code that makes values" {
+	let n = 10_000
+	let out = array(n, Point { x: 0.0, y: 0.0 })
+	parallel for i in 0..n {
+		out[i] = far(Point { x: f64(i), y: 1.0 }, 2)
+	}
+	var s = 0.0
+	for p in out {
+		s += p.x + p.y
+	}
+	assert(s == f64(n) * f64(n - 1) / 2.0 + 2.0 * f64(n) + 4.0 * f64(n))
+	parallel {
+		let a = mid(out[0], out[1])
+		let b = Local { a: 1, b: 2 }
+		let v = vec2(1.0, 2.0) + vec2(3.0, 4.0)
+	}
+	assert(a.x == 2.5 && b.a + b.b == 3 && v.x == 4.0 && v.y == 6.0)
+}
+
+fn scale(p: Point3, k: f64) -> Point3 {
+	return Point3 { x: p.x * k, y: p.y * k, z: p.z * k }
+}
+
+fn send_big(c: chan[Point3], n: int) {
+	for i in 0..n {
+		send(c, Point3 { x: f64(i), y: 1.0, z: -f64(i) })
+	}
+	close(c)
+}
+
+test "values larger than a slot" {
+	let c: chan[Point3] = channel(8)
+	let t = spawn send_big(c, 1000)
+	var s = 0.0
+	var ones = 0.0
+	for p in c {
+		s += p.x + p.z
+		ones += p.y
+	}
+	wait(t)
+	assert(s == 0.0 && ones == 1000.0)
+	let u = spawn scale(Point3 { x: 1.0, y: 2.0, z: 3.0 }, 2.0)
+	let r = wait(u)
+	assert(r.x == 2.0 && r.y == 4.0 && r.z == 6.0)
+	let m = mutex(Point3 { x: 0.0, y: 0.0, z: 0.0 })
+	parallel for i in 0..64 {
+		lock m as p {
+			p = Point3 { x: p.x + 1.0, y: p.y + 2.0, z: p.z + f64(i) }
+		}
+	}
+	lock m as p {
+		assert(p.x == 64.0 && p.y == 128.0 && p.z == 2016.0)
+	}
+	let d: chan[Point3] = channel(1)
+	send(d, Point3 { x: 5.0, y: 6.0, z: 7.0 })
+	close(d)
+	let q = receive(d) ?? Point3 { x: 0.0, y: 0.0, z: 0.0 }
+	assert(q.z == 7.0)
+}
+
+test "vectors" {
+	let c: chan[vec4] = channel(4)
+	send(c, vec4(1.0, 2.0, 3.0, 4.0))
+	close(c)
+	let v = receive(c) ?? vec4(0.0, 0.0, 0.0, 0.0)
+	assert(v.w == 4.0)
+	let out = array(100, vec3(0.0, 0.0, 0.0))
+	parallel for i in 0..100 {
+		out[i] = vec3(f32(i), 1.0, 2.0)
+	}
+	var s = 0.0
+	for x in out {
+		s += f64(x.x + x.y + x.z)
+	}
+	assert(s == 4950.0 + 300.0)
+}
+
+fn main() {}

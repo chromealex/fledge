@@ -104,20 +104,43 @@ fn bits(t: &Ty) -> bool {
     !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..))
 }
 
-/// The descriptor of a type for the runtime, see tn_cp_val in src/runtime.c.
+/// Bytes of `t` in compiled code, where value structs and enums are in place (spec/values.md; values::decide
+/// ran before this pass).
+fn csize(p: &Prog, t: &Ty) -> i64 {
+    match (p.value(t), p.venum(t)) {
+        (Some(s), _) => p.structs[s].vat.size,
+        (_, Some(e)) => p.enums[e].vat.size,
+        _ => t.size(),
+    }
+}
+
+/// The descriptor of a type for the runtime, see tn_cp_val in src/runtime.c. Compiled code has its layouts
+/// (`vat`), in which value structs and enums are `n Z`, copied as their bytes (they hold no pointers); the
+/// interpreter keeps all structs on the heap (`at`). When the two differ the text is "compiled#interpreter".
 struct Desc<'a> {
     p: &'a Prog,
+    heap: bool,
     ents: Vec<String>,
     seen: Vec<(Ty, usize)>,
 }
 impl<'a> Desc<'a> {
-    fn new(p: &'a Prog) -> Self {
-        Desc { p, ents: vec![], seen: vec![] }
+    /// the descriptor that `make` writes, for compiled code and for the interpreter
+    fn both(p: &'a Prog, make: impl Fn(&mut Desc<'a>) -> String) -> String {
+        let c = make(&mut Desc { p, heap: false, ents: vec![], seen: vec![] });
+        let h = make(&mut Desc { p, heap: true, ents: vec![], seen: vec![] });
+        if c == h { c } else { format!("{c}#{h}") }
     }
     fn of(p: &Prog, t: &Ty) -> String {
-        let mut d = Desc::new(p);
-        d.ent(t);
-        d.ents.join("|")
+        Desc::both(p, |d| {
+            d.ent(t);
+            d.ents.join("|")
+        })
+    }
+    fn value(&self, t: &Ty) -> bool {
+        !self.heap && self.p.is_value(t)
+    }
+    fn size(&self, t: &Ty) -> i64 {
+        if self.heap { t.size() } else { csize(self.p, t) }
     }
     fn ent(&mut self, t: &Ty) -> usize {
         if let Some((_, i)) = self.seen.iter().find(|x| x.0 == *t) {
@@ -127,8 +150,9 @@ impl<'a> Desc<'a> {
         self.ents.push(String::new());
         self.seen.push((t.clone(), i));
         let s = match t {
+            _ if self.value(t) => format!("n {}", self.size(t)),
             Ty::Str => "s".to_string(),
-            Ty::Arr(x) => format!("a {} {}", x.size(), self.ent(x)),
+            Ty::Arr(x) => format!("a {} {}", self.size(x), self.ent(x)),
             Ty::Map(k, v) => {
                 let v = if v.is_128() {
                     self.ents.push("b".into());
@@ -140,11 +164,12 @@ impl<'a> Desc<'a> {
             }
             Ty::Struct(s) => {
                 let st = &self.p.structs[*s];
-                let (size, tys, off) = (st.at.size, st.tys.clone(), st.at.off.clone());
+                let l = if self.heap { &st.at } else { &st.vat };
+                let (size, tys, off) = (l.size, st.tys.clone(), l.off.clone());
                 format!("r {}", self.fields(size, &tys, &off))
             }
             Ty::Enum(e, 0) => {
-                let vs: Vec<(i64, Vec<Ty>, Vec<i32>)> = self.p.enums[*e].variants.iter().map(|v| (v.at.size, v.tys.clone(), v.at.off.clone())).collect();
+                let vs: Vec<(i64, Vec<Ty>, Vec<i32>)> = self.p.enums[*e].variants.iter().map(|v| if self.heap { &v.at } else { &v.vat }).zip(&self.p.enums[*e].variants).map(|(l, v)| (l.size, v.tys.clone(), l.off.clone())).collect();
                 let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
                 format!("e {} {}", vs.len(), all.join(" "))
             }
@@ -154,16 +179,34 @@ impl<'a> Desc<'a> {
         self.ents[i] = s;
         i
     }
-    /// `Z N (o t)*` of a block of `size` bytes
+    /// `Z N (o t)*` of a block of `size` bytes, in which value structs and enums are in place
     fn fields(&mut self, size: i64, tys: &[Ty], off: &[i32]) -> String {
         let mut v = vec![];
         for (k, t) in tys.iter().enumerate() {
-            if !bits(t) || matches!(t, Ty::Fn(..)) {
+            if (!bits(t) || matches!(t, Ty::Fn(..))) && !self.value(t) {
                 let e = self.ent(t);
                 v.push(format!("{} {e}", off[k]));
             }
         }
         format!("{size} {} {}", v.len(), v.join(" ")).trim_end().to_string()
+    }
+    /// `Z N (o t)*` of the values of a closure, where each value struct or enum is a box of its own
+    fn env(&mut self, size: i64, tys: &[Ty], off: &[i32]) -> String {
+        let mut f = self.fields(size, tys, off);
+        let mut boxes: Vec<String> = vec![];
+        for (k, t) in tys.iter().enumerate() {
+            if self.value(t) {
+                let e = format!("r {} 0", self.size(t));
+                self.ents.push(e);
+                boxes.push(format!("{} {}", off[k], self.ents.len() - 1));
+            }
+        }
+        if !boxes.is_empty() {
+            let mut w = f.splitn(3, ' ');
+            let (z, n, rest) = (w.next().unwrap(), w.next().unwrap().parse::<usize>().unwrap(), w.next().unwrap_or(""));
+            f = format!("{z} {} {rest} {}", n + boxes.len(), boxes.join(" ")).split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+        f
     }
 }
 
@@ -283,12 +326,16 @@ impl Low<'_> {
             op::RECV => {
                 let t = inner(&a[0].ty);
                 let Ty::Enum(w, 0) = e.ty else { unreachable!() };
-                let some = &self.p.enums[w].variants[0].at;
-                let mut d = Desc::new(self.p);
-                d.ents.push(String::new());
-                let v = d.ent(&t);
-                d.ents[0] = format!("o {} {} {v}", some.size, some.off[0]);
-                conc(o, vec![a.pop().unwrap(), text(d.ents.join("|"), sp), line], sp, e.ty.clone())
+                // values::decide keeps this enum on the heap: the runtime gives its address
+                let v0 = &self.p.enums[w].variants[0];
+                let desc = Desc::both(self.p, |d| {
+                    let some = if d.heap { &v0.at } else { &v0.vat };
+                    d.ents.push(String::new());
+                    let v = d.ent(&t);
+                    d.ents[0] = format!("o {} {} {v}", some.size, some.off[0]);
+                    d.ents.join("|")
+                });
+                conc(o, vec![a.pop().unwrap(), text(desc, sp), line], sp, e.ty.clone())
             }
             op::MUTEX_NEW => {
                 let t = inner(&e.ty);
@@ -328,12 +375,13 @@ impl Low<'_> {
         };
         let body = if r == Ty::Void { body } else { ex(EK::Call("push".into(), sp, vec![var(1, &out, sp), body], Callee::Builtin(B::Push)), sp, Ty::Void) };
         // what the runtime copies for the task: the closure with the values in it
-        let mut d = Desc::new(self.p);
-        d.ents.push(String::new());
         let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
-        let f = d.fields(env.size, &tys, &env.off);
-        d.ents[0] = format!("r {f}");
-        let env_desc = d.ents.join("|");
+        let env_desc = Desc::both(self.p, |d| {
+            d.ents.push(String::new());
+            let f = d.env(env.size, &tys, &env.off);
+            d.ents[0] = format!("r {f}");
+            d.ents.join("|")
+        });
         let res = if r == Ty::Void { String::new() } else { Desc::of(self.p, &r) };
         let parent = &self.p.funcs[self.f];
         self.p.funcs.push(Func {
@@ -516,7 +564,7 @@ impl Low<'_> {
                     let t = l.e.ty.clone();
                     let at = Ty::Arr(Box::new(t.clone()));
                     let slot = self.local(at.clone());
-                    out.push(let_(slot, conc(op::NEW_SLOT, vec![int(t.size() as i128, lsp)], lsp, at.clone()), false));
+                    out.push(let_(slot, conc(op::NEW_SLOT, vec![int(csize(self.p, &t) as i128, lsp)], lsp, at.clone()), false));
                     keeps |= !bits(&t);
                     named.push((l.name.clone().unwrap(), l.id, slot, t.clone(), lsp));
                     stmt(SK::Assign(item(var(slot, &at, lsp), &t), None, l.e), lsp)

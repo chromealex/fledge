@@ -537,6 +537,9 @@ impl Files {
             }
         }
         crate::lift::lift(&mut prog);
+        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
+        // functions that lowering made (the same answers)
+        crate::values::decide(&mut prog);
         crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
         for f in &mut prog.funcs {

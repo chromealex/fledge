@@ -165,7 +165,8 @@ fn visit(m: mutex[Stats], hits: atomic, page: str) {
   to outside (assignment, `push`, `return`, `send`), are copied, so nothing in m is seen without the lock.
 - `return`, `break`, `continue` and runtime errors leave the block and give m free.
 - Locking m again inside its own block, or two tasks taking two mutexes in opposite order, is a deadlock
-  (FDG1020 below).
+  (FDG1020 below). Parallel code inside `lock m` that locks m waits forever for now: the thread that holds m
+  waits for the parts, and is not counted as waiting.
 
 ## Errors
 
@@ -227,9 +228,13 @@ functions. Each line of `parallel { }` becomes a closure that writes its value i
 `lock` becomes LOCK (a copy out), the body, and UNLOCK (a copy back) before every way out. `for x in c` is a
 loop around RECV_ARR. `main` and tests end with JOIN_ALL when the program spawns. Then every handle is a `Ptr`.
 Values cross threads by descriptors (`r`, `a`, `m`, `e`, `s`, `n`, `h`, see tn_cp_val in src/runtime.c)
-made from their types at compile time.
+made from their types at compile time, after values::decide (spec/values.md): a value struct or enum holds no
+pointers, so it is `n Z`, its bytes, in place in arrays, structs and slots (in a box of its own when larger
+than the 16 bytes of a slot of a channel or mutex). The interpreter keeps every struct on the heap and gets a
+second descriptor ("compiled#interpreter"). Only the `T?` that RECV makes stays on the heap in compiled code.
 
-**Runtime** (src/runtime.c, the end; Linux and macOS):
+**Runtime** (src/runtime.c, the end; Linux, macOS and Windows, where SRW locks, condition variables and
+CreateThread stand in for pthreads):
 - *Pool*: one worker per performance core but one (FLEDGE_THREADS) and one queue of groups under a spin lock;
   idle workers and waiting owners spin a while before they sleep, so most forks wake no thread. A `parallel for`
   is cut into at most 8 parts per thread, which threads claim with an atomic counter; the caller works on its

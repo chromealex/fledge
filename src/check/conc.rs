@@ -590,7 +590,13 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
         }
     };
     visit(body, &mut |n| {
-        if let Node::S(Stmt { k: SK::Assign(place, op, _), sp }) = n {
+        // `out[i] = v` of a vector or matrix is a call after shader lowering (src/shader/lower.rs)
+        let assign = match n {
+            Node::S(Stmt { k: SK::Assign(place, op, _), sp }) => Some((place, op, sp)),
+            Node::S(Stmt { k: SK::Expr(Expr { k: EK::Call(name, _, a, Callee::User(_)), .. }), sp }) if name.starts_with("shader_assign_") && a.len() == 2 => Some((&a[0], &None, sp)),
+            _ => None,
+        };
+        if let Some((place, op, sp)) = assign {
             match &place.k {
                 EK::Var(_, v) if !inside(*v) => {
                     let t = &f.locals[*v];
@@ -650,6 +656,9 @@ fn par_body(body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bo
             return;
         }
         changed(n, ch, &mut |r, sp, by| {
+            if by.is_some_and(|b| b.starts_with("shader_assign_")) {
+                return; // an assignment, above
+            }
             if let (Some(o), Some(by)) = (outside(r), by) {
                 let m = if changes_first(BUILTINS.iter().find(|b| b.0 == by).map_or(B::Print, |b| b.1)) {
                     format!("`{by}` changes {}{}, which is from outside of parallel code; collect values in slots, or in an array made in the body", l.name(o), l.made(o))
@@ -684,6 +693,8 @@ fn fresh(l: &Locals, out: usize, at: Span) -> bool {
     let made = match &init.k {
         EK::Array(_) => true,
         EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Array | B::Map | B::Copy | B::Range | B::Filter | B::Keys | B::Split | B::Unique),
+        // array(n, v) of a vector or matrix, see src/shader/lower.rs
+        EK::Call(name, _, _, Callee::User(_)) => name.starts_with("shader_fill_"),
         _ => false,
     };
     if !made || out < l.f.nparams {
