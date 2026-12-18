@@ -1263,7 +1263,7 @@ static rx_re *rx_compile_pattern(const char *pat, size_t plen, const char **err)
                 }
             }
             re->caps = malloc(sizeof(long) * 2 * (size_t)re->ngroups);
-            if (!rx_pike_init(&re->pike2, &re->fwd, 2) || !rx_pike_init(&re->pikeall, &re->fwd, 2 * re->ngroups) || !re->caps) {
+            if (!rx_pike_init(&re->pike2, &re->fwd, 2) || (re->ngroups > 1 && !rx_pike_init(&re->pikeall, &re->fwd, 2 * re->ngroups)) || !re->caps) {
                 ps.err = "out of memory";
                 rx_re_free(re);
                 re = 0;
@@ -1310,7 +1310,7 @@ static int rx_search1(rx_re *re, const uint8_t *text, long n, long start, int wa
         caps[0] = p - text; caps[1] = caps[0] + re->litn;
         return 1;
     }
-    rx_pike *vm = want_groups ? &re->pikeall : &re->pike2;
+    rx_pike *vm = want_groups && re->ngroups > 1 ? &re->pikeall : &re->pike2;
     long e = rx_dfa_run(&re->dfwd, text, n, start, n, 1, 1);
     if (e == -1) return 0;
     if (e == -2) return rx_pike_run(vm, text, n, start, n, 0, caps);
