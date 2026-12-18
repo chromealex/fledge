@@ -12,9 +12,13 @@ wait_port() { for _ in $(seq 100); do python3 -c "import socket,sys; socket.crea
 # the module tests: tests in the file, then all of it as one program, in all modes but the interpreter, which
 # cannot give Fledge functions to C (http.start, jobs.every)
 files=("$here"/net/ok/*.fdg)
+# std/http.c and std/websocket.c carry the same block of sockets and threads (release builds paste both in one file)
+block() { sed -n '/^\/\/ ---- sockets, threads and libraries/,/^#endif \/\/ FDG_NET_COMPAT/p' "$1"; }
+[ -n "$(block "$here/../std/http.c")" ] && [ "$(block "$here/../std/http.c")" = "$(block "$here/../std/websocket.c")" ] ||
+    { echo "FAIL the socket blocks of std/http.c and std/websocket.c differ"; bad=1; }
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
-# Windows: http, mail and websocket are not ported yet (their calls fail with a message); jobs is
-[ -n "$win" ] && files=("$here"/net/ok/jobs_test.fdg) && echo "SKIP http and websocket tests: not ported to Windows yet"
+# Windows: a folder that native programs and Git Bash name the same way (C:/...), so that no path is translated
+[ -n "$win" ] && dir=$(cygpath -m "$dir")
 for f in "${files[@]}"; do
     "$fledge" test "$f" > "$dir/log" 2>/dev/null || { echo "FAIL test $f: $(cat "$dir/log")"; bad=1; }
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
@@ -23,7 +27,6 @@ for f in "${files[@]}"; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" > /dev/null && "$dir/all" > "$dir/out" 2>/dev/null && cmp -s "$dir/run" "$dir/out" || { echo "FAIL build $mode $f"; bad=1; }
     done
 done
-[ -n "$win" ] && exit $bad
 "$fledge" run --interpret "$here/net/server.fdg" 0 2>&1 | grep -q 'cannot give a function value to C' || { echo "FAIL interpreter message"; bad=1; }
 "$fledge" build "$here/net/server.fdg" -o "$dir/debug" > /dev/null || { echo "FAIL build"; exit 1; }
 "$fledge" build --release "$here/net/server.fdg" -o "$dir/release" > /dev/null || { echo "FAIL build --release"; exit 1; }
@@ -50,7 +53,7 @@ fi
 # HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
 ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
 if "$ossl" version 2>/dev/null | grep -q '^OpenSSL 3' && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -qv 'not found'; then
-    "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
+    MSYS_NO_PATHCONV=1 "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
     p=$(port); p2=$(port)

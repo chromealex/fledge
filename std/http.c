@@ -1,69 +1,198 @@
 // C side of the standard module `http` (std/http.fdg): a client on libcurl and an HTTP/1.1 server.
 // How threads and memory work: spec/concurrency.md. The server keeps one event loop per thread (kqueue on macOS,
-// epoll on Linux) and calls the handler on that thread; the request's memory is given back after the answer.
-// libcurl is opened with dlopen when the first request is made, so programs without one need no libcurl.
-#ifdef _WIN32
-// Windows: not ported yet (the server needs sockets with IOCP or select, the client libcurl through LoadLibrary).
-// Every call fails with this message, so that programs that use the module still build.
-#include <stdint.h>
-#include <string.h>
-void *tn_module_text(const char *s, int64_t n);
-void *tn_module_struct(int64_t n);
-void *tn_module_map(void);
-static const char h_no[] = "the http module is not available on Windows yet";
-static void h_set(void *o, int off, void *p) { memcpy((char *)o + off, &p, 8); }
-static void *h_no_text(void) { return tn_module_text(h_no, (int64_t)strlen(h_no)); }
-// struct _Reply { status: int, headers: {str: str}, body: str, error: str }: headers 0, body 8, error 16, status 24
-void *fdg_http_send(void *r) {
-    (void)r;
-    void *o = tn_module_struct(28);
-    h_set(o, 0, tn_module_map()); h_set(o, 8, tn_module_text("", 0)); h_set(o, 16, h_no_text());
-    return o;
-}
-// struct _Opened { _id: long, status: int, headers: {str: str}, error: str }: _id 0, headers 8, error 16, status 24
-void *fdg_http_open(void *r) {
-    (void)r;
-    void *o = tn_module_struct(28);
-    h_set(o, 8, tn_module_map()); h_set(o, 16, h_no_text());
-    return o;
-}
-void *fdg_http_read(int64_t id) { (void)id; void *o = tn_module_struct(8); h_set(o, 0, tn_module_text("", 0)); return o; }
-const char *fdg_http_stream_error(int64_t id) { (void)id; return h_no; }
-void fdg_http_close(int64_t id) { (void)id; }
-int64_t fdg_http_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
-const char *fdg_http_start_error(void) { return h_no; }
-int32_t fdg_http_port(int64_t id) { (void)id; return 0; }
-void fdg_http_stop(int64_t id) { (void)id; }
-const char *fdg_http_serve(int32_t port, void *handler) { (void)port; (void)handler; return h_no; }
-const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
-                               const char *to, const char *subject, const char *body, int32_t timeout_ms) {
-    (void)server; (void)user; (void)password; (void)from; (void)to; (void)subject; (void)body; (void)timeout_ms;
-    return "the mail module is not available on Windows yet";
-}
-#else
+// epoll on Linux, WSAPoll on Windows) and calls the handler on that thread; the request's memory is given back
+// after the answer. libcurl is opened with dlopen when the first request is made, so programs without one need no
+// libcurl.
+// ---- sockets, threads and libraries on POSIX and on Windows (Winsock 2, WSAPoll) ----
+// The same block is in std/http.c and std/websocket.c, which release builds paste into one file: hence the guard.
+#ifndef FDG_NET_COMPAT
+#define FDG_NET_COMPAT
 #include <ctype.h>
-#include <dlfcn.h>
 #include <errno.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
-#include <poll.h>
-#include <pthread.h>
-#include <signal.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <sys/types.h>
+#ifndef pthread_mutex_lock // as in src/runtime.c, which defines them when it comes before
+#define pthread_mutex_t SRWLOCK
+#define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
+#define pthread_mutex_lock AcquireSRWLockExclusive
+#define pthread_mutex_unlock ReleaseSRWLockExclusive
+#endif
+#ifndef pthread_mutex_init
+#define pthread_mutex_init(m, a) InitializeSRWLock(m)
+#define pthread_mutex_destroy(m) ((void)(m))
+#endif
+#ifndef pthread_once
+#define pthread_once_t INIT_ONCE
+#define PTHREAD_ONCE_INIT INIT_ONCE_STATIC_INIT
+static BOOL CALLBACK nc_once_run(PINIT_ONCE o, PVOID f, PVOID *c) { (void)o; (void)c; ((void (*)(void))(uintptr_t)f)(); return TRUE; }
+#define pthread_once(o, f) InitOnceExecuteOnce((o), nc_once_run, (PVOID)(uintptr_t)(f), NULL)
+#endif
+#ifndef SHUT_WR
+#define SHUT_WR SD_SEND
+#endif
+#define nc_poll(p, n, ms) WSAPoll((p), (ULONG)(n), (ms))
+#define NC_REUSE SO_EXCLUSIVEADDRUSE // SO_REUSEADDR on Windows would let two servers take one port
+typedef HANDLE nc_thread;
+// Winsock needs WSAStartup before the first socket; it counts calls, so a second one does no harm
+static __attribute__((unused)) void nc_startup(void) {
+    static volatile LONG done;
+    if (!done) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); done = 1; }
+}
+static __attribute__((unused)) int64_t nc_ms(void) { return (int64_t)GetTickCount64(); }
+static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) {
+    FILETIME f;
+    GetSystemTimeAsFileTime(&f); // 100 ns since 1601
+    uint64_t t = ((uint64_t)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000ULL;
+    *sec = (int64_t)(t / 10000000); *nsec = (int64_t)(t % 10000000) * 100;
+}
+static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_s(g, &t); }
+static __attribute__((unused)) int nc_pid(void) { return (int)GetCurrentProcessId(); }
+// Sockets are kept in an int, as on POSIX: Windows gives handles that fit in 32 bits, and INVALID_SOCKET becomes -1.
+static __attribute__((unused)) void nc_close(int fd) { closesocket((SOCKET)(intptr_t)fd); }
+static __attribute__((unused)) int nc_nonblock(int fd) { u_long one = 1; return ioctlsocket((SOCKET)(intptr_t)fd, FIONBIO, &one) == 0; }
+// errno for the last Winsock error, so that the code after it is the same as on POSIX
+static __attribute__((unused)) void nc_errno(void) {
+    int e = WSAGetLastError();
+    errno = e == WSAEWOULDBLOCK ? EAGAIN : e == WSAEINTR ? EINTR : e == WSAECONNRESET ? ECONNRESET : EIO;
+}
+static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) {
+    int k = recv((SOCKET)(intptr_t)fd, (char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
+    if (k < 0) nc_errno();
+    return k;
+}
+static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
+    int k = send((SOCKET)(intptr_t)fd, (const char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
+    if (k < 0) nc_errno();
+    return k;
+}
+// SO_RCVTIMEO or SO_SNDTIMEO in ms; 0: none
+static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { DWORD d = (DWORD)ms; setsockopt((SOCKET)(intptr_t)fd, SOL_SOCKET, opt, (const char *)&d, sizeof d); }
+// the text of the last socket error
+static __attribute__((unused)) const char *nc_error(void) {
+    static __thread char b[200];
+    int e = WSAGetLastError();
+    if (!FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, 0, (DWORD)e, 0, b, sizeof b, 0)) snprintf(b, sizeof b, "socket error %d", e);
+    for (size_t n = strlen(b); n && (b[n - 1] == '\n' || b[n - 1] == '\r' || b[n - 1] == '.'); n--) b[n - 1] = 0;
+    return b;
+}
+// A wake-up for threads that wait in poll or select: w[0] can be read for good once nc_wake was called. Windows
+// has no pipe that WSAPoll takes, so it is a UDP socket on 127.0.0.1 that sends to itself.
+static __attribute__((unused)) int nc_wake_open(int w[2]) {
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    if (s == INVALID_SOCKET) return 0;
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) { closesocket(s); return 0; }
+    w[0] = (int)s; w[1] = -1;
+    return 1;
+}
+static __attribute__((unused)) void nc_wake(int w[2]) {
+    struct sockaddr_in a;
+    int al = sizeof a;
+    if (getsockname((SOCKET)(intptr_t)w[0], (struct sockaddr *)&a, &al) == 0) sendto((SOCKET)(intptr_t)w[0], "x", 1, 0, (struct sockaddr *)&a, al);
+}
+static __attribute__((unused)) void nc_wake_close(int w[2]) { if (w[0] >= 0) nc_close(w[0]); w[0] = w[1] = -1; }
+// a library: a name on the search path, or a full path, whose own libraries are then looked for next to it
+static __attribute__((unused)) void *nc_dlopen(const char *name) { return (void *)LoadLibraryExA(name, 0, strchr(name, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0); }
+static __attribute__((unused)) void *nc_dlsym(void *l, const char *name) { return (void *)(uintptr_t)GetProcAddress((HMODULE)l, name); }
+static __attribute__((unused)) int nc_cpus(void) { return (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); }
+static __attribute__((unused)) void nc_block_signals(void) {} // Ctrl-C comes on a thread of its own on Windows
+typedef struct { void *(*f)(void *); void *a; } nc_start;
+static __attribute__((unused)) DWORD WINAPI nc_run(void *u) { nc_start s = *(nc_start *)u; free(u); s.f(s.a); return 0; }
+static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), void *a) {
+    nc_start *s = malloc(sizeof *s);
+    if (!s) return 0;
+    s->f = f; s->a = a;
+    HANDLE h = CreateThread(0, (size_t)8 << 20, nc_run, s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
+    if (!h) { free(s); return 0; }
+    if (t) *t = h; else CloseHandle(h);
+    return 1;
+}
+static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
+#else
+#include <arpa/inet.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#include <time.h>
+#include <sys/uio.h>
 #include <unistd.h>
+#define nc_poll poll
+#define NC_REUSE SO_REUSEADDR
+typedef pthread_t nc_thread;
+static __attribute__((unused)) void nc_startup(void) {}
+static __attribute__((unused)) int64_t nc_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *sec = t.tv_sec; *nsec = t.tv_nsec; }
+static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_r(&t, g); }
+static __attribute__((unused)) int nc_pid(void) { return (int)getpid(); }
+static __attribute__((unused)) void nc_close(int fd) { close(fd); }
+static __attribute__((unused)) int nc_nonblock(int fd) { int f = fcntl(fd, F_GETFL, 0); return f >= 0 && fcntl(fd, F_SETFL, f | O_NONBLOCK) == 0; }
+static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) { return recv(fd, p, n, 0); }
+static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
+#ifdef MSG_NOSIGNAL
+    return send(fd, p, n, MSG_NOSIGNAL);
+#else
+    return send(fd, p, n, 0);
+#endif
+}
+static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { struct timeval t = { ms / 1000, (ms % 1000) * 1000 }; setsockopt(fd, SOL_SOCKET, opt, &t, sizeof t); }
+static __attribute__((unused)) const char *nc_error(void) { return strerror(errno); }
+static __attribute__((unused)) int nc_wake_open(int w[2]) { return pipe(w) == 0; }
+static __attribute__((unused)) void nc_wake(int w[2]) { if (write(w[1], "x", 1) < 0) {} }
+static __attribute__((unused)) void nc_wake_close(int w[2]) { if (w[0] >= 0) { close(w[0]); close(w[1]); } w[0] = w[1] = -1; }
+static __attribute__((unused)) void *nc_dlopen(const char *name) { return dlopen(name, RTLD_NOW | RTLD_LOCAL); }
+static __attribute__((unused)) void *nc_dlsym(void *l, const char *name) { return dlsym(l, name); }
+static __attribute__((unused)) int nc_cpus(void) { return (int)sysconf(_SC_NPROCESSORS_ONLN); }
+// signals such as Ctrl-C go to the main thread
+static __attribute__((unused)) void nc_block_signals(void) {
+    sigset_t all;
+    sigfillset(&all);
+    sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
+    pthread_sigmask(SIG_BLOCK, &all, 0);
+}
+// Starts f(a) on a thread with 8 MB of stack, like the main thread, for deep recursion in handlers. t: 0 for a
+// thread that is not joined. 0 when it cannot start.
+static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), void *a) {
+    pthread_attr_t at;
+    pthread_t tmp;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, (size_t)8 << 20);
+    if (!t) pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    int ok = pthread_create(t ? t : &tmp, &at, f, a) == 0;
+    pthread_attr_destroy(&at);
+    return ok;
+}
+static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
+#endif
+#endif // FDG_NET_COMPAT
+
 #ifdef __APPLE__
 #include <sys/event.h>
 #include <sys/sysctl.h>
-#else
+#elif !defined(_WIN32)
 #include <sys/epoll.h>
 #endif
 
@@ -172,14 +301,21 @@ static void h_curl_open(void) {
     static const char *const names[] = {
 #ifdef __APPLE__
         "/usr/lib/libcurl.4.dylib", "libcurl.4.dylib", "libcurl.dylib",
+#elif defined(_WIN32)
+        // curl.se's build, then MSYS2's and that of Git for Windows (on PATH in Git Bash), then Git's folder
+        "libcurl-x64.dll", "libcurl-4.dll", "libcurl.dll", "C:\\Program Files\\Git\\mingw64\\bin\\libcurl-4.dll",
 #else
         "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so",
 #endif
     };
     void *l = 0;
-    for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) l = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+    for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) l = nc_dlopen(names[i]);
+#ifdef _WIN32
+    if (!l) { curl.error = "libcurl was not found: on Windows put libcurl-x64.dll (curl.se/windows) on PATH or next to the program; Git for Windows has one"; return; }
+#else
     if (!l) { curl.error = "libcurl was not found: on macOS it is part of the system; on Linux: apt install libcurl4"; return; }
-#define H_SYM(f, n) if (!(*(void **)&curl.f = dlsym(l, n))) { curl.error = "libcurl is too old: http needs 7.66 or newer"; return; }
+#endif
+#define H_SYM(f, n) if (!(*(void **)&curl.f = nc_dlsym(l, n))) { curl.error = "libcurl is too old: http needs 7.66 or newer"; return; }
     H_SYM(global_init, "curl_global_init") H_SYM(easy_init, "curl_easy_init") H_SYM(setopt, "curl_easy_setopt")
     H_SYM(perform, "curl_easy_perform") H_SYM(getinfo, "curl_easy_getinfo") H_SYM(cleanup, "curl_easy_cleanup")
     H_SYM(reset, "curl_easy_reset") H_SYM(strerror, "curl_easy_strerror") H_SYM(slist_append, "curl_slist_append")
@@ -498,12 +634,12 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     char date[64], id[96];
     time_t now = time(0);
     struct tm g;
-    gmtime_r(&now, &g);
+    nc_gmtime(now, &g);
     strftime(date, sizeof date, "%a, %d %b %Y %H:%M:%S +0000", &g);
     const char *host = strchr(from, '@');
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    snprintf(id, sizeof id, "<%lld.%ld.%d@%s>", (long long)ts.tv_sec, ts.tv_nsec, (int)getpid(), host ? host + 1 : "fledge");
+    int64_t sec, nsec;
+    nc_wall(&sec, &nsec);
+    snprintf(id, sizeof id, "<%lld.%lld.%d@%s>", (long long)sec, (long long)nsec, nc_pid(), host ? host + 1 : "fledge");
     h_printf(&m, "Date: %s\r\nMessage-ID: %s\r\nFrom: ", date, id);
     h_puts(&m, from);
     h_puts(&m, "\r\nTo: ");
@@ -615,20 +751,26 @@ static void h_tls_open(void) {
         { "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", "/opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib" },
         { "/usr/local/opt/openssl@3/lib/libssl.3.dylib", "/usr/local/opt/openssl@3/lib/libcrypto.3.dylib" },
         { "libssl.3.dylib", "libcrypto.3.dylib" },
+#elif defined(_WIN32)
+        // on PATH (MSYS2, Git Bash, the installers of slproweb.com), else in the folders of Git and of OpenSSL
+        { "libssl-3-x64.dll", "libcrypto-3-x64.dll" },
+        { "C:\\Program Files\\Git\\mingw64\\bin\\libssl-3-x64.dll", "C:\\Program Files\\Git\\mingw64\\bin\\libcrypto-3-x64.dll" },
+        { "C:\\Program Files\\OpenSSL-Win64\\bin\\libssl-3-x64.dll", "C:\\Program Files\\OpenSSL-Win64\\bin\\libcrypto-3-x64.dll" },
+        { "C:\\Program Files\\OpenSSL\\bin\\libssl-3-x64.dll", "C:\\Program Files\\OpenSSL\\bin\\libcrypto-3-x64.dll" },
 #else
         { "libssl.so.3", "libcrypto.so.3" },
 #endif
     };
     void *l = 0, *c = 0;
     for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) {
-        c = dlopen(names[i][1], RTLD_NOW | RTLD_LOCAL);
-        l = c ? dlopen(names[i][0], RTLD_NOW | RTLD_LOCAL) : 0;
+        c = nc_dlopen(names[i][1]);
+        l = c ? nc_dlopen(names[i][0]) : 0;
     }
     if (!l) {
-        snprintf(tls.error, sizeof tls.error, "OpenSSL 3 was not found: on macOS brew install openssl@3; on Linux apt install libssl3");
+        snprintf(tls.error, sizeof tls.error, "OpenSSL 3 was not found: on macOS brew install openssl@3; on Linux apt install libssl3; on Windows put libssl-3-x64.dll and libcrypto-3-x64.dll on PATH");
         return;
     }
-#define T_SYM(h, f, n) if (!(*(void **)&tls.f = dlsym(h, n))) { snprintf(tls.error, sizeof tls.error, "OpenSSL is too old: TLS needs 3.0 or newer (no %s)", n); return; }
+#define T_SYM(h, f, n) if (!(*(void **)&tls.f = nc_dlsym(h, n))) { snprintf(tls.error, sizeof tls.error, "OpenSSL is too old: TLS needs 3.0 or newer (no %s)", n); return; }
     T_SYM(l, server_method, "TLS_server_method") T_SYM(l, client_method, "TLS_client_method") T_SYM(l, ctx_new, "SSL_CTX_new")
     T_SYM(l, ctx_free, "SSL_CTX_free") T_SYM(l, ctx_ctrl, "SSL_CTX_ctrl") T_SYM(l, ctx_set_options, "SSL_CTX_set_options")
     T_SYM(l, ctx_cipher_list, "SSL_CTX_set_cipher_list") T_SYM(l, ctx_cert_chain, "SSL_CTX_use_certificate_chain_file")
@@ -643,7 +785,7 @@ static void h_tls_open(void) {
     T_SYM(c, verify_string, "X509_verify_cert_error_string") T_SYM(c, err_get, "ERR_get_error") T_SYM(c, err_string, "ERR_error_string_n")
     T_SYM(c, err_clear, "ERR_clear_error")
 #undef T_SYM
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
     // OpenSSL writes with write(), which raises SIGPIPE on a closed connection (macOS uses SO_NOSIGPIPE instead)
     struct sigaction sa;
     if (sigaction(SIGPIPE, 0, &sa) == 0 && sa.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
@@ -766,8 +908,13 @@ typedef struct h_conn {
 typedef struct h_server h_server;
 typedef struct {
     h_server *srv;
-    pthread_t t;
+    nc_thread t;
     int q;          // kqueue or epoll
+#ifdef _WIN32
+    struct pollfd *pf; // what WSAPoll waits for: the listening socket, the wake-up and the connections
+    void **who;        // and for whom
+    size_t pf_cap;
+#endif
     h_conn *conns;  // all open connections of this thread
     char date[64];  // Date header, made once a second
     time_t date_at;
@@ -786,11 +933,7 @@ struct h_server {
 static h_server *h_servers[H_SERVERS];
 static pthread_mutex_t h_servers_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int64_t h_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
+static int64_t h_ms(void) { return nc_ms(); }
 static void h_server_defaults(h_server *s) {
     s->max_body = 64 << 20;
     s->head_ms = 10000; s->body_ms = 30000; s->idle_ms = 60000;
@@ -818,7 +961,7 @@ static void h_date(h_worker *w) {
     time_t now = time(0);
     if (now == w->date_at) return;
     struct tm g;
-    gmtime_r(&now, &g);
+    nc_gmtime(now, &g);
     strftime(w->date, sizeof w->date, "%a, %d %b %Y %H:%M:%S GMT", &g);
     w->date_at = now;
 }
@@ -1205,8 +1348,8 @@ static void h_requests(h_conn *c, h_worker *w) {
 // The connection was closed by the client: what is complete was answered, the rest is dropped.
 static void h_eof(h_conn *c, h_worker *w) { (void)w; c->closing = 1; }
 
-static int h_nonblock(int fd) { int f = fcntl(fd, F_GETFL, 0); return f >= 0 && fcntl(fd, F_SETFL, f | O_NONBLOCK) == 0; }
-// Tells kqueue or epoll what c waits for: reading unless paused, writing while answers wait.
+static int h_nonblock(int fd) { return nc_nonblock(fd); }
+// Tells kqueue or epoll what c waits for (on Windows the loop reads watched_* before each WSAPoll): reading unless paused, writing while answers wait.
 static void h_watch(h_worker *w, h_conn *c, int add) {
     int rd = (!c->paused && !c->closing) || c->lingering, wr = c->want_write || c->tls_write;
     if (!add && rd == c->watched_read && wr == c->watched_write) return;
@@ -1216,6 +1359,8 @@ static void h_watch(h_worker *w, h_conn *c, int add) {
     if (add || rd != c->watched_read) EV_SET(&ev[n++], c->fd, EVFILT_READ, EV_ADD | (rd ? EV_ENABLE : EV_DISABLE), 0, 0, c);
     if (add || wr != c->watched_write) EV_SET(&ev[n++], c->fd, EVFILT_WRITE, EV_ADD | (wr ? EV_ENABLE : EV_DISABLE), 0, 0, c);
     kevent(w->q, ev, n, 0, 0, 0);
+#elif defined(_WIN32)
+    (void)w;
 #else
     struct epoll_event ev = { .events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0), .data.ptr = c };
     epoll_ctl(w->q, add ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
@@ -1224,7 +1369,7 @@ static void h_watch(h_worker *w, h_conn *c, int add) {
 }
 static void h_conn_free(h_conn *c) {
     h_tls_free(c->ssl, !c->eof);
-    if (c->fd >= 0) close(c->fd); // also takes it out of kqueue and epoll
+    if (c->fd >= 0) nc_close(c->fd); // also takes it out of kqueue and epoll
     free(c->in.p);
     free(c->out.p);
     free(c);
@@ -1242,13 +1387,7 @@ static int h_flush(h_worker *w, h_conn *c) {
             k = h_tls_write(c->ssl, c->out.p + c->out_at, c->out.n - c->out_at);
             if (k == -TLS_WANT_WRITE || k == -TLS_WANT_READ) { errno = EAGAIN; k = -1; }
             else if (k <= 0) return 0;
-        } else {
-#ifdef MSG_NOSIGNAL
-            k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, MSG_NOSIGNAL);
-#else
-            k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, 0);
-#endif
-        }
+        } else k = nc_send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at);
         if (k > 0) { c->out_at += (size_t)k; c->seen = w->now; continue; }
         if (k < 0 && errno == EINTR) continue;
         if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
@@ -1295,7 +1434,7 @@ static int h_serve_conn(h_worker *w, h_conn *c) {
             if (k == -TLS_WANT_WRITE) { c->tls_write = 1; break; } // the handshake waits to send
             if (k <= 0) { eof = 1; if (k < 0) c->eof = 1; break; }
         } else {
-            k = recv(c->fd, c->in.p + c->in.n, c->in.cap - c->in.n, 0);
+            k = nc_recv(c->fd, c->in.p + c->in.n, c->in.cap - c->in.n);
             if (k < 0 && errno == EINTR) continue;
             if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
             if (k <= 0) { eof = 1; break; } // closed by the client, or an error
@@ -1321,7 +1460,7 @@ static int h_event(h_worker *w, h_conn *c) {
     if (c->lingering) { // read and drop until the client closes, or the time is up (h_sweep)
         char b[16384];
         for (;;) {
-            ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : recv(c->fd, b, sizeof b, 0);
+            ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : nc_recv(c->fd, b, sizeof b);
             if (k > 0) continue;
             if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
             c->eof = 1;
@@ -1335,18 +1474,18 @@ static int h_event(h_worker *w, h_conn *c) {
 // Takes one new connection: the listening socket stays ready while more wait, so the other threads take theirs,
 // and connections spread over the threads.
 static void h_accept(h_worker *w) {
-    int fd = accept(w->srv->fd, 0, 0);
+    int fd = (int)accept(w->srv->fd, 0, 0);
     if (fd < 0) return; // EAGAIN: another thread took it, or there is none
     h_conn *c = calloc(1, sizeof *c);
-    if (!c || !h_nonblock(fd)) { free(c); close(fd); return; }
+    if (!c || !h_nonblock(fd)) { free(c); nc_close(fd); return; }
     h_conn_init(c);
     int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 #ifdef SO_NOSIGPIPE
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
     c->fd = fd;
-    if (w->srv->tls && !(c->ssl = h_tls_new(w->srv->tls, fd, 0))) { free(c); close(fd); return; }
+    if (w->srv->tls && !(c->ssl = h_tls_new(w->srv->tls, fd, 0))) { free(c); nc_close(fd); return; }
     c->seen = c->since = w->now;
     c->phase = HC_HEAD; // the first request, and the TLS handshake, have the header timeout
     c->next = w->conns;
@@ -1370,24 +1509,59 @@ static void h_sweep(h_worker *w) {
         } else if (w->now - c->seen > s->idle_ms) h_close(w, c);
     }
 }
+#ifdef _WIN32
+// One wait of WSAPoll (level-triggered, as the server only reads and writes until it would block). Puts the ones
+// that are ready in w->who: w for the listening socket, the server for the wake-up, else a connection.
+static int h_wsapoll(h_worker *w) {
+    h_server *s = w->srv;
+    size_t need = 2;
+    for (h_conn *c = w->conns; c; c = c->next) need++;
+    if (need > w->pf_cap) {
+        size_t cap = need * 2;
+        struct pollfd *pf = realloc(w->pf, cap * sizeof *pf);
+        if (pf) w->pf = pf;
+        void **who = realloc(w->who, cap * sizeof *who);
+        if (who) w->who = who;
+        if (!pf || !who) { Sleep(10); return 0; }
+        w->pf_cap = cap;
+    }
+    size_t n = 0;
+    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->fd, POLLRDNORM, 0 }; w->who[n++] = w;
+    w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)s->wake[0], POLLRDNORM, 0 }; w->who[n++] = s;
+    for (h_conn *c = w->conns; c; c = c->next) {
+        short ev = (short)((c->watched_read ? POLLRDNORM : 0) | (c->watched_write ? POLLWRNORM : 0));
+        if (!ev) continue; // nothing to wait for, as with a filter that kqueue has turned off
+        w->pf[n] = (struct pollfd){ (SOCKET)(intptr_t)c->fd, ev, 0 };
+        w->who[n++] = c;
+    }
+    int k = nc_poll(w->pf, n, H_SWEEP_MS);
+    if (k < 0) { Sleep(10); return 0; }
+    int m = 0;
+    for (size_t i = 0; i < n && k > 0; i++) if (w->pf[i].revents) { w->who[m++] = w->who[i]; k--; }
+    return m;
+}
+#endif
 static void *h_work(void *u) {
     h_worker *w = u;
     h_server *s = w->srv;
     tn_thread_init();
-    sigset_t all;
-    sigfillset(&all);
-    sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
-    pthread_sigmask(SIG_BLOCK, &all, 0); // signals such as Ctrl-C go to the main thread
+    nc_block_signals();
     w->now = h_ms();
     int64_t swept = w->now;
     while (!s->stop) {
+#ifdef _WIN32
+        void **got = w->who;
+        int n = h_wsapoll(w);
+#else
         void *got[64];
         int n;
+#endif
 #ifdef __APPLE__
         struct kevent ev[64];
         struct timespec t = { 0, H_SWEEP_MS * 1000000L };
         n = kevent(w->q, 0, 0, ev, 64, &t);
         for (int i = 0; i < n; i++) got[i] = ev[i].udata;
+#elif defined(_WIN32)
 #else
         struct epoll_event ev[64];
         n = epoll_wait(w->q, ev, 64, H_SWEEP_MS);
@@ -1407,6 +1581,9 @@ static void *h_work(void *u) {
         if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
     }
     while (w->conns) h_close(w, w->conns);
+#ifdef _WIN32
+    free(w->pf); free(w->who);
+#endif
     return 0;
 }
 static int h_threads(void) {
@@ -1415,17 +1592,19 @@ static int h_threads(void) {
     if (n < 1) {
 #ifdef __APPLE__
         size_t sz = sizeof n;
-        if (sysctlbyname("hw.perflevel0.logicalcpu", &n, &sz, 0, 0) != 0 || n < 1) n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        if (sysctlbyname("hw.perflevel0.logicalcpu", &n, &sz, 0, 0) != 0 || n < 1) n = nc_cpus();
 #else
-        n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+        n = nc_cpus();
 #endif
     }
     return n < 1 ? 1 : n > 256 ? 256 : n;
 }
 static void h_free_server(h_server *s) {
-    if (s->fd >= 0) close(s->fd);
-    if (s->wake[0] >= 0) { close(s->wake[0]); close(s->wake[1]); }
+    if (s->fd >= 0) nc_close(s->fd);
+    nc_wake_close(s->wake);
+#ifndef _WIN32
     for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].q >= 0) close(s->w[i].q);
+#endif
     h_tls_context_free(s->tls);
     free(s->w);
     free(s);
@@ -1467,13 +1646,14 @@ int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
         }
     }
     s->threads = threads > 0 ? (threads > 256 ? 256 : threads) : h_threads();
-    s->fd = socket(AF_INET, SOCK_STREAM, 0);
+    nc_startup();
+    s->fd = (int)socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     socklen_t al = sizeof a;
-    if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
-        listen(s->fd, 4096) != 0 || !h_nonblock(s->fd) || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || pipe(s->wake) != 0) {
-        snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: %s", port, strerror(errno));
+    if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, NC_REUSE, (const char *)&one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
+        listen(s->fd, 4096) != 0 || !h_nonblock(s->fd) || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || !nc_wake_open(s->wake)) {
+        snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: %s", port, nc_error());
         h_free_server(s);
         return 0;
     }
@@ -1486,9 +1666,6 @@ int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
     for (int64_t i = 1; i < H_SERVERS && !id; i++) if (!h_servers[i]) { h_servers[i] = s; id = i; }
     pthread_mutex_unlock(&h_servers_lock);
     if (!id) { snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: %d servers run already", port, H_SERVERS - 1); h_free_server(s); return 0; }
-    pthread_attr_t at;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, (size_t)8 << 20); // like the main thread, for deep recursion in handlers
     int started = 0;
     for (int i = 0; i < s->threads; i++) {
         h_worker *w = &s->w[i];
@@ -1499,20 +1676,19 @@ int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
         EV_SET(&ev[0], s->fd, EVFILT_READ, EV_ADD, 0, 0, w);
         EV_SET(&ev[1], s->wake[0], EVFILT_READ, EV_ADD, 0, 0, s);
         if (w->q < 0 || kevent(w->q, ev, 2, 0, 0, 0) != 0) break;
-#else
+#elif !defined(_WIN32)
         w->q = epoll_create1(0);
         struct epoll_event e1 = { .events = EPOLLIN | EPOLLEXCLUSIVE, .data.ptr = w }, e2 = { .events = EPOLLIN, .data.ptr = s };
         if (w->q < 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->fd, &e1) != 0 || epoll_ctl(w->q, EPOLL_CTL_ADD, s->wake[0], &e2) != 0) break;
 #endif
-        if (pthread_create(&w->t, &at, h_work, w) != 0) break;
+        if (!nc_spawn(&w->t, h_work, w)) break;
         started++;
     }
-    pthread_attr_destroy(&at);
     if (started < s->threads) {
         snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: no threads", port);
         s->stop = 1;
-        if (write(s->wake[1], "x", 1) < 0) {}
-        for (int i = 0; i < started; i++) pthread_join(s->w[i].t, 0);
+        nc_wake(s->wake);
+        for (int i = 0; i < started; i++) nc_join(s->w[i].t);
         pthread_mutex_lock(&h_servers_lock);
         h_servers[id] = 0;
         pthread_mutex_unlock(&h_servers_lock);
@@ -1537,8 +1713,8 @@ void fdg_http_stop(int64_t id) {
     pthread_mutex_unlock(&h_servers_lock);
     if (!s) return;
     s->stop = 1;
-    if (write(s->wake[1], "x", 1) < 0) {}
-    for (int i = 0; i < s->threads; i++) pthread_join(s->w[i].t, 0);
+    nc_wake(s->wake);
+    for (int i = 0; i < s->threads; i++) nc_join(s->w[i].t);
     h_free_server(s);
 }
 // http.serve: runs until the program ends. Gives why it could not start.
@@ -1551,7 +1727,6 @@ const char *fdg_http_serve(int32_t port, h_handler handler, void *o) {
     }
     h_server *s = h_find(id);
     fflush(stdout);
-    for (int i = 0; i < s->threads; i++) pthread_join(s->w[i].t, 0);
+    for (int i = 0; i < s->threads; i++) nc_join(s->w[i].t);
     return "";
 }
-#endif // _WIN32
