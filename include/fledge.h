@@ -85,6 +85,9 @@ void fledge_set_timeout(fledge_program *p, uint64_t milliseconds);
  * UINT64_MAX disables. Not a live heap or process memory limit; excludes
  * argument conversion, other allocators, native code and worker threads. */
 void fledge_set_alloc_budget(fledge_program *p, uint64_t bytes);
+/* Nonzero denies language spawn and parallel operations in subsequent calls.
+ * Does not restrict host/native threads or already-running workers. */
+void fledge_set_deny_workers(fledge_program *p, int32_t deny);
 /* Charged bytes of last execution with finite budget; zero for unlimited. */
 uint64_t fledge_last_alloc_bytes(fledge_program *p);
 void fledge_cancel(fledge_program *p);
