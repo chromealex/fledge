@@ -481,6 +481,9 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
     let mut passed = false;
     walk(&mut body, &mut |e| {
         match &e.k {
+            // Only resolved, intrinsically read-only builtins are exempt.
+            // A user function with the same spelling is not evidence of purity.
+            EK::Call(_, _, _, Callee::Builtin(B::Len | B::Abs | B::Min | B::Max | B::Hash)) => {}
             EK::Call(_, _, args, _) | EK::CallFn(_, args) => {
                 passed |= args.iter().any(|arg| root(arg).is_some_and(|r| aliases.contains(r)));
             }
