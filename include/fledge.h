@@ -81,10 +81,12 @@ void fledge_set_vm_fuel(fledge_program *p, uint64_t fuel);
  * code, blocking I/O or worker threads. Keep p alive during all operations. */
 void fledge_set_timeout(fledge_program *p, uint64_t milliseconds);
 
-/* Cumulative aligned tn_alloc requests during execution on calling thread.
+/* Cumulative arena and selected backing-storage requests on calling thread.
  * UINT64_MAX disables. Not a live heap or process memory limit; excludes
  * argument conversion, other allocators, native code and worker threads. */
 void fledge_set_alloc_budget(fledge_program *p, uint64_t bytes);
+/* Charged bytes of last execution with finite budget; zero for unlimited. */
+uint64_t fledge_last_alloc_bytes(fledge_program *p);
 void fledge_cancel(fledge_program *p);
 
 /* Diagnostic count of retained function versions (including current code).
