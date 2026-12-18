@@ -6,6 +6,14 @@
 after `chmod +x` it runs as `./FILE ARGS`. The file need not end in `.fdg` then, but files it uses do.
 Lines count from the first line of the file, that one too. `fix` and `outline` keep it.
 
+## JSON of errors and tests
+
+Each error of `check` has `code`, `message`, `line`, `col`, `end_col`, `source` (the text of its line) and,
+where one is obvious, a `fix` with its own place and `replace_with`. `file` is there only when it is not the
+main file, `end_line` only when the place ends in another line. An error without a fix that repeats one before it
+is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
+`fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
+
 ## fmt
 
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one
