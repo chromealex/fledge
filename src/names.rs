@@ -51,7 +51,6 @@ impl<V> Names<V> {
     pub fn place<'n>(&self, n: &'n str) -> Option<(usize, &'n str)> {
         match n.split_once('.') {
             None => Some((self.at, n)),
-            Some((_, x)) if x.starts_with('_') => None,
             Some((m, x)) => Some((*self.links[self.at].get(m)?, x)),
         }
     }
@@ -65,7 +64,7 @@ impl<V> Names<V> {
     }
     pub fn keys(&self) -> std::slice::Iter<'_, String> {
         let all = || {
-            let used = self.links[self.at].iter().flat_map(|(m, f)| self.all[*f].keys().filter(|n| !n.starts_with('_')).map(move |n| format!("{m}.{n}")));
+            let used = self.links[self.at].iter().flat_map(|(m, f)| self.all[*f].keys().map(move |n| format!("{m}.{n}")));
             self.all[self.at].keys().cloned().chain(used).collect()
         };
         self.seen.get_or_init(all).iter()
