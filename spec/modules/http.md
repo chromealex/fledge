@@ -31,7 +31,7 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 
 `Options`: `header_timeout` (10 s per head), `body_timeout` (30 s of silence), `idle_timeout` (60 s), `max_body`
 (64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. TLS 1.2/1.3 needs OpenSSL 3
-(`brew install openssl@3`, `apt install libssl3`); the client trusts the system's CAs or `SSL_CERT_FILE`.
+(`brew install openssl@3`, `apt install libssl3`, Windows: spec/modules/README.md); the client trusts the system's CAs or `SSL_CERT_FILE`.
 
 A runtime error in a handler gives 500 and a line on stderr; the server goes on. It sets `Content-Length`, `Date`
 and `Connection`. Unclear framing (RFC 9112: bare LF, obs-fold, Content-Length with Transfer-Encoding, no Host)
@@ -53,4 +53,5 @@ fn main() {
 }
 ```
 
-The client needs libcurl: part of macOS; Linux `apt install libcurl4`.
+The client needs libcurl: part of macOS; Linux `apt install libcurl4`; Windows `libcurl-x64.dll` from curl.se on PATH
+(Git for Windows has one too).
