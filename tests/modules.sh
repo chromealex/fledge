@@ -123,9 +123,12 @@ wrong $'use shapes\nuse net/shapes' FDG0004 2 'another file above is already cal
 wrong $'use shapes\nuse shapes as s' FDG0004 2 'shapes.fdg is already used above, as `shapes`'
 wrong $'use shapes\nfn shapes() { }' FDG0004 2 '`shapes` is the name of a file here'
 wrong $'use shapes\nfn f(shapes: int) { }' FDG0004 2 '`shapes` is the name of a file here'
-wrong $'use shapes\nfn f() {\n    shapes._help()\n}' FDG0005 3 '`_help` is private to shapes.fdg'
-wrong $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' FDG0005 3 'the field `_id` is private to net/http.fdg'
-wrong $'use net/http\nfn f() {\n    let c = http.Conn { url: "" }\n}' FDG0005 3 'only functions of net/http.fdg can create it'
+printf '%s\n' $'use shapes\nfn f() {\n    shapes._help()\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
+printf '%s\n' $'use net/http\nfn f(c: http.Conn) {\n    print(c._id)\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
+printf '%s\n' $'use net/http\nfn f() {\n    let c = http.Conn { _id: 1, url: "" }\n}' > a.fdg
+[ "$("$fledge" check a.fdg)" = '{"ok":true}' ] || fail "public underscore member"
 wrong $'use shapes\nfn f() {\n    print(shapes.volume(3))\n}' FDG0005 3 '`fledge outline shapes.fdg` shows what there is'
 wrong $'use shapes\nfn f() {\n    print(shapes)\n}' FDG0005 3 'write `shapes.` and the name of an item'
 wrong $'use shapes\nfn f() {\n    shapes.MAX = 3\n}' FDG0007 3 '`shapes.MAX` is a constant'
