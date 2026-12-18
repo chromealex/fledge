@@ -28,7 +28,7 @@ struct Tx {
 
 fn describe(e: LedgerError) -> str {
 	return match e {
-		UnknownAccount(a) => "unknown account " + a
+		UnknownAccount(a) => "unknown account "+a
 		Insufficient(a, needed, available) => $"{a} needs {needed} but has {available}"
 		BadAmount(n) => $"bad amount {n}"
 		Frozen(a) => $"account {a} is frozen"
@@ -39,7 +39,7 @@ fn kind_text(k: Kind) -> str {
 	return match k {
 		Deposit => "Deposit"
 		Withdraw => "Withdraw"
-		Transfer(to) => "Transfer(\"" + to + "\")"
+		Transfer(to) => "Transfer(\""+to+"\")"
 	}
 }
 
@@ -59,7 +59,7 @@ fn get_acc(accounts: {str: Account}, id: str) -> Account!LedgerError {
 }
 
 fn apply(accounts: {str: Account}, id: str, kind: Kind, amount: long) -> long!LedgerError {
-	if amount <= 0 {
+	if amount<=0 {
 		fail(BadAmount(amount))
 	}
 	match kind {
@@ -71,7 +71,7 @@ fn apply(accounts: {str: Account}, id: str, kind: Kind, amount: long) -> long!Le
 		}
 		Withdraw => {
 			let acc = get_acc(accounts, id)?
-			if acc.balance < amount {
+			if acc.balance<amount {
 				fail(Insufficient(id, amount, acc.balance))
 			}
 			acc.balance -= amount

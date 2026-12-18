@@ -188,11 +188,11 @@ test "parallel tree" {
 test "empty parallel for gives 0 sums" {
 	// sums of an empty range start at 0, not at what an earlier loop left in memory
 	for round in 0..50 {
-		assert kids_sum(4) == 11
-		assert kids_sum(0) == 1
-		assert two_sums(round % 3 + 5) > 0
-		assert two_sums(0) == 0
-		assert two_sums(-3) == 0
+		assert kids_sum(4)==11
+		assert kids_sum(0)==1
+		assert two_sums(round%3+5)>0
+		assert two_sums(0)==0
+		assert two_sums(-3)==0
 	}
 	var a: long = 0
 	parallel for i in 0..10 {
@@ -206,7 +206,7 @@ test "empty parallel for gives 0 sums" {
 	parallel for i in 7..2 {
 		c += 100
 	}
-	assert a == 45 && b == 0 && c == 5
+	assert a==45&&b==0&&c==5
 }
 
 test "empty parallel for over items, slots and maps" {
@@ -215,18 +215,18 @@ test "empty parallel for over items, slots and maps" {
 	parallel for x in none {
 		s += long(x)
 	}
-	assert s == 3
+	assert s==3
 	let out = array(0, 0)
 	parallel for i in 0..len(out) {
 		out[i] = i
 	}
-	assert len(out) == 0
+	assert len(out)==0
 	let m: {str: int} = {}
 	var t: long = 2
 	parallel for k in keys(m) {
 		t += long(m[k])
 	}
-	assert t == 2
+	assert t==2
 }
 
 test "nested empty parallel for" {
@@ -234,24 +234,24 @@ test "nested empty parallel for" {
 	let out = array(8, 0)
 	parallel for i in 0..8 {
 		var inner: long = 0
-		parallel for j in 0..i % 2 {
+		parallel for j in 0..i%2 {
 			inner += 10
 		}
 		var none: long = 0
 		parallel for j in 0..0 {
 			none += 1
 		}
-		out[i] = int(inner + none)
-		all += inner + none
+		out[i] = int(inner+none)
+		all += inner+none
 	}
-	assert all == 40
-	assert out[0] == 0 && out[1] == 10
+	assert all==40
+	assert out[0]==0&&out[1]==10
 }
 
 fn kids_sum(kids: int) -> long {
 	var nodes: long = 1
 	parallel for c in 0..kids {
-		nodes += long(c) + 1
+		nodes += long(c)+1
 	}
 	return nodes
 }
@@ -261,9 +261,9 @@ fn two_sums(n: int) -> long {
 	var b: long = 0
 	parallel for i in 0..n {
 		a += long(i)
-		b += long(i) * 2
+		b += long(i)*2
 	}
-	return a * 1000 + b
+	return a*1000+b
 }
 
 fn main() {

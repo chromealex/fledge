@@ -24,7 +24,7 @@ fn out(m: ptr) -> ptr {
 
 fn has_ext(props: ptr, n: long, name: str) -> bool {
 	for i in 0..int(n) {
-		if vk.text(vk.ExtensionProperties_extensionName(vk.at_ExtensionProperties(props, i))) == name {
+		if vk.text(vk.ExtensionProperties_extensionName(vk.at_ExtensionProperties(props, i)))==name {
 			return true
 		}
 	}
@@ -33,7 +33,7 @@ fn has_ext(props: ptr, n: long, name: str) -> bool {
 
 // keeps the warnings and errors of the debug messenger
 fn note(msgs: [str], severity: int, data: ptr) -> bool {
-	if severity >= vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT {
+	if severity>=vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT {
 		push(msgs, vk.text(vk.get_DebugUtilsMessengerCallbackDataEXT_pMessage(data)))
 	}
 	return false
@@ -65,8 +65,8 @@ fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
 	vk.InstanceCreateInfo_ppEnabledExtensionNames(ci, vk.cstrs(m, exts))
 	// the messenger also reports vkCreateInstance itself, through pNext
 	let dbg = vk.new_DebugUtilsMessengerCreateInfoEXT(m)
-	vk.DebugUtilsMessengerCreateInfoEXT_messageSeverity(dbg, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-	vk.DebugUtilsMessengerCreateInfoEXT_messageType(dbg, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
+	vk.DebugUtilsMessengerCreateInfoEXT_messageSeverity(dbg, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT|vk.DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+	vk.DebugUtilsMessengerCreateInfoEXT_messageType(dbg, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT|vk.DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT|vk.DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
 	vk.set_debug_callback(dbg, cb)
 	if debug {
 		vk.InstanceCreateInfo_pNext(ci, dbg)
@@ -83,7 +83,7 @@ fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
 	let data = vk.new_DebugUtilsMessengerCallbackDataEXT(m)
 	vk.DebugUtilsMessengerCallbackDataEXT_pMessage(data, vk.cstr(m, "hello from Fledge"))
 	vk.SubmitDebugUtilsMessageEXT(inst, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, data)
-	assert len(msgs) == 1 && msgs[0] == "hello from Fledge"
+	assert len(msgs)==1&&msgs[0]=="hello from Fledge"
 	pop(msgs)
 	print("debug messenger ok")
 	return [inst, vk.ptr_at(h, 0)]
@@ -92,15 +92,15 @@ fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
 fn device(m: ptr, inst: ptr) -> Gpu! {
 	let count = out(m)
 	vk.check(vk.EnumeratePhysicalDevices(inst, count, vk.null()))?
-	if vk.u32_at(count, 0) == 0 {
+	if vk.u32_at(count, 0)==0 {
 		fail("no Vulkan device")
 	}
-	let devs = vk.alloc(m, vk.u32_at(count, 0) * 8)
+	let devs = vk.alloc(m, vk.u32_at(count, 0)*8)
 	vk.check(vk.EnumeratePhysicalDevices(inst, count, devs))?
 	let phys = vk.ptr_at(devs, 0)
 	let props = vk.new_PhysicalDeviceProperties(m)
 	vk.GetPhysicalDeviceProperties(phys, props)
-	print("device: " + vk.text(vk.PhysicalDeviceProperties_deviceName(props)))
+	print("device: "+vk.text(vk.PhysicalDeviceProperties_deviceName(props)))
 	// a queue family for graphics and compute
 	vk.GetPhysicalDeviceQueueFamilyProperties(phys, count, vk.null())
 	let nq = int(vk.u32_at(count, 0))
@@ -109,11 +109,11 @@ fn device(m: ptr, inst: ptr) -> Gpu! {
 	var family: long = -1
 	for i in 0..nq {
 		let flags = vk.get_QueueFamilyProperties_queueFlags(vk.at_QueueFamilyProperties(qs, i))
-		if family < 0 && (flags & (vk.QUEUE_GRAPHICS_BIT | vk.QUEUE_COMPUTE_BIT)) == (vk.QUEUE_GRAPHICS_BIT | vk.QUEUE_COMPUTE_BIT) {
+		if family<0&&(flags&(vk.QUEUE_GRAPHICS_BIT|vk.QUEUE_COMPUTE_BIT))==(vk.QUEUE_GRAPHICS_BIT|vk.QUEUE_COMPUTE_BIT) {
 			family = long(i)
 		}
 	}
-	if family < 0 {
+	if family<0 {
 		fail("no graphics and compute queue")
 	}
 	let qci = vk.new_DeviceQueueCreateInfo(m)
@@ -150,7 +150,7 @@ fn memory_type(g: Gpu, bits: long, want: long) -> long! {
 	vk.GetPhysicalDeviceMemoryProperties(g.phys, mp)
 	for i in 0..int(vk.get_PhysicalDeviceMemoryProperties_memoryTypeCount(mp)) {
 		let t = vk.at_MemoryType(vk.PhysicalDeviceMemoryProperties_memoryTypes(mp), i)
-		if (bits >> i) & 1 == 1 && (vk.get_MemoryType_propertyFlags(t) & want) == want {
+		if (bits>>i)&1==1&&(vk.get_MemoryType_propertyFlags(t)&want)==want {
 			return long(i)
 		}
 	}
@@ -176,7 +176,7 @@ fn host_buffer(g: Gpu, size: long, usage: long) -> [ptr]! {
 	let buf = vk.ptr_at(h, 0)
 	let req = vk.new_MemoryRequirements(g.m)
 	vk.GetBufferMemoryRequirements(g.dev, buf, req)
-	let mem = memory(g, req, vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.MEMORY_PROPERTY_HOST_COHERENT_BIT)?
+	let mem = memory(g, req, vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT|vk.MEMORY_PROPERTY_HOST_COHERENT_BIT)?
 	vk.check(vk.BindBufferMemory(g.dev, buf, mem, 0))?
 	vk.check(vk.MapMemory(g.dev, mem, 0, vk.WHOLE_SIZE, 0, h))?
 	return [buf, mem, vk.ptr_at(h, 0)]
@@ -242,7 +242,7 @@ fn triangle(g: Gpu, module: ptr) -> [u8]! {
 	vk.ImageCreateInfo_arrayLayers(ii, 1)
 	vk.ImageCreateInfo_samples(ii, vk.SAMPLE_COUNT_1_BIT)
 	vk.ImageCreateInfo_tiling(ii, vk.IMAGE_TILING_OPTIMAL)
-	vk.ImageCreateInfo_usage(ii, vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT | vk.IMAGE_USAGE_TRANSFER_SRC_BIT)
+	vk.ImageCreateInfo_usage(ii, vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT|vk.IMAGE_USAGE_TRANSFER_SRC_BIT)
 	vk.check(vk.CreateImage(g.dev, ii, vk.null(), h))?
 	let image = vk.ptr_at(h, 0)
 	let req = vk.new_MemoryRequirements(m)
@@ -318,7 +318,7 @@ fn triangle(g: Gpu, module: ptr) -> [u8]! {
 	let ms = vk.new_PipelineMultisampleStateCreateInfo(m)
 	vk.PipelineMultisampleStateCreateInfo_rasterizationSamples(ms, vk.SAMPLE_COUNT_1_BIT)
 	let blend = vk.new_PipelineColorBlendAttachmentState(m)
-	vk.PipelineColorBlendAttachmentState_colorWriteMask(blend, vk.COLOR_COMPONENT_R_BIT | vk.COLOR_COMPONENT_G_BIT | vk.COLOR_COMPONENT_B_BIT | vk.COLOR_COMPONENT_A_BIT)
+	vk.PipelineColorBlendAttachmentState_colorWriteMask(blend, vk.COLOR_COMPONENT_R_BIT|vk.COLOR_COMPONENT_G_BIT|vk.COLOR_COMPONENT_B_BIT|vk.COLOR_COMPONENT_A_BIT)
 	let cbs = vk.new_PipelineColorBlendStateCreateInfo(m)
 	vk.PipelineColorBlendStateCreateInfo_attachmentCount(cbs, 1)
 	vk.PipelineColorBlendStateCreateInfo_pAttachments(cbs, blend)
@@ -336,7 +336,7 @@ fn triangle(g: Gpu, module: ptr) -> [u8]! {
 	vk.check(vk.CreateGraphicsPipelines(g.dev, vk.null(), 1, gp, vk.null(), h))?
 	let pipeline = vk.ptr_at(h, 0)
 	// record: clear to black, draw, copy to a buffer
-	let readback = host_buffer(g, W * H * 4, vk.BUFFER_USAGE_TRANSFER_DST_BIT)?
+	let readback = host_buffer(g, W*H*4, vk.BUFFER_USAGE_TRANSFER_DST_BIT)?
 	let cb = begin(g)?
 	let clear = vk.new_ClearValue(m)
 	vk.set_f32_at(vk.ClearColorValue_float32(vk.ClearValue_color(clear)), 3, 1.0)
@@ -360,7 +360,7 @@ fn triangle(g: Gpu, module: ptr) -> [u8]! {
 	vk.Extent3D_depth(vk.BufferImageCopy_imageExtent(region), 1)
 	vk.CmdCopyImageToBuffer(cb, image, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback[0], 1, region)
 	finish(g, cb)?
-	let pixels = vk.read(readback[2], 0, W * H * 4)
+	let pixels = vk.read(readback[2], 0, W*H*4)
 	vk.DestroyPipeline(g.dev, pipeline, vk.null())
 	vk.DestroyPipelineLayout(g.dev, layout, vk.null())
 	vk.DestroyFramebuffer(g.dev, fb, vk.null())
@@ -377,7 +377,7 @@ fn triangle(g: Gpu, module: ptr) -> [u8]! {
 fn compute(g: Gpu, module: ptr) -> [f32]! {
 	let m = g.m
 	let h = out(m)
-	let buf = host_buffer(g, N * 4, vk.BUFFER_USAGE_STORAGE_BUFFER_BIT)?
+	let buf = host_buffer(g, N*4, vk.BUFFER_USAGE_STORAGE_BUFFER_BIT)?
 	for i in 0..N {
 		vk.set_f32_at(buf[2], i, f32(i))
 	}
@@ -427,7 +427,7 @@ fn compute(g: Gpu, module: ptr) -> [f32]! {
 	let cb = begin(g)?
 	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_COMPUTE, pipeline)
 	vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, vk.ptrs(m, [set]), 0, vk.null())
-	vk.CmdDispatch(cb, N / 64, 1, 1)
+	vk.CmdDispatch(cb, N/64, 1, 1)
 	finish(g, cb)?
 	let r: [f32] = []
 	for i in 0..N {
@@ -443,7 +443,7 @@ fn compute(g: Gpu, module: ptr) -> [f32]! {
 }
 
 fn pixel(p: [u8], x: int, y: int) -> str {
-	let i = (y * W + x) * 4
+	let i = (y*W+x)*4
 	return $"{p[i]},{p[i + 1]},{p[i + 2]},{p[i + 3]}"
 }
 
@@ -459,34 +459,34 @@ fn run(spirv: str) -> ! {
 	let p = triangle(g, module)?
 	// row 0 is the top. Corners stay the clear color; the middle is inside; near each corner of the triangle
 	// its color wins: red top left, green top right, blue at the bottom
-	assert pixel(p, 0, 0) == "0,0,0,255"
-	assert pixel(p, 0, 63) == "0,0,0,255"
-	assert pixel(p, 63, 63) == "0,0,0,255"
-	let c = (32 * W + 32) * 4
-	assert p[c] + p[c + 1] + p[c + 2] >= 250 && p[c] + p[c + 1] + p[c + 2] <= 260 && p[c + 3] == 255
-	let left = (8 * W + 8) * 4
-	assert p[left] > 200 && p[left + 1] < 40 && p[left + 2] < 40
-	let right = (8 * W + 55) * 4
-	assert p[right + 1] > 200 && p[right] < 40
-	let bottom = (56 * W + 32) * 4
-	assert p[bottom + 2] > 200 && p[bottom] < 40
+	assert pixel(p, 0, 0)=="0,0,0,255"
+	assert pixel(p, 0, 63)=="0,0,0,255"
+	assert pixel(p, 63, 63)=="0,0,0,255"
+	let c = (32*W+32)*4
+	assert p[c]+p[c+1]+p[c+2]>=250&&p[c]+p[c+1]+p[c+2]<=260&&p[c+3]==255
+	let left = (8*W+8)*4
+	assert p[left]>200&&p[left+1]<40&&p[left+2]<40
+	let right = (8*W+55)*4
+	assert p[right+1]>200&&p[right]<40
+	let bottom = (56*W+32)*4
+	assert p[bottom+2]>200&&p[bottom]<40
 	var inside = 0
-	for i in 0..W * H {
-		if p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2] > 0 {
+	for i in 0..W*H {
+		if p[i*4]+p[i*4+1]+p[i*4+2]>0 {
 			inside += 1
 		}
 	}
 	print($"triangle ok: {inside} of {W * H} pixels, middle {pixel(p, 32, 32)}")
 	let r = compute(g, module)?
 	for i in 0..N {
-		assert r[i] == f32(i) * 2.0 + 1.0
+		assert r[i]==f32(i)*2.0+1.0
 	}
 	print($"compute ok: {N} floats, r[255] = {r[255]}")
 	vk.DestroyShaderModule(g.dev, module, vk.null())
 	vk.DestroyCommandPool(g.dev, g.pool, vk.null())
 	vk.DestroyDevice(g.dev, vk.null())
 	for s in msgs {
-		print("validation: " + s)
+		print("validation: "+s)
 	}
 	if !vk.is_null(im[1]) {
 		vk.DestroyDebugUtilsMessengerEXT(inst, im[1], vk.null())
@@ -503,11 +503,11 @@ fn main() {
 	if let _ = run(read_file(args()[0])) {
 		print("vk ok")
 	} else e {
-		if e == "no Vulkan device" || e == "ERROR_INCOMPATIBLE_DRIVER" || e == "ERROR_INITIALIZATION_FAILED" {
-			print("SKIP: " + e)
+		if e=="no Vulkan device"||e=="ERROR_INCOMPATIBLE_DRIVER"||e=="ERROR_INITIALIZATION_FAILED" {
+			print("SKIP: "+e)
 			return
 		}
-		print("vk error: " + e)
+		print("vk error: "+e)
 		exit(1)
 	}
 }

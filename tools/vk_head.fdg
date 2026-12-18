@@ -102,25 +102,25 @@ fn write(p: ptr, o: long, b: [u8]) {
 
 // item i of a uint32_t, uint64_t, float or pointer array at p
 fn u32_at(p: ptr, i: int) -> long {
-	return _getu32(p, long(i) * 4)
+	return _getu32(p, long(i)*4)
 }
 fn u64_at(p: ptr, i: int) -> long {
-	return _get64(p, long(i) * 8)
+	return _get64(p, long(i)*8)
 }
 fn f32_at(p: ptr, i: int) -> f32 {
-	return _getf(p, long(i) * 4)
+	return _getf(p, long(i)*4)
 }
 fn ptr_at(p: ptr, i: int) -> ptr {
-	return _getp(p, long(i) * 8)
+	return _getp(p, long(i)*8)
 }
 fn set_u32_at(p: ptr, i: int, v: long) {
-	_put32(p, long(i) * 4, v)
+	_put32(p, long(i)*4, v)
 }
 fn set_f32_at(p: ptr, i: int, v: f32) {
-	_putf(p, long(i) * 4, v)
+	_putf(p, long(i)*4, v)
 }
 fn set_ptr_at(p: ptr, i: int, v: ptr) {
-	_putp(p, long(i) * 8, v)
+	_putp(p, long(i)*8, v)
 }
 
 // the text of a char array field or a const char *
@@ -152,13 +152,13 @@ fn result_name(r: int) -> str {
 		-1000000000 => "ERROR_SURFACE_LOST_KHR"
 		-1000001004 => "ERROR_OUT_OF_DATE_KHR"
 		1000001003 => "SUBOPTIMAL_KHR"
-		_ => "VkResult " + str(r)
+		_ => "VkResult "+str(r)
 	}
 }
 
 // r as an error unless it is SUCCESS (or another success code)
 fn check(r: int) -> !{
-	if r < 0 {
+	if r<0 {
 		fail(result_name(r))
 	}
 }

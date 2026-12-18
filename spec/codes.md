@@ -51,14 +51,14 @@ The code does not parse: a block without `{`, an unclosed bracket, a global `let
 ```wrong
 fn main() {
 	let n = 1
-	if n > 0 print(n)
+	if n>0 print(n)
 }
 ```
 
 ```right
 fn main() {
 	let n = 1
-	if n > 0 {
+	if n>0 {
 		print(n)
 	}
 }
@@ -110,7 +110,7 @@ fn g() -> int {
 	return 2
 }
 fn main() {
-	print(f() + g())
+	print(f()+g())
 }
 ```
 
@@ -182,7 +182,7 @@ A path without `return`, an unused value, `break` outside a loop, or a `match` t
 
 ```wrong
 fn sign(x: int) -> int {
-	if x > 0 {
+	if x>0 {
 		return 1
 	}
 }
@@ -364,7 +364,7 @@ fn main() {}
 
 ```right
 fn big[T: ord](a: T, b: T) -> bool {
-	return a > b
+	return a>b
 }
 fn main() {}
 ```
@@ -402,7 +402,7 @@ fn main() {
 ```
 
 ```right
-allow read:./data, write:./out.txt
+allow read:./data, write
 fn main() {
 	write_file("out.txt", "hi")
 }
@@ -415,7 +415,7 @@ fledge fix: yes
 The globals are set in order before `main`; a value read one that is set later, also through a function it calls. Set that global first.
 
 ```wrong
-var total = start + 1
+var total = start+1
 var start = 5
 fn main() {
 	print(total)
@@ -424,7 +424,7 @@ fn main() {
 
 ```right
 var start = 5
-var total = start + 1
+var total = start+1
 fn main() {
 	print(total)
 }
@@ -464,7 +464,7 @@ fn main() {
 ```right
 fn main() {
 	let xs = [1, 2]
-	if 2 < len(xs) {
+	if 2<len(xs) {
 		print(xs[2])
 	}
 }
@@ -479,15 +479,15 @@ Integer `/` or `%` by 0 at run time (floats give inf or NaN). Check the divisor 
 ```wrong
 fn main() {
 	let n = len(args())
-	print(10 / n)
+	print(10/n)
 }
 ```
 
 ```right
 fn main() {
 	let n = len(args())
-	if n != 0 {
-		print(10 / n)
+	if n!=0 {
+		print(10/n)
 	}
 }
 ```
@@ -500,17 +500,17 @@ The smallest int or long divided by -1 at run time. Use a wider type.
 
 ```wrong
 fn main() {
-	let m = -2147483647 - len(args()) - 1
-	let d = len(args()) - 1
-	print(m / d)
+	let m = -2147483647-len(args())-1
+	let d = len(args())-1
+	print(m/d)
 }
 ```
 
 ```right
 fn main() {
-	let m = -2147483647 - len(args()) - 1
-	let d = len(args()) - 1
-	print(long(m) / d)
+	let m = -2147483647-len(args())-1
+	let d = len(args())-1
+	print(long(m)/d)
 }
 ```
 
@@ -530,7 +530,7 @@ fn main() {
 ```right
 fn main() {
 	var xs: [int] = []
-	if len(xs) > 0 {
+	if len(xs)>0 {
 		print(pop(xs))
 	}
 }
@@ -544,14 +544,14 @@ A negative or too large size for `array`, `range` or a channel at run time. Chec
 
 ```wrong
 fn main() {
-	let n = len(args()) - 1
+	let n = len(args())-1
 	print(len(array(n, 0)))
 }
 ```
 
 ```right
 fn main() {
-	let n = max(len(args()) - 1, 0)
+	let n = max(len(args())-1, 0)
 	print(len(array(n, 0)))
 }
 ```
@@ -584,14 +584,14 @@ fledge fix: no
 
 ```wrong
 fn main() {
-	let n = 300 + len(args())
+	let n = 300+len(args())
 	print(chr(n))
 }
 ```
 
 ```right
 fn main() {
-	let n = 65 + len(args())
+	let n = 65+len(args())
 	print(chr(n))
 }
 ```
@@ -610,7 +610,7 @@ fn main() {
 
 ```right
 fn main() {
-	assert len(args()) == 0
+	assert len(args())==0
 }
 ```
 
@@ -622,7 +622,7 @@ Recursion too deep at run time. End the recursion, or loop with an array as a st
 
 ```wrong
 fn down(n: int) -> int {
-	return down(n + 1)
+	return down(n+1)
 }
 fn main() {
 	print(down(0))
@@ -631,10 +631,10 @@ fn main() {
 
 ```right
 fn down(n: int) -> int {
-	if n == 0 {
+	if n==0 {
 		return 0
 	}
-	return down(n - 1)
+	return down(n-1)
 }
 fn main() {
 	print(down(9))
@@ -657,7 +657,7 @@ fn main() {
 ```right
 fn main() {
 	let mb = join(array(1000000, "x"), "")
-	print(3000 * long(len(mb)))
+	print(3000*long(len(mb)))
 }
 ```
 
@@ -715,7 +715,7 @@ fn main() {
 ```right
 fn main() {
 	let xs: [int] = []
-	if len(xs) > 0 {
+	if len(xs)>0 {
 		print(max(xs))
 	}
 }
@@ -771,7 +771,7 @@ A test called `exit`, maybe through the tested code. Let that code return a valu
 
 ```wrong
 fn check(n: int) {
-	if n < 0 {
+	if n<0 {
 		exit(1)
 	}
 }
@@ -782,7 +782,7 @@ test "negative" {
 
 ```right
 fn check(n: int) -> bool {
-	return n >= 0
+	return n>=0
 }
 test "negative" {
 	assert !check(-1)
@@ -804,8 +804,8 @@ fn main() {
 
 ```right
 fn main() {
-	let n = 2147483647 + long(len(args()))
-	print(n + 1)
+	let n = 2147483647+long(len(args()))
+	print(n+1)
 }
 ```
 
@@ -829,7 +829,7 @@ fn f() -> int! {
 	fail("no")
 }
 fn main() {
-	print(f() ?? 0)
+	print(f()??0)
 }
 ```
 
@@ -864,7 +864,7 @@ Every thread waits: a `receive` nobody sends to, a `wait` on a waiting task, a l
 ```wrong
 fn main() {
 	let c: chan[int] = channel(1)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
 ```
 
@@ -872,7 +872,7 @@ fn main() {
 fn main() {
 	let c: chan[int] = channel(1)
 	close(c)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
 ```
 
@@ -951,7 +951,7 @@ fledge fix: no
 A `requires`, `ensures` or `invariant` is false. For `requires`, "line" is the call to fix.
 
 ```wrong
-fn f(n: int) -> int requires n > 0 {
+fn f(n: int) -> int requires n>0 {
 	return n
 }
 fn main() {
@@ -960,7 +960,7 @@ fn main() {
 ```
 
 ```right
-fn f(n: int) -> int requires n > 0 {
+fn f(n: int) -> int requires n>0 {
 	return n
 }
 fn main() {

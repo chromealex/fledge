@@ -102,25 +102,25 @@ fn write(p: ptr, o: long, b: [u8]) {
 
 // item i of a uint32_t, uint64_t, float or pointer array at p
 fn u32_at(p: ptr, i: int) -> long {
-	return _getu32(p, long(i) * 4)
+	return _getu32(p, long(i)*4)
 }
 fn u64_at(p: ptr, i: int) -> long {
-	return _get64(p, long(i) * 8)
+	return _get64(p, long(i)*8)
 }
 fn f32_at(p: ptr, i: int) -> f32 {
-	return _getf(p, long(i) * 4)
+	return _getf(p, long(i)*4)
 }
 fn ptr_at(p: ptr, i: int) -> ptr {
-	return _getp(p, long(i) * 8)
+	return _getp(p, long(i)*8)
 }
 fn set_u32_at(p: ptr, i: int, v: long) {
-	_put32(p, long(i) * 4, v)
+	_put32(p, long(i)*4, v)
 }
 fn set_f32_at(p: ptr, i: int, v: f32) {
-	_putf(p, long(i) * 4, v)
+	_putf(p, long(i)*4, v)
 }
 fn set_ptr_at(p: ptr, i: int, v: ptr) {
-	_putp(p, long(i) * 8, v)
+	_putp(p, long(i)*8, v)
 }
 
 // the text of a char array field or a const char *
@@ -152,13 +152,13 @@ fn result_name(r: int) -> str {
 		-1000000000 => "ERROR_SURFACE_LOST_KHR"
 		-1000001004 => "ERROR_OUT_OF_DATE_KHR"
 		1000001003 => "SUBOPTIMAL_KHR"
-		_ => "VkResult " + str(r)
+		_ => "VkResult "+str(r)
 	}
 }
 
 // r as an error unless it is SUCCESS (or another success code)
 fn check(r: int) -> !{
-	if r < 0 {
+	if r<0 {
 		fail(result_name(r))
 	}
 }
@@ -1548,10 +1548,10 @@ fn new_Extent2D(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_Extent2D(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_Extent2D(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn Extent2D_width(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -1570,10 +1570,10 @@ fn new_Extent3D(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_Extent3D(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_Extent3D(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn Extent3D_width(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -1598,10 +1598,10 @@ fn new_Offset2D(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_Offset2D(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_Offset2D(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn Offset2D_x(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -1620,10 +1620,10 @@ fn new_Offset3D(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_Offset3D(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_Offset3D(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn Offset3D_x(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -1648,10 +1648,10 @@ fn new_Rect2D(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_Rect2D(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_Rect2D(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn Rect2D_offset(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -1664,10 +1664,10 @@ fn new_BaseInStructure(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_BaseInStructure(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_BaseInStructure(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn BaseInStructure_sType(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -1686,10 +1686,10 @@ fn new_BaseOutStructure(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_BaseOutStructure(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_BaseOutStructure(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn BaseOutStructure_sType(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -1710,14 +1710,14 @@ fn new_BufferMemoryBarrier(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferMemoryBarrier(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 44)
+		_put32(p, long(i)*56, 44)
 	}
 	return p
 }
 fn at_BufferMemoryBarrier(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn BufferMemoryBarrier_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -1772,10 +1772,10 @@ fn new_DispatchIndirectCommand(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_DispatchIndirectCommand(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_DispatchIndirectCommand(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn DispatchIndirectCommand_x(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -1800,10 +1800,10 @@ fn new_DrawIndexedIndirectCommand(m: ptr) -> ptr {
 	return _alloc(m, 20)
 }
 fn array_DrawIndexedIndirectCommand(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 20)
+	return _alloc(m, long(n)*20)
 }
 fn at_DrawIndexedIndirectCommand(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 20)
+	return _off(p, long(i)*20)
 }
 fn DrawIndexedIndirectCommand_indexCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -1840,10 +1840,10 @@ fn new_DrawIndirectCommand(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_DrawIndirectCommand(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_DrawIndirectCommand(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn DrawIndirectCommand_vertexCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -1876,14 +1876,14 @@ fn new_ImageMemoryBarrier(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageMemoryBarrier(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 45)
+		_put32(p, long(i)*72, 45)
 	}
 	return p
 }
 fn at_ImageMemoryBarrier(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn ImageMemoryBarrier_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -1943,14 +1943,14 @@ fn new_MemoryBarrier(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryBarrier(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 46)
+		_put32(p, long(i)*24, 46)
 	}
 	return p
 }
 fn at_MemoryBarrier(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn MemoryBarrier_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -1975,10 +1975,10 @@ fn new_PipelineCacheHeaderVersionOne(m: ptr) -> ptr {
 	return _alloc(m, 32)
 }
 fn array_PipelineCacheHeaderVersionOne(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 32)
+	return _alloc(m, long(n)*32)
 }
 fn at_PipelineCacheHeaderVersionOne(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PipelineCacheHeaderVersionOne_headerSize(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -2012,10 +2012,10 @@ fn new_AllocationCallbacks(m: ptr) -> ptr {
 	return _alloc(m, 48)
 }
 fn array_AllocationCallbacks(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 48)
+	return _alloc(m, long(n)*48)
 }
 fn at_AllocationCallbacks(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn AllocationCallbacks_pUserData(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -2060,14 +2060,14 @@ fn new_ApplicationInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ApplicationInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 0)
+		_put32(p, long(i)*48, 0)
 	}
 	return p
 }
 fn at_ApplicationInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn ApplicationInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -2110,10 +2110,10 @@ fn new_FormatProperties(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_FormatProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_FormatProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn FormatProperties_linearTilingFeatures(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -2138,10 +2138,10 @@ fn new_ImageFormatProperties(m: ptr) -> ptr {
 	return _alloc(m, 32)
 }
 fn array_ImageFormatProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 32)
+	return _alloc(m, long(n)*32)
 }
 fn at_ImageFormatProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ImageFormatProperties_maxExtent(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -2177,14 +2177,14 @@ fn new_InstanceCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_InstanceCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1)
+		_put32(p, long(i)*64, 1)
 	}
 	return p
 }
 fn at_InstanceCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn InstanceCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -2233,10 +2233,10 @@ fn new_MemoryHeap(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_MemoryHeap(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_MemoryHeap(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn MemoryHeap_size(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -2255,10 +2255,10 @@ fn new_MemoryType(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_MemoryType(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_MemoryType(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn MemoryType_propertyFlags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -2277,10 +2277,10 @@ fn new_PhysicalDeviceFeatures(m: ptr) -> ptr {
 	return _alloc(m, 220)
 }
 fn array_PhysicalDeviceFeatures(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 220)
+	return _alloc(m, long(n)*220)
 }
 fn at_PhysicalDeviceFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 220)
+	return _off(p, long(i)*220)
 }
 fn PhysicalDeviceFeatures_robustBufferAccess(p: ptr, v: bool) {
 	_putb(p, 0, v)
@@ -2617,10 +2617,10 @@ fn new_PhysicalDeviceLimits(m: ptr) -> ptr {
 	return _alloc(m, 504)
 }
 fn array_PhysicalDeviceLimits(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 504)
+	return _alloc(m, long(n)*504)
 }
 fn at_PhysicalDeviceLimits(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 504)
+	return _off(p, long(i)*504)
 }
 fn PhysicalDeviceLimits_maxImageDimension1D(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3245,10 +3245,10 @@ fn new_PhysicalDeviceMemoryProperties(m: ptr) -> ptr {
 	return _alloc(m, 520)
 }
 fn array_PhysicalDeviceMemoryProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 520)
+	return _alloc(m, long(n)*520)
 }
 fn at_PhysicalDeviceMemoryProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 520)
+	return _off(p, long(i)*520)
 }
 fn PhysicalDeviceMemoryProperties_memoryTypeCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3273,10 +3273,10 @@ fn new_PhysicalDeviceProperties(m: ptr) -> ptr {
 	return _alloc(m, 824)
 }
 fn array_PhysicalDeviceProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 824)
+	return _alloc(m, long(n)*824)
 }
 fn at_PhysicalDeviceProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 824)
+	return _off(p, long(i)*824)
 }
 fn PhysicalDeviceProperties_apiVersion(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3325,10 +3325,10 @@ fn new_PhysicalDeviceSparseProperties(m: ptr) -> ptr {
 	return _alloc(m, 20)
 }
 fn array_PhysicalDeviceSparseProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 20)
+	return _alloc(m, long(n)*20)
 }
 fn at_PhysicalDeviceSparseProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 20)
+	return _off(p, long(i)*20)
 }
 fn PhysicalDeviceSparseProperties_residencyStandard2DBlockShape(p: ptr, v: bool) {
 	_putb(p, 0, v)
@@ -3365,10 +3365,10 @@ fn new_QueueFamilyProperties(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_QueueFamilyProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_QueueFamilyProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn QueueFamilyProperties_queueFlags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3398,14 +3398,14 @@ fn new_DeviceCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 3)
+		_put32(p, long(i)*72, 3)
 	}
 	return p
 }
 fn at_DeviceCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn DeviceCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3468,14 +3468,14 @@ fn new_DeviceQueueCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceQueueCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 2)
+		_put32(p, long(i)*40, 2)
 	}
 	return p
 }
 fn at_DeviceQueueCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DeviceQueueCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3512,10 +3512,10 @@ fn new_ExtensionProperties(m: ptr) -> ptr {
 	return _alloc(m, 260)
 }
 fn array_ExtensionProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 260)
+	return _alloc(m, long(n)*260)
 }
 fn at_ExtensionProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 260)
+	return _off(p, long(i)*260)
 }
 fn ExtensionProperties_extensionName(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -3531,10 +3531,10 @@ fn new_LayerProperties(m: ptr) -> ptr {
 	return _alloc(m, 520)
 }
 fn array_LayerProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 520)
+	return _alloc(m, long(n)*520)
 }
 fn at_LayerProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 520)
+	return _off(p, long(i)*520)
 }
 fn LayerProperties_layerName(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -3561,14 +3561,14 @@ fn new_SubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 4)
+		_put32(p, long(i)*72, 4)
 	}
 	return p
 }
 fn at_SubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn SubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3625,14 +3625,14 @@ fn new_MappedMemoryRange(m: ptr) -> ptr {
 	return p
 }
 fn array_MappedMemoryRange(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 6)
+		_put32(p, long(i)*40, 6)
 	}
 	return p
 }
 fn at_MappedMemoryRange(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn MappedMemoryRange_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3665,14 +3665,14 @@ fn new_MemoryAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 5)
+		_put32(p, long(i)*32, 5)
 	}
 	return p
 }
 fn at_MemoryAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn MemoryAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3697,10 +3697,10 @@ fn new_MemoryRequirements(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_MemoryRequirements(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_MemoryRequirements(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn MemoryRequirements_size(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -3727,14 +3727,14 @@ fn new_BindSparseInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindSparseInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 7)
+		_put32(p, long(i)*96, 7)
 	}
 	return p
 }
 fn at_BindSparseInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn BindSparseInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -3807,10 +3807,10 @@ fn new_ImageSubresource(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_ImageSubresource(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_ImageSubresource(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn ImageSubresource_aspectMask(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3835,10 +3835,10 @@ fn new_SparseBufferMemoryBindInfo(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_SparseBufferMemoryBindInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_SparseBufferMemoryBindInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SparseBufferMemoryBindInfo_buffer(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -3863,10 +3863,10 @@ fn new_SparseImageFormatProperties(m: ptr) -> ptr {
 	return _alloc(m, 20)
 }
 fn array_SparseImageFormatProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 20)
+	return _alloc(m, long(n)*20)
 }
 fn at_SparseImageFormatProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 20)
+	return _off(p, long(i)*20)
 }
 fn SparseImageFormatProperties_aspectMask(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -3888,10 +3888,10 @@ fn new_SparseImageMemoryBind(m: ptr) -> ptr {
 	return _alloc(m, 64)
 }
 fn array_SparseImageMemoryBind(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 64)
+	return _alloc(m, long(n)*64)
 }
 fn at_SparseImageMemoryBind(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn SparseImageMemoryBind_subresource(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -3925,10 +3925,10 @@ fn new_SparseImageMemoryBindInfo(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_SparseImageMemoryBindInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_SparseImageMemoryBindInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SparseImageMemoryBindInfo_image(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -3953,10 +3953,10 @@ fn new_SparseImageMemoryRequirements(m: ptr) -> ptr {
 	return _alloc(m, 48)
 }
 fn array_SparseImageMemoryRequirements(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 48)
+	return _alloc(m, long(n)*48)
 }
 fn at_SparseImageMemoryRequirements(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn SparseImageMemoryRequirements_formatProperties(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -3990,10 +3990,10 @@ fn new_SparseImageOpaqueMemoryBindInfo(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_SparseImageOpaqueMemoryBindInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_SparseImageOpaqueMemoryBindInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SparseImageOpaqueMemoryBindInfo_image(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -4018,10 +4018,10 @@ fn new_SparseMemoryBind(m: ptr) -> ptr {
 	return _alloc(m, 40)
 }
 fn array_SparseMemoryBind(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 40)
+	return _alloc(m, long(n)*40)
 }
 fn at_SparseMemoryBind(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn SparseMemoryBind_resourceOffset(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -4060,14 +4060,14 @@ fn new_FenceCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_FenceCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 8)
+		_put32(p, long(i)*24, 8)
 	}
 	return p
 }
 fn at_FenceCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn FenceCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4088,14 +4088,14 @@ fn new_SemaphoreCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SemaphoreCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 9)
+		_put32(p, long(i)*24, 9)
 	}
 	return p
 }
 fn at_SemaphoreCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SemaphoreCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4116,14 +4116,14 @@ fn new_EventCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_EventCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 10)
+		_put32(p, long(i)*24, 10)
 	}
 	return p
 }
 fn at_EventCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn EventCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4144,14 +4144,14 @@ fn new_QueryPoolCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_QueryPoolCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 11)
+		_put32(p, long(i)*32, 11)
 	}
 	return p
 }
 fn at_QueryPoolCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn QueryPoolCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4190,14 +4190,14 @@ fn new_BufferCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 12)
+		_put32(p, long(i)*56, 12)
 	}
 	return p
 }
 fn at_BufferCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn BufferCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4248,14 +4248,14 @@ fn new_BufferViewCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferViewCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 13)
+		_put32(p, long(i)*56, 13)
 	}
 	return p
 }
 fn at_BufferViewCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn BufferViewCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4300,14 +4300,14 @@ fn new_ImageCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 88)
+	let p = _alloc(m, long(n)*88)
 	for i in 0..n {
-		_put32(p, long(i) * 88, 14)
+		_put32(p, long(i)*88, 14)
 	}
 	return p
 }
 fn at_ImageCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 88)
+	return _off(p, long(i)*88)
 }
 fn ImageCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4395,10 +4395,10 @@ fn new_SubresourceLayout(m: ptr) -> ptr {
 	return _alloc(m, 40)
 }
 fn array_SubresourceLayout(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 40)
+	return _alloc(m, long(n)*40)
 }
 fn at_SubresourceLayout(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn SubresourceLayout_offset(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -4435,10 +4435,10 @@ fn new_ComponentMapping(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_ComponentMapping(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_ComponentMapping(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn ComponentMapping_r(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -4469,10 +4469,10 @@ fn new_ImageSubresourceRange(m: ptr) -> ptr {
 	return _alloc(m, 20)
 }
 fn array_ImageSubresourceRange(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 20)
+	return _alloc(m, long(n)*20)
 }
 fn at_ImageSubresourceRange(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 20)
+	return _off(p, long(i)*20)
 }
 fn ImageSubresourceRange_aspectMask(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -4511,14 +4511,14 @@ fn new_ImageViewCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageViewCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 15)
+		_put32(p, long(i)*80, 15)
 	}
 	return p
 }
 fn at_ImageViewCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn ImageViewCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4563,14 +4563,14 @@ fn new_ShaderModuleCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ShaderModuleCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 16)
+		_put32(p, long(i)*40, 16)
 	}
 	return p
 }
 fn at_ShaderModuleCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn ShaderModuleCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4603,14 +4603,14 @@ fn new_PipelineCacheCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineCacheCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 17)
+		_put32(p, long(i)*40, 17)
 	}
 	return p
 }
 fn at_PipelineCacheCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PipelineCacheCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4643,14 +4643,14 @@ fn new_ComputePipelineCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ComputePipelineCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 29)
+		_put32(p, long(i)*96, 29)
 	}
 	return p
 }
 fn at_ComputePipelineCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn ComputePipelineCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4692,14 +4692,14 @@ fn new_GraphicsPipelineCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_GraphicsPipelineCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 144)
+	let p = _alloc(m, long(n)*144)
 	for i in 0..n {
-		_put32(p, long(i) * 144, 28)
+		_put32(p, long(i)*144, 28)
 	}
 	return p
 }
 fn at_GraphicsPipelineCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 144)
+	return _off(p, long(i)*144)
 }
 fn GraphicsPipelineCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4814,10 +4814,10 @@ fn new_PipelineColorBlendAttachmentState(m: ptr) -> ptr {
 	return _alloc(m, 32)
 }
 fn array_PipelineColorBlendAttachmentState(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 32)
+	return _alloc(m, long(n)*32)
 }
 fn at_PipelineColorBlendAttachmentState(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PipelineColorBlendAttachmentState_blendEnable(p: ptr, v: bool) {
 	_putb(p, 0, v)
@@ -4874,14 +4874,14 @@ fn new_PipelineColorBlendStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineColorBlendStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 26)
+		_put32(p, long(i)*56, 26)
 	}
 	return p
 }
 fn at_PipelineColorBlendStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn PipelineColorBlendStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -4929,14 +4929,14 @@ fn new_PipelineDepthStencilStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineDepthStencilStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 104)
+	let p = _alloc(m, long(n)*104)
 	for i in 0..n {
-		_put32(p, long(i) * 104, 25)
+		_put32(p, long(i)*104, 25)
 	}
 	return p
 }
 fn at_PipelineDepthStencilStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 104)
+	return _off(p, long(i)*104)
 }
 fn PipelineDepthStencilStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5005,14 +5005,14 @@ fn new_PipelineDynamicStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineDynamicStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 27)
+		_put32(p, long(i)*32, 27)
 	}
 	return p
 }
 fn at_PipelineDynamicStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PipelineDynamicStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5045,14 +5045,14 @@ fn new_PipelineInputAssemblyStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineInputAssemblyStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 20)
+		_put32(p, long(i)*32, 20)
 	}
 	return p
 }
 fn at_PipelineInputAssemblyStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PipelineInputAssemblyStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5085,14 +5085,14 @@ fn new_PipelineMultisampleStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineMultisampleStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 24)
+		_put32(p, long(i)*48, 24)
 	}
 	return p
 }
 fn at_PipelineMultisampleStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PipelineMultisampleStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5149,14 +5149,14 @@ fn new_PipelineRasterizationStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineRasterizationStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 23)
+		_put32(p, long(i)*64, 23)
 	}
 	return p
 }
 fn at_PipelineRasterizationStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn PipelineRasterizationStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5237,14 +5237,14 @@ fn new_PipelineShaderStageCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineShaderStageCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 18)
+		_put32(p, long(i)*48, 18)
 	}
 	return p
 }
 fn at_PipelineShaderStageCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PipelineShaderStageCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5289,14 +5289,14 @@ fn new_PipelineTessellationStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineTessellationStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 21)
+		_put32(p, long(i)*24, 21)
 	}
 	return p
 }
 fn at_PipelineTessellationStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PipelineTessellationStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5323,14 +5323,14 @@ fn new_PipelineVertexInputStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineVertexInputStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 19)
+		_put32(p, long(i)*48, 19)
 	}
 	return p
 }
 fn at_PipelineVertexInputStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PipelineVertexInputStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5375,14 +5375,14 @@ fn new_PipelineViewportStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineViewportStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 22)
+		_put32(p, long(i)*48, 22)
 	}
 	return p
 }
 fn at_PipelineViewportStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PipelineViewportStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5425,10 +5425,10 @@ fn new_SpecializationInfo(m: ptr) -> ptr {
 	return _alloc(m, 32)
 }
 fn array_SpecializationInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 32)
+	return _alloc(m, long(n)*32)
 }
 fn at_SpecializationInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn SpecializationInfo_mapEntryCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -5459,10 +5459,10 @@ fn new_SpecializationMapEntry(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_SpecializationMapEntry(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_SpecializationMapEntry(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn SpecializationMapEntry_constantID(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -5487,10 +5487,10 @@ fn new_StencilOpState(m: ptr) -> ptr {
 	return _alloc(m, 28)
 }
 fn array_StencilOpState(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 28)
+	return _alloc(m, long(n)*28)
 }
 fn at_StencilOpState(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 28)
+	return _off(p, long(i)*28)
 }
 fn StencilOpState_failOp(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -5539,10 +5539,10 @@ fn new_VertexInputAttributeDescription(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_VertexInputAttributeDescription(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_VertexInputAttributeDescription(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn VertexInputAttributeDescription_location(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -5573,10 +5573,10 @@ fn new_VertexInputBindingDescription(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_VertexInputBindingDescription(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_VertexInputBindingDescription(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn VertexInputBindingDescription_binding(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -5601,10 +5601,10 @@ fn new_Viewport(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_Viewport(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_Viewport(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn Viewport_x(p: ptr, v: f32) {
 	_putf(p, 0, v)
@@ -5649,14 +5649,14 @@ fn new_PipelineLayoutCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineLayoutCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 30)
+		_put32(p, long(i)*48, 30)
 	}
 	return p
 }
 fn at_PipelineLayoutCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PipelineLayoutCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5699,10 +5699,10 @@ fn new_PushConstantRange(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_PushConstantRange(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_PushConstantRange(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn PushConstantRange_stageFlags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -5729,14 +5729,14 @@ fn new_SamplerCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SamplerCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 31)
+		_put32(p, long(i)*80, 31)
 	}
 	return p
 }
 fn at_SamplerCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn SamplerCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5847,14 +5847,14 @@ fn new_CopyDescriptorSet(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyDescriptorSet(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 36)
+		_put32(p, long(i)*56, 36)
 	}
 	return p
 }
 fn at_CopyDescriptorSet(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn CopyDescriptorSet_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -5909,10 +5909,10 @@ fn new_DescriptorBufferInfo(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_DescriptorBufferInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_DescriptorBufferInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorBufferInfo_buffer(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -5937,10 +5937,10 @@ fn new_DescriptorImageInfo(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_DescriptorImageInfo(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_DescriptorImageInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorImageInfo_sampler(p: ptr, v: ptr) {
 	_putp(p, 0, v)
@@ -5967,14 +5967,14 @@ fn new_DescriptorPoolCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorPoolCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 33)
+		_put32(p, long(i)*40, 33)
 	}
 	return p
 }
 fn at_DescriptorPoolCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DescriptorPoolCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6011,10 +6011,10 @@ fn new_DescriptorPoolSize(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_DescriptorPoolSize(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_DescriptorPoolSize(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn DescriptorPoolSize_type(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -6035,14 +6035,14 @@ fn new_DescriptorSetAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 34)
+		_put32(p, long(i)*40, 34)
 	}
 	return p
 }
 fn at_DescriptorSetAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DescriptorSetAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6073,10 +6073,10 @@ fn new_DescriptorSetLayoutBinding(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_DescriptorSetLayoutBinding(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_DescriptorSetLayoutBinding(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorSetLayoutBinding_binding(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6115,14 +6115,14 @@ fn new_DescriptorSetLayoutCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetLayoutCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 32)
+		_put32(p, long(i)*32, 32)
 	}
 	return p
 }
 fn at_DescriptorSetLayoutCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DescriptorSetLayoutCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6155,14 +6155,14 @@ fn new_WriteDescriptorSet(m: ptr) -> ptr {
 	return p
 }
 fn array_WriteDescriptorSet(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 35)
+		_put32(p, long(i)*64, 35)
 	}
 	return p
 }
 fn at_WriteDescriptorSet(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn WriteDescriptorSet_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6223,10 +6223,10 @@ fn new_AttachmentDescription(m: ptr) -> ptr {
 	return _alloc(m, 36)
 }
 fn array_AttachmentDescription(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 36)
+	return _alloc(m, long(n)*36)
 }
 fn at_AttachmentDescription(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 36)
+	return _off(p, long(i)*36)
 }
 fn AttachmentDescription_flags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6287,10 +6287,10 @@ fn new_AttachmentReference(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_AttachmentReference(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_AttachmentReference(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn AttachmentReference_attachment(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6311,14 +6311,14 @@ fn new_FramebufferCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_FramebufferCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 37)
+		_put32(p, long(i)*64, 37)
 	}
 	return p
 }
 fn at_FramebufferCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn FramebufferCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6375,14 +6375,14 @@ fn new_RenderPassCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 38)
+		_put32(p, long(i)*64, 38)
 	}
 	return p
 }
 fn at_RenderPassCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn RenderPassCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6437,10 +6437,10 @@ fn new_SubpassDependency(m: ptr) -> ptr {
 	return _alloc(m, 28)
 }
 fn array_SubpassDependency(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 28)
+	return _alloc(m, long(n)*28)
 }
 fn at_SubpassDependency(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 28)
+	return _off(p, long(i)*28)
 }
 fn SubpassDependency_srcSubpass(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6489,10 +6489,10 @@ fn new_SubpassDescription(m: ptr) -> ptr {
 	return _alloc(m, 72)
 }
 fn array_SubpassDescription(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 72)
+	return _alloc(m, long(n)*72)
 }
 fn at_SubpassDescription(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn SubpassDescription_flags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6561,14 +6561,14 @@ fn new_CommandPoolCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandPoolCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 39)
+		_put32(p, long(i)*24, 39)
 	}
 	return p
 }
 fn at_CommandPoolCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn CommandPoolCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6595,14 +6595,14 @@ fn new_CommandBufferAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandBufferAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 40)
+		_put32(p, long(i)*32, 40)
 	}
 	return p
 }
 fn at_CommandBufferAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn CommandBufferAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6635,14 +6635,14 @@ fn new_CommandBufferBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandBufferBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 42)
+		_put32(p, long(i)*32, 42)
 	}
 	return p
 }
 fn at_CommandBufferBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn CommandBufferBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6669,14 +6669,14 @@ fn new_CommandBufferInheritanceInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandBufferInheritanceInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 41)
+		_put32(p, long(i)*56, 41)
 	}
 	return p
 }
 fn at_CommandBufferInheritanceInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn CommandBufferInheritanceInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -6725,10 +6725,10 @@ fn new_BufferCopy(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_BufferCopy(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_BufferCopy(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn BufferCopy_srcOffset(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -6753,10 +6753,10 @@ fn new_BufferImageCopy(m: ptr) -> ptr {
 	return _alloc(m, 56)
 }
 fn array_BufferImageCopy(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 56)
+	return _alloc(m, long(n)*56)
 }
 fn at_BufferImageCopy(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn BufferImageCopy_bufferOffset(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -6790,10 +6790,10 @@ fn new_ClearAttachment(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_ClearAttachment(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_ClearAttachment(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ClearAttachment_aspectMask(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -6815,10 +6815,10 @@ fn new_ClearColorValue(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_ClearColorValue(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_ClearColorValue(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn ClearColorValue_float32(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6834,10 +6834,10 @@ fn new_ClearDepthStencilValue(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_ClearDepthStencilValue(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_ClearDepthStencilValue(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn ClearDepthStencilValue_depth(p: ptr, v: f32) {
 	_putf(p, 0, v)
@@ -6856,10 +6856,10 @@ fn new_ClearRect(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_ClearRect(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_ClearRect(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ClearRect_rect(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6881,10 +6881,10 @@ fn new_ClearValue(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_ClearValue(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_ClearValue(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn ClearValue_color(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6897,10 +6897,10 @@ fn new_ImageBlit(m: ptr) -> ptr {
 	return _alloc(m, 80)
 }
 fn array_ImageBlit(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 80)
+	return _alloc(m, long(n)*80)
 }
 fn at_ImageBlit(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn ImageBlit_srcSubresource(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6919,10 +6919,10 @@ fn new_ImageCopy(m: ptr) -> ptr {
 	return _alloc(m, 68)
 }
 fn array_ImageCopy(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 68)
+	return _alloc(m, long(n)*68)
 }
 fn at_ImageCopy(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 68)
+	return _off(p, long(i)*68)
 }
 fn ImageCopy_srcSubresource(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6944,10 +6944,10 @@ fn new_ImageResolve(m: ptr) -> ptr {
 	return _alloc(m, 68)
 }
 fn array_ImageResolve(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 68)
+	return _alloc(m, long(n)*68)
 }
 fn at_ImageResolve(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 68)
+	return _off(p, long(i)*68)
 }
 fn ImageResolve_srcSubresource(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -6969,10 +6969,10 @@ fn new_ImageSubresourceLayers(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_ImageSubresourceLayers(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_ImageSubresourceLayers(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn ImageSubresourceLayers_aspectMask(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -7005,14 +7005,14 @@ fn new_RenderPassBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 43)
+		_put32(p, long(i)*64, 43)
 	}
 	return p
 }
 fn at_RenderPassBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn RenderPassBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7054,14 +7054,14 @@ fn new_PhysicalDeviceSubgroupProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSubgroupProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000094000)
+		_put32(p, long(i)*32, 1000094000)
 	}
 	return p
 }
 fn at_PhysicalDeviceSubgroupProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceSubgroupProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7100,14 +7100,14 @@ fn new_BindBufferMemoryInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindBufferMemoryInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000157000)
+		_put32(p, long(i)*40, 1000157000)
 	}
 	return p
 }
 fn at_BindBufferMemoryInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn BindBufferMemoryInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7140,14 +7140,14 @@ fn new_BindImageMemoryInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindImageMemoryInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000157001)
+		_put32(p, long(i)*40, 1000157001)
 	}
 	return p
 }
 fn at_BindImageMemoryInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn BindImageMemoryInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7180,14 +7180,14 @@ fn new_PhysicalDevice16BitStorageFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevice16BitStorageFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000083000)
+		_put32(p, long(i)*32, 1000083000)
 	}
 	return p
 }
 fn at_PhysicalDevice16BitStorageFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDevice16BitStorageFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7226,14 +7226,14 @@ fn new_MemoryDedicatedRequirements(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryDedicatedRequirements(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000127000)
+		_put32(p, long(i)*24, 1000127000)
 	}
 	return p
 }
 fn at_MemoryDedicatedRequirements(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn MemoryDedicatedRequirements_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7260,14 +7260,14 @@ fn new_MemoryDedicatedAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryDedicatedAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000127001)
+		_put32(p, long(i)*32, 1000127001)
 	}
 	return p
 }
 fn at_MemoryDedicatedAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn MemoryDedicatedAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7294,14 +7294,14 @@ fn new_MemoryAllocateFlagsInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryAllocateFlagsInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000060000)
+		_put32(p, long(i)*24, 1000060000)
 	}
 	return p
 }
 fn at_MemoryAllocateFlagsInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn MemoryAllocateFlagsInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7328,14 +7328,14 @@ fn new_DeviceGroupRenderPassBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupRenderPassBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000060003)
+		_put32(p, long(i)*32, 1000060003)
 	}
 	return p
 }
 fn at_DeviceGroupRenderPassBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DeviceGroupRenderPassBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7368,14 +7368,14 @@ fn new_DeviceGroupCommandBufferBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupCommandBufferBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000060004)
+		_put32(p, long(i)*24, 1000060004)
 	}
 	return p
 }
 fn at_DeviceGroupCommandBufferBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DeviceGroupCommandBufferBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7396,14 +7396,14 @@ fn new_DeviceGroupSubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupSubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000060005)
+		_put32(p, long(i)*64, 1000060005)
 	}
 	return p
 }
 fn at_DeviceGroupSubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn DeviceGroupSubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7454,14 +7454,14 @@ fn new_DeviceGroupBindSparseInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupBindSparseInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000060006)
+		_put32(p, long(i)*24, 1000060006)
 	}
 	return p
 }
 fn at_DeviceGroupBindSparseInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DeviceGroupBindSparseInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7488,14 +7488,14 @@ fn new_BindBufferMemoryDeviceGroupInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindBufferMemoryDeviceGroupInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000060013)
+		_put32(p, long(i)*32, 1000060013)
 	}
 	return p
 }
 fn at_BindBufferMemoryDeviceGroupInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn BindBufferMemoryDeviceGroupInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7522,14 +7522,14 @@ fn new_BindImageMemoryDeviceGroupInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindImageMemoryDeviceGroupInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000060014)
+		_put32(p, long(i)*48, 1000060014)
 	}
 	return p
 }
 fn at_BindImageMemoryDeviceGroupInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn BindImageMemoryDeviceGroupInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7568,14 +7568,14 @@ fn new_PhysicalDeviceGroupProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceGroupProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 288)
+	let p = _alloc(m, long(n)*288)
 	for i in 0..n {
-		_put32(p, long(i) * 288, 1000070000)
+		_put32(p, long(i)*288, 1000070000)
 	}
 	return p
 }
 fn at_PhysicalDeviceGroupProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 288)
+	return _off(p, long(i)*288)
 }
 fn PhysicalDeviceGroupProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7605,14 +7605,14 @@ fn new_DeviceGroupDeviceCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupDeviceCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000070001)
+		_put32(p, long(i)*32, 1000070001)
 	}
 	return p
 }
 fn at_DeviceGroupDeviceCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DeviceGroupDeviceCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7639,14 +7639,14 @@ fn new_BufferMemoryRequirementsInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferMemoryRequirementsInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000146000)
+		_put32(p, long(i)*24, 1000146000)
 	}
 	return p
 }
 fn at_BufferMemoryRequirementsInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn BufferMemoryRequirementsInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7667,14 +7667,14 @@ fn new_ImageMemoryRequirementsInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageMemoryRequirementsInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000146001)
+		_put32(p, long(i)*24, 1000146001)
 	}
 	return p
 }
 fn at_ImageMemoryRequirementsInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImageMemoryRequirementsInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7695,14 +7695,14 @@ fn new_ImageSparseMemoryRequirementsInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageSparseMemoryRequirementsInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000146002)
+		_put32(p, long(i)*24, 1000146002)
 	}
 	return p
 }
 fn at_ImageSparseMemoryRequirementsInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImageSparseMemoryRequirementsInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7723,14 +7723,14 @@ fn new_MemoryRequirements2(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryRequirements2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000146003)
+		_put32(p, long(i)*40, 1000146003)
 	}
 	return p
 }
 fn at_MemoryRequirements2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn MemoryRequirements2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7748,14 +7748,14 @@ fn new_SparseImageMemoryRequirements2(m: ptr) -> ptr {
 	return p
 }
 fn array_SparseImageMemoryRequirements2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000146004)
+		_put32(p, long(i)*64, 1000146004)
 	}
 	return p
 }
 fn at_SparseImageMemoryRequirements2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn SparseImageMemoryRequirements2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7773,14 +7773,14 @@ fn new_PhysicalDeviceFeatures2(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceFeatures2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 240)
+	let p = _alloc(m, long(n)*240)
 	for i in 0..n {
-		_put32(p, long(i) * 240, 1000059000)
+		_put32(p, long(i)*240, 1000059000)
 	}
 	return p
 }
 fn at_PhysicalDeviceFeatures2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 240)
+	return _off(p, long(i)*240)
 }
 fn PhysicalDeviceFeatures2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7798,14 +7798,14 @@ fn new_PhysicalDeviceProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 840)
+	let p = _alloc(m, long(n)*840)
 	for i in 0..n {
-		_put32(p, long(i) * 840, 1000059001)
+		_put32(p, long(i)*840, 1000059001)
 	}
 	return p
 }
 fn at_PhysicalDeviceProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 840)
+	return _off(p, long(i)*840)
 }
 fn PhysicalDeviceProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7823,14 +7823,14 @@ fn new_FormatProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_FormatProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000059002)
+		_put32(p, long(i)*32, 1000059002)
 	}
 	return p
 }
 fn at_FormatProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn FormatProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7848,14 +7848,14 @@ fn new_ImageFormatProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageFormatProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000059003)
+		_put32(p, long(i)*48, 1000059003)
 	}
 	return p
 }
 fn at_ImageFormatProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn ImageFormatProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7873,14 +7873,14 @@ fn new_PhysicalDeviceImageFormatInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceImageFormatInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000059004)
+		_put32(p, long(i)*40, 1000059004)
 	}
 	return p
 }
 fn at_PhysicalDeviceImageFormatInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PhysicalDeviceImageFormatInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7925,14 +7925,14 @@ fn new_QueueFamilyProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_QueueFamilyProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000059005)
+		_put32(p, long(i)*40, 1000059005)
 	}
 	return p
 }
 fn at_QueueFamilyProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn QueueFamilyProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7950,14 +7950,14 @@ fn new_PhysicalDeviceMemoryProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMemoryProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 536)
+	let p = _alloc(m, long(n)*536)
 	for i in 0..n {
-		_put32(p, long(i) * 536, 1000059006)
+		_put32(p, long(i)*536, 1000059006)
 	}
 	return p
 }
 fn at_PhysicalDeviceMemoryProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 536)
+	return _off(p, long(i)*536)
 }
 fn PhysicalDeviceMemoryProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -7975,14 +7975,14 @@ fn new_SparseImageFormatProperties2(m: ptr) -> ptr {
 	return p
 }
 fn array_SparseImageFormatProperties2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000059007)
+		_put32(p, long(i)*40, 1000059007)
 	}
 	return p
 }
 fn at_SparseImageFormatProperties2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn SparseImageFormatProperties2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8000,14 +8000,14 @@ fn new_PhysicalDeviceSparseImageFormatInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSparseImageFormatInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000059008)
+		_put32(p, long(i)*40, 1000059008)
 	}
 	return p
 }
 fn at_PhysicalDeviceSparseImageFormatInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PhysicalDeviceSparseImageFormatInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8052,14 +8052,14 @@ fn new_PhysicalDevicePointClippingProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePointClippingProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000117000)
+		_put32(p, long(i)*24, 1000117000)
 	}
 	return p
 }
 fn at_PhysicalDevicePointClippingProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDevicePointClippingProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8080,14 +8080,14 @@ fn new_RenderPassInputAttachmentAspectCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassInputAttachmentAspectCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000117001)
+		_put32(p, long(i)*32, 1000117001)
 	}
 	return p
 }
 fn at_RenderPassInputAttachmentAspectCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn RenderPassInputAttachmentAspectCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8112,10 +8112,10 @@ fn new_InputAttachmentAspectReference(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_InputAttachmentAspectReference(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_InputAttachmentAspectReference(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn InputAttachmentAspectReference_subpass(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -8142,14 +8142,14 @@ fn new_ImageViewUsageCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageViewUsageCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000117002)
+		_put32(p, long(i)*24, 1000117002)
 	}
 	return p
 }
 fn at_ImageViewUsageCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImageViewUsageCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8170,14 +8170,14 @@ fn new_PipelineTessellationDomainOriginStateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineTessellationDomainOriginStateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000117003)
+		_put32(p, long(i)*24, 1000117003)
 	}
 	return p
 }
 fn at_PipelineTessellationDomainOriginStateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PipelineTessellationDomainOriginStateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8198,14 +8198,14 @@ fn new_RenderPassMultiviewCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassMultiviewCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000053000)
+		_put32(p, long(i)*64, 1000053000)
 	}
 	return p
 }
 fn at_RenderPassMultiviewCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn RenderPassMultiviewCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8256,14 +8256,14 @@ fn new_PhysicalDeviceMultiviewFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMultiviewFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000053001)
+		_put32(p, long(i)*32, 1000053001)
 	}
 	return p
 }
 fn at_PhysicalDeviceMultiviewFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceMultiviewFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8296,14 +8296,14 @@ fn new_PhysicalDeviceMultiviewProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMultiviewProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000053002)
+		_put32(p, long(i)*24, 1000053002)
 	}
 	return p
 }
 fn at_PhysicalDeviceMultiviewProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceMultiviewProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8330,14 +8330,14 @@ fn new_PhysicalDeviceVariablePointersFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVariablePointersFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000120000)
+		_put32(p, long(i)*24, 1000120000)
 	}
 	return p
 }
 fn at_PhysicalDeviceVariablePointersFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceVariablePointersFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8364,14 +8364,14 @@ fn new_PhysicalDeviceProtectedMemoryFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceProtectedMemoryFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000145001)
+		_put32(p, long(i)*24, 1000145001)
 	}
 	return p
 }
 fn at_PhysicalDeviceProtectedMemoryFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceProtectedMemoryFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8392,14 +8392,14 @@ fn new_PhysicalDeviceProtectedMemoryProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceProtectedMemoryProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000145002)
+		_put32(p, long(i)*24, 1000145002)
 	}
 	return p
 }
 fn at_PhysicalDeviceProtectedMemoryProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceProtectedMemoryProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8420,14 +8420,14 @@ fn new_DeviceQueueInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceQueueInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000145003)
+		_put32(p, long(i)*32, 1000145003)
 	}
 	return p
 }
 fn at_DeviceQueueInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DeviceQueueInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8460,14 +8460,14 @@ fn new_ProtectedSubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ProtectedSubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000145000)
+		_put32(p, long(i)*24, 1000145000)
 	}
 	return p
 }
 fn at_ProtectedSubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ProtectedSubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8488,14 +8488,14 @@ fn new_SamplerYcbcrConversionCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SamplerYcbcrConversionCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000156000)
+		_put32(p, long(i)*64, 1000156000)
 	}
 	return p
 }
 fn at_SamplerYcbcrConversionCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn SamplerYcbcrConversionCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8555,14 +8555,14 @@ fn new_SamplerYcbcrConversionInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SamplerYcbcrConversionInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000156001)
+		_put32(p, long(i)*24, 1000156001)
 	}
 	return p
 }
 fn at_SamplerYcbcrConversionInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SamplerYcbcrConversionInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8583,14 +8583,14 @@ fn new_BindImagePlaneMemoryInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BindImagePlaneMemoryInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000156002)
+		_put32(p, long(i)*24, 1000156002)
 	}
 	return p
 }
 fn at_BindImagePlaneMemoryInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn BindImagePlaneMemoryInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8611,14 +8611,14 @@ fn new_ImagePlaneMemoryRequirementsInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImagePlaneMemoryRequirementsInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000156003)
+		_put32(p, long(i)*24, 1000156003)
 	}
 	return p
 }
 fn at_ImagePlaneMemoryRequirementsInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImagePlaneMemoryRequirementsInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8639,14 +8639,14 @@ fn new_PhysicalDeviceSamplerYcbcrConversionFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSamplerYcbcrConversionFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000156004)
+		_put32(p, long(i)*24, 1000156004)
 	}
 	return p
 }
 fn at_PhysicalDeviceSamplerYcbcrConversionFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceSamplerYcbcrConversionFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8667,14 +8667,14 @@ fn new_SamplerYcbcrConversionImageFormatProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_SamplerYcbcrConversionImageFormatProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000156005)
+		_put32(p, long(i)*24, 1000156005)
 	}
 	return p
 }
 fn at_SamplerYcbcrConversionImageFormatProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SamplerYcbcrConversionImageFormatProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8693,10 +8693,10 @@ fn new_DescriptorUpdateTemplateEntry(m: ptr) -> ptr {
 	return _alloc(m, 32)
 }
 fn array_DescriptorUpdateTemplateEntry(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 32)
+	return _alloc(m, long(n)*32)
 }
 fn at_DescriptorUpdateTemplateEntry(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DescriptorUpdateTemplateEntry_dstBinding(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -8741,14 +8741,14 @@ fn new_DescriptorUpdateTemplateCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorUpdateTemplateCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 1000085000)
+		_put32(p, long(i)*72, 1000085000)
 	}
 	return p
 }
 fn at_DescriptorUpdateTemplateCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn DescriptorUpdateTemplateCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8809,10 +8809,10 @@ fn new_ExternalMemoryProperties(m: ptr) -> ptr {
 	return _alloc(m, 12)
 }
 fn array_ExternalMemoryProperties(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 12)
+	return _alloc(m, long(n)*12)
 }
 fn at_ExternalMemoryProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 12)
+	return _off(p, long(i)*12)
 }
 fn ExternalMemoryProperties_externalMemoryFeatures(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -8839,14 +8839,14 @@ fn new_PhysicalDeviceExternalImageFormatInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceExternalImageFormatInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000071000)
+		_put32(p, long(i)*24, 1000071000)
 	}
 	return p
 }
 fn at_PhysicalDeviceExternalImageFormatInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceExternalImageFormatInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8867,14 +8867,14 @@ fn new_ExternalImageFormatProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalImageFormatProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000071001)
+		_put32(p, long(i)*32, 1000071001)
 	}
 	return p
 }
 fn at_ExternalImageFormatProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ExternalImageFormatProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8892,14 +8892,14 @@ fn new_PhysicalDeviceExternalBufferInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceExternalBufferInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000071002)
+		_put32(p, long(i)*32, 1000071002)
 	}
 	return p
 }
 fn at_PhysicalDeviceExternalBufferInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceExternalBufferInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8932,14 +8932,14 @@ fn new_ExternalBufferProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalBufferProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000071003)
+		_put32(p, long(i)*32, 1000071003)
 	}
 	return p
 }
 fn at_ExternalBufferProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ExternalBufferProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -8957,14 +8957,14 @@ fn new_PhysicalDeviceIDProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceIDProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000071004)
+		_put32(p, long(i)*64, 1000071004)
 	}
 	return p
 }
 fn at_PhysicalDeviceIDProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn PhysicalDeviceIDProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9000,14 +9000,14 @@ fn new_ExternalMemoryImageCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalMemoryImageCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000072001)
+		_put32(p, long(i)*24, 1000072001)
 	}
 	return p
 }
 fn at_ExternalMemoryImageCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ExternalMemoryImageCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9028,14 +9028,14 @@ fn new_ExternalMemoryBufferCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalMemoryBufferCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000072000)
+		_put32(p, long(i)*24, 1000072000)
 	}
 	return p
 }
 fn at_ExternalMemoryBufferCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ExternalMemoryBufferCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9056,14 +9056,14 @@ fn new_ExportMemoryAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ExportMemoryAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000072002)
+		_put32(p, long(i)*24, 1000072002)
 	}
 	return p
 }
 fn at_ExportMemoryAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ExportMemoryAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9084,14 +9084,14 @@ fn new_PhysicalDeviceExternalFenceInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceExternalFenceInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000112000)
+		_put32(p, long(i)*24, 1000112000)
 	}
 	return p
 }
 fn at_PhysicalDeviceExternalFenceInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceExternalFenceInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9112,14 +9112,14 @@ fn new_ExternalFenceProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalFenceProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000112001)
+		_put32(p, long(i)*32, 1000112001)
 	}
 	return p
 }
 fn at_ExternalFenceProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ExternalFenceProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9152,14 +9152,14 @@ fn new_ExportFenceCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ExportFenceCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000113000)
+		_put32(p, long(i)*24, 1000113000)
 	}
 	return p
 }
 fn at_ExportFenceCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ExportFenceCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9180,14 +9180,14 @@ fn new_ExportSemaphoreCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ExportSemaphoreCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000077000)
+		_put32(p, long(i)*24, 1000077000)
 	}
 	return p
 }
 fn at_ExportSemaphoreCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ExportSemaphoreCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9208,14 +9208,14 @@ fn new_PhysicalDeviceExternalSemaphoreInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceExternalSemaphoreInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000076000)
+		_put32(p, long(i)*24, 1000076000)
 	}
 	return p
 }
 fn at_PhysicalDeviceExternalSemaphoreInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceExternalSemaphoreInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9236,14 +9236,14 @@ fn new_ExternalSemaphoreProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_ExternalSemaphoreProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000076001)
+		_put32(p, long(i)*32, 1000076001)
 	}
 	return p
 }
 fn at_ExternalSemaphoreProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ExternalSemaphoreProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9276,14 +9276,14 @@ fn new_PhysicalDeviceMaintenance3Properties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMaintenance3Properties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000168000)
+		_put32(p, long(i)*32, 1000168000)
 	}
 	return p
 }
 fn at_PhysicalDeviceMaintenance3Properties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceMaintenance3Properties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9310,14 +9310,14 @@ fn new_DescriptorSetLayoutSupport(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetLayoutSupport(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000168001)
+		_put32(p, long(i)*24, 1000168001)
 	}
 	return p
 }
 fn at_DescriptorSetLayoutSupport(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorSetLayoutSupport_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9338,14 +9338,14 @@ fn new_PhysicalDeviceShaderDrawParametersFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderDrawParametersFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000063000)
+		_put32(p, long(i)*24, 1000063000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderDrawParametersFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderDrawParametersFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9366,14 +9366,14 @@ fn new_PhysicalDeviceVulkan11Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan11Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 49)
+		_put32(p, long(i)*64, 49)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan11Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn PhysicalDeviceVulkan11Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9460,14 +9460,14 @@ fn new_PhysicalDeviceVulkan11Properties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan11Properties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 112)
+	let p = _alloc(m, long(n)*112)
 	for i in 0..n {
-		_put32(p, long(i) * 112, 50)
+		_put32(p, long(i)*112, 50)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan11Properties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 112)
+	return _off(p, long(i)*112)
 }
 fn PhysicalDeviceVulkan11Properties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9563,14 +9563,14 @@ fn new_PhysicalDeviceVulkan12Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan12Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 208)
+	let p = _alloc(m, long(n)*208)
 	for i in 0..n {
-		_put32(p, long(i) * 208, 51)
+		_put32(p, long(i)*208, 51)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan12Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 208)
+	return _off(p, long(i)*208)
 }
 fn PhysicalDeviceVulkan12Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -9867,14 +9867,14 @@ fn new_PhysicalDeviceVulkan12Properties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan12Properties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 736)
+	let p = _alloc(m, long(n)*736)
 	for i in 0..n {
-		_put32(p, long(i) * 736, 52)
+		_put32(p, long(i)*736, 52)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan12Properties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 736)
+	return _off(p, long(i)*736)
 }
 fn PhysicalDeviceVulkan12Properties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10192,14 +10192,14 @@ fn new_ImageFormatListCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageFormatListCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000147000)
+		_put32(p, long(i)*32, 1000147000)
 	}
 	return p
 }
 fn at_ImageFormatListCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn ImageFormatListCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10226,14 +10226,14 @@ fn new_RenderPassCreateInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassCreateInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 1000109004)
+		_put32(p, long(i)*80, 1000109004)
 	}
 	return p
 }
 fn at_RenderPassCreateInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn RenderPassCreateInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10302,14 +10302,14 @@ fn new_AttachmentDescription2(m: ptr) -> ptr {
 	return p
 }
 fn array_AttachmentDescription2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000109000)
+		_put32(p, long(i)*56, 1000109000)
 	}
 	return p
 }
 fn at_AttachmentDescription2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn AttachmentDescription2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10378,14 +10378,14 @@ fn new_AttachmentReference2(m: ptr) -> ptr {
 	return p
 }
 fn array_AttachmentReference2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000109001)
+		_put32(p, long(i)*32, 1000109001)
 	}
 	return p
 }
 fn at_AttachmentReference2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn AttachmentReference2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10418,14 +10418,14 @@ fn new_SubpassDescription2(m: ptr) -> ptr {
 	return p
 }
 fn array_SubpassDescription2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 88)
+	let p = _alloc(m, long(n)*88)
 	for i in 0..n {
-		_put32(p, long(i) * 88, 1000109002)
+		_put32(p, long(i)*88, 1000109002)
 	}
 	return p
 }
 fn at_SubpassDescription2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 88)
+	return _off(p, long(i)*88)
 }
 fn SubpassDescription2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10506,14 +10506,14 @@ fn new_SubpassDependency2(m: ptr) -> ptr {
 	return p
 }
 fn array_SubpassDependency2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000109003)
+		_put32(p, long(i)*48, 1000109003)
 	}
 	return p
 }
 fn at_SubpassDependency2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn SubpassDependency2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10576,14 +10576,14 @@ fn new_SubpassBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SubpassBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000109005)
+		_put32(p, long(i)*24, 1000109005)
 	}
 	return p
 }
 fn at_SubpassBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SubpassBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10604,14 +10604,14 @@ fn new_SubpassEndInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SubpassEndInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 16)
+	let p = _alloc(m, long(n)*16)
 	for i in 0..n {
-		_put32(p, long(i) * 16, 1000109006)
+		_put32(p, long(i)*16, 1000109006)
 	}
 	return p
 }
 fn at_SubpassEndInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn SubpassEndInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10626,14 +10626,14 @@ fn new_PhysicalDevice8BitStorageFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevice8BitStorageFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000177000)
+		_put32(p, long(i)*32, 1000177000)
 	}
 	return p
 }
 fn at_PhysicalDevice8BitStorageFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDevice8BitStorageFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10664,10 +10664,10 @@ fn new_ConformanceVersion(m: ptr) -> ptr {
 	return _alloc(m, 4)
 }
 fn array_ConformanceVersion(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 4)
+	return _alloc(m, long(n)*4)
 }
 fn at_ConformanceVersion(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 4)
+	return _off(p, long(i)*4)
 }
 fn ConformanceVersion_major(p: ptr, v: int) {
 	_put8(p, 0, v)
@@ -10700,14 +10700,14 @@ fn new_PhysicalDeviceDriverProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceDriverProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 536)
+	let p = _alloc(m, long(n)*536)
 	for i in 0..n {
-		_put32(p, long(i) * 536, 1000196000)
+		_put32(p, long(i)*536, 1000196000)
 	}
 	return p
 }
 fn at_PhysicalDeviceDriverProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 536)
+	return _off(p, long(i)*536)
 }
 fn PhysicalDeviceDriverProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10737,14 +10737,14 @@ fn new_PhysicalDeviceShaderAtomicInt64Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderAtomicInt64Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000180000)
+		_put32(p, long(i)*24, 1000180000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderAtomicInt64Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderAtomicInt64Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10771,14 +10771,14 @@ fn new_PhysicalDeviceShaderFloat16Int8Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderFloat16Int8Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000082000)
+		_put32(p, long(i)*24, 1000082000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderFloat16Int8Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderFloat16Int8Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10805,14 +10805,14 @@ fn new_PhysicalDeviceFloatControlsProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceFloatControlsProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 88)
+	let p = _alloc(m, long(n)*88)
 	for i in 0..n {
-		_put32(p, long(i) * 88, 1000197000)
+		_put32(p, long(i)*88, 1000197000)
 	}
 	return p
 }
 fn at_PhysicalDeviceFloatControlsProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 88)
+	return _off(p, long(i)*88)
 }
 fn PhysicalDeviceFloatControlsProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10929,14 +10929,14 @@ fn new_DescriptorSetLayoutBindingFlagsCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetLayoutBindingFlagsCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000161000)
+		_put32(p, long(i)*32, 1000161000)
 	}
 	return p
 }
 fn at_DescriptorSetLayoutBindingFlagsCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DescriptorSetLayoutBindingFlagsCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -10963,14 +10963,14 @@ fn new_PhysicalDeviceDescriptorIndexingFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceDescriptorIndexingFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 1000161001)
+		_put32(p, long(i)*96, 1000161001)
 	}
 	return p
 }
 fn at_PhysicalDeviceDescriptorIndexingFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn PhysicalDeviceDescriptorIndexingFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11105,14 +11105,14 @@ fn new_PhysicalDeviceDescriptorIndexingProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceDescriptorIndexingProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 112)
+	let p = _alloc(m, long(n)*112)
 	for i in 0..n {
-		_put32(p, long(i) * 112, 1000161002)
+		_put32(p, long(i)*112, 1000161002)
 	}
 	return p
 }
 fn at_PhysicalDeviceDescriptorIndexingProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 112)
+	return _off(p, long(i)*112)
 }
 fn PhysicalDeviceDescriptorIndexingProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11265,14 +11265,14 @@ fn new_DescriptorSetVariableDescriptorCountAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetVariableDescriptorCountAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000161003)
+		_put32(p, long(i)*32, 1000161003)
 	}
 	return p
 }
 fn at_DescriptorSetVariableDescriptorCountAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DescriptorSetVariableDescriptorCountAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11299,14 +11299,14 @@ fn new_DescriptorSetVariableDescriptorCountLayoutSupport(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorSetVariableDescriptorCountLayoutSupport(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000161004)
+		_put32(p, long(i)*24, 1000161004)
 	}
 	return p
 }
 fn at_DescriptorSetVariableDescriptorCountLayoutSupport(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorSetVariableDescriptorCountLayoutSupport_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11327,14 +11327,14 @@ fn new_SubpassDescriptionDepthStencilResolve(m: ptr) -> ptr {
 	return p
 }
 fn array_SubpassDescriptionDepthStencilResolve(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000199001)
+		_put32(p, long(i)*32, 1000199001)
 	}
 	return p
 }
 fn at_SubpassDescriptionDepthStencilResolve(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn SubpassDescriptionDepthStencilResolve_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11367,14 +11367,14 @@ fn new_PhysicalDeviceDepthStencilResolveProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceDepthStencilResolveProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000199000)
+		_put32(p, long(i)*32, 1000199000)
 	}
 	return p
 }
 fn at_PhysicalDeviceDepthStencilResolveProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceDepthStencilResolveProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11413,14 +11413,14 @@ fn new_PhysicalDeviceScalarBlockLayoutFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceScalarBlockLayoutFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000221000)
+		_put32(p, long(i)*24, 1000221000)
 	}
 	return p
 }
 fn at_PhysicalDeviceScalarBlockLayoutFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceScalarBlockLayoutFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11441,14 +11441,14 @@ fn new_ImageStencilUsageCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageStencilUsageCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000246000)
+		_put32(p, long(i)*24, 1000246000)
 	}
 	return p
 }
 fn at_ImageStencilUsageCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImageStencilUsageCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11469,14 +11469,14 @@ fn new_SamplerReductionModeCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SamplerReductionModeCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000130001)
+		_put32(p, long(i)*24, 1000130001)
 	}
 	return p
 }
 fn at_SamplerReductionModeCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn SamplerReductionModeCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11497,14 +11497,14 @@ fn new_PhysicalDeviceSamplerFilterMinmaxProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSamplerFilterMinmaxProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000130000)
+		_put32(p, long(i)*24, 1000130000)
 	}
 	return p
 }
 fn at_PhysicalDeviceSamplerFilterMinmaxProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceSamplerFilterMinmaxProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11531,14 +11531,14 @@ fn new_PhysicalDeviceVulkanMemoryModelFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkanMemoryModelFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000211000)
+		_put32(p, long(i)*32, 1000211000)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkanMemoryModelFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceVulkanMemoryModelFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11571,14 +11571,14 @@ fn new_PhysicalDeviceImagelessFramebufferFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceImagelessFramebufferFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000108000)
+		_put32(p, long(i)*24, 1000108000)
 	}
 	return p
 }
 fn at_PhysicalDeviceImagelessFramebufferFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceImagelessFramebufferFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11599,14 +11599,14 @@ fn new_FramebufferAttachmentsCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_FramebufferAttachmentsCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000108001)
+		_put32(p, long(i)*32, 1000108001)
 	}
 	return p
 }
 fn at_FramebufferAttachmentsCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn FramebufferAttachmentsCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11633,14 +11633,14 @@ fn new_FramebufferAttachmentImageInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_FramebufferAttachmentImageInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000108002)
+		_put32(p, long(i)*48, 1000108002)
 	}
 	return p
 }
 fn at_FramebufferAttachmentImageInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn FramebufferAttachmentImageInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11697,14 +11697,14 @@ fn new_RenderPassAttachmentBeginInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderPassAttachmentBeginInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000108003)
+		_put32(p, long(i)*32, 1000108003)
 	}
 	return p
 }
 fn at_RenderPassAttachmentBeginInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn RenderPassAttachmentBeginInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11731,14 +11731,14 @@ fn new_PhysicalDeviceUniformBufferStandardLayoutFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceUniformBufferStandardLayoutFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000253000)
+		_put32(p, long(i)*24, 1000253000)
 	}
 	return p
 }
 fn at_PhysicalDeviceUniformBufferStandardLayoutFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceUniformBufferStandardLayoutFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11759,14 +11759,14 @@ fn new_PhysicalDeviceShaderSubgroupExtendedTypesFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderSubgroupExtendedTypesFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000175000)
+		_put32(p, long(i)*24, 1000175000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderSubgroupExtendedTypesFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderSubgroupExtendedTypesFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11787,14 +11787,14 @@ fn new_PhysicalDeviceSeparateDepthStencilLayoutsFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSeparateDepthStencilLayoutsFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000241000)
+		_put32(p, long(i)*24, 1000241000)
 	}
 	return p
 }
 fn at_PhysicalDeviceSeparateDepthStencilLayoutsFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceSeparateDepthStencilLayoutsFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11815,14 +11815,14 @@ fn new_AttachmentReferenceStencilLayout(m: ptr) -> ptr {
 	return p
 }
 fn array_AttachmentReferenceStencilLayout(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000241001)
+		_put32(p, long(i)*24, 1000241001)
 	}
 	return p
 }
 fn at_AttachmentReferenceStencilLayout(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn AttachmentReferenceStencilLayout_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11843,14 +11843,14 @@ fn new_AttachmentDescriptionStencilLayout(m: ptr) -> ptr {
 	return p
 }
 fn array_AttachmentDescriptionStencilLayout(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000241002)
+		_put32(p, long(i)*24, 1000241002)
 	}
 	return p
 }
 fn at_AttachmentDescriptionStencilLayout(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn AttachmentDescriptionStencilLayout_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11877,14 +11877,14 @@ fn new_PhysicalDeviceHostQueryResetFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceHostQueryResetFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000261000)
+		_put32(p, long(i)*24, 1000261000)
 	}
 	return p
 }
 fn at_PhysicalDeviceHostQueryResetFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceHostQueryResetFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11905,14 +11905,14 @@ fn new_PhysicalDeviceTimelineSemaphoreFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceTimelineSemaphoreFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000207000)
+		_put32(p, long(i)*24, 1000207000)
 	}
 	return p
 }
 fn at_PhysicalDeviceTimelineSemaphoreFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceTimelineSemaphoreFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11933,14 +11933,14 @@ fn new_PhysicalDeviceTimelineSemaphoreProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceTimelineSemaphoreProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000207001)
+		_put32(p, long(i)*24, 1000207001)
 	}
 	return p
 }
 fn at_PhysicalDeviceTimelineSemaphoreProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceTimelineSemaphoreProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11961,14 +11961,14 @@ fn new_SemaphoreTypeCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SemaphoreTypeCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000207002)
+		_put32(p, long(i)*32, 1000207002)
 	}
 	return p
 }
 fn at_SemaphoreTypeCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn SemaphoreTypeCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -11995,14 +11995,14 @@ fn new_TimelineSemaphoreSubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_TimelineSemaphoreSubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000207003)
+		_put32(p, long(i)*48, 1000207003)
 	}
 	return p
 }
 fn at_TimelineSemaphoreSubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn TimelineSemaphoreSubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12041,14 +12041,14 @@ fn new_SemaphoreWaitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SemaphoreWaitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000207004)
+		_put32(p, long(i)*40, 1000207004)
 	}
 	return p
 }
 fn at_SemaphoreWaitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn SemaphoreWaitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12087,14 +12087,14 @@ fn new_SemaphoreSignalInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SemaphoreSignalInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000207005)
+		_put32(p, long(i)*32, 1000207005)
 	}
 	return p
 }
 fn at_SemaphoreSignalInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn SemaphoreSignalInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12121,14 +12121,14 @@ fn new_PhysicalDeviceBufferDeviceAddressFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceBufferDeviceAddressFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000257000)
+		_put32(p, long(i)*32, 1000257000)
 	}
 	return p
 }
 fn at_PhysicalDeviceBufferDeviceAddressFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceBufferDeviceAddressFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12161,14 +12161,14 @@ fn new_BufferDeviceAddressInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferDeviceAddressInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000244001)
+		_put32(p, long(i)*24, 1000244001)
 	}
 	return p
 }
 fn at_BufferDeviceAddressInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn BufferDeviceAddressInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12189,14 +12189,14 @@ fn new_BufferOpaqueCaptureAddressCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferOpaqueCaptureAddressCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000257002)
+		_put32(p, long(i)*24, 1000257002)
 	}
 	return p
 }
 fn at_BufferOpaqueCaptureAddressCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn BufferOpaqueCaptureAddressCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12217,14 +12217,14 @@ fn new_MemoryOpaqueCaptureAddressAllocateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryOpaqueCaptureAddressAllocateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000257003)
+		_put32(p, long(i)*24, 1000257003)
 	}
 	return p
 }
 fn at_MemoryOpaqueCaptureAddressAllocateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn MemoryOpaqueCaptureAddressAllocateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12245,14 +12245,14 @@ fn new_DeviceMemoryOpaqueCaptureAddressInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceMemoryOpaqueCaptureAddressInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000257004)
+		_put32(p, long(i)*24, 1000257004)
 	}
 	return p
 }
 fn at_DeviceMemoryOpaqueCaptureAddressInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DeviceMemoryOpaqueCaptureAddressInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12273,14 +12273,14 @@ fn new_PhysicalDeviceVulkan13Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan13Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 53)
+		_put32(p, long(i)*80, 53)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan13Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn PhysicalDeviceVulkan13Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12385,14 +12385,14 @@ fn new_PhysicalDeviceVulkan13Properties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceVulkan13Properties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 216)
+	let p = _alloc(m, long(n)*216)
 	for i in 0..n {
-		_put32(p, long(i) * 216, 54)
+		_put32(p, long(i)*216, 54)
 	}
 	return p
 }
 fn at_PhysicalDeviceVulkan13Properties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 216)
+	return _off(p, long(i)*216)
 }
 fn PhysicalDeviceVulkan13Properties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12677,14 +12677,14 @@ fn new_PipelineCreationFeedbackCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineCreationFeedbackCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000192000)
+		_put32(p, long(i)*40, 1000192000)
 	}
 	return p
 }
 fn at_PipelineCreationFeedbackCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PipelineCreationFeedbackCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12715,10 +12715,10 @@ fn new_PipelineCreationFeedback(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_PipelineCreationFeedback(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_PipelineCreationFeedback(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn PipelineCreationFeedback_flags(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -12739,14 +12739,14 @@ fn new_PhysicalDeviceShaderTerminateInvocationFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderTerminateInvocationFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000215000)
+		_put32(p, long(i)*24, 1000215000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderTerminateInvocationFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderTerminateInvocationFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12767,14 +12767,14 @@ fn new_PhysicalDeviceToolProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceToolProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 1048)
+	let p = _alloc(m, long(n)*1048)
 	for i in 0..n {
-		_put32(p, long(i) * 1048, 1000245000)
+		_put32(p, long(i)*1048, 1000245000)
 	}
 	return p
 }
 fn at_PhysicalDeviceToolProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 1048)
+	return _off(p, long(i)*1048)
 }
 fn PhysicalDeviceToolProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12807,14 +12807,14 @@ fn new_PhysicalDeviceShaderDemoteToHelperInvocationFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderDemoteToHelperInvocationFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000276000)
+		_put32(p, long(i)*24, 1000276000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderDemoteToHelperInvocationFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderDemoteToHelperInvocationFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12835,14 +12835,14 @@ fn new_PhysicalDevicePrivateDataFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePrivateDataFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000295000)
+		_put32(p, long(i)*24, 1000295000)
 	}
 	return p
 }
 fn at_PhysicalDevicePrivateDataFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDevicePrivateDataFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12863,14 +12863,14 @@ fn new_DevicePrivateDataCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DevicePrivateDataCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000295001)
+		_put32(p, long(i)*24, 1000295001)
 	}
 	return p
 }
 fn at_DevicePrivateDataCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DevicePrivateDataCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12891,14 +12891,14 @@ fn new_PrivateDataSlotCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PrivateDataSlotCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000295002)
+		_put32(p, long(i)*24, 1000295002)
 	}
 	return p
 }
 fn at_PrivateDataSlotCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PrivateDataSlotCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12919,14 +12919,14 @@ fn new_PhysicalDevicePipelineCreationCacheControlFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePipelineCreationCacheControlFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000297000)
+		_put32(p, long(i)*24, 1000297000)
 	}
 	return p
 }
 fn at_PhysicalDevicePipelineCreationCacheControlFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDevicePipelineCreationCacheControlFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12947,14 +12947,14 @@ fn new_MemoryBarrier2(m: ptr) -> ptr {
 	return p
 }
 fn array_MemoryBarrier2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000314000)
+		_put32(p, long(i)*48, 1000314000)
 	}
 	return p
 }
 fn at_MemoryBarrier2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn MemoryBarrier2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -12993,14 +12993,14 @@ fn new_BufferMemoryBarrier2(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferMemoryBarrier2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 1000314001)
+		_put32(p, long(i)*80, 1000314001)
 	}
 	return p
 }
 fn at_BufferMemoryBarrier2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn BufferMemoryBarrier2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13069,14 +13069,14 @@ fn new_ImageMemoryBarrier2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageMemoryBarrier2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 1000314002)
+		_put32(p, long(i)*96, 1000314002)
 	}
 	return p
 }
 fn at_ImageMemoryBarrier2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn ImageMemoryBarrier2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13148,14 +13148,14 @@ fn new_DependencyInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DependencyInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000314003)
+		_put32(p, long(i)*64, 1000314003)
 	}
 	return p
 }
 fn at_DependencyInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn DependencyInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13212,14 +13212,14 @@ fn new_SubmitInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_SubmitInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000314004)
+		_put32(p, long(i)*64, 1000314004)
 	}
 	return p
 }
 fn at_SubmitInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn SubmitInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13276,14 +13276,14 @@ fn new_SemaphoreSubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_SemaphoreSubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000314005)
+		_put32(p, long(i)*48, 1000314005)
 	}
 	return p
 }
 fn at_SemaphoreSubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn SemaphoreSubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13322,14 +13322,14 @@ fn new_CommandBufferSubmitInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandBufferSubmitInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000314006)
+		_put32(p, long(i)*32, 1000314006)
 	}
 	return p
 }
 fn at_CommandBufferSubmitInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn CommandBufferSubmitInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13356,14 +13356,14 @@ fn new_PhysicalDeviceSynchronization2Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSynchronization2Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000314007)
+		_put32(p, long(i)*24, 1000314007)
 	}
 	return p
 }
 fn at_PhysicalDeviceSynchronization2Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceSynchronization2Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13384,14 +13384,14 @@ fn new_PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000325000)
+		_put32(p, long(i)*24, 1000325000)
 	}
 	return p
 }
 fn at_PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13412,14 +13412,14 @@ fn new_PhysicalDeviceImageRobustnessFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceImageRobustnessFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000335000)
+		_put32(p, long(i)*24, 1000335000)
 	}
 	return p
 }
 fn at_PhysicalDeviceImageRobustnessFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceImageRobustnessFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13440,14 +13440,14 @@ fn new_CopyBufferInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyBufferInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000337000)
+		_put32(p, long(i)*48, 1000337000)
 	}
 	return p
 }
 fn at_CopyBufferInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn CopyBufferInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13486,14 +13486,14 @@ fn new_CopyImageInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyImageInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000337001)
+		_put32(p, long(i)*56, 1000337001)
 	}
 	return p
 }
 fn at_CopyImageInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn CopyImageInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13544,14 +13544,14 @@ fn new_CopyBufferToImageInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyBufferToImageInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000337002)
+		_put32(p, long(i)*48, 1000337002)
 	}
 	return p
 }
 fn at_CopyBufferToImageInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn CopyBufferToImageInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13596,14 +13596,14 @@ fn new_CopyImageToBufferInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyImageToBufferInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000337003)
+		_put32(p, long(i)*56, 1000337003)
 	}
 	return p
 }
 fn at_CopyImageToBufferInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn CopyImageToBufferInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13648,14 +13648,14 @@ fn new_BlitImageInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_BlitImageInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000337004)
+		_put32(p, long(i)*64, 1000337004)
 	}
 	return p
 }
 fn at_BlitImageInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn BlitImageInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13712,14 +13712,14 @@ fn new_ResolveImageInfo2(m: ptr) -> ptr {
 	return p
 }
 fn array_ResolveImageInfo2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000337005)
+		_put32(p, long(i)*56, 1000337005)
 	}
 	return p
 }
 fn at_ResolveImageInfo2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn ResolveImageInfo2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13770,14 +13770,14 @@ fn new_BufferCopy2(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferCopy2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000337006)
+		_put32(p, long(i)*40, 1000337006)
 	}
 	return p
 }
 fn at_BufferCopy2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn BufferCopy2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13810,14 +13810,14 @@ fn new_ImageCopy2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageCopy2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 88)
+	let p = _alloc(m, long(n)*88)
 	for i in 0..n {
-		_put32(p, long(i) * 88, 1000337007)
+		_put32(p, long(i)*88, 1000337007)
 	}
 	return p
 }
 fn at_ImageCopy2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 88)
+	return _off(p, long(i)*88)
 }
 fn ImageCopy2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13847,14 +13847,14 @@ fn new_ImageBlit2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageBlit2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 1000337008)
+		_put32(p, long(i)*96, 1000337008)
 	}
 	return p
 }
 fn at_ImageBlit2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn ImageBlit2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13881,14 +13881,14 @@ fn new_BufferImageCopy2(m: ptr) -> ptr {
 	return p
 }
 fn array_BufferImageCopy2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 1000337009)
+		_put32(p, long(i)*72, 1000337009)
 	}
 	return p
 }
 fn at_BufferImageCopy2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn BufferImageCopy2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13930,14 +13930,14 @@ fn new_ImageResolve2(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageResolve2(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 88)
+	let p = _alloc(m, long(n)*88)
 	for i in 0..n {
-		_put32(p, long(i) * 88, 1000337010)
+		_put32(p, long(i)*88, 1000337010)
 	}
 	return p
 }
 fn at_ImageResolve2(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 88)
+	return _off(p, long(i)*88)
 }
 fn ImageResolve2_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -13967,14 +13967,14 @@ fn new_PhysicalDeviceSubgroupSizeControlFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSubgroupSizeControlFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000225002)
+		_put32(p, long(i)*24, 1000225002)
 	}
 	return p
 }
 fn at_PhysicalDeviceSubgroupSizeControlFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceSubgroupSizeControlFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14001,14 +14001,14 @@ fn new_PhysicalDeviceSubgroupSizeControlProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceSubgroupSizeControlProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000225000)
+		_put32(p, long(i)*32, 1000225000)
 	}
 	return p
 }
 fn at_PhysicalDeviceSubgroupSizeControlProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceSubgroupSizeControlProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14047,14 +14047,14 @@ fn new_PipelineShaderStageRequiredSubgroupSizeCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineShaderStageRequiredSubgroupSizeCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000225001)
+		_put32(p, long(i)*24, 1000225001)
 	}
 	return p
 }
 fn at_PipelineShaderStageRequiredSubgroupSizeCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PipelineShaderStageRequiredSubgroupSizeCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14075,14 +14075,14 @@ fn new_PhysicalDeviceInlineUniformBlockFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceInlineUniformBlockFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000138000)
+		_put32(p, long(i)*24, 1000138000)
 	}
 	return p
 }
 fn at_PhysicalDeviceInlineUniformBlockFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceInlineUniformBlockFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14109,14 +14109,14 @@ fn new_PhysicalDeviceInlineUniformBlockProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceInlineUniformBlockProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000138001)
+		_put32(p, long(i)*40, 1000138001)
 	}
 	return p
 }
 fn at_PhysicalDeviceInlineUniformBlockProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PhysicalDeviceInlineUniformBlockProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14161,14 +14161,14 @@ fn new_WriteDescriptorSetInlineUniformBlock(m: ptr) -> ptr {
 	return p
 }
 fn array_WriteDescriptorSetInlineUniformBlock(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000138002)
+		_put32(p, long(i)*32, 1000138002)
 	}
 	return p
 }
 fn at_WriteDescriptorSetInlineUniformBlock(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn WriteDescriptorSetInlineUniformBlock_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14195,14 +14195,14 @@ fn new_DescriptorPoolInlineUniformBlockCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_DescriptorPoolInlineUniformBlockCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000138003)
+		_put32(p, long(i)*24, 1000138003)
 	}
 	return p
 }
 fn at_DescriptorPoolInlineUniformBlockCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DescriptorPoolInlineUniformBlockCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14223,14 +14223,14 @@ fn new_PhysicalDeviceTextureCompressionASTCHDRFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceTextureCompressionASTCHDRFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000066000)
+		_put32(p, long(i)*24, 1000066000)
 	}
 	return p
 }
 fn at_PhysicalDeviceTextureCompressionASTCHDRFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceTextureCompressionASTCHDRFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14251,14 +14251,14 @@ fn new_RenderingInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderingInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 1000044000)
+		_put32(p, long(i)*72, 1000044000)
 	}
 	return p
 }
 fn at_RenderingInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn RenderingInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14318,14 +14318,14 @@ fn new_RenderingAttachmentInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_RenderingAttachmentInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 72)
+	let p = _alloc(m, long(n)*72)
 	for i in 0..n {
-		_put32(p, long(i) * 72, 1000044001)
+		_put32(p, long(i)*72, 1000044001)
 	}
 	return p
 }
 fn at_RenderingAttachmentInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 72)
+	return _off(p, long(i)*72)
 }
 fn RenderingAttachmentInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14385,14 +14385,14 @@ fn new_PipelineRenderingCreateInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_PipelineRenderingCreateInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000044002)
+		_put32(p, long(i)*40, 1000044002)
 	}
 	return p
 }
 fn at_PipelineRenderingCreateInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PipelineRenderingCreateInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14437,14 +14437,14 @@ fn new_PhysicalDeviceDynamicRenderingFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceDynamicRenderingFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000044003)
+		_put32(p, long(i)*24, 1000044003)
 	}
 	return p
 }
 fn at_PhysicalDeviceDynamicRenderingFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceDynamicRenderingFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14465,14 +14465,14 @@ fn new_CommandBufferInheritanceRenderingInfo(m: ptr) -> ptr {
 	return p
 }
 fn array_CommandBufferInheritanceRenderingInfo(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000044004)
+		_put32(p, long(i)*56, 1000044004)
 	}
 	return p
 }
 fn at_CommandBufferInheritanceRenderingInfo(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn CommandBufferInheritanceRenderingInfo_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14529,14 +14529,14 @@ fn new_PhysicalDeviceShaderIntegerDotProductFeatures(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderIntegerDotProductFeatures(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000280000)
+		_put32(p, long(i)*24, 1000280000)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderIntegerDotProductFeatures(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceShaderIntegerDotProductFeatures_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14557,14 +14557,14 @@ fn new_PhysicalDeviceShaderIntegerDotProductProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceShaderIntegerDotProductProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 136)
+	let p = _alloc(m, long(n)*136)
 	for i in 0..n {
-		_put32(p, long(i) * 136, 1000280001)
+		_put32(p, long(i)*136, 1000280001)
 	}
 	return p
 }
 fn at_PhysicalDeviceShaderIntegerDotProductProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 136)
+	return _off(p, long(i)*136)
 }
 fn PhysicalDeviceShaderIntegerDotProductProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14759,14 +14759,14 @@ fn new_PhysicalDeviceTexelBufferAlignmentProperties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceTexelBufferAlignmentProperties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000281001)
+		_put32(p, long(i)*48, 1000281001)
 	}
 	return p
 }
 fn at_PhysicalDeviceTexelBufferAlignmentProperties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn PhysicalDeviceTexelBufferAlignmentProperties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14805,14 +14805,14 @@ fn new_FormatProperties3(m: ptr) -> ptr {
 	return p
 }
 fn array_FormatProperties3(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000360000)
+		_put32(p, long(i)*40, 1000360000)
 	}
 	return p
 }
 fn at_FormatProperties3(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn FormatProperties3_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14845,14 +14845,14 @@ fn new_PhysicalDeviceMaintenance4Features(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMaintenance4Features(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000413000)
+		_put32(p, long(i)*24, 1000413000)
 	}
 	return p
 }
 fn at_PhysicalDeviceMaintenance4Features(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceMaintenance4Features_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14873,14 +14873,14 @@ fn new_PhysicalDeviceMaintenance4Properties(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceMaintenance4Properties(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000413001)
+		_put32(p, long(i)*24, 1000413001)
 	}
 	return p
 }
 fn at_PhysicalDeviceMaintenance4Properties(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceMaintenance4Properties_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14901,14 +14901,14 @@ fn new_DeviceBufferMemoryRequirements(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceBufferMemoryRequirements(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000413002)
+		_put32(p, long(i)*24, 1000413002)
 	}
 	return p
 }
 fn at_DeviceBufferMemoryRequirements(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DeviceBufferMemoryRequirements_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14929,14 +14929,14 @@ fn new_DeviceImageMemoryRequirements(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceImageMemoryRequirements(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000413003)
+		_put32(p, long(i)*32, 1000413003)
 	}
 	return p
 }
 fn at_DeviceImageMemoryRequirements(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn DeviceImageMemoryRequirements_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -14961,10 +14961,10 @@ fn new_SurfaceCapabilitiesKHR(m: ptr) -> ptr {
 	return _alloc(m, 52)
 }
 fn array_SurfaceCapabilitiesKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 52)
+	return _alloc(m, long(n)*52)
 }
 fn at_SurfaceCapabilitiesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 52)
+	return _off(p, long(i)*52)
 }
 fn SurfaceCapabilitiesKHR_minImageCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -15022,10 +15022,10 @@ fn new_SurfaceFormatKHR(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_SurfaceFormatKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_SurfaceFormatKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn SurfaceFormatKHR_format(p: ptr, v: int) {
 	_put32(p, 0, v)
@@ -15046,14 +15046,14 @@ fn new_SwapchainCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_SwapchainCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 104)
+	let p = _alloc(m, long(n)*104)
 	for i in 0..n {
-		_put32(p, long(i) * 104, 1000001000)
+		_put32(p, long(i)*104, 1000001000)
 	}
 	return p
 }
 fn at_SwapchainCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 104)
+	return _off(p, long(i)*104)
 }
 fn SwapchainCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15161,14 +15161,14 @@ fn new_PresentInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PresentInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000001001)
+		_put32(p, long(i)*64, 1000001001)
 	}
 	return p
 }
 fn at_PresentInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn PresentInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15219,14 +15219,14 @@ fn new_ImageSwapchainCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_ImageSwapchainCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000060008)
+		_put32(p, long(i)*24, 1000060008)
 	}
 	return p
 }
 fn at_ImageSwapchainCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn ImageSwapchainCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15247,14 +15247,14 @@ fn new_BindImageMemorySwapchainInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_BindImageMemorySwapchainInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000060009)
+		_put32(p, long(i)*32, 1000060009)
 	}
 	return p
 }
 fn at_BindImageMemorySwapchainInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn BindImageMemorySwapchainInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15281,14 +15281,14 @@ fn new_AcquireNextImageInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AcquireNextImageInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000060010)
+		_put32(p, long(i)*56, 1000060010)
 	}
 	return p
 }
 fn at_AcquireNextImageInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn AcquireNextImageInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15333,14 +15333,14 @@ fn new_DeviceGroupPresentCapabilitiesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupPresentCapabilitiesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 152)
+	let p = _alloc(m, long(n)*152)
 	for i in 0..n {
-		_put32(p, long(i) * 152, 1000060007)
+		_put32(p, long(i)*152, 1000060007)
 	}
 	return p
 }
 fn at_DeviceGroupPresentCapabilitiesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 152)
+	return _off(p, long(i)*152)
 }
 fn DeviceGroupPresentCapabilitiesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15364,14 +15364,14 @@ fn new_DeviceGroupPresentInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupPresentInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000060011)
+		_put32(p, long(i)*40, 1000060011)
 	}
 	return p
 }
 fn at_DeviceGroupPresentInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DeviceGroupPresentInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15404,14 +15404,14 @@ fn new_DeviceGroupSwapchainCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_DeviceGroupSwapchainCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000060012)
+		_put32(p, long(i)*24, 1000060012)
 	}
 	return p
 }
 fn at_DeviceGroupSwapchainCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn DeviceGroupSwapchainCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15432,14 +15432,14 @@ fn new_DebugUtilsLabelEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_DebugUtilsLabelEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000128002)
+		_put32(p, long(i)*40, 1000128002)
 	}
 	return p
 }
 fn at_DebugUtilsLabelEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DebugUtilsLabelEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15463,14 +15463,14 @@ fn new_DebugUtilsMessengerCallbackDataEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_DebugUtilsMessengerCallbackDataEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 1000128003)
+		_put32(p, long(i)*96, 1000128003)
 	}
 	return p
 }
 fn at_DebugUtilsMessengerCallbackDataEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn DebugUtilsMessengerCallbackDataEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15545,14 +15545,14 @@ fn new_DebugUtilsMessengerCreateInfoEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_DebugUtilsMessengerCreateInfoEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 48)
+	let p = _alloc(m, long(n)*48)
 	for i in 0..n {
-		_put32(p, long(i) * 48, 1000128004)
+		_put32(p, long(i)*48, 1000128004)
 	}
 	return p
 }
 fn at_DebugUtilsMessengerCreateInfoEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn DebugUtilsMessengerCreateInfoEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15597,14 +15597,14 @@ fn new_DebugUtilsObjectNameInfoEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_DebugUtilsObjectNameInfoEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000128000)
+		_put32(p, long(i)*40, 1000128000)
 	}
 	return p
 }
 fn at_DebugUtilsObjectNameInfoEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn DebugUtilsObjectNameInfoEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15637,14 +15637,14 @@ fn new_DebugUtilsObjectTagInfoEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_DebugUtilsObjectTagInfoEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 56)
+	let p = _alloc(m, long(n)*56)
 	for i in 0..n {
-		_put32(p, long(i) * 56, 1000128001)
+		_put32(p, long(i)*56, 1000128001)
 	}
 	return p
 }
 fn at_DebugUtilsObjectTagInfoEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 56)
+	return _off(p, long(i)*56)
 }
 fn DebugUtilsObjectTagInfoEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15689,14 +15689,14 @@ fn new_PhysicalDevicePortabilitySubsetFeaturesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePortabilitySubsetFeaturesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 1000163000)
+		_put32(p, long(i)*80, 1000163000)
 	}
 	return p
 }
 fn at_PhysicalDevicePortabilitySubsetFeaturesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn PhysicalDevicePortabilitySubsetFeaturesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15801,14 +15801,14 @@ fn new_PhysicalDevicePortabilitySubsetPropertiesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePortabilitySubsetPropertiesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000163001)
+		_put32(p, long(i)*24, 1000163001)
 	}
 	return p
 }
 fn at_PhysicalDevicePortabilitySubsetPropertiesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDevicePortabilitySubsetPropertiesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15829,14 +15829,14 @@ fn new_XlibSurfaceCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_XlibSurfaceCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000004000)
+		_put32(p, long(i)*40, 1000004000)
 	}
 	return p
 }
 fn at_XlibSurfaceCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn XlibSurfaceCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15869,14 +15869,14 @@ fn new_WaylandSurfaceCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_WaylandSurfaceCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000006000)
+		_put32(p, long(i)*40, 1000006000)
 	}
 	return p
 }
 fn at_WaylandSurfaceCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn WaylandSurfaceCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15909,14 +15909,14 @@ fn new_Win32SurfaceCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_Win32SurfaceCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000009000)
+		_put32(p, long(i)*40, 1000009000)
 	}
 	return p
 }
 fn at_Win32SurfaceCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn Win32SurfaceCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15949,14 +15949,14 @@ fn new_AndroidSurfaceCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AndroidSurfaceCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000008000)
+		_put32(p, long(i)*32, 1000008000)
 	}
 	return p
 }
 fn at_AndroidSurfaceCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn AndroidSurfaceCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -15983,14 +15983,14 @@ fn new_MetalSurfaceCreateInfoEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_MetalSurfaceCreateInfoEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000217000)
+		_put32(p, long(i)*32, 1000217000)
 	}
 	return p
 }
 fn at_MetalSurfaceCreateInfoEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn MetalSurfaceCreateInfoEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16015,10 +16015,10 @@ fn new_DeviceOrHostAddressKHR(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_DeviceOrHostAddressKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_DeviceOrHostAddressKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn DeviceOrHostAddressKHR_deviceAddress(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -16037,10 +16037,10 @@ fn new_DeviceOrHostAddressConstKHR(m: ptr) -> ptr {
 	return _alloc(m, 8)
 }
 fn array_DeviceOrHostAddressConstKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 8)
+	return _alloc(m, long(n)*8)
 }
 fn at_DeviceOrHostAddressConstKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 8)
+	return _off(p, long(i)*8)
 }
 fn DeviceOrHostAddressConstKHR_deviceAddress(p: ptr, v: long) {
 	_put64(p, 0, v)
@@ -16059,10 +16059,10 @@ fn new_AccelerationStructureBuildRangeInfoKHR(m: ptr) -> ptr {
 	return _alloc(m, 16)
 }
 fn array_AccelerationStructureBuildRangeInfoKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 16)
+	return _alloc(m, long(n)*16)
 }
 fn at_AccelerationStructureBuildRangeInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 16)
+	return _off(p, long(i)*16)
 }
 fn AccelerationStructureBuildRangeInfoKHR_primitiveCount(p: ptr, v: long) {
 	_put32(p, 0, v)
@@ -16093,10 +16093,10 @@ fn new_AabbPositionsKHR(m: ptr) -> ptr {
 	return _alloc(m, 24)
 }
 fn array_AabbPositionsKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 24)
+	return _alloc(m, long(n)*24)
 }
 fn at_AabbPositionsKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn AabbPositionsKHR_minX(p: ptr, v: f32) {
 	_putf(p, 0, v)
@@ -16141,14 +16141,14 @@ fn new_AccelerationStructureGeometryTrianglesDataKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureGeometryTrianglesDataKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000150005)
+		_put32(p, long(i)*64, 1000150005)
 	}
 	return p
 }
 fn at_AccelerationStructureGeometryTrianglesDataKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn AccelerationStructureGeometryTrianglesDataKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16194,10 +16194,10 @@ fn new_TransformMatrixKHR(m: ptr) -> ptr {
 	return _alloc(m, 48)
 }
 fn array_TransformMatrixKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 48)
+	return _alloc(m, long(n)*48)
 }
 fn at_TransformMatrixKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 48)
+	return _off(p, long(i)*48)
 }
 fn TransformMatrixKHR_matrix(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -16209,14 +16209,14 @@ fn new_AccelerationStructureBuildGeometryInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureBuildGeometryInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 80)
+	let p = _alloc(m, long(n)*80)
 	for i in 0..n {
-		_put32(p, long(i) * 80, 1000150000)
+		_put32(p, long(i)*80, 1000150000)
 	}
 	return p
 }
 fn at_AccelerationStructureBuildGeometryInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 80)
+	return _off(p, long(i)*80)
 }
 fn AccelerationStructureBuildGeometryInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16282,14 +16282,14 @@ fn new_AccelerationStructureGeometryAabbsDataKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureGeometryAabbsDataKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000150003)
+		_put32(p, long(i)*32, 1000150003)
 	}
 	return p
 }
 fn at_AccelerationStructureGeometryAabbsDataKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn AccelerationStructureGeometryAabbsDataKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16311,10 +16311,10 @@ fn new_AccelerationStructureInstanceKHR(m: ptr) -> ptr {
 	return _alloc(m, 64)
 }
 fn array_AccelerationStructureInstanceKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 64)
+	return _alloc(m, long(n)*64)
 }
 fn at_AccelerationStructureInstanceKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn AccelerationStructureInstanceKHR_transform(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -16356,14 +16356,14 @@ fn new_AccelerationStructureGeometryInstancesDataKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureGeometryInstancesDataKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000150004)
+		_put32(p, long(i)*32, 1000150004)
 	}
 	return p
 }
 fn at_AccelerationStructureGeometryInstancesDataKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn AccelerationStructureGeometryInstancesDataKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16385,10 +16385,10 @@ fn new_AccelerationStructureGeometryDataKHR(m: ptr) -> ptr {
 	return _alloc(m, 64)
 }
 fn array_AccelerationStructureGeometryDataKHR(m: ptr, n: int) -> ptr {
-	return _alloc(m, long(n) * 64)
+	return _alloc(m, long(n)*64)
 }
 fn at_AccelerationStructureGeometryDataKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn AccelerationStructureGeometryDataKHR_triangles(p: ptr) -> ptr {
 	return _off(p, 0)
@@ -16406,14 +16406,14 @@ fn new_AccelerationStructureGeometryKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureGeometryKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 96)
+	let p = _alloc(m, long(n)*96)
 	for i in 0..n {
-		_put32(p, long(i) * 96, 1000150006)
+		_put32(p, long(i)*96, 1000150006)
 	}
 	return p
 }
 fn at_AccelerationStructureGeometryKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 96)
+	return _off(p, long(i)*96)
 }
 fn AccelerationStructureGeometryKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16443,14 +16443,14 @@ fn new_AccelerationStructureCreateInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureCreateInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000150017)
+		_put32(p, long(i)*64, 1000150017)
 	}
 	return p
 }
 fn at_AccelerationStructureCreateInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn AccelerationStructureCreateInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16501,14 +16501,14 @@ fn new_WriteDescriptorSetAccelerationStructureKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_WriteDescriptorSetAccelerationStructureKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000150007)
+		_put32(p, long(i)*32, 1000150007)
 	}
 	return p
 }
 fn at_WriteDescriptorSetAccelerationStructureKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn WriteDescriptorSetAccelerationStructureKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16535,14 +16535,14 @@ fn new_PhysicalDeviceAccelerationStructureFeaturesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceAccelerationStructureFeaturesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000150013)
+		_put32(p, long(i)*40, 1000150013)
 	}
 	return p
 }
 fn at_PhysicalDeviceAccelerationStructureFeaturesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn PhysicalDeviceAccelerationStructureFeaturesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16587,14 +16587,14 @@ fn new_PhysicalDeviceAccelerationStructurePropertiesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceAccelerationStructurePropertiesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 64)
+	let p = _alloc(m, long(n)*64)
 	for i in 0..n {
-		_put32(p, long(i) * 64, 1000150014)
+		_put32(p, long(i)*64, 1000150014)
 	}
 	return p
 }
 fn at_PhysicalDeviceAccelerationStructurePropertiesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 64)
+	return _off(p, long(i)*64)
 }
 fn PhysicalDeviceAccelerationStructurePropertiesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16657,14 +16657,14 @@ fn new_AccelerationStructureDeviceAddressInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureDeviceAddressInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000150002)
+		_put32(p, long(i)*24, 1000150002)
 	}
 	return p
 }
 fn at_AccelerationStructureDeviceAddressInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn AccelerationStructureDeviceAddressInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16685,14 +16685,14 @@ fn new_AccelerationStructureVersionInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureVersionInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000150009)
+		_put32(p, long(i)*24, 1000150009)
 	}
 	return p
 }
 fn at_AccelerationStructureVersionInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn AccelerationStructureVersionInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16713,14 +16713,14 @@ fn new_CopyAccelerationStructureToMemoryInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyAccelerationStructureToMemoryInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000150011)
+		_put32(p, long(i)*40, 1000150011)
 	}
 	return p
 }
 fn at_CopyAccelerationStructureToMemoryInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn CopyAccelerationStructureToMemoryInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16750,14 +16750,14 @@ fn new_CopyMemoryToAccelerationStructureInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyMemoryToAccelerationStructureInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000150012)
+		_put32(p, long(i)*40, 1000150012)
 	}
 	return p
 }
 fn at_CopyMemoryToAccelerationStructureInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn CopyMemoryToAccelerationStructureInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16787,14 +16787,14 @@ fn new_CopyAccelerationStructureInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_CopyAccelerationStructureInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000150010)
+		_put32(p, long(i)*40, 1000150010)
 	}
 	return p
 }
 fn at_CopyAccelerationStructureInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn CopyAccelerationStructureInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16827,14 +16827,14 @@ fn new_AccelerationStructureBuildSizesInfoKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_AccelerationStructureBuildSizesInfoKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 40)
+	let p = _alloc(m, long(n)*40)
 	for i in 0..n {
-		_put32(p, long(i) * 40, 1000150020)
+		_put32(p, long(i)*40, 1000150020)
 	}
 	return p
 }
 fn at_AccelerationStructureBuildSizesInfoKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 40)
+	return _off(p, long(i)*40)
 }
 fn AccelerationStructureBuildSizesInfoKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16867,14 +16867,14 @@ fn new_PhysicalDeviceRayQueryFeaturesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceRayQueryFeaturesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000348013)
+		_put32(p, long(i)*24, 1000348013)
 	}
 	return p
 }
 fn at_PhysicalDeviceRayQueryFeaturesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDeviceRayQueryFeaturesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16895,14 +16895,14 @@ fn new_PhysicalDevicePushDescriptorPropertiesKHR(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDevicePushDescriptorPropertiesKHR(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 24)
+	let p = _alloc(m, long(n)*24)
 	for i in 0..n {
-		_put32(p, long(i) * 24, 1000080000)
+		_put32(p, long(i)*24, 1000080000)
 	}
 	return p
 }
 fn at_PhysicalDevicePushDescriptorPropertiesKHR(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 24)
+	return _off(p, long(i)*24)
 }
 fn PhysicalDevicePushDescriptorPropertiesKHR_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16923,14 +16923,14 @@ fn new_PhysicalDeviceRobustness2FeaturesEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceRobustness2FeaturesEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000286000)
+		_put32(p, long(i)*32, 1000286000)
 	}
 	return p
 }
 fn at_PhysicalDeviceRobustness2FeaturesEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceRobustness2FeaturesEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)
@@ -16963,14 +16963,14 @@ fn new_PhysicalDeviceRobustness2PropertiesEXT(m: ptr) -> ptr {
 	return p
 }
 fn array_PhysicalDeviceRobustness2PropertiesEXT(m: ptr, n: int) -> ptr {
-	let p = _alloc(m, long(n) * 32)
+	let p = _alloc(m, long(n)*32)
 	for i in 0..n {
-		_put32(p, long(i) * 32, 1000286001)
+		_put32(p, long(i)*32, 1000286001)
 	}
 	return p
 }
 fn at_PhysicalDeviceRobustness2PropertiesEXT(p: ptr, i: int) -> ptr {
-	return _off(p, long(i) * 32)
+	return _off(p, long(i)*32)
 }
 fn PhysicalDeviceRobustness2PropertiesEXT_pNext(p: ptr, v: ptr) {
 	_putp(p, 8, v)

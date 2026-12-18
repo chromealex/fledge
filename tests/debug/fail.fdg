@@ -11,5 +11,5 @@ fn main() {
 }
 
 test "fails deep" {
-	assert middle([1]) == 0 // CALL-TEST
+	assert middle([1])==0 // CALL-TEST
 }

@@ -374,7 +374,7 @@ fn key_long(r: Reader) -> long {
 
 // for readers that derive.rs makes: a value that breaks an invariant of its struct (spec/contracts.md)
 fn invalid(r: Reader, broken: str) {
-	if broken != "" {
+	if broken!="" {
 		_fail(r, broken)
 	}
 }

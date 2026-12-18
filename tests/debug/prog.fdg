@@ -11,7 +11,7 @@ enum Color { Red, Green, Blue }
 
 fn find(xs: [int], x: int) -> int? {
 	for i in 0..len(xs) {
-		if xs[i] == x {
+		if xs[i]==x {
 			return i
 		}
 	}
@@ -36,7 +36,7 @@ fn main() {
 	total += long(count) // BREAK-MAIN
 	let a = shapes.area(s)
 	print($"{greeting} {count} {total} {ratio} {flag} {len(nums)} {len(words)} {ages["ann"]} {p.x} {len(pts)} {a}")
-	print(found ?? -1)
-	print(missing ?? -1)
-	print(c == Green)
+	print(found??-1)
+	print(missing??-1)
+	print(c==Green)
 }

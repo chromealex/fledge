@@ -30,8 +30,8 @@ enum Item {
 fn world() -> World {
 	let w = World { title: "", ents: [], labels: [], scores: {}, notes: {}, focus: Ent { name: "", hp: 0, tags: [] }, groups: {} }
 	for i in 0..8 {
-		push(w.ents, Ent { name: "e" + str(i), hp: i, tags: [] })
-		push(w.labels, "l" + str(i))
+		push(w.ents, Ent { name: "e"+str(i), hp: i, tags: [] })
+		push(w.labels, "l"+str(i))
 	}
 	return w
 }
@@ -40,74 +40,74 @@ test "a value read in the round outlives its store" {
 	let w = world()
 	var sum = 0
 	for f in 0..3000 {
-		let old = w.labels[f % 8]
-		let e = w.ents[f % 8]
-		w.labels[f % 8] = "label " + str(f)
-		w.ents[f % 8] = Ent { name: "ent " + str(f), hp: f, tags: ["t" + str(f)] }
-		let again = "x" + str(f) + "yyyyyyyyyyyyy"
-		sum += len(old) + len(e.name) + len(again)
-		assert len(e.name) > 1
+		let old = w.labels[f%8]
+		let e = w.ents[f%8]
+		w.labels[f%8] = "label "+str(f)
+		w.ents[f%8] = Ent { name: "ent "+str(f), hp: f, tags: ["t"+str(f)] }
+		let again = "x"+str(f)+"yyyyyyyyyyyyy"
+		sum += len(old)+len(e.name)+len(again)
+		assert len(e.name)>1
 	}
-	assert w.labels[3] == "label 2995"
-	assert w.ents[7].tags[0] == "t2999"
-	assert sum == 104558
+	assert w.labels[3]=="label 2995"
+	assert w.ents[7].tags[0]=="t2999"
+	assert sum==104558
 }
 
 test "a value stored in two places stays" {
 	let w = world()
 	for f in 0..3000 {
-		w.ents[f % 8] = Ent { name: "ent " + str(f), hp: f, tags: ["a" + str(f), "b"] }
-		if f % 100 == 3 {
-			w.focus = w.ents[f % 8]
+		w.ents[f%8] = Ent { name: "ent "+str(f), hp: f, tags: ["a"+str(f), "b"] }
+		if f%100==3 {
+			w.focus = w.ents[f%8]
 		}
 	}
-	assert w.focus.name == "ent 2903"
-	assert w.focus.tags[0] == "a2903"
-	assert w.focus.hp == 2903
-	assert w.ents[7].name == "ent 2999"
+	assert w.focus.name=="ent 2903"
+	assert w.focus.tags[0]=="a2903"
+	assert w.focus.hp==2903
+	assert w.ents[7].name=="ent 2999"
 }
 
 test "texts read from older data are copies" {
 	let w = world()
 	let log: [str] = []
 	for f in 0..3000 {
-		w.labels[f % 8] = "label " + str(f)
-		w.title = w.labels[(f + 3) % 8]
-		w.scores[w.labels[f % 8]] = f
-		w.notes[f % 5] = w.labels[f % 8]
-		if f % 500 == 0 {
-			push(log, w.labels[f % 8])
+		w.labels[f%8] = "label "+str(f)
+		w.title = w.labels[(f+3)%8]
+		w.scores[w.labels[f%8]] = f
+		w.notes[f%5] = w.labels[f%8]
+		if f%500==0 {
+			push(log, w.labels[f%8])
 		}
 	}
-	assert w.title == "label 2994"
-	assert w.scores["label 0"] == 0
-	assert w.scores["label 2999"] == 2999
-	assert len(w.scores) == 3000
-	assert w.notes[0] == "label 2995"
-	assert log[5] == "label 2500"
-	assert join(log, ",") == "label 0,label 500,label 1000,label 1500,label 2000,label 2500"
+	assert w.title=="label 2994"
+	assert w.scores["label 0"]==0
+	assert w.scores["label 2999"]==2999
+	assert len(w.scores)==3000
+	assert w.notes[0]=="label 2995"
+	assert log[5]=="label 2500"
+	assert join(log, ",")=="label 0,label 500,label 1000,label 1500,label 2000,label 2500"
 }
 
 test "arrays that grow and are replaced" {
 	let w = world()
 	for f in 0..2000 {
 		w.labels = []
-		for i in 0..(f % 40) {
-			push(w.labels, "p" + str(f) + "." + str(i))
+		for i in 0..(f%40) {
+			push(w.labels, "p"+str(f)+"."+str(i))
 		}
-		w.groups["g" + str(f % 3)] = [str(f), "x"]
+		w.groups["g"+str(f%3)] = [str(f), "x"]
 	}
-	assert len(w.labels) == 39
-	assert w.labels[38] == "p1999.38"
-	assert w.groups["g0"][0] == "1998"
-	assert w.groups["g2"][1] == "x"
+	assert len(w.labels)==39
+	assert w.labels[38]=="p1999.38"
+	assert w.groups["g0"][0]=="1998"
+	assert w.groups["g2"][1]=="x"
 }
 
 fn tree(depth: int, tag: str) -> Node {
 	let n = Node { label: tag, kids: [] }
-	if depth > 0 {
+	if depth>0 {
 		for i in 0..2 {
-			push(n.kids, tree(depth - 1, tag + str(i)))
+			push(n.kids, tree(depth-1, tag+str(i)))
 		}
 	}
 	return n
@@ -118,32 +118,32 @@ test "nested values and enums" {
 	let roots: [Node] = [Node { label: "", kids: [] }]
 	var total = 0
 	for f in 0..3000 {
-		match f % 3 {
-			0 => items[f % 3] = Word("w" + str(f))
-			1 => items[f % 3] = Pair("p" + str(f), Ent { name: "n" + str(f), hp: f, tags: ["q"] })
-			_ => items[f % 3] = Nothing
+		match f%3 {
+			0 => items[f%3] = Word("w"+str(f))
+			1 => items[f%3] = Pair("p"+str(f), Ent { name: "n"+str(f), hp: f, tags: ["q"] })
+			_ => items[f%3] = Nothing
 		}
-		roots[0] = Node { label: "r" + str(f), kids: [Node { label: "k" + str(f), kids: [] }, Node { label: "j", kids: [] }] }
+		roots[0] = Node { label: "r"+str(f), kids: [Node { label: "k"+str(f), kids: [] }, Node { label: "j", kids: [] }] }
 		match items[0] {
 			Word(s) => total += len(s)
 			_ => total += 0
 		}
 	}
 	match items[1] {
-		Pair(s, e) => assert s == "p2998" && e.name == "n2998" && e.tags[0] == "q"
+		Pair(s, e) => assert s=="p2998"&&e.name=="n2998"&&e.tags[0]=="q"
 		_ => assert false
 	}
-	assert roots[0].kids[0].label == "k2999"
-	assert total == 13884
+	assert roots[0].kids[0].label=="k2999"
+	assert total==13884
 	let t = tree(3, "t")
-	assert t.kids[1].kids[0].kids[1].label == "t101"
+	assert t.kids[1].kids[0].kids[1].label=="t101"
 }
 
 fn last_label(w: World, n: int) -> str {
 	for f in 0..n {
-		w.labels[f % 8] = "call " + str(f)
+		w.labels[f%8] = "call "+str(f)
 	}
-	return w.labels[(n - 1) % 8]
+	return w.labels[(n-1)%8]
 }
 
 test "values from an earlier run of the loop are not freed" {
@@ -151,24 +151,24 @@ test "values from an earlier run of the loop are not freed" {
 	let first = last_label(w, 100)
 	let firsts: [str] = []
 	for k in 0..20 {
-		push(firsts, last_label(w, 50 + k))
+		push(firsts, last_label(w, 50+k))
 	}
-	assert first == "call 99"
-	assert firsts[0] == "call 49"
-	assert firsts[19] == "call 68"
+	assert first=="call 99"
+	assert firsts[0]=="call 49"
+	assert firsts[19]=="call 68"
 }
 
 test "maps of maps and values that are structs" {
 	let m: {str: {int: str}} = {}
 	let pos: {int: vec2} = {}
 	for f in 0..3000 {
-		m["a" + str(f % 4)] = {}
-		m["a" + str(f % 4)][f] = "v" + str(f)
-		pos[f % 10] = vec2(f32(f), 1.0)
+		m["a"+str(f%4)] = {}
+		m["a"+str(f%4)][f] = "v"+str(f)
+		pos[f%10] = vec2(f32(f), 1.0)
 	}
-	assert m["a3"][2999] == "v2999"
-	assert len(m["a0"]) == 1
-	assert pos[9].x == 2999.0
+	assert m["a3"][2999]=="v2999"
+	assert len(m["a0"])==1
+	assert pos[9].x==2999.0
 }
 
 test "nested loops free at the end of the round of the loop that owns the data" {
@@ -176,27 +176,27 @@ test "nested loops free at the end of the round of the loop that owns the data" 
 	var total = 0
 	for f in 0..200 {
 		let before = w.labels[0]
-		let row = Ent { name: "row" + str(f), hp: 0, tags: [] }
+		let row = Ent { name: "row"+str(f), hp: 0, tags: [] }
 		let first = row.name
 		for j in 0..40 {
-			w.labels[0] = "x" + str(f * 40 + j)
-			row.name = "r" + str(j)
+			w.labels[0] = "x"+str(f*40+j)
+			row.name = "r"+str(j)
 			let now = row.name
 			total += len(now)
 		}
-		assert before == if_first(f)
-		assert first == "row" + str(f)
-		assert row.name == "r39"
+		assert before==if_first(f)
+		assert first=="row"+str(f)
+		assert row.name=="r39"
 	}
-	assert w.labels[0] == "x7999"
-	assert total == 200 * 110
+	assert w.labels[0]=="x7999"
+	assert total==200*110
 }
 
 fn if_first(f: int) -> str {
-	if f == 0 {
+	if f==0 {
 		return "l0"
 	}
-	return "x" + str(f * 40 - 1)
+	return "x"+str(f*40-1)
 }
 
 test "items replaced while the array is walked" {
@@ -204,13 +204,13 @@ test "items replaced while the array is walked" {
 	var seen = 0
 	for round in 0..300 {
 		for e in w.ents {
-			w.ents[e.hp % 8] = Ent { name: e.name + ".", hp: e.hp + 8, tags: [e.name] }
+			w.ents[e.hp%8] = Ent { name: e.name+".", hp: e.hp+8, tags: [e.name] }
 			seen += len(e.tags)
 		}
 	}
-	assert w.ents[0].hp == 2400
-	assert len(w.ents[3].name) == 302
-	assert seen == 8 * 299
+	assert w.ents[0].hp==2400
+	assert len(w.ents[3].name)==302
+	assert seen==8*299
 }
 
 fn main() {

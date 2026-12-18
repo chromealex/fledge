@@ -23,21 +23,21 @@ const _CHARS = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // An int from a to b, both included; the one nearest to 0 is the simplest.
 fn int(a: int, b: int) -> int {
-	assert a <= b
+	assert a<=b
 	let v = _int(a, b)
 	note(str(v))
 	return v
 }
 
 fn long(a: long, b: long) -> long {
-	assert a <= b
+	assert a<=b
 	let v = _long(a, b)
 	note(str(v))
 	return v
 }
 
 fn f64(a: f64, b: f64) -> f64 {
-	assert a <= b
+	assert a<=b
 	let v = _f64(a, b)
 	note(str(v))
 	return v
@@ -45,11 +45,11 @@ fn f64(a: f64, b: f64) -> f64 {
 
 // A str of up to `max` bytes, each one of the bytes of `chars`.
 fn text(chars: str, max: int) -> str {
-	assert len(chars) > 0
+	assert len(chars)>0
 	let parts: [str] = []
-	while len(parts) < max && _more(len(parts)) {
+	while len(parts)<max&&_more(len(parts)) {
 		let i = gen_index(len(chars))
-		push(parts, chars[i..i + 1])
+		push(parts, chars[i..i+1])
 	}
 	let s = join(parts, "")
 	note(gen_quote(s))
@@ -58,14 +58,14 @@ fn text(chars: str, max: int) -> str {
 
 // One item of a non-empty array; the first is the simplest.
 fn pick[T](items: [T]) -> T {
-	assert len(items) > 0
+	assert len(items)>0
 	return items[gen_index(len(items))]
 }
 
 // An array of up to `max` values that `gen` makes.
 fn list[T](max: int, gen: fn() -> T) -> [T] {
 	let a: [T] = []
-	while len(a) < max && _more(len(a)) {
+	while len(a)<max&&_more(len(a)) {
 		push(a, gen())
 	}
 	return a
@@ -92,43 +92,43 @@ fn assume(ok: bool) {
 // ---- for the code that prop.any makes ----
 
 fn gen_bool() -> bool {
-	return _draw(1) == 1
+	return _draw(1)==1
 }
 
 fn gen_long_in(a: long, b: long) -> long {
-	return a + _draw(b - a)
+	return a+_draw(b-a)
 }
 
 fn gen_i128() -> i128 {
-	if _draw(3) < 3 {
+	if _draw(3)<3 {
 		return i128(gen_long())
 	}
-	return (i128(gen_long()) << 64) | i128(gen_u64())
+	return (i128(gen_long())<<64)|i128(gen_u64())
 }
 
 fn gen_u128() -> u128 {
-	if _draw(3) < 3 {
+	if _draw(3)<3 {
 		return u128(gen_u64())
 	}
-	return (u128(gen_u64()) << 64) | u128(gen_u64())
+	return (u128(gen_u64())<<64)|u128(gen_u64())
 }
 
 // Whether an array, map or str of n items at depth d gets one more.
 fn gen_more(n: int, d: int) -> bool {
-	return d < 4 && _more(n)
+	return d<4&&_more(n)
 }
 
 // One character: mostly letters and digits, sometimes other ASCII, spaces, or a longer UTF-8 character.
 fn gen_char() -> str {
 	let k = gen_index(10)
-	if k < 6 {
+	if k<6 {
 		let i = gen_index(len(_CHARS))
-		return _CHARS[i..i + 1]
+		return _CHARS[i..i+1]
 	}
-	if k < 8 {
-		return chr(32 + gen_index(95))
+	if k<8 {
+		return chr(32+gen_index(95))
 	}
-	if k == 8 {
+	if k==8 {
 		return [" ", "\n", "\t", "\r"][gen_index(4)]
 	}
 	return ["é", "ß", "ж", "Ω", "中", "€", "😀"][gen_index(7)]
@@ -145,5 +145,5 @@ fn gen_str(d: int) -> str {
 // A str as Fledge writes it.
 fn gen_quote(s: str) -> str {
 	let a = replace(replace(s, "\\", "\\\\"), "\"", "\\\"")
-	return "\"" + replace(replace(replace(a, "\n", "\\n"), "\t", "\\t"), "\r", "\\r") + "\""
+	return "\""+replace(replace(replace(a, "\n", "\\n"), "\t", "\\t"), "\r", "\\r")+"\""
 }

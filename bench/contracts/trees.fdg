@@ -1,34 +1,34 @@
 // bench/trees with contracts on both recursive functions: a wrapper and checks on every call.
 struct Tree {
 	kids: [Tree]
-	invariant len(kids) == 0 || len(kids) == 2
+	invariant len(kids)==0||len(kids)==2
 }
 
-fn build(depth: int) -> Tree requires depth >= 0 ensures depth == 0 || len(result.kids) == 2 {
-	if depth == 0 {
+fn build(depth: int) -> Tree requires depth>=0 ensures depth==0||len(result.kids)==2 {
+	if depth==0 {
 		return Tree { kids: [] }
 	}
-	return Tree { kids: [build(depth - 1), build(depth - 1)] }
+	return Tree { kids: [build(depth-1), build(depth-1)] }
 }
 
-fn size(t: Tree) -> int ensures result >= 1 {
-	if len(t.kids) == 0 {
+fn size(t: Tree) -> int ensures result>=1 {
+	if len(t.kids)==0 {
 		return 1
 	}
-	return 1 + size(t.kids[0]) + size(t.kids[1])
+	return 1+size(t.kids[0])+size(t.kids[1])
 }
 
 fn main() {
 	let top = 16
 	let long = build(top)
 	var depth = 4
-	while depth <= top {
-		let rounds = 1 << (top - depth + 4)
+	while depth<=top {
+		let rounds = 1<<(top-depth+4)
 		var total = 0
 		for i in 0..rounds {
 			total += size(build(depth))
 		}
-		print(str(rounds) + " trees of depth " + str(depth) + ": " + str(total))
+		print(str(rounds)+" trees of depth "+str(depth)+": "+str(total))
 		depth += 4
 	}
 	print(size(long))

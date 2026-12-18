@@ -29,10 +29,10 @@ fn clean(raw: str) -> str {
 	let w = lower(raw)
 	var a = 0
 	var b = len(w)
-	while a < b && is_cut(w[a]) {
+	while a<b&&is_cut(w[a]) {
 		a += 1
 	}
-	while b > a && is_cut(w[b - 1]) {
+	while b>a&&is_cut(w[b-1]) {
 		b -= 1
 	}
 	return w[a..b]
@@ -40,26 +40,26 @@ fn clean(raw: str) -> str {
 
 fn fields(s: str) -> [str] {
 	let t = replace(replace(replace(s, "\t", " "), "\n", " "), "\r", " ")
-	return filter(split(t, " "), x => x != "")
+	return filter(split(t, " "), x => x!="")
 }
 
 fn analyze(d: Doc) -> Stats! {
-	if trim(d.text) == "" {
-		fail("empty document " + d.name)
+	if trim(d.text)=="" {
+		fail("empty document "+d.name)
 	}
 	let counts: {str: int} = {}
 	let s = Stats { name: d.name, words: 0, longest: "", counts: counts }
 	for raw in fields(d.text) {
 		let w = clean(raw)
-		if w == "" {
+		if w=="" {
 			continue
 		}
 		s.words += 1
-		if len(w) > len(s.longest) || (len(w) == len(s.longest) && w < s.longest) {
+		if len(w)>len(s.longest)||(len(w)==len(s.longest)&&w<s.longest) {
 			s.longest = w
 		}
 		if !is_stop(w) {
-			s.counts[w] = get(s.counts, w, 0) + 1
+			s.counts[w] = get(s.counts, w, 0)+1
 		}
 	}
 	return s
@@ -70,8 +70,8 @@ fn top(counts: {str: int}, n: int) -> [Pair] {
 	for w in keys(counts) {
 		push(ps, Pair { word: w, count: counts[w] })
 	}
-	sort_by(ps, (p, q) => p.count > q.count || (p.count == q.count && p.word < q.word))
-	if len(ps) > n {
+	sort_by(ps, (p, q) => p.count>q.count||(p.count==q.count&&p.word<q.word))
+	if len(ps)>n {
 		return ps[..n]
 	}
 	return ps
@@ -93,10 +93,10 @@ fn main() {
 			words += s.words
 			print($"{s.name}: {s.words} words, longest \"{s.longest}\", distinct {len(s.counts)}")
 			for w in keys(s.counts) {
-				total[w] = get(total, w, 0) + s.counts[w]
+				total[w] = get(total, w, 0)+s.counts[w]
 			}
 		} else e {
-			print("skip: " + e)
+			print("skip: "+e)
 		}
 	}
 	print($"all: {words} words, {len(total)} distinct")
@@ -106,10 +106,10 @@ fn main() {
 	}
 	var once: [str] = []
 	for w in keys(total) {
-		if total[w] == 1 && starts_with(w, "q") {
+		if total[w]==1&&starts_with(w, "q") {
 			push(once, w)
 		}
 	}
 	sort(once)
-	print("rare q-words: " + join(once, ", "))
+	print("rare q-words: "+join(once, ", "))
 }

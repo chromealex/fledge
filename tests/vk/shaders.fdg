@@ -10,11 +10,11 @@ struct VOut {
 fn vs(@builtin(vertex_index) i: int) -> VOut {
 	var p = vec2(-0.8, 0.8)
 	var c = vec4(1.0, 0.0, 0.0, 1.0)
-	if i == 1 {
+	if i==1 {
 		p = vec2(0.8, 0.8)
 		c = vec4(0.0, 1.0, 0.0, 1.0)
 	}
-	if i == 2 {
+	if i==2 {
 		p = vec2(0.0, -0.8)
 		c = vec4(0.0, 0.0, 1.0, 1.0)
 	}
@@ -30,11 +30,11 @@ fn fs(v: VOut) -> vec4 {
 @compute(64)
 fn twice(@builtin(global_invocation_id) id: uvec3, data: [float]) {
 	let i = int(id.x)
-	data[i] = data[i] * 2.0 + 1.0
+	data[i] = data[i]*2.0+1.0
 }
 
 test "the compute shader on the CPU" {
 	let d: [float] = [1.0, 2.0]
 	twice(uvec3(1, 0, 0), d)
-	assert d[1] == 5.0
+	assert d[1]==5.0
 }

@@ -2,13 +2,13 @@ fn main() {
 	let s = "aaabccddddde"
 	var out = ""
 	var i = 0
-	while i < len(s) {
+	while i<len(s) {
 		let c = s[i]
 		var j = i
-		while j < len(s) && s[j] == c {
+		while j<len(s)&&s[j]==c {
 			j += 1
 		}
-		out += chr(c) + str(j - i)
+		out += chr(c)+str(j-i)
 		i = j
 	}
 	print(out)
