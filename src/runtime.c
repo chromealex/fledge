@@ -871,6 +871,8 @@ TN void tn_release(char *m) {
 // Cumulative arena allocation requests, not live heap or process RSS.
 static __thread uint64_t tn_alloc_budget = UINT64_MAX;
 static __thread int tn_profile_on;
+static __thread uint64_t tn_profile_session;
+TN uint64_t tn_profile_swap_session(uint64_t id) { uint64_t old = tn_profile_session; tn_profile_session = id; return old; }
 static __thread uint64_t tn_profile_alloc, tn_profile_print;
 TN void tn_profile_begin(int enabled) { tn_profile_on = enabled; tn_profile_alloc = tn_profile_print = 0; }
 TN void tn_profile_end(uint64_t *alloc, uint64_t *printed) { *alloc = tn_profile_alloc; *printed = tn_profile_print; tn_profile_on = 0; }
@@ -4058,6 +4060,7 @@ typedef struct tn_group {
     int nest;        // of `parallel { }` blocks around the lines
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
+    uint64_t profile_group_session;
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
@@ -4110,7 +4113,8 @@ static void tn_work_on(tn_group *g) {
     int saved_on = tn_profile_on;
     uint64_t saved_alloc = tn_profile_alloc, saved_print = tn_profile_print;
     // A helper may be the owner of another group. Isolate its counters.
-    if (!own) tn_profile_begin(g->profile_enabled);
+    uint64_t saved_session = tn_profile_session;
+    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); }
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4159,6 +4163,7 @@ static void tn_work_on(tn_group *g) {
             tn_q_unlock();
         }
         tn_profile_on = saved_on; tn_profile_alloc = saved_alloc; tn_profile_print = saved_print;
+        tn_profile_swap_session(saved_session);
         tn_awake_less();
     }
     if (loaned && loan.chunk) {
@@ -4228,6 +4233,7 @@ static void tn_group_run(tn_group *g) {
     pthread_once(&tn_q_once, tn_q_init);
     g->owner = &tn_held_n;
     g->profile_enabled = tn_profile_on;
+    g->profile_group_session = tn_profile_session;
     g->profile_alloc = g->profile_print = 0;
     g->stop = g->parts;
     tn_q_lock();
@@ -4357,7 +4363,7 @@ typedef struct tn_task {
     int waited, told;
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
-    uint64_t profile_id, profile_parent, profile_elapsed_ns;
+    uint64_t profile_id, profile_parent, profile_elapsed_ns, profile_session;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4379,12 +4385,14 @@ static void tn_task_body(tn_task *t) {
     if (has) tn_desc_of(&d, t->res_desc);
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
     tn_task_profile_current = t->profile_id;
+    uint64_t old_session = tn_profile_swap_session(t->profile_session);
     tn_profile_begin(t->profile_enabled);
     int64_t profile_start = t->profile_enabled ? tn_now() : 0;
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
     if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; }
     tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_task_profile_current = 0;
+    tn_profile_swap_session(old_session);
     tn_arena_get(&task);
     if (!err && has && out->len) {
         tn_arena r;
@@ -4434,6 +4442,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     if (!t) tn_panic(10, line, 0, 0);
     t->line = line; t->res_desc = res;
     t->profile_enabled = tn_profile_on;
+    t->profile_session = tn_profile_session;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
     tn_desc_of(&d, env);
@@ -4482,11 +4491,11 @@ typedef struct {
 } tn_task_profile_record;
 /* Runtime-wide registry, not scoped to an embedding program. Completed
  * counters are read only after publication under tn_tk_mu. */
-TN size_t tn_task_profiles(tn_task_profile_record *out, size_t capacity) {
+TN size_t tn_task_profiles(uint64_t session, tn_task_profile_record *out, size_t capacity) {
     size_t n = 0;
     pthread_mutex_lock(&tn_tk_mu);
     for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->profile_id) continue;
+        if (!t->profile_id || t->profile_session != session) continue;
         if (out && n < capacity) {
             out[n] = (tn_task_profile_record){t->profile_id, t->profile_parent, (uint64_t)t->state,
                 t->state ? t->profile_elapsed_ns : 0, t->state ? t->profile_alloc : 0, t->state ? t->profile_print : 0};
