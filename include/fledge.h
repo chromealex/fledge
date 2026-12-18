@@ -90,6 +90,14 @@ void fledge_set_alloc_budget(fledge_program *p, uint64_t bytes);
 /* Nonzero denies language spawn and parallel operations in subsequent calls.
  * Does not restrict host/native threads or already-running workers. */
 void fledge_set_deny_workers(fledge_program *p, int32_t deny);
+
+/* Version 1 resource policy. Apply only while idle, with no concurrent setters.
+ * Not a security boundary; see limitations of individual setters. */
+typedef struct fledge_sandbox_policy {
+    uint64_t version, stack_bytes, input_bytes, output_bytes;
+    uint64_t fuel, timeout_ms, alloc_bytes, deny_workers;
+} fledge_sandbox_policy;
+int32_t fledge_set_sandbox_policy(fledge_program *p, const fledge_sandbox_policy *policy);
 /* Charged bytes of last execution with finite budget; zero for unlimited. */
 uint64_t fledge_last_alloc_bytes(fledge_program *p);
 void fledge_cancel(fledge_program *p);
