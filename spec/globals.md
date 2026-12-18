@@ -3,7 +3,7 @@
 EXPERIMENTAL (claude/lang-infra; a language change for the owner to decide). For engines and tools that keep
 state between calls: entity tables, caches, counters, settings read once.
 
-```
+```text
 var frame = 0                       // a `var` can be changed by every function of the file
 var log: [str] = []                 // the type is needed when the value does not show it
 let tiles = load_tiles("map.txt")   // a `let` is set once; its items and fields can still change

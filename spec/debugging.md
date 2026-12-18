@@ -58,7 +58,7 @@ step in, over and out, the call stack, variables, watch and evaluate (C expressi
 The VS Code extension (editors/vscode, spec/editors.md) registers the debugger `fledge`: F5 on a .fdg file
 debugs it; a launch.json entry is
 
-```
+```json
 { "type": "fledge", "request": "launch", "name": "Debug", "program": "${file}", "args": [], "cwd": "${workspaceFolder}" }
 ```
 
