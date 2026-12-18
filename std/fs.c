@@ -97,21 +97,29 @@ int64_t fdg_fs_list(const char *dir) {
 static _Thread_local char **fs_items;
 static _Thread_local size_t fs_count, fs_room;
 
+struct fs_entry { char *name; int folder; };
+static int fs_entry_cmp(const void *a, const void *b) {
+    return strcmp(((const struct fs_entry *)a)->name, ((const struct fs_entry *)b)->name);
+}
+
 static int fs_walk(const char *dir, int top) {
     DIR *d = opendir(dir);
     if (!d) return top ? -1 : 0;
-    struct ent { char *name; int folder; } *es = 0;
-    size_t n = 0, cap = 0, dl = strlen(dir);
+    struct fs_entry local[64], *es = local;
+    size_t n = 0, cap = sizeof local / sizeof local[0], dl = strlen(dir);
     size_t prefix = dl + (dl && dir[dl - 1] != '/');
     struct dirent *e;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
-            cap = cap ? cap * 2 : 64;
-            struct ent *x = realloc(es, cap * sizeof *es);
+            if (cap > SIZE_MAX / 2 / sizeof *es) break;
+            size_t next = cap * 2;
+            struct fs_entry *x = es == local ? malloc(next * sizeof *es) : realloc(es, next * sizeof *es);
             if (!x) break;
+            if (es == local) memcpy(x, local, n * sizeof *es);
             es = x;
+            cap = next;
         }
         size_t nl = strlen(e->d_name);
         char *p = malloc(prefix + nl + 1);
@@ -132,7 +140,7 @@ static int fs_walk(const char *dir, int top) {
         es[n++].folder = folder;
     }
     closedir(d);
-    if (n) qsort(es, n, sizeof *es, fs_cmp);
+    if (n) qsort(es, n, sizeof *es, fs_entry_cmp);
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             fs_walk(es[i].name, 0);
@@ -147,7 +155,7 @@ static int fs_walk(const char *dir, int top) {
         }
         fs_items[fs_count++] = es[i].name;
     }
-    free(es);
+    if (es != local) free(es);
     return 0;
 }
 
