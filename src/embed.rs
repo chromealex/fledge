@@ -204,6 +204,16 @@ pub struct FledgeHostBinding {
 /// Compile with explicit capabilities and callback bindings, never global defaults.
 #[no_mangle]
 pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: *const c_char, bindings: *const FledgeHostBinding, count: usize, error_out: *mut *mut c_char) -> *mut Program {
+    compile_host_bindings(source, caps, bindings, count, std::ptr::null(), error_out)
+}
+
+/// Optional parallel array of host-defined costs; null means unit cost.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_compile_with_host_costs(source: *const c_char, caps: *const c_char, bindings: *const FledgeHostBinding, count: usize, costs: *const u64, error_out: *mut *mut c_char) -> *mut Program {
+    compile_host_bindings(source, caps, bindings, count, costs, error_out)
+}
+
+unsafe fn compile_host_bindings(source: *const c_char, caps: *const c_char, bindings: *const FledgeHostBinding, count: usize, costs: *const u64, error_out: *mut *mut c_char) -> *mut Program {
     let build = || -> Result<Program, String> {
         if count > (isize::MAX as usize / std::mem::size_of::<FledgeHostBinding>()) || (count != 0 && bindings.is_null()) {
             return Err(error("FDG0006", "invalid host binding array"));
@@ -214,7 +224,7 @@ pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: 
         hosts.try_reserve_exact(count).map_err(|_| error("FDG0000", "cannot allocate host registry"))?;
         let mut names = std::collections::HashSet::new();
         names.try_reserve(count).map_err(|_| error("FDG0000", "cannot allocate host name index"))?;
-        for entry in entries {
+        for (index, entry) in entries.iter().enumerate() {
             let f = entry.callback.ok_or_else(|| error("FDG0006", "null host callback"))?;
             let header = text(entry.header).trim().to_string();
             let rest = header.strip_prefix("fn ").ok_or_else(|| error("FDG0006", "invalid host header"))?;
@@ -222,7 +232,7 @@ pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: 
             if name.is_empty() || !header.contains('(') || header.contains(['{', '}', '\n', '\r', ';']) || !names.insert(name.clone()) {
                 return Err(error("FDG0006", "invalid or duplicate host binding"));
             }
-            hosts.push(Host { header, name, f, user: entry.user as usize, cost: 1 });
+            hosts.push(Host { header, name, f, user: entry.user as usize, cost: if costs.is_null() { 1 } else { *costs.add(index) } });
         }
         compile_with(text(source), grant, hosts)
     };
