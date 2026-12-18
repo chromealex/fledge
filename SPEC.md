@@ -26,7 +26,7 @@ Coming from another language: `fledge spec from-python`, also `from-js`, `from-r
 A file has `fn`, `struct`, `enum`, `const` and `test` items in any order. `main` takes nothing and returns nothing.
 
 ```
-const TAX = 0.2
+const TAX = 0.2             // numbers, str, bool only; for a map or array write a fn that returns it
 
 struct Item {
 	name: str
@@ -91,7 +91,7 @@ Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `f
 - A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `f32(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
 - Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`; they take the expected type, else f64. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
-- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. See spec/strings.md.
+- Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. No format specs (`{n:02}`, `{s,-5}`) or padding. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
   Small structs that are never changed are kept as values by the compilers (spec/values.md); results are the same.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
@@ -114,7 +114,7 @@ break
 continue
 return value               // always explicit
 assert x == 4              // stops with both values if false
-if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error
+if let v = f() { ... } else e { ... }  // v: value of a T? or T!; e: the error (str, or your E); `if let _ = f()` for `-> !`
 fail("bad input")          // returns the error from a function that returns T! (or `-> !`)
 let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the right side
 ```

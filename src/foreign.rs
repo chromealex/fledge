@@ -342,6 +342,9 @@ impl Scan<'_> {
         if !has_kw && !c_style {
             return;
         }
+        if words.iter().any(|w| w == "extern") && words.iter().any(|w| w == "fn") {
+            return; // Fledge's `extern fn`, checked by the compiler
+        }
         if words.len() == 1 && words[0] == "fn" {
             // Fledge's own header; only `): T` and Go's `) T` are habits
             let Some(c) = self.close(n + 1) else { return };

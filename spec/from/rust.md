@@ -1,19 +1,18 @@
 # From Rust to Fledge
 
-Rust without lifetimes, borrows, traits or methods; arrays, maps and structs are shared.
+Rust without lifetimes, borrows, traits or methods; arrays, maps and structs are shared. `T!E` fails with an enum: `fail(Frozen(id))`.
 
 | Rust | Fledge |
 |---|---|
-| `i32`, `i64`, `usize` | `int` (overflow stops), `long` |
+| `i32`, `i64` | `int` (overflow stops), `long` |
 | `String`, `Vec<i32>`, `HashMap<String, i32>` | `str`, `[int]`, `{str: int}` |
-| `Option<i32>`, `Some(x)`, `None` | `int?`, the value itself, `return none`; `lookup(s) ?? 0` |
-| `Result<i32, String>`, `Err(e)` | `int!` (or an enum of errors), `fail("bad")`; `parse(s)?` |
+| `Option<i32>`, `Some(x)`, `None` | `int?`, the value, `return none`; `lookup(s) ?? 0` |
+| `Result<i32, String>`, `Err(e)` | `int!`, `fail("bad")`; `parse(s)?` |
 | methods | `fn norm(p: Point) -> f64 { return p.x }` |
-| `&[i32]`, `&mut` | `fn f(xs: [int]) { }` |
-| traits as bounds | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
+| `&[i32]`, `&mut`, `mod` | `fn f(xs: [int]) { }`, `use util` |
+| traits | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
 | iterators | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
 | `entry(k).or_insert(0)` | `get(m, "a", 0)` |
-| `mod` | `use util` |
 | `thread::spawn`, rayon | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }` |
 
 ## Habits that are wrong in Fledge

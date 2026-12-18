@@ -4,13 +4,13 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 
 | C / C++ | Fledge |
 |---|---|
-| `int`, `long long`, `double`, `size_t` | `int` (32-bit), `long`, `f64`, `long` |
+| `int`, `long long`, `double` | `int` (32-bit), `long`, `f64` |
 | `uint8_t`, `int16_t` in arrays | `[u8]`, `[i16]`; reading one gives an int |
 | `char*`, `std::string` | `str`, immutable bytes: `s[0]` is an int, `s[0..2]` a str |
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
-| `NULL`, error codes | `int?` with `return none`; `fn f() -> int! { fail("bad") }`, `parse(s)?` |
+| `NULL`, error codes | `return none`; `fn f() -> int! { fail("bad") }` (a str or enum, not int) |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `int main(int argc, char** argv)` | `fn main() { }`, `args()`, `exit(1)` |
 | templates | `fn top[T: ord](a: [T]) -> T { return a[0] }` |

@@ -91,6 +91,10 @@ body '\tm.insert("b", 2)\n\tm.put("c", 3)\n\tprint(len(m), "x")\n\tprint()\n\tco
 body '\tlet n = 3\n\tprintf("%%d items: %%s {a}\\n", n, s)\n\tlet t = fmt.Sprintf("n=%%v", n) + String.format("%%s!", s) + sprintf("%%d", n)\n\tfmt.Printf("%%d\\n", n)\n\tprint(t)' '\tlet n = 3\n\tprint($"{n} items: {s} {{a}}")\n\tlet t = $"n={n}" + $"{s}!" + $"{n}"\n\tprint($"{n}")\n\tprint(t)'
 file 'fn f(n: int) -> str {\n\treturn when (n) {\n\t\t1 -> "one"\n\t\telse -> "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n' 'fn f(n: int) -> str {\n\treturn match (n) {\n\t\t1 => "one"\n\t\t_ => "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n'
 
+# the ports made by agents from the pages (experiments/from) still print what the originals print
+for p in python:orders javascript:logs rust:ledger go:words csharp:grades java:library c:maze lua:quest php:cart swift:todo ruby:events; do
+    "$fledge" run "$root/experiments/from/ports/${p%%:*}.fdg" 2>&1 | cmp -s - "$root/experiments/from/expected/${p#*:}.txt" || { echo "FAIL port ${p%%:*}"; bad=1; }
+done
 # the pages: each is `fledge spec from-NAME`, and its code compiles
 for p in python:python js:javascript ts:javascript rust:rust go:go csharp:csharp java:java kotlin:java c:c cpp:c lua:lua php:php swift:swift ruby:ruby; do
     "$fledge" spec "from-${p%%:*}" | cmp -s - "$root/spec/from/${p#*:}.md" || { echo "FAIL fledge spec from-${p%%:*}"; bad=1; }

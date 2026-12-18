@@ -1,0 +1,147 @@
+// Task planner: tasks with priorities and dependencies; schedules them in order and reports problems.
+enum Priority { Low, Normal, High }
+
+fn rank(p: Priority) -> int {
+	return match p {
+		Low => 1
+		Normal => 2
+		High => 3
+	}
+}
+
+fn label(p: Priority) -> str {
+	return match p {
+		Low => "low"
+		Normal => "normal"
+		High => "high"
+	}
+}
+
+enum PlanError {
+	UnknownTask(str)
+	Cycle([str])
+}
+
+struct Task {
+	id: str
+	title: str
+	priority: Priority
+	hours: int
+	after: [str]
+}
+
+struct Planner {
+	tasks: {str: Task}
+	order: [str]
+}
+
+fn new_planner() -> Planner {
+	return Planner { tasks: {}, order: [] }
+}
+
+fn clone_planner(p: Planner) -> Planner {
+	return Planner { tasks: copy(p.tasks), order: copy(p.order) }
+}
+
+fn add(p: Planner, t: Task) {
+	p.tasks[t.id] = t
+	push(p.order, t.id)
+}
+
+fn find_task(p: Planner, id: str) -> Task? {
+	if has(p.tasks, id) {
+		return p.tasks[id]
+	}
+	return none
+}
+
+fn visit(p: Planner, id: str, done: [str], visiting: [str]) -> !PlanError {
+	if contains(done, id) {
+		return
+	}
+	if !has(p.tasks, id) {
+		fail(UnknownTask(id))
+	}
+	let t = p.tasks[id]
+	if contains(visiting, id) {
+		let path = copy(visiting)
+		push(path, id)
+		fail(Cycle(path))
+	}
+	push(visiting, id)
+	let deps = copy(t.after)
+	sort(deps)
+	for dep in deps {
+		visit(p, dep, done, visiting)?
+	}
+	pop(visiting)
+	push(done, id)
+}
+
+fn schedule(p: Planner) -> [Task]!PlanError {
+	let done: [str] = []
+	let visiting: [str] = []
+	let roots = copy(p.order)
+	sort_by(roots, (a, b) => rank(p.tasks[a].priority) > rank(p.tasks[b].priority) || (rank(p.tasks[a].priority) == rank(p.tasks[b].priority) && a < b))
+	for id in roots {
+		visit(p, id, done, visiting)?
+	}
+	return map(done, id => p.tasks[id])
+}
+
+fn report(p: Planner) {
+	if let plan = schedule(p) {
+		var clock = 9
+		for t in plan {
+			let end = clock + t.hours
+			print($"{clock}:00-{end}:00 {t.id} {t.title} [{label(t.priority)}]")
+			clock = end
+		}
+		let total = sum(plan, t => t.hours)
+		let urgent = map(filter(plan, t => t.priority == High), t => t.id)
+		print($"total {total}h, high: {join(urgent, ", ")}")
+	} else e {
+		match e {
+			UnknownTask(id) => print($"error: unknown task {id}")
+			Cycle(path) => print($"error: cycle {join(path, " -> ")}")
+		}
+	}
+}
+
+fn task(id: str, title: str, priority: Priority, hours: int, after: [str]) -> Task {
+	return Task { id: id, title: title, priority: priority, hours: hours, after: after }
+}
+
+fn main() {
+	let p = new_planner()
+	add(p, task("T1", "write spec", High, 2, []))
+	add(p, task("T2", "build parser", Normal, 3, ["T1"]))
+	add(p, task("T3", "tests", High, 1, ["T2"]))
+	add(p, task("T4", "docs", Low, 1, ["T1"]))
+	add(p, task("T5", "release", Normal, 1, ["T3", "T4"]))
+	report(p)
+
+	if let t = find_task(p, "T9") {
+		print($"found {t.title}")
+	} else {
+		print("no task T9")
+	}
+	var longest = "none"
+	var best = -1
+	for k in keys(p.tasks) {
+		let t = p.tasks[k]
+		if t.hours > best {
+			best = t.hours
+			longest = t.title
+		}
+	}
+	print($"longest: {longest}")
+
+	let q = clone_planner(p)
+	add(q, task("T6", "deploy", High, 1, ["T7"]))
+	report(q)
+	let r = clone_planner(p)
+	add(r, task("T7", "review", Low, 1, ["T8"]))
+	add(r, task("T8", "fix", Low, 1, ["T7"]))
+	report(r)
+}
