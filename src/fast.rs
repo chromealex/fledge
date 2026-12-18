@@ -211,24 +211,66 @@ fn param_root(e: &Expr) -> Option<usize> {
         _ => None,
     }
 }
+/// Flow-insensitive union of direct local aliases. Diagnostic only: a
+/// missing root does not establish that a value is independent.
+fn parameter_aliases(f: &Func) -> HashMap<usize, HashSet<usize>> {
+    fn edges(body: &[Stmt], out: &mut Vec<(usize, usize)>) {
+        for s in body {
+            match &s.k {
+                SK::Let(.., e, id) => {
+                    if let Some(root) = param_root(e) { out.push((*id, root)); }
+                }
+                SK::Assign(l, None, r) => {
+                    if let (Some(dst), Some(src)) = (var(l), param_root(r)) {
+                        out.push((dst, src));
+                    }
+                }
+                _ => {}
+            }
+            for b in blocks(s) { edges(b, out); }
+        }
+    }
+    let mut aliases: HashMap<usize, HashSet<usize>> = (0..f.nparams)
+        .map(|i| (i, std::iter::once(i).collect())).collect();
+    let mut links = Vec::new();
+    edges(&f.body, &mut links);
+    loop {
+        let mut changed = false;
+        for &(dst, src) in &links {
+            if let Some(roots) = aliases.get(&src).cloned() {
+                let target = aliases.entry(dst).or_default();
+                let before = target.len();
+                target.extend(roots);
+                changed |= before != target.len();
+            }
+        }
+        if !changed { break; }
+    }
+    aliases
+}
 fn parameter_effects(f: &Func, values: &Vals) -> Vec<ParamEffects> {
-    fn walk(b: &[Stmt], values: &Vals, out: &mut [ParamEffects]) {
+    fn walk(b: &[Stmt], values: &Vals, aliases: &HashMap<usize, HashSet<usize>>, out: &mut [ParamEffects]) {
         for s in b {
             if let SK::Assign(l, _, _) = &s.k {
                 if !matches!(l.k, EK::Var(..)) {
-                    if let Some(p) = param_root(l).and_then(|i| out.get_mut(i)) {
-                        if plain(&l.ty, values) { p.scalar_write = true; }
-                        else { p.reference_write = true; }
+                    if let Some(roots) = param_root(l).and_then(|i| aliases.get(&i)) {
+                        for &root in roots {
+                            if let Some(p) = out.get_mut(root) {
+                                if plain(&l.ty, values) { p.scalar_write = true; }
+                                else { p.reference_write = true; }
+                            }
+                        }
                     }
                 }
             }
             // Until alias and call-argument propagation are proven, no negative
             // escape result may be inferred from this diagnostic summary.
-            for child in blocks(s) { walk(child, values, out); }
+            for child in blocks(s) { walk(child, values, aliases, out); }
         }
     }
     let mut out = vec![ParamEffects { may_escape: true, ..ParamEffects::default() }; f.nparams];
-    walk(&f.body, values, &mut out);
+    let aliases = parameter_aliases(f);
+    walk(&f.body, values, &aliases, &mut out);
     out
 }
 
