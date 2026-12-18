@@ -57,7 +57,10 @@ pub fn esc(s: &str) -> String {
 
 /// 1-based line and column (column counts characters).
 fn pos(src: &str, off: usize) -> (usize, usize) {
-    let off = off.min(src.len());
+    let mut off = off.min(src.len());
+    while !src.is_char_boundary(off) {
+        off -= 1; // a span that ends inside a character
+    }
     let before = &src[..off];
     let line = before.matches('\n').count() + 1;
     let start = before.rfind('\n').map_or(0, |i| i + 1);
