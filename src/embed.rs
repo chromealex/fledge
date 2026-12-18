@@ -64,6 +64,7 @@ pub struct Program {
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
+    deny_workers: std::sync::atomic::AtomicBool,
     last_alloc_bytes: std::sync::atomic::AtomicU64,
     cancel_epoch: std::sync::atomic::AtomicU64,
 }
@@ -267,7 +268,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -422,7 +423,10 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     extern "C" { fn tn_swap_alloc_budget(bytes: u64) -> u64; }
     let budget = p.alloc_budget.load(Ordering::Relaxed);
     let old_alloc = unsafe { tn_swap_alloc_budget(budget) };
+    extern "C" { fn tn_swap_deny_workers(deny: i32) -> i32; }
+    let old_workers = unsafe { tn_swap_deny_workers(p.deny_workers.load(Ordering::Relaxed) as i32) };
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
+    unsafe { tn_swap_deny_workers(old_workers); }
     let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
     p.last_alloc_bytes.store(if budget == u64::MAX { 0 } else { budget.saturating_sub(remaining) }, Ordering::Relaxed);
     unsafe { fvm_set_stop(None, std::ptr::null_mut()); fvm_swap_fuel(old_fuel); }
@@ -473,6 +477,12 @@ pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
     }
+}
+
+/// Deny worker-producing language concurrency operations for subsequent calls.
+#[no_mangle]
+pub extern "C" fn fledge_set_deny_workers(p: *mut Program, deny: i32) {
+    if let Some(p) = unsafe { p.as_ref() } { p.deny_workers.store(deny != 0, Ordering::Relaxed); }
 }
 
 /// Charged bytes of the last execution with a finite allocation budget.
