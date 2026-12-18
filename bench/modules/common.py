@@ -11,6 +11,8 @@ from marks import mark_row  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
 RUNS = int(next((a for a in sys.argv[1:] if a.isdigit()), 5))
+# --min: the best of the runs instead of the median, for a busy machine
+STAT, STAT_NAME = (min, "min") if "--min" in sys.argv[1:] else (statistics.median, "median")
 
 
 def sh(cmd, cwd=None, env=None):
@@ -37,9 +39,27 @@ def once(cmd, env=None):
         return s, kb / 1024, out.read().decode().strip()
 
 
-def measure(cmds, runs=RUNS, same=None):
-    """cmds: version -> command. Runs all versions in turn, `runs` times, and gives medians of time and memory per
-    version. Versions in `same` (all by default) must print the same."""
+def close(a, b, tol):
+    """the same text, numbers within a relative tolerance"""
+    x, y = a.split(), b.split()
+    if len(x) != len(y):
+        return False
+    for u, v in zip(x, y):
+        try:
+            fu, fv = float(u), float(v)
+        except ValueError:
+            if u != v:
+                return False
+            continue
+        if abs(fu - fv) > tol * max(abs(fu), abs(fv), 1.0):
+            return False
+    return True
+
+
+def measure(cmds, runs=RUNS, same=None, tol=None):
+    """cmds: version -> command. Runs all versions in turn, `runs` times, and gives medians (or with --min the best)
+    of time and memory per version. Versions in `same` (all by default) must print the same; with `tol`, numbers
+    in the output may differ by that relative amount."""
     t, mb, out = {}, {}, {}
     for _ in range(runs):
         for v, c in cmds.items():
@@ -48,9 +68,10 @@ def measure(cmds, runs=RUNS, same=None):
             mb.setdefault(v, []).append(m)
             out[v] = o
     check = {v: o for v, o in out.items() if same is None or v in same}
-    if len(set(check.values())) > 1:
+    first = next(iter(check.values()), "")
+    if any(not (o == first or tol and close(o, first, tol)) for o in check.values()):
         sys.exit(f"outputs differ: {check}")
-    return {v: statistics.median(x) for v, x in t.items()}, {v: statistics.median(x) for v, x in mb.items()}
+    return {v: STAT(x) for v, x in t.items()}, {v: STAT(x) for v, x in mb.items()}
 
 
 def table(title, rows, cols, fmt="{:.3g}", chart=None, unit="", higher=False):
