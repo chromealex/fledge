@@ -4179,10 +4179,12 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
-    if (n <= 0) return nred ? tn_arr_new(nred, 8, 0) : 0;
-    if (threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+    // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
+    int one = n <= 0 || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED));
+    if (one) {
         tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
         if (acc) memset(acc->p, 0, (size_t)nred * 8);
+        if (n <= 0) return acc;
         tn_call_cl(cl, 3, lo, hi, (int64_t)acc);
         return acc;
     }
