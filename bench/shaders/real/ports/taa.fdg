@@ -1,0 +1,143 @@
+// Bevy's temporal anti-aliasing (taa.wesl; MIT or Apache-2.0), with tone mapping: the history reprojected by the
+// motion of the nearest of 5 depths, read with a 5-tap Catmull-Rom filter, clipped towards the 3 x 3 neighbourhood's
+// variance box in YCoCg, and blended by a confidence kept in the history's alpha.
+struct Output {
+	@location(0) view_target: vec4
+	@location(1) history: vec4
+}
+
+// the blend rate without confidence in the history, and the least one
+const DEFAULT_HISTORY_BLEND_RATE = 0.1
+const MIN_HISTORY_BLEND_RATE = 0.015
+
+fn max3(x: vec3) -> float {
+	return max(x.r, max(x.g, x.b))
+}
+
+fn tonemap(color: vec3) -> vec3 {
+	return color * (1.0 / (max3(color) + 1.0))
+}
+
+fn reverse_tonemap(color: vec3) -> vec3 {
+	return color * (1.0 / (1.0 - max3(color)))
+}
+
+fn rgb_to_ycocg(rgb: vec3) -> vec3 {
+	let y = rgb.r / 4.0 + rgb.g / 2.0 + rgb.b / 4.0
+	let co = rgb.r / 2.0 - rgb.b / 2.0
+	let cg = -rgb.r / 4.0 + rgb.g / 2.0 - rgb.b / 4.0
+	return vec3(y, co, cg)
+}
+
+fn ycocg_to_rgb(ycocg: vec3) -> vec3 {
+	let r = ycocg.x + ycocg.y - ycocg.z
+	let g = ycocg.x + ycocg.z
+	let b = ycocg.x - ycocg.y - ycocg.z
+	return saturate(vec3(r, g, b))
+}
+
+fn clip_towards_aabb_center(history_color: vec3, aabb_min: vec3, aabb_max: vec3) -> vec3 {
+	let p_clip = 0.5 * (aabb_max + aabb_min)
+	let e_clip = 0.5 * (aabb_max - aabb_min) + 0.00000001
+	let v_clip = history_color - p_clip
+	let ma_unit = max3(abs(v_clip / e_clip))
+	if ma_unit > 1.0 {
+		return p_clip + v_clip / ma_unit
+	}
+	return history_color
+}
+
+fn sample_view_target(view_target: texture2d, nearest: sampler, uv: vec2) -> vec3 {
+	return rgb_to_ycocg(tonemap(sample(view_target, nearest, uv).rgb))
+}
+
+@fragment
+fn taa(@location(0) uv: vec2, view_target: texture2d, history: texture2d, motion_vectors: texture2d, depth: texture2d, nearest: sampler, linear: sampler) -> Output {
+	let dim = size(view_target)
+	let texture_size = vec2(float(dim.x), float(dim.y))
+	let texel_size = 1.0 / texture_size
+	let original_color = sample(view_target, nearest, uv)
+	var current_color = tonemap(original_color.rgb)
+
+	// the motion vector of the nearest depth of 5, against ghosting at edges (reversed z: nearest is largest)
+	let offset = texel_size * 2.0
+	let d_uv_tl = uv + vec2(-offset.x, offset.y)
+	let d_uv_tr = uv + vec2(offset.x, offset.y)
+	let d_uv_bl = uv + vec2(-offset.x, -offset.y)
+	let d_uv_br = uv + vec2(offset.x, -offset.y)
+	var closest_uv = uv
+	let d_tl = sample(depth, nearest, d_uv_tl).r
+	let d_tr = sample(depth, nearest, d_uv_tr).r
+	var closest_depth = sample(depth, nearest, uv).r
+	let d_bl = sample(depth, nearest, d_uv_bl).r
+	let d_br = sample(depth, nearest, d_uv_br).r
+	if d_tl > closest_depth {
+		closest_uv = d_uv_tl
+		closest_depth = d_tl
+	}
+	if d_tr > closest_depth {
+		closest_uv = d_uv_tr
+		closest_depth = d_tr
+	}
+	if d_bl > closest_depth {
+		closest_uv = d_uv_bl
+		closest_depth = d_bl
+	}
+	if d_br > closest_depth {
+		closest_uv = d_uv_br
+	}
+	let closest_motion_vector = sample(motion_vectors, nearest, closest_uv).rg
+	let history_uv = uv - closest_motion_vector
+
+	// the history by a 5-tap Catmull-Rom filter of bilinear samples
+	let sample_position = history_uv * texture_size
+	let texel_center = floor(sample_position - 0.5) + 0.5
+	let f = sample_position - texel_center
+	let w0 = f * (-0.5 + f * (1.0 - 0.5 * f))
+	let w1 = 1.0 + f * f * (-2.5 + 1.5 * f)
+	let w2 = f * (0.5 + f * (2.0 - 1.5 * f))
+	let w3 = f * f * (-0.5 + 0.5 * f)
+	let w12 = w1 + w2
+	let t0 = (texel_center - 1.0) * texel_size
+	let t3 = (texel_center + 2.0) * texel_size
+	let t12 = (texel_center + w2 / w12) * texel_size
+	var history_color = sample(history, linear, vec2(t12.x, t0.y)).rgb * w12.x * w0.y
+	history_color += sample(history, linear, vec2(t0.x, t12.y)).rgb * w0.x * w12.y
+	history_color += sample(history, linear, vec2(t12.x, t12.y)).rgb * w12.x * w12.y
+	history_color += sample(history, linear, vec2(t3.x, t12.y)).rgb * w3.x * w12.y
+	history_color += sample(history, linear, vec2(t12.x, t3.y)).rgb * w12.x * w3.y
+
+	// the variance box of the 3 x 3 neighbourhood in YCoCg
+	let s_tl = sample_view_target(view_target, nearest, uv + vec2(-texel_size.x, texel_size.y))
+	let s_tm = sample_view_target(view_target, nearest, uv + vec2(0.0, texel_size.y))
+	let s_tr = sample_view_target(view_target, nearest, uv + vec2(texel_size.x, texel_size.y))
+	let s_ml = sample_view_target(view_target, nearest, uv + vec2(-texel_size.x, 0.0))
+	let s_mm = rgb_to_ycocg(current_color)
+	let s_mr = sample_view_target(view_target, nearest, uv + vec2(texel_size.x, 0.0))
+	let s_bl = sample_view_target(view_target, nearest, uv + vec2(-texel_size.x, -texel_size.y))
+	let s_bm = sample_view_target(view_target, nearest, uv + vec2(0.0, -texel_size.y))
+	let s_br = sample_view_target(view_target, nearest, uv + vec2(texel_size.x, -texel_size.y))
+	let moment_1 = s_tl + s_tm + s_tr + s_ml + s_mm + s_mr + s_bl + s_bm + s_br
+	let moment_2 = s_tl * s_tl + s_tm * s_tm + s_tr * s_tr + s_ml * s_ml + s_mm * s_mm + s_mr * s_mr + s_bl * s_bl + s_bm * s_bm + s_br * s_br
+	let mean = moment_1 / 9.0
+	let variance = moment_2 / 9.0 - mean * mean
+	let std_deviation = sqrt(max(variance, vec3(0.0)))
+	history_color = ycocg_to_rgb(clip_towards_aabb_center(rgb_to_ycocg(history_color), mean - std_deviation, mean + std_deviation))
+
+	// more confidence while the pixel stays still
+	var history_confidence = sample(history, nearest, uv).a
+	let pixel_motion_vector = abs(closest_motion_vector) * texture_size
+	if pixel_motion_vector.x < 0.01 && pixel_motion_vector.y < 0.01 {
+		history_confidence += 10.0
+	} else {
+		history_confidence = 1.0
+	}
+	var current_color_factor = clamp(1.0 / history_confidence, MIN_HISTORY_BLEND_RATE, DEFAULT_HISTORY_BLEND_RATE)
+	// none for a history from outside the screen
+	if history_uv.x != saturate(history_uv.x) || history_uv.y != saturate(history_uv.y) {
+		current_color_factor = 1.0
+		history_confidence = 1.0
+	}
+	current_color = mix(history_color, current_color, current_color_factor)
+	return Output { view_target: vec4(reverse_tonemap(current_color), original_color.a), history: vec4(current_color, history_confidence) }
+}

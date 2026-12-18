@@ -7,8 +7,9 @@ NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H
   buf NAME i32|u32|f32 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
   tex NAME W H VALUES             rgba32float, 4 values per pixel, row by row
+  cube NAME SIZE LEVELS VALUES    rgba32float cube: for each level the faces +x, -x, +y, -y, +z, -z, row by row
   img NAME W H                    a writable rgba32float image
-  smp linear|nearest
+  smp linear|nearest[:repeat]
   compare NAME [tol=T] [frac=F]   NAME: a buf, an img, or `target` (the image a render makes); the CPU run
                                   prints the same floats, one per line. F: share of values that may differ.
 """
@@ -57,6 +58,11 @@ for line in open(spec):
         vs = values(w[4:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"tex:{w[2]}:{w[3]}:{path}")
+    elif w[0] == "cube":
+        path = os.path.join(work, f"{name}.{w[1]}.bin")
+        vs = values(w[4:])
+        open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
+        res.append(f"cube:{w[2]}:{w[3]}:{path}")
     elif w[0] == "img":
         path = os.path.join(work, f"{name}.{w[1]}.out")
         res.append(f"img:{w[2]}:{w[3]}:{path}")

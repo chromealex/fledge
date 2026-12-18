@@ -42,6 +42,7 @@ test "the center is in the set" {
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |
+| `texturecube` | a cube texture to read: six square faces, with mip levels |
 
 - Make a vector with `vec3(1.0, 2.0, 3.0)`, `vec3(0.0)` for all lanes, `vec4(v.xyz, 1.0)`; `ivec2(v)` converts.
   A matrix: `mat4(c0, c1, c2, c3)` from columns, 16 floats column by column, or `mat4(1.0)` for the diagonal.
@@ -58,11 +59,34 @@ inversesqrt floor ceil fract round trunc radians degrees saturate step mix smoot
 Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over the lanes: `clamp(v, 0.0, 1.0)`,
 `mix(a, b, 0.5)`, `step(0.5, v)`. Geometry: `dot length distance normalize cross reflect refract faceforward`.
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
+On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
 Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
-the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. On the CPU,
-`texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `image2d(w, h)` an image of zeros,
-`sampler(true)` a linear and `sampler(false)` a nearest sampler; all clamp to the edge.
+the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
+mip level (a float; between two levels it mixes them); `sample(cube, s, dir)` and `sample_level(cube, s, dir, level)`
+read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` (a literal 0 to 3) of the 4 pixels a
+linear sample at uv would mix, in the order of WGSL's textureGather. On the CPU,
+`texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `texturecube(size, levels, rgba)` a cube
+(for each level the faces +x, -x, +y, -y, +z, -z), `image2d(w, h)` an image of zeros, `sampler(true)` a linear and
+`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture. A texture2d of the CPU has one level, and the CPU does not
+filter across the edges of the faces of a cube; the GPU does, and weighs pixels and levels with fewer bits.
+
+Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of x as another type;
+`count_ones`, `count_leading_zeros`, `count_trailing_zeros`, `reverse_bits` of an int or u32.
+
+`array(N, x)` in GPU code, with a literal N, is an array of N items of one invocation, each set to x
+(`var part = array(16, u32(0))`); it stays in its function.
+
+## Workgroups and subgroups
+
+A parameter `@workgroup(n) tile: [T]` of a compute shader is an array of n items shared by the invocations of a
+workgroup; `barrier()` waits until every invocation of the workgroup gets there and sees what the others wrote to
+it, `storage_barrier()` the same for buffers. A subgroup is the invocations that the GPU runs in lockstep (32 on
+Apple GPUs): `@builtin(subgroup_invocation_id)`, `@builtin(subgroup_size)`, and `subgroup_add`,
+`subgroup_inclusive_add`, `subgroup_exclusive_add`, `subgroup_min`, `subgroup_max` of a value of every
+invocation, `subgroup_shuffle(x, lane)` and `subgroup_broadcast(x, lane)` (x of that lane). On the CPU an
+invocation runs alone: a test passes the array of a `@workgroup` parameter, `barrier()` does nothing, and a
+subgroup is that one invocation; so check such shaders on the GPU against a plain loop (tests/shaders/workgroup.fdg).
 
 ## Entry points
 
@@ -104,7 +128,7 @@ fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
 ## What GPU code cannot do
 
 Functions that run on the GPU are the entry points and all functions they call. They cannot use `str`, maps,
-arrays other than the buffers of entry points, `T?`, `T!`, `long`, `u64`, enums, `match`, `if let`,
+arrays other than the buffers of entry points and `array(N, x)`, `T?`, `T!`, `long`, `u64`, enums, `match`, `if let`,
 inline functions, `for x in items`, `assert`, `print` or other built-ins with effects, `extern fn`, or recursion
 (FDG0013). Parameters, also their fields, are read-only there (FDG0007). Integers wrap on the GPU but stop the
 program on the CPU (FDG1017); `round` of a half rounds away from zero on the CPU and in MSL, to even in WGSL.

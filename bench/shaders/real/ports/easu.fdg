@@ -1,0 +1,160 @@
+// AMD FidelityFX Super Resolution 1, EASU: edge-adaptive spatial upsampling, in 32-bit floats (ffx_fsr1.h,
+// FSR_Pass.glsl; MIT). 12 taps from 4 gathers per channel, a direction and length of the local edge from the
+// luma, a Lanczos-like kernel stretched along the edge, the result clamped to the 4 nearest taps.
+struct Consts {
+	con0: uvec4
+	con1: uvec4
+	con2: uvec4
+	con3: uvec4
+	smp: uvec4
+}
+
+fn rcp_lo(a: float) -> float {
+	return bitcast_float(u32(0x7ef07ebb) - bitcast_u32(a))
+}
+
+fn rsq_lo(a: float) -> float {
+	return bitcast_float(u32(0x5f347d74) - (bitcast_u32(a) >> u32(1)))
+}
+
+fn as_vec2(u: uvec2) -> vec2 {
+	return vec2(bitcast_float(u.x), bitcast_float(u.y))
+}
+
+// accumulates one tap: off is from the resolve position to the tap
+fn tap(acc: vec4, off: vec2, dir: vec2, len: vec2, lob: float, clp: float, c: vec3) -> vec4 {
+	var v = vec2(off.x * dir.x + off.y * dir.y, off.x * -dir.y + off.y * dir.x)
+	v *= len
+	let d2 = min(v.x * v.x + v.y * v.y, clp)
+	var wb = 2.0 / 5.0 * d2 - 1.0
+	var wa = lob * d2 - 1.0
+	wb *= wb
+	wa *= wa
+	wb = 25.0 / 16.0 * wb - (25.0 / 16.0 - 1.0)
+	let w = wb * wa
+	return vec4(acc.xyz + c * w, acc.w + w)
+}
+
+// adds the direction (xy) and length (z) of one of the 4 bilinear corners, weighed by w;
+// the luma of the + around it: a above, b left, c centre, d right, e below
+fn edge(acc: vec3, w: float, la: float, lb: float, lc: float, ld: float, le: float) -> vec3 {
+	let dc = ld - lc
+	let cb = lc - lb
+	let dir_x = ld - lb
+	var len_x = clamp(abs(dir_x) * rcp_lo(max(abs(dc), abs(cb))), 0.0, 1.0)
+	len_x *= len_x
+	let ec = le - lc
+	let ca = lc - la
+	let dir_y = le - la
+	var len_y = clamp(abs(dir_y) * rcp_lo(max(abs(ec), abs(ca))), 0.0, 1.0)
+	len_y *= len_y
+	return acc + vec3(dir_x * w, dir_y * w, (len_x + len_y) * w)
+}
+
+fn easu_filter(src: texture2d, smp: sampler, ip: uvec2, c: Consts) -> vec3 {
+	var pp = vec2(float(ip.x), float(ip.y)) * as_vec2(c.con0.xy) + as_vec2(c.con0.zw)
+	let fp = floor(pp)
+	pp -= fp
+	let p0 = fp * as_vec2(c.con1.xy) + as_vec2(c.con1.zw)
+	let p1 = p0 + as_vec2(c.con2.xy)
+	let p2 = p0 + as_vec2(c.con2.zw)
+	let p3 = p0 + as_vec2(c.con3.xy)
+	//    b c
+	//  e f g h
+	//  i j k l
+	//    n o
+	let bczz_r = gather(src, smp, p0, 0)
+	let bczz_g = gather(src, smp, p0, 1)
+	let bczz_b = gather(src, smp, p0, 2)
+	let ijfe_r = gather(src, smp, p1, 0)
+	let ijfe_g = gather(src, smp, p1, 1)
+	let ijfe_b = gather(src, smp, p1, 2)
+	let klhg_r = gather(src, smp, p2, 0)
+	let klhg_g = gather(src, smp, p2, 1)
+	let klhg_b = gather(src, smp, p2, 2)
+	let zzon_r = gather(src, smp, p3, 0)
+	let zzon_g = gather(src, smp, p3, 1)
+	let zzon_b = gather(src, smp, p3, 2)
+	// luma times 2
+	let bczz = bczz_b * 0.5 + (bczz_r * 0.5 + bczz_g)
+	let ijfe = ijfe_b * 0.5 + (ijfe_r * 0.5 + ijfe_g)
+	let klhg = klhg_b * 0.5 + (klhg_r * 0.5 + klhg_g)
+	let zzon = zzon_b * 0.5 + (zzon_r * 0.5 + zzon_g)
+	let bl = bczz.x
+	let cl = bczz.y
+	let il = ijfe.x
+	let jl = ijfe.y
+	let fl = ijfe.z
+	let el = ijfe.w
+	let kl = klhg.x
+	let ll = klhg.y
+	let hl = klhg.z
+	let gl = klhg.w
+	let ol = zzon.z
+	let nl = zzon.w
+	// the direction and length of the edge, bilinear over the 4 corners f g j k
+	var e = vec3(0.0)
+	e = edge(e, (1.0 - pp.x) * (1.0 - pp.y), bl, el, fl, gl, jl)
+	e = edge(e, pp.x * (1.0 - pp.y), cl, fl, gl, hl, kl)
+	e = edge(e, (1.0 - pp.x) * pp.y, fl, il, jl, kl, nl)
+	e = edge(e, pp.x * pp.y, gl, jl, kl, ll, ol)
+	var dir = e.xy
+	let dir2 = dir * dir
+	var dir_r = dir2.x + dir2.y
+	let zro = dir_r < 1.0 / 32768.0
+	dir_r = rsq_lo(dir_r)
+	if zro {
+		dir_r = 1.0
+		dir.x = 1.0
+	}
+	dir *= dir_r
+	var len = e.z * 0.5
+	len *= len
+	let stretch = (dir.x * dir.x + dir.y * dir.y) * rcp_lo(max(abs(dir.x), abs(dir.y)))
+	let len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len)
+	let lob = 0.5 + (1.0 / 4.0 - 0.04 - 0.5) * len
+	let clp = rcp_lo(lob)
+	// the 4 nearest taps clamp the result
+	let f = vec3(ijfe_r.z, ijfe_g.z, ijfe_b.z)
+	let g = vec3(klhg_r.w, klhg_g.w, klhg_b.w)
+	let j = vec3(ijfe_r.y, ijfe_g.y, ijfe_b.y)
+	let k = vec3(klhg_r.x, klhg_g.x, klhg_b.x)
+	let min4 = min(min(f, min(g, j)), k)
+	let max4 = max(max(f, max(g, j)), k)
+	var acc = vec4(0.0)
+	acc = tap(acc, vec2(0.0, -1.0) - pp, dir, len2, lob, clp, vec3(bczz_r.x, bczz_g.x, bczz_b.x))
+	acc = tap(acc, vec2(1.0, -1.0) - pp, dir, len2, lob, clp, vec3(bczz_r.y, bczz_g.y, bczz_b.y))
+	acc = tap(acc, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, vec3(ijfe_r.x, ijfe_g.x, ijfe_b.x))
+	acc = tap(acc, vec2(0.0, 1.0) - pp, dir, len2, lob, clp, j)
+	acc = tap(acc, vec2(0.0, 0.0) - pp, dir, len2, lob, clp, f)
+	acc = tap(acc, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, vec3(ijfe_r.w, ijfe_g.w, ijfe_b.w))
+	acc = tap(acc, vec2(1.0, 1.0) - pp, dir, len2, lob, clp, k)
+	acc = tap(acc, vec2(2.0, 1.0) - pp, dir, len2, lob, clp, vec3(klhg_r.y, klhg_g.y, klhg_b.y))
+	acc = tap(acc, vec2(2.0, 0.0) - pp, dir, len2, lob, clp, vec3(klhg_r.z, klhg_g.z, klhg_b.z))
+	acc = tap(acc, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g)
+	acc = tap(acc, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, vec3(zzon_r.z, zzon_g.z, zzon_b.z))
+	acc = tap(acc, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, vec3(zzon_r.w, zzon_g.w, zzon_b.w))
+	return min(max4, max(min4, acc.xyz * (1.0 / acc.w)))
+}
+
+// the color of output pixel p, squared if the sample asks (the input is in gamma 2)
+fn easu_pixel(src: texture2d, smp: sampler, p: uvec2, c: Consts) -> vec4 {
+	var col = easu_filter(src, smp, p, c)
+	if c.smp.x == u32(1) {
+		col *= col
+	}
+	return vec4(col, 1.0)
+}
+
+@compute(64)
+fn easu(@builtin(local_invocation_id) lid: uvec3, @builtin(workgroup_id) gid: uvec3, c: Consts, src: texture2d, dst: image2d, smp: sampler) {
+	let a = lid.x
+	var p = uvec2(((a >> u32(1)) & u32(7)) + (gid.x << u32(4)), (((a >> u32(3)) & u32(6)) | (a & u32(1))) + (gid.y << u32(4)))
+	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
+	p.x += u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
+	p.y += u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
+	p.x -= u32(8)
+	store(dst, ivec2(int(p.x), int(p.y)), easu_pixel(src, smp, p, c))
+}
