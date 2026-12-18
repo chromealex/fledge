@@ -1231,6 +1231,9 @@ fn cache_dir(hash: &str) -> PathBuf {
 
 /// Files of a folder as a package has them: all files, without `.git` folders and the `deps` folder at the top.
 pub fn dir_files(root: &Path) -> R<Vec<(String, Vec<u8>)>> {
+    if !std::fs::symlink_metadata(root).map_err(|e| e.to_string())?.file_type().is_dir() {
+        return Err("package root must be a real directory".into());
+    }
     let mut out = vec![];
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((d, rel)) = stack.pop() {
@@ -1253,22 +1256,47 @@ pub fn dir_files(root: &Path) -> R<Vec<(String, Vec<u8>)>> {
             }
         }
     }
+    check_tree_paths(out.iter().map(|x| x.0.as_str()))?;
     out.sort();
     Ok(out)
 }
 
 fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
-    let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
+    check_tree_paths(files.iter().map(|x| x.0.as_str()))?;
+    let parent = dir.parent().ok_or("package directory has no parent")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = parent.join(format!(".fledge-stage-{}-{n}", std::process::id()));
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let result = (|| -> R<()> {
+        for (p, d) in files {
+            let f = tmp.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&f).map_err(|e| e.to_string())?;
+            out.write_all(d).map_err(|e| e.to_string())?;
+        }
+        // Never delete an existing destination before publishing. Identical
+        // concurrent writers can reuse the winner; conflicting trees fail closed.
+        match std::fs::rename(&tmp, dir) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if dir_files(dir).is_ok_and(|existing| tree_hash(&existing) == tree_hash(files)) {
+                    Ok(())
+                } else {
+                    Err(format!("cannot publish {}: {e}; remove the conflicting directory explicitly", dir.display()))
+                }
+            }
+        }
+    })();
     let _ = std::fs::remove_dir_all(&tmp);
-    for (p, d) in files {
-        check_path(p)?;
-        let f = tmp.join(p);
-        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(&f, d).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
-    }
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(dir);
-    std::fs::rename(&tmp, dir).map_err(|e| format!("cannot write {}: {e}", dir.display()))
+    result
 }
 
 impl Ctx {
