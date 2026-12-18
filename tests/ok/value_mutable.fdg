@@ -226,6 +226,30 @@ test "generic value struct" {
 	assert ps[0].b == 2.0
 }
 
+// each part of `parallel for` changes only its own items
+fn par_step(ts: [Transform], bs: [Body], dt: f64) {
+	parallel for i in 0..len(ts) {
+		ts[i].pos.x += ts[i].vel.x * dt
+		ts[i].id = i * 2
+		bs[i].p += bs[i].v * f32(dt)
+		bs[i].p.y = 1.0
+	}
+}
+
+test "parallel changes in place" {
+	var ts: [Transform] = []
+	var bs: [Body] = []
+	for i in 0..1000 {
+		push(ts, mk(i))
+		push(bs, Body { p: vec3(0.0), v: vec3(1.0), mass: 1.0 })
+	}
+	par_step(ts, bs, 0.5)
+	assert ts[10].pos.x == 10.5
+	assert ts[999].id == 1998
+	assert bs[7].p.x == 0.5
+	assert bs[7].p.y == 1.0
+}
+
 test "value is a field name" {
 	let h = Holder { t: mk(3), name: "value" }
 	let value = h.t.id

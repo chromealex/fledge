@@ -38,6 +38,9 @@ A `value struct` is a value, like a number or a vector: every variable, item and
   `value struct` is a value (a struct in C, Go, Rust, C# or Swift): `let b = a` is a second struct.
 - Change data where it lives: loop over indexes, `ts[i].x += 1`. `for t in ts { t.x += 1 }` is an error.
 - A function changes value structs through an array and an index, or returns the new one: `t = moved(t, dt)`.
+- `parallel for i in a..b` may change item i of an array of value structs in place, `ts[i].pos += v`: each part
+  owns its own items. The body then uses that array, and any other of its type, only as `ts[i]` and `len(ts)`
+  (FDG0011).
 - FDG2004 warns when a `var` copy is changed and nothing reads it afterwards: `var e = es[i]` then
   `e.hp -= 1` leaves `es[i]` as it was. Write `es[i].hp -= 1`, or store it back with `es[i] = e`.
 

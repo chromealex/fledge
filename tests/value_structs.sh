@@ -63,6 +63,21 @@ warns 'for i in 0..len(ts) {
 		var u = ts[i]
 		u.pos.y -= 1.0
 	}'
+# parallel code changes only item i of an array of value structs
+ok 'parallel for i in 0..len(ts) {
+		ts[i].pos.x += f64(len(ts))
+	}'
+wrong 'parallel for i in 0..len(ts) - 1 {
+		ts[i].pos.x = ts[i + 1].pos.x
+	}' FDG0011 'only use item i'
+wrong 'let us = ts
+	parallel for i in 0..len(ts) {
+		ts[i].id = 1
+		print(us[0].id)
+	}' FDG0011 'only use item i'
+wrong 'parallel for t in ts {
+		t.id = 1
+	}' FDG0007 'Change the original'
 # a field that a value struct cannot hold
 printf 'value struct N {\n\tname: str\n}\nfn main() {\n}\n' > a.fdg
 "$fledge" check a.fdg > out 2>&1 && { echo "FAIL accepted str field"; bad=1; }
