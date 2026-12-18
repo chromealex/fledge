@@ -149,18 +149,18 @@ static int fs_walk(const char *dir, int top) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
-            if (cap > SIZE_MAX / 2 / sizeof *es) break;
+            if (cap > SIZE_MAX / 2 / sizeof *es) goto oom;
             size_t next = cap * 2;
             struct fs_entry *x = es == local ? malloc(next * sizeof *es) : realloc(es, next * sizeof *es);
-            if (!x) break;
+            if (!x) goto oom;
             if (es == local) memcpy(x, local, n * sizeof *es);
             es = x;
             cap = next;
         }
         size_t nl = strlen(e->d_name);
-        if (nl >= SIZE_MAX - prefix) break;
+        if (nl >= SIZE_MAX - prefix) goto oom;
         char *p = fs_path_alloc(prefix + nl + 1);
-        if (!p) break;
+        if (!p) goto oom;
         memcpy(p, dir, dl);
         if (prefix != dl) p[dl] = '/';
         memcpy(p + prefix, e->d_name, nl + 1);
@@ -177,17 +177,18 @@ static int fs_walk(const char *dir, int top) {
         es[n++].folder = folder;
     }
     closedir(d);
+    d = NULL;
     if (n) qsort(es, n, sizeof *es, fs_entry_cmp);
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
-            fs_walk(es[i].name, 0);
+            if (fs_walk(es[i].name, 0) < 0) goto oom;
             continue;
         }
         if (fs_count == fs_room) {
-            if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) continue;
+            if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) goto oom;
             size_t next = fs_room ? fs_room * 2 : 1024;
             char **x = realloc(fs_items, next * sizeof *fs_items);
-            if (!x) continue;
+            if (!x) goto oom;
             fs_items = x;
             fs_room = next;
         }
@@ -195,13 +196,23 @@ static int fs_walk(const char *dir, int top) {
     }
     if (es != local) free(es);
     return 0;
+oom:
+    if (d) closedir(d);
+    if (es != local) free(es);
+    errno = ENOMEM;
+    return -1;
 }
 
 int64_t fdg_fs_walk(const char *dir) {
     tn_cap_path(dir, 0);
     fs_paths_clear();
     fs_count = 0;
-    if (fs_walk(dir, 1) < 0) return fs_fail();
+    if (fs_walk(dir, 1) < 0) {
+        fs_fail();
+        fs_count = 0;
+        fs_paths_clear();
+        return -1;
+    }
     return (int64_t)fs_count;
 }
 const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i] : ""; }
