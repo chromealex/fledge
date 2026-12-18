@@ -12,30 +12,30 @@ is a constant (the same program in f64 with n as an argument takes as long).
 python3 bench/f32/run.py [--runs 5] [--base OLD_FLEDGE --base-tree OLD_CHECKOUT]
 ```
 
-Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 20 (other agents); median of 3 runs. rustc 1.99.1,
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 23 (other agents), after all merges; median of 5 runs (run.py has no --min). rustc 1.99.1,
 Apple clang 17.0.0, Node.js 22.23, Bun 1.4.5, Python 3.10 with numpy 2.2.6.
 
 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
 
 ### Compiled
 
-<!-- chart: f32-compiled unit=" s" title="f32: run time, compiled" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+<!-- chart: f32-compiled unit=" s" title="f32: run time, compiled" caption="arm64 Darwin, 2026-12-18, load ~23, median of 5" -->
 ![f32: run time, compiled](../charts/f32-compiled.svg)
 
 | | Fledge release | Fledge fast | Rust | C | C++ |
 |---|---:|---:|---:|---:|---:|
-| nbody32(5000000) | 🟢 **0.127** | 🔴 0.208 | 0.137 | 0.132 | 0.132 |
-| matmul32(800) | 0.0482 | 🔴 0.683 | 🟢 **0.0447** | 0.0476 | 🟢 **0.0458** |
+| nbody32(5000000) | 🟢 **0.124** | 🔴 0.201 | 0.131 | 0.128 | 🟢 **0.127** |
+| matmul32(800) | 🟢 **0.0426** | 🔴 0.605 | 🟢 **0.0425** | 🟢 **0.0418** | 🟢 **0.0419** |
 
 ### Interpreters
 
-<!-- chart: f32-interp unit=" s" title="f32: run time, interpreters" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18" -->
+<!-- chart: f32-interp unit=" s" title="f32: run time, interpreters" caption="arm64 Darwin, 2026-12-18, load ~23, median of 5" -->
 ![f32: run time, interpreters](../charts/f32-interp.svg)
 
 | | Fledge interp | Fledge JIT | Python (numpy) | Node.js | Bun |
 |---|---:|---:|---:|---:|---:|
-| nbody32(100000) | 0.137 | 🟢 **0.0103** | 🔴 1.42 | 0.0741 | 0.0188 |
-| matmul32(200) | 🔴 0.161 | 🟢 **0.0182** | 0.0781 | 0.0798 | 0.0252 |
+| nbody32(100000) | 0.137 | 🟢 **0.01** | 🔴 1.36 | 0.0726 | 0.0179 |
+| matmul32(200) | 🔴 0.14 | 🟢 **0.0154** | 0.0567 | 0.0695 | 0.0194 |
 
 ### f64 before and after f32
 
