@@ -2236,6 +2236,8 @@ TN_VAR struct {
     int parts, mode, failed;
     int profile_job;
     uint64_t profile_alloc, profile_print;
+    uint64_t profile_session, profile_parent;
+    tn_profile_context *profile_ctx;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
@@ -2278,7 +2280,14 @@ static void tn_part_run(int p) {
     jmp_buf j;
     volatile int cut = 0, bad = 0;
     int collect = q->profile_job && !tn_profile_on;
-    if (collect) tn_profile_begin(1);
+    uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
+    tn_profile_context *saved_ctx = tn_profile_ctx;
+    if (collect) {
+        tn_profile_begin(1);
+        tn_profile_session = q->profile_session;
+        tn_task_profile_current = q->profile_parent;
+        tn_profile_ctx = q->profile_ctx;
+    }
     tn_part = &j;
     if (setjmp(j) == 0) {
         for (int64_t i = q->lo[p], e = q->lo[p + 1]; i < e && p < __atomic_load_n(&q->stop, __ATOMIC_RELAXED); i += q->grain) {
@@ -2291,6 +2300,7 @@ static void tn_part_run(int p) {
     if (collect) {
         uint64_t a, b;
         tn_profile_end(&a, &b);
+        tn_profile_session = saved_session; tn_task_profile_current = saved_parent; tn_profile_ctx = saved_ctx;
         q->profile_alloc = a > UINT64_MAX - q->profile_alloc ? UINT64_MAX : q->profile_alloc + a;
         q->profile_print = b > UINT64_MAX - q->profile_print ? UINT64_MAX : q->profile_print + b;
     }
@@ -2323,6 +2333,7 @@ static void *tn_helper(void *alt) {
         tn_part_loop();
         pthread_mutex_lock(&tn_pool.lock);
         tn_pool.busy--;
+        if (!tn_pool.busy && tn_pool.failed) { tn_profile_ctx_release(tn_pool.profile_ctx); tn_pool.profile_ctx = 0; }
         pthread_cond_signal(&tn_pool.ended);
     }
     return 0;
@@ -2370,6 +2381,11 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
         if (tn_pool.failed) { pthread_mutex_unlock(&tn_pool.lock); return 0; }
         pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     }
+    tn_profile_ctx_release(tn_pool.profile_ctx);
+    tn_pool.profile_ctx = tn_profile_ctx;
+    tn_profile_ctx_retain(tn_pool.profile_ctx);
+    tn_pool.profile_session = tn_profile_session;
+    tn_pool.profile_parent = tn_task_profile_current;
     tn_pool.profile_job = tn_profile_on;
     tn_pool.profile_alloc = tn_pool.profile_print = 0;
     tn_pool.f = f;
@@ -2397,6 +2413,7 @@ static int64_t tn_par_go(void) {
         tn_profile_add(&tn_profile_alloc, tn_pool.profile_alloc);
         tn_profile_add(&tn_profile_print, tn_pool.profile_print);
     }
+    if (!tn_pool.busy) { tn_profile_ctx_release(tn_pool.profile_ctx); tn_pool.profile_ctx = 0; }
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
 }
