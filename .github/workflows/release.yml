@@ -28,14 +28,14 @@ jobs:
     if: inputs.check_release == ''
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - { target: aarch64-apple-darwin, os: macos-latest }
           - { target: x86_64-apple-darwin, os: macos-15-intel }
-          # the oldest supported Ubuntu, so the binary needs glibc 2.35 only
+          # the oldest supported Ubuntu, so the binary needs glibc 2.34 only
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
           - { target: x86_64-pc-windows-gnu, os: windows-latest }
@@ -53,6 +53,13 @@ jobs:
         run: |
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
           rustup default stable-x86_64-pc-windows-gnu
+          python3 --version || { mkdir -p ~/bin && printf '#!/bin/sh\nexec python "$@"\n' > ~/bin/python3 && cygpath -w ~/bin >> "$GITHUB_PATH"; }
+      - name: C libraries for the tests
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get install -y zlib1g-dev clang ;;
+            *) true ;;
+          esac
       - name: version matches the tag
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -68,6 +75,11 @@ jobs:
           "$exe" --version
           "$exe" --version | grep -q "^fledge $VERSION (${GITHUB_SHA::10})"
           "$exe" test tests/ok/$(ls tests/ok | head -1)
+      # the whole suite against the binary that ships (profile dist differs from the release profile CI tests)
+      - name: tests
+        run: |
+          exe=target/${{ matrix.target }}/dist/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          bash tests/run.sh "$exe"
       - name: libraries the binary needs
         continue-on-error: true
         run: |
@@ -150,7 +162,7 @@ jobs:
   # after publishing: the one-line installers against the real release, on clean runners
   install-from-release:
     if: inputs.check_release != ''
-    name: release ${{ inputs.check_release }} on ${{ matrix.os }}
+    name: install-from-release ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:

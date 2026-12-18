@@ -94,5 +94,5 @@ jobs:
           path: dist
       - name: install and run hello world
         run: |
-          a=$(ls dist/fledge-*.tar.gz dist/fledge-*.zip 2>/dev/null | head -1)
+          for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
           bash tools/install_check.sh "$a"
