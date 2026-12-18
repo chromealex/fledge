@@ -73,6 +73,8 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
 void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
 /* Maximum returned string bytes, excluding trailing NUL. Not stdout/stderr. */
 void fledge_set_output_limit(fledge_program *p, uint64_t bytes);
+/* Language print bytes including newline; UINT64_MAX unlimited. */
+void fledge_set_print_budget(fledge_program *p, uint64_t bytes);
 
 /* Experimental bytecode dispatch budget on calling thread; UINT64_MAX disables.
  * Does not bound tree interpreter, native functions, workers or wall time. */
