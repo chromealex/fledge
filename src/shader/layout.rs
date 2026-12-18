@@ -68,7 +68,11 @@ pub fn check(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>) -> Vec<Diag>
         let mut pad = 0;
         let mut bad = false;
         for (k, (name, sp, _)) in s.fields.iter().enumerate() {
-            let g = &structs[&s.name][k].1;
+            // two structs of the same name (FDG0004, reported elsewhere) share one entry of `structs`
+            let Some((_, g)) = structs.get(&s.name).and_then(|f| f.get(k)) else {
+                bad = true;
+                break;
+            };
             let (size, align) = match size_align(g, structs) {
                 Ok(x) => x,
                 Err(m) => {

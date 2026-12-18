@@ -138,6 +138,10 @@ impl Parser {
     fn cur(&self) -> &Tok {
         &self.t[self.i]
     }
+    /// the token after the current one; the last token (end of file) when there is none
+    fn next(&self) -> &Tok {
+        &self.t[(self.i + 1).min(self.t.len() - 1)]
+    }
     fn prev(&self) -> Span {
         self.t[self.i.saturating_sub(1)].sp
     }
@@ -808,7 +812,7 @@ impl Parser {
             if self.eat("(") {
                 while !self.at(")") {
                     let s = self.cur().sp;
-                    if matches!((&self.cur().t, &self.t[self.i + 1].t), (T::Id(_), T::P(":"))) {
+                    if matches!((&self.cur().t, &self.next().t), (T::Id(_), T::P(":"))) {
                         self.bump();
                         self.bump();
                         self.errs.push(Diag::new("FDG0003", s, "the values of a variant have no names, only types").fix(s.s, self.cur().sp.s, ""));
@@ -972,7 +976,7 @@ impl Parser {
                 return Ok(TyEx::Name(if more == "" { right } else { "?" }.into(), sp));
             }
         }
-        if self.at(".") && matches!(self.t[self.i + 1].t, T::Id(_)) {
+        if self.at(".") && matches!(self.next().t, T::Id(_)) {
             // a name of a file without `use`, so the checker will not know it
             self.bump();
             let (x, end) = self.ident("a type")?;
@@ -1110,7 +1114,7 @@ impl Parser {
             self.t[self.i].t = T::Kw("match");
         }
         // spec/concurrency.md; `parallel` and `lock` are no keywords elsewhere
-        let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+        let next = self.next();
         if self.at_any_word(&["parallel"]) && !next.nl && matches!(next.t, T::Kw("for") | T::P("{")) {
             let k = self.parallel()?;
             return Ok(Stmt { k, sp: st.to(self.prev()) });
@@ -1137,7 +1141,7 @@ impl Parser {
                 self.bump();
                 let mut mutable = kw == "var";
                 if let T::Id(m) = &self.cur().t {
-                    if m == "mut" && matches!(self.t[self.i + 1].t, T::Id(_)) {
+                    if m == "mut" && matches!(self.next().t, T::Id(_)) {
                         mutable = true;
                         let m = self.bump().sp;
                         self.errs.push(Diag::new("FDG0003", m, "write `var` for a variable that changes").fix(st.s, m.e, "var"));
@@ -1148,7 +1152,7 @@ impl Parser {
                 self.expect("=", "and a starting value")?;
                 SK::Let(n, s, st, mutable, t, self.value()?, 0)
             }
-            T::Kw("if") if matches!(self.t[self.i + 1].t, T::Kw("let")) => self.if_let()?,
+            T::Kw("if") if matches!(self.next().t, T::Kw("let")) => self.if_let()?,
             T::Kw("if") => {
                 self.bump();
                 let c = self.header()?;
@@ -1208,7 +1212,7 @@ impl Parser {
             T::Kw("assert") => {
                 self.bump();
                 let not = self.cur().sp;
-                if self.at("!") && not.s == st.e && self.t[self.i + 1].sp.s == not.e && matches!(self.t[self.i + 1].t, T::P("(")) {
+                if self.at("!") && not.s == st.e && self.next().sp.s == not.e && matches!(self.next().t, T::P("(")) {
                     // without this, Rust's `assert!(x)` would mean `assert !(x)`
                     self.errs.push(Diag::new("FDG0003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
                     self.bump();
@@ -1218,10 +1222,10 @@ impl Parser {
                 SK::Assert(e)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
-            _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {
+            _ if self.at_any_word(&["try"]) && self.next().t == T::P("{") => {
                 return Err(Diag::new("FDG0003", st, "Fledge has no exceptions: a function that can fail returns `T!`; `f()?` passes its error on, `if let x = f() { ... } else e { ... }` handles it"));
             }
-            _ if self.at_any_word(&["throw", "raise"]) && !self.t[self.i + 1].nl && matches!(self.t[self.i + 1].t, T::Id(_) | T::Str(_) | T::Int(_)) => {
+            _ if self.at_any_word(&["throw", "raise"]) && !self.next().nl && matches!(self.next().t, T::Id(_) | T::Str(_) | T::Int(_)) => {
                 let kw = self.bump().sp;
                 if matches!(&self.cur().t, T::Id(x) if x == "new") {
                     self.bump();
@@ -1430,14 +1434,14 @@ impl Parser {
             if self.cur().t == T::Eof {
                 return Err(Diag::new("FDG0002", open, "this `{` is never closed"));
             }
-            if matches!(&self.cur().t, T::Id(s) if s == "case") && !matches!(self.t[self.i + 1].t, T::P(p) if p != "-") {
+            if matches!(&self.cur().t, T::Id(s) if s == "case") && !matches!(self.next().t, T::P(p) if p != "-") {
                 self.bump();
                 self.errs.push(Diag::new("FDG0003", st, "an arm is written `pattern => ...`, without `case`").fix(st.s, self.cur().sp.s, ""));
             }
             let mut pats = vec![self.pattern()?];
             loop {
                 let c = self.cur().sp;
-                if self.at(",") && !self.t[self.i + 1].nl {
+                if self.at(",") && !self.next().nl {
                     self.errs.push(Diag::new("FDG0003", c, "separate alternatives with `|`").fix(c.s, c.e, " |"));
                 } else if !self.at("|") {
                     break;
@@ -1547,7 +1551,7 @@ impl Parser {
 
     /// Is the `{` here a map literal, not a block? Looks for `key:` at its start.
     fn at_map(&self) -> bool {
-        let first = &self.t[self.i + 1].t;
+        let first = &self.next().t;
         if matches!(first, T::Kw(k) if !matches!(*k, "true" | "false")) {
             return false;
         }
@@ -1642,7 +1646,7 @@ impl Parser {
             });
         }
         // `spawn f(x)`: spec/concurrency.md; `spawn` is no keyword elsewhere
-        let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+        let next = self.next();
         if matches!(&self.cur().t, T::Id(s) if s == "spawn") && !next.nl && matches!(next.t, T::Id(_) | T::P("(")) {
             let kw = self.bump().sp;
             self.deeper()?;
@@ -2014,7 +2018,7 @@ impl Parser {
                     self.errs.push(Diag::new("FDG0003", sp, "a string takes values as $\"n = {n}\"").fix(sp.s, sp.e, if matches!(self.cur().t, T::Str(_)) { "$" } else { "" }));
                     return self.primary();
                 }
-                if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.t[self.i + 1].t, T::P("(")) {
+                if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.next().t, T::P("(")) {
                     // Rust's format!("{}", x): the checker gives the fix, because it needs the text of x
                     self.bump();
                     self.bump();
@@ -2046,7 +2050,7 @@ impl Parser {
                     let end = self.expect(")", "after the arguments")?;
                     return Ok(ex(EK::Call(n, sp, v, Callee::Unresolved), sp.to(end)));
                 }
-                if self.at("!") && matches!(self.t[self.i + 1].t, T::P("(")) {
+                if self.at("!") && matches!(self.next().t, T::P("(")) {
                     let s = self.cur().sp;
                     return Err(Diag::new("FDG0002", s, "Fledge has no macros; remove `!`").fix(s.s, s.e, ""));
                 }

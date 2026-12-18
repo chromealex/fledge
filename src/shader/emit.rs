@@ -226,7 +226,8 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
 }
 
 fn field_span(p: &Prog, s: &str, k: usize) -> Option<Span> {
-    p.structs.iter().find(|x| x.name == s).map(|x| x.fields[k].1)
+    // with two structs of a name (FDG0004) the first may have fewer fields
+    p.structs.iter().find(|x| x.name == s).and_then(|x| x.fields.get(k)).map(|f| f.1)
 }
 fn field_io(p: &Prog, s: &str, k: usize) -> Option<PKind> {
     field_span(p, s, k).and_then(|sp| io_attr(p, sp))
