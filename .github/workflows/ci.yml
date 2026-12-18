@@ -52,7 +52,8 @@ jobs:
         continue-on-error: true
         run: |
           set +e +o pipefail
-          for s in net llm fuzz; do echo "== $s"; timeout 200 bash -x tests/$s.sh target/release/fledge > log.$s 2>&1; echo "exit $?"; tail -120 log.$s; done
+          which -a openssl curl grep; openssl version; ls "/c/Program Files/Git/mingw64/bin" | grep -i "curl\|ssl\|crypto"; ls "/c/Program Files/OpenSSL"*/bin 2>/dev/null | head
+          for s in net; do echo "== $s"; timeout 300 bash -x tests/$s.sh target/release/fledge > log.$s 2>&1; echo "exit $?"; grep -v "^+* *\(seq\|python3 -c\|for _\)" log.$s | head -400; done
       - name: tests
         if: runner.os != 'Windows'
         run: bash tests/run.sh

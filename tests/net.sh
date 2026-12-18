@@ -91,7 +91,8 @@ want=$'sent\nrefused\nlogin failed\nthe message has no recipient'
 [ "$("$fledge" run "$here/net/send_mail.fdg" $p 2>&1)" = "$want" ] || { echo "FAIL mail run"; bad=1; }
 "$fledge" build --release "$here/net/send_mail.fdg" -o "$dir/mail" > /dev/null && [ "$("$dir/mail" $p 2>&1)" = "$want" ] || { echo "FAIL mail release"; bad=1; }
 m="$dir/mails/1.eml"
-grep -q 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -q 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&
-    grep -q '^\.\.dot line' "$m" && grep -q $'^line one\r$' "$m" || { echo "FAIL mail text: $(cat "$m")"; bad=1; }
+# -U: grep on Windows would take the CR of each line away first
+grep -qU 'RCPT <you@example.com>,<them@example.com>' "$m" && grep -qU 'Subject: =?UTF-8?B?R3LDvMOfZQ==?=' "$m" &&
+    grep -qU '^\.\.dot line' "$m" && grep -qU $'^line one\r$' "$m" || { echo "FAIL mail text: $(cat "$m")"; bad=1; }
 kill $pid; wait $pid 2>/dev/null; pid=
 exit $bad
