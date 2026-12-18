@@ -62,6 +62,8 @@ pub struct Program {
     room: AtomicUsize,
     max_input_bytes: AtomicUsize,
     fuel: std::sync::atomic::AtomicU64,
+    timeout_ms: std::sync::atomic::AtomicU64,
+    cancel_epoch: std::sync::atomic::AtomicU64,
 }
 
 fn error(code: &str, msg: &str) -> String {
@@ -263,7 +265,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -403,10 +405,20 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
         }
     }
     crate::set_caps(caps.as_deref());
-    extern "C" { fn fvm_swap_fuel(fuel: u64) -> u64; }
+    struct Stop<'a> { epoch: &'a std::sync::atomic::AtomicU64, initial: u64, start: std::time::Instant, timeout: u64 }
+    extern "C" fn check_stop(ctx: *mut c_void) -> i32 {
+        let s = unsafe { &*(ctx as *const Stop<'_>) };
+        (s.epoch.load(Ordering::Relaxed) != s.initial || (s.timeout != 0 && s.start.elapsed().as_millis() >= s.timeout as u128)) as i32
+    }
+    extern "C" {
+        fn fvm_swap_fuel(fuel: u64) -> u64;
+        fn fvm_set_stop(check: Option<extern "C" fn(*mut c_void) -> i32>, ctx: *mut c_void);
+    }
+    let mut stop = Stop { epoch: &p.cancel_epoch, initial: p.cancel_epoch.load(Ordering::Relaxed), start: std::time::Instant::now(), timeout: p.timeout_ms.load(Ordering::Relaxed) };
+    unsafe { fvm_set_stop(Some(check_stop), (&mut stop as *mut Stop<'_>).cast()); }
     let old_fuel = unsafe { fvm_swap_fuel(p.fuel.load(Ordering::Relaxed)) };
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
-    unsafe { fvm_swap_fuel(old_fuel); }
+    unsafe { fvm_set_stop(None, std::ptr::null_mut()); fvm_swap_fuel(old_fuel); }
     crate::set_caps(None);
     let code = match r {
         Ok(v) => {
@@ -454,6 +466,18 @@ pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
     }
+}
+
+/// Configure cooperative execution timeout; zero disables.
+#[no_mangle]
+pub extern "C" fn fledge_set_timeout(p: *mut Program, milliseconds: u64) {
+    if let Some(p) = unsafe { p.as_ref() } { p.timeout_ms.store(milliseconds, Ordering::Relaxed); }
+}
+
+/// Request cancellation of the currently executing call, if any.
+#[no_mangle]
+pub extern "C" fn fledge_cancel(p: *mut Program) {
+    if let Some(p) = unsafe { p.as_ref() } { p.cancel_epoch.fetch_add(1, Ordering::Relaxed); }
 }
 
 /// Limit bytecode dispatches on the calling thread only.
