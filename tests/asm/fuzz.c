@@ -1,4 +1,4 @@
-// Differential test of the vector code (src/runtime.c "simd" block, std/encoding.c): every routine against its
+// Differential test of the vector code (src/runtime.c "simd" block: memmem, sets3; std/encoding.c): every routine against its
 // plain C version on random input of every length 0..256 and some large ones, at unaligned starts, in buffers of
 // exactly the size given (so that AddressSanitizer sees any read or write past the end). tests/asm.sh builds it
 // with the simd block pasted in front (-include). Prints the routines tested and exits 1 on the first difference.
@@ -37,6 +37,31 @@ static void test_memmem(int lvl) {
                 CHECK(got == want, "memmem n=%zu nn=%zu: %td, want %td", n, nn, got ? got - (const char *)h : -1, want ? want - (const char *)h : -1);
             }
             free(base);
+        }
+    }
+}
+
+static void test_sets3(int lvl) {
+    static uint8_t sets[3][256], tab[6][16];
+    for (int k = 0; k <= 259; k++) {
+        size_t n = len_of(k);
+        for (int round = 0; round < (k <= 256 ? 10 : 2); round++) {
+            // sets of 1 to 24 bytes, some over more than 8 high nibbles (then the vector tables take every byte)
+            uint8_t pool[32];
+            int np = 4 + (int)(rnd() % 28);
+            for (int i = 0; i < np; i++) pool[i] = (uint8_t)rnd();
+            memset(sets, 0, sizeof sets);
+            for (int j = 0; j < 3; j++)
+                for (int m = 1 + (int)(rnd() % 24); m > 0; m--) sets[j][round % 2 ? pool[rnd() % (unsigned)np] : (uint8_t)rnd()] = 1;
+            tn_sets3_tables((const uint8_t (*)[256])sets, tab);
+            uint8_t *base, *h = fresh(n, rnd() % 16, &base);
+            for (size_t i = 0; i < n; i++) h[i] = rnd() % 4 ? pool[rnd() % (unsigned)np] : (uint8_t)rnd();
+            tn_simd_level = 0;
+            size_t want = tn_sets3_fast(h, n, (const uint8_t (*)[256])sets, (const uint8_t (*)[16])tab);
+            tn_simd_level = lvl;
+            size_t got = tn_sets3_fast(h, n, (const uint8_t (*)[256])sets, (const uint8_t (*)[16])tab);
+            free(base);
+            CHECK(got == want, "sets3 n=%zu: %zu, want %zu", n, got, want);
         }
     }
 }
@@ -127,9 +152,10 @@ int main(void) {
     );
     for (int lvl = 1; lvl <= top; lvl++) {
         test_memmem(lvl);
+        test_sets3(lvl);
         test_base64(lvl);
         test_hex(lvl);
-        printf("level %d: memmem, base64, from_base64, hex, from_hex: %s\n", lvl, bad ? "DIFFER" : "same as C");
+        printf("level %d: memmem, sets3, base64, from_base64, hex, from_hex: %s\n", lvl, bad ? "DIFFER" : "same as C");
     }
     return bad;
 }

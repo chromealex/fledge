@@ -240,8 +240,95 @@ static const char *tn_memmem_fast(const char *h, size_t hn, const char *n, size_
 #endif
     return tn_memmem_c(h, hn, n, nn);
 }
+/* Where a match can start, from the bytes that can be at its first three places (Hyperscan's "shufti", three times):
+   each set is two tables of 16 bytes, lo[l] with the bits of the buckets that hold a byte of low nibble l and hi[h]
+   with the bucket of high nibble h; a byte is in the set when both agree. tn_sets3_tables makes them (a set with
+   more than 8 high nibbles takes every byte there). tn_sets3_v returns the first place i where p[i], p[i + 1],
+   p[i + 2] are in their sets, or how far it got (a multiple of 16; places from there on are left to C). */
+static void tn_sets3_tables(const uint8_t sets[3][256], uint8_t tab[6][16]) {
+    for (int k = 0; k < 3; k++) {
+        uint8_t *lo = tab[2 * k], *hi = tab[2 * k + 1];
+        int buckets = 0;
+        memset(lo, 0, 16); memset(hi, 0, 16);
+        for (int h = 0; h < 16; h++) {
+            int any = 0;
+            for (int l = 0; l < 16; l++) any |= sets[k][h << 4 | l];
+            if (!any) continue;
+            if (buckets == 8) { memset(lo, 0xff, 16); memset(hi, 0xff, 16); break; }
+            hi[h] = (uint8_t)(1 << buckets++);
+            for (int l = 0; l < 16; l++) if (sets[k][h << 4 | l]) lo[l] |= hi[h];
+        }
+    }
+}
+#if defined(TN_NEON)
+static inline uint8x16_t tn_shufti(uint8x16_t v, uint8x16_t lo, uint8x16_t hi) {
+    return vtstq_u8(vqtbl1q_u8(lo, vandq_u8(v, vdupq_n_u8(15))), vqtbl1q_u8(hi, vshrq_n_u8(v, 4)));
+}
+static size_t tn_sets3_v(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) {
+    const uint8x16_t l0 = vld1q_u8(tab[0]), h0 = vld1q_u8(tab[1]), l1 = vld1q_u8(tab[2]), h1 = vld1q_u8(tab[3]), l2 = vld1q_u8(tab[4]), h2 = vld1q_u8(tab[5]);
+    size_t i = 0;
+    for (; i + 18 <= n; i += 16) {
+        uint8x16_t m = vandq_u8(tn_shufti(vld1q_u8(p + i), l0, h0), vandq_u8(tn_shufti(vld1q_u8(p + i + 1), l1, h1), tn_shufti(vld1q_u8(p + i + 2), l2, h2)));
+        uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(m), 4)), 0) & 0x8888888888888888ull;
+        for (; bits; bits &= bits - 1) {
+            size_t j = i + (size_t)(__builtin_ctzll(bits) >> 2);
+            if (sets[0][p[j]] && sets[1][p[j + 1]] && sets[2][p[j + 2]]) return j; // a set may be wider in tab
+        }
+    }
+    return i;
+}
+#elif defined(TN_X86)
+static inline TN_AVX2 __m128i tn_shufti(__m128i v, __m128i lo, __m128i hi) {
+    const __m128i m15 = _mm_set1_epi8(15);
+    return _mm_and_si128(_mm_shuffle_epi8(lo, _mm_and_si128(v, m15)), _mm_shuffle_epi8(hi, _mm_and_si128(_mm_srli_epi16(v, 4), m15)));
+}
+TN_AVX2 static size_t tn_sets3_avx2(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) {
+    __m128i t[6];
+    for (int k = 0; k < 6; k++) t[k] = _mm_loadu_si128((const __m128i *)tab[k]);
+    size_t i = 0;
+    for (; i + 18 <= n; i += 16) {
+        // a bucket bit that survives all three: each shufti gives the buckets of its byte, and a byte is in a set
+        // when its value there is not 0
+        __m128i z = _mm_setzero_si128();
+        __m128i a = _mm_cmpeq_epi8(tn_shufti(_mm_loadu_si128((const __m128i *)(p + i)), t[0], t[1]), z);
+        __m128i b = _mm_cmpeq_epi8(tn_shufti(_mm_loadu_si128((const __m128i *)(p + i + 1)), t[2], t[3]), z);
+        __m128i c = _mm_cmpeq_epi8(tn_shufti(_mm_loadu_si128((const __m128i *)(p + i + 2)), t[4], t[5]), z);
+        uint32_t bits = (uint32_t)_mm_movemask_epi8(_mm_or_si128(a, _mm_or_si128(b, c))) ^ 0xffffu;
+        for (; bits; bits &= bits - 1) {
+            size_t j = i + (size_t)__builtin_ctz(bits);
+            if (sets[0][p[j]] && sets[1][p[j + 1]] && sets[2][p[j + 2]]) return j; // a set may be wider in tab
+        }
+    }
+    return i;
+}
+static size_t tn_sets3_v(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) { return tn_simd() >= 2 ? tn_sets3_avx2(p, n, sets, tab) : 0; }
+#endif
+/* Whether tn_sets3_fast has vector code here (x86-64: AVX2 for its shuffles). */
+static int tn_sets3_vector(void) {
+#if defined(TN_NEON)
+    return tn_simd() >= 1;
+#elif defined(TN_X86)
+    return tn_simd() >= 2;
+#else
+    return 0;
+#endif
+}
+/* The first place i in p[0..n) with p[i], p[i + 1], p[i + 2] in sets[0], sets[1], sets[2]; n - 2 (or 0) if none. */
+static size_t tn_sets3_fast(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) {
+    size_t i = 0;
+#if defined(TN_NEON) || defined(TN_X86)
+    if (tn_simd()) i = tn_sets3_v(p, n, sets, tab);
+#else
+    (void)tab;
+#endif
+    for (; i + 2 < n; i++) if (sets[0][p[i]] && sets[1][p[i + 1]] && sets[2][p[i + 2]]) return i;
+    return n < 2 ? 0 : n - 2;
+}
 /* For module C compiled apart from the runtime. */
 TN const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn) { return tn_memmem_fast(h, hn, n, nn); }
+TN int tn_sets3_vector_simd(void) { return tn_sets3_vector(); }
+TN void tn_sets3_tables_simd(const uint8_t sets[3][256], uint8_t tab[6][16]) { tn_sets3_tables(sets, tab); }
+TN size_t tn_sets3_simd(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) { return tn_sets3_fast(p, n, sets, tab); }
 // ---- simd end
 
 TN_VAR jmp_buf tn_jmp;

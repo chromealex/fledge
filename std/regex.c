@@ -24,9 +24,18 @@
 // linked to it otherwise.
 #ifdef TN_SIMD_H
 #define rx_memmem(h, hn, n, nn) (const uint8_t *)tn_memmem_fast((const char *)(h), hn, (const char *)(n), nn)
+#define rx_sets3 tn_sets3_fast
+#define rx_sets3_tables tn_sets3_tables
+#define rx_sets3_vector tn_sets3_vector
 #else
 const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn);
+size_t tn_sets3_simd(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]);
+void tn_sets3_tables_simd(const uint8_t sets[3][256], uint8_t tab[6][16]);
+int tn_sets3_vector_simd(void);
 #define rx_memmem(h, hn, n, nn) (const uint8_t *)tn_memmem_simd((const char *)(h), hn, (const char *)(n), nn)
+#define rx_sets3 tn_sets3_simd
+#define rx_sets3_tables tn_sets3_tables_simd
+#define rx_sets3_vector tn_sets3_vector_simd
 #endif
 
 
@@ -763,8 +772,10 @@ typedef struct {
     int *stack; int *seen; int gen;
     int *list, *cons;
     int idle_pc;                    // a state of only this pc (the .*? loop) has not started a match
-    // prefilter, used in idle states: 1 memchr of byte, 2 memmem of lit, 3 bytes in table
+    // prefilter, used in idle states: 1 memchr of byte, 2 memmem of lit, 3 bytes in table, 4 three bytes in sets3
+    // (vector code, see tn_sets3_fast in src/runtime.c)
     int pre; uint8_t byte; const uint8_t *lit; int litn; uint8_t table[256];
+    uint8_t sets3[3][256], tab3[6][16];
 } rx_dfa;
 
 static int rx_isword(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
@@ -913,11 +924,52 @@ static rx_state *rx_refill(rx_dfa *d, rx_state *s) {
     free(keep);
     return s;
 }
+// The bytes that can be at places 0, 1 and 2 of a match of the program, in sets[k][byte]; 0 if a match can be
+// shorter than 3 bytes or the program is too big. Assertions count as passed, so the sets may be too wide, never
+// too narrow.
+static int rx_first3(rx_prog *pg, uint8_t sets[3][256]) {
+    int n = pg->n, ok = n <= 4096;
+    int *seen = calloc((size_t)n + 1, sizeof(int)), *stack = malloc(sizeof(int) * (size_t)(3 * n + 4));
+    int *cur = malloc(sizeof(int) * (size_t)(n + 1)), *next = malloc(sizeof(int) * (size_t)(n + 1));
+    if (!seen || !stack || !cur || !next) ok = 0;
+    memset(sets, 0, 3 * 256);
+    int ncur = 0, nseed = 1;
+    if (ok) next[0] = pg->start;
+    for (int depth = 0; ok && depth < 3; depth++) {
+        // the reading instructions reached from the seeds without reading, in cur
+        ncur = 0;
+        int sp = 0;
+        for (int k = 0; k < nseed; k++) stack[sp++] = next[k];
+        while (sp && ok) {
+            int pc = stack[--sp];
+            if (seen[pc] == depth + 1) continue;
+            seen[pc] = depth + 1;
+            rx_inst *in = &pg->in[pc];
+            switch (in->op) {
+            case RX_OP_BYTE: case RX_OP_SET: cur[ncur++] = pc; break;
+            case RX_OP_SPLIT: stack[sp++] = in->y; stack[sp++] = in->x; break;
+            case RX_OP_JMP: case RX_OP_SAVE: case RX_OP_ASSERT: stack[sp++] = in->x; break;
+            case RX_OP_MATCH: ok = 0; break;
+            }
+        }
+        nseed = 0;
+        for (int k = 0; ok && k < ncur; k++) {
+            rx_inst *in = &pg->in[cur[k]];
+            int any = 0;
+            for (int c = 0; c < 256; c++) if (rx_accepts(pg, in, c)) { sets[depth][c] = 1; any = 1; }
+            if (any) next[nseed++] = in->x;
+        }
+        if (!nseed) ok = 0;
+    }
+    free(seen); free(stack); free(cur); free(next);
+    return ok;
+}
 // Where a match can begin at or after i, or to.
 static long rx_skip(rx_dfa *d, const uint8_t *text, long i, long to) {
     const uint8_t *p;
     if (d->pre == 1) p = memchr(text + i, d->byte, (size_t)(to - i));
     else if (d->pre == 2) p = rx_memmem(text + i, (size_t)(to - i), d->lit, (size_t)d->litn);
+    else if (d->pre == 4) return i + (long)rx_sets3(text + i, (size_t)(to - i), d->sets3, d->tab3);
     else {
         const uint8_t *t = d->table;
         while (i + 4 <= to && !(t[text[i]] | t[text[i + 1]] | t[text[i + 2]] | t[text[i + 3]])) i += 4;
@@ -1205,6 +1257,10 @@ static rx_re *rx_compile_pattern(const char *pat, size_t plen, const char **err)
                 if (re->litn >= 2) { re->dfwd.pre = 2; re->dfwd.lit = re->lit; re->dfwd.litn = re->litn; }
                 else if (k == 1) re->dfwd.pre = 1;
                 else if (k > 1 && k <= 16) re->dfwd.pre = 3;
+                if (re->dfwd.pre == 3 && rx_sets3_vector() && rx_first3(&re->fwd, re->dfwd.sets3)) {
+                    re->dfwd.pre = 4;
+                    rx_sets3_tables((const uint8_t (*)[256])re->dfwd.sets3, re->dfwd.tab3);
+                }
             }
             re->caps = malloc(sizeof(long) * 2 * (size_t)re->ngroups);
             if (!rx_pike_init(&re->pike2, &re->fwd, 2) || !rx_pike_init(&re->pikeall, &re->fwd, 2 * re->ngroups) || !re->caps) {

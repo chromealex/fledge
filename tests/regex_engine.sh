@@ -10,6 +10,7 @@ bad=0
 { cat "$here/asm/prelude.h"; sed -n '/---- simd begin/,/---- simd end/p' "$here/../src/runtime.c"; } > "$dir/simd.h"
 inc="-include $dir/simd.h"
 cc $inc -O2 -w "$here/regex/engine.c" -o "$dir/engine" && "$dir/engine" "$here/regex/cases.txt" || bad=1
+FLEDGE_NO_ASM=1 "$dir/engine" "$here/regex/cases.txt" || bad=1 # the prefilters without vector code
 cc $inc -O1 -w -DRX_DFA_MEM=12000 "$here/regex/engine.c" -o "$dir/small" && "$dir/small" "$here/regex/cases.txt" || bad=1
 if cc $inc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" 2>/dev/null; then
     "$dir/asan" "$here/regex/cases.txt" > "$dir/log" 2>&1 || { cat "$dir/log" | tail -20; bad=1; }
