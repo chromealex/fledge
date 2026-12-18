@@ -31,6 +31,7 @@ enum Flow {
 extern "C" {
     fn fvm_tick_fuel(line: i64);
     fn fvm_function_enter(id: usize);
+    fn fvm_function_leave();
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
     fn tn_cstr_reset();
     fn tn_str_bytes(a: P) -> P;
@@ -458,6 +459,7 @@ impl M {
         self.base = old;
         self.stack.truncate(base);
         self.depth -= 1;
+        unsafe { fvm_function_leave(); }
         self.ret
     }
 }
