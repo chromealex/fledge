@@ -1,0 +1,213 @@
+// Standard module `encoding`: base64, hex, UTF-8, numbers as bytes. Page: fledge spec encoding
+// Bytes are kept in a str. The work is in std/encoding.c; binary results come back through a [u8], see _decoded.
+
+extern fn _base64(data: str, n: long, url: int) -> str = "fdg_encoding_base64"
+extern fn _hex(data: str, n: long) -> str = "fdg_encoding_hex"
+extern fn _from_base64(s: str, n: long, url: int) -> long = "fdg_encoding_from_base64"
+extern fn _from_hex(s: str, n: long) -> long = "fdg_encoding_from_hex"
+extern fn _take(out: [u8], n: long) = "fdg_encoding_take"
+extern fn _put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
+extern fn _cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
+extern fn _is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
+extern fn _f32_bits(x: float) -> u64 = "fdg_encoding_f32_bits"
+extern fn _f64_bits(x: float) -> u64 = "fdg_encoding_f64_bits"
+extern fn _f32_from(b: u64) -> float = "fdg_encoding_f32_from"
+extern fn _f64_from(b: u64) -> float = "fdg_encoding_f64_from"
+
+fn base64(data: str) -> str {
+    return _base64(data, len(data), 0)
+}
+fn base64_url(data: str) -> str {
+    return _base64(data, len(data), 1)
+}
+fn hex(data: str) -> str {
+    return _hex(data, len(data))
+}
+fn is_utf8(s: str) -> bool {
+    return _is_utf8(s, len(s))
+}
+
+fn from_base64(s: str) -> str! {
+    return _decoded(_from_base64(s, len(s), 0), s, "base64")
+}
+fn from_base64_url(s: str) -> str! {
+    return _decoded(_from_base64(s, len(s), 1), s, "URL base64")
+}
+fn from_hex(s: str) -> str! {
+    let n = _from_hex(s, len(s))
+    if n == -1 - len(s) {
+        fail("hex text has an odd number of digits")
+    }
+    return _decoded(n, s, "hex")
+}
+
+// n bytes of the C buffer, or the error at position -1 - n
+fn _decoded(n: long, s: str, what: str) -> str! {
+    if n < 0 {
+        let at = int(-1 - n)
+        fail("not " + what + " at position " + str(at) + ": " + _shown(slice(s, at, min(at + 8, len(s)))))
+    }
+    let out: [u8] = array(int(n), 0)
+    _take(out, n)
+    return str(out)
+}
+fn _shown(s: str) -> str {
+    var out = "\""
+    for c in s {
+        if c >= 32 && c < 127 && c != '"' {
+            out += chr(c)
+        } else {
+            out += "\\x" + slice(_hex(chr(c), 1), 0, 2)
+        }
+    }
+    return out + "\""
+}
+
+// Numbers to bytes: lowest byte first (le) or last (be).
+fn _le(x: u64, size: int) -> str {
+    let b: [u8] = array(size, 0)
+    _put(b, 0, x, size, 0)
+    return str(b)
+}
+fn _be(x: u64, size: int) -> str {
+    let b: [u8] = array(size, 0)
+    _put(b, 0, x, size, 1)
+    return str(b)
+}
+fn _get(data: str, at: int, size: int, big: bool) -> u64 {
+    let _first = data[at] // FDG1001 outside of data
+    let _end = data[at + size - 1]
+    return _cget(data, len(data), long(at), size, big)
+}
+
+// Numbers into bytes that exist, such as a buffer from array(n, 0): no new str for each number.
+fn put_le(buf: [u8], at: int, x: u64, size: int) {
+    assert size >= 1 && size <= 8
+    let _first = buf[at] // FDG1001 outside of buf
+    let _end = buf[at + size - 1]
+    _put(buf, long(at), x, size, 0)
+}
+fn put_be(buf: [u8], at: int, x: u64, size: int) {
+    assert size >= 1 && size <= 8
+    let _first = buf[at]
+    let _end = buf[at + size - 1]
+    _put(buf, long(at), x, size, 1)
+}
+fn f64_bits(x: float) -> u64 {
+    return _f64_bits(x)
+}
+fn f32_bits(x: float) -> u64 {
+    return _f32_bits(x)
+}
+
+fn u16_le(n: int) -> str {
+    assert n >= 0 && n <= 65535
+    return _le(u64(long(n)), 2)
+}
+fn u16_be(n: int) -> str {
+    assert n >= 0 && n <= 65535
+    return _be(u64(long(n)), 2)
+}
+fn i16_le(n: int) -> str {
+    assert n >= -32768 && n <= 32767
+    return _le(u64(long(n)), 2)
+}
+fn i16_be(n: int) -> str {
+    assert n >= -32768 && n <= 32767
+    return _be(u64(long(n)), 2)
+}
+fn i32_le(n: int) -> str {
+    return _le(u64(long(n)), 4)
+}
+fn i32_be(n: int) -> str {
+    return _be(u64(long(n)), 4)
+}
+fn u32_le(n: long) -> str {
+    assert n >= 0 && n <= 4294967295
+    return _le(u64(n), 4)
+}
+fn u32_be(n: long) -> str {
+    assert n >= 0 && n <= 4294967295
+    return _be(u64(n), 4)
+}
+fn i64_le(n: long) -> str {
+    return _le(u64(n), 8)
+}
+fn i64_be(n: long) -> str {
+    return _be(u64(n), 8)
+}
+fn u64_le(n: u64) -> str {
+    return _le(n, 8)
+}
+fn u64_be(n: u64) -> str {
+    return _be(n, 8)
+}
+fn f32_le(x: float) -> str {
+    return _le(_f32_bits(x), 4)
+}
+fn f32_be(x: float) -> str {
+    return _be(_f32_bits(x), 4)
+}
+fn f64_le(x: float) -> str {
+    return _le(_f64_bits(x), 8)
+}
+fn f64_be(x: float) -> str {
+    return _be(_f64_bits(x), 8)
+}
+
+fn from_u16_le(data: str, at: int) -> int {
+    return int(_get(data, at, 2, false))
+}
+fn from_u16_be(data: str, at: int) -> int {
+    return int(_get(data, at, 2, true))
+}
+fn from_i16_le(data: str, at: int) -> int {
+    let v = int(_get(data, at, 2, false))
+    if v >= 32768 {
+        return v - 65536
+    }
+    return v
+}
+fn from_i16_be(data: str, at: int) -> int {
+    let v = int(_get(data, at, 2, true))
+    if v >= 32768 {
+        return v - 65536
+    }
+    return v
+}
+fn from_i32_le(data: str, at: int) -> int {
+    return int(long(_get(data, at, 4, false) << 32) >> 32)
+}
+fn from_i32_be(data: str, at: int) -> int {
+    return int(long(_get(data, at, 4, true) << 32) >> 32)
+}
+fn from_u32_le(data: str, at: int) -> long {
+    return long(_get(data, at, 4, false))
+}
+fn from_u32_be(data: str, at: int) -> long {
+    return long(_get(data, at, 4, true))
+}
+fn from_i64_le(data: str, at: int) -> long {
+    return long(_get(data, at, 8, false))
+}
+fn from_i64_be(data: str, at: int) -> long {
+    return long(_get(data, at, 8, true))
+}
+fn from_u64_le(data: str, at: int) -> u64 {
+    return _get(data, at, 8, false)
+}
+fn from_u64_be(data: str, at: int) -> u64 {
+    return _get(data, at, 8, true)
+}
+fn from_f32_le(data: str, at: int) -> float {
+    return _f32_from(_get(data, at, 4, false))
+}
+fn from_f32_be(data: str, at: int) -> float {
+    return _f32_from(_get(data, at, 4, true))
+}
+fn from_f64_le(data: str, at: int) -> float {
+    return _f64_from(_get(data, at, 8, false))
+}
+fn from_f64_be(data: str, at: int) -> float {
+    return _f64_from(_get(data, at, 8, true))
+}

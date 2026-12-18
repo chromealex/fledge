@@ -1,0 +1,174 @@
+// Standard module `fs`: folders, paths, copies, file details, temporary files. Page: fledge spec fs
+
+extern fn _list(dir: str) -> long = "fdg_fs_list"
+extern fn _text() -> str = "fdg_fs_text"
+extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
+extern fn _item(i: long) -> str = "fdg_fs_item"
+extern fn _error() -> str = "fdg_fs_error"
+extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
+extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
+extern fn _unlink(path: str) -> int = "fdg_fs_unlink"
+extern fn _rmdir(path: str) -> int = "fdg_fs_rmdir"
+extern fn _rename(from: str, to: str) -> int = "fdg_fs_rename"
+extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
+extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
+extern fn _temp(folder: int) -> int = "fdg_fs_temp"
+
+struct Info {
+    size: long
+    // seconds since 1970-01-01 UTC
+    modified: float
+    is_dir: bool
+    is_file: bool
+    // permission bits, such as 0o644 = 420
+    mode: int
+}
+
+fn _why(what: str, path: str) -> str {
+    return "fs: cannot " + what + " " + path + ": " + _error()
+}
+
+// The names in a folder, sorted.
+fn list(dir: str) -> [str]! {
+    let n = _list(dir)
+    if n < 0 {
+        fail(_why("list", dir))
+    }
+    if n == 0 {
+        let none: [str] = []
+        return none
+    }
+    return split(_text(), "/")
+}
+
+// The paths of all files below a folder, at any depth, sorted; without the folders themselves.
+// Links to folders are not followed; folders below that cannot be read are skipped.
+fn walk(dir: str) -> [str]! {
+    let n = _walk_all(dir)
+    if n < 0 {
+        fail(_why("list", dir))
+    }
+    let out: [str] = []
+    var i: long = 0
+    while i < n {
+        push(out, _item(i))
+        i += 1
+    }
+    return out
+}
+
+// a/b: `b` under `a`, with one `/` between them; an absolute b stands alone.
+fn join(a: str, b: str) -> str {
+    if a == "" || starts_with(b, "/") { return b }
+    if b == "" { return a }
+    if ends_with(a, "/") { return a + b }
+    return a + "/" + b
+}
+
+// The folder part of a path: "a/b.txt" gives "a", "b.txt" gives ".".
+fn dir(path: str) -> str {
+    var i = len(path) - 1
+    while i > 0 && path[i] == '/' { i -= 1 }
+    while i >= 0 && path[i] != '/' { i -= 1 }
+    if i < 0 { return "." }
+    while i > 0 && path[i - 1] == '/' { i -= 1 }
+    if i == 0 { return "/" }
+    return slice(path, 0, i)
+}
+
+// The last part of a path: "a/b.txt" gives "b.txt".
+fn base(path: str) -> str {
+    var e = len(path)
+    while e > 1 && path[e - 1] == '/' { e -= 1 }
+    var i = e - 1
+    while i >= 0 && path[i] != '/' { i -= 1 }
+    return slice(path, i + 1, e)
+}
+
+// The extension with its dot: "a/b.tar.gz" gives ".gz", "a/.env" and "a/b" give "".
+fn ext(path: str) -> str {
+    let b = base(path)
+    var i = len(b) - 1
+    while i > 0 && b[i] != '.' { i -= 1 }
+    if i <= 0 { return "" }
+    return slice(b, i, len(b))
+}
+
+fn info(path: str) -> Info! {
+    let v: [long] = array(5, 0)
+    if _stat(path, v) != 0 {
+        fail(_why("read the details of", path))
+    }
+    return Info { size: v[0], modified: float(v[1]) + float(v[2]) / 1e9, is_dir: v[3] == 2, is_file: v[3] == 1, mode: int(v[4]) }
+}
+
+// Whether there is a file or folder at path.
+fn exists(path: str) -> bool {
+    let v: [long] = array(5, 0)
+    return _stat(path, v) == 0
+}
+
+fn is_dir(path: str) -> bool {
+    let v: [long] = array(5, 0)
+    return _stat(path, v) == 0 && v[3] == 2
+}
+
+// Makes a folder and those above it; one that is there already is fine.
+fn make_dir(path: str) -> ! {
+    if _mkdir(path) != 0 {
+        fail(_why("make the folder", path))
+    }
+}
+
+// Removes a file, or a folder with everything in it. Links are removed, not followed.
+fn remove(path: str) -> ! {
+    if is_dir(path) && _is_link(path) == 0 {
+        for name in list(path)? {
+            remove(join(path, name))?
+        }
+        if _rmdir(path) != 0 {
+            fail(_why("remove", path))
+        }
+        return
+    }
+    if _unlink(path) != 0 {
+        fail(_why("remove", path))
+    }
+}
+
+// Copies a file, or a folder with everything in it; replaces files that are there.
+fn copy(from: str, to: str) -> ! {
+    if is_dir(from) {
+        make_dir(to)?
+        for name in list(from)? {
+            copy(join(from, name), join(to, name))?
+        }
+        return
+    }
+    if _copy(from, to) != 0 {
+        fail(_why("copy", from + " to " + to))
+    }
+}
+
+// Moves or renames a file or folder.
+fn rename(from: str, to: str) -> ! {
+    if _rename(from, to) != 0 {
+        fail(_why("rename", from + " to " + to))
+    }
+}
+
+// A new empty file in the temporary folder; its path.
+fn temp_file() -> str! {
+    if _temp(0) != 0 {
+        fail(_why("make a temporary file in", "the temporary folder"))
+    }
+    return _text()
+}
+
+// A new empty folder in the temporary folder; its path.
+fn temp_dir() -> str! {
+    if _temp(1) != 0 {
+        fail(_why("make a temporary folder in", "the temporary folder"))
+    }
+    return _text()
+}

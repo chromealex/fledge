@@ -1,10 +1,13 @@
 //! Interpreter for `--interpret`: runs a checked program without making machine code, for systems where a JIT
-//! may not run. Each expression and statement becomes a Rust closure once, before the program starts.
+//! may not run. Most functions become bytecode (vm.rs, run by vm.c). The rest, and what bytecode leaves out,
+//! becomes Rust closures here: each expression and statement once, before the program starts.
 //! Data is laid out in memory as in compiled code, and the built-in functions are those of the runtime in
 //! runtime.c, so results, texts of numbers and errors are the same as with `fledge run`.
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
+#[path = "vm.rs"]
+mod vm;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
@@ -26,6 +29,8 @@ enum Flow {
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
+    fn tn_cstr_reset();
+    fn tn_str_bytes(a: P) -> P;
     fn tn_from_cstr(p: P) -> P;
     fn tn_panic(code: i64, line: i64, a: i64, b: i64) -> !;
     fn tn_assert_cmp(line: i64, l: P, r: P) -> !;
@@ -82,12 +87,15 @@ extern "C" {
     fn tn_box(x: i128) -> P;
     fn tn_fold_i128(a: P, op: i64, line: i64) -> i128;
     fn tn_fold_u128(a: P, op: i64, line: i64) -> u128;
-    fn tn_contains_i128(a: P, x: i128) -> i64;
+    fn tn_index_i128(a: P, x: i128) -> i64;
     fn tn_fold(a: P, op: i64, kind: i64, line: i64) -> i64;
     fn tn_range(a: i64, b: i64, line: i64) -> P;
     fn tn_reverse(a: P, size: i64);
     fn tn_unique(a: P, kind: i64, line: i64) -> P;
-    fn tn_contains(a: P, x: i64, kind: i64) -> i64;
+    fn tn_index(a: P, x: i64, kind: i64) -> i64;
+    fn tn_arr_slice(a: P, i: i64, j: i64, size: i64, line: i64) -> P;
+    fn tn_insert(a: P, i: i64, size: i64, line: i64) -> P;
+    fn tn_remove_at(a: P, i: i64, size: i64);
     fn tn_replace(s: P, from: P, to: P, line: i64) -> P;
     fn tn_strip(s: P) -> P;
     fn tn_case(s: P, up: i64) -> P;
@@ -225,6 +233,7 @@ fn to_str(t: &Ty, v: V, names: P) -> P {
             Ty::Float => tn_str_float(fl(v)),
             Ty::Bool => tn_str_bool(v as i64),
             Ty::Enum(..) => tn_name(names, v as i64),
+            Ty::Arr(_) => tn_str_bytes(ptr(v)),
             _ => ptr(v),
         }
     }
@@ -361,6 +370,9 @@ fn arith(op: Op, t: &Ty, a: V, b: V, line: i64) -> V {
 struct Fun {
     nlocals: usize,
     body: S,
+    nparams: usize,
+    /// the same in bytecode, for calls from bytecode
+    code: Option<Box<vm::Code>>,
 }
 
 /// The state of a running program: the variables of all active calls.
@@ -372,6 +384,8 @@ pub struct M {
     /// a `return`, `break` or `continue` in an arm of a `match` that gives a value
     pend: Flow,
     funcs: *const Vec<Fun>,
+    /// the bytecode of each function, or null
+    codes: *const *const vm::CCode,
     /// address in the stack of the thread where the program started, and how many bytes below it calls may use
     sp: usize,
     room: usize,
@@ -829,6 +843,25 @@ impl<'a> C<'a> {
         }
     }
 
+    /// Function `i` in bytecode where it can be, else as closures.
+    fn compiled(&mut self, i: usize) -> Fun {
+        if self.p.funcs[i].ext.is_none() {
+            if let Some(code) = vm::compile(self, i) {
+                let c: *const vm::Code = &*code;
+                return Fun {
+                    nlocals: code.frame,
+                    body: Box::new(move |m| {
+                        vm::run(m, unsafe { &*c });
+                        Flow::Return
+                    }),
+                    nparams: self.p.funcs[i].nparams,
+                    code: Some(code),
+                };
+            }
+        }
+        self.func(i)
+    }
+
     fn func(&mut self, i: usize) -> Fun {
         let f = &self.p.funcs[i];
         if let Some(x) = &f.ext {
@@ -855,7 +888,7 @@ impl<'a> C<'a> {
         } else {
             body
         };
-        Fun { nlocals, body }
+        Fun { nlocals, body, nparams: f.nparams, code: None }
     }
 
     fn block(&mut self, b: &[Stmt]) -> S {
@@ -874,7 +907,7 @@ impl<'a> C<'a> {
             EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
             EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
                 let c = self.expr(e);
-                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), sp: 0, room: 0 }))
+                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0 }))
             }
             EK::Widen(x) => self.opnd(x, peek),
             _ if peek => O::E(self.peek(e)),
@@ -1548,7 +1581,40 @@ impl<'a> C<'a> {
                     }
                 })
             }
-            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
+            // a function value: the index of the function, then the captured values, as in machine code
+            EK::Closure(f, caps) if caps.is_empty() => {
+                let at = Box::leak(Box::new(*f as u64)) as *mut u64 as usize as V;
+                Box::new(move |_| at)
+            }
+            EK::Closure(f, caps) => {
+                let (f, env) = (*f as u64, self.p.funcs[*f].env.clone());
+                let vs: Vec<(Ty, usize, E)> = caps.iter().enumerate().map(|(i, x)| (x.ty.clone(), env.off[i] as usize, self.expr(x))).collect();
+                Box::new(move |m| unsafe {
+                    let p = tn_alloc(env.size);
+                    *(p as *mut u64) = f;
+                    for (t, off, x) in &vs {
+                        let v = x(m);
+                        set(t, p.add(*off), v);
+                    }
+                    p as usize as V
+                })
+            }
+            EK::Cap(x, off) => {
+                let (x, off, t) = (self.expr(x), *off as usize, e.ty.clone());
+                Box::new(move |m| unsafe { get(&t, ptr(x(m)).add(off)) })
+            }
+            EK::CallFn(g, args) => {
+                let g = self.expr(g);
+                let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
+                Box::new(move |m| {
+                    let c = g(m);
+                    let mut v = vec![c];
+                    v.extend(a.iter().map(|x| x(m)));
+                    let f = unsafe { *(ptr(c) as *const u64) } as usize;
+                    m.call(f, &v)
+                })
+            }
             EK::Index(a, i) => {
                 let t = self.p.place(e).clone();
                 let (a, i) = (self.opnd(a, false), self.opnd(i, false));
@@ -1902,7 +1968,44 @@ impl<'a> C<'a> {
             B::Int | B::Long | B::U64 | B::Float => one!(|x| norm(&ty, x)),
             B::Sqrt => one!(|x| fv(fl(x).sqrt())),
             B::Floor => one!(|x| fv(fl(x).floor())),
-            B::Slice => three!(|s, x, y| p(tn_slice(ptr(s), x as i64, y as i64, ln))),
+            B::Slice => {
+                // a[i..] has no end
+                let open = args.len() == 2;
+                let size = item.size();
+                let (f0, f1) = (next(), next());
+                let f2: E = if open { Box::new(|_| i64::MAX as V) } else { next() };
+                let arr = matches!(t0, Ty::Arr(_));
+                Box::new(move |m: &mut M| {
+                    let (s, x, y) = (f0(m), f1(m) as i64, f2(m) as i64);
+                    unsafe { p(if arr { tn_arr_slice(ptr(s), x, y, size, ln) } else { tn_slice(ptr(s), x, y, ln) }) }
+                })
+            }
+            B::Insert => {
+                let ln2 = args[2].sp.line as i64;
+                three!(|a, i, x| {
+                    if item.small() {
+                        fit(&item, x, ln2);
+                    }
+                    set(&item, tn_insert(ptr(a), i as i64, item.size(), ln), x);
+                    0
+                })
+            }
+            B::Remove if matches!(t0, Ty::Arr(_)) => two!(|a, i| {
+                let n = len(a);
+                if i < 0 || i >= n as V {
+                    fail(1, ln, i as i64, n);
+                }
+                let v = get(&item, data(a).add(i as usize * item.size() as usize));
+                tn_remove_at(ptr(a), i as i64, item.size());
+                v
+            }),
+            B::Find if matches!(t0, Ty::Arr(_)) => match &item {
+                t if t.is_128() => two!(|a, x| tn_index_i128(ptr(a), x) as V),
+                t => {
+                    let k = t.kind();
+                    two!(|a, x| tn_index(ptr(a), bits(x), k) as V)
+                }
+            },
             B::Chr => one!(|c| p(tn_chr(c as i64, ln))),
             B::Args => Box::new(move |_| unsafe { p(tn_args()) }),
             B::ReadInput => Box::new(move |_| unsafe { p(tn_read_input(ln)) }),
@@ -1961,10 +2064,10 @@ impl<'a> C<'a> {
                 one!(|a| p(tn_unique(ptr(a), k, ln)))
             }
             B::Contains => match &t0 {
-                Ty::Arr(t) if t.is_128() => two!(|a, x| (tn_contains_i128(ptr(a), x) != 0) as V),
+                Ty::Arr(t) if t.is_128() => two!(|a, x| (tn_index_i128(ptr(a), x) >= 0) as V),
                 Ty::Arr(t) => {
                     let k = t.kind();
-                    two!(|a, x| (tn_contains(ptr(a), bits(x), k) != 0) as V)
+                    two!(|a, x| (tn_index(ptr(a), bits(x), k) >= 0) as V)
                 }
                 _ => two!(|a, x| (tn_find(ptr(a), ptr(x)) >= 0) as V),
             },
@@ -2071,23 +2174,29 @@ extern "C" fn one_test() {
 /// A program ready to run.
 pub struct Program {
     funcs: Box<Vec<Fun>>,
+    codes: Vec<*const vm::CCode>,
 }
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
         let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         let funcs = (0..p.funcs.len())
-            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next) } } else { c.func(i) })
+            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) })
             .collect();
-        Program { funcs: Box::new(funcs) }
+        let funcs: Vec<Fun> = funcs;
+        let codes = funcs.iter().map(|f| f.code.as_ref().map_or(std::ptr::null(), |c| c.ccode())).collect();
+        Program { funcs: Box::new(funcs), codes }
     }
     /// A machine for this program; `room`: bytes of stack below this point that it may use.
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
-        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, sp, room }
+        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
     pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
+        self.codes[f] = std::ptr::null();
         self.funcs[f] = Fun {
+            nparams: n,
+            code: None,
             nlocals: n,
             body: Box::new(move |m| {
                 let args: Vec<V> = (0..n).map(|i| m.var(i)).collect();
@@ -2263,6 +2372,8 @@ fn as_f32(x: f64) -> f64 {
 fn ext(x: Ext, n: usize, line: i64) -> Fun {
     let addr = symbol(&x.sym);
     Fun {
+        nparams: n,
+        code: None,
         nlocals: n,
         body: Box::new(move |m| {
             let v: Vec<V> = (0..x.params.len()).map(|k| m.var(k)).collect();
@@ -2274,12 +2385,17 @@ fn ext(x: Ext, n: usize, line: i64) -> Fun {
 
 /// Call C function `x` at `addr` with Fledge values `args`.
 fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
+    if x.params.iter().any(|t| matches!(t, Ty::Fn(..))) {
+        // C would call machine code at the start of the function value; the interpreter has none
+        crate::die(format!("`fledge run --interpret` cannot give a function value to C (`{}`; http.serve, jobs, websocket); use `fledge run` or `fledge build`", x.sym));
+    }
     if addr == 0 {
         fail(0, line, 0, 0);
     }
     let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
     let (mut ni, mut nf) = (0, 0);
     let mut bufs = [[0u8; 64]; 8];
+    unsafe { tn_cstr_reset() }; // the buffers of large texts are free again (see tn_cstr)
     for (k, t) in x.params.iter().enumerate() {
         let v = args[k];
         match t {
@@ -2287,6 +2403,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
             Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
             _ => {
                 i[ni] = match t {
+                    Ty::Str if crate::inline::in_place(x, k) => ptr(v) as i64 + 4, // the bytes after the length
                     Ty::Str => unsafe { tn_cstr_in(ptr(v), bufs[ni].as_mut_ptr()) as i64 },
                     Ty::Arr(_) => unsafe { data(v) as i64 },
                     Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 => {

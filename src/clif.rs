@@ -2,6 +2,7 @@
 //! Used in memory by `fledge run`/`fledge test` and for object files by `fledge build`.
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
+use crate::own::{self, Keep};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
@@ -23,7 +24,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
     ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
@@ -35,14 +36,18 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
-    ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_contains_i128", &[I, W], Some(I)),
+    ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_index_i128", &[I, W], Some(I)),
     ("tn_fold", &[I, I, I, I], Some(I)), ("tn_range", &[I, I, I], Some(I)), ("tn_reverse", &[I, I], None),
-    ("tn_unique", &[I, I, I], Some(I)), ("tn_contains", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
+    ("tn_unique", &[I, I, I], Some(I)), ("tn_index", &[I, I, I], Some(I)), ("tn_replace", &[I, I, I, I], Some(I)), ("tn_strip", &[I], Some(I)),
     ("tn_case", &[I, I], Some(I)), ("tn_starts", &[I, I], Some(I)), ("tn_ends", &[I, I], Some(I)),
     ("tn_arr_copy", &[I, I, I], Some(I)), ("tn_map_copy", &[I, I], Some(I)), ("tn_sort_keys", &[I, I, I, I], None),
     ("tn_concat_n", &[I, I], Some(I)), ("tn_append", &[I, I, I], Some(I)), ("tn_mark", &[], Some(I)), ("tn_release", &[I], None),
     ("tn_sorter_new", &[I, I], Some(I)), ("tn_sorter_next", &[I, I], Some(I)),
-    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_cstr", &[I], Some(I)), ("tn_cstr_in", &[I, I], Some(I)), ("tn_cstr_reset", &[], None), ("tn_from_cstr", &[I], Some(I)),
+    ("tn_arr_slice", &[I, I, I, I, I], Some(I)), ("tn_insert", &[I, I, I, I], Some(I)), ("tn_remove_at", &[I, I, I], None),
+    ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
+    ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
+    ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
 ];
 
 fn ct(t: &Ty) -> Type {
@@ -72,6 +77,11 @@ struct Env<'a> {
     /// the C function of each `extern fn`
     ext: &'a [Option<FuncId>],
     facts: &'a Facts,
+    /// bodies of functions that calls inline (see `bodies`), and the program function of each FuncId
+    inl: Vec<Option<cranelift::codegen::ir::Function>>,
+    by_id: HashMap<u32, usize>,
+    /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
+    rnd: Option<(DataId, FuncId, FuncId)>,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -90,6 +100,8 @@ enum Lit<'a> {
     Str(&'a str),
     /// a variant without values, of an enum in which others have some
     Tag(usize),
+    /// a function value without captures: the address of a function
+    Fn(usize),
 }
 /// Cranelift uses namespace 0 for functions and 1 for data.
 const DATA: u32 = 2;
@@ -124,13 +136,25 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
         .collect();
     let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
     let facts = Facts::new(p);
-    let codes = generate(p, &Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts });
+    let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
+    let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
+    let rnd = uses.then(|| {
+        let s = m.declare_data("fdg_random_s", Linkage::Import, true, false).unwrap();
+        let mut sig = m.make_signature();
+        sig.params.extend([AbiParam::new(I); 3]);
+        sig.returns.push(AbiParam::new(I));
+        let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
+        (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
+    });
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
+    env.inl = bodies(p, &env);
+    let codes = generate(p, &env);
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
     let mut traps: Vec<(FuncId, Vec<(u32, u32)>)> = vec![];
     for (i, mut code) in codes {
-        let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l))).collect();
+        let data: Vec<DataId> = code.data.iter().map(|l| *lits.entry(*l).or_insert_with(|| define(m, *l, &ids))).collect();
         for r in &mut code.relocs {
             if let ModuleRelocTarget::User { namespace: DATA, index } = r.name {
                 r.name = data[index as usize].into();
@@ -171,15 +195,20 @@ fn trap_table<M: Module>(m: &mut M, all: &[(FuncId, Vec<(u32, u32)>)]) -> DataId
     id
 }
 
-fn define<M: Module>(m: &mut M, l: Lit) -> DataId {
+fn define<M: Module>(m: &mut M, l: Lit, ids: &[Option<FuncId>]) -> DataId {
     let id = m.declare_anonymous_data(false, false).unwrap();
     let mut d = DataDescription::new();
     let v = match l {
         Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
         Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
+        Lit::Fn(_) => vec![0; 8], // filled in by the relocation below
     };
     d.define(v.into());
     d.set_align(8);
+    if let Lit::Fn(f) = l {
+        let f = m.declare_func_in_data(ids[f].unwrap(), &mut d);
+        d.write_function_addr(0, f);
+    }
     m.define_data(id, &d).unwrap();
     id
 }
@@ -281,14 +310,15 @@ impl Scan {
                 }
                 true
             }
-            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) => self.expr(x),
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) => self.expr(x),
+            EK::Closure(..) | EK::CallFn(..) | EK::Fmt(_) => false,
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
             EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
-            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) => false,
+            EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Generic(..) => false,
         }
     }
 }
@@ -320,12 +350,55 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     codes
 }
 
+/// Small functions of standard modules, such as random.int, as Cranelift IR for calls to inline: those that
+/// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
+fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
+    let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+    (0..p.funcs.len())
+        .map(|i| {
+            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+                return None;
+            }
+            ctx.clear();
+            ctx.func.signature = sig(env.isa, &p.funcs[i]);
+            let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
+            let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(&env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None };
+            g.func(&p.funcs[i], env.facts.tidy[i]);
+            let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
+            g.b.finalize(env.isa.frontend_config());
+            let f = &ctx.func;
+            let safe = f.layout.blocks().flat_map(|b| f.layout.block_insts(b)).all(|x| {
+                let d = &f.dfg.insts[x];
+                // `trap user1` ends code that cannot be reached and has no line (see `function`)
+                let unreachable = d.opcode() == Opcode::Trap && d.trap_code() == Some(TrapCode::unwrap_user(1));
+                unreachable || !d.opcode().can_trap() && d.trap_code().is_none() && d.memflags_trap_code(&f.dfg).is_none() && d.alias_region(&f.dfg).is_none()
+            });
+            (plain && safe).then(|| ctx.func.clone())
+        })
+        .collect()
+}
+
+/// Inlines calls of the functions that `bodies` gave.
+struct Inliner<'e, 'a>(&'e Env<'a>);
+impl cranelift::codegen::inline::Inline for Inliner<'_, '_> {
+    fn inline(&mut self, caller: &cranelift::codegen::ir::Function, _: cranelift::codegen::ir::Inst, _: Opcode, callee: FuncRef, _: &[Value]) -> cranelift::codegen::inline::InlineCommand<'_> {
+        use cranelift::codegen::inline::InlineCommand;
+        if let ExternalName::User(r) = &caller.dfg.ext_funcs[callee].name {
+            let n = &caller.params.user_named_funcs()[*r];
+            if let Some(f) = (n.namespace == 0).then(|| self.0.by_id.get(&n.index)).flatten().and_then(|i| self.0.inl[*i].as_ref()) {
+                return InlineCommand::Inline { callee: std::borrow::Cow::Borrowed(f), visit_callee: false };
+            }
+        }
+        InlineCommand::KeepCall
+    }
+}
+
 fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut FunctionBuilderContext) -> Code<'a> {
     let f = &p.funcs[i];
     ctx.clear();
     ctx.func.signature = sig(env.isa, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![] };
+    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(&env.facts, f) }, svs: HashMap::new(), keep_to: None };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -333,6 +406,9 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     }
     let data = g.data;
     g.b.finalize(env.isa.frontend_config());
+    if env.inl.iter().any(|f| f.is_some()) {
+        let _ = ctx.inline(Inliner(env));
+    }
     if let Err(e) = ctx.compile(env.isa, &mut Default::default()) {
         panic!("internal compiler error in `{}`: {:?}", f.name, e.inner);
     }
@@ -418,6 +494,11 @@ struct G<'b, 'a> {
     frees: bool,
     /// (continue target, break target)
     loops: Vec<(Block, Block)>,
+    /// loops that keep values in older data (own.rs), and the address of the saved arena of each
+    keep: Keep,
+    svs: HashMap<usize, Value>,
+    /// for the next struct, array or enum literal: the keep loop whose older arena it is made in
+    keep_to: Option<usize>,
 }
 
 impl<'a> G<'_, 'a> {
@@ -434,6 +515,10 @@ impl<'a> G<'_, 'a> {
             let v = self.b.declare_var(ct(t));
             self.vars.push(v);
         }
+        if let (Some((_, start, _)), true) = (self.env.rnd, f.is_test || f.name == "main") {
+            let r = self.fref(start); // the generator of `random`, see `random`
+            self.b.ins().call(r, &[]);
+        }
         for i in 0..f.nparams {
             let v = self.b.block_params(entry)[i];
             self.b.def_var(self.vars[i], v);
@@ -443,6 +528,7 @@ impl<'a> G<'_, 'a> {
         }
         let mut grow = HashSet::new();
         growing(&f.body, false, &mut grow);
+        grow.extend(self.keep.texts.iter().copied());
         for id in grow {
             let v = self.b.declare_var(I);
             self.own.insert(id, v);
@@ -471,10 +557,15 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
+        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
+                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
+                    if Some(k) == first_str {
+                        self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
+                    }
                     let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3));
                     let b = self.b.ins().stack_addr(I, slot, 0);
                     self.rt("tn_cstr_in", &[v, b]).unwrap()
@@ -489,6 +580,9 @@ impl<'a> G<'_, 'a> {
                 _ => v,
             });
         }
+        if let Some(v) = self.random(&x.sym, &c) {
+            return v;
+        }
         let r = self.fref(self.env.ext[i].unwrap());
         let call = self.b.ins().call(r, &c);
         let v = self.b.inst_results(call).first().copied()?;
@@ -502,6 +596,71 @@ impl<'a> G<'_, 'a> {
             _ => v,
         })
     }
+    /// random.bits, random.float and random.int as code here instead of a call of std/random.c: one step of
+    /// xoshiro256** on the state in std/random.c, the same numbers. The state is seeded when main or a test starts
+    /// (see `func`); C draws again for random.int, which is rare (Lemire's method). No call in the common case keeps
+    /// Cranelift from saving the variables of a loop around it.
+    fn random(&mut self, sym: &str, a: &[Value]) -> Option<Option<Value>> {
+        let what = ["fdg_random_bits", "fdg_random_float", "fdg_random_int"].iter().position(|x| *x == sym)?;
+        let (sd, _, again_fn) = self.env.rnd?;
+        let fl = MemFlagsData::trusted();
+        let gs = self.data_gv(sd);
+        let st = self.b.ins().symbol_value(I, gs);
+        let s: Vec<Value> = (0..4).map(|k| self.b.ins().load(I, fl, st, 8 * k)).collect();
+        let x = self.b.ins().imul_imm_u(s[1], 5);
+        let x = self.b.ins().rotl_imm_u(x, 7);
+        let r = self.b.ins().imul_imm_u(x, 9);
+        let t = self.b.ins().ishl_imm_u(s[1], 17);
+        let s2 = self.b.ins().bxor(s[2], s[0]);
+        let s3 = self.b.ins().bxor(s[3], s[1]);
+        let s1 = self.b.ins().bxor(s[1], s2);
+        let s0 = self.b.ins().bxor(s[0], s3);
+        let s2 = self.b.ins().bxor(s2, t);
+        let s3 = self.b.ins().rotl_imm_u(s3, 45);
+        for (k, v) in [s0, s1, s2, s3].into_iter().enumerate() {
+            self.b.ins().store(fl, v, st, 8 * k as i32);
+        }
+        let v = match what {
+            0 => r,
+            1 => {
+                let x = self.b.ins().ushr_imm_u(r, 11);
+                let x = self.b.ins().fcvt_from_uint(F, x);
+                let k = self.b.ins().f64const(1.0 / (1u64 << 53) as f64);
+                self.b.ins().fmul(x, k)
+            }
+            _ => {
+                let (lo, hi) = (self.b.ins().sextend(I, a[0]), self.b.ins().sextend(I, a[1]));
+                let n = self.b.ins().isub(hi, lo);
+                let n = self.b.ins().iadd_imm_s(n, 1); // 1 to 2^32: never 0
+                let (again, ok) = (self.b.create_block(), self.b.create_block());
+                let m = self.b.ins().imul(r, n);
+                let h = self.b.ins().umulhi(r, n);
+                let low = self.b.ins().icmp(IntCC::UnsignedLessThan, m, n);
+                let res = self.b.append_block_param(ok, I);
+                self.b.ins().brif(low, again, &[], ok, &[BlockArg::Value(h)]);
+                // m below 2^64 mod n would make some numbers more likely: C checks and draws again
+                self.b.switch_to_block(again);
+                self.b.seal_block(again);
+                self.b.set_cold_block(again);
+                let f = self.fref(again_fn);
+                let c = self.b.ins().call(f, &[m, h, n]);
+                let h2 = self.b.inst_results(c)[0];
+                self.b.ins().jump(ok, &[BlockArg::Value(h2)]);
+                self.b.switch_to_block(ok);
+                self.b.seal_block(ok);
+                let v = self.b.ins().iadd(lo, res);
+                self.b.ins().ireduce(types::I32, v)
+            }
+        };
+        Some(Some(v))
+    }
+    /// The address of data of another object file, as `Module::declare_data_in_func` gives it.
+    fn data_gv(&mut self, id: DataId) -> GlobalValue {
+        let d = self.env.decls.get_data_decl(id);
+        let (colocated, tls) = (d.linkage.is_final(), d.tls);
+        let name = self.b.func.declare_imported_user_function(UserExternalName { namespace: 1, index: id.as_u32() });
+        self.b.create_global_value(GlobalValueData::Symbol { name: ExternalName::user(name), offset: 0.into(), colocated, tls })
+    }
     /// After a terminator: following code is unreachable but still needs a block.
     fn dead(&mut self) {
         let n = self.b.create_block();
@@ -509,8 +668,55 @@ impl<'a> G<'_, 'a> {
         self.b.seal_block(n);
     }
     /// For a loop that can free what each round made: the mark for `release` at the start of a round and after the loop
-    fn cleaner(&mut self, cond: Option<&Expr>, body: &[Stmt]) -> Option<Value> {
-        if self.env.facts.cleans(cond, body) { self.rt("tn_mark", &[]) } else { None }
+    /// The second value is the saved arena of a keep loop (own.rs), which `exit` leaves after the loop.
+    fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
+        if let Some(k) = self.keep.of_loop(s) {
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3)); // a tn_side
+            let sv = self.b.ins().stack_addr(I, slot, 0);
+            self.rt("tn_side_enter", &[sv]);
+            self.svs.insert(k, sv);
+            return (self.rt("tn_mark", &[]), Some(sv));
+        }
+        (if self.env.facts.cleans(cond, body) { self.rt("tn_mark", &[]) } else { None }, None)
+    }
+    fn exit(&mut self, sv: Option<Value>) {
+        if let Some(sv) = sv {
+            self.rt("tn_side_exit", &[sv]);
+        }
+    }
+    /// A value stored into data of the arena below keep loop `t`
+    fn kept(&mut self, e: &'a Expr, ty: &Ty, t: usize) -> Value {
+        if matches!(e.k, EK::Struct(..) | EK::Array(_) | EK::Map(_)) || matches!(e.k, EK::Variant(_, _, ref a) if !a.is_empty() && !e.ty.is_plain_enum()) {
+            self.keep_to = Some(t);
+        }
+        let v = self.stored(e, ty);
+        self.keep_to = None;
+        self.keep_str(v, &e.ty, Some(t))
+    }
+    fn value(&mut self, e: &'a Expr, ty: &Ty, keep: Option<usize>) -> Value {
+        match keep {
+            Some(t) => self.kept(e, ty, t),
+            None => self.stored(e, ty),
+        }
+    }
+    fn keep_str(&mut self, v: Value, ty: &Ty, keep: Option<usize>) -> Value {
+        match keep {
+            Some(t) if *ty == Ty::Str => {
+                let sv = self.svs[&t];
+                self.rt("tn_keep_str", &[v, sv]).unwrap()
+            }
+            _ => v,
+        }
+    }
+    /// Memory of `n` bytes, in the older arena of keep loop `to` if there is one
+    fn alloc(&mut self, n: Value, to: Option<usize>) -> Value {
+        match to {
+            Some(t) => {
+                let sv = self.svs[&t];
+                self.rt("tn_alloc_in", &[sv, n]).unwrap()
+            }
+            None => self.rt("tn_alloc", &[n]).unwrap(),
+        }
     }
     fn release(&mut self, mark: Option<Value>) {
         if let Some(m) = mark {
@@ -688,6 +894,10 @@ impl<'a> G<'_, 'a> {
     }
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: Value, t: &Ty, v: Value) {
+        self.push_in(x, t, v, None)
+    }
+    /// The same; new room comes from the older arena of a keep loop when `sv` is its saved arena.
+    fn push_in(&mut self, x: Value, t: &Ty, v: Value, sv: Option<Value>) {
         let len = self.load(Mem::Header, types::I32, x, 0);
         let cap = self.load(Mem::Header, types::I32, x, 4);
         let (grow, ok) = (self.b.create_block(), self.b.create_block());
@@ -697,7 +907,10 @@ impl<'a> G<'_, 'a> {
         self.b.switch_to_block(grow);
         self.b.seal_block(grow);
         let s = self.int(t.size());
-        self.rt("tn_grow", &[x, s]);
+        match sv {
+            Some(sv) => self.rt("tn_grow_in", &[x, s, sv]),
+            None => self.rt("tn_grow", &[x, s]),
+        };
         self.b.ins().jump(ok, &[]);
         self.b.switch_to_block(ok);
         self.b.seal_block(ok);
@@ -751,10 +964,19 @@ impl<'a> G<'_, 'a> {
             }
             SK::Assign(l, op, r) => {
                 let ln = l.sp.line;
+                let keep = self.keep.of_store(s);
                 match &l.k {
                     EK::Var(_, id) if self.own.contains_key(id) => {
                         let Some(x) = appended(*id, *op, r) else {
-                            let v = self.expr(r);
+                            if let (Some(t), None) = (keep, op) {
+                                let v = self.expr(r);
+                                let (old, own, sv) = (self.b.use_var(self.vars[*id]), self.b.use_var(self.own[id]), self.svs[&t]);
+                                let v = self.rt("tn_set_in", &[old, own, v, sv]).unwrap();
+                                self.b.def_var(self.vars[*id], v);
+                                self.set_own(*id, 1);
+                                return;
+                            }
+                            let v = self.value(r, &l.ty, keep);
                             self.b.def_var(self.vars[*id], v);
                             self.set_own(*id, 0);
                             return;
@@ -764,7 +986,13 @@ impl<'a> G<'_, 'a> {
                             v = vec![self.concat(&v)]; // one call for the variable, which may also be one of the pieces
                         }
                         let (old, own) = (self.b.use_var(self.vars[*id]), self.b.use_var(self.own[id]));
-                        let v = self.rt("tn_append", &[old, own, v[0]]).unwrap();
+                        let v = match keep {
+                            Some(t) => {
+                                let sv = self.svs[&t];
+                                self.rt("tn_append_in", &[old, own, v[0], sv]).unwrap()
+                            }
+                            None => self.rt("tn_append", &[old, own, v[0]]).unwrap(),
+                        };
                         self.b.def_var(self.vars[*id], v);
                         self.set_own(*id, 1);
                     }
@@ -772,9 +1000,10 @@ impl<'a> G<'_, 'a> {
                         let v = match op {
                             Some(op) => {
                                 let old = self.b.use_var(self.vars[*id]);
-                                self.update(*op, &l.ty, old, r, ln)
+                                let v = self.update(*op, &l.ty, old, r, ln);
+                                self.keep_str(v, &l.ty, keep)
                             }
-                            None => self.expr(r),
+                            None => self.value(r, &l.ty, keep),
                         };
                         self.b.def_var(self.vars[*id], v);
                     }
@@ -784,9 +1013,10 @@ impl<'a> G<'_, 'a> {
                         let v = match op {
                             Some(op) => {
                                 let old = self.get(Mem::Field, t, x, off);
-                                self.update(*op, t, old, r, ln)
+                                let v = self.update(*op, t, old, r, ln);
+                                self.keep_str(v, t, keep)
                             }
-                            None => self.stored(r, t),
+                            None => self.value(r, t, keep),
                         };
                         self.set(Mem::Field, t, v, x, off);
                     }
@@ -795,13 +1025,21 @@ impl<'a> G<'_, 'a> {
                         let m = self.expr(a);
                         let kv = self.expr(k);
                         let Some(op) = op else {
-                            let v = self.stored(r, t);
-                            self.map_put(m, kv, &k.ty, v, t);
+                            let v = self.value(r, t, keep);
+                            match keep {
+                                Some(to) => {
+                                    let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.svs[&to]);
+                                    let p = self.rt("tn_map_put_in", &[m, kb, sk, sv]).unwrap();
+                                    self.set_val(t, v, p);
+                                }
+                                None => self.map_put(m, kv, &k.ty, v, t),
+                            }
                             return;
                         };
                         let mut p = self.map_at(m, kv, &k.ty, ln);
                         let old = self.get_val(t, p);
                         let v = self.update(*op, t, old, r, ln);
+                        let v = self.keep_str(v, t, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
                             p = self.map_at(m, kv, &k.ty, ln);
@@ -817,6 +1055,7 @@ impl<'a> G<'_, 'a> {
                                 let p = self.item(a, i, t, ln);
                                 let old = self.get(Mem::Item, t, p, 0);
                                 let v = self.update(*op, t, old, r, ln);
+                                let v = self.keep_str(v, t, keep);
                                 if r.is_simple() {
                                     // nothing ran in between, so the array did not move
                                     self.set(Mem::Item, t, v, p, 0);
@@ -824,7 +1063,7 @@ impl<'a> G<'_, 'a> {
                                 }
                                 v
                             }
-                            None => self.stored(r, t),
+                            None => self.value(r, t, keep),
                         };
                         let p = self.item(a, i, t, ln);
                         self.set(Mem::Item, t, v, p, 0);
@@ -839,7 +1078,8 @@ impl<'a> G<'_, 'a> {
                 let c = self.expr(c);
                 let mut vars = vec![];
                 let budget = &mut { SHORT };
-                if short_arm(x, &mut vars, budget) && short_arm(y, &mut vars, budget) {
+                let kept = x.iter().chain(y.iter()).any(|s| self.keep.of_store(s).is_some()); // those need their own code
+                if !kept && short_arm(x, &mut vars, budget) && short_arm(y, &mut vars, budget) {
                     self.select(c, x, y, &vars);
                     return;
                 }
@@ -856,7 +1096,7 @@ impl<'a> G<'_, 'a> {
             }
             SK::While(c, body) => {
                 self.preload(body);
-                let mark = self.cleaner(Some(c), body);
+                let (mark, sv) = self.cleaner(s, Some(c), body);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
                 // A short condition is tested before the loop and again at its end, which saves a jump per round.
                 let twice = short(c, &mut { SHORT });
@@ -885,12 +1125,13 @@ impl<'a> G<'_, 'a> {
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
                 self.release(mark);
+                self.exit(sv);
             }
             SK::For(_, _, from, z, body, id) => {
                 let a = self.expr(from);
                 let z = self.expr(z);
                 self.preload(body);
-                let mark = self.cleaner(None, body);
+                let (mark, sv) = self.cleaner(s, None, body);
                 let var = self.vars[*id];
                 self.b.def_var(var, a);
                 let (inner, next, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
@@ -914,11 +1155,12 @@ impl<'a> G<'_, 'a> {
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
                 self.release(mark);
+                self.exit(sv);
             }
             SK::Each(_, _, a, body, id) => {
                 let x = self.expr(a);
                 self.preload(body);
-                let mark = self.cleaner(None, body);
+                let (mark, sv) = self.cleaner(s, None, body);
                 let i = self.b.declare_var(I);
                 let z = self.int(0);
                 self.b.def_var(i, z);
@@ -957,6 +1199,7 @@ impl<'a> G<'_, 'a> {
                 self.b.switch_to_block(end);
                 self.b.seal_block(end);
                 self.release(mark);
+                self.exit(sv);
             }
             SK::Return(e) => {
                 match e {
@@ -1138,6 +1381,7 @@ impl<'a> G<'_, 'a> {
                 let v = self.b.ins().uextend(I, v);
                 self.rt("tn_str_bool", &[v]).unwrap()
             }
+            Ty::Arr(_) => self.rt("tn_str_bytes", &[v]).unwrap(),
             Ty::Enum(i, _) => {
                 let names = self.literal(Lit::Str(&self.p.enums[*i].names));
                 let v = self.bits(t, v);
@@ -1295,10 +1539,11 @@ impl<'a> G<'_, 'a> {
             EK::Variant(_, v, _) if e.ty.is_plain_enum() => self.b.ins().iconst(ct(&e.ty), *v as i64),
             EK::Variant(_, v, a) if a.is_empty() => self.literal(Lit::Tag(*v)),
             EK::Variant(i, v, args) => {
+                let to = self.keep_to.take();
                 let of = &self.p.enums[*i].variants[*v];
-                let vs: Vec<Value> = args.iter().zip(&of.tys).map(|(x, t)| self.stored(x, t)).collect();
+                let vs: Vec<Value> = args.iter().zip(&of.tys).map(|(x, t)| self.value(x, t, to)).collect();
                 let (n, tag) = (self.int(of.at.size), self.b.ins().iconst(types::I32, *v as i64));
-                let p = self.rt("tn_alloc", &[n]).unwrap();
+                let p = self.alloc(n, to);
                 self.store(Mem::Variant, tag, p, 0);
                 for (i, v) in vs.into_iter().enumerate() {
                     self.set(Mem::Variant, &of.tys[i], v, p, of.at.off[i]);
@@ -1378,10 +1623,17 @@ impl<'a> G<'_, 'a> {
                 self.get_val(self.p.place(e), p)
             }
             EK::Map(v) => {
+                let to = self.keep_to.take().map(|t| self.svs[&t]);
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(Value, Value)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
                 let n = self.int(vs.len() as i64);
+                if let Some(sv) = to {
+                    self.rt("tn_use", &[sv]);
+                }
                 let m = self.rt("tn_map_new", &[n]).unwrap();
+                if let Some(sv) = to {
+                    self.rt("tn_unuse", &[sv]);
+                }
                 for (k, x) in vs {
                     self.map_put(m, k, kt, x, vt);
                 }
@@ -1391,7 +1643,41 @@ impl<'a> G<'_, 'a> {
                 let r = self.fref(self.env.ids[*f].unwrap());
                 self.b.ins().func_addr(I, r)
             }
-            EK::Fun(..) | EK::Known | EK::Huge(_) => unreachable!(),
+            EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Fmt(_) | EK::Generic(..) => unreachable!(),
+            EK::Closure(f, caps) if caps.is_empty() => self.literal(Lit::Fn(*f)),
+            EK::Closure(f, caps) => {
+                let env = &self.p.funcs[*f].env;
+                let vs: Vec<Value> = caps.iter().map(|x| self.expr(x)).collect();
+                let n = self.int(env.size);
+                let p = self.rt("tn_alloc", &[n]).unwrap();
+                let r = self.fref(self.env.ids[*f].unwrap());
+                let code = self.b.ins().func_addr(I, r);
+                self.store(Mem::Field, code, p, 0);
+                for (i, v) in vs.into_iter().enumerate() {
+                    self.set(Mem::Field, &caps[i].ty, v, p, env.off[i]);
+                }
+                p
+            }
+            EK::Cap(x, off) => {
+                let p = self.expr(x);
+                self.get(Mem::Field, &e.ty, p, *off)
+            }
+            EK::CallFn(g, args) => {
+                let Ty::Fn(ps, r) = &g.ty else { unreachable!() };
+                let p = self.expr(g);
+                let mut a = vec![p];
+                a.extend(args.iter().map(|x| self.expr(x)));
+                let code = self.load(Mem::Field, I, p, 0);
+                let mut s = Signature::new(self.env.isa.default_call_conv());
+                s.params.push(AbiParam::new(I));
+                s.params.extend(ps.iter().map(|t| AbiParam::new(ct(t))));
+                if **r != Ty::Void {
+                    s.returns.push(AbiParam::new(ct(r)));
+                }
+                let s = self.b.import_signature(s);
+                let c = self.b.ins().call_indirect(s, code, &a);
+                return self.b.inst_results(c).first().copied();
+            }
             EK::Index(a, i) => {
                 let t = self.p.place(e);
                 let a = self.expr(a);
@@ -1405,10 +1691,17 @@ impl<'a> G<'_, 'a> {
                 self.get(Mem::Field, t, x, off)
             }
             EK::Array(v) => {
+                let to = self.keep_to.take();
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
-                let vs: Vec<Value> = v.iter().map(|x| self.stored(x, t)).collect();
+                let vs: Vec<Value> = v.iter().map(|x| self.value(x, t, to)).collect();
                 let (n, s, l) = (self.int(vs.len() as i64), self.int(t.size()), self.int(ln as i64));
-                let a = self.rt("tn_arr_new", &[n, s, l]).unwrap();
+                let a = match to {
+                    Some(k) => {
+                        let sv = self.svs[&k];
+                        self.rt("tn_arr_new_in", &[sv, n, s, l]).unwrap()
+                    }
+                    None => self.rt("tn_arr_new", &[n, s, l]).unwrap(),
+                };
                 if !vs.is_empty() {
                     let d = self.load(Mem::Header, I, a, 8);
                     for (i, v) in vs.iter().enumerate() {
@@ -1418,11 +1711,12 @@ impl<'a> G<'_, 'a> {
                 a
             }
             EK::Struct(_, inits) => {
+                let to = self.keep_to.take();
                 let Ty::Struct(s) = e.ty else { unreachable!() };
                 let of = &self.p.structs[s];
-                let vs: Vec<(usize, Value)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &of.tys[i.idx]))).collect();
+                let vs: Vec<(usize, Value)> = inits.iter().map(|i| (i.idx, self.value(&i.val, &of.tys[i.idx], to))).collect();
                 let n = self.int(of.at.size.max(8));
-                let p = self.rt("tn_alloc", &[n]).unwrap();
+                let p = self.alloc(n, to);
                 for (i, v) in vs {
                     self.set(Mem::Field, &of.tys[i], v, p, of.at.off[i]);
                 }
@@ -1442,6 +1736,16 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
                 return self.with_fun(*b, &args[0], &args[1], &e.ty, ln);
             }
+            EK::Call(_, _, args, Callee::Builtin(B::Push)) if self.keep.of_push(e).is_some() => {
+                // a push into an array older than the round: the value is kept, and new room comes from that arena
+                let k = self.keep.of_push(e).unwrap();
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let x = self.expr(&args[0]);
+                let v = self.kept(&args[1], t, k);
+                let sv = self.svs[&k];
+                self.push_in(x, t, v, Some(sv));
+                return None;
+            }
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 return self.builtin(*b, args, &a, &e.ty, ln);
@@ -1450,6 +1754,15 @@ impl<'a> G<'_, 'a> {
         })
     }
 
+    /// Position of a[1] in the array a[0], or -1, as 64 bits.
+    fn index_of(&mut self, at: &Ty, xt: &Ty, a: &[Value]) -> Value {
+        let Ty::Arr(t) = at else { unreachable!() };
+        if t.is_128() {
+            return self.rt("tn_index_i128", a).unwrap();
+        }
+        let (x, k) = (self.bits(xt, a[1]), self.int(t.kind()));
+        self.rt("tn_index", &[a[0], x, k]).unwrap()
+    }
     /// A value as the runtime takes values of any type.
     fn bits(&mut self, t: &Ty, v: Value) -> Value {
         match t {
@@ -1726,8 +2039,38 @@ impl<'a> G<'_, 'a> {
             B::Floor => self.b.ins().floor(a[0]),
             B::Slice => {
                 let l = self.int(ln as i64);
-                let (x, y) = (self.wide(a[1]), self.wide(a[2]));
-                self.rt("tn_slice", &[a[0], x, y, l]).unwrap()
+                let x = self.wide(a[1]);
+                let y = if a.len() > 2 { self.wide(a[2]) } else { self.int(i64::MAX) }; // a[i..]
+                match &args[0].ty {
+                    Ty::Arr(t) => {
+                        let s = self.int(t.size());
+                        self.rt("tn_arr_slice", &[a[0], x, y, s, l]).unwrap()
+                    }
+                    _ => self.rt("tn_slice", &[a[0], x, y, l]).unwrap(),
+                }
+            }
+            B::Insert => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                if t.small() {
+                    self.fit(a[2], args[2].rg, t, args[2].sp.line);
+                }
+                let (i, s, l) = (self.wide(a[1]), self.int(t.size()), self.int(ln as i64));
+                let p = self.rt("tn_insert", &[a[0], i, s, l]).unwrap();
+                self.set(Mem::Item, t, a[2], p, 0);
+                return None;
+            }
+            B::Remove if matches!(args[0].ty, Ty::Arr(_)) => {
+                let Ty::Arr(t) = &args[0].ty else { unreachable!() };
+                let i = self.index(Mem::Header, a[0], a[1], ln);
+                let p = self.slot(a[0], i, t);
+                let v = self.get(Mem::Item, t, p, 0);
+                let s = self.int(t.size());
+                self.rt("tn_remove_at", &[a[0], i, s]);
+                v
+            }
+            B::Find if matches!(args[0].ty, Ty::Arr(_)) => {
+                let p = self.index_of(&args[0].ty, &args[1].ty, a);
+                self.b.ins().ireduce(types::I32, p)
             }
             B::Chr => {
                 let l = self.int(ln as i64);
@@ -1813,10 +2156,9 @@ impl<'a> G<'_, 'a> {
             }
             B::Contains | B::StartsWith | B::EndsWith => {
                 let r = match (b, &args[0].ty) {
-                    (B::Contains, Ty::Arr(t)) if t.is_128() => self.rt("tn_contains_i128", a),
-                    (B::Contains, Ty::Arr(t)) => {
-                        let (x, k) = (self.bits(&args[1].ty, a[1]), self.int(t.kind()));
-                        self.rt("tn_contains", &[a[0], x, k])
+                    (B::Contains, Ty::Arr(_)) => {
+                        let p = self.index_of(&args[0].ty, &args[1].ty, a);
+                        return Some(self.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, p, 0));
                     }
                     (B::Contains, _) => {
                         let p = self.rt("tn_find", a).unwrap();

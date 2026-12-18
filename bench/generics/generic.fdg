@@ -1,0 +1,95 @@
+// Generic functions and a generic struct in hot loops. hand.fdg is the same with the types written out.
+// Argument: search, dot or stack.
+
+struct Stack[T] {
+    items: [T]
+}
+
+fn search[T: ord](a: [T], x: T) -> int {
+    var lo = 0
+    var hi = len(a)
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if a[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+fn dot[T: num](a: [T], b: [T], zero: T) -> T {
+    var s = zero
+    for i in 0..len(a) {
+        s += a[i] * b[i]
+    }
+    return s
+}
+
+fn put[T](s: Stack[T], x: T) {
+    push(s.items, x)
+}
+
+fn take[T](s: Stack[T]) -> T? {
+    if len(s.items) == 0 {
+        return none
+    }
+    return pop(s.items)
+}
+
+fn main() {
+    let what = args()[0]
+    let n = 1000000
+    if what == "search" {
+        var ints: [long] = []
+        var floats: [float] = []
+        for i in 0..n {
+            push(ints, long(i) * 3)
+            push(floats, float(i) * 0.5)
+        }
+        var r: u64 = 12345
+        var found: long = 0
+        for k in 0..1000000 {
+            r = r * 6364136223846793005 + 1442695040888963407
+            let x = long(r >> 33) % (long(n) * 3)
+            found += search(ints, x)
+            found += search(floats, float(x) * 0.25)
+        }
+        print(found)
+    } else if what == "dot" {
+        var fs: [float] = []
+        var ls: [long] = []
+        for i in 0..n {
+            push(fs, float(i % 1000) * 0.5)
+            push(ls, long(i % 1000))
+        }
+        var d = 0.0
+        var e: long = 0
+        for k in 0..400 {
+            d += dot(fs, fs, 0.0)
+            e += dot(ls, ls, 0)
+        }
+        print(long(d))
+        print(e)
+    } else {
+        let s: Stack[long] = Stack { items: [] }
+        let t: Stack[float] = Stack { items: [] }
+        var total: long = 0
+        var ftotal = 0.0
+        for i in 0..40000000 {
+            put(s, long(i))
+            put(t, float(i % 100))
+            if i % 3 == 0 {
+                total += take(s) ?? 0
+                ftotal += take(t) ?? 0.0
+            }
+        }
+        while len(s.items) > 0 {
+            total += take(s) ?? 0
+            ftotal += take(t) ?? 0.0
+        }
+        print(total)
+        print(long(ftotal))
+    }
+}

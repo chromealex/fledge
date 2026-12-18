@@ -47,6 +47,10 @@ pub struct Files {
     /// contents that replace those on disk
     changed: HashMap<String, String>,
     by_path: HashMap<String, usize>,
+    /// the file that derive.rs made, if any
+    pub derived: Option<usize>,
+    /// FDG2xxx: things that work but may not be what was meant
+    pub warns: Vec<Diag>,
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -210,6 +214,9 @@ fn foreign(line: &str) -> Option<Vec<Meaning>> {
 struct Head {
     uses: Vec<(Option<String>, String)>,
     errs: Vec<Diag>,
+    warns: Vec<Diag>,
+    /// the file is a standard module
+    std: bool,
     end: (usize, usize),
     room: (usize, bool),
 }
@@ -222,8 +229,9 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new() };
-        let head = f.head(&text);
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
+        let path = path.map(|p| f.key(&p, false));
+        let head = f.head(&text, false);
         if let Some(p) = &path {
             f.by_path.insert(p.clone(), 0);
         }
@@ -238,11 +246,20 @@ impl Files {
         }
     }
     fn local(&self, path: &str) -> String {
-        self.folder.join(format!("{path}.fdg")).to_string_lossy().into_owned()
+        self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned()
     }
-    /// The standard module for `use path`, when there is no such file of the program.
+    /// The standard module for this path. A file of the program with the name of one has the path `./NAME`.
     fn standard(&self, path: &str) -> Option<&'static crate::stdlib::Module> {
-        crate::stdlib::get(path).filter(|_| !Path::new(&self.local(path)).is_file())
+        crate::stdlib::get(path)
+    }
+    /// The path for `use p` in a file: in a standard module always the standard one; in the program its own
+    /// file NAME.fdg comes before the standard module NAME, and is called `./NAME`.
+    fn key(&self, p: &str, std: bool) -> String {
+        if !std && crate::stdlib::get(p).is_some() && Path::new(&self.local(p)).is_file() {
+            format!("./{p}")
+        } else {
+            p.to_string()
+        }
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         if let Some(m) = self.standard(path) {
@@ -264,7 +281,7 @@ impl Files {
         }
         let (base, line) = (self.src.len(), self.all.last().map_or(0, |f| f.line + self.src[f.base..].bytes().filter(|c| *c == b'\n').count()));
         let shift = |s: &mut Span| *s = Span { s: s.s + base, e: s.e + base, line: s.line + line };
-        for d in &mut h.errs {
+        for d in h.errs.iter_mut().chain(&mut h.warns) {
             shift(&mut d.span);
             if let Some(f) = &mut d.fix {
                 *f = Fix { s: f.s + base, e: f.e + base, text: std::mem::take(&mut f.text) };
@@ -274,6 +291,7 @@ impl Files {
         self.src.push_str(&text);
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
         let std = shown.starts_with("<std>/");
+        self.warns.append(&mut h.warns);
         self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs });
     }
 
@@ -291,7 +309,7 @@ impl Files {
             let this = &*self;
             let read = parallel(new, many, |p| {
                 let t = this.text(&p);
-                let h = t.as_ref().map(|t| this.head(t)).ok();
+                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some())).ok();
                 (p, t, h)
             });
             for (p, t, h) in read {
@@ -310,8 +328,8 @@ impl Files {
     }
 
     /// Read the `use` lines at the top of `text`.
-    fn head(&self, text: &str) -> Head {
-        let mut h = Head { uses: vec![], errs: vec![], end: (0, 1), room: (0, false) };
+    fn head(&self, text: &str, std: bool) -> Head {
+        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, end: (0, 1), room: (0, false) };
         let (mut at, mut no) = (0, 0);
         if text.starts_with("#!") {
             // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
@@ -362,6 +380,9 @@ impl Files {
         if top {
             h.end = (text.len(), no.max(1));
         }
+        for u in &mut h.uses {
+            u.1 = self.key(&u.1, std);
+        }
         h
     }
 
@@ -389,6 +410,9 @@ impl Files {
             }
             if !self.exists(p) {
                 h.errs.push(self.no_file(p, sp));
+            } else if self.key(p, h.std) != p {
+                let m = format!("{p}.fdg of this program hides the standard module {p}; `use {p}` loads your file. For the standard one, rename your file and its `use` lines");
+                h.warns.push(Diag::new("FDG2001", sp, m));
             }
             return h.uses.push((n.map(String::from), p.to_string()));
         }
@@ -417,6 +441,10 @@ impl Files {
     }
     fn no_file(&self, p: &str, sp: Span) -> Diag {
         let mut d = Diag::new("FDG0005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
+        if !p.contains('/') {
+            // an old fledge, built before the module was added, says this for `use crypto`
+            d.msg += &format!(", and this fledge has no standard module {p} (`fledge spec {p}` lists them)");
+        }
         let dir = p.rsplit_once('/').map_or("", |x| x.0);
         let here: Vec<String> = std::fs::read_dir(self.folder.join(dir).join("."))
             .into_iter()
@@ -471,9 +499,22 @@ impl Files {
 
     /// Parse and check everything.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
-        let (p, errs) = self.join(None);
-        let (mut prog, errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
-        let errs = if errs.is_empty() { self.native(&mut prog) } else { errs };
+        let (p, errs, needs) = self.join(None);
+        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
+        // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
+        let mut all = vec![];
+        for _ in 0..8 {
+            if needs.is_empty() {
+                break;
+            }
+            all.extend(needs);
+            (prog, errs, needs) = self.derive(&prog, &all)?;
+        }
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        let errs = self.native(&mut prog);
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -483,6 +524,7 @@ impl Files {
                 s.name = format!("{i}_{}", s.name);
             }
         }
+        crate::lift::lift(&mut prog);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();
@@ -526,18 +568,46 @@ impl Files {
     /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
     pub fn calls(&self, name: &str) -> Result<String, String> {
         let mut used = vec![];
-        let (p, _) = self.join(Some(&mut used));
+        let (p, _, _) = self.join(Some(&mut used));
         crate::outline::calls(self, &p, &used, name)
     }
+    /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
+    #[allow(clippy::type_complexity)]
+    fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<(Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<Diag>> {
+        let file = |path: &str| self.all.iter().position(|f| f.std && f.path == path);
+        let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
+        let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
+        let gen = crate::derive::Gen::new(p, homes, json, file("config"));
+        let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
+        let (text, files) = gen.source(needs, &paths)?;
+        if let Some(d) = self.derived {
+            // made before, by an earlier `front`: drop it
+            let f = &self.all[d];
+            self.src.truncate(f.base.saturating_sub(1));
+            self.all.truncate(d);
+        }
+        let head = self.head(&text, true);
+        self.derived = Some(self.all.len());
+        self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
+        let f = self.all.last_mut().unwrap();
+        for u in &mut f.uses {
+            u.file = files.iter().find(|x| x.0 == u.name).map(|x| x.1);
+        }
+        Ok(self.join(None))
+    }
+
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
-    fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>) {
+    fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
         let mut prog = Prog { files: self.table(), ..Prog::default() };
-        let (mut errs, mut good) = (vec![], vec![]);
+        let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            prog.gfuncs.extend(gfuncs);
+            prog.gstructs.extend(gstructs);
+            prog.attrs.extend(attrs);
             prog.links.extend(links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);
@@ -546,9 +616,14 @@ impl Files {
             errs.extend(e);
             good.push(ok);
         }
+        // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
+        if crate::shader::wanted(&prog) {
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s)));
+        }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
-            let found = crate::check::check(self, &mut prog, uses);
+            let (found, n) = crate::check::check(self, &mut prog, uses);
+            needs = n;
             errs.extend(found.into_iter().filter_map(|d| {
                 let f = &self.all[self.at(d.span.s)];
                 let sound = good[self.at(d.span.s)] && f.uses.iter().all(|u| u.file.is_none_or(|i| good[i]));
@@ -556,7 +631,7 @@ impl Files {
             }));
         }
         errs.sort_by_key(|e| e.span.s);
-        (prog, errs)
+        (prog, errs, needs)
     }
 
     /// Improve an error about an unknown name of another file.
@@ -593,14 +668,16 @@ impl Files {
                     continue;
                 }
                 let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m).collect();
+                let km = self.key(m, f.std);
                 if paths.is_empty() && self.exists(m) {
-                    paths.push(m);
+                    paths.push(&km);
                 }
                 let [p] = paths[..] else { continue };
                 if p != f.path && self.text(p).is_ok_and(|t| defines(&t, n)) {
-                    let d = Diag::new("FDG0005", t[k].sp, format!("`{m}` is not known in this file; write `use {p}` at its top"));
+                    let w = p.trim_start_matches("./");
+                    let d = Diag::new("FDG0005", t[k].sp, format!("`{m}` is not known in this file; write `use {w}` at its top"));
                     let (at, after) = f.room;
-                    add.push((i, p.to_string(), d.fix(at, at, if after { format!("\nuse {p}") } else { format!("use {p}\n") })));
+                    add.push((i, p.to_string(), d.fix(at, at, if after { format!("\nuse {w}") } else { format!("use {w}\n") })));
                 }
             }
         }
@@ -615,7 +692,7 @@ impl Files {
             let missing: Vec<String> = self.all.iter().flat_map(|f| &f.uses).map(|u| u.path.clone()).filter(|p| !self.by_path.contains_key(p)).collect();
             for p in missing {
                 if let (false, Ok(t)) = (self.by_path.contains_key(&p), self.text(&p)) {
-                    let h = self.head(&t);
+                    let h = self.head(&t, self.standard(&p).is_some());
                     self.by_path.insert(p.clone(), self.all.len());
                     let shown = self.shown(&p);
                     self.add(p, shown, t, h);
