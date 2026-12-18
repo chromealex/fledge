@@ -454,6 +454,9 @@ impl Lower<'_> {
         let entry = gpu && self.entries.contains(&f.sp.s);
         for i in 0..f.params.len() {
             let g = self.ty(&mut f.params[i].2, entry);
+            if gpu && !entry && g == G::Img {
+                self.err("FDG0013", f.params[i].1, "an image2d is a parameter of an entry point only (WGSL passes no storage texture to a function); return the color and store it there");
+            }
             self.params.insert(f.params[i].0.clone());
             self.scopes[0].insert(f.params[i].0.clone(), g);
         }

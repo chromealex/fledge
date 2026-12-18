@@ -194,3 +194,47 @@ shader(
     alias={"original": {"imgSrc": "src", "imgDst": "dst", "buffer:0": "c"}, "hlsl": {"InputTexture": "src", "OutputTexture": "dst", "buffer:0": "c"}},
     out="dst", lanes=[0, 1, 2], tol=1e-4, frac=0.001,
 )
+
+
+def fbits(*v):
+    return list(struct.unpack(f"<{len(v)}I", f32(*v)))
+
+
+def easu_res(size):
+    w, h = size
+    iw, ih = w * 2 // 3, h * 2 // 3
+    con0 = fbits(iw / w, ih / h, 0.5 * iw / w - 0.5, 0.5 * ih / h - 0.5)
+    con1 = fbits(1 / iw, 1 / ih, 1 / iw, -1 / ih)
+    con2 = fbits(-1 / iw, 2 / ih, 1 / iw, 2 / ih)
+    con3 = fbits(0 / iw, 4 / ih) + [0, 0]
+    c = u32(*con0, *con1, *con2, *con3, 0, 0, 0, 0)
+    return {"c": ("buf", c), "src": ("tex", scene.render(iw, ih)["ldr"]), "dst": ("img", (w, h)), "smp": ("smp", "linear")}
+
+
+FSR_UP = FSR + (["ffx-fsr/ffx_fsr1.h", "ffx-fsr/ffx_a.h", "sample/src/VK/FSR_Pass.glsl", "sample/src/VK/FSR_Pass.hlsl"],)
+FSR_ALIAS = {"original": {"InputTexture": "src", "OutputTexture": "dst", "InputSampler": "smp", "buffer:0": "c"},
+             "hlsl": {"InputTexture": "src", "OutputTexture": "dst", "samLinearClamp": "smp", "buffer:0": "c"}}
+
+
+def fsr(name, what, res, defines):
+    shader(
+        name=name, group="post", what=what, up=[FSR_UP], entry=name, stage="comp", kind="compute", tg=(64, 1, 1), sizes=SCREENS, res=res,
+        grid=lambda s: (groups(s[0], 16) * 64, groups(s[1], 16), 1),
+        original={"lang": "glsl", "file": f"{UP}/fidelityfx-fsr1/FSR_Pass.glsl", "include": [f"{UP}/fidelityfx-fsr1"],
+                  "defines": ["SAMPLE_SLOW_FALLBACK=1", "SAMPLE_BILINEAR=0"] + defines},
+        # the HLSL version: glslang does not parse its ffx_a.h (line 1089, f32tof16 under A_HLSL_6_2); it needs dxc
+        alias=FSR_ALIAS, out="dst", lanes=[0, 1, 2], tol=1e-4, frac=0.001,
+    )
+
+
+fsr("easu", "AMD FidelityFX FSR 1 EASU, edge-adaptive upsampling by 1.5 (fp32), compute", easu_res, ["SAMPLE_EASU=1", "SAMPLE_RCAS=0"])
+
+
+def rcas_res(size):
+    w, h = size
+    c = u32(*fbits(2 ** -0.2), 0, 0, 0) + bytes(64)
+    # the GLSL version declares the sampler of the sample, which RCAS does not use
+    return {"c": ("buf", c), "src": ("tex", scene.render(w, h)["ldr"]), "dst": ("img", (w, h)), "smp": ("smp", "nearest")}
+
+
+fsr("rcas", "AMD FidelityFX FSR 1 RCAS, robust contrast adaptive sharpening (fp32), compute", rcas_res, ["SAMPLE_EASU=0", "SAMPLE_RCAS=1"])
