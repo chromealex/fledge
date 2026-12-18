@@ -405,3 +405,38 @@ pub extern "C" fn fledge_free_error(e: *mut c_char) {
         drop(unsafe { CString::from_raw(e) });
     }
 }
+
+
+#[cfg(test)]
+mod ffi_safety_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_string_metadata() {
+        let mut v = FledgeValue::none();
+        v.kind = FLEDGE_STR;
+        v.len = 1;
+        assert!(to_fledge(&v, &Ty::Str).is_err());
+        v.len = -2;
+        assert!(to_fledge(&v, &Ty::Str).is_err());
+    }
+
+    #[test]
+    fn rejects_null_callback() {
+        let header = CString::new("fn missing() -> int").unwrap();
+        assert_eq!(fledge_host(header.as_ptr(), None, std::ptr::null_mut()), 1);
+    }
+
+    #[test]
+    fn rejects_invalid_argument_metadata() {
+        let source = CString::new("fn answer() -> int { return 42 }").unwrap();
+        let name = CString::new("answer").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        for n in [-1, 1] {
+            assert_eq!(fledge_call(p, name.as_ptr(), std::ptr::null(), n,
+                std::ptr::null_mut(), std::ptr::null_mut()), 1);
+        }
+        fledge_free(p);
+    }
+}
