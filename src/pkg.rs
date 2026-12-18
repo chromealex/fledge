@@ -101,7 +101,16 @@ pub fn tree_hash(files: &[(String, Vec<u8>)]) -> String {
 }
 
 fn check_path(p: &str) -> R<()> {
-    let bad = p.is_empty() || p.starts_with('/') || p.contains('\\') || p.contains('\n') || p.contains('\0') || p.split('/').any(|c| c.is_empty() || c == "." || c == "..");
+    // Portable package names: reject Windows drive/ADS syntax, device names,
+    // trailing dots/spaces and control characters on every host.
+    let bad = p.is_empty() || p.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'))
+        || p.split('/').any(|c| {
+            let stem = c.split('.').next().unwrap_or("").to_ascii_uppercase();
+            c.is_empty() || c == "." || c == ".." || c.ends_with('.') || c.ends_with(' ')
+                || c.eq_ignore_ascii_case(".git")
+                || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+                || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(prefix).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
+        });
     if bad {
         return Err(format!("unsafe file name in package: {p:?}"));
     }
@@ -1769,5 +1778,19 @@ mod tests {
         assert_eq!(split_at_ref("git@github.com:a/b.git"), ("git@github.com:a/b.git", None));
         assert_eq!(split_at_ref("git@github.com:a/b.git@v1.0.0"), ("git@github.com:a/b.git", Some("v1.0.0")));
         assert_eq!(split_at_ref("/tmp/x@abc"), ("/tmp/x", Some("abc")));
+    }
+}
+
+#[cfg(test)]
+mod rev2_package_safety_tests {
+    use super::*;
+    #[test]
+    fn rejects_nonportable_paths() {
+        for p in ["../x", "/x", "C:/x", "x:stream", "a/CON.txt", "a/LPT1", "a/COM¹", "a/.git/config", "a/trailing.", "a/trailing ", "a//b", "a\\b", "a\rb"] {
+            assert!(check_path(p).is_err(), "{p:?}");
+        }
+        for p in ["src/main.fdg", "docs/read me.md", "assets/é.png"] {
+            assert!(check_path(p).is_ok(), "{p:?}");
+        }
     }
 }
