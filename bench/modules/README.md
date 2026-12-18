@@ -288,134 +288,167 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 ## http
 
 Servers: `GET /` answers `Hello, World!`, `GET /items?n=10` a JSON array of 10 objects built by the handler.
-Load from wrk on the same machine. Fledge, C and Rust use 4 threads (`FLEDGE_HTTP_THREADS=4`; C is the same
-engine, std/http.c, with handlers written in C; Rust is axum on tokio). Node, Bun and Python (asyncio) have one
-thread; PHP is one process with `stream_select` (`php -S` closes every connection and managed about 100
-requests/s); Ruby has a thread per connection. Lua has no sockets in its standard library, and
-`fledge run --interpret` cannot give a Fledge function to C, so these are n/a. On this machine the compiled
-servers all reach the limit of wrk (about 130,000 requests/s), so they tie on requests; latency shows more.
-Memory: resident size after the load. Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
+Each server gets one thread (`FLEDGE_HTTP_THREADS=1`; C is the same engine, std/http.c, with handlers written in
+C; Rust is axum on a one-thread tokio runtime), and the load comes from four wrk processes at once, so the
+generator has eight threads for one server thread. Before, with four server threads and one wrk, every compiled
+server stopped near 130,000 requests/s, the limit of wrk and of the loopback on this machine, and tied. "CPU per request" is the user and system time
+of the server divided by the requests it answered: the cost of each server, kernel work included. TLS: the same
+over HTTPS (TLS 1.3, ECDSA P-256 certificate, keep-alive), for the Fledge engine; axum would need rustls, which is
+not installed. Node, Bun and Python (asyncio) have one thread; PHP is one process with `stream_select`; Ruby has a
+thread per connection. Lua has no sockets in its standard library, and `fledge run --interpret` cannot give a
+Fledge function to C, so these are n/a. Memory: resident size after the load (OpenSSL adds about 7 MB).
+Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
 command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge keeps every body it
 read until the program ends (loops do not free data above 4 KB), hence the peak memory.
 
-Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 16 (other agents). Servers: 4 threads where they have threads; load from wrk, 4 threads, 64 connections, 5 s per run, best of 3. Downloads: 10 x 64 MB from a local Node server, best of 3.
+Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 15 (other agents). Servers: 1 thread(s) where they have threads; load from 4 wrk processes at once, 2 threads each, 64 connections in all, 5 s per run, best of 3. Downloads: 10 x 64 MB from a local Node server, best of 3.
 
 ### Server, compiled: requests per second
 
-<!-- chart: http-compiled-rps unit="/s" higher title="http server (compiled): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-rps unit="/s" higher title="http server (compiled): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (compiled): requests per second](../charts/http-compiled-rps.svg)
 
 <!-- higher is better -->
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| hello | 🟢 **133,931** | 🔴 129,670 | 🟢 **132,312** | 🟢 **132,253** |
-| JSON, 10 items | 🔴 123,036 | 127,650 | 🔴 125,080 | 🟢 **132,177** |
+| hello | 113,469 | 111,622 | 🔴 99,127 | 🟢 **119,357** |
+| JSON, 10 items | 🟢 **105,311** | 96,501 | 🔴 70,799 | 93,132 |
+| hello, TLS | 🟢 **86,382** | 🔴 83,833 | n/a | 🟢 **88,111** |
+
+### Server, compiled: CPU time of the server per request, us
+
+<!-- chart: http-compiled-cpu unit=" us" title="http server (compiled): CPU per request" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
+![http server (compiled): CPU per request](../charts/http-compiled-cpu.svg)
+
+| | fledge --release | fledge | rust | c |
+|---|---:|---:|---:|---:|
+| hello | 8.7 | 8.8 | 🔴 10.0 | 🟢 **8.4** |
+| JSON, 10 items | 🟢 **9.4** | 10.1 | 🔴 14.1 | 10.7 |
+| hello, TLS | 🟢 **11.4** | 🔴 11.7 | n/a | 🟢 **11.3** |
 
 ### Server, compiled: latency under load, ms
 
-<!-- chart: http-compiled-latency unit=" ms" title="http server (compiled): latency" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-latency unit=" ms" title="http server (compiled): latency" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (compiled): latency](../charts/http-compiled-latency.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| hello p50 | 🟢 **0.44** | 🔴 0.46 | 🟢 **0.45** | 🟢 **0.45** |
-| hello p99 | 🔴 0.78 | 🔴 0.78 | 🟢 **0.66** | 🟢 **0.68** |
-| JSON p50 | 0.47 | 0.47 | 0.46 | 0.46 |
-| JSON p99 | 0.90 | 🟢 **0.68** | 🔴 1.11 | 0.79 |
+| hello p50 | 🟢 **0.54** | 🟢 **0.54** | 🔴 0.64 | 🟢 **0.53** |
+| hello p99 | 1.14 | 🔴 1.19 | 🟢 **0.99** | 1.06 |
+| JSON p50 | 🟢 **0.59** | 0.62 | 🔴 0.88 | 0.65 |
+| JSON p99 | 🟢 **1.23** | 🔴 1.41 | 1.34 | 1.36 |
+| TLS p50 | 0.69 | 0.70 | n/a | 0.69 |
+| TLS p99 | 🔴 1.57 | 🔴 1.60 | n/a | 🟢 **1.44** |
 
 ### Server, compiled: memory after the load, MB
 
-<!-- chart: http-compiled-memory unit=" MB" title="http server (compiled): memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-memory unit=" MB" title="http server (compiled): memory" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (compiled): memory](../charts/http-compiled-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| memory, MB | 🟢 **4.7** | 🟢 **4.7** | 🔴 14.4 | 5.0 |
+| memory, MB | 🟢 **4.6** | 4.8 | 🔴 18.7 | 5.1 |
+| memory with TLS, MB | 12.4 | 12.4 | n/a | 12.5 |
 
 ### Server, compiled: size
 
-<!-- chart: http-compiled-size unit="" title="http server (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-size unit="" title="http server (compiled): size" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (compiled): size](../charts/http-compiled-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| binary, KB | 🟢 **89** | 163 | 🔴 1067 | 161 |
-| source: lines / tokens | 27 / 249 | 27 / 249 | 27 / 405 | 49 / 660 |
+| binary, KB | 215 | 🟢 **182** | 🔴 1067 | 🟢 **180** |
+| source: lines / tokens | 31 / 287 | 31 / 287 | 27 / 405 | 57 / 766 |
 
 ### Server, interpreters: requests per second
 
-<!-- chart: http-interpreters-rps unit="/s" higher title="http server (interpreters): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-rps unit="/s" higher title="http server (interpreters): requests per second" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (interpreters): requests per second](../charts/http-interpreters-rps.svg)
 
 <!-- higher is better -->
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello | 🟢 **134,514** | n/a | 64,913 | 64,656 | 100,847 | 116,679 | 🔴 35,102 | n/a | n/a |
-| JSON, 10 items | 🟢 **129,320** | n/a | 36,020 | 55,191 | 81,836 | 88,890 | 🔴 15,900 | n/a | n/a |
+| hello | 🟢 **114,942** | n/a | 65,332 | 63,757 | 100,339 | 🟢 **113,964** | 🔴 29,548 | n/a | n/a |
+| JSON, 10 items | 73,565 | n/a | 34,981 | 53,469 | 82,575 | 🟢 **87,199** | 🔴 14,231 | n/a | n/a |
+| hello, TLS | 91,541 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+
+### Server, interpreters: CPU time of the server per request, us
+
+<!-- chart: http-interpreters-cpu unit=" us" title="http server (interpreters): CPU per request" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
+![http server (interpreters): CPU per request](../charts/http-interpreters-cpu.svg)
+
+| | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello | 🟢 **8.6** | n/a | 15.4 | 16.3 | 10.1 | 🟢 **8.7** | 🔴 47.2 | n/a | n/a |
+| JSON, 10 items | 🟢 **9.9** | n/a | 28.7 | 18.9 | 12.5 | 11.5 | 🔴 80.8 | n/a | n/a |
+| hello, TLS | 10.9 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ### Server, interpreters: latency under load, ms
 
-<!-- chart: http-interpreters-latency unit=" ms" title="http server (interpreters): latency" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-latency unit=" ms" title="http server (interpreters): latency" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (interpreters): latency](../charts/http-interpreters-latency.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello p50 | 🟢 **0.44** | n/a | 0.95 | 0.93 | 0.62 | 0.52 | 🔴 1.74 | n/a | n/a |
-| hello p99 | 🟢 **0.94** | n/a | 1.46 | 1.90 | 1.25 | 1.09 | 🔴 5.27 | n/a | n/a |
-| JSON p50 | 🟢 **0.43** | n/a | 1.69 | 1.09 | 0.74 | 0.70 | 🔴 3.64 | n/a | n/a |
-| JSON p99 | 🟢 **0.88** | n/a | 2.54 | 2.08 | 1.50 | 1.41 | 🔴 21.53 | n/a | n/a |
+| hello p50 | 🟢 **0.54** | n/a | 0.94 | 0.94 | 0.62 | 🟢 **0.54** | 🔴 2.10 | n/a | n/a |
+| hello p99 | 🟢 **1.15** | n/a | 1.55 | 2.11 | 1.26 | 1.26 | 🔴 3.97 | n/a | n/a |
+| JSON p50 | 🟢 **0.64** | n/a | 1.72 | 1.12 | 0.74 | 0.71 | 🔴 4.55 | n/a | n/a |
+| JSON p99 | 🔴 195.68 | n/a | 2.79 | 2.28 | 🟢 **1.50** | 1.60 | 12.50 | n/a | n/a |
+| TLS p50 | 0.66 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| TLS p99 | 1.39 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ### Server, interpreters: memory after the load, MB
 
-<!-- chart: http-interpreters-memory unit=" MB" title="http server (interpreters): memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-memory unit=" MB" title="http server (interpreters): memory" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (interpreters): memory](../charts/http-interpreters-memory.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| memory, MB | 🟢 **9.5** | n/a | 21.6 | 🔴 138.5 | 53.1 | 23.7 | 23.5 | n/a | n/a |
+| memory, MB | 🟢 **13.3** | n/a | 21.9 | 🔴 138.3 | 49.5 | 23.5 | 23.0 | n/a | n/a |
+| memory with TLS, MB | 20.2 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
 ### Server, interpreters: size
 
-<!-- chart: http-interpreters-size unit="" title="http server (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-size unit="" title="http server (interpreters): size" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http server (interpreters): size](../charts/http-interpreters-size.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| source: lines / tokens | 27 / 249 | n/a | 23 / 352 | 20 / 310 | 13 / 160 | 49 / 635 | 26 / 282 | n/a | n/a |
+| source: lines / tokens | 31 / 287 | n/a | 23 / 352 | 20 / 310 | 13 / 160 | 49 / 635 | 26 / 282 | n/a | n/a |
 
 ### Client, compiled: download throughput, MB/s
 
-<!-- chart: http-compiled-download unit=" MB/s" higher title="http client (compiled): download" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-download unit=" MB/s" higher title="http client (compiled): download" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http client (compiled): download](../charts/http-compiled-download.svg)
 
 <!-- higher is better -->
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| 10 x 64 MB | 🟢 **3,345** | 3,212 | 🔴 2,338 | 2,937 |
+| 10 x 64 MB | 🟢 **2,122** | 2,054 | 🔴 1,795 | 1,863 |
 
-<!-- chart: http-compiled-download-memory unit=" MB" title="http client (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-compiled-download-memory unit=" MB" title="http client (compiled): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http client (compiled): peak memory](../charts/http-compiled-download-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| peak memory, MB | 🔴 716 | 🔴 715 | 195 | 🟢 **5** |
+| peak memory, MB | 140 | 139 | 🔴 355 | 🟢 **5** |
 
 ### Client, interpreters: download throughput, MB/s
 
-<!-- chart: http-interpreters-download unit=" MB/s" higher title="http client (interpreters): download" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-download unit=" MB/s" higher title="http client (interpreters): download" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http client (interpreters): download](../charts/http-interpreters-download.svg)
 
 <!-- higher is better -->
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10 x 64 MB | 3,054 | 🟢 **3,174** | 2,833 | 957 | 2,856 | 2,360 | 🔴 875 | n/a | n/a |
+| 10 x 64 MB | 2,112 | 1,905 | 1,740 | 1,296 | 🟢 **4,610** | 2,310 | 🔴 880 | n/a | n/a |
 
-<!-- chart: http-interpreters-download-memory unit=" MB" title="http client (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 16" -->
+<!-- chart: http-interpreters-download-memory unit=" MB" title="http client (interpreters): peak memory" caption="Apple M3 Ultra, 2026-12-18, load 15" -->
 ![http client (interpreters): peak memory](../charts/http-interpreters-download-memory.svg)
 
 | | fledge run | fledge interp | python | node | bun | php | ruby | lua | luajit |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| peak memory, MB | 🔴 719 | 🔴 717 | 189 | 🔴 732 | 248 | 🟢 **91** | 334 | n/a | n/a |
+| peak memory, MB | 147 | 142 | 200 | 🔴 695 | 215 | 🟢 **91** | 304 | n/a | n/a |
 
 ## jobs
 

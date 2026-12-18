@@ -1,6 +1,6 @@
 // The benchmark server in C: the same server as Fledge's (std/http.c), with handlers written in C, so the
 // difference to Fledge is the cost of the Fledge handler. Built by run.py with the runtime of Fledge.
-// Usage: server PORT (threads: FLEDGE_HTTP_THREADS)
+// Usage: server PORT [CERT KEY] (threads: FLEDGE_HTTP_THREADS)
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +51,14 @@ static void *handle(void *closure, void *req) {
 int main(int argc, char **argv) {
     tn_init();
     static void *const closure = (void *)handle;
-    puts(fdg_http_serve(atoi(argv[1]), (void *)&closure, 0));
+    // server PORT [CERT KEY]: with TLS, http.Options with cert and key (std/http.fdg: they sit at 24 and 32)
+    void *o = 0;
+    if (argc > 3) {
+        o = tn_module_struct(48);
+        void *c = text(argv[2], strlen(argv[2])), *k = text(argv[3], strlen(argv[3]));
+        memcpy((char *)o + 24, &c, 8);
+        memcpy((char *)o + 32, &k, 8);
+    }
+    puts(fdg_http_serve(atoi(argv[1]), (void *)&closure, o));
     return 1;
 }

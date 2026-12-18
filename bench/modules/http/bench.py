@@ -3,8 +3,11 @@
 
 Two kinds of tables (RULES.md): compiled (Fledge --release, Fledge, Rust with axum and ureq, C; Go when it is
 installed) and interpreters (fledge run, fledge run --interpret, Python, Node, Bun, PHP, Ruby, Lua, LuaJIT).
-Usage: bench/modules/http/bench.py [runs] [--threads N] [--seconds S]
-Needs wrk (brew install wrk / apt install wrk), cargo, clang; the interpreters that are installed.
+Usage: bench/modules/http/bench.py [runs] [--threads N] [--loaders N] [--seconds S]
+The servers get few threads (default 1) and the load comes from several wrk processes (default 4, 2 threads each),
+so that the generator is not what is measured. Server CPU time per request shows the cost of each server even
+where the loopback of the kernel is the limit. TLS: the same, over HTTPS, with a self-signed certificate.
+Needs wrk (brew install wrk / apt install wrk), cargo, clang, openssl; the interpreters that are installed.
 Prints the markdown of bench/modules/README.md, section http.
 """
 import json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.request
@@ -18,7 +21,8 @@ import marks  # noqa: E402
 ARGS = sys.argv[1:]
 def opt(name, default):
     return type(default)(ARGS[ARGS.index(name) + 1]) if name in ARGS else default
-THREADS = opt("--threads", 4)
+THREADS = opt("--threads", 1)
+LOADERS = opt("--loaders", 4)
 SECONDS = opt("--seconds", 5)
 RUNS = next((int(a) for a in ARGS if a.isdigit() and ARGS.index(a) == 0), 1)
 CONNS = 64
@@ -135,39 +139,67 @@ def clients(b, url):
     }
     return comp, interp
 
-def wrk(url):
-    out = sh(["wrk", "-t", str(min(THREADS, 4)), "-c", str(CONNS), "-d", f"{SECONDS}s", "--latency", url])
-    rps = float(re.search(r"Requests/sec:\s+([\d.]+)", out).group(1))
-    def ms(label):
+def cpu_s(pid):
+    """CPU time (user and system) of the process and its children, in seconds"""
+    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,time="], capture_output=True, text=True).stdout.split("\n")
+    procs = []
+    for l in out:
+        f = l.split()
+        if len(f) == 3:
+            t = 0.0
+            for part in f[2].replace("-", ":").split(":"):
+                t = t * 60 + float(part)
+            procs.append((int(f[0]), int(f[1]), t))
+    keep = {pid}
+    for _ in range(3):
+        keep |= {p for p, pp, _ in procs if pp in keep}
+    return sum(t for p, _, t in procs if p in keep)
+
+def wrk(url, pid):
+    """LOADERS wrk processes at once: requests/s summed, p50 averaged, p99 the worst; server CPU us per request"""
+    c0 = cpu_s(pid)
+    ps = [subprocess.Popen(["wrk", "-t", "2", "-c", str(CONNS // LOADERS), "-d", f"{SECONDS}s", "--latency", url],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(LOADERS)]
+    outs = [p.communicate()[0] for p in ps]
+    cpu = cpu_s(pid) - c0
+    def ms(out, label):
         m = re.search(label + r"\s+([\d.]+)(us|ms|s)\b", out)
         v = float(m.group(1))
         return v / 1000 if m.group(2) == "us" else v * 1000 if m.group(2) == "s" else v
-    bad = re.search(r"Non-2xx or 3xx responses: (\d+)", out)
-    errs = re.search(r"Socket errors: connect (\d+), read (\d+), write (\d+), timeout (\d+)", out)
-    if bad or (errs and int(errs.group(1)) + int(errs.group(4))):
-        print(f"  warning for {url}: {(bad or errs).group(0)}", file=sys.stderr)
-    return rps, ms("50%"), ms("99%")
+    rps = sum(float(re.search(r"Requests/sec:\s+([\d.]+)", o).group(1)) for o in outs)
+    for out in outs:
+        bad = re.search(r"Non-2xx or 3xx responses: (\d+)", out)
+        errs = re.search(r"Socket errors: connect (\d+), read (\d+), write (\d+), timeout (\d+)", out)
+        if bad or (errs and int(errs.group(1)) + int(errs.group(4))):
+            print(f"  warning for {url}: {(bad or errs).group(0)}", file=sys.stderr)
+    return rps, sum(ms(o, "50%") for o in outs) / len(outs), max(ms(o, "99%") for o in outs), cpu * 1e6 / max(rps * SECONDS, 1)
 
-def check(port):
-    hello = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read()
-    items = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/items?n=10").read())
+def check(port, scheme="http"):
+    import ssl
+    ctx = ssl._create_unverified_context()
+    hello = urllib.request.urlopen(f"{scheme}://127.0.0.1:{port}/", context=ctx).read()
+    items = json.loads(urllib.request.urlopen(f"{scheme}://127.0.0.1:{port}/items?n=10", context=ctx).read())
     want = [{"id": i, "name": f"item {i}", "price": i * 1.5, "tags": ["a", "b"]} for i in range(10)]
     if hello != b"Hello, World!" or items != want:
         sys.exit(f"wrong answer on port {port}: {hello!r} {items!r}")
 
-def run_server(spec):
+CERT, KEY = os.path.join(TMP, "cert.pem"), os.path.join(TMP, "key.pem")
+
+def run_server(spec, tls=False):
     cmd, env, binary, src = spec
     best = None
     for _ in range(RUNS):
         p = free_port()
-        proc = subprocess.Popen([x.replace("{port}", str(p)) for x in cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        args = [x.replace("{port}", str(p)) for x in cmd] + ([CERT, KEY] if tls else [])
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 env=dict(os.environ, FLEDGE_HTTP_THREADS=str(THREADS), GOMAXPROCS=str(THREADS), **env))
+        scheme = "https" if tls else "http"
         try:
             if not wait_port(p, proc):
                 sys.exit(f"server did not start: {cmd}")
-            check(p)
-            hello = wrk(f"http://127.0.0.1:{p}/")
-            js = wrk(f"http://127.0.0.1:{p}/items?n=10")
+            check(p, scheme)
+            hello = wrk(f"{scheme}://127.0.0.1:{p}/", proc.pid)
+            js = wrk(f"{scheme}://127.0.0.1:{p}/items?n=10", proc.pid) if not tls else None
             mem = rss_kb(proc.pid)
         finally:
             subprocess.run(["pkill", "-P", str(proc.pid)], capture_output=True)
@@ -210,12 +242,18 @@ def main():
     load = os.getloadavg()[0]
     print(f"load average {load:.1f}", file=sys.stderr)
     b = builds()
+    ossl = "/opt/homebrew/opt/openssl@3/bin/openssl" if os.path.exists("/opt/homebrew/opt/openssl@3/bin/openssl") else "openssl"
+    sh([ossl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", KEY, "-out", CERT,
+        "-days", "2", "-subj", "/CN=localhost"])
     comp_s, interp_s = servers(b)
-    res = {}
+    res, tls = {}, {}
     for name, spec in {**comp_s, **interp_s}.items():
         res[name] = run_server(spec) if spec else None
+        # TLS: the Fledge engine (Fledge and C); axum would need rustls, the interpreters their own TLS setup
+        tls[name] = run_server(spec, tls=True) if spec and name in ("fledge --release", "fledge", "c", "fledge run") else None
         if spec:
-            print(f"  {name}: hello {res[name]['hello'][0]:.0f}/s, json {res[name]['json'][0]:.0f}/s", file=sys.stderr)
+            print(f"  {name}: hello {res[name]['hello'][0]:.0f}/s, json {res[name]['json'][0]:.0f}/s"
+                  + (f", tls {tls[name]['hello'][0]:.0f}/s" if tls[name] else ""), file=sys.stderr)
     node = subprocess.Popen(["node", h("server.js"), str(p := free_port())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_port(p, node)
@@ -231,25 +269,35 @@ def main():
     date = time.strftime("%Y-%m-%d")
     cap = f"Apple M3 Ultra, {date}, load {load:.0f}"
     o = []
-    o.append(f"Apple M3 Ultra, macOS 15.6, {date}, load about {load:.0f} (other agents). Servers: {THREADS} threads where "
-             f"they have threads; load from wrk, {min(THREADS, 4)} threads, {CONNS} connections, {SECONDS} s per run, "
-             f"best of {RUNS}. Downloads: {N_DOWN} x {MB} MB from a local Node server, best of {max(RUNS, 3)}.\n")
+    o.append(f"Apple M3 Ultra, macOS 15.6, {date}, load about {load:.0f} (other agents). Servers: {THREADS} thread(s) where "
+             f"they have threads; load from {LOADERS} wrk processes at once, 2 threads each, {CONNS} connections in all, "
+             f"{SECONDS} s per run, best of {RUNS}. Downloads: {N_DOWN} x {MB} MB from a local Node server, best of {max(RUNS, 3)}.\n")
     for kind, cols in (("compiled", list(comp_s)), ("interpreters", list(interp_s))):
         o.append(f"### Server, {kind}: requests per second\n")
         o.append(table(f'<!-- chart: http-{kind}-rps unit="/s" higher title="http server ({kind}): requests per second" caption="{cap}" -->', cols, [
             ("hello", [cell(res[c], lambda r: f"{r['hello'][0]:,.0f}") for c in cols]),
             ("JSON, 10 items", [cell(res[c], lambda r: f"{r['json'][0]:,.0f}") for c in cols]),
+            ("hello, TLS", [cell(tls[c], lambda r: f"{r['hello'][0]:,.0f}") for c in cols]),
         ], higher=True))
+        o.append(f"### Server, {kind}: CPU time of the server per request, us\n")
+        o.append(table(f'<!-- chart: http-{kind}-cpu unit=" us" title="http server ({kind}): CPU per request" caption="{cap}" -->', cols, [
+            ("hello", [cell(res[c], lambda r: f"{r['hello'][3]:.1f}") for c in cols]),
+            ("JSON, 10 items", [cell(res[c], lambda r: f"{r['json'][3]:.1f}") for c in cols]),
+            ("hello, TLS", [cell(tls[c], lambda r: f"{r['hello'][3]:.1f}") for c in cols]),
+        ]))
         o.append(f"### Server, {kind}: latency under load, ms\n")
         o.append(table(f'<!-- chart: http-{kind}-latency unit=" ms" title="http server ({kind}): latency" caption="{cap}" -->', cols, [
             ("hello p50", [cell(res[c], lambda r: f"{r['hello'][1]:.2f}") for c in cols]),
             ("hello p99", [cell(res[c], lambda r: f"{r['hello'][2]:.2f}") for c in cols]),
             ("JSON p50", [cell(res[c], lambda r: f"{r['json'][1]:.2f}") for c in cols]),
             ("JSON p99", [cell(res[c], lambda r: f"{r['json'][2]:.2f}") for c in cols]),
+            ("TLS p50", [cell(tls[c], lambda r: f"{r['hello'][1]:.2f}") for c in cols]),
+            ("TLS p99", [cell(tls[c], lambda r: f"{r['hello'][2]:.2f}") for c in cols]),
         ]))
         o.append(f"### Server, {kind}: memory after the load, MB\n")
         o.append(table(f'<!-- chart: http-{kind}-memory unit=" MB" title="http server ({kind}): memory" caption="{cap}" -->', cols,
-                       [("memory, MB", [cell(res[c], lambda r: f"{r['mem'] / 1024:.1f}") for c in cols])]))
+                       [("memory, MB", [cell(res[c], lambda r: f"{r['mem'] / 1024:.1f}") for c in cols]),
+                        ("memory with TLS, MB", [cell(tls[c], lambda r: f"{r['mem'] / 1024:.1f}") for c in cols])]))
         rows = [("source: lines / tokens", [cell(res[c], lambda r: r["src"]) for c in cols])]
         if kind == "compiled":
             rows.insert(0, ("binary, KB", [cell(res[c], lambda r: f"{r['size'] // 1024}") for c in cols]))

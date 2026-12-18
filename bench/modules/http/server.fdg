@@ -1,4 +1,4 @@
-// The benchmark server in Fledge. Usage: server PORT (threads: FLEDGE_HTTP_THREADS)
+// The benchmark server in Fledge. Usage: server PORT [CERT KEY] (threads: FLEDGE_HTTP_THREADS)
 use http
 
 fn items(n: int) -> str {
@@ -28,5 +28,9 @@ fn if_int(s: str) -> int {
 }
 
 fn main() {
-	http.serve(int(args()[0]), handle)?
+	let a = args()
+	if len(a) > 2 {
+		http.serve_tls(int(a[0]), a[1], a[2], handle)?
+	}
+	http.serve(int(a[0]), handle)?
 }

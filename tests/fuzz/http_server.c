@@ -136,6 +136,7 @@ static uint64_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
 // One input through all the ways of feeding it; aborts on a difference.
 static void check(const unsigned char *d, size_t n) {
     h_buf whole = {0}, bytes = {0}, parts = {0};
+    srv.max_body = n & 1 ? 100 : 64 << 20; // the 413 paths too
     feed(d, n, 0, 0, &whole);
     if (n <= 4096) {
         size_t one = 1;
@@ -289,6 +290,8 @@ int main(int argc, char **argv) {
         check(d, n);
         if (newcov) add(d, n);
     }
-    printf("fuzz: %ld inputs, corpus %zu, edges %u\n", runs, ncorpus, nguards);
+    uint32_t covered = 0;
+    for (uint32_t i = 1; i <= nguards; i++) covered += hit[i];
+    printf("fuzz: %ld inputs, corpus %zu, edges reached %u of %u\n", runs, ncorpus, covered, nguards);
     return 0;
 }
