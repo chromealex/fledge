@@ -63,9 +63,9 @@ thread_local! {
 
 /// Calls take `&Program`: fledge_interrupt may come from another thread while one runs.
 pub struct Program {
-    prog: Prog,
+    /// the checked program and its functions by name, which fledge_reload replaces
+    shape: Mutex<(Prog, HashMap<String, usize>)>,
     code: interp::Program,
-    names: HashMap<String, usize>,
     /// the text of the last value, until the next call
     last: Mutex<CString>,
     /// bytes of stack a call may use
@@ -74,12 +74,15 @@ pub struct Program {
     memory: AtomicU64,
     steps: AtomicU64,
     micros: AtomicU64,
+    /// set by fledge_set_interruptible: calls count steps, so that fledge_interrupt can stop them
+    interruptible: AtomicBool,
     /// set by fledge_interrupt; cleared when a call starts
     stop: AtomicBool,
     /// steps that the last call took
     used: AtomicU64,
-    /// capabilities granted when it was compiled (bits of caps::NAMES)
-    #[allow(dead_code)]
+    /// host functions and capabilities (bits of caps::NAMES) of its context when it was compiled; fledge_reload
+    /// keeps them
+    hosts: Vec<Host>,
     caps: u32,
 }
 
@@ -210,14 +213,14 @@ pub extern "C" fn fledge_context_compile(c: *mut Context, source: *const c_char,
     }
 }
 
-fn compile(cx: &Context, src: &str) -> Result<Program, String> {
-    let hosts = cx.hosts.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let granted = cx.caps.load(Relaxed);
+/// The program of `src` with the host functions `hosts` added, checked, and what it may not do with the
+/// capabilities `granted` (bits of caps::NAMES).
+fn front(src: &str, hosts: &[Host], granted: u32) -> Result<(Prog, Deny), String> {
     let has = |cap: usize| granted & (1 << cap) != 0;
     interp::EMBEDDED.store(true, Relaxed);
     // each host function stands in the program with a body that the interpreter replaces
     let mut all = src.to_string();
-    for h in &hosts {
+    for h in hosts {
         let ret = h.header.rsplit_once("->").map(|x| x.1.trim()).filter(|_| h.header.rfind(')') < h.header.rfind("->"));
         let value = match ret {
             None => "",
@@ -272,11 +275,22 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         }
     }
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
+    Ok((prog, deny))
+}
+
+/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays).
+fn names_of(prog: &Prog, gone: &[String]) -> HashMap<String, usize> {
     let mut names = HashMap::new();
-    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test) {
+    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test && !gone.contains(&f.1.name)) {
         names.entry(f.name.clone()).or_insert(i);
     }
-    let mut code = interp::Program::sandboxed(&prog, false, &deny);
+    names
+}
+
+/// The code of each host function: its index in `prog`, how many values it takes, and what it does.
+type Native = (usize, usize, Box<dyn Fn(&[V]) -> V>);
+fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Result<Vec<Native>, String> {
+    let mut out: Vec<Native> = vec![];
     for h in hosts {
         let i = names[&h.name];
         let f = &prog.funcs[i];
@@ -285,9 +299,10 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         if !tys.iter().chain([&ret]).all(plain) {
             return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, f64, bool and str", h.name)));
         }
-        code.set_native(
+        let n = tys.len();
+        out.push((
             i,
-            tys.len(),
+            n,
             Box::new(move |args| {
                 let mut keep: Vec<CString> = (0..args.len()).map(|_| CString::default()).collect();
                 let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
@@ -305,10 +320,87 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
                     Err(msg) => interp::raise(msg),
                 }
             }),
-        );
+        ));
+    }
+    Ok(out)
+}
+
+/// Room for functions that fledge_reload adds.
+const ROOM: usize = 1024;
+
+fn compile(cx: &Context, src: &str) -> Result<Program, String> {
+    let hosts = cx.hosts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let caps = cx.caps.load(Relaxed);
+    let (prog, deny) = front(src, &hosts, caps)?;
+    let names = names_of(&prog, &[]);
+    let mut code = interp::Program::sandboxed(&prog, false, prog.funcs.len() + ROOM, &deny);
+    for (i, n, body) in natives(&prog, &names, hosts.clone())? {
+        code.set_native(i, n, body);
     }
     let zero = || AtomicU64::new(0);
-    Ok(Program { prog, code, names, last: Mutex::new(CString::default()), room: AtomicU64::new(1 << 20), memory: zero(), steps: zero(), micros: zero(), stop: AtomicBool::new(false), used: zero(), caps: granted })
+    Ok(Program {
+        shape: Mutex::new((prog, names)),
+        code,
+        last: Mutex::new(CString::default()),
+        room: AtomicU64::new(1 << 20),
+        memory: zero(),
+        steps: zero(),
+        micros: zero(),
+        interruptible: AtomicBool::new(false),
+        stop: AtomicBool::new(false),
+        used: zero(),
+        hosts,
+        caps,
+    })
+}
+
+/// Only one fledge_reload at a time.
+static RELOAD: Mutex<()> = Mutex::new(());
+
+/// EXPERIMENTAL (spec/hot.md): replace the functions of `p` with those of `source`, also while a call runs (for
+/// example from a host function); running calls finish with the old code, later calls of each function take the
+/// new one. Gives 0; 1 with JSON in `*error` when `source` has errors; 2 when the change needs a new program
+/// (types or headers changed), with the reason as JSON. On 1 and 2, `p` stays as it was.
+#[no_mangle]
+pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_out: *mut *mut c_char) -> i32 {
+    let Some(p) = (unsafe { p.as_ref() }) else {
+        give(error_out, error("FDG0000", "no program"));
+        return 1;
+    };
+    let _one = RELOAD.lock().unwrap_or_else(|e| e.into_inner());
+    // the host functions and capabilities of the program stay those it was compiled with
+    let (new, deny) = match front(unsafe { text(source) }, &p.hosts, p.caps) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    let old = p.shape.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
+    let mut plan = match crate::hot::plan(&old, new, p.code.room(), false) {
+        Ok(plan) => plan,
+        Err(why) => {
+            give(error_out, format!("{{\"ok\":false,\"restart\":{why}}}"));
+            return 2;
+        }
+    };
+    let names = names_of(&plan.prog, &plan.removed);
+    let natives = match natives(&plan.prog, &names, p.hosts.clone()) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    plan.install.retain(|i| !natives.iter().any(|n| n.0 == *i));
+    unsafe {
+        p.code.install(&plan.prog, &plan.install, &deny);
+        for (i, n, body) in natives {
+            p.code.set_native_shared(i, n, body);
+        }
+    }
+    *p.shape.lock().unwrap_or_else(|e| e.into_inner()) = (plan.prog, names);
+    0
 }
 
 /// Call function `name` of `p` with `n` values. Gives 0 and the value in `*result`; 1 when there is no such
@@ -325,16 +417,18 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     }
     let name = unsafe { text(name) };
     let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
-    let Some(&i) = p.names.get(name) else {
+    let shape = p.shape.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(&i) = shape.1.get(name) else {
         give(error_out, error("FDG0005", &format!("there is no function `{name}`")));
         return 1;
     };
-    let f = &p.prog.funcs[i];
+    let f = &shape.0.funcs[i];
     if args.len() != f.nparams {
         give(error_out, error("FDG0006", &format!("`{name}` takes {} values, not {}", f.nparams, args.len())));
         return 1;
     }
     let (tys, ret) = (f.locals[..f.nparams].to_vec(), f.ret_ty.clone());
+    drop(shape);
     if !tys.iter().chain([&ret]).all(plain) {
         give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, f64, bool or str")));
         return 1;
@@ -355,11 +449,14 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
             }
         }
     }
-    let mut gauge = Gauge::new(p.steps.load(Relaxed), p.micros.load(Relaxed), &p.stop);
+    // steps are counted only with a limit of steps or time, or for fledge_interrupt: else the call runs the
+    // code that does not count, at full speed
+    let (steps, micros) = (p.steps.load(Relaxed), p.micros.load(Relaxed));
+    let mut gauge = (steps > 0 || micros > 0 || p.interruptible.load(Relaxed)).then(|| Gauge::new(steps, micros, &p.stop));
     let memory = p.memory.load(Relaxed).min(i64::MAX as u64) as i64;
     interp::limit_memory(memory);
-    let r = p.code.call(i, &vals, p.room.load(Relaxed) as usize, Some(&mut gauge));
-    p.used.store(gauge.used(), Relaxed);
+    let r = p.code.call(i, &vals, p.room.load(Relaxed) as usize, gauge.as_mut());
+    p.used.store(gauge.map_or(0, |g| g.used()), Relaxed);
     let code = match r {
         Ok(v) => {
             if !result.is_null() {
@@ -415,14 +512,23 @@ pub extern "C" fn fledge_set_time(p: *mut Program, micros: u64) {
         p.micros.store(micros, Relaxed);
     }
 }
-/// Stop the call of `p` that runs now, from any thread; it ends with FDG1026. Does nothing when none runs.
+/// Whether calls of `p` can be stopped by fledge_interrupt (0 at first). They then count steps, as with a limit
+/// of steps or time, which costs a little speed.
+#[no_mangle]
+pub extern "C" fn fledge_set_interruptible(p: *mut Program, on: i32) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.interruptible.store(on != 0, Relaxed);
+    }
+}
+/// Stop the call of `p` that runs now, from any thread; it ends with FDG1026. Does nothing when none runs, or
+/// when the call counts no steps: no limit of steps or time, and not fledge_set_interruptible.
 #[no_mangle]
 pub extern "C" fn fledge_interrupt(p: *mut Program) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.stop.store(true, Relaxed);
     }
 }
-/// Steps that the last call of `p` took.
+/// Steps that the last call of `p` took; 0 when it counted none (see fledge_interrupt).
 #[no_mangle]
 pub extern "C" fn fledge_steps(p: *mut Program) -> u64 {
     unsafe { p.as_ref() }.map_or(0, |p| p.used.load(Relaxed))

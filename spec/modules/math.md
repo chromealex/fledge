@@ -19,7 +19,7 @@ Floating-point functions and constants: `use math`. All take and give `f64`, as 
 
 Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowest f64.
 
-- Results outside the domain give NaN (`math.sqrt(-1.0)`, `math.log(-1.0)`), never an error.
+- Results outside the domain give NaN (`sqrt(-1.0)`, `math.log(-1.0)`), never an error.
 - To get an int, convert the rounded f64: `int(math.round(x))`.
 - Results are those of the C library of the system, so the last bit may differ between Linux and macOS.
 

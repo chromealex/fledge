@@ -48,6 +48,13 @@ fledge_program *fledge_compile(const char *source, char **error);
  * index or an unhandled error; then *error has the JSON, as `fledge run` prints it. */
 int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
 
+/* EXPERIMENTAL: replace the functions of p with those of source, also while a call runs (from a host
+ * function, or another thread): running calls finish with the old code, the next call of each function
+ * runs the new one. Gives 0; 1 when source has errors (JSON in *error, as fledge_compile); 2 when the change
+ * needs a new program, as when a struct or a function's header changed: *error is
+ * {"ok":false,"restart":{"what":..,"name":..,"why":..}}. On 1 and 2 p stays as it was. See spec/hot.md. */
+int32_t fledge_reload(fledge_program *p, const char *source, char **error);
+
 /* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
@@ -63,9 +70,13 @@ void fledge_set_memory(fledge_program *p, uint64_t bytes);
 void fledge_set_steps(fledge_program *p, uint64_t steps);
 /* Microseconds that a call may run; longer stops it with FDG1025. */
 void fledge_set_time(fledge_program *p, uint64_t microseconds);
-/* Steps that the last call took. */
+/* Steps that the last call took; 0 when it counted none. Calls count steps only with a limit of steps or time,
+ * or after fledge_set_interruptible: else they run at full speed. */
 uint64_t fledge_steps(fledge_program *p);
-/* From any thread: stop the call of p that runs now with FDG1026. Does nothing when none runs. */
+/* Whether fledge_interrupt can stop the calls of p (0 at first); they then count steps. */
+void fledge_set_interruptible(fledge_program *p, int32_t on);
+/* From any thread: stop the call of p that runs now with FDG1026. Does nothing when none runs, or when the call
+ * counts no steps. */
 void fledge_interrupt(fledge_program *p);
 
 /* A context: host functions and capabilities of the programs compiled in it. A NULL context is the default one,

@@ -33,6 +33,7 @@ steps spin: FDG1024
 steps recursion: FDG1024
 steps enough: ok 610
 steps of fib(15) the same twice: yes
+steps counted without limits: no
 same steps, same stop: yes
 more steps, further: yes
 stops with: FDG1024
@@ -50,6 +51,11 @@ b with steps: FDG1024
 a without: ok 6765
 a with memory: FDG1023
 b without: ok 1000000
+reload: 0
+reloaded with steps: FDG1024
+reloaded with memory: FDG1023
+reloaded with time: FDG1025
+reloaded host function: ok 10
 errors leak: no
 crash: FDG1001'
 for tree in "" 1; do
@@ -93,6 +99,11 @@ threads: FDG1027
   {"ok":false,"runtime_error":{"code":"FDG1027","message":"`spawn` and `parallel` do not run in an embedded program","line":110}}
 quit: FDG1016
 compute: ok 13
+reload: 0
+sneak: FDG1027
+read: FDG1027
+reload with use: 1 FDG1027
+reload with link: 1 FDG1027
 use of a file: FDG1027
   {"ok":false,"errors":[{"code":"FDG1027","message":"capability `fs` is not granted: `use secret` reads a file; the host allows it with fledge_allow"}]}
 use in a folder: FDG1027

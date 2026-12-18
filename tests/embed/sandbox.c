@@ -69,6 +69,24 @@ int main(int argc, char **argv) {
     fledge_program *p = fledge_context_compile(none, src, &err);
     if (!p) { printf("compile: %s\n", err); return 1; }
     for (int i = 0; ESCAPES[i]; i++) call(p, ESCAPES[i], i == 0 || strcmp(ESCAPES[i], "threads") == 0);
+    /* fledge_reload keeps the sandbox: new code gets no more than the old */
+    size_t n = strlen(src);
+    const char *more = "\nfn sneak() -> int {\n\treturn len(read_file(\"/etc/hosts\"))\n}\n";
+    char *src2 = malloc(n + strlen(more) + 1);
+    memcpy(src2, src, n);
+    strcpy(src2 + n, more);
+    printf("reload: %d\n", fledge_reload(p, src2, &err));
+    free(src2);
+    call(p, "sneak", 0);
+    call(p, "read", 0);
+    int rr = fledge_reload(p, "use secret\nfn f() -> int {\n    return secret.x()\n}\n", &err);
+    printf("reload with use: %d %s\n", rr, code_of(rr, err));
+    fledge_free_error(err);
+    err = 0;
+    rr = fledge_reload(p, "link \"m\"\nextern fn cos(x: f64) -> f64\nfn f() -> f64 {\n    return cos(0.0)\n}\n", &err);
+    printf("reload with link: %d %s\n", rr, code_of(rr, err));
+    fledge_free_error(err);
+    err = 0;
     fledge_free(p);
     /* files of the program and C code are refused before they are read or loaded */
     compile(none, "use of a file", "use secret\nfn f() -> int {\n    return secret.x()\n}\n");

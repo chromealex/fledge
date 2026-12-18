@@ -449,3 +449,18 @@ fn main() {
 	let l = Line { a: ps[0], b: ps[1] }
 	print(str(weight(mid(l))) + " " + str(len(ps)))
 }
+
+// a program with vector types used to read stored u32 items and fields as 32-bit values that wrap
+struct U32s {
+	n: u32
+}
+
+test "u32 items and fields read as long next to vectors" {
+	let v = vec2(1.0)
+	let b: [u32] = [4000000000]
+	assert b[0] + b[0] == 8000000000 && b[0] * 1000000000 == 4000000000000000000
+	let s = U32s { n: 4000000000 }
+	assert s.n + s.n == 8000000000 && v.x == 1.0
+	let m: {int: u32} = {1: 4000000000}
+	assert m[1] + b[0] == 8000000000
+}

@@ -1,0 +1,12 @@
+error: only 1 of lamp left
+error: unknown product Z9
+error: C3 is not in the cart
+error: coupon FREE is not valid
+chair    x1    89.00
+notebook x3    14.97
+pen      x4     6.00
+subtotal 109.97
+discount -10.99
+tax      7.91
+total    106.89
+cheap: PEN, NOTEBOOK; failed actions: 4
