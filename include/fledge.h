@@ -110,6 +110,9 @@ typedef struct fledge_profile_stats_v1 {
 } fledge_profile_stats_v1;
 void fledge_set_profiling(fledge_program *p, int32_t enabled);
 int32_t fledge_profile_stats(fledge_program *p, fledge_profile_stats_v1 *out);
+/* Last profiled function entry counts by runtime slot. Returns required length;
+ * NULL out queries length, otherwise copies up to capacity. */
+size_t fledge_function_counts(fledge_program *p, uint64_t *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
