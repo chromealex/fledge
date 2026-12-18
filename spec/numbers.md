@@ -45,7 +45,7 @@ An f32 is a C `float` in arrays, fields, extern calls and the release build. The
 bytecode VM hold an f32 as the f64 of the same value and round it to f32 after each operation; since an f64
 has more than twice the digits of an f32, this gives exactly the f32 result.
 
-## Migration from `float` = f64 (version 0.5)
+## Migration from `float` = f64 (before 1.0)
 
 Before this version `float` was the 64-bit type. `fledge fix --migrate-float FILE...` rewrites the word
 `float` as a type or conversion to `f64` and `is_float` to `is_f64`; it reads tokens, so strings and comments

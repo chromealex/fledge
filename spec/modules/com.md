@@ -18,6 +18,7 @@ with a count parameter are `[T]`; an out parameter is the result; `riid, ppv` is
 | `query(p, kind)` | QueryInterface: `T!`, a new reference |
 | `live()` | references the program holds: + each object returned to it, − each release |
 | `scope()`, `own(s, x.raw)`, `release_all(s)` | release many objects at once, newest first |
+| `has(dll, name)` | whether a DLL has a function (false off Windows) |
 | `guid(s)`, `guid_text(g)` | `GUID` from/to "6102dee4-af59-4b09-b999-b44d73f09b24" |
 | `error(hr, what, name)`, `code(err)` | error text of an HRESULT; the HRESULT back from it |
 | `put_i32(p, off, v)`, `get_u64(p, off)`, ... | numbers in C memory: i8 u8 i16 u16 i32 u32 i64 u64 f32 f64 ptr guid |

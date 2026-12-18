@@ -215,3 +215,20 @@ void fdg_com_guid_text(uint64_t lo, uint64_t hi, char *out) {
 	memcpy(g, v, 16);
 	snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g[3], g[2], g[1], g[0], g[5], g[4], g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
 }
+
+// whether the DLL dll (loaded if it is not yet) has the function name; always false off Windows
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+_Bool fdg_com_has(const char *dll, const char *name) {
+	HMODULE m = LoadLibraryA(dll);
+	return m && GetProcAddress(m, name);
+}
+#else
+_Bool fdg_com_has(const char *dll, const char *name) {
+	(void)dll, (void)name;
+	return 0;
+}
+#endif

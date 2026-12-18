@@ -14,6 +14,8 @@ Names are COM interfaces, structs, enums, DLL functions and constants, or prefix
 adds what they use: structs of their parameters and fields, enums (as constants), the interfaces they take
 (type, iid, base casts; their methods only when the interface is named too). `--impl IFoo` lets Fledge
 implement IFoo. Example: examples/d3d12 (triangle and compute on Direct3D 12, `bind.sh` regenerates).
+Generated files may be committed (as examples/d3d12 and tests/com do): win32metadata is MIT licensed, and
+every generated file names its source in its first lines.
 
 ## Mapping
 
@@ -61,4 +63,4 @@ compiled code: `fledge run`, `fledge build`, not `--interpret`.
 - Wrappers marshal structs field by field into scratch memory (`com.mark`/`reset`): cheap next to a GPU call,
   but not free for very hot paths. Bitfields stay one integer field. Delegates are `ptr`.
 - Out arrays, `[in, out]` pointers and second out parameters stay `ptr`: use `com.scratch` and `com.get_*`.
-- A missing DLL function stops the program at its first call with FDG1029.
+- A missing DLL function stops the program at its first call with FDG1032; `com.has(dll, name)` checks first.

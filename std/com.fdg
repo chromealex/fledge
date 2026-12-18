@@ -231,3 +231,13 @@ fn release_all(s: Scope) -> int {
 	}
 	return n
 }
+
+extern fn _has(dll: ptr, name: ptr) -> bool = "fdg_com_has"
+
+// whether a DLL of this Windows has the function name (a binding of a missing one stops with FDG1032); false off Windows
+fn has(dll: str, name: str) -> bool {
+	let m = mark()
+	let r = _has(cstr(dll), cstr(name))
+	reset(m)
+	return r
+}
