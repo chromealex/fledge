@@ -86,7 +86,7 @@ fn row(r: Reader) -> [str] {
 			// quoted: "" is a quote; commas and line breaks are text
 			i += 1
 			var from = i
-			var parts: [str] = []
+			var parts: [str]? = none
 			while true {
 				while i<n&&s[i]!='"' {
 					i += 1
@@ -101,16 +101,25 @@ fn row(r: Reader) -> [str] {
 					return []
 				}
 				if i+1<n&&s[i+1]=='"' {
-					push(parts, slice(s, from, i+1))
+					if let p = parts {
+						push(p, slice(s, from, i+1))
+					} else {
+						parts = [slice(s, from, i+1)]
+					}
 					i += 2
 					from = i
 				} else {
-					push(parts, slice(s, from, i))
+					let tail = slice(s, from, i)
+					if let p = parts {
+						push(p, tail)
+						push(fields, join(p, ""))
+					} else {
+						push(fields, tail)
+					}
 					i += 1
 					break
 				}
 			}
-			if len(parts)==1 { push(fields, parts[0]) } else { push(fields, join(parts, "")) }
 			if i<n&&s[i]!=','&&s[i]!='\n'&&!(s[i]=='\r'&&i+1<n&&s[i+1]=='\n')&&!(s[i]=='\r'&&i+1==n) {
 				r.err = "text after a closing quote in line "+str(_line(s, i))
 				r.i = n
