@@ -81,8 +81,9 @@ uint64_t n = fledge_steps(p);    // steps the last call took
   between versions of Fledge.
 - Time and `fledge_interrupt` are seen within about 10,000 steps.
 - A single built-in (sorting a large array, `sleep`) is not stopped in the middle. Memory limits it.
-- Embedded calls always count steps, so that `fledge_interrupt` works: about 3% on the interpreter benchmarks.
-  Limits add nothing more. `fledge run --interpret` does not count (bench/embed/limits.py).
+- Embedded calls always count steps, so that `fledge_interrupt` works: 3-5% on programs made of calls and tight
+  loops (fib, collatz), about 1% over the ten interpreter benchmarks. Limits add nothing measurable.
+  `fledge run --interpret` does not count and is as fast as before (bench/embed/limits.py).
 
 ## Contexts and capabilities (EXPERIMENTAL)
 
