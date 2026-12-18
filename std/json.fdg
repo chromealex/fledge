@@ -512,7 +512,10 @@ const _HEX = "0123456789abcdef"
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.
 fn num(f: f64) -> str {
 	if f-f!=0.0 { return "null" }
-	if f==floor(f)&&abs(f)<1e15 { return str(long(f)) }
+	if f>-1e15&&f<1e15 {
+		let i = long(f)
+		if f64(i)==f { return str(i) }
+	}
 	return str(f)
 }
 
