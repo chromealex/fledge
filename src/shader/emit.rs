@@ -406,6 +406,10 @@ impl E<'_> {
         if let Some(r) = self.rename.get(n) {
             return r.clone();
         }
+        self.fid(n)
+    }
+    /// A name in the target that no resource renames: a field, or a name of a function or struct.
+    fn fid(&self, n: &str) -> String {
         let words = if self.msl() { MSL_WORDS } else { WGSL_WORDS };
         if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
             format!("{n}_")
@@ -418,7 +422,7 @@ impl E<'_> {
         if n.as_bytes()[0].is_ascii_digit() {
             format!("S{n}")
         } else {
-            self.id(n)
+            self.fid(n)
         }
     }
     /// The target's name of a shader type.
@@ -486,7 +490,7 @@ impl E<'_> {
         for (k, f) in s.fields.iter().enumerate() {
             let g = self.gty(&s.tys[k]);
             let io = io_attr(self.p, f.1);
-            let fname = self.id(&f.0);
+            let fname = self.fid(&f.0);
             if self.msl() {
                 let t = if packed && g == G::V(S::F, 3) { "packed_float3".into() } else { self.g(&g) };
                 let a = match &io {
@@ -860,7 +864,7 @@ impl E<'_> {
     fn place(&mut self, e: &Expr) -> String {
         match &e.k {
             EK::Field(x, f, ..) if matches!(self.gty(&x.ty), G::M(_)) => format!("{}[{}]", self.place(x), "xyzw".find(f.as_str()).unwrap_or(0)),
-            EK::Field(x, f, ..) => format!("{}.{}", self.place(x), self.id(f)),
+            EK::Field(x, f, ..) => format!("{}.{}", self.place(x), self.fid(f)),
             EK::Index(a, i) => {
                 let i = self.ex(i);
                 format!("{}[{}]", self.place(a), strip(&i))
@@ -925,7 +929,7 @@ impl E<'_> {
                 if let G::M(_) = self.gty(&x.ty) {
                     return format!("{base}[{}]", "xyzw".find(f.as_str()).unwrap_or(0));
                 }
-                let s = format!("{base}.{}", self.id(f));
+                let s = format!("{base}.{}", self.fid(f));
                 if m {
                     if let Ty::Struct(i) = x.ty {
                         if self.packed.contains(&i) && self.gty(&self.p.structs[i].tys[*k]) == G::V(S::F, 3) {

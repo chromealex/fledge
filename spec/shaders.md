@@ -67,7 +67,7 @@ read a texturecube in the direction `dir`. `gather(t, s, uv, c)` gives lane `c` 
 linear sample at uv would mix, in the order of WGSL's textureGather. On the CPU,
 `texture2d(w, h, rgba)` makes a texture from 4 floats per pixel, row by row, `texturecube(size, levels, rgba)` a cube
 (for each level the faces +x, -x, +y, -y, +z, -z), `image2d(w, h)` an image of zeros, `sampler(true)` a linear and
-`sampler(false)` a nearest sampler; all clamp to the edge. A texture2d of the CPU has one level, and the CPU does not
+`sampler(false)` a nearest sampler; they clamp to the edge, `sampler(linear, true)` repeats the texture. A texture2d of the CPU has one level, and the CPU does not
 filter across the edges of the faces of a cube; the GPU does, and weighs pixels and levels with fewer bits.
 
 Bits: `bitcast_float(x)`, `bitcast_u32(x)`, `bitcast_int(x)` read the 32 bits of x as another type;

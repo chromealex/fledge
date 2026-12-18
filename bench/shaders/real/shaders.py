@@ -1,0 +1,135 @@
+"""The real shaders of bench.py: where each comes from, its inputs, how its versions are compiled and compared.
+
+Each entry: name, group (lighting, post, compute), what it does, `up` (project, licence, upstream files at a commit),
+`entry` (the Fledge entry point), stage, kind (render: a full-screen draw; compute), `original` and maybe `hlsl`
+(lang, file, entry, defines, include), sizes, res(size) -> {logical name: (kind, data)}, `alias` per column (MSL
+parameter name -> logical name; the Fledge names are the logical ones), out (the logical output), tol, frac.
+"""
+import os
+import struct
+
+import numpy as np
+
+import scene
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PORTS = os.path.join(HERE, "ports")
+ORIG = os.path.join(HERE, "orig")
+UP = os.path.join(HERE, "upstream")
+SCREENS = [("1080p", (1920, 1080)), ("4K", (3840, 2160))]
+
+SASCHA = ("Sascha Willems, Vulkan C++ examples", "MIT", "https://github.com/SaschaWillems/Vulkan", "4415c09b08f3042d12c018944cc6641e1cca07d3")
+KHRONOS = ("Khronos glTF Sample Renderer", "Apache-2.0", "https://github.com/KhronosGroup/glTF-Sample-Renderer", "82d229b66428194190e5d8d99c406c4651cdd4c5")
+FILAMENT = ("Google Filament", "Apache-2.0", "https://github.com/google/filament", "30c80ec479abd3e693c33a5ea095ccc7b0b44ee4")
+CAS = ("AMD FidelityFX CAS", "MIT", "https://github.com/GPUOpen-Effects/FidelityFX-CAS", "9fabcc9a2c45f958aff55ddfda337e74ef894b7f")
+FSR = ("AMD FidelityFX FSR 1", "MIT", "https://github.com/GPUOpen-Effects/FidelityFX-FSR", "a21ffb8f6c13233ba336352bdff293894c706575")
+BEVY = ("Bevy", "MIT or Apache-2.0", "https://github.com/bevyengine/bevy", "137b7782eeabdac1939706a4ef2dc7af3ed5f939")
+PREFIX = ("Thomas Smith, GPUPrefixSums", "MIT", "https://github.com/b0nes164/GPUPrefixSums", "98d93a4e9ed2f3c8353119515bf9be90a2e137ad")
+
+
+def f32(*v):
+    return struct.pack(f"<{len(v)}f", *v)
+
+
+def i32(*v):
+    return struct.pack(f"<{len(v)}i", *v)
+
+
+def u32(*v):
+    return struct.pack(f"<{len(v)}I", *v)
+
+
+def mat(m):
+    """A 4 x 4 numpy matrix as GLSL stores it, column by column."""
+    return np.asarray(m, np.float32).T.tobytes()
+
+
+SHADERS = []
+
+
+def shader(**kw):
+    SHADERS.append(kw)
+
+
+# ---------------------------------------------------------------------------------------------------------- lighting
+
+LIGHTS = [((-2.5, 2.2, 1.5), (1.0, 0.85, 0.7), 6.0), ((2.6, 1.6, 0.8), (0.6, 0.7, 1.0), 5.0), ((0.0, 3.5, -2.5), (1.0, 1.0, 1.0), 8.0),
+          ((-1.0, 0.6, 3.0), (1.0, 0.5, 0.3), 3.0), ((1.5, 0.4, -0.5), (0.4, 1.0, 0.5), 3.0), ((0.0, 4.0, 3.5), (0.9, 0.9, 1.0), 7.0)]
+
+
+def deferred_res(size):
+    g = scene.render(*size)
+    lights = b"".join(f32(*p, 1.0) + f32(*c) + f32(r) for p, c, r in LIGHTS)
+    view = f32(*scene.EYE, 1.0) + i32(0, 0, 0, 0)
+    return {
+        "position": ("tex", g["position"]), "normals": ("tex", g["normal"]), "albedos": ("tex", g["albedo"]), "smp": ("smp", "nearest"),
+        "lights": ("buf", lights), "view": ("buf", view), "ubo": ("buf", lights + view + bytes(12)),
+    }
+
+
+shader(
+    name="deferred", group="lighting", what="deferred lighting of a G-buffer by 6 point lights (Phong)",
+    up=[SASCHA + (["shaders/glsl/deferred/deferred.frag", "shaders/hlsl/deferred/deferred.frag"],)],
+    entry="deferred", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=deferred_res,
+    original={"lang": "glsl", "file": f"{UP}/sascha-deferred/deferred.frag.glsl"},
+    hlsl={"lang": "hlsl", "file": f"{UP}/sascha-deferred/deferred.frag.hlsl", "entry": "main"},
+    alias={"original": {"samplerposition": "position", "samplerpositionSmplr": "smp", "samplerNormal": "normals", "samplerNormalSmplr": "smp",
+                        "samplerAlbedo": "albedos", "samplerAlbedoSmplr": "smp"},
+           "hlsl": {"textureposition": "position", "samplerposition": "smp", "textureNormal": "normals", "samplerNormal": "smp",
+                    "textureAlbedo": "albedos", "samplerAlbedo": "smp", "buffer:4": "ubo"}},
+    out="target0", tol=1e-3, frac=0.001,
+)
+
+
+def ssao_res(size):
+    g = scene.render(*size)
+    rng = np.random.default_rng(1)
+    kernel = []
+    for i in range(64):
+        v = np.array([rng.random() * 2 - 1, rng.random() * 2 - 1, rng.random()])
+        v = v / np.linalg.norm(v) * rng.random()
+        sc = i / 64
+        v *= 0.1 + 0.9 * sc * sc
+        kernel += [*v, 0.0]
+    noise = rng.random((4, 4, 4)).astype(np.float32)
+    proj = mat(scene.projection(*size))
+    return {"positions": ("tex", g["viewpos"]), "normals": ("tex", g["viewnormal"]), "noise": ("tex", noise), "smp": ("smp", "nearest"),
+            "repeat": ("smp", "nearest:repeat"), "samples": ("buf", f32(*kernel)), "camera": ("buf", proj)}
+
+
+shader(
+    name="ssao", group="lighting", what="screen-space ambient occlusion, 64 samples per pixel",
+    up=[SASCHA + (["shaders/glsl/ssao/ssao.frag", "shaders/hlsl/ssao/ssao.frag"],)],
+    entry="ssao", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=ssao_res,
+    # the upstream HLSL version has no bias against banding: another result, so no column
+    original={"lang": "glsl", "file": f"{UP}/sascha-ssao/ssao.frag.glsl"},
+    alias={"original": {"samplerPositionDepth": "positions", "samplerPositionDepthSmplr": "smp", "samplerNormal": "normals", "samplerNormalSmplr": "smp",
+                        "ssaoNoise": "noise", "ssaoNoiseSmplr": "repeat", "uboSSAOKernel": "samples", "ubo": "camera"},
+           "hlsl": {"texturePositionDepth": "positions", "samplerPositionDepth": "smp", "textureNormal": "normals", "samplerNormal": "smp",
+                    "ssaoNoiseTexture": "noise", "ssaoNoiseSampler": "repeat", "buffer:3": "samples", "buffer:4": "camera"}},
+    out="target0", r32=True, tol=1e-3, frac=0.002,
+)
+
+
+def shadow_res(size):
+    g = scene.render(*size)
+    sm = scene.shadow_map(2048).copy()
+    # the depth bias of the shadow pass of the sample
+    sm[..., 0] += 0.002
+    ls = scene.light_space()
+    light = mat(ls) + f32(*(scene.LIGHT_DIR * 10), 1.0) + f32(*scene.EYE, 1.0)
+    return {"light": ("buf", light), "shadow_map": ("tex", sm), "positions": ("tex", g["position"]), "normals": ("tex", g["normal"]),
+            "albedos": ("tex", g["albedo"]), "smp": ("smp", "linear"), "near": ("smp", "nearest")}
+
+
+shader(
+    name="shadow", group="lighting", what="shadow map lookup with 3 x 3 percentage-closer filtering, diffuse light",
+    up=[SASCHA + (["shaders/glsl/shadowmapping/scene.frag", "shaders/glsl/shadowmapping/scene.vert"],)],
+    entry="shadow", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=shadow_res,
+    # scene.frag with the per-vertex inputs of scene.vert read from a G-buffer (orig/shadow.frag)
+    original={"lang": "glsl", "file": f"{ORIG}/shadow.frag"},
+    alias={"original": {"shadowMap": "shadow_map", "shadowMapSmplr": "smp", "samplerPosition": "positions", "samplerPositionSmplr": "near",
+                        "samplerNormal": "normals", "samplerNormalSmplr": "near", "samplerAlbedo": "albedos", "samplerAlbedoSmplr": "near",
+                        "ubo": "light"}},
+    out="target0", tol=1e-3, frac=0.002,
+)

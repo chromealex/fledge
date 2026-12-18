@@ -1058,12 +1058,17 @@ impl Lower<'_> {
                         G::Img => &[I1, I1],
                         _ => &[B1],
                     };
-                    if args.len() != want.len() {
+                    let mut args = args;
+                    // sampler(linear) is sampler(linear, false): clamp to the edge
+                    if g == G::Smp && args.len() == 1 {
+                        args.push(mk(EK::Bool(false), sp));
+                    }
+                    if args.len() != want.len() + (g == G::Smp) as usize {
                         self.err("FDG0006", sp, match g {
                             G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row",
                             G::Cube => "texturecube(size, levels, rgba) takes the size of a face, the number of mip levels, and 4 floats per pixel: for each level the faces +x, -x, +y, -y, +z, -z, row by row",
                             G::Img => "image2d(width, height) takes the size",
-                            _ => "sampler(linear) takes a bool: true for linear filtering, false for the nearest pixel",
+                            _ => "sampler(linear) takes a bool: true for linear filtering, false for the nearest pixel; sampler(linear, true) repeats the texture",
                         });
                         return g;
                     }

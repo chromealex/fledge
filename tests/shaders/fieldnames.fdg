@@ -1,0 +1,26 @@
+// A field may have the name of a resource of the entry point (WGSL renames resources, not fields).
+struct Light {
+	position: vec4
+	color: vec4
+}
+
+@compute(64)
+fn shade(@builtin(global_invocation_id) id: uvec3, position: [vec4], lights: [Light], color: [vec4]) {
+	let i = int(id.x)
+	color[i] = position[i] + lights[i % 2].position * lights[i % 2].color
+}
+
+fn main() {
+	let p: [vec4] = []
+	for i in 0..64 {
+		push(p, vec4(float(i)))
+	}
+	let ls = [Light { position: vec4(1.0), color: vec4(2.0) }, Light { position: vec4(3.0), color: vec4(0.5) }]
+	let c: [vec4] = array(64, vec4(0.0))
+	for i in 0..64 {
+		shade(uvec3(i, 0, 0), p, ls, c)
+	}
+	for v in c {
+		print(v.x + v.y + v.z + v.w)
+	}
+}

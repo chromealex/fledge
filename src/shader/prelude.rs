@@ -75,7 +75,7 @@ pub fn source(need: &BTreeSet<String>, structs: &HashMap<String, Vec<(String, G)
         let fs: Vec<String> = L[..n].iter().map(|l| format!("{l}: vec{n}")).collect();
         let _ = writeln!(out, "struct mat{n} {{ {} }}", fs.join(", "));
     }
-    out.push_str("struct texture2d { w: int, h: int, data: [float] }\nstruct texturecube { size: int, levels: int, data: [float] }\nstruct image2d { w: int, h: int, data: [float] }\nstruct sampler { linear: bool }\n");
+    out.push_str("struct texture2d { w: int, h: int, data: [float] }\nstruct texturecube { size: int, levels: int, data: [float] }\nstruct image2d { w: int, h: int, data: [float] }\nstruct sampler { linear: bool, repeat: bool }\n");
     let mut todo: Vec<String> = need.iter().cloned().collect();
     let mut done = BTreeSet::new();
     while let Some(n) = todo.pop() {
@@ -313,7 +313,7 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
             "texture2d" => "fn shader_mk_texture2d(w: int, h: int, data: [float]) -> texture2d {\n    return texture2d { w: w, h: h, data: data }\n}".into(),
             "texturecube" => "fn shader_mk_texturecube(size: int, levels: int, data: [float]) -> texturecube {\n    return texturecube { size: size, levels: levels, data: data }\n}".into(),
             "image2d" => "fn shader_mk_image2d(w: int, h: int) -> image2d {\n    return image2d { w: w, h: h, data: array(w * h * 4, 0.0) }\n}".into(),
-            _ => "fn shader_mk_sampler(linear: bool) -> sampler {\n    return sampler { linear: linear }\n}".into(),
+            _ => "fn shader_mk_sampler(linear: bool, repeat: bool) -> sampler {\n    return sampler { linear: linear, repeat: repeat }\n}".into(),
         },
         "x" => intrinsic(name, parts[1], &tys(&parts[2..]), more),
         "cubelevel" => {
@@ -336,7 +336,13 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                     format!(
                         "fn {name}(t: texture2d, s: sampler, uv: vec2) -> vec4 {{
     if !s.linear {{
-        return shader_tex_load_texture2d(t, ivec2 {{ x: int(floor(uv.x * float(t.w))), y: int(floor(uv.y * float(t.h))) }})
+        var x = int(floor(uv.x * float(t.w)))
+        var y = int(floor(uv.y * float(t.h)))
+        if s.repeat {{
+            x = (x % t.w + t.w) % t.w
+            y = (y % t.h + t.h) % t.h
+        }}
+        return shader_tex_load_texture2d(t, ivec2 {{ x: x, y: y }})
     }}
     let fx = uv.x * float(t.w) - 0.5
     let fy = uv.y * float(t.h) - 0.5
@@ -344,12 +350,20 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
     let y0 = floor(fy)
     let ax = fx - x0
     let ay = fy - y0
-    let x = int(x0)
-    let y = int(y0)
+    var x = int(x0)
+    var y = int(y0)
+    var x1 = x + 1
+    var y1 = y + 1
+    if s.repeat {{
+        x = (x % t.w + t.w) % t.w
+        y = (y % t.h + t.h) % t.h
+        x1 = (x1 % t.w + t.w) % t.w
+        y1 = (y1 % t.h + t.h) % t.h
+    }}
     let a = shader_tex_load_texture2d(t, ivec2 {{ x: x, y: y }})
-    let b = shader_tex_load_texture2d(t, ivec2 {{ x: x + 1, y: y }})
-    let c = shader_tex_load_texture2d(t, ivec2 {{ x: x, y: y + 1 }})
-    let d = shader_tex_load_texture2d(t, ivec2 {{ x: x + 1, y: y + 1 }})
+    let b = shader_tex_load_texture2d(t, ivec2 {{ x: x1, y: y }})
+    let c = shader_tex_load_texture2d(t, ivec2 {{ x: x, y: y1 }})
+    let d = shader_tex_load_texture2d(t, ivec2 {{ x: x1, y: y1 }})
     return shader_fn_mix_vec4_vec4_float(shader_fn_mix_vec4_vec4_float(a, b, ax), shader_fn_mix_vec4_vec4_float(c, d, ax), ay)
 }}"
                     )

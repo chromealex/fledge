@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
+
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu]
+macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
+
+Every version runs on Metal (tests/shaders/host/metalrun.m) on the same inputs (scene.py): the Fledge port as
+`fledge shader --target msl` writes it, the port through SPIR-V (naga) and SPIRV-Cross, the original (GLSL or HLSL
+through glslang, WGSL through naga, then SPIRV-Cross) and the upstream HLSL version where the project has one.
+Resources are bound by the names the MSL gives them. GPU time: Metal's GPU timestamps of one command buffer with
+one dispatch or draw, the median of `REPEAT`, then the best of the runs (other agents load the CPU, not the GPU).
+The output of every version is compared with the original's.
+"""
+import array, json, os, re, shutil, subprocess, sys, tempfile, time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "bench"))
+sys.path.insert(0, HERE)
+from marks import mark_row  # noqa: E402
+import scene  # noqa: E402
+from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
+
+FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
+ARGS = sys.argv[1:]
+RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
+ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
+SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
+GPU = "--no-gpu" not in ARGS
+REPEAT = 30
+TMP = tempfile.mkdtemp(prefix="realshaders-")
+COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl"]
+STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
+
+
+def sh(cmd, **kw):
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        sys.exit(f"{' '.join(map(str, cmd))}:\n{r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def best_wall(cmd, n=10):
+    ts = []
+    for _ in range(n):
+        t = time.perf_counter()
+        sh(cmd)
+        ts.append((time.perf_counter() - t) * 1000)
+    return min(ts)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# building each version: MSL for Metal, the compile commands, the source files for tokens
+
+def spirv_cross(spv, entry, out, by_binding=False):
+    extra = ["--msl-decoration-binding"] if by_binding else []
+    open(out, "w").write(sh(["spirv-cross", "--msl", "--msl-version", "20300", spv, "--entry", entry] + extra))
+    return out
+
+
+BINDINGS = {}  # shader -> {binding: Fledge parameter}: names of the resources of `fledge via SPIR-V`
+
+
+def front(s, which):
+    """The command that compiles the original (or the upstream HLSL) to SPIR-V, and its output."""
+    o = s[which]
+    out = os.path.join(TMP, f"{s['name']}.{which}.spv")
+    lang = o["lang"]
+    if lang == "wgsl":
+        return ["naga", o["file"], out], out
+    cmd = ["glslangValidator", "-V", "--target-env", "vulkan1.1"]
+    if lang == "hlsl":
+        cmd += ["-D", "-e", o["entry"]]
+    cmd += ["-S", s["stage"]] + [f"-D{d}" for d in o.get("defines", [])]
+    cmd += [f"-I{d}" for d in o.get("include", [])] + [o["file"], "-o", out]
+    return cmd, out
+
+
+def build(s):
+    """{column: (msl path, entry name)} and {column: compile command}."""
+    name, w = s["name"], os.path.join(TMP, s["name"])
+    fdg = os.path.join(PORTS, f"{name}.fdg")
+    out, cc = {}, {}
+    cc["fledge"] = [FLEDGE, "shader", fdg, "--target", "msl", "-o", w + ".fledge.metal"]
+    sh(cc["fledge"])
+    out["fledge"] = (w + ".fledge.metal", s["entry"])
+    cc["fledge via SPIR-V"] = [FLEDGE, "shader", fdg, "--target", "spirv", "-o", w + ".fledge.spv"]
+    sh(cc["fledge via SPIR-V"])
+    # naga's SPIR-V names buffers _NN: bind them by the binding numbers, which follow the Fledge parameters
+    out["fledge via SPIR-V"] = (spirv_cross(w + ".fledge.spv", s["entry"], w + ".fspv.metal", True), None)
+    wgsl = sh([FLEDGE, "shader", fdg, "--target", "wgsl", "-o", "/dev/stdout"])
+    BINDINGS[name] = {int(b): n for b, n in re.findall(rf"@binding\((\d+)\) var(?:<[^>]*>)? {s['entry']}_(\w+)", wgsl)}
+    for col in ("original", "hlsl"):
+        if col not in s:
+            continue
+        cmd, spv = front(s, col)
+        sh(cmd)
+        cc[col] = cmd
+        entry = s[col].get("spv_entry", "main" if s[col]["lang"] == "glsl" else s[col].get("entry", "main"))
+        out[col] = (spirv_cross(spv, entry, f"{w}.{col}.metal", True), None)
+    for col, (path, e) in list(out.items()):
+        if e is None:
+            m = re.search(r"^(?:kernel|vertex|fragment) [^\n(]*?(\w+)\(", open(path).read(), re.M)
+            out[col] = (path, m.group(1))
+    return out, cc
+
+
+def signature(path, entry):
+    """The resources of an MSL entry point: [(kind, index, name)]."""
+    src = open(path).read()
+    m = re.search(rf"\b{entry}\((.*?)\)\s*\{{", src, re.S)
+    res = []
+    for p in m.group(1).split(","):
+        r = re.search(r"(\w+)\s*\[\[(buffer|texture|sampler)\((\d+)\)\]\]", p)
+        if r:
+            res.append((r.group(2), int(r.group(3)), r.group(1)))
+    return res
+
+
+# ---------------------------------------------------------------------------------------------------------
+# running on Metal
+
+METALRUN = os.path.join(TMP, "metalrun")
+
+
+def write_inputs(s, size):
+    """Writes the inputs of a size; gives {logical: metalrun argument without the index}."""
+    d = os.path.join(TMP, "in")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    args = {}
+    for k, (kind, v) in s["res"](size).items():
+        p = os.path.join(d, k.replace(".", "_"))
+        if kind == "buf":
+            open(p, "wb").write(v if isinstance(v, bytes) else np.ascontiguousarray(v).tobytes())
+            args[k] = ("buf", p)
+        elif kind == "tex":
+            v = np.ascontiguousarray(v, np.float32)
+            v.tofile(p)
+            args[k] = ("tex", f"{v.shape[1]}:{v.shape[0]}:{p}")
+        elif kind == "img":
+            args[k] = ("img", f"{v[0]}:{v[1]}:{p}.out")
+        elif kind == "cube":
+            n, levels, data = v
+            np.ascontiguousarray(data, np.float32).tofile(p)
+            args[k] = ("cube", f"{n}:{levels}:{p}")
+        else:
+            args[k] = ("smp", v)
+    return args
+
+
+def bind(s, col, path, entry, args, run_dir):
+    """metalrun's resource arguments for this version, by the names in its MSL."""
+    alias = s.get("alias", {}).get(col if col in ("original", "hlsl") else "fledge", {})
+    out, files = [], {}
+    for kind, idx, name in signature(path, entry):
+        # by name, or by kind and binding (alias "buffer:4") where SPIRV-Cross names a block _NN
+        n = BINDINGS[s["name"]].get(idx, name) if col == "fledge via SPIR-V" else alias.get(name, alias.get(f"{kind}:{idx}", name))
+        if n not in args:
+            sys.exit(f"{s['name']} {col}: no input for {kind} `{name}` of {path}; inputs: {list(args)}")
+        k, v = args[n]
+        if k == "buf":
+            # every version gets its own copy: buffers are written back
+            p = os.path.join(run_dir, n.replace(".", "_"))
+            shutil.copyfile(v, p)
+            v = p
+            files[n] = p + ".out"
+        elif k == "img":
+            files[n] = v.rsplit(":", 1)[1]
+        out.append(f"{k}@{idx}:{v}")
+    return out, files
+
+
+def run(s, col, msl, size, args, repeat):
+    """One version on Metal: the median GPU ms of `repeat` and the paths of the outputs by logical name."""
+    path, entry = msl[col]
+    run_dir = os.path.join(TMP, "run")
+    shutil.rmtree(run_dir, ignore_errors=True)
+    os.makedirs(run_dir)
+    res, files = bind(s, col, path, entry, args, run_dir)
+    if s["kind"] == "compute":
+        src = open(path).read()
+        tg = s["tg"]
+        src = re.sub(rf"^(kernel void {entry}\()", f"// workgroup size {tg[0]} {tg[1]} {tg[2]}\n\\1", src, count=1, flags=re.M)
+        k = os.path.join(run_dir, "k.metal")
+        open(k, "w").write(src)
+        cmd = [METALRUN, "--repeat", str(repeat), k, "compute", entry, *map(str, s["grid"](size)), *res]
+    else:
+        w, h = s["target"](size)
+        targets = [os.path.join(run_dir, f"target{i}.out") for i in range(s.get("targets", 1))]
+        for i, t in enumerate(targets):
+            files[f"target{i}"] = t
+        vs = os.path.join(TMP, "fullscreen.metal")
+        cmd = [METALRUN, "--repeat", str(repeat)] + ["--r32"] * s.get("r32", False) + [path, "render", f"vs@{vs}", entry, str(w), str(h), ",".join(targets), *res]
+    ms = float(sh(cmd).split()[0])
+    return ms, files
+
+
+def compare(s, got, want):
+    """None, or what differs: values within tol relative to max(1, |want|); at most frac of them may differ."""
+    a, b = np.fromfile(got, np.float32), np.fromfile(want, np.float32)
+    if "lanes" in s:
+        a, b = a.reshape(-1, 4)[:, s["lanes"]], b.reshape(-1, 4)[:, s["lanes"]]
+    if a.shape != b.shape:
+        return f"{a.size} values, not {b.size}"
+    if s.get("as") == "u32":
+        a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
+    bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
+    n = int(bad.sum())
+    if n > s.get("frac", 0) * b.size:
+        i = int(np.argmax(bad))
+        return f"{n} of {b.size} values differ (first at {i}: {a.flat[i]} vs {b.flat[i]})"
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------------
+# sources: tokens and lines
+
+def trim_c(text, entry):
+    """Preprocessed GLSL or HLSL with only the functions that the entry point reaches, as a person would keep."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = "\n".join(re.sub(r"//.*$", "", l).rstrip() for l in text.split("\n"))
+    text = "\n".join(l for l in text.split("\n") if l.strip() and not l.lstrip().startswith("#line"))
+    # top-level items, split at the braces of depth 0
+    items, depth, cur = [], 0, ""
+    for ch in text:
+        cur += ch
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                items.append(cur)
+                cur = ""
+        elif ch == ";" and depth == 0:
+            items.append(cur)
+            cur = ""
+    items.append(cur)
+    funcs = {}
+    for i, it in enumerate(items):
+        m = re.match(r"\s*(?:\[[^\]]*\]\s*)*[\w<>, ]+?\s+(\w+)\s*\([^;{]*\)\s*(?::\s*\w+\s*)?\{", it, re.S)
+        if m and m.group(1) not in ("struct", "cbuffer"):
+            funcs.setdefault(m.group(1), []).append(i)
+    keep, todo = set(), [entry]
+    while todo:
+        f = todo.pop()
+        for i in funcs.get(f, []):
+            if i not in keep:
+                keep.add(i)
+                todo += [w for w in re.findall(r"\b(\w+)\s*\(", items[i]) if w in funcs]
+    used = {i for idxs in funcs.values() for i in idxs}
+    out = "".join(it for i, it in enumerate(items) if i in keep or i not in used)
+    return "\n".join(l for l in out.split("\n") if l.strip())
+
+
+def source_of(s, which):
+    """A file with the source of the original as counted: preprocessed and trimmed for GLSL and HLSL."""
+    o = s[which]
+    if o["lang"] == "wgsl":
+        return o["file"]
+    cmd = ["glslangValidator", "-E"] + (["-D"] if o["lang"] == "hlsl" else []) + ["-S", s["stage"]]
+    cmd += [f"-D{d}" for d in o.get("defines", [])] + [f"-I{d}" for d in o.get("include", [])] + [o["file"]]
+    text = sh(cmd)
+    out = os.path.join(TMP, f"{s['name']}.{which}.counted.{o['lang']}")
+    open(out, "w").write(trim_c(text, o.get("entry", "main")))
+    return out
+
+
+def lines(path):
+    t = re.sub(r"/\*.*?\*/", "", open(path).read(), flags=re.S)
+    return sum(1 for l in t.split("\n") if re.sub(r"//.*$", "", l).strip())
+
+
+# ---------------------------------------------------------------------------------------------------------
+
+def machine():
+    cpu = sh(["sysctl", "-n", "machdep.cpu.brand_string"]).strip()
+    return f"{cpu}, macOS {sh(['sw_vers', '-productVersion']).strip()}"
+
+
+def table(title, chart, unit, rows, cols, fmt, caption):
+    out = [f"### {title}\n", f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{caption}" -->']
+    out.append("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    for name, vals in rows:
+        cells = mark_row([fmt.format(vals[c]) if c in vals else "–" for c in cols])
+        out.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
+def main():
+    sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
+        "-framework", "Foundation", "-o", METALRUN])
+    sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
+    gpu, comp, toks, nlines, notes = [], [], [], [], []
+    loads = []
+    for s in SHADERS:
+        if ONLY and s["name"] not in ONLY:
+            continue
+        msl, cc = build(s)
+        cols = [c for c in COLS if c in msl]
+        for label, size in s["sizes"]:
+            if not GPU or (SIZES and label not in SIZES):
+                continue
+            args = write_inputs(s, size)
+            times, ref = {}, None
+            loads.append(os.getloadavg()[0])
+            for col in ["original"] + [c for c in cols if c != "original"]:
+                best = None
+                for _ in range(RUNS):
+                    ms, files = run(s, col, msl, size, args, REPEAT)
+                    best = ms if best is None else min(best, ms)
+                out = files[s["out"]]
+                if col == "original":
+                    ref = os.path.join(TMP, "ref.out")
+                    shutil.copyfile(out, ref)
+                else:
+                    bad = compare(s, out, ref)
+                    if bad:
+                        sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
+                times[col] = best
+            gpu.append((f"{s['name']} {label}", times))
+            print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
+            shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
+            shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
+        comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
+        files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
+        for col in ("original", "hlsl"):
+            if col in s:
+                files[col] = source_of(s, col)
+        counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
+        toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
+        nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
+    load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
+    cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
+    src_cols = ["fledge", "original", "hlsl"]
+    md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
+    if gpu:
+        md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", gpu, COLS, "{:.3g}", cap))
+    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", comp, COLS, "{:.1f}", cap))
+    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", toks, src_cols, "{:.0f}", cap))
+    md.append(table("source, lines", "real-shaders-lines", "", nlines, src_cols, "{:.0f}", cap))
+    out = os.path.join(HERE, "results.md")
+    open(out, "w").write("\n".join(md))
+    print("\n".join(md))
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
