@@ -875,6 +875,12 @@ static __thread int tn_profile_on;
  * Install before execution; publish once, never unload while tasks run. */
 static void (*tn_vm_profile_begin_hook)(int);
 static uint64_t (*tn_vm_profile_end_hook)(void);
+typedef void (*tn_vm_event_fn)(void *, size_t, int);
+static void (*tn_vm_events_hook)(tn_vm_event_fn, void *);
+TN void tn_install_vm_event_hook(void (*hook)(tn_vm_event_fn, void *)) {
+    __atomic_store_n(&tn_vm_events_hook, hook, __ATOMIC_RELEASE);
+}
+
 TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
     __atomic_store_n(&tn_vm_profile_end_hook, end, __ATOMIC_RELEASE);
     __atomic_store_n(&tn_vm_profile_begin_hook, begin, __ATOMIC_RELEASE);
@@ -4363,6 +4369,41 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
 }
 
 // Tasks: a thread each, from threads that ended a task less than a second ago when there are some.
+typedef struct { size_t slot; uint64_t start, child; } tn_worker_frame;
+typedef struct { uint64_t slot, start_ns, duration_ns, exclusive_ns; } tn_worker_interval;
+typedef struct {
+    tn_worker_frame *frames;
+    tn_worker_interval *events;
+    size_t depth, frame_cap, count, event_cap;
+    int failed;
+} tn_worker_trace;
+static int tn_trace_reserve(void **ptr, size_t *cap, size_t need, size_t elem) {
+    if (need <= *cap) return 1;
+    if (need > SIZE_MAX / elem) return 0;
+    size_t next = *cap && *cap <= SIZE_MAX / 2 ? *cap * 2 : need;
+    if (next < need || next > SIZE_MAX / elem) next = need;
+    void *p = realloc(*ptr, next * elem);
+    if (!p) return 0;
+    *ptr = p; *cap = next; return 1;
+}
+static void tn_worker_event(void *ctx, size_t slot, int enter) {
+    tn_worker_trace *t = ctx;
+    if (t->failed) return;
+    uint64_t now = tn_profile_clock_ns();
+    if (enter) {
+        if (t->depth == SIZE_MAX || !tn_trace_reserve((void **)&t->frames, &t->frame_cap, t->depth + 1, sizeof *t->frames)) { t->failed = 1; return; }
+        t->frames[t->depth++] = (tn_worker_frame){slot, now, 0};
+    } else {
+        if (!t->depth || t->count == SIZE_MAX || !tn_trace_reserve((void **)&t->events, &t->event_cap, t->count + 1, sizeof *t->events)) { t->failed = 1; return; }
+        tn_worker_frame f = t->frames[--t->depth];
+        uint64_t ns = now >= f.start ? now - f.start : 0;
+        t->events[t->count++] = (tn_worker_interval){f.slot, f.start, ns, ns >= f.child ? ns - f.child : 0};
+        if (t->depth) {
+            uint64_t *child = &t->frames[t->depth-1].child;
+            *child = ns > UINT64_MAX - *child ? UINT64_MAX : *child + ns;
+        }
+    }
+}
 typedef struct tn_task {
     struct tn_task *all, *next;
     void *cl;
@@ -4376,6 +4417,8 @@ typedef struct tn_task {
     uint64_t profile_id, profile_parent, profile_elapsed_ns, profile_session;
     uint64_t profile_thread, profile_start_ns, profile_end_ns;
     uint64_t profile_checkpoints;
+    tn_worker_interval *profile_events;
+    size_t profile_event_count;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4412,7 +4455,17 @@ static void tn_task_body(tn_task *t) {
         t->profile_start_ns = profile_start >= 0 ? (uint64_t)profile_start : 0;
         pthread_mutex_unlock(&tn_tk_mu);
     }
+    tn_worker_trace trace = {0};
+    void (*events_hook)(tn_vm_event_fn, void *) = __atomic_load_n(&tn_vm_events_hook, __ATOMIC_ACQUIRE);
+    if (events_hook && t->profile_enabled) events_hook(tn_worker_event, &trace);
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
+    if (events_hook && t->profile_enabled) events_hook(0, 0);
+    free(trace.frames);
+    if (!err && !trace.failed && !trace.depth) {
+        t->profile_events = trace.events;
+        t->profile_event_count = trace.count;
+    } else free(trace.events);
+
     if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; t->profile_end_ns = end >= 0 ? (uint64_t)end : 0; }
     t->profile_checkpoints = vm_begin && vm_end ? vm_end() : 0;
     tn_profile_end(&t->profile_alloc, &t->profile_print);
@@ -4554,6 +4607,21 @@ TN size_t tn_task_vm_profiles(uint64_t session, tn_task_vm_record *out, size_t c
         if (!t->profile_id || t->profile_session != session || !t->state) continue;
         if (out && n < capacity) out[n] = (tn_task_vm_record){t->profile_id, t->profile_checkpoints};
         ++n;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    return n;
+}
+typedef struct { uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns; } tn_worker_event_record;
+TN size_t tn_task_function_events(uint64_t session, tn_worker_event_record *out, size_t capacity) {
+    size_t n = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->state || t->profile_session != session) continue;
+        for (size_t i = 0; i < t->profile_event_count; ++i) {
+            tn_worker_interval e = t->profile_events[i];
+            if (out && n < capacity) out[n] = (tn_worker_event_record){t->profile_id, t->profile_thread, e.slot, e.start_ns, e.duration_ns, e.exclusive_ns};
+            if (n != SIZE_MAX) ++n;
+        }
     }
     pthread_mutex_unlock(&tn_tk_mu);
     return n;
