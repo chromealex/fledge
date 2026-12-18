@@ -1,8 +1,8 @@
-mod clif;
 mod repl;
 
 // the compiler without the JIT is the library, see lib.rs
-use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
+use fledge::jit::{isa, SYMS, WIDE_SYMS};
+use fledge::{ast, cgen, clif, diag, interp, modules, native, outline, stdlib};
 use fledge::cc;
 pub use fledge::{die, need_main, set_files};
 
@@ -22,41 +22,16 @@ const RUNTIME_A: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libfledgert.a
 /// the runtime unit of release builds, see TN_UNIT_RT in runtime.c
 const RUNTIME_O: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rt.o"));
 
-macro_rules! runtime {
-    ($($n:ident),* $(,)?) => {
-        #[link(name = "fledgert", kind = "static")]
-        #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
-        const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
-    };
+#[link(name = "fledgert", kind = "static")]
+#[allow(clashing_extern_declarations)] // interp.rs declares them with their types
+extern "C" {
+    fn tn_init();
+    fn tn_flush();
+    fn tn_set_traps(t: *const u8);
+    fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char);
+    fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char;
 }
-runtime!(
-    tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
-    tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
-    tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
-    tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
-    tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
-    tn_fold, tn_hash64, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
-    tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
-    tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
-    tn_conc,
-);
 
-/// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
-#[cfg(windows)]
-macro_rules! wide {
-    ($($n:ident),*) => {
-        #[link(name = "fledgert", kind = "static")]
-        extern "C" { $(fn $n();)* }
-        const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
-    };
-}
-#[cfg(windows)]
-wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_i128_f32_w, tn_u128_f32_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_index_i128_w);
-#[cfg(not(windows))]
-const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
 const HELP: &str = "Fledge 0.5
 
@@ -89,23 +64,6 @@ fn read(main: &str, changed: &HashMap<String, String>) -> Files {
     Files::read(main, changed.clone()).unwrap_or_else(|e| die(e))
 }
 
-fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
-    let mut f = settings::builder();
-    f.set("opt_level", "speed").unwrap();
-    f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
-    f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
-    f.set("enable_multi_ret_implicit_sret", "true").unwrap(); // a value struct comes back as many values (spec/values.md)
-    f.set("use_colocated_libcalls", "false").unwrap();
-    f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
-    if cfg!(windows) {
-        // Windows commits the stack one guard page at a time, so frames of more than 4 KiB must touch each page
-        f.set("enable_probestack", "true").unwrap();
-        f.set("probestack_strategy", "inline").unwrap();
-    }
-    f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
-    cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
-}
-
 fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
     for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS).chain(WIDE_SYMS) {
@@ -122,7 +80,7 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
-    let c = clif::compile(&mut m, p, tests);
+    let c = clif::compile(&mut m, p, tests, &[]);
     m.finalize_definitions().unwrap();
     unsafe { tn_set_traps(m.get_finalized_data(c.traps).0) };
     (m, c)
@@ -597,7 +555,7 @@ fn headers(args: &[String]) {
 
 fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), String> {
     let mut m = ObjectModule::new(ObjectBuilder::new(isa(true, false), "fledge", default_libcall_names()).unwrap());
-    let c = clif::compile(&mut m, p, false);
+    let c = clif::compile(&mut m, p, false, &[]);
     // int main(int argc, char **argv) { tn_init(); tn_set_traps(table); tn_set_args(argc, argv); fledge_main(); tn_flush(); return 0; }
     let mut ctx = m.make_context();
     let mut fb = FunctionBuilderContext::new();

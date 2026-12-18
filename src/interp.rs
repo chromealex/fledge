@@ -2403,6 +2403,10 @@ fn start_threads(prog: &Program) {
     RUNNING.store(prog as *const Program as *mut Program, std::sync::atomic::Ordering::Release);
     unsafe { tn_set_conc_hook(conc_call, THREAD_STACK as i64) };
 }
+thread_local! {
+    /// The value stack of the last call on this thread, kept for the next: an embedded call is often short.
+    static SPARE: std::cell::Cell<Vec<V>> = const { std::cell::Cell::new(Vec::new()) };
+}
 extern "C" fn one_call() {
     let (m, f, a, n, out) = CALL.get().unwrap();
     unsafe { *out = (*m).call(f, std::slice::from_raw_parts(a, n)) };
@@ -2437,7 +2441,11 @@ impl Program {
         if BOTTOM.get() == 0 {
             BOTTOM.set(sp - room);
         }
-        M { stack: Vec::with_capacity(1 << 10), funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room, ..M::blank() }
+        let mut stack = SPARE.take();
+        if stack.capacity() == 0 {
+            stack.reserve(1 << 10);
+        }
+        M { stack, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room, ..M::blank() }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
     pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
@@ -2472,6 +2480,9 @@ impl Program {
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
         CALL.set(None);
+        let mut stack = std::mem::take(&mut m.stack);
+        stack.clear();
+        SPARE.set(stack);
         if let Some(g) = unsafe { g.as_mut() } {
             g.left = m.fuel;
         }
@@ -2558,6 +2569,10 @@ pub fn text(b: &[u8]) -> V {
 /// `v` must be a text, which lives as long as the memory of the call that made it.
 pub unsafe fn bytes<'a>(v: V) -> &'a [u8] {
     std::slice::from_raw_parts(ptr(v).add(4), len(v) as usize)
+}
+/// `n` bytes in the memory of the runtime, freed with the call that made them.
+pub fn alloc(n: usize) -> *mut u8 {
+    unsafe { tn_alloc(n as i64) }
 }
 /// Where the memory of the runtime stands, so that `release` can free all that was made after.
 pub fn mark() -> usize {

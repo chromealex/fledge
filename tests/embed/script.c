@@ -1,0 +1,255 @@
+/* Embedding for game scripts (spec/embedding.md): host structs and arrays seen in place, results, host functions
+ * that call back into Fledge, handles with destructors, C functions of the host, coroutines that wait for frames
+ * and events. tests/embed_script.sh builds it and runs it in the interpreter and as machine code.
+ * Usage: script DIR JIT (DIR has script.fdg; JIT 1 for machine code). */
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "fledge.h"
+
+typedef struct { float x, z; int32_t hp; uint8_t team; bool alive; } Unit;
+
+static Unit units[4] = {{0, 0, 100, 1, true}, {3, 4, 40, 1, true}, {10, 0, 70, 2, true}, {1, 1, 5, 2, false}};
+static fledge_program *prog;
+
+static char *slurp(const char *dir, const char *name) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("cannot read %s\n", path); exit(1); }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *s = malloc((size_t)n + 1);
+    if (fread(s, 1, (size_t)n, f) != (size_t)n) exit(1);
+    s[n] = 0;
+    fclose(f);
+    return s;
+}
+
+static int frame;
+static fledge_value h_log(void *u, const fledge_value *a, int32_t n) { (void)u; (void)n; printf("  [%d] %.*s\n", frame, (int)a[0].len, a[0].s); return fledge_none(); }
+static fledge_value h_unit(void *u, const fledge_value *a, int32_t n) {
+    (void)u; (void)n;
+    if (a[0].i < 0 || a[0].i >= 4) return fledge_error("no such unit");
+    return fledge_struct(&units[a[0].i]);
+}
+/* calls the script's function a[0] for 0..a[1]-1 and adds up what it gives */
+static fledge_value h_each(void *u, const fledge_value *a, int32_t n) {
+    (void)u; (void)n;
+    char name[64];
+    snprintf(name, sizeof name, "%.*s", (int)a[0].len, a[0].s);
+    int64_t s = 0;
+    for (int64_t i = 0; i < a[1].i; i++) {
+        fledge_value arg = fledge_int(i), r;
+        char *err = 0;
+        int code = fledge_call(prog, name, &arg, 1, &r, &err);
+        if (code) {
+            static char msg[512];
+            snprintf(msg, sizeof msg, "inner call failed: %s", strstr(err, "FDG") ? strstr(err, "FDG") : err);
+            msg[strcspn(msg, "\"")] = 0;
+            fledge_free_error(err);
+            return fledge_error(msg);
+        }
+        s += r.i;
+    }
+    return fledge_int(s);
+}
+static int textures_alive;
+typedef struct { char name[16]; int size; } Texture;
+static void texture_end(void *p) { Texture *t = p; printf("  texture %s freed\n", t->name); textures_alive--; free(t); }
+static Texture *texture(const fledge_value *a) {
+    Texture *t = calloc(1, sizeof *t);
+    snprintf(t->name, sizeof t->name, "%.*s", (int)a[0].len, a[0].s);
+    t->size = (int)a[0].len * 100;
+    textures_alive++;
+    return t;
+}
+static fledge_value h_load_texture(void *u, const fledge_value *a, int32_t n) { (void)u; (void)n; return fledge_handle_temp("Texture", texture(a)); }
+static fledge_value h_open_texture(void *u, const fledge_value *a, int32_t n) { (void)u; (void)n; return fledge_handle("Texture", texture(a)); }
+static fledge_value h_texture_size(void *u, const fledge_value *a, int32_t n) {
+    (void)u; (void)n;
+    Texture *t = fledge_handle_get(a[0], "Texture");
+    if (!t) return fledge_error("not a texture");
+    return fledge_int(t->size);
+}
+static fledge_value h_wait(void *u, const fledge_value *a, int32_t n) { (void)u; (void)n; fledge_yield(a[0]); return fledge_none(); }
+static fledge_value h_wait_event(void *u, const fledge_value *a, int32_t n) {
+    (void)u; (void)n;
+    fledge_value got = fledge_yield(a[0]);
+    return got;
+}
+static float c_dist2(const Unit *a, const Unit *b) { float dx = a->x - b->x, dz = a->z - b->z; return dx * dx + dz * dz; }
+static int64_t c_add(int64_t a, int64_t b) { return a + b; }
+
+static const char *code_of(int r, const char *err) {
+    static char c[8];
+    if (r == 0) return "ok";
+    const char *p = err ? strstr(err, "\"code\":\"") : 0;
+    if (!p) return "?";
+    memcpy(c, p + 8, 7);
+    c[7] = 0;
+    return c;
+}
+static fledge_value call(const char *f, const fledge_value *args, int n, const char *label) {
+    fledge_value v = fledge_none();
+    char *err = 0;
+    int r = fledge_call(prog, f, args, n, &v, &err);
+    if (r) {
+        const char *m = err ? strstr(err, "\"message\":\"") : 0;
+        printf("%s: %s %.*s\n", label, code_of(r, err), m ? (int)strcspn(m + 11, "\"") : 0, m ? m + 11 : "");
+    }
+    fledge_free_error(err);
+    return v;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) return 2;
+    fledge_context *c = fledge_context_new();
+    if (fledge_context_jit(c, atoi(argv[2]))) { printf("no machine code here\n"); return 1; }
+    int64_t size = fledge_type(c, "struct Unit { x: f32, z: f32, hp: int, team: u8, alive: bool }");
+    printf("Unit: %lld bytes, C: %zu\n", (long long)size, sizeof(Unit));
+    printf("bad type: %lld\n", (long long)fledge_type(c, "struct Bad { s: str }"));
+    fledge_handle_type(c, "Texture", texture_end);
+    fledge_context_host(c, "fn log(s: str)", h_log, 0);
+    fledge_context_host(c, "fn unit(id: int) -> Unit", h_unit, 0);
+    fledge_context_host(c, "fn each(name: str, n: int) -> long", h_each, 0);
+    fledge_context_host(c, "fn load_texture(name: str) -> Texture", h_load_texture, 0);
+    fledge_context_host(c, "fn open_texture(name: str) -> Texture", h_open_texture, 0);
+    fledge_context_host(c, "fn texture_size(t: Texture) -> int", h_texture_size, 0);
+    fledge_context_host(c, "fn wait(frames: int)", h_wait, 0);
+    fledge_context_host(c, "fn wait_event(name: str) -> str", h_wait_event, 0);
+    fledge_extern(c, "fn dist2(a: Unit, b: Unit) -> f32", (const void *)c_dist2);
+    fledge_extern(c, "fn add(a: long, b: long) -> long", (const void *)c_add);
+    char *err = 0;
+    prog = fledge_context_compile(c, slurp(argv[1], "script.fdg"), &err);
+    if (!prog) { printf("compile: %s\n", err); return 1; }
+    printf("machine code: %d\n", fledge_is_jit(prog));
+
+    fledge_value a[3];
+    a[0] = fledge_array(units, 4); a[1] = fledge_float(2.0);
+    call("move_all", a, 2, "move_all");
+    printf("moved: %.1f %.1f | %.1f %.1f | %.1f %.1f (dead stays)\n", units[0].x, units[0].z, units[1].x, units[1].z, units[3].x, units[3].z);
+    printf("total_hp: %lld\n", (long long)call("total_hp", a, 1, "total_hp").i);
+    a[0] = fledge_int(1); a[1] = fledge_int(15);
+    printf("hurt: %lld, host sees %d\n", (long long)call("hurt", a, 2, "hurt").i, units[1].hp);
+    a[1] = fledge_int(30);
+    printf("hurt: %lld, alive %d\n", (long long)call("hurt", a, 2, "hurt").i, units[1].alive);
+    a[0] = fledge_int(9);
+    call("hurt", a, 2, "hurt 9");
+    Unit *ptrs[2] = {&units[2], &units[0]};
+    a[0] = fledge_array_ptrs((void *const *)ptrs, 2);
+    printf("total_hp by pointers: %lld\n", (long long)call("total_hp", a, 1, "total_hp").i);
+
+    double xs[5] = {1, 2, 3, 4, 5.5};
+    a[0] = fledge_array(xs, 5);
+    printf("sum: %.1f\n", call("sum", a, 1, "sum").f);
+    int32_t is[4] = {1, 2, 3, 4};
+    a[0] = fledge_array(is, 4);
+    call("double_all", a, 1, "double_all");
+    printf("doubled: %d %d %d %d\n", is[0], is[1], is[2], is[3]);
+    printf("grow: %lld, host keeps %d %d %d %d\n", (long long)call("grow", a, 1, "grow").i, is[0], is[1], is[2], is[3]);
+    a[0] = fledge_int(5);
+    fledge_value sq = call("squares", a, 1, "squares");
+    int32_t *sqi = (int32_t *)sq.s;
+    printf("squares: %lld items, last %d\n", (long long)sq.len, sqi[4]);
+    a[0] = fledge_float(1.25);
+    fledge_value mu = call("make_unit", a, 1, "make_unit");
+    Unit *m = (Unit *)mu.s;
+    printf("make_unit: %.2f %.2f %d %d %d\n", m->x, m->z, m->hp, m->team, m->alive);
+    a[0] = fledge_array(units, 4);
+    fledge_value st = call("strongest", a, 1, "strongest");
+    printf("strongest: %lld:", (long long)st.len);
+    for (int i = 0; i < st.len; i++) printf(" %d", ((Unit *)st.s)[i].hp);
+    printf("\n");
+    a[0] = fledge_int(3);
+    fledge_value tg = call("tags", a, 1, "tags");
+    printf("tags: %lld %s %s\n", (long long)tg.len, ((const char **)tg.s)[0], ((const char **)tg.s)[2]);
+    const char *words[3] = {"ox", "zebra", "cat"};
+    a[0] = fledge_array_ptrs((void *const *)words, 3);
+    printf("longest: %s\n", call("longest", a, 1, "longest").s);
+    a[0] = fledge_array(units, 4); a[1] = fledge_int(0);
+    printf("nearest to 0: %lld\n", (long long)call("nearest", a, 2, "nearest").i);
+    a[0] = fledge_int(40); a[1] = fledge_int(2);
+    printf("adder: %lld\n", (long long)call("adder", a, 2, "adder").i);
+
+    a[0] = fledge_int(10);
+    printf("callback_sum: %lld\n", (long long)call("callback_sum", a, 1, "callback_sum").i);
+    call("callback_fails", a, 0, "callback_fails");
+    a[0] = fledge_int(20);
+    printf("deeper: %lld\n", (long long)call("deeper", a, 1, "deeper").i);
+    a[0] = fledge_int(3);
+    printf("after callbacks: %lld\n", (long long)call("callback_sum", a, 1, "callback_sum").i);
+
+    printf("textures: %lld\n", (long long)call("textures", a, 0, "textures").i);
+    printf("textures alive after the call: %d\n", textures_alive);
+    a[0] = fledge_str("sky");
+    fledge_value t = call("keep_texture", a, 1, "keep_texture");
+    printf("kept: kind %d, alive %d\n", t.kind, textures_alive);
+    printf("use_texture: %lld\n", (long long)call("use_texture", &t, 1, "use_texture").i);
+    fledge_handle_free(t);
+    printf("freed: alive %d, get %p\n", textures_alive, fledge_handle_get(t, "Texture"));
+    call("use_texture", &t, 1, "use_texture freed");
+    call("forged", a, 0, "forged");
+
+    /* coroutines: two patrols wait for frames, then for an event */
+    fledge_co *co[2];
+    int wake[2] = {0, 0};
+    char waits[2][32] = {"", ""};
+    for (int i = 0; i < 2; i++) {
+        a[0] = fledge_int(i); a[1] = fledge_int(3 - i);
+        co[i] = fledge_co_new(prog, "patrol", a, 2, &err);
+    }
+    double x0 = units[0].x;
+    for (frame = 0; frame < 12; frame++) {
+        const char *event = frame == 8 ? "door" : 0;
+        for (int i = 0; i < 2; i++) {
+            if (fledge_co_status(co[i]) == 3) continue;
+            fledge_value in = fledge_none();
+            if (waits[i][0]) {
+                if (!event || strcmp(event, waits[i])) continue;
+                in = fledge_str("door:open");
+                waits[i][0] = 0;
+            } else if (frame < wake[i]) continue;
+            fledge_value out;
+            int r = fledge_co_resume(co[i], in, &out, &err);
+            if (r == 2 && out.kind == FLEDGE_INT) wake[i] = frame + (int)out.i;
+            else if (r == 2 && out.kind == FLEDGE_STR) snprintf(waits[i], sizeof waits[i], "%.*s", (int)out.len, out.s);
+            else if (r == 0) printf("  [%d] patrol %d ended: %lld\n", frame, i, (long long)out.i);
+            else printf("  [%d] patrol %d: %d %s\n", frame, i, r, err);
+        }
+    }
+    printf("unit 0 moved by %.1f\n", units[0].x - x0);
+    for (int i = 0; i < 2; i++) fledge_co_free(co[i]);
+    fledge_value o;
+    fledge_co *s = fledge_co_new(prog, "stuck", 0, 0, &err);
+    printf("stuck: %d", fledge_co_resume(s, fledge_none(), &o, &err));
+    printf(" status %d\n", fledge_co_status(s));
+    fledge_co_free(s);
+    printf("stuck freed\n");
+    s = fledge_co_new(prog, "crash_later", 0, 0, &err);
+    int r1 = fledge_co_resume(s, fledge_none(), &o, &err);
+    int r2 = fledge_co_resume(s, fledge_none(), &o, &err);
+    printf("crash_later: %d %d %s\n", r1, r2, code_of(r2, err));
+    fledge_free_error(err);
+    err = 0;
+    printf("again: %d\n", fledge_co_resume(s, fledge_none(), &o, &err));
+    fledge_free_error(err);
+    fledge_co_free(s);
+    printf("yield outside: %d\n", fledge_yield(fledge_int(1)).kind);
+    /* many coroutines at once */
+    enum { N = 1000 };
+    static fledge_co *many[N];
+    long long ends = 0;
+    for (int i = 0; i < N; i++) { a[0] = fledge_int(i); many[i] = fledge_co_new(prog, "ping", a, 1, &err); }
+    for (int round = 0; round < 2; round++)
+        for (int i = 0; i < N; i++) {
+            int r = fledge_co_resume(many[i], fledge_str("go"), &o, &err);
+            if (r == 0) ends += o.i;
+        }
+    printf("many: %lld\n", ends);
+    for (int i = 0; i < N; i++) fledge_co_free(many[i]);
+    fledge_free(prog);
+    return 0;
+}

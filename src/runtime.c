@@ -125,6 +125,7 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_INLINE
 #define TN_VAR static
 #define TN_INIT(...) = __VA_ARGS__
+#define TN_LIB 1 // the runtime library of the compiler and of libfledge: also what embed.rs needs
 #endif
 
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -341,7 +342,7 @@ TN void tn_sets3_tables_simd(const uint8_t sets[3][256], uint8_t tab[6][16]) { t
 TN size_t tn_sets3_simd(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) { return tn_sets3_fast(p, n, sets, tab); }
 // ---- simd end
 
-TN_VAR jmp_buf tn_jmp;
+TN_VAR sigjmp_buf tn_jmp; // without the signal mask: saving it is a system call (most of a short embedded call)
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout
 #define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
 TN_VAR int tn_catching;
@@ -412,7 +413,7 @@ static void tn_place(void) {
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
 __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     if (tn_guard) siglongjmp(*tn_guard, 1);
-    if (tn_catching) longjmp(tn_jmp, 1);
+    if (tn_catching) siglongjmp(tn_jmp, 1);
     fflush(tn_o());
     fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s}\n", tn_err);
     exit(101);
@@ -476,7 +477,7 @@ static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
     if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
-    if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
+    if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
     fflush(stdout); // stdout cannot be read from outside on Windows; a deadlock is possible but unlikely
@@ -568,7 +569,7 @@ TN const char *tn_try(void (*f)(void)) {
     tn_out = stderr; // keep stdout clean for the JSON report
     tn_catching = 1;
     const char *volatile r = 0;
-    if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); }
+    if (sigsetjmp(tn_jmp, 1) == 0) f(); else { r = tn_err; tn_unlock_to(0); } // the mask too: a stack overflow jumps out of the SIGSEGV handler
     tn_catching = 0;
 #ifdef _WIN32
     if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
@@ -582,12 +583,17 @@ TN void tn_flush(void) { fflush(tn_o()); }
 // come back from tn_catch like from tn_try, but output stays on stdout.
 TN_VAR int tn_embedded;
 TN void tn_init_embedded(void) { static int done = 0; if (!done) { tn_bytes_init(); done = 1; } tn_embedded = 1; }
+// A host function may call into Fledge again: the inner call catches its own errors, then the outer one is back.
 TN const char *tn_catch(void (*f)(void)) {
+    sigjmp_buf outer;
+    int was = tn_catching;
+    if (was) memcpy(outer, tn_jmp, sizeof outer);
     tn_catching = 1;
     const char *volatile r = 0;
-    if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); }
-    tn_catching = 0;
-    fflush(tn_o());
+    if (sigsetjmp(tn_jmp, 0) == 0) f(); else { r = tn_err; if (!was) tn_unlock_to(0); }
+    tn_catching = was;
+    if (was) memcpy(tn_jmp, outer, sizeof outer);
+    else fflush(tn_o());
     return r;
 }
 
@@ -1315,9 +1321,21 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
     int64_t n;
     return !__builtin_sub_overflow(b, a, &n) && tn_counts(v, d, n);
 }
+#ifdef TN_LIB
+static int tn_foreign(const void *p);
+#endif
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+#ifdef TN_LIB
+    if (old && tn_foreign(a->p)) { // items of the host (embed.rs): copied, never freed or moved here
+        void *q = tn_data((size_t)cap * (size_t)size, 0);
+        memcpy(q, a->p, (size_t)old * (size_t)size);
+        a->p = q; a->cap = cap;
+        if ((int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
+        return;
+    }
+#endif
     a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
     a->cap = cap;
     if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
@@ -3738,4 +3756,181 @@ TN void tn_fold_i128_w(tn_i128 *r, tn_arr *a, int64_t op, int64_t line) { *r = t
 TN void tn_fold_u128_w(tn_u128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_u128(a, op, line); }
 TN int64_t tn_index_i128_w(tn_arr *a, uint64_t x0, uint64_t x1) { return tn_index_i128(a, (tn_i128)TN_W(x)); }
 #undef TN_W
+#endif
+
+#ifdef TN_LIB
+// ---- for embed.rs: views of host arrays, coroutines, traps of embedded machine code ----
+
+// Items of host arrays that a call sees in place (fledge_array). tn_grow copies them instead of freeing or moving
+// them. Listed per thread, from tn_views_mark until tn_views_release.
+typedef struct { const char *a, *b; } tn_span;
+TN_VAR __thread tn_span *tn_views;
+TN_VAR __thread int tn_nviews, tn_capviews;
+TN void tn_view_add(const void *p, int64_t n) {
+    if (!p || n <= 0) return;
+    if (tn_nviews == tn_capviews) {
+        int cap = tn_capviews ? tn_capviews * 2 : 16;
+        tn_span *v = realloc(tn_views, (size_t)cap * sizeof *v);
+        if (!v) tn_panic(10, 0, 0, 0);
+        tn_views = v; tn_capviews = cap;
+    }
+    tn_views[tn_nviews].a = p; tn_views[tn_nviews].b = (const char *)p + n; tn_nviews++;
+}
+TN int64_t tn_views_mark(void) { return tn_nviews; }
+TN void tn_views_release(int64_t m) { if (m < tn_nviews) tn_nviews = (int)m; }
+static int tn_foreign(const void *p) {
+    for (int i = tn_nviews; i--;) if ((const char *)p >= tn_views[i].a && (const char *)p < tn_views[i].b) return 1;
+    return 0;
+}
+
+// Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
+// handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
+#ifdef _WIN32
+static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)e->ContextRecord->Rip);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+TN void tn_embed_traps(void) {
+    static int added;
+    if (!added) added = AddVectoredExceptionHandler(1, tn_embed_exception) != 0;
+}
+#else
+static struct sigaction tn_host_ill;
+static void tn_embed_ill(int s, siginfo_t *i, void *u) {
+#if defined(__APPLE__) && defined(__aarch64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
+#elif defined(__APPLE__) && defined(__x86_64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__rip;
+#elif defined(__x86_64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
+#elif defined(__aarch64__)
+    char *pc = (char *)((ucontext_t *)u)->uc_mcontext.pc;
+#else
+    char *pc = i->si_addr;
+#endif
+    if (tn_catching) tn_trap_at(pc);
+    // not ours: as the host would have it
+    if (tn_host_ill.sa_flags & SA_SIGINFO) { if (tn_host_ill.sa_sigaction) { tn_host_ill.sa_sigaction(s, i, u); return; } }
+    else if (tn_host_ill.sa_handler != SIG_DFL && tn_host_ill.sa_handler != SIG_IGN) { tn_host_ill.sa_handler(s); return; }
+    signal(s, SIG_DFL);
+}
+TN void tn_embed_traps(void) {
+    static int done;
+    if (done) return;
+    done = 1;
+    struct sigaction sa; memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = tn_embed_ill; sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigaction(SIGILL, &sa, &tn_host_ill);
+}
+#endif
+TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
+
+// Coroutines of embedded programs (fledge_co_new): a call that runs on a stack of its own and can stop in a host
+// function (fledge_yield) and go on later. Each has its own arena, so that what the host and other coroutines make
+// and free in between does not touch its memory; the state of the arena, the memory limit, the views and the
+// place where errors land are swapped with those of the thread at each switch.
+typedef struct tn_co {
+#ifdef _WIN32
+    void *fiber, *back;
+#else
+    ucontext_t ctx, back;
+    char *stack;
+    size_t size;
+#endif
+    void (*f)(void *);
+    void *arg;
+    int done;
+    char *cur, *end;
+    tn_chunk *chunk;
+    tn_bigrec *bigs;
+    int64_t lim_max, lim_used;
+    char *lim_base;
+    sigjmp_buf jmp;
+    int catching;
+    tn_span *views;
+    int nviews, capviews;
+} tn_co;
+#define TN_SWAP(a, b) do { __typeof__(a) t_ = (a); (a) = (b); (b) = t_; } while (0)
+static void tn_co_swap(tn_co *c) {
+    TN_SWAP(c->cur, tn_cur); TN_SWAP(c->end, tn_end); TN_SWAP(c->chunk, tn_now_chunk); TN_SWAP(c->bigs, tn_bigs);
+    TN_SWAP(c->lim_max, tn_lim_max); TN_SWAP(c->lim_used, tn_lim_used); TN_SWAP(c->lim_base, tn_lim_base);
+    TN_SWAP(c->catching, tn_catching);
+    sigjmp_buf j; memcpy(j, c->jmp, sizeof j); memcpy(c->jmp, tn_jmp, sizeof j); memcpy(tn_jmp, j, sizeof j);
+    TN_SWAP(c->views, tn_views); TN_SWAP(c->nviews, tn_nviews); TN_SWAP(c->capviews, tn_capviews);
+}
+#undef TN_SWAP
+static void tn_co_body(tn_co *c) {
+    c->f(c->arg);
+    tn_release(0); // all the coroutine made: its arena goes back to the spare chunks of the thread
+    c->done = 1;
+}
+#ifdef _WIN32
+static void CALLBACK tn_co_start(void *p) {
+    tn_co *c = p;
+    tn_co_body(c);
+    SwitchToFiber(c->back);
+}
+#else
+static void tn_co_start(unsigned hi, unsigned lo) {
+    tn_co *c = (tn_co *)(((uintptr_t)hi << 16 << 16) | (uintptr_t)lo);
+    tn_co_body(c); // then back to c->back through uc_link
+}
+#endif
+// A coroutine that will run f(arg) on a stack of `stack` bytes; null if there is no memory for it.
+TN tn_co *tn_co_new(void (*f)(void *), void *arg, int64_t stack) {
+    tn_co *c = calloc(1, sizeof *c);
+    if (!c) return 0;
+    c->f = f; c->arg = arg;
+#ifdef _WIN32
+    c->fiber = CreateFiber((SIZE_T)stack, tn_co_start, c);
+    if (!c->fiber) { free(c); return 0; }
+#else
+    long page = sysconf(_SC_PAGESIZE);
+    size_t size = ((size_t)stack + (size_t)page - 1) / (size_t)page * (size_t)page + (size_t)page; // and a guard page
+    char *s = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (s == MAP_FAILED) { free(c); return 0; }
+    mprotect(s, (size_t)page, PROT_NONE);
+    c->stack = s; c->size = size;
+    getcontext(&c->ctx);
+    c->ctx.uc_stack.ss_sp = s + page;
+    c->ctx.uc_stack.ss_size = size - (size_t)page;
+    c->ctx.uc_link = &c->back;
+    uintptr_t a = (uintptr_t)c;
+    makecontext(&c->ctx, (void (*)(void))tn_co_start, 2, (unsigned)(a >> 16 >> 16), (unsigned)(a & 0xffffffffu));
+#endif
+    return c;
+}
+// Run c until it yields or ends; gives 1 when it has ended.
+TN int64_t tn_co_resume(tn_co *c) {
+    if (c->done) return 1;
+    tn_co_swap(c);
+#ifdef _WIN32
+    if (!IsThreadAFiber()) ConvertThreadToFiber(0);
+    c->back = GetCurrentFiber();
+    SwitchToFiber(c->fiber);
+#else
+    swapcontext(&c->back, &c->ctx);
+#endif
+    tn_co_swap(c);
+    return c->done;
+}
+// Inside c: back to the one who resumed it.
+TN void tn_co_yield(tn_co *c) {
+#ifdef _WIN32
+    SwitchToFiber(c->back);
+#else
+    swapcontext(&c->ctx, &c->back);
+#endif
+}
+// The memory of a coroutine that has ended or never started.
+TN void tn_co_free(tn_co *c) {
+    if (!c) return;
+#ifdef _WIN32
+    if (c->fiber) DeleteFiber(c->fiber);
+#else
+    if (c->stack) munmap(c->stack, c->size);
+#endif
+    free(c->views);
+    free(c);
+}
 #endif

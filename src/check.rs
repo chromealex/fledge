@@ -1151,7 +1151,8 @@ impl<'a> Checker<'a> {
         let std = self.files.all[self.at].std;
         let ok = match &ty {
             Ty::Err => true,
-            Ty::Struct(_) => std,
+            // and so does the host of an embedded program (embed.rs: host structs, laid out as C does)
+            Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),

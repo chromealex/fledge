@@ -1,0 +1,50 @@
+Unit: 16 bytes, C: 16
+bad type: -1
+machine code: 0
+moved: 3.0 -2.0 | 6.0 2.0 | 1.0 1.0 (dead stays)
+total_hp: 215
+hurt: 25, host sees 25
+hurt: -5, alive 0
+hurt 9: FDG1018 unhandled error: `no such unit`
+total_hp by pointers: 170
+sum: 15.5
+doubled: 2 4 6 8
+grow: 5, host keeps 7 4 6 8
+squares: 5 items, last 16
+make_unit: 1.25 2.50 10 3 1
+strongest: 2: 100 70
+tags: 3 tag0 tag2
+longest: zebra
+nearest to 0: 2
+adder: 42
+callback_sum: 286
+callback_fails: FDG1018 unhandled error: `inner call failed: FDG1001`
+deeper: 10946
+after callbacks: 6
+  texture rock freed
+  texture grass freed
+textures: 900
+textures alive after the call: 0
+kept: kind 8, alive 1
+use_texture: 300
+  texture sky freed
+freed: alive 0, get 0x0
+use_texture freed: FDG0006 value 1 of `use_texture` is not a live handle of its type
+forged: FDG1018 unhandled error: `not a texture`
+  [0] patrol 0 step 0 x=4.0
+  [0] patrol 1 step 0 x=7.0
+  [2] patrol 0 step 1 x=5.0
+  [2] patrol 1 step 1 x=8.0
+  [4] patrol 0 step 2 x=6.0
+  [8] patrol 0 heard door:open
+  [8] patrol 0 ended: 30
+  [8] patrol 1 heard door:open
+  [8] patrol 1 ended: 20
+unit 0 moved by 3.0
+  [12] stuck waits
+stuck: 2 status 1
+stuck freed
+crash_later: 2 101 FDG1001
+again: 1
+yield outside: 5
+many: 500500

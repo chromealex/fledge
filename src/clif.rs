@@ -121,8 +121,9 @@ const OVERFLOW: u8 = 217;
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
 
-/// Compile everything into `m`. Tests are included only when `tests` is set.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
+/// Compile everything into `m`. Tests are included only when `tests` is set. The functions in `outside` are
+/// declared but not defined: the caller defines them (host functions of an embedded program, embed_jit.rs).
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize]) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -168,7 +169,8 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
     });
     let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
     env.inl = bodies(p, &env);
-    let codes = generate(p, &env);
+    let mut codes = generate(p, &env);
+    codes.retain(|c| !outside.contains(&c.0));
 
     // The module is filled on one thread and in source order, so the output does not depend on timing.
     let mut lits: HashMap<Lit, DataId> = HashMap::new();
@@ -377,7 +379,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
     let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
     (0..p.funcs.len())
         .map(|i| {
-            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+            if env.ids[i].is_none() || !crate::inline::leaf(p, i) {
                 return None;
             }
             ctx.clear();
@@ -471,7 +473,7 @@ fn c_sig(isa: &dyn TargetIsa, x: &Ext) -> Signature {
     s
 }
 
-fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
+pub fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
     let mut s = Signature::new(isa.default_call_conv());
     s.params.extend(f.locals[..f.nparams].iter().flat_map(|t| abi(p, t)).map(AbiParam::new));
     if f.ret_ty != Ty::Void {
@@ -645,11 +647,11 @@ impl<'a> G<'_, 'a> {
     fn c_call(&mut self, i: usize, a: &[Value], rg: &[Rg], line: usize) -> Option<Value> {
         let x = self.p.funcs[i].ext.as_ref().unwrap();
         let mut c = Vec::with_capacity(a.len());
-        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !fledge::inline::in_place(x, k));
+        let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
         for (k, t) in x.params.iter().enumerate() {
             let v = a[k];
             c.push(match t {
-                Ty::Str if fledge::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
+                Ty::Str if crate::inline::in_place(x, k) => self.b.ins().iadd_imm_s(v, 4), // the bytes after the length
                 Ty::Str => {
                     if Some(k) == first_str {
                         self.rt("tn_cstr_reset", &[]); // the buffers of large texts are free again (see tn_cstr)
