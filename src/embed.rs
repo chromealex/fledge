@@ -528,6 +528,21 @@ mod ffi_safety_tests {
     use super::*;
 
     #[test]
+    fn fuel_exhaustion_and_recovery() {
+        let source = CString::new("fn answer() -> int { return 42 }").unwrap();
+        let name = CString::new("answer").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        let mut result = FledgeValue::none();
+        fledge_set_vm_fuel(p, 0);
+        assert_ne!(fledge_call(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+        fledge_set_vm_fuel(p, u64::MAX);
+        assert_eq!(fledge_call(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+        assert_eq!(result.i, 42);
+        fledge_free(p);
+    }
+
+    #[test]
     fn retained_versions_tracks_reload() {
         let source = CString::new("fn answer() -> int { return 42 }").unwrap();
         let changed = CString::new("fn answer() -> int { return 43 }").unwrap();
