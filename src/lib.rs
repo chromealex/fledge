@@ -20,6 +20,7 @@ pub mod own;
 pub mod parser;
 pub mod shader;
 pub mod stdlib;
+pub mod values;
 
 #[allow(clashing_extern_declarations)]
 extern "C" {

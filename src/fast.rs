@@ -831,7 +831,7 @@ impl C<'_> {
                 format!("p{n}[i{n}]")
             }
         };
-        let (oct, os) = (self.item_ty(&out), out.size());
+        let (oct, os) = (self.item_ty(&out), self.size(&out));
         let packed = p.steps.iter().any(|s| s.filter) && b != B::Count;
         let rt = self.ty(ty);
         if sink == Sink::Items {
@@ -954,7 +954,7 @@ impl C<'_> {
             }
         }
         if b == B::SortBy {
-            self.line(format!("tn_sort_keys(x{n}, {}, t{n}, {});", items_of(&a.ty).unwrap().size(), out.kind()));
+            self.line(format!("tn_sort_keys(x{n}, {}, t{n}, {});", self.size(items_of(&a.ty).unwrap()), out.kind()));
             return Some(String::new());
         }
         Some(format!("t{n}"))

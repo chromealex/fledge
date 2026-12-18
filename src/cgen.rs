@@ -359,13 +359,34 @@ impl<'a> C<'a> {
         if !p.enums.is_empty() {
             o.push_str("typedef struct { int32_t tag; } tn_enum;\n");
         }
-        for s in &p.structs {
+        // value structs first, each after those it holds (spec/values.md)
+        let mut order: Vec<usize> = vec![];
+        fn after(p: &Prog, i: usize, order: &mut Vec<usize>) {
+            if order.contains(&i) {
+                return;
+            }
+            for t in &p.structs[i].tys {
+                if let Some(j) = p.value(t) {
+                    after(p, j, order);
+                }
+            }
+            order.push(i);
+        }
+        for i in (0..p.structs.len()).filter(|i| p.structs[*i].value) {
+            after(p, i, &mut order);
+        }
+        order.extend((0..p.structs.len()).filter(|i| !p.structs[*i].value));
+        for s in order.iter().map(|i| &p.structs[*i]) {
             let _ = write!(o, "struct S_{} {{ ", s.name);
-            for i in &s.at.order {
+            for i in &s.vat.order {
                 let t = self.ty(&s.tys[*i]);
                 let _ = write!(o, "{t} f{i}; ");
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
+            if s.value {
+                let _ = writeln!(o, "static inline S_{0} *B_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
+                let _ = writeln!(o, "static inline S_{0} *BI_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
+            }
         }
         // A variant is an int in an enum without values, else a tn_enum with the values behind it. The tag is
         // always accessed as a tn_enum, the values as a V_. One without values is the same constant for all enums.
@@ -376,7 +397,7 @@ impl<'a> C<'a> {
             most = most.max(e.variants.len());
             for (k, v) in e.variants.iter().enumerate().filter(|v| !v.1.tys.is_empty()) {
                 let _ = write!(o, "typedef struct {{ int32_t tag; ");
-                for j in &v.at.order {
+                for j in &v.vat.order {
                     let t = self.ty(&v.tys[*j]);
                     let _ = write!(o, "{t} f{j}; ");
                 }
@@ -488,12 +509,32 @@ impl<'a> C<'a> {
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
+            Ty::Struct(i) if self.p.structs[*i].value => format!("S_{}", self.p.structs[*i].name),
             Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
             Ty::Enum(_, 1) => "uint8_t".into(),
             Ty::Enum(_, 2) => "uint16_t".into(),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
             Ty::Err | Ty::Param(..) => unreachable!(),
+        }
+    }
+    /// Bytes of a `t` in an array, as C text.
+    pub fn size(&self, t: &Ty) -> String {
+        match self.p.value(t) {
+            Some(i) => format!("sizeof(S_{})", self.p.structs[i].name),
+            None => t.size().to_string(),
+        }
+    }
+    /// Is a `t` behind a pointer in a map or a closure? An i128 is, and a value struct.
+    fn boxed(&self, t: &Ty) -> bool {
+        t.is_128() || self.p.value(t).is_some()
+    }
+    /// A copy of `v` on the heap, for a map or closure; in the arena of keep loop `keep` if there is one.
+    fn boxit(&self, t: &Ty, v: &str, keep: Option<usize>) -> String {
+        match (self.p.value(t), keep) {
+            (Some(i), Some(k)) => format!("BI_{}({v}, &sv{k})", self.p.structs[i].name),
+            (Some(i), None) => format!("B_{}({v})", self.p.structs[i].name),
+            _ => format!("({} *)tn_box({v})", self.ty(t)),
         }
     }
     /// The type of an array item in memory.
@@ -667,12 +708,43 @@ impl<'a> C<'a> {
 
     /// What a map entry holds for a value of type `t`.
     fn map_ty(&self, t: &Ty) -> String {
-        if t.is_128() { format!("{} *", self.ty(t)) } else { self.ty(t) }
+        if self.boxed(t) { format!("{} *", self.ty(t)) } else { self.ty(t) }
     }
     fn map_put(&mut self, m: &str, key: &str, t: &Ty, v: &str) {
         let ty = self.map_ty(t);
-        let v = if t.is_128() { format!("({ty})tn_box({v})") } else { v.into() };
+        let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
+    }
+    /// A place that C can assign to: a variable, a field, an item. Bounds checks come first.
+    fn lval(&mut self, e: &Expr) -> String {
+        let ln = self.ln(e.sp.line);
+        match &e.k {
+            EK::Var(_, id) => format!("v{id}"),
+            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => {
+                let x = self.lval(x);
+                format!("{x}.f{i}")
+            }
+            EK::Field(x, _, _, i) => {
+                let x = self.expr(x);
+                format!("{x}->f{i}")
+            }
+            EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
+                let m = self.expr(a);
+                let kv = self.expr(k);
+                let key = self.key(&k.ty, &kv);
+                let ty = self.map_ty(&e.ty);
+                let star = if self.boxed(&e.ty) { "*" } else { "" };
+                self.n += 1;
+                let p = format!("p{}", self.n);
+                self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
+                format!("({star}*{p})")
+            }
+            EK::Index(a, i) if a.ty != Ty::Str => self.item(a, i, self.p.place(e), ln),
+            _ => {
+                let v = self.expr(e);
+                self.tmp(&e.ty, v)
+            }
+        }
     }
 
     /// For a loop that can free what each round made: sets the mark, and gives the code for the start of a round
@@ -759,10 +831,7 @@ impl<'a> C<'a> {
                     EK::Var(_, id) => format!("v{id}"),
                     EK::Field(x, _, _, i) => match self.cached_field(x, *i) {
                         Some(c) => c,
-                        None => {
-                            let x = self.expr(x);
-                            format!("{x}->f{i}")
-                        }
+                        None => self.lval(l),
                     },
                     EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                         let m = self.expr(a);
@@ -781,6 +850,7 @@ impl<'a> C<'a> {
                             match keep {
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     self.line(format!("*({ty} *)tn_map_put_in({m}, {key}, &sv{t}) = {rv};"));
                                 }
                                 None => self.map_put(&m, &key, pt, &rv),
@@ -791,14 +861,15 @@ impl<'a> C<'a> {
                         self.n += 1;
                         let p = format!("t{}", self.n);
                         self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
-                        let old = self.tmp(&l.ty, format!("{}*{p}", if pt.is_128() { "*" } else { "" }));
+                        let old = self.tmp(&l.ty, format!("{}*{p}", if self.boxed(pt) { "*" } else { "" }));
                         let v = self.update(*op, pt, &old, r, ln);
                         let v = self.keep_str(v, pt, keep);
                         if !r.is_simple() {
                             // the map may have changed in between
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
-                        self.line(if pt.is_128() { format!("*{p} = ({ty})tn_box({v});") } else { format!("*{p} = {v};") });
+                        let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
+                        self.line(format!("*{p} = {v};"));
                         return;
                     }
                     EK::Index(a, i) => {
@@ -1229,7 +1300,7 @@ impl<'a> C<'a> {
                 let kv = self.expr(k);
                 let key = self.key(&k.ty, &kv);
                 let ty = self.map_ty(self.p.place(e));
-                self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if e.ty.is_128() { "*" } else { "" }))
+                self.tmp(&e.ty, format!("{}*({ty} *)tn_map_at({m}, {key}, {ln})", if self.boxed(&e.ty) { "*" } else { "" }))
             }
             EK::Map(v) => {
                 let to = self.keep_to.take();
@@ -1265,13 +1336,16 @@ impl<'a> C<'a> {
                 let t = self.tmp(&e.ty, format!("tn_alloc({})", self.p.funcs[*f].env.size));
                 self.line(format!("*(void **){t} = (void *){};", self.names[*f]));
                 for (i, v) in vs.iter().enumerate() {
-                    self.line(format!("*({} *)((char *){t} + {}) = {v};", self.ty(&caps[i].ty), off[i]));
+                    let ct = &caps[i].ty;
+                    let (ty, v) = if self.p.value(ct).is_some() { (format!("{} *", self.ty(ct)), self.boxit(ct, v, None)) } else { (self.ty(ct), v.clone()) };
+                    self.line(format!("*({ty} *)((char *){t} + {}) = {v};", off[i]));
                 }
                 t
             }
             EK::Cap(x, off) => {
                 let x = self.expr(x);
-                self.tmp(&e.ty, format!("*({} *)((char *){x} + {off})", self.ty(&e.ty)))
+                let star = if self.p.value(&e.ty).is_some() { "*" } else { "" };
+                self.tmp(&e.ty, format!("{star}*({}{star} *)((char *){x} + {off})", self.ty(&e.ty)))
             }
             EK::CallFn(g, args) => {
                 let Ty::Fn(ps, r) = &g.ty else { unreachable!() };
@@ -1299,8 +1373,9 @@ impl<'a> C<'a> {
                 if let Some(c) = self.cached_field(x, *i) {
                     return self.tmp(&e.ty, c);
                 }
+                let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };
                 let x = self.expr(x);
-                self.tmp(&e.ty, format!("{x}->f{i}"))
+                self.tmp(&e.ty, format!("{x}{dot}f{i}"))
             }
             EK::Array(v) => {
                 let to = self.keep_to.take();
@@ -1308,7 +1383,7 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
-                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) => {
+                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
@@ -1326,13 +1401,21 @@ impl<'a> C<'a> {
                     .collect();
                 let ct = self.item_ty(t);
                 let a = match to {
-                    Some(k) => self.tmp(&e.ty, format!("tn_arr_new_in(&sv{k}, {}, {}, {ln})", vs.len(), t.size())),
-                    None => self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), t.size())),
+                    Some(k) => self.tmp(&e.ty, format!("tn_arr_new_in(&sv{k}, {}, {}, {ln})", vs.len(), self.size(t))),
+                    None => self.tmp(&e.ty, format!("tn_arr_new({}, {}, {ln})", vs.len(), self.size(t))),
                 };
                 for (i, v) in vs.iter().enumerate() {
                     self.line(format!("(({ct} *){a}->p)[{i}] = {v};"));
                 }
                 a
+            }
+            EK::Struct(_, inits) if self.p.value(&e.ty).is_some() => {
+                // a value: nothing to allocate (spec/values.md)
+                let Ty::Struct(si) = e.ty else { unreachable!() };
+                self.keep_to = None;
+                self.slot = None;
+                let vs: Vec<String> = inits.iter().map(|i| format!(".f{} = {}", i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")))
             }
             EK::Struct(_, inits) => {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
@@ -1368,6 +1451,9 @@ impl<'a> C<'a> {
                 o
             }
             EK::Call(_, _, args, Callee::User(f)) => {
+                if let Some(v) = self.in_place(*f, args) {
+                    return v;
+                }
                 let a: Vec<String> = args.iter().map(|x| self.expr(x)).collect();
                 if let Some(x) = &self.p.funcs[*f].ext {
                     // a number out of range for C is reported where the call is; the check in fn{f} is then left out
@@ -1398,12 +1484,17 @@ impl<'a> C<'a> {
                         return v;
                     }
                 }
+                if let (B::SortBy, Some(Ty::Arr(t))) = (b, args.first().map(|x| &x.ty)) {
+                    if self.p.value(t).is_some() {
+                        return self.sort_values(args, t);
+                    }
+                }
                 if let Some(k) = self.keep.of_push(e) {
                     // a push into an array older than the round: the value is kept, and new room comes from that arena
                     let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                     let x = self.expr(&args[0]);
                     let v = self.kept(&args[1], t, k);
-                    self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow_in({x}, {}, &sv{k});", t.size()));
+                    self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow_in({x}, {}, &sv{k});", self.size(t)));
                     self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
                     return String::new();
                 }
@@ -1414,6 +1505,71 @@ impl<'a> C<'a> {
         }
     }
 
+    /// The prelude functions that change a vector or matrix in place (shader/lower.rs), on a value struct: C
+    /// assigns to the place itself. Copies are not needed.
+    fn in_place(&mut self, f: usize, args: &[Expr]) -> Option<String> {
+        let rest = self.p.funcs[f].name.strip_prefix("shader_")?;
+        let si = self.p.value(&args.first()?.ty)?;
+        let lane = |c: &str| self.p.structs[si].fields.iter().position(|x| x.0 == c).unwrap();
+        if rest.starts_with("copy_") {
+            return Some(self.expr(&args[0]));
+        }
+        if rest.starts_with("assign_") {
+            let l = self.lval(&args[0]);
+            let v = self.expr(&args[1]);
+            self.line(format!("{l} = {v};"));
+            return Some(String::new());
+        }
+        if rest.starts_with("set_") {
+            let lanes: Vec<usize> = rest.rsplit('_').next().unwrap().chars().map(|c| lane(&c.to_string())).collect();
+            let l = self.lval(&args[0]);
+            let v = self.expr(&args[1]);
+            let v = self.atom(&args[1].ty, &v);
+            for (k, f) in lanes.iter().enumerate() {
+                let x = if self.p.value(&args[1].ty).is_some() { format!("{v}.f{k}") } else { v.clone() };
+                self.line(format!("{l}.f{f} = {x};"));
+            }
+            return Some(String::new());
+        }
+        if rest.starts_with("put_") {
+            let fs: Vec<usize> = ["x", "y", "z", "w"].iter().take(self.p.structs[si].tys.len()).map(|c| lane(c)).collect();
+            let l = self.lval(&args[0]);
+            let i = self.expr(&args[1]);
+            let i = self.atom(&args[1].ty, &i);
+            let v = self.expr(&args[2]);
+            let v = self.atom(&args[2].ty, &v);
+            let mut o = String::new();
+            for (k, f) in fs.iter().enumerate() {
+                if k + 1 < fs.len() {
+                    let _ = write!(o, "if ({i} == {k}) {l}.f{f} = {v}; else ");
+                } else {
+                    let _ = write!(o, "{l}.f{f} = {v};");
+                }
+            }
+            self.line(o);
+            return Some(String::new());
+        }
+        None
+    }
+    /// sort_by on an array of value structs: the runtime gives the pairs to compare, as for an inline function.
+    fn sort_values(&mut self, args: &[Expr], t: &Ty) -> String {
+        let x = self.expr(&args[0]);
+        let x = self.atom(&args[0].ty, &x);
+        let (ct, size) = (self.ty(t), self.size(t));
+        let call = match &args[1].k {
+            EK::Func(f) => format!("{}(*({ct} *)q{{n}}->x, *({ct} *)q{{n}}->y)", self.names[*f]),
+            _ => {
+                let g = self.expr(&args[1]);
+                let g = self.atom(&args[1].ty, &g);
+                format!("((uint8_t (*)(void *, {ct}, {ct}))*(void **){g})({g}, *({ct} *)q{{n}}->x, *({ct} *)q{{n}}->y)")
+            }
+        };
+        self.n += 1;
+        let n = self.n;
+        let call = call.replace("{n}", &n.to_string());
+        self.line(format!("tn_sorter *q{n} = tn_sorter_new({x}, {size});\nfor (int64_t y{n} = 0; tn_sorter_next(q{n}, y{n});) y{n} = {call};"));
+        String::new()
+    }
     /// Position of `x` in the array `a`, or -1
     fn index_of(&self, at: &Ty, xt: &Ty, a: &str, x: &str) -> String {
         let Ty::Arr(t) = at else { unreachable!() };
@@ -1432,7 +1588,7 @@ impl<'a> C<'a> {
         self.n += 1;
         let (n, var, ct) = (self.n, ps[0].2, self.item_ty(t));
         if ps.len() == 2 {
-            self.line(format!("tn_sorter *q{n} = tn_sorter_new({x}, {});\nfor (int64_t y{n} = 0; tn_sorter_next(q{n}, y{n});) {{", t.size()));
+            self.line(format!("tn_sorter *q{n} = tn_sorter_new({x}, {});\nfor (int64_t y{n} = 0; tn_sorter_next(q{n}, y{n});) {{", self.size(t)));
             for (p, v) in ps.iter().zip(["x", "y"]) {
                 self.line(format!("v{} = *({ct} *)q{n}->{v};", p.2));
             }
@@ -1449,7 +1605,7 @@ impl<'a> C<'a> {
             (B::Map, Ty::Arr(t)) => t,
             _ => rt,
         };
-        let (oct, os) = (self.item_ty(ot), ot.size());
+        let (oct, os) = (self.item_ty(ot), self.size(ot));
         if matches!(b, B::Map | B::Filter | B::SortBy) {
             self.line(format!("tn_arr *{o} = tn_arr_new({x}->len, {os}, {ln});"));
             if !fixed {
@@ -1489,7 +1645,7 @@ impl<'a> C<'a> {
         });
         self.line("}".into());
         if b == B::SortBy {
-            self.line(format!("tn_sort_keys({x}, {}, {o}, {});", t.size(), rt.kind()));
+            self.line(format!("tn_sort_keys({x}, {}, {o}, {});", self.size(t), rt.kind()));
             return String::new();
         }
         if b == B::Filter && fixed {
@@ -1500,7 +1656,7 @@ impl<'a> C<'a> {
 
     /// Add `v` to the end of `x`, an array of `t`.
     fn push(&mut self, x: &str, t: &Ty, v: &str) {
-        self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", t.size()));
+        self.line(format!("if (__builtin_expect({x}->len == {x}->cap, 0)) tn_grow({x}, {});", self.size(t)));
         self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
     }
 
@@ -1530,7 +1686,8 @@ impl<'a> C<'a> {
             B::Array => {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
-                format!("tn_arr_fill({}, &({}){{ {v} }}, {}, {ln})", a[0], self.ty(t), t.size())
+                let (amp, one) = if self.p.value(t).is_some() { ("", "[]") } else { ("&", "") };
+                format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t))
             }
             B::Int if args[0].ty == Ty::Float => format!("tn_f2i32({})", a[0]),
             B::Long if args[0].ty == Ty::Float => format!("tn_f2i({})", a[0]),
@@ -1561,14 +1718,14 @@ impl<'a> C<'a> {
             B::Slice => {
                 let end = a.get(2).map_or("INT64_MAX".into(), |x| format!("(int64_t){x}")); // a[i..]
                 match &args[0].ty {
-                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], t.size()),
+                    Ty::Arr(t) => format!("tn_arr_slice({}, {}, {end}, {}, {ln})", a[0], a[1], self.size(t)),
                     _ => format!("tn_slice({}, {}, {end}, {ln})", a[0], a[1]),
                 }
             }
             B::Insert => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[2], &args[2].ty, args[2].rg, t, args[2].sp.line) } else { a[2].clone() };
-                self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], t.size()));
+                self.line(format!("*({} *)tn_insert({}, {}, {}, {ln}) = {v};", self.item_ty(t), a[0], a[1], self.size(t)));
                 return String::new();
             }
             B::Remove if matches!(args[0].ty, Ty::Arr(_)) => {
@@ -1576,7 +1733,7 @@ impl<'a> C<'a> {
                 let (x, i) = (self.atom(&args[0].ty, &a[0]), self.atom(&Ty::Long, &format!("(int64_t){}", a[1])));
                 let p = self.item_at(&x, &i, t, ln);
                 let v = self.tmp(ty, p);
-                self.line(format!("tn_remove_at({x}, {i}, {});", t.size()));
+                self.line(format!("tn_remove_at({x}, {i}, {});", self.size(t)));
                 return v;
             }
             B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
@@ -1615,7 +1772,7 @@ impl<'a> C<'a> {
             B::Range => format!("tn_range({}, {}, {ln})", a[0], a[1]),
             B::Reverse => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                self.line(format!("tn_reverse({}, {});", a[0], t.size()));
+                self.line(format!("tn_reverse({}, {});", a[0], self.size(t)));
                 return String::new();
             }
             B::Unique | B::Keys => {
@@ -1633,7 +1790,7 @@ impl<'a> C<'a> {
             B::Upper | B::Lower => format!("tn_case({}, {})", a[0], (b == B::Upper) as i32),
             B::Copy => match ty {
                 Ty::Map(k, _) => format!("tn_map_copy({}, {})", a[0], key_str(k)),
-                Ty::Arr(t) => format!("tn_arr_copy({}, {}, {ln})", a[0], t.size()),
+                Ty::Arr(t) => format!("tn_arr_copy({}, {}, {ln})", a[0], self.size(t)),
                 _ => unreachable!(),
             },
             // like the Cranelift backend: the first value unless the second is really smaller or larger
@@ -1648,7 +1805,7 @@ impl<'a> C<'a> {
             }
             B::SortBy => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
-                self.line(format!("tn_sort_by({}, {}, {});", a[0], a[1], t.size()));
+                self.line(format!("tn_sort_by({}, {}, {});", a[0], a[1], self.size(t)));
                 return String::new();
             }
             B::Split => format!("tn_split({}, {}, {ln})", a[0], a[1]),
@@ -1660,7 +1817,7 @@ impl<'a> C<'a> {
                 let Ty::Map(_, t) = &args[0].ty else { unreachable!() };
                 let (p, t) = (format!("p{}", self.n), self.map_ty(t));
                 self.line(format!("{t} *{p} = tn_map_find({}, {});", a[0], self.key(&args[1].ty, &a[1])));
-                format!("{p} ? {}*{p} : {}", if ty.is_128() { "*" } else { "" }, a[2])
+                format!("{p} ? {}*{p} : {}", if self.boxed(ty) { "*" } else { "" }, a[2])
             }
             B::Remove => {
                 self.line(format!("tn_map_del({}, {});", a[0], self.key(&args[1].ty, &a[1])));

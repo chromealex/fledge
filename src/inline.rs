@@ -60,12 +60,14 @@ pub fn copies(p: &Prog) -> String {
 }
 
 /// Does each unit that calls function `i` of the program get a copy of it, so that clang can inline it?
-/// Small functions of standard modules do: they wrap C or do a little work, so a call costs as much.
+/// Small functions of standard modules do, and those of the shader prelude: they wrap C or do a little work, so a
+/// call costs as much.
 /// `starts` are the lines before each file, as in `Prog::files`; `size` is the length of its C.
 pub fn copied(p: &Prog, starts: &[usize], i: usize, size: usize) -> bool {
     let f = &p.funcs[i];
     let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
-    file.is_some_and(|l| l.contains(" \"<std>/")) && size < 2000 && f.name != "main" && !f.is_test
+    // also the vector operators of the shader prelude (shader/prelude.rs), which belongs to the main file
+    (file.is_some_and(|l| l.contains(" \"<std>/")) || f.name.starts_with("shader_")) && size < 2000 && f.name != "main" && !f.is_test
 }
 
 /// Is function `i` a small function of a standard module without loops, which calls only C (`extern fn`)?

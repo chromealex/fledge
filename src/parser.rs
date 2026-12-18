@@ -300,7 +300,7 @@ impl Parser {
             }
             self.expect("}", "after the fields")?;
             self.semicolons("");
-            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default() };
+            let st = Struct { name, sp, fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default() };
             match tps {
                 Some((tps, ..)) => p.gstructs.push((tps, st)),
                 None => p.structs.push(st),
@@ -591,7 +591,7 @@ impl Parser {
                 }
                 self.expect(")", "after the types of a variant")?;
             }
-            variants.push(Variant { name, sp, args, tys: vec![], at: Layout::default() });
+            variants.push(Variant { name, sp, args, tys: vec![], at: Layout::default(), vat: Layout::default() });
             if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
                 return Err(Diag::new("FDG0002", self.cur().sp, "separate variants with `,` or a new line"));
             }

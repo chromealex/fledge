@@ -530,7 +530,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             Some(e) => (["ok", "err"], [if w.val == Ty::Void { vec![] } else { vec![w.val.clone()] }, vec![e.clone()]]),
         };
         let sp = Span::default();
-        let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), tys }).collect();
+        let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" ") });
     }
     if let Some(u) = uses {

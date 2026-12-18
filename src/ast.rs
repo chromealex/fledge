@@ -296,6 +296,10 @@ pub struct Struct {
     pub fields: Vec<(String, Span, TyEx)>,
     pub tys: Vec<Ty>,
     pub at: Layout,
+    /// a value struct (spec/values.md, src/values.rs): compiled code passes and stores it by value
+    pub value: bool,
+    /// where the fields are in compiled code, which stores value structs in place; else the same as `at`
+    pub vat: Layout,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -312,6 +316,8 @@ pub struct Variant {
     pub args: Vec<TyEx>,
     pub tys: Vec<Ty>,
     pub at: Layout,
+    /// as `Struct::vat`
+    pub vat: Layout,
 }
 /// Where the fields of a struct or the values of a variant are, in bytes.
 #[derive(Clone, Debug, Default)]
@@ -320,12 +326,14 @@ pub struct Layout {
     /// fields by position in memory
     pub order: Vec<usize>,
     pub size: i64,
+    /// the largest alignment of a field, at least 1
+    pub align: i64,
 }
 impl Layout {
     /// Places `tys` behind the first `start` bytes, large ones first unless a smaller one fills a gap. C places
     /// fields in this order the same way.
     pub fn new(tys: &[Ty], start: i64) -> Layout {
-        let mut l = Layout { off: vec![0; tys.len()], order: vec![], size: start };
+        let mut l = Layout { off: vec![0; tys.len()], order: vec![], size: start, align: 1 };
         // per size, the fields that are left, last one first
         let mut left: [Vec<usize>; 5] = Default::default();
         for (i, t) in tys.iter().enumerate().rev() {
@@ -339,8 +347,25 @@ impl Layout {
             let at = l.size + gap(k);
             l.off[i] = at as i32;
             l.size = at + (1 << k);
+            l.align = l.align.max(1 << k.min(3));
             l.order.push(i);
         }
+        l
+    }
+    /// Places fields of these sizes and alignments behind the first `start` bytes: the most aligned first, so that
+    /// C, which keeps the order, places them the same way. The size is rounded up to the alignment, as sizeof.
+    pub fn sized(f: &[(i64, i64)], start: i64) -> Layout {
+        let mut order: Vec<usize> = (0..f.len()).collect();
+        order.sort_by_key(|i| -f[*i].1);
+        let mut l = Layout { off: vec![0; f.len()], order, size: start, align: 1 };
+        for i in l.order.clone() {
+            let (size, align) = f[i];
+            let at = (l.size + align - 1) / align * align;
+            l.off[i] = at as i32;
+            l.size = at + size;
+            l.align = l.align.max(align);
+        }
+        l.size = (l.size + l.align - 1) / l.align * l.align;
         l
     }
 }
@@ -456,6 +481,13 @@ impl Ty {
 
 impl Prog {
     /// How the variable, array item, field or map value `e` is stored.
+    /// The struct of `t` when it is a value struct (spec/values.md).
+    pub fn value(&self, t: &Ty) -> Option<usize> {
+        match t {
+            Ty::Struct(i) if self.structs[*i].value => Some(*i),
+            _ => None,
+        }
+    }
     pub fn place<'a>(&'a self, e: &'a Expr) -> &'a Ty {
         match &e.k {
             EK::Index(a, _) => match &a.ty {

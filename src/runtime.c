@@ -845,6 +845,7 @@ __attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void 
 // array(n, value); x is the address of one item. Inlined, so that clang knows the length and can leave out checks.
 TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t line) {
     uint64_t b[2] = { 0, 0 };
+    if (size > 16) return tn_arr_fill_with(n, x, size, line); // a value struct (spec/values.md)
     memcpy(b, x, (size_t)size);
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
@@ -1355,7 +1356,8 @@ static inline void tn_move(void *to, const void *from, int64_t size) {
     case 2: memcpy(to, from, 2); break;
     case 4: memcpy(to, from, 4); break;
     case 8: memcpy(to, from, 8); break;
-    default: memcpy(to, from, 16);
+    case 16: memcpy(to, from, 16); break;
+    default: memcpy(to, from, (size_t)size); // a value struct (spec/values.md)
     }
 }
 // ---- sort ----
@@ -1869,7 +1871,7 @@ TN tn_arr *tn_range(int64_t a, int64_t b, int64_t line) {
     return r;
 }
 TN void tn_reverse(tn_arr *a, int64_t size) {
-    char *p = a->p, *q = p + (int64_t)a->len * size, x[16];
+    char *p = a->p, *q = p + (int64_t)a->len * size, x[256]; // items have at most 256 bytes (src/values.rs)
     if (a->len > 1) while ((q -= size) > p) { tn_move(x, p, size); tn_move(p, q, size); tn_move(q, x, size); p += size; }
 }
 TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
