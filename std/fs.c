@@ -74,7 +74,7 @@ int64_t fdg_fs_list(const char *dir) {
         names[n++] = strdup(e->d_name);
     }
     closedir(d);
-    qsort(names, n, sizeof *names, fs_cmp);
+    if (n) qsort(names, n, sizeof *names, fs_cmp); // names is null when the folder is empty
     fs_len = 0;
     fs_add("", 0);
     for (size_t i = 0; i < n; i++) {
@@ -124,7 +124,7 @@ static int fs_walk(const char *dir, int top) {
         es[n++].folder = folder;
     }
     closedir(d);
-    qsort(es, n, sizeof *es, fs_cmp);
+    if (n) qsort(es, n, sizeof *es, fs_cmp);
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             fs_walk(es[i].name, 0);

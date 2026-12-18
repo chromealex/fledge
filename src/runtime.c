@@ -377,26 +377,6 @@ TN const char *tn_catch(void (*f)(void)) {
 #define TN_BIG ((size_t)1 << 21) // blocks from this size on come from mmap, in huge pages where the OS allows them
 #define TN_SMALL 4096            // array data up to this size comes from the bump allocator
 static size_t tn_round(size_t n) { return (n + TN_BIG - 1) & ~(TN_BIG - 1); }
-// zeroed memory, or null
-#ifdef _WIN32
-// VirtualAlloc gives zeroed pages; a block is always freed whole, so tn_unmap does not need its size
-__attribute__((malloc)) static void *tn_big(size_t n) { return VirtualAlloc(0, tn_round(n), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
-static void tn_unmap(void *p, size_t n) { (void)n; VirtualFree(p, 0, MEM_RELEASE); }
-#else
-#define tn_unmap munmap
-__attribute__((malloc)) static void *tn_big(size_t n) {
-    n = tn_round(n);
-    char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == MAP_FAILED) return 0;
-    size_t skip = tn_round((size_t)p) - (size_t)p;
-    if (skip) munmap(p, skip);
-    if (skip < TN_BIG) munmap(p + skip + n, TN_BIG - skip);
-#ifdef MADV_HUGEPAGE
-    madvise(p + skip, n, MADV_HUGEPAGE);
-#endif
-    return p + skip;
-}
-#endif
 // With -fsanitize=address, memory that a release gave back is poisoned, so a later use of it is reported
 // (tests/memory.sh). Without it these do nothing.
 #if defined(__has_feature)
@@ -412,9 +392,38 @@ void __asan_poison_memory_region(void const volatile *addr, size_t size);
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 #define TN_POISON(p, n) __asan_poison_memory_region((p), (size_t)(n))
 #define TN_UNPOISON(p, n) __asan_unpoison_memory_region((p), (size_t)(n))
+// LeakSanitizer does not look into mmap'ed memory by itself: the blocks of the bump allocator hold the only
+// pointers to array data from malloc, so they are roots for it while they are mapped
+void __lsan_register_root_region(const void *p, size_t size);
+void __lsan_unregister_root_region(const void *p, size_t size);
+#define TN_ROOT(p, n) __lsan_register_root_region((p), (n))
+#define TN_UNROOT(p, n) __lsan_unregister_root_region((p), (n))
 #else
+#define TN_ROOT(p, n) ((void)0)
+#define TN_UNROOT(p, n) ((void)0)
 #define TN_POISON(p, n) ((void)0)
 #define TN_UNPOISON(p, n) ((void)0)
+#endif
+// zeroed memory, or null
+#ifdef _WIN32
+// VirtualAlloc gives zeroed pages; a block is always freed whole, so tn_unmap does not need its size
+__attribute__((malloc)) static void *tn_big(size_t n) { return VirtualAlloc(0, tn_round(n), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+static void tn_unmap(void *p, size_t n) { (void)n; VirtualFree(p, 0, MEM_RELEASE); }
+#else
+static void tn_unmap(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+__attribute__((malloc)) static void *tn_big(size_t n) {
+    n = tn_round(n);
+    char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return 0;
+    size_t skip = tn_round((size_t)p) - (size_t)p;
+    if (skip) munmap(p, skip);
+    if (skip < TN_BIG) munmap(p + skip + n, TN_BIG - skip);
+#ifdef MADV_HUGEPAGE
+    madvise(p + skip, n, MADV_HUGEPAGE);
+#endif
+    TN_ROOT(p + skip, n);
+    return p + skip;
+}
 #endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 TN_VAR __thread char *tn_cur, *tn_end;
@@ -572,7 +581,9 @@ static void *tn_resize(void *p, size_t old, size_t n) {
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
+        if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
         if (q) q = mremap(p, tn_round(old), tn_round(n), MREMAP_MAYMOVE | MREMAP_FIXED, q);
+        if (q && q != MAP_FAILED) TN_ROOT(q, tn_round(n));
         if (!q || q == MAP_FAILED) tn_panic(10, 0, 0, 0);
 #else // no mremap: copy the pages
         if (!q) tn_panic(10, 0, 0, 0);
