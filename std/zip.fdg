@@ -150,13 +150,15 @@ fn _entry(z: ptr, i: long) -> Entry! {
 }
 
 fn _read(z: ptr, i: long) -> str! {
-	let e = _entry(z, i)?
+	let st: [u64] = array(8, u64(0))
+	if zip_stat_index(z, u64(i), 0, st)!=0 { fail("zip: "+zip_strerror(z)) }
+	let size = long(st[3])
 	let f = zip_fopen_index(z, u64(i), 0)
-	if _is_null(f) { fail("zip: "+e.name+": "+zip_strerror(z)) }
-	let b: [u8] = array(int(e.size), 0)
-	let n = zip_fread(f, b, u64(e.size))
+	if _is_null(f) { fail("zip: "+zip_get_name(z, u64(i), 0)+": "+zip_strerror(z)) }
+	let b: [u8] = array(int(size), 0)
+	let n = zip_fread(f, b, u64(size))
 	zip_fclose(f)
-	if n!=e.size { fail("zip: "+e.name+": cannot read, the archive is damaged") }
+	if n!=size { fail("zip: "+zip_get_name(z, u64(i), 0)+": cannot read, the archive is damaged") }
 	return str(b)
 }
 
