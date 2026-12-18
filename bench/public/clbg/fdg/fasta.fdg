@@ -1,0 +1,101 @@
+// The Computer Language Benchmarks Game: fasta
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/fasta.html
+// Fledge port of the plain programs: cumulative probabilities, the naive linear congruential generator for
+// every letter, linear search. Output is collected in a byte buffer and written with C's write(), because
+// Fledge has no built-in to write without a line break.
+extern fn write(fd: int, buf: [u8], n: long) -> long
+
+const IM = 139968
+const IA = 3877
+const IC = 29573
+const LINE = 60
+const BUF = 61 * 1024
+
+const ALU = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+
+struct Out {
+	buf: [u8]
+	n: int
+}
+
+fn put(o: Out, b: int) {
+	o.buf[o.n] = b
+	o.n += 1
+	if o.n == BUF {
+		flush(o)
+	}
+}
+
+fn flush(o: Out) {
+	write(1, o.buf, long(o.n))
+	o.n = 0
+}
+
+fn put_str(o: Out, s: str) {
+	for c in s {
+		put(o, c)
+	}
+}
+
+struct Random {
+	last: int
+}
+
+fn random(r: Random, most: f64) -> f64 {
+	r.last = (r.last * IA + IC) % IM
+	return most * f64(r.last) / f64(IM)
+}
+
+fn repeat_fasta(o: Out, seq: str, n: int) {
+	let k = len(seq)
+	var at = 0
+	var left = n
+	while left > 0 {
+		let line = min(left, LINE)
+		for i in 0..line {
+			put(o, seq[at])
+			at += 1
+			if at == k {
+				at = 0
+			}
+		}
+		put(o, '\n')
+		left -= line
+	}
+}
+
+fn random_fasta(o: Out, r: Random, codes: str, probs: [f64], n: int) {
+	// cumulative probabilities
+	let cum = copy(probs)
+	for i in 1..len(cum) {
+		cum[i] += cum[i - 1]
+	}
+	let last = len(cum) - 1
+	var left = n
+	while left > 0 {
+		let line = min(left, LINE)
+		for i in 0..line {
+			let x = random(r, 1.0)
+			var j = 0
+			while j < last && x >= cum[j] {
+				j += 1
+			}
+			put(o, codes[j])
+		}
+		put(o, '\n')
+		left -= line
+	}
+}
+
+fn main() {
+	let n = int(args()[0])
+	let o = Out { buf: array(BUF, 0), n: 0 }
+	let r = Random { last: 42 }
+	put_str(o, ">ONE Homo sapiens alu\n")
+	repeat_fasta(o, ALU, 2 * n)
+	put_str(o, ">TWO IUB ambiguity codes\n")
+	random_fasta(o, r, "acgtBDHKMNRSVWY", [0.27, 0.12, 0.12, 0.27, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02], 3 * n)
+	put_str(o, ">THREE Homo sapiens frequency\n")
+	random_fasta(o, r, "acgt", [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008], 5 * n)
+	flush(o)
+}

@@ -1,0 +1,1095 @@
+{
+ "nbody": {
+  "gcc": {
+   "id": "6",
+   "file": "nbody.gcc-6.gcc",
+   "published_s": 4.981,
+   "skipped": [
+    "#9: build: 20 errors generated.",
+    "#4: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge  nbody.gcc-6.c -o nbody.gcc-6.gcc_run -lm",
+   "run": "./nbody.gcc-6.gcc_run 50000000"
+  },
+  "gpp": {
+   "id": "9",
+   "file": "nbody.gpp-9.gpp",
+   "published_s": 5.148,
+   "skipped": [
+    "#0: build: 20 errors generated.",
+    "#7: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=c++17 nbody.gpp-9.c++ -o nbody.gpp-9.c++.o &&  \\\n        /usr/bin/g++ nbody.gpp-9.c++.o -o nbody.gpp-9.gpp_run  ",
+   "run": "./nbody.gpp-9.gpp_run 50000000"
+  },
+  "rust": {
+   "id": "3",
+   "file": "nbody.rust-3.rust",
+   "published_s": 3.461,
+   "skipped": [
+    "#9: build: error: could not compile `clbg` (bin \"nbody_9\") due to 1 previous error",
+    "#7: build: error: could not compile `clbg` (bin \"nbody_7\") due to 1 previous error"
+   ],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1  nbody.rs -o nbody.rust-3.rust_run",
+   "run": "./nbody.rust-3.rust_run 50000000"
+  },
+  "go": {
+   "id": "3",
+   "file": "nbody.go-3.go",
+   "published_s": 6.385,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o nbody.go-3.go_run nbody.go-3.go",
+   "run": "./nbody.go-3.go_run 50000000"
+  },
+  "csharpcore": {
+   "id": "3",
+   "file": "nbody.csharp-3.csharp",
+   "published_s": 6.676,
+   "skipped": [
+    "#9: run:    at Net60_NBody_AVX_9_3b.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-9.cs/Progra",
+    "#4: run:    at NBody_CPP2.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-4.cs/Program.cs:line ",
+    "#7: run:    at NBody.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-7.cs/Program.cs:line 35",
+    "#6: run:    at nbody.NBody.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/nbody.csharpcore-6.cs/Program.cs:line"
+   ],
+   "make": "cp nbody.csharpcore-3.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,26): warning CS8618: Non-nullable field 'bi' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,30): warning CS8618: Non-nullable field 'bj' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,26): warning CS8618: Non-nullable field 'bi' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/Program.cs(20,30): warning CS8618: Non-nullable field 'bj' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/nbody/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 50000000"
+  },
+  "swift": {
+   "id": "3",
+   "file": "nbody.swift-3.swift",
+   "published_s": 5.453,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc nbody.swift-3.swift -Ounchecked -wmo  -o nbody.swift-3.swift_run",
+   "run": "./nbody.swift-3.swift_run 50000000"
+  },
+  "javavm": {
+   "id": "4",
+   "file": "nbody.java-4.java",
+   "published_s": 6.921,
+   "skipped": [],
+   "make": "mv nbody.javavm-4.javavm nbody.java\n/opt/src/jdk-23/bin/javac -d . -cp .  nbody.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . nbody 50000000"
+  },
+  "node": {
+   "id": "6",
+   "file": "nbody.node-6.node",
+   "published_s": 8.548,
+   "skipped": [],
+   "make": "cp -L nbody.node-6.node nbody.js",
+   "run": "/opt/src/node-v23.8.0/bin/node nbody.js 50000000"
+  },
+  "python3": {
+   "id": "1",
+   "file": "nbody.python3",
+   "published_s": 372.412,
+   "skipped": [],
+   "make": "mv nbody.python3 nbody.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO nbody.py 50000000"
+  },
+  "php": {
+   "id": "3",
+   "file": "nbody.php-3.php",
+   "published_s": 204.095,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  nbody.php-3.php 50000000"
+  },
+  "ruby": {
+   "id": "3",
+   "file": "nbody.ruby-3.ruby",
+   "published_s": 166.665,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 nbody.ruby-3.ruby 50000000"
+  },
+  "lua": {
+   "id": "2",
+   "file": "nbody.lua-2.lua",
+   "published_s": 216.21,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o nbody.lua-2.lua_run nbody.lua-2.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  nbody.lua-2.lua_run 50000000"
+  }
+ },
+ "fannkuchredux": {
+  "gcc": {
+   "id": "5",
+   "file": "fannkuchredux.gcc-5.gcc",
+   "published_s": 7.276,
+   "skipped": [
+    "#6: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -fopenmp fannkuchredux.gcc-5.c -o fannkuchredux.gcc-5.gcc_run ",
+   "run": "./fannkuchredux.gcc-5.gcc_run 12"
+  },
+  "gpp": {
+   "id": "5",
+   "file": "fannkuchredux.gpp-5.gpp",
+   "published_s": 7.858,
+   "skipped": [
+    "#6: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=c++11 -fopenmp fannkuchredux.gpp-5.c++ -o fannkuchredux.gpp-5.c++.o &&  \\\n        /usr/bin/g++ fannkuchredux.gpp-5.c++.o -o fannkuchredux.gpp-5.gpp_run -fopenmp ",
+   "run": "./fannkuchredux.gpp-5.gpp_run 12"
+  },
+  "rust": {
+   "id": "4",
+   "file": "fannkuchredux.rust-4.rust",
+   "published_s": 6.941,
+   "skipped": [
+    "#6: build: error: could not compile `clbg` (bin \"fannkuchredux_6\") due to 1 previous error"
+   ],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs fannkuchredux.rs -o fannkuchredux.rust-4.rust_run",
+   "run": "./fannkuchredux.rust-4.rust_run 12"
+  },
+  "go": {
+   "id": "3",
+   "file": "fannkuchredux.go-3.go",
+   "published_s": 8.355,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o fannkuchredux.go-3.go_run fannkuchredux.go-3.go",
+   "run": "./fannkuchredux.go-3.go_run 12"
+  },
+  "csharpcore": {
+   "id": "9",
+   "file": "fannkuchredux.csharp-9.csharp",
+   "published_s": 8.431,
+   "skipped": [
+    "#5: run:    at System.Threading.Thread.StartCallback()"
+   ],
+   "make": "cp fannkuchredux.csharpcore-9.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,18): warning CS8618: Non-nullable field 'fact' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,24): warning CS8618: Non-nullable field 'chkSums' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,33): warning CS8618: Non-nullable field 'maxFlips' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,18): warning CS8618: Non-nullable field 'fact' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,24): warning CS8618: Non-nullable field 'chkSums' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/Program.cs(15,33): warning CS8618: Non-nullable field 'maxFlips' must contain a non-null value when exiting constructor. Consider adding the 'required' modifier or declaring the field as nullable. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fannkuchredux/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 12"
+  },
+  "swift": {
+   "id": "8",
+   "file": "fannkuchredux.swift-8.swift",
+   "published_s": 34.683,
+   "skipped": [
+    "#3: build:   9 |"
+   ],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc fannkuchredux.swift-8.swift -Ounchecked -wmo  -o fannkuchredux.swift-8.swift_run",
+   "run": "./fannkuchredux.swift-8.swift_run 12"
+  },
+  "javavm": {
+   "id": "1",
+   "file": "fannkuchredux.java",
+   "published_s": 10.484,
+   "skipped": [],
+   "make": "mv fannkuchredux.javavm fannkuchredux.java\n/opt/src/jdk-23/bin/javac -d . -cp .  fannkuchredux.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . fannkuchredux 12"
+  },
+  "node": {
+   "id": "5",
+   "file": "fannkuchredux.node-5.node",
+   "published_s": 11.066,
+   "skipped": [],
+   "make": "cp -L fannkuchredux.node-5.node fannkuchredux.js",
+   "run": "/opt/src/node-v23.8.0/bin/node fannkuchredux.js 12"
+  },
+  "python3": {
+   "id": "4",
+   "file": "fannkuchredux.python3-4.python3",
+   "published_s": 311.175,
+   "skipped": [],
+   "make": "mv fannkuchredux.python3-4.python3 fannkuchredux.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO fannkuchredux.py 12"
+  },
+  "php": {
+   "id": "4",
+   "file": "fannkuchredux.php-4.php",
+   "published_s": 130.83,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  fannkuchredux.php-4.php 12"
+  },
+  "ruby": {
+   "id": "1",
+   "file": "fannkuchredux.ruby",
+   "published_s": 1437.741,
+   "skipped": [
+    "#2: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/fannkuchredux/fannkuchredux.ruby-2.ruby:174:in '<main>'"
+   ],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 fannkuchredux.ruby 12"
+  },
+  "lua": {
+   "id": "1",
+   "file": "fannkuchredux.lua",
+   "published_s": 604.543,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o fannkuchredux.lua_run fannkuchredux.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  fannkuchredux.lua_run 12"
+  }
+ },
+ "spectralnorm": {
+  "gcc": {
+   "id": "3",
+   "file": "spectralnorm.gcc-3.gcc",
+   "published_s": 1.432,
+   "skipped": [
+    "#6: build: 20 errors generated.",
+    "#5: build: 1 error generated.",
+    "#7: build: 1 error generated.",
+    "#4: build: 8 errors generated."
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -fopenmp spectralnorm.gcc-3.c -o spectralnorm.gcc-3.gcc_run -lm",
+   "run": "./spectralnorm.gcc-3.gcc_run 5500"
+  },
+  "gpp": {
+   "id": "1",
+   "file": "spectralnorm.gpp",
+   "published_s": 5.342,
+   "skipped": [
+    "#6: build: 20 errors generated.",
+    "#5: build: 20 errors generated.",
+    "#7: build: 8 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge   spectralnorm.c++ -o spectralnorm.c++.o &&  \\\n        /usr/bin/g++ spectralnorm.c++.o -o spectralnorm.gpp_run  ",
+   "run": "./spectralnorm.gpp_run 5500"
+  },
+  "rust": {
+   "id": "5",
+   "file": "spectralnorm.rust-5.rust",
+   "published_s": 0.719,
+   "skipped": [
+    "#6: run: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs spectralnorm.rs -o spectralnorm.rust-5.rust_run",
+   "run": "./spectralnorm.rust-5.rust_run 5500"
+  },
+  "go": {
+   "id": "4",
+   "file": "spectralnorm.go-4.go",
+   "published_s": 1.434,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o spectralnorm.go-4.go_run spectralnorm.go-4.go",
+   "run": "./spectralnorm.go-4.go_run 5500"
+  },
+  "csharpcore": {
+   "id": "3",
+   "file": "spectralnorm.csharp-3.csharp",
+   "published_s": 1.563,
+   "skipped": [
+    "#5: run:    at System.Threading.Tasks.TaskReplicator.Replica.Execute()<---"
+   ],
+   "make": "cp spectralnorm.csharpcore-3.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t",
+   "run": "./bin/Release/net9.0/linux-x64/program 5500"
+  },
+  "swift": {
+   "id": "8",
+   "file": "spectralnorm.swift-8.swift",
+   "published_s": 5.358,
+   "skipped": [
+    "#3: build:  9 |"
+   ],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc spectralnorm.swift-8.swift -Ounchecked -wmo  -o spectralnorm.swift-8.swift_run",
+   "run": "./spectralnorm.swift-8.swift_run 5500"
+  },
+  "javavm": {
+   "id": "3",
+   "file": "spectralnorm.java-3.java",
+   "published_s": 1.607,
+   "skipped": [],
+   "make": "mv spectralnorm.javavm-3.javavm spectralnorm.java\n/opt/src/jdk-23/bin/javac -d . -cp .  spectralnorm.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . spectralnorm 5500"
+  },
+  "node": {
+   "id": "6",
+   "file": "spectralnorm.node-6.node",
+   "published_s": 1.602,
+   "skipped": [],
+   "make": "cp -L spectralnorm.node-6.node spectralnorm.js",
+   "run": "/opt/src/node-v23.8.0/bin/node spectralnorm.js 5500"
+  },
+  "python3": {
+   "id": "4",
+   "file": "spectralnorm.python3-4.python3",
+   "published_s": 90.371,
+   "skipped": [],
+   "make": "mv spectralnorm.python3-4.python3 spectralnorm.py\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/spectralnorm/tmp/spectralnorm.py\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/spectralnorm/tmp/spectralnorm.py:56:26 - error: \"v\" is possibly unbound (reportPossiblyUnboundVariable)",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO spectralnorm.py 5500"
+  },
+  "php": {
+   "id": "1",
+   "file": "spectralnorm.php",
+   "published_s": 18.286,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  spectralnorm.php 5500"
+  },
+  "ruby": {
+   "id": "5",
+   "file": "spectralnorm.ruby-5.ruby",
+   "published_s": 56.523,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 spectralnorm.ruby-5.ruby 5500"
+  },
+  "lua": {
+   "id": "1",
+   "file": "spectralnorm.lua",
+   "published_s": 77.628,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o spectralnorm.lua_run spectralnorm.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  spectralnorm.lua_run 5500"
+  }
+ },
+ "binarytrees": {
+  "gcc": {
+   "id": "5",
+   "file": "binarytrees.gcc-5.gcc",
+   "published_s": 8.706,
+   "skipped": [
+    "#2: build: 1 error generated.",
+    "#3: build: 1 error generated."
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -pthread binarytrees.gcc-5.c -o binarytrees.gcc-5.gcc_run ",
+   "run": "./binarytrees.gcc-5.gcc_run 21"
+  },
+  "gpp": {
+   "id": "5",
+   "file": "binarytrees.gpp-5.gpp",
+   "published_s": 1.169,
+   "skipped": [
+    "#7: build: 7 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=gnu++17 binarytrees.gpp-5.c++ -o binarytrees.gpp-5.c++.o &&  \\\n        /usr/bin/g++ binarytrees.gpp-5.c++.o -o binarytrees.gpp-5.gpp_run -lpthread ",
+   "run": "./binarytrees.gpp-5.gpp_run 21"
+  },
+  "rust": {
+   "id": "5",
+   "file": "binarytrees.rust-5.rust",
+   "published_s": 1.065,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs binarytrees.rs -o binarytrees.rust-5.rust_run",
+   "run": "./binarytrees.rust-5.rust_run 21"
+  },
+  "go": {
+   "id": "2",
+   "file": "binarytrees.go-2.go",
+   "published_s": 14.212,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o binarytrees.go-2.go_run binarytrees.go-2.go",
+   "run": "./binarytrees.go-2.go_run 21"
+  },
+  "csharpcore": {
+   "id": "7",
+   "file": "binarytrees.csharp-7.csharp",
+   "published_s": 6.404,
+   "skipped": [],
+   "make": "cp binarytrees.csharpcore-7.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/Program.cs(60,29): warning CS8625: Cannot convert null literal to non-nullable reference type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/Program.cs(60,34): warning CS8625: Cannot convert null literal to non-nullable reference type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/Program.cs(60,29): warning CS8625: Cannot convert null literal to non-nullable reference type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/Program.cs(60,34): warning CS8625: Cannot convert null literal to non-nullable reference type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/binarytrees/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 21"
+  },
+  "swift": {
+   "id": "4",
+   "file": "binarytrees.swift-4.swift",
+   "published_s": 17.624,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc binarytrees.swift-4.swift -Ounchecked -wmo  -o binarytrees.swift-4.swift_run",
+   "run": "./binarytrees.swift-4.swift_run 21"
+  },
+  "javavm": {
+   "id": "7",
+   "file": "binarytrees.java-7.java",
+   "published_s": 2.616,
+   "skipped": [],
+   "make": "mv binarytrees.javavm-7.javavm binarytrees.java\n/opt/src/jdk-23/bin/javac -d . -cp .  binarytrees.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . binarytrees 21"
+  },
+  "node": {
+   "id": "6",
+   "file": "binarytrees.node-6.node",
+   "published_s": 8.609,
+   "skipped": [],
+   "make": "cp -L binarytrees.node-6.node binarytrees.js",
+   "run": "/opt/src/node-v23.8.0/bin/node binarytrees.js 21"
+  },
+  "python3": {
+   "id": "4",
+   "file": "binarytrees.python3-4.python3",
+   "published_s": 33.368,
+   "skipped": [],
+   "make": "mv binarytrees.python3-4.python3 binarytrees.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO binarytrees.py 21"
+  },
+  "php": {
+   "id": "7",
+   "file": "binarytrees.php-7.php",
+   "published_s": 22.242,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n -d memory_limit=4096M binarytrees.php-7.php 21"
+  },
+  "ruby": {
+   "id": "4",
+   "file": "binarytrees.ruby-4.ruby",
+   "published_s": 47.092,
+   "skipped": [
+    "#5: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/binarytrees/binarytrees.ruby-5.ruby:135:in '<main>'"
+   ],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 binarytrees.ruby-4.ruby 21"
+  },
+  "lua": {
+   "id": "4",
+   "file": "binarytrees.lua-4.lua",
+   "published_s": 47.559,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o binarytrees.lua-4.lua_run binarytrees.lua-4.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  binarytrees.lua-4.lua_run 21"
+  }
+ },
+ "mandelbrot": {
+  "gcc": {
+   "id": "8",
+   "file": "mandelbrot.gcc-8.gcc",
+   "published_s": 25.171,
+   "skipped": [
+    "#6: build: 20 errors generated.",
+    "#5: output differs",
+    "#1: build: 3 errors generated.",
+    "#4: build: 3 errors generated.",
+    "#7: build: 12 errors generated.",
+    "#3: build: 3 errors generated.",
+    "#9: output differs"
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge  mandelbrot.gcc-8.c -o mandelbrot.gcc-8.gcc_run ",
+   "run": "./mandelbrot.gcc-8.gcc_run 16000"
+  },
+  "gpp": {
+   "id": "9",
+   "file": "mandelbrot.gpp-9.gpp",
+   "published_s": 3.532,
+   "skipped": [
+    "#4: output differs",
+    "#1: build: 20 errors generated.",
+    "#6: build: 20 errors generated.",
+    "#0: output differs"
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -fopenmp mandelbrot.gpp-9.c++ -o mandelbrot.gpp-9.c++.o &&  \\\n        /usr/bin/g++ mandelbrot.gpp-9.c++.o -o mandelbrot.gpp-9.gpp_run -fopenmp ",
+   "run": "./mandelbrot.gpp-9.gpp_run 16000"
+  },
+  "rust": {
+   "id": "4",
+   "file": "mandelbrot.rust-4.rust",
+   "published_s": 0.954,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern futures=/opt/src/rust-libs/libfutures-ada39ec68f280726.rlib mandelbrot.rs -o mandelbrot.rust-4.rust_run",
+   "run": "./mandelbrot.rust-4.rust_run 16000"
+  },
+  "go": {
+   "id": "2",
+   "file": "mandelbrot.go-2.go",
+   "published_s": 6.868,
+   "skipped": [
+    "#4: output differs",
+    "#3: output differs",
+    "#1: output differs"
+   ],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o mandelbrot.go-2.go_run mandelbrot.go-2.go",
+   "run": "./mandelbrot.go-2.go_run 16000"
+  },
+  "csharpcore": {
+   "id": "7",
+   "file": "mandelbrot.csharp-7.csharp",
+   "published_s": 3.226,
+   "skipped": [],
+   "make": "cp mandelbrot.csharpcore-7.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t",
+   "run": "./bin/Release/net9.0/linux-x64/program 16000"
+  },
+  "swift": {
+   "id": "7",
+   "file": "mandelbrot.swift-7.swift",
+   "published_s": 1.352,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc mandelbrot.swift-7.swift -Ounchecked -wmo  -o mandelbrot.swift-7.swift_run",
+   "run": "./mandelbrot.swift-7.swift_run 16000"
+  },
+  "javavm": {
+   "id": "2",
+   "file": "mandelbrot.java-2.java",
+   "published_s": 4.155,
+   "skipped": [],
+   "make": "mv mandelbrot.javavm-2.javavm mandelbrot.java\n/opt/src/jdk-23/bin/javac -d . -cp .  mandelbrot.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . mandelbrot 16000"
+  },
+  "node": {
+   "id": "3",
+   "file": "mandelbrot.node-3.node",
+   "published_s": 4.047,
+   "skipped": [],
+   "make": "cp -L mandelbrot.node-3.node mandelbrot.js",
+   "run": "/opt/src/node-v23.8.0/bin/node mandelbrot.js 16000"
+  },
+  "python3": {
+   "id": "2",
+   "file": "mandelbrot.python3-2.python3",
+   "published_s": 237.641,
+   "skipped": [
+    "#7: output differs"
+   ],
+   "make": "mv mandelbrot.python3-2.python3 mandelbrot.py\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/mandelbrot/tmp/mandelbrot.py\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/mandelbrot/tmp/mandelbrot.py:48:33 - error: \"task_head\" is possibly unbound (reportPossiblyUnboundVariable)\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/mandelbrot/tmp/mandelbrot.py:52:33 - error: \"task_head\" is possibly unbound (reportPossiblyUnboundVariable)",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO mandelbrot.py 16000"
+  },
+  "php": {
+   "id": "3",
+   "file": "mandelbrot.php-3.php",
+   "published_s": 68.292,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  mandelbrot.php-3.php 16000"
+  },
+  "ruby": {
+   "id": "2",
+   "file": "mandelbrot.ruby-2.ruby",
+   "published_s": 167.514,
+   "skipped": [
+    "#5: run: \tfrom /Users/aleksandrfeer/Projects/fledge-wt/bench-public/bench/public/clbg/upstream/src/mandelbrot/mandelbrot.ruby-5.ruby:160:in '<main>'"
+   ],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 mandelbrot.ruby-2.ruby 16000"
+  },
+  "lua": {
+   "id": "6",
+   "file": "mandelbrot.lua-6.lua",
+   "published_s": 159.009,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o mandelbrot.lua-6.lua_run mandelbrot.lua-6.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  mandelbrot.lua-6.lua_run 16000"
+  }
+ },
+ "fasta": {
+  "gcc": {
+   "id": "3",
+   "file": "fasta.gcc-3.gcc",
+   "published_s": 0.786,
+   "skipped": [],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge  fasta.gcc-3.c -o fasta.gcc-3.gcc_run ",
+   "run": ""
+  },
+  "gpp": {
+   "id": "5",
+   "file": "fasta.gpp-5.gpp",
+   "published_s": 1.071,
+   "skipped": [
+    "#9: build: 4 errors generated.",
+    "#7: build: 11 warnings and 8 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=c++11 fasta.gpp-5.c++ -o fasta.gpp-5.c++.o &&  \\\n        /usr/bin/g++ fasta.gpp-5.c++.o -o fasta.gpp-5.gpp_run -lpthread ",
+   "run": "./fasta.gpp-5.gpp_run 25000000"
+  },
+  "rust": {
+   "id": "7",
+   "file": "fasta.rust-7.rust",
+   "published_s": 0.778,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern num_cpus=/opt/src/rust-libs/libnum_cpus-91e93ce0bb9d8752.rlib fasta.rs -o fasta.rust-7.rust_run",
+   "run": "./fasta.rust-7.rust_run 25000000"
+  },
+  "go": {
+   "id": "2",
+   "file": "fasta.go-2.go",
+   "published_s": 1.273,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o fasta.go-2.go_run fasta.go-2.go",
+   "run": "./fasta.go-2.go_run 25000000"
+  },
+  "csharpcore": {
+   "id": "9",
+   "file": "fasta.csharp-9.csharp",
+   "published_s": 1.226,
+   "skipped": [],
+   "make": "cp fasta.csharpcore-9.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t",
+   "run": "./bin/Release/net9.0/linux-x64/program 25000000"
+  },
+  "swift": {
+   "id": "3",
+   "file": "fasta.swift-3.swift",
+   "published_s": 2.199,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc fasta.swift-3.swift -Ounchecked -wmo  -o fasta.swift-3.swift_run",
+   "run": "./fasta.swift-3.swift_run 25000000"
+  },
+  "javavm": {
+   "id": "4",
+   "file": "fasta.java-4.java",
+   "published_s": 3.322,
+   "skipped": [
+    "#6: output differs",
+    "#5: output differs"
+   ],
+   "make": "mv fasta.javavm-4.javavm fasta.java\n/opt/src/jdk-23/bin/javac -d . -cp .  fasta.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . fasta 25000000"
+  },
+  "node": {
+   "id": "5",
+   "file": "fasta.node-5.node",
+   "published_s": 2.556,
+   "skipped": [],
+   "make": "cp -L fasta.node-5.node fasta.js",
+   "run": "/opt/src/node-v23.8.0/bin/node fasta.js 25000000"
+  },
+  "python3": {
+   "id": "3",
+   "file": "fasta.python3-3.python3",
+   "published_s": 39.033,
+   "skipped": [
+    "#5: output differs"
+   ],
+   "make": "mv fasta.python3-3.python3 fasta.py\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/fasta/tmp/fasta.py\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/fasta/tmp/fasta.py:119:22 - error: \"i\" is possibly unbound (reportPossiblyUnboundVariable)",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO fasta.py 25000000"
+  },
+  "php": {
+   "id": "3",
+   "file": "fasta.php-3.php",
+   "published_s": 31.104,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  fasta.php-3.php 25000000"
+  },
+  "ruby": {
+   "id": "6",
+   "file": "fasta.ruby-6.ruby",
+   "published_s": 34.165,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 fasta.ruby-6.ruby 25000000"
+  },
+  "lua": {
+   "id": "2",
+   "file": "fasta.lua-2.lua",
+   "published_s": 24.144,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o fasta.lua-2.lua_run fasta.lua-2.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  fasta.lua-2.lua_run 25000000"
+  }
+ },
+ "knucleotide": {
+  "gcc": {
+   "id": "1",
+   "file": "knucleotide.gcc",
+   "published_s": 3.582,
+   "skipped": [],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -fopenmp -IInclude knucleotide.c -o knucleotide.gcc_run ",
+   "run": "./knucleotide.gcc_run 0 "
+  },
+  "gpp": {
+   "id": null,
+   "skipped": [
+    "#2: build: 1 error generated.",
+    "#3: build: 1 error generated.",
+    "#1: build: 1 error generated."
+   ]
+  },
+  "rust": {
+   "id": "7",
+   "file": "knucleotide.rust-7.rust",
+   "published_s": 2.568,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern futures=/opt/src/rust-libs/libfutures-b6d48ee8822a84bd.rlib --extern hashbrown=/opt/src/rust-libs/libhashbrown-997dd4ca7d2b21ff.rlib knucleotide.rs -o knucleotide.rust-7.rust_run",
+   "run": "./knucleotide.rust-7.rust_run 0 "
+  },
+  "go": {
+   "id": "7",
+   "file": "knucleotide.go-7.go",
+   "published_s": 7.577,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o knucleotide.go-7.go_run knucleotide.go-7.go",
+   "run": "./knucleotide.go-7.go_run 0 "
+  },
+  "csharpcore": {
+   "id": "6",
+   "file": "knucleotide.csharp-6.csharp",
+   "published_s": 5.731,
+   "skipped": [
+    "#1: build: Warning: '/Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/knucleotide.csharpcore-1.cs' looks like a file-based app but the fil"
+   ],
+   "make": "cp knucleotide.csharpcore-6.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(57,45): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(93,56): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(104,30): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(110,57): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,21): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,9): warning CA2022: Avoid inexact read with 'System.IO.BufferedStream.Read(byte[], int, int)' (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2022) [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(57,45): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(93,56): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(104,30): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(110,57): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,21): warning CS8604: Possible null reference argument for parameter 'buffer' in 'int BufferedStream.Read(byte[] buffer, int offset, int count)'. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/Program.cs(132,9): warning CA2022: Avoid inexact read with 'System.IO.BufferedStream.Read(byte[], int, int)' (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2022) [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/knucleotide/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 0 "
+  },
+  "swift": {
+   "id": "2",
+   "file": "knucleotide.swift-2.swift",
+   "published_s": 14.445,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc knucleotide.swift-2.swift -Ounchecked -wmo  -o knucleotide.swift-2.swift_run",
+   "run": "./knucleotide.swift-2.swift_run 0 "
+  },
+  "javavm": {
+   "id": "3",
+   "file": "knucleotide.java-3.java",
+   "published_s": 7.25,
+   "skipped": [
+    "#1: build: 1 error"
+   ],
+   "make": "mv knucleotide.javavm-3.javavm knucleotide.java\n/opt/src/jdk-23/bin/javac -d . -cp .:/opt/src/java-libs/fastutil-8.3.1.jar  knucleotide.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp .:/opt/src/java-libs/fastutil-8.3.1.jar knucleotide 0 "
+  },
+  "node": {
+   "id": "2",
+   "file": "knucleotide.node-2.node",
+   "published_s": 35.565,
+   "skipped": [
+    "#3: output differs"
+   ],
+   "make": "cp -L knucleotide.node-2.node knucleotide.js",
+   "run": "/opt/src/node-v23.8.0/bin/node knucleotide.js 0 "
+  },
+  "python3": {
+   "id": "8",
+   "file": "knucleotide.python3-8.python3",
+   "published_s": 234.075,
+   "skipped": [
+    "#3: run: KeyError: 0",
+    "#9: run: NameError: name 'sequence' is not defined",
+    "#4: run: NameError: name 'sequence' is not defined"
+   ],
+   "make": "mv knucleotide.python3-8.python3 knucleotide.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO knucleotide.py 0 "
+  },
+  "php": {
+   "id": "8",
+   "file": "knucleotide.php-8.php",
+   "published_s": 79.701,
+   "skipped": [
+    "#4: output differs"
+   ],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n -d memory_limit=1024M knucleotide.php-8.php 0 "
+  },
+  "ruby": {
+   "id": "1",
+   "file": "knucleotide.ruby",
+   "published_s": 87.547,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 knucleotide.ruby 0 "
+  },
+  "lua": {
+   "id": "2",
+   "file": "knucleotide.lua-2.lua",
+   "published_s": 90.515,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o knucleotide.lua-2.lua_run knucleotide.lua-2.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  knucleotide.lua-2.lua_run 0 "
+  }
+ },
+ "revcomp": {
+  "gcc": {
+   "id": "9",
+   "file": "revcomp.gcc-9.gcc",
+   "published_s": 0.49,
+   "skipped": [
+    "#7: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -pthread revcomp.gcc-9.c -o revcomp.gcc-9.gcc_run ",
+   "run": "./revcomp.gcc-9.gcc_run 0 ONE Homo sapiens alu"
+  },
+  "gpp": {
+   "id": "1",
+   "file": "revcomp.gpp",
+   "published_s": 6.554,
+   "skipped": [
+    "#2: build: 20 errors generated."
+   ],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge   revcomp.c++ -o revcomp.c++.o &&  \\\n        /usr/bin/g++ revcomp.c++.o -o revcomp.gpp_run  ",
+   "run": "./revcomp.gpp_run 0 ONE Homo sapiens alu"
+  },
+  "rust": {
+   "id": "1",
+   "file": "revcomp.rust",
+   "published_s": 0.549,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern memchr=/opt/src/rust-libs/libmemchr-02485c7c9e3968d9.rlib revcomp.rs -o revcomp.rust_run",
+   "run": "./revcomp.rust_run 0 ONE Homo sapiens alu"
+  },
+  "go": {
+   "id": "6",
+   "file": "revcomp.go-6.go",
+   "published_s": 1.926,
+   "skipped": [],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o revcomp.go-6.go_run revcomp.go-6.go",
+   "run": "./revcomp.go-6.go_run 0 ONE Homo sapiens alu"
+  },
+  "csharpcore": {
+   "id": "7",
+   "file": "revcomp.csharp-7.csharp",
+   "published_s": 1.687,
+   "skipped": [
+    "#9: run:    at System.Threading.Thread.StartCallback()"
+   ],
+   "make": "cp revcomp.csharpcore-7.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/Program.cs(99,58): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/Program.cs(122,48): warning CS8622: Nullability of reference types in type of parameter 'o' of 'void Reverse(object o)' doesn't match the target delegate 'ParameterizedThreadStart' (possibly because of nullability attributes). [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/Program.cs(99,58): warning CS8600: Converting null literal or possible null value to non-nullable type. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/Program.cs(122,48): warning CS8622: Nullability of reference types in type of parameter 'o' of 'void Reverse(object o)' doesn't match the target delegate 'ParameterizedThreadStart' (possibly because of nullability attributes). [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/revcomp/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 0 ONE Homo sapiens alu"
+  },
+  "swift": {
+   "id": "1",
+   "file": "revcomp.swift",
+   "published_s": 2.052,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc revcomp.swift -Ounchecked -wmo  -o revcomp.swift_run",
+   "run": "./revcomp.swift_run 0 ONE Homo sapiens alu"
+  },
+  "javavm": {
+   "id": "6",
+   "file": "revcomp.java-6.java",
+   "published_s": 3.197,
+   "skipped": [],
+   "make": "mv revcomp.javavm-6.javavm revcomp.java\n/opt/src/jdk-23/bin/javac -d . -cp .  revcomp.java",
+   "run": "/opt/src/jdk-23/bin/java -Xmx3072m -cp . revcomp 0 ONE Homo sapiens alu"
+  },
+  "node": {
+   "id": "2",
+   "file": "revcomp.node-2.node",
+   "published_s": 15.529,
+   "skipped": [],
+   "make": "cp -L revcomp.node-2.node revcomp.js",
+   "run": "/opt/src/node-v23.8.0/bin/node revcomp.js 0 ONE Homo sapiens alu"
+  },
+  "python3": {
+   "id": "5",
+   "file": "revcomp.python3-5.python3",
+   "published_s": 4.175,
+   "skipped": [],
+   "make": "mv revcomp.python3-5.python3 revcomp.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO revcomp.py 0 ONE Homo sapiens alu"
+  },
+  "php": {
+   "id": "3",
+   "file": "revcomp.php-3.php",
+   "published_s": 8.287,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n -d memory_limit=3072M revcomp.php-3.php 0 ONE Homo sapiens alu"
+  },
+  "ruby": {
+   "id": "4",
+   "file": "revcomp.ruby-4.ruby",
+   "published_s": 6.009,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 revcomp.ruby-4.ruby 0 ONE Homo sapiens alu"
+  },
+  "lua": {
+   "id": "2",
+   "file": "revcomp.lua-2.lua",
+   "published_s": 38.728,
+   "skipped": [],
+   "make": "cp -L Include/lua/* .\n/opt/src/lua-5.4.7/bin/luac -o revcomp.lua-2.lua_run revcomp.lua-2.lua ",
+   "run": "/opt/src/lua-5.4.7/bin/lua  revcomp.lua-2.lua_run 0 ONE Homo sapiens alu"
+  }
+ },
+ "pidigits": {
+  "gcc": {
+   "id": "2",
+   "file": "pidigits.gcc-2.gcc",
+   "published_s": 0.737,
+   "skipped": [],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge  pidigits.gcc-2.c -o pidigits.gcc-2.gcc_run -lgmp",
+   "run": "./pidigits.gcc-2.gcc_run 10000"
+  },
+  "gpp": {
+   "id": "4",
+   "file": "pidigits.gpp-4.gpp",
+   "published_s": 0.718,
+   "skipped": [],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=c++14 -g pidigits.gpp-4.c++ -o pidigits.gpp-4.c++.o &&  \\\n        /usr/bin/g++ pidigits.gpp-4.c++.o -o pidigits.gpp-4.gpp_run -lgmp -lgmpxx ",
+   "run": "./pidigits.gpp-4.gpp_run 10000"
+  },
+  "rust": {
+   "id": "4",
+   "file": "pidigits.rust-4.rust",
+   "published_s": 0.714,
+   "skipped": [],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern futures=/opt/src/rust-libs/librug-5b4f2ac6ba3695a2.rlib pidigits.rs -o pidigits.rust-4.rust_run",
+   "run": "./pidigits.rust-4.rust_run 10000"
+  },
+  "go": {
+   "id": "6",
+   "file": "pidigits.go-6.go",
+   "published_s": 2.473,
+   "skipped": [
+    "#4: build: 1 error generated.",
+    "#1: build: 1 error generated.",
+    "#3: build: 1 error generated.",
+    "#2: build: 1 error generated."
+   ],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o pidigits.go-6.go_run pidigits.go-6.go",
+   "run": "./pidigits.go-6.go_run 10000"
+  },
+  "csharpcore": {
+   "id": "7",
+   "file": "pidigits.csharp-7.csharp",
+   "published_s": 11.082,
+   "skipped": [
+    "#6: run:    at Program.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-6.cs/Program.cs:line ",
+    "#5: run:    at PiDigits.Program.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-5.cs/Program",
+    "#4: run:    at pidigits.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/pidigits.csharpcore-4.cs/Program.cs:line"
+   ],
+   "make": "cp pidigits.csharpcore-7.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t",
+   "run": "./bin/Release/net9.0/linux-x64/program 10000"
+  },
+  "swift": {
+   "id": null,
+   "skipped": [
+    "#2: build:  9 | // Get command line options"
+   ]
+  },
+  "javavm": {
+   "id": "1",
+   "file": "pidigits.java",
+   "published_s": 7.724,
+   "skipped": [
+    "#3: run: \tat Java_GMP_Wrapper.<clinit>(pidigits.java:90)",
+    "#4: build: 1 error",
+    "#2: run: \tat pidigits.main(pidigits.java:104)"
+   ],
+   "make": "mv pidigits.javavm pidigits.java\n/opt/src/jdk-23/bin/javac -d . -cp . --source-path Include/java pidigits.java",
+   "run": "/opt/src/jdk-23/bin/java --enable-native-access=ALL-UNNAMED -Djava.library.path=Include/java -cp . pidigits 10000"
+  },
+  "node": {
+   "id": "2",
+   "file": "pidigits.node-2.node",
+   "published_s": 12.17,
+   "skipped": [
+    "#4: run: Node.js v22.23.5"
+   ],
+   "make": "cp -L pidigits.node-2.node pidigits.js",
+   "run": "/opt/src/node-v23.8.0/bin/node pidigits.js 10000"
+  },
+  "python3": {
+   "id": "3",
+   "file": "pidigits.python3-3.python3",
+   "published_s": 1.346,
+   "skipped": [],
+   "make": "mv pidigits.python3-3.python3 pidigits.py",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO pidigits.py 10000"
+  },
+  "php": {
+   "id": "5",
+   "file": "pidigits.php-5.php",
+   "published_s": 1.005,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n  pidigits.php-5.php 10000"
+  },
+  "ruby": {
+   "id": "1",
+   "file": "pidigits.ruby",
+   "published_s": 17.939,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 pidigits.ruby 10000"
+  },
+  "lua": {
+   "id": null,
+   "skipped": [
+    "#1: run: \t[C]: in ?"
+   ]
+  }
+ },
+ "regexredux": {
+  "gcc": {
+   "id": "5",
+   "file": "regexredux.gcc-5.gcc",
+   "published_s": 0.813,
+   "skipped": [],
+   "make": "/usr/bin/gcc -pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge -fopenmp regexredux.gcc-5.c -o regexredux.gcc-5.gcc_run -lpcre2-8",
+   "run": "./regexredux.gcc-5.gcc_run 0 "
+  },
+  "gpp": {
+   "id": "6",
+   "file": "regexredux.gpp-6.gpp",
+   "published_s": 1.135,
+   "skipped": [],
+   "make": "/usr/bin/g++ -c -pipe -O3 -fomit-frame-pointer -march=ivybridge  -std=c++17 regexredux.gpp-6.c++ -o regexredux.gpp-6.c++.o &&  \\\n        /usr/bin/g++ regexredux.gpp-6.c++.o -o regexredux.gpp-6.gpp_run -lpcre2-8 -lpthread ",
+   "run": "./regexredux.gpp-6.gpp_run 0 "
+  },
+  "rust": {
+   "id": "6",
+   "file": "regexredux.rust-6.rust",
+   "published_s": 1.211,
+   "skipped": [
+    "#7: build: error: could not compile `clbg` (bin \"regexredux_7\") due to 1 previous error"
+   ],
+   "make": "/opt/src/rust-1.84.1/bin/rustc -C opt-level=3 -C target-cpu=ivybridge -C codegen-units=1 -L /opt/src/rust-libs --extern libc=/opt/src/rust-libs/liblibc-f6fe57662dfc7b71.rlib regexredux.rs -o regexredux.rust-6.rust_run",
+   "run": "./regexredux.rust-6.rust_run 0 "
+  },
+  "go": {
+   "id": "3",
+   "file": "regexredux.go-3.go",
+   "published_s": 25.149,
+   "skipped": [
+    "#5: build: ./main.go:28:62: pcre.MustCompileJIT(pat, 0, pcre.STUDY_JIT_COMPILE).Matcher undefined (type pcre.Regexp has no field or method Matcher)",
+    "#4: build: clang: error: linker command failed with exit code 1 (use -v to see invocation)"
+   ],
+   "make": "/opt/src/go1.23.1/go/bin/go build -o regexredux.go-3.go_run regexredux.go-3.go",
+   "run": "./regexredux.go-3.go_run 0 "
+  },
+  "csharpcore": {
+   "id": "5",
+   "file": "regexredux.csharp-5.csharp",
+   "published_s": 1.895,
+   "skipped": [
+    "#2: run:    at RegexRedux.Main(String[] args) in /Users/aleksandrfeer/Projects/fledge-wt/bench-public/target/public-clbg/regexredux.csharpcore-2.cs/Program.cs:"
+   ],
+   "make": "cp regexredux.csharpcore-5.csharpcore Program.cs\ncp Include/csharpcore/program.csproj .\n/opt/src/dotnet-sdk-9.0.100/dotnet build -r linux-x64 -c Release\t\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/Program.cs(12,21): warning CS8981: The type name 'regexredux' only contains lower-cased ascii characters. Such names may become reserved for the language. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/program.csproj]\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/Program.cs(12,21): warning CS8981: The type name 'regexredux' only contains lower-cased ascii characters. Such names may become reserved for the language. [/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/program.csproj]",
+   "run": "./bin/Release/net9.0/linux-x64/program 0 "
+  },
+  "swift": {
+   "id": "4",
+   "file": "regexredux.swift-4.swift",
+   "published_s": 18.206,
+   "skipped": [],
+   "make": "/opt/src/swift-6.0.3-RELEASE/usr/bin/swiftc regexredux.swift-4.swift -Ounchecked -wmo  -o regexredux.swift-4.swift_run",
+   "run": "./regexredux.swift-4.swift_run 0 "
+  },
+  "javavm": {
+   "id": "3",
+   "file": "regexredux.java-3.java",
+   "published_s": 5.297,
+   "skipped": [
+    "#2: build: 1 error"
+   ],
+   "make": "mv regexredux.javavm-3.javavm regexredux.java\n/opt/src/jdk-23/bin/javac -d . -cp . --source-path Include/java regexredux.java",
+   "run": "/opt/src/jdk-23/bin/java  -cp . regexredux 0 "
+  },
+  "node": {
+   "id": "3",
+   "file": "regexredux.node-3.node",
+   "published_s": 4.349,
+   "skipped": [],
+   "make": "cp -L regexredux.node-3.node regexredux.js",
+   "run": "/opt/src/node-v23.8.0/bin/node regexredux.js 0 "
+  },
+  "python3": {
+   "id": "2",
+   "file": "regexredux.python3-2.python3",
+   "published_s": 1.409,
+   "skipped": [],
+   "make": "mv regexredux.python3-2.python3 regexredux.py\n/home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:226:11 - error: Expected 1 more positional argument (reportCallIssue)\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:226:24 - error: Cannot access attribute \"recv\" for class \"int\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:246:18 - error: Cannot access attribute \"send\" for class \"int\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:246:23 - error: Argument of type \"tuple[int, bytes]\" cannot be assigned to parameter \"data\" of type \"ReadableBuffer\" in function \"send\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:255:18 - error: Cannot access attribute \"send\" for class \"int\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:255:23 - error: Argument of type \"None\" cannot be assigned to parameter \"data\" of type \"ReadableBuffer\" in function \"send\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:261:17 - error: Cannot access attribute \"decode\" for class \"int\"\n  /home/dunham/all-benchmarksgame/benchmarksgame_i53330/regexredux/tmp/regexredux.py:269:8 - error: \"postreplace_Length\" is possibly unbound (reportPossiblyUnboundVariable)",
+   "run": "/opt/src/Python-3.13.0/bin/python3 -OO regexredux.py 0 "
+  },
+  "php": {
+   "id": "1",
+   "file": "regexredux.php",
+   "published_s": 1.877,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/php-8.4.1/bin/php -dzend_extension=/opt/src/php-8.4.1/lib/php/extensions/no-debug-non-zts-20240924/opcache.so -dopcache.enable_cli=1 -dopcache.jit_buffer_size=64M -n -d memory_limit=512M regexredux.php 0 "
+  },
+  "ruby": {
+   "id": "3",
+   "file": "regexredux.ruby-3.ruby",
+   "published_s": 12.419,
+   "skipped": [],
+   "make": "",
+   "run": "/opt/src/ruby-3.4.0/bin/ruby --yjit -W0 regexredux.ruby-3.ruby 0 "
+  },
+  "lua": {
+   "id": null,
+   "skipped": [
+    "#1: run: \t[C]: in ?"
+   ]
+  }
+ }
+}

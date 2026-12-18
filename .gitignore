@@ -20,3 +20,5 @@ bench/**/bin/
 .DS_Store
 bench/flagship/data/
 editors/vscode/*.vsix
+# downloads of the public benchmark suites (see each bench/public/<suite>/README.md for URL and commit)
+bench/public/*/upstream/

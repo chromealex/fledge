@@ -1,0 +1,23 @@
+# Fledge ports of the public benchmark suites, as tests (tests/public.sh) and as seeds for differential fuzzing.
+# One line per test: port | arguments | standard input or - | expected output (the suite's official one where it
+# has one). Paths are relative to bench/public. tests/public.sh runs each in all four modes: fledge run, run
+# --interpret, build, build --release. Lines marked `full` run only with tests/public.sh --full (official sizes).
+# An argument @path is the file bench/public/path. Where a suite has no official output for a small size, the
+# expected file is the output of the suite's C or C++ program, or (kostya primes, hanabi, awfy) of the Fledge port
+# after it matched the suite's programs at the suite's size.
+clbg/fdg/nbody.fdg | 1000 | - | clbg/expected/nbody-output.txt
+clbg/fdg/fannkuchredux.fdg | 7 | - | clbg/expected/fannkuchredux-output.txt
+clbg/fdg/spectralnorm.fdg | 100 | - | clbg/expected/spectralnorm-output.txt
+clbg/fdg/binarytrees.fdg | 10 | - | clbg/expected/binarytrees-output.txt
+clbg/fdg/mandelbrot.fdg | 200 | - | clbg/expected/mandelbrot-output.pbm
+clbg/fdg/fasta.fdg | 1000 | - | clbg/expected/fasta-output.txt
+clbg/fdg/knucleotide.fdg | 0 | clbg/expected/fasta-output.txt | clbg/expected/knucleotide-output.txt
+clbg/fdg/revcomp.fdg | 0 | clbg/expected/fasta-output.txt | clbg/expected/revcomp-output.txt
+clbg/fdg/pidigits.fdg | 30 | - | clbg/expected/pidigits-output.txt
+clbg/fdg/regexredux.fdg | 0 | clbg/expected/fasta-output.txt | clbg/expected/regexredux-output.txt
+plb2/fdg/nqueen.fdg | 8 | - | plb2/expected/nqueen-8.out
+plb2/fdg/matmul.fdg | 100 | - | plb2/expected/matmul-100.out
+plb2/fdg/sudoku.fdg | 1 | - | plb2/expected/sudoku-1.out
+plb2/fdg/bedcov.fdg | 10000 | - | plb2/expected/bedcov-10000.out
+kostya/fdg/bf.fdg | @kostya/expected/hello.b | - | kostya/expected/hello.out
+kostya/fdg/primes.fdg | 200000 31 | - | kostya/expected/primes-200000-31.out

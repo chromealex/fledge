@@ -396,9 +396,17 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
+        Facts::build(p, false)
+    }
+    /// For the interpreter and the VM, which keep every struct on the heap (spec/values.md): no struct or enum
+    /// counts as a value there, so a function that returns a struct it made does not free it on return.
+    pub fn new_heap(p: &Prog) -> Facts {
+        Facts::build(p, true)
+    }
+    fn build(p: &Prog, heap: bool) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
-        let values = Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect());
+        let values = Vals(p.structs.iter().map(|s| s.value && !heap).collect(), p.enums.iter().map(|e| e.value && !heap).collect());
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(cap_stores).collect();

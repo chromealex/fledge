@@ -1,0 +1,56 @@
+// plb2 matmul: multiply two n x n matrices (https://github.com/attractivechaos/plb2), the same loops as
+// src/c/matmul.c: rows as arrays, i-k-j order.
+use math
+
+fn gen(n: int) -> [[f64]] {
+	let tmp = 1.0 / f64(n) / f64(n)
+	let a: [[f64]] = []
+	for i in 0..n {
+		let row = array(n, 0.0)
+		for j in 0..n {
+			row[j] = tmp * f64(i - j) * f64(i + j)
+		}
+		push(a, row)
+	}
+	return a
+}
+
+fn mul(a: [[f64]], b: [[f64]]) -> [[f64]] {
+	let n = len(a)
+	let m = len(b[0])
+	let p = len(b)
+	let c: [[f64]] = []
+	for i in 0..n {
+		let ci = array(m, 0.0)
+		let ai = a[i]
+		for k in 0..p {
+			let aik = ai[k]
+			let bk = b[k]
+			for j in 0..m {
+				ci[j] += aik * bk[j]
+			}
+		}
+		push(c, ci)
+	}
+	return c
+}
+
+// x with 6 digits after the point, as printf("%f")
+fn fixed6(x: f64) -> str {
+	let v = long(math.round(abs(x) * 1e6))
+	let frac = str(v % 1000000)
+	var sign = ""
+	if x < 0.0 {
+		sign = "-"
+	}
+	return sign + str(v / 1000000) + "." + "000000"[len(frac)..] + frac
+}
+
+fn main() {
+	var n = 1500
+	if len(args()) > 0 {
+		n = int(args()[0])
+	}
+	let c = mul(gen(n), gen(n))
+	print(fixed6(c[n >> 1][n >> 1]))
+}
