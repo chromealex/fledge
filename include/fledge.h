@@ -128,6 +128,9 @@ size_t fledge_profile_function_name(fledge_program *p, size_t slot, char *out, s
 /* Folded stacks weighted in exclusive elapsed nanoseconds. Returns required
  * bytes including NUL, or zero when unavailable. No partial copies. */
 size_t fledge_profile_folded(fledge_program *p, char *out, size_t capacity);
+/* Sampled Speedscope JSON with exclusive nanosecond weights, not chronological.
+ * Returns required bytes including NUL, or zero when unavailable. */
+size_t fledge_profile_speedscope(fledge_program *p, char *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
