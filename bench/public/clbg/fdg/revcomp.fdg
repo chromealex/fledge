@@ -1,0 +1,65 @@
+// The Computer Language Benchmarks Game: reverse-complement
+// https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/revcomp.html
+// Fledge port: read the FASTA file from stdin (read_input grows its buffer read by read), and write each id
+// line and the reverse complement of its sequence, 60 letters a line. Output goes out through C's write(),
+// because Fledge has no built-in to write without a line break.
+extern fn write(fd: int, buf: [u8], n: long) -> long
+
+const FROM = "ACGTUMRWSYKVHDBNacgtumrwsykvhdbn"
+const TO = "TGCAAKYWSRMBDHVNTGCAAKYWSRMBDHVN"
+
+fn main() {
+	let text = read_input()
+	let comp: [u8] = array(256, 0)
+	for i in 0..256 {
+		comp[i] = i
+	}
+	for i in 0..len(FROM) {
+		comp[FROM[i]] = TO[i]
+	}
+	let out: [u8] = array(len(text) + 1, 0)
+	var o = 0
+	let seq: [u8] = array(len(text), 0)
+	var at = 0
+	let n = len(text)
+	while at < n {
+		// the id line
+		while at < n {
+			let c = text[at]
+			out[o] = c
+			o += 1
+			at += 1
+			if c == '\n' {
+				break
+			}
+		}
+		// the sequence, up to the next '>'
+		var k = 0
+		while at < n && text[at] != '>' {
+			let c = text[at]
+			if c != '\n' {
+				seq[k] = c
+				k += 1
+			}
+			at += 1
+		}
+		var col = 0
+		var i = k - 1
+		while i >= 0 {
+			out[o] = comp[seq[i]]
+			o += 1
+			col += 1
+			if col == 60 {
+				out[o] = '\n'
+				o += 1
+				col = 0
+			}
+			i -= 1
+		}
+		if col > 0 {
+			out[o] = '\n'
+			o += 1
+		}
+	}
+	write(1, out, long(o))
+}
