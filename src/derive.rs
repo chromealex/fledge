@@ -20,6 +20,8 @@ pub enum Kind {
     Write,
     /// `config.read(T, path)`
     Config,
+    /// `snap(name, x)`: the text of x as Fledge writes it, on one line (src/runtime.c lays it out)
+    Snap,
 }
 #[derive(Clone, Debug)]
 pub struct Need {
@@ -44,6 +46,7 @@ pub fn func(kind: Kind, t: &Ty) -> String {
         Kind::Read => "read",
         Kind::Write => "write",
         Kind::Config => "config",
+        Kind::Snap => "snap",
     };
     format!("{k}_{}", mangle(t))
 }
@@ -52,8 +55,8 @@ pub struct Gen<'a> {
     p: &'a Prog,
     /// file of each struct and enum
     homes: (Vec<usize>, Vec<usize>),
-    /// the files of json and config
-    json: usize,
+    /// the file of json, if the program uses it
+    json: Option<usize>,
     /// files the made file uses, with their names there
     uses: BTreeMap<usize, String>,
     done: HashSet<String>,
@@ -64,9 +67,11 @@ pub struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
-    pub fn new(p: &'a Prog, homes: (Vec<usize>, Vec<usize>), json: usize, config: Option<usize>) -> Gen<'a> {
+    pub fn new(p: &'a Prog, homes: (Vec<usize>, Vec<usize>), json: Option<usize>, config: Option<usize>) -> Gen<'a> {
         let mut uses = BTreeMap::new();
-        uses.insert(json, "json".to_string());
+        if let Some(j) = json {
+            uses.insert(j, "json".to_string());
+        }
         if let Some(c) = config {
             uses.insert(c, "config".to_string());
         }
@@ -96,7 +101,7 @@ impl<'a> Gen<'a> {
         }
     }
     fn is_value(&self, t: &Ty) -> bool {
-        matches!(t, Ty::Enum(i, _) if self.homes.1[*i] == self.json && self.p.enums[*i].name == "Value")
+        matches!(t, Ty::Enum(i, _) if Some(self.homes.1[*i]) == self.json && self.p.enums[*i].name == "Value")
     }
     fn alias(&mut self, file: usize) -> String {
         let n = self.uses.len();
@@ -104,18 +109,83 @@ impl<'a> Gen<'a> {
     }
     /// The type as the made file writes it.
     fn tname(&mut self, t: &Ty) -> String {
+        if let Some((v, e)) = self.wrap(t) {
+            let v = if v == Ty::Void { String::new() } else { self.tname(&v) };
+            return match e {
+                None => format!("{v}?"),
+                Some(Ty::Str) => format!("{v}!"),
+                Some(e) => format!("{v}!{}", self.tname(&e)),
+            };
+        }
         match t {
             Ty::Arr(t) => format!("[{}]", self.tname(t)),
             Ty::Map(k, v) => format!("{{{}: {}}}", self.tname(k), self.tname(v)),
             Ty::Struct(i) => {
                 let a = self.alias(self.homes.0[*i]);
-                format!("{a}.{}", self.p.structs[*i].name)
+                let s = &self.p.structs[*i];
+                // an instance of a generic struct: its type arguments, from its fields
+                if let Some((ps, g)) = self.p.gstructs.iter().find(|g| g.1.sp == s.sp && s.name.strip_prefix(g.1.name.as_str()).is_some_and(|r| r.starts_with("__"))) {
+                    let mut got: Vec<Option<Ty>> = vec![None; ps.len()];
+                    for (f, t) in g.fields.iter().zip(&s.tys) {
+                        self.bind(&f.2, &t.val(), ps, &mut got);
+                    }
+                    let (name, got) = (g.name.clone(), got);
+                    let args: Vec<String> = got.iter().map(|t| t.as_ref().map_or("?".into(), |t| self.tname(t))).collect();
+                    return format!("{a}.{name}[{}]", args.join(", "));
+                }
+                format!("{a}.{}", s.name)
             }
             Ty::Enum(i, _) => {
                 let a = self.alias(self.homes.1[*i]);
                 format!("{a}.{}", self.p.enums[*i].name)
             }
             t => crate::check::type_name(t).to_string(),
+        }
+    }
+    /// The types of the parameters `ps` of a generic struct, from a field written `x` whose type is `t`.
+    fn bind(&self, x: &TyEx, t: &Ty, ps: &[TParam], got: &mut [Option<Ty>]) {
+        match (x, t) {
+            (TyEx::Name(n, _), t) => {
+                if let Some(k) = ps.iter().position(|p| p.name == *n) {
+                    got[k].get_or_insert_with(|| t.clone());
+                }
+            }
+            (TyEx::Arr(x), Ty::Arr(t)) => self.bind(x, &t.val(), ps, got),
+            (TyEx::Map(k, _, v), Ty::Map(tk, tv)) => {
+                self.bind(k, &tk.val(), ps, got);
+                self.bind(v, &tv.val(), ps, got);
+            }
+            (TyEx::Opt(x, _), t) => {
+                if let Some((v, None)) = self.wrap(t) {
+                    self.bind(x, &v, ps, got);
+                }
+            }
+            (TyEx::Res(v, e, _), t) => {
+                if let Some((tv, Some(te))) = self.wrap(t) {
+                    if let Some(v) = v {
+                        self.bind(v, &tv, ps, got);
+                    }
+                    if let Some(e) = e {
+                        self.bind(e, &te, ps, got);
+                    }
+                }
+            }
+            (TyEx::Gen(_, _, xs), Ty::Struct(i)) => {
+                // Pair[A, int] inside: the arguments of that instance, found the same way
+                let s = &self.p.structs[*i];
+                if let Some((qs, g)) = self.p.gstructs.iter().find(|g| g.1.sp == s.sp && s.name.strip_prefix(g.1.name.as_str()).is_some_and(|r| r.starts_with("__"))) {
+                    let mut inner: Vec<Option<Ty>> = vec![None; qs.len()];
+                    for (f, ft) in g.fields.iter().zip(&s.tys) {
+                        self.bind(&f.2, &ft.val(), qs, &mut inner);
+                    }
+                    for (x, t) in xs.iter().zip(inner) {
+                        if let Some(t) = t {
+                            self.bind(x, &t, ps, got);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
     /// The name of a type for messages.
@@ -157,6 +227,14 @@ impl<'a> Gen<'a> {
 
     fn top(&mut self, kind: Kind, t: &Ty) {
         let name = func(kind, t);
+        if kind == Kind::Snap {
+            if self.done.insert(name.clone()) && self.snap_ok(t, &mut vec![]) {
+                let tn = self.tname(t);
+                let w = self.sw(t, "x");
+                let _ = write!(self.out, "\nfn {name}(x: {tn}) -> str {{\n    let out: [str] = []\n    {w}\n    return join(out, \"\")\n}}\n");
+            }
+            return;
+        }
         if !self.done.insert(name.clone()) || !self.check(t) {
             return;
         }
@@ -174,6 +252,7 @@ impl<'a> Gen<'a> {
                 let w = self.wr(t, "x", "indent");
                 let _ = write!(self.out, "\nfn {name}(x: {tn}, indent: int) -> str {{\n    let out: [str] = []\n    {w}\n    return join(out, \"\")\n}}\n");
             }
+            Kind::Snap => {}
         }
     }
     /// Is every type inside `t` one that json can handle?
@@ -357,5 +436,173 @@ impl<'a> Gen<'a> {
             _ => return, // a type that did not check: its error is reported elsewhere
         }
         let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str], indent: int) {{\n{b}}}\n");
+    }
+
+    /// The value and the error of a `T?` (error None) or `T!E`, which the checker made as enums.
+    fn wrap(&self, t: &Ty) -> Option<(Ty, Option<Ty>)> {
+        let Ty::Enum(i, _) = t else { return None };
+        let e = &self.p.enums[*i];
+        let vs = &e.variants;
+        match e.names.as_str() {
+            "some none" if e.name.ends_with('?') => Some((vs[0].tys[0].clone(), None)),
+            "ok err" if e.name.contains('!') => Some((vs[0].tys.first().cloned().unwrap_or(Ty::Void), Some(vs[1].tys[0].clone()))),
+            _ => None,
+        }
+    }
+
+    // ---- snap: values as text, see Kind::Snap ----
+
+    /// Has every type inside `t` a text that the made file can write?
+    fn snap_ok(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+        if seen.contains(t) {
+            return true;
+        }
+        seen.push(t.clone());
+        if let Some((v, e)) = self.wrap(t) {
+            return (v == Ty::Void || self.snap_ok(&v, seen)) && e.is_none_or(|e| self.snap_ok(&e, seen));
+        }
+        let private = |n: &str| n.starts_with('_');
+        match t {
+            Ty::Arr(x) => self.snap_ok(x, seen),
+            Ty::Map(k, v) => self.snap_ok(k, seen) && self.snap_ok(v, seen),
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                if private(&s.name) {
+                    self.fail_snap(format!("snap cannot reach `{}`, which is private to its file because its name begins with `_`", s.name));
+                    return false;
+                }
+                let tys: Vec<Ty> = s.fields.iter().zip(&s.tys).filter(|f| !private(&f.0 .0)).map(|f| f.1.val()).collect();
+                tys.iter().all(|f| self.snap_ok(f, seen))
+            }
+            Ty::Enum(i, _) => {
+                let e = &self.p.enums[*i];
+                if private(&e.name) && !self.is_value(t) {
+                    self.fail_snap(format!("snap cannot reach `{}`, which is private to its file because its name begins with `_`", e.name));
+                    return false;
+                }
+                if self.is_value(t) {
+                    return true;
+                }
+                let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().map(|t| t.val())).collect();
+                tys.iter().all(|f| self.snap_ok(f, seen))
+            }
+            Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Param(..) | Ty::Err => {
+                let what = match t {
+                    Ty::Fn(..) => "a function".to_string(),
+                    Ty::Handle(..) => "a task, channel, mutex or atomic".to_string(),
+                    t => self.shown(t),
+                };
+                let m = format!("snap takes data: numbers, bool, str, arrays, maps, structs and enums; not {what}");
+                self.fail_snap(m);
+                false
+            }
+            _ => true,
+        }
+    }
+    fn fail_snap(&mut self, m: String) {
+        if !self.errs.iter().any(|d| d.msg == m) {
+            self.errs.push(Diag::new("FDG0006", self.sp, m));
+        }
+    }
+    /// The name of a struct or enum as a snapshot shows it: without the file and the number of a generic.
+    fn snap_name(n: &str) -> &str {
+        n.split_once('_').filter(|n| !n.0.is_empty() && n.0.bytes().all(|c| c.is_ascii_digit())).map_or(n, |n| n.1)
+    }
+    /// A statement that adds the text of `x`, a `t`, to `out`.
+    fn sw(&mut self, t: &Ty, x: &str) -> String {
+        if self.wrap(t).is_none() && !self.is_value(t) {
+            match t {
+                Ty::Str => {
+                    if self.done.insert("snap_q".into()) {
+                        // a str in quotes, with the escapes of Fledge
+                        self.out.push_str("\nfn snap_q(s: str) -> str {\n    return \"\\\"\" + replace(replace(replace(replace(replace(s, \"\\\\\", \"\\\\\\\\\"), \"\\\"\", \"\\\\\\\"\"), \"\\n\", \"\\\\n\"), \"\\r\", \"\\\\r\"), \"\\t\", \"\\\\t\") + \"\\\"\"\n}\n");
+                    }
+                    return format!("push(out, snap_q({x}))");
+                }
+                Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) => {}
+                Ty::Enum(..) if !t.is_plain_enum() => {}
+                _ => return format!("push(out, str({x}))"),
+            }
+        }
+        if self.is_value(t) {
+            // JSON as it is; the layout breaks it into lines like the rest
+            let a = self.alias(self.homes.1[match t { Ty::Enum(i, _) => *i, _ => 0 }]);
+            return format!("push(out, {a}.write({x}))");
+        }
+        let f = format!("sp_{}", mangle(t));
+        if self.done.insert(f.clone()) {
+            self.snap_writer(&f, t);
+        }
+        format!("{f}({x}, out)")
+    }
+    fn snap_writer(&mut self, f: &str, t: &Ty) {
+        let tn = self.tname(t);
+        let mut b = String::new();
+        if let Some((v, e)) = self.wrap(t) {
+            match e {
+                None => {
+                    let w = self.sw(&v, "v");
+                    let _ = write!(b, "    match x {{\n        some(v) => {w}\n        none => push(out, \"none\")\n    }}\n");
+                }
+                Some(e) => {
+                    let ok = if v == Ty::Void { "ok => push(out, \"ok\")".to_string() } else { format!("ok(v) => {{\n            push(out, \"ok(\")\n            {}\n            push(out, \")\")\n        }}", self.sw(&v, "v")) };
+                    let w = self.sw(&e, "e");
+                    let _ = write!(b, "    match x {{\n        {ok}\n        err(e) => {{\n            push(out, \"err(\")\n            {w}\n            push(out, \")\")\n        }}\n    }}\n");
+                }
+            }
+            let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str]) {{\n{b}}}\n");
+            return;
+        }
+        match t {
+            Ty::Arr(x) => {
+                let w = self.sw(x, "x[i]");
+                let _ = write!(b, "    push(out, \"[\")\n    for i in 0..len(x) {{\n        if i > 0 {{\n            push(out, \", \")\n        }}\n        {w}\n    }}\n    push(out, \"]\")\n");
+            }
+            Ty::Map(k, v) => {
+                // keys in order, so that the text does not depend on the order they were added in
+                let sort = if k.is_integer() || k.is_float() || k.small() || **k == Ty::Str { "\n    sort(ks)" } else { "" };
+                let (wk, wv) = (self.sw(k, "ks[i]"), self.sw(v, "x[ks[i]]"));
+                let _ = write!(b, "    let ks = keys(x){sort}\n    push(out, \"{{\")\n    for i in 0..len(ks) {{\n        if i > 0 {{\n            push(out, \", \")\n        }}\n        {wk}\n        push(out, \": \")\n        {wv}\n    }}\n    push(out, \"}}\")\n");
+            }
+            Ty::Struct(i) => {
+                let s = &self.p.structs[*i];
+                let name = Self::snap_name(s.name.split("__").next().unwrap_or("")).to_string();
+                let fields: Vec<(String, Ty)> = s.fields.iter().zip(&s.tys).filter(|f| !f.0 .0.starts_with('_')).map(|f| (f.0 .0.clone(), f.1.val())).collect();
+                if fields.is_empty() {
+                    let _ = writeln!(b, "    push(out, \"{name} {{}}\")");
+                } else {
+                    let _ = writeln!(b, "    push(out, \"{name} {{ \")");
+                    for (k, (n, ft)) in fields.iter().enumerate() {
+                        let sep = if k > 0 { ", " } else { "" };
+                        let w = self.sw(ft, &format!("x.{n}"));
+                        let _ = write!(b, "    push(out, \"{sep}{n}: \")\n    {w}\n");
+                    }
+                    b.push_str("    push(out, \" }\")\n");
+                }
+            }
+            Ty::Enum(i, _) => {
+                let vs: Vec<(String, Vec<Ty>)> = self.p.enums[*i].variants.iter().map(|v| (v.name.clone(), v.tys.iter().map(|t| t.val()).collect())).collect();
+                b.push_str("    match x {\n");
+                for (n, tys) in &vs {
+                    if tys.is_empty() {
+                        let _ = writeln!(b, "        {n} => push(out, \"{n}\")");
+                        continue;
+                    }
+                    let names: Vec<String> = (0..tys.len()).map(|k| format!("v{k}")).collect();
+                    let _ = write!(b, "        {n}({}) => {{\n            push(out, \"{n}(\")\n", names.join(", "));
+                    for (k, ft) in tys.iter().enumerate() {
+                        if k > 0 {
+                            b.push_str("            push(out, \", \")\n");
+                        }
+                        let w = self.sw(ft, &names[k]);
+                        let _ = writeln!(b, "            {w}");
+                    }
+                    b.push_str("            push(out, \")\")\n        }\n");
+                }
+                b.push_str("    }\n");
+            }
+            _ => return,
+        }
+        let _ = write!(self.out, "\nfn {f}(x: {tn}, out: [str]) {{\n{b}}}\n");
     }
 }

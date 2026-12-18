@@ -198,6 +198,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `write_file(path, s)` | creates or replaces a file |
 | `file_exists(path)` | bool; false for a directory |
 | `exit(code)` | ends the program with code 0 to 255; fails a test |
+| `snap(name, x)` | fails if the text of x differs from snapshot `name` in `__snapshots__/`; see spec/tools.md (experimental) |
 
 Maps: `let m = {"a": 1, "b": 2}`
 
@@ -258,7 +259,7 @@ FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1022 a value differs from its snapshot (spec/tools.md).
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits of version 0.5

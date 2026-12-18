@@ -65,6 +65,7 @@ extern "C" {
     fn tn_read_file(p: P, line: i64) -> P;
     fn tn_write_file(p: P, t: P, line: i64);
     fn tn_file_exists(p: P, line: i64) -> i64;
+    fn tn_snap(name: P, text: P, at: P, line: i64);
     fn tn_exit(code: i64, line: i64);
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
     fn tn_set_conc_hook(f: extern "C" fn(*mut u8, i64, i64, i64, i64), stack: i64);
@@ -2087,6 +2088,10 @@ impl<'a> C<'a> {
             B::IsFloat => one!(|x| (tn_is_float(ptr(x), ln) != 0) as V),
             B::WriteFile => two!(|x, y| {
                 tn_write_file(ptr(x), ptr(y), ln);
+                0
+            }),
+            B::Snap => three!(|x, y, z| {
+                tn_snap(ptr(x), ptr(y), ptr(z), ln);
                 0
             }),
             B::Exit => one!(|c| {

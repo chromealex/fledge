@@ -14,6 +14,25 @@ main file, `end_line` only when the place ends in another line. An error without
 is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
 
+## Snapshot tests (experimental)
+
+`snap(name, x)` compares the text of x with the snapshot `name` in `__snapshots__/FILE.snap`, next to the source
+file FILE.fdg of the call. It works in tests, `run`, the interpreter and built programs (they keep the path).
+A str is stored as it is; other values as Fledge writes them (`[1, 2]`, `Item { name: "tea", price: 1.5 }`,
+`Circle(1.0)`, `none`, `ok(1)`, json.Value as JSON), on one line, or one item per line, a tab deeper, where a line
+would pass 80 columns. Map keys of numbers and str are sorted; floats are the shortest text that reads back exactly.
+Fields and types whose names begin with `_` are left out or refused. Names should be unique in a file.
+
+- The snapshot equals: nothing happens. It differs: runtime error FDG1022 with `"diff"`, the changed lines:
+  `["@@ 3","-\told line","+\tnew line"]` (`@@ N`: line N of the snapshot). The file stays as it was.
+- It is missing: it is written, and `fledge test` reports `"snapshots":{"written":1,"updated":0}`. In CI mode
+  (`fledge test --ci`, or the variable `CI` set to anything but empty, `0` or `false`) a missing one fails too.
+- `fledge test --update` writes every snapshot that differs or is missing, also in CI.
+- Programs take the mode from the variable `FLEDGE_SNAP`: `update` or `ci`; `fledge test` sets it for its flags.
+
+The file is plain text to commit: a line `--- name`, the text, an empty line; a line of the text that starts with
+`---` or `\` gets a `\` in front. Snapshots that no call uses any more stay; delete them by hand.
+
 ## fmt
 
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one

@@ -39,6 +39,7 @@
 #define NOIME
 #include <windows.h>
 #include <io.h>
+#include <direct.h>
 #include <shellapi.h>
 #undef far // macros of old Windows that clash with names in C code
 #undef near
@@ -369,6 +370,7 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
         unsigned char c = (unsigned char)s[i];
         if (c == '"' || c == '\\') { out[k++] = '\\'; out[k++] = (char)c; }
         else if (c == '\n') { out[k++] = '\\'; out[k++] = 'n'; }
+        else if (c == '\t') { out[k++] = '\\'; out[k++] = 't'; }
         else if (c < 32) k += (size_t)sprintf(out + k, "\\u%04x", c);
         else if (c < 128) out[k++] = (char)c;
         else {
@@ -1412,6 +1414,294 @@ TN int64_t tn_file_exists(tn_str *p, int64_t line) {
     int r = tn_is_file(s);
     free(s);
     return r;
+}
+
+// ---- snapshots: `snap(name, x)`, see spec/tools.md
+// A file __snapshots__/NAME.snap next to the source holds them: a line `--- name`, the text, an empty line.
+// A line of a text that starts with `---` or `\` gets a `\` in front. Each call reads the file and, when it
+// changes, writes it again, so no state is kept but the counts for `fledge test`.
+TN_VAR int64_t tn_snap_n[2]; // written new, rewritten by --update
+TN void tn_snap_stats(int64_t *out) { out[0] = tn_snap_n[0]; out[1] = tn_snap_n[1]; }
+typedef struct { char *d; size_t n, cap; } tn_sb;
+static char *tn_strndup(const char *s, size_t n) {
+    char *r = malloc(n + 1);
+    if (!r) tn_panic(10, 0, 0, 0);
+    memcpy(r, s, n);
+    r[n] = 0;
+    return r;
+}
+static void tn_sb_add(tn_sb *b, const char *s, size_t n) {
+    if (b->n + n + 1 > b->cap) {
+        size_t c = b->cap ? b->cap : 256;
+        while (c < b->n + n + 1) c *= 2;
+        char *d = realloc(b->d, c);
+        if (!d) tn_panic(10, 0, 0, 0);
+        b->d = d; b->cap = c;
+    }
+    memcpy(b->d + b->n, s, n);
+    b->n += n;
+    b->d[b->n] = 0;
+}
+static void tn_sb_s(tn_sb *b, const char *s) { tn_sb_add(b, s, strlen(s)); }
+// past the str in quotes that starts at s[i]
+static size_t tn_lay_str(const char *s, size_t i, size_t n) {
+    for (i++; i < n && s[i] != '"'; i++) if (s[i] == '\\') i++;
+    return i < n ? i + 1 : n;
+}
+// A value in Fledge's form on one line, in lines: an array, map, struct or variant that does not fit in 80 columns
+// gets one item per line, a tab deeper.
+static void tn_lay(tn_sb *b, const char *s, size_t n, int ind) {
+    size_t o = 0, c = 0;
+    int depth = 0;
+    if ((size_t)ind * 4 + n <= 80) { tn_sb_add(b, s, n); return; }
+    while (o < n && !strchr("[{(", s[o])) o = s[o] == '"' ? tn_lay_str(s, o, n) : o + 1;
+    if (o >= n) { tn_sb_add(b, s, n); return; }
+    for (c = o; c < n; c++) {
+        if (s[c] == '"') { c = tn_lay_str(s, c, n) - 1; continue; }
+        if (strchr("[{(", s[c])) depth++;
+        else if (strchr("]})", s[c]) && --depth == 0) break;
+    }
+    size_t a = o + 1, z = c < n ? c : n;
+    while (a < z && s[a] == ' ') a++;
+    while (z > a && s[z - 1] == ' ') z--;
+    if (a == z) { tn_sb_add(b, s, n); return; }
+    tn_sb_add(b, s, o + 1); // with what comes before the bracket, such as `Item ` or `"key": `
+    tn_sb_s(b, "\n");
+    for (size_t i = a; i < z;) {
+        size_t j = i;
+        depth = 0;
+        while (j < z && !(depth == 0 && s[j] == ',')) {
+            if (s[j] == '"') { j = tn_lay_str(s, j, z); continue; }
+            if (strchr("[{(", s[j])) depth++;
+            else if (strchr("]})", s[j])) depth--;
+            j++;
+        }
+        size_t e = j;
+        while (e > i && s[e - 1] == ' ') e--;
+        for (int k = 0; k <= ind; k++) tn_sb_s(b, "\t");
+        tn_lay(b, s + i, e - i, ind + 1);
+        tn_sb_s(b, j < z ? ",\n" : "\n");
+        i = j + 1;
+        while (i < z && s[i] == ' ') i++;
+    }
+    for (int k = 0; k < ind; k++) tn_sb_s(b, "\t");
+    if (c < n) tn_sb_add(b, s + c, n - c);
+}
+typedef struct { char *name, *text; } tn_snap_e;
+// the snapshots of a file: their names and texts, in order
+static int tn_snap_read(const char *path, tn_snap_e **es) {
+    int fd = tn_open(path, O_RDONLY | O_CLOEXEC, 0), n = 0;
+    *es = 0;
+    if (fd < 0) return 0;
+    tn_str *f = tn_slurp(fd, 0);
+    if (!f) return 0;
+    const char *s = f->d, *end = f->d + f->len, *at = s;
+    // the start of each header line
+    const char *h = 0;
+    for (const char *l = s; l < end;) {
+        const char *nl = memchr(l, '\n', (size_t)(end - l));
+        const char *le = nl ? nl + 1 : end;
+        if (le - l >= 4 && !memcmp(l, "--- ", 4)) {
+            if (h) n++;
+            h = l;
+        }
+        l = le;
+    }
+    if (h) n++;
+    *es = calloc((size_t)(n ? n : 1), sizeof **es);
+    int k = 0;
+    for (const char *l = at; l < end && k < n;) {
+        const char *nl = memchr(l, '\n', (size_t)(end - l));
+        const char *le = nl ? nl + 1 : end;
+        if (!(le - l >= 4 && !memcmp(l, "--- ", 4))) { l = le; continue; }
+        const char *ne = nl ? nl : end;
+        if (ne > l + 4 && ne[-1] == '\r') ne--;
+        (*es)[k].name = tn_strndup(l + 4, (size_t)(ne - l - 4));
+        // the text: up to the next header
+        const char *b = le, *q = le;
+        while (q < end && !(end - q >= 4 && !memcmp(q, "--- ", 4))) {
+            const char *qn = memchr(q, '\n', (size_t)(end - q));
+            q = qn ? qn + 1 : end;
+        }
+        const char *e = q;
+        if (q < end && e - b >= 2 && e[-1] == '\n' && e[-2] == '\n') e -= 2;
+        else if (e > b && e[-1] == '\n') e--;
+        tn_sb t = { 0 };
+        tn_sb_add(&t, "", 0);
+        for (const char *x = b; x < e;) {
+            const char *xn = memchr(x, '\n', (size_t)(e - x));
+            const char *xe = xn ? xn + 1 : e;
+            if (*x == '\\') x++;
+            tn_sb_add(&t, x, (size_t)(xe - x));
+            x = xe;
+        }
+        (*es)[k++].text = t.d;
+        l = q;
+    }
+    free(f);
+    return k;
+}
+static int tn_snap_write(const char *path, tn_snap_e *es, int n, const char *src) {
+    tn_sb b = { 0 };
+    tn_sb_s(&b, "# snapshots of snap(...) in ");
+    tn_sb_s(&b, src);
+    tn_sb_s(&b, "; `fledge test --update` rewrites them\n");
+    for (int i = 0; i < n; i++) {
+        tn_sb_s(&b, "\n--- ");
+        tn_sb_s(&b, es[i].name);
+        tn_sb_s(&b, "\n");
+        for (const char *x = es[i].text; *x || x == es[i].text;) {
+            const char *xn = strchr(x, '\n');
+            if (*x == '\\' || !strncmp(x, "---", 3)) tn_sb_s(&b, "\\");
+            tn_sb_add(&b, x, xn ? (size_t)(xn - x + 1) : strlen(x));
+            if (!xn) break;
+            x = xn + 1;
+            if (!*x) break;
+        }
+        tn_sb_s(&b, "\n");
+    }
+    // the folder first
+    char *dir = tn_strndup(path, strlen(path)), *sl = strrchr(dir, '/');
+    if (sl) {
+        *sl = 0;
+#ifdef _WIN32
+        wchar_t *w = tn_wide(dir);
+        if (w) _wmkdir(w);
+        free(w);
+#else
+        mkdir(dir, 0777);
+#endif
+    }
+    free(dir);
+    int fd = tn_open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666), ok = fd >= 0;
+    for (size_t k = 0; ok && k < b.n;) {
+        ssize_t w = write(fd, b.d + k, b.n - k);
+        if (w <= 0) ok = 0; else k += (size_t)w;
+    }
+    if (fd >= 0 && close(fd) != 0) ok = 0;
+    free(b.d);
+    return ok;
+}
+// one line of a diff as a JSON str, cut at 160 bytes
+static void tn_diff_line(tn_sb *d, char sign, const char *l, size_t n) {
+    char js[1000];
+    size_t m = n > 160 ? 160 : n;
+    while (m < n && m > 156 && ((unsigned char)l[m] & 0xc0) == 0x80) m--;
+    tn_json_str(js, sizeof js, l, (int64_t)m);
+    char head[3] = { ',', '"', 0 };
+    tn_sb_s(d, d->n > 1 ? head : head + 1);
+    tn_sb_add(d, &sign, 1);
+    tn_sb_s(d, js);
+    if (m < n) tn_sb_s(d, "...");
+    tn_sb_s(d, "\"");
+}
+static int tn_lines(const char *s, const char ***ls, size_t **lens) {
+    int n = 1;
+    for (const char *p = s; *p; p++) n += *p == '\n';
+    *ls = malloc(sizeof **ls * (size_t)n);
+    *lens = malloc(sizeof **lens * (size_t)n);
+    int k = 0;
+    for (const char *p = s;; k++) {
+        const char *e = strchr(p, '\n');
+        (*ls)[k] = p;
+        (*lens)[k] = e ? (size_t)(e - p) : strlen(p);
+        if (!e) break;
+        p = e + 1;
+    }
+    return k + 1;
+}
+// The lines that differ, as a JSON array: "@@ N" before each part that differs (N: its first line in the
+// snapshot), then "-old" and "+new" lines. At most about 2000 bytes.
+static void tn_diff(tn_sb *d, const char *old, const char *now) {
+    const char **a, **b;
+    size_t *la, *lb;
+    int na = old ? tn_lines(old, &a, &la) : 0, nb = tn_lines(now, &b, &lb);
+#define TN_SAME(i, j) (la[i] == lb[j] && !memcmp(a[i], b[j], la[i]))
+    int s = 0, ea = na, eb = nb;
+    while (s < na && s < nb && TN_SAME(s, s)) s++;
+    while (ea > s && eb > s && TN_SAME(ea - 1, eb - 1)) ea--, eb--;
+    int n = ea - s, m = eb - s;
+    // the longest common lines of the rest, when that is small enough to compute
+    int *L = (long long)(n + 1) * (m + 1) <= 1 << 20 ? calloc((size_t)(n + 1) * (size_t)(m + 1), sizeof(int)) : 0;
+#define TN_L(i, j) L[(size_t)(i) * (size_t)(m + 1) + (size_t)(j)]
+    if (L)
+        for (int i = n - 1; i >= 0; i--)
+            for (int j = m - 1; j >= 0; j--)
+                TN_L(i, j) = TN_SAME(s + i, s + j) ? TN_L(i + 1, j + 1) + 1 : TN_L(i + 1, j) > TN_L(i, j + 1) ? TN_L(i + 1, j) : TN_L(i, j + 1);
+    tn_sb_s(d, "[");
+    int i = 0, j = 0, gap = 1, cut = 0;
+    while ((i < n || j < m) && !cut) {
+        if (L && i < n && j < m && TN_SAME(s + i, s + j)) { i++, j++, gap = 1; continue; }
+        if (gap && old) {
+            char h[40];
+            snprintf(h, sizeof h, "@@ %d", s + i + 1);
+            tn_diff_line(d, '@', h + 1, strlen(h + 1));
+            gap = 0;
+        }
+        if (i < n && (!L || j >= m || TN_L(i + 1, j) >= TN_L(i, j + 1))) tn_diff_line(d, '-', a[s + i], la[s + i]), i++;
+        else tn_diff_line(d, '+', b[s + j], lb[s + j]), j++;
+        if (d->n > 2000) { tn_sb_s(d, ",\"...\""); cut = 1; }
+    }
+    tn_sb_s(d, "]");
+#undef TN_L
+#undef TN_SAME
+    free(L);
+    if (old) free(a), free(la);
+    free(b), free(lb);
+}
+// `snap(name, x)`: `at` is `=` or `~` (a text in Fledge's form, laid out here) and the path of the file.
+TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
+    char *path = tn_strndup(at->d + 1, (size_t)at->len - 1);
+    tn_sb now = { 0 };
+    tn_sb_add(&now, "", 0);
+    if (at->d[0] == '~') tn_lay(&now, text->d, (size_t)text->len, 0);
+    else tn_sb_add(&now, text->d, (size_t)text->len);
+    char *nm = tn_strndup(name->d, (size_t)name->len);
+    for (char *p = nm; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
+    const char *m = getenv("FLEDGE_SNAP"), *ci = getenv("CI");
+    int mode = m && !strcmp(m, "update") ? 1 : (m && !strcmp(m, "ci")) || (!m && ci && *ci && strcmp(ci, "0") && strcmp(ci, "false")) ? 2 : 0;
+    tn_snap_e *es;
+    int n = tn_snap_read(path, &es), k = 0;
+    while (k < n && strcmp(es[k].name, nm)) k++;
+    // the file as messages show it: __snapshots__/NAME.snap
+    const char *shown = strrchr(path, '/') ? strrchr(path, '/') : path, *src = shown + (*shown == '/');
+    while (shown > path && shown[-1] != '/') shown--;
+    char srcname[256];
+    snprintf(srcname, sizeof srcname, "%.*s.fdg", (int)(strlen(src) > 5 ? strlen(src) - 5 : 0), src);
+    const char *err = 0;
+    int fresh = k == n;
+    if (!fresh && !strcmp(es[k].text, now.d)) {
+    } else if (!fresh && mode != 1) {
+        err = "differs from |; if the new value is right: fledge test --update";
+    } else if (fresh && mode == 2) {
+        err = "is missing in |, and CI mode writes none: run fledge test --update and commit the file";
+    } else {
+        if (fresh) {
+            es = realloc(es, sizeof *es * (size_t)(n + 1));
+            es[n].name = tn_strndup(nm, strlen(nm));
+            es[n++].text = 0;
+        } else free(es[k].text);
+        es[k].text = tn_strndup(now.d, now.n);
+        if (!tn_snap_write(path, es, n, srcname)) {
+            char js[1200];
+            tn_json_str(js, sizeof js, path, (int64_t)strlen(path));
+            snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1014\",\"message\":\"cannot write %s: %s\",\"line\":%lld}", js, strerror(errno), (long long)line);
+            tn_raise();
+        }
+        tn_snap_n[fresh ? 0 : 1]++;
+    }
+    if (err) {
+        tn_sb d = { 0 };
+        tn_diff(&d, k < n ? es[k].text : 0, now.d);
+        char js[300], why[400];
+        tn_json_str(js, sizeof js, nm, (int64_t)strlen(nm));
+        snprintf(why, sizeof why, "%.*s%s%s", (int)(strchr(err, '|') - err), err, shown, strchr(err, '|') + 1);
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1022\",\"message\":\"snapshot `%s` %s\",\"line\":%lld,\"diff\":%s}", js, why, (long long)line, d.d);
+        free(d.d);
+    }
+    for (int i = 0; i < n; i++) free(es[i].name), free(es[i].text);
+    free(es), free(nm), free(path), free(now.d);
+    if (err) tn_raise();
 }
 
 static inline double tn_f(int64_t bits) { double x; memcpy(&x, &bits, 8); return x; }
