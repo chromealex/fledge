@@ -61,6 +61,7 @@ pub struct Program {
     /// bytes of stack a call may use
     room: AtomicUsize,
     max_input_bytes: AtomicUsize,
+    max_output_bytes: AtomicUsize,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -268,7 +269,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -434,6 +435,13 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let code = match r {
         Ok(v) => {
             if !result.is_null() {
+                if ret == Ty::Str && unsafe { interp::bytes(v) }.len() > p.max_output_bytes.load(Ordering::Relaxed) {
+                    unsafe { *result = FledgeValue::none() };
+                    give(error_out, error("FDG1222", "string result exceeds output budget"));
+                    interp::release(mark);
+                    INSIDE.set(false);
+                    return 1;
+                }
                 if owned && ret == Ty::Str {
                     let bytes = unsafe { interp::bytes(v) };
                     let mut r = FledgeValue::none();
@@ -476,6 +484,14 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
 pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
+    }
+}
+
+/// Limit returned string bytes before copying into host storage.
+#[no_mangle]
+pub extern "C" fn fledge_set_output_limit(p: *mut Program, bytes: u64) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.max_output_bytes.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
     }
 }
 
