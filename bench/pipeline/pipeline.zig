@@ -4,7 +4,7 @@ pub fn main(init: std.process.Init) !void {
     const gpa = std.heap.smp_allocator;
     const xs = try gpa.alloc(i32, 5_000_000);
     defer gpa.free(xs);
-    for (xs, 0..) |*x, i| x.* = @intCast(@as(i64, @intCast(i)) * 7919 % 1000003);
+    for (xs, 0..) |*x, i| x.* = @intCast(@rem(@as(i64, @intCast(i)) * 7919, 1000003));
     var total: i64 = 0;
     var r: i32 = 1;
     while (r < 21) : (r += 1) {

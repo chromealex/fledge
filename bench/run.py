@@ -2,13 +2,14 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [--native] [--build-time] [--min]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+Usage: bench/run.py [runs] [--native] [--build-time] [--min] [--no-langs]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
        bench/run.py --threads [runs]             parallel, spawn and channels, see bench/threads/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine. --build-time: only the build times of bench/big. --min: the best run
-instead of the median, for a busy machine.
+instead of the median, for a busy machine. C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) are built
+and run too when installed; --no-langs leaves them out.
 """
 import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -118,6 +119,11 @@ from marks import LEGEND, mark_row  # 🟢 best and 🔴 worst value of each row
 
 from marks import TOL
 import charts
+import langs
+
+# the other major compiled languages (bench/langs.py): C#, C# AOT, Java, Kotlin, Go, Swift, Zig, Zig fast
+LANGS = [] if "--no-langs" in sys.argv or SCRIPTING else langs.available(langs.COLS + ["Zig fast"])
+REF = ["fledge --release", "rust", "c"]  # shown next to them in their own tables
 
 def noise(runs):
     """spread between the quartiles of repeated runs, relative to their median"""
@@ -200,6 +206,12 @@ for b in [] if BUILD_ONLY else BENCH:
         for c in cmds(src, x)[lang]:
             sh(c)
         exe[lang] = x
+    lsize = {}
+    for lang in LANGS:
+        p = langs.source(lang, src)
+        if p:
+            built = langs.build(lang, p, os.path.join(TMP, b + "-" + lang.replace(" ", "").replace("#", "s")))
+            exe[lang], lsize[lang] = built.cmd, built.size
     for _ in range(RUNS):            # interleaved, so slow moments hit everyone
         for lang in [*exe, ONE]:
             s, m, o = run(exe[lang], None) if lang != ONE else run(exe["fledge --release"], "1")
@@ -211,7 +223,7 @@ for b in [] if BUILD_ONLY else BENCH:
     spread = {k: noise(v) for k, v in t.items()}
     t = {k: STAT(v) for k, v in t.items()}
     kb = {k: STAT(v) for k, v in kb.items()}
-    size = {k: os.path.getsize(x) for k, x in exe.items()}
+    size = {k: lsize[k] if k in lsize else os.path.getsize(x) for k, x in exe.items()}
     best = min(["c clang", "c gcc"], key=t.get)
     print(f"{b}: C with clang {t['c clang']:.3g} s, with gcc {t['c gcc']:.3g} s", file=sys.stderr, flush=True)
     for d in (t, kb, size):
@@ -223,10 +235,12 @@ for b in [] if BUILD_ONLY else BENCH:
     sizes.append((b, size))
 if not BUILD_ONLY:
     table(f"Run time, seconds ({STAT_NAME} of {RUNS})", times, COLS, 1, spreads, "run-time", " s")
-if not BUILD_ONLY:
     table("Peak memory, MB", memory, COLS, 1 / 1024, chart="memory", unit_name=" MB")
-if not BUILD_ONLY:
     table("Size of the built program, KB", sizes, [c for c in COLS if c != ONE], 1 / 1024, chart="size", unit_name=" KB")
+if not BUILD_ONLY and LANGS:  # the same runs, Fledge next to the other major compiled languages
+    table(f"Other languages: run time, seconds ({STAT_NAME} of {RUNS})", times, REF + LANGS, 1, spreads, "langs-run-time", " s")
+    table("Other languages: peak memory, MB", memory, REF + LANGS, 1 / 1024, chart="langs-memory", unit_name=" MB")
+    table("Other languages: size of the built program, KB (C# and Java/Kotlin: without the runtime)", sizes, REF + LANGS, 1 / 1024, chart="langs-size", unit_name=" KB")
 
 # Compile time of bench/big: minidb, a small in-memory database of about 3000 lines in several files, the same
 # program in every language. C and C++ compile (or check) their files at the same time, as `make -j` would,
@@ -310,6 +324,123 @@ def big_bench():
             rows.append(("run time of the optimised program", {l: statistics.median(timed(run([out[l]])) for _ in range(RUNS)) for l in out}))
     note = ", ".join(f"{lines[l]} lines of {l}" for l in out)
     table(f"Build time of bench/big, milliseconds ({note}; median of {RUNS})", rows, ["fledge", "rust", "c", "c++"], 1000, chart="compile-time", unit_name=" ms")
+    return rows
 
-big_bench()
+def big_langs(ref_rows):
+    """build times of minidb in the other major compiled languages, with Fledge and Rust from big_bench.
+    Each timed command runs after an untimed step that sets up its state (a clean output folder, a warm cache)."""
+    work = os.path.join(TMP, "big-langs")
+    shutil.copytree(BIG, work)
+    L = lambda l: [c for c in LANGS if c == l]
+    J = os.path.join(langs.JAVA_HOME, "bin")
+    D = {l: os.path.join(work, d) for l, d in {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}.items()}
+    srcs = lambda l, ext: sorted(os.path.join(D[l], f) for f in os.listdir(D[l]) if f.endswith("." + ext))
+    out = lambda l, k: os.path.join(TMP, "bl-" + l.replace("#", "s").replace(" ", "") + "-" + k)
+    def go(cmd, cwd=None):
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=langs.ENV)
+        if r.returncode:
+            sys.exit(f"{' '.join(cmd)}\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+    edits = [0]
+    def edit(l):
+        edits[0] += 1
+        n = edits[0]
+        f, add = {"C#": ("report.cs", f"\nstatic class Edit{n} {{ public static int Value() => {n}; }}\n"),
+                  "Java": ("Report.java", f"\nfinal class Edit{n} {{ static int value() {{ return {n}; }} }}\n"),
+                  "Kotlin": ("report.kt", f"\nfun edit{n}() = {n}\n"), "Go": ("report.go", f"\nfunc edit{n}() int {{ return {n} }}\n"),
+                  "Swift": ("report.swift", f"\nfunc edit{n}() -> Int {{ {n} }}\n"), "Zig": ("report.zig", f"\npub fn edit{n}() i32 {{\n    return {n};\n}}\n")}[l.replace(" AOT", "")]
+        open(os.path.join(D[l], f), "a").write(add)
+    def rm(*ps):
+        for p in ps:
+            shutil.rmtree(p, ignore_errors=True)
+    nop = lambda: None
+    cs = lambda l, *a: ["dotnet", "build" if l == "C#" else "publish", D[l], "--no-restore", "-c", "Release", *(["-p:PublishAot=true", "-o", out(l, "o")] if l == "C# AOT" else []), *a]
+    jc = lambda l, *a: [os.path.join(J, "javac"), "-proc:none", *a]
+    kc = ["kotlinc", "-nowarn", "-jvm-target", "25"]
+    ksrc = lambda: srcs("Kotlin", "kt")
+    zb = lambda mode, cache, *a: ["zig", "build-exe", os.path.join(D["Zig"], "main.zig"), "--cache-dir", cache, *a] + (["-O", mode, f"-femit-bin={out('Zig', 'o')}"] if mode else ["-fno-emit-bin"])
+    zfresh = lambda: (rm(out("Zig", "cache")))
+    zbuild = ["zig", "build", "--build-file", os.path.join(D["Zig"], "build.zig"), "-Doptimize=ReleaseSafe", "--cache-dir", out("Zig", "bcache"), "--prefix", out("Zig", "prefix")]
+    gotouch = lambda: open(os.path.join(D["Go"], "main.go"), "a").write("\n// rebuild\n")
+    # mode -> language -> (untimed set-up, timed command)
+    modes = {
+        "check only": {
+            "C#": (lambda: rm(os.path.join(D["C#"], "obj", "Debug")), lambda: go(["dotnet", "build", D["C#"], "--no-restore", "-c", "Debug", "-p:ProduceOnlyReferenceAssembly=true", "-o", out("C#", "c")])),
+            "Java": (lambda: rm(out("Java", "c")), lambda: go(jc("Java", "-XDshould-stop.ifNoError=FLOW", "-d", out("Java", "c"), *srcs("Java", "java")))),
+            "Go": (gotouch, lambda: go(["go", "vet", "."], D["Go"])),
+            "Swift": (nop, lambda: go(["swiftc", "-typecheck", *srcs("Swift", "swift")])),
+            "Zig": (zfresh, lambda: go(zb(None, out("Zig", "cache")))),
+        },
+        "debug build": {
+            "C#": (lambda: rm(os.path.join(D["C#"], "obj", "Debug"), os.path.join(D["C#"], "bin", "Debug")), lambda: go(["dotnet", "build", D["C#"], "--no-restore", "-c", "Debug", "-o", out("C#", "d")])),
+            "Java": (lambda: rm(out("Java", "d")), lambda: go(jc("Java", "-g", "-d", out("Java", "d"), *srcs("Java", "java")))),
+            "Kotlin": (lambda: rm(out("Kotlin", "d")), lambda: go(kc + [*ksrc(), "-d", out("Kotlin", "d")])),
+            "Go": (gotouch, lambda: go(["go", "build", "-gcflags=-N -l", "-o", out("Go", "d"), "."], D["Go"])),
+            "Swift": (nop, lambda: go(["swiftc", "-Onone", *srcs("Swift", "swift"), "-o", out("Swift", "d")])),
+            "Zig": (zfresh, lambda: go(zb("Debug", out("Zig", "cache")))),
+        },
+        "optimised build": {
+            "C#": (lambda: rm(os.path.join(D["C#"], "obj", "Release"), os.path.join(D["C#"], "bin", "Release")), lambda: go(cs("C#"))),
+            "C# AOT": (lambda: rm(os.path.join(D["C#"], "obj", "Release"), os.path.join(D["C#"], "bin", "Release"), out("C# AOT", "o")), lambda: go(cs("C# AOT"))),
+            "Java": (lambda: rm(out("Java", "o")), lambda: (go(jc("Java", "-d", out("Java", "o"), *srcs("Java", "java"))),
+                                                            go([os.path.join(J, "jar"), "--create", "--file", out("Java", "o") + ".jar", "-C", out("Java", "o"), "."]))),
+            "Kotlin": (lambda: rm(out("Kotlin", "o")), lambda: go(kc + [*ksrc(), "-d", out("Kotlin", "o")])),
+            "Go": (gotouch, lambda: go(["go", "build", "-trimpath", "-o", out("Go", "o"), "."], D["Go"])),
+            "Swift": (nop, lambda: go(["swiftc", "-O", *srcs("Swift", "swift"), "-o", out("Swift", "o")])),
+            "Zig": (zfresh, lambda: go(zb("ReleaseSafe", out("Zig", "cache")))),
+        },
+        "optimised build again, nothing changed": {
+            "C#": (lambda: go(cs("C#")), lambda: go(cs("C#"))),
+            "C# AOT": (lambda: go(cs("C# AOT")), lambda: go(cs("C# AOT"))),
+            "Go": (lambda: go(["go", "build", "-trimpath", "-o", out("Go", "o"), "."], D["Go"]), lambda: go(["go", "build", "-trimpath", "-o", out("Go", "o"), "."], D["Go"])),
+            # zig build-exe keeps no result between runs; the build system (bench/big/zig/build.zig) does
+            "Zig": (lambda: go(zbuild), lambda: go(zbuild)),
+        },
+        "optimised build after a change in one file": {
+            "C#": (lambda: (go(cs("C#")), edit("C#")), lambda: go(cs("C#"))),
+            "C# AOT": (lambda: (go(cs("C# AOT")), edit("C# AOT")), lambda: go(cs("C# AOT"))),
+            "Java": (lambda: (go(jc("Java", "-d", out("Java", "o"), *srcs("Java", "java"))), edit("Java")),
+                     lambda: (go(jc("Java", "-cp", out("Java", "o"), "-d", out("Java", "o"), os.path.join(D["Java"], "Report.java"))),
+                              go([os.path.join(J, "jar"), "--create", "--file", out("Java", "o") + ".jar", "-C", out("Java", "o"), "."]))),
+            "Kotlin": (lambda: (go(kc + [*ksrc(), "-d", out("Kotlin", "o")]), edit("Kotlin")),
+                       lambda: go(kc + [os.path.join(D["Kotlin"], "report.kt"), "-cp", out("Kotlin", "o"), "-d", out("Kotlin", "o")])),
+            "Go": (lambda: (go(["go", "build", "-trimpath", "-o", out("Go", "o"), "."], D["Go"]), edit("Go")), lambda: go(["go", "build", "-trimpath", "-o", out("Go", "o"), "."], D["Go"])),
+            "Swift": (lambda: edit("Swift"), lambda: go(["swiftc", "-O", *srcs("Swift", "swift"), "-o", out("Swift", "o")])),
+            "Zig": (lambda: (go(zb("ReleaseSafe", out("Zig", "cache"))), edit("Zig")), lambda: go(zb("ReleaseSafe", out("Zig", "cache")))),
+        },
+    }
+    go(["dotnet", "restore", D["C#"], "-p:PublishAot=true"]) if L("C#") or L("C# AOT") else None
+    rows = []
+    for m, ls in modes.items():
+        vals = {}
+        for l, (prep, f) in ls.items():
+            if not L(l):
+                continue
+            ts = []
+            for _ in range(RUNS):
+                prep()
+                t = time.perf_counter()
+                f()
+                ts.append(time.perf_counter() - t)
+            vals[l] = statistics.median(ts)
+        rows.append((m, vals))
+    # run time of the optimised program, built as everywhere else (bench/langs.py)
+    want = sh([os.path.join(TMP, "big-rs")])[1]
+    vals = {}
+    for l in LANGS:
+        if l == "Zig fast":
+            continue
+        b = langs.build(l, os.path.join(BIG, {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}[l]), out(l, "run"))
+        if run(b.cmd)[2] != want:
+            sys.exit(f"big program: {l} prints something else")
+        vals[l] = STAT([run(b.cmd)[0] for _ in range(RUNS)])
+    rows.append(("run time of the optimised program", vals))
+    lines = {l: sum(open(f).read().count("\n") for f in srcs(l, e)) for l, e in {"C#": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}.items() if L(l)}
+    ref = {name: v for name, v in ref_rows}
+    rows = [(m, {**{k: ref.get(m, {}).get(k) for k in ("fledge", "rust") if ref.get(m, {}).get(k) is not None}, **v}) for m, v in rows]
+    note = ", ".join(f"{n} lines of {l}" for l, n in lines.items())
+    table(f"Other languages: build time of bench/big, milliseconds ({note}; median of {RUNS})", rows, ["fledge", "rust", *[l for l in LANGS if l != "Zig fast"]], 1000, chart="langs-build-time", unit_name=" ms")
+
+ref_rows = big_bench()
+if LANGS:
+    big_langs(ref_rows)
 shutil.rmtree(TMP, ignore_errors=True)

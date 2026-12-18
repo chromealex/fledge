@@ -13,7 +13,8 @@ try {
   process.exit(2);
 }
 
-const langs = [["Fledge", "fdg"], ["Rust", "rs"], ["C", "c"], ["C++", "cpp"], ["Assembly", "asm"]];
+const langs = [["Fledge", "fdg"], ["Rust", "rs"], ["C", "c"], ["C++", "cpp"], ["Assembly", "asm"],
+  ["C#", "cs"], ["Java", "java"], ["Kotlin", "kt"], ["Go", "go"], ["Swift", "swift"], ["Zig", "zig"]];
 
 function clean(text, ext) {
   const mark = ext === "asm" ? ";" : "//";

@@ -23,7 +23,7 @@ pub fn main(init: std.process.Init) !void {
     var x: i64 = 42;
     for (0..3_000_000) |_| {
         x = @mod(x * 1103515245 + 12345, 2147483648);
-        try words.append(gpa, try word(gpa, @intCast(@divTrunc(x, 64) % 300 * (@divTrunc(x, 65536) % 300))));
+        try words.append(gpa, try word(gpa, @intCast(@rem(@divTrunc(x, 64), 300) * @rem(@divTrunc(x, 65536), 300))));
     }
     const text = try std.mem.join(gpa, " ", words.items);
 
