@@ -201,18 +201,21 @@ pub struct FledgeHostBinding {
 #[no_mangle]
 pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: *const c_char, bindings: *const FledgeHostBinding, count: usize, error_out: *mut *mut c_char) -> *mut Program {
     let build = || -> Result<Program, String> {
-        if count > 4096 || (count != 0 && bindings.is_null()) {
+        if count > (isize::MAX as usize / std::mem::size_of::<FledgeHostBinding>()) || (count != 0 && bindings.is_null()) {
             return Err(error("FDG0006", "invalid host binding array"));
         }
         let grant = crate::caps::parse(text(caps), true).map_err(|(m, _, _)| error("FDG0002", &m))?;
         let entries = if count == 0 { &[][..] } else { std::slice::from_raw_parts(bindings, count) };
-        let mut hosts: Vec<Host> = Vec::with_capacity(count);
+        let mut hosts: Vec<Host> = Vec::new();
+        hosts.try_reserve_exact(count).map_err(|_| error("FDG0000", "cannot allocate host registry"))?;
+        let mut names = std::collections::HashSet::new();
+        names.try_reserve(count).map_err(|_| error("FDG0000", "cannot allocate host name index"))?;
         for entry in entries {
             let f = entry.callback.ok_or_else(|| error("FDG0006", "null host callback"))?;
             let header = text(entry.header).trim().to_string();
             let rest = header.strip_prefix("fn ").ok_or_else(|| error("FDG0006", "invalid host header"))?;
             let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-            if name.is_empty() || !header.contains('(') || header.contains(['{', '}', '\n', '\r', ';']) || hosts.iter().any(|h| h.name == name) {
+            if name.is_empty() || !header.contains('(') || header.contains(['{', '}', '\n', '\r', ';']) || !names.insert(name.clone()) {
                 return Err(error("FDG0006", "invalid or duplicate host binding"));
             }
             hosts.push(Host { header, name, f, user: entry.user as usize });
