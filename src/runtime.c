@@ -387,12 +387,12 @@ TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
 static void tn_place(void) {
     char *at = strstr(tn_err, "\"line\":"), *end; // quotes inside of texts have a backslash
-    if (!tn_files || !at) return;
+    if (!at) return;
     long long line = strtoll(at + 7, &end, 10), first = 0;
     // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
     long long file = line >> 24, i = 0, at_file = -1;
     const char *name = 0;
-    for (const char *p = tn_files; *p; i++) {
+    for (const char *p = tn_files; p && *p; i++) {
         char *q;
         long long n = strtoll(p, &q, 10);
         if (file ? i == file : n >= line) break;
@@ -402,10 +402,9 @@ static void tn_place(void) {
     if (file) line = (line & 0xFFFFFF) + first;
     char rest[sizeof tn_err], new[sizeof tn_err];
     strcpy(rest, end);
-    if (!name) return;
-    // the main file (the first one) is not named: errors name only the other files of the program
-    int k = at_file == 0 ? snprintf(new, sizeof new, "\"line\":%lld%s", line - first, rest)
-                         : snprintf(new, sizeof new, "\"file\":%.*s,\"line\":%lld%s", (int)(strchr(name, '\n') - name), name, line - first, rest);
+    // the place is "at":"LINE" as in compile errors; the main file (the first one) is not named
+    int k = !name || at_file == 0 ? snprintf(new, sizeof new, "\"at\":\"%lld\"%s", line - first, rest)
+                                  : snprintf(new, sizeof new, "\"file\":%.*s,\"at\":\"%lld\"%s", (int)(strchr(name, '\n') - name), name, line - first, rest);
     if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
 }
 

@@ -67,7 +67,7 @@ test "fail in a test" {
 }
 FLEDGE
 
-rt() { printf '{"ok":false,"runtime_error":{"code":"FDG1018","message":"unhandled error: `%s`","line":%s}}' "$1" "$2"; }
+rt() { printf '{"ok":false,"runtime_error":{"code":"FDG1018","message":"unhandled error: `%s`","at":"%s"}}' "$1" "$2"; }
 "$fledge" build p.fdg -o fast > /dev/null && "$fledge" build --release p.fdg -o release > /dev/null || { echo "FAIL build"; exit 1; }
 for mode in run interpret build release; do
     case $mode in run) cmd=("$fledge" run p.fdg);; interpret) cmd=("$fledge" run --interpret p.fdg);; build) cmd=(./fast);; *) cmd=(./release);; esac
@@ -91,10 +91,10 @@ done
 
 # only failing tests are listed; --all lists the passing ones too
 "$fledge" test --all p.fdg > out
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"passes","ok":true},{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","line":51}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","line":56}}]}'
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"passes","ok":true},{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","at":"51"}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","at":"56"}}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL test --all"; cat out; bad=1; }
 "$fledge" test p.fdg > out
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","line":51}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","line":56}}]}'
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"fails with the message","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `odd: 3`","at":"51"}},{"name":"fail in a test","ok":false,"error":{"code":"FDG1018","message":"unhandled error: `NotFound`","at":"56"}}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL test"; cat out; bad=1; }
 "$fledge" test --interpret p.fdg > out
 [ "$(cat out)" = "$want" ] || { echo "FAIL test --interpret"; cat out; bad=1; }
@@ -117,6 +117,11 @@ fn main() {
 }
 FLEDGE
 "$fledge" check u.fdg > out
-want='{"ok":false,"file":"u.fdg","errors":[{"code":"FDG0005","message":"P! has no fields; it may be an error: `f()?` passes it on, `if let x = f() { ... } else e { ... }` handles it, `f() ?? default` replaces it","line":13,"col":10,"end_col":11,"source":"print(p.x + p.y)"}]}'
+want='{"ok":false,"file":"u.fdg","errors":[{"code":"FDG0005","message":"P! has no fields; it may be an error: `f()?` passes it on, `if let x = f() { ... } else e { ... }` handles it, `f() ?? default` replaces it","at":"13:10-11","source":"print(p.x + p.y)"}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL one error per variable"; cat out; bad=1; }
+# `fledge spec codes` is the table of all codes, one row each, in order
+"$fledge" spec codes > codes
+rows=$(grep -oE '^\| FDG[0-9]{4} \|' codes | grep -oE 'FDG[0-9]{4}')
+[ "$(echo "$rows" | head -1)" = FDG0000 ] && echo "$rows" | grep -qx FDG1021 && echo "$rows" | grep -qx FDG2003 \
+	&& [ "$rows" = "$(echo "$rows" | sort -u)" ] || { echo "FAIL spec codes"; head -20 codes; bad=1; }
 exit $bad

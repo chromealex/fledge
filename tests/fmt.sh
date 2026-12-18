@@ -32,7 +32,7 @@ cmp -s v.fdg once.fdg || fail "fmt of v.fdg is not idempotent"
 
 # tabs are blanks everywhere, and a column counts a tab as one character
 printf 'fn main() {\n\tlet\tx =\t1\n\tprint(x +\t"a")\n}\n' > t.fdg
-"$fledge" check t.fdg | grep -qF '"line":3,"col":8,' || { fail "column after tabs"; "$fledge" check t.fdg; }
+"$fledge" check t.fdg | grep -qF '"at":"3:8-' || { fail "column after tabs"; "$fledge" check t.fdg; }
 
 # every .fdg of the repository is formatted
 cd "$repo" || exit 1

@@ -307,11 +307,11 @@ fn run_child(p: &Prog, _: &Built, _: &str, capture: bool, stdin_null: bool, args
 fn runtime_lines(e: &[u8], b: &Built, name: &str) -> Vec<u8> {
     let s = String::from_utf8_lossy(e);
     let other = s.contains("\"file\":") && !s.contains(&format!("\"file\":{}", crate::diag::esc(name)));
-    match s.find("\"line\":") {
+    match s.find("\"at\":\"") {
         Some(at) if !other => {
-            let n: String = s[at + 7..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            let n: String = s[at + 6..].chars().take_while(|c| c.is_ascii_digit()).collect();
             let l = n.parse().map_or(0, |l| b.line(l));
-            format!("{}\"line\":{l}{}", &s[..at], &s[at + 7 + n.len()..]).into_bytes()
+            format!("{}\"at\":\"{l}{}", &s[..at], &s[at + 6 + n.len()..]).into_bytes()
         }
         _ => e.to_vec(),
     }

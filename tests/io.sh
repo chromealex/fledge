@@ -53,7 +53,7 @@ check() {
         echo "FAIL [$mode] $name: exit code $got"; head -c 600 out err; bad=1
     fi
 }
-rt() { printf '{"ok":false,"runtime_error":{"code":"%s","message":"%s","line":%s}}' "$1" "$2" "$3"; }
+rt() { printf '{"ok":false,"runtime_error":{"code":"%s","message":"%s","at":"%s"}}' "$1" "$2" "$3"; }
 
 "$fledge" build p.fdg -o fast > /dev/null && "$fledge" build --release p.fdg -o release > /dev/null || { echo "FAIL build"; exit 1; }
 for mode in run interpret build release; do
@@ -116,7 +116,7 @@ test "c" {
     print(read_file("/nope"))
 }
 FLEDGE
-want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","line":2}},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","line":11}}]}'
+want='{"ok":false,"passed":1,"failed":2,"tests":[{"name":"a","ok":false,"error":{"code":"FDG1016","message":"exit(0) was called inside a test","at":"2"}},{"name":"c","ok":false,"error":{"code":"FDG1014","message":"cannot read `/nope`: No such file or directory","at":"11"}}]}'
 for i in "" --interpret; do
     got=$("$fledge" test $i t.fdg < /dev/null); code=$?
     [ "$got" = "$want" ] && [ $code = 1 ] || { echo "FAIL exit in a test $i: $code $got"; bad=1; }

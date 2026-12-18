@@ -51,12 +51,12 @@ for f in "$here"/threads/check/*.fdg; do
 done
 
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
-# `line N` is also found as the line of the error, "line":N.
+# `line N` is also found as the place of the error, "at":"N".
 for f in "$here"/threads/runtime/*.fdg; do
     head=$(head -1 "$f")
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
-    alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"line":\1}/p')
+    alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"at":"\1"}/p')
     for mode in run interpret build; do
         case $mode in
             run) limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;

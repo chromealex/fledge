@@ -39,18 +39,18 @@ crash() {
         [ $code = 101 ] && [ "$(cat "$dir/err")" = "$want" ] || { fail "$cmd $1: exit code $code"; cat "$dir/err"; }
     done
 }
-crash index FDG1001 '"message":"index 3 is out of range for length 3","file":"deep/inner.fdg","line":2'
-crash key FDG1011 '"message":"key \"\"line\":7\" is not in the map","file":"deep/inner.fdg","line":5'
-crash assert FDG1008 '"message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"a","right":"b"'
-crash small FDG1017 '"message":"300 does not fit in u8","file":"deep/inner.fdg","line":12'
-crash divide FDG1002 '"message":"division by zero","file":"other.fdg","line":4'
-crash overflow FDG1017 '"message":"int overflow: the result does not fit in 32 bits; use long","file":"other.fdg","line":7'
-crash number FDG1015 '"message":"`x` is not a valid int","file":"other.fdg","line":10'
-crash slice FDG1006 '"message":"slice end 9 is out of range for length 3","file":"other.fdg","line":13'
-crash here FDG1001 '"message":"index 3 is out of range for length 3","line":14'
+crash index FDG1001 '"message":"index 3 is out of range for length 3","file":"deep/inner.fdg","at":"2"'
+crash key FDG1011 '"message":"key \"\"line\":7\" is not in the map","file":"deep/inner.fdg","at":"5"'
+crash assert FDG1008 '"message":"assertion failed","file":"deep/inner.fdg","at":"8","left":"a","right":"b"'
+crash small FDG1017 '"message":"300 does not fit in u8","file":"deep/inner.fdg","at":"12"'
+crash divide FDG1002 '"message":"division by zero","file":"other.fdg","at":"4"'
+crash overflow FDG1017 '"message":"int overflow: the result does not fit in 32 bits; use long","file":"other.fdg","at":"7"'
+crash number FDG1015 '"message":"`x` is not a valid int","file":"other.fdg","at":"10"'
+crash slice FDG1006 '"message":"slice end 9 is out of range for length 3","file":"other.fdg","at":"13"'
+crash here FDG1001 '"message":"index 3 is out of range for length 3","at":"14"'
 "$fledge" test main.fdg > "$dir/out" && fail "crash passes"
 "$fledge" test --interpret main.fdg > "$dir/out2"; cmp -s "$dir/out" "$dir/out2" || fail "test --interpret crash"
-grep -qF '{"name":"fails in another file","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","line":8,"left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","line":16,"left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
+grep -qF '{"name":"fails in another file","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"deep/inner.fdg","at":"8","left":"\"line\":7","right":"b"}},{"name":"fails here","file":"other.fdg","ok":false,"error":{"code":"FDG1008","message":"assertion failed","file":"other.fdg","at":"16","left":"2","right":"3"}}' "$dir/out" || { fail "test crash"; cat "$dir/out"; }
 
 # all test programs as files of one program: equal names of types, functions and main do not mix
 mkdir "$dir/all"; cp "$here"/ok/*.fdg "$dir/all"; cd "$dir/all" || exit 1
@@ -94,7 +94,7 @@ fixed() {
 wrong() {
     printf '%s' "$1$end" > a.fdg
     "$fledge" check a.fdg > out && fail "accepted: $1"
-    grep -qF "\"code\":\"$2\",\"message\":\"" out && grep -qF "\"line\":$3," out && grep -qF -- "$4" out && ! grep -q '"fix"\|},{' out || { fail "$1"; cat out; }
+    grep -qF "\"code\":\"$2\",\"message\":\"" out && grep -qF "\"at\":\"$3:" out && grep -qF -- "$4" out && ! grep -q '"fix"\|},{' out || { fail "$1"; cat out; }
 }
 use=$'use shapes\nfn f() {\n    print(shapes.area(Dot))\n}'
 for habit in 'import shapes' 'use shapes;' 'mod shapes;' 'pub mod shapes;' '#include "shapes.h"' '#include "shapes.fdg"' 'use crate::shapes;' 'import "./shapes"' 'import * as shapes from "./shapes";' 'from . import shapes' 'use ./shapes' 'use shapes.fdg' 'from shapes import area' 'use shapes::area;' 'use shapes::{area, Shape};' 'import { area } from "./shapes";' 'use shape'; do
@@ -140,13 +140,13 @@ printf 'use a\nconst Y = a.Z\n' > b.fdg
 printf 'use a\nconst Y = a.X\n' > b.fdg
 "$fledge" check a.fdg | grep -q 'the value of `b.Y` needs this constant' || "$fledge" check a.fdg | grep -q 'the value of `a.X` needs this constant' || fail "constants in a circle"
 printf 'use a\n\nconst Y: int = "a"\nfn f(n: usize) { }\n' > b.fdg
-"$fledge" check a.fdg | grep -qF '"file":"a.fdg","errors":[{"code":"FDG0006","message":"`Y` must be int, found str","file":"b.fdg","line":3,"col":16,' || fail "error in b"
+"$fledge" check a.fdg | grep -qF '"file":"a.fdg","errors":[{"code":"FDG0006","message":"`Y` must be int, found str","file":"b.fdg","at":"3:16-' || fail "error in b"
 printf 'const Y = 1\nfn f(n: usize) { }\n' > b.fdg
 [ "$("$fledge" fix a.fdg)" = '{"ok":true,"fixed":1,"changed":["b.fdg"]}' ] && grep -q 'n: long' b.fdg || fail "fix in b"
 printf 'use b\nfn main() { print(b.Y) }\nfn g() -> int { return "" }\n' > a.fdg; printf 'const Y = \n' > b.fdg
 "$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0002","message":"expected a value[^}]*"file":"b.fdg"[^}]*}\]' || fail "syntax error in b"
 printf 'use c\nfn main() {\n    print(c.x(1))\n}\n' > a.fdg; printf 'use nofile\nfn x(n: int) -> int { return n }\n' > c.fdg
-"$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0005","message":"there is no file nofile.fdg[^}]*"file":"c.fdg","line":1' || fail "missing file in c"
+"$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0005","message":"there is no file nofile.fdg[^}]*"file":"c.fdg","at":"1:' || fail "missing file in c"
 
 # outline
 cd "$here/modules/shop" || exit 1

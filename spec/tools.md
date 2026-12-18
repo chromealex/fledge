@@ -8,11 +8,14 @@ Lines count from the first line of the file, that one too. `fix` and `outline` k
 
 ## JSON of errors and tests
 
-Each error of `check` has `code`, `message`, `line`, `col`, `end_col`, `source` (the text of its line) and,
-where one is obvious, a `fix` with its own place and `replace_with`. `file` is there only when it is not the
-main file, `end_line` only when the place ends in another line. An error without a fix that repeats one before it
-is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
+Each error of `check` has `code`, `message`, `at`, `source` (the text of its line) and, where one is obvious,
+a `fix` with its own `at` and `replace_with`. `at` is the place: `"240:8-30"` is line 240, columns 8 to 30
+(the end column is the first one after the place), `"240:8-241:3"` a place over lines, `"240:8"` an empty place,
+where a fix inserts text. Lines and columns count from 1, a tab is one column. Runtime errors (of `run`, `build`
+and `test`) know only the line: `"at":"240"`. `file` is there only when it is not the main file.
+An error without a fix that repeats one before it is not shown again; its line goes into `more_lines` of the first.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
+Rust code reads `at` with `fledge::diag::parse_at`.
 
 ## fmt
 

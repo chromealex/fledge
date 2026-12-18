@@ -259,7 +259,7 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
         }
         Err(e) => {
             // a host function has no line
-            let e = e.replace(",\"line\":0}", "}");
+            let e = e.replace(",\"at\":\"0\"}", "}").replace(",\"line\":0}", "}");
             give(error_out, format!("{{\"ok\":false,\"runtime_error\":{e}}}"));
             101
         }
