@@ -677,6 +677,45 @@ impl C<'_> {
         (format!("l{n}"), format!("d{n}"))
     }
 }
+/// Int variables that a small innermost loop only counts: every change in its body is `v += k` or `v -= k`
+/// with a literal k, all of one sign, and v is declared before the loop. Gives each with the most it changes
+/// in one round, and the right sides of those statements. If `tn_counts` holds for the rounds of the loop,
+/// none of them can overflow, and the loop stands twice (as for `in_range`): the copy for that case adds without
+/// a check, which lets C compilers use vectors; the other one stops at the overflow as always.
+pub fn counters(body: &[Stmt], s: &Steady) -> Vec<(usize, i64, Vec<*const Expr>)> {
+    fn walk(b: &[Stmt], found: &mut std::collections::BTreeMap<usize, (i64, i64, Vec<*const Expr>)>, bad: &mut HashSet<usize>) {
+        for s in b {
+            bad.extend(declares(s));
+            if let SK::Assign(l, op, r) = &s.k {
+                if let EK::Var(_, id) = l.k {
+                    match (op, &r.k) {
+                        (Some(op @ (Op::Add | Op::Sub)), EK::Int(k)) if l.ty == Ty::Int && r.ty == Ty::Int && k.unsigned_abs() < 1 << 29 => {
+                            let k = if *op == Op::Add { *k as i64 } else { -(*k as i64) };
+                            let e = found.entry(id).or_insert((0, 0, vec![]));
+                            if k > 0 { e.0 += k } else { e.1 += k }
+                            e.2.push(r as *const Expr);
+                        }
+                        _ => {
+                            bad.insert(id);
+                        }
+                    }
+                }
+            }
+            blocks(s).into_iter().for_each(|b| walk(b, found, bad));
+        }
+    }
+    if !s.inner || s.size > 150 {
+        return vec![];
+    }
+    let (mut found, mut bad) = (Default::default(), HashSet::new());
+    walk(body, &mut found, &mut bad);
+    found
+        .into_iter()
+        .filter(|(id, (up, down, _))| !bad.contains(id) && (*up == 0 || *down == 0) && up - down < 1 << 30)
+        .map(|(id, (up, down, rs))| (id, up + down, rs))
+        .collect()
+}
+
 /// Uses of array items that need no check, with the address of the array data
 pub type Sure = std::collections::HashMap<*const Expr, String>;
 

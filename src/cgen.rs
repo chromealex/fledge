@@ -24,6 +24,8 @@ pub struct C<'a> {
     /// arrays whose length and address are in locals l{n} and d{n}, see `read_heads`
     pub heads: Vec<(String, usize)>,
     sure: Sure,
+    /// right sides of `v += k` that cannot overflow in this copy of a loop: see fast::counters
+    unchecked: HashSet<*const Expr>,
     /// the current function, and the end of the name that calls to itself use
     next: (usize, String),
     /// type of what the current function returns, if it frees what it made
@@ -77,6 +79,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         heads: vec![],
         next: (0, String::new()),
         sure: Sure::new(),
+        unchecked: HashSet::new(),
         tidy: None,
         found: None,
         loops: vec![],
@@ -637,7 +640,8 @@ impl<'a> C<'a> {
         let v = self.expr(r);
         // `+= x` of a small type is computed as a long when x is one
         let ty = if matches!(op, Op::Shl | Op::Shr) { t.val() } else { r.ty.clone() };
-        let x = self.arith(op, &ty, old, &v, t.rg(), r.rg, line);
+        let (rl, rr) = if self.unchecked.contains(&(r as *const Expr)) { ((0, 0), (0, 0)) } else { (t.rg(), r.rg) };
+        let x = self.arith(op, &ty, old, &v, rl, rr, line);
         if t.small() { self.fit(&x, &ty, op_range(op, &ty, t.rg(), r.rg), t, line) } else { x }
     }
     fn arith(&mut self, op: Op, ty: &Ty, l: &str, r: &str, rl: Rg, rr: Rg, line: usize) -> String {
@@ -978,14 +982,25 @@ impl<'a> C<'a> {
                 let heads = steady.as_ref().map(|s| self.read_heads(body, s)).unwrap_or(self.heads.len());
                 let (free, exit) = self.cleaner(s, None, body);
                 let a = self.atom(of, &a);
+                let counts = steady.as_ref().filter(|_| *of != Ty::U64).map(|s| self.counts(body, s, &format!("tn_counts_in({{v}}, {{d}}, {a}, {b})")));
                 let quick = steady.filter(|_| *of != Ty::U64).and_then(|s| self.in_range(*id, &a, &b, body, &s));
+                let quick = match (quick, counts) {
+                    (None, None | Some((_, None))) => None,
+                    (Some((t, sure)), None | Some((_, None))) => Some((t, sure, HashSet::new())),
+                    (q, Some((rs, Some(c)))) => Some(match q {
+                        Some((t, sure)) => (format!("{t} && {c}"), sure, rs),
+                        None => (c, Sure::new(), rs),
+                    }),
+                };
                 let keep = plan.as_ref().map(|p| self.keep(p));
                 let plan = plan.as_ref().zip(keep.as_ref());
-                if let Some((test, sure)) = quick {
+                if let Some((test, sure, rs)) = quick {
                     self.line(format!("if ({test}) {{\n{unroll}for (v{id} = {a}; v{id} < {b}; v{id}++) {{ {free}"));
                     self.sure = sure;
+                    self.unchecked = rs;
                     self.loop_body(body, plan);
                     self.sure.clear();
+                    self.unchecked.clear();
                     self.line("} else {".into());
                 } else {
                     self.line("{".into());
@@ -1009,12 +1024,21 @@ impl<'a> C<'a> {
                 };
                 let steady = self.facts.steady(body);
                 let len = if steady.is_some() || a.ty == Ty::Str { self.tmp(&Ty::Int, format!("{x}->len")) } else { format!("{x}->len") };
+                let counts = steady.as_ref().map(|s| self.counts(body, s, &format!("tn_counts({{v}}, {{d}}, {len})")));
                 let mut heads = self.heads.len();
                 if let Some(mut s) = steady {
                     s.changed.insert(*id);
                     heads = self.read_heads(body, &s);
                 }
                 let (free, exit) = self.cleaner(s, None, body);
+                if let Some((rs, Some(test))) = counts {
+                    // a copy of the loop without overflow checks of its counters
+                    self.line(format!("if ({test}) {{\nfor (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
+                    self.unchecked = rs;
+                    self.body(body);
+                    self.unchecked.clear();
+                    self.line(format!("{free}\n}} else"));
+                }
                 self.line(format!("for (int64_t i{x} = 0; i{x} < {len}; i{x}++) {{ {free}\nv{id} = {item};"));
                 self.body(body);
                 self.line(free);
@@ -1061,6 +1085,14 @@ impl<'a> C<'a> {
             }
             SK::Match(m) => self.matching(m, ""),
         }
+    }
+    /// The counters of a loop (fast::counters) and the test, made from `form` with {v} and {d}, under which none
+    /// of them overflows; no test when there are none.
+    fn counts(&mut self, body: &[Stmt], s: &crate::fast::Steady, form: &str) -> (HashSet<*const Expr>, Option<String>) {
+        let cs = crate::fast::counters(body, s);
+        let tests: Vec<String> = cs.iter().map(|(v, d, _)| form.replace("{v}", &format!("v{v}")).replace("{d}", &format!("INT64_C({d})"))).collect();
+        let rs = cs.into_iter().flat_map(|c| c.2).collect();
+        (rs, (!tests.is_empty()).then(|| tests.join(" && ")))
     }
     /// The body of a loop and its closing brace.
     fn body(&mut self, b: &[Stmt]) {
