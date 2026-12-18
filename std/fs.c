@@ -69,7 +69,8 @@ int64_t fdg_fs_list(const char *dir) {
     size_t n = 0, cap = 0;
     struct dirent *e;
     while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (e->d_name[0] == '.' &&
+            (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
             cap = cap ? cap * 2 : 64;
             char **x = realloc(names, cap * sizeof *names);
@@ -101,9 +102,11 @@ static int fs_walk(const char *dir, int top) {
     if (!d) return top ? -1 : 0;
     struct ent { char *name; int folder; } *es = 0;
     size_t n = 0, cap = 0, dl = strlen(dir);
+    size_t prefix = dl + (dl && dir[dl - 1] != '/');
     struct dirent *e;
     while ((e = readdir(d))) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (e->d_name[0] == '.' &&
+            (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
             cap = cap ? cap * 2 : 64;
             struct ent *x = realloc(es, cap * sizeof *es);
@@ -111,11 +114,11 @@ static int fs_walk(const char *dir, int top) {
             es = x;
         }
         size_t nl = strlen(e->d_name);
-        char *p = malloc(dl + nl + 2);
+        char *p = malloc(prefix + nl + 1);
+        if (!p) break;
         memcpy(p, dir, dl);
-        size_t k = dl;
-        if (dl && dir[dl - 1] != '/') p[k++] = '/';
-        memcpy(p + k, e->d_name, nl + 1);
+        if (prefix != dl) p[dl] = '/';
+        memcpy(p + prefix, e->d_name, nl + 1);
         int folder = 0;
 #ifdef DT_DIR
         if (e->d_type == DT_DIR) folder = 1;
