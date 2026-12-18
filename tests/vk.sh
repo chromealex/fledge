@@ -14,6 +14,13 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit 0 ;; esac
 
+# Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
+# the triangle test counts as a validation message
+if [ "$(uname -s)" = Linux ] && { [ -n "$CI" ] || [ ! -e /dev/dri ]; } && [ -z "$VK_DRIVER_FILES$VK_ICD_FILENAMES" ]; then
+    lvp=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
+    [ -n "$lvp" ] && export VK_DRIVER_FILES="$lvp" VK_ICD_FILENAMES="$lvp"
+fi
+
 inc=""
 for d in /opt/homebrew/include /usr/local/include /usr/include; do
     [ -f "$d/vulkan/vulkan.h" ] && { inc="-I$d"; break; }
