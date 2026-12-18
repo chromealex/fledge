@@ -99,7 +99,7 @@ jobs:
           target: default
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash tests/mobile.sh && bash tests/mobile_lib.sh
+          script: FLEDGE_ADB=1 bash tests/mobile.sh && FLEDGE_ADB=1 bash tests/mobile_lib.sh
       - name: wasm
         if: matrix.name == 'wasm'
         run: |

@@ -250,9 +250,9 @@ pub fn units(p: &ast::Prog, runtime: &str, keep: Option<&str>) -> Result<Vec<Str
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
     if let Some(keep) = keep {
-        std::fs::write(keep, &cgen::emit(p, runtime, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        std::fs::write(keep, &cgen::emit(p, runtime, &std_c, true, None).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
-    Ok(cgen::emit(p, runtime, &std_c, false).units)
+    Ok(cgen::emit(p, runtime, &std_c, false, None).units)
 }
 
 /// C files of `link "x.c"`, compiled for the target.
@@ -267,7 +267,7 @@ fn cfiles(p: &ast::Prog, tool: &Tool, dir: &Path, tag: &str) -> Result<Vec<PathB
 }
 
 /// What every link for the target adds: the libraries of `link` (found in the SDK or NDK of the target) and libm.
-fn libs(p: &ast::Prog, t: &Target) -> Vec<String> {
+pub fn libs(p: &ast::Prog, t: &Target) -> Vec<String> {
     let mut v: Vec<String> = p.native.libs.iter().map(|l| format!("-l{l}")).collect();
     v.push("-lm".into());
     if t.os == Os::Android {
@@ -295,4 +295,192 @@ pub fn build_exe(p: &ast::Prog, dir: &Path, out: &str, t: &Target, keep: Option<
         eprintln!("build for {}: {:.3} ms", t.name(), t0.elapsed().as_secs_f64() * 1e3);
     }
     Ok(())
+}
+
+/// Builds one library of a target: (target, output file, folder for temporary files, JNI class) to the JSON of
+/// build_lib in main.rs.
+pub type BuildLib<'a> = dyn Fn(&Target, &Path, &Path, Option<&str>) -> Result<String, String> + 'a;
+
+/// `fledge build --target T --lib static|shared`: one library for one target, as on this machine (with the header
+/// next to it); for `ios` an xcframework of the device and the simulators, for `android` a folder with jniLibs/ABI/,
+/// include/ and, with --jni, java/. Gives the JSON to print.
+pub fn package(ts: &[Target], stem: &str, out: Option<&str>, shared: bool, jni: Option<&str>, dir: &Path, build: &BuildLib) -> Result<String, String> {
+    let apple = ts.iter().any(|t| t.os != Os::Android);
+    if apple && ts.iter().any(|t| t.os == Os::Android) {
+        return Err("one --target is iOS or Android".into());
+    }
+    if apple && shared {
+        return Err("iOS libraries are static here: --lib static (an xcframework with --target ios); an app links them into its own code".into());
+    }
+    let ext = if shared { "so" } else { "a" };
+    let java = |hdr: &Path, base: &Path| -> Result<Option<PathBuf>, String> {
+        let Some(class) = jni else { return Ok(None) };
+        let h = std::fs::read_to_string(hdr).map_err(|e| format!("{}: {e}", hdr.display()))?;
+        let (_, j) = crate::bind::jni(&h, stem, class)?;
+        let f = base.join(format!("{}.java", class.replace('.', "/")));
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, j).map_err(|e| format!("{}: {e}", f.display()))?;
+        Ok(Some(f))
+    };
+    let sub = |name: &str| -> Result<PathBuf, String> {
+        let d = dir.join(name);
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        Ok(d)
+    };
+    if ts.len() == 1 {
+        let t = &ts[0];
+        let o: PathBuf = out.map(PathBuf::from).unwrap_or_else(|| format!("lib{stem}.{ext}").into());
+        if let Some(p) = o.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        let r = build(t, &o, &sub("t0")?, jni)?;
+        let hdr = o.with_file_name(format!("{stem}.h"));
+        let j = java(&hdr, o.parent().unwrap_or(Path::new("")))?;
+        return Ok(with(&r, &[("target", t.name())], j));
+    }
+    if !apple {
+        // jniLibs/arm64-v8a/libNAME.so and so on: the folders an Android project (Gradle) takes as they are
+        let root: PathBuf = out.map(PathBuf::from).unwrap_or_else(|| format!("{stem}-android").into());
+        let mut first = String::new();
+        for (i, t) in ts.iter().enumerate() {
+            let d = root.join("jniLibs").join(t.abi());
+            std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+            let r = build(t, &d.join(format!("lib{stem}.{ext}")), &sub(&format!("t{i}"))?, jni)?;
+            if i == 0 {
+                first = r;
+            }
+            // the header goes to include/
+            let h = d.join(format!("{stem}.h"));
+            let inc = root.join("include");
+            std::fs::create_dir_all(&inc).map_err(|e| e.to_string())?;
+            std::fs::rename(&h, inc.join(format!("{stem}.h"))).map_err(|e| format!("{}: {e}", h.display()))?;
+        }
+        let j = java(&root.join("include").join(format!("{stem}.h")), &root.join("java"))?;
+        let abis: Vec<String> = ts.iter().map(|t| t.abi().to_string()).collect();
+        return Ok(with(&first, &[("output", root.to_string_lossy().into_owned()), ("header", root.join("include").join(format!("{stem}.h")).to_string_lossy().into_owned()), ("abis", abis.join(","))], j));
+    }
+    // iOS: a static library per target; the simulators' in one fat file; then the xcframework
+    let root: PathBuf = out.map(PathBuf::from).unwrap_or_else(|| format!("{stem}.xcframework").into());
+    let mut first = String::new();
+    let mut slices: Vec<(Os, PathBuf)> = vec![];
+    for (i, t) in ts.iter().enumerate() {
+        let d = sub(&format!("lib{i}"))?;
+        let a = d.join(format!("lib{stem}.a"));
+        let r = build(t, &a, &sub(&format!("t{i}"))?, None)?;
+        if i == 0 {
+            first = r;
+        }
+        slices.push((t.os, a));
+    }
+    let hdrs = sub("Headers")?;
+    std::fs::copy(slices[0].1.with_file_name(format!("{stem}.h")), hdrs.join(format!("{stem}.h"))).map_err(|e| e.to_string())?;
+    // `import NAME` in Swift
+    std::fs::write(hdrs.join("module.modulemap"), format!("module {stem} {{\n    header \"{stem}.h\"\n    export *\n}}\n")).map_err(|e| e.to_string())?;
+    let mut libs: Vec<PathBuf> = slices.iter().filter(|s| s.0 == Os::Ios).map(|s| s.1.clone()).collect();
+    let sims: Vec<&PathBuf> = slices.iter().filter(|s| s.0 == Os::IosSim).map(|s| &s.1).collect();
+    if sims.len() > 1 {
+        let fat = sub("sim")?.join(format!("lib{stem}.a"));
+        run(std::process::Command::new(xcrun(&["--find", "lipo"])?).arg("-create").args(&sims).arg("-output").arg(&fat))?;
+        libs.push(fat);
+    } else {
+        libs.extend(sims.into_iter().cloned());
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    let mut cmd = std::process::Command::new("xcodebuild");
+    cmd.arg("-create-xcframework");
+    for l in &libs {
+        cmd.arg("-library").arg(l).arg("-headers").arg(&hdrs);
+    }
+    run(cmd.arg("-output").arg(&root))?;
+    Ok(with(&first, &[("output", root.to_string_lossy().into_owned()), ("header", String::new())], None))
+}
+
+/// The JSON of build_lib with some fields replaced or added (an empty value removes the field).
+fn with(json: &str, set: &[(&str, String)], java: Option<PathBuf>) -> String {
+    let body = json.trim().trim_start_matches('{').trim_end_matches('}');
+    // the fields of build_lib: "ok", "output", "header", "link" (an array): split at top-level commas
+    let mut fields: Vec<(String, String)> = vec![];
+    let mut push = |f: &str| {
+        if let Some((k, v)) = f.split_once(':') {
+            fields.push((k.trim().trim_matches('"').to_string(), v.trim().to_string()));
+        }
+    };
+    let (mut depth, mut start, mut instr, mut esc) = (0, 0, false, false);
+    for (i, c) in body.char_indices() {
+        if instr {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                instr = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => instr = true,
+            '[' | '{' => depth += 1,
+            ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                push(&body[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    push(&body[start..]);
+    for (k, v) in set {
+        fields.retain(|f| f.0 != *k);
+        if !v.is_empty() {
+            fields.push((k.to_string(), fledge::diag::esc(v)));
+        }
+    }
+    if let Some(j) = java {
+        fields.push(("java".into(), fledge::diag::esc(&j.to_string_lossy())));
+    }
+    format!("{{{}}}", fields.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect::<Vec<_>>().join(","))
+}
+
+/// `fledge build --target wasm32-browser --lib shared`: the library as a wasm module (a WASI reactor) whose exports
+/// JavaScript calls, NAME.mjs that loads it and converts JS values (src/bind.rs), and the C header. Gives the JSON.
+pub fn web_lib(p: &ast::Prog, stem: &str, dir: &Path, out: Option<&str>, keep: Option<&str>, runtime: &str) -> Result<String, String> {
+    if fledge::export::exports(p).is_empty() {
+        return Err("this program has no `@export fn`: mark the functions that JavaScript calls, as in `@export fn add(a: int, b: int) -> int`".into());
+    }
+    let out: PathBuf = out.map(PathBuf::from).unwrap_or_else(|| format!("{stem}.wasm").into());
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let mut std_c = String::new();
+    for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
+        std_c += &format!("\n// std/{name}.c\n{code}");
+    }
+    let lib = fledge::export::Lib { prefix: stem.to_string(), shared: true, windows: false };
+    let u = cgen::emit(p, runtime, &std_c, true, Some((&lib, stem)));
+    let file = out.file_name().unwrap().to_string_lossy().into_owned();
+    let (shim, js, names) = crate::bind::js(&u.header, stem, &file);
+    let c = format!("{}\n{shim}", u.units[0]);
+    if let Some(keep) = keep {
+        std::fs::write(keep, &c).map_err(|e| format!("cannot write {keep}: {e}"))?;
+    }
+    let src = dir.join("lib.c");
+    std::fs::write(&src, &c).map_err(|e| e.to_string())?;
+    let sdk = crate::wasm::sdk()?;
+    let mut cmd = std::process::Command::new(sdk.join("bin/clang"));
+    cmd.arg("--target=wasm32-wasip1").arg(format!("--sysroot={}", sdk.join("share/wasi-sysroot").display()));
+    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-mexec-model=reactor"]);
+    // runtime errors through setjmp/longjmp: the wasm exceptions every browser has, as wasm32-browser programs
+    cmd.args(["-mllvm", "-wasm-enable-sjlj", "-mllvm", "-wasm-use-legacy-eh=true"]);
+    cmd.args(["-Wl,-z,stack-size=1048576", "-Wl,--stack-first", "-Wl,--strip-all", "-Wl,--export=malloc", "-Wl,--export=free"]);
+    for n in fledge::export::symbols(p, stem).iter().chain(&names) {
+        cmd.arg(format!("-Wl,--export={n}"));
+    }
+    cmd.arg(&src).args(&p.native.cfiles).args(["-lsetjmp", "-o"]).arg(&out);
+    run(&mut cmd)?;
+    let glue = out.with_extension("mjs");
+    std::fs::write(&glue, js).map_err(|e| format!("{}: {e}", glue.display()))?;
+    let header = out.with_file_name(format!("{stem}.h"));
+    std::fs::write(&header, &u.header).map_err(|e| format!("{}: {e}", header.display()))?;
+    let e = |p: &Path| fledge::diag::esc(&p.to_string_lossy());
+    Ok(format!("{{\"ok\":true,\"output\":{},\"js\":{},\"header\":{},\"target\":\"wasm32-browser\"}}", e(&out), e(&glue), e(&header)))
 }

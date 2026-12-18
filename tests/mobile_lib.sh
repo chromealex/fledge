@@ -1,7 +1,8 @@
 #!/bin/bash
 # Libraries for apps (experimental, spec/mobile.md): `--lib` with --target ios (an xcframework), android (.so per
 # ABI with JNI functions) and wasm32-browser (a module whose exports JavaScript calls). A C host calls each library;
-# it runs in the iOS simulator when FLEDGE_SIM names a booted one, with adb when a device or emulator is there, and
+# it runs in the iOS simulator when FLEDGE_SIM names a booted one, with adb when FLEDGE_ADB=1 and a device or
+# emulator is there, and
 # in node for the browser. Prints SKIP for what this machine lacks.
 # Usage: tests/mobile_lib.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
@@ -116,14 +117,15 @@ else
 	command -v javac >/dev/null && { javac -d "$tmp/classes" "$j" 2>"$tmp/err" || fail "javac Geo.java: $(cat "$tmp/err")"; }
 	n=$((n + 1))
 	# a C host on the device, next to the library
-	if command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ]; then
+	if [ -n "$FLEDGE_ADB" ] && command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ]; then
 		abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
 		t=$([ "$abi" = arm64-v8a ] && echo aarch64 || echo x86_64)-linux-android24
-		ndk=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}
+		ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -1)}}
 		cc=$(ls -d "$ndk"/toolchains/llvm/prebuilt/*/bin/clang | head -1)
 		"$cc" --target=$t -I "$a/include" "$tmp/host.c" -L "$a/jniLibs/$abi" -lgeo -o "$tmp/host-android" 2>"$tmp/err" || fail "android host: $(cat "$tmp/err")"
 		adb push "$a/jniLibs/$abi/libgeo.so" "$tmp/host-android" /data/local/tmp/ >/dev/null 2>&1
 		got=$(adb shell "cd /data/local/tmp && chmod 755 host-android && LD_LIBRARY_PATH=. ./host-android" 2>&1 | tr -d '\r')
+		adb shell rm -f /data/local/tmp/libgeo.so /data/local/tmp/host-android >/dev/null 2>&1
 		[ "$got" = "$want" ] && echo "ran the Android library on $abi" || fail "android library on $abi: $got"
 	fi
 fi

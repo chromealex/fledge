@@ -47,7 +47,7 @@ pub struct C<'a> {
     /// for the next struct, array or enum literal: the saved arena (`&sv{n}`) it is made in
     keep_to: Option<usize>,
     /// C names of the functions
-    names: Vec<String>,
+    pub names: Vec<String>,
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
     base: (usize, usize),
     /// the first lines of the files, as in `Prog::files`
@@ -59,13 +59,16 @@ pub struct C<'a> {
 /// With `one`, a single unit that holds everything, for `--emit-c`.
 pub struct Units {
     pub units: Vec<String>,
+    /// for `--lib`: the C header
+    pub header: String,
 }
 
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
 const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
-pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
+/// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
+pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
     let mut c = C {
         p,
         o: String::new(),
@@ -106,7 +109,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         })
         .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
-    let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let main = if lib.is_some() { usize::MAX } else { p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap() };
     let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
     let mut home = vec![usize::MAX; p.funcs.len()];
     for (u, g) in groups.iter().enumerate() {
@@ -154,6 +157,22 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         }
         texts.push(w + &c.top + &c.o);
     }
+    let mut header = String::new();
+    if let Some((lib, stem)) = lib {
+        // the exported functions: a unit of their own, which uses the functions of the others
+        let ity = |t: &Ty| c.ty(t);
+        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem);
+        header = h;
+        if one {
+            if !p.files.is_empty() {
+                let _ = writeln!(texts[0], "const char tn_prog_files[] = {{ {}0 }};", c_str(&p.files));
+            }
+            texts[0].push_str(&x);
+        } else {
+            texts.push(x);
+            copies.push(HashSet::new());
+        }
+    }
     // which units use each function
     let used: Vec<Vec<usize>> = texts.iter().map(|t| idents(t).filter_map(|x| by_name.get(x).copied()).collect()).collect();
     let mut shared = vec![false; p.funcs.len()];
@@ -191,7 +210,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units }
+    Units { units, header }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when

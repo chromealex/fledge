@@ -2,7 +2,7 @@
 # Builds for phones (experimental, spec/mobile.md): files of tests/ok built with --target for iOS (device and
 # simulator, with Xcode) and Android (arm64 and x86_64, with the NDK); each must give a program of that kind.
 # They also run, with the output of `fledge run`: in an iOS simulator when FLEDGE_SIM names a booted one (a UDID,
-# or "booted"), and on Android when `adb` sees a device or emulator. Prints SKIP for what this machine lacks.
+# or "booted"), and on Android when FLEDGE_ADB=1 and `adb` sees a device or emulator. Prints SKIP for what this machine lacks.
 # Usage: tests/mobile.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
@@ -41,7 +41,7 @@ platform() { otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/ {f=1} f && /pla
 # The same files as tests/wasm.sh runs, a mix of the language and of standard modules.
 files="basics arrays enums lambdas generics strings maps errors optional std_json regex_test std_time std_fs csv_test parallel channels"
 adb_ok=
-command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ] && adb_ok=1
+[ -n "$FLEDGE_ADB" ] && command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ] && adb_ok=1
 abi=
 [ -n "$adb_ok" ] && abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
 n=0
@@ -92,5 +92,6 @@ out=$("$fledge" build --target ios "$tmp/hi.fdg" -o "$tmp/x" 2>&1)
 out=$("$fledge" build --target riscv-phone "$tmp/hi.fdg" 2>&1)
 [[ "$out" == *"no build target"* ]] || fail "unknown target: $out"
 
+[ -n "$adb_ok" ] && adb shell rm -f /data/local/tmp/fledge-test >/dev/null 2>&1
 [ $bad = 0 ] && echo "mobile: $n builds ok ($targets)"
 exit $bad
