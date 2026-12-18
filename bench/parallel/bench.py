@@ -477,6 +477,12 @@ def tables():
                          THREADS, caption(m and [m]), higher=h)
             diff = [c for c in cols if c in v and v[c].get("differs")]
             note = f" Output differs (left out): {', '.join(diff)}." if diff else ""
+            fixed = [c for c in cols if c in v and w in CLBG and (w, CLBG_LANG.get(c)) in FIXED]
+            if fixed:
+                note += f" No way to set the threads from outside (28 threads only): {', '.join(fixed)}."
+            failed = [c for c in cols if c in v and not v[c]["s"]]
+            if failed:
+                note += f" Failed or timed out: {', '.join(failed)}."
             parts.append(f"#### {w} {size_label(w, table)}\n\n{(OWN.get(w) or {}).get('what', CLBG_WHAT.get(w, ''))}. "
                          f"Load {m.get('load_before')}–{m.get('load_after')}, {m.get('date')}.{note}\n\n"
                          f"![speedup](../charts/{img}.svg)\n\n" + md_table(rows, cols, num, higher=h) + "\n")
@@ -498,7 +504,8 @@ def tables():
     r = open(readme).read()
     a, b = r.index("<!-- results -->") + len("<!-- results -->"), r.index("<!-- /results -->")
     open(readme, "w").write(r[:a] + "\n\n" + text_ + "\n" + r[b:])
-    subprocess.run([sys.executable, os.path.join(ROOT, "bench", "marks.py"), readme], check=True)
+    # the tables are already marked with marks.mark_row (also the higher-is-better ones, which bench/marks.py run
+    # over the file would not recognise); charts.py draws the bars
     subprocess.run([sys.executable, os.path.join(ROOT, "bench", "charts.py"), readme], check=True)
     json.dump(summary, open(os.path.join(HERE, "results", "losses.json"), "w"), indent=1)
     for k, v in summary.items():
