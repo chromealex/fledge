@@ -887,6 +887,7 @@ TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
 }
 
 static __thread uint64_t tn_profile_session;
+static __thread uint64_t tn_task_profile_current;
 TN uint64_t tn_profile_swap_session(uint64_t id) { uint64_t old = tn_profile_session; tn_profile_session = id; return old; }
 static __thread uint64_t tn_profile_alloc, tn_profile_print;
 TN void tn_profile_begin(int enabled) { tn_profile_on = enabled; tn_profile_alloc = tn_profile_print = 0; }
@@ -4076,7 +4077,7 @@ typedef struct tn_group {
     int nest;        // of `parallel { }` blocks around the lines
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
-    uint64_t profile_group_session;
+    uint64_t profile_group_session, profile_group_parent;
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
@@ -4129,8 +4130,8 @@ static void tn_work_on(tn_group *g) {
     int saved_on = tn_profile_on;
     uint64_t saved_alloc = tn_profile_alloc, saved_print = tn_profile_print;
     // A helper may be the owner of another group. Isolate its counters.
-    uint64_t saved_session = tn_profile_session;
-    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); }
+    uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
+    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); tn_task_profile_current = g->profile_group_parent; }
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4180,6 +4181,7 @@ static void tn_work_on(tn_group *g) {
         }
         tn_profile_on = saved_on; tn_profile_alloc = saved_alloc; tn_profile_print = saved_print;
         tn_profile_swap_session(saved_session);
+        tn_task_profile_current = saved_parent;
         tn_awake_less();
     }
     if (loaned && loan.chunk) {
@@ -4250,6 +4252,7 @@ static void tn_group_run(tn_group *g) {
     g->owner = &tn_held_n;
     g->profile_enabled = tn_profile_on;
     g->profile_group_session = tn_profile_session;
+    g->profile_group_parent = tn_task_profile_current;
     g->profile_alloc = g->profile_print = 0;
     g->stop = g->parts;
     tn_q_lock();
@@ -4429,7 +4432,6 @@ TN_VAR pthread_cond_t tn_tk_cv TN_INIT(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
 static uint64_t tn_task_profile_next;
-static __thread uint64_t tn_task_profile_current;
 static __thread uint64_t tn_profile_thread_id;
 static uint64_t tn_profile_thread_next;
 static void tn_task_body(tn_task *t) {
