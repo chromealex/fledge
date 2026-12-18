@@ -220,7 +220,9 @@ type Native = (usize, usize, Box<dyn Fn(&[V]) -> V>);
 fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Result<Vec<Native>, String> {
     let mut out: Vec<Native> = vec![];
     for h in hosts {
-        let i = names[&h.name];
+        let Some(&i) = names.get(&h.name) else {
+            return Err(error("FDG0005", &format!("host function `{}` is missing from the callable program", h.name)));
+        };
         let f = &prog.funcs[i];
         let tys: Vec<Ty> = f.locals[..f.nparams].to_vec();
         let ret = f.ret_ty.clone();
@@ -300,13 +302,16 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
         }
     };
     plan.install.retain(|i| !natives.iter().any(|n| n.0 == *i));
+    // Publish the callable shape only after installing its code. New lookups
+    // must not observe a partially published reload.
+    let mut shape = p.shape.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {
         p.code.install(&plan.prog, &plan.install);
         for (i, n, body) in natives {
             p.code.set_native_shared(i, n, body);
         }
     }
-    *p.shape.lock().unwrap_or_else(|e| e.into_inner()) = (plan.prog, names);
+    *shape = (plan.prog, names);
     0
 }
 
