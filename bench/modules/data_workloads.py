@@ -10,7 +10,7 @@ argument; it may also start a server (postgres), which stop.py stops. A C file n
 Two kinds of tables per module (RULES.md): compiled (fledge --release, fledge, rust, c) and interpreters (fledge
 interp, fledge run, python, php, node, lua, luajit, ruby), each for time and memory, and the sizes of programs
 and sources. With --readme the section `## NAME` of bench/modules/README.md is replaced and its charts drawn.
-Usage: bench/modules/NAME/bench.py [runs] [--readme]
+Usage: bench/modules/NAME/bench.py [runs] [--min] [--readme]
 """
 import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -19,9 +19,14 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 from marks import LEGEND, TOL, mark_row  # noqa: E402
 
 FLEDGE = os.path.realpath(os.path.join(HERE, "..", "..", "target", "release", "fledge"))
-COMPILED = ["fledge --release", "fledge", "rust", "c"]
+# "fledge --release no-asm": the same release program with FLEDGE_NO_ASM=1, so without the hand-written vector code
+# (src/runtime.c "simd"); only for modules that use it (main(..., asm=True)).
+NOASM = "fledge --release no-asm"
+COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c"]
+# --min: the best run instead of the median, for a busy machine
+STAT, STAT_NAME = (min, "best") if "--min" in sys.argv[1:] else (statistics.median, "median")
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "lua", "luajit", "ruby"]
-SOURCE = {"fledge --release": "fdg", "fledge": "fdg", "fledge interp": "fdg", "fledge run": "fdg", "rust": "rs", "c": "c",
+SOURCE = {"fledge --release": "fdg", NOASM: "fdg", "fledge": "fdg", "fledge interp": "fdg", "fledge run": "fdg", "rust": "rs", "c": "c",
           "python": "py", "php": "php", "node": "js", "lua": "lua", "luajit": "lua", "ruby": "rb"}
 TOOL = {"python": [sys.executable, "-I"], "php": ["php"], "node": ["node", "--no-warnings"], "lua": ["lua"],
         "luajit": ["luajit"], "ruby": ["ruby"]}
@@ -100,7 +105,7 @@ def noise(v):
     return (q[2] - q[0]) / m if m else 0
 
 
-def workload(d, tmp, data, rust, w, runs):
+def workload(d, tmp, data, rust, w, runs, asm=False):
     cmds, size, src = {}, {}, {}
     p = os.path.join(d, w)
     for col in COMPILED + INTERP:
@@ -111,6 +116,12 @@ def workload(d, tmp, data, rust, w, runs):
             x = os.path.join(tmp, f"{w}-{col.replace(' ', '').replace('-', '')}")
             sh([FLEDGE, "build", *(["--release"] if col == "fledge --release" else []), f, "-o", x])
             cmds[col], size[col] = [x, data], os.path.getsize(x)
+        elif col == NOASM:
+            if not asm:
+                continue
+            x = os.path.join(tmp, f"{w}-noasm")
+            sh([FLEDGE, "build", "--release", f, "-o", x])
+            cmds[col] = ["env", "FLEDGE_NO_ASM=1", x, data]  # env execs the program: the same process is measured
         elif col == "fledge interp":
             cmds[col] = [FLEDGE, "run", "--interpret", f, data]
         elif col == "fledge run":
@@ -138,13 +149,13 @@ def workload(d, tmp, data, rust, w, runs):
             out[col] = o
     if len(set(out.values())) > 1:
         sys.exit(f"{w}: outputs differ: {out}")
-    print(f"{w}: " + ", ".join(f"{k} {statistics.median(v):.3f} s" for k, v in t.items()), file=sys.stderr, flush=True)
-    return {"w": w, "t": {k: statistics.median(v) for k, v in t.items()}, "mb": {k: statistics.median(v) for k, v in mb.items()},
+    print(f"{w}: " + ", ".join(f"{k} {STAT(v):.3f} s" for k, v in t.items()), file=sys.stderr, flush=True)
+    return {"w": w, "t": {k: STAT(v) for k, v in t.items()}, "mb": {k: STAT(v) for k, v in mb.items()},
             "size": size, "src": src, "tol": max([TOL] + [noise(v) for v in t.values()])}
 
 
 def tables(module, rows, runs, notes):
-    cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, load {os.getloadavg()[0]:.0f}; median of {runs} runs"
+    cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, load {os.getloadavg()[0]:.0f}; {STAT_NAME} of {runs} runs"
     out = [f"## {module}\n", notes + "\n" if notes else "", f"{LEGEND}\n"]
 
     def one(name, title, unit, cols, get, fmt, tol=lambda r: TOL, label=lambda c: c):
@@ -184,7 +195,7 @@ def machine():
     return f"{platform.machine()} {platform.system()}"
 
 
-def main(folder, module, notes=""):
+def main(folder, module, notes="", asm=False):
     args = sys.argv[1:]
     runs = int(next((a for a in args if a.isdigit()), 5))
     tmp = tempfile.mkdtemp()
@@ -199,7 +210,7 @@ def main(folder, module, notes=""):
         if shutil.which("cargo") and os.path.exists(os.path.join(folder, "rust", "Cargo.toml")):
             sh(["cargo", "build", "--release", "-q", "--target-dir", rust], cwd=os.path.join(folder, "rust"), env=env_pkg())
         for w in sorted({f[:-4] for f in os.listdir(folder) if f.endswith(".fdg")}):
-            rows.append(workload(folder, tmp, data, rust, w, runs))
+            rows.append(workload(folder, tmp, data, rust, w, runs, asm))
     finally:
         if os.path.exists(os.path.join(folder, "stop.py")):
             subprocess.run([sys.executable, os.path.join(folder, "stop.py"), data])

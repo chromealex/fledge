@@ -9,9 +9,12 @@ something else is left out with a message. Prints Markdown tables, compiled and 
 <!-- chart: ... --> line for bench/marks.py and bench/charts.py.
 """
 import os, platform, shutil, subprocess, sys, tempfile
-from common import FLEDGE, RUNS, sh, measure, lines, tokens, machine
+from common import FLEDGE, RUNS, STAT_NAME, sh, measure, lines, tokens, machine
 
-COMPILED = ["fledge --release", "fledge", "rust", "c", "c++"]
+# "fledge --release no-asm": the same release program with FLEDGE_NO_ASM=1, so without the hand-written vector code
+# (NEON, SSE2, AVX2; src/runtime.c "simd"); only for modules that use it (run(..., asm=True)).
+NOASM = "fledge --release no-asm"
+COMPILED = ["fledge --release", NOASM, "fledge", "rust", "c", "c++"]
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
 # interpreter -> (file extension, command); a missing program is left out
 def newest_python():
@@ -49,7 +52,7 @@ def table(name, title, unit, rows, caption, fmt="{:.3g}", cols=COMPILED):
         print(f"| {w} | " + " | ".join(fmt.format(v[c]) if c in v else "–" for c in cols) + " |")
 
 
-def run(folder, module, notes=""):
+def run(folder, module, notes="", asm=False):
     tmp = tempfile.mkdtemp()
     data = os.path.join(tmp, "data")
     os.makedirs(data)
@@ -69,6 +72,8 @@ def run(folder, module, notes=""):
                 exe[col] = os.path.join(tmp, f"{w}-{col.replace(' ', '')}")
                 sh([FLEDGE, "build", *mode, p + ".fdg", "-o", exe[col]])
             src["fledge"] = p + ".fdg"
+            if asm:
+                cmds_noasm = ["env", "FLEDGE_NO_ASM=1", exe["fledge --release"]]  # env execs the program: same process
         if os.path.exists(os.path.join(rust, "release", w)) and os.path.exists(p + ".rs"):
             exe["rust"] = os.path.join(rust, "release", w)
             src["rust"] = p + ".rs"
@@ -81,6 +86,9 @@ def run(folder, module, notes=""):
             sh(["clang++", "-O3", "-std=c++17", p + ".cpp", "-o", exe["c++"]])
             src["c++"] = p + ".cpp"
         cmds = {v: [x, data] for v, x in exe.items()}
+        if asm and "fledge --release" in exe:
+            cmds = {**{k: v for k, v in cmds.items() if k == "fledge --release"}, NOASM: [*cmds_noasm, data],
+                    **{k: v for k, v in cmds.items() if k != "fledge --release"}}
         if os.path.exists(p + ".fdg"):
             cmds["fledge interp"] = [FLEDGE, "run", "--interpret", p + ".fdg", data]
             cmds["fledge run"] = [FLEDGE, "run", p + ".fdg", data]
@@ -105,7 +113,7 @@ def run(folder, module, notes=""):
         rows["size"].append((w, {v: os.path.getsize(x) / 1024 for v, x in exe.items()}))
         rows["src"].append((w, {v: f"{lines(f)} / {tokens(f)}" for v, f in src.items()}))
         print(f"{module}/{w}: " + ", ".join(f"{v} {s:.3f} s" for v, s in t.items()), file=sys.stderr, flush=True)
-    cap = f"{machine()}; median of {RUNS} runs"
+    cap = f"{machine()}; {STAT_NAME if STAT_NAME == 'median' else 'best'} of {RUNS} runs"
     print(f"\n## {module}\n\n{cap}.{(' ' + notes) if notes else ''}")
     print("\n### Compiled: run time, seconds")
     table(f"{module}-time", f"{module}: run time, compiled", " s", rows["time"], cap)

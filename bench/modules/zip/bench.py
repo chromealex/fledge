@@ -3,4 +3,4 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data_workloads import main
 
-main(os.path.dirname(os.path.abspath(__file__)), "zip", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "NOTES.md")).read().strip())
+main(os.path.dirname(os.path.abspath(__file__)), "zip", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "NOTES.md")).read().strip(), asm=True)
