@@ -4364,6 +4364,7 @@ typedef struct tn_task {
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
     uint64_t profile_id, profile_parent, profile_elapsed_ns, profile_session;
+    uint64_t profile_thread, profile_start_ns, profile_end_ns;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4374,6 +4375,8 @@ TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
 static uint64_t tn_task_profile_next;
 static __thread uint64_t tn_task_profile_current;
+static __thread uint64_t tn_profile_thread_id;
+static uint64_t tn_profile_thread_next;
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -4388,8 +4391,15 @@ static void tn_task_body(tn_task *t) {
     uint64_t old_session = tn_profile_swap_session(t->profile_session);
     tn_profile_begin(t->profile_enabled);
     int64_t profile_start = t->profile_enabled ? tn_now() : 0;
+    if (t->profile_enabled) {
+        pthread_mutex_lock(&tn_tk_mu);
+        if (!tn_profile_thread_id && tn_profile_thread_next != UINT64_MAX) tn_profile_thread_id = ++tn_profile_thread_next;
+        t->profile_thread = tn_profile_thread_id;
+        t->profile_start_ns = profile_start >= 0 ? (uint64_t)profile_start : 0;
+        pthread_mutex_unlock(&tn_tk_mu);
+    }
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
-    if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; }
+    if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; t->profile_end_ns = end >= 0 ? (uint64_t)end : 0; }
     tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_task_profile_current = 0;
     tn_profile_swap_session(old_session);
@@ -4500,6 +4510,22 @@ TN size_t tn_task_profiles(uint64_t session, tn_task_profile_record *out, size_t
             out[n] = (tn_task_profile_record){t->profile_id, t->profile_parent, (uint64_t)t->state,
                 t->state ? t->profile_elapsed_ns : 0, t->state ? t->profile_alloc : 0, t->state ? t->profile_print : 0};
         }
+        ++n;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    return n;
+}
+typedef struct {
+    uint64_t id, parent, thread, state, start_ns, end_ns;
+} tn_task_timeline_record;
+TN size_t tn_task_timeline(uint64_t session, tn_task_timeline_record *out, size_t capacity) {
+    size_t n = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->profile_id || t->profile_session != session) continue;
+        if (out && n < capacity)
+            out[n] = (tn_task_timeline_record){t->profile_id, t->profile_parent, t->profile_thread,
+                (uint64_t)t->state, t->profile_start_ns, t->state ? t->profile_end_ns : 0};
         ++n;
     }
     pthread_mutex_unlock(&tn_tk_mu);
