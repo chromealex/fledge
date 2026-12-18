@@ -331,3 +331,28 @@ shader(
     alias={"original": {"buffer:0": "particles", "buffer:1": "p"}, "hlsl": {"particles_1": "particles", "buffer:1": "p"}},
     out="particles", tol=1e-3, frac=0.001,
 )
+
+
+def cloth_res(n):
+    rng = np.random.default_rng(5)
+    size = 5.0
+    gx, gz = np.meshgrid(np.linspace(-size / 2, size / 2, n), np.linspace(-size / 2, size / 2, n))
+    pos = np.stack([gx, -2.0 + 0.3 * np.sin(gx * 2) * np.cos(gz * 2) + rng.normal(size=gx.shape) * 0.002, gz, np.ones_like(gx)], -1)
+    vel = np.concatenate([rng.normal(size=gx.shape + (3,)) * 0.05, np.zeros(gx.shape + (1,))], -1)
+    uv = np.stack([gx / size + 0.5, gz / size + 0.5, np.zeros_like(gx), np.zeros_like(gx)], -1)
+    parts = np.concatenate([pos, vel, uv, np.zeros(gx.shape + (4,))], -1).astype(np.float32).reshape(-1, 16)
+    d = size / (n - 1)
+    params = f32(0.000333, 0.1, 2000.0, 0.25, d, d, d * 2 ** 0.5, 1.0, 0, 0, 0, 0, 0, 9.8, 0, 0) + i32(n, n, 0, 0)
+    return {"particle_in": ("buf", parts.tobytes()), "particle_out": ("buf", parts.tobytes()), "p": ("buf", params), "push": ("buf", u32(1, 0, 0, 0))}
+
+
+shader(
+    name="cloth", group="compute", what="cloth: springs to 8 neighbours, integration, sphere collision, normals",
+    up=[SASCHA + (["shaders/glsl/computecloth/cloth.comp", "shaders/hlsl/computecloth/cloth.comp"],)],
+    entry="cloth", stage="comp", kind="compute", tg=(10, 10, 1), sizes=[("200x200", 200), ("1000x1000", 1000)], res=cloth_res,
+    grid=lambda n: (n, n, 1),
+    original={"lang": "glsl", "file": f"{UP}/sascha-computecloth/cloth.comp.glsl"},
+    # no HLSL column: through glslang and SPIRV-Cross its two buffers alias one binding and its push constant is lost
+    alias={"original": {"buffer:0": "particle_in", "buffer:1": "particle_out", "buffer:2": "p", "pushConsts": "push"}},
+    out="particle_out", tol=1e-3, frac=0.001,
+)

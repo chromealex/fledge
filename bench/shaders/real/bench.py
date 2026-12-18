@@ -55,7 +55,8 @@ def best_wall(cmd, n=10):
 # building each version: MSL for Metal, the compile commands, the source files for tokens
 
 def spirv_cross(spv, entry, out, by_binding=False):
-    extra = ["--msl-decoration-binding"] if by_binding else []
+    # by the binding numbers; push constants (descriptor set ~0, binding 0) at buffer 30, apart from them
+    extra = ["--msl-decoration-binding", "--msl-resource-binding", "4294967295", "0", "30", "0", "0"] if by_binding else []
     open(out, "w").write(sh(["spirv-cross", "--msl", "--msl-version", "20300", spv, "--entry", entry] + extra))
     return out
 
