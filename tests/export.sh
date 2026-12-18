@@ -19,7 +19,7 @@ shared_name() { if [ -n "$win" ]; then echo "$1.dll"; elif [ -n "$mac" ]; then e
 check() { # name, program, wanted output
     "$2" > "$dir/out" 2>&1 || { fail "$1: exit $?: $(tail -3 "$dir/out")"; return; }
     tr -d '\r' < "$dir/out" > "$dir/lf"
-    cmp -s "$dir/lf" "$3" || { fail "$1: output differs"; diff "$3" "$dir/lf" | head -20; }
+    cmp -s "$dir/lf" "$3" || fail "$1: output differs: $(diff "$3" "$dir/lf" | head -8 | tr '\n' '|')"
 }
 
 cd "$here/export" || exit 1
