@@ -133,16 +133,16 @@ static char *fs_path_alloc(size_t n) {
 }
 
 
-struct fs_entry { char *name; int folder; };
+struct fs_entry { char *name; size_t len; int folder; };
 static int fs_entry_cmp(const void *a, const void *b) {
     return strcmp(((const struct fs_entry *)a)->name, ((const struct fs_entry *)b)->name);
 }
 
-static int fs_walk(const char *dir, int top) {
+static int fs_walk(const char *dir, size_t dl, int top) {
     DIR *d = opendir(dir);
     if (!d) return top ? -1 : 0;
     struct fs_entry local[64], *es = local;
-    size_t n = 0, cap = sizeof local / sizeof local[0], dl = strlen(dir);
+    size_t n = 0, cap = sizeof local / sizeof local[0];
     size_t prefix = dl + (dl && dir[dl - 1] != '/');
     struct dirent *e;
     while ((e = readdir(d))) {
@@ -174,6 +174,7 @@ static int fs_walk(const char *dir, int top) {
             folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
         }
         es[n].name = p;
+        es[n].len = prefix + nl;
         es[n++].folder = folder;
     }
     closedir(d);
@@ -181,7 +182,7 @@ static int fs_walk(const char *dir, int top) {
     if (n) qsort(es, n, sizeof *es, fs_entry_cmp);
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
-            if (fs_walk(es[i].name, 0) < 0) goto oom;
+            if (fs_walk(es[i].name, es[i].len, 0) < 0) goto oom;
             continue;
         }
         if (fs_count == fs_room) {
@@ -207,7 +208,7 @@ int64_t fdg_fs_walk(const char *dir) {
     tn_cap_path(dir, 0);
     fs_paths_clear();
     fs_count = 0;
-    if (fs_walk(dir, 1) < 0) {
+    if (fs_walk(dir, strlen(dir), 1) < 0) {
         fs_fail();
         fs_count = 0;
         fs_paths_clear();
