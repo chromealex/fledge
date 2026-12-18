@@ -64,6 +64,16 @@ The versions compared:
 - `original`: GLSL through `glslangValidator`, or WGSL through `naga`, then SPIRV-Cross to MSL. This is how these
   shaders reach a Mac through MoltenVK or wgpu.
 - `hlsl`: the project's own HLSL version, where it has one that glslang's HLSL front end compiles.
+- `slang`: a port to Slang (`ports/NAME.slang`), slangc's own Metal output (`-target metal`), given to Metal as it
+  is. Slang lays out constant buffers for Metal by Metal's rules, so the benchmark fills this column's buffers by
+  the offsets of Slang's reflection, as a Slang host does; the data are the same.
+- `slang via SPIR-V`: the same port, `slangc -target spirv`, then SPIRV-Cross to MSL.
+- `rust-gpu`: a port to Rust (`ports/NAME.rs`, one crate each in `../rust-gpu/shaders`), compiled by rust-gpu to
+  SPIR-V, then the same SPIRV-Cross call to MSL. Slices are bounds-checked, as in Rust; SPIRV-Cross reads their
+  lengths from a buffer of buffer sizes, which the host fills.
+
+The Slang and Rust ports follow the Fledge port (same algorithm, same resources in the same order), written as a
+person would write them in each language. Versions and install: [bench/shaders](../README.md).
 
 Every version is checked against `original`: relative 1e-4 for the compute shaders and FidelityFX, 1e-3 for the
 lighting passes, with at most 0.1-0.2% of the values allowed to differ (fast math), and exactly for `scan`. GPU
@@ -71,13 +81,13 @@ time comes from Metal's GPU timestamps around a command buffer that holds one di
 median of 30 such buffers, and the table reports the best of the runs, because other agents load the CPU.
 
 Compile time is the best of 10 wall-clock calls: `fledge shader` to MSL or to SPIR-V, `glslangValidator` (GLSL or
-HLSL to SPIR-V) and `naga` (WGSL to SPIR-V). Tokens are counted with o200k_base, without comments or blank
+HLSL to SPIR-V), `naga` (WGSL to SPIR-V), `slangc` (one call per target) and, for rust-gpu, the builder process
+(cargo, rustc and the rust-gpu backend) after the port's source is touched. Tokens are counted with o200k_base, without comments or blank
 lines. For GLSL and HLSL the count is of the preprocessed source, trimmed to the functions that the entry point
 reaches (`trim_c` in bench.py), which is the code a person would have to read. The same trimming is applied to
 the WGSL originals.
 
-Not measured: Slang and rust-gpu are not installed, and fetching them was not approved. Hand-written MSL does not
-exist upstream for any of these shaders. No HLSL column for:
+Hand-written MSL does not exist upstream for any of these shaders. No HLSL column for:
 
 - `ssao`: the upstream HLSL drops the bias against banding, so its result differs.
 - `easu` and `rcas`: glslang does not parse the HLSL `ffx_a.h` (it needs dxc).

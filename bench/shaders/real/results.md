@@ -1,80 +1,80 @@
-Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
+Measured on Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19; GPU time: best of 3 runs of the median of 30 dispatches or draws; compile time: best of 10.
 
 ### GPU time, ms
 
-<!-- chart: real-shaders-gpu-time unit=" ms" title="GPU time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
-| | fledge | fledge via SPIR-V | original | hlsl |
-|---|---:|---:|---:|---:|
-| deferred 1080p | 🟢 **0.165** | 🔴 0.172 | 🔴 0.173 | 🟢 **0.167** |
-| deferred 4K | 0.614 | 0.608 | 0.61 | 0.612 |
-| ssao 1080p | 1.12 | 1.12 | 1.12 | – |
-| ssao 4K | 6.09 | 6.07 | 6.08 | – |
-| shadow 1080p | 0.255 | 0.249 | 0.254 | – |
-| shadow 4K | 0.784 | 0.784 | 0.784 | – |
-| gltf_pbr 1080p | 0.231 | 🔴 0.239 | 🟢 **0.224** | – |
-| gltf_pbr 4K | 0.785 | 0.792 | 0.794 | – |
-| cas 1080p | 0.0988 | 0.0973 | 0.0965 | 0.0987 |
-| cas 4K | 0.346 | 0.348 | 0.348 | 0.343 |
-| easu 1080p | 🔴 0.259 | 0.236 | 🟢 **0.193** | – |
-| easu 4K | 🔴 0.735 | 🔴 0.747 | 🟢 **0.606** | – |
-| rcas 1080p | 🔴 0.0998 | 🟢 **0.0966** | 🟢 **0.0962** | – |
-| rcas 4K | 0.354 | 0.361 | 0.358 | – |
-| bloom_down 1080p | 🔴 0.0984 | 0.0908 | 🟢 **0.077** | – |
-| bloom_down 4K | 🟢 **0.229** | 🔴 0.245 | 🟢 **0.233** | – |
-| bloom_up 1080p | 🔴 0.18 | 🔴 0.182 | 🟢 **0.144** | – |
-| bloom_up 4K | 0.485 | 0.49 | 0.484 | – |
-| tonemap 1080p | 0.0902 | 0.0895 | 0.0895 | – |
-| tonemap 4K | 0.286 | 0.286 | 0.286 | – |
-| taa 1080p | 0.226 | 0.225 | 0.229 | – |
-| taa 4K | 0.824 | 0.822 | 0.836 | – |
+<!-- chart: real-shaders-gpu-time unit=" ms" title="GPU time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred 1080p | 🟢 **0.167** | 🔴 0.186 | 🟢 **0.169** | 0.175 | 🟢 **0.165** | 0.172 | 🟢 **0.169** |
+| deferred 4K | 0.622 | 0.615 | 0.621 | 0.622 | 0.627 | 0.623 | 0.626 |
+| ssao 1080p | 🟢 **1.12** | 🟢 **1.13** | 🟢 **1.11** | – | 🟢 **1.13** | 🟢 **1.12** | 🔴 1.36 |
+| ssao 4K | 🟢 **6.1** | 🟢 **6.09** | 🟢 **6.11** | – | 🟢 **6.1** | 🟢 **6.09** | 🔴 6.67 |
+| shadow 1080p | 🔴 0.265 | 🟢 **0.258** | 🔴 0.263 | – | 🟢 **0.255** | 🟢 **0.259** | 🟢 **0.26** |
+| shadow 4K | 🔴 0.802 | 🟢 **0.794** | 🟢 **0.796** | – | 🟢 **0.783** | 🟢 **0.775** | 🔴 0.803 |
+| gltf_pbr 1080p | 🟢 **0.238** | 🟢 **0.237** | 0.245 | – | 🔴 0.265 | 0.245 | 🔴 0.266 |
+| gltf_pbr 4K | 🟢 **0.815** | 🟢 **0.807** | 🟢 **0.808** | – | 🔴 0.858 | 🟢 **0.816** | 🔴 0.842 |
+| cas 1080p | 0.0988 | 0.0973 | 0.0965 | 0.0987 | – | – | – |
+| cas 4K | 0.346 | 0.348 | 0.348 | 0.343 | – | – | – |
+| easu 1080p | 🔴 0.259 | 0.236 | 🟢 **0.193** | – | – | – | – |
+| easu 4K | 🔴 0.735 | 🔴 0.747 | 🟢 **0.606** | – | – | – | – |
+| rcas 1080p | 🔴 0.0998 | 🟢 **0.0966** | 🟢 **0.0962** | – | – | – | – |
+| rcas 4K | 0.354 | 0.361 | 0.358 | – | – | – | – |
+| bloom_down 1080p | 🔴 0.0984 | 0.0908 | 🟢 **0.077** | – | – | – | – |
+| bloom_down 4K | 🟢 **0.229** | 🔴 0.245 | 🟢 **0.233** | – | – | – | – |
+| bloom_up 1080p | 🔴 0.18 | 🔴 0.182 | 🟢 **0.144** | – | – | – | – |
+| bloom_up 4K | 0.485 | 0.49 | 0.484 | – | – | – | – |
+| tonemap 1080p | 0.0902 | 0.0895 | 0.0895 | – | – | – | – |
+| tonemap 4K | 0.286 | 0.286 | 0.286 | – | – | – | – |
+| taa 1080p | 0.226 | 0.225 | 0.229 | – | – | – | – |
+| taa 4K | 0.824 | 0.822 | 0.836 | – | – | – | – |
 
 ### compile time, ms
 
-<!-- chart: real-shaders-compile-time unit=" ms" title="compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
-| | fledge | fledge via SPIR-V | original | hlsl |
-|---|---:|---:|---:|---:|
-| deferred | 🟢 **13.4** | 14.1 | 🔴 73.5 | 33.0 |
-| ssao | 🟢 **13.9** | 15.5 | 🔴 76.4 | – |
-| shadow | 🟢 **13.4** | 14.8 | 🔴 74.2 | – |
-| gltf_pbr | 🟢 **15.8** | 16.5 | 🔴 72.8 | – |
-| cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 |
-| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – |
-| rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – |
-| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – |
-| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – |
-| tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – |
-| taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – |
+<!-- chart: real-shaders-compile-time unit=" ms" title="compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred | 🟢 **13.0** | 15.2 | 72.3 | 30.6 | 145.3 | 146.4 | 🔴 585.0 |
+| ssao | 🟢 **13.8** | 🟢 **13.9** | 71.3 | – | 140.7 | 142.5 | 🔴 498.6 |
+| shadow | 🟢 **14.5** | 🟢 **14.9** | 70.1 | – | 139.5 | 141.9 | 🔴 507.1 |
+| gltf_pbr | 18.7 | 🟢 **16.5** | 75.6 | – | 196.7 | 203.1 | 🔴 585.0 |
+| cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 | – | – | – |
+| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – | – | – | – |
+| rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – | – | – | – |
+| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – | – | – | – |
+| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – | – | – | – |
+| tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | – | – | – |
+| taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | – | – | – |
 
 ### source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
-| | fledge | original | hlsl |
-|---|---:|---:|---:|
-| deferred | 🟢 **409** | 513 | 🔴 533 |
-| ssao | 🟢 **415** | 🔴 565 | – |
-| shadow | 🟢 **529** | 🔴 636 | – |
-| gltf_pbr | 🟢 **1835** | 🔴 3319 | – |
-| cas | 🟢 **690** | 🔴 4965 | 🔴 4873 |
-| easu | 🟢 **2354** | 🔴 3516 | – |
-| rcas | 🟢 **717** | 🔴 2078 | – |
-| bloom_down | 🟢 **837** | 🔴 1072 | – |
-| bloom_up | 🟢 **333** | 🔴 500 | – |
-| tonemap | 🟢 **1036** | 🔴 1423 | – |
-| taa | 🟢 **1835** | 🔴 2169 | – |
+<!-- chart: real-shaders-tokens unit="" title="source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+| | fledge | original | hlsl | slang | rust-gpu |
+|---|---:|---:|---:|---:|---:|
+| deferred | 🟢 **409** | 513 | 533 | 🟢 **407** | 🔴 583 |
+| ssao | 🟢 **415** | 565 | – | 443 | 🔴 696 |
+| shadow | 529 | 636 | – | 🟢 **504** | 🔴 734 |
+| gltf_pbr | 1835 | 🔴 3319 | – | 🟢 **1676** | 2288 |
+| cas | 🟢 **690** | 🔴 4965 | 🔴 4873 | – | – |
+| easu | 🟢 **2354** | 🔴 3516 | – | – | – |
+| rcas | 🟢 **717** | 🔴 2078 | – | – | – |
+| bloom_down | 🟢 **837** | 🔴 1072 | – | – | – |
+| bloom_up | 🟢 **333** | 🔴 500 | – | – | – |
+| tonemap | 🟢 **1036** | 🔴 1423 | – | – | – |
+| taa | 🟢 **1835** | 🔴 2169 | – | – | – |
 
 ### source, lines
 
-<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14 to 19" -->
-| | fledge | original | hlsl |
-|---|---:|---:|---:|
-| deferred | 🟢 **43** | 🔴 61 | 🔴 62 |
-| ssao | 🟢 **29** | 🔴 44 | – |
-| shadow | 🟢 **41** | 🔴 66 | – |
-| gltf_pbr | 🟢 **142** | 🔴 286 | – |
-| cas | 🟢 **49** | 🔴 245 | 🔴 241 |
-| easu | 🟢 **138** | 🔴 186 | – |
-| rcas | 🟢 **46** | 🔴 111 | – |
-| bloom_down | 🟢 **49** | 🔴 72 | – |
-| bloom_up | 🟢 **24** | 🔴 31 | – |
-| tonemap | 🟢 **84** | 🔴 115 | – |
-| taa | 🟢 **121** | 🔴 137 | – |
+<!-- chart: real-shaders-lines unit="" title="source, lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 10 to 19" -->
+| | fledge | original | hlsl | slang | rust-gpu |
+|---|---:|---:|---:|---:|---:|
+| deferred | 🟢 **43** | 🔴 61 | 🔴 62 | 🟢 **43** | 57 |
+| ssao | 🟢 **29** | 44 | – | 37 | 🔴 47 |
+| shadow | 🟢 **41** | 🔴 66 | – | 47 | 53 |
+| gltf_pbr | 🟢 **142** | 🔴 286 | – | 🟢 **144** | 167 |
+| cas | 🟢 **49** | 🔴 245 | 🔴 241 | – | – |
+| easu | 🟢 **138** | 🔴 186 | – | – | – |
+| rcas | 🟢 **46** | 🔴 111 | – | – | – |
+| bloom_down | 🟢 **49** | 🔴 72 | – | – | – |
+| bloom_up | 🟢 **24** | 🔴 31 | – | – | – |
+| tonemap | 🟢 **84** | 🔴 115 | – | – | – |
+| taa | 🟢 **121** | 🔴 137 | – | – | – |

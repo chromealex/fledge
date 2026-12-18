@@ -3,67 +3,91 @@
 [
 "deferred 1080p",
 {
-"original": 0.1734,
-"fledge": 0.165,
-"fledge via SPIR-V": 0.1724,
-"hlsl": 0.1668
+"original": 0.1689,
+"fledge": 0.1667,
+"fledge via SPIR-V": 0.1862,
+"hlsl": 0.1754,
+"slang": 0.1645,
+"slang via SPIR-V": 0.1719,
+"rust-gpu": 0.1685
 }
 ],
 [
 "deferred 4K",
 {
-"original": 0.6101,
-"fledge": 0.6137,
-"fledge via SPIR-V": 0.6084,
-"hlsl": 0.6118
+"original": 0.6206,
+"fledge": 0.6224,
+"fledge via SPIR-V": 0.6154,
+"hlsl": 0.6221,
+"slang": 0.6273,
+"slang via SPIR-V": 0.6227,
+"rust-gpu": 0.626
 }
 ],
 [
 "ssao 1080p",
 {
-"original": 1.1188,
-"fledge": 1.121,
-"fledge via SPIR-V": 1.119
+"original": 1.1138,
+"fledge": 1.122,
+"fledge via SPIR-V": 1.1258,
+"slang": 1.1255,
+"slang via SPIR-V": 1.1166,
+"rust-gpu": 1.358
 }
 ],
 [
 "ssao 4K",
 {
-"original": 6.077,
-"fledge": 6.0897,
-"fledge via SPIR-V": 6.071
+"original": 6.114,
+"fledge": 6.1001,
+"fledge via SPIR-V": 6.09,
+"slang": 6.1049,
+"slang via SPIR-V": 6.0937,
+"rust-gpu": 6.6671
 }
 ],
 [
 "shadow 1080p",
 {
-"original": 0.2543,
-"fledge": 0.2551,
-"fledge via SPIR-V": 0.249
+"original": 0.2627,
+"fledge": 0.2648,
+"fledge via SPIR-V": 0.2581,
+"slang": 0.255,
+"slang via SPIR-V": 0.2593,
+"rust-gpu": 0.2601
 }
 ],
 [
 "shadow 4K",
 {
-"original": 0.7845,
-"fledge": 0.7838,
-"fledge via SPIR-V": 0.7845
+"original": 0.7958,
+"fledge": 0.8025,
+"fledge via SPIR-V": 0.7937,
+"slang": 0.7833,
+"slang via SPIR-V": 0.775,
+"rust-gpu": 0.8026
 }
 ],
 [
 "gltf_pbr 1080p",
 {
-"original": 0.2241,
-"fledge": 0.2314,
-"fledge via SPIR-V": 0.2392
+"original": 0.2447,
+"fledge": 0.2381,
+"fledge via SPIR-V": 0.2373,
+"slang": 0.2648,
+"slang via SPIR-V": 0.2449,
+"rust-gpu": 0.2659
 }
 ],
 [
 "gltf_pbr 4K",
 {
-"original": 0.7944,
-"fledge": 0.7853,
-"fledge via SPIR-V": 0.7922
+"original": 0.8085,
+"fledge": 0.8152,
+"fledge via SPIR-V": 0.8074,
+"slang": 0.8584,
+"slang via SPIR-V": 0.8158,
+"rust-gpu": 0.8419
 }
 ],
 [
@@ -185,34 +209,46 @@
 [
 "deferred",
 {
-"fledge": 13.355541013879701,
-"fledge via SPIR-V": 14.120750012807548,
-"original": 73.51299998117611,
-"hlsl": 33.02650002297014
+"fledge": 13.038542005233467,
+"fledge via SPIR-V": 15.205041010631248,
+"original": 72.28183301049285,
+"hlsl": 30.621749989222735,
+"slang": 145.25104098720476,
+"slang via SPIR-V": 146.37883298564702,
+"rust-gpu": 584.9653750192374
 }
 ],
 [
 "ssao",
 {
-"fledge": 13.927833002526313,
-"fledge via SPIR-V": 15.450292004970834,
-"original": 76.39316699351184
+"fledge": 13.802750007016584,
+"fledge via SPIR-V": 13.876457989681512,
+"original": 71.31237501744181,
+"slang": 140.66954198642634,
+"slang via SPIR-V": 142.50020901090465,
+"rust-gpu": 498.60554200131446
 }
 ],
 [
 "shadow",
 {
-"fledge": 13.376999995671213,
-"fledge via SPIR-V": 14.828417013632134,
-"original": 74.2055419832468
+"fledge": 14.45975000387989,
+"fledge via SPIR-V": 14.900916983606294,
+"original": 70.12245801161043,
+"slang": 139.4521670008544,
+"slang via SPIR-V": 141.87833399046212,
+"rust-gpu": 507.0897500263527
 }
 ],
 [
 "gltf_pbr",
 {
-"fledge": 15.751832979731262,
-"fledge via SPIR-V": 16.450374998385087,
-"original": 72.78054198832251
+"fledge": 18.73350000823848,
+"fledge via SPIR-V": 16.499416989972815,
+"original": 75.61770800384693,
+"slang": 196.73008300014772,
+"slang via SPIR-V": 203.12566601205617,
+"rust-gpu": 584.9925829970744
 }
 ],
 [
@@ -278,6 +314,8 @@
 "deferred",
 {
 "fledge": 409,
+"slang": 407,
+"rust-gpu": 583,
 "original": 513,
 "hlsl": 533
 }
@@ -286,6 +324,8 @@
 "ssao",
 {
 "fledge": 415,
+"slang": 443,
+"rust-gpu": 696,
 "original": 565
 }
 ],
@@ -293,6 +333,8 @@
 "shadow",
 {
 "fledge": 529,
+"slang": 504,
+"rust-gpu": 734,
 "original": 636
 }
 ],
@@ -300,6 +342,8 @@
 "gltf_pbr",
 {
 "fledge": 1835,
+"slang": 1676,
+"rust-gpu": 2288,
 "original": 3319
 }
 ],
@@ -359,6 +403,8 @@
 "deferred",
 {
 "fledge": 43,
+"slang": 43,
+"rust-gpu": 57,
 "original": 61,
 "hlsl": 62
 }
@@ -367,6 +413,8 @@
 "ssao",
 {
 "fledge": 29,
+"slang": 37,
+"rust-gpu": 47,
 "original": 44
 }
 ],
@@ -374,6 +422,8 @@
 "shadow",
 {
 "fledge": 41,
+"slang": 47,
+"rust-gpu": 53,
 "original": 66
 }
 ],
@@ -381,6 +431,8 @@
 "gltf_pbr",
 {
 "fledge": 142,
+"slang": 144,
+"rust-gpu": 167,
 "original": 286
 }
 ],
@@ -436,6 +488,8 @@
 ]
 ],
 "loads": [
+10,
+11,
 14,
 15,
 16,
