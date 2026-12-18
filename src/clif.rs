@@ -121,6 +121,8 @@ enum Lit<'a> {
     Fn(usize),
     /// the shape of what a store frees (own::shape)
     Shape(&'a [i32]),
+    /// the selector of an Objective-C method name, found on first use (`objc.sel("name")`, see modules.rs)
+    Sel(&'a str),
 }
 /// A shape for `Lit::Shape`, kept for as long as the compiler runs: there are few of them.
 fn shape_lit(v: &[i32]) -> &'static [i32] {
@@ -252,13 +254,14 @@ fn trap_table<M: Module>(m: &mut M, all: &[(FuncId, Vec<(u32, u32)>)]) -> DataId
 }
 
 fn define<M: Module>(m: &mut M, l: Lit, ids: &[Option<FuncId>]) -> DataId {
-    let id = m.declare_anonymous_data(false, false).unwrap();
+    let id = m.declare_anonymous_data(matches!(l, Lit::Sel(_)), false).unwrap();
     let mut d = DataDescription::new();
     let v = match l {
         Lit::Str(s) => [&(s.len() as i32).to_ne_bytes(), s.as_bytes()].concat(),
         Lit::Tag(t) => (t as i32).to_ne_bytes().to_vec(),
         Lit::Fn(_) => vec![0; 8], // filled in by the relocation below
         Lit::Shape(v) => v.iter().flat_map(|x| x.to_ne_bytes()).collect(),
+        Lit::Sel(_) => vec![0; 8],
     };
     d.define(v.into());
     d.set_align(8);
@@ -2426,6 +2429,28 @@ impl<'a> G<'_, 'a> {
                 let a: Vec<Value> = args.iter().map(|x| self.expr(x)).collect();
                 let rg: Vec<Rg> = args.iter().map(|x| x.rg).collect();
                 return self.c_call(*f, &a, &rg, ln);
+            }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == fledge::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+                // a selector reference: one slot per name, filled by the first call
+                let EK::Str(name) = &args[0].k else { unreachable!() };
+                let slot = self.literal(Lit::Sel(name));
+                let fl = MemFlagsData::trusted();
+                let v = self.b.ins().load(I, fl, slot, 0);
+                let (slow, join) = (self.b.create_block(), self.b.create_block());
+                self.b.append_block_param(join, I);
+                self.b.set_cold_block(slow);
+                self.b.ins().brif(v, join, &[BlockArg::Value(v)], slow, &[]);
+                self.b.switch_to_block(slow);
+                self.b.seal_block(slow);
+                let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
+                let r = self.fref(self.env.ids[*f].unwrap());
+                let c = self.b.ins().call(r, &a);
+                let got = self.b.inst_results(c)[0];
+                self.b.ins().store(fl, got, slot, 0);
+                self.b.ins().jump(join, &[BlockArg::Value(got)]);
+                self.b.switch_to_block(join);
+                self.b.seal_block(join);
+                return Some(self.b.block_params(join)[0]);
             }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if self.in_place(*f, args) {

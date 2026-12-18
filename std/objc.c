@@ -95,6 +95,42 @@ void *fdg_objc_sel(const char *s, int64_t n) {
     return 0;
 #endif
 }
+// The selector of a literal of the program, kept by its address: literals are made once and never freed, so the
+// address stands for the name (as a selector reference of clang does). An open table that only grows; a
+// reader takes no lock. A full table falls back to fdg_objc_sel.
+#define FDG_OBJC_LITS 8192
+void *fdg_objc_sel_lit(const char *s, int64_t n) {
+#if FDG_OBJC
+    static struct { const char *at; void *sel; } t[FDG_OBJC_LITS];
+    static int used;
+    static int lock;
+    size_t h = (size_t)(((uintptr_t)s * 0x9E3779B97F4A7C15ull) >> 51);
+    for (int k = 0; k < 64; k++, h = (h + 1) & (FDG_OBJC_LITS - 1)) {
+        const char *at = __atomic_load_n(&t[h].at, __ATOMIC_ACQUIRE);
+        if (at == s) return t[h].sel;
+        if (!at) {
+            void *sel = fdg_objc_sel(s, n);
+            while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) {}
+            // another thread may have taken this slot meanwhile: then look on
+            if (!t[h].at && used < FDG_OBJC_LITS / 2) {
+                t[h].sel = sel;
+                __atomic_store_n(&t[h].at, s, __ATOMIC_RELEASE);
+                used++;
+                __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
+                return sel;
+            }
+            int full = used >= FDG_OBJC_LITS / 2;
+            __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
+            if (full) return sel;
+            if (__atomic_load_n(&t[h].at, __ATOMIC_ACQUIRE) == s) return t[h].sel;
+        }
+    }
+    return fdg_objc_sel(s, n);
+#else
+    (void)s, (void)n;
+    return 0;
+#endif
+}
 _Bool fdg_objc_is_null(const void *p) { return p == 0; }
 // The address of an object as a number, as a key of a Fledge map.
 int64_t fdg_objc_key(void *o) { return (int64_t)(intptr_t)o; }

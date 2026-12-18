@@ -1685,6 +1685,15 @@ impl<'a> C<'a> {
                 self.matching(m, &o);
                 o
             }
+            EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name == crate::modules::SEL_LITERAL && matches!(args[0].k, EK::Str(_)) => {
+                // a selector reference of this call: filled by the first call (a race only stores the same value twice)
+                self.n += 1;
+                let n = self.n;
+                let a = self.expr(&args[0]);
+                self.line(format!("static void *sel{n};"));
+                self.line(format!("if (!sel{n}) sel{n} = {}({a});", self.names[*f]));
+                format!("sel{n}")
+            }
             EK::Call(_, _, args, Callee::User(f)) => {
                 if let Some(v) = self.in_place(*f, args) {
                     return v;

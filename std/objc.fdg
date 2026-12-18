@@ -10,6 +10,12 @@ extern fn _sel(name: str, n: long) -> ptr = "fdg_objc_sel"
 fn sel(name: str) -> ptr {
 	return _sel(name, long(len(name)))
 }
+
+extern fn _sel_at(name: str, n: long) -> ptr = "fdg_objc_sel_lit"
+// sel of a literal: the compiler calls this for `objc.sel("name")` (modules.rs, selector_refs)
+fn _sel_lit(name: str) -> ptr {
+	return _sel_at(name, long(len(name)))
+}
 extern fn protocol(name: str) -> ptr = "objc_getProtocol"
 // +1 reference; give it back with release
 extern fn retain(o: ptr) -> ptr = "objc_retain"

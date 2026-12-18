@@ -42,6 +42,9 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The function that `objc.sel("literal")` calls: a name no program can write.
+pub const SEL_LITERAL: &str = "objc sel literal";
+
 pub struct Files {
     pub all: Vec<File>,
     pub src: String,
@@ -642,12 +645,34 @@ impl Files {
         crate::values::decide(&mut prog);
         crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
+        self.selector_refs(&mut prog);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();
             }
         }
         Ok(prog)
+    }
+    /// `objc.sel("name")` with a literal calls `objc._sel_lit`, whose C side keeps the selector by the address of
+    /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
+    fn selector_refs(&self, p: &mut Prog) {
+        let find = |p: &Prog, n: &str| {
+            p.funcs.iter().position(|f| f.name == n && {
+                let x = &self.all[self.at(f.sp.s)];
+                x.std && x.path == "objc"
+            })
+        };
+        let (Some(sel), Some(lit)) = (find(p, "sel"), find(p, "_sel_lit")) else { return };
+        p.funcs[lit].name = SEL_LITERAL.into(); // the backends keep the selector of each name (clif.rs, cgen.rs)
+        for f in &mut p.funcs {
+            crate::conc::each_expr_mut(&mut f.body, &mut |e| {
+                if let EK::Call(_, _, a, c) = &mut e.k {
+                    if matches!(c, Callee::User(i) if *i == sel) && a.len() == 1 && matches!(a[0].k, EK::Str(_)) {
+                        *c = Callee::User(lit);
+                    }
+                }
+            });
+        }
     }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
