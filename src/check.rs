@@ -2977,6 +2977,14 @@ impl<'a> Checker<'a> {
         if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
             return self.formats(n, sp, args);
         }
+        // client.messages.create(...), openai.ChatCompletion.create(...): SDK calls of language models
+        let rt = self.text(args[0].sp);
+        if n == "create" && ["messages", "completions", "ChatCompletion", "Completion", "responses"].iter().any(|s| rt.ends_with(s)) {
+            let r = args[0].sp;
+            self.errs.retain(|e| !(e.span.s >= r.s && e.span.e <= r.e));
+            self.err("FDG0003", sp, "language models are called through the module llm: `use llm`, then llm.ask(prompt) or llm.chat(msgs, llm.options()); `fledge spec llm` shows it all");
+            return Ty::Err;
+        }
         let (recv, argc) = (args[0].ty.clone(), args.len());
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
