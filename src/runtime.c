@@ -534,6 +534,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
+    case 219: snprintf(m, sizeof m, "execution cancelled or deadline exceeded"); break;
     case 218: snprintf(m, sizeof m, "bytecode instruction budget exhausted"); break;
     case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
