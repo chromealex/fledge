@@ -1,4 +1,5 @@
 mod clif;
+mod cross;
 mod repl;
 
 // the compiler without the JIT is the library, see lib.rs
@@ -71,6 +72,8 @@ const HELP: &str = "Fledge 0.5
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
+  fledge build --target T FILE    for a phone: T is aarch64-apple-ios, aarch64-apple-ios-sim,
+                                  aarch64-linux-android, x86_64-linux-android, ... (experimental, spec/mobile.md)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -277,8 +280,8 @@ fn main() {
     if native && !release {
         die("--native works only with --release".into());
     }
-    if emit_c.is_some() && !release {
-        die("--emit-c works only with --release".into());
+    if emit_c.is_some() && !release && target.is_none() {
+        die("--emit-c works only with --release or --target".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -453,6 +456,33 @@ fn main() {
             if fail > 0 {
                 exit(1);
             }
+        }
+        _ if target.as_deref().and_then(cross::parse).is_some() => {
+            need_main(&prog);
+            let ts = target.as_deref().and_then(cross::parse).unwrap();
+            if let Err(e) = cross::check(&files, &ts) {
+                fail("FDG0017", e.trim_start_matches("FDG0017: ").into());
+            }
+            if ts.len() > 1 {
+                die(format!("`{}` names {} targets; a program is built for one, as --target {}", target.unwrap(), ts.len(), ts[0].name()));
+            }
+            if native {
+                die("--native is for this machine; it does not go with --target".into());
+            }
+            let out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            let real = |p: &str| std::fs::canonicalize(p).ok();
+            if let Some(f) = files.all.iter().find(|f| !f.std && real(&f.shown).is_some_and(|r| real(&out) == Some(r))) {
+                die(format!("the output would overwrite {}; choose another name with -o", f.shown));
+            }
+            let dir = temp_dir(t0);
+            let t = Instant::now();
+            let ok = cross::build_exe(&prog, &dir, &out, &ts[0], emit_c.as_deref(), RUNTIME_C, time);
+            let _ = std::fs::remove_dir_all(&dir);
+            if let Err(e) = ok {
+                die(e);
+            }
+            tick("build", t);
+            println!("{{\"ok\":true,\"output\":{},\"target\":{}{warns}}}", esc(&out), esc(&ts[0].name()));
         }
         _ => {
             need_main(&prog);
