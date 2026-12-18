@@ -145,6 +145,10 @@ fn _open(path: str, flags: int) -> ptr! {
 
 fn _entry(z: ptr, i: long) -> Entry! {
 	let st: [u64] = array(8, u64(0))
+	return _entry_with_stat(z, i, st)?
+}
+
+fn _entry_with_stat(z: ptr, i: long, st: [u64]) -> Entry! {
 	if zip_stat_index(z, u64(i), 0, st)!=0 { fail("zip: "+zip_strerror(z)) }
 	return Entry { name: zip_get_name(z, u64(i), 0), size: long(st[3]), packed: long(st[4]) }
 }
@@ -167,8 +171,9 @@ fn list(path: str) -> [Entry]! {
 	let z = _open(path, 16)?
 	var out: [Entry] = []
 	let n = zip_get_num_entries(z, 0)
+	let st: [u64] = array(8, u64(0))
 	for i in 0..n {
-		if let e = _entry(z, i) {
+		if let e = _entry_with_stat(z, i, st) {
 			push(out, e)
 		} else m {
 			zip_discard(z)
