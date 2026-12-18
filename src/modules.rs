@@ -51,6 +51,13 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
+    /// the packages of fledge.lock (EXPERIMENTAL, spec/packages.md); their files have paths `@ID/NAME`
+    pkgs: Option<crate::pkg::Packages>,
+}
+
+/// The package a path belongs to: `@geom/shapes` is in `geom`.
+fn owner(path: &str) -> Option<&str> {
+    path.strip_prefix('@').and_then(|p| p.split_once('/')).map(|x| x.0)
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -217,6 +224,8 @@ struct Head {
     warns: Vec<Diag>,
     /// the file is a standard module
     std: bool,
+    /// the package the file is in
+    owner: Option<String>,
     end: (usize, usize),
     room: (usize, bool),
 }
@@ -228,10 +237,11 @@ impl Files {
             Some(t) => t.clone(),
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
-        let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
-        let path = path.map(|p| f.key(&p, false));
-        let head = f.head(&text, false);
+        let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
+        let (folder, path) = home(main, &text, pkgs.as_ref());
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs };
+        let path = path.map(|p| f.key(&p, false, None));
+        let head = f.head(&text, false, None);
         if let Some(p) = &path {
             f.by_path.insert(p.clone(), 0);
         }
@@ -246,7 +256,13 @@ impl Files {
         }
     }
     fn local(&self, path: &str) -> String {
-        let p = self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned();
+        let p = match path.strip_prefix('@').and_then(|p| p.split_once('/')) {
+            Some((id, sub)) => match self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)) {
+                Some(k) => k.0.join(format!("{sub}.fdg")).to_string_lossy().into_owned(),
+                None => format!("<package {id}>/{sub}.fdg"),
+            },
+            None => self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned(),
+        };
         // names as on other systems: data/store.fdg, ../shapes.fdg (Windows takes / too)
         if cfg!(windows) { p.replace('\\', "/") } else { p }
     }
@@ -256,12 +272,32 @@ impl Files {
     }
     /// The path for `use p` in a file: in a standard module always the standard one; in the program its own
     /// file NAME.fdg comes before the standard module NAME, and is called `./NAME`.
-    fn key(&self, p: &str, std: bool) -> String {
-        if !std && crate::stdlib::get(p).is_some() && Path::new(&self.local(p)).is_file() {
-            format!("./{p}")
-        } else {
-            p.to_string()
+    /// In a package, its own files come first, then the packages it depends on, then the standard modules. In the
+    /// program, its files come before its packages.
+    fn key(&self, p: &str, std: bool, owner: Option<&str>) -> String {
+        if std {
+            return p.to_string();
         }
+        if let Some(id) = owner {
+            if self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).is_some_and(|k| k.0.join(format!("{p}.fdg")).is_file()) {
+                return format!("@{id}/{p}");
+            }
+            return self.dep(owner, p).unwrap_or_else(|| p.to_string());
+        }
+        if Path::new(&self.local(p)).is_file() {
+            return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
+        }
+        self.dep(None, p).unwrap_or_else(|| p.to_string())
+    }
+    /// `use geom` and `use geom/shapes` for a package `geom` of the program or of package `owner`
+    fn dep(&self, owner: Option<&str>, p: &str) -> Option<String> {
+        let k = self.pkgs.as_ref()?;
+        let (first, rest) = p.split_once('/').map_or((p, None), |x| (x.0, Some(x.1)));
+        let id = match owner {
+            None => k.root.get(first)?,
+            Some(o) => k.pkgs.get(o)?.2.get(first)?,
+        };
+        Some(format!("@{id}/{}", rest.unwrap_or(&k.pkgs.get(id)?.1)))
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         if let Some(m) = self.standard(path) {
@@ -274,6 +310,9 @@ impl Files {
         }
     }
     fn exists(&self, path: &str) -> bool {
+        if owner(path).is_some() {
+            return Path::new(&self.local(path)).is_file();
+        }
         is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
     }
 
@@ -311,7 +350,7 @@ impl Files {
             let this = &*self;
             let read = parallel(new, many, |p| {
                 let t = this.text(&p);
-                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some())).ok();
+                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some(), owner(&p))).ok();
                 (p, t, h)
             });
             for (p, t, h) in read {
@@ -330,8 +369,8 @@ impl Files {
     }
 
     /// Read the `use` lines at the top of `text`.
-    fn head(&self, text: &str, std: bool) -> Head {
-        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, end: (0, 1), room: (0, false) };
+    fn head(&self, text: &str, std: bool, owner: Option<&str>) -> Head {
+        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, owner: owner.map(String::from), end: (0, 1), room: (0, false) };
         let (mut at, mut no) = (0, 0);
         if text.starts_with("#!") {
             // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
@@ -383,7 +422,11 @@ impl Files {
             h.end = (text.len(), no.max(1));
         }
         for u in &mut h.uses {
-            u.1 = self.key(&u.1, std);
+            let k = self.key(&u.1, std, owner);
+            if k.starts_with('@') && u.0.is_none() {
+                u.0 = Some(last(&u.1).to_string());
+            }
+            u.1 = k;
         }
         h
     }
@@ -410,9 +453,9 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            if !self.exists(p) {
+            if !self.exists(&self.key(p, h.std, h.owner.as_deref())) {
                 h.errs.push(self.no_file(p, sp));
-            } else if self.key(p, h.std) != p {
+            } else if self.key(p, h.std, h.owner.as_deref()).starts_with("./") {
                 let m = format!("{p}.fdg of this program hides the standard module {p}; `use {p}` loads your file. For the standard one, rename your file and its `use` lines");
                 h.warns.push(Diag::new("FDG2001", sp, m));
             }
@@ -442,6 +485,10 @@ impl Files {
         });
     }
     fn no_file(&self, p: &str, sp: Span) -> Diag {
+        let first = p.split('/').next().unwrap_or(p);
+        if let Some(why) = self.pkgs.as_ref().and_then(|k| k.missing.get(first)) {
+            return Diag::new("FDG0005", sp, format!("package `{first}` cannot be used yet: {why}"));
+        }
         let mut d = Diag::new("FDG0005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
         if !p.contains('/') {
             // an old fledge, built before the module was added, says this for `use crypto`
@@ -605,7 +652,7 @@ impl Files {
             self.src.truncate(f.base.saturating_sub(1));
             self.all.truncate(d);
         }
-        let head = self.head(&text, true);
+        let head = self.head(&text, true, None);
         self.derived = Some(self.all.len());
         self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
         let f = self.all.last_mut().unwrap();
@@ -689,7 +736,7 @@ impl Files {
                     continue;
                 }
                 let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m).collect();
-                let km = self.key(m, f.std);
+                let km = self.key(m, f.std, owner(&f.path));
                 if paths.is_empty() && self.exists(m) {
                     paths.push(&km);
                 }
@@ -713,7 +760,7 @@ impl Files {
             let missing: Vec<String> = self.all.iter().flat_map(|f| &f.uses).map(|u| u.path.clone()).filter(|p| !self.by_path.contains_key(p)).collect();
             for p in missing {
                 if let (false, Ok(t)) = (self.by_path.contains_key(&p), self.text(&p)) {
-                    let h = self.head(&t, self.standard(&p).is_some());
+                    let h = self.head(&t, self.standard(&p).is_some(), owner(&p));
                     self.by_path.insert(p.clone(), self.all.len());
                     let shown = self.shown(&p);
                     self.add(p, shown, t, h);
@@ -727,12 +774,12 @@ impl Files {
 
 /// The folder from which paths count, and the path of `main` in it. Usually the folder of `main`. For a file
 /// in a subfolder of a program, which names other files from the folder of its main file, a folder above.
-fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
+fn home(main: &str, text: &str, pkgs: Option<&crate::pkg::Packages>) -> (PathBuf, Option<String>) {
     let main = Path::new(main);
     let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
     let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fdg"));
     let uses: Vec<&str> = text.lines().skip(text.starts_with("#!") as usize).map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
-    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file() || crate::stdlib::get(p).is_some());
+    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file() || crate::stdlib::get(p).is_some() || pkgs.is_some_and(|k| k.root.contains_key(p.split('/').next().unwrap_or(p))));
     let first = (folder.clone(), stem.map(String::from));
     if all(&folder) {
         return first;

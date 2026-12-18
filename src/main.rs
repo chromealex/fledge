@@ -80,6 +80,7 @@ const HELP: &str = "Fledge 0.5
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
+  fledge add|remove|update|fetch|vendor|hash|publish|yank|search   packages (EXPERIMENTAL): fledge add --help
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -246,6 +247,19 @@ fn main() {
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
+    if let Some(cmd) = args.first().and_then(|a| a.to_str()).filter(|c| fledge::pkg::COMMANDS.contains(c)) {
+        let cmd = cmd.to_string();
+        let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        if rest.iter().any(|a| a == "--help") {
+            println!("{}", fledge::pkg::HELP);
+            return;
+        }
+        if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            exit(1);
+        }
+        return;
+    }
     if args.len() >= 4 && args[0] == "__child" {
         return child(&args[1..]);
     }
@@ -288,6 +302,7 @@ fn main() {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
             Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
+            Some(n) if n == "packages" => print!("{}", include_str!("../spec/packages.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {

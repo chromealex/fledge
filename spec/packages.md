@@ -1,0 +1,176 @@
+# Packages (EXPERIMENTAL)
+
+Status: experimental, on branch claude/packages for the owner's decision. Formats and commands may change before
+they are marked stable. Nothing here is hosted yet: the default index (below) is planned, not live.
+
+A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
+`geom.fdg` of the package `geom`, `use geom/shapes` its `shapes.fdg`. Versions are git tags `v1.2.3` (or `1.2.3`).
+An index is a folder of JSON files, one per package, read from a git repository, from raw HTTPS files, or from a
+registry server; all three give the same JSON.
+
+## Commands
+
+```
+fledge add https://github.com/ann/geom.git        # newest version tag; makes fledge.toml if there is none
+fledge add https://github.com/ann/geom.git@v1.2.0 # that version; @TAG or @COMMIT pins exactly
+fledge add geom                                   # from the index; geom@1.2.0 for a version
+fledge add URL --as shapes                        # another name in `use`
+fledge remove geom
+fledge update [geom]                              # newest compatible versions, written to fledge.toml
+fledge fetch [--locked] [--offline]               # get what fledge.lock names; check every hash
+fledge vendor                                     # copy all packages into deps/ (commit it for offline builds)
+fledge hash [DIR | URL@TAG]                       # content hash; for a tag also the index entry
+fledge publish [--dry-run]                        # registry: upload; git index: print the entry for a PR
+fledge yank geom@1.2.0 [--undo]                   # registry only; for a git index it is a PR
+fledge search TEXT
+```
+
+All print one line of JSON, `{"ok":true,...}`, or `{"ok":false,"errors":[...]}` with exit code 1.
+`check`, `run`, `test` and `build` never touch the network: they read fledge.lock and the files in deps/ or the
+cache. A dependency of fledge.toml that is not locked and fetched is error FDG0005 at its `use` line, which says to
+run `fledge fetch`.
+
+## fledge.toml
+
+A small part of TOML: sections, `key = "text"`, and `key = { k = "v", ... }` on one line; `#` comments.
+
+```
+[package]
+name = "app"              # lower-case letters, digits, _; starts with a letter; not a keyword
+version = "0.1.0"
+capabilities = "net, fs"  # what the package does; shown on add; checked once permissions exist
+
+[dependencies]
+geom = "1.2.0"                                                  # index package, at least 1.2.0
+vecs = { git = "https://github.com/ann/vecs.git", version = "1.0.0" }
+draw = { git = "https://github.com/bo/draw.git", tag = "nightly" }  # or rev = "40-hex commit"
+shapes = { package = "geom2", version = "2.0.0" }               # index package under another name
+
+[registry]
+index = "https://raw.githubusercontent.com/chromealex/fledge-index/main/"
+```
+
+`fledge add` refuses a name of a standard module (`json`, `http`, ...): give it another one with `--as`.
+In the program its own files come first, then packages, then standard modules. In a package its own files come
+first, then its dependencies, then standard modules; a package never sees the files of the program.
+
+## Versions: minimal version selection
+
+A version in fledge.toml is a minimum. Every requirement that any reachable version of any package names is
+visited, and each package gets the highest minimum asked for (Go's minimal version selection). The result does not
+depend on what was published later, so it needs no solver and is the same on every machine. 1.x versions are
+compatible with each other, 0.y.z only within the same y; two incompatible minimums are an error that names both
+packages that ask. A tag or commit pin in the project's fledge.toml wins over all other requirements; two
+different pins deeper down are an error. `add` and `update` pick the newest version that is not yanked; a yanked
+version still builds where a lock or a minimum names it, with a warning.
+
+## fledge.lock
+
+Written by add, remove, update and fetch; commit it. It is the same small TOML:
+
+```
+version = "1"
+
+[root]
+geom = { spec = "index:geom@1.2.0", id = "geom" }
+
+[[package]]
+id = "geom"
+name = "geom"
+version = "1.2.0"
+source = "index+https://raw.githubusercontent.com/chromealex/fledge-index/main/"
+tag = "v1.2.0"
+rev = "9fceb02d0ae598e95dc970b74767f19372d61af8"
+dl = "git+https://github.com/ann/geom.git"
+hash = "sha256-5d1c..."
+deps = { vecs = "vecs" }
+```
+
+`[root]` records what fledge.toml asked; when fledge.toml changes, `fetch` resolves again (`--locked` fails
+instead, for CI). `rev` is the full commit; `dl` says where the files are when that is not `source`: a git
+repository or the download URL of a registry. `id` is the folder name under deps/ and is unique in the lock.
+
+## Content hash
+
+`sha256-` and the SHA-256 of the lines `HEX  PATH\n`, one per file, sorted by path (bytes), where HEX is the
+SHA-256 of the file. That is the output of `sha256sum` over the sorted files, so anyone can check it by hand. The
+files are those of the git commit as stored (no line-end changes), without `.git` and a `deps/` folder at the top.
+Packages may not hold symbolic links, submodules, or paths with `..`, `\` or a line break.
+
+The hash is checked whenever files are fetched, on every `fetch` for the cache and for deps/, against fledge.lock
+and against the index. A tag moved to other files, a changed mirror or a changed cache is an error
+("hash mismatch"), never used.
+
+## Cache and offline builds
+
+`~/.fledge` (or `$FLEDGE_HOME`): `git/` bare mirrors of the repositories, `index/` copies of index files, `pkg/` the
+files of each package by hash. Once fetched, everything works offline: `fledge fetch --offline` (or
+`FLEDGE_OFFLINE=1`) uses only the cache. `fledge vendor` copies the packages to `deps/ID/`; the compiler takes deps/
+before the cache, and fetch checks its hashes, so a project with deps/ committed builds with no network and no cache.
+
+## Indexes
+
+The index is `FLEDGE_INDEX`, else `[registry] index` of fledge.toml, else the default
+`https://raw.githubusercontent.com/chromealex/fledge-index/main/` (planned; not created yet). Forms: `https://...` and
+`file://...` read single files (sparse: only the packages needed); `git+URL` reads a clone of the index repository.
+
+Files of an index:
+
+- `config.json`: `{"api": "https://host/api/v1", "search": "https://host/search.json"}`, both optional. `api` names
+  a registry server that takes publish and yank; without it the index is changed by pull requests.
+- `packages/NAME.json`, one per package:
+
+```
+{"name": "geom", "description": "2D shapes", "repository": "https://github.com/ann/geom",
+ "versions": [
+  {"version": "1.2.0", "git": "https://github.com/ann/geom.git", "tag": "v1.2.0",
+   "rev": "9fceb02d0ae598e95dc970b74767f19372d61af8", "hash": "sha256-5d1c...",
+   "deps": {"vecs": "1.0.0"}, "capabilities": ["fs"], "yanked": false}]}
+```
+
+  A version has either `git` + `tag` + `rev` (the files are in that repository at that commit) or `dl`, a URL
+  (absolute, or relative to the index) that gives `{"files": {"PATH": "BASE64", ...}}`. Packages of an index depend
+  only on packages of the same index, by minimum version. Published versions never change; yanking only sets
+  `"yanked": true`.
+- `search.json`: `[{"name", "description", "version"}]` for `fledge search`.
+
+### The GitHub index (planned default)
+
+A public repository `chromealex/fledge-index` with the files above, read sparsely from raw.githubusercontent.com.
+Packages stay in their own repositories, versions are their tags. Publishing is a pull request that adds a version
+to `packages/NAME.json` (`fledge publish` prints it); a GitHub Actions workflow checks it with a Fledge program:
+the JSON shape, the name rules, that no published version changed or vanished, and the hash, by fetching the tag
+with `fledge hash URL@TAG`. Yanking is a pull request that sets `yanked`. A GitHub Pages site with a search page and
+search.json is built from the index on each merge. The repository contents are prepared in fledge-index/ (not
+pushed); creating the repository and enabling Pages need the owner.
+
+### The registry server (later option)
+
+registry/main.fdg is a registry in Fledge (std http): it serves the same index files and adds an API.
+
+| Request | Answer |
+|---|---|
+| `GET /config.json`, `GET /packages/NAME.json`, `GET /search.json` | the index files |
+| `GET /dl/NAME/VERSION` | `{"files": {...}}`, with header `x-fledge-hash` |
+| `GET /api/v1/search?q=TEXT` | the matching entries of search.json |
+| `POST /api/v1/publish` with `Authorization: Bearer TOKEN` | body `{"name", "entry", "files"}`; 201, or 400/401/403/409 |
+| `POST /api/v1/yank` with the token | body `{"name", "version", "yanked"}` |
+
+The server computes the hash from the files itself and refuses an entry with another one. The first token to publish
+a name owns it; only the owner publishes new versions or yanks. Tokens are stored as SHA-256 only.
+
+## Security
+
+- No install scripts and no build scripts: fetching only stores files. Package code runs only as part of your
+  program, and C files of a package (`link "x.c"`) only compile into it.
+- Every file is pinned by the content hash in fledge.lock, and the commit by its full hash. An index entry pins the
+  hash too, so a moved tag or a changed repository cannot change what a version means.
+- git runs without prompts and hooks; `ext::` and other transport helpers, and URLs starting with `-`, are refused.
+- Names are restricted (above), so a package name cannot be a path. Paths in packages are checked before writing.
+- `capabilities` are declared per package and recorded in the lock; `fledge add` shows them. Enforcement belongs to
+  the permissions work: once it lands, a program can be allowed only the capabilities its packages declare.
+
+## Not yet
+
+Pre-release versions, several majors of one package side by side, private registries with credentials for
+downloads, signatures (the hash pins content but not who made it), and a mirror of git sources in the index.
