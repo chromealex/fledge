@@ -6,9 +6,12 @@ here=$(realpath "$(dirname "$0")")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
-cc -O2 -w "$here/regex/engine.c" -o "$dir/engine" && "$dir/engine" "$here/regex/cases.txt" || bad=1
-cc -O1 -w -DRX_DFA_MEM=12000 "$here/regex/engine.c" -o "$dir/small" && "$dir/small" "$here/regex/cases.txt" || bad=1
-if cc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" 2>/dev/null; then
+# the engine uses the vector memmem of the runtime ("simd" block of src/runtime.c)
+{ cat "$here/asm/prelude.h"; sed -n '/---- simd begin/,/---- simd end/p' "$here/../src/runtime.c"; } > "$dir/simd.h"
+inc="-include $dir/simd.h"
+cc $inc -O2 -w "$here/regex/engine.c" -o "$dir/engine" && "$dir/engine" "$here/regex/cases.txt" || bad=1
+cc $inc -O1 -w -DRX_DFA_MEM=12000 "$here/regex/engine.c" -o "$dir/small" && "$dir/small" "$here/regex/cases.txt" || bad=1
+if cc $inc -O1 -w -fsanitize=address,undefined "$here/regex/engine.c" -o "$dir/asan" 2>/dev/null; then
     "$dir/asan" "$here/regex/cases.txt" > "$dir/log" 2>&1 || { cat "$dir/log" | tail -20; bad=1; }
 fi
 exit $bad

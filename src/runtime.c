@@ -140,6 +140,110 @@ typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
 #define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
+// ---- simd begin (tests/asm.sh compiles this block on its own)
+// Hand-written vector code for a few hot loops: ARM64 NEON, x86-64 SSE2 (always there) and AVX2 (if the processor
+// has it), each next to the portable C it stands in for. tn_simd() decides once per process: 0 C only (no vector
+// unit, or FLEDGE_NO_ASM=1 in the environment, used to measure the gain), 1 NEON or SSE2, 2 also AVX2.
+// A vector routine does the bulk of the work and returns how far it got; plain C does the rest and reports errors.
+// std/encoding.c has its own (base64, hex); tests/asm.sh compares each with its C version on random input.
+#define TN_SIMD_H 1
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#define TN_NEON 1
+#elif defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#include <cpuid.h>
+#define TN_X86 1
+#define TN_AVX2 __attribute__((target("avx2")))
+#endif
+TN_VAR int tn_simd_level TN_INIT(-1);
+#ifdef TN_X86
+/* AVX2 in the processor and its registers saved by the system (XGETBV). */
+static int tn_has_avx2(void) {
+    unsigned a, b, c, d, lo, hi;
+    if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & 1u << 27) || !(c & 1u << 28)) return 0;
+    __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+    if ((lo & 6) != 6 || __get_cpuid_max(0, 0) < 7) return 0;
+    __cpuid_count(7, 0, a, b, c, d);
+    return (b >> 5) & 1;
+}
+#endif
+TN __attribute__((noinline)) int tn_simd_init(void) {
+    const char *e = getenv("FLEDGE_NO_ASM");
+    int l = 0;
+    if (!(e && *e && *e != '0')) {
+#if defined(TN_NEON)
+        l = 1;
+#elif defined(TN_X86)
+        l = tn_has_avx2() ? 2 : 1;
+#endif
+    }
+    tn_simd_level = l;
+    return l;
+}
+static inline int tn_simd(void) { int l = tn_simd_level; return l >= 0 ? l : tn_simd_init(); }
+/* For module C compiled apart from the runtime (the library of `fledge run` and `fledge build`). */
+TN int tn_simd_get(void) { return tn_simd(); }
+
+/* memmem: the first place of needle n (nn >= 2 bytes) in h. The vector loop compares the first and the last byte
+   of the needle at 32 places at once and checks the rest only where both agree (W. Mula's "SIMD-friendly
+   substring search"); it returns the first match or the place from which C goes on. */
+#if defined(TN_NEON)
+static size_t tn_memmem_v(const char *h, size_t hn, const char *n, size_t nn, const char **found) {
+    const uint8x16_t f = vdupq_n_u8((uint8_t)n[0]), l = vdupq_n_u8((uint8_t)n[nn - 1]);
+    size_t i = 0;
+    for (; i + 32 + nn - 1 <= hn; i += 32) {
+        const uint8_t *p = (const uint8_t *)h + i;
+        uint8x16_t m0 = vandq_u8(vceqq_u8(vld1q_u8(p), f), vceqq_u8(vld1q_u8(p + nn - 1), l));
+        uint8x16_t m1 = vandq_u8(vceqq_u8(vld1q_u8(p + 16), f), vceqq_u8(vld1q_u8(p + 16 + nn - 1), l));
+        if (!vmaxvq_u8(vorrq_u8(m0, m1))) continue;
+        for (int k = 0; k < 2; k++) {
+            // a nibble per byte, the high bit of each kept
+            uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(k ? m1 : m0), 4)), 0) & 0x8888888888888888ull;
+            for (; bits; bits &= bits - 1) {
+                const char *c = h + i + 16 * k + (__builtin_ctzll(bits) >> 2);
+                if (!memcmp(c + 1, n + 1, nn - 2)) { *found = c; return 0; }
+            }
+        }
+    }
+    return i;
+}
+#elif defined(TN_X86)
+static size_t tn_memmem_v(const char *h, size_t hn, const char *n, size_t nn, const char **found) {
+    const __m128i f = _mm_set1_epi8(n[0]), l = _mm_set1_epi8(n[nn - 1]);
+    size_t i = 0;
+    for (; i + 32 + nn - 1 <= hn; i += 32) {
+        const char *p = h + i;
+        __m128i m0 = _mm_and_si128(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)p), f), _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(p + nn - 1)), l));
+        __m128i m1 = _mm_and_si128(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(p + 16)), f), _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(p + 16 + nn - 1)), l));
+        uint32_t bits = (uint32_t)_mm_movemask_epi8(m0) | (uint32_t)_mm_movemask_epi8(m1) << 16;
+        for (; bits; bits &= bits - 1) {
+            const char *c = p + __builtin_ctz(bits);
+            if (!memcmp(c + 1, n + 1, nn - 2)) { *found = c; return 0; }
+        }
+    }
+    return i;
+}
+#endif
+/* The C version: the C library's memmem (Windows: the one above). */
+static const char *tn_memmem_c(const char *h, size_t hn, const char *n, size_t nn) { return memmem(h, hn, n, nn); }
+static const char *tn_memmem_fast(const char *h, size_t hn, const char *n, size_t nn) {
+#if defined(TN_NEON) || defined(TN_X86)
+    if (nn >= 2 && hn >= nn && tn_simd()) {
+        const char *found = 0;
+        size_t i = tn_memmem_v(h, hn, n, nn, &found);
+        if (found) return found;
+        for (; i + nn <= hn; i++)
+            if (h[i] == n[0] && h[i + nn - 1] == n[nn - 1] && !memcmp(h + i + 1, n + 1, nn - 2)) return h + i;
+        return 0;
+    }
+#endif
+    return tn_memmem_c(h, hn, n, nn);
+}
+/* For module C compiled apart from the runtime. */
+TN const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn) { return tn_memmem_fast(h, hn, n, nn); }
+// ---- simd end
+
 TN_VAR jmp_buf tn_jmp;
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout
 #define TN_R009 "{\"code\":\"FDG1009\",\"message\":\"stack overflow: recursion is too deep\"}"
@@ -1289,7 +1393,7 @@ TN int64_t tn_strcmp(tn_str *a, tn_str *b) {
 }
 static int64_t tn_find_from(tn_str *s, int64_t i, tn_str *x) {
     if (x->len == 0) return i;
-    char *p = x->len == 1 ? memchr(s->d + i, x->d[0], (size_t)(s->len - i)) : memmem(s->d + i, (size_t)(s->len - i), x->d, (size_t)x->len);
+    const char *p = x->len == 1 ? memchr(s->d + i, x->d[0], (size_t)(s->len - i)) : tn_memmem_fast(s->d + i, (size_t)(s->len - i), x->d, (size_t)x->len);
     return p ? p - s->d : -1;
 }
 TN int64_t tn_find(tn_str *s, tn_str *x) { return tn_find_from(s, 0, x); }

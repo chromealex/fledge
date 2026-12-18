@@ -8,7 +8,7 @@
 //   3. only when the pattern has groups, a Pike VM runs over just that match to find them.
 // The DFAs build their states while they run and keep them in a cache of bounded size. If the cache fills up
 // too fast, the search falls back to the Pike VM, which is slower but still linear.
-// Literal prefixes are found with memchr/memmem; a pattern that is only a literal does not run the DFA at all.
+// Literal prefixes are found with memchr and a vector memmem; a pattern that is only a literal does not run the DFA at all.
 //
 // Syntax (RE2's, without Unicode classes): . [abc] [^a-z] [[:alpha:]] \d \w \s \D \W \S \b \B ^ $ \A \z
 // * + ? {n} {n,} {n,m} and lazy *? +? ?? {n,m}?, (x) (?:x) (?P<name>x) (?<name>x), flags (?i) (?m) (?s) (?i:x),
@@ -16,26 +16,17 @@
 // `.` and classes match whole UTF-8 characters, never parts of one.
 //
 // Every compiled pattern is kept in a small cache per thread, so programs can pass the pattern text each time.
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE // memmem
-#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(_WIN32) && !defined(memmem) // no memmem on Windows (the runtime has one when pasted before)
-static void *fdg_re_memmem(const void *h, size_t hn, const void *n, size_t nn) {
-    const char *a = h, *end = a + hn, *b = n;
-    if (!nn) return (void *)a;
-    while ((size_t)(end - a) >= nn) {
-        a = memchr(a, b[0], (size_t)(end - a) - nn + 1);
-        if (!a) return 0;
-        if (memcmp(a, b, nn) == 0) return (void *)a;
-        a++;
-    }
-    return 0;
-}
-#define memmem fdg_re_memmem
+// memmem with the vector code of the runtime (src/runtime.c, "simd"): pasted after it in release builds,
+// linked to it otherwise.
+#ifdef TN_SIMD_H
+#define rx_memmem(h, hn, n, nn) (const uint8_t *)tn_memmem_fast((const char *)(h), hn, (const char *)(n), nn)
+#else
+const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn);
+#define rx_memmem(h, hn, n, nn) (const uint8_t *)tn_memmem_simd((const char *)(h), hn, (const char *)(n), nn)
 #endif
 
 
@@ -926,7 +917,7 @@ static rx_state *rx_refill(rx_dfa *d, rx_state *s) {
 static long rx_skip(rx_dfa *d, const uint8_t *text, long i, long to) {
     const uint8_t *p;
     if (d->pre == 1) p = memchr(text + i, d->byte, (size_t)(to - i));
-    else if (d->pre == 2) p = memmem(text + i, (size_t)(to - i), d->lit, (size_t)d->litn);
+    else if (d->pre == 2) p = rx_memmem(text + i, (size_t)(to - i), d->lit, (size_t)d->litn);
     else {
         const uint8_t *t = d->table;
         while (i + 4 <= to && !(t[text[i]] | t[text[i + 1]] | t[text[i + 2]] | t[text[i + 3]])) i += 4;
@@ -1258,7 +1249,7 @@ static int rx_search1(rx_re *re, const uint8_t *text, long n, long start, int wa
     if (start > n) return 0;
     if (re->literal) {
         const uint8_t *p = re->litn == 1 ? memchr(text + start, re->lit[0], (size_t)(n - start))
-                                         : memmem(text + start, (size_t)(n - start), re->lit, (size_t)re->litn);
+                                         : rx_memmem(text + start, (size_t)(n - start), re->lit, (size_t)re->litn);
         if (!p) return 0;
         caps[0] = p - text; caps[1] = caps[0] + re->litn;
         return 1;
