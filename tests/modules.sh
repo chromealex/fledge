@@ -58,7 +58,7 @@ names=$(basename -s .fdg *.fdg)
 { for n in $names; do echo "use $n"; done; echo "fn main() {"; for n in $names; do echo "    $n.main()"; done; echo "}"; } > everything.fdg
 for n in $names; do "$fledge" run "$n.fdg"; done > "$dir/one" 2>&1
 "$fledge" test everything.fdg | grep -q '"ok":true' || fail "test of all files"
-"$fledge" run everything.fdg > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || { fail "run of all files"; diff "$dir/one" "$dir/run" | head -6; }
+"$fledge" run everything.fdg > "$dir/run" 2>&1; cmp -s "$dir/one" "$dir/run" || fail "run of all files: $(diff "$dir/one" "$dir/run" | head -6)"
 "$fledge" run --interpret everything.fdg > "$dir/run" 2>&1; cmp "$dir/one" "$dir/run" || fail "run --interpret of all files"
 "$fledge" build --release everything.fdg -o all > "$dir/log" && ./all > "$dir/out" 2>&1
 cmp "$dir/one" "$dir/out" || { fail "release build of all files"; head -c 600 "$dir/log"; }
