@@ -831,6 +831,43 @@ impl<'a> Checker<'a> {
         }
         Some(ret)
     }
+    /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
+    /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
+    /// in Fledge's form, which the runtime lays out in lines.
+    fn snap(&mut self, args: &mut Vec<Expr>, sp: Span) -> Ty {
+        self.want(&mut args[0], &Ty::Str, "argument 1 of `snap`");
+        self.expr(&mut args[1], None);
+        let t = args[1].ty.clone();
+        if has_err(&t) {
+            return Ty::Void;
+        }
+        if let Ty::Param(..) = t {
+            return Ty::Void; // each instance of the generic function is checked with its types
+        }
+        let kind = if t == Ty::Str {
+            '='
+        } else {
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
+            match found {
+                Some((i, _, _)) => {
+                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                    let xsp = x.sp;
+                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
+                }
+                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            }
+            '~'
+        };
+        let file = &self.files.all[self.files.at(sp.s)];
+        let path = std::path::Path::new(&file.shown);
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
+        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
+        let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
+        args.push(made(EK::Str(at), sp, Ty::Str));
+        Ty::Void
+    }
     /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
@@ -2881,6 +2918,9 @@ impl<'a> Checker<'a> {
                         self.errs.push(d);
                         return Ty::Err;
                     }
+                    if b == B::Snap {
+                        return self.snap(args, sp);
+                    }
                     let ty = self.builtin(b, n, *nsp, args, hint);
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
                         // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
@@ -3857,6 +3897,7 @@ impl<'a> Checker<'a> {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
             B::Unhandled => unreachable!("made by the checker"),
+            B::Snap => unreachable!("see snap"),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);

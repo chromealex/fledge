@@ -29,7 +29,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
-    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
+    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_snap", &[I, I, I, I], None), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
@@ -2711,6 +2711,10 @@ impl<'a> G<'_, 'a> {
             B::WriteFile => {
                 let l = self.int(ln as i64);
                 return self.rt("tn_write_file", &[a[0], a[1], l]);
+            }
+            B::Snap => {
+                let l = self.int(ln as i64);
+                return self.rt("tn_snap", &[a[0], a[1], a[2], l]);
             }
             B::Exit => {
                 let l = self.int(ln as i64);

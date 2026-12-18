@@ -26,14 +26,14 @@ macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
         #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
+    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
@@ -64,6 +64,7 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
   fledge test FILE                run the tests, print JSON
+  fledge test --update FILE       also rewrite snapshots of snap() that differ; --ci: write none
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
   fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
@@ -285,6 +286,12 @@ fn main() {
     let native = flag("--native");
     let interpret = flag("--interpret");
     let list_all = is_test && flag("--all");
+    // snapshots (spec/tools.md): `fledge test --update` rewrites those that differ, `--ci` writes none
+    let (update, ci) = (is_test && flag("--update"), is_test && flag("--ci"));
+    if update || ci {
+        // before any thread starts
+        std::env::set_var("FLEDGE_SNAP", if update { "update" } else { "ci" });
+    }
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
     }
@@ -469,7 +476,10 @@ fn main() {
                 }
                 // only the tests that fail are listed, unless --all
                 let list = if items.is_empty() { String::new() } else { format!(",\"tests\":[{}]", items.join(",")) };
-                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{list}}}", fail == 0);
+                let mut snaps = [0i64; 2];
+                unsafe { tn_snap_stats(snaps.as_mut_ptr()) };
+                let snaps = if snaps == [0, 0] { String::new() } else { format!(",\"snapshots\":{{\"written\":{},\"updated\":{}}}", snaps[0], snaps[1]) };
+                println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail}{snaps}{list}}}", fail == 0);
                 fail
             };
             let fail = if interpret {
