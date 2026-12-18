@@ -1,0 +1,240 @@
+// The SOM class library of Are We Fast Yet (benchmarks/*/som): Vector and Random. Every benchmark uses these
+// instead of the built-in arrays' growth, as the suite's rules ask (docs/core-language.md). Fledge has no
+// methods: `vector_at(v, i)` stands for `v.at(i)`.
+
+const INITIAL_SIZE = 10
+
+struct Vector[T] {
+	storage: [T?]
+	first_idx: int
+	last_idx: int
+}
+
+fn vector[T](size: int) -> Vector[T] {
+	let s: [T?] = array(size, none)
+	return Vector { storage: s, first_idx: 0, last_idx: 0 }
+}
+
+fn vector_with[T](elem: T) -> Vector[T] {
+	let v = vector[T](1)
+	append(v, elem)
+	return v
+}
+
+fn at[T](v: Vector[T], idx: int) -> T? {
+	if idx >= len(v.storage) {
+		return none
+	}
+	return v.storage[idx]
+}
+
+fn _grow[T](v: Vector[T], new_length: int) {
+	let new_storage: [T?] = array(new_length, none)
+	for i in 0..len(v.storage) {
+		new_storage[i] = v.storage[i]
+	}
+	v.storage = new_storage
+}
+
+fn at_put[T](v: Vector[T], idx: int, val: T) {
+	if len(v.storage) == 0 {
+		_grow(v, max(idx + 1, INITIAL_SIZE))
+	} else if idx >= len(v.storage) {
+		var new_length = len(v.storage)
+		while new_length <= idx {
+			new_length *= 2
+		}
+		_grow(v, new_length)
+	}
+	v.storage[idx] = val
+	if v.last_idx < idx + 1 {
+		v.last_idx = idx + 1
+	}
+}
+
+fn append[T](v: Vector[T], elem: T) {
+	if len(v.storage) == 0 {
+		_grow(v, INITIAL_SIZE)
+	} else if v.last_idx >= len(v.storage) {
+		_grow(v, 2 * len(v.storage))
+	}
+	v.storage[v.last_idx] = elem
+	v.last_idx += 1
+}
+
+fn is_empty[T](v: Vector[T]) -> bool {
+	return v.last_idx == v.first_idx
+}
+
+fn for_each[T](v: Vector[T], f: fn(T)) {
+	for i in v.first_idx..v.last_idx {
+		if let e = v.storage[i] {
+			f(e)
+		}
+	}
+}
+
+fn has_some[T](v: Vector[T], f: fn(T) -> bool) -> bool {
+	for i in v.first_idx..v.last_idx {
+		if let e = v.storage[i] {
+			if f(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+fn get_one[T](v: Vector[T], f: fn(T) -> bool) -> T? {
+	for i in v.first_idx..v.last_idx {
+		if let e = v.storage[i] {
+			if f(e) {
+				return e
+			}
+		}
+	}
+	return none
+}
+
+fn first[T](v: Vector[T]) -> T? {
+	if is_empty(v) {
+		return none
+	}
+	return v.storage[v.first_idx]
+}
+
+fn remove_first[T](v: Vector[T]) -> T? {
+	if is_empty(v) {
+		return none
+	}
+	v.first_idx += 1
+	return v.storage[v.first_idx - 1]
+}
+
+// `remove(obj)` of the suite compares by identity; Fledge has no identity of structs, so the caller says which
+// item is the one: `same(item)`
+fn remove_where[T](v: Vector[T], same: fn(T) -> bool) -> bool {
+	if is_empty(v) {
+		return false
+	}
+	let new_array: [T?] = array(len(v.storage), none)
+	var new_last = 0
+	var found = false
+	for i in v.first_idx..v.last_idx {
+		if let it = v.storage[i] {
+			if same(it) {
+				found = true
+			} else {
+				new_array[new_last] = it
+				new_last += 1
+			}
+		}
+	}
+	v.storage = new_array
+	v.last_idx = new_last
+	v.first_idx = 0
+	return found
+}
+
+fn remove_all[T](v: Vector[T]) {
+	v.first_idx = 0
+	v.last_idx = 0
+	if len(v.storage) > 0 {
+		let s: [T?] = array(len(v.storage), none)
+		v.storage = s
+	}
+}
+
+fn size[T](v: Vector[T]) -> int {
+	return v.last_idx - v.first_idx
+}
+
+fn capacity[T](v: Vector[T]) -> int {
+	return len(v.storage)
+}
+
+// the suite's sort: c(a, b) < 0, 0, > 0
+fn sort_with[T](v: Vector[T], c: fn(T, T) -> int) {
+	if size(v) > 0 {
+		_sort(v, v.first_idx, v.last_idx - 1, c)
+	}
+}
+
+fn _get[T](v: Vector[T], i: int) -> T {
+	if let x = v.storage[i] {
+		return x
+	}
+	fail_missing()
+	return _get(v, i)
+}
+
+fn fail_missing() {
+	print("Vector: missing item")
+	exit(1)
+}
+
+fn _swap[T](v: Vector[T], i: int, j: int) {
+	let t = v.storage[i]
+	v.storage[i] = v.storage[j]
+	v.storage[j] = t
+}
+
+fn _sort[T](v: Vector[T], i: int, j: int, c: fn(T, T) -> int) {
+	let n = j + 1 - i
+	if n <= 1 {
+		return
+	}
+	var di = _get(v, i)
+	var dj = _get(v, j)
+	if c(di, dj) > 0 {
+		_swap(v, i, j)
+		let dt = di
+		di = dj
+		dj = dt
+	}
+	if n > 2 {
+		let ij = (i + j) / 2
+		var dij = _get(v, ij)
+		if c(di, dij) <= 0 {
+			if c(dij, dj) > 0 {
+				_swap(v, j, ij)
+				dij = dj
+			}
+		} else {
+			_swap(v, i, ij)
+			dij = di
+		}
+		if n > 3 {
+			var k = i
+			var l = j - 1
+			while true {
+				while k <= l && c(dij, _get(v, l)) <= 0 {
+					l -= 1
+				}
+				k += 1
+				while k <= l && c(_get(v, k), dij) <= 0 {
+					k += 1
+				}
+				if k > l {
+					break
+				}
+				_swap(v, k, l)
+			}
+			_sort(v, i, l, c)
+			_sort(v, k, j, c)
+		}
+	}
+}
+
+struct Random {
+	seed: int
+}
+
+fn random() -> Random {
+	return Random { seed: 74755 }
+}
+
+fn next(r: Random) -> int {
+	r.seed = ((r.seed * 1309) + 13849) & 65535
+	return r.seed
+}

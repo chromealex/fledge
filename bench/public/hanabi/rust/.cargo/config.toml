@@ -1,0 +1,3 @@
+[build]
+rustflags = ["-C", "target-cpu=native"]
+target-dir = "../../../../target/public-hanabi/cargo"

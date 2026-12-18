@@ -204,6 +204,18 @@ def tables(suite, title):
     cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5"
     compiled = [c for c, x in suite.COLUMNS.items() if x.kind != "interp"]
     interp = [c for c, x in suite.COLUMNS.items() if x.kind == "interp"]
+    if getattr(suite, "COLLAPSE", False):
+        # columns "Lang #file", one per program of the suite: each language keeps its fastest program
+        compiled = list(dict.fromkeys(c.split(" #")[0] for c in compiled))
+        interp = list(dict.fromkeys(c.split(" #")[0] for c in interp))
+        for t in order:
+            for key in ("compiled", "interp"):
+                merged = {}
+                for c, v in res[t][key].items():
+                    lang = c.split(" #")[0]
+                    if lang not in merged or v["s"] < merged[lang]["s"]:
+                        merged[lang] = dict(v, program=c.split(" #")[1] if " #" in c else None)
+                res[t][key] = merged
     parts, summary = [], {}
     for key, cols, label, fl in (("compiled", compiled, suite.LABEL_FULL, "Fledge release"),
                                  ("interp", interp, suite.LABEL_INTERP, "Fledge interp")):
