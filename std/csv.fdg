@@ -46,13 +46,19 @@ fn _fill(r: Reader) {
 		if k==-2 { r.err = "cannot read the file: "+_oserror() }
 		return
 	}
-	r.s = slice(r.s, r.i, r.n)+_piece()
+	if r.i==r.n {
+		r.s = _piece()
+	} else {
+		r.s = slice(r.s, r.i, r.n)+_piece()
+	}
 	r.i = 0
 	r.n = len(r.s)
 }
 
 fn next(r: Reader) -> [str]? {
 	while true {
+		if r.i==r.n&&r._more { _fill(r) }
+		if r.err!="" { return none }
 		let at = r.i
 		r._short = false
 		let f = row(r)
