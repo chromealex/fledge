@@ -71,7 +71,15 @@ def expect(cmd, pattern, k=0, why=""):
         fail("`%s` should show %s%s; it shows:\n%s" % (cmd, pattern, why, o[:1500] or text[-3000:]))
 
 
-expect("process launch -o /dev/null", r"prog\.fdg:%d" % main_line, why=" (stopped at the breakpoint)")
+# optimised code may fold the line of the breakpoint into the next one
+at = r"prog\.fdg:(%d|%d)" % (main_line, main_line + 1) if release else r"prog\.fdg:%d" % main_line
+expect("process launch -o /dev/null", at, why=" (stopped at the breakpoint)")
+if release:
+    # -O3: lines and calls may be merged; the stop and the frame of main are what is sure
+    expect("process launch -o /dev/null", r"f_main.* at " + at)
+    expect("frame variable -P 1", r"\(int32_t\) count = 42$")
+    expect("frame variable -P 1", r"\(A_i \*\) nums = len=3")
+    sys.exit(bad)
 if not release:
     v = "frame variable -P 1"
     expect(v, r"\(int32_t\) count = 42$")

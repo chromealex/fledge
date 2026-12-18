@@ -386,7 +386,7 @@ impl<'a> C<'a> {
             o.push_str("typedef struct { int32_t tag; } tn_enum;\n");
         }
         if self.dbg.is_some() {
-            o.push_str(&crate::debuginfo::typedefs(p));
+            o.push_str(&crate::debuginfo::typedefs(p, &o));
         }
         // value structs first, each after those it holds (spec/values.md)
         let mut order: Vec<usize> = vec![];
@@ -571,7 +571,7 @@ impl<'a> C<'a> {
     /// The type of a variable, parameter or field: in a debug build one whose name says what is inside.
     fn dty(&self, t: &Ty) -> String {
         match self.dbg {
-            Some(_) => crate::debuginfo::ty(self.p, t, &mut vec![]).unwrap_or_else(|| self.ty(t)),
+            Some(_) => crate::debuginfo::ty(self.p, t, &mut Default::default()).unwrap_or_else(|| self.ty(t)),
             None => self.ty(t),
         }
     }

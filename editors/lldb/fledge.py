@@ -152,11 +152,6 @@ def str_summary(v, _dict):
     return _text(v.GetProcess(), _addr(v))
 
 
-def bool_summary(v, _dict):
-    n = v.GetValueAsUnsigned(0)
-    return "true" if n == 1 else "false" if n == 0 else str(n)
-
-
 def short(v):
     """A one-line text of a value: its summary, else its value."""
     if not v.IsValid():
@@ -173,6 +168,28 @@ def short(v):
         names = [v.GetChildAtIndex(i) for i in range(min(v.GetNumChildren(), 6))]
         return "{ %s }" % ", ".join("%s: %s" % (c.GetName(), short(c)) for c in names)
     return val if val is not None else "?"
+
+
+class TextProvider:
+    """str: no children; its summary is the text."""
+
+    def __init__(self, v, _dict):
+        pass
+
+    def update(self):
+        return False
+
+    def num_children(self):
+        return 0
+
+    def get_child_index(self, name):
+        return -1
+
+    def get_child_at_index(self, i):
+        return None
+
+    def has_children(self):
+        return False
 
 
 class ArrayProvider:
@@ -294,7 +311,8 @@ def _variants(target, num):
     members = t.GetEnumMembers()
     for i in range(members.GetSize()):
         m = members.GetTypeEnumMemberAtIndex(i)
-        out[m.GetValueAsUnsigned()] = m.GetName().split("__", 1)[1]
+        name = m.GetName()
+        out[m.GetValueAsUnsigned()] = name.split("__", 1)[1] if name.startswith("En%s__" % num) else name
     return out
 
 
@@ -373,11 +391,12 @@ def __lldb_init_module(debugger, _dict):
     # -v: the summary without the value (no pointer addresses, no '\x01' for a bool)
     run("type category define fledge")
     run("type summary add -w fledge -v -F fledge.str_summary tn_str")
-    run("type summary add -w fledge -v -F fledge.bool_summary tn_bool")
+    run("type synthetic add -w fledge -l fledge.TextProvider tn_str")
+    run("type format add -w fledge -f boolean tn_bool")
     run('type synthetic add -w fledge -x "^A_" -l fledge.ArrayProvider')
     run('type summary add -w fledge -v -x "^A_" -F fledge.array_summary')
     run('type synthetic add -w fledge -x "^M_" -l fledge.MapProvider')
     run('type summary add -w fledge -v -x "^M_" -F fledge.map_summary')
-    run('type synthetic add -w fledge -x "^(En[0-9]+(_[124])?|E[0-9]+)$" -l fledge.EnumProvider')
-    run('type summary add -w fledge -v -x "^(En[0-9]+(_[124])?|E[0-9]+)$" -F fledge.enum_summary')
+    run('type synthetic add -w fledge -x "^(En[0-9]+|E[0-9]+)$" -l fledge.EnumProvider')
+    run('type summary add -w fledge -v -x "^(En[0-9]+|E[0-9]+)$" -F fledge.enum_summary')
     run("type category enable fledge")

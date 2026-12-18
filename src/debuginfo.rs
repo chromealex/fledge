@@ -106,7 +106,7 @@ pub fn local_names(f: &Func) -> Vec<Option<String>> {
 const C_WORDS: &[&str] = &[
     "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "asm", "typeof", "bool", "true", "false", "alignas", "alignof", "noreturn", "thread_local", "static_assert",
     // macros of C libraries that a name could meet
-    "stdin", "stdout", "stderr", "errno", "assert", "unix", "linux", "i386", "environ", "complex", "imaginary", "main", "mark",
+    "stdin", "stdout", "stderr", "errno", "assert", "unix", "linux", "i386", "environ", "complex", "imaginary", "main", "mark", "tags",
 ];
 
 /// A name that C takes as it is.
@@ -299,9 +299,21 @@ pub fn code(p: &Prog, t: &Ty) -> String {
     }
 }
 
+/// The C definitions of debug types, in order, and the names that the C of the unit already uses.
+#[derive(Default)]
+pub struct Made {
+    pub list: Vec<(String, String)>,
+    pub taken: HashSet<String>,
+}
+impl Made {
+    fn has(&self, n: &str) -> bool {
+        self.list.iter().any(|m| m.0 == n)
+    }
+}
+
 /// The C type of a variable, parameter or field of type `t` in a debug build, if it differs from `plain`:
 /// an alias whose name says what is inside. Each alias that is used goes to `made`.
-pub fn ty(p: &Prog, t: &Ty, made: &mut Vec<(String, String)>) -> Option<String> {
+pub fn ty(p: &Prog, t: &Ty, made: &mut Made) -> Option<String> {
     let (name, of) = match t {
         Ty::Arr(_) | Ty::Map(..) => {
             for x in match t {
@@ -322,34 +334,48 @@ pub fn ty(p: &Prog, t: &Ty, made: &mut Vec<(String, String)>) -> Option<String> 
             names_of(p, *i, made);
             (format!("En{i}"), "tn_enum")
         }
+        // an enum without values is a C enum of the same size, so debuggers show the name of the variant
+        Ty::Enum(i, s) if p.enums[*i].variants.is_empty() => (format!("En{i}_{s}"), ["", "uint8_t", "uint16_t", "", "int32_t"][*s as usize]),
         Ty::Enum(i, s) => {
             names_of(p, *i, made);
-            (format!("En{i}_{s}"), ["", "uint8_t", "uint16_t", "", "int32_t"][*s as usize])
+            let n = format!("En{i}_{s}");
+            if !made.has(&n) {
+                made.list.push((n.clone(), format!("typedef enum En{i}_names {n};\n_Static_assert(sizeof({n}) == {s}, \"{n}\");\n")));
+            }
+            return Some(n);
         }
         Ty::Bool => ("tn_bool".to_string(), "uint8_t"),
         Ty::Struct(i) if !p.structs[*i].value => return None,
         _ => return None,
     };
-    if !made.iter().any(|m| m.0 == name) {
-        made.push((name.clone(), format!("typedef {of} {name};\n")));
+    if !made.has(&name) {
+        made.list.push((name.clone(), format!("typedef {of} {name};\n")));
     }
     Some(if of.starts_with("tn_") { format!("{name} *") } else { name })
 }
 
-/// A C enum with the names of the variants of enum `i`, for the debugger.
-fn names_of(p: &Prog, i: usize, made: &mut Vec<(String, String)>) {
+/// A C enum with the names of the variants of enum `i`, for the debugger: the names themselves where they
+/// clash with nothing, else `En<i>__NAME`. Packed: an enum without values is kept in as many bytes.
+fn names_of(p: &Prog, i: usize, made: &mut Made) {
     let n = format!("En{i}_names");
-    if made.iter().any(|m| m.0 == n) {
+    let e = &p.enums[i];
+    if made.has(&n) || e.variants.is_empty() {
         return;
     }
-    let e = &p.enums[i];
-    let mut o = format!("enum {n} {{ ");
+    let mut o = format!("enum __attribute__((packed)) {n} {{\n");
     for (k, v) in e.variants.iter().enumerate() {
-        let _ = write!(o, "En{i}__{} = {k}, ", v.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>());
+        let caps = v.name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        let long = format!("En{i}__{}", v.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>());
+        if ident(&v.name) && !caps && !numbered(&v.name) && !v.name.starts_with('_') && !v.name.starts_with("tn_") && !C_WORDS.contains(&v.name.as_str()) && made.taken.insert(v.name.clone()) {
+            // a macro of a system header may have the name
+            let _ = write!(o, "#ifndef {0}\n{0} = {k},\n#else\n{long} = {k},\n#endif\n", v.name);
+        } else {
+            let _ = writeln!(o, "{long} = {k},");
+        }
     }
     // a variable of the type, so that the linker (dsymutil) keeps it with the debug information
     let _ = writeln!(o, "}};\nstatic __attribute__((used)) enum {n} tn_dbg_{n};");
-    made.push((n, o));
+    made.list.push((n, o));
     for v in &e.variants {
         for t in &v.tys {
             ty(p, t, made);
@@ -375,8 +401,10 @@ pub fn field(s: &Struct, i: usize) -> String {
 }
 
 /// The aliases of all debug types of the program, see `ty`.
-pub fn typedefs(p: &Prog) -> String {
-    let mut made = vec![];
+/// `runtime`: the C before them, whose names the variants of enums must not take.
+pub fn typedefs(p: &Prog, runtime: &str) -> String {
+    let mut made = Made::default();
+    idents(runtime, &mut made.taken);
     for f in &p.funcs {
         for t in &f.locals {
             ty(p, t, &mut made);
@@ -390,5 +418,5 @@ pub fn typedefs(p: &Prog) -> String {
     for i in 0..p.enums.len() {
         names_of(p, i, &mut made);
     }
-    made.into_iter().map(|m| m.1).collect()
+    made.list.into_iter().map(|m| m.1).collect()
 }
