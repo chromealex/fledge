@@ -72,6 +72,9 @@ const HELP: &str = "Fledge 0.5
   fledge build --release --native FILE   the same for the processor of this machine only
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge build --release --lib static|shared FILE [-o OUT]  a C library of the `@export fn`s and a header
+  fledge build --lib static|shared [--asan] FILE  a debug library: stops a call that gets an expired result
+                                  (FDG1031); --asan: built with AddressSanitizer. --prefix NAME_ before
+                                  the C names of either kind
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -270,6 +273,7 @@ fn main() {
     let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
     let (release, time, help) = (flag("--release"), flag("--time"), flag("--help"));
     let native = flag("--native");
+    let asan = flag("--asan");
     let interpret = flag("--interpret");
     let list_all = is_test && flag("--all");
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
@@ -287,11 +291,24 @@ fn main() {
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     let lib = value("--lib");
+    let prefix = value("--prefix");
     if lib.as_deref().is_some_and(|l| l != "static" && l != "shared") {
         die("--lib takes static or shared".into());
     }
-    if lib.is_some() && (!release || args.first().is_some_and(|a| a != "build")) {
-        die("--lib works only with build --release".into());
+    if lib.is_some() && args.first().is_some_and(|a| a != "build") {
+        die("--lib works only with build: `build --lib` for a debug library, `build --release --lib` for the fast one".into());
+    }
+    if (prefix.is_some() || asan) && lib.is_none() {
+        die("--prefix and --asan work only with build --lib".into());
+    }
+    if asan && release {
+        die("--asan makes a debug library: build --lib static|shared --asan, without --release".into());
+    }
+    if let Some(x) = &prefix {
+        let ok = x.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !ok || ["tn_", "f_", "fdg_", "x_", "fl_"].iter().any(|r| x.starts_with(r)) {
+            die(format!("--prefix takes the start of a C name, as geo_, that does not start with tn_, f_, fdg_, x_ or fl_; got `{x}`"));
+        }
     }
     if native && !release {
         die("--native works only with --release".into());
@@ -476,7 +493,8 @@ fn main() {
         _ if lib.is_some() => {
             let dir = temp_dir(t0);
             let t = Instant::now();
-            let ok = build_lib(&prog, file, &dir, out.as_deref(), lib.as_deref() == Some("shared"), native, emit_c.as_deref(), time);
+            let how = LibHow { shared: lib.as_deref() == Some("shared"), debug: !release, asan, prefix: prefix.clone() };
+            let ok = build_lib(&prog, file, &dir, out.as_deref(), &how, native, emit_c.as_deref(), time);
             let _ = std::fs::remove_dir_all(&dir);
             match ok {
                 Ok(r) => {
@@ -704,7 +722,7 @@ struct Objects {
 }
 
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
-    let o = objects(p, dir, native, keep, time, None)?;
+    let o = objects(p, dir, native, keep, time, None, false)?;
     let t = Instant::now();
     let mut libs: Vec<String> = vec![];
     if let Some(a) = &o.rt_a {
@@ -727,14 +745,16 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
-fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>) -> Result<Objects, String> {
+/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+#[allow(clippy::too_many_arguments)]
+fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool) -> Result<Objects, String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit(p, RUNTIME_C, &std_c, false, lib);
+    let c = cgen::emit(p, RUNTIME_C, &std_c, asan, lib);
     if let Some(keep) = keep {
         // the whole program in one file
         std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true, lib).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
@@ -751,6 +771,13 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
     flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     if native {
         flags.push("-march=native".into());
+    }
+    if lib.is_some_and(|l| l.0.debug) {
+        flags.push("-g".into());
+    }
+    if asan {
+        flags[0] = "-O1".into();
+        flags.extend(["-fsanitize=address", "-fno-omit-frame-pointer"].map(String::from));
     }
     if lib.is_some() {
         // only the exported functions are seen from outside; -fPIC for shared libraries and hosts that are PIE
@@ -822,7 +849,9 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
     if time {
         eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
     }
-    objs.push(rt);
+    if !asan {
+        objs.push(rt); // else the runtime is in the one unit
+    }
     let mut rt_a = None;
     if !p.native.std.is_empty() {
         // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
@@ -833,10 +862,19 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
     Ok(Objects { objs, cc, rt_a, header: c.header })
 }
 
-/// `fledge build --release --lib static|shared`: a C library of the `@export fn`s and its header (spec/export.md).
+/// What `--lib` makes: shared or static, a debug library (without --release), with AddressSanitizer, `--prefix`.
+struct LibHow {
+    shared: bool,
+    debug: bool,
+    asan: bool,
+    prefix: Option<String>,
+}
+
+/// `fledge build [--release] --lib static|shared`: a C library of the `@export fn`s and its header (spec/export.md).
 /// Gives the JSON to print.
 #[allow(clippy::too_many_arguments)]
-fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>, shared: bool, native: bool, keep: Option<&str>, time: bool) -> Result<String, String> {
+fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>, how: &LibHow, native: bool, keep: Option<&str>, time: bool) -> Result<String, String> {
+    let shared = how.shared;
     use std::path::{Path, PathBuf};
     let (mac, win) = (cfg!(target_os = "macos"), cfg!(windows));
     let raw = Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
@@ -848,8 +886,14 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     if exports.is_empty() {
         return Err("this program has no `@export fn`: mark the functions that C calls, as in `@export fn add(a: int, b: int) -> int`".into());
     }
-    let syms = fledge::export::symbols(p, &stem);
+    let names = how.prefix.clone().unwrap_or_default();
+    let pre = how.prefix.clone().unwrap_or(format!("{stem}_"));
+    let syms = fledge::export::symbols(p, &pre, &names);
     for (_, n) in &exports {
+        let n = &format!("{names}{n}");
+        if ["tn_", "f_", "fdg_", "x_", "fl_"].iter().any(|r| n.starts_with(r)) {
+            return Err(format!("the exported name `{n}` starts like a name of the Fledge runtime; choose another --prefix"));
+        }
         if syms.iter().filter(|s| *s == n).count() > 1 {
             return Err(format!("the exported name `{n}` is also a function of the library itself; rename it with @export(c_name)"));
         }
@@ -866,8 +910,8 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     if [&out, &header].iter().any(|o| real(o).is_some() && real(o) == real(Path::new(file))) {
         return Err(format!("the output would overwrite {file}; choose another name with -o"));
     }
-    let lib = fledge::export::Lib { prefix: stem.clone(), shared, windows: win };
-    let o = objects(p, dir, native, keep, time, Some((&lib, &stem)))?;
+    let lib = fledge::export::Lib { prefix: pre, names, shared, windows: win, debug: how.debug };
+    let o = objects(p, dir, native, keep, time, Some((&lib, &stem)), how.asan)?;
     let t = Instant::now();
     let run = |cmd: &mut std::process::Command| -> Result<(), String> {
         let r = cmd.output().map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
@@ -895,6 +939,9 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     }
     if cfg!(target_os = "linux") && o.rt_a.is_some() {
         libs.push("-ldl".into());
+    }
+    if how.asan {
+        libs.push("-fsanitize=address".into()); // the host links the AddressSanitizer runtime
     }
     let list = dir.join("exports.txt");
     let _ = std::fs::remove_file(&out);

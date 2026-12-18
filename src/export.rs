@@ -9,11 +9,15 @@ use crate::diag::{Diag, Span};
 use std::collections::HashMap;
 use std::fmt::Write;
 
-/// How a library is built: the prefix of its own functions (`physics_init`), and whether it is shared.
+/// How a library is built: the prefix of its own functions (`physics_` of `physics_init`), the prefix of the
+/// exported functions and of the C types (`--prefix`, else empty), whether it is shared, and whether it is a debug
+/// library, which checks the pointers it gets from the host (FDG1031).
 pub struct Lib {
     pub prefix: String,
+    pub names: String,
     pub shared: bool,
     pub windows: bool,
+    pub debug: bool,
 }
 
 /// A type at the C boundary.
@@ -77,9 +81,15 @@ fn plain_name(n: &str) -> String {
     n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect()
 }
 
-/// FDG0019 for every `@export` that cannot be one.
+/// FDG0019 for every `@export` that cannot be one, and every `@c struct` that C cannot have.
 pub fn check(p: &Prog) -> Vec<Diag> {
     let mut errs = vec![];
+    for a in p.attrs.iter().filter(|a| a.name == "c") {
+        // the first instance of a generic struct that fails is enough
+        if let Some(Err(m)) = (0..p.structs.len()).filter(|i| p.structs[*i].sp == a.on).map(|i| plain_struct(p, i)).find(|r| r.is_err()) {
+            errs.push(Diag::new("FDG0019", a.sp, format!("a @c struct is laid out as in C, but {m}")));
+        }
+    }
     let mut seen: HashMap<String, Span> = HashMap::new();
     for a in p.attrs.iter().filter(|a| a.name == "export") {
         let e = |m: String| Diag::new("FDG0019", a.sp, m);
@@ -251,9 +261,34 @@ struct Gen<'a> {
     code: String,
     /// error enums with a table of their names
     names: Vec<usize>,
+    /// `--prefix` of the C types
+    tp: String,
+    /// a debug library: check the pointers C gives (tn_lib_chk)
+    debug: bool,
 }
 
 impl Gen<'_> {
+    /// The C name of a struct or enum.
+    fn sname(&self, i: usize) -> String {
+        format!("{}{}", self.tp, plain_name(&self.p.structs[i].name))
+    }
+    fn ename(&self, i: usize) -> String {
+        format!("{}{}", self.tp, plain_name(&self.p.enums[i].name))
+    }
+    /// Statements that check a C value `v` of `k` in a debug library: a pointer into memory that has expired is
+    /// FDG1031 (tn_lib_chk). `what` says where the value is, for the message.
+    fn checks(&self, k: &K, v: &str, what: &str) -> String {
+        if !self.debug {
+            return String::new();
+        }
+        let what = what.replace('\\', "\\\\").replace('"', "\\\"");
+        match k {
+            K::Str | K::Arr(_) => format!("tn_lib_chk(({v}).ptr, \"{what}\"); "),
+            K::Strs => format!("tn_lib_chk_strs(({v}).ptr, ({v}).len, \"{what}\"); "),
+            K::Fn(..) => format!("tn_lib_chk(({v}).ctx, \"{what}\"); "),
+            _ => String::new(),
+        }
+    }
     fn mangle(&self, t: &Ty) -> String {
         match t {
             Ty::Int => "int".into(),
@@ -269,8 +304,8 @@ impl Gen<'_> {
             Ty::Bool => "bool".into(),
             Ty::Ptr => "ptr".into(),
             Ty::Str => "str".into(),
-            Ty::Enum(i, _) => plain_name(&self.p.enums[*i].name),
-            Ty::Struct(i) => plain_name(&self.p.structs[*i].name),
+            Ty::Enum(i, _) => self.ename(*i),
+            Ty::Struct(i) => self.sname(*i),
             _ => "x".into(),
         }
     }
@@ -301,11 +336,11 @@ impl Gen<'_> {
             Ty::Ptr => "void *".into(),
             Ty::Enum(i, _) => {
                 self.enum_(*i);
-                plain_name(&self.p.enums[*i].name)
+                self.ename(*i)
             }
             Ty::Struct(i) => {
                 self.struct_(*i);
-                plain_name(&self.p.structs[*i].name)
+                self.sname(*i)
             }
             _ => unreachable!(),
         }
@@ -380,7 +415,7 @@ impl Gen<'_> {
             K::Bool => format!("(uint8_t)(({v}) != 0)"),
             K::Str => format!("tn_lib_str(({v}).ptr, ({v}).len)"),
             K::Struct(i) => {
-                let s = plain_name(&self.p.structs[*i].name);
+                let s = self.sname(*i);
                 if self.p.structs[*i].value { format!("fl_in_{s}({v})") } else { format!("fl_inp_{s}({v})") }
             }
             K::Arr(t) => {
@@ -402,7 +437,7 @@ impl Gen<'_> {
             K::Bool => format!("(({v}) != 0)"),
             K::Str => format!("(fl_str){{ tn_lib_cstr({v}), ({v})->len }}"),
             K::Struct(i) => {
-                let s = plain_name(&self.p.structs[*i].name);
+                let s = self.sname(*i);
                 if self.p.structs[*i].value { format!("fl_out_{s}({v})") } else { format!("fl_out_{s}(*({v}))") }
             }
             K::Arr(t) => {
@@ -440,7 +475,8 @@ impl Gen<'_> {
         if *r == K::Void {
             let _ = writeln!(o, "\t{call};\n}}");
         } else {
-            let _ = writeln!(o, "\t{crt} r = {call};\n\treturn {};\n}}", self.cin(r, "r"));
+            let chk = self.checks(r, "r", "the result of a C function that Fledge called through a function value");
+            let _ = writeln!(o, "\t{crt} r = {call};\n\t{chk}return {};\n}}", self.cin(r, "r"));
         }
         // C calls a Fledge function value: (ctx, values as C has them)
         let params: String = cps.iter().enumerate().map(|(i, t)| format!(", {t} a{i}")).collect();
@@ -453,6 +489,15 @@ impl Gen<'_> {
             let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
         }
         o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        if self.debug {
+            let _ = writeln!(o, "\t\ttn_lib_chk(ctx, \"the ctx of a function value that C called\");");
+            for (i, k) in ps.iter().enumerate() {
+                let c = self.checks(k, &format!("a{i}"), &format!("parameter {} of a function value that C called", i + 1));
+                if !c.is_empty() {
+                    let _ = writeln!(o, "\t\t{c}");
+                }
+            }
+        }
         if *r == K::Void {
             let _ = writeln!(o, "\t\t{call};\n\t\ttn_lib_ok();");
         } else {
@@ -481,12 +526,13 @@ fn par_cty(g: &mut Gen, x: &Par) -> String {
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
 /// (cgen), `ity`: C types of the values inside (cgen).
 pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str) -> (String, String) {
-    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![] };
+    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
     let mut decls = String::new();
     let mut wraps = String::new();
     for (fi, cname) in exports(p) {
+        let cname = format!("{}{cname}", lib.names);
         let f = &p.funcs[fi];
         let pars: Vec<Par> = (0..f.nparams).map(|k| param(p, &f.locals[k], Some(&f.params[k].2)).unwrap()).collect();
         let r = ret(p, &f.ret_ty, f.ret.as_ref()).unwrap();
@@ -514,8 +560,16 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         let doc = match &r {
             Ret::Plain(_) => String::new(),
             Ret::Opt(..) => " /* 0 and *out: a value; 1: none; 101: a runtime error */".into(),
-            Ret::Res(..) => format!(" /* 0{}: done; 1: an error of `fail`, see {pre}_error(); 101: a runtime error */", if out.is_some() { " and *out" } else { "" }),
+            Ret::Res(..) => format!(" /* 0{}: done; 1: an error of `fail`, see {pre}error(); 101: a runtime error */", if out.is_some() { " and *out" } else { "" }),
         };
+        // the one rule a host gets wrong: how long what it gets lives
+        let rk = match &r {
+            Ret::Plain(k) | Ret::Opt(k, _) | Ret::Res(k, ..) => k,
+        };
+        if matches!(rk, K::Str | K::Arr(_) | K::Strs | K::Fn(..)) {
+            let what = if matches!(r, Ret::Plain(_)) { "the result" } else { "*out" };
+            let _ = writeln!(decls, "/* {what} lives until the call after next on this thread: copy it, or call {pre}keep() to keep it until {pre}thread_end() */");
+        }
         let _ = writeln!(decls, "{sig};{doc}");
         // the wrapper
         let mut w = format!("{api} {} {{\n\ttn_lib_frame fr;\n", sigs[1]);
@@ -529,7 +583,25 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         } else if !matches!(r, Ret::Plain(_)) {
             w.push_str("\tvolatile int32_t r = 101;\n");
         }
+        if lib.debug {
+            let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
+        }
         w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        if lib.debug {
+            for (k, x) in pars.iter().enumerate() {
+                let what = format!("{cname}: parameter `{}`", f.params[k].0);
+                let c = match x {
+                    Par::Plain(kk) => g.checks(kk, &pnames[k], &what),
+                    Par::Opt(kk, _) => {
+                        let n = &pnames[k];
+                        format!("tn_lib_chk({n}, \"{what}\"); if ({n}) {{ {}}}", g.checks(kk, &format!("(*{n})"), &what))
+                    }
+                };
+                if !c.is_empty() {
+                    let _ = writeln!(w, "\t\t{c}");
+                }
+            }
+        }
         let mut args = vec![];
         for (k, (x, n)) in pars.iter().zip(&pnames).enumerate() {
             let it = (g.ity)(&f.locals[k]);
@@ -600,11 +672,12 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         wraps.push_str(&w);
     }
     // the header
-    let guard: String = format!("FLEDGE_{}_H", pre.to_uppercase());
+    let guard: String = format!("FLEDGE_{}H", pre.to_uppercase());
     let mut h = String::new();
-    let _ = writeln!(h, "/* {stem}.h: the C interface of the Fledge library {stem}, made by `fledge build --release --lib`. Do not edit.");
-    h.push_str(" * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid until the next\n");
-    let _ = writeln!(h, " * call on the same thread, or until {pre}_thread_end() after {pre}_keep(). Copy what you keep longer. */");
+    let how = if lib.debug { "a debug library, made by `fledge build --lib`: it checks what you pass back (FDG1031)" } else { "made by `fledge build --release --lib`" };
+    let _ = writeln!(h, "/* {stem}.h: the C interface of the Fledge library {stem}, {how}. Do not edit.");
+    h.push_str(" * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid during the next\n");
+    let _ = writeln!(h, " * call on the same thread and is freed when the call after it starts, unless {pre}keep() keeps it until {pre}thread_end(). */");
     let _ = writeln!(h, "#ifndef {guard}\n#define {guard}\n#include <stdint.h>\n#include <stddef.h>\n#ifndef __cplusplus\n#include <stdbool.h>\n#endif\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
     h.push_str("#ifndef FL_TYPE_fl_str\n#define FL_TYPE_fl_str\n/* a text: len bytes at ptr, then a zero byte. Given to Fledge, len -1 means up to the zero byte. */\n");
     h.push_str("typedef struct { const char *ptr; int64_t len; } fl_str;\nstatic inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }\n#endif\n");
@@ -613,7 +686,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     // enums and structs, each after those it holds
     for e in g.enums.clone() {
         let en = &p.enums[e];
-        let n = plain_name(&en.name);
+        let n = g.ename(e);
         let it = match en.variants.len() {
             0..=256 => "uint8_t",
             257..=65536 => "uint16_t",
@@ -624,14 +697,15 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     }
     for s in g.structs.clone() {
         let st = &p.structs[s];
-        let n = plain_name(&st.name);
+        let n = g.sname(s);
         let mut fs = String::new();
         for i in &st.vat.order {
             let t = st.tys[*i].clone();
             let ct = g.item(&t);
             let _ = write!(fs, "{ct} {}; ", st.fields[*i].0);
         }
-        let _ = writeln!(body, "typedef struct {n} {{ {fs}}} {n}; /* fields: largest first, as Fledge keeps them */");
+        let how = if st.c { "in the order of the Fledge struct (@c)" } else { "largest first, as Fledge keeps them" };
+        let _ = writeln!(body, "typedef struct {n} {{ {fs}}} {n}; /* fields: {how} */");
         let (size, align) = (st.vat.size, st.vat.align.max(1));
         let _ = writeln!(body, "FL_STATIC_ASSERT(sizeof({n}) == {});", (size + align - 1) / align * align);
     }
@@ -639,19 +713,19 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     for t in &g.types {
         h.push_str(t);
     }
-    let _ = writeln!(h, "\n/* the library: {pre}_init is optional (the first call does it); see spec/export.md */");
-    let _ = writeln!(h, "void {pre}_init(void);\nvoid {pre}_keep(void); /* what calls on this thread made so far stays until {pre}_thread_end */");
-    let _ = writeln!(h, "void {pre}_thread_end(void); /* frees all memory of this thread; call before it ends */");
-    let _ = writeln!(h, "const char *{pre}_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
-    let _ = writeln!(h, "int32_t {pre}_error_code(void); /* the variant of an error enum after `fail`, else -1 */");
-    let _ = writeln!(h, "void {pre}_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */\n");
+    let _ = writeln!(h, "\n/* the library: {pre}init is optional (the first call does it); see spec/export.md */");
+    let _ = writeln!(h, "void {pre}init(void);\nvoid {pre}keep(void); /* what calls on this thread made so far stays until {pre}thread_end */");
+    let _ = writeln!(h, "void {pre}thread_end(void); /* frees all memory of this thread; call before it ends */");
+    let _ = writeln!(h, "const char *{pre}error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
+    let _ = writeln!(h, "int32_t {pre}error_code(void); /* the variant of an error enum after `fail`, else -1 */");
+    let _ = writeln!(h, "void {pre}on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */\n");
     h.push_str(&decls);
     let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif\n#endif");
     // the unit: the header without its include of the C++ parts, helpers for structs, function values, wrappers
     let mut c = String::from("\n// ---- exported functions (src/export.rs) ----\n");
     c.push_str(&h);
     for s in g.structs.clone() {
-        let n = plain_name(&p.structs[s].name);
+        let n = g.sname(s);
         let it = format!("S_{}", p.structs[s].name);
         let _ = writeln!(c, "static inline {n} fl_out_{n}({it} v) {{ {n} r; memcpy(&r, &v, sizeof r); return r; }}");
         if p.structs[s].value {
@@ -663,23 +737,27 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     }
     c.push_str(&g.code);
     c.push_str(&wraps);
-    let _ = writeln!(c, "{api} void {pre}_init(void) {{ tn_lib_init(); }}");
-    let _ = writeln!(c, "{api} void {pre}_keep(void) {{ tn_lib_keep(); }}");
-    let _ = writeln!(c, "{api} void {pre}_thread_end(void) {{ tn_lib_thread_end(); }}");
-    let _ = writeln!(c, "{api} const char *{pre}_error(void) {{ return tn_lib_error(); }}");
-    let _ = writeln!(c, "{api} int32_t {pre}_error_code(void) {{ return tn_lib_error_code(); }}");
-    let _ = writeln!(c, "{api} void {pre}_on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
+    let _ = writeln!(c, "{api} void {pre}init(void) {{ tn_lib_init(); }}");
+    let _ = writeln!(c, "{api} void {pre}keep(void) {{ tn_lib_keep(); }}");
+    let _ = writeln!(c, "{api} void {pre}thread_end(void) {{ tn_lib_thread_end(); }}");
+    let _ = writeln!(c, "{api} const char *{pre}error(void) {{ return tn_lib_error(); }}");
+    let _ = writeln!(c, "{api} int32_t {pre}error_code(void) {{ return tn_lib_error_code(); }}");
+    let _ = writeln!(c, "{api} void {pre}on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
+    if lib.debug {
+        let _ = writeln!(c, "__attribute__((constructor)) static void fl_check(void) {{ tn_lib_check = 1; tn_lib_prefix = \"{pre}\"; }}");
+    }
     if !p.files.is_empty() {
         c.push_str("extern const char tn_prog_files[];\n__attribute__((constructor)) static void fl_files(void) { tn_lib_files = tn_prog_files; }\n");
     }
     (h, c)
 }
 
-/// The C names the library gives: for the list of exported symbols of the linker.
-pub fn symbols(p: &Prog, prefix: &str) -> Vec<String> {
-    let mut v: Vec<String> = exports(p).into_iter().map(|x| x.1).collect();
+/// The C names the library gives: for the list of exported symbols of the linker. `prefix`: of the functions of
+/// the library (`geo_`), `names`: of the exported functions (`--prefix`).
+pub fn symbols(p: &Prog, prefix: &str, names: &str) -> Vec<String> {
+    let mut v: Vec<String> = exports(p).into_iter().map(|x| format!("{names}{}", x.1)).collect();
     for s in ["init", "keep", "thread_end", "error", "error_code", "on_error"] {
-        v.push(format!("{prefix}_{s}"));
+        v.push(format!("{prefix}{s}"));
     }
     v
 }

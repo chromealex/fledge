@@ -261,14 +261,14 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
-| FDG0019 | an `@export fn` whose types cannot cross to C, or a C name exported twice; see spec/export.md |
+| FDG0019 | an `@export fn` whose types cannot cross to C, a C name exported twice, or a `@c struct` C cannot lay out; see spec/export.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1031 a debug library got a result that has expired (call `X_keep()`; spec/export.md).
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits

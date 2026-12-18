@@ -28,6 +28,8 @@ struct Vec3 {
 ```
 fledge build --release --lib static physics.fdg   # libphysics.a and physics.h
 fledge build --release --lib shared physics.fdg   # libphysics.dylib, .so, or physics.dll and libphysics.dll.a
+fledge build --lib static physics.fdg             # a debug library: checks what the host passes back
+fledge build --lib static --asan physics.fdg      # the same with AddressSanitizer
 ```
 
 `-o` names the library; the header goes next to it as `physics.h` (the name of the main file). The JSON
@@ -82,15 +84,83 @@ crashes the host as in C: the library installs no signal handlers and does not t
 
 Each host thread has two arenas, and calls from the host take turns between them. A str, array or function
 value that a call gives stays valid during the next call on the same thread, so it can be passed to it, and is
-freed when the call after that one starts. Copy what you keep longer, or:
+freed when the call after that one starts. The header says so above each function that gives one. Copy what you
+keep longer, or:
 
 - `physics_keep()`: everything calls on this thread gave so far stays, until `physics_thread_end()`.
   For a function value that C stores, as a callback of an engine: make it, then keep.
 - `physics_thread_end()`: frees all memory of this thread. Call it before a thread that called the library ends.
 
+```c
+fl_str name = physics_version();
+step(ps, vs, 0.016f);
+step(ps, vs, 0.016f);
+printf("%s\n", name.ptr);         // wrong: freed when the second step began
+fl_str kept = physics_version();
+physics_keep();                    // right: stays until physics_thread_end()
+```
+
 A function value that C calls frees nothing itself (Fledge functions that return a number free what they make);
 what its calls keep stays with the arenas above. Calls from Fledge back into the library (a callback that calls
 an exported function) free nothing either.
+
+## Debug libraries
+
+`fledge build --lib` without `--release` makes a debug library. It is meant for the tests of the host. Memory
+of an expired result is not used again for the next 64 such blocks of memory (and at most 256 MB) of the thread.
+It is filled with 0xDB bytes; blocks of 64 KB or more are made unreadable with `mprotect` instead (not on
+Windows), so the host crashes when it reads them. Every str, array (also an item pointer given as `T?`),
+`[str]` and function value that the host passes in is checked against that memory. Such a call stops with
+FDG1031, which names the exported function, the parameter, the function whose result it was, and says to call
+`physics_keep()`. A debug library also writes each runtime error to stderr, unless `physics_on_error` has a
+handler. The checks see the memory of the same thread only, and a result older than those 64 blocks is no
+longer recognised.
+
+`--asan` builds the debug library with AddressSanitizer (link the host with `-fsanitize=address`, which the
+JSON lists in `"link"`). Expired memory is then poisoned for ASan instead, so a read by the host is an ASan
+report. FDG1031 still comes first when the host passes the value in.
+
+A release library checks nothing: the same mistake reads memory that another call now uses. The cost of the
+checks, on the 200,000-iteration loop of tests/export/host.c (400,000 calls of `greet` and `words`, each making
+a str or a `[str]`), Apple M3 Ultra, 18 December 2026: release DEBUG_NUMBERS.
+
+## Names: --prefix
+
+`--prefix geo_` puts `geo_` in front of every C name of the library: exported functions (`geo_add`), its own
+functions (`geo_keep`, instead of the name of the file), structs and enums (`geo_Vec3`, `geo_Shape_Ball`), and
+the array and function-value types made of them (`fl_arr_geo_Vec3`). `fl_str` and arrays of numbers keep their
+names: they are the same in every library. Two libraries with types of the same name can then be used in one
+program.
+
+## C structs: @c
+
+`@c struct` keeps the fields in the order written and places them as C does (each at its alignment, the size a
+multiple of the largest), in compiled code, in the interpreter and in the header. So a struct that C or C++
+already has can be passed as it is, also arrays of it in place:
+
+```
+@c struct Particle {
+	alive: bool
+	x: f64
+	id: int
+}
+
+@export fn total(ps: [Particle]) -> f64 {
+	var t = 0.0
+	for p in ps {
+		t = t + p.x
+	}
+	return t
+}
+```
+
+```c
+struct MyParticle { bool alive; double x; int32_t id; };   // an existing type of the host
+total((fl_arr_Particle){ (Particle *)mine, n });
+```
+
+Its fields are numbers, bool, ptr, enums without values and value structs (FDG0019 otherwise). Without `@c`,
+Fledge orders fields largest first, which C reads the same way only through the header's struct.
 
 ## Threads
 
@@ -102,10 +172,13 @@ inside a call work as in a program.
 
 ## How it works
 
-`src/export.rs` checks the exports (FDG0019) and writes the header and a unit of C wrappers. A wrapper converts
+`src/export.rs` checks the exports and `@c` structs (FDG0019) and writes the header and a unit of C wrappers. A wrapper converts
 the C values, calls the Fledge function under `sigsetjmp` (`tn_lib_enter` in src/runtime.c) and converts the
 result. A static library is one object made with `cc -r`, in which only the exported names stay global (ld64
 `-exported_symbols_list`, elsewhere `objcopy --keep-global-symbols`); a shared one is linked with an export list
 (macOS), a version script (Linux) or `__declspec(dllexport)` (Windows). Units of libraries are compiled with
 `-fvisibility=hidden`, `-fPIC`, and on Windows `-mcmodel=small` (no `.refptr` sections shared by two libraries). Tests: tests/export.sh with the C and
-C++ hosts in tests/export.
+C++ hosts in tests/export. A debug library sets `tn_lib_check` from a constructor of that unit; its wrappers call
+`tn_lib_chk` on what C passes in, and `tn_lib_retire` (src/runtime.c) moves an expired arena to the graves
+instead of reusing it. Each call from the host starts in a chunk of its own (256 KB, aligned to 64 KB). With
+`--asan` the program and the runtime are one unit compiled with `-fsanitize=address -O1`.

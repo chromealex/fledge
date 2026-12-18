@@ -511,7 +511,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             s.tys.push(ty.clone());
             c.structs[i].1.push((n.clone(), ty));
         }
-        s.at = Layout::new(&s.tys, 0);
+        s.at = if s.c { Layout::c(&s.tys) } else { Layout::new(&s.tys, 0) };
     }
     let mut syms: HashMap<String, (Vec<&'static str>, Span)> = HashMap::new();
     for (i, f) in p.funcs.iter_mut().enumerate() {

@@ -607,8 +607,8 @@ impl<'a> Checker<'a> {
             let si = self.sinst.iter().find(|x| x.idx == i).unwrap();
             let s = &g.structs[si.t].1;
             let tys: Vec<Ty> = self.structs[i].1.iter().map(|f| f.1.clone()).collect();
-            let at = Layout::new(&tys, 0);
-            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default() });
+            let at = if s.c { Layout::c(&tys) } else { Layout::new(&tys, 0) };
+            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default(), c: s.c });
         }
     }
 }

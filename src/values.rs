@@ -60,7 +60,7 @@ pub fn decide(p: &mut Prog) {
             let s = &p.structs[i];
             let vector = is_vector(&s.name);
             if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
-                let l = Layout::sized(&sizes(p, &s.tys, &value, &[]), 0);
+                let l = Layout::placed(&sizes(p, &s.tys, &value, &[]), 0, s.c);
                 if vector || l.size <= MAX {
                     p.structs[i].vat = l;
                     value[i] = true;
@@ -99,7 +99,7 @@ pub fn decide(p: &mut Prog) {
     for i in 0..n {
         if !value[i] {
             let tys = p.structs[i].tys.clone();
-            p.structs[i].vat = place(p, &tys, &value, &venums, 0, &p.structs[i].at);
+            p.structs[i].vat = place(p, &tys, &value, &venums, 0, &p.structs[i].at, p.structs[i].c);
         }
     }
     for e in 0..p.enums.len() {
@@ -108,15 +108,15 @@ pub fn decide(p: &mut Prog) {
         }
         for v in 0..p.enums[e].variants.len() {
             let x = &p.enums[e].variants[v];
-            p.enums[e].variants[v].vat = place(p, &x.tys, &value, &venums, 4, &x.at);
+            p.enums[e].variants[v].vat = place(p, &x.tys, &value, &venums, 4, &x.at, false);
         }
     }
 }
 
 /// The layout of fields in compiled code: `at` unless a field is a value struct or enum.
-fn place(p: &Prog, tys: &[Ty], value: &[bool], venums: &[bool], start: i64, at: &Layout) -> Layout {
+fn place(p: &Prog, tys: &[Ty], value: &[bool], venums: &[bool], start: i64, at: &Layout, c: bool) -> Layout {
     if tys.iter().any(|t| matches!(t, Ty::Struct(j) if value[*j]) || matches!(t, Ty::Enum(j, 0) if venums[*j])) {
-        let mut l = Layout::sized(&sizes(p, tys, value, venums), start);
+        let mut l = Layout::placed(&sizes(p, tys, value, venums), start, c);
         l.align = l.align.max(8);
         l
     } else {

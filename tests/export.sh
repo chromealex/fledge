@@ -1,6 +1,8 @@
 #!/bin/bash
 # `@export fn` and `fledge build --release --lib`: C and C++ hosts (tests/export) link the static and the shared
 # library and check every type mapping, callbacks, errors, memory rules and threads; then the errors of FDG0019.
+# Debug libraries (`build --lib`, also with --asan): the same hosts, and stale.cpp, which keeps results too long
+# and must get FDG1031 (a release library does not check); --prefix; @c structs (cstruct.fdg, cstruct.cpp).
 # Usage: tests/export.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
@@ -45,6 +47,81 @@ for kind in static shared; do
         fail "no C++ compiler"
     fi
 done
+# a debug library: the same hosts give the same output (its runtime errors also go to stderr)
+dbg=$dir/debug
+mkdir -p "$dbg"
+if "$fledge" build --lib static geo.fdg -o "$dbg/libgeo.a" > "$dir/log" 2>&1; then
+    grep -q 'a debug library' "$dbg/geo.h" || fail "debug: the header does not say so"
+    link="$dbg/libgeo.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
+    $cc $flags -I"$dbg" host.c $link -pthread -o "$dbg/host" > "$dir/log" 2>&1 || fail "debug: C host does not build: $(head -c 1500 "$dir/log")"
+    "$dbg/host" 2> "$dbg/err" | tr -d '\r' > "$dbg/out"
+    cmp -s "$dbg/out" want.txt || fail "debug C host: output differs: $(diff want.txt "$dbg/out" | head -8 | tr '\n' '|')"
+    grep -q '"code":"FDG1001"' "$dbg/err" || fail "debug: runtime errors are not on stderr"
+    ! grep -q FDG1031 "$dbg/err" || fail "debug: host.c uses a result that expired: $(grep -m1 FDG1031 "$dbg/err")"
+    if [ -n "$cxx" ]; then
+        $cxx -std=c++11 $flags -I"$dbg" stale.cpp $link -pthread -o "$dbg/stale" > "$dir/log" 2>&1 || fail "debug: stale.cpp does not build: $(head -c 1500 "$dir/log")"
+        "$dbg/stale" > "$dbg/out" 2> "$dbg/err"; st=$?
+        [ $st = 0 ] && grep -q '^stale: 5' "$dbg/out" && grep -q '^last result: ok' "$dbg/out" && grep -q '^kept: hello, hello, k!!' "$dbg/out" ||
+            fail "debug: stale.cpp (exit $st): $(tr '\n' '|' < "$dbg/out" | head -c 1200)"
+        grep -q 'greet: parameter `name` is a result of greet from 3 calls ago.*geo_keep() after greet' "$dbg/out" || fail "debug: FDG1031 message: $(grep -m1 '^str' "$dbg/out")"
+        grep -q 'the ctx of a function value that C called is a result of adder' "$dbg/out" || fail "debug: stale function value not found"
+        [ "$(grep -c FDG1031 "$dbg/err")" = 5 ] || fail "debug: FDG1031 is not on stderr 5 times"
+        # reading an expired str: unreadable (signal) or poisoned
+        out=$("$dbg/stale" read 2>&1); st=$? # in $(): no message of the shell about a signal
+        [ $st = 3 ] || [ $st -gt 128 ] || fail "debug: reading an expired str: exit $st: $out"
+        # the release library: the same mistake is not checked
+        $cxx -std=c++11 $flags -I"$dir/static" stale.cpp "$dir/static/libgeo.a" -lm -pthread -o "$dbg/stale_rel" > "$dir/log" 2>&1 || fail "release: stale.cpp does not build: $(head -c 800 "$dir/log")"
+        "$dbg/stale_rel" unchecked > "$dbg/out" 2>&1; st=$?
+        [ $st = 0 ] && grep -q '^str: ok' "$dbg/out" && grep -q '^stale: 0' "$dbg/out" || fail "release: stale.cpp unchecked (exit $st): $(tr '\n' '|' < "$dbg/out")"
+    fi
+else
+    fail "build --lib static: $(head -c 800 "$dir/log")"
+fi
+# a debug library with AddressSanitizer: reading an expired str is a report of ASan
+if [ -z "$win" ] && [ -n "$cxx" ] && echo 'int main(void) { return 0; }' > "$dir/a.c" && $cc -fsanitize=address "$dir/a.c" -o "$dir/a" 2> /dev/null; then
+    mkdir -p "$dir/asan"
+    if "$fledge" build --lib static --asan geo.fdg -o "$dir/asan/libgeo.a" > "$dir/log" 2>&1; then
+        link="$dir/asan/libgeo.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
+        $cxx -std=c++11 -fsanitize=address -I"$dir/asan" stale.cpp $link -pthread -o "$dir/asan/stale" > "$dir/log" 2>&1 || fail "asan: stale.cpp does not build: $(head -c 1500 "$dir/log")"
+        ASAN_OPTIONS=detect_leaks=0 "$dir/asan/stale" > "$dir/asan/out" 2> /dev/null; st=$?
+        [ $st = 0 ] && grep -q '^stale: 5' "$dir/asan/out" || fail "asan: stale.cpp (exit $st): $(tr '\n' '|' < "$dir/asan/out" | head -c 800)"
+        out=$(ASAN_OPTIONS=detect_leaks=0 "$dir/asan/stale" read 2>&1)
+        echo "$out" | grep -q 'AddressSanitizer: use-after-poison' || fail "asan: reading an expired str: $(echo "$out" | head -c 600)"
+    else
+        fail "build --lib static --asan: $(head -c 800 "$dir/log")"
+    fi
+fi
+# --prefix: every C name of the library starts with it, so it links next to the same library without one
+mkdir -p "$dir/pre"
+if "$fledge" build --release --lib static --prefix g2_ geo.fdg -o "$dir/pre/libgeo.a" > "$dir/log" 2>&1; then
+    grep -q 'g2_Vec3 g2_vadd(g2_Vec3 a, g2_Vec3 b);' "$dir/pre/geo.h" && grep -q 'void g2_keep(void);' "$dir/pre/geo.h" &&
+        grep -q 'fl_arr_g2_Vec3;' "$dir/pre/geo.h" && grep -q 'g2_Shape_Ball = 0' "$dir/pre/geo.h" || fail "--prefix: header: $(grep -m3 'g2_' "$dir/pre/geo.h")"
+    if [ -z "$win" ] && command -v nm > /dev/null; then
+        n=$(nm -g "$dir/pre/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -cvE ' _?g2_')
+        [ "$n" = 0 ] || fail "--prefix: $n global symbols without g2_"
+    fi
+    printf '#include "static/geo.h"\n#include "pre/geo.h"\n#include <stdio.h>\nint main(void) {\n\tVec3 a = { 1, 2, 3 };\n\tg2_Vec3 b = { 1, 2, 3 };\n\tprintf("%%d %%d %%g\\n", add(1, 2), g2_add(3, 4), g2_vadd(b, b).z + vadd(a, a).z);\n\tg2_keep();\n\tg2_thread_end();\n\treturn 0;\n}\n' > "$dir/pre.c"
+    link=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")
+    $cc $flags -I"$dir" "$dir/pre.c" "$dir/pre/libgeo.a" "$dir/static/libgeo.a" $link -pthread -o "$dir/pre/both" > "$dir/log" 2>&1 || fail "--prefix: host of both does not build: $(head -c 1500 "$dir/log")"
+    [ "$("$dir/pre/both" | tr -d '\r')" = "3 7 12" ] || fail "--prefix: both libraries: $("$dir/pre/both" 2>&1)"
+else
+    fail "build --prefix: $(head -c 800 "$dir/log")"
+fi
+# @c structs: the order of C, shared with C++ structs as they are; the same layout in the JIT and interpreter
+want_c=$(printf '3.0 2.5 20 0.5 8 false\n313')
+[ "$("$fledge" run cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run: $("$fledge" run cstruct.fdg 2>&1 | head -c 400)"
+[ "$("$fledge" run --interpret cstruct.fdg | tr -d '\r')" = "$want_c" ] || fail "@c: fledge run --interpret"
+mkdir -p "$dir/c"
+if "$fledge" build --release --lib static cstruct.fdg -o "$dir/c/libcstruct.a" > "$dir/log" 2>&1; then
+    grep -q 'typedef struct Particle { bool alive; double x; int32_t id; float w; uint8_t kind; } Particle;' "$dir/c/cstruct.h" || fail "@c: header: $(grep -m1 Particle "$dir/c/cstruct.h")"
+    if [ -n "$cxx" ]; then
+        $cxx -std=c++11 $flags -I"$dir/c" cstruct.cpp "$dir/c/libcstruct.a" -lm -pthread -o "$dir/c/host" > "$dir/log" 2>&1 || fail "@c: C++ host does not build: $(head -c 1500 "$dir/log")"
+        want_cpp=$(printf 'push_all: 3 | 0 1.5 10 1 2\nmake: 1 1.5 9 0.25 7\npair_sum: 313')
+        [ "$("$dir/c/host" | tr -d '\r')" = "$want_cpp" ] || fail "@c: C++ host: $("$dir/c/host" 2>&1 | tr '\n' '|')"
+    fi
+else
+    fail "build cstruct: $(head -c 800 "$dir/log")"
+fi
 # only the exported names are seen from outside of the libraries
 if [ -z "$win" ] && command -v nm > /dev/null; then
     n=$(nm -g "$dir/static/libgeo.a" | grep -cE ' (T|D|B|S) ')
@@ -90,7 +167,14 @@ err '@export fn f(g: fn([int]) -> int) {\n}\n' check 'a function value for C tak
 err 'enum E { A(int), B }\n@export fn f(e: E) {\n}\n' check 'not E'
 err '@export fn f(x: [int]?) {\n}\n' check 'a `T?` parameter is a pointer in C'
 err '@exprt fn f() {\n}\n' check 'there is no attribute @exprt'
-err '@export fn f() {\n}\n' 'build --lib static' '--lib works only with build --release'
+err '@export fn f() {\n}\n' 'check --lib static' '--lib works only with build'
+err '@export fn f() {\n}\n' 'build --release --lib static --asan' '--asan makes a debug library'
+err '@export fn f() {\n}\n' 'build --release --lib static --prefix fl_x' '--prefix takes the start of a C name'
+err '@export fn f() {\n}\n' 'build --release --prefix g_' '--prefix and --asan work only with build --lib'
+err '@c struct Q {\n\tname: str\n}\n' check '"code":"FDG0019","message":"a @c struct is laid out as in C, but field `name` of struct Q is str'
+err 'struct In {\n\tn: int\n}\nfn bump(i: In) {\n\ti.n = 2\n}\n@c struct Q {\n\ti: In\n}\n' check 'field `i` of struct Q is In (a struct whose fields are changed somewhere is no value)'
+err '@c fn f() {\n}\n' check '@c stands before a struct'
+err '@c(x) struct Q {\n\tn: int\n}\n' check '@c stands before a struct, without arguments'
 err '@export fn f() {\n}\n' 'build --release --lib dll' '--lib takes static or shared'
 err 'fn main() {\n}\n' 'build --release --lib static' 'this program has no `@export fn`'
 err '@export(e_init) fn f() {\n}\n' 'build --release --lib shared' 'also a function of the library itself'

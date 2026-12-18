@@ -636,6 +636,21 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 TN_VAR __thread char *tn_cur, *tn_end;
 TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
+// Debug libraries (`fledge build --lib` without --release, spec/export.md) set this: their chunks are small and
+// aligned to pages, so that the memory of results that have expired can be protected (tn_lib_bury).
+TN_VAR int tn_lib_check;
+#define TN_LIB_CHUNK ((size_t)256 << 10)
+static tn_chunk *tn_lib_chunk(void) {
+    void *c = 0;
+#ifdef _WIN32
+    c = malloc(TN_LIB_CHUNK);
+#else
+    if (posix_memalign(&c, (size_t)1 << 16, TN_LIB_CHUNK)) c = 0; // 64 KB: a multiple of every page size
+#endif
+    if (!c) tn_panic(10, 0, 0, 0);
+    ((tn_chunk *)c)->end = (char *)c + TN_LIB_CHUNK;
+    return c;
+}
 // Arrays and maps whose items lie outside the chunks (more than TN_SMALL bytes) are listed in a record in the
 // chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
 // -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
@@ -668,6 +683,7 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
     }
     tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
     if (c) tn_spare = c->before;
+    else if (tn_lib_check && !tn_loaning) c = tn_lib_chunk();
     else if ((!tn_now_chunk || tn_loaning) && (c = tn_gspare_take())) {}
     else {
         // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB
@@ -3668,12 +3684,130 @@ TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
 TN_VAR __thread int tn_lib_ready;       // this thread has made a call
 // tn_lib_depth (calls of exported functions on this thread that have not returned) is defined at tn_exit
 TN_VAR __thread char *tn_lib_base;
-typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; } tn_lib_arena;
+// debug libraries: which call from the host made each arena, for the message of FDG1031
+TN_VAR __thread uint64_t tn_lib_gen;   // calls from the host on this thread so far
+TN_VAR __thread uint64_t tn_lib_by_gen;
+TN_VAR __thread const char *tn_lib_by; // the exported function whose call made the current arena
+TN_VAR __thread const char *tn_lib_fn; // the exported function being entered (set by its wrapper)
+TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "geo_"
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; } tn_lib_arena;
 TN_VAR __thread tn_lib_arena tn_lib_other; // the arena of the call before
 static void tn_lib_swap(void) {
     tn_lib_arena a = tn_lib_other;
-    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base };
+    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base, tn_lib_by_gen, tn_lib_by };
     tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
+    tn_lib_by_gen = a.gen; tn_lib_by = a.by;
+}
+// Debug libraries (tn_lib_check): the memory of an arena that expires is not reused at once. Its chunks, the
+// unused end of the chunk its base is in, and its large blocks go to a queue of graves: the bytes used are
+// poisoned (0xDB), from TN_LIB_PROTECT bytes on their whole pages are made unreadable with mprotect instead (a
+// system call for every small call would cost 2 us; with AddressSanitizer, ASan poisons them), and the memory is
+// given back only after TN_LIB_GRAVES more graves or TN_LIB_GRAVE_BYTES. Each call from the host starts in a
+// chunk of its own, so no address is used again before then. A pointer from the host is looked up there
+// (tn_lib_chk): one into a grave is a result that has expired, FDG1031.
+typedef struct { char *p; size_t n, used; uint64_t gen; const char *by; int kind; } tn_lib_grave; // kind: 0 chunk, 1 end of a chunk, 2 block
+#define TN_LIB_GRAVES 64
+#define TN_LIB_GRAVE_BYTES ((size_t)256 << 20)
+#define TN_LIB_PROTECT ((size_t)64 << 10)
+TN_VAR __thread tn_lib_grave *tn_lib_graves;
+TN_VAR __thread int tn_lib_ngraves, tn_lib_grave0;
+TN_VAR __thread size_t tn_lib_grave_bytes;
+static void tn_lib_protect(char *p, size_t n, int on) {
+#ifdef TN_ASAN
+    if (on) TN_POISON(p, n); else TN_UNPOISON(p, n);
+#else
+    char *lo = p + n, *hi = p + n;
+    if (n < TN_LIB_PROTECT) {
+        if (on) memset(p, 0xDB, n);
+        return;
+    }
+#ifndef _WIN32
+    static size_t pg;
+    if (!pg) { long k = sysconf(_SC_PAGESIZE); pg = k > 0 ? (size_t)k : 4096; }
+    lo = (char *)(((uintptr_t)p + pg - 1) & ~(uintptr_t)(pg - 1));
+    hi = (char *)((uintptr_t)(p + n) & ~(uintptr_t)(pg - 1));
+    if (hi <= lo) lo = hi = p + n;
+#endif
+    if (on) {
+        memset(p, 0xDB, (size_t)(lo - p));
+        memset(hi, 0xDB, (size_t)(p + n - hi));
+#ifndef _WIN32
+        if (hi > lo && mprotect(lo, (size_t)(hi - lo), PROT_NONE)) memset(lo, 0xDB, (size_t)(hi - lo));
+#endif
+    }
+#ifndef _WIN32
+    else if (hi > lo) mprotect(lo, (size_t)(hi - lo), PROT_READ | PROT_WRITE);
+#endif
+#endif
+}
+static void tn_lib_unbury(void) {
+    tn_lib_grave *g = &tn_lib_graves[tn_lib_grave0];
+    tn_lib_grave0 = (tn_lib_grave0 + 1) % TN_LIB_GRAVES;
+    tn_lib_ngraves--;
+    tn_lib_grave_bytes -= g->n;
+    tn_lib_protect(g->p, g->used, 0);
+    if (g->kind == 0) {
+        tn_chunk *c = (tn_chunk *)g->p;
+        c->end = g->p + g->n;
+        c->before = tn_spare;
+        tn_spare = c;
+    } else if (g->kind == 2) tn_tmp_free(g->p, g->n);
+}
+// n bytes at p, of which the first `used` were used
+static void tn_lib_bury(char *p, size_t n, size_t used, int kind) {
+    if (!tn_lib_graves && !(tn_lib_graves = calloc(TN_LIB_GRAVES, sizeof(tn_lib_grave)))) tn_panic(10, 0, 0, 0);
+    while (tn_lib_ngraves == TN_LIB_GRAVES || (tn_lib_ngraves && tn_lib_grave_bytes + n > TN_LIB_GRAVE_BYTES)) tn_lib_unbury();
+    tn_lib_protect(p, used, 1);
+    tn_lib_graves[(tn_lib_grave0 + tn_lib_ngraves++) % TN_LIB_GRAVES] = (tn_lib_grave){ p, n, used, tn_lib_by_gen, tn_lib_by, kind };
+    tn_lib_grave_bytes += n;
+}
+static void tn_drop(tn_bigrec *r);
+// tn_release(tn_lib_base) of a debug library: to graves instead of reuse. The arena goes on in a new chunk.
+static void tn_lib_retire(void) {
+    char *m = tn_lib_base;
+    while (tn_bigs && tn_after(tn_bigs, m)) {
+        tn_bigrec *r = tn_bigs;
+        tn_bigs = r->next;
+        if (r->size < 0 && r->size != TN_LOAN) tn_lib_bury(r->owner, (size_t)-r->size, (size_t)-r->size, 2);
+        else if (r->size > 0 && (size_t)((tn_arr *)r->owner)->cap * (size_t)r->size > TN_SMALL) {
+            tn_arr *a = r->owner;
+            tn_lib_bury(a->p, (size_t)a->cap * (size_t)r->size, (size_t)a->cap * (size_t)r->size, 2);
+        } else if (r->size <= 0) tn_drop(r);
+    }
+    char *top = tn_cur; // the end of what the newest chunk holds; older ones are taken as full
+    while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
+        tn_chunk *c = tn_now_chunk;
+        tn_now_chunk = c->before;
+        size_t n = (size_t)(c->end - (char *)c), used = top > (char *)c && top <= c->end ? (size_t)(top - (char *)c) : n;
+        tn_lib_bury((char *)c, n, used, 0);
+    }
+    char *e = tn_now_chunk ? tn_now_chunk->end : 0;
+    if (m && m < e) tn_lib_bury(m, (size_t)(e - m), top > m && top <= e ? (size_t)(top - m) : (size_t)(e - m), 1);
+    tn_cur = tn_end = tn_lib_base = e;
+}
+// A pointer that the host gives a debug library: FDG1031 if it is in a grave. `what` names the exported function
+// and the parameter.
+TN const void *tn_lib_chk(const void *p, const char *what) {
+    if (!p || !tn_lib_ngraves) return p;
+    for (int i = 0; i < tn_lib_ngraves; i++) {
+        tn_lib_grave *g = &tn_lib_graves[(tn_lib_grave0 + i) % TN_LIB_GRAVES];
+        if ((const char *)p >= g->p && (const char *)p < g->p + g->n) {
+            const char *by = g->by ? g->by : "an exported function", *pre = tn_lib_prefix ? tn_lib_prefix : "";
+            snprintf(tn_err, sizeof tn_err,
+                     "{\"code\":\"FDG1031\",\"message\":\"%s is a result of %s from %llu calls ago on this thread; it was freed when the call after the "
+                     "next one began. Copy it, or call %skeep() after %s and %sthread_end() when done\",\"line\":0}",
+                     what, by, (unsigned long long)(tn_lib_gen - g->gen), pre, by, pre);
+            tn_raise();
+        }
+    }
+    return p;
+}
+// the items of a [str] from the host
+TN const void *tn_lib_chk_strs(const void *p, int64_t len, const char *what) {
+    tn_lib_chk(p, what);
+    const struct { const char *ptr; int64_t len; } *x = p;
+    for (int64_t i = 0; p && i < len; i++) tn_lib_chk(x[i].ptr, what);
+    return p;
 }
 TN_VAR __thread int tn_lib_status;      // of the last call: 0, 1 (an error of `fail`) or 101 (a runtime error)
 TN_VAR __thread int32_t tn_lib_code;    // the variant of an error enum, or -1
@@ -3700,10 +3834,18 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
         tn_lib_init();
         tn_lib_ready = 1;
         __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
+        if (tn_lib_check && tn_now_chunk) tn_cur = tn_end; // calls of a debug library start in chunks of their own
         tn_lib_base = tn_mark();
     }
     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
-    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) { tn_lib_swap(); tn_release(tn_lib_base); }
+    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) {
+        tn_lib_swap();
+        if (tn_lib_check) {
+            tn_lib_retire();
+            tn_lib_by = tn_lib_fn;
+            tn_lib_by_gen = ++tn_lib_gen;
+        } else tn_release(tn_lib_base);
+    }
     tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
     f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth;
     tn_lib_depth++;
@@ -3718,6 +3860,7 @@ TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_status = 101;
     void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
     if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+    else if (tn_lib_check) fprintf(stderr, "%s\n", tn_lib_msg); // a debug library is loud
 }
 // an error that a function gave with `fail`: its text, and the variant of an error enum or -1
 TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
@@ -3742,6 +3885,10 @@ TN void tn_lib_keep(void) {
 // Frees all memory of this thread; the next call starts again.
 TN void tn_lib_thread_end(void) {
     if (!tn_lib_ready || tn_lib_depth) return;
+    while (tn_lib_ngraves) tn_lib_unbury();
+    free(tn_lib_graves);
+    tn_lib_graves = 0;
+    tn_lib_grave0 = 0;
     tn_release(0);
     tn_lib_swap();
     tn_release(0);

@@ -368,6 +368,8 @@ pub struct Struct {
     pub value: bool,
     /// where the fields are in compiled code, which stores value structs in place; else the same as `at`
     pub vat: Layout,
+    /// `@c struct`: fields in the order written, placed as C places them (spec/export.md)
+    pub c: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {
@@ -424,11 +426,21 @@ impl Layout {
         }
         l
     }
+    /// Fields of these types as C places them in a struct, in this order (`@c struct`).
+    pub fn c(tys: &[Ty]) -> Layout {
+        Layout::placed(&tys.iter().map(|t| (t.size(), t.size().min(8))).collect::<Vec<_>>(), 0, true)
+    }
     /// Places fields of these sizes and alignments behind the first `start` bytes: the most aligned first, so that
     /// C, which keeps the order, places them the same way. The size is rounded up to the alignment, as sizeof.
     pub fn sized(f: &[(i64, i64)], start: i64) -> Layout {
+        Layout::placed(f, start, false)
+    }
+    /// As `sized`, or with `c` in the order given, as C places the fields of a struct.
+    pub fn placed(f: &[(i64, i64)], start: i64, c: bool) -> Layout {
         let mut order: Vec<usize> = (0..f.len()).collect();
-        order.sort_by_key(|i| -f[*i].1);
+        if !c {
+            order.sort_by_key(|i| -f[*i].1);
+        }
         let mut l = Layout { off: vec![0; f.len()], order, size: start, align: 1 };
         for i in l.order.clone() {
             let (size, align) = f[i];
