@@ -5,36 +5,36 @@ use window
 use image
 
 fn main() {
-    let a = args()
-    let frames = int(a[1])
-    let w = window.offscreen(1280, 720)?
-    let sprite = image.new(32, 32, 0)
-    for y in 0..32 {
-        for x in 0..32 {
-            image.set(sprite, x, y, long(x * 8) << 24 | long(y * 8) << 16 | 0x8000 | long((x + y) * 4))
-        }
-    }
-    for f in 0..frames {
-        window.clear(w, 0x102030)
-        if a[0] == "shapes" {
-            for i in 0..300 {
-                window.rect(w, (i * 37 + f * 3) % 1300 - 20, (i * 53 + f) % 740 - 20, 10 + i % 90, 8 + i % 60, i * 0x10101 + f)
-            }
-            for i in 0..100 {
-                window.line(w, (i * 13 + f) % 1280, (i * 7) % 720, (i * 29 + 400) % 1280, (i * 31 + f * 2) % 720, 0xFFFFFF - i)
-            }
-            for i in 0..50 {
-                window.circle(w, (i * 97 + f * 5) % 1280, (i * 61 + f) % 720, 5 + i % 30, 0x00FF00 + i * 3)
-            }
-        } else {
-            for i in 0..400 {
-                window.image(w, sprite, (i * 41 + f * 7) % 1300 - 16, (i * 23 + f * 3) % 740 - 16)
-            }
-        }
-    }
-    var s: long = 0
-    for b in w.pixels {
-        s = (s * 31 + b) & 0xFFFFFFFFFF
-    }
-    print(s)
+	let a = args()
+	let frames = int(a[1])
+	let w = window.offscreen(1280, 720)?
+	let sprite = image.new(32, 32, 0)
+	for y in 0..32 {
+		for x in 0..32 {
+			image.set(sprite, x, y, long(x * 8) << 24 | long(y * 8) << 16 | 0x8000 | long((x + y) * 4))
+		}
+	}
+	for f in 0..frames {
+		window.clear(w, 0x102030)
+		if a[0] == "shapes" {
+			for i in 0..300 {
+				window.rect(w, (i * 37 + f * 3) % 1300 - 20, (i * 53 + f) % 740 - 20, 10 + i % 90, 8 + i % 60, i * 0x10101 + f)
+			}
+			for i in 0..100 {
+				window.line(w, (i * 13 + f) % 1280, (i * 7) % 720, (i * 29 + 400) % 1280, (i * 31 + f * 2) % 720, 0xFFFFFF - i)
+			}
+			for i in 0..50 {
+				window.circle(w, (i * 97 + f * 5) % 1280, (i * 61 + f) % 720, 5 + i % 30, 0x00FF00 + i * 3)
+			}
+		} else {
+			for i in 0..400 {
+				window.image(w, sprite, (i * 41 + f * 7) % 1300 - 16, (i * 23 + f * 3) % 740 - 16)
+			}
+		}
+	}
+	var s: long = 0
+	for b in w.pixels {
+		s = (s * 31 + b) & 0xFFFFFFFFFF
+	}
+	print(s)
 }

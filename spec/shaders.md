@@ -6,31 +6,31 @@ Direct3D. `fledge run` and `fledge test` run the same functions on the CPU, so a
 
 ```
 struct Params {
-    width: int
-    height: int
-    iters: int
+	width: int
+	height: int
+	iters: int
 }
 
 @compute(64)
 fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
-    let i = int(id.x)
-    if i >= p.width * p.height {
-        return
-    }
-    let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
-    var z = vec2(0.0, 0.0)
-    var n = 0
-    while n < p.iters && dot(z, z) < 4.0 {
-        z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
-        n += 1
-    }
-    out[i] = float(n)
+	let i = int(id.x)
+	if i >= p.width * p.height {
+		return
+	}
+	let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
+	var z = vec2(0.0, 0.0)
+	var n = 0
+	while n < p.iters && dot(z, z) < 4.0 {
+		z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
+		n += 1
+	}
+	out[i] = float(n)
 }
 
 test "the center is in the set" {
-    let out = array(8, 0.0)
-    mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
-    assert out[6] == 50.0
+	let out = array(8, 0.0)
+	mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
+	assert out[6] == 50.0
 }
 ```
 
@@ -85,19 +85,19 @@ fields; a fragment shader a vec4 (color 0) or a struct of `@location(n)` fields.
 
 ```
 struct VOut {
-    @builtin(position) pos: vec4
-    @location(0) uv: vec2
+	@builtin(position) pos: vec4
+	@location(0) uv: vec2
 }
 
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
-    let uv = vec2(float((i << 1) & 2), float(i & 2))
-    return VOut { pos: vec4(uv * 2.0 - 1.0, 0.0, 1.0), uv: uv }
+	let uv = vec2(float((i << 1) & 2), float(i & 2))
+	return VOut { pos: vec4(uv * 2.0 - 1.0, 0.0, 1.0), uv: uv }
 }
 
 @fragment
 fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
-    return sample(tex, smp, v.uv)
+	return sample(tex, smp, v.uv)
 }
 ```
 

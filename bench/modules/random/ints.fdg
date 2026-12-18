@@ -2,11 +2,11 @@
 use random
 
 fn main() {
-    random.seed(42)
-    let n = 50_000_000
-    var sum: long = 0
-    for i in 0..n {
-        sum += random.int(1, 100)
-    }
-    print((sum * 10 + n / 2) / n)
+	random.seed(42)
+	let n = 50_000_000
+	var sum: long = 0
+	for i in 0..n {
+		sum += random.int(1, 100)
+	}
+	print((sum * 10 + n / 2) / n)
 }

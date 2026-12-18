@@ -1,4 +1,4 @@
 use c
 fn main() {
-    print(c.null())
+	print(c.null())
 }

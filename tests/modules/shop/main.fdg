@@ -6,60 +6,60 @@ use data/money as cash
 const DOUBLE = shapes.MAX * 2
 
 struct Point {
-    name: str // not the Point of shapes
+	name: str // not the Point of shapes
 }
 
 enum Own { Dot, Ring(shapes.Shape) }
 
 fn describe(s: shapes.Shape) -> str {
-    return match s {
-        Circle(r) => "circle " + str(r)
-        shapes.Square(x) => "square " + str(x)
-        shapes.Shape.Dot => "dot"
-    }
+	return match s {
+		Circle(r) => "circle " + str(r)
+		shapes.Square(x) => "square " + str(x)
+		shapes.Shape.Dot => "dot"
+	}
 }
 
 fn scale(n: int) -> int {
-    return n * DOUBLE
+	return n * DOUBLE
 }
 
 fn own(o: Own) -> str {
-    match o {
-        Dot => return "own dot"
-        Ring(s) => return "ring of " + describe(s)
-    }
+	match o {
+		Dot => return "own dot"
+		Ring(s) => return "ring of " + describe(s)
+	}
 }
 
 test "constants of other files" {
-    assert DOUBLE == 20
-    assert store.LIMIT == 5
-    assert cash.HALF == 10
+	assert DOUBLE == 20
+	assert store.LIMIT == 5
+	assert cash.HALF == 10
 }
 
 fn main() {
-    let p = shapes.Point { x: 3, y: 4 }
-    p.x += 1
-    print(shapes.norm(p))
-    print(Point { name: "here" }.name)
-    let all: [shapes.Shape] = [shapes.Dot, shapes.Circle(2.0), Square(1.5)]
-    for s in all {
-        print(describe(s))
-    }
-    print(sum(map(all, shapes.area)))
-    print(sum(map(all, s => shapes.area(s)), x => x * 2.0))
-    print(own(Dot) + ", " + own(Ring(shapes.Shape.Dot)))
-    let kinds: {shapes.Kind: int} = {shapes.Kind.Big: 1}
-    kinds[Small] = 2
-    print(join(map(keys(kinds), k => str(k)), " "))
-    match 10 {
-        shapes.MAX => print("max")
-        _ => print("other")
-    }
-    let s = store.create()
-    store.add(s, "tea", 3)
-    store.add(s, "jam", 4)
-    print(str(s.count) + " " + str(store.total(s)) + " " + cash.show(store.total(s)))
-    let prices = [3, 1, 2]
-    sort_by(prices, cash.less)
-    print(prices[0])
+	let p = shapes.Point { x: 3, y: 4 }
+	p.x += 1
+	print(shapes.norm(p))
+	print(Point { name: "here" }.name)
+	let all: [shapes.Shape] = [shapes.Dot, shapes.Circle(2.0), Square(1.5)]
+	for s in all {
+		print(describe(s))
+	}
+	print(sum(map(all, shapes.area)))
+	print(sum(map(all, s => shapes.area(s)), x => x * 2.0))
+	print(own(Dot) + ", " + own(Ring(shapes.Shape.Dot)))
+	let kinds: {shapes.Kind: int} = {shapes.Kind.Big: 1}
+	kinds[Small] = 2
+	print(join(map(keys(kinds), k => str(k)), " "))
+	match 10 {
+		shapes.MAX => print("max")
+		_ => print("other")
+	}
+	let s = store.create()
+	store.add(s, "tea", 3)
+	store.add(s, "jam", 4)
+	print(str(s.count) + " " + str(store.total(s)) + " " + cash.show(store.total(s)))
+	let prices = [3, 1, 2]
+	sort_by(prices, cash.less)
+	print(prices[0])
 }

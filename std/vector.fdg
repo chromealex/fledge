@@ -4,154 +4,154 @@
 // sin(angle / 2), w is cos(angle / 2). Matrices are column-major as in OpenGL and glam: m[3].xyz is the translation.
 
 fn identity() -> mat4 {
-    return mat4(1.0)
+	return mat4(1.0)
 }
 
 // the inverse; a matrix without one gives all zeros
 fn inverse(m: mat4) -> mat4 {
-    let a = m[0]
-    let b = m[1]
-    let c = m[2]
-    let d = m[3]
-    let b00 = a.x * b.y - a.y * b.x
-    let b01 = a.x * b.z - a.z * b.x
-    let b02 = a.x * b.w - a.w * b.x
-    let b03 = a.y * b.z - a.z * b.y
-    let b04 = a.y * b.w - a.w * b.y
-    let b05 = a.z * b.w - a.w * b.z
-    let b06 = c.x * d.y - c.y * d.x
-    let b07 = c.x * d.z - c.z * d.x
-    let b08 = c.x * d.w - c.w * d.x
-    let b09 = c.y * d.z - c.z * d.y
-    let b10 = c.y * d.w - c.w * d.y
-    let b11 = c.z * d.w - c.w * d.z
-    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
-    if det == 0.0 {
-        return mat4(0.0)
-    }
-    let k = 1.0 / det
-    return mat4(
-        vec4(b.y * b11 - b.z * b10 + b.w * b09, a.z * b10 - a.y * b11 - a.w * b09, d.y * b05 - d.z * b04 + d.w * b03, c.z * b04 - c.y * b05 - c.w * b03) * k,
-        vec4(b.z * b08 - b.x * b11 - b.w * b07, a.x * b11 - a.z * b08 + a.w * b07, d.z * b02 - d.x * b05 - d.w * b01, c.x * b05 - c.z * b02 + c.w * b01) * k,
-        vec4(b.x * b10 - b.y * b08 + b.w * b06, a.y * b08 - a.x * b10 - a.w * b06, d.x * b04 - d.y * b02 + d.w * b00, c.y * b02 - c.x * b04 - c.w * b00) * k,
-        vec4(b.y * b07 - b.x * b09 - b.z * b06, a.x * b09 - a.y * b07 + a.z * b06, d.y * b01 - d.x * b03 - d.z * b00, c.x * b03 - c.y * b01 + c.z * b00) * k)
+	let a = m[0]
+	let b = m[1]
+	let c = m[2]
+	let d = m[3]
+	let b00 = a.x * b.y - a.y * b.x
+	let b01 = a.x * b.z - a.z * b.x
+	let b02 = a.x * b.w - a.w * b.x
+	let b03 = a.y * b.z - a.z * b.y
+	let b04 = a.y * b.w - a.w * b.y
+	let b05 = a.z * b.w - a.w * b.z
+	let b06 = c.x * d.y - c.y * d.x
+	let b07 = c.x * d.z - c.z * d.x
+	let b08 = c.x * d.w - c.w * d.x
+	let b09 = c.y * d.z - c.z * d.y
+	let b10 = c.y * d.w - c.w * d.y
+	let b11 = c.z * d.w - c.w * d.z
+	let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06
+	if det == 0.0 {
+		return mat4(0.0)
+	}
+	let k = 1.0 / det
+	return mat4(
+		vec4(b.y * b11 - b.z * b10 + b.w * b09, a.z * b10 - a.y * b11 - a.w * b09, d.y * b05 - d.z * b04 + d.w * b03, c.z * b04 - c.y * b05 - c.w * b03) * k,
+		vec4(b.z * b08 - b.x * b11 - b.w * b07, a.x * b11 - a.z * b08 + a.w * b07, d.z * b02 - d.x * b05 - d.w * b01, c.x * b05 - c.z * b02 + c.w * b01) * k,
+		vec4(b.x * b10 - b.y * b08 + b.w * b06, a.y * b08 - a.x * b10 - a.w * b06, d.x * b04 - d.y * b02 + d.w * b00, c.y * b02 - c.x * b04 - c.w * b00) * k,
+		vec4(b.y * b07 - b.x * b09 - b.z * b06, a.x * b09 - a.y * b07 + a.z * b06, d.y * b01 - d.x * b03 - d.z * b00, c.x * b03 - c.y * b01 + c.z * b00) * k)
 }
 
 fn translation(v: vec3) -> mat4 {
-    return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(v, 1.0))
+	return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(v, 1.0))
 }
 
 fn scaling(v: vec3) -> mat4 {
-    return mat4(vec4(v.x, 0.0, 0.0, 0.0), vec4(0.0, v.y, 0.0, 0.0), vec4(0.0, 0.0, v.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	return mat4(vec4(v.x, 0.0, 0.0, 0.0), vec4(0.0, v.y, 0.0, 0.0), vec4(0.0, 0.0, v.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
 }
 
 // the rotation of a unit quaternion as a matrix
 fn rotation(q: vec4) -> mat4 {
-    let x2 = q.x + q.x
-    let y2 = q.y + q.y
-    let z2 = q.z + q.z
-    let xx = q.x * x2
-    let xy = q.x * y2
-    let xz = q.x * z2
-    let yy = q.y * y2
-    let yz = q.y * z2
-    let zz = q.z * z2
-    let wx = q.w * x2
-    let wy = q.w * y2
-    let wz = q.w * z2
-    return mat4(
-        vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0),
-        vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0),
-        vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0),
-        vec4(0.0, 0.0, 0.0, 1.0))
+	let x2 = q.x + q.x
+	let y2 = q.y + q.y
+	let z2 = q.z + q.z
+	let xx = q.x * x2
+	let xy = q.x * y2
+	let xz = q.x * z2
+	let yy = q.y * y2
+	let yz = q.y * z2
+	let zz = q.z * z2
+	let wx = q.w * x2
+	let wy = q.w * y2
+	let wz = q.w * z2
+	return mat4(
+		vec4(1.0 - (yy + zz), xy + wz, xz - wy, 0.0),
+		vec4(xy - wz, 1.0 - (xx + zz), yz + wx, 0.0),
+		vec4(xz + wy, yz - wx, 1.0 - (xx + yy), 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0))
 }
 
 // projection for OpenGL, right-handed: fov_y in radians, depth -1 to 1
 fn perspective(fov_y: float, aspect: float, near: float, far: float) -> mat4 {
-    let f = 1.0 / tan(fov_y * 0.5)
-    let r = 1.0 / (near - far)
-    return mat4(vec4(f / aspect, 0.0, 0.0, 0.0), vec4(0.0, f, 0.0, 0.0), vec4(0.0, 0.0, (near + far) * r, -1.0), vec4(0.0, 0.0, 2.0 * near * far * r, 0.0))
+	let f = 1.0 / tan(fov_y * 0.5)
+	let r = 1.0 / (near - far)
+	return mat4(vec4(f / aspect, 0.0, 0.0, 0.0), vec4(0.0, f, 0.0, 0.0), vec4(0.0, 0.0, (near + far) * r, -1.0), vec4(0.0, 0.0, 2.0 * near * far * r, 0.0))
 }
 
 // orthographic projection for OpenGL, right-handed
 fn ortho(left: float, right: float, bottom: float, top: float, near: float, far: float) -> mat4 {
-    let a = 1.0 / (right - left)
-    let b = 1.0 / (top - bottom)
-    let c = 1.0 / (far - near)
-    return mat4(vec4(2.0 * a, 0.0, 0.0, 0.0), vec4(0.0, 2.0 * b, 0.0, 0.0), vec4(0.0, 0.0, -2.0 * c, 0.0), vec4(-(right + left) * a, -(top + bottom) * b, -(far + near) * c, 1.0))
+	let a = 1.0 / (right - left)
+	let b = 1.0 / (top - bottom)
+	let c = 1.0 / (far - near)
+	return mat4(vec4(2.0 * a, 0.0, 0.0, 0.0), vec4(0.0, 2.0 * b, 0.0, 0.0), vec4(0.0, 0.0, -2.0 * c, 0.0), vec4(-(right + left) * a, -(top + bottom) * b, -(far + near) * c, 1.0))
 }
 
 // view matrix of a camera at eye looking at target, right-handed
 fn look_at(eye: vec3, target: vec3, up: vec3) -> mat4 {
-    let f = normalize(target - eye)
-    let s = normalize(cross(f, up))
-    let u = cross(s, f)
-    return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0))
+	let f = normalize(target - eye)
+	let s = normalize(cross(f, up))
+	let u = cross(s, f)
+	return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0))
 }
 
 // m * (p, 1), divided by its w when that is not 1, as after a projection
 fn transform_point(m: mat4, p: vec3) -> vec3 {
-    let x = m[0].x * p.x + m[1].x * p.y + m[2].x * p.z + m[3].x
-    let y = m[0].y * p.x + m[1].y * p.y + m[2].y * p.z + m[3].y
-    let z = m[0].z * p.x + m[1].z * p.y + m[2].z * p.z + m[3].z
-    let w = m[0].w * p.x + m[1].w * p.y + m[2].w * p.z + m[3].w
-    if w == 1.0 || w == 0.0 {
-        return vec3(x, y, z)
-    }
-    return vec3(x / w, y / w, z / w)
+	let x = m[0].x * p.x + m[1].x * p.y + m[2].x * p.z + m[3].x
+	let y = m[0].y * p.x + m[1].y * p.y + m[2].y * p.z + m[3].y
+	let z = m[0].z * p.x + m[1].z * p.y + m[2].z * p.z + m[3].z
+	let w = m[0].w * p.x + m[1].w * p.y + m[2].w * p.z + m[3].w
+	if w == 1.0 || w == 0.0 {
+		return vec3(x, y, z)
+	}
+	return vec3(x / w, y / w, z / w)
 }
 
 // m * (d, 0): turns and scales a direction, without the translation
 fn transform_dir(m: mat4, d: vec3) -> vec3 {
-    let r = m * vec4(d, 0.0)
-    return r.xyz
+	let r = m * vec4(d, 0.0)
+	return r.xyz
 }
 
 fn quat_identity() -> vec4 {
-    return vec4(0.0, 0.0, 0.0, 1.0)
+	return vec4(0.0, 0.0, 0.0, 1.0)
 }
 
 // turn by angle radians around axis, counterclockwise when the axis points at you
 fn quat_axis_angle(axis: vec3, angle: float) -> vec4 {
-    return vec4(normalize(axis) * sin(angle * 0.5), cos(angle * 0.5))
+	return vec4(normalize(axis) * sin(angle * 0.5), cos(angle * 0.5))
 }
 
 // a * b: turns by b first, then by a
 fn quat_mul(a: vec4, b: vec4) -> vec4 {
-    return vec4(
-        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z)
+	return vec4(
+		a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+		a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+		a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+		a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z)
 }
 
 // the opposite turn
 fn quat_inverse(q: vec4) -> vec4 {
-    let n = dot(q, q)
-    if n == 0.0 {
-        return quat_identity()
-    }
-    return vec4(-q.xyz, q.w) / n
+	let n = dot(q, q)
+	if n == 0.0 {
+		return quat_identity()
+	}
+	return vec4(-q.xyz, q.w) / n
 }
 
 // v turned by the unit quaternion q
 fn rotate(q: vec4, v: vec3) -> vec3 {
-    let t = cross(q.xyz, v) * 2.0
-    return v + t * q.w + cross(q.xyz, t)
+	let t = cross(q.xyz, v) * 2.0
+	return v + t * q.w + cross(q.xyz, t)
 }
 
 // the turn between a (t = 0) and b (t = 1) along the shortest way, at even speed
 fn slerp(a: vec4, b: vec4, t: float) -> vec4 {
-    var d = dot(a, b)
-    var c = b
-    if d < 0.0 {
-        d = -d
-        c = -b
-    }
-    if d > 0.9995 {
-        return normalize(mix(a, c, t))
-    }
-    let th = acos(d)
-    let k = 1.0 / sin(th)
-    return a * (sin((1.0 - t) * th) * k) + c * (sin(t * th) * k)
+	var d = dot(a, b)
+	var c = b
+	if d < 0.0 {
+		d = -d
+		c = -b
+	}
+	if d > 0.9995 {
+		return normalize(mix(a, c, t))
+	}
+	let th = acos(d)
+	let k = 1.0 / sin(th)
+	return a * (sin((1.0 - t) * th) * k) + c * (sin(t * th) * k)
 }

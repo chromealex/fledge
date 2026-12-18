@@ -23,18 +23,18 @@ spec/concurrency.md.
 use jobs
 
 fn tick() {
-    print("tick")
+	print("tick")
 }
 
 fn bye() {
-    print("done")
-    exit(0)        // ends the whole program, with its jobs
+	print("done")
+	exit(0)        // ends the whole program, with its jobs
 }
 
 fn main() {
-    jobs.every(0.1, tick)
-    jobs.after(0.35, bye)
-    jobs.wait()
+	jobs.every(0.1, tick)
+	jobs.after(0.35, bye)
+	jobs.wait()
 }
 ```
 

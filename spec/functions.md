@@ -5,26 +5,26 @@ Parameters and results use the types of variables: `int`, not `u8`.
 
 ```
 fn apply(f: fn(int) -> int, x: int) -> int {
-    return f(x)
+	return f(x)
 }
 fn double(x: int) -> int {
-    return x * 2
+	return x * 2
 }
 fn adder(n: int) -> fn(int) -> int {
-    return x => x + n                   // n is copied into the function value
+	return x => x + n                   // n is copied into the function value
 }
 
 fn main() {
-    print(apply(double, 5))              // 10: a named function
-    print(apply(x => x + 1, 5))          // 6: an inline function
-    let add3 = adder(3)
-    print(add3(4))                       // 7
-    let k = 10
-    let scale: fn(int) -> int = x => x * k
-    let ops: {str: fn(int) -> int} = {"double": double, "scale": scale}
-    let f = ops["scale"]
-    print(f(2))                          // 20
-    print(sum(map([1, 2], scale)))       // 30: function values work in the built-ins
+	print(apply(double, 5))              // 10: a named function
+	print(apply(x => x + 1, 5))          // 6: an inline function
+	let add3 = adder(3)
+	print(add3(4))                       // 7
+	let k = 10
+	let scale: fn(int) -> int = x => x * k
+	let ops: {str: fn(int) -> int} = {"double": double, "scale": scale}
+	let f = ops["scale"]
+	print(f(2))                          // 20
+	print(sum(map([1, 2], scale)))       // 30: function values work in the built-ins
 }
 ```
 
