@@ -80,6 +80,8 @@ const HELP: &str = "Fledge 0.5
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of the standard module NAME (`use NAME`)
+  fledge explain FDG0005          what an error code means, a wrong and a fixed example; also 0005 or 5,
+                                  or the JSON of a command on standard input: fledge check F | fledge explain
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -190,7 +192,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -245,6 +247,10 @@ fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "explain") {
+        let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        exit(fledge::explain::run(&codes));
     }
     if args.len() >= 4 && args[0] == "__child" {
         return child(&args[1..]);

@@ -14,6 +14,13 @@ main file, `end_line` only when the place ends in another line. An error without
 is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
 
+## explain
+
+`fledge explain FDG0005` (or `0005`, `5`, several codes) prints the entry of a code, written for an agent: what it
+means, a wrong example that gives the code, the fixed one, and `fledge fix: yes` when `fledge fix` repairs that
+example. With no code it reads standard input and explains every code in it: `fledge check f.fdg | fledge explain`.
+The entries are spec/codes/FDGxxxx.md, at most 120 tokens each; tests/explain.sh compiles and runs every example.
+
 ## fmt
 
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one

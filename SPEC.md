@@ -8,6 +8,7 @@ This file is the whole language: what is not described here does not exist.
 ```
 fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fdg      # apply those fixes to the file
+fledge explain FDG0005  # what a code means, a wrong and a right example; also: fledge check f.fdg | fledge explain
 fledge fmt file.fdg      # indent with tabs, one per block level
 fledge test file.fdg     # JSON: counts and the failing tests; --all lists every test
 fledge run file.fdg a b  # run main; a and b go to the program
