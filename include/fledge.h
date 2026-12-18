@@ -157,6 +157,9 @@ typedef struct fledge_worker_event {
     uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns;
 } fledge_worker_event;
 size_t fledge_profile_worker_events(fledge_program *p, fledge_worker_event *out, size_t capacity);
+/* Discard completed worker event buffers for last session; returns task count.
+ * Running tasks and already exported snapshots are unaffected. */
+size_t fledge_profile_clear_worker_events(fledge_program *p);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
