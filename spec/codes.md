@@ -1,112 +1,186 @@
 # Error codes
 
-`fledge explain FDG0005` prints one entry. FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors
-(exit code 101, or a failed test), FDG2xxx: warnings (the program still runs). Every error is JSON with
-`code`, `message`, `line`, and a `fix` where one is obvious: `fledge fix FILE` applies it.
+FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors (exit code 101, or a failed test), FDG2xxx:
+warnings (the program still runs). Every error is JSON with `code`, `message`, `line`, and a `fix` where one is
+obvious: `fledge fix FILE` applies it. `fledge explain FDG0005` (or `5`, or that JSON piped in) prints one entry:
+what the code means, a wrong example that gives it, the fixed one, and whether `fledge fix` repairs it.
+tests/explain.sh runs every example; an entry stays at most 120 tokens.
 
 ## FDG0000 the command failed
 
-The command itself could not do its work: missing or unreadable file, no `fn main()` for `run` or `build`,
-a wrong flag, no C compiler for `build --release`, a shader that cannot be compiled. Exit code 2 (1 for shaders).
+The command could not do its work: no such file, no `fn main()` for `run` or `build`, a wrong flag, no C compiler for `build --release`. Exit code 2.
 
-```text
-fledge run nothere.fdg
+```wrong
+fn hello() {
+	print("hi")
+}
 ```
 
-Fix: check the file name and flags (`fledge --help`); install clang or gcc for `build --release`.
+```right
+fn main() {
+	print("hi")
+}
+```
+
+fledge fix: no
 
 ## FDG0001 bad literal
 
-An invalid character, number, string or character literal.
+An invalid character, number, string or char literal. For backslashes, as in a regex or a path, use a verbatim string `@"..."`.
 
-```
+```wrong
 fn main() {
 	let p = "\d+"
+	print(p)
 }
 ```
 
-Fix: `@"\d+"` for text with backslashes; a number like `1.5`, not `1.5f`.
+```right
+fn main() {
+	let p = @"\d+"
+	print(p)
+}
+```
+
+fledge fix: yes
 
 ## FDG0002 syntax error
 
-The code does not parse, or a `const` cannot be computed at compile time.
+The code does not parse: a block without `{`, an unclosed bracket, a global `let`, a `const` that is not made of literals. The message says what was expected.
 
-```
+```wrong
 fn main() {
-	let x = (1 + 2
+	let n = 1
+	if n > 0 print(n)
 }
 ```
 
-Fix: close the bracket. A `const` holds only literals, operators and earlier constants.
+```right
+fn main() {
+	let n = 1
+	if n > 0 {
+		print(n)
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG0003 habit from another language
 
-`;`, `let mut`, `s.trim()`, `null`, `x++`, `&&=`, `Option<T>` and the like. Nearly always has a fix.
+Code written the way another language spells it: `;`, `let mut`, `null`, `s.trim()`, `Option<T>`. The message names the Fledge way.
 
-```
+```wrong
 fn main() {
 	let mut n = 1
 	print(n)
 }
 ```
 
-Fix: `var n = 1`; run `fledge fix FILE`.
+```right
+fn main() {
+	var n = 1
+	print(n)
+}
+```
+
+fledge fix: yes
 
 ## FDG0004 defined twice
 
-A function, type, constant, field or variable has the name of another one in the same scope.
+Two functions, types, constants, fields or variables with one name in the same scope. An inner block may reuse a name.
 
-```
-fn f() {}
-fn f() {}
-fn main() {}
+```wrong
+fn f() -> int {
+	return 1
+}
+fn f() -> int {
+	return 2
+}
+fn main() {
+	print(f())
+}
 ```
 
-Fix: rename one. A name may be reused in an inner block, not in the same block.
+```right
+fn f() -> int {
+	return 1
+}
+fn g() -> int {
+	return 2
+}
+fn main() {
+	print(f() + g())
+}
+```
+
+fledge fix: no
 
 ## FDG0005 unknown name
 
-An unknown variable, type, field, function or module.
+An unknown variable, function, type, field or module. The message names the closest known name; a module needs `use NAME`.
 
-```
+```wrong
 fn main() {
 	print(lenght("ab"))
 }
 ```
 
-Fix: the error names the closest known name when there is one; `use NAME` for a module.
+```right
+fn main() {
+	print(len("ab"))
+}
+```
+
+fledge fix: no
 
 ## FDG0006 wrong type
 
-A value of the wrong type, or a wrong number of arguments.
+A value of the wrong type, or a wrong number of arguments. Convert with `int(x)`, `f64(x)`, `str(x)`; `fledge outline FILE` shows function headers.
 
-```
+```wrong
 fn main() {
 	let n: int = "5"
+	print(n)
 }
 ```
 
-Fix: convert with `int(x)`, `f64(x)`, `str(x)`; check the function's header with `fledge outline`.
+```right
+fn main() {
+	let n: int = int("5")
+	print(n)
+}
+```
+
+fledge fix: no
 
 ## FDG0007 read-only
 
-Assignment to a `let`, a parameter, a loop variable or a constant.
+Assignment to a `let`, a parameter, a loop variable or a constant. Declare it with `var`, or copy a parameter into a `var`.
 
-```
+```wrong
 fn main() {
 	let n = 1
 	n = 2
+	print(n)
 }
 ```
 
-Fix: `var n = 1`; copy a parameter into a `var` to change it.
+```right
+fn main() {
+	var n = 1
+	n = 2
+	print(n)
+}
+```
+
+fledge fix: yes
 
 ## FDG0008 flow
 
-A missing `return`, a value that is not used, `break` outside a loop, a `match` that misses a case or has one
-that is never reached.
+A path without `return`, an unused value, `break` outside a loop, or a `match` that misses a case (add `_ =>`).
 
-```
+```wrong
 fn sign(x: int) -> int {
 	if x > 0 {
 		return 1
@@ -115,57 +189,87 @@ fn sign(x: int) -> int {
 fn main() {}
 ```
 
-Fix: return on every path; cover every case of a `match` (or `_ =>`); use or drop the value.
+```right
+fn sign(x: int) -> int {
+	if x > 0 {
+		return 1
+	}
+	return 0
+}
+fn main() {}
+```
+
+fledge fix: no
 
 ## FDG0009 missing C code
 
-A library, C file or C function of `link` or `extern fn` is not there.
+A library, C file or C function of `link` or `extern fn` was not found by `run`, `test` or `build` (`check` does not look). Install the library or fix the name.
 
-```
-link "nosuchlib"
+```wrong
 extern fn nosuch(x: int) -> int
 fn main() {
 	print(nosuch(1))
 }
 ```
 
-`fledge check` does not look for C code; `run`, `test` and `build` do.
+```right
+extern fn abs(x: int) -> int
+fn main() {
+	print(abs(-1))
+}
+```
 
-Fix: install the library (spec/modules/README.md), or correct the name.
+fledge fix: no
 
 ## FDG0010 literal rejected by its module
 
-A literal argument that its module checks at compile time, such as a regex pattern.
+A literal argument that its module checks at compile time, such as a regex pattern, is invalid. The message says why.
 
-```
+```wrong
 use regex
 fn main() {
 	print(regex.is_match("(a", "abc"))
 }
 ```
 
-Fix: correct the literal; the message says what is wrong with it.
-
-## FDG0011 data race in parallel code
-
-`parallel` code changes data another thread may read. See `fledge spec concurrency`.
-
+```right
+use regex
+fn main() {
+	print(regex.is_match("(a)", "abc"))
+}
 ```
+
+fledge fix: no
+
+## FDG0011 data race
+
+`parallel` code changes data another thread may read. Write a slot of an array made before it, or add to a `long` sum.
+
+```wrong
 fn main() {
 	var xs: [int] = []
-	parallel for i in 0..10 {
+	parallel for i in 0..9 {
 		push(xs, i)
 	}
 }
 ```
 
-Fix: write a slot of an array made before the loop, `out[i] = ...`, or add to a `long` sum.
+```right
+fn main() {
+	var xs = array(9, 0)
+	parallel for i in 0..9 {
+		xs[i] = i
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG0012 misuse of threads
 
-Wrong use of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread.
+Wrong use of `spawn`, `parallel`, channels or locks: `break` or `return` in `parallel for`, a `ptr` or function value sent to a thread. See `fledge spec concurrency`.
 
-```
+```wrong
 fn main() {
 	parallel for i in 0..10 {
 		break
@@ -173,292 +277,490 @@ fn main() {
 }
 ```
 
-Fix: see `fledge spec concurrency`; no `break` or `return` in `parallel for`, `spawn f(x)` takes a call.
+```right
+fn main() {
+	parallel for i in 0..10 {
+		print(i)
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG0013 not for the GPU
 
-A shader function, or a function it calls, uses something the GPU does not have: `str`, maps, `long`,
-recursion, `print` and the like. See `fledge spec shaders`.
+A shader function, or one it calls, uses what GPUs lack: `str`, maps, `long`, recursion, `print`. Keep GPU code to numbers, vectors and buffers.
 
-```
+```wrong
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+fn k(out: [f32]) {
 	print("hi")
 }
 fn main() {}
 ```
 
-Fix: keep GPU code to numbers, vectors, matrices and the buffers of the entry point.
-
-## FDG0014 buffer layout differs between GPU targets
-
-A struct used in a GPU buffer has a field whose alignment differs between Metal, WGSL, SPIR-V and HLSL.
-
-```
-struct P {
-	a: float
-	v: vec3
-}
+```right
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, ps: [P]) {}
+fn k(out: [f32]) {
+	out[0] = 1.0
+}
 fn main() {}
 ```
 
-Fix: the fix adds padding fields (`_pad0: float`) or reorders; `vec3` needs 16-byte alignment.
+fledge fix: no
+
+## FDG0014 GPU buffer layout
+
+A struct of a GPU buffer would differ between Metal, WGSL, SPIR-V and HLSL: `vec3` takes 16 bytes. The fix adds padding fields.
+
+```wrong
+struct P {
+	v: vec3
+}
+@compute(64)
+fn k(ps: [P]) {}
+fn main() {}
+```
+
+```right
+struct P {
+	v: vec3, _pad0: float
+}
+@compute(64)
+fn k(ps: [P]) {}
+fn main() {}
+```
+
+fledge fix: yes
 
 ## FDG0015 wrong shader attribute
 
-An unknown `@` attribute, a wrong entry point, or a builtin name of another shading language.
+An unknown `@` attribute, a wrong entry point, or a builtin name of another shading language. Use `@compute(N)`, `@vertex`, `@fragment`, `@builtin(NAME)`, `@location(N)`.
 
-```
+```wrong
 @kernel
 fn k() {}
 fn main() {}
 ```
 
-Fix: `@compute(N)`, `@vertex`, `@fragment`, `@builtin(NAME)` or `@location(N)`.
+```right
+@compute(64)
+fn k() {}
+fn main() {}
+```
+
+fledge fix: no
 
 ## FDG0016 generic type argument
 
-A type argument of a generic lacks the constraint it needs, or cannot be inferred.
+A type argument lacks the constraint the generic code needs, or cannot be inferred. Add the constraint, or give the type: `f[int](x)`.
 
-```
+```wrong
 fn big[T](a: T, b: T) -> bool {
 	return a > b
 }
 fn main() {}
 ```
 
-Fix: add the constraint, `fn big[T: ord](a: T, b: T)`, or give the type: `f[int](x)`. See `fledge spec generics`.
+```right
+fn big[T: ord](a: T, b: T) -> bool {
+	return a > b
+}
+fn main() {}
+```
+
+fledge fix: yes
 
 ## FDG1001 index out of range
 
-```
+At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
+
+```wrong
 fn main() {
 	let xs = [1, 2]
-	print(xs[len(args()) + 2])
+	print(xs[2])
 }
 ```
 
-Fix: check `i < len(xs)`, or use `find`/`get`.
+```right
+fn main() {
+	let xs = [1, 2]
+	if 2 < len(xs) {
+		print(xs[2])
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG1002 division by zero
 
-Integer `/` or `%` by 0. Floats give inf or NaN instead.
+Integer `/` or `%` by 0 at run time (floats give inf or NaN). Check the divisor first.
 
-```
+```wrong
 fn main() {
-	print(10 / len(args()))
+	let n = len(args())
+	print(10 / n)
 }
 ```
 
-Fix: check the divisor first.
+```right
+fn main() {
+	let n = len(args())
+	if n != 0 {
+		print(10 / n)
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG1003 division overflow
 
-The smallest int (or long) divided by -1.
+The smallest int or long divided by -1 at run time. Use a wider type.
 
-```
+```wrong
 fn main() {
 	let m = -2147483647 - len(args()) - 1
-	print(m / -1)
+	let d = len(args()) - 1
+	print(m / d)
 }
 ```
 
-Fix: use a wider type, `long(m) / -1`.
+```right
+fn main() {
+	let m = -2147483647 - len(args()) - 1
+	let d = len(args()) - 1
+	print(long(m) / d)
+}
+```
+
+fledge fix: no
 
 ## FDG1004 pop from an empty array
 
-```
+`pop(xs)` of an empty array at run time. Check `len(xs) > 0` first.
+
+```wrong
 fn main() {
-	let xs: [int] = []
+	var xs: [int] = []
 	print(pop(xs))
 }
 ```
 
-Fix: check `len(xs) > 0` first.
+```right
+fn main() {
+	var xs: [int] = []
+	if len(xs) > 0 {
+		print(pop(xs))
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG1005 bad size
 
-A negative or too large size for `array`, `range` or a channel.
+A negative or too large size for `array`, `range` or a channel at run time. Check the size first.
 
-```
+```wrong
 fn main() {
-	let xs = array(len(args()) - 1, 0)
+	let n = len(args()) - 1
+	print(len(array(n, 0)))
 }
 ```
 
-Fix: check the size first.
+```right
+fn main() {
+	let n = max(len(args()) - 1, 0)
+	print(len(array(n, 0)))
+}
+```
+
+fledge fix: no
 
 ## FDG1006 bad slice
 
-`x[a..b]` with `a > b` or `b > len(x)`.
+`x[a..b]` with `a > b` or `b > len(x)` at run time. Keep `0 <= a <= b <= len(x)`.
 
-```
+```wrong
 fn main() {
-	print("abc"[2 + len(args())..1])
+	let s = "abc"
+	print(s[2..1])
 }
 ```
 
-Fix: keep `0 <= a <= b <= len(x)`.
+```right
+fn main() {
+	let s = "abc"
+	print(s[1..2])
+}
+```
+
+fledge fix: no
 
 ## FDG1007 bad chr
 
-`chr(n)` of a number outside 0 to 255.
+`chr(n)` of a number outside 0 to 255: it makes one byte. For Unicode see `fledge spec unicode`.
 
-```
+```wrong
 fn main() {
-	print(chr(300 + len(args())))
+	let n = 300 + len(args())
+	print(chr(n))
 }
 ```
 
-Fix: `chr` makes one byte; for Unicode text see `fledge spec unicode`.
+```right
+fn main() {
+	let n = 65 + len(args())
+	print(chr(n))
+}
+```
+
+fledge fix: no
 
 ## FDG1008 failed assert
 
-`assert` was false. The error shows both sides of a comparison.
+An `assert` was false; the error shows both sides of a comparison. Fix the code it checks, or the assertion.
 
-```
+```wrong
 fn main() {
 	assert len(args()) == 1
 }
 ```
 
-Fix: the assertion or the code it checks.
+```right
+fn main() {
+	assert len(args()) == 0
+}
+```
+
+fledge fix: no
 
 ## FDG1009 stack overflow
 
-Recursion too deep (in release builds endless recursion may become an endless loop instead).
+Recursion too deep at run time. End the recursion, or loop with an array as a stack.
 
-```
+```wrong
 fn down(n: int) -> int {
-	return down(n + 1) + 1
+	return down(n + 1)
 }
 fn main() {
 	print(down(0))
 }
 ```
 
-Fix: end the recursion, or use a loop and an array as a stack.
+```right
+fn down(n: int) -> int {
+	if n == 0 {
+		return 0
+	}
+	return down(n - 1)
+}
+fn main() {
+	print(down(9))
+}
+```
+
+fledge fix: no
 
 ## FDG1010 out of memory
 
-The system gave no more memory, or an array or str would pass 2147483647 items.
+The system gave no more memory, or an array or str would pass 2147483647 items. Work on parts (`fledge spec memory`).
 
-```text
-let s = join(array(3000, big), "")   // big: a str of 1 MB
+```wrong
+fn main() {
+	let mb = join(array(1000000, "x"), "")
+	print(len(join(array(3000, mb), "")))
+}
 ```
 
-Fix: work on parts, or free memory by doing the work in a function or loop round (`fledge spec memory`).
+```right
+fn main() {
+	let mb = join(array(1000000, "x"), "")
+	print(3000 * long(len(mb)))
+}
+```
+
+fledge fix: no
 
 ## FDG1011 missing map key
 
-`m[k]` of a key that is not there, also in `m[k] += 1`.
+`m[k]` of a key that is not there, also in `m[k] += 1`. Use `get(m, k, default)` or check `has(m, k)`.
 
-```
+```wrong
 fn main() {
 	let m = {"a": 1}
 	print(m["b"])
 }
 ```
 
-Fix: `get(m, k, default)`, or `if has(m, k)`.
+```right
+fn main() {
+	let m = {"a": 1}
+	print(get(m, "b", 0))
+}
+```
+
+fledge fix: no
 
 ## FDG1012 empty separator
 
-`split(s, "")` or `replace(s, "", x)`.
+`split(s, "")` or `replace(s, "", x)` at run time. Give a separator; for the bytes of a str use `for c in s`.
 
-```
+```wrong
 fn main() {
 	print(len(split("abc", "")))
 }
 ```
 
-Fix: give a separator that is not empty; bytes of a str: `for c in s`.
+```right
+fn main() {
+	print(len(split("a,b", ",")))
+}
+```
+
+fledge fix: no
 
 ## FDG1013 min or max of an empty array
 
-```
+`min(xs)` or `max(xs)` of an empty array at run time. Check `len(xs) > 0` first.
+
+```wrong
 fn main() {
 	let xs: [int] = []
 	print(max(xs))
 }
 ```
 
-Fix: check `len(xs) > 0` first.
+```right
+fn main() {
+	let xs: [int] = []
+	if len(xs) > 0 {
+		print(max(xs))
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG1014 file or input error
 
-A file cannot be read or written, or standard input fails.
+A file could not be read or written, or standard input failed. Check `file_exists(path)`; `use fs` returns errors as values.
 
-```
+```wrong
 fn main() {
 	print(read_file("/no/such/file"))
 }
 ```
 
-Fix: check `file_exists(path)`; `fs` functions return errors as values (`fledge spec fs`).
+```right
+fn main() {
+	let p = "/no/such/file"
+	if file_exists(p) {
+		print(read_file(p))
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG1015 not a number
 
-`int(s)`, `long(s)`, `f64(s)` of a text that is not a number, or out of range.
+`int(s)`, `long(s)` or `f64(s)` of a text that is not a number or is out of range. Check with `is_int(s)`, `is_long(s)`, `is_f64(s)`.
 
-```
+```wrong
 fn main() {
 	print(int("12x"))
 }
 ```
 
-Fix: check with `is_int(s)`, `is_long(s)`, `is_f64(s)` first.
-
-## FDG1016 exit in a test
-
-`exit` was called in a test.
-
-```
-test "quits" {
-	exit(0)
+```right
+fn main() {
+	let s = "12x"
+	if is_int(s) {
+		print(int(s))
+	}
 }
 ```
 
-Fix: let the tested function return a value instead of exiting.
+fledge fix: no
+
+## FDG1016 exit in a test
+
+A test called `exit`, maybe through the tested code. Let that code return a value or an error instead.
+
+```wrong
+fn check(n: int) {
+	if n < 0 {
+		exit(1)
+	}
+}
+test "negative" {
+	check(-1)
+}
+```
+
+```right
+fn check(n: int) -> bool {
+	return n >= 0
+}
+test "negative" {
+	assert !check(-1)
+}
+```
+
+fledge fix: no
 
 ## FDG1017 integer overflow
 
-An `int` `+ - *` left 32 bits, or a value does not fit its type (`int(x)` of a long, storing into `[u8]`).
+An `int` `+ - *` left 32 bits at run time, or a value did not fit its type (`int(x)` of a long, a store into `[u8]`). Use `long` for big numbers.
 
-```
+```wrong
 fn main() {
 	let n = 2147483647 + len(args())
 	print(n + 1)
 }
 ```
 
-Fix: use `long` for sums, products, times and sizes.
+```right
+fn main() {
+	let n = 2147483647 + long(len(args()))
+	print(n + 1)
+}
+```
+
+fledge fix: no
 
 ## FDG1018 error not handled
 
-`?` on an error or `none`, or `fail`, reached `main` or a test.
+`?` on an error or `none`, or a `fail`, reached `main` or a test. Handle it: `f() ?? default`, or `if let x = f() { } else e { }`.
 
-```
-fn half(n: int) -> int! {
-	if n % 2 != 0 {
-		fail("odd")
-	}
-	return n / 2
+```wrong
+fn f() -> int! {
+	fail("no")
 }
 fn main() {
-	print(half(3)?)
+	print(f()?)
 }
 ```
 
-Fix: handle it: `if let x = f() { } else e { }` or `f() ?? default`. See `fledge spec errors`.
+```right
+fn f() -> int! {
+	fail("no")
+}
+fn main() {
+	print(f() ?? 0)
+}
+```
+
+fledge fix: no
 
 ## FDG1019 closed channel
 
-`send` on, or `close` of, a channel that is closed.
+`send` on, or `close` of, a closed channel. Close a channel once, after the last `send`.
 
-```
+```wrong
 fn main() {
 	let c: chan[int] = channel(1)
 	close(c)
@@ -466,63 +768,129 @@ fn main() {
 }
 ```
 
-Fix: close a channel once, after the last `send`.
+```right
+fn main() {
+	let c: chan[int] = channel(1)
+	send(c, 1)
+	close(c)
+}
+```
+
+fledge fix: no
 
 ## FDG1020 deadlock
 
-Every thread waits: a `receive` nobody sends to, a `wait` on a waiting task, a lock taken twice.
+Every thread waits: a `receive` nobody sends to, a `wait` on a waiting task, a lock taken twice. Send, or `close` the channel so `receive` gives `none`.
 
-```
+```wrong
 fn main() {
 	let c: chan[int] = channel(1)
 	print(receive(c) ?? 0)
 }
 ```
 
-Fix: send, or close the channel when done so `receive` gives `none`.
+```right
+fn main() {
+	let c: chan[int] = channel(1)
+	close(c)
+	print(receive(c) ?? 0)
+}
+```
+
+fledge fix: no
 
 ## FDG1021 no more threads
 
-The system gives no more threads for `spawn`.
+Too many `spawn` tasks alive at once. Use `parallel for`, or `wait` in groups.
 
-```text
-for i in 0..1000000 { let t = spawn work(i) }   // a million tasks alive at once
+```wrong
+fn w(i: int) -> int {
+	return i
+}
+fn main() {
+	for i in 0..100000 {
+		let t = spawn w(i)
+	}
+}
 ```
 
-Fix: use `parallel for`, or wait for tasks in groups.
+```right
+fn w(i: int) -> int {
+	return i
+}
+fn main() {
+	parallel for i in 0..100000 {
+		w(i)
+	}
+}
+```
+
+fledge fix: no
 
 ## FDG2001 a file hides a standard module
 
-A file of the program has the name of a standard module, so `use NAME` loads the file.
+A file of the program has the name of a standard module, so `use NAME` loads the file. Rename it if you meant the module.
 
-```text
-json.fdg next to main.fdg, and `use json` in main.fdg
+```wrong
+use json
+fn main() {
+	print(json.two())
+}
+// file: json.fdg
+fn two() -> int {
+	return 2
+}
 ```
 
-Fix: rename the file if you meant the standard module.
+```right
+use myjson
+fn main() {
+	print(myjson.two())
+}
+// file: myjson.fdg
+fn two() -> int {
+	return 2
+}
+```
+
+fledge fix: no
 
 ## FDG2002 braces in a plain string
 
-A plain string holds `{name}` of a variable in scope; plain strings do not interpolate.
+A plain string holds `{name}` of a variable in scope; only `$"..."` strings put values in.
 
-```
+```wrong
 fn main() {
 	let n = 1
 	print("n = {n}")
 }
 ```
 
-Fix: `$"n = {n}"`.
+```right
+fn main() {
+	let n = 1
+	print($"n = {n}")
+}
+```
+
+fledge fix: yes
 
 ## FDG2003 f32 literal loses digits
 
-A literal has more digits than an f32 keeps.
+A literal has more digits than an f32 keeps (about 7). Use f64, or write fewer digits.
 
-```
+```wrong
 fn main() {
 	let x: f32 = 3.14159265358979
 	print(x)
 }
 ```
 
-Fix: write fewer digits, or use f64.
+```right
+fn main() {
+	let x: f64 = 3.14159265358979
+	print(x)
+}
+```
+
+fledge fix: yes

@@ -8,6 +8,7 @@ pub mod conc;
 pub mod derive;
 pub mod diag;
 pub mod embed;
+pub mod explain;
 pub mod fast;
 pub mod fmt;
 pub mod foreign;

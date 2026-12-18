@@ -83,7 +83,8 @@ const HELP: &str = "Fledge 0.5
   fledge spec                     print the language reference (give it to your agent)
   fledge spec NAME                print the page of a topic (codes, errors, generics, ...) or of the
                                   standard module NAME (`use NAME`)
-  fledge explain FDG0005          what an error code means, an example and the fix
+  fledge explain FDG0005          what an error code means, a wrong and a fixed example; also 0005 or 5,
+                                  or the JSON of a command on standard input: fledge check F | fledge explain
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -269,6 +270,10 @@ fn main() {
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
+    if args.first().is_some_and(|a| a == "explain") {
+        let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        exit(fledge::explain::run(&codes));
+    }
     if args.len() == 1 && args[0] == "lsp" {
         exit(fledge::lsp::serve());
     }
@@ -331,13 +336,6 @@ fn main() {
                     die(format!("there is no page `{n}`; topics: {}; modules: {}; or an error code such as FDG0005", topics.join(", "), all.join(", ")))
                 }
             },
-        }
-        return;
-    }
-    if args[0] == "explain" && args.len() == 2 {
-        match stdlib::code_entry(&args[1]) {
-            Some(p) => print!("{p}"),
-            None => die(format!("there is no error code `{}`; `fledge spec codes` lists them all", args[1])),
         }
         return;
     }

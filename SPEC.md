@@ -17,7 +17,7 @@ fledge watch file.fdg test  # run again whenever a file of the program changes
 fledge run --interpret file.fdg  # no machine code: an interpreter; also for test, eval, repl, watch
 fledge build file.fdg -o app     # a native program; --release: optimised through C (needs clang or gcc)
 fledge spec errors               # a page: a topic of this file, a module (json) or a code (FDG0005)
-fledge explain FDG0005           # what an error code means, an example and the fix
+fledge explain FDG0005           # a code: meaning, wrong and right example; `fledge check F | fledge explain`
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage or a command that failed (FDG0000), 101 runtime error.
