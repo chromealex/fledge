@@ -2,6 +2,7 @@
 //! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
 pub mod ast;
 pub mod cache;
+pub mod caps;
 pub mod cgen;
 pub mod check;
 pub mod conc;
@@ -32,6 +33,7 @@ pub mod values;
 #[allow(clashing_extern_declarations)]
 extern "C" {
     fn tn_set_files(t: *const std::ffi::c_char);
+    fn tn_caps_set(spec: *const std::ffi::c_char);
 }
 
 /// The command itself failed: JSON on standard output, exit code 2.
@@ -44,12 +46,19 @@ pub fn need_main(p: &ast::Prog) -> usize {
     p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap_or_else(|| die("no `fn main()` in this file".into()))
 }
 
-/// Tell the runtime which lines belong to which file, if there are several.
+/// Tell the runtime which lines belong to which file, if there are several, and what the program may do.
 pub fn set_files(p: &ast::Prog) {
+    set_caps(p.caps.as_deref());
     if !p.files.is_empty() {
         let table = std::ffi::CString::new(p.files.as_str()).unwrap();
         unsafe { tn_set_files(table.into_raw()) }; // for as long as the program runs
     }
+}
+
+/// What the program may do from now on (spec/permissions.md); None: everything.
+pub fn set_caps(spec: Option<&str>) {
+    let c = spec.map(|s| std::ffi::CString::new(s).unwrap_or_default());
+    unsafe { tn_caps_set(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) }; // the runtime copies it
 }
 
 /// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).

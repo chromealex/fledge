@@ -123,7 +123,8 @@ fn make_dir(path: str) -> ! {
 
 // Removes a file, or a folder with everything in it. Links are removed, not followed.
 fn remove(path: str) -> ! {
-	if is_dir(path) && _is_link(path) == 0 {
+	// the link itself first: removing a link must not need to read what it leads to (spec/permissions.md)
+	if _is_link(path) == 0 && is_dir(path) {
 		for name in list(path)? {
 			remove(join(path, name))?
 		}

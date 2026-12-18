@@ -390,6 +390,26 @@ fn main() {
 
 fledge fix: no
 
+## FDG0018 capability not allowed
+
+The program has `allow` lines, and a call needs a capability they do not name (spec/permissions.md). Add it to the `allow` line.
+
+```wrong
+allow read:./data
+fn main() {
+	write_file("out.txt", "hi")
+}
+```
+
+```right
+allow read:./data, write:./out.txt
+fn main() {
+	write_file("out.txt", "hi")
+}
+```
+
+fledge fix: yes
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -861,6 +881,26 @@ fn main() {
 fn main() {
 	snap("a", 1)
 	snap("b", 2)
+}
+```
+
+fledge fix: no
+
+## FDG1027 outside what is allowed
+
+At run time a path, host, port or variable was outside what the `allow` lines (or `--allow`) name. Allow it, or stay inside.
+
+```wrong
+allow read:./data
+fn main() {
+	print(file_exists("secret.txt"))
+}
+```
+
+```right
+allow read:./data
+fn main() {
+	print(file_exists("data/notes.txt"))
 }
 ```
 

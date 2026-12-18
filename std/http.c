@@ -207,6 +207,13 @@ void *tn_module_struct(int64_t n);
 void *tn_module_map(void);
 void tn_module_map_set(void *m, void *k, void *v);
 int64_t tn_module_map_entry(void *m, int64_t i, void **k, void **v);
+// capabilities (spec/permissions.md): the checks stop the program when something is not allowed
+int32_t tn_caps_limited(void);
+void tn_cap_path(const char *path, int32_t how);
+void tn_cap_net(const char *host, int32_t port, int32_t listen);
+void tn_cap_url(const char *url, int32_t port);
+int32_t tn_cap_url_ok(const char *url, int32_t port);
+int32_t tn_cap_take_llm(void);
 
 // A Fledge str: a 32-bit length, then the bytes.
 static int32_t h_len(const void *s) { int32_t n; memcpy(&n, s, 4); return n; }
@@ -267,7 +274,7 @@ enum {
     C_FOLLOWLOCATION = 52, C_MAXREDIRS = 68, C_HEADERFUNCTION = 20079, C_HTTPGET = 80, C_NOSIGNAL = 99,
     C_ACCEPT_ENCODING = 10102, C_INFILESIZE_LARGE = 30115, C_USE_SSL = 119, C_POSTFIELDSIZE_LARGE = 30120,
     C_TIMEOUT_MS = 155, C_CONNECTTIMEOUT_MS = 156, C_USERNAME = 10173, C_PASSWORD = 10174, C_MAIL_FROM = 10186,
-    C_MAIL_RCPT = 10187, C_BUFFERSIZE = 98, C_CAINFO = 10065,
+    C_MAIL_RCPT = 10187, C_BUFFERSIZE = 98, C_CAINFO = 10065, C_PROTOCOLS = 181, C_REDIR_PROTOCOLS = 182,
     CI_RESPONSE_CODE = 0x200000 + 2,
     CM_DONE = 1,
 };
@@ -344,6 +351,8 @@ typedef struct {
     h_buf head;              // header lines of the last answer, "name: value\r\n"
     int status, done, result;
     char err[256];
+    int limited, llm;        // capabilities are limited; the request is the llm module's (spec/permissions.md)
+    char *denied;            // a redirect to a host that is not allowed, which stopped the transfer
 } h_call;
 static __thread CURL *h_easy; // kept, so that connections to the same host are used again
 
@@ -351,9 +360,23 @@ static size_t h_on_data(char *p, size_t size, size_t n, void *u) {
     h_call *c = u;
     return h_put(&c->data, p, size * n) ? size * n : 0;
 }
+static int h_port(const char *url) { return strncasecmp(url, "https:", 6) == 0 ? 443 : 80; }
 static size_t h_on_header(char *p, size_t size, size_t n, void *u) {
     h_call *c = u;
     n *= size;
+    if (c->limited && !c->llm && n > 9 && strncasecmp(p, "location:", 9) == 0) {
+        // a redirect is followed only to a host the program may reach
+        size_t a = 9, z = n;
+        while (a < z && (p[a] == ' ' || p[a] == '\t')) a++;
+        while (z > a && (p[z - 1] == '\r' || p[z - 1] == '\n' || p[z - 1] == ' ')) z--;
+        char *to = malloc(z - a + 1);
+        if (!to) return 0;
+        memcpy(to, p + a, z - a);
+        to[z - a] = 0;
+        int other = strstr(to, "://") || (to[0] == '/' && to[1] == '/');
+        if (other && !tn_cap_url_ok(to, h_port(to))) { free(c->denied); c->denied = to; return 0; }
+        free(to);
+    }
     if (n >= 5 && memcmp(p, "HTTP/", 5) == 0) c->head.n = 0; // a new answer: after a redirect, or 100 Continue
     else if (!h_put(&c->head, p, n)) return 0;
     // room for the whole body at once, when its length is known (not for streams, whose parts are read early)
@@ -372,6 +395,13 @@ static void h_call_free(h_call *c) {
     free(c->data.p); free(c->head.p);
     c->hs = 0; c->url = c->method = c->body = 0; c->data.p = c->head.p = 0;
 }
+// After a transfer: a redirect that was not allowed stops the program, as the request itself would have.
+static void h_check_denied(h_call *c) {
+    if (!c->denied) return;
+    char *to = c->denied;
+    c->denied = 0;
+    tn_cap_url(to, h_port(to));
+}
 // Sets up c->easy for the Request r. 0 and c->err on failure.
 static int h_prepare(h_call *c, void *r, int stream) {
     c->url = h_dup(h_get(r, RQ_URL));
@@ -383,7 +413,13 @@ static int h_prepare(h_call *c, void *r, int stream) {
     memcpy(c->body, h_data(body), (size_t)c->body_n);
     for (char *m = c->method; *m; m++) *m = (char)toupper((unsigned char)*m);
     CURL *e = c->easy;
+    c->limited = tn_caps_limited();
+    if (c->limited && !c->llm) tn_cap_url(c->url, h_port(c->url));
     curl.setopt(e, C_URL, c->url);
+    if (c->limited) { // only HTTP: no file:// or other schemes around the checks, also not in redirects
+        curl.setopt(e, C_PROTOCOLS, 3L);
+        curl.setopt(e, C_REDIR_PROTOCOLS, 3L);
+    }
     curl.setopt(e, C_NOSIGNAL, 1L);
     curl.setopt(e, C_FOLLOWLOCATION, 1L);
     curl.setopt(e, C_MAXREDIRS, 10L);
@@ -478,14 +514,17 @@ static void *h_failed(const char *why) { return h_response(0, 0, 0, why && *why 
 
 // http.send(r): the whole answer
 void *fdg_http_send(void *r) {
+    int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
     const char *why;
     if (!h_curl(&why)) return h_failed(why);
     if (!h_easy && !(h_easy = curl.easy_init())) return h_failed("libcurl could not start");
     curl.reset(h_easy);
     h_call c = {0};
     c.easy = h_easy;
+    c.llm = llm;
     if (!h_prepare(&c, r, 0)) { h_call_free(&c); return h_failed(c.err); }
     int res = curl.perform(h_easy);
+    h_check_denied(&c);
     void *out;
     if (res != 0) {
         char e[300];
@@ -541,6 +580,7 @@ static void h_stream_end(int64_t id) {
     free(c);
 }
 void *fdg_http_open(void *r) {
+    int llm = tn_cap_take_llm(); // first: a failure below must not leave it for the next request
     const char *why;
     if (!h_curl(&why)) return h_stream_struct(0, 0, 0, why);
     h_call *c = calloc(1, sizeof *c);
@@ -549,6 +589,7 @@ void *fdg_http_open(void *r) {
         free(c);
         return h_stream_struct(0, 0, 0, "libcurl could not start");
     }
+    c->llm = llm;
     if (!h_prepare(c, r, 1)) {
         void *s = h_stream_struct(0, 0, 0, c->err);
         curl.cleanup(c->easy); curl.multi_cleanup(c->multi); h_call_free(c); free(c);
@@ -564,6 +605,7 @@ void *fdg_http_open(void *r) {
         return h_stream_struct(0, 0, 0, "too many open streams: close them with http.close");
     }
     h_pump(c);
+    h_check_denied(c);
     if (c->done && c->result != 0) {
         char e[300];
         snprintf(e, sizeof e, "%s", c->err[0] ? c->err : curl.strerror(c->result));
@@ -628,6 +670,7 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     static __thread char err[320];
     const char *why;
+    tn_cap_url(server, strncasecmp(server, "smtps:", 6) == 0 ? 465 : 25);
     if (!h_curl(&why)) return why;
     for (const char *p = from; *p; p++) if (*p == '\r' || *p == '\n') return "the sender has a line break";
     h_buf m = {0};
@@ -680,6 +723,7 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     char eb[256] = "";
     h_src src = { m.p, m.n, 0 };
     curl.setopt(e, C_URL, server);
+    if (tn_caps_limited()) curl.setopt(e, C_PROTOCOLS, (1L << 16) | (1L << 17)); // smtp and smtps only
     curl.setopt(e, C_NOSIGNAL, 1L);
     curl.setopt(e, C_ERRORBUFFER, eb);
     if (*user) { curl.setopt(e, C_USERNAME, user); curl.setopt(e, C_PASSWORD, password); }
@@ -819,6 +863,7 @@ static int h_alpn_select(SSL *s, const unsigned char **out, unsigned char *outn,
 void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
     const char *e = h_tls_error();
     if (*e) { snprintf(err, errn, "%s", e); return 0; }
+    if (server) { tn_cap_path(cert, 0); tn_cap_path(key, 0); }
     SSL_CTX *c = tls.ctx_new(server ? tls.server_method() : tls.client_method());
     if (!c) { h_tls_why(err, errn, "cannot make a TLS context"); return 0; }
     tls.ctx_ctrl(c, 123, 0x0303, 0); // SSL_CTX_set_min_proto_version(c, TLS1_2_VERSION)
@@ -1622,6 +1667,7 @@ static int64_t h_opt_ms(void *o, int off, int64_t dflt) {
 }
 // Starts a server on port (0: a free one) with its threads. The server's number, or 0 and h_start_err.
 int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
+    tn_cap_net("*", port, 1);
     snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
     h_server *s = calloc(1, sizeof *s);

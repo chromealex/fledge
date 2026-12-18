@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// capabilities (spec/permissions.md): marks the next http request of this thread as the llm module's own
+void tn_cap_llm(void);
+void fdg_llm_net(void) { tn_cap_llm(); }
+
 typedef struct { char *p; size_t n, cap; } l_buf;
 static __thread l_buf l_out;
 

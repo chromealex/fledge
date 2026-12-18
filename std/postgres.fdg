@@ -27,6 +27,7 @@ extern fn _params(n: long) -> ptr = "fdg_postgres_params"
 extern fn _param(a: ptr, i: long, s: str, n: long) = "fdg_postgres_param"
 extern fn _params_free(a: ptr, n: long) = "fdg_postgres_params_free"
 extern fn _one(sql: str) -> bool = "fdg_postgres_one"
+extern fn _allow(info: str) = "fdg_postgres_allow"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -54,6 +55,7 @@ fn open(url: str) -> Db! {
 }
 
 fn _new_conn(db: Db) -> int! {
+	_allow(db.url)
 	let c = PQconnectdb(db.url)
 	if _is_null(c) { fail("postgres: out of memory") }
 	if PQstatus(c) != _OK {

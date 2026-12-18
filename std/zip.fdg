@@ -38,6 +38,7 @@ extern fn zip_source_buffer(z: ptr, data: ptr, n: u64, free: int) -> ptr
 extern fn zip_source_free(s: ptr)
 extern fn zip_file_add(z: ptr, name: str, src: ptr, flags: u32) -> long
 extern fn mkdir(path: str, mode: int) -> int
+extern fn _allow(path: str, how: int) = "fdg_zip_allow"
 
 // A file in an archive: its name with `/` between folders, and its size before and after compression.
 struct Entry {
@@ -130,6 +131,7 @@ fn _if_empty(s: str, other: str) -> str {
 
 fn _open(path: str, flags: int) -> ptr! {
 	let err: [int] = [0]
+	_allow(path, flags & 1)
 	let z = zip_open(path, flags, err)
 	if _is_null(z) {
 		let e: [u64] = [u64(0), u64(0), u64(0)]
@@ -222,6 +224,7 @@ fn _make_dirs(dir: str, name: str) {
 	var at = dir
 	for k in 0..len(parts) - 1 {
 		at = at + "/" + parts[k]
+		_allow(at, 1)
 		mkdir(at, 493)
 	}
 }
@@ -238,6 +241,7 @@ fn extract(path: str, dir: str) -> int! {
 			fail("zip: " + path + ": unsafe name " + name)
 		}
 	}
+	_allow(dir, 1)
 	mkdir(dir, 493)
 	var files = 0
 	for i in 0..n {
