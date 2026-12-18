@@ -177,7 +177,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     // small functions of standard modules that each unit gets a copy of, see inline.rs
     let mut at = vec![usize::MAX; p.funcs.len()];
     fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
-    let small: Vec<bool> = (0..p.funcs.len()).map(|i| at[i] != usize::MAX && crate::inline::copied(p, &c.starts, i, sizes[at[i]])).collect();
+    let of_std = crate::inline::in_std(p);
+    let small: Vec<bool> = (0..p.funcs.len()).map(|i| at[i] != usize::MAX && crate::inline::copied(p, &of_std, i, sizes[at[i]])).collect();
     let mut copies: Vec<HashSet<usize>> = vec![];
     let mut texts = vec![];
     for (u, g) in groups.iter().enumerate() {
@@ -293,7 +294,8 @@ fn starts(p: &Prog) -> Vec<usize> {
 }
 
 fn file_of(starts: &[usize], line: usize) -> usize {
-    starts.iter().rposition(|s| *s < line).unwrap_or(0)
+    // the starts grow, so the last one before `line` is found by halving
+    starts.partition_point(|s| *s < line).saturating_sub(1)
 }
 
 /// The words of C text that can be names.

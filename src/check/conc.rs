@@ -429,30 +429,56 @@ impl<'a> Locals<'a> {
 /// What each function changes of its parameters, found for all functions together.
 fn effects(p: &Prog, ls: &[Locals]) -> Vec<Vec<bool>> {
     let n = p.funcs.len();
-    let mut ch: Vec<Vec<bool>> = p.funcs.iter().map(|f| vec![false; f.nparams]).collect();
-    // A function is looked at again only when one that it calls changes more: a long chain of calls takes
-    // one pass, not one pass of the whole program per link.
-    let mut callers: Vec<Vec<usize>> = vec![vec![]; n];
-    for (fi, f) in p.funcs.iter().enumerate() {
+    let many = n >= super::MIN_PARALLEL;
+    // Each function by itself first (on all cores for a large program), as if its calls changed nothing; and the
+    // functions it calls.
+    let none: Vec<Vec<bool>> = p.funcs.iter().map(|f| vec![false; f.nparams]).collect();
+    let first = crate::modules::parallel((0..n).collect(), many, |fi| {
+        let f = &p.funcs[fi];
+        let (mut mine, mut calls) = (vec![false; f.nparams], vec![]);
         if f.ext.is_some() || f.nparams == 0 {
-            continue;
+            return (mine, calls);
         }
+        let l = &ls[fi];
         visit(&f.body, &mut |x| {
             if let Node::E(Expr { k: EK::Call(_, _, _, Callee::User(g)), .. }) = x {
-                if *g < n && callers[*g].last() != Some(&fi) {
-                    callers[*g].push(fi);
-                }
+                calls.push(*g);
             }
+            changed(x, &none, &mut |r, _, _| {
+                for &b in &l.of[r] {
+                    if b < f.nparams {
+                        mine[b] = true;
+                    }
+                }
+            })
         });
+        (mine, calls)
+    });
+    let mut callers: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut ch = vec![];
+    for (fi, (mine, calls)) in first.into_iter().enumerate() {
+        for g in calls {
+            if g < n && callers[g].last() != Some(&fi) {
+                callers[g].push(fi);
+            }
+        }
+        ch.push(mine);
     }
-    let mut todo: Vec<usize> = (0..n).rev().collect();
-    let mut waiting = vec![true; n];
+    // Then a function is looked at again only when one that it calls changes more: a long chain of calls takes
+    // one pass, not one pass of the whole program per link.
+    let mut waiting = vec![false; n];
+    let mut todo = vec![];
+    for g in (0..n).rev().filter(|g| ch[*g].contains(&true)) {
+        for &c in &callers[g] {
+            if !waiting[c] {
+                waiting[c] = true;
+                todo.push(c);
+            }
+        }
+    }
     while let Some(fi) = todo.pop() {
         waiting[fi] = false;
         let f = &p.funcs[fi];
-        if f.ext.is_some() || f.nparams == 0 {
-            continue;
-        }
         let l = &ls[fi];
         let mut hit = vec![];
         visit(&f.body, &mut |n| changed(n, &ch, &mut |r, _, _| hit.push(r)));
@@ -508,14 +534,15 @@ fn changed(n: Node, ch: &[Vec<bool>], f: &mut dyn FnMut(usize, Span, Option<&str
 
 /// FDG0011 and FDG0012 of parallel code: what it may change (spec/concurrency.md, "The rule").
 pub(super) fn races(p: &Prog) -> Vec<Diag> {
-    if !p.funcs.iter().any(|f| f.ext.is_none() && has_parallel(&f.body)) {
+    let par = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= super::MIN_PARALLEL, |f| f.ext.is_none() && has_parallel(&f.body));
+    if !par.contains(&true) {
         return vec![];
     }
     let ls: Vec<Locals> = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= super::MIN_PARALLEL, Locals::new);
     let ch = effects(p, &ls);
     let mut errs = vec![];
     for (fi, f) in p.funcs.iter().enumerate() {
-        if f.ext.is_some() || !has_parallel(&f.body) {
+        if !par[fi] {
             continue;
         }
         let l = &ls[fi];

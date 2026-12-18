@@ -12,12 +12,20 @@ mod habits;
 pub use habits::habits;
 
 pub fn lower(p: &mut Prog) {
-    let mut spawns = false;
-    for f in &p.funcs {
-        each_expr(&f.body, &mut |e| spawns |= is_op(e, op::SPAWN));
-    }
+    // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
+    let found = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
+        let (mut spawns, mut any) = (false, false);
+        each_expr(&f.body, &mut |e| {
+            spawns |= is_op(e, op::SPAWN);
+            any |= matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Conc)));
+        });
+        each_stmt(&f.body, &mut |s| any |= matches!(s.k, SK::Conc(_)) || matches!(&s.k, SK::Each(_, _, c, ..) if matches!(c.ty, Ty::Handle(CHAN, _))));
+        (spawns, any)
+    });
+    let spawns = found.iter().any(|x| x.0);
     for i in 0..p.funcs.len() {
-        if p.funcs[i].ext.is_some() {
+        let f = &p.funcs[i];
+        if f.ext.is_some() || !found[i].1 && !(spawns && (f.name == "main" || f.is_test)) {
             continue;
         }
         let mut body = std::mem::take(&mut p.funcs[i].body);
@@ -36,11 +44,14 @@ pub fn lower(p: &mut Prog) {
         p.funcs[i].body = body;
     }
     // handles are addresses for the backends
-    for f in &mut p.funcs {
-        f.locals.iter_mut().for_each(plain);
-        plain(&mut f.ret_ty);
-        each_expr_mut(&mut f.body, &mut |e| plain(&mut e.ty));
-    }
+    let many = p.funcs.len() >= 1000;
+    crate::modules::parallel(p.funcs.chunks_mut(64).collect(), many, |part| {
+        for f in part {
+            f.locals.iter_mut().for_each(plain);
+            plain(&mut f.ret_ty);
+            each_expr_mut(&mut f.body, &mut |e| plain(&mut e.ty));
+        }
+    });
     p.structs.iter_mut().for_each(|s| s.tys.iter_mut().for_each(plain));
     p.enums.iter_mut().for_each(|e| e.variants.iter_mut().for_each(|v| v.tys.iter_mut().for_each(plain)));
 }

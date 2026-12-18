@@ -120,6 +120,14 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
         static fdg_random_s: u64;
     }
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
+    // Code and data in one reserved range of addresses: with separate allocations a large program (bench/scale)
+    // gets data more than 2 GB away from the code that reads it, which arm64 and x86-64 cannot reach. The range
+    // is only reserved, not used, until code goes there. Windows would commit all of it at once.
+    if !cfg!(windows) {
+        if let Ok(a) = cranelift_jit::ArenaMemoryProvider::new_with_size(3 << 29) {
+            b.memory_provider(Box::new(a));
+        }
+    }
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
@@ -410,7 +418,10 @@ fn main() {
             }
         }
         "run" if interpret => interp::run(&prog, &prog_args, time),
-        "run" => run_jit(&prog, &prog_args, time),
+        "run" => {
+            run_jit(&prog, &prog_args, time);
+            exit(0) // freeing the program and its code would take longer
+        }
         "test" => {
             let t = Instant::now();
             // each test: its number in prog.funcs, and what it gives: an error or null
@@ -477,6 +488,7 @@ fn main() {
             }
             tick("build", t);
             println!("{{\"ok\":true,\"output\":{}{warns}}}", esc(&out));
+            exit(0) // freeing the memory would take longer
         }
     }
 }

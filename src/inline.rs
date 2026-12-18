@@ -64,21 +64,31 @@ pub fn copies(p: &Prog) -> String {
 /// Small functions of standard modules do, and those of the shader prelude: they wrap C or do a little work, so a
 /// call costs as much.
 /// `starts` are the lines before each file, as in `Prog::files`; `size` is the length of its C.
-pub fn copied(p: &Prog, starts: &[usize], i: usize, size: usize) -> bool {
+pub fn copied(p: &Prog, std: &[bool], i: usize, size: usize) -> bool {
     let f = &p.funcs[i];
-    let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
     // also the vector operators of the shader prelude (shader/prelude.rs), which belongs to the main file
-    (file.is_some_and(|l| l.contains(" \"<std>/")) || f.name.starts_with("shader_")) && size < 2000 && f.name != "main" && !f.is_test
+    (std[i] || f.name.starts_with("shader_")) && size < 2000 && f.name != "main" && !f.is_test
+}
+
+/// For each function: is it in a standard module? From the table of files in `Prog::files`.
+pub fn in_std(p: &Prog) -> Vec<bool> {
+    let files: Vec<(usize, bool)> = p.files.lines().filter_map(|l| Some((l.split(' ').next()?.parse().ok()?, l.contains(" \"<std>/")))).collect();
+    p.funcs
+        .iter()
+        .map(|f| {
+            let k = files.partition_point(|x| x.0 < f.sp.line);
+            k > 0 && files[k - 1].1
+        })
+        .collect()
 }
 
 /// Is function `i` a small function of a standard module or the shader prelude without loops, which calls only C
 /// (`extern fn`) and the prelude?
-pub fn leaf(p: &Prog, i: usize) -> bool {
+/// `std` as made by `in_std`.
+pub fn leaf(p: &Prog, std: &[bool], i: usize) -> bool {
     let f = &p.funcs[i];
-    let starts: Vec<usize> = p.files.lines().filter_map(|l| l.split(' ').next()?.parse().ok()).collect();
-    let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
     let mut size = 0;
-    f.ext.is_none() && !f.is_test && (file.is_some_and(|l| l.contains(" \"<std>/")) || f.name.starts_with("shader_")) && stmts(p, &f.body, &mut size) && size <= 200
+    f.ext.is_none() && !f.is_test && (std[i] || f.name.starts_with("shader_")) && stmts(p, &f.body, &mut size) && size <= 200
 }
 fn stmts(p: &Prog, b: &[Stmt], size: &mut usize) -> bool {
     b.iter().all(|s| {
