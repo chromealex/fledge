@@ -544,6 +544,9 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
         fn tn_profile_end(alloc: *mut u64, printed: *mut u64);
     }
     let profiling = p.profiling.load(Ordering::Relaxed);
+    extern "C" { fn tn_install_vm_profile_hooks(begin: unsafe extern "C" fn(i32), end: unsafe extern "C" fn() -> u64); }
+    static INSTALL_VM_PROFILE: std::sync::Once = std::sync::Once::new();
+    INSTALL_VM_PROFILE.call_once(|| unsafe { tn_install_vm_profile_hooks(fvm_profile_begin, fvm_profile_end); });
     unsafe { fvm_profile_begin(profiling as i32); tn_profile_begin(profiling as i32); }
     extern "C" { fn fvm_function_profile(counts: *mut u64, len: usize); }
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
