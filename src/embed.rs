@@ -77,6 +77,7 @@ pub struct Program {
     last_profile: Mutex<FledgeProfileStats>,
     function_counts: Mutex<Vec<u64>>,
     function_times: Mutex<Vec<FledgeFunctionTime>>,
+    function_edges: Mutex<Vec<FledgeCallEdge>>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -365,7 +366,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -539,7 +540,7 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
     unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
     extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
-    let mut timing = FunctionTiming { frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
+    let mut timing = FunctionTiming { edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
@@ -548,6 +549,12 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     unsafe { fvm_function_events(None, std::ptr::null_mut()); }
     // Runtime errors may bypass exits through longjmp; do not publish partial timing.
     if runtime_failed || !timing.valid || !timing.frames.is_empty() { timing.slots.clear(); }
+    let mut edges = Vec::new();
+    if profiling && !runtime_failed && timing.valid && timing.frames.is_empty() {
+        edges.extend(timing.edges.into_iter().map(|((caller, callee), (calls, inclusive_ns))| FledgeCallEdge { caller: caller as u64, callee: callee as u64, calls, inclusive_ns }));
+        edges.sort_unstable_by_key(|e| (e.caller, e.callee));
+    }
+    *p.function_edges.lock().unwrap_or_else(|e| e.into_inner()) = edges;
     *p.function_times.lock().unwrap_or_else(|e| e.into_inner()) = timing.slots;
     unsafe { fvm_function_profile(std::ptr::null_mut(), 0); }
     *p.function_counts.lock().unwrap_or_else(|e| e.into_inner()) = function_counts;
@@ -690,6 +697,7 @@ pub struct FledgeFunctionTime {
     pub exclusive_ns: u64,
 }
 struct FunctionTiming {
+    edges: HashMap<(usize, usize), (u64, u64)>,
     frames: Vec<(usize, std::time::Instant, u64)>,
     slots: Vec<FledgeFunctionTime>,
     valid: bool,
@@ -707,7 +715,14 @@ extern "C" fn function_event(ctx: *mut c_void, id: usize, enter: i32) {
             s.inclusive_ns = s.inclusive_ns.saturating_add(ns);
             s.exclusive_ns = s.exclusive_ns.saturating_add(ns.saturating_sub(child));
         }
-        if let Some(parent) = t.frames.last_mut() { parent.2 = parent.2.saturating_add(ns); }
+        if let Some(parent) = t.frames.last_mut() {
+            parent.2 = parent.2.saturating_add(ns);
+            let key = (parent.0, id);
+            if !t.edges.contains_key(&key) && t.edges.try_reserve(1).is_err() { t.valid = false; return; }
+            let edge = t.edges.entry(key).or_insert((0, 0));
+            edge.0 = edge.0.saturating_add(1);
+            edge.1 = edge.1.saturating_add(ns);
+        }
     } else { t.valid = false; }
 }
 #[no_mangle]
@@ -718,6 +733,24 @@ pub unsafe extern "C" fn fledge_function_times(p: *mut Program, out: *mut Fledge
         std::ptr::copy_nonoverlapping(times.as_ptr(), out, capacity.min(times.len()));
     }
     times.len()
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FledgeCallEdge {
+    pub caller: u64,
+    pub callee: u64,
+    pub calls: u64,
+    pub inclusive_ns: u64,
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_call_edges(p: *mut Program, out: *mut FledgeCallEdge, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let edges = p.function_edges.lock().unwrap_or_else(|e| e.into_inner());
+    if !out.is_null() && capacity != 0 {
+        std::ptr::copy_nonoverlapping(edges.as_ptr(), out, capacity.min(edges.len()));
+    }
+    edges.len()
 }
 
 /// Copy last profiled function entry counts by stable runtime slot.
