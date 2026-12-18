@@ -1,0 +1,42 @@
+// The program of tests/debug.sh: lldb stops at the BREAK lines and prints the variables.
+use shapes
+
+struct Point {
+	x: int
+	y: f64
+	name: str
+}
+
+enum Color { Red, Green, Blue }
+
+fn find(xs: [int], x: int) -> int? {
+	for i in 0..len(xs) {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return none
+}
+
+fn main() {
+	let count = 42
+	var total: long = 7
+	let ratio = 2.5
+	let flag = true
+	let greeting = "hello"
+	let nums = [1, 2, 3]
+	let words = ["a", "bc"]
+	let ages = {"ann": 31, "bob": 42}
+	let p = Point { x: 3, y: 4.5, name: "pt" }
+	let pts = [p, Point { x: 5, y: 6.0, name: "q" }]
+	let found = find(nums, 2)
+	let missing = find(nums, 9)
+	let c = Green
+	let s = shapes.Rect(2, 3)
+	total += long(count) // BREAK-MAIN
+	let a = shapes.area(s)
+	print($"{greeting} {count} {total} {ratio} {flag} {len(nums)} {len(words)} {ages["ann"]} {p.x} {len(pts)} {a}")
+	print(found ?? -1)
+	print(missing ?? -1)
+	print(c == Green)
+}

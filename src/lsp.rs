@@ -86,10 +86,10 @@ impl std::fmt::Display for J {
         f.write_str(&s)
     }
 }
-fn obj(v: Vec<(&str, J)>) -> J {
+pub fn obj(v: Vec<(&str, J)>) -> J {
     J::Obj(v.into_iter().map(|(k, x)| (k.to_string(), x)).collect())
 }
-fn s(x: impl Into<String>) -> J {
+pub fn s(x: impl Into<String>) -> J {
     J::Str(x.into())
 }
 fn n(x: usize) -> J {
@@ -1224,7 +1224,7 @@ impl Server {
 }
 
 /// Read one message: headers, then a body of Content-Length bytes.
-fn read_msg(r: &mut impl BufRead) -> Option<String> {
+pub fn read_msg(r: &mut impl BufRead) -> Option<String> {
     let mut len = None;
     loop {
         let mut line = String::new();

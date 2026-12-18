@@ -148,7 +148,8 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 #define TN_LIKELY(x) __builtin_expect(!!(x), 1)
 #define TN_COLD __attribute__((noinline, cold))
 // Lengths have a type of their own, so that clang knows that storing an int in an array does not change them.
-#if defined(__clang__) && __clang_major__ >= 14
+// (not in debug builds, whose debuggers show a plain int better; the same in memory and in calls)
+#if defined(__clang__) && __clang_major__ >= 14 && !defined(TN_DEBUG)
 typedef _BitInt(32) tn_len;
 #else
 typedef int32_t tn_len;
@@ -404,36 +405,99 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // line, and its file is looked up here when there is an error.
 TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
+// The line in its file of a line of the program; *name: the file in quotes up to the end of its line, or null
+// for the main file (the first one).
+static long long tn_where(long long line, const char **name) {
+    *name = 0;
+    if (!tn_files) return line;
+    long long first = 0;
+    // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
+    long long file = line >> 24, i = 0, at_file = -1;
+    const char *nm = 0;
+    for (const char *p = tn_files; *p; i++) {
+        char *q;
+        long long n = strtoll(p, &q, 10);
+        if (file ? i == file : n >= line) break;
+        first = n; nm = q + 1; at_file = i;
+        p = strchr(q, '\n') + 1;
+    }
+    if (!nm) return line;
+    if (file) line = (line & 0xFFFFFF) + first;
+    if (at_file > 0) *name = nm;
+    return line - first;
+}
 // `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main one
 static void tn_place_key(const char *key, const char *fkey) {
     char pat[24];
     snprintf(pat, sizeof pat, "\"%s\":", key);
     char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
     if (!tn_files || !at) return;
-    size_t kl = strlen(pat);
-    long long line = strtoll(at + kl, &end, 10), first = 0;
-    // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
-    long long file = line >> 24, i = 0, at_file = -1;
-    const char *name = 0;
-    for (const char *p = tn_files; *p; i++) {
-        char *q;
-        long long n = strtoll(p, &q, 10);
-        if (file ? i == file : n >= line) break;
-        first = n; name = q + 1; at_file = i;
-        p = strchr(q, '\n') + 1;
-    }
-    if (file) line = (line & 0xFFFFFF) + first;
+    long long line = strtoll(at + strlen(pat), &end, 10);
+    const char *name;
+    line = tn_where(line, &name);
     char rest[sizeof tn_err], new[sizeof tn_err];
     strcpy(rest, end);
-    if (!name) return;
     // the main file (the first one) is not named: errors name only the other files of the program
-    int k = at_file == 0 ? snprintf(new, sizeof new, "%s%lld%s", pat, line - first, rest)
-                         : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line - first, rest);
+    int k = !name ? snprintf(new, sizeof new, "%s%lld%s", pat, line, rest)
+                  : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line, rest);
     if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
 }
 static void tn_place(void) {
     tn_place_key("clause_line", "clause_file");
     tn_place_key("line", "file");
+}
+
+// ---- stack traces (spec/debugging.md) ----
+// With --trace, and in debug builds, compiled code keeps the calls that run in tn_tr: the number of the
+// function and the line of the call it makes now. A runtime error then lists them, innermost first.
+#define TN_TRACE_MAX 1024
+TN_VAR const char *tn_trace_names; // names of the functions by number, each line one
+TN_VAR __thread int32_t tn_tr_n;
+TN_VAR __thread int64_t tn_tr[TN_TRACE_MAX][2];
+TN void tn_set_trace(const char *names) { tn_trace_names = names; }
+// at the start of a function: gives the depth to go back to when it returns
+TN int64_t tn_tr_enter(int64_t f) {
+    int32_t n = tn_tr_n;
+    if (n < TN_TRACE_MAX) { tn_tr[n][0] = f; tn_tr[n][1] = 0; }
+    tn_tr_n = n + 1;
+    return n;
+}
+TN void tn_tr_set(int64_t n) { tn_tr_n = (int32_t)n; }
+TN void tn_tr_leave(int64_t *n) { tn_tr_n = (int32_t)*n; } // for __attribute__((cleanup)) in C
+// before a call: its line, in the function that runs now
+TN void tn_tr_line(int64_t line) {
+    int32_t n = tn_tr_n - 1;
+    if (n >= 0 && n < TN_TRACE_MAX) tn_tr[n][1] = line;
+}
+// Adds "trace" to the error in tn_err, if calls are kept. Before tn_place, which reads the first "line".
+static void tn_add_trace(void) {
+    if (!tn_trace_names || tn_tr_n <= 0) return;
+    char *at = strstr(tn_err, "\"line\":"), *end = strrchr(tn_err, '}');
+    if (!end) return;
+    long long top = at ? strtoll(at + 7, 0, 10) : 0;
+    char t[sizeof tn_err];
+    size_t k = 0, room = sizeof tn_err - (size_t)(end - tn_err) - 8;
+    k += (size_t)snprintf(t, sizeof t, ",\"trace\":[");
+    int n = tn_tr_n < TN_TRACE_MAX ? tn_tr_n : TN_TRACE_MAX, shown = 0;
+    for (int i = n - 1; i >= 0; i--) {
+        const char *nm = tn_trace_names;
+        for (int64_t f = tn_tr[i][0]; f > 0 && nm; f--) { nm = strchr(nm, '\n'); if (nm) nm++; }
+        if (!nm) continue;
+        const char *file;
+        long long line = tn_where(i == n - 1 ? top : tn_tr[i][1], &file);
+        char one[400];
+        int w = snprintf(one, sizeof one, "%s{\"function\":\"%.*s\"", shown ? "," : "", (int)(strchr(nm, '\n') - nm), nm);
+        if (file) w += snprintf(one + w, sizeof one - (size_t)w, ",\"file\":%.*s", (int)(strchr(file, '\n') - file), file);
+        w += snprintf(one + w, sizeof one - (size_t)w, ",\"line\":%lld}", line);
+        if (k + (size_t)w + 2 >= room) break;
+        memcpy(t + k, one, (size_t)w);
+        k += (size_t)w;
+        shown++;
+    }
+    t[k++] = ']';
+    t[k] = 0;
+    strcpy(end, t);
+    strcat(end, "}");
 }
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
@@ -445,6 +509,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
     exit(101);
 }
 __attribute__((noreturn, noinline, cold)) static void tn_raise(void) {
+    tn_add_trace();
     tn_place();
     tn_raise_placed();
 }
@@ -607,8 +672,10 @@ TN const char *tn_try(void (*f)(void)) {
     tn_out = stderr; // keep stdout clean for the JSON report
     tn_catching = 1;
     const char *volatile r = 0;
+    tn_tr_n = 0;
     if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); }
     tn_catching = 0;
+    tn_tr_n = 0;
 #ifdef _WIN32
     if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
 #endif

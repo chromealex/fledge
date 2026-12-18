@@ -51,6 +51,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
     ("tn_conc", &[I, I, I, I, I], Some(I)),
+    ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
 /// A runtime function that takes or returns an i128.
@@ -404,7 +405,7 @@ fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> 
             ctx.clear();
             ctx.func.signature = sig(env.isa, p, &p.funcs[i]);
             let b = FunctionBuilder::new(&mut ctx.func, &mut fb);
-            let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None };
+            let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: own::plan(p, &env.facts, &p.funcs[i]), svs: HashMap::new(), keep_to: None };
             g.func(&p.funcs[i], env.facts.tidy[i]);
             let plain = g.data.is_empty() && g.mark.is_none() && g.keep.loops.is_empty();
             g.b.finalize(env.isa.frontend_config());
@@ -441,7 +442,7 @@ fn function<'a>(env: &Env, p: &'a Prog, i: usize, ctx: &mut Context, fb: &mut Fu
     ctx.clear();
     ctx.func.signature = sig(env.isa, p, f);
     let b = FunctionBuilder::new(&mut ctx.func, fb);
-    let mut g = G { b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), keep_to: None };
+    let mut g = G { tr: None, b, env, p, data: vec![], data_refs: HashMap::new(), refs: HashMap::new(), vars: vec![], vv: vec![], own: HashMap::new(), mark: None, frees: env.facts.makes(i), loops: vec![], keep: if f.ext.is_some() { Keep::default() } else { own::plan(p, &env.facts, f) }, svs: HashMap::new(), keep_to: None };
     if f.ext.is_some() {
         g.wrapper(i);
     } else {
@@ -581,6 +582,8 @@ impl Mem {
 }
 
 struct G<'b, 'a> {
+    /// with --trace: the depth of tn_tr to go back to when the function returns (spec/debugging.md)
+    tr: Option<Variable>,
     b: FunctionBuilder<'b>,
     env: &'b Env<'b>,
     p: &'a Prog,
@@ -635,6 +638,14 @@ impl<'a> G<'_, 'a> {
         if tidy {
             self.mark = self.rt("tn_mark", &[]);
         }
+        if fledge::trace() {
+            let me = self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
+            let n = self.b.ins().iconst(I, me as i64);
+            let d = self.rt("tn_tr_enter", &[n]).unwrap();
+            let v = self.b.declare_var(I);
+            self.b.def_var(v, d);
+            self.tr = Some(v);
+        }
         let mut grow = HashSet::new();
         growing(&f.body, false, &mut grow);
         grow.extend(self.keep.texts.iter().copied());
@@ -646,9 +657,24 @@ impl<'a> G<'_, 'a> {
         self.block(&f.body);
         if f.ret_ty == Ty::Void {
             self.release(self.mark);
+            self.untrace();
             self.b.ins().return_(&[]);
         } else {
             self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker proved this is unreachable
+        }
+    }
+    /// Before a return: the call leaves the stack of tn_tr.
+    fn untrace(&mut self) {
+        if let Some(v) = self.tr {
+            let d = self.b.use_var(v);
+            self.rt("tn_tr_set", &[d]);
+        }
+    }
+    /// Before a call: its line, for traces.
+    fn trace_line(&mut self, line: usize) {
+        if self.tr.is_some() {
+            let l = self.b.ins().iconst(I, line as i64);
+            self.rt("tn_tr_line", &[l]);
         }
     }
     /// The Fledge function of an `extern fn`, for when it is passed by name.
@@ -1568,10 +1594,12 @@ impl<'a> G<'_, 'a> {
                     Some(e) => {
                         let v = self.ev(e);
                         self.release(self.mark);
+                        self.untrace();
                         self.b.ins().return_(&v);
                     }
                     None => {
                         self.release(self.mark);
+                        self.untrace();
                         self.b.ins().return_(&[]);
                     }
                 }
@@ -1971,6 +1999,7 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
+                self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
                 self.b.inst_results(c).to_vec()
             }
@@ -2127,6 +2156,7 @@ impl<'a> G<'_, 'a> {
             s.returns.extend(abi(self.p, r).into_iter().map(AbiParam::new));
         }
         let s = self.b.import_signature(s);
+        self.trace_line(g.sp.line);
         let c = self.b.ins().call_indirect(s, code, &a);
         self.b.inst_results(c).to_vec()
     }
@@ -2355,6 +2385,7 @@ impl<'a> G<'_, 'a> {
                     return None;
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
+                self.trace_line(e.sp.line);
                 let c = self.call_user(*f, &a);
                 return self.b.inst_results(c).first().copied();
             }

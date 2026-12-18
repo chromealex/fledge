@@ -52,6 +52,10 @@ pub struct C<'a> {
     base: (usize, usize),
     /// the first lines of the files, as in `Prog::files`
     starts: Vec<usize>,
+    /// a debug build (src/debuginfo.rs)
+    dbg: Option<&'a crate::debuginfo::Debug>,
+    /// keep the calls for stack traces of runtime errors (spec/debugging.md)
+    trace: bool,
 }
 
 /// The C of a release build: the program in several units that clang compiles in parallel, and that a
@@ -66,6 +70,12 @@ const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
+    emit_with(p, runtime, std, one, None, false)
+}
+
+/// The same, for a debug build when `dbg` is given.
+/// With `trace`, runtime errors list the calls that led to them.
+pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool) -> Units {
     let mut c = C {
         p,
         o: String::new(),
@@ -92,6 +102,8 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         names: names(p),
         base: (0, 0),
         starts: starts(p),
+        dbg,
+        trace,
     };
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
@@ -145,6 +157,14 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
             if let Some(caps) = &p.caps {
                 // what the program may do (spec/permissions.md), before any of its code runs
                 files += &format!("tn_caps_set((const char[]){{ {}0 }}); ", c_str(caps));
+            }
+            if c.trace {
+                let names = crate::trace_names(p);
+                let _ = writeln!(c.o, "static const char tn_prog_names[] = {{ {}0 }};", c_str(&names));
+                files += "tn_set_trace(tn_prog_names); ";
+            }
+            if c.dbg.is_some() {
+                c.o.push_str(crate::debuginfo::NOWHERE);
             }
             let _ = writeln!(c.o, "int main(int argc, char **argv) {{ tn_init(); {files}tn_set_args(argc, argv); {}(); tn_flush(); return 0; }}", c.names[main]);
         }
@@ -350,6 +370,9 @@ impl<'a> C<'a> {
     fn front(&self, mode: &str, runtime: &str) -> String {
         let p = self.p;
         let mut o = String::from(mode);
+        if self.dbg.is_some() {
+            o.push_str("#define TN_DEBUG\n");
+        }
         // for loops over a few structs: once clang knows how many there are, it may see which ones are the same
         o.push_str("#ifdef __clang__\n#define TN_UNROLL _Pragma(\"clang loop unroll(full)\")\n#else\n#define TN_UNROLL\n#endif\n");
         o.push_str(runtime);
@@ -358,13 +381,16 @@ impl<'a> C<'a> {
         o.push_str("static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }\n");
         // Array items of one byte. A char could be part of anything, so after each store clang would read the
         // length and address of every array again.
-        o.push_str("#if defined(__clang__) && __clang_major__ >= 14\ntypedef unsigned _BitInt(8) tn_u8;\ntypedef signed _BitInt(8) tn_i8;\n");
+        o.push_str(if self.dbg.is_some() { "#if 0\n" } else { "#if defined(__clang__) && __clang_major__ >= 14\ntypedef unsigned _BitInt(8) tn_u8;\ntypedef signed _BitInt(8) tn_i8;\n" });
         o.push_str("#else\ntypedef uint8_t tn_u8;\ntypedef int8_t tn_i8;\n#endif\n");
         for s in &p.structs {
             let _ = writeln!(o, "typedef struct S_{0} S_{0};", s.name);
         }
         if !p.enums.is_empty() {
             o.push_str("typedef struct { int32_t tag; } tn_enum;\n");
+        }
+        if self.dbg.is_some() {
+            o.push_str(&crate::debuginfo::typedefs(p, &o));
         }
         // value structs first, each after those it holds (spec/values.md)
         let mut order: Vec<usize> = vec![];
@@ -392,7 +418,7 @@ impl<'a> C<'a> {
                     fs.sort();
                     let _ = write!(o, "typedef struct {{ int32_t tag; ");
                     for (_, k, j) in fs {
-                        let t = self.ty(&e.variants[k].tys[j]);
+                        let t = self.dty(&e.variants[k].tys[j]);
                         let _ = write!(o, "{t} v{k}_{j}; ");
                     }
                     let _ = writeln!(o, "}} E{i};");
@@ -402,9 +428,10 @@ impl<'a> C<'a> {
             }
             let Some(s) = s else { break };
             let _ = write!(o, "struct S_{} {{ ", s.name);
+            let si = p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap();
             for i in &s.vat.order {
-                let t = self.ty(&s.tys[*i]);
-                let _ = write!(o, "{t} f{i}; ");
+                let t = self.dty(&s.tys[*i]);
+                let _ = write!(o, "{t} {}; ", self.fld(si, *i));
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             // own::shape frees structs by these sizes
@@ -424,7 +451,7 @@ impl<'a> C<'a> {
             for (k, v) in e.variants.iter().enumerate().filter(|v| !v.1.tys.is_empty() && !e.value) {
                 let _ = write!(o, "typedef struct {{ int32_t tag; ");
                 for j in &v.vat.order {
-                    let t = self.ty(&v.tys[*j]);
+                    let t = self.dty(&v.tys[*j]);
                     let _ = write!(o, "{t} f{j}; ");
                 }
                 let _ = writeln!(o, "}} V{i}_{k};");
@@ -468,6 +495,34 @@ impl<'a> C<'a> {
     }
     /// Function `i` and its copies, see `unroll`.
     fn func(&mut self, i: usize) {
+        let Some(d) = self.dbg else { return self.func_c(i) };
+        let (o, t) = (self.o.len(), self.top.len());
+        self.o.push_str(&d.directive(self.p.funcs[i].sp.line));
+        self.func_c(i);
+        // names of the locals: Fledge names that clash with nothing in the C of the function
+        let mut taken = HashSet::new();
+        crate::debuginfo::idents(&self.o[o..], &mut taken);
+        crate::debuginfo::idents(&self.top[t..], &mut taken);
+        let names: Vec<String> = crate::debuginfo::local_names(&self.p.funcs[i])
+            .into_iter()
+            .enumerate()
+            .map(|(k, n)| match n {
+                Some(n) if crate::debuginfo::ident(&n) => crate::debuginfo::c_name(&n, &mut taken),
+                _ => format!("v{k}"),
+            })
+            .collect();
+        let body = crate::debuginfo::finish(&self.o[o..], &names);
+        self.o.truncate(o);
+        self.o.push_str(&body);
+        self.o.push_str(crate::debuginfo::NOWHERE);
+        if self.top.len() > t {
+            let top = crate::debuginfo::finish(&self.top[t..], &names);
+            self.top.truncate(t);
+            self.top.push_str(&top);
+            self.top.push_str(crate::debuginfo::NOWHERE);
+        }
+    }
+    fn func_c(&mut self, i: usize) {
         let p = self.p;
         let f = &p.funcs[i];
         if !self.starts.is_empty() {
@@ -492,7 +547,7 @@ impl<'a> C<'a> {
             self.next = (i, if k < unroll(i, f) { next } else { String::new() });
             let _ = writeln!(self.o, "{s} {{");
             for (k, t) in f.locals.iter().enumerate().skip(f.nparams) {
-                let t = self.ty(t);
+                let t = self.dty(t);
                 let _ = writeln!(self.o, "{t} v{k};");
             }
             self.locals = &f.locals;
@@ -505,6 +560,10 @@ impl<'a> C<'a> {
             for k in own {
                 let _ = writeln!(self.o, "int own{k} = 0;");
             }
+            if self.trace {
+                // the call stays on the stack of tn_tr until the function returns, by any way
+                let _ = writeln!(self.o, "__attribute__((nodebug, cleanup(tn_tr_leave))) int64_t tn_tr_me = tn_tr_enter({i});");
+            }
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
@@ -514,6 +573,20 @@ impl<'a> C<'a> {
                 self.line("tn_release(mark);".into());
             }
             self.o.push_str("}\n");
+        }
+    }
+    /// The type of a variable, parameter or field: in a debug build one whose name says what is inside.
+    fn dty(&self, t: &Ty) -> String {
+        match self.dbg {
+            Some(_) => crate::debuginfo::ty(self.p, t, &mut Default::default()).unwrap_or_else(|| self.ty(t)),
+            None => self.ty(t),
+        }
+    }
+    /// The C name of field `i` of struct `s`: `f<i>`, or its own name in a debug build.
+    pub fn fld(&self, s: usize, i: usize) -> String {
+        match self.dbg {
+            Some(_) => crate::debuginfo::field(&self.p.structs[s], i),
+            None => format!("f{i}"),
         }
     }
     pub fn ty(&self, t: &Ty) -> String {
@@ -571,7 +644,7 @@ impl<'a> C<'a> {
         }
     }
     fn sig(&self, i: usize, f: &Func) -> String {
-        let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.ty(&f.locals[k]))).collect();
+        let ps: Vec<String> = (0..f.nparams).map(|k| format!("{} v{k}", self.dty(&f.locals[k]))).collect();
         format!("{} {}({})", self.ty(&f.ret_ty), self.names[i], if ps.is_empty() { "void".into() } else { ps.join(", ") })
     }
     pub fn tmp(&mut self, t: &Ty, v: String) -> String {
@@ -747,12 +820,15 @@ impl<'a> C<'a> {
         match &e.k {
             EK::Var(_, id) => format!("v{id}"),
             EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => {
+                let f = self.fld(self.p.value(&x.ty).unwrap(), *i);
                 let x = self.lval(x);
-                format!("{x}.f{i}")
+                format!("{x}.{f}")
             }
             EK::Field(x, _, _, i) => {
+                let Ty::Struct(si) = x.ty else { unreachable!() };
+                let f = self.fld(si, *i);
                 let x = self.expr(x);
-                format!("{x}->f{i}")
+                format!("{x}->{f}")
             }
             EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                 let m = self.expr(a);
@@ -848,6 +924,12 @@ impl<'a> C<'a> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        if let Some(d) = self.dbg {
+            if !self.o.is_empty() && !self.o.ends_with('\n') {
+                self.o.push('\n');
+            }
+            self.o.push_str(&d.directive(s.sp.line));
+        }
         match &s.k {
             SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
@@ -1062,7 +1144,7 @@ impl<'a> C<'a> {
                 self.loop_body(body, plan);
                 self.line(format!("{free}\n}}"));
                 if let Some((p, k)) = plan {
-                    self.line(Self::store_kept(p.a, k));
+                    self.line(self.store_kept(p.a, k));
                 }
                 self.line(exit);
                 self.heads.truncate(heads);
@@ -1160,16 +1242,18 @@ impl<'a> C<'a> {
             .iter()
             .map(|f| {
                 let t = self.ty(&self.p.structs[s].tys[*f]);
-                self.line(format!("{t} k{n}_{f} = v{}->f{f};", p.a));
+                self.line(format!("{t} k{n}_{f} = v{}->{};", p.a, self.fld(s, *f)));
                 (*f, format!("k{n}_{f}"))
             })
             .collect()
     }
-    fn store_kept(a: usize, k: &[(usize, String)]) -> String {
-        k.iter().map(|(f, c)| format!("v{a}->f{f} = {c};")).collect::<Vec<_>>().join(" ")
+    fn store_kept(&self, a: usize, k: &[(usize, String)]) -> String {
+        let Ty::Struct(s) = self.locals[a] else { unreachable!() };
+        k.iter().map(|(f, c)| format!("v{a}->{} = {c};", self.fld(s, *f))).collect::<Vec<_>>().join(" ")
     }
-    fn load_kept(a: usize, k: &[(usize, String)]) -> String {
-        k.iter().map(|(f, c)| format!("{c} = v{a}->f{f};")).collect::<Vec<_>>().join(" ")
+    fn load_kept(&self, a: usize, k: &[(usize, String)]) -> String {
+        let Ty::Struct(s) = self.locals[a] else { unreachable!() };
+        k.iter().map(|(f, c)| format!("{c} = v{a}->{};", self.fld(s, *f))).collect::<Vec<_>>().join(" ")
     }
     /// The local that holds field `f` of `x` now, if one does.
     fn cached_field(&self, x: &Expr, f: usize) -> Option<String> {
@@ -1187,9 +1271,9 @@ impl<'a> C<'a> {
         let rest = &b[p.lead..];
         if !p.others.is_empty() {
             let same: Vec<String> = p.others.iter().map(|v| format!("v{v} == v{}", p.a)).collect();
-            self.line(format!("if (__builtin_expect({}, 0)) {{ {}", same.join(" || "), Self::store_kept(p.a, k)));
+            self.line(format!("if (__builtin_expect({}, 0)) {{ {}", same.join(" || "), self.store_kept(p.a, k)));
             self.block(rest);
-            self.line(format!("{} }} else {{", Self::load_kept(p.a, k)));
+            self.line(format!("{} }} else {{", self.load_kept(p.a, k)));
         }
         self.cached = Some((p.a, k.clone()));
         self.block(rest);
@@ -1461,6 +1545,9 @@ impl<'a> C<'a> {
                 let f = self.atom(&g.ty, &f);
                 let a: String = args.iter().map(|x| format!(", {}", self.expr(x))).collect();
                 let pt: String = ps.iter().map(|t| format!(", {}", self.ty(t))).collect();
+                if self.trace {
+                    self.line(format!("tn_tr_line({});", self.ln(e.sp.line)));
+                }
                 let call = format!("(({} (*)(void *{pt}))*(void **){f})({f}{a})", self.ty(r));
                 if **r == Ty::Void {
                     self.line(format!("{call};"));
@@ -1482,8 +1569,10 @@ impl<'a> C<'a> {
                     return self.tmp(&e.ty, c);
                 }
                 let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };
+                let Ty::Struct(si) = x.ty else { unreachable!() };
+                let f = self.fld(si, *i);
                 let x = self.expr(x);
-                self.tmp(&e.ty, format!("{x}{dot}f{i}"))
+                self.tmp(&e.ty, format!("{x}{dot}{f}"))
             }
             EK::Array(v) => {
                 let to = self.keep_to.take();
@@ -1523,7 +1612,7 @@ impl<'a> C<'a> {
                 let Ty::Struct(si) = e.ty else { unreachable!() };
                 self.keep_to = None;
                 self.slot = None;
-                let vs: Vec<String> = inits.iter().map(|i| format!(".f{} = {}", i.idx, self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
+                let vs: Vec<String> = inits.iter().map(|i| format!(".{} = {}", self.fld(si, i.idx), self.stored(&i.val, &self.p.structs[si].tys[i.idx]))).collect();
                 self.inline(&e.ty, format!("(S_{}){{ {} }}", self.p.structs[si].name, vs.join(", ")))
             }
             EK::Struct(_, inits) => {
@@ -1534,7 +1623,7 @@ impl<'a> C<'a> {
                 let alloc = to.map_or("tn_alloc(".to_string(), |k| format!("tn_alloc_in(&sv{k}, "));
                 let s = self.tmp(&e.ty, slot.unwrap_or_else(|| format!("{alloc}sizeof(S_{}))", self.p.structs[si].name)));
                 for (i, v) in vs {
-                    self.line(format!("{s}->f{i} = {v};"));
+                    self.line(format!("{s}->{} = {v};", self.fld(si, i)));
                 }
                 s
             }
@@ -1579,6 +1668,9 @@ impl<'a> C<'a> {
                             self.line(format!("if ({v} < {lo}LL || {v} > {hi}LL) tn_panic(17, {ln}, {v}, {});", t.kind()));
                         }
                     }
+                }
+                if self.trace && self.p.funcs[*f].ext.is_none() {
+                    self.line(format!("tn_tr_line({});", self.ln(e.sp.line)));
                 }
                 let call = format!("{}{}({})", self.names[*f], if *f == self.next.0 && !self.part { &self.next.1 } else { "" }, a.join(", "));
                 if e.ty == Ty::Void {
@@ -1642,8 +1734,11 @@ impl<'a> C<'a> {
             let v = self.expr(&args[1]);
             let v = self.atom(&args[1].ty, &v);
             for (k, f) in lanes.iter().enumerate() {
-                let x = if self.p.value(&args[1].ty).is_some() { format!("{v}.f{k}") } else { v.clone() };
-                self.line(format!("{l}.f{f} = {x};"));
+                let x = match self.p.value(&args[1].ty) {
+                    Some(s1) => format!("{v}.{}", self.fld(s1, k)),
+                    None => v.clone(),
+                };
+                self.line(format!("{l}.{} = {x};", self.fld(si, *f)));
             }
             return Some(String::new());
         }
@@ -1657,9 +1752,9 @@ impl<'a> C<'a> {
             let mut o = String::new();
             for (k, f) in fs.iter().enumerate() {
                 if k + 1 < fs.len() {
-                    let _ = write!(o, "if ({i} == {k}) {l}.f{f} = {v}; else ");
+                    let _ = write!(o, "if ({i} == {k}) {l}.{} = {v}; else ", self.fld(si, *f));
                 } else {
-                    let _ = write!(o, "{l}.f{f} = {v};");
+                    let _ = write!(o, "{l}.{} = {v};", self.fld(si, *f));
                 }
             }
             self.line(o);

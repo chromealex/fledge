@@ -691,7 +691,11 @@ impl C<'_> {
                     Some(h) => (format!("l{h}"), format!("d{h}")),
                     None => continue,
                 },
-                EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => self.row(format!("v{}->f{k}", var(p).unwrap())),
+                EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => {
+                    let Ty::Struct(si) = p.ty else { continue };
+                    let f = self.fld(si, *k);
+                    self.row(format!("v{}->{f}", var(p).unwrap()))
+                }
                 EK::Index(g, r) if s.rows && constant(r, &changed) && var(g).is_some_and(|g| self.head(&format!("v{g}")).is_some()) => {
                     let h = self.head(&format!("v{}", var(g).unwrap())).unwrap();
                     let r = self.fixed(r, &mut need);

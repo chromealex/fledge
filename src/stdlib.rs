@@ -68,6 +68,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("concurrency"),
     topic!("conditional"),
     topic!("contracts"),
+    topic!("debugging"),
     topic!("editors"),
     topic!("embedding"),
     topic!("errors"),
