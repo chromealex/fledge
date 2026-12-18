@@ -12,10 +12,10 @@ extern fn toupper(ch: u8) -> u8
 extern fn strchr(s: str, ch: int) -> ptr
 extern fn memset(p: [u8], ch: int, n: long) -> ptr
 extern fn getenv(name: str) -> ptr
-extern fn cos(x: float) -> float
-extern fn pow(x: float, y: float) -> float
+extern fn cos(x: f64) -> f64
+extern fn pow(x: f64, y: f64) -> f64
 extern fn sqrtf(x: f32) -> f32
-extern fn ldexp(x: float, e: int) -> float
+extern fn ldexp(x: f64, e: int) -> f64
 extern fn zlibVersion() -> str
 extern fn crc32(crc: u64, data: [u8], n: u32) -> u64
 extern fn adler32(adler: u64, data: [u8], n: u32) -> u64

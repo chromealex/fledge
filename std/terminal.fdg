@@ -146,9 +146,9 @@ fn cursor(visible: bool) {
 fn progress(done: long, total: long, width: int) -> str {
 	var part = 0.0
 	if total > 0 {
-		part = min(max(float(done) / float(total), 0.0), 1.0)
+		part = min(max(f64(done) / f64(total), 0.0), 1.0)
 	}
-	let full = int(part * float(width))
+	let full = int(part * f64(width))
 	let pct = str(int(part * 100.0))
 	var pad = ""
 	for i in len(pct)..3 {

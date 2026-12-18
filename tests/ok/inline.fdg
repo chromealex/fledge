@@ -3,7 +3,7 @@ struct P {
 	name: str
 	age: int
 	tags: [str]
-	h: float
+	h: f64
 }
 struct Log {
 	xs: [int]
@@ -30,8 +30,8 @@ fn double(x: int) -> int {
 fn even(x: int) -> bool {
 	return x % 2 == 0
 }
-fn half(x: int) -> float {
-	return float(x) / 2.0
+fn half(x: int) -> f64 {
+	return f64(x) / 2.0
 }
 fn older(a: P, b: P) -> bool {
 	return a.age > b.age
@@ -39,7 +39,7 @@ fn older(a: P, b: P) -> bool {
 fn age(p: P) -> int {
 	return p.age
 }
-fn more(a: float, b: float) -> bool {
+fn more(a: f64, b: f64) -> bool {
 	return a > b
 }
 fn note(l: Log, x: int) -> bool {
@@ -85,7 +85,7 @@ test "filter, map, any, all, count and sum" {
 	assert !all(a, x => x > 1)
 	assert count(a, x => x % 2 == 0) == 3
 	assert sum(a, x => x * 10) == 200
-	assert sum(a, x => float(x) / 2.0) == 10.0
+	assert sum(a, x => f64(x) / 2.0) == 10.0
 	assert show(a) == "5,2,8,1,4"
 }
 

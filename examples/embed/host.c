@@ -20,7 +20,7 @@ static const char *SOURCE =
     "    return out\n"
     "}\n"
     "\n"
-    "fn mean(a: float, b: float) -> float {\n"
+    "fn mean(a: f64, b: f64) -> f64 {\n"
     "    return (a + b) / 2.0\n"
     "}\n"
     "\n"

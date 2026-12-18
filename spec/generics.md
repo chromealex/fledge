@@ -34,7 +34,7 @@ fn main() {
 	print(largest(["b", "c", "a"]))      // T is str
 	let p = swap(Pair { a: 1, b: "x" })  // Pair[str, int]
 	print(p.a)
-	let e = first[float]([])             // nothing to infer from: write the type
+	let e = first[f64]([])             // nothing to infer from: write the type
 	let q: Pair[int, [str]] = Pair { a: 1, b: [] }
 }
 ```
@@ -57,8 +57,8 @@ Operators and some built-ins need one of these; join several with `+`: `[K: key 
 |---|---|---|
 | `eq` | `==`, `!=`, `contains`, `find`, `print`, `str`, `"{x}"` | numbers, bool, str, enums without values |
 | `ord` | also `< <= > >=`, `min`, `max`, `sort` | numbers, str |
-| `num` | also `+ - * /`, unary `-`, `abs`, `int(x)`, `float(x)` | int, long, u64, i128, u128, float |
-| `key` | map key `{K: V}`, `unique`, and `eq` | int, long, u64, str, enums without values |
+| `num` | also `+ - * /`, unary `-`, `abs`, `int(x)`, `f64(x)` | int, long, u64, i128, u128, f32, f64 |
+| `key` | map key `{K: V}`, `unique`, `hash`, and `eq` | int, long, u64, str, enums without values |
 
 A literal is not a T: `x + 1` needs x to be an int. Take start values as parameters: `total(items, 0)`.
 `sum` of a `[T]` is not allowed, since ints add up to a long.

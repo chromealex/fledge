@@ -19,12 +19,13 @@ type Sig = (&'static str, &'static [Type], Option<Type>);
 const I: Type = types::I64;
 const F: Type = types::F64;
 const W: Type = types::I128;
+const F4: Type = types::F32;
 #[rustfmt::skip]
 pub const RUNTIME: &[Sig] = &[
     ("tn_panic", &[I, I, I, I], None), ("tn_assert_cmp", &[I, I, I], None),
     ("tn_alloc", &[I], Some(I)), ("tn_concat", &[I, I], Some(I)), ("tn_streq", &[I, I], Some(I)),
-    ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)),
-    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
+    ("tn_slice", &[I, I, I, I], Some(I)), ("tn_chr", &[I, I], Some(I)), ("tn_hash64", &[I, I], Some(I)),
+    ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_f32", &[F4], Some(I)), ("tn_print_f32", &[F4], None), ("tn_parse_f32", &[I, I], Some(F4)), ("tn_i128_f32", &[W], Some(F4)), ("tn_u128_f32", &[W], Some(F4)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
@@ -53,6 +54,7 @@ pub const RUNTIME: &[Sig] = &[
 fn ct(t: &Ty) -> Type {
     match t {
         Ty::Float => F,
+        Ty::F32 => F4,
         Ty::Bool | Ty::Enum(_, 1) => types::I8,
         Ty::Enum(_, 2) => types::I16,
         Ty::Int | Ty::Enum(_, 4) => types::I32,
@@ -244,7 +246,7 @@ fn short_arm(b: &[Stmt], vars: &mut Vec<usize>, budget: &mut usize) -> bool {
         let EK::Var(_, id) = l.k else { return false };
         // choosing between floats needs a jump on x86 anyway
         let ok = match l.ty {
-            Ty::Float => false,
+            Ty::Float | Ty::F32 => false,
             Ty::Str => op.is_none(),
             _ => !matches!(op, Some(Op::Div | Op::Rem)) && !op.is_some_and(|op| overflows(op, &l.ty, l.ty.rg(), r.rg)),
         };
@@ -315,7 +317,7 @@ impl Scan {
             EK::Index(m, _) if matches!(m.ty, Ty::Map(..)) => false, // a call
             EK::Bin(_, l, r) => l.ty != Ty::Str && self.expr(l) && self.expr(r),
             EK::Index(l, r) => self.expr(l) && self.expr(r),
-            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
+            EK::Call(_, _, a, Callee::Builtin(B::Len | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::F32 | B::Sqrt | B::Floor)) => a.iter().all(|x| self.expr(x)),
             EK::Variant(_, _, a) => a.is_empty(), // others allocate
             EK::Match(m) => self.matching(m),
             EK::Call(..) | EK::Array(_) | EK::Struct(..) | EK::Map(_) | EK::Func(_) | EK::Fun(..) | EK::Known | EK::Huge(_) | EK::Generic(..) => false,
@@ -576,7 +578,6 @@ impl<'a> G<'_, 'a> {
                     let to = if t.size() == 1 { types::I8 } else if t.size() == 2 { types::I16 } else { types::I32 };
                     self.b.ins().ireduce(to, v)
                 }
-                Ty::F32 => self.b.ins().fdemote(types::F32, v),
                 _ => v,
             });
         }
@@ -592,7 +593,6 @@ impl<'a> G<'_, 'a> {
             Ty::I8 | Ty::I16 => self.b.ins().sextend(types::I32, v),
             Ty::U8 | Ty::U16 => self.b.ins().uextend(types::I32, v),
             Ty::U32 => self.b.ins().uextend(I, v),
-            Ty::F32 => self.b.ins().fpromote(F, v),
             _ => v,
         })
     }
@@ -792,10 +792,6 @@ impl<'a> G<'_, 'a> {
             Ty::I16 => self.b.ins().sload16(i, f, p, off),
             Ty::U16 => self.b.ins().uload16(i, f, p, off),
             Ty::U32 => self.b.ins().uload32(f, p, off),
-            Ty::F32 => {
-                let v = self.load(m, types::F32, p, off);
-                self.b.ins().fpromote(F, v)
-            }
             _ => self.load(m, ct(t), p, off),
         }
     }
@@ -806,10 +802,6 @@ impl<'a> G<'_, 'a> {
             Ty::I8 | Ty::U8 => self.b.ins().istore8(f, v, p, off),
             Ty::I16 | Ty::U16 => self.b.ins().istore16(f, v, p, off),
             Ty::U32 => self.b.ins().istore32(f, v, p, off),
-            Ty::F32 => {
-                let v = self.b.ins().fdemote(types::F32, v);
-                self.b.ins().store(f, v, p, off)
-            }
             _ => self.b.ins().store(f, v, p, off),
         };
     }
@@ -1377,6 +1369,7 @@ impl<'a> G<'_, 'a> {
             Ty::I128 => self.rt("tn_str_i128", &[v]).unwrap(),
             Ty::U128 => self.rt("tn_str_u128", &[v]).unwrap(),
             Ty::Float => self.rt("tn_str_float", &[v]).unwrap(),
+            Ty::F32 => self.rt("tn_str_f32", &[v]).unwrap(),
             Ty::Bool => {
                 let v = self.b.ins().uextend(I, v);
                 self.rt("tn_str_bool", &[v]).unwrap()
@@ -1401,7 +1394,7 @@ impl<'a> G<'_, 'a> {
                 let r = self.rt("tn_streq", &[a, b]).unwrap();
                 self.b.ins().icmp_imm_s(if op == Op::Eq { IntCC::NotEqual } else { IntCC::Equal }, r, 0)
             }
-            Ty::Float => {
+            Ty::Float | Ty::F32 => {
                 let c = match op {
                     Op::Eq => FloatCC::Equal,
                     Op::Ne => FloatCC::NotEqual,
@@ -1447,7 +1440,7 @@ impl<'a> G<'_, 'a> {
     fn arith(&mut self, op: Op, t: &Ty, a: Value, b: Value, ra: Rg, rb: Rg, ln: usize) -> Value {
         match t {
             Ty::Str => return self.rt("tn_concat", &[a, b]).unwrap(),
-            Ty::Float => {
+            Ty::Float | Ty::F32 => {
                 let i = self.b.ins();
                 return match op {
                     Op::Add => i.fadd(a, b),
@@ -1533,6 +1526,7 @@ impl<'a> G<'_, 'a> {
                 let v = self.expr(x);
                 if x.ty == Ty::U64 { self.b.ins().uextend(W, v) } else { self.b.ins().sextend(ct(&e.ty), v) }
             }
+            EK::Float(v) if e.ty == Ty::F32 => self.b.ins().f32const(*v as f32),
             EK::Float(v) => self.b.ins().f64const(*v),
             EK::Bool(v) => self.b.ins().iconst(types::I8, *v as i64),
             EK::Str(s) => self.literal(Lit::Str(s)),
@@ -1557,7 +1551,7 @@ impl<'a> G<'_, 'a> {
             }
             EK::Neg(x) => {
                 let v = self.expr(x);
-                if x.ty == Ty::Float {
+                if x.ty.is_float() {
                     self.b.ins().fneg(v)
                 } else if overflows(Op::Sub, &e.ty, (0, 0), x.rg) {
                     let z = self.b.ins().iconst(types::I32, 0);
@@ -1767,6 +1761,11 @@ impl<'a> G<'_, 'a> {
     fn bits(&mut self, t: &Ty, v: Value) -> Value {
         match t {
             Ty::Float => self.b.ins().bitcast(I, MemFlagsData::new(), v),
+            // the runtime takes an f32 as the f64 of the same value
+            Ty::F32 => {
+                let v = self.b.ins().fpromote(F, v);
+                self.b.ins().bitcast(I, MemFlagsData::new(), v)
+            }
             _ => self.wide(v),
         }
     }
@@ -1845,6 +1844,7 @@ impl<'a> G<'_, 'a> {
         let acc = self.b.declare_var(if b == B::Sum { ct(rt) } else if matches!(b, B::Any | B::All) { types::I8 } else { I });
         let v = match b {
             B::Sum if *rt == Ty::Float => self.b.ins().f64const(0.0),
+            B::Sum if *rt == Ty::F32 => self.b.ins().f32const(0.0),
             B::Sum if rt.is_128() => self.zero_128(),
             B::Any | B::All => self.b.ins().iconst(types::I8, (b == B::All) as i64),
             _ => zero, // the sum of an int or long is a long
@@ -1948,6 +1948,7 @@ impl<'a> G<'_, 'a> {
                     Ty::Int | Ty::Long => ("tn_print_int", self.wide(a[0])),
                     Ty::U64 => ("tn_print_u64", a[0]),
                     Ty::Float => ("tn_print_float", a[0]),
+                    Ty::F32 => ("tn_print_f32", a[0]),
                     Ty::Bool => ("tn_print_bool", self.b.ins().uextend(I, a[0])),
                     _ => ("tn_print", self.to_str(&args[0].ty, a[0])),
                 };
@@ -1983,8 +1984,18 @@ impl<'a> G<'_, 'a> {
                 let (n, s, l) = (self.wide(a[0]), self.int(t.size()), self.int(ln as i64));
                 self.rt("tn_arr_fill", &[n, x, s, l]).unwrap()
             }
-            B::Int | B::Long if args[0].ty == Ty::Float => self.b.ins().fcvt_to_sint_sat(ct(ty), a[0]),
-            B::U64 if args[0].ty == Ty::Float => self.b.ins().fcvt_to_uint_sat(I, a[0]),
+            B::Int | B::Long if args[0].ty.is_float() => self.b.ins().fcvt_to_sint_sat(ct(ty), a[0]),
+            B::U64 if args[0].ty.is_float() => self.b.ins().fcvt_to_uint_sat(I, a[0]),
+            B::Float if args[0].ty == Ty::F32 => self.b.ins().fpromote(F, a[0]),
+            B::F32 if args[0].ty == Ty::Float => self.b.ins().fdemote(F4, a[0]),
+            B::F32 if args[0].ty == Ty::F32 => a[0],
+            B::F32 if args[0].ty.is_128() => self.rt(if args[0].ty == Ty::I128 { "tn_i128_f32" } else { "tn_u128_f32" }, a).unwrap(),
+            B::F32 if args[0].ty == Ty::U64 => self.b.ins().fcvt_from_uint(F4, a[0]),
+            B::F32 if args[0].ty.is_integer() => self.b.ins().fcvt_from_sint(F4, a[0]),
+            B::F32 => {
+                let l = self.int(ln as i64);
+                self.rt("tn_parse_f32", &[a[0], l]).unwrap()
+            }
             B::Float if args[0].ty.is_128() => self.rt(if args[0].ty == Ty::I128 { "tn_i128_f" } else { "tn_u128_f" }, a).unwrap(),
             B::I128 | B::U128 if args[0].ty.is_128() => a[0],
             B::I128 | B::U128 => self.b.ins().uextend(W, a[0]), // a u64; others were widened
@@ -2077,6 +2088,11 @@ impl<'a> G<'_, 'a> {
                 let c = self.wide(a[0]);
                 self.rt("tn_chr", &[c, l]).unwrap()
             }
+            B::Hash => {
+                let s = self.int((args[0].ty == Ty::Str) as i64);
+                let x = self.wide(a[0]);
+                self.rt("tn_hash64", &[x, s]).unwrap()
+            }
             B::Args => self.rt("tn_args", &[]).unwrap(),
             B::ReadInput => {
                 let l = self.int(ln as i64);
@@ -2111,7 +2127,7 @@ impl<'a> G<'_, 'a> {
                 let l = self.int(ln as i64);
                 return self.rt("tn_unhandled", &[a[0], l]);
             }
-            B::Abs if *ty == Ty::Float => self.b.ins().fabs(a[0]),
+            B::Abs if ty.is_float() => self.b.ins().fabs(a[0]),
             B::Abs if *ty == Ty::I128 => {
                 let z = self.zero_128();
                 let neg = self.b.ins().icmp(IntCC::SignedLessThan, a[0], z);
@@ -2134,6 +2150,10 @@ impl<'a> G<'_, 'a> {
                 let r = self.rt("tn_fold", &[a[0], op, k, l]).unwrap();
                 match ty {
                     Ty::Float => self.b.ins().bitcast(F, MemFlagsData::new(), r),
+                    Ty::F32 => {
+                        let r = self.b.ins().bitcast(F, MemFlagsData::new(), r);
+                        self.b.ins().fdemote(F4, r)
+                    }
                     Ty::Int => self.b.ins().ireduce(types::I32, r),
                     _ => r,
                 }

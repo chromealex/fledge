@@ -26,7 +26,7 @@ extern fn _circle(px: [u8], w: int, h: int, x: int, y: int, r: int, color: int) 
 extern fn _text(px: [u8], w: int, h: int, x: int, y: int, s: str, size: int, color: int) -> int = "fdg_window_text"
 extern fn _error() -> str = "fdg_window_error"
 // seconds from some fixed moment, for animation
-extern fn time() -> float = "fdg_window_time"
+extern fn time() -> f64 = "fdg_window_time"
 
 fn _make(title: str, width: int, height: int, real: bool) -> Window! {
 	let h = _open(title, width, height, real)

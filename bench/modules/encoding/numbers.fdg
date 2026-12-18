@@ -7,7 +7,7 @@ fn main() {
 	for i in 0..n {
 		let at = i * 12
 		encoding.put_le(buf, at, u64(i) * 2654435761 & 0xFFFFFFFF, 4)
-		encoding.put_be(buf, at + 4, encoding.f64_bits(float(i) * 0.5), 8)
+		encoding.put_be(buf, at + 4, encoding.f64_bits(f64(i) * 0.5), 8)
 	}
 	let data = str(buf)
 	var ints: long = 0

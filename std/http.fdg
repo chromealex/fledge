@@ -9,7 +9,7 @@ struct Request {
 	path: str             // server: the url without the query, "/items"
 	headers: {str: str}   // names in lower case
 	body: str
-	timeout: float        // client: seconds; 0 is 30
+	timeout: f64        // client: seconds; 0 is 30
 }
 
 // An answer: from the client, or what a handler gives back.

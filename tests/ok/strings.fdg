@@ -89,5 +89,5 @@ test "growing text" {
 fn main() {
 	let who = "world"
 	let n = 3
-	print($"hello {who}, {n} times {float(n) * 1.5 > 4.0}")
+	print($"hello {who}, {n} times {f64(n) * 1.5 > 4.0}")
 }

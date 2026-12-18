@@ -1,6 +1,6 @@
 """Benchmarks of a module whose folder has, per workload W, W.fdg and versions in other languages.
 
-Compiled: W.rs (rust/Cargo.toml has one binary per W.rs), W.c. Interpreted: W.py, W.php, W.js (Node and Bun),
+Compiled: W.rs (rust/Cargo.toml has one binary per W.rs), W.c, W.cpp (clang++ -O3). Interpreted: W.py, W.php, W.js (Node and Bun),
 W.lua (Lua and LuaJIT), W.rb, and the Fledge source through `fledge run --interpret` and `fledge run` (JIT).
 A bench.py calls run(folder, title). gen.py in the folder (if any) writes the input files into a temporary folder,
 which every program gets as its argument. A C file whose first line is `// pkg-config: lib` is built with that
@@ -11,7 +11,7 @@ something else is left out with a message. Prints Markdown tables, compiled and 
 import os, platform, shutil, subprocess, sys, tempfile
 from common import FLEDGE, RUNS, sh, measure, lines, tokens, machine
 
-COMPILED = ["fledge --release", "fledge", "rust", "c"]
+COMPILED = ["fledge --release", "fledge", "rust", "c", "c++"]
 INTERP = ["fledge interp", "fledge run", "python", "php", "node", "bun", "lua", "luajit", "ruby"]
 # interpreter -> (file extension, command); a missing program is left out
 def newest_python():
@@ -22,7 +22,7 @@ def newest_python():
 TOOLS = {"python": ("py", [newest_python(), "-I"]), "php": ("php", ["php", "-d", "memory_limit=-1"]), "node": ("js", ["node"]), "bun": ("js", ["bun"]),
          "lua": ("lua", ["lua"]), "luajit": ("lua", ["luajit"]),
          "ruby": ("rb", ["/opt/homebrew/bin/ruby" if os.path.exists("/opt/homebrew/bin/ruby") else "ruby"])}
-SRC = ["fledge", "rust", "c", "python", "php", "js", "lua", "ruby"]
+SRC = ["fledge", "rust", "c", "c++", "python", "php", "js", "lua", "ruby"]
 
 
 def c_flags(path):
@@ -58,7 +58,7 @@ def run(folder, module, notes=""):
     rust = os.path.join(tmp, "rust")
     if shutil.which("cargo") and os.path.exists(os.path.join(folder, "rust", "Cargo.toml")):
         sh(["cargo", "build", "--release", "-q", "--target-dir", rust], cwd=os.path.join(folder, "rust"))
-    exts = (".fdg", ".rs", ".c", ".py", ".php", ".js", ".lua", ".rb")
+    exts = (".fdg", ".rs", ".c", ".cpp", ".py", ".php", ".js", ".lua", ".rb")
     work = sorted({f.rsplit(".", 1)[0] for f in os.listdir(folder) if f.endswith(exts) and f != "gen.py"} - {"bench"})
     rows = {k: [] for k in ("time", "mem", "size", "itime", "imem", "src")}
     for w in work:
@@ -76,6 +76,10 @@ def run(folder, module, notes=""):
             exe["c"] = os.path.join(tmp, w + "-c")
             sh(["clang", "-O3", p + ".c", "-o", exe["c"], *flags, "-lm"])
             src["c"] = p + ".c"
+        if os.path.exists(p + ".cpp") and shutil.which("clang++"):
+            exe["c++"] = os.path.join(tmp, w + "-cpp")
+            sh(["clang++", "-O3", "-std=c++17", p + ".cpp", "-o", exe["c++"]])
+            src["c++"] = p + ".cpp"
         cmds = {v: [x, data] for v, x in exe.items()}
         if os.path.exists(p + ".fdg"):
             cmds["fledge interp"] = [FLEDGE, "run", "--interpret", p + ".fdg", data]

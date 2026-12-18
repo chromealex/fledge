@@ -24,7 +24,7 @@ let page = $@"<h1>{title}</h1>
 ```
 
 - Between `{` and `}` of a `$` string stands any expression. Its value is put in as `str(value)` would give it:
-  int, long, u64, i128, u128, float, bool, str, or an enum without values. Arrays, maps, structs and functions
+  int, long, u64, i128, u128, f64, bool, str, or an enum without values. Arrays, maps, structs and functions
   are an error (FDG0006); for a `[str]` write `{join(items, ", ")}`.
 - In a `$` string a lone `{` or `}` is an error (FDG0001) with a fix that doubles it, and so is text in braces
   that is no value, such as JSON: `$"{\"a\": 1}"` gets the fix `$"{{\"a\": 1}}"`. `{}` alone is an error too.

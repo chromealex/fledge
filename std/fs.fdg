@@ -17,7 +17,7 @@ extern fn _temp(folder: int) -> int = "fdg_fs_temp"
 struct Info {
 	size: long
 	// seconds since 1970-01-01 UTC
-	modified: float
+	modified: f64
 	is_dir: bool
 	is_file: bool
 	// permission bits, such as 0o644 = 420
@@ -99,7 +99,7 @@ fn info(path: str) -> Info! {
 	if _stat(path, v) != 0 {
 		fail(_why("read the details of", path))
 	}
-	return Info { size: v[0], modified: float(v[1]) + float(v[2]) / 1e9, is_dir: v[3] == 2, is_file: v[3] == 1, mode: int(v[4]) }
+	return Info { size: v[0], modified: f64(v[1]) + f64(v[2]) / 1e9, is_dir: v[3] == 2, is_file: v[3] == 1, mode: int(v[4]) }
 }
 
 // Whether there is a file or folder at path.

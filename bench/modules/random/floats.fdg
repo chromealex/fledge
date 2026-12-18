@@ -6,7 +6,7 @@ fn main() {
 	let n = 50_000_000
 	var sum = 0.0
 	for i in 0..n {
-		sum += random.float()
+		sum += random.f64()
 	}
-	print(int(sum / float(n) * 100.0 + 0.5))
+	print(int(sum / f64(n) * 100.0 + 0.5))
 }

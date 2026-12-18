@@ -9,10 +9,10 @@ extern fn _take(out: [u8], n: long) = "fdg_encoding_take"
 extern fn _put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
 extern fn _cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
 extern fn _is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
-extern fn _f32_bits(x: float) -> u64 = "fdg_encoding_f32_bits"
-extern fn _f64_bits(x: float) -> u64 = "fdg_encoding_f64_bits"
-extern fn _f32_from(b: u64) -> float = "fdg_encoding_f32_from"
-extern fn _f64_from(b: u64) -> float = "fdg_encoding_f64_from"
+extern fn _f32_bits(x: f64) -> u64 = "fdg_encoding_f32_bits"
+extern fn _f64_bits(x: f64) -> u64 = "fdg_encoding_f64_bits"
+extern fn _f32_from(b: u64) -> f64 = "fdg_encoding_f32_from"
+extern fn _f64_from(b: u64) -> f64 = "fdg_encoding_f64_from"
 
 fn base64(data: str) -> str {
 	return _base64(data, len(data), 0)
@@ -93,10 +93,10 @@ fn put_be(buf: [u8], at: int, x: u64, size: int) {
 	let _end = buf[at + size - 1]
 	_put(buf, long(at), x, size, 1)
 }
-fn f64_bits(x: float) -> u64 {
+fn f64_bits(x: f64) -> u64 {
 	return _f64_bits(x)
 }
-fn f32_bits(x: float) -> u64 {
+fn f32_bits(x: f64) -> u64 {
 	return _f32_bits(x)
 }
 
@@ -142,16 +142,16 @@ fn u64_le(n: u64) -> str {
 fn u64_be(n: u64) -> str {
 	return _be(n, 8)
 }
-fn f32_le(x: float) -> str {
+fn f32_le(x: f64) -> str {
 	return _le(_f32_bits(x), 4)
 }
-fn f32_be(x: float) -> str {
+fn f32_be(x: f64) -> str {
 	return _be(_f32_bits(x), 4)
 }
-fn f64_le(x: float) -> str {
+fn f64_le(x: f64) -> str {
 	return _le(_f64_bits(x), 8)
 }
-fn f64_be(x: float) -> str {
+fn f64_be(x: f64) -> str {
 	return _be(_f64_bits(x), 8)
 }
 
@@ -199,15 +199,15 @@ fn from_u64_le(data: str, at: int) -> u64 {
 fn from_u64_be(data: str, at: int) -> u64 {
 	return _get(data, at, 8, true)
 }
-fn from_f32_le(data: str, at: int) -> float {
+fn from_f32_le(data: str, at: int) -> f64 {
 	return _f32_from(_get(data, at, 4, false))
 }
-fn from_f32_be(data: str, at: int) -> float {
+fn from_f32_be(data: str, at: int) -> f64 {
 	return _f32_from(_get(data, at, 4, true))
 }
-fn from_f64_le(data: str, at: int) -> float {
+fn from_f64_le(data: str, at: int) -> f64 {
 	return _f64_from(_get(data, at, 8, false))
 }
-fn from_f64_be(data: str, at: int) -> float {
+fn from_f64_be(data: str, at: int) -> f64 {
 	return _f64_from(_get(data, at, 8, true))
 }

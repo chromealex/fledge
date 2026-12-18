@@ -2,7 +2,7 @@
 
 extern fn seed(n: long) = "fdg_random_seed"
 extern fn bits() -> u64 = "fdg_random_bits"
-extern fn float() -> float = "fdg_random_float"
+extern fn f64() -> f64 = "fdg_random_float"
 extern fn _int(a: int, b: int) -> int = "fdg_random_int"
 // random.shuffle(a) and random.pick(a) of any array come here through check.rs, with the array itself as ptr
 extern fn _shuffle(items: ptr, size: long) = "fdg_random_shuffle"

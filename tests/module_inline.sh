@@ -25,7 +25,7 @@ fn main() {
     // fledge run and fledge build inline these (clif.rs)
     var c = 0.0
     for i in 0..10 {
-        c += math.clamp(float(i), 2.0, 7.5)
+        c += math.clamp(f64(i), 2.0, 7.5)
     }
     print(c)
     print(math.is_nan(c) || math.is_nan(math.NAN))
@@ -76,7 +76,7 @@ fn main() {
     random.seed(3)
     var s = ""
     for i in 0..50 {
-        s += str(random.int(-5, 1000000)) + " " + str(random.bits() % u64(1000)) + " " + str(int(random.float() * 1000.0)) + " "
+        s += str(random.int(-5, 1000000)) + " " + str(random.bits() % u64(1000)) + " " + str(int(random.f64() * 1000.0)) + " "
     }
     s += str(random.int(-2147483648, 2147483647))
     print(s)
@@ -94,7 +94,7 @@ cmp -s s1 s2 && cmp -s s1 s3 && cmp -s s1 s4 || fail "random sequences differ be
 # an extern fn with other types than libm's keeps a name of its own
 cat > q.fdg <<'EOF'
 extern fn labs(x: long) -> long
-extern fn pow(x: float, y: float) -> float
+extern fn pow(x: f64, y: f64) -> f64
 
 fn main() {
     print(labs(-3))

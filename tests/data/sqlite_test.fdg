@@ -13,7 +13,7 @@ test "insert, select and the kinds of values" {
 	sqlite.begin(db)?
 	for i in 0..100 {
 		sqlite.run(db, "insert into users(name, age, score, pic) values(?, ?, ?, ?)",
-			[sqlite.Text("u" + str(i)), sqlite.Int(long(i % 10)), sqlite.Float(float(i) / 4.0), sqlite.Null])?
+			[sqlite.Text("u" + str(i)), sqlite.Int(long(i % 10)), sqlite.Float(f64(i) / 4.0), sqlite.Null])?
 	}
 	sqlite.commit(db)?
 	assert sqlite.last_id(db) == 100
