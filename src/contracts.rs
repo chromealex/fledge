@@ -434,17 +434,47 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
             _ => None,
         }
     }
-    b.iter().any(|s| match &s.k {
-        SK::Assign(l, ..) => matches!(l.k, EK::Field(..) | EK::Index(..)) && root(l) == Some(n),
-        SK::If(_, x, y) => assigns(x, n) || assigns(y, n),
-        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => assigns(x, n),
-        SK::Match(m) => m.arms.iter().any(|a| assigns(&a.body, n)),
-        SK::Conc(c) => match &**c {
-            Conc::For { body, .. } | Conc::Lock { body, .. } => assigns(body, n),
-            Conc::Block { .. } => false,
-        },
-        _ => false,
-    })
+    fn scan(b: &[Stmt], aliases: &mut std::collections::HashSet<String>, changed: &mut bool) -> bool {
+        let mut writes = false;
+        for s in b {
+            match &s.k {
+                SK::Let(name, .., e, _) => {
+                    if root(e).is_some_and(|r| aliases.contains(r)) {
+                        *changed |= aliases.insert(name.clone());
+                    }
+                }
+                SK::Assign(l, op, r) => {
+                    if matches!(l.k, EK::Field(..) | EK::Index(..)) && root(l).is_some_and(|r| aliases.contains(r)) {
+                        writes = true;
+                    }
+                    if op.is_none() {
+                        if let EK::Var(name, _) = &l.k {
+                            if root(r).is_some_and(|r| aliases.contains(r)) {
+                                *changed |= aliases.insert(name.clone());
+                            }
+                        }
+                    }
+                }
+                SK::If(_, x, y) => { writes |= scan(x, aliases, changed); writes |= scan(y, aliases, changed); }
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => writes |= scan(x, aliases, changed),
+                SK::Match(m) => { for a in &m.arms { writes |= scan(&a.body, aliases, changed); } }
+                SK::Conc(c) => match &**c {
+                    Conc::For { body, .. } | Conc::Lock { body, .. } => writes |= scan(body, aliases, changed),
+                    Conc::Block { .. } => {}
+                },
+                _ => {}
+            }
+        }
+        writes
+    }
+    // Before type checking, names are not unique slots. Union rather than kill
+    // aliases across branches/shadowing: extra checks are safer than missed ones.
+    let mut aliases = std::collections::HashSet::from([n.to_string()]);
+    loop {
+        let mut changed = false;
+        if scan(b, &mut aliases, &mut changed) { return true; }
+        if !changed { return false; }
+    }
 }
 
 /// Turns the contracts of `p` into code. `level`: 0 none (`--no-contracts`), 1 only `requires` (release builds),
