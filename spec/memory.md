@@ -28,7 +28,9 @@ Memory is given back by regions, never one value at a time:
   when this run of the loop made it, and the memory is used again from the next round on. Memory then stays flat
   however often a long-lived array, map, field or variable is overwritten (a game loop of 10^7 frames). Data that a
   push or a map outgrows is freed the same way. The rules that make this safe:
-  - a text stored into older data is a copy of its own in such a loop, unless it is a literal;
+  - a text that the loop made and stores into older data is copied, so the store owns it alone (literals and
+    texts from before the loop are not freed, so they need no copy);
+  - a store that runs once per run of the loop (followed by `return`, or by `break` of the loop) frees nothing;
   - a value of another type read from older data and stored again (`w.focus = w.ents[3]`) has two places: the
     function never frees values of that type;
   - "made by this run" is checked by address against the arena below the loop, so values made before the loop

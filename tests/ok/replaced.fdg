@@ -171,6 +171,48 @@ test "maps of maps and values that are structs" {
 	assert pos[9].x == 2999.0
 }
 
+test "nested loops free at the end of the round of the loop that owns the data" {
+	let w = world()
+	var total = 0
+	for f in 0..200 {
+		let before = w.labels[0]
+		let row = Ent { name: "row" + str(f), hp: 0, tags: [] }
+		let first = row.name
+		for j in 0..40 {
+			w.labels[0] = "x" + str(f * 40 + j)
+			row.name = "r" + str(j)
+			let now = row.name
+			total += len(now)
+		}
+		assert before == if_first(f)
+		assert first == "row" + str(f)
+		assert row.name == "r39"
+	}
+	assert w.labels[0] == "x7999"
+	assert total == 200 * 110
+}
+
+fn if_first(f: int) -> str {
+	if f == 0 {
+		return "l0"
+	}
+	return "x" + str(f * 40 - 1)
+}
+
+test "items replaced while the array is walked" {
+	let w = world()
+	var seen = 0
+	for round in 0..300 {
+		for e in w.ents {
+			w.ents[e.hp % 8] = Ent { name: e.name + ".", hp: e.hp + 8, tags: [e.name] }
+			seen += len(e.tags)
+		}
+	}
+	assert w.ents[0].hp == 2400
+	assert len(w.ents[3].name) == 302
+	assert seen == 8 * 299
+}
+
 fn main() {
 	print("replaced")
 }
