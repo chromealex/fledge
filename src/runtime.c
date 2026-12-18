@@ -1990,9 +1990,12 @@ TN void tn_sort_keys(tn_arr *a, int64_t size, tn_arr *keys, int64_t kind) {
     tn_sort_all(&q);
     tn_pair *v = q.v;
     if (far) {
-        char *old = q.t; // a place for the items in their old order
+        // a place for the items in their old order; value structs (spec/values.md) may need more
+        int large = size > (int64_t)sizeof(tn_pair);
+        char *old = large ? tn_tmp((size_t)(n * size)) : q.t;
         memcpy(old, p, (size_t)(n * size));
         for (int64_t i = 0; i < n; i++) tn_move(p + i * size, old + v[i].v * size, size);
+        if (large) tn_tmp_free(old, (size_t)(n * size));
     } else for (int64_t i = 0; i < n; i++) tn_move(p + i * size, &v[i].v, size);
     tn_tmp_free(m, space);
 }
