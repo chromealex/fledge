@@ -86,6 +86,16 @@ if [ "$(uname)" = Darwin ] && xcrun --sdk iphonesimulator --show-sdk-path >/dev/
 		got=$(xcrun simctl spawn "$FLEDGE_SIM" "$tmp/host-sim" 2>&1)
 		[ "$got" = "$want" ] && echo "ran the iOS library in the simulator" || fail "ios library in the simulator: $got"
 	fi
+	# Swift: `import geo` through the module map
+	printf 'import geo\nlet g = "swift".withCString { String(cString: greet(fl_cstr($0)).ptr) }\nprint(add(2, 3), g)\n' >"$tmp/main.swift"
+	if xcrun -sdk iphonesimulator swiftc -target $arch-apple-ios13.0-simulator -I "$s/Headers" "$tmp/main.swift" "$s/libgeo.a" -o "$tmp/swift-sim" 2>"$tmp/err"; then
+		if [ -n "$FLEDGE_SIM" ]; then
+			got=$(xcrun simctl spawn "$FLEDGE_SIM" "$tmp/swift-sim" 2>&1)
+			[ "$got" = "5 hello, swift" ] && echo "ran the iOS library from Swift in the simulator" || fail "swift in the simulator: $got"
+		fi
+	else
+		fail "swift with import geo: $(head -c 600 "$tmp/err")"
+	fi
 	out=$("$fledge" build --target ios --lib shared "$tmp/geo.fdg" -o "$tmp/x" 2>&1)
 	[[ "$out" == *static* ]] || fail "--lib shared for ios should say static: $out"
 else

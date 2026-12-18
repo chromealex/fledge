@@ -38,10 +38,12 @@ kind() {
 # a platform of the Mach-O header: 2 iOS, 7 iOS simulator
 platform() { otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/ {f=1} f && /platform/ {print $2; exit}'; }
 
-# The same files as tests/wasm.sh runs, a mix of the language and of standard modules.
+# A mix of the language and of standard modules.
 files="basics arrays enums lambdas generics strings maps errors optional std_json regex_test std_time std_fs csv_test parallel channels"
 adb_ok=
 [ -n "$FLEDGE_ADB" ] && command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ] && adb_ok=1
+# only building (no simulator, no device): fewer files
+[ -z "$FLEDGE_SIM" ] && [ -z "$adb_ok" ] && files="basics std_json parallel channels"
 abi=
 [ -n "$adb_ok" ] && abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
 n=0
