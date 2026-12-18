@@ -72,6 +72,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("hot"),
     topic!("memory"),
     topic!("numbers"),
+    topic!("packages"),
     topic!("shaders"),
     topic!("stability"),
     topic!("strings"),

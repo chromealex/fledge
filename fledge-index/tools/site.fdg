@@ -1,0 +1,80 @@
+// Builds the GitHub Pages site of the index: search.json (for `fledge search` and the page), index.html (from
+// site/index.html), and a copy of packages/.
+//
+//   fledge run tools/site.fdg INDEX OUT
+use json
+use fs
+
+struct Hit {
+	name: str
+	description: str
+	version: str
+	repository: str
+}
+
+fn text(v: json.Value, k: str) -> str {
+	match json.get(v, k) {
+		json.Str(s) => return s
+		_ => return ""
+	}
+}
+
+// the newest version that is not yanked, compared as numbers
+fn newest(e: json.Value) -> str {
+	var best = ""
+	var key: long = -1
+	match json.get(e, "versions") {
+		json.Arr(a) => {
+			for v in a {
+				let p = split(text(v, "version"), ".")
+				let yanked = match json.get(v, "yanked") {
+					json.Bool(b) => b
+					_ => false
+				}
+				if len(p) == 3 && !yanked {
+					let k = long(int(p[0])) * 1000000000000 + long(int(p[1])) * 1000000 + long(int(p[2]))
+					if k > key {
+						key = k
+						best = text(v, "version")
+					}
+				}
+			}
+		}
+		_ => {}
+	}
+	return best
+}
+
+fn main() {
+	let a = args()
+	if len(a) != 2 {
+		print("usage: fledge run tools/site.fdg INDEX OUT")
+		exit(2)
+	}
+	if let n = build(a[0], a[1]) {
+		print("site: " + str(n) + " packages in " + a[1])
+	} else m {
+		print("site: " + m)
+		exit(1)
+	}
+}
+
+fn build(index: str, out: str) -> int! {
+	fs.make_dir(fs.join(out, "packages"))?
+	let hits: [Hit] = []
+	for f in fs.list(fs.join(index, "packages"))? {
+		if ends_with(f, ".json") {
+			let t = read_file(fs.join(index, "packages/" + f))
+			let e = json.parse(t)?
+			let v = newest(e)
+			if v != "" {
+				push(hits, Hit { name: text(e, "name"), description: text(e, "description"), version: v, repository: text(e, "repository") })
+			}
+			write_file(fs.join(out, "packages/" + f), t)
+		}
+	}
+	write_file(fs.join(out, "search.json"), json.write(hits))
+	fs.copy(fs.join(index, "site/index.html"), fs.join(out, "index.html"))?
+	write_file(fs.join(out, ".nojekyll"), "")
+	return len(hits)
+}

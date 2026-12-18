@@ -89,6 +89,7 @@ const HELP: &str = "Fledge 0.5
                                   standard module NAME (`use NAME`)
   fledge explain FDG0005          what an error code means, a wrong and a fixed example; also 0005 or 5,
                                   or the JSON of a command on standard input: fledge check F | fledge explain
+  fledge add|remove|update|fetch|vendor|hash|publish|yank|search   packages (EXPERIMENTAL): fledge add --help
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -277,6 +278,19 @@ fn main() {
     if args.first().is_some_and(|a| a == "explain") {
         let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
         exit(fledge::explain::run(&codes));
+    }
+    if let Some(cmd) = args.first().and_then(|a| a.to_str()).filter(|c| fledge::pkg::COMMANDS.contains(c)) {
+        let cmd = cmd.to_string();
+        let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        if rest.iter().any(|a| a == "--help") {
+            println!("{}", fledge::pkg::HELP);
+            return;
+        }
+        if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            exit(1);
+        }
+        return;
     }
     if args.len() == 1 && args[0] == "lsp" {
         exit(fledge::lsp::serve());
