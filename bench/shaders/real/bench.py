@@ -73,6 +73,9 @@ def front(s, which):
     cmd = ["glslangValidator", "-V", "--target-env", "vulkan1.1"]
     if lang == "hlsl":
         cmd += ["-D", "-e", o["entry"]]
+    if lang == "hlsl":
+        # registers b0, t0 and u0 all become binding 0: move the textures and the images apart
+        cmd += ["--stb", "8", "--suavb", "16"]
     cmd += ["-S", s["stage"]] + [f"-D{d}" for d in o.get("defines", [])]
     cmd += [f"-I{d}" for d in o.get("include", [])] + [o["file"], "-o", out]
     return cmd, out

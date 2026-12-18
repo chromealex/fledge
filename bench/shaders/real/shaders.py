@@ -167,3 +167,30 @@ shader(
                                                         "u_BaseColor", "u_MetallicRoughness"]}, "buffer:0": "lights", "buffer:1": "p"}},
     out="target0", tol=2e-3, frac=0.002,
 )
+
+
+# ------------------------------------------------------------------------------------------------------ post-processing
+
+def groups(n, k):
+    return (n + k - 1) // k
+
+
+def cas_res(size):
+    w, h = size
+    sharp = -1.0 / (8.0 + (5.0 - 8.0) * 0.5)
+    c = u32(*struct.unpack("<4I", f32(1.0, 1.0, 0.0, 0.0))) + f32(sharp) + u32(0, *struct.unpack("<I", f32(8.0)), 0)
+    return {"c": ("buf", c), "src": ("tex", scene.render(w, h)["ldr"]), "dst": ("img", (w, h))}
+
+
+shader(
+    name="cas", group="post", what="AMD FidelityFX CAS, contrast adaptive sharpening (sharpen only, fp32), compute",
+    up=[CAS + (["ffx-cas/ffx_cas.h", "ffx-cas/ffx_a.h", "sample/src/VK/CAS_Shader.glsl", "sample/src/DX12/CAS_Shader.hlsl"],)],
+    entry="cas", stage="comp", kind="compute", tg=(64, 1, 1), sizes=SCREENS, res=cas_res,
+    grid=lambda s: (groups(s[0], 16) * 64, groups(s[1], 16), 1),
+    original={"lang": "glsl", "file": f"{UP}/fidelityfx-cas/CAS_Shader.glsl", "include": [f"{UP}/fidelityfx-cas"],
+              "defines": ["CAS_SAMPLE_SHARPEN_ONLY=1", "CAS_SAMPLE_FP16=0"]},
+    hlsl={"lang": "hlsl", "file": f"{UP}/fidelityfx-cas/CAS_Shader.hlsl", "entry": "mainCS", "include": [f"{UP}/fidelityfx-cas"],
+          "defines": ["CAS_SAMPLE_SHARPEN_ONLY=1", "CAS_SAMPLE_FP16=0", "WIDTH=64", "HEIGHT=1", "DEPTH=1"]},
+    alias={"original": {"imgSrc": "src", "imgDst": "dst", "buffer:0": "c"}, "hlsl": {"InputTexture": "src", "OutputTexture": "dst", "buffer:0": "c"}},
+    out="dst", lanes=[0, 1, 2], tol=1e-4, frac=0.001,
+)

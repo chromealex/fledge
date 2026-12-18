@@ -255,6 +255,11 @@ fn is_position(p: &Prog, s: &str, k: usize) -> bool {
 }
 
 const MSL_WORDS: &[&str] = &[
+    // functions of metal_stdlib that a program may define as its own (an overload would be ambiguous)
+    "min3", "max3", "median3", "fmin3", "fmax3", "fmedian3", "fmin", "fmax", "rsqrt", "powr", "fdim", "rint", "copysign", "divide",
+    "precise", "fast", "nextafter", "ilogb", "ldexp", "frexp", "modf", "fmod", "sincos", "sinpi", "cospi", "tanpi", "atanpi", "exp10", "log10",
+    "absdiff", "addsat", "subsat", "hadd", "rhadd", "madhi", "madsat", "mulhi", "rotate", "popcount", "clz", "ctz", "extract_bits", "insert_bits",
+    "reverse_bits", "as_type", "dfdx", "dfdy", "fwidth", "discard_fragment", "simd_sum", "isnan", "isinf", "isfinite", "signbit", "any", "all",
     "kernel", "vertex", "fragment", "device", "constant", "thread", "threadgroup", "texture", "sampler", "half", "float2", "float3", "float4", "int2", "int3", "int4", "uint", "uint2", "uint3",
     "uint4", "float4x4", "float3x3", "float2x2", "using", "namespace", "metal", "auto", "char", "short", "long", "double", "unsigned", "signed", "void", "static", "class", "public",
     "private", "template", "typename", "operator", "new", "delete", "this", "switch", "case", "default", "do", "goto", "union", "enum", "const", "volatile", "register", "extern", "inline",
