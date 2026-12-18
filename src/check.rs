@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+mod iface;
+use iface::Ifaces;
 use generic::{Generics, Inst};
 
 #[derive(Clone)]
@@ -91,6 +93,12 @@ pub struct Checker<'a> {
     sdepth: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
+    /// interfaces, impls and operators (src/check/iface.rs)
+    ifs: Arc<Ifaces>,
+    /// per file: the names of the functions of its interfaces, with the interface
+    imethods: Names<Vec<usize>>,
+    /// an operator call that `infer` makes of the expression just checked: name and function
+    op_call: Option<(String, usize)>,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -111,15 +119,19 @@ fn made_arm(v: usize, binds: Vec<(usize, usize)>, body: Vec<Stmt>, value: Option
 }
 /// `e` as the first variant of the enum `en`, of type `ty`. A match gets it in each arm.
 fn wrap(e: &mut Expr, en: usize, ty: &Ty) {
+    wrap_as(e, en, 0, ty)
+}
+/// `e` as the variant `v` of the enum `en`, of type `ty`.
+fn wrap_as(e: &mut Expr, en: usize, v: usize, ty: &Ty) {
     if let EK::Match(m) = &mut e.k {
-        m.arms.iter_mut().filter_map(|a| a.value.as_mut()).for_each(|v| wrap(v, en, ty));
+        m.arms.iter_mut().filter_map(|a| a.value.as_mut()).for_each(|x| wrap_as(x, en, v, ty));
         e.ty = ty.clone();
         e.rg = ANY;
         return;
     }
     let x = std::mem::replace(e, made(EK::Known, e.sp, ty.clone()));
     e.paren = x.paren;
-    e.k = EK::Variant(en, 0, vec![x]);
+    e.k = EK::Variant(en, v, vec![x]);
 }
 /// The types written in `let` statements.
 fn let_types<'t>(b: &'t [Stmt], out: &mut Vec<&'t TyEx>) {
@@ -390,6 +402,7 @@ const MIN_PARALLEL: usize = 300;
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
     let links = links(files);
+    iface::resolve_cons(files, p);
     let mut c = Checker {
         src: &files.src,
         files,
@@ -438,6 +451,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        ifs: Arc::new(Ifaces { list: p.ifaces.clone(), ..Ifaces::default() }),
+        imethods: Names::new(&links),
+        op_call: None,
     };
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
@@ -493,9 +509,14 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.make_wraps(t);
     }
     c.used = used;
+    // the enum of an interface holds types of the files of its impls
+    let homes: Vec<Option<Vec<Span>>> = (0..p.enums.len()).map(|i| p.ifaces.iter().find(|f| f.en == Some(i)).map(|f| f.impls.iter().map(|k| p.impls[*k].sp).collect())).collect();
     for (i, e) in p.enums.iter_mut().enumerate() {
         c.enter(e.sp);
-        for v in e.variants.iter_mut() {
+        for (k, v) in e.variants.iter_mut().enumerate() {
+            if let Some(h) = &homes[i] {
+                c.enter(h[k]);
+            }
             v.tys = v.args.iter().map(|t| c.stored(t)).collect();
             v.at = Layout::new(&v.tys, 4);
         }
@@ -514,6 +535,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         s.at = Layout::new(&s.tys, 0);
     }
     let mut syms: HashMap<String, (Vec<&'static str>, Span)> = HashMap::new();
+    // functions of impls and dispatch, and operators, are found by the types of their arguments, not by name
+    let hidden: HashSet<usize> = p.impls.iter().flat_map(|m| m.fns.iter().copied()).chain(p.ifaces.iter().flat_map(|f| f.members.iter().filter_map(|m| m.dispatch))).collect();
+    let mut sigs: Vec<(Vec<Ty>, Ty)> = vec![(vec![], Ty::Void); p.funcs.len()];
     for (i, f) in p.funcs.iter_mut().enumerate() {
         c.enter(f.sp);
         let ps: Vec<Ty> = match &mut f.ext {
@@ -534,6 +558,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         if f.is_test {
             continue;
         }
+        if hidden.contains(&i) || is_op_name(&f.name) {
+            sigs[i] = (ps, f.ret_ty.clone());
+            continue;
+        }
         c.define(&f.name, f.sp);
         // a function named like a built-in replaces it
         if c.funcs.contains_key(&f.name) || c.gfuncs.contains_key(&f.name) {
@@ -545,6 +573,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", f.sp, "`main` takes no parameters and returns nothing");
         }
     }
+    c.interfaces(p, sigs);
     for k in &p.consts {
         c.define(&k.name, k.sp);
         if c.consts.insert(k.name.clone(), None).is_some() {
@@ -900,6 +929,7 @@ impl<'a> Checker<'a> {
             self.consts.enter(f);
             self.gfuncs.enter(f);
             self.gstructs.enter(f);
+            self.imethods.enter(f);
         }
     }
     /// Go to the file of an item and report a name that it cannot have.
@@ -909,7 +939,7 @@ impl<'a> Checker<'a> {
     }
     /// A function of the program, generic or not, has this name.
     fn has_fn(&self, n: &str) -> bool {
-        self.funcs.contains_key(n) || self.gfuncs.contains_key(n)
+        self.funcs.contains_key(n) || self.gfuncs.contains_key(n) || self.imethods.contains_key(n)
     }
     fn is_file(&self, n: &str) -> bool {
         self.files.all[self.at].uses.iter().any(|u| u.name == n)
@@ -1490,10 +1520,18 @@ impl<'a> Checker<'a> {
         if e.ty == Ty::Long && want.small() && val == Ty::Int {
             return; // checked when it is stored, like an int
         }
+        // a value of a type that implements an interface becomes a value of the interface
+        if let Some((en, v)) = self.iface_variant(&val, &e.ty) {
+            return wrap_as(e, en, v, &val);
+        }
         // a value becomes a `T?`, or the result of a `T!`
         if let Some((en, w)) = self.wrap_of(&val) {
             if w.val != Ty::Void && (e.ty == w.val || e.ty.widens(&w.val)) {
                 widen(e, &w.val);
+                return wrap(e, en, &val);
+            }
+            if let Some((ie, v)) = self.iface_variant(&w.val, &e.ty) {
+                wrap_as(e, ie, v, &w.val);
                 return wrap(e, en, &val);
             }
         }
@@ -1658,6 +1696,10 @@ impl<'a> Checker<'a> {
                 }
             }
             SK::Assign(l, op, r) => {
+                if let Some(k) = self.index_store(l, *op, r, sp) {
+                    s.k = k;
+                    return;
+                }
                 if let EK::Var(n, _) = &l.k {
                     if self.consts.contains_key(n) && !self.scopes.iter().flatten().any(|l| l.name == *n) {
                         self.err("FDG0007", l.sp, format!("`{n}` is a constant and cannot be changed"));
@@ -1678,7 +1720,7 @@ impl<'a> Checker<'a> {
                                     // one error per variable is enough: after the fix all assignments are legal
                                     if self.errs.iter().any(|e| e.code == "FDG0007" && e.fix.as_ref().is_some_and(|f| f.s == k.s)) {
                                         d.fix = None;
-                                        self.want_assign(l, *op, r);
+                                        self.want_assign(l, op, r);
                                         return;
                                     }
                                     d = d.fix(k.s, k.e, "var");
@@ -1693,7 +1735,7 @@ impl<'a> Checker<'a> {
                     _ => self.err("FDG0007", l.sp, "only a variable, a field or an array item can be assigned"),
                 }
                 self.top = true;
-                self.want_assign(l, *op, r);
+                self.want_assign(l, op, r);
             }
             SK::Expr(e) => {
                 self.top = true;
@@ -2199,8 +2241,17 @@ impl<'a> Checker<'a> {
         Some(Key::Int(v as i64))
     }
 
-    fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
-        if let Some(op) = op {
+    fn want_assign(&mut self, l: &Expr, op: &mut Option<Op>, r: &mut Expr) {
+        if let Some(o) = *op {
+            // `x += v` of a struct or enum with operators: `x = x + v`
+            if let Some(v) = self.compound(l, o, r) {
+                *r = v;
+                *op = None;
+                let t = self.kept(l);
+                return self.same(r, &t, "the assigned value");
+            }
+        }
+        if let Some(op) = *op {
             let ok = l.ty.is_integer() || l.ty.is_float() || l.ty == Ty::Err || (l.ty == Ty::Str && op == Op::Add);
             if let Ty::Param(..) = l.ty {
                 if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
@@ -2253,6 +2304,19 @@ impl<'a> Checker<'a> {
     }
 
     fn infer(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
+        let t = self.infer_inner(e, hint);
+        // an operator of a user type: a call of its function
+        if let Some((n, j)) = self.op_call.take() {
+            let args = match &mut e.k {
+                EK::Bin(_, l, r) | EK::Index(l, r) => vec![std::mem::replace(&mut **l, made(EK::Known, e.sp, Ty::Err)), std::mem::replace(&mut **r, made(EK::Known, e.sp, Ty::Err))],
+                EK::Neg(x) | EK::Inv(x) => vec![std::mem::replace(&mut **x, made(EK::Known, e.sp, Ty::Err))],
+                _ => unreachable!("operator call of {:?}", e.k),
+            };
+            e.k = EK::Call(n, e.sp, args, Callee::User(j));
+        }
+        t
+    }
+    fn infer_inner(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
         let explicit = self.explicit(e);
         let sp = e.sp;
         let top = std::mem::take(&mut self.top);
@@ -2356,6 +2420,9 @@ impl<'a> Checker<'a> {
             EK::Func(_) | EK::Widen(_) | EK::Generic(..) => unreachable!(),
             EK::Inv(x) => {
                 self.expr(x, hint);
+                if let Some(t) = self.user_un("~", x) {
+                    return t;
+                }
                 if !x.ty.is_integer() && !has_err(&x.ty) {
                     self.err("FDG0006", sp, format!("`~` needs an integer, found {}", self.name(&x.ty)));
                     return Ty::Err;
@@ -2467,6 +2534,9 @@ impl<'a> Checker<'a> {
             }
             EK::Neg(x) => {
                 self.expr(x, hint);
+                if let Some(t) = self.user_un("-", x) {
+                    return t;
+                }
                 if let Ty::Param(..) = x.ty {
                     return if self.need(&x.ty, "num", "`-`", sp) { x.ty.clone() } else { Ty::Err };
                 }
@@ -2483,6 +2553,9 @@ impl<'a> Checker<'a> {
             EK::Bin(op, l, r) => self.bin(*op, l, r, sp, hint),
             EK::Index(a, i) => {
                 self.expr(a, None);
+                if let Some(t) = self.user_index(a, i) {
+                    return t;
+                }
                 if let Ty::Map(k, v) = a.ty.clone() {
                     self.want(i, &k, "the map key");
                     return v.val();
@@ -2706,6 +2779,12 @@ impl<'a> Checker<'a> {
                             return Ty::Err;
                         }
                         None => {}
+                    }
+                }
+                if matches!(callee, Callee::Unresolved) {
+                    if let Some(is) = self.imethods.get(n.as_str()).cloned() {
+                        let (n, nsp) = (n.clone(), *nsp);
+                        return self.iface_call(&is, &n, nsp, args, callee, sp, hint);
                     }
                 }
                 if matches!(callee, Callee::Unresolved) && !n.contains('.') && !args.is_empty() {
@@ -3551,6 +3630,9 @@ impl<'a> Checker<'a> {
         if has_err(&l.ty) || has_err(&r.ty) {
             return if op.is_cmp() { Ty::Bool } else { Ty::Err };
         }
+        if let Some(t) = self.user_bin(op, l, r, sp) {
+            return t;
+        }
         if l.ty != r.ty {
             let mut d = Diag::new("FDG0006", sp, format!("both sides must have the same type, found {} and {}", self.name(&l.ty), self.name(&r.ty)));
             d.msg += if self.wrap_of(&l.ty).is_some() { self.advice(&l.ty) } else { self.advice(&r.ty) };
@@ -3608,7 +3690,18 @@ impl<'a> Checker<'a> {
         }
         if !ok {
             let mut m = format!("this operator does not work on {}", self.name(&l.ty));
-            if self.wrap_of(&l.ty).is_some() {
+            if self.user_ty(&l.ty) && !matches!((op, &l.ty), (Op::And | Op::Or, _) | (Op::Eq | Op::Ne, Ty::Enum(..))) {
+                let t = self.name(&l.ty);
+                let (d, ret) = match op {
+                    Op::Ne => ("==", "bool".to_string()),
+                    Op::Lt | Op::Gt | Op::Le | Op::Ge => ("<", "bool".to_string()),
+                    _ => (iface::op_name(op), t.clone()),
+                };
+                m = format!("there is no operator `{}` for {t}; define it: fn {d}(a: {t}, b: {t}) -> {ret}", iface::op_name(op));
+                if d != iface::op_name(op) {
+                    m += &format!(" (`{}` comes from `{d}`)", iface::op_name(op));
+                }
+            } else if self.wrap_of(&l.ty).is_some() {
                 m += self.advice(&l.ty);
             } else if matches!((op, &l.ty), (Op::Eq | Op::Ne, Ty::Enum(..))) {
                 m += ", which has variants with values; use `match`";

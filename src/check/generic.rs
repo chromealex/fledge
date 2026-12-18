@@ -108,11 +108,11 @@ impl<'a> Checker<'a> {
                 self.err("FDG0004", p.sp, format!("`{}` is a type; name type parameters T, U, K, V", p.name));
             }
             for (c, sp) in &p.cons {
-                if CONS.iter().any(|x| x.0 == c) {
+                if CONS.iter().any(|x| x.0 == c) || super::iface::find(self.files, &self.ifs.list, self.at, c).is_some() {
                     continue;
                 }
                 let all: Vec<String> = CONS.iter().map(|x| format!("{} ({})", x.0, x.2)).collect();
-                let mut d = Diag::new("FDG0005", *sp, format!("unknown constraint `{c}`; there are {}", all.join(", ")));
+                let mut d = Diag::new("FDG0005", *sp, format!("unknown constraint `{c}`; there are {}, and the interfaces of the program", all.join(", ")));
                 let low = c.to_lowercase();
                 if let Some(x) = nearest(&low, CONS.iter().map(|x| x.0)).filter(|x| misspelt(&low, x)) {
                     d = d.fix(sp.s, sp.e, x);
@@ -123,7 +123,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Run `f` in the file `home` with the type parameters `env`.
-    fn within<R>(&mut self, home: usize, env: Vec<(String, Ty)>, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn within<R>(&mut self, home: usize, env: Vec<(String, Ty)>, f: impl FnOnce(&mut Self) -> R) -> R {
         let (at, old) = (self.at, std::mem::replace(&mut self.tenv, env));
         self.enter_file(home);
         let r = f(self);
@@ -229,12 +229,30 @@ impl<'a> Checker<'a> {
                 self.errs.push(d);
                 return false;
             }
+            for &i in &p.ifs {
+                if !self.implements(t, i) {
+                    let iname = self.iface_name(i);
+                    let mut m = format!("`{}` of `{n}` must implement {iname}; {} does not", p.name, self.name(t));
+                    let mut d = Diag::new("FDG0016", sp, String::new());
+                    if let Ty::Param(k, _) = t {
+                        let want = TParam { ifs: vec![i], cons: vec![(iname.clone(), sp)], ..TParam::default() };
+                        let (at, text) = self.add_cons(*k, &want);
+                        m += &format!("; add the constraint: {}", text.trim_start_matches([':', ' ']));
+                        d = d.fix(at, at, text);
+                    } else {
+                        m += &format!(": add impl {iname} for {} {{ ... }}", self.name(t));
+                    }
+                    d.msg = m;
+                    self.errs.push(d);
+                    return false;
+                }
+            }
         }
         true
     }
     /// Where and what to write so that the type parameter `i` of the function being checked gets the constraints
     /// of `want`.
-    fn add_cons(&self, i: usize, want: &TParam) -> (usize, String) {
+    pub(super) fn add_cons(&self, i: usize, want: &TParam) -> (usize, String) {
         let p = &self.tps[i];
         let new: Vec<&str> = want.cons.iter().map(|c| c.0.as_str()).filter(|c| !p.cons.iter().any(|x| x.0 == *c)).collect();
         match p.cons.last() {
@@ -250,7 +268,7 @@ impl<'a> Checker<'a> {
         if have & b == b {
             return true;
         }
-        let want = TParam { name: String::new(), sp, cons: vec![(c.into(), sp)] };
+        let want = TParam { name: String::new(), sp, cons: vec![(c.into(), sp)], ifs: vec![] };
         let (at, text) = self.add_cons(i, &want);
         let p = &self.tps[i];
         let m = format!("{what} needs `{}` to be {c} ({desc}); add the constraint: {}{}", p.name, p.name, if p.cons.is_empty() { text.clone() } else { format!(": ... {}", text.trim_start()) });

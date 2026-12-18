@@ -782,6 +782,10 @@ impl Lower<'_> {
             _ => (ta, tb),
         };
         let vector = |t: &G| matches!(t, G::V(_, 2..) | G::M(_));
+        // an operator of a struct (spec/interfaces.md) is a function that the checker finds; its type is not known here
+        if matches!(ta, G::St(_)) || matches!(tb, G::St(_)) {
+            return (mk(EK::Bin(op, Box::new(a), Box::new(b)), sp), if op.is_cmp() { B1 } else { G::Other });
+        }
         if self.in_fun > 0 && !matches!(op, Op::And | Op::Or) && ((ta == G::Other && vector(&tb)) || (tb == G::Other && vector(&ta))) {
             let t = if vector(&ta) { &ta } else { &tb };
             self.err("FDG0006", sp, format!("an operator on a {} with a parameter of an inline function: its type is not known here; call a function with typed parameters, as in fn plus(v: {}) -> {}", t.name(), t.name(), t.name()));
@@ -859,6 +863,9 @@ impl Lower<'_> {
             }
             EK::Neg(a) => {
                 let t = self.ex(a);
+                if matches!(t, G::St(_)) {
+                    return G::Other;
+                }
                 if t.is_value() {
                     let x = take(a);
                     *e = self.call(format!("shader_neg_{}", t.name()), sp, vec![x]);

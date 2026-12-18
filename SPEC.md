@@ -229,7 +229,7 @@ Release builds run long loops of this kind without side effects on all cores, an
 A function of yours with the name of a built-in replaces it.
 
 Generic functions and structs take types in `[ ]`: `fn first[T](a: [T]) -> T?`, `struct Pair[A, B]`, `fn top[T: ord]`; see spec/generics.md.
-There are no methods, exceptions or macros.
+There are no methods, exceptions or macros. Operators of your structs and interfaces (EXPERIMENTAL): `fledge spec interfaces`.
 
 ## Errors
 

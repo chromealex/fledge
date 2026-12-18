@@ -10,6 +10,7 @@ pub mod diag;
 pub mod embed;
 pub mod fast;
 pub mod fmt;
+pub mod iface;
 pub mod inline;
 pub mod interp;
 pub mod lexer;
