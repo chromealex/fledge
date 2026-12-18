@@ -602,7 +602,7 @@ impl Parser {
             return Err(Diag::new("FDG0002", sp, "an enum needs at least one variant"));
         }
         let names = variants.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(" ");
-        Ok(Enum { name, sp, variants, names })
+        Ok(Enum { name, sp, variants, names, value: false, vat: Layout::default() })
     }
 
     /// A type, with `?` and `!` after it: `int?`, `str!`, `int!ParseError`; or `!` and `!E` for a result without a value.

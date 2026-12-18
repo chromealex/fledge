@@ -461,29 +461,49 @@ fn sig(isa: &dyn TargetIsa, p: &Prog, f: &Func) -> Signature {
 
 /// Cranelift types of a `t` in a signature, a variable or a block: one per leaf of a value struct (spec/values.md).
 fn abi(p: &Prog, t: &Ty) -> Vec<Type> {
-    match p.value(t) {
-        Some(s) => leaves(p, s).iter().map(|l| ct(&l.0.val())).collect(),
-        None => vec![ct(t)],
+    match p.is_value(t) {
+        true => leaves(p, t).iter().map(|l| ct(&l.0.val())).collect(),
+        false => vec![ct(t)],
     }
 }
 
 /// The numbers in a value struct, in the order of its fields and theirs: how each is stored, and where.
-fn leaves(p: &Prog, s: usize) -> Vec<(Ty, i32)> {
+/// For a value enum: the tag, then the values of every variant, in order.
+fn leaves(p: &Prog, t: &Ty) -> Vec<(Ty, i32)> {
     let mut v = vec![];
-    let st = &p.structs[s];
-    for (i, t) in st.tys.iter().enumerate() {
-        match p.value(t) {
-            Some(j) => v.extend(leaves(p, j).into_iter().map(|(t, o)| (t, o + st.vat.off[i]))),
-            None => v.push((t.clone(), st.vat.off[i])),
+    let mut add = |tys: &[Ty], off: &[i32]| {
+        for (i, t) in tys.iter().enumerate() {
+            match p.is_value(t) {
+                true => v.extend(leaves(p, t).into_iter().map(|(t, o)| (t, o + off[i]))),
+                false => v.push((t.clone(), off[i])),
+            }
         }
+    };
+    match t {
+        Ty::Struct(s) => add(&p.structs[*s].tys, &p.structs[*s].vat.off),
+        Ty::Enum(e, 0) => {
+            add(&[Ty::Int], &[0]);
+            for x in &p.enums[*e].variants {
+                add(&x.tys, &x.vat.off);
+            }
+        }
+        _ => unreachable!("not a value"),
     }
     v
+}
+
+/// The leaves of value `f` of variant `k` of value enum `e`, as positions in its `leaves`.
+fn variant_leaves(p: &Prog, e: usize, k: usize, f: usize) -> std::ops::Range<usize> {
+    let n = |t: &Ty| if p.is_value(t) { leaves(p, t).len() } else { 1 };
+    let vs = &p.enums[e].variants;
+    let start: usize = 1 + vs[..k].iter().flat_map(|v| &v.tys).map(n).sum::<usize>() + vs[k].tys[..f].iter().map(n).sum::<usize>();
+    start..start + n(&vs[k].tys[f])
 }
 
 /// The leaves of field `f` of value struct `s`, as positions in `leaves(p, s)`.
 fn field_leaves(p: &Prog, s: usize, f: usize) -> std::ops::Range<usize> {
     let st = &p.structs[s];
-    let n = |t: &Ty| p.value(t).map_or(1, |j| leaves(p, j).len());
+    let n = |t: &Ty| if p.is_value(t) { leaves(p, t).len() } else { 1 };
     let start: usize = st.tys[..f].iter().map(n).sum();
     start..start + n(&st.tys[f])
 }
@@ -556,7 +576,7 @@ impl<'a> G<'_, 'a> {
         for t in &f.locals {
             let v = self.b.declare_var(ct(t));
             self.vars.push(v);
-            let leaves = if self.p.value(t).is_some() { abi(self.p, t).into_iter().map(|ty| self.b.declare_var(ty)).collect() } else { vec![] };
+            let leaves = if self.p.is_value(t) { abi(self.p, t).into_iter().map(|ty| self.b.declare_var(ty)).collect() } else { vec![] };
             self.vv.push(leaves);
         }
         if let (Some((_, start, _)), true) = (self.env.rnd, f.is_test || f.name == "main") {
@@ -832,9 +852,9 @@ impl<'a> G<'_, 'a> {
     }
     /// Read what is stored as a `t`; gives a `t.val()`.
     fn get(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Value {
-        if let Some(s) = self.p.value(t) {
-            let vs = self.vload(m, s, p, off);
-            return self.boxed(s, &vs, None);
+        if self.p.is_value(t) {
+            let vs = self.vload(m, t, p, off);
+            return self.boxed(t, &vs, None);
         }
         let (f, i) = (m.flags(), types::I32);
         match t {
@@ -852,9 +872,9 @@ impl<'a> G<'_, 'a> {
     }
     /// Store a `t.val()`, or a long that fits, as a `t`.
     fn set(&mut self, m: Mem, t: &Ty, v: Value, p: Value, off: i32) {
-        if let Some(s) = self.p.value(t) {
-            let vs = self.vload(Mem::Item, s, v, 0);
-            return self.vstore(m, s, &vs, p, off);
+        if self.p.is_value(t) {
+            let vs = self.vload(Mem::Item, t, v, 0);
+            return self.vstore(m, t, &vs, p, off);
         }
         let f = m.flags();
         match t {
@@ -870,40 +890,41 @@ impl<'a> G<'_, 'a> {
     }
     /// Bytes of a `t` in an array or a field.
     fn size(&self, t: &Ty) -> i64 {
-        match self.p.value(t) {
-            Some(s) => self.p.structs[s].vat.size,
-            None => t.size(),
+        match (self.p.value(t), self.p.venum(t)) {
+            (Some(s), _) => self.p.structs[s].vat.size,
+            (_, Some(e)) => self.p.enums[e].vat.size,
+            _ => t.size(),
         }
     }
-    fn vload(&mut self, m: Mem, s: usize, p: Value, off: i32) -> Vec<Value> {
-        let l = leaves(self.p, s);
+    fn vload(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Vec<Value> {
+        let l = leaves(self.p, t);
         l.iter().map(|(t, o)| self.get(m, t, p, off + o)).collect()
     }
-    fn vstore(&mut self, m: Mem, s: usize, vs: &[Value], p: Value, off: i32) {
-        let l = leaves(self.p, s);
+    fn vstore(&mut self, m: Mem, t: &Ty, vs: &[Value], p: Value, off: i32) {
+        let l = leaves(self.p, t);
         for ((t, o), v) in l.iter().zip(vs) {
             self.set(m, t, *v, p, off + o);
         }
     }
     /// A copy of a value struct on the heap, where a single value is needed: in a map or a closure, or for code
     /// that does not know value structs. In the older arena of keep loop `to` if there is one.
-    fn boxed(&mut self, s: usize, vs: &[Value], to: Option<usize>) -> Value {
-        let n = self.int(self.p.structs[s].vat.size.max(8));
+    fn boxed(&mut self, t: &Ty, vs: &[Value], to: Option<usize>) -> Value {
+        let n = self.int(self.size(t).max(8));
         let p = self.alloc(n, to);
-        self.vstore(Mem::Item, s, vs, p, 0);
+        self.vstore(Mem::Item, t, vs, p, 0);
         p
     }
     /// A `t` in memory: the leaves of a value struct, else one value.
     fn get_at(&mut self, m: Mem, t: &Ty, p: Value, off: i32) -> Vec<Value> {
-        match self.p.value(t) {
-            Some(s) => self.vload(m, s, p, off),
-            None => vec![self.get(m, t, p, off)],
+        match self.p.is_value(t) {
+            true => self.vload(m, t, p, off),
+            false => vec![self.get(m, t, p, off)],
         }
     }
     fn put_at(&mut self, m: Mem, t: &Ty, vs: &[Value], p: Value, off: i32) {
-        match self.p.value(t) {
-            Some(s) => self.vstore(m, s, vs, p, off),
-            None => self.set(m, t, vs[0], p, off),
+        match self.p.is_value(t) {
+            true => self.vstore(m, t, vs, p, off),
+            false => self.set(m, t, vs[0], p, off),
         }
     }
     /// Set local `id` to `vs`: the leaves of a value struct, else one value.
@@ -918,16 +939,16 @@ impl<'a> G<'_, 'a> {
     }
     /// The value of `e`: the leaves of a value struct, else one value.
     fn ev(&mut self, e: &'a Expr) -> Vec<Value> {
-        match self.p.value(&e.ty) {
-            Some(_) => self.vexpr(e),
-            None => vec![self.expr(e)],
+        match self.p.is_value(&e.ty) {
+            true => self.vexpr(e),
+            false => vec![self.expr(e)],
         }
     }
     /// The same for a value that will be stored as a `t`.
     fn evs(&mut self, e: &'a Expr, t: &Ty) -> Vec<Value> {
-        match self.p.value(&e.ty) {
-            Some(_) => self.vexpr(e),
-            None => vec![self.stored(e, t)],
+        match self.p.is_value(&e.ty) {
+            true => self.vexpr(e),
+            false => vec![self.stored(e, t)],
         }
     }
     /// Find a place to assign to; see `Place`.
@@ -1132,10 +1153,10 @@ impl<'a> G<'_, 'a> {
 
     /// Read the value of a map entry. An i128 is behind a pointer there.
     fn get_val(&mut self, t: &Ty, p: Value) -> Value {
-        if let Some(s) = self.p.value(t) {
+        if self.p.is_value(t) {
             let b = self.load(Mem::Item, I, p, 0);
-            let vs = self.vload(Mem::Item, s, b, 0);
-            return self.boxed(s, &vs, None);
+            let vs = self.vload(Mem::Item, t, b, 0);
+            return self.boxed(t, &vs, None);
         }
         if !t.is_128() {
             return self.get(Mem::Item, t, p, 0);
@@ -1144,7 +1165,7 @@ impl<'a> G<'_, 'a> {
         self.load(Mem::Item, W, p, 0)
     }
     fn set_val(&mut self, t: &Ty, v: Value, p: Value) {
-        if self.p.value(t).is_some() {
+        if self.p.is_value(t) {
             return self.store(Mem::Item, v, p, 0); // a box of its own
         }
         if !t.is_128() {
@@ -1166,7 +1187,7 @@ impl<'a> G<'_, 'a> {
                 self.def_local(*id, v);
                 self.set_own(*id, 0);
             }
-            SK::Assign(l, op, r) if self.p.value(&l.ty).is_some() || matches!(&l.k, EK::Field(x, ..) if self.p.value(&x.ty).is_some()) => {
+            SK::Assign(l, op, r) if self.p.is_value(&l.ty) || matches!(&l.k, EK::Field(x, ..) if self.p.value(&x.ty).is_some()) => {
                 self.assign_value(s, l, *op, r);
             }
             SK::Assign(l, op, r) => {
@@ -1459,7 +1480,9 @@ impl<'a> G<'_, 'a> {
 
     /// Returns the value of the arm that ran when `ty` is the type of the value (the leaves of a value struct).
     fn matching(&mut self, m: &'a Match, ty: Option<&Ty>) -> Vec<Value> {
-        let x = self.expr(&m.on);
+        // a value enum: its leaves, the tag first
+        let xs = if self.p.venum(&m.on.ty).is_some() { self.vexpr(&m.on) } else { vec![] };
+        let x = if xs.is_empty() { self.expr(&m.on) } else { xs[0] };
         let end = self.b.create_block();
         let out: Vec<Value> = ty.map_or(vec![], |t| abi(self.p, t).into_iter().map(|c| self.b.append_block_param(end, c)).collect());
         let blocks: Vec<Block> = m.arms.iter().map(|_| self.b.create_block()).collect();
@@ -1483,6 +1506,7 @@ impl<'a> G<'_, 'a> {
                 // 32 bits are enough for a tag and save a check before the jump table
                 Ty::Enum(_, 1) => self.b.ins().uextend(types::I32, x),
                 Ty::Enum(_, 2) => self.b.ins().uextend(types::I32, x),
+                Ty::Enum(_, 0) if !xs.is_empty() => x,
                 Ty::Enum(_, 0) => self.load(Mem::Variant, types::I32, x, 0),
                 _ => x,
             };
@@ -1505,7 +1529,7 @@ impl<'a> G<'_, 'a> {
                 let Ty::Enum(e, _) = m.on.ty else { unreachable!() };
                 let Key::Int(k) = a.keys[0] else { unreachable!() };
                 let of = &self.p.enums[e].variants[k as usize];
-                let v = self.get_at(Mem::Variant, &of.tys[*i], x, of.vat.off[*i]);
+                let v = if xs.is_empty() { self.get_at(Mem::Variant, &of.tys[*i], x, of.vat.off[*i]) } else { xs[variant_leaves(self.p, e, k as usize, *i)].to_vec() };
                 let _ = var;
                 self.def_local(*id, v);
             }
@@ -1731,23 +1755,24 @@ impl<'a> G<'_, 'a> {
     }
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         // a value struct as one value is a box of its own (see `boxed`)
-        if let Some(s) = self.p.value(&e.ty) {
+        if self.p.is_value(&e.ty) {
             if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(_))) {
                 return self.expr_raw(e);
             }
             let vs = self.vexpr(e);
-            return Some(self.boxed(s, &vs, None));
+            return Some(self.boxed(&e.ty, &vs, None));
         }
         self.expr_raw(e)
     }
     /// The leaves of `e`, a value struct (spec/values.md).
     fn vexpr(&mut self, e: &'a Expr) -> Vec<Value> {
-        let s = self.p.value(&e.ty).unwrap();
+        let ty = &e.ty;
         let ln = e.sp.line;
         match &e.k {
             EK::Var(_, id) => self.vv[*id].clone().into_iter().map(|v| self.b.use_var(v)).collect(),
             EK::Struct(_, inits) => {
                 self.keep_to = None; // nothing to allocate
+                let Ty::Struct(s) = e.ty else { unreachable!() };
                 let tys = &self.p.structs[s].tys;
                 let mut fs: Vec<Vec<Value>> = vec![vec![]; tys.len()];
                 for i in inits {
@@ -1763,20 +1788,45 @@ impl<'a> G<'_, 'a> {
                 None => {
                     let p = self.expr(x);
                     let (off, _) = self.field(e, *i);
-                    self.vload(Mem::Field, s, p, off)
+                    self.vload(Mem::Field, ty, p, off)
                 }
             },
+            EK::Variant(en, v, args) => {
+                self.keep_to = None; // nothing to allocate
+                let mut out = vec![self.b.ins().iconst(types::I32, *v as i64)];
+                for (k, x) in self.p.enums[*en].variants.iter().enumerate() {
+                    if k == *v {
+                        for (a, t) in args.iter().zip(&x.tys) {
+                            out.extend(self.evs(a, t));
+                        }
+                        continue;
+                    }
+                    // the values of other variants: zeros
+                    for t in &x.tys {
+                        let ls: Vec<Ty> = if self.p.is_value(t) { leaves(self.p, t).into_iter().map(|l| l.0).collect() } else { vec![t.clone()] };
+                        for l in ls {
+                            let z = match ct(&l.val()) {
+                                types::F64 => self.b.ins().f64const(0.0),
+                                types::F32 => self.b.ins().f32const(0.0),
+                                c => self.b.ins().iconst(c, 0),
+                            };
+                            out.push(z);
+                        }
+                    }
+                }
+                out
+            }
             EK::Index(a, i) if !matches!(a.ty, Ty::Map(..)) => {
                 let t = self.p.place(e);
                 let a = self.expr(a);
                 let i = self.expr(i);
                 let p = self.item(a, i, t, ln);
-                self.vload(Mem::Item, s, p, 0)
+                self.vload(Mem::Item, ty, p, 0)
             }
             EK::Cap(x, off) => {
                 let p = self.expr(x);
                 let b = self.load(Mem::Field, I, p, *off);
-                self.vload(Mem::Item, s, b, 0)
+                self.vload(Mem::Item, ty, b, 0)
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
@@ -1798,12 +1848,12 @@ impl<'a> G<'_, 'a> {
                     self.store(Mem::Header, n, x, 0);
                     let n = self.b.ins().uextend(I, n);
                     let p = self.slot(x, n, &e.ty);
-                    return self.vload(Mem::Item, s, p, 0);
+                    return self.vload(Mem::Item, ty, p, 0);
                 }
                 let i = self.expr(&args[1]);
                 let i = self.index(Mem::Header, x, i, ln);
                 let p = self.slot(x, i, &e.ty);
-                let v = self.vload(Mem::Item, s, p, 0);
+                let v = self.vload(Mem::Item, ty, p, 0);
                 let size = self.int(self.size(&e.ty));
                 self.rt("tn_remove_at", &[x, i, size]);
                 v
@@ -1811,7 +1861,7 @@ impl<'a> G<'_, 'a> {
             _ => {
                 // a map value or a built-in: a box
                 let b = self.expr_raw(e).unwrap();
-                self.vload(Mem::Item, s, b, 0)
+                self.vload(Mem::Item, ty, b, 0)
             }
         }
     }
@@ -1819,14 +1869,14 @@ impl<'a> G<'_, 'a> {
     fn assign_value(&mut self, s: &'a Stmt, l: &'a Expr, op: Option<Op>, r: &'a Expr) {
         let ln = l.sp.line;
         let t = self.p.place(l).clone();
-        if let Some(st) = self.p.value(&t) {
+        if self.p.is_value(&t) {
             match &l.k {
                 EK::Index(a, k) if matches!(a.ty, Ty::Map(..)) => {
                     let m = self.expr(a);
                     let kv = self.expr(k);
                     let vs = self.vexpr(r);
                     let keep = self.keep.of_store(s);
-                    let b = self.boxed(st, &vs, keep);
+                    let b = self.boxed(&t, &vs, keep);
                     let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
                     let p = match keep {
                         Some(to) => {
@@ -1843,7 +1893,7 @@ impl<'a> G<'_, 'a> {
                     let i = self.expr(i);
                     let vs = self.vexpr(r);
                     let p = self.item(a, i, &t, ln);
-                    self.vstore(Mem::Item, st, &vs, p, 0);
+                    self.vstore(Mem::Item, &t, &vs, p, 0);
                 }
                 _ => {
                     let pl = self.place(l);
@@ -1954,7 +2004,7 @@ impl<'a> G<'_, 'a> {
             EK::Variant(i, v, args) => {
                 let to = self.keep_to.take();
                 let of = &self.p.enums[*i].variants[*v];
-                let vs: Vec<Vec<Value>> = args.iter().zip(&of.tys).map(|(x, t)| if self.p.value(t).is_some() { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
+                let vs: Vec<Vec<Value>> = args.iter().zip(&of.tys).map(|(x, t)| if self.p.is_value(t) { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
                 let (n, tag) = (self.int(of.vat.size), self.b.ins().iconst(types::I32, *v as i64));
                 let p = self.alloc(n, to);
                 self.store(Mem::Variant, tag, p, 0);
@@ -2043,12 +2093,12 @@ impl<'a> G<'_, 'a> {
                     .iter()
                     .map(|(k, x)| {
                         let k = self.expr(k);
-                        let x = match self.p.value(vt) {
-                            Some(s) => {
+                        let x = match self.p.is_value(vt) {
+                            true => {
                                 let vs = self.vexpr(x);
-                                self.boxed(s, &vs, keep)
+                                self.boxed(vt, &vs, keep)
                             }
-                            None => self.stored(x, vt),
+                            false => self.stored(x, vt),
                         };
                         (k, x)
                     })
@@ -2081,7 +2131,7 @@ impl<'a> G<'_, 'a> {
                 let code = self.b.ins().func_addr(I, r);
                 self.store(Mem::Field, code, p, 0);
                 for (i, v) in vs.into_iter().enumerate() {
-                    if self.p.value(&caps[i].ty).is_some() {
+                    if self.p.is_value(&caps[i].ty) {
                         self.store(Mem::Field, v, p, env.off[i]); // a box of its own
                     } else {
                         self.set(Mem::Field, &caps[i].ty, v, p, env.off[i]);
@@ -2114,7 +2164,7 @@ impl<'a> G<'_, 'a> {
             EK::Array(v) => {
                 let to = self.keep_to.take();
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
-                let vs: Vec<Vec<Value>> = v.iter().map(|x| if self.p.value(t).is_some() { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
+                let vs: Vec<Vec<Value>> = v.iter().map(|x| if self.p.is_value(t) { self.vexpr(x) } else { vec![self.value(x, t, to)] }).collect();
                 let (n, s, l) = (self.int(vs.len() as i64), self.int(self.size(t)), self.int(ln as i64));
                 let a = match to {
                     Some(k) => {
@@ -2137,7 +2187,7 @@ impl<'a> G<'_, 'a> {
                 let Ty::Struct(s) = e.ty else { unreachable!() };
                 let of = &self.p.structs[s];
                 let vs: Vec<(usize, Vec<Value>)> =
-                    inits.iter().map(|i| (i.idx, if self.p.value(&of.tys[i.idx]).is_some() { self.vexpr(&i.val) } else { vec![self.value(&i.val, &of.tys[i.idx], to)] })).collect();
+                    inits.iter().map(|i| (i.idx, if self.p.is_value(&of.tys[i.idx]) { self.vexpr(&i.val) } else { vec![self.value(&i.val, &of.tys[i.idx], to)] })).collect();
                 let n = self.int(of.vat.size.max(8));
                 let p = self.alloc(n, to);
                 for (i, v) in vs {
@@ -2167,19 +2217,19 @@ impl<'a> G<'_, 'a> {
                 let k = self.keep.of_push(e).unwrap();
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let x = self.expr(&args[0]);
-                let v = if self.p.value(t).is_some() { self.vexpr(&args[1]) } else { vec![self.kept(&args[1], t, k)] };
+                let v = if self.p.is_value(t) { self.vexpr(&args[1]) } else { vec![self.kept(&args[1], t, k)] };
                 let sv = self.svs[&k];
                 self.push_in(x, t, &v, Some(sv));
                 return None;
             }
-            EK::Call(_, _, args, Callee::Builtin(B::Push)) if matches!(&args[0].ty, Ty::Arr(t) if self.p.value(t).is_some()) => {
+            EK::Call(_, _, args, Callee::Builtin(B::Push)) if matches!(&args[0].ty, Ty::Arr(t) if self.p.is_value(t)) => {
                 let Ty::Arr(t) = &args[0].ty else { unreachable!() };
                 let x = self.expr(&args[0]);
                 let v = self.vexpr(&args[1]);
                 self.push(x, t, &v);
                 return None;
             }
-            EK::Call(_, _, args, Callee::Builtin(B::SortBy)) if matches!(&args[0].ty, Ty::Arr(t) if self.p.value(t).is_some()) => {
+            EK::Call(_, _, args, Callee::Builtin(B::SortBy)) if matches!(&args[0].ty, Ty::Arr(t) if self.p.is_value(t)) => {
                 self.sort_values(args);
                 return None;
             }

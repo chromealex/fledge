@@ -135,9 +135,12 @@ pub fn scalar(t: &Ty) -> bool {
     t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
-/// A scalar, or a value struct (spec/values.md): nothing in it points into memory that a region frees.
-pub fn plain(t: &Ty, values: &[bool]) -> bool {
-    scalar(t) || matches!(t, Ty::Struct(i) if values[*i])
+/// Which structs and which enums are values (spec/values.md).
+pub struct Vals(pub Vec<bool>, pub Vec<bool>);
+
+/// A scalar, or a value struct or enum (spec/values.md): nothing in it points into memory that a region frees.
+pub fn plain(t: &Ty, values: &Vals) -> bool {
+    scalar(t) || matches!(t, Ty::Struct(i) if values.0[*i]) || matches!(t, Ty::Enum(i, 0) if values.1[*i])
 }
 
 pub struct Facts {
@@ -145,7 +148,7 @@ pub struct Facts {
     /// functions that free what they made when they return
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
-    values: Vec<bool>,
+    values: Vals,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -156,7 +159,7 @@ struct Look<'a> {
     /// stores into older data do not count as keeping (src/own.rs makes them safe)
     free: bool,
     /// the value structs (spec/values.md), which hold no pointers and need no memory of the arena
-    values: &'a [bool],
+    values: &'a Vals,
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -215,7 +218,7 @@ impl Look<'_> {
             EK::Field(..) => cost(2),
             EK::Variant(_, _, a) if a.is_empty() => NOTHING,
             // storing in less than an int may fail
-            EK::Struct(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
+            EK::Struct(..) | EK::Variant(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
             EK::Array(_) | EK::Struct(..) | EK::Variant(..) => Info { fails: true, ..made(20) },
             EK::Map(_) => Info { fails: true, ..made(400) },
             EK::Call(_, _, _, Callee::User(f)) => {
@@ -301,7 +304,7 @@ impl Facts {
     pub fn new(p: &Prog) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
-        let values: Vec<bool> = p.structs.iter().map(|s| s.value).collect();
+        let values = Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect());
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         for (i, f) in p.funcs.iter().enumerate() {
@@ -678,7 +681,7 @@ pub type Sure = std::collections::HashMap<*const Expr, String>;
 
 /// True when `b` gives a text, array, map or struct to a variable from outside. `inside`: the other variables,
 /// as far as they are already known.
-pub(crate) fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>, values: &[bool]) -> bool {
+pub(crate) fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>, values: &Vals) -> bool {
     b.iter().any(|s| {
         inside.extend(declares(s));
         matches!(&s.k, SK::Assign(l, ..) if !plain(&l.ty, values) && var(l).is_some_and(|v| !inside.contains(&v)))

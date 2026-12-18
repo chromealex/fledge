@@ -7,6 +7,10 @@
 //! numbers, bools, enums without values or value structs, so that it holds no pointers and the memory regions of
 //! own.rs never need to look at it; and it must be small, at most `MAX` bytes (matrices may be larger).
 //!
+//! An enum with values is a value too when all its values are numbers or value structs and it is small, as a
+//! `T?` of a number or a vector: a tag and the values of all its variants side by side, never overlapping, so
+//! that code can copy all of them without looking at the tag.
+//!
 //! The interpreter and the bytecode VM ignore this and keep every struct on the heap. The backends read
 //! `Struct::value` and the layouts `vat`, in which value structs are stored in place.
 use crate::ast::*;
@@ -21,17 +25,18 @@ pub fn is_vector(name: &str) -> bool {
     crate::shader::VEC_NAMES[..15].contains(&n)
 }
 
-/// Sets `value` and `vat` of every struct and `vat` of every variant.
+/// Sets `value` and `vat` of every struct and enum and `vat` of every variant.
 pub fn decide(p: &mut Prog) {
     let n = p.structs.len();
     // structs whose fields are assigned somewhere, or that C sees
     let mut changed = vec![false; n];
+    let mut seen_enums = vec![false; p.enums.len()];
     for f in &p.funcs {
         match &f.ext {
             Some(_) => {
                 let mut seen = vec![false; n];
                 for t in f.locals[..f.nparams].iter().chain([&f.ret_ty]) {
-                    reach(p, t, &mut seen);
+                    reach(p, t, &mut seen, &mut seen_enums);
                 }
                 for (i, s) in seen.into_iter().enumerate() {
                     changed[i] |= s;
@@ -52,7 +57,7 @@ pub fn decide(p: &mut Prog) {
             let s = &p.structs[i];
             let vector = is_vector(&s.name);
             if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
-                let l = Layout::sized(&sizes(p, &s.tys, &value), 0);
+                let l = Layout::sized(&sizes(p, &s.tys, &value, &[]), 0);
                 if vector || l.size <= MAX {
                     p.structs[i].vat = l;
                     value[i] = true;
@@ -66,23 +71,49 @@ pub fn decide(p: &mut Prog) {
     }
     for i in 0..n {
         p.structs[i].value = value[i];
+    }
+    // enums with values: a value when all of them are numbers or value structs, as a T? of a number
+    for e in 0..p.enums.len() {
+        let en = &p.enums[e];
+        let tys: Vec<Ty> = en.variants.iter().flat_map(|v| v.tys.clone()).collect();
+        if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
+            continue;
+        }
+        let l = Layout::sized(&sizes(p, &tys, &value, &[]), 4);
+        if l.size > MAX {
+            continue;
+        }
+        let mut k = 0;
+        for v in &mut p.enums[e].variants {
+            let n = v.tys.len();
+            v.vat = Layout { off: l.off[k..k + n].to_vec(), order: (0..n).collect(), size: l.size, align: l.align.max(4) };
+            k += n;
+        }
+        p.enums[e].vat = Layout { size: l.size, align: l.align.max(4), ..Layout::default() };
+        p.enums[e].value = true;
+    }
+    let venums: Vec<bool> = p.enums.iter().map(|e| e.value).collect();
+    for i in 0..n {
         if !value[i] {
             let tys = p.structs[i].tys.clone();
-            p.structs[i].vat = place(p, &tys, &value, 0, &p.structs[i].at);
+            p.structs[i].vat = place(p, &tys, &value, &venums, 0, &p.structs[i].at);
         }
     }
     for e in 0..p.enums.len() {
+        if venums[e] {
+            continue;
+        }
         for v in 0..p.enums[e].variants.len() {
             let x = &p.enums[e].variants[v];
-            p.enums[e].variants[v].vat = place(p, &x.tys, &value, 4, &x.at);
+            p.enums[e].variants[v].vat = place(p, &x.tys, &value, &venums, 4, &x.at);
         }
     }
 }
 
-/// The layout of fields in compiled code: `at` unless a field is a value struct.
-fn place(p: &Prog, tys: &[Ty], value: &[bool], start: i64, at: &Layout) -> Layout {
-    if tys.iter().any(|t| matches!(t, Ty::Struct(j) if value[*j])) {
-        let mut l = Layout::sized(&sizes(p, tys, value), start);
+/// The layout of fields in compiled code: `at` unless a field is a value struct or enum.
+fn place(p: &Prog, tys: &[Ty], value: &[bool], venums: &[bool], start: i64, at: &Layout) -> Layout {
+    if tys.iter().any(|t| matches!(t, Ty::Struct(j) if value[*j]) || matches!(t, Ty::Enum(j, 0) if venums[*j])) {
+        let mut l = Layout::sized(&sizes(p, tys, value, venums), start);
         l.align = l.align.max(8);
         l
     } else {
@@ -91,34 +122,36 @@ fn place(p: &Prog, tys: &[Ty], value: &[bool], start: i64, at: &Layout) -> Layou
 }
 
 /// Size and alignment of each type in compiled code.
-fn sizes(p: &Prog, tys: &[Ty], value: &[bool]) -> Vec<(i64, i64)> {
+fn sizes(p: &Prog, tys: &[Ty], value: &[bool], venums: &[bool]) -> Vec<(i64, i64)> {
     tys.iter()
         .map(|t| match t {
             Ty::Struct(j) if value[*j] => (p.structs[*j].vat.size, p.structs[*j].vat.align),
+            Ty::Enum(j, 0) if venums.get(*j) == Some(&true) => (p.enums[*j].vat.size, p.enums[*j].vat.align),
             t => (t.size(), t.size().min(8)),
         })
         .collect()
 }
 
 /// Marks the structs that data of type `t` can hold.
-fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>) {
+fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
     match t {
-        Ty::Arr(x) => reach(p, x, seen),
+        Ty::Arr(x) => reach(p, x, seen, enums),
         Ty::Map(k, v) => {
-            reach(p, k, seen);
-            reach(p, v, seen);
+            reach(p, k, seen, enums);
+            reach(p, v, seen, enums);
         }
-        Ty::Fn(a, r) => a.iter().chain([&**r]).for_each(|x| reach(p, x, seen)),
+        Ty::Fn(a, r) => a.iter().chain([&**r]).for_each(|x| reach(p, x, seen, enums)),
         Ty::Struct(i) if !seen[*i] => {
             seen[*i] = true;
             for x in &p.structs[*i].tys {
-                reach(p, x, seen);
+                reach(p, x, seen, enums);
             }
         }
-        Ty::Enum(i, 0) => {
+        Ty::Enum(i, 0) if !enums[*i] => {
+            enums[*i] = true;
             for v in &p.enums[*i].variants {
                 for x in &v.tys {
-                    reach(p, x, seen);
+                    reach(p, x, seen, enums);
                 }
             }
         }

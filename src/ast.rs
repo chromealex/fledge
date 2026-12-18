@@ -308,6 +308,10 @@ pub struct Enum {
     pub variants: Vec<Variant>,
     /// names of the variants, with spaces in between
     pub names: String,
+    /// kept as a value in compiled code: a tag and the values of all variants side by side (spec/values.md)
+    pub value: bool,
+    /// size and alignment of a value enum; the values of each variant are at its `vat` there, the tag at 0
+    pub vat: Layout,
 }
 #[derive(Clone, Debug)]
 pub struct Variant {
@@ -480,6 +484,17 @@ impl Ty {
 }
 
 impl Prog {
+    /// The enum of `t` when it is a value enum (spec/values.md).
+    pub fn venum(&self, t: &Ty) -> Option<usize> {
+        match t {
+            Ty::Enum(i, 0) if self.enums[*i].value => Some(*i),
+            _ => None,
+        }
+    }
+    /// Is `t` kept as a value in compiled code: a value struct or a value enum?
+    pub fn is_value(&self, t: &Ty) -> bool {
+        self.value(t).is_some() || self.venum(t).is_some()
+    }
     /// The struct of `t` when it is a value struct (spec/values.md).
     pub fn value(&self, t: &Ty) -> Option<usize> {
         match t {

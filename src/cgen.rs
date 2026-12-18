@@ -375,8 +375,25 @@ impl<'a> C<'a> {
         for i in (0..p.structs.len()).filter(|i| p.structs[*i].value) {
             after(p, i, &mut order);
         }
+        let nvalues = order.len();
         order.extend((0..p.structs.len()).filter(|i| !p.structs[*i].value));
-        for s in order.iter().map(|i| &p.structs[*i]) {
+        for (k, s) in order.iter().map(|i| Some(&p.structs[*i])).chain([None]).enumerate() {
+            if k == nvalues {
+                // value enums: the tag, then the values of all variants (spec/values.md)
+                for (i, e) in p.enums.iter().enumerate().filter(|e| e.1.value) {
+                    let mut fs: Vec<(i32, usize, usize)> = e.variants.iter().enumerate().flat_map(|(k, v)| v.vat.off.iter().enumerate().map(move |(j, o)| (*o, k, j))).collect();
+                    fs.sort();
+                    let _ = write!(o, "typedef struct {{ int32_t tag; ");
+                    for (_, k, j) in fs {
+                        let t = self.ty(&e.variants[k].tys[j]);
+                        let _ = write!(o, "{t} v{k}_{j}; ");
+                    }
+                    let _ = writeln!(o, "}} E{i};");
+                    let _ = writeln!(o, "static inline E{i} *B_E{i}(E{i} v) {{ E{i} *p = tn_alloc(sizeof(E{i})); *p = v; return p; }}");
+                    let _ = writeln!(o, "static inline E{i} *BI_E{i}(E{i} v, tn_side *s) {{ E{i} *p = tn_alloc_in(s, sizeof(E{i})); *p = v; return p; }}");
+                }
+            }
+            let Some(s) = s else { break };
             let _ = write!(o, "struct S_{} {{ ", s.name);
             for i in &s.vat.order {
                 let t = self.ty(&s.tys[*i]);
@@ -384,8 +401,8 @@ impl<'a> C<'a> {
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
             if s.value {
-                let _ = writeln!(o, "static inline S_{0} *B_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
-                let _ = writeln!(o, "static inline S_{0} *BI_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
+                let _ = writeln!(o, "static inline S_{0} *B_S_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
+                let _ = writeln!(o, "static inline S_{0} *BI_S_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
             }
         }
         // A variant is an int in an enum without values, else a tn_enum with the values behind it. The tag is
@@ -395,7 +412,7 @@ impl<'a> C<'a> {
             let name = c_str(&e.names);
             let _ = writeln!(o, "static const struct {{ int32_t len; char d[{}]; }} names{i} = {{ {}, {{ {name}0 }} }};", e.names.len() + 1, e.names.len());
             most = most.max(e.variants.len());
-            for (k, v) in e.variants.iter().enumerate().filter(|v| !v.1.tys.is_empty()) {
+            for (k, v) in e.variants.iter().enumerate().filter(|v| !v.1.tys.is_empty() && !e.value) {
                 let _ = write!(o, "typedef struct {{ int32_t tag; ");
                 for j in &v.vat.order {
                     let t = self.ty(&v.tys[*j]);
@@ -513,6 +530,7 @@ impl<'a> C<'a> {
             Ty::Struct(i) => format!("S_{} *", self.p.structs[*i].name),
             Ty::Enum(_, 1) => "uint8_t".into(),
             Ty::Enum(_, 2) => "uint16_t".into(),
+            Ty::Enum(i, 0) if self.p.enums[*i].value => format!("E{i}"),
             Ty::Enum(..) => "tn_enum *".into(),
             Ty::Fn(..) => "void *".into(),
             Ty::Err | Ty::Param(..) => unreachable!(),
@@ -520,20 +538,17 @@ impl<'a> C<'a> {
     }
     /// Bytes of a `t` in an array, as C text.
     pub fn size(&self, t: &Ty) -> String {
-        match self.p.value(t) {
-            Some(i) => format!("sizeof(S_{})", self.p.structs[i].name),
-            None => t.size().to_string(),
-        }
+        if self.p.is_value(t) { format!("sizeof({})", self.ty(t)) } else { t.size().to_string() }
     }
-    /// Is a `t` behind a pointer in a map or a closure? An i128 is, and a value struct.
+    /// Is a `t` behind a pointer in a map or a closure? An i128 is, and a value struct or enum.
     fn boxed(&self, t: &Ty) -> bool {
-        t.is_128() || self.p.value(t).is_some()
+        t.is_128() || self.p.is_value(t)
     }
     /// A copy of `v` on the heap, for a map or closure; in the arena of keep loop `keep` if there is one.
     fn boxit(&self, t: &Ty, v: &str, keep: Option<usize>) -> String {
-        match (self.p.value(t), keep) {
-            (Some(i), Some(k)) => format!("BI_{}({v}, &sv{k})", self.p.structs[i].name),
-            (Some(i), None) => format!("B_{}({v})", self.p.structs[i].name),
+        match (self.p.is_value(t), keep) {
+            (true, Some(k)) => format!("BI_{}({v}, &sv{k})", self.ty(t)),
+            (true, None) => format!("B_{}({v})", self.ty(t)),
             _ => format!("({} *)tn_box({v})", self.ty(t)),
         }
     }
@@ -1138,7 +1153,8 @@ impl<'a> C<'a> {
             Ty::Enum(i, 0) => Some(i),
             _ => None,
         };
-        self.line(format!("switch ({x}{}) {{", if of.is_some() { "->tag" } else { "" }));
+        let value = self.p.is_value(&m.on.ty);
+        self.line(format!("switch ({x}{}) {{", if value { ".tag" } else if of.is_some() { "->tag" } else { "" }));
         let old = std::mem::replace(&mut self.in_switch, true);
         for a in &m.arms {
             for k in &a.keys {
@@ -1148,7 +1164,11 @@ impl<'a> C<'a> {
             self.line(if a.rest { "default: {" } else { "{" }.into());
             for (i, id) in &a.binds {
                 let Key::Int(v) = a.keys[0] else { unreachable!() };
-                self.line(format!("v{id} = ((V{}_{v} *){x})->f{i};", of.unwrap()));
+                if value {
+                    self.line(format!("v{id} = {x}.v{v}_{i};"));
+                } else {
+                    self.line(format!("v{id} = ((V{}_{v} *){x})->f{i};", of.unwrap()));
+                }
             }
             self.arm(a, out);
             self.line("break;\n}".into());
@@ -1337,14 +1357,14 @@ impl<'a> C<'a> {
                 self.line(format!("*(void **){t} = (void *){};", self.names[*f]));
                 for (i, v) in vs.iter().enumerate() {
                     let ct = &caps[i].ty;
-                    let (ty, v) = if self.p.value(ct).is_some() { (format!("{} *", self.ty(ct)), self.boxit(ct, v, None)) } else { (self.ty(ct), v.clone()) };
+                    let (ty, v) = if self.p.is_value(ct) { (format!("{} *", self.ty(ct)), self.boxit(ct, v, None)) } else { (self.ty(ct), v.clone()) };
                     self.line(format!("*({ty} *)((char *){t} + {}) = {v};", off[i]));
                 }
                 t
             }
             EK::Cap(x, off) => {
                 let x = self.expr(x);
-                let star = if self.p.value(&e.ty).is_some() { "*" } else { "" };
+                let star = if self.p.is_value(&e.ty) { "*" } else { "" };
                 self.tmp(&e.ty, format!("{star}*({}{star} *)((char *){x} + {off})", self.ty(&e.ty)))
             }
             EK::CallFn(g, args) => {
@@ -1430,6 +1450,13 @@ impl<'a> C<'a> {
                 s
             }
             EK::Variant(_, v, _) if e.ty.is_plain_enum() => format!("{v}"),
+            EK::Variant(i, v, args) if self.p.enums[*i].value => {
+                // a value: nothing to allocate (spec/values.md)
+                self.keep_to = None;
+                let tys = &self.p.enums[*i].variants[*v].tys;
+                let vs: Vec<String> = args.iter().zip(tys).enumerate().map(|(k, (x, t))| format!(", .v{v}_{k} = {}", self.stored(x, t))).collect();
+                self.inline(&e.ty, format!("(E{i}){{ .tag = {v}{} }}", vs.concat()))
+            }
             EK::Variant(_, v, args) if args.is_empty() => format!("((tn_enum *)&tags[{v}])"),
             EK::Variant(i, v, args) => {
                 let to = self.keep_to.take();
@@ -1485,7 +1512,7 @@ impl<'a> C<'a> {
                     }
                 }
                 if let (B::SortBy, Some(Ty::Arr(t))) = (b, args.first().map(|x| &x.ty)) {
-                    if self.p.value(t).is_some() {
+                    if self.p.is_value(t) {
                         return self.sort_values(args, t);
                     }
                 }
@@ -1686,7 +1713,7 @@ impl<'a> C<'a> {
             B::Array => {
                 let Ty::Arr(t) = ty else { unreachable!() };
                 let v = if t.small() { self.fit(&a[1], &args[1].ty, args[1].rg, t, self.ln(args[1].sp.line)) } else { a[1].clone() };
-                let (amp, one) = if self.p.value(t).is_some() { ("", "[]") } else { ("&", "") };
+                let (amp, one) = if self.p.is_value(t) { ("", "[]") } else { ("&", "") };
                 format!("tn_arr_fill({}, {amp}({}{one}){{ {v} }}, {}, {ln})", a[0], self.ty(t), self.size(t))
             }
             B::Int if args[0].ty == Ty::Float => format!("tn_f2i32({})", a[0]),

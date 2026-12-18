@@ -531,7 +531,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         };
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
-        p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" ") });
+        p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
     }
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
@@ -1962,6 +1962,9 @@ impl<'a> Checker<'a> {
         let explicit = self.explicit(e);
         let sp = e.sp;
         let top = std::mem::take(&mut self.top);
+        if matches!(&e.k, EK::Bin(Op::Eq | Op::Ne, l, r) if is_none(l) != is_none(r)) {
+            return self.none_test(e);
+        }
         if let EK::Call(n, nsp, a, callee @ (Callee::Unresolved | Callee::Method)) = &mut e.k {
             let method = matches!(callee, Callee::Method);
             let user = self.has_fn(n.as_str()) || !method && self.variants.contains_key(n.as_str());
@@ -2627,6 +2630,25 @@ impl<'a> Checker<'a> {
         let arms = vec![made_arm(0, vec![(0, id)], vec![], Some(self.var(id, osp)), osp), made_arm(1, vec![], vec![], Some(y), osp)];
         e.k = EK::Match(Box::new(Match { on: x, arms }));
         w.val
+    }
+    /// `x == none`, `x != none`, `none == x`: a match on the T? x.
+    fn none_test(&mut self, e: &mut Expr) -> Ty {
+        let sp = e.sp;
+        let EK::Bin(op, l, r) = &mut e.k else { unreachable!() };
+        let eq = *op == Op::Eq;
+        let x = if is_none(l) { r } else { l };
+        let mut x = std::mem::replace(&mut **x, made(EK::Known, sp, Ty::Err));
+        self.expr(&mut x, None);
+        if self.wrap_of(&x.ty).is_none_or(|w| w.1.err.is_some()) {
+            if !has_err(&x.ty) {
+                self.err("FDG0006", sp, format!("only a T? can be none, found {}; compare a T! with `if let v = x {{ ... }} else e {{ ... }}`", self.name(&x.ty)));
+            }
+            return Ty::Err;
+        }
+        let lit = |b: bool| Some(made(EK::Bool(b), sp, Ty::Bool));
+        let arms = vec![made_arm(0, vec![], vec![], lit(!eq), sp), made_arm(1, vec![], vec![], lit(eq), sp)];
+        e.k = EK::Match(Box::new(Match { on: x, arms }));
+        Ty::Bool
     }
     /// `fail(x)`: returns the error x, or in `main` and tests stops the program with it.
     fn fail(&mut self, e: &mut Expr, sp: Span) -> Option<SK> {
