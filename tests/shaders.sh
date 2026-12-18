@@ -1,7 +1,8 @@
 #!/bin/bash
 # Shaders (spec/shaders.md). Every sample in tests/shaders checks, runs the same on the CPU in all modes, and
 # gives valid code for every target: MSL (xcrun metal), WGSL (naga), SPIR-V (spirv-val), HLSL (glslang's HLSL
-# front end); a validator that is not installed is skipped. On macOS each sample with a NAME.gpu file runs on
+# front end), GLSL ES (glslangValidator); a validator that is not installed is skipped. Render samples also
+# draw with WebGL2 in a headless Chromium when one is there (tests/shaders/webgl.py). On macOS each sample with a NAME.gpu file runs on
 # the GPU through Metal and must agree with the CPU (tests/shaders/gpu.py). Then the errors of shader code.
 # Usage: tests/shaders.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
@@ -14,6 +15,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 naga=$(command -v naga || ls "$HOME/.cargo/bin/naga" 2>/dev/null)
 metal=0
 xcrun -f metal >/dev/null 2>&1 && metal=1
+# a Chromium for WebGL2: FLEDGE_BROWSER, or the headless shell that Playwright keeps
+browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | tail -1)}
 if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
 fi
@@ -30,19 +33,27 @@ for f in "$here"/*.fdg; do
     else
         fail "build $n: $(head -c 400 "$dir/log")"
     fi
+    # a line `// not in WGSL` marks a sample that WGSL cannot have (64-bit integers); it must fail
+    nowgsl=0
+    grep -q '^// not in WGSL' "$f" && nowgsl=1
     for t in msl:metal wgsl:wgsl spirv:spv hlsl:hlsl; do
+        if [ $nowgsl = 1 ] && [ "${t%%:*}" = wgsl ]; then
+            "$fledge" shader "$f" --target wgsl >/dev/null 2>&1 && fail "shader $n wgsl: WGSL should refuse it"
+            continue
+        fi
         out=$("$fledge" shader "$f" --target "${t%%:*}" -o "$dir/$n.${t##*:}") || fail "shader $n ${t%%:*}: $(echo "$out" | head -c 600)"
     done
     if [ $metal = 1 ]; then
         xcrun metal -c "$dir/$n.metal" -o "$dir/$n.air" 2>"$dir/log" || fail "xcrun metal $n: $(head -c 600 "$dir/log")"
     fi
-    if [ -n "$naga" ]; then
+    if [ -n "$naga" ] && [ $nowgsl = 0 ]; then
         "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"
     fi
     if have spirv-val; then
         spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
     fi
-    if have glslangValidator; then
+    # glslang's HLSL front end has no int64_t, which 64-bit samples (`// not in WGSL`) use; DXC takes it
+    if have glslangValidator && [ $nowgsl = 0 ]; then
         # every entry point, with its stage
         awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
@@ -50,8 +61,29 @@ for f in "$here"/*.fdg; do
         done >"$dir/hlsl.log"
         [ -s "$dir/hlsl.log" ] && fail "$(cat "$dir/hlsl.log")"
     fi
+    # GLSL ES of each entry point (3.00 where it fits, else 3.10), checked by glslangValidator. A line
+    # `// not in GLSL ES: NAME ...` lists entry points that GLSL ES cannot have; they must fail.
+    if have glslangValidator; then
+        skip=$(sed -n 's|^// not in GLSL ES: ||p' "$f")
+        awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
+            case " $skip " in
+                *" $e "*)
+                    "$fledge" shader "$f" --target glsl --entry "$e" >/dev/null 2>&1 && echo "FAIL glsl $n $e: GLSL ES should refuse it"
+                    continue
+                    ;;
+            esac
+            case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
+            "$fledge" shader "$f" --target glsl --entry "$e" -o "$dir/$n.$e.$st" >"$dir/log" 2>&1 || { echo "FAIL shader $n glsl $e: $(head -c 600 "$dir/log")"; continue; }
+            glslangValidator "$dir/$n.$e.$st" >"$dir/log" 2>&1 || echo "FAIL glslang $n $e (GLSL ES): $(head -c 600 "$dir/log")"
+        done >"$dir/glsl.log"
+        [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
+    fi
     if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
+    fi
+    # render samples also draw with WebGL2 in a headless Chromium, if there is one
+    if [ -n "$browser" ] && grep -q '^render' "$here/$n.gpu" 2>/dev/null; then
+        python3 "$here/webgl.py" "$fledge" "$browser" "$f" "$dir" || fail "webgl $n"
     fi
 done
 
@@ -137,11 +169,52 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = sum(out)
 }
 F
-expect FDG0013 "a long" <<'F'
+# a long is an i64 on the GPU, which WGSL does not have
+cat >"$dir/l.fdg" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     let x: long = 5
     out[0] = float(x)
+}
+F
+out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long: $out"
+case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
+"$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
+expect FDG0013 "fragment shader only" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    discard()
+}
+F
+expect FDG0006 "dpdx works in a fragment shader only" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    out[0] = dpdx(out[1])
+}
+F
+expect FDG0006 "takes an item of an array of int or u32" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [int]) {
+    var x = 0
+    out[0] = atomic_add(x, 1)
+}
+F
+expect FDG0015 "stands before an image2d parameter" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @format(rgb9e5) img: image2d) {
+    store(img, ivec2(0, 0), vec4(1.0))
+}
+F
+expect FDG0006 "not (depth2d, sampler, vec2, float)" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, d: depth2d, s: sampler, out: [float]) {
+    out[0] = sample_compare(d, s, vec2(0.5), 0.5)
+}
+F
+fixes <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d_array, s: sampler, out: [vec4]) {
+    out[0] = sample_level(t, s, vec2(0.5), 0, 1)
 }
 F
 expect FDG0006 "does not work on vec3 and vec2" <<'F'

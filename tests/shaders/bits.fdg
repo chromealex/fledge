@@ -1,0 +1,44 @@
+// Bits of numbers: bitcast, count_ones, count_trailing_zeros, reverse_bits; and an array of one invocation.
+@compute(64)
+fn bits(@builtin(global_invocation_id) id: uvec3, xs: [float], out: [u32]) {
+	let i = int(id.x)
+	var acc = array(4, u32(0))
+	acc[0] = bitcast_u32(xs[i])
+	acc[1] = count_ones(acc[0])
+	acc[2] = count_trailing_zeros(acc[0] | u32(1048576))
+	acc[3] = reverse_bits(u32(i)) ^ count_leading_zeros(u32(i))
+	for k in 0..4 {
+		out[i * 6 + k] = acc[k]
+	}
+	out[i * 6 + 4] = bitcast_u32(bitcast_float(acc[0]) * 2.0)
+	out[i * 6 + 5] = u32(bitcast_int(xs[i]) >> 20)
+}
+
+fn main() {
+	let xs: [float] = []
+	for i in 0..128 {
+		push(xs, float(i) * 0.375 - 11.0)
+	}
+	xs[5] = 0.0
+	xs[6] = 3.0e-38
+	let out: [u32] = array(768, u32(0))
+	for i in 0..128 {
+		bits(uvec3(i, 0, 0), xs, out)
+	}
+	for v in out {
+		print(v)
+	}
+}
+
+test "bits of the CPU: zero, a denormal, the largest float, infinity" {
+	assert bitcast_u32(0.0) == u32(0)
+	let tiny = bitcast_float(u32(1))
+	assert bitcast_u32(tiny) == u32(1)
+	assert bitcast_u32(3.4028235e38) == u32(2139095039)
+	assert bitcast_float(u32(2139095040)) > 3.4028235e38
+	assert bitcast_int(-2.0) == -1073741824
+	assert count_leading_zeros(u32(1)) == u32(31)
+	assert count_trailing_zeros(u32(0)) == u32(32)
+	let one = 1
+	assert reverse_bits(one) == -2147483648
+}

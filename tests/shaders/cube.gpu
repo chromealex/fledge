@@ -1,0 +1,8 @@
+compute look 16 1 1
+cube env 4 3 py [((i * 37) % 101) / 101 for i in range(6 * 21 * 4)]
+smp linear
+tex t 8 8 py [(((i * 3 + 1) * 37) % 101) / 101 for i in range(256)]
+smp nearest
+buf out f32 zeros 256
+# the GPU weighs pixels and mip levels with few bits
+compare out tol=0.005 frac=0.03
