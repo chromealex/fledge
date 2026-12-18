@@ -94,7 +94,8 @@ int64_t fdg_fs_list(const char *dir) {
 
 // The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
 // fdg_fs_item(i) after this. The number of paths, or -1 if dir cannot be read.
-static _Thread_local char **fs_items;
+struct fs_result { char *path; size_t len; };
+static _Thread_local struct fs_result *fs_items;
 static _Thread_local size_t fs_count, fs_room;
 /* Paths remain stable until the next walk; blocks never move. */
 struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
@@ -202,12 +203,13 @@ static int fs_walk(const char *dir, size_t dl, int top) {
         if (fs_count == fs_room) {
             if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) goto oom;
             size_t next = fs_room ? fs_room * 2 : 1024;
-            char **x = realloc(fs_items, next * sizeof *fs_items);
+            struct fs_result *x = realloc(fs_items, next * sizeof *fs_items);
             if (!x) goto oom;
             fs_items = x;
             fs_room = next;
         }
-        fs_items[fs_count++] = es[i].name;
+        fs_items[fs_count].path = es[i].name;
+        fs_items[fs_count++].len = es[i].len;
     }
     if (es != local) free(es);
     return 0;
@@ -230,7 +232,8 @@ int64_t fdg_fs_walk(const char *dir) {
     }
     return (int64_t)fs_count;
 }
-const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i] : ""; }
+const char *fdg_fs_item(int64_t i) { return i >= 0 && (size_t)i < fs_count ? fs_items[i].path : ""; }
+int64_t fdg_fs_item_len(int64_t i) { return i >= 0 && (size_t)i < fs_count ? (int64_t)fs_items[i].len : 0; }
 
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
