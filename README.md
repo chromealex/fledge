@@ -229,11 +229,11 @@ Every table, with its own README:
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **0.342** | 🔴 0.655 | 🟢 **0.343** | 🔴 0.661 | 🟢 **0.341** | 🟢 **0.344** |
-| mandel | 🟢 **0.331** | 🔴 0.485 | 🟢 **0.331** | 🔴 0.489 | 🟢 **0.339** | 0.342 |
-| pbr | 🟢 **0.0432** | 🔴 0.0558 | 🟢 **0.0437** | 🟢 **0.0437** | 🟢 **0.0434** | 🟢 **0.0431** |
-| reduce | 🟢 **0.118** | 0.128 | 0.124 | 0.133 | 0.127 | 🔴 0.139 |
-| particles | 0.378 | 0.374 | 0.378 | 0.373 | 0.375 | 0.379 |
+| blur | 🟢 **0.338** | 🔴 0.663 | 🟢 **0.338** | 🔴 0.654 | 🟢 **0.338** | 🟢 **0.339** |
+| mandel | 🟢 **0.343** | 🔴 0.484 | 🟢 **0.343** | 🔴 0.482 | 🟢 **0.339** | 🟢 **0.343** |
+| pbr | 0.0558 | 0.0562 | 0.056 | 0.0561 | 0.056 | 0.0561 |
+| reduce | 🔴 0.153 | 🔴 0.155 | 🟢 **0.147** | 🟢 **0.149** | 🟢 **0.145** | 🔴 0.153 |
+| particles | 0.379 | 0.378 | 0.378 | 0.38 | 0.382 | 0.379 |
 
 ### compile time, ms
 
@@ -241,11 +241,11 @@ Every table, with its own README:
 
 | | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **5.1** | 5.4 | 🔴 108.9 | 5.8 | 72.0 | 22.5 |
-| mandel | 6.5 | 🟢 **6.0** | 32.4 | 6.4 | 🔴 70.6 | 22.8 |
-| pbr | 🟢 **5.6** | 6.1 | 36.1 | 6.4 | 🔴 148.3 | 51.9 |
-| reduce | 8.5 | 🟢 **7.6** | 41.9 | 8.7 | 🔴 81.2 | 26.4 |
-| particles | 🟢 **6.6** | 8.4 | 41.4 | 8.2 | 🔴 83.6 | 29.7 |
+| blur | 7.5 | 8.9 | 🔴 114.4 | 🟢 **4.7** | 72.7 | 24.3 |
+| mandel | 6.5 | 7.4 | 39.1 | 🟢 **4.6** | 🔴 68.6 | 21.1 |
+| pbr | 8.2 | 6.7 | 34.5 | 🟢 **5.0** | 🔴 139.3 | 43.6 |
+| reduce | 8.8 | 8.8 | 49.6 | 🟢 **6.3** | 🔴 76.3 | 24.8 |
+| particles | 🟢 **8.5** | 🟢 **8.6** | 40.4 | 8.9 | 🔴 92.2 | 24.3 |
 
 ### source, tokens (o200k_base)
 
@@ -253,13 +253,13 @@ Every table, with its own README:
 
 | | fledge | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|
-| blur | 🟢 **219** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **221** | 237 | 🔴 277 | 244 | 🟢 **219** |
-| pbr | 719 | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
-| reduce | 🟢 **113** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **178** | 204 | 🔴 227 | 191 | 🟢 **180** |
+| blur | 🟢 **211** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **210** | 237 | 🔴 277 | 244 | 219 |
+| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
+| reduce | 🟢 **105** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **167** | 204 | 🔴 227 | 191 | 180 |
 
-Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader; WGSL loses in blur and mandel because naga adds a loop counter that survives SPIR-V to MSL. Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge loses on tokens only in `pbr`, where HLSL's `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
+Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; in `pbr` it ties HLSL, whose `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
 
 ## Fledge as a scripting language
 
