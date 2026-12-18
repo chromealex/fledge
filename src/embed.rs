@@ -651,6 +651,22 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
                     }
                 }
             }
+            if session != 0 {
+                extern "C" { fn tn_task_function_events(session: u64, out: *mut FledgeWorkerEvent, capacity: usize) -> usize; }
+                let count = unsafe { tn_task_function_events(session, std::ptr::null_mut(), 0) };
+                let mut worker = Vec::<FledgeWorkerEvent>::new();
+                if worker.try_reserve_exact(count).is_ok() {
+                    let actual = unsafe { tn_task_function_events(session, worker.as_mut_ptr(), count) };
+                    unsafe { worker.set_len(actual.min(count)); }
+                    for event in worker {
+                        if event.thread == 0 { continue; }
+                        if !trace_json.ends_with('[') { trace_json.push(','); }
+                        let slot = event.slot as usize;
+                        let name = profile_names.get(slot).map(String::as_str).unwrap_or("slot");
+                        let _ = write!(trace_json, "{{\"name\":{},\"cat\":\"worker\",\"ph\":\"X\",\"pid\":1,\"tid\":{},\"ts\":{}.{:03},\"dur\":{}.{:03},\"args\":{{\"task\":{},\"exclusive_ns\":{}}}}}", crate::diag::esc(&format!("{name}#{slot}")), event.thread.saturating_add(1), event.start_ns / 1000, event.start_ns % 1000, event.duration_ns / 1000, event.duration_ns % 1000, event.task, event.exclusive_ns);
+                    }
+                }
+            }
             trace_json.push_str("],\"displayTimeUnit\":\"ns\"}");
         }
     }
@@ -970,6 +986,16 @@ pub unsafe extern "C" fn fledge_profile_worker_events(p: *mut Program, out: *mut
     if session == 0 { return 0; }
     extern "C" { fn tn_task_function_events(session: u64, out: *mut FledgeWorkerEvent, capacity: usize) -> usize; }
     tn_task_function_events(session, out, capacity)
+}
+
+/// Discard completed worker event buffers for the last session.
+#[no_mangle]
+pub extern "C" fn fledge_profile_clear_worker_events(p: *mut Program) -> usize {
+    let Some(p) = (unsafe { p.as_ref() }) else { return 0 };
+    let session = p.profile_session.load(Ordering::Acquire);
+    if session == 0 { return 0; }
+    extern "C" { fn tn_task_clear_events(session: u64) -> usize; }
+    unsafe { tn_task_clear_events(session) }
 }
 
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
