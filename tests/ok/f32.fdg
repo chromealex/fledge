@@ -141,6 +141,19 @@ test "arrays, maps, fields, enums and optionals" {
     assert (o ?? 0.0) == 1.25
 }
 
+test "literals inside builtins and functions take f32 too" {
+    let v = [1, 2, 3]
+    let a: f32 = sum(v, x => 0.1)
+    let b: f32 = sum(map(v, x => 0.1))
+    assert a == b && str(a) == "0.3"
+    let c: f32 = abs(sum(v, x => -0.5)) + sqrt(0.1)
+    assert c == 1.8162278
+    assert max(0.5, 2.5) * id(2.0) == 5.0
+    assert sqrt(2.0) / id(1.0) == 1.4142135
+    let m: [f32] = map(v, x => 0.25)
+    assert m[2] == 0.25
+}
+
 test "builtins and math" {
     assert sqrt(id(2.0)) == 1.4142135
     assert floor(id(-1.5)) == -2.0

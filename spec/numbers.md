@@ -8,8 +8,10 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
 
 - `f32 op f32` gives an f32, `f64 op f64` an f64. An f32 and an f64 together are an error (FDG0006) with a
   fix that converts the f32 side: `f64(x) + y`. There is no implicit conversion between them.
-- Float literals take the expected type: `let x: f32 = 0.1`, `x * 2.0`, `[f32]` items, `f32?` and return
-  values. Without one, a literal is an f64. A literal expression (`1.0 / 3.0`, `-0.5`) is rounded once to f32.
+- Float literals take the expected type: `let x: f32 = 0.1`, `x * 2.0`, `[f32]` items, `f32?`, arguments,
+  return values, and the functions of `map` and `sum` where an f32 is wanted (`let s: f32 = sum(a, x => 0.5)`).
+  Without one, a literal is an f64: in `sum(a, x => 0.5) < y` write `f32(0.5)`. A literal expression
+  (`1.0 / 3.0`, `-0.5`, `sqrt(2.0)`) is rounded once to f32.
 - `1.5f` (C, C#, Java) is a habit: FDG0003 with the fix `f32(1.5)`.
 - A literal with more digits than an f32 keeps (`let x: f32 = 0.123456789`) gives the warning FDG2003, with a
   fix that makes the variable an f64. A literal too large for f32 (`1e39`) is an error.
@@ -31,7 +33,7 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
 - Division by zero gives an infinity or NaN, never an error: `1.0 / 0.0` is inf, `0.0 / 0.0` is NaN.
 - Comparisons follow IEEE: NaN is not equal to anything, also not to itself, and `<`, `<=`, `>`, `>=` with a
   NaN are false. `x != x` finds a NaN (`math.is_nan(x)` for f64). `-0.0 == 0.0`.
-- `sort` puts NaN last; `min` and `max` of an array skip nothing: a NaN item can be the result.
+- `sort` puts NaN last.
 - `int(x)` of NaN is 0; of a value outside the range it is the nearest end of the range.
 - Text: `inf`, `-inf` and `nan` are printed so; `f64(s)` and `f32(s)` accept decimal text with an optional
   exponent, and stop with FDG1015 on other text or a value out of range ("is not a valid f32",

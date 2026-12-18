@@ -604,6 +604,8 @@ impl<'a> Checker<'a> {
                 EK::Float(_) => true,
                 EK::Neg(x) => lit(x),
                 EK::Bin(op, l, r) => matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) && lit(l) && lit(r),
+                // sqrt(2.0), max(0.5, 1e9): of literals only, so the same in f32
+                EK::Call(_, _, a, Callee::Builtin(B::Sqrt | B::Floor | B::Abs | B::Min | B::Max)) => e.ty == Ty::Float && !a.is_empty() && a.len() <= 2 && a.iter().all(lit),
                 _ => false,
             }
         }
@@ -633,6 +635,11 @@ impl<'a> Checker<'a> {
             EK::Bin(_, l, r) => {
                 self.to_f32(l);
                 self.to_f32(r);
+            }
+            EK::Call(_, _, a, _) => {
+                for x in a.iter_mut() {
+                    self.to_f32(x);
+                }
             }
             _ => unreachable!(),
         }
@@ -3470,7 +3477,7 @@ impl<'a> Checker<'a> {
                 Ty::Void
             }
             B::Abs => {
-                self.expr(&mut a[0], None);
+                self.expr(&mut a[0], hint.filter(|t| **t == Ty::F32));
                 if let Ty::Param(..) = a[0].ty {
                     let t = a[0].ty.clone();
                     return if self.need(&t, "num", "`abs`", a[0].sp) { t } else { Ty::Err };
@@ -3482,7 +3489,21 @@ impl<'a> Checker<'a> {
                 a[0].ty.clone()
             }
             B::Min | B::Max | B::Sum if a.len() == 1 => {
-                let t = self.items(n, a);
+                // sum(map(a, x => 0.5)) where an f32 is wanted: the function gives f32
+                let t = if hint == Some(&Ty::F32) && matches!(a[0].k, EK::Call(_, _, _, Callee::Unresolved)) {
+                    self.expr(&mut a[0], Some(&Ty::Arr(Box::new(Ty::F32))));
+                    match &a[0].ty {
+                        Ty::Arr(t) => (**t).clone(),
+                        t => {
+                            if !has_err(t) {
+                                self.err("FDG0006", a[0].sp, format!("`{n}` needs an array, found {}", self.name(t)));
+                            }
+                            Ty::Err
+                        }
+                    }
+                } else {
+                    self.items(n, a)
+                };
                 let t = t.val();
                 if let Ty::Param(..) = t {
                     if b == B::Sum {
@@ -3504,7 +3525,7 @@ impl<'a> Checker<'a> {
                     self.expr(y, None);
                     self.expr(x, Some(&y.ty.clone()));
                 } else {
-                    self.expr(x, None);
+                    self.expr(x, hint.filter(|t| **t == Ty::F32));
                     self.expr(y, Some(&x.ty.clone()));
                 }
                 self.join(x, y);
@@ -3582,6 +3603,7 @@ impl<'a> Checker<'a> {
                 let t = self.items(n, a);
                 let hint = match hint {
                     Some(Ty::Arr(h)) if b == B::Map => Some(&**h),
+                    Some(h @ Ty::F32) if b == B::Sum => Some(h), // sum(a, x => 0.5) of f32
                     _ => None,
                 };
                 let mut r = self.inline(n, &mut a[1], &[t], hint.map(|t| t.val()).as_ref());
@@ -3590,6 +3612,10 @@ impl<'a> Checker<'a> {
                         (B::Map, Some(t)) if r != Ty::Void && !has_err(&r) => {
                             self.same(body, t, "the value of this function");
                             return Ty::Arr(Box::new(t.clone()));
+                        }
+                        (B::Sum, Some(t)) if r == Ty::Float => {
+                            self.same(body, t, "the value of this function");
+                            r = body.ty.clone();
                         }
                         (B::Sum, _) if r == Ty::Int => {
                             widen(body, &Ty::Long);

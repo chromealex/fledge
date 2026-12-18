@@ -11,14 +11,15 @@ runtime error JSON of `fledge run` and `fledge build --release` (with --aot also
 import argparse, os, random, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
-INT, LONG, U64, I128, U128, FLOAT, BOOL, STR = "int", "long", "u64", "i128", "u128", "f64", "bool", "str"
+INT, LONG, U64, I128, U128, FLOAT, F32, BOOL, STR = "int", "long", "u64", "i128", "u128", "f64", "f32", "bool", "str"
 WHOLE = [INT, LONG, U64]
 WIDE = [I128, U128]  # not for keys, patterns and ranges
-NUMBERS = WHOLE + WIDE + [FLOAT]
+NUMBERS = WHOLE + WIDE + [FLOAT, F32]
+FLOATY = [FLOAT, F32]
 SCALARS = NUMBERS + [BOOL, STR]
 # only for stored data -> type of a value that is read, and how to make an int fit
-SMALL = {"u8": INT, "i8": INT, "u16": INT, "i16": INT, "u32": LONG, "f32": FLOAT}
-FIT = {"u8": "({}) & 255", "i8": "(({}) & 255) - 128", "u16": "({}) & 65535", "i16": "({}) % 32768", "u32": "({}) & 4294967295", "f32": "{}"}
+SMALL = {"u8": INT, "i8": INT, "u16": INT, "i16": INT, "u32": LONG}
+FIT = {"u8": "({}) & 255", "i8": "(({}) & 255) - 128", "u16": "({}) & 65535", "i16": "({}) % 32768", "u32": "({}) & 4294967295"}
 INTS = [0, 1, 2, 3, 5, 7, 10, 31, 32, 63, 255, 256, 1000003, 65535, 2**30, 2**31 - 1, 2**31 - 2, -1, -2, -7, -8, -128, -32768, -2**31, -2**31 + 1]
 LONGS = INTS + [64, 2**31, 2**32, 2**53, 2**53 + 1, 2**63 - 1, 2**63 - 2, -2**31 - 1, -2**63 + 1]
 U64S = [x for x in LONGS if x >= 0] + [2**63, 2**64 - 1, 2**64 - 2]
@@ -26,6 +27,9 @@ I128S = LONGS + U64S + [2**64, 10**30, 2**127 - 1, -2**127, -2**127 + 1, -2**64]
 U128S = U64S + [2**64, 10**30, 2**127, 2**128 - 1, 2**128 - 2]
 FLOATS = ["0.0", "1.0", "0.1", "0.5", "2.5", "3.0", "1e9", "1e15", "1e16", "1e300", "1e-300", "5e-324",
           "123456.789", "9.2233720368547758e18", "-0.0", "-1.0", "-1.5", "-2.0", "-1e19", "0.3333333333333333"]
+# literals of f32: none too large for it, and as many digits as it keeps
+FLOATS32 = ["0.0", "1.0", "0.1", "0.5", "2.5", "3.0", "1e9", "1e15", "3e38", "1e-30", "1e-45", "123456.79",
+            "16777216.0", "-0.0", "-1.0", "-1.5", "-1e19", "0.33333334"]
 STRS = ['""', '"a"', '"b"', '"abc"', '"fledge"', r'"q\"\\"', r'"l\n\t."', '"héé"', r'"z\0z"']
 BUDGET = 3000  # statements one function may run
 
@@ -57,6 +61,8 @@ class Gen:
 
     def name(self, p):
         self.n += 1
+        if f"{p}{self.n}" in ("f32", "f64", "u8", "i8", "u16", "i16", "u32", "u64"):  # names of types
+            self.n += 1
         return f"{p}{self.n}"
 
     # ---- types ----
@@ -68,7 +74,7 @@ class Gen:
             return self.pick(list(self.structs) + 2 * list(self.enums))
         if x < 0.53 and depth:
             return "{" + self.pick([INT, STR, LONG, U64] + self.plain()) + ": " + self.pick(SCALARS + list(SMALL) + ["[int]", "[u8]"] + self.plain()) + "}"
-        return self.pick([INT, INT, INT, INT, LONG, LONG, U64, self.pick(WIDE), FLOAT, BOOL, STR])
+        return self.pick([INT, INT, INT, INT, LONG, LONG, U64, self.pick(WIDE), FLOAT, F32, BOOL, STR])
 
     def item(self, depth):
         """The type of an array item, a field, or a value of an enum."""
@@ -235,6 +241,9 @@ class Gen:
             return f"{t}({n if self.chance(0.5) else hex(n)})"
         if t == FLOAT:
             return self.pick(FLOATS)
+        if t == F32:
+            # as f32(x): a bare literal is an f64 where no f32 is expected, e.g. in sum(a, x => 0.5) < y
+            return f"f32({self.pick(FLOATS32)})"
         if t == BOOL:
             return self.pick(["true", "false"])
         if t == STR:
@@ -311,7 +320,7 @@ class Gen:
                 x = self.pick([LONG, U64] + WIDE)
                 return f"int({e(x)})" if self.chance(0.05) else f"int({e(x)} {self.pick(['& 2147483647', '% 1000003'])})"
             if k == 7:
-                return f"int({e(self.pick([FLOAT, FLOAT, INT]))})"
+                return f"int({e(self.pick([FLOAT, F32, INT]))})"
             if k == 8:
                 vs = [n for n, ty in self.all_vars() if ty[0] in "[{" or ty == STR]
                 return f"len({self.pick(vs) if vs else e(STR)})"
@@ -322,23 +331,24 @@ class Gen:
                 v = self.pick(self.vars("[int]"))
                 return self.pick([f"tick({v})", f"tick({v})", f"pop({v})" if self.chance(0.15) else f"tick({v})"])
             return self.leaf(t)
-        if t == FLOAT:
+        if t in FLOATY:
             k = self.r.randrange(9)
             if k < 5:
-                return f"({e(FLOAT)} {self.pick('+-*/')} {e(FLOAT)})"
+                return f"({e(t)} {self.pick('+-*/')} {e(t)})"
             if k == 5:
-                return f"-({e(FLOAT)})"
+                return f"-({e(t)})"
             if k == 6:
-                return f"{self.pick(['sqrt', 'floor'])}({e(FLOAT)})"
+                return f"{self.pick(['sqrt', 'floor'])}({e(t)})"
             if k == 7:
-                return f"f64({e(self.pick([INT, INT, FLOAT]))})"
+                return f"{t}({e(self.pick([INT, INT, LONG, F32] + ([FLOAT] if t == FLOAT else [])))})"
             return self.leaf(t)
         if t == BOOL:
             k = self.r.randrange(9)
             if k < 3:
                 return f"({e(INT)} {self.pick('== != < <= > >='.split())} {e(INT)})"
             if k == 3:
-                return f"({e(FLOAT)} {self.pick('== != < <= > >='.split())} {e(FLOAT)})"
+                ty = self.pick(FLOATY)
+                return f"({e(ty)} {self.pick('== != < <= > >='.split())} {e(ty)})"
             if k == 4:
                 ty = self.pick([STR, BOOL])
                 return f"({e(ty)} {self.pick(['==', '!='])} {e(ty)})"
@@ -385,7 +395,7 @@ class Gen:
             v = self.pick(names) if names else v
         e = self.expr(t, 3)
         m = self.chance(0.65)
-        ann = f": {t}" if self.chance(0.3) or any(s in t for s in SMALL) else ""
+        ann = f": {t}" if self.chance(0.3) or any(s in t for s in [*SMALL, F32]) else ""
         self.line(f"{'var' if m else 'let'} {v}{ann} = {self.wrap(t, e)}")
         self.declare(v, t, m)
 
@@ -410,7 +420,7 @@ class Gen:
             elif kept != t and op == "&":
                 r = f"({r}) & 127"
             self.line(f"{p} {op}= {r}")
-        elif t == FLOAT and self.chance(0.5):
+        elif t in FLOATY and self.chance(0.5):
             self.line(f"{p} {self.pick('+-*/')}= {self.expr(t, 2)}")
         elif t == STR and self.chance(0.2) and self.mult == 1:
             self.line(f"{p} += {self.expr(t, 1)}")
@@ -506,7 +516,7 @@ class Gen:
                 self.line(f"return match {e} {{")
             elif p or vs:
                 p = p or self.pick(vs)
-                op = self.pick(["", "+", "-", "*"]) if t in [LONG, U64, FLOAT] + WIDE else ""
+                op = self.pick(["", "+", "-", "*"]) if t in [LONG, U64] + FLOATY + WIDE else ""
                 self.line(f"{p} {op}= match {e} {{")
             else:
                 v = self.name("v")
@@ -575,7 +585,7 @@ class Gen:
             e = self.expr(t, 2)
             if self.chance(0.06):
                 self.line(f"assert {e} {'==' if t in (STR, BOOL) else '<='} {self.expr(t, 2)}")
-            elif t != FLOAT:
+            elif t not in FLOATY:
                 v = self.name("v")
                 self.line(f"let {v} = {self.wrap(t, e)}")
                 self.declare(v, t, False)
