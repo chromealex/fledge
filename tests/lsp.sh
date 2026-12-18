@@ -9,5 +9,14 @@ bad=0
 unset ANTHROPIC_BASE_URL OPENAI_BASE_URL
 python3 "$repo/tests/lsp/client.py" "$fledge" "$dir" || bad=1
 python3 "$repo/tests/lsp/grammar.py" "$repo" || bad=1
+# the VS Code extension carries a copy of the grammar
+cmp -s "$repo/editors/textmate/fledge.tmLanguage.json" "$repo/editors/vscode/syntaxes/fledge.tmLanguage.json" || { echo "FAIL editors/vscode/syntaxes/fledge.tmLanguage.json differs from editors/textmate"; bad=1; }
+# the JSON-RPC library of the extension, once `npm install` ran in editors/vscode
+if command -v node >/dev/null && [ -d "$repo/editors/vscode/node_modules/vscode-jsonrpc" ]; then
+    mkdir -p "$dir/js"
+    node "$repo/editors/vscode/test/protocol.js" "$fledge" "$dir/js" || bad=1
+else
+    echo "SKIP vscode-jsonrpc test: no node or no editors/vscode/node_modules"
+fi
 [ $bad = 0 ] && echo "lsp tests passed"
 exit $bad

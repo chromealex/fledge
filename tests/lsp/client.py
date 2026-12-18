@@ -282,6 +282,20 @@ while True:
             fail(f"unknown method: {m}")
         break
 
+# the text of another open file counts, not the one on disk
+notify("textDocument/didChange", {"textDocument": {"uri": uri(main), "version": 40}, "contentChanges": [{"text": main_src}]})
+if diagnostics(uri(main), 40):
+    fail("main.fdg not clean again")
+notify("textDocument/didOpen", {"textDocument": {"uri": uri(shapes), "languageId": "fledge", "version": 1, "text": shapes_src.replace("area", "surface")}})
+notify("textDocument/didSave", doc(uri(shapes)))
+ds = diagnostics(uri(main), 40)
+if not ds or "area" not in ds[0]["message"]:
+    fail(f"edit of shapes.fdg not seen in main.fdg: {ds}")
+notify("textDocument/didClose", doc(uri(shapes)))
+notify("textDocument/didSave", doc(uri(main)))
+if diagnostics(uri(main), 40):
+    fail("main.fdg not clean after closing shapes.fdg")
+
 notify("textDocument/didClose", doc(uri(main)))
 if diagnostics(uri(main)) != []:
     fail("diagnostics not cleared on close")

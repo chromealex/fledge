@@ -932,7 +932,8 @@ pub fn fix_all(path: &str, changed: &HashMap<String, String>, text: &str) -> Str
 struct Doc {
     text: String,
     path: String,
-    analysis: Option<(i64, Analysis)>,
+    /// made at this `Server::epoch`
+    analysis: Option<(u64, Analysis)>,
     /// the last analysis of a version without errors: completion uses it while the text is broken
     good: Option<Analysis>,
     version: i64,
@@ -942,6 +943,8 @@ pub struct Server {
     docs: HashMap<String, Doc>,
     out: Box<dyn Write>,
     down: bool,
+    /// counts changes of any document: an analysis depends on all of them
+    epoch: u64,
 }
 
 fn short(t: &str) -> String {
@@ -955,7 +958,7 @@ fn short(t: &str) -> String {
 
 impl Server {
     pub fn new(out: Box<dyn Write>) -> Server {
-        Server { docs: HashMap::new(), out, down: false }
+        Server { docs: HashMap::new(), out, down: false, epoch: 0 }
     }
     fn send(&mut self, j: J) {
         let body = j.to_string();
@@ -973,9 +976,11 @@ impl Server {
     }
     fn analysis(&mut self, uri: &str) -> Option<&Analysis> {
         let changed = self.changed();
+        let epoch = self.epoch;
         let d = self.docs.get_mut(uri)?;
-        if d.analysis.as_ref().is_none_or(|a| a.0 != d.version) {
-            d.analysis = Analysis::new(&d.path, &changed).map(|a| (d.version, a));
+        if d.analysis.as_ref().is_none_or(|a| a.0 != epoch) {
+            d.analysis = None; // free it before the next one is made
+            d.analysis = Analysis::new(&d.path, &changed).map(|a| (epoch, a));
         }
         d.analysis.as_ref().map(|a| &a.1)
     }
@@ -1035,6 +1040,9 @@ impl Server {
     }
 
     fn method(&mut self, method: &str, p: &J, uri: &str, dirty: &mut Vec<String>) -> Option<J> {
+        if method.starts_with("textDocument/did") || method.starts_with("workspace/didChange") {
+            self.epoch += 1;
+        }
         Some(match method {
             "initialize" => obj(vec![
                 (
@@ -1051,7 +1059,7 @@ impl Server {
                 ),
                 ("serverInfo", obj(vec![("name", s("fledge")), ("version", s(env!("CARGO_PKG_VERSION")))])),
             ]),
-            "initialized" | "$/cancelRequest" | "$/setTrace" | "workspace/didChangeConfiguration" | "workspace/didChangeWatchedFiles" => J::Null,
+            "initialized" | "$/cancelRequest" | "$/setTrace" | "workspace/didChangeConfiguration" => J::Null,
             "shutdown" => {
                 self.down = true;
                 J::Null
@@ -1078,7 +1086,7 @@ impl Server {
                 }
                 J::Null
             }
-            "textDocument/didSave" => {
+            "textDocument/didSave" | "workspace/didChangeWatchedFiles" => {
                 // other open files may use this one
                 dirty.extend(self.docs.keys().cloned());
                 J::Null
