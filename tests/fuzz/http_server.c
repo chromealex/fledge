@@ -141,14 +141,14 @@ static void check(const unsigned char *d, size_t n) {
     if (n <= 4096) {
         size_t one = 1;
         feed(d, n, &one, 1, &bytes);
-        if (bytes.n != whole.n || memcmp(bytes.p, whole.p, whole.n) != 0) {
+        if (bytes.n != whole.n || (whole.n && memcmp(bytes.p, whole.p, whole.n) != 0)) {
             fprintf(stderr, "one byte at a time differs:\n--- whole\n%.*s\n--- bytes\n%.*s\n", (int)whole.n, whole.p, (int)bytes.n, bytes.p);
             abort();
         }
     }
     size_t cuts[3] = { 1 + rnd() % (n + 1), 1 + rnd() % 64, 1 + rnd() % (n + 1) };
     feed(d, n, cuts, 3, &parts);
-    if (parts.n != whole.n || memcmp(parts.p, whole.p, whole.n) != 0) {
+    if (parts.n != whole.n || (whole.n && memcmp(parts.p, whole.p, whole.n) != 0)) {
         fprintf(stderr, "parts %zu %zu %zu differ:\n--- whole\n%.*s\n--- parts\n%.*s\n", cuts[0], cuts[1], cuts[2], (int)whole.n, whole.p, (int)parts.n, parts.p);
         abort();
     }
@@ -293,5 +293,6 @@ int main(int argc, char **argv) {
     uint32_t covered = 0;
     for (uint32_t i = 1; i <= nguards; i++) covered += hit[i];
     printf("fuzz: %ld inputs, corpus %zu, edges reached %u of %u\n", runs, ncorpus, covered, nguards);
+    free(d); // LeakSanitizer on Linux checks at exit
     return 0;
 }
