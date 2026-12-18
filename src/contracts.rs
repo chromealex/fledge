@@ -473,8 +473,21 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
     loop {
         let mut changed = false;
         if scan(b, &mut aliases, &mut changed) { return true; }
-        if !changed { return false; }
+        if !changed { break; }
     }
+    // Before name/type resolution, a call receiving an alias may mutate it.
+    // Conservatively check on return rather than guessing callee purity.
+    let mut body = b.to_vec();
+    let mut passed = false;
+    walk(&mut body, &mut |e| {
+        match &e.k {
+            EK::Call(_, _, args, _) | EK::CallFn(_, args) => {
+                passed |= args.iter().any(|arg| root(arg).is_some_and(|r| aliases.contains(r)));
+            }
+            _ => {}
+        }
+    }, &mut |_| {});
+    passed
 }
 
 /// Turns the contracts of `p` into code. `level`: 0 none (`--no-contracts`), 1 only `requires` (release builds),
