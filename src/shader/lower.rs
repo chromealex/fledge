@@ -674,6 +674,7 @@ impl Lower<'_> {
                 let sp = *nsp;
                 if self.stage != Some("fragment") {
                     self.err("FDG0013", sp, "`discard()` stands in the body of a fragment shader only (a @fragment function)");
+                    s.k = SK::Expr(mk(EK::Known, sp));
                     return;
                 }
                 let call = self.call("shader_x_discard".into(), sp, vec![]);
@@ -1056,6 +1057,8 @@ impl Lower<'_> {
                         *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         *t
                     }
+                    // outside GPU code an item of a [u32] is a long, as in all Fledge code (tests/ok/sizes.fdg)
+                    G::Buf(t) if !self.gpu && *t == U1 => G::Other,
                     G::Buf(t) => *t,
                     // v[1] is v.y, m[3] the field of the column
                     G::V(_, 2..) | G::M(_) if lit_index(i, t.lanes()).is_some() => {
@@ -1388,12 +1391,14 @@ impl Lower<'_> {
             return r;
         }
         if let Some(&(_, n, k)) = FUNCS.iter().find(|f| f.0 == name) {
-            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_))) {
+            // 64-bit integers: Fledge's own min, max and abs, also in GPU code
+            if ts.is_empty() || ts.iter().any(|t| !matches!(t, G::V(..) | G::M(_)) || t.kind().is_some_and(S::wide)) {
                 // not shader types, as max(array): Fledge's built-in, or the checker reports it
                 if let EK::Call(_, _, a, _) = &mut e.k {
                     *a = args;
                 }
-                return if ts.iter().all(|t| t.is_scalar()) && !ts.is_empty() { ts[0].clone() } else { G::Other };
+                let wide = ts.iter().find(|t| t.kind().is_some_and(S::wide));
+                return if ts.iter().all(|t| t.is_scalar()) && !ts.is_empty() { wide.unwrap_or(&ts[0]).clone() } else { G::Other };
             }
             if args.len() != n {
                 self.err("FDG0006", sp, format!("{name} takes {n} argument{}", if n == 1 { "" } else { "s" }));

@@ -180,6 +180,43 @@ F
 out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long: $out"
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
+expect FDG0013 "fragment shader only" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    discard()
+}
+F
+expect FDG0006 "dpdx works in a fragment shader only" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+    out[0] = dpdx(out[1])
+}
+F
+expect FDG0006 "takes an item of an array of int or u32" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [int]) {
+    var x = 0
+    out[0] = atomic_add(x, 1)
+}
+F
+expect FDG0015 "stands before an image2d parameter" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @format(rgb9e5) img: image2d) {
+    store(img, ivec2(0, 0), vec4(1.0))
+}
+F
+expect FDG0006 "not (depth2d, sampler, vec2, float)" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, d: depth2d, s: sampler, out: [float]) {
+    out[0] = sample_compare(d, s, vec2(0.5), 0.5)
+}
+F
+fixes <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d_array, s: sampler, out: [vec4]) {
+    out[0] = sample_level(t, s, vec2(0.5), 0, 1)
+}
+F
 expect FDG0006 "does not work on vec3 and vec2" <<'F'
 fn main() {
     let v = vec3(1.0) + vec2(1.0)
