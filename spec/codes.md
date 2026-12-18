@@ -2,7 +2,7 @@
 
 `fledge explain FDG0005` prints one entry. FDG0xxx: compile errors (`fledge check`), FDG1xxx: runtime errors
 (exit code 101, or a failed test), FDG2xxx: warnings (the program still runs). Every error is JSON with
-`code`, `message`, `line`, and a `fix` where one is obvious: `fledge fix FILE` applies it.
+`code`, `message`, its place `at` (`"12:5-9"`: line 12, columns 5 to 9; spec/tools.md), and a `fix` where one is obvious: `fledge fix FILE` applies it.
 
 ## FDG0000 the command failed
 
@@ -33,7 +33,7 @@ The code does not parse, or a `const` cannot be computed at compile time.
 
 ```
 fn main() {
-	let x = (1 + 2
+	let x = (1+2
 }
 ```
 
@@ -108,7 +108,7 @@ that is never reached.
 
 ```
 fn sign(x: int) -> int {
-	if x > 0 {
+	if x>0 {
 		return 1
 	}
 }
@@ -224,7 +224,7 @@ A type argument of a generic lacks the constraint it needs, or cannot be inferre
 
 ```
 fn big[T](a: T, b: T) -> bool {
-	return a > b
+	return a>b
 }
 fn main() {}
 ```
@@ -236,7 +236,7 @@ Fix: add the constraint, `fn big[T: ord](a: T, b: T)`, or give the type: `f[int]
 ```
 fn main() {
 	let xs = [1, 2]
-	print(xs[len(args()) + 2])
+	print(xs[len(args())+2])
 }
 ```
 
@@ -248,7 +248,7 @@ Integer `/` or `%` by 0. Floats give inf or NaN instead.
 
 ```
 fn main() {
-	print(10 / len(args()))
+	print(10/len(args()))
 }
 ```
 
@@ -260,8 +260,8 @@ The smallest int (or long) divided by -1.
 
 ```
 fn main() {
-	let m = -2147483647 - len(args()) - 1
-	print(m / -1)
+	let m = -2147483647-len(args())-1
+	print(m/-1)
 }
 ```
 
@@ -284,7 +284,7 @@ A negative or too large size for `array`, `range` or a channel.
 
 ```
 fn main() {
-	let xs = array(len(args()) - 1, 0)
+	let xs = array(len(args())-1, 0)
 }
 ```
 
@@ -296,7 +296,7 @@ Fix: check the size first.
 
 ```
 fn main() {
-	print("abc"[2 + len(args())..1])
+	print("abc"[2+len(args())..1])
 }
 ```
 
@@ -308,7 +308,7 @@ Fix: keep `0 <= a <= b <= len(x)`.
 
 ```
 fn main() {
-	print(chr(300 + len(args())))
+	print(chr(300+len(args())))
 }
 ```
 
@@ -320,7 +320,7 @@ Fix: `chr` makes one byte; for Unicode text see `fledge spec unicode`.
 
 ```
 fn main() {
-	assert len(args()) == 1
+	assert len(args())==1
 }
 ```
 
@@ -332,7 +332,7 @@ Recursion too deep (in release builds endless recursion may become an endless lo
 
 ```
 fn down(n: int) -> int {
-	return down(n + 1) + 1
+	return down(n+1)+1
 }
 fn main() {
 	print(down(0))
@@ -429,8 +429,8 @@ An `int` `+ - *` left 32 bits, or a value does not fit its type (`int(x)` of a l
 
 ```
 fn main() {
-	let n = 2147483647 + len(args())
-	print(n + 1)
+	let n = 2147483647+len(args())
+	print(n+1)
 }
 ```
 
@@ -442,10 +442,10 @@ Fix: use `long` for sums, products, times and sizes.
 
 ```
 fn half(n: int) -> int! {
-	if n % 2 != 0 {
+	if n%2!=0 {
 		fail("odd")
 	}
-	return n / 2
+	return n/2
 }
 fn main() {
 	print(half(3)?)
@@ -475,7 +475,7 @@ Every thread waits: a `receive` nobody sends to, a `wait` on a waiting task, a l
 ```
 fn main() {
 	let c: chan[int] = channel(1)
-	print(receive(c) ?? 0)
+	print(receive(c)??0)
 }
 ```
 

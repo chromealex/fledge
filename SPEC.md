@@ -243,33 +243,7 @@ There are no methods, exceptions or macros.
 
 ## Errors
 
-Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source files end in `.fdg`.
-
-| Code | Meaning |
-|---|---|
-| FDG0000 | the command itself failed (missing file, no main, no C compiler) |
-| FDG0001 | invalid character, number, string or character literal |
-| FDG0002 | syntax error, or a `const` that cannot be computed |
-| FDG0003 | habit from another language (`;`, `let mut`, `s.trim()`, `null`); nearly always has a fix |
-| FDG0004 | name defined twice |
-| FDG0005 | unknown name, type, field or function |
-| FDG0006 | wrong type or number of arguments |
-| FDG0007 | assignment to something read-only |
-| FDG0008 | missing `return`, unused value, misplaced `break`, missing or unreachable case in `match` |
-| FDG0009 | a C library, C file or C function of `link` or `extern fn` is missing |
-| FDG0010 | a literal argument that its module rejects, such as a regex pattern |
-| FDG0011 | `parallel` code that changes data another thread may read (fix: a slot `out[i] = ...`, a `long` sum); see spec/concurrency.md |
-| FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
-| FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
-| FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
-
-Runtime errors stop the program, or fail the current test:
-FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,
-FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
-FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
-FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
-Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
+Codes: FDG0xxx compile errors, FDG1xxx runtime errors (stop the program or fail the current test), FDG2xxx warnings (in `"warnings"` of the JSON; the program still runs). Source files end in `.fdg`. Every code, with an example and the fix: `fledge spec codes`; one of them: `fledge explain FDG0005`.
 
 ## Limits
 

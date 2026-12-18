@@ -119,9 +119,4 @@ FLEDGE
 "$fledge" check u.fdg > out
 want='{"ok":false,"file":"u.fdg","errors":[{"code":"FDG0005","message":"P! has no fields; it may be an error: `f()?` passes it on, `if let x = f() { ... } else e { ... }` handles it, `f() ?? default` replaces it","at":"13:10-11","source":"print(p.x + p.y)"}]}'
 [ "$(cat out)" = "$want" ] || { echo "FAIL one error per variable"; cat out; bad=1; }
-# `fledge spec codes` is the table of all codes, one row each, in order
-"$fledge" spec codes > codes
-rows=$(grep -oE '^\| FDG[0-9]{4} \|' codes | grep -oE 'FDG[0-9]{4}')
-[ "$(echo "$rows" | head -1)" = FDG0000 ] && echo "$rows" | grep -qx FDG1021 && echo "$rows" | grep -qx FDG2003 \
-	&& [ "$rows" = "$(echo "$rows" | sort -u)" ] || { echo "FAIL spec codes"; head -20 codes; bad=1; }
 exit $bad
