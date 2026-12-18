@@ -77,9 +77,16 @@ jobs:
           "$exe" test tests/ok/$(ls tests/ok | head -1)
       # the whole suite against the binary that ships (profile dist differs from the release profile CI tests)
       - name: tests
+        timeout-minutes: 50
         run: |
           exe=target/${{ matrix.target }}/dist/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
-          bash tests/run.sh "$exe"
+          bash tests/run.sh "$exe" 2>&1 | tee tests.log
+      # the log as a file too: a runner that hangs while cleaning up may never upload its step logs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tests-log-${{ matrix.target }}
+          path: tests.log
       - name: libraries the binary needs
         continue-on-error: true
         run: |
