@@ -283,3 +283,24 @@ shader(
     original={"lang": "wgsl", "file": f"{ORIG}/tonemapping.wgsl", "entry": "fragment"},
     alias={"original": {"buffer:0": "g", "texture:1": "hdr", "sampler:2": "s"}}, out="target0", tol=1e-3, frac=0.001,
 )
+
+
+def taa_res(size):
+    cur = scene.render(*size, jitter=(0.25, -0.25))
+    prev = scene.render(*size, jitter=(-0.25, 0.25))["hdr"].copy()
+    # the history is tone mapped, with the confidence in alpha
+    prev[..., :3] /= prev[..., :3].max(-1, keepdims=True) + 1.0
+    prev[..., 3] = 8.0
+    return {"view_target": ("tex", cur["hdr"]), "history": ("tex", prev), "motion_vectors": ("tex", cur["motion"]), "depth": ("tex", cur["depth"]),
+            "nearest": ("smp", "nearest"), "linear": ("smp", "linear")}
+
+
+shader(
+    name="taa", group="post", what="Bevy temporal anti-aliasing: reprojection, Catmull-Rom history, variance clipping (2 targets)",
+    up=[BEVY + (["crates/bevy_anti_alias/src/taa/taa.wesl"],)],
+    entry="taa", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, targets=2, res=taa_res,
+    original={"lang": "wgsl", "file": f"{ORIG}/taa.wgsl", "entry": "taa"},
+    alias={"original": {"texture:0": "view_target", "texture:1": "history", "texture:2": "motion_vectors", "texture:3": "depth",
+                        "sampler:4": "nearest", "sampler:5": "linear"}},
+    out="target0", tol=1e-3, frac=0.001,
+)
