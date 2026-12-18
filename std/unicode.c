@@ -30,7 +30,7 @@ static const uint32_t un_comp_val[961] = {8814,8800,8815,192,193,194,195,256,258
 enum { UN_WIDTH = 3, UN_LETTER = 4, UN_DIGIT = 8, UN_SPACE = 16, UN_CHANGE = 32, UN_CASED = 64, UN_IGNORABLE = 128 };
 
 static inline uint32_t un_props(int32_t c) { return c < 0 || c > 0x10FFFF ? 1 : UN_LOOK(un_props, UN_PROPS, (uint32_t)c); }
-static inline uint32_t un_ccc(uint32_t c) { return UN_LOOK(un_ccc, UN_CCC, c); }
+static inline uint32_t un_ccc(uint32_t c) { return c > 0x10FFFF ? 0 : UN_LOOK(un_ccc, UN_CCC, c); }
 
 /* Decodes the character at s (n > 0 bytes left): sets *cp and returns its length.
    A byte that does not start a valid character gives *cp = -1 and length 1. */
@@ -228,8 +228,10 @@ static size_t un_nfc(const uint8_t *s, size_t n, uint8_t *out) {
         int k = un_next(s + i, n - i, &c);
         uint32_t p = c < 0 ? 0 : un_props(c);
         if (!(p & UN_CHANGE)) {
-            if (c < 0 || un_ccc((uint32_t)c) == 0) { seg = i; seg_out = o; }
+            if (c >= 0 && un_ccc((uint32_t)c) == 0) { seg = i; seg_out = o; }
             memcpy(out + o, s + i, (size_t)k); o += (size_t)k; i += (size_t)k;
+            // a bad byte stays as it is and ends the part: un_nfc_part takes valid characters only
+            if (c < 0) { seg = i; seg_out = o; }
             continue;
         }
         size_t end = i + (size_t)k; // the part ends before the next stable starter or bad byte
