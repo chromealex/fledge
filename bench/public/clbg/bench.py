@@ -5,7 +5,7 @@ Usage (from anywhere):
   bench.py select              pick, per task and language, the fastest published program that builds and gives
                                the official output here (macOS arm64), unchanged; writes programs.json and copies
                                the sources to programs/. Needs upstream/ (see README.md).
-  bench.py verify              build everything, check every program against the official output (small n) and
+  bench.py verify [--small]    build everything, check every program against the official output (small n) and
                                every Fledge port against the C program at the measured n.
   bench.py measure [RUNS]      best of RUNS (5) per program at the official n; writes results.json
   bench.py tables              README tables and charts from results.json
@@ -117,9 +117,10 @@ def c_flags(make):
 RUST = os.path.join(HERE, "rust")
 
 
-def build(task, lang, pid, src, out):
-    """commands that build src (a copy named as upstream expects) into out; None if the language needs no build"""
-    make, _ = page(task, lang, pid)
+def build(task, lang, pid, src, out, make=None):
+    """commands that build src into out with the flags of the published make line; None if there is no build"""
+    if make is None:
+        make, _ = page(task, lang, pid)
     d = os.path.dirname(out)
     if lang in ("gcc", "gpp"):
         keep, libs = c_flags(make)
@@ -246,8 +247,10 @@ def select(langs, tasks):
                     if not same(task, got, want):
                         ok, why = False, "output differs" if got is not None else "run: " + (err.decode(errors="replace").strip().splitlines() or ["?"])[-1][:150]
                 if ok:
+                    mk, rl = page(task, lang, pid)
+                    mk = "\n".join(l for l in mk.splitlines() if re.match(r"\s*(/|cp |mv |cd )", l))
                     chosen.setdefault(task, {})[lang] = {"id": pid, "file": name, "published_s": secs,
-                                                          "skipped": tried, "make": page(task, lang, pid)[0].splitlines()[0] if page(task, lang, pid)[0] else ""}
+                                                          "skipped": tried, "make": mk, "run": rl}
                     os.makedirs(os.path.join(PROGS, task), exist_ok=True)
                     shutil.copy(src, os.path.join(PROGS, task, name))
                     print(f"{task} {lang}: #{pid}" + (f"  (skipped {'; '.join(tried)})" if tried else ""), flush=True)
@@ -259,11 +262,252 @@ def select(langs, tasks):
         json.dump(chosen, open(os.path.join(HERE, "programs.json"), "w"), indent=1)
 
 
+# ---------------------------------------------------------------- building, checking, measuring
+
+# columns of the tables: compiled languages (Fledge, C, C++, Rust and the other compiled languages of the site) and
+# interpreters (the same programs run from source)
+FLEDGE_COLS = {"Fledge release": "release", "Fledge fast": "fast"}
+INTERP_FLEDGE = {"Fledge interp": "interp", "Fledge run": "run"}
+COMPILED_COLS = ["Fledge release", "Fledge fast", "C", "C++", "Rust", "Go", "Java", "C#", "Swift"]
+INTERP_COLS = ["Fledge interp", "Fledge run", "Node.js", "Python", "PyPy", "PHP", "Ruby", "Lua"]
+LANG_OF = {"C": "gcc", "C++": "gpp", "Rust": "rust", "Go": "go", "Java": "javavm", "C#": "csharpcore", "Swift": "swift",
+           "Node.js": "node", "Python": "python3", "PyPy": "python3", "PHP": "php", "Ruby": "ruby", "Lua": "lua"}
+
+
+def programs():
+    return json.load(open(os.path.join(HERE, "programs.json")))
+
+
+def fledge_cmd(task, mode):
+    src = os.path.join(HERE, "fdg", task + ".fdg")
+    exe = os.path.join(OUT, f"{task}.fledge-{mode}")
+    if mode == "run":
+        return [FLEDGE, "run", src]
+    if mode == "interp":
+        return [FLEDGE, "run", "--interpret", src]
+    return [exe]
+
+
+def prepare(tasks):
+    """builds every program; returns {task: {column: command}}"""
+    os.makedirs(OUT, exist_ok=True)
+    progs = programs()
+    cmds = {}
+    for task in tasks:
+        c = cmds[task] = {}
+        for col, mode in FLEDGE_COLS.items():
+            exe = os.path.join(OUT, f"{task}.fledge-{mode}")
+            flags = ["--release", "--native"] if mode == "release" else []
+            r = sh([FLEDGE, "build", *flags, os.path.join(HERE, "fdg", task + ".fdg"), "-o", exe])
+            if r.returncode:
+                sys.exit(r.stdout.decode() + r.stderr.decode())
+            c[col] = [exe]
+        for col, mode in INTERP_FLEDGE.items():
+            c[col] = fledge_cmd(task, mode)
+        for col, lang in LANG_OF.items():
+            p = progs.get(task, {}).get(lang)
+            if not p or not p.get("id"):
+                continue
+            src = os.path.join(PROGS, task, p["file"])
+            out = os.path.join(OUT, f"{task}.{lang}-{p['id']}")
+            for b in build(task, lang, p["id"], src, out, p["make"]) or []:
+                r = sh(b, timeout=900)
+                if r.returncode:
+                    sys.exit(f"{b}: {r.stderr.decode(errors='replace')[-800:]}")
+            cmd = interpreter_cmd(lang, src, out, p["run"])
+            if col == "PyPy":
+                if not shutil.which("pypy3"):
+                    continue
+                cmd = ["pypy3", *cmd[1:]]
+            c[col] = cmd
+    return cmds
+
+
+def input_file(n):
+    """fasta output of size n, made by the published C fasta program (the Fledge port gives the same bytes)"""
+    if not n:
+        return None
+    f = os.path.join(OUT, f"fasta-{n}.txt")
+    if not os.path.exists(f):
+        p = programs()["fasta"]["gcc"]
+        with open(f + ".part", "wb") as o:
+            subprocess.run([os.path.join(OUT, f"fasta.gcc-{p['id']}"), str(n)], stdout=o, check=True)
+        os.rename(f + ".part", f)
+    return f
+
+
+def digest(b):
+    import hashlib
+    return hashlib.md5(b).hexdigest() if b is not None else None
+
+
+def verify(tasks, small=False):
+    """every column at the check size against the official output; every column at the measured sizes against C"""
+    cmds = prepare(tasks)
+    ok = True
+    sums = {}
+    for task in tasks:
+        cfg = TASKS[task]
+        want = expected(task)
+        for col, cmd in cmds[task].items():
+            got, err = run(cmd, cfg["check"], official_input(task), timeout=300)
+            if not same(task, got, want):
+                ok = False
+                print(f"FAIL {task} {col} (check size): {err.decode(errors='replace')[-300:]}")
+                cmds[task][col] = None
+        if small:
+            continue
+        ref = cmds[task]["C"]
+        for size, cols, inp in (("full", COMPILED_COLS, cfg.get("input")), ("interp", INTERP_COLS, cfg.get("interp_input"))):
+            n = cfg[size]
+            stdin = input_file(inp)
+            want_sum = digest(run(ref, n, stdin, timeout=900)[0])
+            sums[f"{task} {size}"] = (n, inp, want_sum)
+            for col in cols:
+                if not cmds[task].get(col) or col == "C":
+                    continue
+                got, err = run(cmds[task][col], n, stdin, timeout=1800)
+                if digest(got) != want_sum:
+                    ok = False
+                    print(f"FAIL {task} {col} ({size} size {n or inp}): output differs from C {err.decode(errors='replace')[-200:]}")
+                else:
+                    print(f"ok {task} {col} ({size})", flush=True)
+    if not small:
+        json.dump(sums, open(os.path.join(HERE, "expected", "sizes.json"), "w"), indent=1)
+    print("all outputs agree" if ok else "SOME OUTPUTS DIFFER")
+    return ok
+
+
+LAUNCH = os.path.join(OUT, "launch")
+
+
+def launcher():
+    """a small C program that runs a command and writes its wall time and peak memory (as bench/run.py does)"""
+    if os.path.exists(LAUNCH):
+        return
+    src = os.path.join(ROOT, "bench", "run.py")
+    code = open(src).read()
+    c = code[code.index('open(LAUNCH + ".c", "w").write("""') + 34:code.index('}""")') + 1]
+    open(LAUNCH + ".c", "w").write(c.replace("\\\\n", "\\n"))
+    subprocess.run(["cc", "-O2", LAUNCH + ".c", "-o", LAUNCH], check=True)
+
+
+def timed(cmd, n, stdin):
+    with open(stdin, "rb") if stdin else open(os.devnull, "rb") as f:
+        r = subprocess.run([LAUNCH, LAUNCH + ".out", *cmd, str(n) if n else "0"], stdin=f, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE)
+    if r.returncode:
+        return None
+    t, kb = open(LAUNCH + ".out").read().split()
+    return float(t), int(kb)
+
+
+def load():
+    return os.getloadavg()[0]
+
+
+def measure(tasks, runs):
+    launcher()
+    cmds = prepare(tasks)
+    path = os.path.join(HERE, "results.json")
+    res = json.load(open(path)) if os.path.exists(path) else {}
+    for task in tasks:
+        cfg = TASKS[task]
+        before = load()
+        r = {"date": time.strftime("%Y-%m-%d %H:%M"), "load_before": round(before, 1), "compiled": {}, "interp": {}}
+        for size, cols, inp, key in (("full", COMPILED_COLS, cfg.get("input"), "compiled"),
+                                     ("interp", INTERP_COLS, cfg.get("interp_input"), "interp")):
+            stdin = input_file(inp)
+            for col in cols:
+                if not cmds[task].get(col):
+                    continue
+                best = None
+                for _ in range(runs):
+                    x = timed(cmds[task][col], cfg[size], stdin)
+                    if x is None:
+                        best = None
+                        break
+                    best = x if best is None else (min(best[0], x[0]), min(best[1], x[1]))
+                if best:
+                    r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1)}
+                print(task, key, col, best, flush=True)
+        r["load_after"] = round(load(), 1)
+        res[task] = r
+        json.dump(res, open(path, "w"), indent=1)
+
+
+def verdict(fledge, others, tol=0.03):
+    """win, tie or loss of a Fledge value against the best of the other columns (lower is better)"""
+    if fledge is None or not others:
+        return None
+    best = min(others)
+    if abs(fledge - best) <= tol * max(fledge, best):
+        return "tie"
+    return "win" if fledge < best else "loss"
+
+
+def table(rows, cols, what):
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    from marks import mark_row
+    have = [c for c in cols if any(c in v for _, v in rows)]
+    out = ["| | " + " | ".join(have) + " |", "|---|" + "---:|" * len(have)]
+    for name, v in rows:
+        cells = [f"{v[c][what]:.3g}" if c in v else "–" for c in have]
+        out.append(f"| {name} | " + " | ".join(mark_row(cells)) + " |")
+    return "\n".join(out)
+
+
+def tables():
+    """the results part of README.md, and the summary of wins, ties and losses in results.json"""
+    res = json.load(open(os.path.join(HERE, "results.json")))
+    order = [t for t in TASKS if t in res]
+    label = {t: f"{t} {TASKS[t]['full'] or 'fasta ' + str(TASKS[t]['input'])}" for t in order}
+    ilabel = {t: f"{t} {TASKS[t]['interp'] or 'fasta ' + str(TASKS[t]['interp_input'])}" for t in order}
+    loads = [res[t]["load_before"] for t in order] + [res[t]["load_after"] for t in order]
+    dates = sorted(res[t]["date"] for t in order)
+    cap = f"M3 Ultra, macOS {platform.mac_ver()[0]}, {dates[0][:10]}, load {min(loads):.0f}-{max(loads):.0f}, best of 5"
+    summary = {}
+    parts = []
+    for key, cols, lab, title, fl in (("compiled", COMPILED_COLS, label, "compiled", "Fledge release"),
+                                      ("interp", INTERP_COLS, ilabel, "interpreters", "Fledge interp")):
+        rows = [(lab[t], res[t][key]) for t in order]
+        for what, unit, name in (("s", " s", "run time, seconds"), ("mb", " MB", "peak memory, MB")):
+            chart = f"public-clbg-{key}-{'time' if what == 's' else 'memory'}"
+            parts.append(f"### {title}: {name}\n\n<!-- chart: {chart} unit=\"{unit}\" title=\"Benchmarks Game, {title}: {name}\" caption=\"{cap}\" -->\n\n" + table(rows, cols, what) + "\n")
+            counts = {"win": [], "tie": [], "loss": []}
+            for t in order:
+                v = res[t][key]
+                others = [v[c][what] for c in cols if c in v and not c.startswith("Fledge")]
+                r = verdict(v.get(fl, {}).get(what), others)
+                if r:
+                    best = min((c for c in cols if c in v and not c.startswith("Fledge")), key=lambda c: v[c][what])
+                    counts[r].append(f"{t} ({v[fl][what]:.3g} vs {best} {v[best][what]:.3g})")
+            summary[f"{key} {what}"] = counts
+    json.dump(summary, open(os.path.join(HERE, "summary.json"), "w"), indent=1)
+    loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
+    text = "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
+    readme = os.path.join(HERE, "README.md")
+    r = open(readme).read()
+    a, b = r.index("<!-- results -->") + len("<!-- results -->"), r.index("<!-- /results -->")
+    open(readme, "w").write(r[:a] + "\n\n" + text + "\n" + r[b:])
+    subprocess.run([sys.executable, os.path.join(ROOT, "bench", "marks.py"), readme], check=True)
+    subprocess.run([sys.executable, os.path.join(ROOT, "bench", "charts.py"), readme], check=True)
+    for k, v in summary.items():
+        print(k, {x: len(y) for x, y in v.items()}, "losses:", "; ".join(v["loss"]))
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "select":
         langs = [x for x in a[1:] if x in EXT] or COMPILED + MANAGED + SCRIPT
         tasks = [x for x in a[1:] if x in TASKS] or list(TASKS)
         select(langs, tasks)
+    elif a and a[0] == "verify":
+        sys.exit(0 if verify([x for x in a[1:] if x in TASKS] or list(TASKS), "--small" in a) else 1)
+    elif a and a[0] == "measure":
+        runs = int(next((x for x in a[1:] if x.isdigit()), 5))
+        measure([x for x in a[1:] if x in TASKS] or list(TASKS), runs)
+    elif a and a[0] == "tables":
+        tables()
     else:
         print(__doc__)

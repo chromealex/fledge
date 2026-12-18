@@ -1,0 +1,108 @@
+// kostya/benchmarks primes (https://github.com/kostya/benchmarks): the sieve of Atkin up to 5,000,000, a trie of
+// the primes' decimal digits, and the primes that start with 32338 found breadth-first; the same steps as
+// primes/primes.cpp and primes.py.
+
+const UPPER_BOUND = 5000000
+const PREFIX = 32338
+
+fn sieve(limit: int) -> [int] {
+	let prime = array(limit + 1, false)
+	var x = 1
+	while x * x < limit {
+		var y = 1
+		while y * y < limit {
+			let n1 = 4 * x * x + y * y
+			if n1 <= limit && (n1 % 12 == 1 || n1 % 12 == 5) {
+				prime[n1] = !prime[n1]
+			}
+			let n2 = 3 * x * x + y * y
+			if n2 <= limit && n2 % 12 == 7 {
+				prime[n2] = !prime[n2]
+			}
+			let n3 = 3 * x * x - y * y
+			if x > y && n3 <= limit && n3 % 12 == 11 {
+				prime[n3] = !prime[n3]
+			}
+			y += 1
+		}
+		x += 1
+	}
+	var r = 5
+	while r * r < limit {
+		if prime[r] {
+			var i = r * r
+			while i < limit {
+				prime[i] = false
+				i += r * r
+			}
+		}
+		r += 1
+	}
+	let out = [2, 3]
+	for p in 5..limit + 1 {
+		if prime[p] {
+			push(out, p)
+		}
+	}
+	return out
+}
+
+struct Node {
+	children: {int: Node}
+	terminal: bool
+}
+
+fn trie(primes: [int]) -> Node {
+	let root = Node { children: {}, terminal: false }
+	for p in primes {
+		var head = root
+		for ch in str(p) {
+			if !has(head.children, ch) {
+				head.children[ch] = Node { children: {}, terminal: false }
+			}
+			head = head.children[ch]
+		}
+		head.terminal = true
+	}
+	return root
+}
+
+struct Item {
+	node: Node
+	prefix: str
+}
+
+fn find(upper_bound: int, prefix: int) -> [int] {
+	let text = str(prefix)
+	var head = trie(sieve(upper_bound))
+	for ch in text {
+		head = head.children[ch]
+	}
+	let queue = [Item { node: head, prefix: text }]
+	var at = 0
+	let result: [int] = []
+	while at < len(queue) {
+		let top = queue[at]
+		at += 1
+		if top.node.terminal {
+			push(result, int(top.prefix))
+		}
+		for ch in keys(top.node.children) {
+			push(queue, Item { node: top.node.children[ch], prefix: top.prefix + chr(ch) })
+		}
+	}
+	sort(result)
+	return result
+}
+
+fn main() {
+	assert join(map(find(100, 2), x => str(x)), ",") == "2,23,29"
+	// the suite's sizes; tests give smaller ones: primes.fdg LIMIT PREFIX
+	var limit = UPPER_BOUND
+	var prefix = PREFIX
+	if len(args()) == 2 {
+		limit = int(args()[0])
+		prefix = int(args()[1])
+	}
+	print("[" + join(map(find(limit, prefix), x => str(x)), ", ") + "]")
+}
