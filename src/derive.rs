@@ -237,6 +237,7 @@ impl<'a> Gen<'a> {
             Ty::Enum(i, _) => self.p.enums[*i].name.clone(),
             Ty::Fn(..) => "a function value".into(),
             Ty::Ptr => "a ptr".into(),
+            Ty::Obj => "an objc.id".into(),
             Ty::Handle(..) => "a task, channel, mutex or atomic".into(),
             t => crate::check::type_name(t).to_string(),
         }
@@ -355,7 +356,7 @@ impl<'a> Gen<'a> {
                 tys.iter().all(|f| self.check_in(f, seen))
             }
             Ty::I128 | Ty::U128 if self.binary => true,
-            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) => {
+            Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) => {
                 self.fail(format!("{} cannot store {}", self.what(), self.shown(t)));
                 false
             }
@@ -626,7 +627,7 @@ impl<'a> Gen<'a> {
                 let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().map(|t| t.val())).collect();
                 tys.iter().all(|f| self.snap_ok(f, seen))
             }
-            Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Param(..) | Ty::Err => {
+            Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) | Ty::Param(..) | Ty::Err => {
                 let what = match t {
                     Ty::Fn(..) => "a function".to_string(),
                     Ty::Handle(..) => "a task, channel, mutex or atomic".to_string(),
@@ -927,7 +928,7 @@ impl<'a> Gen<'a> {
                 let tys: Vec<Ty> = e.variants.iter().flat_map(|v| v.tys.iter().cloned()).collect();
                 tys.iter().all(|f| self.drawable(f, seen))
             }
-            Ty::Fn(..) | Ty::Ptr | Ty::Handle(..) | Ty::Void | Ty::Param(..) => {
+            Ty::Fn(..) | Ty::Ptr | Ty::Obj | Ty::Handle(..) | Ty::Void | Ty::Param(..) => {
                 let what = match t {
                     Ty::Fn(..) => "function value".to_string(),
                     Ty::Handle(..) => "task, channel, mutex or atomic".to_string(),

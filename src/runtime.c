@@ -1047,7 +1047,7 @@ static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
 // a long text outside the chunks is young when a record of the side arena lists it
 TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
     for (tn_bigrec *r = tn_bigs; r && tn_young(r, s); r = r->next)
-        if (r->size < 0 && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
+        if (r->size < 0 && r->size > TN_POOL && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
     return 0;
 }
 TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
@@ -2780,8 +2780,16 @@ static void tn_map_free(tn_map *m) {
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
+// Objective-C objects in Fledge values (objc.id, spec/objc.md): a region owns an object through a record in its
+// arena, and freeing the record (the region ends, or a keep loop frees the value it replaces) releases the object.
+// An autorelease pool of a region has a record too: freeing it pops the pool. The objc runtime is found by name;
+// only programs that use the module `objc` make such records.
+#define TN_OBJC (INT64_MIN + 1)
+#define TN_POOL (INT64_MIN + 2)
+static void tn_objc_drop(tn_bigrec *r);
 static void tn_drop(tn_bigrec *r) {
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
+    if (r->size == TN_OBJC || r->size == TN_POOL) { tn_objc_drop(r); return; }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
@@ -2925,7 +2933,9 @@ static int tn_unbig(tn_side *s, void *owner) {
     return 0;
 }
 // frees p, a value of shape d[i] (own::shape), with its parts, when this run of the loop made it
+static void tn_objc_unrec(tn_side *s, void *o);
 static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int depth) {
+    if (i && p && d[i] == 7) { tn_objc_unrec(s, p); return; } // an objc.id: its record, not the object, is young
     if (!i || !p || depth > 10000 || !tn_young_in(p, s)) return;
     switch (d[i]) {
     case 1: tn_pend(s, p, 4 + ((tn_str *)p)->len); return;
@@ -2977,6 +2987,94 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
     case 6: tn_pend(s, p, d[i + 1]); return;
     }
 }
+// ---- objc.id (see TN_OBJC) ----
+#if defined(__APPLE__)
+#include <dlfcn.h>
+typedef struct { void *(*retain)(void *); void (*release)(void *); void *(*push)(void); void (*pop)(void *); } tn_objc_rt;
+TN_VAR tn_objc_rt tn_objc;
+static void tn_objc_find(void) {
+    if (__atomic_load_n(&tn_objc.pop, __ATOMIC_ACQUIRE)) return;
+    tn_objc.retain = (void *(*)(void *))dlsym(RTLD_DEFAULT, "objc_retain");
+    tn_objc.release = (void (*)(void *))dlsym(RTLD_DEFAULT, "objc_release");
+    tn_objc.push = (void *(*)(void))dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPush");
+    void (*pop)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPop");
+    if (!tn_objc.retain || !tn_objc.release || !tn_objc.push || !pop) { fprintf(stderr, "fledge: the Objective-C runtime (libobjc) is not loaded\n"); abort(); }
+    __atomic_store_n(&tn_objc.pop, pop, __ATOMIC_RELEASE);
+}
+// The autorelease pools that this thread pushed through Fledge, oldest first: popping one pops those above it too,
+// so their records must not pop them again (a pool pushed by others, such as the run loop, is not listed).
+TN_VAR __thread void **tn_pools;
+TN_VAR __thread int64_t tn_npools, tn_cpools;
+static void tn_objc_listed(void *t) {
+    if (tn_npools == tn_cpools) {
+        int64_t cap = tn_cpools ? tn_cpools * 2 : 16;
+        void **v = realloc(tn_pools, (size_t)cap * sizeof(void *));
+        if (!v) tn_panic(10, 0, 0, 0);
+        tn_pools = v; tn_cpools = cap;
+    }
+    tn_pools[tn_npools++] = t;
+}
+// a new pool, listed
+TN void *tn_objc_push(void) {
+    tn_objc_find();
+    void *t = tn_objc.push();
+    tn_objc_listed(t);
+    return t;
+}
+// pops pool t and every pool above it; a pool that a pop below it took already is not popped again
+TN void tn_objc_pop(void *t) {
+    for (int64_t i = tn_npools - 1; i >= 0; i--) {
+        if (tn_pools[i] != t) continue;
+        tn_npools = i;
+        tn_objc.pop(t);
+        return;
+    }
+}
+// o, owned by the current region: own is 1 when the caller gives its reference (+1, alloc/new/copy), else the
+// region takes one of its own
+TN void *tn_objc_take(void *o, int64_t own) {
+    if (!o) return o;
+    tn_objc_find();
+    if (!own) o = tn_objc.retain(o);
+    tn_own_big(o, TN_OBJC);
+    return o;
+}
+// an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
+TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
+static void tn_objc_drop(tn_bigrec *r) {
+    if (r->size == TN_OBJC) tn_objc.release(r->owner);
+    else tn_objc_pop(r->owner);
+}
+// an objc.id stored into data of the arena below keep loop s: a reference of that arena
+TN void *tn_keep_obj(void *o, tn_side *s) {
+    if (!o) return o;
+    tn_objc_find();
+    o = tn_objc.retain(o);
+    tn_use(s);
+    tn_own_big_rs(o, TN_OBJC, s);
+    tn_unuse(s);
+    return o;
+}
+// a store replaces o, an objc.id: the reference that this run of the loop kept is given back
+static void tn_objc_unrec(tn_side *s, void *o) {
+    for (tn_bigrec **q = &s->bigs; *q && tn_young_in(*q, s); q = &(*q)->next) {
+        tn_bigrec *r = *q;
+        if (r->owner != o || r->size != TN_OBJC) continue;
+        *q = r->next;
+        tn_objc.release(o);
+        tn_pend(s, r, sizeof *r);
+        return;
+    }
+}
+#else
+TN void *tn_objc_push(void) { return 0; }
+TN void tn_objc_pop(void *t) { (void)t; }
+TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
+TN void tn_objc_pool(void) {}
+static void tn_objc_drop(tn_bigrec *r) { (void)r; }
+TN void *tn_keep_obj(void *o, tn_side *s) { (void)s; return o; }
+static void tn_objc_unrec(tn_side *s, void *o) { (void)s, (void)o; }
+#endif
 // a store into older data replaces p, a value of shape d (own::shape)
 TN void tn_drop_in(tn_side *s, void *p, const int32_t *d) { tn_drop_v(s, p, d, 1, 0); }
 // a str kept by a loop that frees: always a copy of its own (but literals, which are never freed)

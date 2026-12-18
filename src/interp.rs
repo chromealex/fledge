@@ -123,6 +123,7 @@ extern "C" {
     fn tn_sort_keys(a: P, size: i64, keys: P, kind: i64);
     fn tn_mark() -> P;
     fn tn_release(m: P);
+    fn tn_objc_pool();
     fn tn_sorter_new(a: P, size: i64) -> P;
     fn tn_sorter_next(q: P, yes: i64) -> i64;
     fn tn_init();
@@ -930,9 +931,13 @@ impl<'a> C<'a> {
         let body = self.block(&f.body);
         let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
         let body: S = if self.facts.tidy[i] {
-            // frees what the call made when it returns
+            // frees what the call made when it returns, and pops its autorelease pool (spec/objc.md)
+            let pool = self.facts.objc(i);
             Box::new(move |m| {
                 let mark = unsafe { tn_mark() };
+                if pool {
+                    unsafe { tn_objc_pool() };
+                }
                 let r = body(m);
                 unsafe { tn_release(mark) };
                 r
@@ -1076,6 +1081,7 @@ impl<'a> C<'a> {
             SK::While(c, body) => {
                 let before = self.leaves;
                 let clean = self.cleans(Some(c), body);
+                let pool = clean && self.facts.objc_body(Some(c), body);
                 let (c, body) = (self.expr(c), self.block(body));
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
                 Box::new(move |m| {
@@ -1083,6 +1089,9 @@ impl<'a> C<'a> {
                     while c(m) != 0 {
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         match body(m) {
                             Flow::Return => return Flow::Return,
@@ -1099,6 +1108,7 @@ impl<'a> C<'a> {
             SK::For(_, _, from, z, body, id) => {
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
+                let pool = clean && self.facts.objc_body(None, body);
                 let unsigned = from.ty == Ty::U64;
                 let (a, z, body, id) = (self.expr(from), self.expr(z), self.block(body), *id);
                 let body: S = if self.leaves > before { Box::new(move |m| caught(m, &body)) } else { body };
@@ -1110,6 +1120,9 @@ impl<'a> C<'a> {
                         m.put(id, i);
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         match body(m) {
                             Flow::Return => return Flow::Return,
@@ -1127,6 +1140,7 @@ impl<'a> C<'a> {
             SK::Each(_, _, a, body, id) => {
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
+                let pool = clean && self.facts.objc_body(None, body);
                 let t = match &a.ty {
                     Ty::Arr(t) => Some((**t).clone()),
                     _ => None,
@@ -1147,6 +1161,9 @@ impl<'a> C<'a> {
                         m.put(id, v);
                         if clean {
                             unsafe { tn_release(mark) };
+                            if pool {
+                                unsafe { tn_objc_pool() };
+                            }
                         }
                         match body(m) {
                             Flow::Return => return Flow::Return,
@@ -2717,7 +2734,7 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
                 Ty::U32 => r as u32 as V,
                 Ty::Bool => (r as u8 != 0) as V,
                 Ty::Str => tn_from_cstr(r as usize as P) as usize as V,
-                Ty::U64 | Ty::Ptr => r as u64 as V,
+                Ty::U64 | Ty::Ptr | Ty::Obj => r as u64 as V,
                 _ => r as V,
             }
         }

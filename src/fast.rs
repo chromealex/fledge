@@ -20,8 +20,10 @@ pub struct Info {
     pub keeps: bool,
     /// may change the length of an array that existed before
     pub resizes: bool,
+    /// takes Objective-C objects (objc.id), which may come autoreleased: its region gets an autorelease pool
+    pub objc: bool,
 }
-const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0), makes: false, keeps: false, resizes: false };
+const NOTHING: Info = Info { pure: true, fails: false, cost: Some(0), makes: false, keeps: false, resizes: false, objc: false };
 impl Info {
     fn and(self, o: Info) -> Info {
         Info {
@@ -31,6 +33,7 @@ impl Info {
             makes: self.makes || o.makes,
             keeps: self.keeps || o.keeps,
             resizes: self.resizes || o.resizes,
+            objc: self.objc || o.objc,
         }
     }
 }
@@ -254,7 +257,7 @@ impl Look<'_> {
                 Info { fails: i.fails || matches!(&e.ty, Ty::Arr(t) if t.small()), ..i }
             }
             // what a function value does is not known here
-            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true },
+            EK::Call(..) | EK::CallFn(..) => Info { pure: false, fails: true, cost: None, makes: true, keeps: true, resizes: true, objc: false },
             EK::Closure(_, a) if a.is_empty() => NOTHING,
             EK::Closure(..) => made(20),
             EK::Cap(..) => cost(2),
@@ -307,7 +310,7 @@ impl Look<'_> {
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         // own.rs makes pushes into older arrays safe, not inserts
-        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
+        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine, objc: false }
     }
 }
 impl Look<'_> {
@@ -316,7 +319,7 @@ impl Look<'_> {
     /// they give.
     fn conc(&mut self, a: &[Expr]) -> Info {
         let EK::Int(o) = a[0].k else { unreachable!() };
-        let mut i = Info { pure: false, fails: true, cost: None, makes: false, keeps: false, resizes: false };
+        let mut i = Info { pure: false, fails: true, cost: None, makes: false, keeps: false, resizes: false, objc: false };
         match o {
             op::PAR_FOR | op::PAR_LINES => {
                 let mut cls = vec![];
@@ -422,7 +425,8 @@ impl Facts {
                 Some(x) => {
                     let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
-                    Info { pure: false, fails, cost: None, makes: texts, keeps: false, resizes: false }
+                    // an objc.id result is recorded in the region of the call, which releases it (spec/objc.md)
+                    Info { pure: false, fails, cost: None, makes: texts || x.ret == Ty::Obj, keeps: false, resizes: false, objc: x.ret == Ty::Obj }
                 }
                 None => l.block(&f.body),
             });
@@ -452,14 +456,14 @@ impl Facts {
             }
         }
         let mut tidy = vec![false; n];
-        for what in 0..5 {
+        for what in 0..6 {
             if what == 3 {
                 for (i, f) in p.funcs.iter().enumerate() {
                     tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
-            let bad = |i: &Info| [!i.pure, i.fails, i.keeps, i.makes, i.resizes][what];
+            let bad = |i: &Info| [!i.pure, i.fails, i.keeps, i.makes, i.resizes, i.objc][what];
             let mut todo: Vec<usize> = (0..n).filter(|i| bad(&funcs[*i])).collect();
             while let Some(f) = todo.pop() {
                 if what == 3 && tidy[f] {
@@ -473,7 +477,8 @@ impl Facts {
                             1 => i.fails = true,
                             2 => i.keeps = true,
                             3 => i.makes = true,
-                            _ => i.resizes = true,
+                            4 => i.resizes = true,
+                            _ => i.objc = true,
                         }
                         todo.push(*c);
                     }
@@ -493,6 +498,17 @@ impl Facts {
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
         self.tidy[i] || self.funcs[i].makes
+    }
+    /// Does function `i` take Objective-C objects, itself or in functions it calls? Then a tidy one gets an
+    /// autorelease pool that its region pops (spec/objc.md).
+    pub fn objc(&self, i: usize) -> bool {
+        self.funcs[i].objc
+    }
+    /// The same for a loop body that frees its rounds: a pool per round.
+    pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {
+        let mut l = Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let i = l.block(body);
+        cond.map_or(i, |c| i.and(l.expr(c))).objc
     }
     /// True when a loop can free at the start of every round what the round before made. A `return` in the loop
     /// may still give such a thing back, because it ends the loop first.

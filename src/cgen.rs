@@ -586,6 +586,10 @@ impl<'a> C<'a> {
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
+                // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/objc.md)
+                if self.facts.objc(i) {
+                    self.line("tn_objc_pool();".into());
+                }
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
@@ -624,7 +628,7 @@ impl<'a> C<'a> {
             Ty::Float => "double".into(),
             Ty::Bool => "uint8_t".into(),
             Ty::Str => "tn_str *".into(),
-            Ty::Ptr => "void *".into(),
+            Ty::Ptr | Ty::Obj => "void *".into(),
             Ty::Void => "void".into(),
             Ty::Arr(_) => "tn_arr *".into(),
             Ty::Map(..) => "tn_map *".into(),
@@ -887,9 +891,11 @@ impl<'a> C<'a> {
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
+        // a loop that takes Objective-C objects: an autorelease pool per round, which the next release pops
+        let pool = if self.facts.objc_body(cond, body) { " tn_objc_pool();" } else { "" };
         match side {
-            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});"), exit),
-            _ => (format!("tn_release(m{n});"), exit),
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});{pool}"), exit),
+            _ => (format!("tn_release(m{n});{pool}"), exit),
         }
     }
     /// The value of a store, kept when the store goes into older data
@@ -901,6 +907,8 @@ impl<'a> C<'a> {
     }
     fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
         match keep {
+            // an object gets a reference of the older arena (spec/objc.md)
+            Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, &sv{t})")),
             Some(t) if *ty == Ty::Str => {
                 let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
                 self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
@@ -934,6 +942,9 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
+        if e.ty == Ty::Obj {
+            return self.keep_str(v, &e.ty, Some(t));
+        }
         if e.ty != Ty::Str {
             return v;
         }

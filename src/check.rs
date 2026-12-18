@@ -360,6 +360,7 @@ pub const TYPE_NAMES: &[(&str, Ty)] = &[
     ("bool", Ty::Bool),
     ("str", Ty::Str),
     ("ptr", Ty::Ptr),
+    ("objc.id", Ty::Obj),
     ("i8", Ty::I8),
     ("i16", Ty::I16),
     ("u8", Ty::U8),
@@ -1189,7 +1190,7 @@ impl<'a> Checker<'a> {
     }
     fn name(&self, t: &Ty) -> String {
         match t {
-            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr => {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr | Ty::Obj => {
                 type_name(t).into()
             }
             Ty::Void => "nothing".into(),
@@ -1332,7 +1333,7 @@ impl<'a> Checker<'a> {
     /// `at`: where to point when the type has no place of its own (a fn type)
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
-        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool) || t.small();
+        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
         // the C code of a standard module knows the runtime: a struct is the address of its fields
         let std = self.files.all[self.at].std;
         let ok = match &ty {
@@ -1340,6 +1341,8 @@ impl<'a> Checker<'a> {
             Ty::Struct(_) => std,
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
+            // an object that a region owns comes only from the objc module, which records it (spec/objc.md)
+            Ty::Obj => !ret || std,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,
         };
@@ -1352,7 +1355,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -3541,7 +3544,7 @@ impl<'a> Checker<'a> {
                 ok &= self.need(&p.ty.clone(), "eq", "a value in a string", p.sp);
                 continue;
             }
-            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr) {
+            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Obj) {
                 let mut m = format!("only int, f64, bool, str and enums without values go into a string, found {}", self.name(&p.ty));
                 if p.ty == Ty::Arr(Box::new(Ty::Str)) {
                     m += "; join(items, \", \") makes one str";
@@ -4101,7 +4104,7 @@ impl<'a> Checker<'a> {
                     return if b == B::Print { Ty::Void } else { Ty::Str };
                 }
                 let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
-                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Fn(..)) {
+                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Obj | Ty::Fn(..)) {
                     let also = if b == B::Str { " (or [u8], for its bytes)" } else { "" };
                     let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
                     let m = format!("`{n}` takes int, f64, bool or str{also}, found {}{hint}", self.name(&a[0].ty));
