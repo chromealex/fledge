@@ -1,0 +1,13 @@
+{
+ "task": "t18-test-plan",
+ "variant": "compact",
+ "run": "1",
+ "written": [
+  "plan.fdg"
+ ],
+ "leaked_braces": 0,
+ "compiles": true,
+ "visible_tests_ok": true,
+ "passed": true,
+ "why": []
+}

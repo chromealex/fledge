@@ -9,7 +9,7 @@ This file is the whole language: what is not described here does not exist.
 fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fdg      # apply those fixes to the file
 fledge fmt file.fdg      # indent with tabs, one per block level
-fledge test file.fdg     # JSON: result of each test
+fledge test file.fdg     # JSON: counts and the failing tests; --all lists every test
 fledge run file.fdg a b  # run main; a and b go to the program
 fledge file.fdg a b      # the same; a file may start with the line #!/usr/bin/env fledge
 fledge eval 'len("ab")'  # print the value of the last statement; `fledge repl` keeps definitions
@@ -18,6 +18,7 @@ fledge run --interpret file.fdg  # no machine code: an interpreter; also for tes
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
+Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
 
 ## Program

@@ -1,0 +1,1417 @@
+{
+ "base": {
+  "logscope": [
+   5855,
+   5824
+  ],
+  "minidb": [
+   21217,
+   21134
+  ],
+  "benches": [
+   2991,
+   2981
+  ],
+  "module benches": [
+   8591,
+   8557
+  ],
+  "tests": [
+   96714,
+   96593
+  ],
+  "std": [
+   58614,
+   58525
+  ],
+  "all": [
+   193982,
+   193614
+  ]
+ },
+ "proposals": {
+  "zero_fields": {
+   "kind": "syntax",
+   "desc": "struct literal fields left out are zero: `Acc {}`",
+   "files_changed": 40,
+   "groups": {
+    "logscope": {
+     "saved": [
+      216,
+      215
+     ],
+     "pct": [
+      3.69,
+      3.69
+     ]
+    },
+    "minidb": {
+     "saved": [
+      191,
+      190
+     ],
+     "pct": [
+      0.9,
+      0.9
+     ]
+    },
+    "benches": {
+     "saved": [
+      81,
+      81
+     ],
+     "pct": [
+      2.71,
+      2.72
+     ]
+    },
+    "module benches": {
+     "saved": [
+      6,
+      6
+     ],
+     "pct": [
+      0.07,
+      0.07
+     ]
+    },
+    "tests": {
+     "saved": [
+      350,
+      349
+     ],
+     "pct": [
+      0.36,
+      0.36
+     ]
+    },
+    "std": {
+     "saved": [
+      228,
+      227
+     ],
+     "pct": [
+      0.39,
+      0.39
+     ]
+    },
+    "all": {
+     "saved": [
+      1072,
+      1068
+     ],
+     "pct": [
+      0.55,
+      0.55
+     ]
+    }
+   }
+  },
+  "field_init": {
+   "kind": "syntax",
+   "desc": "field-init shorthand: `Point { x, y }`",
+   "files_changed": 25,
+   "groups": {
+    "logscope": {
+     "saved": [
+      6,
+      6
+     ],
+     "pct": [
+      0.1,
+      0.1
+     ]
+    },
+    "minidb": {
+     "saved": [
+      123,
+      123
+     ],
+     "pct": [
+      0.58,
+      0.58
+     ]
+    },
+    "benches": {
+     "saved": [
+      4,
+      4
+     ],
+     "pct": [
+      0.13,
+      0.13
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      22,
+      22
+     ],
+     "pct": [
+      0.02,
+      0.02
+     ]
+    },
+    "std": {
+     "saved": [
+      84,
+      84
+     ],
+     "pct": [
+      0.14,
+      0.14
+     ]
+    },
+    "all": {
+     "saved": [
+      239,
+      239
+     ],
+     "pct": [
+      0.12,
+      0.12
+     ]
+    }
+   }
+  },
+  "implicit_return": {
+   "kind": "syntax",
+   "desc": "last expression of a fn is its value",
+   "files_changed": 130,
+   "groups": {
+    "logscope": {
+     "saved": [
+      19,
+      19
+     ],
+     "pct": [
+      0.32,
+      0.33
+     ]
+    },
+    "minidb": {
+     "saved": [
+      89,
+      99
+     ],
+     "pct": [
+      0.42,
+      0.47
+     ]
+    },
+    "benches": {
+     "saved": [
+      7,
+      7
+     ],
+     "pct": [
+      0.23,
+      0.23
+     ]
+    },
+    "module benches": {
+     "saved": [
+      4,
+      4
+     ],
+     "pct": [
+      0.05,
+      0.05
+     ]
+    },
+    "tests": {
+     "saved": [
+      195,
+      197
+     ],
+     "pct": [
+      0.2,
+      0.2
+     ]
+    },
+    "std": {
+     "saved": [
+      327,
+      336
+     ],
+     "pct": [
+      0.56,
+      0.57
+     ]
+    },
+    "all": {
+     "saved": [
+      641,
+      662
+     ],
+     "pct": [
+      0.33,
+      0.34
+     ]
+    }
+   }
+  },
+  "if_expr": {
+   "kind": "syntax",
+   "desc": "`if` as an expression: `return if c { a } else { b }`",
+   "files_changed": 37,
+   "groups": {
+    "logscope": {
+     "saved": [
+      6,
+      6
+     ],
+     "pct": [
+      0.1,
+      0.1
+     ]
+    },
+    "minidb": {
+     "saved": [
+      79,
+      79
+     ],
+     "pct": [
+      0.37,
+      0.37
+     ]
+    },
+    "benches": {
+     "saved": [
+      2,
+      2
+     ],
+     "pct": [
+      0.07,
+      0.07
+     ]
+    },
+    "module benches": {
+     "saved": [
+      1,
+      1
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "tests": {
+     "saved": [
+      32,
+      31
+     ],
+     "pct": [
+      0.03,
+      0.03
+     ]
+    },
+    "std": {
+     "saved": [
+      34,
+      34
+     ],
+     "pct": [
+      0.06,
+      0.06
+     ]
+    },
+    "all": {
+     "saved": [
+      154,
+      153
+     ],
+     "pct": [
+      0.08,
+      0.08
+     ]
+    }
+   }
+  },
+  "for_kv": {
+   "kind": "syntax",
+   "desc": "`for k, v in m` over a map",
+   "files_changed": 2,
+   "groups": {
+    "logscope": {
+     "saved": [
+      50,
+      50
+     ],
+     "pct": [
+      0.85,
+      0.86
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "std": {
+     "saved": [
+      7,
+      7
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "all": {
+     "saved": [
+      57,
+      57
+     ],
+     "pct": [
+      0.03,
+      0.03
+     ]
+    }
+   }
+  },
+  "for_map": {
+   "kind": "syntax",
+   "desc": "`for k in m` gives keys (with for_kv)",
+   "files_changed": 10,
+   "groups": {
+    "logscope": {
+     "saved": [
+      62,
+      62
+     ],
+     "pct": [
+      1.06,
+      1.06
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      2,
+      2
+     ],
+     "pct": [
+      0.02,
+      0.02
+     ]
+    },
+    "tests": {
+     "saved": [
+      8,
+      8
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "std": {
+     "saved": [
+      21,
+      21
+     ],
+     "pct": [
+      0.04,
+      0.04
+     ]
+    },
+    "all": {
+     "saved": [
+      93,
+      93
+     ],
+     "pct": [
+      0.05,
+      0.05
+     ]
+    }
+   }
+  },
+  "map_default": {
+   "kind": "syntax",
+   "desc": "`m[k] ??= v` stores v when k is missing",
+   "files_changed": 2,
+   "groups": {
+    "logscope": {
+     "saved": [
+      99,
+      99
+     ],
+     "pct": [
+      1.69,
+      1.7
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      11,
+      11
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "std": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "all": {
+     "saved": [
+      110,
+      110
+     ],
+     "pct": [
+      0.06,
+      0.06
+     ]
+    }
+   }
+  },
+  "grouped_types": {
+   "kind": "syntax",
+   "desc": "`a, b: long` in fields and parameters",
+   "files_changed": 78,
+   "groups": {
+    "logscope": {
+     "saved": [
+      134,
+      134
+     ],
+     "pct": [
+      2.29,
+      2.3
+     ]
+    },
+    "minidb": {
+     "saved": [
+      75,
+      76
+     ],
+     "pct": [
+      0.35,
+      0.36
+     ]
+    },
+    "benches": {
+     "saved": [
+      37,
+      37
+     ],
+     "pct": [
+      1.24,
+      1.24
+     ]
+    },
+    "module benches": {
+     "saved": [
+      22,
+      22
+     ],
+     "pct": [
+      0.26,
+      0.26
+     ]
+    },
+    "tests": {
+     "saved": [
+      156,
+      156
+     ],
+     "pct": [
+      0.16,
+      0.16
+     ]
+    },
+    "std": {
+     "saved": [
+      406,
+      405
+     ],
+     "pct": [
+      0.69,
+      0.69
+     ]
+    },
+    "all": {
+     "saved": [
+      830,
+      830
+     ],
+     "pct": [
+      0.43,
+      0.43
+     ]
+    }
+   }
+  },
+  "default_args": {
+   "kind": "syntax",
+   "desc": "default arguments for trailing literal parameters",
+   "files_changed": 2,
+   "groups": {
+    "logscope": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      12,
+      12
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "std": {
+     "saved": [
+      2,
+      2
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "all": {
+     "saved": [
+      14,
+      14
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    }
+   }
+  },
+  "destructure": {
+   "kind": "syntax",
+   "desc": "`let {a, b} = p`",
+   "files_changed": 1,
+   "groups": {
+    "logscope": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "std": {
+     "saved": [
+      3,
+      3
+     ],
+     "pct": [
+      0.01,
+      0.01
+     ]
+    },
+    "all": {
+     "saved": [
+      3,
+      3
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    }
+   }
+  },
+  "incr": {
+   "kind": "syntax",
+   "desc": "`x++` / `x--`",
+   "files_changed": 59,
+   "groups": {
+    "logscope": {
+     "saved": [
+      54,
+      54
+     ],
+     "pct": [
+      0.92,
+      0.93
+     ]
+    },
+    "minidb": {
+     "saved": [
+      51,
+      51
+     ],
+     "pct": [
+      0.24,
+      0.24
+     ]
+    },
+    "benches": {
+     "saved": [
+      9,
+      9
+     ],
+     "pct": [
+      0.3,
+      0.3
+     ]
+    },
+    "module benches": {
+     "saved": [
+      27,
+      27
+     ],
+     "pct": [
+      0.31,
+      0.32
+     ]
+    },
+    "tests": {
+     "saved": [
+      147,
+      147
+     ],
+     "pct": [
+      0.15,
+      0.15
+     ]
+    },
+    "std": {
+     "saved": [
+      276,
+      276
+     ],
+     "pct": [
+      0.47,
+      0.47
+     ]
+    },
+    "all": {
+     "saved": [
+      564,
+      564
+     ],
+     "pct": [
+      0.29,
+      0.29
+     ]
+    }
+   }
+  },
+  "walrus": {
+   "kind": "syntax",
+   "desc": "`x := e` for `let x = e`",
+   "files_changed": 230,
+   "groups": {
+    "logscope": {
+     "saved": [
+      63,
+      65
+     ],
+     "pct": [
+      1.08,
+      1.12
+     ]
+    },
+    "minidb": {
+     "saved": [
+      185,
+      186
+     ],
+     "pct": [
+      0.87,
+      0.88
+     ]
+    },
+    "benches": {
+     "saved": [
+      22,
+      25
+     ],
+     "pct": [
+      0.74,
+      0.84
+     ]
+    },
+    "module benches": {
+     "saved": [
+      127,
+      128
+     ],
+     "pct": [
+      1.48,
+      1.5
+     ]
+    },
+    "tests": {
+     "saved": [
+      914,
+      918
+     ],
+     "pct": [
+      0.95,
+      0.95
+     ]
+    },
+    "std": {
+     "saved": [
+      445,
+      448
+     ],
+     "pct": [
+      0.76,
+      0.77
+     ]
+    },
+    "all": {
+     "saved": [
+      1756,
+      1770
+     ],
+     "pct": [
+      0.91,
+      0.91
+     ]
+    }
+   }
+  },
+  "ufcs": {
+   "kind": "syntax",
+   "desc": "method-call syntax for built-ins: `xs.len()`",
+   "files_changed": 179,
+   "groups": {
+    "logscope": {
+     "saved": [
+      39,
+      36
+     ],
+     "pct": [
+      0.67,
+      0.62
+     ]
+    },
+    "minidb": {
+     "saved": [
+      97,
+      98
+     ],
+     "pct": [
+      0.46,
+      0.46
+     ]
+    },
+    "benches": {
+     "saved": [
+      11,
+      10
+     ],
+     "pct": [
+      0.37,
+      0.34
+     ]
+    },
+    "module benches": {
+     "saved": [
+      16,
+      17
+     ],
+     "pct": [
+      0.19,
+      0.2
+     ]
+    },
+    "tests": {
+     "saved": [
+      611,
+      578
+     ],
+     "pct": [
+      0.63,
+      0.6
+     ]
+    },
+    "std": {
+     "saved": [
+      266,
+      258
+     ],
+     "pct": [
+      0.45,
+      0.44
+     ]
+    },
+    "all": {
+     "saved": [
+      1040,
+      997
+     ],
+     "pct": [
+      0.54,
+      0.51
+     ]
+    }
+   }
+  },
+  "short_names": {
+   "kind": "library",
+   "desc": "shorter built-in names (starts, ends, read, write, exists, input)",
+   "files_changed": 58,
+   "groups": {
+    "logscope": {
+     "saved": [
+      5,
+      5
+     ],
+     "pct": [
+      0.09,
+      0.09
+     ]
+    },
+    "minidb": {
+     "saved": [
+      1,
+      1
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "module benches": {
+     "saved": [
+      28,
+      28
+     ],
+     "pct": [
+      0.33,
+      0.33
+     ]
+    },
+    "tests": {
+     "saved": [
+      91,
+      91
+     ],
+     "pct": [
+      0.09,
+      0.09
+     ]
+    },
+    "std": {
+     "saved": [
+      39,
+      39
+     ],
+     "pct": [
+      0.07,
+      0.07
+     ]
+    },
+    "all": {
+     "saved": [
+      164,
+      164
+     ],
+     "pct": [
+      0.08,
+      0.08
+     ]
+    }
+   }
+  },
+  "tight_ops": {
+   "kind": "style",
+   "desc": "no spaces around operators (already legal)",
+   "files_changed": 271,
+   "groups": {
+    "logscope": {
+     "saved": [
+      204,
+      220
+     ],
+     "pct": [
+      3.48,
+      3.78
+     ]
+    },
+    "minidb": {
+     "saved": [
+      667,
+      693
+     ],
+     "pct": [
+      3.14,
+      3.28
+     ]
+    },
+    "benches": {
+     "saved": [
+      224,
+      229
+     ],
+     "pct": [
+      7.49,
+      7.68
+     ]
+    },
+    "module benches": {
+     "saved": [
+      497,
+      531
+     ],
+     "pct": [
+      5.79,
+      6.21
+     ]
+    },
+    "tests": {
+     "saved": [
+      5338,
+      5638
+     ],
+     "pct": [
+      5.52,
+      5.84
+     ]
+    },
+    "std": {
+     "saved": [
+      2797,
+      2877
+     ],
+     "pct": [
+      4.77,
+      4.92
+     ]
+    },
+    "all": {
+     "saved": [
+      9727,
+      10188
+     ],
+     "pct": [
+      5.01,
+      5.26
+     ]
+    }
+   }
+  },
+  "interp": {
+   "kind": "style",
+   "desc": "`$\"a{x}\"` instead of `\"a\" + str(x)` (already legal)",
+   "files_changed": 74,
+   "groups": {
+    "logscope": {
+     "saved": [
+      3,
+      3
+     ],
+     "pct": [
+      0.05,
+      0.05
+     ]
+    },
+    "minidb": {
+     "saved": [
+      66,
+      64
+     ],
+     "pct": [
+      0.31,
+      0.3
+     ]
+    },
+    "benches": {
+     "saved": [
+      12,
+      12
+     ],
+     "pct": [
+      0.4,
+      0.4
+     ]
+    },
+    "module benches": {
+     "saved": [
+      79,
+      79
+     ],
+     "pct": [
+      0.92,
+      0.92
+     ]
+    },
+    "tests": {
+     "saved": [
+      148,
+      151
+     ],
+     "pct": [
+      0.15,
+      0.16
+     ]
+    },
+    "std": {
+     "saved": [
+      141,
+      142
+     ],
+     "pct": [
+      0.24,
+      0.24
+     ]
+    },
+    "all": {
+     "saved": [
+      449,
+      451
+     ],
+     "pct": [
+      0.23,
+      0.23
+     ]
+    }
+   }
+  },
+  "for_each": {
+   "kind": "style",
+   "desc": "`for x in a` instead of an index loop (already legal)",
+   "files_changed": 6,
+   "groups": {
+    "logscope": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "minidb": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "benches": {
+     "saved": [
+      7,
+      7
+     ],
+     "pct": [
+      0.23,
+      0.23
+     ]
+    },
+    "module benches": {
+     "saved": [
+      0,
+      0
+     ],
+     "pct": [
+      0.0,
+      0.0
+     ]
+    },
+    "tests": {
+     "saved": [
+      27,
+      27
+     ],
+     "pct": [
+      0.03,
+      0.03
+     ]
+    },
+    "std": {
+     "saved": [
+      27,
+      27
+     ],
+     "pct": [
+      0.05,
+      0.05
+     ]
+    },
+    "all": {
+     "saved": [
+      61,
+      61
+     ],
+     "pct": [
+      0.03,
+      0.03
+     ]
+    }
+   }
+  }
+ },
+ "combined_syntax": {
+  "groups": {
+   "logscope": {
+    "saved": [
+     593,
+     592
+    ],
+    "pct": [
+     10.13,
+     10.16
+    ]
+   },
+   "minidb": {
+    "saved": [
+     593,
+     603
+    ],
+    "pct": [
+     2.79,
+     2.85
+    ]
+   },
+   "benches": {
+    "saved": [
+     138,
+     138
+    ],
+    "pct": [
+     4.61,
+     4.63
+    ]
+   },
+   "module benches": {
+    "saved": [
+     61,
+     61
+    ],
+    "pct": [
+     0.71,
+     0.71
+    ]
+   },
+   "tests": {
+    "saved": [
+     917,
+     918
+    ],
+    "pct": [
+     0.95,
+     0.95
+    ]
+   },
+   "std": {
+    "saved": [
+     1353,
+     1360
+    ],
+    "pct": [
+     2.31,
+     2.32
+    ]
+   },
+   "all": {
+    "saved": [
+     3655,
+     3672
+    ],
+    "pct": [
+     1.88,
+     1.9
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,44 @@
+# Fledge 1.0: release criteria
+
+1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
+1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
+
+## Must have
+
+- [ ] **CI green** on all four platforms (Linux x64, Linux arm64, macOS arm64, Windows x64) on the release commit,
+      including the net, data, llm, threads and memory suites.
+- [ ] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
+      claude/windows-net).
+- [ ] **No known miscompiles**: the differential fuzzer (JIT, release C build, bytecode VM, closure interpreter
+      give the same output) runs at least 24 hours in total over all modules with nothing new; every finding is
+      fixed and kept as a test (claude/hardening). The http and websocket fuzzers run clean too.
+- [ ] **Spec frozen**: SPEC.md and spec/*.md match the implementation; every feature is marked stable or
+      experimental; stable features don't change without a 2.0 (claude/spec-freeze).
+- [ ] **Docs complete**: spec pages, module pages, migration pages for agents (`fledge spec from-<lang>`,
+      claude/docs-from), error code list (every FDG code has a page), README install section.
+- [ ] **Release builds**: `fledge --version` prints 1.0.0; a release workflow builds macOS arm64 and x64,
+      Linux x64 and arm64, Windows x64 archives with SHA-256 checksums (claude/release-eng).
+- [ ] **Install works from scratch** on each platform: `curl | sh` installer, PowerShell installer, Homebrew
+      formula draft; checked on clean CI runners, then `fledge run`, `fledge test` and `fledge build --release` on a
+      hello-world project.
+- [ ] **Editor support**: VS Code extension with highlighting and `fledge lsp` (diagnostics, go to definition,
+      hover with types, fixes as code actions, format on save); TextMate grammar for other editors
+      (claude/editor).
+- [ ] **CHANGELOG** for 1.0.
+- [ ] **No benchmark regressions** against the clean full run (claude/bench-full).
+
+## Explicitly after 1.0
+
+- Benchmark rows Fledge still loses (bench/LOSSES.md, final-tuning list in fledge-wt/QUEUE.md); the final-tuning,
+  memory-footprint and public-benchmark work continues in 1.x.
+- Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
+  anything breaking waits for 2.0.
+- Peak memory below C and Rust in every table (claude/memory-footprint) beyond what lands before the release.
+- Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
+- Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
+- Signed and notarised macOS binaries and Windows code signing (need the owner's certificates).
+
+## Release itself
+
+Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
+branches and merged into the integration branch.

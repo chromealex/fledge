@@ -33,6 +33,8 @@ pub struct Checker<'a> {
     /// where names are used, if somebody asks: place, then file and name of the function, type or constant
     pub used: Option<Vec<(Span, usize, String)>>,
     pub errs: Vec<Diag>,
+    /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
+    unwrapped: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
@@ -400,6 +402,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         homes: (p.structs.iter().map(|s| files.at(s.sp.s)).collect(), p.enums.iter().map(|e| files.at(e.sp.s)).collect()),
         used: uses.as_ref().map(|_| vec![]),
         errs: vec![],
+        unwrapped: vec![],
         structs: vec![],
         snames: Names::new(&links),
         enums: vec![],
@@ -1110,6 +1113,15 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// Whether `e` is a variable of a T? or T! that an error already showed used as a T; else it is noted now.
+    fn unwrapped_again(&mut self, e: &Expr) -> bool {
+        let EK::Var(_, id) = e.k else { return false };
+        if self.unwrapped.contains(&id) {
+            return true;
+        }
+        self.unwrapped.push(id);
+        false
+    }
     /// What to do with a value of type `t` that may be none or an error, for an error message.
     fn advice(&self, t: &Ty) -> &'static str {
         match self.wrap_of(t) {
@@ -1342,6 +1354,7 @@ impl<'a> Checker<'a> {
 
     fn func(&mut self, f: &mut Func) {
         self.locals.clear();
+        self.unwrapped.clear();
         self.ranges.clear();
         self.scopes = vec![vec![]];
         self.ret = f.ret_ty.clone();
@@ -1492,6 +1505,9 @@ impl<'a> Checker<'a> {
         let d = Diag::new("FDG0006", e.sp, format!("{what} must be {}, found {}", self.name(want), self.name(&e.ty)));
         let mut d = self.conv(d, e, want);
         if self.wrap_of(&e.ty).is_some_and(|(_, w)| w.val == val || w.val.widens(&val)) {
+            if self.unwrapped_again(e) {
+                return;
+            }
             d.msg += self.advice(&e.ty);
         }
         match (&e.ty, want) {
@@ -2510,7 +2526,10 @@ impl<'a> Checker<'a> {
                     }
                     Ty::Err => {}
                     t => {
-                        let mut d = Diag::new("FDG0005", *nsp, format!("{} has no fields", self.name(&t)));
+                        if self.wrap_of(&t).is_some() && self.unwrapped_again(x) {
+                            return Ty::Err;
+                        }
+                        let mut d = Diag::new("FDG0005", *nsp, format!("{} has no fields{}", self.name(&t), self.advice(&t)));
                         if matches!(n.as_str(), "len" | "length" | "size") && matches!(t, Ty::Arr(_) | Ty::Map(..) | Ty::Str) {
                             d.msg = "use len(value)".into();
                             d = d.fix(sp.s, sp.e, format!("len({})", self.text(x.sp)));

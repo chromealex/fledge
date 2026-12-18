@@ -1,0 +1,180 @@
+// Syntax tree of the statements.
+
+// operators of Unary and Binary nodes
+const OP_ADD = 1
+const OP_SUB = 2
+const OP_MUL = 3
+const OP_DIV = 4
+const OP_MOD = 5
+const OP_EQ = 6
+const OP_NE = 7
+const OP_LT = 8
+const OP_LE = 9
+const OP_GT = 10
+const OP_GE = 11
+const OP_AND = 12
+const OP_OR = 13
+const OP_CONTAINS = 14
+const OP_STARTS = 15
+const OP_NEG = 16
+const OP_NOT = 17
+
+// aggregate functions
+const AGG_COUNT = 1
+const AGG_SUM = 2
+const AGG_MIN = 3
+const AGG_MAX = 4
+const AGG_AVG = 5
+
+enum Expr {
+    Num(long)
+    Str(str)
+    Col(str, str)           // table ("" when not given), column
+    Unary(int, Node)
+    Binary(int, Node, Node)
+    Agg(int, Node)
+    CountStar
+}
+
+// An expression with the byte range of its source text.
+struct Node {
+    e: Expr
+    start, end: int
+}
+
+struct Item {
+    expr: Node
+    alias: str     // "" when there is none
+    text: str      // source text of the item, without the alias
+}
+
+struct Join {
+    table: str
+    cond: Node     // Binary(OP_EQ, Col, Col)
+}
+
+struct OrderItem {
+    name: str      // output column name, or "" when given by position
+    position: long
+    desc: bool
+}
+
+struct Select {
+    star: bool
+    items: [Item]
+    table: str
+    joins: [Join]
+    has_where: bool
+    cond: Node
+    group: [Node]  // Col nodes
+    order: [OrderItem]
+    has_limit: bool
+    limit: long
+    offset: long   // rows skipped before LIMIT; 0 when there is no OFFSET
+}
+
+struct Assign {
+    col: str
+    expr: Node
+}
+
+struct Insert {
+    table: str
+    values: [Node] // Num or Str
+}
+
+struct Update {
+    table: str
+    sets: [Assign]
+    has_where: bool
+    cond: Node
+}
+
+struct Delete {
+    table: str
+    has_where: bool
+    cond: Node
+}
+
+struct CreateIndex {
+    table, col: str
+}
+
+enum Stmt {
+    SelectStmt(Select)
+    ExplainStmt(Select)
+    InsertStmt(Insert)
+    UpdateStmt(Update)
+    DeleteStmt(Delete)
+    IndexStmt(CreateIndex)
+    NoStmt
+}
+
+fn node(e: Expr, start, end: int) -> Node {
+    return Node { e, start, end }
+}
+
+// a placeholder for missing parts
+fn empty_node() -> Node {
+    return Node { e: Num(0) }
+}
+
+fn new_select() -> Select {
+    let items: [Item] = []
+    let joins: [Join] = []
+    let group: [Node] = []
+    let order: [OrderItem] = []
+    return Select { items, joins, has_where: false,
+        cond: empty_node(), group, order,  }
+}
+
+fn op_name(op: int) -> str {
+    return match op {
+        OP_ADD => "+"
+        OP_SUB => "-"
+        OP_MUL => "*"
+        OP_DIV => "/"
+        OP_MOD => "%"
+        OP_EQ => "="
+        OP_NE => "!="
+        OP_LT => "<"
+        OP_LE => "<="
+        OP_GT => ">"
+        OP_GE => ">="
+        OP_AND => "AND"
+        OP_OR => "OR"
+        OP_CONTAINS => "CONTAINS"
+        OP_STARTS => "STARTS"
+        OP_NEG => "-"
+        OP_NOT => "NOT"
+        _ => "?"
+    }
+}
+
+fn agg_name(f: int) -> str {
+    return match f {
+        AGG_COUNT => "COUNT"
+        AGG_SUM => "SUM"
+        AGG_MIN => "MIN"
+        AGG_MAX => "MAX"
+        _ => "AVG"
+    }
+}
+
+// The tree as text with full parentheses, for tests.
+fn show(n: Node) -> str {
+    return match n.e {
+        Num(v) => str(v)
+        Str(s) => "'" + s + "'"
+        Col(t, c) => {
+            if t == "" {
+                return c
+            }
+            return t + "." + c
+        }
+        Unary(op, a) => "(" + op_name(op) + " " + show(a) + ")"
+        Binary(op, a, b) => "(" + show(a) + " " + op_name(op) + " " + show(b) + ")"
+        Agg(f, a) => agg_name(f) + "(" + show(a) + ")"
+        CountStar => "COUNT(*)"
+    }
+}

@@ -1,0 +1,253 @@
+{
+ "summary": {
+  "first_compile": 20,
+  "first_pass": 20,
+  "braces_first_compile": 20,
+  "braces_first_pass": 20,
+  "code_tokens": 23398,
+  "braces_code_tokens": 23828,
+  "answer_tokens": 109246,
+  "braces_answer_tokens": 111472,
+  "agent_tokens": 1803252,
+  "braces_agent_tokens": 1770380,
+  "agent_median": 82362.5,
+  "braces_agent_median": 81873.0,
+  "tool_uses": 148,
+  "braces_tool_uses": 138,
+  "seconds": 1387,
+  "braces_seconds": 1399,
+  "same_files_tasks": 20,
+  "same_files_answer": 109246,
+  "same_files_braces_answer": 111472,
+  "uses_in_added_lines": {
+   "x++ / x--": 4,
+   "field-init shorthand": 0,
+   "grouped names": 6
+  },
+  "old_style_in_added_lines": {
+   "x += 1": 2
+  }
+ },
+ "rows": [
+  {
+   "task": "t01-offset",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 126350,
+   "tool_uses": 15,
+   "seconds": 191,
+   "files": 5,
+   "answer_tokens": 15654
+  },
+  {
+   "task": "t02-between",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 120080,
+   "tool_uses": 16,
+   "seconds": 147,
+   "files": 4,
+   "answer_tokens": 11753
+  },
+  {
+   "task": "t03-ends",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 123767,
+   "tool_uses": 14,
+   "seconds": 172,
+   "files": 5,
+   "answer_tokens": 15269
+  },
+  {
+   "task": "t04-singular",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 87308,
+   "tool_uses": 7,
+   "seconds": 64,
+   "files": 2,
+   "answer_tokens": 5564
+  },
+  {
+   "task": "t05-limit-bug",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 81960,
+   "tool_uses": 5,
+   "seconds": 46,
+   "files": 1,
+   "answer_tokens": 3966
+  },
+  {
+   "task": "t06-max-bug",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 82000,
+   "tool_uses": 5,
+   "seconds": 47,
+   "files": 1,
+   "answer_tokens": 3966
+  },
+  {
+   "task": "t07-lexer-bug",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 80570,
+   "tool_uses": 8,
+   "seconds": 29,
+   "files": 1,
+   "answer_tokens": 1436
+  },
+  {
+   "task": "t08-dollars-bug",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 74182,
+   "tool_uses": 5,
+   "seconds": 23,
+   "files": 1,
+   "answer_tokens": 1545
+  },
+  {
+   "task": "t09-join-bug",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 82361,
+   "tool_uses": 5,
+   "seconds": 49,
+   "files": 1,
+   "answer_tokens": 3966
+  },
+  {
+   "task": "t10-repeat",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 74133,
+   "tool_uses": 5,
+   "seconds": 23,
+   "files": 1,
+   "answer_tokens": 1588
+  },
+  {
+   "task": "t11-extract",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 76934,
+   "tool_uses": 4,
+   "seconds": 44,
+   "files": 1,
+   "answer_tokens": 4046
+  },
+  {
+   "task": "t12-rename",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 100791,
+   "tool_uses": 10,
+   "seconds": 101,
+   "files": 1,
+   "answer_tokens": 4048
+  },
+  {
+   "task": "t13-avg-round",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 82364,
+   "tool_uses": 5,
+   "seconds": 49,
+   "files": 1,
+   "answer_tokens": 4060
+  },
+  {
+   "task": "t14-quote",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 91171,
+   "tool_uses": 8,
+   "seconds": 33,
+   "files": 1,
+   "answer_tokens": 1700
+  },
+  {
+   "task": "t15-diff-explain",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 73678,
+   "tool_uses": 3,
+   "seconds": 52,
+   "files": 1,
+   "answer_tokens": 4646
+  },
+  {
+   "task": "t16-diff-report",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 69467,
+   "tool_uses": 4,
+   "seconds": 22,
+   "files": 1,
+   "answer_tokens": 1574
+  },
+  {
+   "task": "t17-move",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 81174,
+   "tool_uses": 5,
+   "seconds": 48,
+   "files": 1,
+   "answer_tokens": 4017
+  },
+  {
+   "task": "t18-test-plan",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 102844,
+   "tool_uses": 9,
+   "seconds": 74,
+   "files": 1,
+   "answer_tokens": 5065
+  },
+  {
+   "task": "t19-test-exec",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 87184,
+   "tool_uses": 6,
+   "seconds": 57,
+   "files": 1,
+   "answer_tokens": 4390
+  },
+  {
+   "task": "t20-table-hint",
+   "first_compile": true,
+   "first_pass": true,
+   "passed": true,
+   "agent_tokens": 104934,
+   "tool_uses": 9,
+   "seconds": 116,
+   "files": 3,
+   "answer_tokens": 10993
+  }
+ ]
+}
