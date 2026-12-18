@@ -129,7 +129,7 @@ fn without_comment(line: &str) -> &str {
 
 /// Does this source define `name` (`fn name`, `struct name`, ...) for other files?
 fn defines(src: &str, name: &str) -> bool {
-    !name.starts_with('_') && defines_kind(src, name, &["fn", "struct", "enum", "const"])
+    defines_kind(src, name, &["fn", "struct", "enum", "const"])
 }
 fn defines_kind(src: &str, name: &str, kinds: &[&str]) -> bool {
     src.lines().any(|l| {
@@ -782,10 +782,7 @@ impl Files {
         let n = &n[..word(n)];
         let Some(u) = f.uses.iter().find(|u| u.name == m) else { return Some(d) };
         let file = &self.all[u.file?]; // a missing file has its own error
-        if n.starts_with('_') && defines_kind(&self.src[file.base..file.end], n, &["fn", "struct", "enum", "const"]) {
-            d.msg = format!("`{n}` is private to {}, because its name begins with `_`", file.shown);
-            d.fix = None;
-        } else if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
+        if d.msg.starts_with("unknown") && d.msg.ends_with('`') {
             d.msg += &format!("; `fledge outline {}` shows what there is", file.shown);
         }
         Some(d)
