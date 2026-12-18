@@ -297,8 +297,9 @@ impl Look<'_> {
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Snap | B::Exit | B::Unhandled => (false, true, None),
             B::Conc => return self.conc(a),
+            B::Globals => (true, false, Some(1)),
         };
-        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists | B::Snap)
+        let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         // own.rs makes pushes into older arrays safe, not inserts

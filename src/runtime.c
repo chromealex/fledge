@@ -1403,6 +1403,19 @@ TN void tn_set_args(int argc, char **argv) {
 #endif
     if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
 }
+// The module-level variables of the program (spec/globals.md): one block of `size` bytes, zero at first, that
+// lives as long as the program. Only the main thread uses it.
+TN_VAR void *tn_gl TN_INIT(0);
+TN void *tn_globals_new(int64_t size) {
+    if (!tn_gl) {
+        tn_gl = calloc(1, (size_t)(size > 0 ? size : 8));
+        if (!tn_gl) tn_panic(10, 0, 0, 0);
+    }
+    return tn_gl;
+}
+TN_INLINE void *tn_globals(int64_t size) {
+    return TN_LIKELY(tn_gl != 0) ? tn_gl : tn_globals_new(size);
+}
 TN tn_arr *tn_args(void) {
     tn_arr *a = tn_arr_new(tn_argc, sizeof(tn_str *), 0);
     for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));

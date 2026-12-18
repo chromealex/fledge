@@ -1,0 +1,117 @@
+// module-level variables (spec/globals.md): set once before main and before each test, in order
+struct Stats {
+	hits: int
+	names: [str]
+}
+enum Mode { Idle, Busy(int) }
+
+var hits = 0
+var total: long = 0
+let base = 40 + 2
+let table = squares(8)
+var log: [str] = []
+var stats = Stats { hits: 0, names: [] }
+var by_name: {str: int} = {}
+var mode = Idle
+var last: str? = none
+var label = $"base {base}"
+var scale = 1.5
+
+fn squares(n: int) -> [int] {
+	var a: [int] = []
+	for i in 0..n {
+		push(a, i * i)
+	}
+	return a
+}
+
+fn hit(name: str) -> int {
+	hits += 1
+	total += long(hits)
+	push(log, name + "!")
+	stats.hits += 1
+	push(stats.names, name)
+	by_name[name] = get(by_name, name, 0) + 1
+	last = name
+	mode = Busy(hits)
+	return hits
+}
+
+fn reset() {
+	hits = 0
+	total = 0
+	log = []
+	stats = Stats { hits: 0, names: [] }
+	by_name = {}
+	mode = Idle
+	last = none
+}
+
+fn busy() -> int {
+	return match mode {
+		Busy(n) => n
+		Idle => 0
+	}
+}
+
+test "initialisers run in order" {
+	assert base == 42
+	assert len(table) == 8 && table[3] == 9
+	assert label == "base 42"
+	assert scale == 1.5
+}
+
+test "functions change globals" {
+	reset()
+	assert hit("a") == 1
+	assert hit("b") == 2
+	assert hit("a") == 3
+	assert hits == 3 && total == 6
+	assert join(log, ",") == "a!,b!,a!"
+	assert stats.hits == 3 && len(stats.names) == 3
+	assert by_name["a"] == 2
+	assert busy() == 3
+	assert (last ?? "") == "a"
+	reset()
+	assert busy() == 0 && last == none
+}
+
+test "a loop that keeps texts in a global" {
+	reset()
+	for i in 0..1000 {
+		let s = "item " + str(i)
+		if i % 100 == 0 {
+			push(log, s)
+		}
+	}
+	assert len(log) == 10 && log[9] == "item 900"
+	var n = 0
+	while n < 500 {
+		hit(str(n % 7))
+		n += 1
+	}
+	assert hits == 500 && len(by_name) == 7
+}
+
+test "a local hides a global" {
+	let hits = 7
+	assert hits == 7
+	table[0] = 5
+	assert table[0] == 5
+	table[0] = 0
+}
+
+test "a lambda reads a global" {
+	reset()
+	hit("x")
+	let xs = map([1, 2, 3], x => x + hits)
+	assert sum(xs) == 9
+	let f: fn(int) -> int = x => x * base
+	assert f(2) == 84
+}
+
+fn main() {
+	reset()
+	hit("main")
+	print($"{hits} {log[0]} {base} {len(table)}")
+}

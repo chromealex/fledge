@@ -1858,6 +1858,7 @@ impl<'a> C<'a> {
             B::Find if matches!(args[0].ty, Ty::Arr(_)) => format!("(int32_t){}", self.index_of(&args[0].ty, &args[1].ty, &a[0], &a[1])),
             B::Chr => format!("tn_chr({}, {ln})", a[0]),
             B::Args => "tn_args()".into(),
+            B::Globals => format!("(({}) tn_globals(sizeof(S_{})))", self.ty(ty), match ty { Ty::Struct(s) => &self.p.structs[*s].name, _ => unreachable!() }),
             B::ReadInput => format!("tn_read_input({ln})"),
             B::ReadFile => format!("tn_read_file({}, {ln})", a[0]),
             B::WriteFile => {

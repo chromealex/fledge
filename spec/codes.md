@@ -410,6 +410,46 @@ fn main() {
 
 fledge fix: yes
 
+## FDG0020 global read before it is set
+
+The globals are set in order before `main`; a value read one that is set later, also through a function it calls. Set that global first.
+
+```wrong
+var total = start + 1
+var start = 5
+fn main() {
+	print(total)
+}
+```
+
+```right
+var start = 5
+var total = start + 1
+fn main() {
+	print(total)
+}
+```
+
+fledge fix: no
+
+## FDG0021 unknown build name
+
+A `target.` name that does not exist, `feature` without a name in quotes, or a top-level `if` on other names (spec/conditional.md).
+
+```wrong
+fn main() {
+	print(target.cpu)
+}
+```
+
+```right
+fn main() {
+	print(target.arch)
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.

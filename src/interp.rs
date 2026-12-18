@@ -62,6 +62,7 @@ extern "C" {
     fn tn_arr_fill(n: i64, x: *const u8, size: i64, line: i64) -> P;
     fn tn_grow(a: P, size: i64);
     fn tn_args() -> P;
+    fn tn_globals(size: i64) -> P;
     fn tn_read_input(line: i64) -> P;
     fn tn_read_file(p: P, line: i64) -> P;
     fn tn_write_file(p: P, t: P, line: i64);
@@ -2084,6 +2085,11 @@ impl<'a> C<'a> {
                 one!(|x| tn_hash64(bits(x), s) as V)
             }
             B::Args => Box::new(move |_| unsafe { p(tn_args()) }),
+            B::Globals => {
+                let Ty::Struct(s) = ty else { unreachable!() };
+                let n = self.p.structs[s].at.size;
+                Box::new(move |_| unsafe { p(tn_globals(n)) })
+            }
             B::ReadInput => Box::new(move |_| unsafe { p(tn_read_input(ln)) }),
             B::ReadFile => one!(|x| p(tn_read_file(ptr(x), ln))),
             B::FileExists => one!(|x| (tn_file_exists(ptr(x), ln) != 0) as V),

@@ -34,7 +34,7 @@ macro_rules! runtime {
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled,
+    tn_args, tn_globals, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_snap, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
@@ -76,6 +76,8 @@ const HELP: &str = "Fledge 0.5
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
+                                  set target.os and target.arch (spec/conditional.md)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -156,7 +158,7 @@ fn fail(code: &str, m: String) -> ! {
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if args[i] == "-o" || args[i] == "--emit-c" || args[i] == "--allow" {
+        if ["-o", "--emit-c", "--allow", "--feature", "--target-os", "--target-arch"].iter().any(|f| args[i] == *f) {
             i += 1;
         } else if !["--release", "--native", "--time", "--help", "--interpret", "--hot"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
@@ -338,6 +340,13 @@ fn main() {
     let out = value("-o");
     let allow = value("--allow").map(|a| fledge::caps::parse(&a, true).unwrap_or_else(|(m, _, _)| die(format!("--allow {a}: {m}"))));
     let _ = ALLOW.set(allow);
+    // conditional compilation (spec/conditional.md): features, and a target other than this machine for `check`
+    let mut features = vec![];
+    while let Some(f) = value("--feature") {
+        features.extend(f.split(',').map(String::from));
+    }
+    let (os, arch) = (value("--target-os"), value("--target-arch"));
+    fledge::cfg::set(features, os, arch);
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {

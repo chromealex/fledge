@@ -28,7 +28,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_str_int", &[I], Some(I)), ("tn_str_u64", &[I], Some(I)), ("tn_print_u64", &[I], None), ("tn_str_float", &[F], Some(I)), ("tn_str_f32", &[F4], Some(I)), ("tn_print_f32", &[F4], None), ("tn_parse_f32", &[I, I], Some(F4)), ("tn_i128_f32", &[W], Some(F4)), ("tn_u128_f32", &[W], Some(F4)), ("tn_str_bool", &[I], Some(I)), ("tn_str_bytes", &[I], Some(I)), ("tn_name", &[I, I], Some(I)),
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
-    ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
+    ("tn_args", &[], Some(I)), ("tn_globals", &[I], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
     ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_snap", &[I, I, I, I], None), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
@@ -2782,6 +2782,11 @@ impl<'a> G<'_, 'a> {
                 self.rt("tn_hash64", &[x, s]).unwrap()
             }
             B::Args => self.rt("tn_args", &[]).unwrap(),
+            B::Globals => {
+                let Ty::Struct(s) = ty else { unreachable!() };
+                let n = self.int(self.p.structs[*s].vat.size.max(self.p.structs[*s].at.size));
+                self.rt("tn_globals", &[n]).unwrap()
+            }
             B::ReadInput => {
                 let l = self.int(ln as i64);
                 self.rt("tn_read_input", &[l]).unwrap()

@@ -62,7 +62,9 @@ Keywords: `fn struct test let var if else while for in return break continue ass
 `enum const use extern link parallel spawn lock` are special only where they start an item or statement.
 Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
 
-A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type. There are no global variables.
+A `const` is a literal or an expression of literals, operators and earlier constants; `const N: long = 5` gives a type.
+Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md (EXPERIMENTAL).
+`target.os`, `feature("gpu")` and a top-level `if` on them: spec/conditional.md (EXPERIMENTAL).
 
 ## Several files
 
@@ -268,6 +270,8 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
 | FDG0017 | a module, `link` library or `spawn` that the build target lacks (wasm32); see spec/wasm.md |
 | FDG0018 | a use of something that needs a capability the program does not `allow` (spec/permissions.md) |
+| FDG0020 | a global read before it is set; see spec/globals.md |
+| FDG0021 | an unknown `target.` name, or a top-level `if` on other names; see spec/conditional.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod cache;
 pub mod caps;
+pub mod cfg;
 pub mod cgen;
 pub mod check;
 pub mod conc;
