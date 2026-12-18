@@ -887,7 +887,7 @@ TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
 }
 
 static __thread uint64_t tn_profile_session;
-typedef struct tn_profile_context { uint64_t id; size_t refs; int retired; } tn_profile_context;
+typedef struct tn_profile_context { uint64_t id; size_t refs; int retired; uint64_t group_calls, group_inclusive_ns, group_exclusive_ns; } tn_profile_context;
 static __thread tn_profile_context *tn_profile_ctx;
 static void tn_profile_ctx_retain(tn_profile_context *p) { if (p) __atomic_add_fetch(&p->refs, 1, __ATOMIC_RELAXED); }
 static void tn_profile_ctx_release(tn_profile_context *p) { if (p && __atomic_sub_fetch(&p->refs, 1, __ATOMIC_ACQ_REL) == 0) free(p); }
@@ -4242,7 +4242,21 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
-    if (trace_active) { set_events(previous_event, previous_ctx); free(trace.frames); free(trace.events); }
+    if (trace_active) {
+        set_events(previous_event, previous_ctx);
+        if (!trace.failed && !trace.depth && g->profile_group_ctx) {
+            tn_q_lock();
+            tn_profile_context *ctx = g->profile_group_ctx;
+            for (size_t i = 0; i < trace.count; ++i) {
+                uint64_t a = trace.events[i].duration_ns, b = trace.events[i].exclusive_ns;
+                if (ctx->group_calls != UINT64_MAX) ++ctx->group_calls;
+                ctx->group_inclusive_ns = a > UINT64_MAX - ctx->group_inclusive_ns ? UINT64_MAX : ctx->group_inclusive_ns + a;
+                ctx->group_exclusive_ns = b > UINT64_MAX - ctx->group_exclusive_ns ? UINT64_MAX : ctx->group_exclusive_ns + b;
+            }
+            tn_q_unlock();
+        }
+        free(trace.frames); free(trace.events);
+    }
     if (!own) {
         uint64_t a, b;
         tn_profile_end(&a, &b);
@@ -4267,6 +4281,14 @@ static void tn_work_on(tn_group *g) {
     }
 }
 // a group with parts left, other than `not`, as a user; the caller holds the spin lock
+TN void tn_profile_group_totals(void *ptr, uint64_t *out) {
+    tn_profile_context *ctx = ptr;
+    tn_q_lock();
+    out[0] = ctx ? ctx->group_calls : 0;
+    out[1] = ctx ? ctx->group_inclusive_ns : 0;
+    out[2] = ctx ? ctx->group_exclusive_ns : 0;
+    tn_q_unlock();
+}
 static tn_group *tn_take(tn_group *not) {
     for (tn_group **p = &tn_q.q; *p;) {
         tn_group *g = *p;
