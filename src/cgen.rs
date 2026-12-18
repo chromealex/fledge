@@ -59,6 +59,9 @@ pub struct C<'a> {
 /// With `one`, a single unit that holds everything, for `--emit-c`.
 pub struct Units {
     pub units: Vec<String>,
+    /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
+    /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
+    pub head: usize,
 }
 
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
@@ -95,6 +98,9 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     };
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
+    // the part before the program's own types (see `front`)
+    const SHARED_END: &str = "typedef int8_t tn_i8;\n#endif\n";
+    let shared_head = if one { 0 } else { head.find(SHARED_END).map_or(0, |k| k + SHARED_END.len()) };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let sizes: Vec<usize> = fs
@@ -191,7 +197,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units }
+    Units { units, head: shared_head }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when

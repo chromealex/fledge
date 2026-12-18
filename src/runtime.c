@@ -150,6 +150,12 @@ typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
 #define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
+#ifdef TN_UNIT
+// A unit of generated C calls the vector code in the runtime unit: reading <arm_neon.h> took 30 ms of each unit.
+int tn_simd_get(void);
+const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn);
+#define tn_memmem_fast tn_memmem_simd
+#else
 // ---- simd begin (tests/asm.sh compiles this block on its own)
 // Hand-written vector code for a few hot loops: ARM64 NEON, x86-64 SSE2 (always there) and AVX2 (if the processor
 // has it), each next to the portable C it stands in for. tn_simd() decides once per process: 0 C only (no vector
@@ -340,6 +346,7 @@ TN int tn_sets3_vector_simd(void) { return tn_sets3_vector(); }
 TN void tn_sets3_tables_simd(const uint8_t sets[3][256], uint8_t tab[6][16]) { tn_sets3_tables(sets, tab); }
 TN size_t tn_sets3_simd(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) { return tn_sets3_fast(p, n, sets, tab); }
 // ---- simd end
+#endif // TN_UNIT
 
 TN_VAR jmp_buf tn_jmp;
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout

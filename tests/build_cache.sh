@@ -60,5 +60,18 @@ crash 11
 printf '// one\n' | cat - lib.fdg > m && mv m lib.fdg
 build && crash 12
 
-FLEDGE_CACHE=off build && [ "$(./prog)" = 12 ] || fail "without a cache"
+# With clang the runtime that the units share is a precompiled header in the cache. A broken one (as after a
+# change of the system's headers) is made again, and the build still works.
+want=12
+if ls "$FLEDGE_CACHE"/*.pch > /dev/null 2>&1; then
+    for p in "$FLEDGE_CACHE"/*.pch; do echo broken > "$p"; done
+    sed -i.bak 's/return 2$/return 3/' lib.fdg
+    build && [ "$(./prog)" = 13 ] || fail "broken precompiled header: $(cat log.txt)"
+    sed -i.bak 's/return 3$/return 4/' lib.fdg
+    build && [ "$(./prog)" = 14 ] || fail "after a broken precompiled header"
+    grep -q broken "$FLEDGE_CACHE"/*.pch && fail "the broken precompiled header stayed"
+    want=14
+fi
+
+FLEDGE_CACHE=off build && [ "$(./prog)" = $want ] || fail "without a cache"
 exit $bad

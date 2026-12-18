@@ -677,7 +677,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     let t = Instant::now();
     let ccs: &[&str] = if cfg!(windows) { fledge::CCS } else { &["clang", "gcc", "cc"] };
     let cc = ccs.iter().find_map(|c| which(c)).ok_or(format!("none of these compilers is installed: {}", ccs.join(", ")))?;
-    let version = std::process::Command::new(&cc).arg("--version").output().map_err(|e| format!("{}: {e}", cc.display()))?.stdout;
+    let version = compiler_version(&cc)?;
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
     flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
@@ -716,6 +716,27 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         let tmp = rt.with_extension(format!("{}.tmp", std::process::id()));
         std::fs::write(&tmp, RUNTIME_O).and_then(|_| std::fs::rename(&tmp, &rt)).map_err(|e| e.to_string())?;
     }
+    // The start that the units share (the runtime) as a precompiled header of clang, kept in the cache: each
+    // unit then reads only its own code. The header text stays next to it, unchanged, as clang wants.
+    let head = &texts.first().map_or("", |t| &t[..c.head]);
+    let pch = match &cache {
+        Some(d) if c.head > 0 && String::from_utf8_lossy(&version).contains("clang") && todo.iter().filter(|i| texts[**i].starts_with(head)).count() > 0 => {
+            let base = d.join(format!("{:032x}", hash(&[&id, head.as_bytes()])));
+            let (h, pch) = (base.with_extension("h"), base.with_extension("pch"));
+            let ready = h.exists() && touch(&pch);
+            let made = ready || {
+                let pid = std::process::id();
+                let (th, tp) = (base.with_extension(format!("h.{pid}.tmp")), base.with_extension(format!("pch.{pid}.tmp")));
+                let ok = (h.exists() || std::fs::write(&th, head).and_then(|_| std::fs::rename(&th, &h)).is_ok())
+                    && std::process::Command::new(&cc).args(flags.iter().filter(|f| *f != "-c")).args(["-x", "c-header"]).arg(&h).arg("-o").arg(&tp).output().is_ok_and(|o| o.status.success())
+                    && std::fs::rename(&tp, &pch).is_ok();
+                let _ = std::fs::remove_file(&tp);
+                ok
+            };
+            made.then_some(pch)
+        }
+        _ => None,
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let errs = std::sync::Mutex::new(vec![]);
     std::thread::scope(|s| {
@@ -726,8 +747,15 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
                 let src = dir.join(format!("u{i}.c"));
                 // written under another name first, so that no other build sees half a file
                 let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
-                let r = std::fs::write(&src, &texts[i]).map_err(|e| e.to_string()).and_then(|_| {
-                    let o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                let with_pch = pch.as_ref().filter(|_| texts[i].starts_with(head));
+                let r = std::fs::write(&src, with_pch.map_or(&texts[i][..], |_| &texts[i][head.len()..])).map_err(|e| e.to_string()).and_then(|_| {
+                    let mut o = std::process::Command::new(&cc).args(&flags).args(with_pch.map(|p| ["-include-pch".as_ref(), p.as_os_str()]).into_iter().flatten()).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                    if !o.status.success() && with_pch.is_some() {
+                        // a header of the system changed since the precompiled header was made, or it was pruned
+                        let _ = std::fs::remove_file(with_pch.unwrap());
+                        std::fs::write(&src, &texts[i]).map_err(|e| e.to_string())?;
+                        o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                    }
                     if !o.status.success() {
                         return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
                     }
@@ -773,6 +801,41 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
+/// `cc --version`, which takes a process (20 ms through Apple's /usr/bin shims). It is kept in the cache, under
+/// the size and time of change of the compiler and, on macOS, of the compilers of Xcode and the Command Line
+/// Tools behind the shims and the folder that xcode-select chose, so that an update of any of them asks again.
+fn compiler_version(cc: &std::path::Path) -> Result<Vec<u8>, String> {
+    let ask = || std::process::Command::new(cc).arg("--version").output().map(|o| o.stdout).map_err(|e| format!("{}: {e}", cc.display()));
+    let Some(dir) = cache_dir() else { return ask() };
+    let mut key = cc.to_string_lossy().into_owned().into_bytes();
+    let mut stamp = |p: &std::path::Path| {
+        if let Ok(m) = std::fs::metadata(p) {
+            let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+            key.extend(format!("|{}:{}:{t}", p.display(), m.len()).bytes());
+        }
+    };
+    stamp(cc);
+    if cfg!(target_os = "macos") {
+        for p in ["/Library/Developer/CommandLineTools/usr/bin/clang", "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang"] {
+            stamp(std::path::Path::new(p));
+        }
+        if let Ok(l) = std::fs::read_link("/var/db/xcode_select_link") {
+            key.extend(l.to_string_lossy().bytes());
+        }
+        key.extend(std::env::var("DEVELOPER_DIR").unwrap_or_default().bytes());
+    }
+    let file = dir.join(format!("{:032x}.version", hash(&[&key])));
+    if let Ok(v) = std::fs::read(&file) {
+        if !v.is_empty() {
+            return Ok(v);
+        }
+    }
+    let v = ask()?;
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let _ = std::fs::write(&tmp, &v).and_then(|_| std::fs::rename(&tmp, &file));
+    Ok(v)
+}
+
 /// A program in PATH.
 fn which(name: &str) -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
@@ -802,6 +865,22 @@ fn touch(p: &std::path::Path) -> bool {
 fn prune(d: &std::path::Path) {
     let Ok(rd) = std::fs::read_dir(d) else { return };
     let mut files: Vec<_> = rd.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
+    // Precompiled headers are 5 MB each: keep the 8 used last (one per set of modules and flags). Their header
+    // texts go with them, not by age: clang refuses a precompiled header whose header was touched.
+    let is = |p: &std::path::Path, x: &str| p.extension().is_some_and(|e| e == x);
+    let mut pchs: Vec<_> = files.iter().filter(|f| is(&f.1, "pch")).cloned().collect();
+    pchs.sort();
+    for (_, p) in &pchs[..pchs.len().saturating_sub(8)] {
+        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_file(p.with_extension("h"));
+    }
+    let day = std::time::SystemTime::now() - std::time::Duration::from_secs(86400);
+    for (t, p) in files.iter().filter(|f| is(&f.1, "h")) {
+        if *t < day && !p.with_extension("pch").exists() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    files.retain(|f| !is(&f.1, "h") && !is(&f.1, "pch"));
     if files.len() <= 2000 {
         return;
     }
