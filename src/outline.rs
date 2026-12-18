@@ -45,7 +45,6 @@ pub fn outline(src: &str) -> Result<String, Diag> {
     while t[k].t != T::Eof {
         let start = k;
         let word = if p(k, "fn") { "fn" } else if p(k, "struct") { "struct" } else { id(k) };
-        let private = id(k + 1).starts_with('_') || word == "extern" && id(k + 2).starts_with('_');
         let mut text = None;
         match word {
             "use" | "allow" => {
@@ -100,7 +99,7 @@ pub fn outline(src: &str) -> Result<String, Diag> {
             }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
-        if let Some(text) = text.filter(|_| !private) {
+        if let Some(text) = text {
             out += &comment_above(src, t[start].sp.s);
             out += &text;
             out.push('\n');
@@ -144,7 +143,6 @@ fn members(src: &str, t: &[Tok], fields: bool) -> String {
             let last = if matches!(t[k - 1].t, T::P(",")) { k - 1 } else { k };
             let x = &t[from..last];
             match x.first().map(|x| &x.t) {
-                Some(T::Id(n)) if fields && n.starts_with('_') => hidden = true,
                 Some(_) => {
                     let rest = &src[t[k - 1].sp.e..];
                     let after = rest.lines().next().unwrap_or("").trim();
@@ -160,9 +158,6 @@ fn members(src: &str, t: &[Tok], fields: bool) -> String {
             T::P(")" | "]" | "}") => open -= 1,
             _ => {}
         }
-    }
-    if hidden {
-        all.push((String::new(), "...".into(), String::new())); // it has private fields, so only its file can create it
     }
     if all.is_empty() {
         return "{}".into();
