@@ -14,7 +14,7 @@ fn handle(r: http.Request) -> http.Response {
 		return http.text(200, get(r.headers, "host", "-") + " " + r.url + " " + r.path)
 	}
 	if r.path == "/big" {
-		return http.text(200, join(array(100000, "0123456789"), ""))
+		return http.text(200, join(array(300000, "0123456789"), ""))
 	}
 	return http.text(200, r.method + " " + r.url + " " + str(len(r.body)) + " " + get(r.headers, "x-a", "-"))
 }

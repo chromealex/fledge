@@ -130,6 +130,33 @@ while True:
 s.close()
 if b"GET /half 0" not in got:
     bad.append(f"half close: no answer before the close: {got[:200]!r}")
+# an answer larger than the output limit (1 MB) pauses reading; then the next request on the connection, its head
+# and body sent apart as libcurl does, must be answered (it once waited forever: reading and writing were both off)
+s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
+f = s.makefile("rb")
+def answer():
+    line, n = f.readline(), 0
+    while True:
+        h = f.readline()
+        if h == b"\r\n":
+            break
+        if h.lower().startswith(b"content-length:"):
+            n = int(h.split(b":")[1])
+    return line, f.read(n)
+try:
+    for i in range(20):
+        s.sendall(b"GET /big HTTP/1.1\r\n" + H + b"\r\n")
+        line, body = answer()
+        if len(body) != 3000000:
+            bad.append(f"big answer {i}: {line!r} {len(body)} bytes"); break
+        s.sendall(b"POST /p HTTP/1.1\r\n" + H + b"Content-Length: 1000000\r\n\r\n")
+        s.sendall(b"a" * 1000000)
+        line, body = answer()
+        if body != b"POST /p 1000000 -":
+            bad.append(f"after a big answer {i}: {line!r} {body[:80]!r}"); break
+except OSError as e:
+    bad.append(f"after a big answer: {e}")
+s.close()
 # ---- limits and timeouts (the second server) ----
 want("body over max_body", b"POST / HTTP/1.1\r\n" + H + b"Content-Length: 1001\r\n\r\n", 413, port=TPORT, closed=True)
 want("chunks over max_body", b"POST / HTTP/1.1\r\n" + H + b"Transfer-Encoding: chunked\r\n\r\n3e9\r\n" + b"a" * 1001 + b"\r\n0\r\n\r\n", 413, port=TPORT, closed=True)
