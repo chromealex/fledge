@@ -42,33 +42,36 @@ def repair():
     f = [x["fdg"] for x in rep if "fdg" in x]
     r = [x["rs"] for x in rep if "rs" in x]
     both = [x for x in rep if "fdg" in x and "rs" in x]
+    bf, br = [x["fdg"] for x in both], [x["rs"] for x in both]
     n = lambda xs, k, v: sum(1 for x in xs if x.get(k) == v)
+    of = lambda k, xs: f"{k} of {len(xs)}"  # text, so marks.py leaves these rows alone
+    rfix = lambda x: any(x.get(k) == "fixed" for k in FIXERS["rs"])
+    found = lambda x: x["detected"] in ("compile error", "warning")
     print(f"\n{len(rep)} mistakes; {len(both)} in both versions, {len(f) - len(both)} only in Fledge, "
           f"{len(r) - len(both)} only in Rust.\n")
+    print(f"The {len(both)} mistakes that both versions have (higher is better):\n")
     print("| | Fledge | Rust |\n|---|---:|---:|")
-    print(f"| mistakes injected | {len(f)} | {len(r)} |")
-    for d in ("compile error", "warning", "run-time error", "wrong report", "no effect"):
-        print(f"| found as: {d} | {n(f, 'detected', d)} | {n(r, 'detected', d)} |")
-    print(f"| clippy flags a mistake that compiles | – | {sum(1 for x in r if x.get('clippy'))} |")
-    print(f"| first message points to the right line | {n(f, 'right_line', True)} | {n(r, 'right_line', True)} |")
-    print(f"| fixed by one `fledge fix` | {n(f, 'fledge fix', 'fixed')} | – |")
-    for k in FIXERS["rs"]:
-        print(f"| fixed by one {k} | – | {n(r, k, 'fixed')} |")
-    best = sum(1 for x in r if any(x.get(k) == "fixed" for k in FIXERS["rs"]))
-    print(f"| fixed by the best of the four Rust tools | – | {best} |")
-    ce = lambda xs: [x["tokens"] for x in xs if x["detected"] == "compile error"]
-    print(f"| tokens of the compiler's messages, median | {statistics.median(ce(f)):.0f} | {statistics.median(ce(r)):.0f} |")
-    print(f"| tokens of the compiler's messages, total | {sum(ce(f))} | {sum(ce(r))} |")
-    # the mistakes that are in both versions only
-    print(f"\nOnly the {len(both)} mistakes that both versions have:\n")
-    print("| | Fledge | Rust |\n|---|---:|---:|")
-    bf, br = [x["fdg"] for x in both], [x["rs"] for x in both]
-    print(f"| found by the compiler (error or warning) | {sum(1 for x in bf if x['detected'] in ('compile error', 'warning'))} | "
-          f"{sum(1 for x in br if x['detected'] in ('compile error', 'warning'))} |")
+    print(f"| found by the compiler | {sum(map(found, bf))} | {sum(map(found, br))} |")
+    print(f"| found by the compiler or clippy | {sum(map(found, bf))} | {sum(1 for x in br if found(x) or x.get('clippy'))} |")
     print(f"| first message points to the right line | {n(bf, 'right_line', True)} | {n(br, 'right_line', True)} |")
-    print(f"| fixed by one run of the fix tool (Rust: best of four) | {n(bf, 'fledge fix', 'fixed')} | "
-          f"{sum(1 for x in br if any(x.get(k) == 'fixed' for k in FIXERS['rs']))} |")
-    print(f"| tokens of the compiler's messages, median | {statistics.median(ce(bf)):.0f} | {statistics.median(ce(br)):.0f} |")
+    print(f"| fixed by one `fledge fix` / `cargo fix` | {n(bf, 'fledge fix', 'fixed')} | {n(br, 'cargo fix', 'fixed')} |")
+    print(f"| fixed by one `fledge fix` / best of four Rust tools | {n(bf, 'fledge fix', 'fixed')} | {sum(map(rfix, br))} |")
+    cc = [x for x in both if x["fdg"]["detected"] == "compile error" and x["rs"]["detected"] == "compile error"]
+    print(f"\nSize of the compiler's messages in tokens, for the {len(cc)} mistakes that are compile errors in both:\n")
+    print("| | Fledge | Rust |\n|---|---:|---:|")
+    tf, tr = [x["fdg"]["tokens"] for x in cc], [x["rs"]["tokens"] for x in cc]
+    print(f"| median | {statistics.median(tf):.0f} | {statistics.median(tr):.0f} |")
+    print(f"| mean | {statistics.mean(tf):.0f} | {statistics.mean(tr):.0f} |")
+    print(f"\nAll {len(rep)} mistakes, each in the versions where it is one:\n")
+    print("| | Fledge | Rust |\n|---|---:|---:|")
+    for d in ("compile error", "warning", "run-time error", "wrong report", "no effect"):
+        print(f"| found as {d} | {of(n(f, 'detected', d), f)} | {of(n(r, 'detected', d), r)} |")
+    print(f"| clippy flags a mistake that compiles | – | {of(sum(1 for x in r if x.get('clippy')), r)} |")
+    print(f"| first message points to the right line | {of(n(f, 'right_line', True), f)} | {of(n(r, 'right_line', True), r)} |")
+    print(f"| fixed by one `fledge fix` | {of(n(f, 'fledge fix', 'fixed'), f)} | – |")
+    for k in FIXERS["rs"]:
+        print(f"| fixed by one {k} | – | {of(n(r, k, 'fixed'), r)} |")
+    print(f"| fixed by the best of the four Rust tools | – | {of(sum(map(rfix, r)), r)} |")
     # one row per mistake
     print("\n| mistake | kind | Fledge | Rust |\n|---|---|---|---|")
     for x in rep:

@@ -89,7 +89,7 @@ def r_run_line(err):
 # ---------- Fledge
 def f_check(src):
     open(FSRC, "w").write(src)
-    r = sh([FLEDGE, "check", FSRC])
+    r = sh([FLEDGE, "check", "logscope.fdg"], cwd=FDIR)  # relative, as an agent runs it
     try:
         j = json.loads(r.stdout)
     except ValueError:
@@ -98,13 +98,13 @@ def f_check(src):
 
 
 def f_run():
-    r = sh([FLEDGE, "run", FSRC, *ARGS], timeout=300)
+    r = sh([FLEDGE, "run", "logscope.fdg", *ARGS], cwd=FDIR, timeout=300)
     return r.returncode, r.stdout, r.stderr
 
 
 def f_fix(src):
     open(FSRC, "w").write(src)
-    sh([FLEDGE, "fix", FSRC])
+    sh([FLEDGE, "fix", "logscope.fdg"], cwd=FDIR)
     return open(FSRC).read()
 
 
