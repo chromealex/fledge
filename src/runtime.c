@@ -4355,6 +4355,8 @@ typedef struct tn_task {
     int64_t line;
     int state;        // 0 runs, 1 done, 2 failed
     int waited, told;
+    int profile_enabled;
+    uint64_t profile_alloc, profile_print;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4373,7 +4375,9 @@ static void tn_task_body(tn_task *t) {
     int has = t->res_desc->len > 0;
     if (has) tn_desc_of(&d, t->res_desc);
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
+    tn_profile_begin(t->profile_enabled);
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
+    tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_arena_get(&task);
     if (!err && has && out->len) {
         tn_arena r;
@@ -4422,6 +4426,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_task *t = calloc(1, sizeof *t);
     if (!t) tn_panic(10, line, 0, 0);
     t->line = line; t->res_desc = res;
+    t->profile_enabled = tn_profile_on;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
     tn_desc_of(&d, env);
@@ -4460,6 +4465,17 @@ static void tn_task_error(tn_task *t) {
     char *e = strdup(t->err);
     if (!e) tn_panic(10, 0, 0, 0);
     tn_reraise(e, note);
+}
+/* Task-owned counters remain valid after the spawning execution ends.
+ * Read only completed tasks under the existing task mutex. */
+TN int tn_task_profile(void *task, uint64_t *alloc, uint64_t *printed) {
+    if (!task || !alloc || !printed) return 1;
+    tn_task *t = task;
+    pthread_mutex_lock(&tn_tk_mu);
+    if (!t->state || !t->profile_enabled) { pthread_mutex_unlock(&tn_tk_mu); return 1; }
+    *alloc = t->profile_alloc; *printed = t->profile_print;
+    pthread_mutex_unlock(&tn_tk_mu);
+    return 0;
 }
 // the result of t, as an array of one item in the memory of this thread (null for a task without one)
 static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
