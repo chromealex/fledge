@@ -31,13 +31,14 @@ def versions(folder, name):
     return out
 
 
-def interpreter_tables(module, folder, name, work, same=None, chart_prefix=None):
+def interpreter_tables(module, folder, name, work, same=None, chart_prefix=None, tol=None):
     """work: [(row label, args)]. same: columns that must print the same (all by default).
+    tol: numbers in the outputs may differ by this relative amount (f32 in Fledge, f64 in the others).
     Prints the run time and memory tables of the interpreters, and the size of their sources."""
     vs = versions(folder, name)
     times, memory = [], []
     for label, args in work:
-        t, mb = measure({v: c + args for v, c in vs.items()}, same=same)
+        t, mb = measure({v: c + args for v, c in vs.items()}, same=same, tol=tol)
         times.append((label, t))
         memory.append((label.split(",")[0], mb))
         print(f"{module} interpreters, {label}: done", file=sys.stderr, flush=True)

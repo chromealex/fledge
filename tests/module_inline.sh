@@ -38,7 +38,8 @@ EOF
 grep -qx "46.0" want || fail "clamp: $(cat want)"
 grep -q '^static inline int32_t fdg_random_int(' p.c || fail "fdg_random_int is not static inline"
 grep -q '^static inline void fdg_random_shuffle(' p.c || fail "fdg_random_shuffle is not static inline"
-grep -q '^#define x_sin sin$' p.c || fail "sin is not called by its name"
+# not sin and cos: clang would join them into one sincos call, whose last bit differs on macOS (inline.rs)
+grep -q '^#define x_sin sin$' p.c && fail "sin is called by its name"
 grep -q '^#define x_ceil ceil$' p.c || fail "ceil is not called by its name"
 # units of several files share one generator: the copies of std/random.c in each keep their state in one place
 printf 'use random\n\nfn roll() -> int {\n    return random.int(1, 6) * 10 + int(random.bits() %% u64(7))\n}\n' > dice.fdg
