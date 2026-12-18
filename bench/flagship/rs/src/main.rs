@@ -21,8 +21,9 @@ static RE_TIMEOUT: LazyLock<Regex> =
 static RE_LOGIN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)login failed for user (u\d+) from (\d{1,3}(?:\.\d{1,3}){3})").unwrap()
 });
-static RE_SLOW: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"slow query \((\d+) ms\): (SELECT|UPDATE|INSERT|DELETE)").unwrap());
+static RE_SLOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"slow query \((\d+) ms\): (SELECT|UPDATE|INSERT|DELETE)").unwrap()
+});
 const SESSION_GAP: i64 = 1800;
 const CHUNKS: usize = 64;
 
@@ -257,7 +258,9 @@ fn parse_options(words: &[String]) -> Res<Options> {
     let mut it = words.iter();
     while let Some(w) = it.next() {
         let mut value = |name: &str| -> Res<String> {
-            it.next().cloned().ok_or_else(|| format!("{name} needs a value").into())
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{name} needs a value").into())
         };
         match w.as_str() {
             "-h" | "--help" => {
@@ -266,8 +269,16 @@ fn parse_options(words: &[String]) -> Res<Options> {
             }
             "--since" => o.since = value("--since")?,
             "--until" => o.until = value("--until")?,
-            "--top" => o.top = value("--top")?.parse().map_err(|_| "--top takes a number")?,
-            "--routes" => o.routes = value("--routes")?.parse().map_err(|_| "--routes takes a number")?,
+            "--top" => {
+                o.top = value("--top")?
+                    .parse()
+                    .map_err(|_| "--top takes a number")?
+            }
+            "--routes" => {
+                o.routes = value("--routes")?
+                    .parse()
+                    .map_err(|_| "--routes takes a number")?
+            }
             "--bots" => o.bots = true,
             s if s.starts_with('-') => return Err(format!("unknown option {s}\n{USAGE}").into()),
             s if o.dir.is_empty() => o.dir = s.to_string(),
@@ -448,7 +459,10 @@ fn scan_app(rows: &[csv::StringRecord], o: &Options) -> AppPart {
         if !in_range(&row[0], o) {
             continue;
         }
-        *part.levels.entry((row[2].to_string(), row[3].to_string())).or_default() += 1;
+        *part
+            .levels
+            .entry((row[2].to_string(), row[3].to_string()))
+            .or_default() += 1;
         let msg = &row[4];
         if msg.starts_with("timeout") {
             if let Some(c) = RE_TIMEOUT.captures(msg) {
@@ -486,7 +500,15 @@ fn read_app(o: &Options) -> Res<AppPart> {
 fn read_users(path: &str) -> Res<HashMap<String, UserInfo>> {
     let db = rusqlite::Connection::open(path)?;
     let mut st = db.prepare("select id, plan, country from users")?;
-    let rows = st.query_map([], |r| Ok((r.get(0)?, UserInfo { plan: r.get(1)?, country: r.get(2)? })))?;
+    let rows = st.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            UserInfo {
+                plan: r.get(1)?,
+                country: r.get(2)?,
+            },
+        ))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -510,7 +532,11 @@ fn route_rows(a: &AccessPart, limit: usize) -> Vec<RouteOut> {
             }
         })
         .collect();
-    out.sort_by(|x, y| y.requests.cmp(&x.requests).then_with(|| x.route.cmp(&y.route)));
+    out.sort_by(|x, y| {
+        y.requests
+            .cmp(&x.requests)
+            .then_with(|| x.route.cmp(&y.route))
+    });
     out.truncate(limit);
     out
 }
@@ -519,20 +545,30 @@ fn hour_rows(a: &AccessPart) -> Vec<HourOut> {
     let mut out: Vec<HourOut> = a
         .hours
         .iter()
-        .map(|(h, v)| HourOut { hour: h.clone(), requests: v.requests, errors: v.errors })
+        .map(|(h, v)| HourOut {
+            hour: h.clone(),
+            requests: v.requests,
+            errors: v.errors,
+        })
         .collect();
     out.sort_by(|x, y| x.hour.cmp(&y.hour));
     out
 }
 
 fn status_rows(a: &AccessPart) -> Vec<StatusOut> {
-    let mut out: Vec<StatusOut> = a.status.iter().map(|(&status, &count)| StatusOut { status, count }).collect();
+    let mut out: Vec<StatusOut> = a
+        .status
+        .iter()
+        .map(|(&status, &count)| StatusOut { status, count })
+        .collect();
     out.sort_by_key(|s| s.status);
     out
 }
 
 fn info_of<'a>(users: &'a HashMap<String, UserInfo>, id: &str) -> (&'a str, &'a str) {
-    users.get(id).map_or(("unknown", "unknown"), |u| (u.plan.as_str(), u.country.as_str()))
+    users.get(id).map_or(("unknown", "unknown"), |u| {
+        (u.plan.as_str(), u.country.as_str())
+    })
 }
 
 fn user_rows(a: &AccessPart, users: &HashMap<String, UserInfo>, limit: usize) -> Vec<UserOut> {
@@ -558,7 +594,15 @@ fn plan_rows(a: &AccessPart, users: &HashMap<String, UserInfo>) -> Vec<PlanOut> 
     let mut plans: BTreeMap<&str, (PlanOut, i64)> = BTreeMap::new();
     for (id, u) in &a.users {
         let plan = info_of(users, id).0;
-        let (p, lat) = plans.entry(plan).or_insert_with(|| (PlanOut { plan: plan.to_string(), ..Default::default() }, 0));
+        let (p, lat) = plans.entry(plan).or_insert_with(|| {
+            (
+                PlanOut {
+                    plan: plan.to_string(),
+                    ..Default::default()
+                },
+                0,
+            )
+        });
         p.users += 1;
         p.requests += u.requests;
         p.errors += u.errors;
@@ -573,16 +617,27 @@ fn plan_rows(a: &AccessPart, users: &HashMap<String, UserInfo>) -> Vec<PlanOut> 
         .collect()
 }
 
-fn country_rows(a: &AccessPart, users: &HashMap<String, UserInfo>, limit: usize) -> Vec<CountryOut> {
+fn country_rows(
+    a: &AccessPart,
+    users: &HashMap<String, UserInfo>,
+    limit: usize,
+) -> Vec<CountryOut> {
     let mut by: HashMap<&str, CountryOut> = HashMap::new();
     for (id, u) in &a.users {
         let c = info_of(users, id).1;
-        let e = by.entry(c).or_insert_with(|| CountryOut { country: c.to_string(), ..Default::default() });
+        let e = by.entry(c).or_insert_with(|| CountryOut {
+            country: c.to_string(),
+            ..Default::default()
+        });
         e.users += 1;
         e.requests += u.requests;
     }
     let mut out: Vec<CountryOut> = by.into_values().collect();
-    out.sort_by(|x, y| y.requests.cmp(&x.requests).then_with(|| x.country.cmp(&y.country)));
+    out.sort_by(|x, y| {
+        y.requests
+            .cmp(&x.requests)
+            .then_with(|| x.country.cmp(&y.country))
+    });
     out.truncate(limit);
     out
 }
@@ -624,7 +679,12 @@ fn timeout_rows(p: &AppPart) -> Vec<TimeoutOut> {
     let mut out: Vec<TimeoutOut> = p
         .timeouts
         .iter()
-        .map(|(k, t)| TimeoutOut { target: k.clone(), count: t.count, avg_ms: t.total_ms / t.count, max_ms: t.max_ms })
+        .map(|(k, t)| TimeoutOut {
+            target: k.clone(),
+            count: t.count,
+            avg_ms: t.total_ms / t.count,
+            max_ms: t.max_ms,
+        })
         .collect();
     out.sort_by(|x, y| y.count.cmp(&x.count).then_with(|| x.target.cmp(&y.target)));
     out
@@ -634,9 +694,17 @@ fn login_rows(p: &AppPart, limit: usize) -> Vec<LoginOut> {
     let mut out: Vec<LoginOut> = p
         .logins
         .iter()
-        .map(|(k, l)| LoginOut { user: k.clone(), failures: l.count, ips: l.ips.len() as i64 })
+        .map(|(k, l)| LoginOut {
+            user: k.clone(),
+            failures: l.count,
+            ips: l.ips.len() as i64,
+        })
         .collect();
-    out.sort_by(|x, y| y.failures.cmp(&x.failures).then_with(|| x.user.cmp(&y.user)));
+    out.sort_by(|x, y| {
+        y.failures
+            .cmp(&x.failures)
+            .then_with(|| x.user.cmp(&y.user))
+    });
     out.truncate(limit);
     out
 }
@@ -648,7 +716,13 @@ fn slow_rows(p: &AppPart) -> Vec<SlowOut> {
         .map(|(k, v)| {
             let mut ms = v.clone();
             ms.sort_unstable();
-            SlowOut { kind: k.clone(), count: ms.len() as i64, p50_ms: pct(&ms, 50), p95_ms: pct(&ms, 95), max_ms: pct(&ms, 100) }
+            SlowOut {
+                kind: k.clone(),
+                count: ms.len() as i64,
+                p50_ms: pct(&ms, 50),
+                p95_ms: pct(&ms, 95),
+                max_ms: pct(&ms, 100),
+            }
         })
         .collect();
     out.sort_by(|x, y| x.kind.cmp(&y.kind));
@@ -658,7 +732,11 @@ fn slow_rows(p: &AppPart) -> Vec<SlowOut> {
 fn level_rows(p: &AppPart) -> Vec<LevelOut> {
     p.levels
         .iter()
-        .map(|((service, level), &count)| LevelOut { service: service.clone(), level: level.clone(), count })
+        .map(|((service, level), &count)| LevelOut {
+            service: service.clone(),
+            level: level.clone(),
+            count,
+        })
         .collect()
 }
 
@@ -714,8 +792,14 @@ mod tests {
 
     #[test]
     fn routes() {
-        assert_eq!(route_of("GET", "/api/v1/users/42?x=1"), "GET /api/v1/users/:id");
-        assert_eq!(route_of("PUT", "/cart/7/items/9"), "PUT /cart/:id/items/:id");
+        assert_eq!(
+            route_of("GET", "/api/v1/users/42?x=1"),
+            "GET /api/v1/users/:id"
+        );
+        assert_eq!(
+            route_of("PUT", "/cart/7/items/9"),
+            "PUT /cart/:id/items/:id"
+        );
         assert_eq!(route_of("GET", "/"), "GET /");
     }
 

@@ -31,6 +31,19 @@ function clean(text, ext) {
   }).filter(line => line).join("\n");
 }
 
+// node bench/tokens.cjs FILE...: one line per file: name, tokens, lines (both without comments and blank lines)
+// --raw: count the whole text, comments too (for compiler messages)
+if (process.argv.length > 2) {
+  const raw = process.argv[2] === "--raw";
+  for (const file of process.argv.slice(raw ? 3 : 2)) {
+    if (raw) { const t = fs.readFileSync(file, "utf8"); console.log(`${file} ${encode(t).length} ${t.split("\n").length}`); continue; }
+    const ext = path.extname(file).slice(1);
+    const text = clean(fs.readFileSync(file, "utf8"), ext === "toml" ? "asm" : ext);
+    console.log(`${file} ${encode(text).length} ${text.split("\n").length}`);
+  }
+  process.exit(0);
+}
+
 const rows = [], sum = langs.map(() => 0);
 for (const name of fs.readdirSync(__dirname).sort()) {
   if (!fs.existsSync(path.join(__dirname, name, name + ".fdg"))) continue;
