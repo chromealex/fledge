@@ -173,12 +173,17 @@ fn _read_with_stat(z: ptr, i: long, st: [u64]) -> str! {
 // The files and folders in the archive at path, in their order there. Folders end in `/`.
 fn list(path: str) -> [Entry]! {
 	let z = _open(path, 16)?
-	var out: [Entry] = []
 	let n = zip_get_num_entries(z, 0)
+	if n<0 {
+		let m = zip_strerror(z)
+		zip_discard(z)
+		fail("zip: "+m)
+	}
+	let out: [Entry] = array(n, Entry { name: "", size: long(0), packed: long(0) })
 	let st: [u64] = array(8, u64(0))
 	for i in 0..n {
 		if let e = _entry_with_stat(z, i, st) {
-			push(out, e)
+			out[i] = e
 		} else m {
 			zip_discard(z)
 			fail(m)
