@@ -67,5 +67,6 @@ fn main() {
 		cx += t.pos.x
 		cy += t.pos.y
 	}
-	print(str(bounces) + " " + str(cx / f64(n)) + " " + str(cy / f64(n)))
+	// in millionths: the same on every compiler, also one that fuses multiply and add
+	print($"{bounces} {long(cx / f64(n) * 1000000.0)} {long(cy / f64(n) * 1000000.0)}")
 }

@@ -50,5 +50,5 @@ fn main() {
         cx += t.pos.x;
         cy += t.pos.y;
     }
-    println!("{} {} {}", bounces, cx / n as f64, cy / n as f64);
+    println!("{} {} {}", bounces, (cx / n as f64 * 1e6) as i64, (cy / n as f64 * 1e6) as i64);
 }

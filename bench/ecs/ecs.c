@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
     for (int f = 0; f < k; f++) bounces += update(tr, vel, n, 0.01);
     double cx = 0, cy = 0;
     for (int i = 0; i < n; i++) { cx += tr[i].pos.x; cy += tr[i].pos.y; }
-    printf("%ld %.17g %.17g\n", bounces, cx / n, cy / n);
+    printf("%ld %ld %ld\n", bounces, (long)(cx / n * 1e6), (long)(cy / n * 1e6));
     free(tr);
     free(vel);
     return 0;
