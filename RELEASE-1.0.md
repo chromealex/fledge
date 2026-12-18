@@ -46,6 +46,9 @@
 
 ## Explicitly after 1.0
 
+- **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
+  implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
+  interface values opaque, so 1.1 adds vtables without breaking source code.
 - Benchmark rows Fledge still loses (bench/LOSSES.md, final-tuning list in fledge-wt/QUEUE.md); the final-tuning,
   memory-footprint and public-benchmark work continues in 1.x.
 - Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
