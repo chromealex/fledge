@@ -18,7 +18,7 @@ enum Level { Debug, Info, Warn, Error }
 Text lines: the time, the level in five letters, the text, then `key=value` per field in the order given;
 a value with spaces, quotes or `=` is quoted as in JSON.
 
-```
+```text
 2026-12-18T09:30:00.123Z INFO  started
 2026-12-18T09:30:01.040Z WARN  slow request path="/a b" ms=120
 ```
@@ -41,7 +41,7 @@ fn main() {
 			log.with(log.Warn, "missing file", {"name": f})
 			continue
 		}
-		log.debug("reading " + f)
+		log.debug("reading "+f)
 	}
 	log.error("done with errors")
 }

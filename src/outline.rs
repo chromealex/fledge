@@ -48,7 +48,7 @@ pub fn outline(src: &str) -> Result<String, Diag> {
         let private = id(k + 1).starts_with('_') || word == "extern" && id(k + 2).starts_with('_');
         let mut text = None;
         match word {
-            "use" => {
+            "use" | "allow" => {
                 let line = src[t[k].sp.s..].lines().next().unwrap();
                 text = Some(line.split("//").next().unwrap().trim().to_string());
                 k += 1;

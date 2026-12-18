@@ -38,7 +38,7 @@ fn main() {
 	let files = [p.values["file"]]
 	for f in p.rest { push(files, f) }
 	for f in files {
-		if p.flags["verbose"] { print("== " + f) }
+		if p.flags["verbose"] { print("== "+f) }
 		let lines = split(read_file(f), "\n")
 		for i in 0..min(int(p.values["count"]), len(lines)) { print(lines[i]) }
 	}

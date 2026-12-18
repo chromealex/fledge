@@ -1,15 +1,15 @@
 # Modules
 
-**Status: plan. Built so far: `audio`, `c`, `cli`, `config`, `crypto`, `csv`, `encoding`, `fs`, `html`, `http`, `image`, `jobs`, `json`, `llm`, `log`, `mail`, `math`, `postgres`, `process`, `random`, `regex`, `sqlite`, `terminal`, `time`, `unicode`, `url`, `vector`, `websocket`, `window`, `zip`. The calls of the others are sketches.**
-A module gets its own file here (`spec/modules/json.md`) when it is built; until then do not use it.
-How a module is made: std/README.md.
+All modules below are built; each has its page, `fledge spec NAME`. Which are stable in 1.x: `fledge spec stability`.
+Names a page does not list are internal. How a module is made: std/README.md.
 
 ## Rules
 
 - The core language (SPEC.md) stays small. Everything that not every program needs is a module: `use json`.
 - A program pays only for what it uses, in tokens, compile time and size.
 - One page per module, at most 600 tokens: what it is for, all functions, one example. `fledge spec json` prints it.
-- Functions that can fail return `T!`. Missing values are `T?`. No module stops the program.
+- Functions that can fail return `T!`. Missing values are `T?`. Only misuse that a check before the call
+  avoids stops the program, as for built-ins (an index past the end, `random.int(a, b)` with a > b).
 - Names that models know from other languages. One way to do each thing.
 - A module needs a use in real programs, tests, and an owner before it is added.
 - A file of the program, NAME.fdg, comes before the standard module NAME, with warning FDG2001; inside standard modules `use` always means a standard module. The file wins because an agent that wrote crypto.fdg and `use crypto` means its own file, and old programs keep working.
@@ -23,6 +23,7 @@ How a module is made: std/README.md.
 | `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
 | `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
 | `process` | running programs, environment | `process.run(command, args)`, `process.shell(line)`, `process.env(name)` |
+| `prop` | property tests (EXPERIMENTAL) | `prop.any([int])`, `prop.int(a, b)`, `prop.cases(n)` |
 | `log` | messages with level and time, text or JSON lines | `log.info(text)`, `log.with(level, text, fields)` |
 | `cli` | options and help for command-line programs | `cli.options(name, about)`, `cli.flag(...)`, `cli.parse(o)` |
 
@@ -30,12 +31,12 @@ How a module is made: std/README.md.
 
 | Module | For | Main calls |
 |---|---|---|
-| `http` | client and server | `http.get(url)`, `http.post(url, body)`, `http.serve(port, handler)` |
+| `http` | client and server | `http.get(url)`, `http.post(url, body, content_type)`, `http.serve(port, handler)` |
 | `url` | parts, query strings, escaping | `url.parse(s)`, `url.encode(s)` |
 | `html` | pages from templates, with safe escaping | `html.render(template, data)`, `html.escape(s)` |
-| `sqlite` | database in a file | `sqlite.run(db, sql, values)`, `sqlite.rows(db, sql, values)`; planned: `sqlite.query(db, Row, sql, values)` |
+| `sqlite` | database in a file | `sqlite.run(db, sql, values)`, `sqlite.rows(db, sql, values)` |
 | `postgres` | database server, with a pool of connections | same calls as `sqlite` |
-| `websocket` | live connections | `socket.send(text)`, `socket.receive()` |
+| `websocket` | live connections | `websocket.send(ws, text)`, `websocket.receive(ws)` |
 | `crypto` | hashes, passwords, random tokens, signatures | `crypto.sha256(data)`, `crypto.hash_password(s)`, `crypto.token(n)` |
 | `jobs` | work later or regularly | `jobs.every(seconds, task)`, `jobs.after(seconds, task)` |
 
@@ -44,13 +45,13 @@ How a module is made: std/README.md.
 | Module | For | Main calls |
 |---|---|---|
 | `regex` | patterns in text, in linear time | `regex.find(pattern, s)`, `regex.replace(pattern, s, to)` |
-| `csv` | tables as text | `csv.read(Row, text)`, `csv.write(rows)` |
+| `csv` | tables as text | `csv.parse(text)`, `csv.write(rows)` |
 | `encoding` | base64, hex, bytes to numbers | `encoding.base64(data)`, `encoding.from_hex(s)`, `encoding.u32_le(n)` |
 | `unicode` | characters, width, upper and lower case beyond ASCII, NFC | `unicode.chars(s)`, `unicode.upper(s)`, `unicode.nfc(s)` |
 | `math` | sin, cos, pow, log, rounding, constants | `math.sin(x)`, `math.pow(x, y)`, `math.PI` |
 | `zip` | gzip, zip archives | `zip.compress(data)`, `zip.extract(path, dir)` |
 | `config` | TOML and .env files | `config.read(Settings, path)` |
-| `collections` | heap, queue, set, ordered map | `collections.heap(items, key)` |
+| `collections` | heap, queue, set, ordered map | `collections.set_of(items)`, `collections.heap_of(items)` |
 
 ## Later: special areas
 
@@ -92,6 +93,9 @@ libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: 
 
 Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and stb_image_write 1.16 (`image`),
 miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
+
+Windows: libcurl is `libcurl-x64.dll` (curl.se/windows) or `libcurl-4.dll` (MSYS2, Git for Windows) on PATH;
+OpenSSL 3 is `libssl-3-x64.dll` and `libcrypto-3-x64.dll` on PATH. Both are also found in the folder of Git for Windows.
 
 tests/data.sh skips the tests of a module whose library is missing, and starts a PostgreSQL server of its own
 (initdb into a temporary folder, no root) when `initdb` and `pg_ctl` are installed.

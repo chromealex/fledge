@@ -36,6 +36,9 @@ fn coll_type(n: &str, args: usize) -> Option<&'static str> {
 /// Names of collection types whose `X::new()` the checker turns into a function of collections.
 pub const COLL_NAMES: &[&str] = &["HashSet", "BTreeSet", "VecDeque", "BinaryHeap", "BTreeMap", "HashMap"];
 
+/// Types of `x as T` that become a conversion `T(x)`.
+const AS_TYPES: &[&str] = &["int", "long", "u64", "f64", "f32", "i32", "i64", "usize", "isize", "float", "double", "Int", "Double", "Float"];
+
 fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
@@ -71,7 +74,7 @@ fn binop(p: &str) -> Option<(u8, Op)> {
     })
 }
 
-fn ex(k: EK, sp: Span) -> Expr {
+pub(crate) fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
         EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 1 + a.height,
@@ -147,6 +150,32 @@ impl Parser {
             self.i += 1;
         }
         t
+    }
+    /// The statement from here ends with `++` or `--`: the place of the first sign, and whether it is `--`.
+    fn incr_ahead(&self) -> Option<(usize, bool)> {
+        let mut depth = 0i32;
+        let mut j = self.i;
+        while j < self.t.len() {
+            let t = &self.t[j];
+            if j > self.i && depth == 0 && (t.nl || matches!(t.t, T::Eof | T::P("}"))) {
+                break;
+            }
+            match t.t {
+                T::Eof => break,
+                T::P("(" | "[" | "{") => depth += 1,
+                T::P(")" | "]" | "}") => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        if j < self.i + 3 {
+            return None;
+        }
+        let (a, b) = (&self.t[j - 2], &self.t[j - 1]);
+        match (&a.t, &b.t) {
+            (T::P("+"), T::P("+")) | (T::P("-"), T::P("-")) if a.sp.e == b.sp.s && !b.nl => Some((j - 2, a.t == T::P("-"))),
+            _ => None,
+        }
     }
     fn eat(&mut self, p: &str) -> bool {
         let y = self.at(p);
@@ -291,6 +320,7 @@ impl Parser {
             let (params, ret) = self.signature()?;
             self.where_clause(&mut tps);
             self.canonical(&tps);
+            self.clauses(sp, &mut p.contracts)?;
             let body = self.block()?;
             let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
             match tps {
@@ -305,11 +335,30 @@ impl Parser {
             self.expect("{", "after the struct name")?;
             let mut fields = vec![];
             while !self.at("}") {
+                // `invariant lo <= hi` among the fields (spec/contracts.md); a field may still be named invariant
+                if matches!(&self.cur().t, T::Id(w) if w == "invariant") && !matches!(self.t[self.i + 1].t, T::P(":")) {
+                    let at = self.bump().sp;
+                    let e = self.header()?;
+                    p.contracts.push(Clause { kind: INVARIANT, sp: at.to(e.sp), e, on: sp });
+                    if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
+                        return Err(Diag::new("FDG0002", self.cur().sp, "an invariant ends at the end of its line"));
+                    }
+                    continue;
+                }
                 self.attributes()?;
-                let (n, s) = self.ident("a field name")?;
-                self.attach(s);
+                // `a, b: long` declares both
+                let mut names = vec![self.ident("a field name")?];
+                while self.eat(",") {
+                    names.push(self.ident("a field name")?);
+                }
+                for (_, s) in &names {
+                    self.attach(*s);
+                }
                 self.expect(":", "and a type after the field name")?;
-                fields.push((n, s, self.ty()?));
+                let ty = self.ty()?;
+                for (n, s) in names {
+                    fields.push((n, s, ty.clone()));
+                }
                 if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
                     return Err(Diag::new("FDG0002", self.cur().sp, "separate fields with `,` or a new line"));
                 }
@@ -343,19 +392,173 @@ impl Parser {
             if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
                 return Err(self.junk());
             }
-        } else if matches!(&self.cur().t, T::Id(s) if matches!(s.as_str(), "use" | "import" | "from" | "mod")) {
+        } else if matches!(&self.cur().t, T::Id(s) if matches!(s.as_str(), "use" | "import" | "from" | "mod" | "allow")) {
+            let allow = matches!(&self.cur().t, T::Id(s) if s == "allow");
             let sp = self.cur().sp;
             while self.cur().t != T::Eof && (self.cur().sp == sp || !self.cur().nl) {
                 self.bump();
             }
-            let d = Diag::new("FDG0002", sp.to(self.prev()), "write `use shapes` for shapes.fdg, at the top of the file, above everything else");
-            self.errs.push(d);
+            let m = if allow {
+                "`allow` lines stand at the top of the main file, with the `use` lines (spec/permissions.md)"
+            } else {
+                "write `use shapes` for shapes.fdg, at the top of the file, above everything else"
+            };
+            self.errs.push(Diag::new("FDG0002", sp.to(self.prev()), m));
+        } else if self.at("if") {
+            self.top_if(p, false)?;
         } else if self.at("let") || self.at("var") {
-            return Err(Diag::new("FDG0002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
+            let mutable = self.at("var");
+            self.bump();
+            let (name, sp) = self.ident("a variable name")?;
+            let ty = if self.eat(":") { Some(self.ty()?) } else { None };
+            self.expect("=", "and a value: a global needs one")?;
+            let val = self.expr()?;
+            p.globals.push(Global { name, sp, ty, val, mutable });
+            if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
+                return Err(self.junk());
+            }
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
         Ok(())
+    }
+
+    /// A top-level `if target.os == "ios" { items } else { items }` (spec/conditional.md): the items of the branch
+    /// that holds go to `p`; the others are only parsed. `done`: an earlier branch of the chain was taken.
+    fn top_if(&mut self, p: &mut Prog, done: bool) -> R<()> {
+        self.bump();
+        let c = self.header()?;
+        let take = !done
+            && match crate::cfg::eval(&c) {
+                Ok(b) => b,
+                Err((sp, m)) => {
+                    self.errs.push(Diag::new("FDG0021", sp, m));
+                    false
+                }
+            };
+        self.branch(p, take)?;
+        if self.eat("else") {
+            if self.at("if") {
+                return self.top_if(p, done || take);
+            }
+            self.branch(p, !done && !take)?;
+        }
+        Ok(())
+    }
+    fn branch(&mut self, p: &mut Prog, take: bool) -> R<()> {
+        self.expect("{", "after the condition: if target.os == \"macos\" { fn ... }")?;
+        let (mut skip, attrs) = (Prog::default(), self.done_attrs.len());
+        while !self.at("}") && self.cur().t != T::Eof {
+            if take { self.item(p)? } else { self.item(&mut skip)? }
+        }
+        if !take {
+            self.done_attrs.truncate(attrs);
+        }
+        self.expect("}", "at the end of the items")?;
+        Ok(())
+    }
+
+    /// `requires x > 0` and `ensures result > x` after the signature of the function named at `on`, on its line or
+    /// the lines below (spec/contracts.md); contracts of other languages are FDG0003 with a fix.
+    fn clauses(&mut self, on: Span, out: &mut Vec<Clause>) -> R<()> {
+        loop {
+            let t = (self.cur().t.clone(), self.cur().sp);
+            let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+            // these words cannot stand after a signature otherwise
+            let (paren, open) = (matches!(next.t, T::P("(")) && !next.nl, next.sp.s);
+            let word = |w: &str| matches!(&t.0, T::Id(x) if x == w);
+            let sp = t.1;
+            let kind = if word("requires") || word("ensures") {
+                self.bump();
+                if word("requires") { REQUIRES } else { ENSURES }
+            } else if word("require") || word("ensure") {
+                // Eiffel
+                let to = if word("require") { "requires" } else { "ensures" };
+                self.errs.push(Diag::new("FDG0003", sp, format!("write `{to}`")).fix(sp.s, sp.e, to));
+                self.bump();
+                if word("require") { REQUIRES } else { ENSURES }
+            } else if (word("pre") || t.0 == T::Kw("in")) && paren {
+                // C++26 pre(x > 0), D in(x > 0)
+                self.errs.push(Diag::new("FDG0003", sp, "a precondition is written `requires x > 0` after the signature").fix(sp.s, open, "requires "));
+                self.bump();
+                REQUIRES
+            } else if (word("post") || word("out")) && paren {
+                // C++26 post(r: r > 0), D out(r; r > 0): the result is called `result`
+                self.bump();
+                self.bump();
+                let mut name = None;
+                if let T::Id(n) = &self.cur().t {
+                    let sep = if word("post") { ":" } else { ";" };
+                    if matches!(self.t[self.i + 1].t, T::P(p) if p == sep) {
+                        name = Some(n.clone());
+                        self.bump();
+                    }
+                }
+                if self.at(";") || self.at(":") {
+                    self.bump();
+                }
+                let start = self.cur().sp.s;
+                // the uses of the name, up to the closing bracket; parsing takes the text out of the tokens
+                let (mut k, mut open) = (self.i, 1);
+                while open > 0 && self.t[k].t != T::Eof {
+                    match &self.t[k].t {
+                        T::P("(") => open += 1,
+                        T::P(")") => open -= 1,
+                        T::Id(x) if Some(x) == name.as_ref() => {
+                            let s = self.t[k].sp;
+                            self.errs.push(Diag::new("FDG0003", s, "the result is called `result`").fix(s.s, s.e, "result"));
+                        }
+                        _ => {}
+                    }
+                    k += 1;
+                }
+                let e = self.inside(|p| p.expr())?;
+                self.expect(")", "to close the bracket")?;
+                self.errs.push(Diag::new("FDG0003", sp, "a postcondition is written `ensures result > 0` after the signature").fix(sp.s, start, "ensures ("));
+                out.push(Clause { kind: ENSURES, sp: sp.to(self.prev()), e, on });
+                continue;
+            } else if word("with") && matches!(&self.t[self.i + 1].t, T::Id(x) if x == "Pre" || x == "Post") {
+                // Ada: with Pre => x > 0, Post => F'Result > 0
+                let mut from = self.bump().sp.s;
+                loop {
+                    let k = self.cur().sp;
+                    let pre = matches!(&self.cur().t, T::Id(x) if x == "Pre");
+                    self.bump();
+                    let arrow = self.expect("=>", "after Pre or Post")?;
+                    let to = if pre { "requires" } else { "ensures" };
+                    let lead = if from == sp.s { "" } else { " " };
+                    let d = Diag::new("FDG0003", k, format!("write `{to} x > 0` after the signature, without `with`, `,` and `=>`"));
+                    self.errs.push(d.fix(from, arrow.e, format!("{lead}{to}")));
+                    let e = self.header()?;
+                    out.push(Clause { kind: if pre { REQUIRES } else { ENSURES }, sp: k.to(e.sp), e, on });
+                    if !(self.at(",") && matches!(&self.t[self.i + 1].t, T::Id(x) if x == "Pre" || x == "Post")) {
+                        break;
+                    }
+                    from = self.bump().sp.s;
+                }
+                continue;
+            } else {
+                return Ok(());
+            };
+            let e = self.header()?;
+            self.message("a contract has no message; FDG1028 shows the clause and its values");
+            out.push(Clause { kind, sp: sp.to(e.sp), e, on });
+        }
+    }
+
+    /// Python's `assert x > 0, "message"`: the message becomes a comment, or goes if code follows on the line.
+    fn message(&mut self, m: &str) {
+        if !self.at(",") || self.cur().nl {
+            return;
+        }
+        let next = &self.t[self.i + 1];
+        let T::Str(text) = &next.t else { return };
+        let (comma, s) = (self.cur().sp, next.sp);
+        let after = &self.t[(self.i + 2).min(self.t.len() - 1)];
+        let text = if after.nl || after.t == T::Eof { format!(" // {}", text.replace(['\n', '\r'], " ")) } else { String::new() };
+        self.errs.push(Diag::new("FDG0003", comma.to(s), m).fix(comma.s, s.e, text));
+        self.bump();
+        self.bump();
     }
 
     /// `(a: int, b: str) -> T` of a function
@@ -365,10 +568,20 @@ impl Parser {
         self.expect("(", "after the function name")?;
         while !self.at(")") {
             self.attributes()?;
-            let (n, s) = self.ident("a parameter name")?;
-            self.attach(s);
+            // `(lo, hi: int)` gives both the type
+            let mut names = vec![self.ident("a parameter name")?];
+            while self.at(",") && matches!(self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(_))) && matches!(self.t.get(self.i + 2).map(|t| &t.t), Some(T::P("," | ":"))) {
+                self.bump();
+                names.push(self.ident("a parameter name")?);
+            }
+            for (_, s) in &names {
+                self.attach(*s);
+            }
             self.expect(":", "and a type after the parameter name")?;
-            params.push((n, s, self.ty()?));
+            let ty = self.ty()?;
+            for (n, s) in names {
+                params.push((n, s, ty.clone()));
+            }
             if !self.eat(",") {
                 break;
             }
@@ -645,7 +858,8 @@ impl Parser {
     }
     /// The error type after `!`, if a name follows on this line.
     fn error_ty(&mut self) -> R<Option<Box<TyEx>>> {
-        if matches!(self.cur().t, T::Id(_)) && !self.cur().nl {
+        // `-> int! ensures ...`: a contract, not the error type
+        if matches!(&self.cur().t, T::Id(x) if x != "requires" && x != "ensures") && !self.cur().nl {
             return Ok(Some(Box::new(self.base_ty()?)));
         }
         Ok(None)
@@ -661,6 +875,16 @@ impl Parser {
             return Ok(TyEx::Map(Box::new(k), sp, Box::new(v)));
         }
         if self.eat("[") {
+            if self.at("]") {
+                // Go's []int
+                let close = self.bump().sp;
+                let t = self.ty()?;
+                let end = self.prev().e;
+                let msg = "an array is written [int]";
+                self.errs.push(Diag::new("FDG0003", close, msg).fix(close.s, close.e, ""));
+                self.errs.push(Diag::new("FDG0003", close, msg).fix(end, end, "]"));
+                return Ok(TyEx::Arr(Box::new(t)));
+            }
             self.deeper()?;
             let t = self.ty()?;
             self.nest -= 1;
@@ -765,7 +989,16 @@ impl Parser {
             }
             self.bump();
             let (mut args, end) = self.type_list("]")?;
-            let sp = s.to(end);
+            let mut sp = s.to(end);
+            if n == "map" && args.len() == 1 && !self.cur().nl && matches!(self.cur().t, T::Id(_) | T::P("[")) {
+                // Go's map[string]int
+                let v = self.ty()?;
+                sp = s.to(self.prev());
+                let t = TyEx::Map(Box::new(args.pop().unwrap()), sp, Box::new(v));
+                let text = show_ty(&t);
+                self.errs.push(Diag::new("FDG0003", sp, format!("this type is written {text}")).fix(sp.s, sp.e, text));
+                return Ok(t);
+            }
             // Python's list[int], dict[str, int], Optional[int]
             let t = match (n.as_str(), args.len()) {
                 (_, k) if self.coll.is_some() && matches!(n.as_str(), "set" | "deque" | "frozenset") && coll_type(&n, k).is_some() => {
@@ -980,7 +1213,9 @@ impl Parser {
                     self.errs.push(Diag::new("FDG0003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
                     self.bump();
                 }
-                SK::Assert(self.expr()?)
+                let e = self.expr()?;
+                self.message("`assert` has no message; a false comparison shows both values");
+                SK::Assert(e)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
             _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {
@@ -1008,6 +1243,19 @@ impl Parser {
                 }
                 let sp = kw.to(e.sp);
                 SK::Expr(ex(EK::Call("fail".into(), kw, vec![e], Callee::Unresolved), sp))
+            }
+            _ if self.incr_ahead().is_some() => {
+                // `x++` and `x--` are `x += 1` and `x -= 1`: the expression ends before the two signs
+                let (k, minus) = self.incr_ahead().unwrap();
+                let saved = std::mem::replace(&mut self.t[k].t, T::P("}"));
+                let e = self.expr();
+                self.t[k].t = saved;
+                let e = e?;
+                if self.i != k {
+                    return Err(Diag::new("FDG0002", self.cur().sp, "`x++` and `x--` are statements of their own; write `x++` in its own line, or `x + 1`"));
+                }
+                let at = self.bump().sp.to(self.bump().sp);
+                SK::Assign(e, Some(if minus { Op::Sub } else { Op::Add }), ex(EK::Int(1), at))
             }
             _ => {
                 let e = self.expr()?;
@@ -1138,7 +1386,7 @@ impl Parser {
 
     /// C's `switch x {` or `switch (x) {`; `switch` is an ordinary name otherwise
     fn at_switch(&self) -> bool {
-        if !matches!(&self.cur().t, T::Id(s) if s == "switch") {
+        if !matches!(&self.cur().t, T::Id(s) if s == "switch" || s == "when") {
             return false;
         }
         let (mut k, mut open) = (self.i + 1, 0);
@@ -1419,6 +1667,20 @@ impl Parser {
                     e = ex(EK::Call(n, e.sp, if keep { v } else { vec![] }, Callee::Unresolved), sp);
                     continue;
                 }
+                if n.starts_with(|c: char| c.is_ascii_uppercase()) && matches!(next(1), Some(T::Id(f)) if f == "new") && next(2) == Some(&T::P("(")) {
+                    // Rust's Point::new(1.0, 2.0): the checker gives the struct literal
+                    let n = n.clone();
+                    let cut = self.cur().sp.s;
+                    self.bump();
+                    let to = self.bump().sp.e;
+                    self.errs.push(Diag::new("FDG0003", e.sp, "there is no `::new`; a struct is made as Point { x: 1.0 }").fix(cut, to, ""));
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    let sp = e.sp.to(end);
+                    e = ex(EK::Call(n, e.sp, v, Callee::Unresolved), sp);
+                    continue;
+                }
                 self.paths.push((n.clone(), self.cur().sp));
                 self.t[self.i].t = T::P(".");
             }
@@ -1470,6 +1732,21 @@ impl Parser {
                 }
                 let sp = e.sp.to(s);
                 e = ex(EK::Field(Box::new(e), n, s, 0), sp);
+            } else if matches!(&self.cur().t, T::Id(a) if a == "as") && !self.cur().nl && matches!(&self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(t)) if AS_TYPES.contains(&t.as_str())) {
+                // Rust's and Swift's `x as f64`: a conversion is a call, f64(x)
+                let a = self.bump().sp;
+                let (t, tsp) = self.ident("a type")?;
+                let t = match t.as_str() {
+                    "i32" | "Int" => "int".to_string(),
+                    "i64" | "usize" | "isize" => "long".to_string(),
+                    "Double" | "double" => "f64".to_string(),
+                    "Float" | "float" => "f32".to_string(),
+                    _ => t,
+                };
+                self.errs.push(Diag::new("FDG0003", a, format!("a conversion is written {t}(x)")).fix(e.sp.s, e.sp.s, format!("{t}(")));
+                self.errs.push(Diag::new("FDG0003", a, format!("a conversion is written {t}(x)")).fix(e.sp.e, tsp.e, ")"));
+                let sp = e.sp.to(tsp);
+                e = ex(EK::Call(t, tsp, vec![e], Callee::Unresolved), sp);
             } else {
                 break;
             }
@@ -1646,8 +1923,13 @@ impl Parser {
             let mut v = vec![];
             while !p.at("}") {
                 let (name, sp) = p.ident("a field name")?;
-                p.expect(":", "and a value after the field name")?;
-                let val = p.expr()?;
+                // `Point { x, y }` is `Point { x: x, y: y }`
+                let val = if p.at(",") || p.at("}") || p.cur().nl {
+                    ex(EK::Var(name.clone(), 0), sp)
+                } else {
+                    p.expect(":", "and a value after the field name")?;
+                    p.expr()?
+                };
                 v.push(Init { name, sp, idx: 0, val });
                 if !p.eat(",") && !p.at("}") && !p.cur().nl {
                     return Err(Diag::new("FDG0002", p.cur().sp, "separate fields with `,`"));

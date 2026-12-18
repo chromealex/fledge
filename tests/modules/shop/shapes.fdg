@@ -3,7 +3,7 @@ use data/store
 
 const _extra = 5
 // at most this many, from another file that uses this one
-const MAX = store.LIMIT + _extra
+const MAX = store.LIMIT+_extra
 // a point in meters
 struct Point {
 	x: int // to the right
@@ -16,21 +16,21 @@ enum Kind { Small, Big }
 // in square meters
 fn area(s: Shape) -> f64 {
 	match s {
-		Circle(r) => return 3.0 * r * r
-		Square(a) => return a * a
+		Circle(r) => return 3.0*r*r
+		Square(a) => return a*a
 		Dot => return 0.0
 	}
 }
 
 fn norm(p: Point) -> int {
-	return _sq(p.x) + _sq(p.y)
+	return _sq(p.x)+_sq(p.y)
 }
 
 fn _sq(x: int) -> int {
-	return x * x
+	return x*x
 }
 
 test "norm" {
-	assert norm(Point { x: 3, y: 4 }) == 25
-	assert _sq(3) == 9
+	assert norm(Point { x: 3, y: 4 })==25
+	assert _sq(3)==9
 }

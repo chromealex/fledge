@@ -26,17 +26,17 @@ enum Problem {
 }
 
 fn first[T](a: [T]) -> T? {
-	if len(a) == 0 {
+	if len(a)==0 {
 		return none
 	}
 	return a[0]
 }
 
 fn last[T](a: [T]) -> T! {
-	if len(a) == 0 {
+	if len(a)==0 {
 		fail("empty")
 	}
-	return a[len(a) - 1]
+	return a[len(a)-1]
 }
 
 fn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {
@@ -58,7 +58,7 @@ fn keep[T](a: [T], ok: fn(T) -> bool) -> [T] {
 fn biggest[T: ord](a: [T]) -> T {
 	var m = a[0]
 	for x in a {
-		if x > m {
+		if x>m {
 			m = x
 		}
 	}
@@ -68,14 +68,14 @@ fn biggest[T: ord](a: [T]) -> T {
 fn total[T: num](a: [T], zero: T) -> T {
 	var s = zero
 	for x in a {
-		s = s + x
+		s = s+x
 	}
 	return s
 }
 
 fn index_of[T: eq](a: [T], x: T) -> int {
 	for i in 0..len(a) {
-		if a[i] == x {
+		if a[i]==x {
 			return i
 		}
 	}
@@ -85,7 +85,7 @@ fn index_of[T: eq](a: [T], x: T) -> int {
 fn tally[K: key](items: [K]) -> {K: int} {
 	var m: {K: int} = {}
 	for x in items {
-		m[x] = get(m, x, 0) + 1
+		m[x] = get(m, x, 0)+1
 	}
 	return m
 }
@@ -101,7 +101,7 @@ fn push_on[T](s: Stack[T], x: T) {
 }
 
 fn pop_off[T](s: Stack[T]) -> T? {
-	if len(s.items) == 0 {
+	if len(s.items)==0 {
 		return none
 	}
 	return pop(s.items)
@@ -122,7 +122,7 @@ fn length[T](n: Node[T]?) -> int {
 }
 
 fn checked[T: ord](x: T, limit: T) -> T!Problem {
-	if x > limit {
+	if x>limit {
 		fail(TooBig(0))
 	}
 	return x
@@ -137,10 +137,10 @@ fn same[T](x: T) -> T {
 }
 
 fn deep[T](x: T, n: int) -> T {
-	if n == 0 {
+	if n==0 {
 		return same(x)
 	}
-	return deep(x, n - 1)
+	return deep(x, n-1)
 }
 
 fn describe[T: eq](x: T) -> str {
@@ -160,98 +160,98 @@ fn at[T](a: [T], i: int) -> T {
 }
 
 test "functions of several types" {
-	assert (first([1, 2, 3]) ?? 0) == 1
-	assert (first(["a", "b"]) ?? "") == "a"
+	assert (first([1, 2, 3])??0)==1
+	assert (first(["a", "b"])??"")=="a"
 	let e: [f64] = []
-	assert (first(e) ?? 1.5) == 1.5
-	assert (first[int]([]) ?? -1) == -1
-	assert (last([4, 5]) ?? 0) == 5
-	assert (last[str]([]) ?? "none") == "none"
-	assert biggest([3, 9, 2]) == 9
-	assert biggest(["b", "z", "a"]) == "z"
-	assert biggest([1.5, -2.0]) == 1.5
+	assert (first(e)??1.5)==1.5
+	assert (first[int]([])??-1)==-1
+	assert (last([4, 5])??0)==5
+	assert (last[str]([])??"none")=="none"
+	assert biggest([3, 9, 2])==9
+	assert biggest(["b", "z", "a"])=="z"
+	assert biggest([1.5, -2.0])==1.5
 	let big: [long] = [5000000000, 7]
-	assert biggest(big) == 5000000000
+	assert biggest(big)==5000000000
 }
 
 test "constraints" {
-	assert total([1, 2, 3], 0) == 6
-	assert total([1.5, 2.5], 0.0) == 4.0
-	assert index_of(["x", "y"], "y") == 1
-	assert index_of([Red, Green, Blue], Blue) == 2
-	assert index_of([true, false], false) == 1
+	assert total([1, 2, 3], 0)==6
+	assert total([1.5, 2.5], 0.0)==4.0
+	assert index_of(["x", "y"], "y")==1
+	assert index_of([Red, Green, Blue], Blue)==2
+	assert index_of([true, false], false)==1
 	let m = tally(["a", "b", "a"])
-	assert m["a"] == 2 && m["b"] == 1
+	assert m["a"]==2&&m["b"]==1
 	let c = tally([Red, Red, Blue])
-	assert c[Red] == 2 && !has(c, Green)
-	assert join(sorted(["c", "a", "b"]), "") == "abc"
-	assert sorted([3, 1, 2])[0] == 1
-	assert describe(5) + describe("s") + describe(Green) == "<5><s><Green>"
+	assert c[Red]==2&&!has(c, Green)
+	assert join(sorted(["c", "a", "b"]), "")=="abc"
+	assert sorted([3, 1, 2])[0]==1
+	assert describe(5)+describe("s")+describe(Green)=="<5><s><Green>"
 }
 
 test "structs" {
 	let p = Pair { a: 1, b: "x" }
 	let q = swap(p)
-	assert q.a == "x" && q.b == 1
+	assert q.a=="x"&&q.b==1
 	let r: Pair[str, int] = Pair { a: "k", b: 2 }
-	assert r.a == "k"
+	assert r.a=="k"
 	let s = Pair[long, f64] { a: 1, b: 2.0 }
-	assert s.a + 1 == 2
+	assert s.a+1==2
 	let st = Stack { items: [1, 2] }
 	push_on(st, 3)
-	assert (pop_off(st) ?? 0) == 3 && len(st.items) == 2
+	assert (pop_off(st)??0)==3&&len(st.items)==2
 	let words: Stack[str] = Stack { items: [] }
-	assert (pop_off(words) ?? "empty") == "empty"
+	assert (pop_off(words)??"empty")=="empty"
 	let list = Node { val: 1, next: Node { val: 2, next: none } }
-	assert length(list) == 2
+	assert length(list)==2
 	let ps = pair_up([1, 2, 3], ["a", "b"])
-	assert len(ps) == 2 && ps[1].b == "b"
+	assert len(ps)==2&&ps[1].b=="b"
 	let cnt: Counter[str] = Counter { counts: {"x": 1} }
-	assert cnt.counts["x"] == 1
+	assert cnt.counts["x"]==1
 	let nested = Pair { a: Pair { a: 1, b: 2 }, b: [Pair { a: "z", b: true }] }
-	assert nested.a.b == 2 && nested.b[0].b
+	assert nested.a.b==2&&nested.b[0].b
 }
 
 test "function values" {
-	assert apply([1, 2, 3], x => x * 2)[2] == 6
-	assert apply([1, 2], x => $"n{x}")[1] == "n2"
-	assert len(keep([1, 5, 9], x => x > 3)) == 2
-	assert twice(x => x + 1, 5) == 7
-	assert twice(s => s + "!", "a") == "a!!"
+	assert apply([1, 2, 3], x => x*2)[2]==6
+	assert apply([1, 2], x => $"n{x}")[1]=="n2"
+	assert len(keep([1, 5, 9], x => x>3))==2
+	assert twice(x => x+1, 5)==7
+	assert twice(s => s+"!", "a")=="a!!"
 	let f: fn(int) -> int = same
-	assert f(4) == 4
-	assert sum(map([1, 2], same)) == 3
-	assert deep(7, 30) == 7 && deep("d", 3) == "d"
+	assert f(4)==4
+	assert sum(map([1, 2], same))==3
+	assert deep(7, 30)==7&&deep("d", 3)=="d"
 }
 
 test "results and optionals" {
-	assert (checked(5, 10) ?? -1) == 5
-	assert (checked(50, 10) ?? -1) == -1
+	assert (checked(5, 10)??-1)==5
+	assert (checked(50, 10)??-1)==-1
 	if let v = checked("b", "a") {
 		assert false
 	} else e {
 		let k = match e {
-			TooBig(n) => n + 1
+			TooBig(n) => n+1
 			Empty => 0
 		}
-		assert k == 1
+		assert k==1
 	}
 	let maybe: [int?] = [none, 3]
-	assert (at(maybe, 1) ?? 9) == 3
+	assert (at(maybe, 1)??9)==3
 }
 
 test "small item types" {
 	let bytes: [u8] = [200, 7]
-	assert (first(bytes) ?? 0) == 200
-	assert biggest(bytes) == 200
+	assert (first(bytes)??0)==200
+	assert biggest(bytes)==200
 }
 
 test "runtime errors inside an instance" {
-	assert at([1, 2], 1) == 2
+	assert at([1, 2], 1)==2
 }
 
 fn main() {
 	print(swap(Pair { a: 3, b: "three" }).a)
-	print(biggest(apply(range(0, 10), x => x * x % 7)))
+	print(biggest(apply(range(0, 10), x => x*x%7)))
 	print(total(apply(["a", "bb", "ccc"], s => len(s)), 0))
 }

@@ -1,0 +1,15 @@
+// The program of the --trace tests in tests/debug.sh: a runtime error three calls deep, in another file.
+use deep
+
+fn middle(xs: [int]) -> int {
+	return deep.pick(xs, 5) // CALL-MIDDLE
+}
+
+fn main() {
+	let xs = [1, 2, 3]
+	print(middle(xs)) // CALL-MAIN
+}
+
+test "fails deep" {
+	assert middle([1])==0 // CALL-TEST
+}

@@ -40,7 +40,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get install -y zlib1g-dev clang ;; # clang with its ASan/UBSan runtime: tests/memory.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang libvulkan-dev mesa-vulkan-drivers ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe: tests/vk.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
@@ -48,9 +48,55 @@ jobs:
         run: cargo build --release
       - name: tests
         run: bash tests/run.sh
+      # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
+      - name: vk on lavapipe (Linux)
+        if: runner.os == 'Linux' && always()
+        run: bash tests/vk.sh
+      # the archive of a release (tools/dist.sh), installed on a clean runner by the job install below
+      - name: pack
+        if: ${{ !cancelled() }}
+        run: |
+          exe=target/release/fledge; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          bash tools/dist.sh "$exe" dist
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist/*
+          retention-days: 3
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
         run: |
           set +e +o pipefail
           for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
+
+  # Install from scratch on clean runners (no Rust, no build): install.sh / install.ps1 with the archive the test job
+  # packed, then a hello-world project with run, test, build and build --release (tools/install_check.sh).
+  install:
+    name: install ${{ matrix.name }}
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86-64, os: ubuntu-latest }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: dist
+      - name: install and run hello world
+        run: |
+          for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
+          bash tools/install_check.sh "$a"

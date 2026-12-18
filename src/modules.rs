@@ -39,6 +39,8 @@ pub struct File {
     /// where a new `use` line goes: offset, and whether it follows another one
     room: (usize, bool),
     errs: Vec<Diag>,
+    /// `allow` lines at its top: the list after `allow`, and where that list is
+    allow: Vec<(String, Span)>,
 }
 pub struct Files {
     pub all: Vec<File>,
@@ -51,6 +53,18 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
+    /// the packages of fledge.lock (EXPERIMENTAL, spec/packages.md); their files have paths `@ID/NAME`
+    pkgs: Option<crate::pkg::Packages>,
+    /// capabilities: the `allow` lines of the main file, and what --allow or the host adds (src/caps.rs)
+    pub caps: crate::caps::Policy,
+    /// which contracts are checked (spec/contracts.md): 0 none (`--no-contracts`), 1 only `requires` (release
+    /// builds), 2 all
+    pub contracts: u8,
+}
+
+/// The package a path belongs to: `@geom/shapes` is in `geom`.
+fn owner(path: &str) -> Option<&str> {
+    path.strip_prefix('@').and_then(|p| p.split_once('/')).map(|x| x.0)
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -104,6 +118,10 @@ fn plain_use(line: &str) -> Option<(&str, Option<&str>)> {
         ["use", p, "as", n] if is_path(p) => Some((p, Some(n))),
         _ => None,
     }
+}
+/// `allow net, read:./data`: a line of capabilities (src/caps.rs). Not `allow = 1` or `allow(x)`.
+fn is_allow(line: &str) -> bool {
+    line.strip_prefix("allow").is_some_and(|r| r.starts_with([' ', '\t']) && r.trim_start().starts_with(|c: char| c.is_ascii_lowercase()))
 }
 fn without_comment(line: &str) -> &str {
     line.find("//").filter(|i| !line[..*i].contains('"')).map_or(line, |i| &line[..i]).trim()
@@ -217,8 +235,11 @@ struct Head {
     warns: Vec<Diag>,
     /// the file is a standard module
     std: bool,
+    /// the package the file is in
+    owner: Option<String>,
     end: (usize, usize),
     room: (usize, bool),
+    allow: Vec<(String, Span)>,
 }
 
 impl Files {
@@ -228,16 +249,46 @@ impl Files {
             Some(t) => t.clone(),
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
-        let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
-        let path = path.map(|p| f.key(&p, false));
-        let head = f.head(&text, false);
+        let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
+        let (folder, path) = home(main, &text, pkgs.as_ref());
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2 };
+        let path = path.map(|p| f.key(&p, false, None));
+        let head = f.head(&text, false, None);
         if let Some(p) = &path {
             f.by_path.insert(p.clone(), 0);
         }
         f.add(path.unwrap_or_default(), main.to_string(), text, head);
         f.follow(0);
+        f.declared();
         Ok(f)
+    }
+    /// The `allow` lines: those of the main file declare the program's capabilities; other files have none.
+    fn declared(&mut self) {
+        let mut items = vec![];
+        let mut last = None;
+        for k in 0..self.all.len() {
+            for (text, sp) in std::mem::take(&mut self.all[k].allow) {
+                if k > 0 {
+                    let d = Diag::new("FDG0002", sp, "only the main file has `allow` lines: they say what the whole program may do; move this one there");
+                    let line_start = self.src[..sp.s].rfind('\n').map_or(0, |i| i + 1);
+                    let line_end = self.src[sp.e..].find('\n').map_or(self.src.len(), |i| sp.e + i + 1);
+                    self.all[k].errs.push(d.fix(line_start, line_end, ""));
+                    continue;
+                }
+                match crate::caps::parse(&text, false) {
+                    Ok(v) => items.extend(v),
+                    Err((m, s, e)) => self.all[0].errs.push(Diag::new("FDG0002", Span { s: sp.s + s, e: sp.s + e.max(s + 1).min(text.len()), line: sp.line }, m)),
+                }
+                last = Some(sp);
+            }
+        }
+        if let Some(sp) = last {
+            self.caps.declared = Some((items, sp));
+        }
+    }
+    /// Where a new `allow` line goes in the main file: offset, and whether it follows another header line.
+    pub fn allow_room(&self) -> (usize, bool) {
+        self.all[0].room
     }
     fn shown(&self, path: &str) -> String {
         match self.standard(path) {
@@ -246,7 +297,13 @@ impl Files {
         }
     }
     fn local(&self, path: &str) -> String {
-        let p = self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned();
+        let p = match path.strip_prefix('@').and_then(|p| p.split_once('/')) {
+            Some((id, sub)) => match self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)) {
+                Some(k) => k.0.join(format!("{sub}.fdg")).to_string_lossy().into_owned(),
+                None => format!("<package {id}>/{sub}.fdg"),
+            },
+            None => self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned(),
+        };
         // names as on other systems: data/store.fdg, ../shapes.fdg (Windows takes / too)
         if cfg!(windows) { p.replace('\\', "/") } else { p }
     }
@@ -256,12 +313,32 @@ impl Files {
     }
     /// The path for `use p` in a file: in a standard module always the standard one; in the program its own
     /// file NAME.fdg comes before the standard module NAME, and is called `./NAME`.
-    fn key(&self, p: &str, std: bool) -> String {
-        if !std && crate::stdlib::get(p).is_some() && Path::new(&self.local(p)).is_file() {
-            format!("./{p}")
-        } else {
-            p.to_string()
+    /// In a package, its own files come first, then the packages it depends on, then the standard modules. In the
+    /// program, its files come before its packages.
+    fn key(&self, p: &str, std: bool, owner: Option<&str>) -> String {
+        if std {
+            return p.to_string();
         }
+        if let Some(id) = owner {
+            if self.pkgs.as_ref().and_then(|k| k.pkgs.get(id)).is_some_and(|k| k.0.join(format!("{p}.fdg")).is_file()) {
+                return format!("@{id}/{p}");
+            }
+            return self.dep(owner, p).unwrap_or_else(|| p.to_string());
+        }
+        if Path::new(&self.local(p)).is_file() {
+            return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
+        }
+        self.dep(None, p).unwrap_or_else(|| p.to_string())
+    }
+    /// `use geom` and `use geom/shapes` for a package `geom` of the program or of package `owner`
+    fn dep(&self, owner: Option<&str>, p: &str) -> Option<String> {
+        let k = self.pkgs.as_ref()?;
+        let (first, rest) = p.split_once('/').map_or((p, None), |x| (x.0, Some(x.1)));
+        let id = match owner {
+            None => k.root.get(first)?,
+            Some(o) => k.pkgs.get(o)?.2.get(first)?,
+        };
+        Some(format!("@{id}/{}", rest.unwrap_or(&k.pkgs.get(id)?.1)))
     }
     fn text(&self, path: &str) -> std::io::Result<String> {
         if let Some(m) = self.standard(path) {
@@ -274,6 +351,9 @@ impl Files {
         }
     }
     fn exists(&self, path: &str) -> bool {
+        if owner(path).is_some() {
+            return Path::new(&self.local(path)).is_file();
+        }
         is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
     }
 
@@ -283,6 +363,9 @@ impl Files {
         }
         let (base, line) = (self.src.len(), self.all.last().map_or(0, |f| f.line + self.src[f.base..].bytes().filter(|c| *c == b'\n').count()));
         let shift = |s: &mut Span| *s = Span { s: s.s + base, e: s.e + base, line: s.line + line };
+        for a in &mut h.allow {
+            shift(&mut a.1);
+        }
         for d in h.errs.iter_mut().chain(&mut h.warns) {
             shift(&mut d.span);
             if let Some(f) = &mut d.fix {
@@ -294,7 +377,7 @@ impl Files {
         let (head, room) = ((h.end.0 + base, h.end.1 + line), (h.room.0 + base, h.room.1));
         let std = shown.starts_with("<std>/");
         self.warns.append(&mut h.warns);
-        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs });
+        self.all.push(File { path, shown, base, end: self.src.len(), line, uses, std, head, room, errs: h.errs, allow: h.allow });
     }
 
     /// Read what the files from number `from` on use, until nothing is missing.
@@ -311,7 +394,7 @@ impl Files {
             let this = &*self;
             let read = parallel(new, many, |p| {
                 let t = this.text(&p);
-                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some())).ok();
+                let h = t.as_ref().map(|t| this.head(t, this.standard(&p).is_some(), owner(&p))).ok();
                 (p, t, h)
             });
             for (p, t, h) in read {
@@ -330,8 +413,8 @@ impl Files {
     }
 
     /// Read the `use` lines at the top of `text`.
-    fn head(&self, text: &str, std: bool) -> Head {
-        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, end: (0, 1), room: (0, false) };
+    fn head(&self, text: &str, std: bool, owner: Option<&str>) -> Head {
+        let mut h = Head { uses: vec![], errs: vec![], warns: vec![], std, owner: owner.map(String::from), end: (0, 1), room: (0, false), allow: vec![] };
         let (mut at, mut no) = (0, 0);
         if text.starts_with("#!") {
             // `#!/usr/bin/env fledge` on the first line: the lexer starts below it
@@ -348,7 +431,7 @@ impl Files {
             no += 1;
             let line = without_comment(full);
             let word = line.split(|c: char| c.is_whitespace() || c == '"' || c == '<').next().unwrap_or("");
-            let ours = matches!(word, "use" | "import" | "from" | "mod" | "#include") || word == "pub" && line.starts_with("pub mod ");
+            let ours = matches!(word, "use" | "import" | "from" | "mod" | "#include") || word == "pub" && line.starts_with("pub mod ") || is_allow(line);
             if !line.is_empty() {
                 if !ours {
                     if top {
@@ -366,7 +449,12 @@ impl Files {
                 }
                 let s = at + full.find(line).unwrap();
                 let sp = Span { s, e: s + line.len(), line: no };
-                if top {
+                if top && is_allow(line) {
+                    h.room = (sp.e, true);
+                    let list = line[5..].trim_start();
+                    let s = sp.e - list.len();
+                    h.allow.push((list.to_string(), Span { s, e: sp.e, line: no }));
+                } else if top {
                     h.room = (sp.e, true);
                     self.use_line(line, sp, at + len, &mut h);
                 } else if let Some((p, n)) = plain_use(line) {
@@ -383,7 +471,11 @@ impl Files {
             h.end = (text.len(), no.max(1));
         }
         for u in &mut h.uses {
-            u.1 = self.key(&u.1, std);
+            let k = self.key(&u.1, std, owner);
+            if k.starts_with('@') && u.0.is_none() {
+                u.0 = Some(last(&u.1).to_string());
+            }
+            u.1 = k;
         }
         h
     }
@@ -410,9 +502,10 @@ impl Files {
                 h.errs.push(Diag::new("FDG0004", sp, format!("another file above is already called `{name}`; rename this one: use {p} as NAME")));
                 return;
             }
-            if !self.exists(p) {
+            let k = self.key(p, h.std, h.owner.as_deref());
+            if !k.starts_with("./") && !self.exists(&k) {
                 h.errs.push(self.no_file(p, sp));
-            } else if self.key(p, h.std) != p {
+            } else if k.starts_with("./") {
                 let m = format!("{p}.fdg of this program hides the standard module {p}; `use {p}` loads your file. For the standard one, rename your file and its `use` lines");
                 h.warns.push(Diag::new("FDG2001", sp, m));
             }
@@ -442,6 +535,10 @@ impl Files {
         });
     }
     fn no_file(&self, p: &str, sp: Span) -> Diag {
+        let first = p.split('/').next().unwrap_or(p);
+        if let Some(why) = self.pkgs.as_ref().and_then(|k| k.missing.get(first)) {
+            return Diag::new("FDG0005", sp, format!("package `{first}` cannot be used yet: {why}"));
+        }
         let mut d = Diag::new("FDG0005", sp, format!("there is no file {}; paths start in the folder of the main file", self.shown(p)));
         if !p.contains('/') {
             // an old fledge, built before the module was added, says this for `use crypto`
@@ -491,7 +588,8 @@ impl Files {
             t = join_names(t, &f.uses, &mut errs);
         }
         // threads as other languages write them; these lines give no other errors
-        let habits = crate::conc::habits(&t, &self.src);
+        let mut habits = crate::conc::habits(&t, &self.src);
+        habits.extend(crate::foreign::habits(&t, &self.src));
         let mut p = Parser::new(t);
         p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();
@@ -526,10 +624,12 @@ impl Files {
         if !errs.is_empty() {
             return Err(errs);
         }
-        let errs = self.native(&mut prog);
+        let mut errs = crate::caps::check(self, &prog, &self.caps);
+        errs.extend(self.native(&mut prog));
         if !errs.is_empty() {
             return Err(errs);
         }
+        prog.caps = self.caps.spec();
         // the backends need different names; a digit at the start keeps these apart from all others
         for s in &mut prog.structs {
             if let i @ 1.. = self.at(s.sp.s) {
@@ -601,8 +701,13 @@ impl Files {
     fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<(Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<Diag>> {
         let file = |path: &str| self.all.iter().position(|f| f.std && f.path == path);
         let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
-        let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
-        let gen = crate::derive::Gen::new(p, homes, json, file("config"));
+        let json = file("json");
+        if json.is_none() {
+            if let Some(n) = needs.iter().find(|n| n.kind == crate::derive::Kind::Config) {
+                return Err(vec![Diag::new("FDG0005", n.sp, "config.read needs `use json` in config.fdg")]);
+            }
+        }
+        let gen = crate::derive::Gen::new(p, homes, json, file("config"), file("reflect"), file("prop"));
         let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
         let (text, files) = gen.source(needs, &paths)?;
         if let Some(d) = self.derived {
@@ -611,9 +716,9 @@ impl Files {
             self.src.truncate(f.base.saturating_sub(1));
             self.all.truncate(d);
         }
-        let head = self.head(&text, true);
+        let head = self.head(&text, true, None);
         self.derived = Some(self.all.len());
-        self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
+        self.add(crate::derive::PATH.into(), "<std>/json and reflect, made for this program".into(), text, head);
         let f = self.all.last_mut().unwrap();
         for u in &mut f.uses {
             u.file = files.iter().find(|x| x.0 == u.name).map(|x| x.1);
@@ -629,7 +734,9 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts } = p;
+            prog.globals.extend(globals);
+            prog.contracts.extend(contracts);
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
@@ -641,6 +748,8 @@ impl Files {
             errs.extend(e);
             good.push(ok);
         }
+        // requires, ensures and invariants become ordinary code: src/contracts.rs
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
@@ -695,7 +804,7 @@ impl Files {
                     continue;
                 }
                 let mut paths: Vec<&str> = self.all.iter().map(|f| f.path.as_str()).filter(|p| last(p) == m).collect();
-                let km = self.key(m, f.std);
+                let km = self.key(m, f.std, owner(&f.path));
                 if paths.is_empty() && self.exists(m) {
                     paths.push(&km);
                 }
@@ -719,7 +828,7 @@ impl Files {
             let missing: Vec<String> = self.all.iter().flat_map(|f| &f.uses).map(|u| u.path.clone()).filter(|p| !self.by_path.contains_key(p)).collect();
             for p in missing {
                 if let (false, Ok(t)) = (self.by_path.contains_key(&p), self.text(&p)) {
-                    let h = self.head(&t, self.standard(&p).is_some());
+                    let h = self.head(&t, self.standard(&p).is_some(), owner(&p));
                     self.by_path.insert(p.clone(), self.all.len());
                     let shown = self.shown(&p);
                     self.add(p, shown, t, h);
@@ -733,12 +842,12 @@ impl Files {
 
 /// The folder from which paths count, and the path of `main` in it. Usually the folder of `main`. For a file
 /// in a subfolder of a program, which names other files from the folder of its main file, a folder above.
-fn home(main: &str, text: &str) -> (PathBuf, Option<String>) {
+fn home(main: &str, text: &str, pkgs: Option<&crate::pkg::Packages>) -> (PathBuf, Option<String>) {
     let main = Path::new(main);
     let mut folder = main.parent().unwrap_or(Path::new("")).to_path_buf();
     let stem = main.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".fdg"));
     let uses: Vec<&str> = text.lines().skip(text.starts_with("#!") as usize).map(without_comment).take_while(|l| l.is_empty() || l.starts_with("use ")).filter_map(plain_use).map(|u| u.0).collect();
-    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file() || crate::stdlib::get(p).is_some());
+    let all = |d: &Path| uses.iter().all(|p| d.join(format!("{p}.fdg")).is_file() || crate::stdlib::get(p).is_some() || pkgs.is_some_and(|k| k.root.contains_key(p.split('/').next().unwrap_or(p))));
     let first = (folder.clone(), stem.map(String::from));
     if all(&folder) {
         return first;

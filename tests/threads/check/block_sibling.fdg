@@ -1,6 +1,6 @@
 // expect FDG0012 "a"
 fn f(x: int) -> int {
-	return x + 1
+	return x+1
 }
 fn main() {
 	parallel {

@@ -1,7 +1,7 @@
 use csv
 
 fn main() {
-	let r = csv.open(args()[0] + "/sales.csv")?
+	let r = csv.open(args()[0]+"/sales.csv")?
 	let head = csv.next(r)
 	var rows = 0
 	var qty: long = 0
@@ -13,5 +13,5 @@ fn main() {
 			break
 		}
 	}
-	print(str(rows) + " " + str(qty))
+	print(str(rows)+" "+str(qty))
 }

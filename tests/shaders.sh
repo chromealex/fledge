@@ -50,7 +50,8 @@ for f in "$here"/*.fdg; do
         done >"$dir/hlsl.log"
         [ -s "$dir/hlsl.log" ] && fail "$(cat "$dir/hlsl.log")"
     fi
-    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
+    # FLEDGE_TEST_NO_GPU=1: no GPU runs (Intel macOS runners have only a virtual GPU, whose float results differ)
+    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
     fi
 done

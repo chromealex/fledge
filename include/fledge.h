@@ -37,6 +37,10 @@ typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int
  * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
  * Gives 0, or 1 when the header is not one. */
 int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
+/* EXPERIMENTAL (spec/permissions.md): what the programs compiled after this may do, such as
+ * "net:api.example.com,read:./data", "all", or "none" (the start). Gives 0, or 1 and JSON in *error (free with
+ * fledge_free_error; error may be NULL) when the list is not one. */
+int32_t fledge_allow(const char *caps, char **error);
 
 /* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
  * them; free with fledge_free_error). error may be NULL. */
@@ -46,6 +50,13 @@ fledge_program *fledge_compile(const char *source, char **error);
  * 1 when there is no such function or the values do not fit it, 101 for a runtime error such as a failed
  * index or an unhandled error; then *error has the JSON, as `fledge run` prints it. */
 int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
+
+/* EXPERIMENTAL: replace the functions of p with those of source, also while a call runs (from a host
+ * function, or another thread): running calls finish with the old code, the next call of each function
+ * runs the new one. Gives 0; 1 when source has errors (JSON in *error, as fledge_compile); 2 when the change
+ * needs a new program, as when a struct or a function's header changed: *error is
+ * {"ok":false,"restart":{"what":..,"name":..,"why":..}}. On 1 and 2 p stays as it was. See spec/hot.md. */
+int32_t fledge_reload(fledge_program *p, const char *source, char **error);
 
 /* Bytes of the caller's stack that calls may use (1 MB at first); deeper recursion stops with FDG1009. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);

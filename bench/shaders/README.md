@@ -46,8 +46,8 @@ other routes except WGSL: naga puts a counter on every WGSL loop that it cannot 
 (`force_loop_bounding`), and SPIRV-Cross keeps it, so `blur` takes twice as long and `mandel` 40% longer.
 `fledge via SPIR-V` no longer pays it (Fledge's loops are bounded). Slang's own Metal output is 20% slower in
 `blur` than its SPIR-V road; rust-gpu matches the hand-written MSL in GPU time, its bounds checks included.
-HLSL and Slang need fewer tokens in `pbr` because a `cbuffer` or a constant buffer's fields are global names;
-WGSL needs many, mostly for `vec3<f32>` and the `@group(0) @binding(n) var<...>` line of every resource; Rust
+Fledge needs the fewest tokens in every shader; Slang and HLSL come closest, as a `cbuffer`'s or a constant
+buffer's fields are global names; WGSL needs many, mostly for `vec3<f32>` and the `@group(0) @binding(n) var<...>` line of every resource; Rust
 needs the most, for the `#[spirv(...)]` attribute of every resource, `#[repr(C)]` structs, `use` lines and casts
 to `usize` for indexing. Compile time: Fledge and naga take about 5 ms, slangc about 120 ms per target (most of
 it starting up), and rust-gpu about 0.5 s (cargo, rustc and the backend for one crate; 0.8 s in `particles`).
@@ -89,11 +89,11 @@ rust-gpu 0.11.0 on nightly-2026-08-15, 2026-12-18, load 11 to 26 (alone in the b
 
 | | fledge | msl | wgsl | glsl | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| blur | 🟢 **211** | 257 | 283 | 260 | 259 | 242 | 🔴 362 |
-| mandel | 🟢 **210** | 237 | 277 | 244 | 219 | 229 | 🔴 326 |
-| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** | 🟢 **687** | 🔴 779 |
-| reduce | 🟢 **105** | 134 | 172 | 145 | 126 | 127 | 🔴 223 |
-| particles | 🟢 **167** | 204 | 227 | 191 | 180 | 187 | 🔴 274 |
+| blur | 🟢 **204** | 257 | 283 | 260 | 259 | 242 | 🔴 362 |
+| mandel | 🟢 **191** | 237 | 277 | 244 | 219 | 229 | 🔴 326 |
+| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 | 687 | 🔴 779 |
+| reduce | 🟢 **104** | 134 | 172 | 145 | 126 | 127 | 🔴 223 |
+| particles | 🟢 **163** | 204 | 227 | 191 | 180 | 187 | 🔴 274 |
 
 ### source, lines
 

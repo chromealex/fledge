@@ -202,6 +202,8 @@ impl Look<'_> {
                 let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
                 Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !plain(&l.ty, self.values)), ..i }
             }
+            // a false contract (src/contracts.rs) stops the program: what its message makes needs no freeing
+            SK::If(c, x, y) if stops(x) => self.expr(c).and(Info { fails: true, ..NOTHING }).and(self.block(y)),
             SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
             SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
             SK::For(_, _, a, b, x, _) => looped(self.expr(a).and(self.expr(b)).and(self.block(x))),
@@ -295,10 +297,13 @@ impl Look<'_> {
             B::Pop => (mine, true, Some(4)),
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
-            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
+            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Snap | B::Exit | B::Unhandled | B::Contract => (false, true, None),
+            // a thread-local line for the message of a false `requires`: no effect a program can see
+            B::Line | B::CallLine => (false, false, Some(1)),
             B::Conc => return self.conc(a),
+            B::Globals => (true, false, Some(1)),
         };
-        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
+        let makes = !matches!(b, B::Globals | B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         // own.rs makes pushes into older arrays safe, not inserts
@@ -378,6 +383,10 @@ fn cap_stores(f: &Func) -> Vec<usize> {
     }
     walk(&f.body, f, &mut v);
     v
+}
+/// A block that ends in the stop of a false contract.
+pub fn stops(b: &[Stmt]) -> bool {
+    matches!(b.last(), Some(Stmt { k: SK::Expr(Expr { k: EK::Call(_, _, _, Callee::Builtin(B::Contract)), .. }), .. }))
 }
 fn made(n: i64) -> Info {
     Info { makes: true, ..cost(n) }
@@ -476,6 +485,10 @@ impl Facts {
             funcs[i].makes &= !tidy[i];
         }
         Facts { funcs, stores, tidy, values }
+    }
+    /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
+    pub fn info(&self, i: usize) -> (Info, bool) {
+        (self.funcs[i], self.tidy[i])
     }
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
@@ -678,7 +691,11 @@ impl C<'_> {
                     Some(h) => (format!("l{h}"), format!("d{h}")),
                     None => continue,
                 },
-                EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => self.row(format!("v{}->f{k}", var(p).unwrap())),
+                EK::Field(p, _, _, k) if s.rows && var(p).is_some_and(|p| !changed.contains(&p)) => {
+                    let Ty::Struct(si) = p.ty else { continue };
+                    let f = self.fld(si, *k);
+                    self.row(format!("v{}->{f}", var(p).unwrap()))
+                }
                 EK::Index(g, r) if s.rows && constant(r, &changed) && var(g).is_some_and(|g| self.head(&format!("v{g}")).is_some()) => {
                     let h = self.head(&format!("v{}", var(g).unwrap())).unwrap();
                     let r = self.fixed(r, &mut need);
@@ -871,7 +888,7 @@ pub fn appended<'a>(v: usize, op: Option<Op>, r: &'a Expr) -> Option<Vec<&'a Exp
 pub fn only_reads(b: B, i: usize, args: &[Expr]) -> bool {
     match b {
         B::Print | B::Len | B::Slice | B::IsInt | B::IsLong | B::IsFloat | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Split | B::Find | B::Contains | B::Upper | B::Lower => true,
-        B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Join => true,
+        B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Snap | B::Join => true,
         B::Has | B::Remove | B::Replace => i > 0,
         B::Get => i == 1,
         B::Str => args[i].ty != Ty::Str,

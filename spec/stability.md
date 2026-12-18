@@ -1,0 +1,81 @@
+# Stability in 1.x
+
+**Stable** means: a program that `fledge check` accepts and that runs on 1.0 is accepted and gives the same
+output on every 1.x release. Changing it needs 2.0. **Experimental** may change in a 1.x release; the
+change is listed in the CHANGELOG, with a `fledge fix` rewrite where one is possible.
+
+What may change in 1.x even when stable:
+
+- New built-ins, module functions, types, warnings and error fixes. A function of yours with the name of a new
+  built-in keeps replacing it. No new keywords: new words are contextual, like `parallel` and `spawn`.
+- Error message texts and fixes. Codes keep their meaning; a code is never reused. JSON output may gain fields.
+- Speed, memory use, binary size, what runs on several cores, and when memory is freed.
+- Bugs: where the compiler or a mode differs from this spec, the spec wins.
+- Names a module page does not list are internal, even without `_` (helpers that derived code calls, the
+  `extern fn` declarations of sqlite, crypto, postgres, zip): do not use them.
+
+## Language and tools
+
+| Part | Status | Note |
+|---|---|---|
+| `SPEC.md` | stable | the whole core: syntax, types, statements, built-ins, operators, error codes |
+| `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
+| `functions` | stable | function values and inline functions |
+| `strings` | stable | `"..."`, `$"..."`, `@"..."` |
+| `numbers` | stable | integer and float types, conversions, printing |
+| `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |
+| `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
+| `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`; the no-data-race rule stays |
+| `shaders` | experimental | GPU functions, vector and matrix types, targets |
+| `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
+| `embedding` | experimental | libfledge C API (include/fledge.h) |
+| `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
+| `values` | experimental | which structs are kept as values; results never depend on it |
+| `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
+| `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
+| `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
+| `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
+| `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
+| `globals` | experimental | module-level `var` and `let`, set before `main` and each test |
+| `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
+| `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
+| `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
+
+## Standard modules
+
+| Module | Status | Note |
+|---|---|---|
+| `audio` | experimental | device output |
+| `c` | stable | `extern fn`, `link`, pointer helpers |
+| `cli` | stable | |
+| `collections` | stable | |
+| `config` | stable | |
+| `crypto` | stable | |
+| `csv` | experimental | no `csv.read` into structs yet |
+| `encoding` | stable | |
+| `fs` | stable | |
+| `html` | stable | |
+| `http` | stable | |
+| `image` | stable | |
+| `jobs` | stable | |
+| `json` | stable | |
+| `llm` | experimental | follows provider APIs |
+| `log` | stable | |
+| `mail` | experimental | sending only |
+| `math` | stable | |
+| `postgres` | experimental | |
+| `process` | stable | `process.shell` needs `/bin/sh` |
+| `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
+| `random` | stable | the sequence of a seed may change |
+| `reflect` | experimental | type ids, field lists, binary encode and decode (claude/lang-infra) |
+| `regex` | stable | |
+| `sqlite` | stable | |
+| `terminal` | stable | |
+| `time` | stable | |
+| `unicode` | stable | |
+| `url` | stable | |
+| `vector` | experimental | shares its types with shaders |
+| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py) |
+| `websocket` | experimental | |
+| `window` | experimental | |
+| `zip` | stable | |

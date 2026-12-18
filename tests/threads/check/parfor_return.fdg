@@ -1,7 +1,7 @@
 // expect FDG0012 "return"
 fn find(xs: [int]) -> int {
 	parallel for i in 0..len(xs) {
-		if xs[i] == 3 {
+		if xs[i]==3 {
 			return i
 		}
 	}

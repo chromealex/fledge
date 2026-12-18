@@ -11,6 +11,15 @@ use std::collections::HashMap;
 mod habits;
 pub use habits::habits;
 
+/// The function with the first `spawn` of the lowered program, if any: wasm32 builds have no threads for it.
+pub fn first_spawn(p: &Prog) -> Option<&str> {
+    p.funcs.iter().find(|f| {
+        let mut found = false;
+        each_expr(&f.body, &mut |e| found |= is_op(e, op::SPAWN));
+        found
+    }).map(|f| f.name.as_str())
+}
+
 pub fn lower(p: &mut Prog) {
     let mut spawns = false;
     for f in &p.funcs {
@@ -718,7 +727,7 @@ fn kids(e: &mut Expr) -> Vec<&mut Expr> {
 }
 
 /// Calls `f` for every expression in `b` (inner ones first) and `id` for every local that it declares.
-fn walk(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn walk(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     for s in b {
         match &mut s.k {
             SK::Let(.., e, i) => {
@@ -779,7 +788,7 @@ fn walk_match(m: &mut Match, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&m
         }
     }
 }
-fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
+pub(crate) fn walk_expr(e: &mut Expr, f: &mut dyn FnMut(&mut Expr), id: &mut dyn FnMut(&mut usize)) {
     match &mut e.k {
         EK::Match(m) => walk_match(m, f, id),
         EK::Fun(names, x) => {

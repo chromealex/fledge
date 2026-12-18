@@ -2,9 +2,9 @@
 fn mix(x: int) -> u64 {
 	var h = u64(x)
 	for k in 0..100 {
-		h = h * 6364136223846793005 + 1442695040888963407
+		h = h*6364136223846793005+1442695040888963407
 	}
-	return h >> 33
+	return h>>33
 }
 
 fn produce(c: chan[int], n: int) {
@@ -23,7 +23,7 @@ fn work(input: chan[int], out: chan[u64]) {
 fn main() {
 	let a = args()
 	var n = 2_000_000
-	if len(a) > 0 {
+	if len(a)>0 {
 		n = int(a[0])
 	}
 	let input: chan[int] = channel(1024)
@@ -34,7 +34,7 @@ fn main() {
 	}
 	var total: u64 = 0
 	for i in 0..n {
-		total += receive(out) ?? 0
+		total += receive(out)??0
 	}
 	print(total)
 }
