@@ -477,7 +477,86 @@ impl Scan<'_> {
         self.out.push(d.fix(self.s(a), self.e(b - 1), format!("{name}: {ty}")));
     }
 
+    /// The last token of the line of token i, plus one.
+    fn line_end(&self, i: usize) -> usize {
+        let mut j = i + 1;
+        while j < self.t.len() && !self.t[j].nl && self.t[j].t != T::Eof {
+            j += 1;
+        }
+        j
+    }
+    /// A value chosen by a condition, after `=` or `return` at i: C's `c ? a : b`, Python's `a if c else b`,
+    /// Kotlin's `if (c) a else b`, Rust's and Swift's `if c { a } else { b }`; Kotlin's `x ?: d`.
+    fn choice(&mut self, i: usize) {
+        let a = i + 1;
+        let b = self.line_end(i);
+        if a >= b {
+            return;
+        }
+        let msg = "a value chosen by a condition is written match c { true => a, false => b }";
+        let fix = |c: String, x: String, y: String| (!c.is_empty() && !x.is_empty() && !y.is_empty()).then(|| format!("match {c} {{ true => {x}, false => {y} }}"));
+        if self.p(a, "if") {
+            // if (c) a else b; if c { a } else { b }
+            if let Some(k) = (a + 1..self.t.len()).find(|&j| self.p(j, "{") || self.t[j].nl) {
+                if self.p(k, "{") && !self.t[k].nl {
+                    let Some(c1) = self.close(k) else { return };
+                    if !(self.p(c1 + 1, "else") && self.p(c1 + 2, "{")) {
+                        return;
+                    }
+                    let Some(c2) = self.close(c1 + 2) else { return };
+                    if self.t.get(c2 + 1).is_some_and(|t| !t.nl && t.t != T::Eof) {
+                        return;
+                    }
+                    let f = fix(self.text(a + 1, k), self.text(k + 1, c1), self.text(c1 + 3, c2));
+                    let end = self.e(c2);
+                    return self.say_to(a, c2, end, msg, f);
+                }
+            }
+            if self.p(a + 1, "(") {
+                let Some(c) = self.close(a + 1) else { return };
+                let Some(el) = self.first_top(c + 1, b, |s, j| s.p(j, "else")) else { return };
+                let f = fix(self.text(a + 2, c), self.text(c + 1, el), self.text(el + 1, b));
+                let end = self.e(b - 1);
+                return self.say_to(a, b - 1, end, msg, f);
+            }
+            return;
+        }
+        let Some(q) = self.first_top(a, b, |s, j| s.p(j, "?") || s.p(j, "if")) else { return };
+        if self.p(q, "?") {
+            if self.p(q + 1, ":") && self.e(q) == self.s(q + 1) {
+                // Kotlin's elvis
+                let end = self.e(q + 1);
+                return self.say_to(q, q + 1, end, "a value or a default is written x ?? default", Some("??".into()));
+            }
+            let Some(c) = self.first_top(q + 1, b, |s, j| s.p(j, ":")) else { return };
+            let f = fix(self.text(a, q), self.text(q + 1, c), self.text(c + 1, b));
+            let end = self.e(b - 1);
+            return self.say_to(a, b - 1, end, msg, f);
+        }
+        // Python: a if c else b
+        let Some(el) = self.first_top(q + 1, b, |s, j| s.p(j, "else")) else { return };
+        if q == a || self.first_top(a, b, |s, j| s.p(j, "{")).is_some() {
+            return;
+        }
+        let f = fix(self.text(q + 1, el), self.text(a, q), self.text(el + 1, b));
+        let end = self.e(b - 1);
+        self.say_to(a, b - 1, end, msg, f);
+    }
+
     fn at(&mut self, i: usize) {
+        if self.p(i, "=") && i > 0 && !self.p(i - 1, ":") || self.p(i, "return") {
+            self.choice(i);
+        }
+        // Lua's ~=
+        if self.p(i, "~") && self.p(i + 1, "=") && self.e(i) == self.s(i + 1) {
+            let end = self.e(i + 1);
+            return self.say_to(i, i + 1, end, "`not equal` is written !=", Some("!=".into()));
+        }
+        // } elif, } elsif, } elseif
+        if i > 0 && self.p(i - 1, "}") && matches!(self.id(i), Some("elif" | "elsif" | "elseif")) {
+            let end = self.e(i);
+            return self.say_to(i, i, end, "write `else if`", Some("else if".into()));
+        }
         if self.p(i, "struct") && !(i >= 2 && self.id(i - 2) == Some("type")) {
             return self.fields(i);
         }
@@ -496,6 +575,55 @@ impl Scan<'_> {
         }
         if self.p(i, "for") || self.id(i) == Some("foreach") {
             return self.for_loop(i);
+        }
+        // Rust's loop { }
+        if self.id(i) == Some("loop") && self.p(i + 1, "{") && !self.t[i + 1].nl {
+            let end = self.s(i + 1);
+            return self.say_to(i, i, end, "an endless loop is written while true { ... }", Some("while true ".into()));
+        }
+        // Go: x := 1 (not c := make(chan T), see conc::habits)
+        if self.id(i).is_some() && self.p(i + 1, ":") && self.p(i + 2, "=") && self.e(i + 1) == self.s(i + 2) {
+            let b = self.line_end(i);
+            if (i + 3..b).any(|j| self.id(j) == Some("make")) {
+                return;
+            }
+            let n = self.text(i, i + 1);
+            let end = self.e(i + 2);
+            return self.say_to(i, i + 2, end, "a new name is written let x = 1, or var x = 1 if it changes", Some(format!("let {n} =")));
+        }
+        // Kotlin's val x = 1, Lua's local x = 1, C++'s auto x = 1
+        if matches!(self.id(i), Some("val" | "local" | "auto")) && self.id(i + 1).is_some() && self.p(i + 2, "=") && !self.t[i + 1].nl {
+            let end = self.e(i);
+            return self.say_to(i, i, end, "a name is made with let x = 1, or var x = 1 if it changes", Some("let".into()));
+        }
+        // C, Java, C#: int x = 1, String s = "a", int[] xs = ..., final int x = 1
+        if self.depth[i] > 0 && self.id(i).is_some() && !self.t[i + 1].nl {
+            let mut j = i;
+            let fixed = matches!(self.id(j), Some("final" | "const"));
+            if fixed {
+                j += 1;
+            }
+            let ty = self.id(j).unwrap_or("").to_string();
+            let mut n = j + 1;
+            if self.p(n, "[") && self.p(n + 1, "]") {
+                n += 2;
+            } else if self.p(n, "<") {
+                n = (n..self.line_end(n)).find(|&k| self.p(k, ">") || self.p(k, ">>")).map_or(n, |k| k + 1);
+            }
+            let c_type = C_TYPES.contains(&ty.as_str()) && !matches!(ty.as_str(), "let" | "var" | "const" | "final" | "auto") || ty.starts_with(|c: char| c.is_ascii_uppercase()) && n > j + 1;
+            if c_type && self.id(n).is_some() && self.p(n + 1, "=") && !self.t[n].nl {
+                let t = self.text(j, n);
+                let name = self.text(n, n + 1);
+                let end = self.e(n);
+                let kw = if fixed { "let" } else { "var" };
+                return self.say_to(i, n, end, "a variable is written var x: int = 1, or let x = 1 if it does not change", Some(format!("{kw} {name}: {t}")));
+            }
+        }
+        // Go: var x int = 1
+        if self.p(i, "var") && self.id(i + 1).is_some() && !self.t[i + 2].nl && (self.id(i + 2).is_some() || self.p(i + 2, "[")) && !self.p(i + 2, ":") {
+            let end = self.e(i + 1);
+            let n = self.text(i + 1, i + 2);
+            return self.say_to(i, i + 1, end, "a type is written after a colon: var x: int = 1", Some(format!("var {n}:")));
         }
         if self.id(i) == Some("type") && self.id(i + 1).is_some() && self.p(i + 2, "struct") {
             return self.fields(i);

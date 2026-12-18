@@ -251,6 +251,36 @@ fn alias(n: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+/// The $"..." string of a printf format `f` (its source, in quotes) with the values `args`, if each `%` is a
+/// plain %d, %i, %u, %s, %v, %f, %g or %%. With `line`, the format must end in \n, which print adds.
+fn printf_text(f: &str, args: &[String], line: bool) -> Option<String> {
+    let body = f.strip_prefix('"')?.strip_suffix('"')?;
+    let body = if line { body.strip_suffix("\\n")? } else { body };
+    let (mut out, mut k, mut it) = (String::new(), 0, body.chars().peekable());
+    while let Some(c) = it.next() {
+        match c {
+            '{' => out.push_str("{{"),
+            '}' => out.push_str("}}"),
+            '%' => match it.next()? {
+                '%' => out.push('%'),
+                'd' | 'i' | 'u' | 's' | 'v' | 'f' | 'g' => {
+                    out.push_str(&format!("{{{}}}", args.get(k)?));
+                    k += 1;
+                }
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+    (k == args.len()).then(|| if k == 0 { format!("\"{body}\"") } else { format!("$\"{out}\"") })
+}
+/// Values printed with spaces between them, as Python's print(a, b) and console.log(a, b) do: one str.
+fn spaced(list: &[String]) -> String {
+    let lit = |a: &str| a.len() >= 2 && a.starts_with('"') && a.ends_with('"') && !a[1..a.len() - 1].contains(['{', '}', '\\', '"']);
+    let parts: Vec<String> = list.iter().map(|a| if lit(a) { a[1..a.len() - 1].to_string() } else { format!("{{{a}}}") }).collect();
+    let all = parts.join(" ");
+    if list.iter().all(|a| lit(a)) { format!("\"{all}\"") } else { format!("$\"{all}\"") }
+}
 /// Does this int expression divide? Then `float(...)` around it would hide a lost fraction.
 fn divides(e: &Expr) -> bool {
     match &e.k {
@@ -2801,6 +2831,12 @@ impl<'a> Checker<'a> {
                         if b == B::Range && argc == 1 && matches!(args[0].ty, Ty::Int | Ty::Long) {
                             d = d.fix(args[0].sp.s, args[0].sp.s, "0, ");
                         }
+                        if b == B::Print && argc != 1 {
+                            // Python's print(a, b) and print()
+                            let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+                            let text = format!("print({})", spaced(&list));
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, text);
+                        }
                         self.errs.push(d);
                         return Ty::Err;
                     }
@@ -2821,6 +2857,10 @@ impl<'a> Checker<'a> {
                 }
                 for a in args.iter_mut() {
                     self.expr(a, None);
+                }
+                if matches!(n.as_str(), "printf" | "sprintf") && matches!(args.first().map(|a| &a.k), Some(EK::Str(_))) {
+                    let to = n.clone();
+                    return self.printf(&to, *nsp, sp, std::mem::take(args));
                 }
                 let mut sure = true;
                 let near = match alias(n) {
@@ -3320,6 +3360,8 @@ impl<'a> Checker<'a> {
             ("strings", "Split" | "Join" | "Contains" | "HasPrefix" | "HasSuffix" | "ToUpper" | "ToLower" | "TrimSpace" | "ReplaceAll" | "Index") => ("", false),
             ("string" | "String" | "str", "Join" | "join") => ("join", true),
             ("Object", "keys") => ("keys", false),
+            ("fmt", "Sprintf") | ("String" | "string", "format" | "Format") => ("sprintf", false),
+            ("fmt", "Printf") => ("printf", false),
             ("System" | "os" | "process" | "sys" | "Environment", "exit" | "Exit") => ("exit", false),
             ("File", "ReadAllText" | "read") | ("fs", "readFileSync") | ("Files", "readString") => ("read_file", false),
             ("File", "WriteAllText" | "write") | ("fs", "writeFileSync") | ("Files", "writeString") => ("write_file", false),
@@ -3349,15 +3391,18 @@ impl<'a> Checker<'a> {
     fn foreign_to(&mut self, to: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>, swap: bool) -> Ty {
         let r = args[0].sp;
         self.errs.retain(|e| !(e.span.s >= r.s && e.span.e <= r.e));
+        if matches!(to, "sprintf" | "printf") {
+            let rest: Vec<Expr> = args.drain(1..).collect();
+            return self.printf(to, nsp, sp, rest);
+        }
         let mut rest: Vec<Expr> = args.drain(1..).collect();
         if swap && rest.len() == 2 {
             rest.swap(0, 1);
         }
         let list: Vec<String> = rest.iter().map(|a| self.text(a.sp).to_string()).collect();
         let fix = match (to, list.len()) {
-            ("print", 0) => "print(\"\")".to_string(),
             ("print", 1) => format!("print({})", list[0]),
-            ("print", _) => format!("print($\"{}\")", list.iter().map(|a| format!("{{{a}}}")).collect::<Vec<_>>().join(" ")),
+            ("print", _) => format!("print({})", spaced(&list)),
             _ => format!("{to}({})", list.join(", ")),
         };
         let msg = format!("this is the built-in {to}(...); see `fledge spec` for the others");
@@ -3371,6 +3416,18 @@ impl<'a> Checker<'a> {
         self.expr(&mut call, hint);
         self.errs.truncate(at);
         call.ty
+    }
+
+    /// C's printf("%d items\n", n), sprintf, Go's fmt.Sprintf, Java's String.format: a $"..." string.
+    fn printf(&mut self, to: &str, nsp: Span, sp: Span, mut args: Vec<Expr>) -> Ty {
+        let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let mut d = Diag::new("FDG0003", nsp, "values go into a string as $\"n = {n}\"; there are no format widths");
+        if let Some(text) = list.first().and_then(|f| printf_text(f, &list[1..], to == "printf")) {
+            d = d.fix(sp.s, sp.e, if to == "printf" { format!("print({text})") } else { text });
+        }
+        self.errs.push(d);
+        args.iter_mut().for_each(|a| self.expr(a, None));
+        if to == "printf" { Ty::Void } else { Ty::Str }
     }
 
     /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
@@ -3399,6 +3456,13 @@ impl<'a> Checker<'a> {
             let msg = if same { "values are shared or immutable: write the value alone; copy(xs) copies an array or map" } else { "there are no methods: len(x) == 0" };
             self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
             return if same { recv } else { Ty::Bool };
+        }
+        if let (Ty::Map(..), "insert" | "put" | "set" | "Add" | "set_item" | "store", 3) = (&recv, n, argc) {
+            // m.insert(k, v): an assignment
+            let fix = format!("{}[{}] = {}", self.text(args[0].sp), self.text(args[1].sp), self.text(args[2].sp));
+            self.errs.push(Diag::new("FDG0003", nsp, "a key is set with m[k] = v").fix(sp.s, sp.e, fix));
+            args[1..].iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
         }
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)

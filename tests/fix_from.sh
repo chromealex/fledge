@@ -81,6 +81,16 @@ body '\tif s.isEmpty() || xs.is_empty() || !m.isEmpty() {\n\t\tprint(s.clone())\
 body '\tlet c = xs.clone()\n\tc.add(3)\n\tprint(len(Object.keys(m)))\n\tSystem.exit(0)' '\tlet c = copy(xs)\n\tpush(c, 3)\n\tprint(len(keys(m)))\n\texit(0)'
 file 'struct Point {\n\tx: f64\n\ty: f64\n}\nfn main() {\n\tlet p = Point(1.0, 2.0)\n\tlet q = new Point(2.0, 3.0)\n\tlet r = Point::new(3.0, 4.0)\n\tprint(p.x + q.y + r.x)\n}\n' 'struct Point {\n\tx: f64\n\ty: f64\n}\nfn main() {\n\tlet p = Point { x: 1.0, y: 2.0 }\n\tlet q = Point { x: 2.0, y: 3.0 }\n\tlet r = Point { x: 3.0, y: 4.0 }\n\tprint(p.x + q.y + r.x)\n}\n'
 
+# values chosen by a condition, conversions, declarations, Go types, small words
+file 'fn sign(n: int) -> str {\n\treturn n > 0 ? "plus" : "minus"\n}\nfn main() {\n\tlet n = 3\n\tlet a = n > 2 ? 1 : 2\n\tlet b = 1 if n > 2 else 2\n\tlet c = if (n > 2) 1 else 2\n\tlet d = if n > 2 { 1 } else { 2 }\n\tlet o: int? = none\n\tlet e = o ?: 5\n\tprint(sign(a + b + c + d + e))\n}\n' 'fn sign(n: int) -> str {\n\treturn match n > 0 { true => "plus", false => "minus" }\n}\nfn main() {\n\tlet n = 3\n\tlet a = match n > 2 { true => 1, false => 2 }\n\tlet b = match n > 2 { true => 1, false => 2 }\n\tlet c = match n > 2 { true => 1, false => 2 }\n\tlet d = match n > 2 { true => 1, false => 2 }\n\tlet o: int? = none\n\tlet e = o ?? 5\n\tprint(sign(a + b + c + d + e))\n}\n'
+body '\tlet x = 2.5\n\tlet f = x as int + len(xs) as i64\n\tvar g int = 5\n\th := 6\n\tprint(f + g + h)' '\tlet x = 2.5\n\tlet f = int(x) + long(len(xs))\n\tvar g: int = 5\n\tlet h = 6\n\tprint(f + g + h)'
+body '\tval n = 2\n\tlocal k = 3\n\tint a = 5\n\tString t = "x"\n\tint[] ys = [1]\n\tfinal double d = 2.5\n\tList<String> w = ["a"]\n\tprint(n + k + a + len(t) + len(ys) + len(w))\n\tprint(d)' '\tlet n = 2\n\tlet k = 3\n\tvar a: int = 5\n\tvar t: str = "x"\n\tvar ys: [int] = [1]\n\tlet d: double = 2.5\n\tvar w: [str] = ["a"]\n\tprint(n + k + a + len(t) + len(ys) + len(w))\n\tprint(d)'
+body '\tlet ys: []int = [1]\n\tlet w: map[string]int = {"a": 1}\n\tprint(len(ys) + len(w))' '\tlet ys: [int] = [1]\n\tlet w: {str: int} = {"a": 1}\n\tprint(len(ys) + len(w))'
+body '\tloop {\n\t\tbreak\n\t}\n\tif len(xs) ~= 3 {\n\t\tprint(1)\n\t} elif len(xs) > 1 {\n\t\tprint(2)\n\t} elsif len(xs) > 0 {\n\t\tprint(3)\n\t}' '\twhile true {\n\t\tbreak\n\t}\n\tif len(xs) != 3 {\n\t\tprint(1)\n\t} else if len(xs) > 1 {\n\t\tprint(2)\n\t} else if len(xs) > 0 {\n\t\tprint(3)\n\t}'
+body '\tm.insert("b", 2)\n\tm.put("c", 3)\n\tprint(len(m), "x")\n\tprint()\n\tconsole.log("a", "b")' '\tm["b"] = 2\n\tm["c"] = 3\n\tprint($"{len(m)} x")\n\tprint("")\n\tprint("a b")'
+body '\tlet n = 3\n\tprintf("%%d items: %%s {a}\\n", n, s)\n\tlet t = fmt.Sprintf("n=%%v", n) + String.format("%%s!", s) + sprintf("%%d", n)\n\tfmt.Printf("%%d\\n", n)\n\tprint(t)' '\tlet n = 3\n\tprint($"{n} items: {s} {{a}}")\n\tlet t = $"n={n}" + $"{s}!" + $"{n}"\n\tprint($"{n}")\n\tprint(t)'
+file 'fn f(n: int) -> str {\n\treturn when (n) {\n\t\t1 -> "one"\n\t\telse -> "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n' 'fn f(n: int) -> str {\n\treturn match (n) {\n\t\t1 => "one"\n\t\t_ => "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n'
+
 # the pages
 python3 "$root/tools/from_check.py" "$fledge" "$root"/spec/from/*.md > out || { grep FAIL out; bad=1; }
 [ $bad = 0 ] && echo "fix_from: all passed"
