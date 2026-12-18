@@ -426,6 +426,15 @@ pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     }
 }
 
+/// Number of retained function versions, including currently installed code.
+/// Diagnostic only; the host must keep the program alive.
+#[no_mangle]
+pub extern "C" fn fledge_retained_versions(p: *mut Program) -> u64 {
+    let Some(p) = (unsafe { p.as_ref() }) else { return 0 };
+    let _reload = RELOAD.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { p.code.retained_versions() as u64 }
+}
+
 #[no_mangle]
 pub extern "C" fn fledge_free(p: *mut Program) {
     if !p.is_null() {
@@ -473,6 +482,20 @@ pub extern "C" fn fledge_free_error(e: *mut c_char) {
 #[cfg(test)]
 mod ffi_safety_tests {
     use super::*;
+
+    #[test]
+    fn retained_versions_tracks_reload() {
+        let source = CString::new("fn answer() -> int { return 42 }").unwrap();
+        let changed = CString::new("fn answer() -> int { return 43 }").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        let before = fledge_retained_versions(p);
+        assert!(before > 0);
+        assert_eq!(fledge_reload(p, changed.as_ptr(), std::ptr::null_mut()), 0);
+        assert!(fledge_retained_versions(p) > before);
+        fledge_free(p);
+        assert_eq!(fledge_retained_versions(std::ptr::null_mut()), 0);
+    }
 
     #[test]
     fn reload_publishes_new_function_and_preserves_old_on_error() {
