@@ -3,9 +3,9 @@
 
   python3 tools/from_check.py FLEDGE [PAGE.md ...]
 
-- Every code span in a table column headed `Fledge` must compile. A cell's spans are tried together
-  (one per line), else each alone, in the contexts below: inside a function where the names of PRELUDE
-  exist, as an expression, as a type, or as top-level items.
+- Every code span in a table column headed `Fledge` must compile; a lone word or operator is skipped. A cell's spans are tried together
+  (one per line), else each alone, in the contexts of bodies(): inside a function where the names of ITEMS
+  and LOCALS exist, as an expression, as a type, or as top-level items; util.fdg exists for `use util`.
 - In a table with a `fix` column, the first column is a habit from the other language: it must NOT
   compile in any context; `yes` means `fledge fix` turns it into code that compiles in some context,
   `no` means it does not in any.
@@ -59,10 +59,20 @@ LOCALS = """	var n = 3
 	var o: int? = 5
 	var big: long = 5
 	var path = "/tmp/fledge_from_check.txt"
+	var mu = mutex(0)
 """
+UTIL = "fn add(a: int, b: int) -> int {\n\treturn a + b\n}\n"
+ITEM = re.compile(r"^(fn|struct|enum|const) ")
 
 
 def bodies(code):
+    # `use` lines go to the top of the file
+    uses = "".join(l + "\n" for l in code.split("\n") if l.startswith("use "))
+    code = "\n".join(l for l in code.split("\n") if not l.startswith("use ")) or "let _u = 0"
+    return [uses + b for b in _bodies(code)]
+
+
+def _bodies(code):
     ind = "\n".join("\t\t\t" + l for l in code.split("\n"))
     loop = f"\tfor _i in 0..1 {{\n\t\tif true {{\n{ind}\n\t\t}}\n\t}}\n"
     expr = f"\tfor _i in 0..1 {{\n\t\tif true {{\n\t\t\tlet _v = {code}\n\t\t}}\n\t}}\n"
@@ -71,6 +81,13 @@ def bodies(code):
         for b in (loop, expr):
             out.append(f"{ITEMS}fn _t() {ret} {{\n{LOCALS}{b}{end}}}\nfn main() {{\n}}\n")
     out.append(f"{ITEMS}fn _t(_v: {code}) {{\n}}\nfn main() {{\n}}\n")
+    out.append(f"{ITEMS}fn _t() -> {code} {{\n\tfail(\"x\")\n}}\nfn main() {{\n}}\n")
+    # items first, then the statements in a function
+    items = [l for l in code.split("\n") if ITEM.match(l)]
+    rest = [l for l in code.split("\n") if not ITEM.match(l)]
+    if items and rest:
+        body = "".join("\t" + l + "\n" for l in rest)
+        out.append("\n".join(items) + f"\n{ITEMS}fn _t() -> int! {{\n{LOCALS}{body}\treturn 0\n}}\nfn main() {{\n}}\n")
     main = "" if re.search(r"^fn main\(", code, re.M) else "fn main() {\n}\n"
     out.append(f"{code}\n{main}")
     if not re.search(r"^(struct Point|enum Shape|fn (parse|lookup|work|show))\b", code, re.M):
@@ -83,6 +100,8 @@ class Checker:
         self.fledge = fledge
         self.dir = tempfile.mkdtemp()
         self.file = os.path.join(self.dir, "a.fdg")
+        with open(os.path.join(self.dir, "util.fdg"), "w") as f:
+            f.write(UTIL)
 
     def run(self, cmd, src):
         with open(self.file, "w") as f:
@@ -149,7 +168,8 @@ def check_page(ck, path):
         for col, h in enumerate(head):
             if col >= len(row):
                 continue
-            code = [c.replace("...", "") for c in spans(row[col])]
+            # a lone word or operator names a thing; it is no code
+            code = [c.replace("...", "") for c in spans(row[col]) if not re.fullmatch(r"[A-Za-z_]+|[^\w\s\"']+", c)]
             if h == "fledge" and code:
                 n += 1
                 if not ck.compiles("\n".join(code)) and not all(ck.compiles(c) for c in code):

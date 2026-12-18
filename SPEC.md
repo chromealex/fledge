@@ -19,6 +19,7 @@ fledge run --interpret file.fdg  # no machine code: an interpreter; also for tes
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
+Coming from another language: `fledge spec from-python`, also `from-js`, `from-rust`, `from-go`, `from-csharp`, `from-java` (Kotlin), `from-c` (C++), `from-lua`, `from-php`, `from-swift`, `from-ruby`.
 
 ## Program
 

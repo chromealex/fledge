@@ -345,7 +345,7 @@ impl Scan<'_> {
         if words.len() == 1 && words[0] == "fn" {
             // Fledge's own header; only `): T` and Go's `) T` are habits
             let Some(c) = self.close(n + 1) else { return };
-            if c + 1 == k || self.p(c + 1, "->") {
+            if (c + 1 == k || self.p(c + 1, "->")) && !(n..k).any(|j| self.p(j, "&")) {
                 return;
             }
         }

@@ -189,6 +189,25 @@ fn fmt(args: &[String]) {
     println!("{{\"ok\":true,\"formatted\":[{list}]}}");
 }
 
+/// `fledge spec from-LANG`: moving to Fledge from another language (spec/from/*.md). The first name is the one listed.
+const FROM: &[(&[&str], &str)] = &[
+    (&["python", "py"], include_str!("../spec/from/python.md")),
+    (&["js", "javascript", "ts", "typescript"], include_str!("../spec/from/javascript.md")),
+    (&["rust", "rs"], include_str!("../spec/from/rust.md")),
+    (&["go", "golang"], include_str!("../spec/from/go.md")),
+    (&["csharp", "cs", "c#"], include_str!("../spec/from/csharp.md")),
+    (&["java", "kotlin", "kt"], include_str!("../spec/from/java.md")),
+    (&["c", "cpp", "c++"], include_str!("../spec/from/c.md")),
+    (&["lua"], include_str!("../spec/from/lua.md")),
+    (&["php"], include_str!("../spec/from/php.md")),
+    (&["swift"], include_str!("../spec/from/swift.md")),
+    (&["ruby", "rb"], include_str!("../spec/from/ruby.md")),
+];
+fn from_page(lang: &str) -> Option<&'static str> {
+    let l = lang.to_ascii_lowercase();
+    FROM.iter().find(|f| f.0.contains(&l.as_str())).map(|f| f.1)
+}
+
 /// Commands of `fledge`; any other first word that names a file runs it.
 const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
 
@@ -288,6 +307,10 @@ fn main() {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
             Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
+            Some(n) if n.starts_with("from-") => match from_page(&n[5..]) {
+                Some(p) => print!("{p}"),
+                None => die(format!("no page `{n}`; there are: {}", FROM.iter().map(|f| format!("from-{}", f.0[0])).collect::<Vec<_>>().join(", "))),
+            },
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {

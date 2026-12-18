@@ -251,6 +251,30 @@ fn alias(n: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+/// A function of PHP or Lua with `argc` arguments: the built-in, and which arguments it takes in which order.
+fn php_call(n: &str, argc: usize) -> Option<(&'static str, &'static [usize])> {
+    Some(match (n, argc) {
+        ("strlen" | "count" | "sizeof", 1) => ("len", &[0]),
+        ("explode", 2) => ("split", &[1, 0]),
+        ("implode", 2) => ("join", &[1, 0]),
+        ("str_replace", 3) => ("replace", &[2, 0, 1]),
+        ("strpos", 2) => ("find", &[0, 1]),
+        ("array_push", 2) => ("push", &[0, 1]),
+        ("in_array", 2) => ("contains", &[1, 0]),
+        ("array_key_exists", 2) => ("has", &[1, 0]),
+        ("strtoupper", 1) => ("upper", &[0]),
+        ("strtolower", 1) => ("lower", &[0]),
+        ("str_contains", 2) => ("contains", &[0, 1]),
+        ("str_starts_with", 2) => ("starts_with", &[0, 1]),
+        ("str_ends_with", 2) => ("ends_with", &[0, 1]),
+        ("array_sum", 1) => ("sum", &[0]),
+        ("array_keys", 1) => ("keys", &[0]),
+        ("array_map", 2) => ("map", &[1, 0]),
+        ("array_filter", 2) => ("filter", &[0, 1]),
+        ("tostring" | "strval", 1) => ("str", &[0]),
+        _ => return None,
+    })
+}
 /// The $"..." string of a printf format `f` (its source, in quotes) with the values `args`, if each `%` is a
 /// plain %d, %i, %u, %s, %v, %f, %g or %%. With `line`, the format must end in \n, which print adds.
 fn printf_text(f: &str, args: &[String], line: bool) -> Option<String> {
@@ -2577,6 +2601,20 @@ impl<'a> Checker<'a> {
                             d.msg = "use len(value)".into();
                             d = d.fix(sp.s, sp.e, format!("len({})", self.text(x.sp)));
                         }
+                        // Ruby's s.upcase and n.to_s, Swift's xs.count, C#'s s.Length: properties of other languages
+                        let to = match (n.as_str(), &t) {
+                            ("count" | "Count" | "Length", Ty::Arr(_) | Ty::Map(..) | Ty::Str) => Some("len"),
+                            ("to_i", Ty::Str | Ty::Float) => Some("int"),
+                            ("to_f", Ty::Str | Ty::Int | Ty::Long) => Some("f64"),
+                            ("to_s", _) => Some("str"),
+                            (_, Ty::Str) => alias(n).filter(|a| matches!(*a, "upper" | "lower" | "trim")),
+                            _ => None,
+                        };
+                        if let Some(to) = to {
+                            d.code = "FDG0003";
+                            d.msg = format!("there are no methods or properties: {to}(value)");
+                            d = d.fix(sp.s, sp.e, format!("{to}({})", self.text(x.sp)));
+                        }
                         self.errs.push(d);
                     }
                 }
@@ -2831,6 +2869,9 @@ impl<'a> Checker<'a> {
                         if b == B::Range && argc == 1 && matches!(args[0].ty, Ty::Int | Ty::Long) {
                             d = d.fix(args[0].sp.s, args[0].sp.s, "0, ");
                         }
+                        if b == B::Count && argc == 1 {
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, format!("len({})", self.text(args[0].sp)));
+                        }
                         if b == B::Print && argc != 1 {
                             // Python's print(a, b) and print()
                             let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
@@ -2857,6 +2898,13 @@ impl<'a> Checker<'a> {
                 }
                 for a in args.iter_mut() {
                     self.expr(a, None);
+                }
+                if let Some((to, order)) = php_call(n, argc) {
+                    // PHP's explode(",", s), Lua's tostring(n): a built-in with its arguments in another order
+                    let list: Vec<&str> = order.iter().map(|&k| self.text(args[k].sp)).collect();
+                    let msg = format!("this is the built-in {to}(...)");
+                    self.errs.push(Diag::new("FDG0003", *nsp, msg).fix(sp.s, sp.e, format!("{to}({})", list.join(", "))));
+                    return Ty::Err;
                 }
                 if matches!(n.as_str(), "printf" | "sprintf") && matches!(args.first().map(|a| &a.k), Some(EK::Str(_))) {
                     let to = n.clone();
@@ -3221,8 +3269,8 @@ impl<'a> Checker<'a> {
         let mut k = 0;
         while k < body.len() {
             if let Some(&(a, z)) = hits.iter().find(|h| h.0 == k) {
-                if body[..a].ends_with('$') && out.ends_with('$') && out.len() > 2 {
-                    out.pop(); // JavaScript's ${x}
+                if (body[..a].ends_with('$') && out.ends_with('$') || body[..a].ends_with('#') && out.ends_with('#')) && out.len() > 2 {
+                    out.pop(); // JavaScript's ${x}, Ruby's #{x}
                 }
                 out += &body[a..z];
                 k = z;
@@ -3361,6 +3409,13 @@ impl<'a> Checker<'a> {
             ("string" | "String" | "str", "Join" | "join") => ("join", true),
             ("Object", "keys") => ("keys", false),
             ("fmt", "Sprintf") | ("String" | "string", "format" | "Format") => ("sprintf", false),
+            ("table", "insert") if argc == 2 => ("push", false),
+            ("table", "remove") if argc == 1 => ("pop", false),
+            ("table", "concat") => ("join", false),
+            ("table", "sort") if argc == 1 => ("sort", false),
+            ("string", "upper") => ("upper", false),
+            ("string", "lower") => ("lower", false),
+            ("string", "len") => ("len", false),
             ("fmt", "Printf") => ("printf", false),
             ("System" | "os" | "process" | "sys" | "Environment", "exit" | "Exit") => ("exit", false),
             ("File", "ReadAllText" | "read") | ("fs", "readFileSync") | ("Files", "readString") => ("read_file", false),

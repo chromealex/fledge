@@ -91,7 +91,10 @@ body '\tm.insert("b", 2)\n\tm.put("c", 3)\n\tprint(len(m), "x")\n\tprint()\n\tco
 body '\tlet n = 3\n\tprintf("%%d items: %%s {a}\\n", n, s)\n\tlet t = fmt.Sprintf("n=%%v", n) + String.format("%%s!", s) + sprintf("%%d", n)\n\tfmt.Printf("%%d\\n", n)\n\tprint(t)' '\tlet n = 3\n\tprint($"{n} items: {s} {{a}}")\n\tlet t = $"n={n}" + $"{s}!" + $"{n}"\n\tprint($"{n}")\n\tprint(t)'
 file 'fn f(n: int) -> str {\n\treturn when (n) {\n\t\t1 -> "one"\n\t\telse -> "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n' 'fn f(n: int) -> str {\n\treturn match (n) {\n\t\t1 => "one"\n\t\t_ => "many"\n\t}\n}\nfn main() {\n\tprint(f(2))\n}\n'
 
-# the pages
+# the pages: each is `fledge spec from-NAME`, and its code compiles
+for p in python:python js:javascript ts:javascript rust:rust go:go csharp:csharp java:java kotlin:java c:c cpp:c lua:lua php:php swift:swift ruby:ruby; do
+    "$fledge" spec "from-${p%%:*}" | cmp -s - "$root/spec/from/${p#*:}.md" || { echo "FAIL fledge spec from-${p%%:*}"; bad=1; }
+done
 python3 "$root/tools/from_check.py" "$fledge" "$root"/spec/from/*.md > out || { grep FAIL out; bad=1; }
 [ $bad = 0 ] && echo "fix_from: all passed"
 exit $bad
