@@ -113,6 +113,12 @@ int32_t fledge_profile_stats(fledge_program *p, fledge_profile_stats_v1 *out);
 /* Last profiled function entry counts by runtime slot. Returns required length;
  * NULL out queries length, otherwise copies up to capacity. */
 size_t fledge_function_counts(fledge_program *p, uint64_t *out, size_t capacity);
+/* Completed function timings by runtime slot; zero length when unavailable
+ * or execution failed. Inclusive time includes descendants and profiling overhead. */
+typedef struct fledge_function_time {
+    uint64_t completed_calls, inclusive_ns, exclusive_ns;
+} fledge_function_time;
+size_t fledge_function_times(fledge_program *p, fledge_function_time *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
