@@ -42,6 +42,23 @@ mod sys {
     }
 }
 
+/// wasm32 (the playground): no libraries to load.
+#[cfg(target_family = "wasm")]
+mod sys {
+    pub fn open(_: &str) -> bool {
+        false
+    }
+    pub fn last_error() -> String {
+        "wasm32 cannot load libraries".into()
+    }
+    pub fn loaded_path(_: &str) -> Option<String> {
+        None
+    }
+    pub fn lookup(_: &str) -> Option<*const u8> {
+        None
+    }
+}
+
 #[cfg(windows)]
 mod sys {
     use std::ffi::{c_void, CString};

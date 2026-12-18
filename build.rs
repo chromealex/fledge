@@ -16,13 +16,32 @@ fn main() {
     let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("std");
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     cs.sort();
-    let mut b = cc::Build::new();
+    // wasm32 (the playground, tools/play/build.sh): the interpreter only, with the C of the clang of wasi-sdk and
+    // only the modules that wasm32 has (MISSING in src/wasm.rs).
+    let wasm = std::env::var("CARGO_CFG_TARGET_FAMILY").as_deref() == Ok("wasm");
+    if wasm {
+        cs.retain(|c| !WASM_MISSING.contains(&c.file_stem().unwrap().to_string_lossy().as_ref()));
+    }
+    let new = || {
+        let mut b = cc::Build::new();
+        if wasm {
+            let sdk = std::path::PathBuf::from(std::env::var("WASI_SDK_PATH").expect("the wasm32 build needs WASI_SDK_PATH (spec/wasm.md)"));
+            b.compiler(sdk.join("bin/clang")).flag(format!("--sysroot={}", sdk.join("share/wasi-sysroot").display()));
+            // setjmp/longjmp (runtime errors) as the older wasm exceptions, which every browser runs
+            b.flag("-mllvm").flag("-wasm-enable-sjlj").flag("-mllvm").flag("-wasm-use-legacy-eh=true").flag("-w");
+        }
+        b
+    };
+    let mut b = new();
     b.file("src/runtime.c").opt_level(2).pic(true);
     // std/lib/*.c: C code that includes vendored libraries (vendor/). It is only part of the runtime library,
     // which every build links; it is not pasted into release builds, so it may be large.
     let lib = dir.join("lib");
     let mut libs: Vec<_> = std::fs::read_dir(&lib).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     libs.sort();
+    if wasm {
+        libs.clear(); // vendored libraries of image and the like
+    }
     for c in &libs {
         println!("cargo:rerun-if-changed={}", c.display());
         b.file(c);
@@ -39,9 +58,14 @@ fn main() {
     }
     b.compile("fledgert");
     // the loop of the bytecode interpreter, see vm.rs
-    cc::Build::new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
+    new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
+    if wasm {
+        let sdk = std::env::var("WASI_SDK_PATH").unwrap();
+        println!("cargo:rustc-link-search=native={sdk}/share/wasi-sysroot/lib/wasm32-wasip1");
+        println!("cargo:rustc-link-lib=static=setjmp");
+    }
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
-    let mut b = cc::Build::new();
+    let mut b = new();
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
     for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-w"] {
         b.flag_if_supported(f);
@@ -67,8 +91,99 @@ fn main() {
         let _ = writeln!(out, "    ({s:?}, {s}),");
     }
     out += "];\n";
+    if wasm {
+        // wrappers that take the integers and floats of a call as two arrays (fn symbol in src/interp.rs)
+        let (mut c, mut seen) = (String::from("#include <stdint.h>\n#include <string.h>\n"), vec![]);
+        out += "extern \"C\" {\n";
+        let mut table = String::new();
+        for f in &cs {
+            for (ret, name, params) in prototypes(&std::fs::read_to_string(f).unwrap()) {
+                if seen.contains(&name) {
+                    continue;
+                }
+                seen.push(name.clone());
+                let (mut decl, mut args, mut ni, mut nf) = (vec![], vec![], 0, 0);
+                for t in &params {
+                    decl.push(t.to_string());
+                    args.push(match *t {
+                        "double" => (format!("f[{nf}]"), nf += 1).0,
+                        "float" => (format!("tw_f32(f[{nf}])"), nf += 1).0,
+                        "void *" => (format!("(void *)(intptr_t)i[{ni}]"), ni += 1).0,
+                        t => (format!("({t})i[{ni}]"), ni += 1).0,
+                    });
+                }
+                let d = if decl.is_empty() { "void".to_string() } else { decl.join(", ") };
+                let call = format!("{name}({})", args.join(", "));
+                let body = match ret {
+                    "void" => format!("{call}; return 0;"),
+                    "double" => format!("double r = {call}; uint64_t u; memcpy(&u, &r, 8); return u;"),
+                    "float" => format!("float r = {call}; uint32_t u; memcpy(&u, &r, 4); return u;"),
+                    "void *" => format!("return (uint64_t)(intptr_t){call};"),
+                    _ => format!("return (uint64_t)(int64_t){call};"),
+                };
+                let _ = writeln!(c, "{ret} {name}({d});\nuint64_t tw_{name}(const int64_t *i, const double *f) {{ (void)i; (void)f; {body} }}");
+                let _ = writeln!(out, "    fn tw_{name}(i: *const i64, f: *const f64) -> u64;");
+                let _ = writeln!(table, "    ({name:?}, tw_{name}),");
+            }
+        }
+        out += &format!("}}\n/// wasm32: the functions of std/*.c, each behind a wrapper of one type (fn symbol in src/interp.rs)\npub const STD_WRAPS: &[(&str, unsafe extern \"C\" fn(*const i64, *const f64) -> u64)] = &[\n{table}];\n");
+        // a float in the low half of the bits of a double, as the interpreter passes it
+        c = c.replace("#include <string.h>\n", "#include <string.h>\nstatic float tw_f32(double d) { uint64_t u; memcpy(&u, &d, 8); uint32_t w = (uint32_t)u; float x; memcpy(&x, &w, 4); return x; }\n");
+        let file = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("wasm_calls.c");
+        std::fs::write(&file, c).unwrap();
+        new().file(&file).opt_level(2).compile("fledgewasmcalls");
+    }
     std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("std_c.rs"), out).unwrap();
 }
+
+/// The C type of a parameter or result as wasm32 sees it: pointers are `void *`, small integers `int32_t`.
+fn wasm_type(t: &str) -> &'static str {
+    let t = t.trim();
+    if t.contains('*') {
+        return "void *";
+    }
+    let t = t.trim_start_matches("const ").trim();
+    match t {
+        "void" => "void",
+        "double" => "double",
+        "float" => "float",
+        "int64_t" | "uint64_t" | "long long" | "unsigned long long" => "int64_t",
+        _ => "int32_t", // int, int32_t, uint32_t, _Bool, uint8_t, size_t and long (32 bits in wasm32)
+    }
+}
+
+/// Result, name and parameters of each `fdg_` function defined in a C file, in wasm32 types.
+fn prototypes(src: &str) -> Vec<(&'static str, String, Vec<&'static str>)> {
+    let mut v = vec![];
+    for l in src.lines() {
+        if l.starts_with(|c: char| c.is_whitespace() || "#/*}".contains(c)) || l.starts_with("static") || l.starts_with("typedef") || l.trim_end().ends_with(';') {
+            continue;
+        }
+        let (Some(open), Some(close)) = (l.find('('), l.find(')')) else { continue };
+        let head = l[..open].trim_end();
+        let at = head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+        let name = &head[at..];
+        if !name.starts_with("fdg_") {
+            continue;
+        }
+        let params = l[open + 1..close].trim();
+        let params = if params.is_empty() || params == "void" {
+            vec![]
+        } else {
+            params.split(',').map(|p| {
+                let p = p.trim();
+                // drop the name: the last word, unless the type ends in a star
+                let cut = p.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+                wasm_type(if cut == 0 { p } else { &p[..cut] })
+            }).collect()
+        };
+        v.push((wasm_type(&head[..at]), name.to_string(), params));
+    }
+    v
+}
+
+/// Standard modules with C code that wasm32 lacks (MISSING in src/wasm.rs).
+const WASM_MISSING: &[&str] = &["audio", "crypto", "http", "image", "jobs", "llm", "mail", "postgres", "process", "sqlite", "terminal", "websocket", "window", "zip"];
 
 /// Functions defined in a C file whose names start with `fdg_`: a line that starts with the return type.
 fn exported(src: &str) -> Vec<String> {

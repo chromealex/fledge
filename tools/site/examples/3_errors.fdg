@@ -1,0 +1,21 @@
+// Errors as values: T!, ?, if let
+fn parse_age(s: str) -> int! {
+	if !is_int(s) {
+		fail($"not a number: {s}")
+	}
+	let n = int(s)
+	if n < 0 || n > 150 {
+		fail($"out of range: {n}")
+	}
+	return n
+}
+
+fn main() {
+	for s in ["42", "abc", "200"] {
+		if let n = parse_age(s) {
+			print($"age {n}")
+		} else e {
+			print($"error: {e}")
+		}
+	}
+}

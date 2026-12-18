@@ -36,6 +36,7 @@ fn kind(t: &Ty) -> u8 {
         Ty::F32 => KF32,
         Ty::Long => KI64,
         Ty::I128 | Ty::U128 => K128,
+        t if t.is_pointer() && cfg!(target_pointer_width = "32") => KU32, // wasm32 (the playground)
         _ => KU64,
     }
 }
