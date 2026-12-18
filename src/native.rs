@@ -147,6 +147,23 @@ fn dirs(name: &str) -> Vec<String> {
 }
 
 
+/// `link "Metal.framework"`: the name of an Apple framework.
+fn framework(lib: &str) -> Option<&str> {
+    lib.strip_suffix(".framework")
+}
+/// Load an Apple framework of the system into this process.
+fn open_framework(name: &str) -> Result<(), String> {
+    if !MAC {
+        return Err(format!("`link \"{name}.framework\"`: frameworks exist only on macOS and iOS"));
+    }
+    for d in ["/System/Library/Frameworks", "/Library/Frameworks"] {
+        if open(&format!("{d}/{name}.framework/{name}")) {
+            return Ok(());
+        }
+    }
+    Err(format!("framework `{name}` ({name}.framework) was not found in /System/Library/Frameworks"))
+}
+
 /// Load library `name` into this process, so that its functions can be found by name.
 /// Returns the file that was loaded, as the system found it.
 fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
@@ -170,6 +187,10 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
 /// Before `fledge run` and `fledge test`: load the libraries and C files, and make sure every C function is there.
 pub fn load(p: &Prog) -> Result<(), String> {
     for lib in &p.native.libs {
+        if let Some(fw) = framework(lib) {
+            open_framework(fw)?;
+            continue;
+        }
         open_lib(lib, &dirs(lib))?;
     }
     if !p.native.cfiles.is_empty() {
@@ -239,6 +260,11 @@ pub fn link_args(p: &Prog, opt: &str) -> Result<Vec<String>, String> {
         a.extend(p.native.cfiles.iter().cloned());
     }
     for lib in &p.native.libs {
+        if let Some(fw) = framework(lib) {
+            open_framework(fw)?;
+            a.extend(["-framework".to_string(), fw.to_string()]);
+            continue;
+        }
         if WIN {
             a.extend(win_link(lib)?);
             continue;

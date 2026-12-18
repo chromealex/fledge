@@ -321,6 +321,24 @@ fn c_ty(t: &Ty) -> &'static str {
         _ => "void *",
     }
 }
+/// The C name of the function of an `extern fn`: one per C function and types, since several `extern fn` may give
+/// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
+fn c_ident(x: &Ext) -> String {
+    let mut n = format!("x_{}", x.sym);
+    if !(x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block") {
+        return n; // one signature (check.rs)
+    }
+    for t in x.params.iter().chain([&x.ret]) {
+        n.push('_');
+        n.push_str(match c_ty(t) {
+            "const char *" => "s",
+            "void *" => "p",
+            "_Bool" => "b",
+            c => c.trim_end_matches("_t"),
+        });
+    }
+    n
+}
 /// The body of the Fledge function of an `extern fn`: parameters v0, v1, ...
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
@@ -346,7 +364,7 @@ fn c_call(x: &Ext, line: usize) -> String {
             _ => format!("v{k}"),
         });
     }
-    let call = format!("x_{}({})", x.sym, a.join(", "));
+    let call = format!("{}({})", c_ident(x), a.join(", "));
     o += &match x.ret {
         Ty::Void => format!("{call};"),
         Ty::Str => format!("return tn_from_cstr({call});"),
@@ -471,12 +489,13 @@ impl<'a> C<'a> {
             // the C code of standard modules that is in the unit, which the C compiler can inline, and
             // libm's functions, which clang knows by their names: see inline.rs
             let pasted = x.sym.starts_with("fdg_") && crate::inline::defines(runtime, &x.sym) || crate::inline::libm(x);
-            if pasted && syms.insert(&x.sym) {
-                let _ = writeln!(o, "#define x_{} {}", x.sym, x.sym);
-            } else if syms.insert(&x.sym) {
+            let id = c_ident(x);
+            if pasted && syms.insert(id.clone()) {
+                let _ = writeln!(o, "#define {id} {}", x.sym);
+            } else if syms.insert(id.clone()) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
-                let _ = writeln!(o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);
+                let _ = writeln!(o, "extern {} {id}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym);
             }
         }
         o

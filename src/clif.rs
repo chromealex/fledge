@@ -174,7 +174,22 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) 
             Some(m.declare_function(&name, link, &sig(m.isa(), p, f)).unwrap())
         })
         .collect();
-    let ext: Vec<Option<FuncId>> = p.funcs.iter().map(|f| f.ext.as_ref().map(|x| m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap())).collect();
+    // one import per C name; an `extern fn` that gives the same C function other types (objc_msgSend) calls it
+    // through its address with its own signature (see c_call)
+    let mut syms: HashMap<&str, FuncId> = HashMap::new();
+    let ext: Vec<Option<FuncId>> = p
+        .funcs
+        .iter()
+        .map(|f| {
+            let x = f.ext.as_ref()?;
+            if let Some(id) = syms.get(x.sym.as_str()) {
+                return Some(*id);
+            }
+            let id = m.declare_function(&x.sym, Linkage::Import, &c_sig(m.isa(), x)).unwrap();
+            syms.insert(&x.sym, id);
+            Some(id)
+        })
+        .collect();
     let facts = Facts::new(p);
     let by_id = ids.iter().enumerate().filter_map(|(i, id)| Some((id.as_ref()?.as_u32(), i))).collect();
     let uses = p.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| x.sym == "fdg_random_bits"));
@@ -717,8 +732,16 @@ impl<'a> G<'_, 'a> {
         if let Some(v) = self.random(&x.sym, &c) {
             return v;
         }
-        let r = self.fref(self.env.ext[i].unwrap());
-        let call = self.b.ins().call(r, &c);
+        let id = self.env.ext[i].unwrap();
+        let r = self.fref(id);
+        let mine = c_sig(self.env.isa, x);
+        let call = if self.env.decls.get_function_decl(id).signature == mine {
+            self.b.ins().call(r, &c)
+        } else {
+            let at = self.b.ins().func_addr(I, r);
+            let s = self.b.import_signature(mine);
+            self.b.ins().call_indirect(s, at, &c)
+        };
         let v = self.b.inst_results(call).first().copied()?;
         Some(match x.ret {
             Ty::Str => self.rt("tn_from_cstr", &[v]).unwrap(),
