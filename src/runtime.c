@@ -534,6 +534,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
+    case 220: snprintf(m, sizeof m, "arena allocation budget exhausted"); break;
     case 219: snprintf(m, sizeof m, "execution cancelled or deadline exceeded"); break;
     case 218: snprintf(m, sizeof m, "bytecode instruction budget exhausted"); break;
     case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
@@ -864,8 +865,20 @@ TN void tn_release(char *m) {
         tn_cur = m;
     } else tn_release_slow(m);
 }
+// Cumulative arena allocation requests, not live heap or process RSS.
+static __thread uint64_t tn_alloc_budget = UINT64_MAX;
+TN uint64_t tn_swap_alloc_budget(uint64_t bytes) {
+    uint64_t old = tn_alloc_budget;
+    tn_alloc_budget = bytes;
+    return old;
+}
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
+    if (n < 0 || n > INT64_MAX - 7) tn_panic(10, 0, 0, 0);
     n = (n + 7) & ~(int64_t)7;
+    if (tn_alloc_budget != UINT64_MAX) {
+        if ((uint64_t)n > tn_alloc_budget) tn_panic(220, 0, 0, 0);
+        tn_alloc_budget -= (uint64_t)n;
+    }
     if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_slow(n);
 }
