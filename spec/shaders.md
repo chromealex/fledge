@@ -51,6 +51,7 @@ test "the center is in the set" {
   `m * v`, `v * m`, `m * m` are matrix products. `==` and `<` compare scalars only.
 - Vectors and matrices are values everywhere: `let b = a` copies. In GPU code structs are values too.
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
+  For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
 
 ## Functions
 

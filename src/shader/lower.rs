@@ -890,6 +890,8 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 self.ex(i);
                 match t {
+                    // outside GPU code an item of a [u32] is a long, as everywhere (SPEC.md), not a u32 that wraps
+                    G::Buf(t) if *t == U1 && !self.gpu => G::Other,
                     G::Buf(t) => *t,
                     // v[1] is v.y, m[3] the field of the column
                     G::V(_, 2..) | G::M(_) if lit_index(i, t.lanes()).is_some() => {
@@ -942,7 +944,8 @@ impl Lower<'_> {
                     }
                     G::St(s) => {
                         let s = s.clone();
-                        self.field_ty(&s, name)
+                        // the same for a u32 field
+                        Some(self.field_ty(&s, name)).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)
                     }
                     _ => G::Other,
                 }

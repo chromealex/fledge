@@ -1,0 +1,26 @@
+fn slice(text: Span<u8>, start: usize, end: usize) -> Span<u8> {
+    let tail: Span<u8> = std.mem.dropPrefix(text, start)
+    return std.mem.prefix(tail, end - start)
+}
+
+pub fn main(world: World) -> Void raises {
+    let text: Span<u8> = std.mem.span("the quick brown fox jumps over the lazy dog")
+    let n: usize = std.mem.len(text)
+    var end: usize = n
+    var i: usize = n
+    while i > 0 {
+        let c: u8 = text[i - 1]
+        if c == 32 {
+            if end > i {
+                check world.out.write(slice(text, i, end))
+                check world.out.write(" ")
+            }
+            end = i - 1
+        }
+        i = i - 1
+    }
+    if end > 0 {
+        check world.out.write(slice(text, 0, end))
+    }
+    check world.out.write("\n")
+}

@@ -1,0 +1,16 @@
+errors:
+  order 1005: bad quantity 'x'
+  order 1007: no product
+customers by spending:
+  1. erin: 359.10 (-5%), 1 orders
+  2. alice: 270.85 (-10%), 3 orders
+  3. bob: 65.98, 2 orders
+  4. carol: 59.97, 1 orders
+  5. dave: 45.99, 1 orders
+products:
+  cable: 4
+  keyboard: 4
+  monitor: 3
+  mouse: 4
+big orders: 1003, 1009
+total: 801.89
