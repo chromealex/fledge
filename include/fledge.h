@@ -147,6 +147,11 @@ typedef struct fledge_task_timeline {
     uint64_t id, parent, thread, state, start_ns, end_ns;
 } fledge_task_timeline;
 size_t fledge_profile_task_timeline(fledge_program *p, fledge_task_timeline *out, size_t capacity);
+/* Completed spawn task VM/tree checkpoint counts, by task ID. */
+typedef struct fledge_task_vm_profile {
+    uint64_t id, checkpoints;
+} fledge_task_vm_profile;
+size_t fledge_profile_task_vm(fledge_program *p, fledge_task_vm_profile *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
