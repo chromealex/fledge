@@ -56,7 +56,7 @@ pub struct Program {
     shape: Mutex<(Prog, HashMap<String, usize>)>,
     code: interp::Program,
     /// the text of the last value, until the next call
-    last: Mutex<CString>,
+    last: Mutex<Vec<u8>>,
     /// bytes of stack a call may use
     room: usize,
 }
@@ -91,6 +91,9 @@ fn to_fledge(v: &FledgeValue, t: &Ty) -> Result<V, &'static str> {
         (Ty::Float, FLEDGE_INT) => interp::of_float(v.i as f64),
         (Ty::Bool, FLEDGE_BOOL | FLEDGE_INT) => (v.i != 0) as V,
         (Ty::Str, FLEDGE_STR) => {
+            if v.len < -1 || v.len > isize::MAX as i64 || (v.s.is_null() && v.len > 0) {
+                return Err("has an invalid string length or pointer");
+            }
             let b = if v.s.is_null() {
                 &[][..]
             } else if v.len >= 0 {
@@ -105,7 +108,7 @@ fn to_fledge(v: &FledgeValue, t: &Ty) -> Result<V, &'static str> {
     })
 }
 /// A host value from a Fledge value of type `t`. A text points into `keep`.
-fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
+fn from_fledge(v: V, t: &Ty, keep: &mut Vec<u8>) -> FledgeValue {
     let mut r = FledgeValue::none();
     match t {
         Ty::Int | Ty::Long => (r.kind, r.i) = (FLEDGE_INT, v as i64),
@@ -116,8 +119,8 @@ fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
             // a NUL inside stays: `len` counts all bytes
             let mut owned = b.to_vec();
             owned.push(0);
-            *keep = CString::from_vec_with_nul(owned).unwrap_or_else(|e| unsafe { CString::from_vec_with_nul_unchecked(e.into_bytes()) });
-            (r.kind, r.s, r.len) = (FLEDGE_STR, keep.as_ptr(), b.len() as i64);
+            *keep = owned;
+            (r.kind, r.s, r.len) = (FLEDGE_STR, keep.as_ptr().cast(), b.len() as i64);
         }
         _ => {}
     }
@@ -144,7 +147,8 @@ pub extern "C" fn fledge_allow(caps: *const c_char, error: *mut *mut c_char) -> 
 /// Add a function of the host, for programs compiled from now on. `header` is its Fledge header, such as
 /// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
 #[no_mangle]
-pub extern "C" fn fledge_host(header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
+pub extern "C" fn fledge_host(header: *const c_char, f: Option<HostFn>, user: *mut c_void) -> i32 {
+    let Some(f) = f else { return 1 };
     let header = unsafe { text(header) }.trim().to_string();
     let Some(rest) = header.strip_prefix("fn ") else { return 1 };
     let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
@@ -227,7 +231,7 @@ fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Res
             i,
             n,
             Box::new(move |args| {
-                let mut keep: Vec<CString> = (0..args.len()).map(|_| CString::default()).collect();
+                let mut keep: Vec<Vec<u8>> = (0..args.len()).map(|_| Vec::new()).collect();
                 let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
                 let r = (h.f)(h.user as *mut c_void, vals.as_ptr(), vals.len() as i32);
                 if r.kind == FLEDGE_ERROR {
@@ -254,7 +258,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(CString::default()), room: 1 << 20 })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: 1 << 20 })
 }
 
 /// Only one fledge_reload at a time.
@@ -318,7 +322,11 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
         return 1;
     }
     let name = unsafe { text(name) };
-    let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
+    if n < 0 || (n > 0 && args.is_null()) || (n as usize) > (isize::MAX as usize / std::mem::size_of::<FledgeValue>()) {
+        give(error_out, error("FDG0006", "invalid argument count or pointer"));
+        return 1;
+    }
+    let args: &[FledgeValue] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
     let shape = p.shape.lock().unwrap_or_else(|e| e.into_inner());
     let Some(&i) = shape.1.get(name) else {
         give(error_out, error("FDG0005", &format!("there is no function `{name}`")));
