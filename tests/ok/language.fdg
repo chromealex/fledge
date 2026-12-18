@@ -1,219 +1,219 @@
 // Exercises every language feature. Run with: fledge test tests/ok/language.fdg
 struct Point {
-    x: int
-    y: f64
-    on: bool
+	x: int
+	y: f64
+	on: bool
 }
 struct Tree {
-    name: str
-    kids: [Tree]
+	name: str
+	kids: [Tree]
 }
 
 fn fib(n: int) -> int {
-    if n < 2 {
-        return n
-    }
-    return fib(n - 1) + fib(n - 2)
+	if n < 2 {
+		return n
+	}
+	return fib(n - 1) + fib(n - 2)
 }
 
 fn sign(n: int) -> str {
-    if n > 0 {
-        return "plus"
-    } else if n < 0 {
-        return "minus"
-    } else {
-        return "zero"
-    }
+	if n > 0 {
+		return "plus"
+	} else if n < 0 {
+		return "minus"
+	} else {
+		return "zero"
+	}
 }
 
 fn mark(log: [int], n: int, r: bool) -> bool {
-    push(log, n)
-    return r
+	push(log, n)
+	return r
 }
 
 fn add3(a: int, b: int, c: int) -> int {
-    return a * 100 + b * 10 + c
+	return a * 100 + b * 10 + c
 }
 
 fn next(log: [int]) -> int {
-    push(log, 0)
-    return len(log)
+	push(log, 0)
+	return len(log)
 }
 
 fn count(t: Tree) -> int {
-    var n = 1
-    for i in 0..len(t.kids) {
-        n += count(t.kids[i])
-    }
-    return n
+	var n = 1
+	for i in 0..len(t.kids) {
+		n += count(t.kids[i])
+	}
+	return n
 }
 
 fn forever() -> int {
-    var i = 0
-    while true {
-        i += 1
-        if i == 7 {
-            return i
-        }
-    }
+	var i = 0
+	while true {
+		i += 1
+		if i == 7 {
+			return i
+		}
+	}
 }
 
 test "integers" {
-    assert 7 / 2 == 3
-    assert -7 / 2 == -3
-    assert -7 % 3 == -1
-    assert 2 + 3 * 4 == 14
-    assert (2 + 3) * 4 == 20
-    assert 10 - 3 - 2 == 5
-    assert 9223372036854775807 + 1 < 0
-    assert 6 & 3 == 2
-    assert (6 | 3) == 7
-    assert (6 ^ 3) == 5
-    assert 1 << 10 == 1024
-    assert -16 >> 2 == -4
-    assert 1_000_000 == 1000000
+	assert 7 / 2 == 3
+	assert -7 / 2 == -3
+	assert -7 % 3 == -1
+	assert 2 + 3 * 4 == 14
+	assert (2 + 3) * 4 == 20
+	assert 10 - 3 - 2 == 5
+	assert 9223372036854775807 + 1 < 0
+	assert 6 & 3 == 2
+	assert (6 | 3) == 7
+	assert (6 ^ 3) == 5
+	assert 1 << 10 == 1024
+	assert -16 >> 2 == -4
+	assert 1_000_000 == 1000000
 }
 
 test "floats" {
-    assert 7.0 / 2.0 == 3.5
-    assert f64(3) == 3.0
-    assert int(3.99) == 3
-    assert int(-3.99) == -3
-    assert int(1e300) == 2147483647 && long(1e300) == 9223372036854775807
-    assert sqrt(16.0) == 4.0
-    assert floor(-1.5) == -2.0
-    assert -1.5 < 0.0
-    assert 1e3 == 1000.0
+	assert 7.0 / 2.0 == 3.5
+	assert f64(3) == 3.0
+	assert int(3.99) == 3
+	assert int(-3.99) == -3
+	assert int(1e300) == 2147483647 && long(1e300) == 9223372036854775807
+	assert sqrt(16.0) == 4.0
+	assert floor(-1.5) == -2.0
+	assert -1.5 < 0.0
+	assert 1e3 == 1000.0
 }
 
 test "text" {
-    let s = "héllo"
-    assert len(s) == 6
-    assert s[0] == 104
-    assert slice(s, 3, 6) == "llo"
-    assert "a" + "b" == "ab"
-    assert "a" != "b"
-    assert str(12) + str(-3) == "12-3"
-    assert str(0.1) == "0.1"
-    assert str(3.0) == "3.0"
-    assert str(100000000.0) == "100000000.0"
-    assert str(1e20) == "1e+20"
-    assert str(true) == "true"
-    assert chr(65) == "A"
-    var t = ""
-    t += "x"
-    t += "\"\\\n"
-    assert len(t) == 4
-    assert "" == ""
+	let s = "héllo"
+	assert len(s) == 6
+	assert s[0] == 104
+	assert slice(s, 3, 6) == "llo"
+	assert "a" + "b" == "ab"
+	assert "a" != "b"
+	assert str(12) + str(-3) == "12-3"
+	assert str(0.1) == "0.1"
+	assert str(3.0) == "3.0"
+	assert str(100000000.0) == "100000000.0"
+	assert str(1e20) == "1e+20"
+	assert str(true) == "true"
+	assert chr(65) == "A"
+	var t = ""
+	t += "x"
+	t += "\"\\\n"
+	assert len(t) == 4
+	assert "" == ""
 }
 
 test "bools do not run the right side needlessly" {
-    let log: [int] = []
-    assert !(mark(log, 1, false) && mark(log, 2, true))
-    assert mark(log, 3, true) || mark(log, 4, true)
-    assert len(log) == 2
-    assert log[0] == 1 && log[1] == 3
+	let log: [int] = []
+	assert !(mark(log, 1, false) && mark(log, 2, true))
+	assert mark(log, 3, true) || mark(log, 4, true)
+	assert len(log) == 2
+	assert log[0] == 1 && log[1] == 3
 }
 
 test "arguments run left to right" {
-    let log: [int] = []
-    assert add3(next(log), next(log), next(log)) == 123
-    let xs = [next(log), next(log)]
-    assert xs[0] == 4 && xs[1] == 5
-    assert next(log) - next(log) == -1
+	let log: [int] = []
+	assert add3(next(log), next(log), next(log)) == 123
+	let xs = [next(log), next(log)]
+	assert xs[0] == 4 && xs[1] == 5
+	assert next(log) - next(log) == -1
 }
 
 test "arrays" {
-    let a = [1, 2, 3]
-    push(a, 4)
-    assert len(a) == 4
-    assert pop(a) == 4
-    a[0] += 10
-    a[1] *= a[0]
-    assert a[0] == 11 && a[1] == 22
-    let b = array(5, true)
-    b[2] = false
-    assert b[1] && !b[2]
-    let f = array(3, 1.5)
-    assert f[2] == 1.5
-    let grid: [[int]] = []
-    for y in 0..3 {
-        push(grid, array(3, y))
-    }
-    grid[1][2] = 9
-    assert grid[1][2] == 9 && grid[2][2] == 2 && grid[1][1] == 1
-    let many: [bool] = []
-    for i in 0..1000 {
-        push(many, i % 3 == 0)
-    }
-    assert many[999] && !many[998]
+	let a = [1, 2, 3]
+	push(a, 4)
+	assert len(a) == 4
+	assert pop(a) == 4
+	a[0] += 10
+	a[1] *= a[0]
+	assert a[0] == 11 && a[1] == 22
+	let b = array(5, true)
+	b[2] = false
+	assert b[1] && !b[2]
+	let f = array(3, 1.5)
+	assert f[2] == 1.5
+	let grid: [[int]] = []
+	for y in 0..3 {
+		push(grid, array(3, y))
+	}
+	grid[1][2] = 9
+	assert grid[1][2] == 9 && grid[2][2] == 2 && grid[1][1] == 1
+	let many: [bool] = []
+	for i in 0..1000 {
+		push(many, i % 3 == 0)
+	}
+	assert many[999] && !many[998]
 }
 
 test "an array may grow while one of its items is updated" {
-    let a = [1]
-    a[0] += next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a)
-    assert a[0] == 55
+	let a = [1]
+	a[0] += next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a) + next(a)
+	assert a[0] == 55
 }
 
 test "structs are shared" {
-    let p = Point { x: 1, y: 2.5, on: true }
-    let q = p
-    q.x = 5
-    q.y += 0.5
-    assert p.x == 5 && p.y == 3.0 && p.on
-    let t = Tree {
-        name: "root",
-        kids: [
-            Tree { name: "a", kids: [] },
-            Tree { name: "b", kids: [Tree { name: "c", kids: [] }] },
-        ],
-    }
-    assert count(t) == 4
-    assert t.kids[1].kids[0].name == "c"
+	let p = Point { x: 1, y: 2.5, on: true }
+	let q = p
+	q.x = 5
+	q.y += 0.5
+	assert p.x == 5 && p.y == 3.0 && p.on
+	let t = Tree {
+		name: "root",
+		kids: [
+			Tree { name: "a", kids: [] },
+			Tree { name: "b", kids: [Tree { name: "c", kids: [] }] },
+		],
+	}
+	assert count(t) == 4
+	assert t.kids[1].kids[0].name == "c"
 }
 
 test "loops" {
-    var sum = 0
-    for i in 0..10 {
-        if i == 3 {
-            continue
-        }
-        if i == 6 {
-            break
-        }
-        sum += i
-    }
-    assert sum == 0 + 1 + 2 + 4 + 5
-    for i in 5..0 {
-        sum = -1
-    }
-    assert sum == 12
-    var n = 0
-    while n < 100 {
-        n += 7
-    }
-    assert n == 105
-    assert forever() == 7
+	var sum = 0
+	for i in 0..10 {
+		if i == 3 {
+			continue
+		}
+		if i == 6 {
+			break
+		}
+		sum += i
+	}
+	assert sum == 0 + 1 + 2 + 4 + 5
+	for i in 5..0 {
+		sum = -1
+	}
+	assert sum == 12
+	var n = 0
+	while n < 100 {
+		n += 7
+	}
+	assert n == 105
+	assert forever() == 7
 }
 
 test "functions" {
-    assert fib(20) == 6765
-    assert sign(-5) == "minus" && sign(0) == "zero" && sign(3) == "plus"
+	assert fib(20) == 6765
+	assert sign(-5) == "minus" && sign(0) == "zero" && sign(3) == "plus"
 }
 
 test "scopes" {
-    let x = 1
-    if true {
-        let x = 2
-        assert x == 2
-    }
-    assert x == 1
-    let long = (1
-        + 2
-        + 3)
-    assert long == 6
+	let x = 1
+	if true {
+		let x = 2
+		assert x == 2
+	}
+	assert x == 1
+	let long = (1
+		+ 2
+		+ 3)
+	assert long == 6
 }
 
 fn main() {
-    print("ok")
+	print("ok")
 }

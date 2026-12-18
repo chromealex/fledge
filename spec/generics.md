@@ -4,38 +4,38 @@ A function or struct can take types as parameters, written in `[ ]` after its na
 
 ```
 struct Pair[A, B] {
-    a: A
-    b: B
+	a: A
+	b: B
 }
 
 fn first[T](items: [T]) -> T? {
-    if len(items) == 0 {
-        return none
-    }
-    return items[0]
+	if len(items) == 0 {
+		return none
+	}
+	return items[0]
 }
 
 fn largest[T: ord](items: [T]) -> T {   // T must have `<`: numbers or str
-    var m = items[0]
-    for x in items {
-        if x > m {
-            m = x
-        }
-    }
-    return m
+	var m = items[0]
+	for x in items {
+		if x > m {
+			m = x
+		}
+	}
+	return m
 }
 
 fn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {
-    return Pair { a: p.b, b: p.a }
+	return Pair { a: p.b, b: p.a }
 }
 
 fn main() {
-    print(first([3, 4]) ?? 0)            // T is int
-    print(largest(["b", "c", "a"]))      // T is str
-    let p = swap(Pair { a: 1, b: "x" })  // Pair[str, int]
-    print(p.a)
-    let e = first[f64]([])             // nothing to infer from: write the type
-    let q: Pair[int, [str]] = Pair { a: 1, b: [] }
+	print(first([3, 4]) ?? 0)            // T is int
+	print(largest(["b", "c", "a"]))      // T is str
+	let p = swap(Pair { a: 1, b: "x" })  // Pair[str, int]
+	print(p.a)
+	let e = first[f64]([])             // nothing to infer from: write the type
+	let q: Pair[int, [str]] = Pair { a: 1, b: [] }
 }
 ```
 

@@ -312,7 +312,7 @@ impl Parser {
         } else if self.eat("test") {
             let t = self.bump();
             let T::Str(name) = t.t else {
-                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write {{ and }} for braces" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
+                let m = if matches!(t.t, T::Fmt(..)) { "a test name holds no values; write it without `$`" } else { "a test needs a name in quotes: test \"adds numbers\" { ... }" };
                 return Err(Diag::new("FDG0002", t.sp, m));
             };
             let body = self.block()?;
@@ -1474,18 +1474,13 @@ impl Parser {
         Ok(Some(e))
     }
 
-    /// A string with values in it, after its first part.
-    fn format(&mut self, mut text: String, mut inner: String, mut dollar: bool, mut sp: Span) -> R<Expr> {
-        let start = Span { s: sp.s - 1, ..sp };
+    /// A $"..." string with values in it, after its first part; it starts at `at`.
+    fn format(&mut self, mut text: String, mut inner: String, at: usize, mut sp: Span) -> R<Expr> {
+        let start = Span { s: at, ..sp };
         let mut parts = vec![];
         loop {
-            if dollar {
-                let d = sp.e - 1;
-                self.errs.push(Diag::new("FDG0003", Span { s: d, e: d + 1, ..sp }, "a value goes into a string as {x}, without `$`; for the text ${x}, as in a regex, write ${{x}}").fix(d, d + 1, ""));
-            }
             // the text, at its place in the source
-            let at = Span { e: sp.e - dollar as usize, ..sp };
-            parts.push(ex(EK::Str(text), at));
+            parts.push(ex(EK::Str(text), sp));
             let open = sp.e;
             let close = open + 1 + inner.len();
             let t = inner.trim();
@@ -1501,7 +1496,7 @@ impl Parser {
             let t = self.bump();
             sp = t.sp;
             match t.t {
-                T::Fmt(a, b, c, _) => (text, inner, dollar) = (a, b, c),
+                T::Fmt(a, b, _) => (text, inner) = (a, b),
                 T::FmtEnd(a) => {
                     parts.push(ex(EK::Str(a), Span { e: sp.e - 1, ..sp }));
                     break;
@@ -1565,7 +1560,7 @@ impl Parser {
             T::Int(v) => ex(int(v, false, sp)?, sp),
             T::Float(v) => ex(EK::Float(v), sp),
             T::Str(v) => ex(EK::Str(v), sp),
-            T::Fmt(text, inner, dollar, _) => return self.format(text, inner, dollar, sp),
+            T::Fmt(text, inner, at) => return self.format(text, inner, at, sp),
             T::Kw("true") => ex(EK::Bool(true), sp),
             T::Kw("false") => ex(EK::Bool(false), sp),
             T::P("(") => {
@@ -1609,12 +1604,12 @@ impl Parser {
             T::Id(n) => {
                 let quote = match self.cur().t {
                     T::Str(_) => self.cur().sp.s,
-                    T::Fmt(.., true) => self.cur().sp.s - 1,
+                    T::Fmt(_, _, at) => at,
                     _ => 0,
                 };
                 if matches!(n.as_str(), "f" | "F") && quote == sp.e {
                     // Python's f"..."
-                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as \"n = {n}\" without `f`").fix(sp.s, sp.e, ""));
+                    self.errs.push(Diag::new("FDG0003", sp, "a string takes values as $\"n = {n}\"").fix(sp.s, sp.e, if matches!(self.cur().t, T::Str(_)) { "$" } else { "" }));
                     return self.primary();
                 }
                 if self.at("!") && matches!(n.as_str(), "format" | "println" | "print") && matches!(self.t[self.i + 1].t, T::P("(")) {

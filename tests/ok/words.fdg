@@ -1,145 +1,145 @@
 // array and string words
 struct S {
-    n: int
+	n: int
 }
 fn ints(a: [int]) -> str {
-    return join(map(a, x => str(x)), ",")
+	return join(map(a, x => str(x)), ",")
 }
 fn count(s: str) -> int {
-    // replaces the built-in
-    return len(s) * 2
+	// replaces the built-in
+	return len(s) * 2
 }
 
 test "sum, min and max of an array" {
-    assert sum([1, 2, 3]) == 6
-    assert sum([0.5, 0.25]) == 0.75
-    let e: [int] = []
-    let f: [f64] = []
-    assert sum(e) == 0
-    assert sum(f) == 0.0
-    assert sum([9223372036854775807, 1]) == -9223372036854775807 - 1 && sum([2147483647, 1]) == 2147483648
-    assert min([3, -1, 2]) == -1
-    assert max([3, -1, 2]) == 3
-    assert min([3.5]) == 3.5
-    assert max([0.5, 2.5, 1.5]) == 2.5
-    assert min(2, 1) == 1 && max(2.0, 1.0) == 2.0
-    let nan = 0.0 / 0.0
-    assert str(min([nan, 1.0])) == str(min(nan, 1.0))
-    assert str(min([1.0, nan])) == str(min(1.0, nan))
-    assert sum(map([1, 2], x => x * 2)) == 6
+	assert sum([1, 2, 3]) == 6
+	assert sum([0.5, 0.25]) == 0.75
+	let e: [int] = []
+	let f: [f64] = []
+	assert sum(e) == 0
+	assert sum(f) == 0.0
+	assert sum([9223372036854775807, 1]) == -9223372036854775807 - 1 && sum([2147483647, 1]) == 2147483648
+	assert min([3, -1, 2]) == -1
+	assert max([3, -1, 2]) == 3
+	assert min([3.5]) == 3.5
+	assert max([0.5, 2.5, 1.5]) == 2.5
+	assert min(2, 1) == 1 && max(2.0, 1.0) == 2.0
+	let nan = 0.0 / 0.0
+	assert str(min([nan, 1.0])) == str(min(nan, 1.0))
+	assert str(min([1.0, nan])) == str(min(1.0, nan))
+	assert sum(map([1, 2], x => x * 2)) == 6
 }
 
 test "range" {
-    assert ints(range(0, 4)) == "0,1,2,3"
-    assert ints(range(-2, 1)) == "-2,-1,0"
-    assert len(range(3, 3)) == 0
-    assert len(range(5, -5)) == 0
-    assert ints(range(2147483645, 2147483647)) == "2147483645,2147483646"
-    var n = 0
-    for i in range(2, 5) {
-        n = n * 10 + i
-    }
-    assert n == 234
+	assert ints(range(0, 4)) == "0,1,2,3"
+	assert ints(range(-2, 1)) == "-2,-1,0"
+	assert len(range(3, 3)) == 0
+	assert len(range(5, -5)) == 0
+	assert ints(range(2147483645, 2147483647)) == "2147483645,2147483646"
+	var n = 0
+	for i in range(2, 5) {
+		n = n * 10 + i
+	}
+	assert n == 234
 }
 
 test "reverse" {
-    let a = [1, 2, 3, 4]
-    reverse(a)
-    assert ints(a) == "4,3,2,1"
-    push(a, 0)
-    reverse(a)
-    assert ints(a) == "0,1,2,3,4"
-    let b = [true, false, false]
-    reverse(b)
-    assert !b[0] && !b[1] && b[2]
-    let s = ["x", "y"]
-    reverse(s)
-    assert join(s, "") == "yx"
-    let e: [f64] = []
-    reverse(e)
-    let p = [S { n: 1 }, S { n: 2 }, S { n: 3 }]
-    reverse(p)
-    assert p[0].n == 3 && p[1].n == 2
+	let a = [1, 2, 3, 4]
+	reverse(a)
+	assert ints(a) == "4,3,2,1"
+	push(a, 0)
+	reverse(a)
+	assert ints(a) == "0,1,2,3,4"
+	let b = [true, false, false]
+	reverse(b)
+	assert !b[0] && !b[1] && b[2]
+	let s = ["x", "y"]
+	reverse(s)
+	assert join(s, "") == "yx"
+	let e: [f64] = []
+	reverse(e)
+	let p = [S { n: 1 }, S { n: 2 }, S { n: 3 }]
+	reverse(p)
+	assert p[0].n == 3 && p[1].n == 2
 }
 
 test "unique" {
-    assert ints(unique([3, 1, 3, 2, 1])) == "3,1,2"
-    assert join(unique(split("b a b c a", " ")), "") == "bac"
-    let e: [str] = []
-    assert len(unique(e)) == 0
-    let u = unique([1, 1])
-    push(u, 1)
-    assert len(u) == 2
-    assert len(unique(map(range(0, 1000), x => x % 37))) == 37
+	assert ints(unique([3, 1, 3, 2, 1])) == "3,1,2"
+	assert join(unique(split("b a b c a", " ")), "") == "bac"
+	let e: [str] = []
+	assert len(unique(e)) == 0
+	let u = unique([1, 1])
+	push(u, 1)
+	assert len(u) == 2
+	assert len(unique(map(range(0, 1000), x => x % 37))) == 37
 }
 
 test "contains" {
-    assert contains([1, 2], 2) && !contains([1, 2], 3)
-    assert contains([1.5, -0.0], 0.0) && !contains([0.0 / 0.0], 0.0 / 0.0)
-    assert contains(["a", "bc"], "b" + "c") && !contains(["a"], "")
-    assert contains([false], false) && !contains([false, false], true)
-    let e: [bool] = []
-    assert !contains(e, false)
-    assert contains("hello", "ell") && contains("hello", "") && !contains("hello", "lle")
-    assert !contains("", "a") && contains("", "")
+	assert contains([1, 2], 2) && !contains([1, 2], 3)
+	assert contains([1.5, -0.0], 0.0) && !contains([0.0 / 0.0], 0.0 / 0.0)
+	assert contains(["a", "bc"], "b" + "c") && !contains(["a"], "")
+	assert contains([false], false) && !contains([false, false], true)
+	let e: [bool] = []
+	assert !contains(e, false)
+	assert contains("hello", "ell") && contains("hello", "") && !contains("hello", "lle")
+	assert !contains("", "a") && contains("", "")
 }
 
 test "replace" {
-    assert replace("a-b-c", "-", "+") == "a+b+c"
-    assert replace("a-b-c", "-", "") == "abc"
-    assert replace("aaa", "aa", "b") == "ba"
-    assert replace("--", "-", "xyz") == "xyzxyz"
-    assert replace("abc", "q", "z") == "abc"
-    assert replace("", "q", "z") == ""
-    assert replace("é", "é", "e") == "e"
+	assert replace("a-b-c", "-", "+") == "a+b+c"
+	assert replace("a-b-c", "-", "") == "abc"
+	assert replace("aaa", "aa", "b") == "ba"
+	assert replace("--", "-", "xyz") == "xyzxyz"
+	assert replace("abc", "q", "z") == "abc"
+	assert replace("", "q", "z") == ""
+	assert replace("é", "é", "e") == "e"
 }
 
 test "trim and case" {
-    assert trim("  a b \t\r\n") == "a b"
-    assert trim("") == "" && trim(" \n ") == "" && trim("x") == "x"
-    assert upper("aZ z{{`é1") == "AZ Z{{`é1"
-    assert lower("AZ[@aÉ") == "az[@aÉ"
-    let s = "Ab"
-    assert upper(s) + lower(s) + s == "ABabAb"
+	assert trim("  a b \t\r\n") == "a b"
+	assert trim("") == "" && trim(" \n ") == "" && trim("x") == "x"
+	assert upper("aZ z{`é1") == "AZ Z{`é1"
+	assert lower("AZ[@aÉ") == "az[@aÉ"
+	let s = "Ab"
+	assert upper(s) + lower(s) + s == "ABabAb"
 }
 
 test "starts_with and ends_with" {
-    assert starts_with("hello", "he") && starts_with("hello", "") && starts_with("", "")
-    assert !starts_with("he", "hello") && !starts_with("hello", "lo")
-    assert ends_with("hello", "lo") && ends_with("hello", "") && ends_with("lo", "lo")
-    assert !ends_with("lo", "hello") && !ends_with("hello", "he")
+	assert starts_with("hello", "he") && starts_with("hello", "") && starts_with("", "")
+	assert !starts_with("he", "hello") && !starts_with("hello", "lo")
+	assert ends_with("hello", "lo") && ends_with("hello", "") && ends_with("lo", "lo")
+	assert !ends_with("lo", "hello") && !ends_with("hello", "he")
 }
 
 test "copy" {
-    let a = [1, 2]
-    let b = copy(a)
-    push(b, 3)
-    b[0] = 9
-    assert ints(a) == "1,2" && ints(b) == "9,2,3"
-    let f = copy([true, false, true])
-    assert f[0] && !f[1] && f[2] && len(f) == 3
-    let s = [S { n: 1 }]
-    copy(s)[0].n = 5
-    assert s[0].n == 5
-    let e: [int] = []
-    let g = copy(e)
-    push(g, 1)
-    assert len(e) == 0 && len(g) == 1
-    let m = {"a": 1.5, "b": 2.5, "c": 3.5}
-    remove(m, "a")
-    let n = copy(m)
-    n["d"] = 4.5
-    n["b"] = 0.0
-    assert len(m) == 2 && m["b"] == 2.5 && !has(m, "d")
-    assert join(keys(n), "") == "bcd" && n["c"] == 3.5 && !has(n, "a")
-    let h: {int: bool} = {}
-    let k = copy(h)
-    k[1] = true
-    assert len(h) == 0 && k[1]
+	let a = [1, 2]
+	let b = copy(a)
+	push(b, 3)
+	b[0] = 9
+	assert ints(a) == "1,2" && ints(b) == "9,2,3"
+	let f = copy([true, false, true])
+	assert f[0] && !f[1] && f[2] && len(f) == 3
+	let s = [S { n: 1 }]
+	copy(s)[0].n = 5
+	assert s[0].n == 5
+	let e: [int] = []
+	let g = copy(e)
+	push(g, 1)
+	assert len(e) == 0 && len(g) == 1
+	let m = {"a": 1.5, "b": 2.5, "c": 3.5}
+	remove(m, "a")
+	let n = copy(m)
+	n["d"] = 4.5
+	n["b"] = 0.0
+	assert len(m) == 2 && m["b"] == 2.5 && !has(m, "d")
+	assert join(keys(n), "") == "bcd" && n["c"] == 3.5 && !has(n, "a")
+	let h: {int: bool} = {}
+	let k = copy(h)
+	k[1] = true
+	assert len(h) == 0 && k[1]
 }
 
 test "a function replaces a built-in" {
-    assert count("abc") == 6
+	assert count("abc") == 6
 }
 
 fn main() {

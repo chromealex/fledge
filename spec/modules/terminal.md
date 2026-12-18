@@ -29,18 +29,18 @@ Keys are the character typed ("a", "A", "é", "?") or a name: "enter", "tab", "b
 use terminal
 
 fn main() {
-    terminal.raw(true)
-    terminal.clear()
-    print(terminal.bold(terminal.color("Press keys, q quits", "green")) + "\r")
-    while true {
-        let k = terminal.key(-1)
-        if k == "q" || k == "ctrl+c" || k == "eof" {
-            break
-        }
-        terminal.clear_line()
-        terminal.write("key: " + k)
-    }
-    terminal.raw(false)
-    print("")
+	terminal.raw(true)
+	terminal.clear()
+	print(terminal.bold(terminal.color("Press keys, q quits", "green")) + "\r")
+	while true {
+		let k = terminal.key(-1)
+		if k == "q" || k == "ctrl+c" || k == "eof" {
+			break
+		}
+		terminal.clear_line()
+		terminal.write("key: " + k)
+	}
+	terminal.raw(false)
+	print("")
 }
 ```

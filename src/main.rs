@@ -2,7 +2,7 @@ mod clif;
 mod repl;
 
 // the compiler without the JIT is the library, see lib.rs
-use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, stdlib};
+use fledge::{ast, cgen, diag, fast, interp, modules, native, outline, own, stdlib};
 use fledge::cc;
 pub use fledge::{die, need_main, set_files};
 
@@ -40,12 +40,14 @@ runtime!(
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
     tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
+    tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
 );
 
 const HELP: &str = "Fledge 0.5
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to all files of the program
+  fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
   fledge test FILE                run the tests, print JSON
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
@@ -131,8 +133,30 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
 }
 
+/// `fledge fmt [--check] FILE...`: formats the files, or with --check lists those that would change (exit code 1).
+fn fmt(args: &[String]) {
+    let check = args[0] == "--check";
+    let mut changed = vec![];
+    for f in &args[check as usize..] {
+        let src = std::fs::read_to_string(f).unwrap_or_else(|e| die(format!("cannot read {f}: {e}")));
+        let new = fledge::fmt::format(&src);
+        if new != src {
+            if !check {
+                std::fs::write(f, &new).unwrap_or_else(|e| die(format!("cannot write {f}: {e}")));
+            }
+            changed.push(esc(f));
+        }
+    }
+    let list = changed.join(",");
+    if check && !changed.is_empty() {
+        println!("{{\"ok\":false,\"unformatted\":[{list}]}}");
+        exit(1);
+    }
+    println!("{{\"ok\":true,\"formatted\":[{list}]}}");
+}
+
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "test", "run", "build", "outline", "spec"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -235,6 +259,9 @@ fn main() {
         }
         return;
     }
+    if args[0] == "fmt" && args.len() > 1 {
+        return fmt(&args[1..]);
+    }
     if args[0] == "outline" && args.len() > 1 {
         return headers(&args[1..]);
     }
@@ -256,10 +283,12 @@ fn main() {
         // fixing one error can reveal the next, so repeat until nothing changes
         for _ in 0..50 {
             let mut files = read(file, &changed);
-            // errors first; warnings with a fix too, such as FDG2003
+            // errors, and the warnings that have a fix
             let errs = files.front().err().unwrap_or_default();
-            let warns = std::mem::take(&mut files.warns);
-            let mut fixes: Vec<_> = errs.into_iter().chain(warns).filter_map(|e| e.fix).collect();
+            let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
+            if fixes.is_empty() {
+                break;
+            }
             fixes.sort_by_key(|f| (f.s, f.e));
             let mut fixes = fixes.into_iter().peekable();
             let before = n;

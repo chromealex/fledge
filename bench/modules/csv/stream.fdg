@@ -1,17 +1,17 @@
 use csv
 
 fn main() {
-    let r = csv.open(args()[0] + "/sales.csv")?
-    let head = csv.next(r)
-    var rows = 0
-    var qty: long = 0
-    while true {
-        if let f = csv.next(r) {
-            rows += 1
-            qty += int(f[4])
-        } else {
-            break
-        }
-    }
-    print(str(rows) + " " + str(qty))
+	let r = csv.open(args()[0] + "/sales.csv")?
+	let head = csv.next(r)
+	var rows = 0
+	var qty: long = 0
+	while true {
+		if let f = csv.next(r) {
+			rows += 1
+			qty += int(f[4])
+		} else {
+			break
+		}
+	}
+	print(str(rows) + " " + str(qty))
 }

@@ -24,20 +24,20 @@ and ASCII; this module works on code points with the tables of Unicode 17.
 use unicode
 
 fn pad(s: str, cols: int) -> str {
-    var out = s
-    for i in unicode.width(s)..cols {
-        out += " "
-    }
-    return out
+	var out = s
+	for i in unicode.width(s)..cols {
+		out += " "
+	}
+	return out
 }
 
 test "count and case" {
-    assert unicode.len("日本") == 2 && unicode.width("日本") == 4
-    assert unicode.lower("ΟΔΟΣ") == "οδος"
-    assert join(unicode.chars("añ"), "|") == "a|ñ"
+	assert unicode.len("日本") == 2 && unicode.width("日本") == 4
+	assert unicode.lower("ΟΔΟΣ") == "οδος"
+	assert join(unicode.chars("añ"), "|") == "a|ñ"
 }
 
 fn main() {
-    print(pad("名前", 10) + "|")
+	print(pad("名前", 10) + "|")
 }
 ```

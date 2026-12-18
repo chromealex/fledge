@@ -2,66 +2,66 @@
 use random
 
 test "the same seed gives the same sequence" {
-    random.seed(7)
-    let a = random.int(1, 1000000)
-    let b = random.f64()
-    let c = random.bits()
-    random.seed(7)
-    assert random.int(1, 1000000) == a
-    assert random.f64() == b
-    assert random.bits() == c
+	random.seed(7)
+	let a = random.int(1, 1000000)
+	let b = random.f64()
+	let c = random.bits()
+	random.seed(7)
+	assert random.int(1, 1000000) == a
+	assert random.f64() == b
+	assert random.bits() == c
 }
 test "known values on every machine" {
-    random.seed(42)
-    assert random.bits() == 1546998764402558742
-    var dice = ""
-    for i in 0..8 {
-        dice += str(random.int(1, 6))
-    }
-    assert dice == "35665565"
-    assert random.f64() == 0.58334930973739929
-    random.seed(-1)
-    assert random.bits() == 10328197420357168392
+	random.seed(42)
+	assert random.bits() == 1546998764402558742
+	var dice = ""
+	for i in 0..8 {
+		dice += str(random.int(1, 6))
+	}
+	assert dice == "35665565"
+	assert random.f64() == 0.58334930973739929
+	random.seed(-1)
+	assert random.bits() == 10328197420357168392
 }
 test "ranges" {
-    random.seed(1)
-    var seen = array(6, 0)
-    for i in 0..6000 {
-        let x = random.int(1, 6)
-        assert x >= 1 && x <= 6
-        seen[x - 1] += 1
-    }
-    for k in seen {
-        assert k > 850 && k < 1150
-    }
-    assert random.int(5, 5) == 5
-    assert random.int(-3, -3) == -3
-    for i in 0..1000 {
-        let f = random.f64()
-        assert f >= 0.0 && f < 1.0
-    }
+	random.seed(1)
+	var seen = array(6, 0)
+	for i in 0..6000 {
+		let x = random.int(1, 6)
+		assert x >= 1 && x <= 6
+		seen[x - 1] += 1
+	}
+	for k in seen {
+		assert k > 850 && k < 1150
+	}
+	assert random.int(5, 5) == 5
+	assert random.int(-3, -3) == -3
+	for i in 0..1000 {
+		let f = random.f64()
+		assert f >= 0.0 && f < 1.0
+	}
 }
 test "shuffle keeps the items" {
-    random.seed(3)
-    let a = range(0, 100)
-    random.shuffle(a)
-    var moved = 0
-    for i in 0..100 {
-        if a[i] != i {
-            moved += 1
-        }
-    }
-    assert moved > 50
-    sort(a)
-    for i in 0..100 {
-        assert a[i] == i
-    }
-    let names = ["ann", "bob"]
-    random.shuffle(names)
-    assert contains(["ann", "bob"], random.pick(names))
-    let one: [str] = ["x"]
-    random.shuffle(one)
-    assert random.pick(one) == "x"
+	random.seed(3)
+	let a = range(0, 100)
+	random.shuffle(a)
+	var moved = 0
+	for i in 0..100 {
+		if a[i] != i {
+			moved += 1
+		}
+	}
+	assert moved > 50
+	sort(a)
+	for i in 0..100 {
+		assert a[i] == i
+	}
+	let names = ["ann", "bob"]
+	random.shuffle(names)
+	assert contains(["ann", "bob"], random.pick(names))
+	let one: [str] = ["x"]
+	random.shuffle(one)
+	assert random.pick(one) == "x"
 }
 
 fn main() {

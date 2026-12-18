@@ -301,13 +301,40 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 #endif
     return p + skip;
 }
+// With -fsanitize=address, memory that a release gave back is poisoned, so a later use of it is reported
+// (tests/memory.sh). Without it these do nothing.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TN_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(TN_ASAN)
+#define TN_ASAN 1
+#endif
+#ifdef TN_ASAN
+void __asan_poison_memory_region(void const volatile *addr, size_t size);
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+#define TN_POISON(p, n) __asan_poison_memory_region((p), (size_t)(n))
+#define TN_UNPOISON(p, n) __asan_unpoison_memory_region((p), (size_t)(n))
+#else
+#define TN_POISON(p, n) ((void)0)
+#define TN_UNPOISON(p, n) ((void)0)
+#endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 TN_VAR __thread char *tn_cur, *tn_end;
 TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
+// Arrays and maps whose items lie outside the chunks (more than TN_SMALL bytes) are listed in a record in the
+// chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
+// -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
+typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } tn_bigrec;
+TN_VAR __thread tn_bigrec *tn_bigs;
+static void tn_drop(tn_bigrec *r);
+static tn_bigrec *tn_own_big(void *owner, int64_t size);
 TN_COLD static void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
+        tn_own_big(p, -n);
         return p;
     }
     tn_chunk *c = tn_spare;
@@ -322,29 +349,119 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
     c->before = tn_now_chunk;
     tn_now_chunk = c;
     char *p = (char *)(c + 1);
+    TN_POISON(p, c->end - p);
+    TN_UNPOISON(p, n);
     tn_cur = p + n;
     tn_end = c->end;
     return p;
 }
-// tn_release(m) frees everything this thread allocated since m = tn_mark(), except large blocks.
+// tn_release(m) frees everything this thread allocated since m = tn_mark(), except large texts.
 TN char *tn_mark(void) { return tn_cur; }
+// whether p was allocated after mark m of the current arena
+static int tn_after(const void *p, const char *m) {
+    for (tn_chunk *c = tn_now_chunk; c; c = c->before) {
+        int has_m = m > (char *)c && m <= c->end;
+        if ((const char *)p > (const char *)c && (const char *)p < c->end) return !has_m || (const char *)p >= m;
+        if (has_m) return 0;
+    }
+    return 0;
+}
+TN_COLD static void tn_drop_after(const char *m) {
+    while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; tn_bigs = r->next; tn_drop(r); }
+}
 TN_COLD static void tn_release_slow(char *m) {
+    tn_drop_after(m);
     while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
         tn_chunk *c = tn_now_chunk;
+        TN_POISON(c + 1, c->end - (char *)(c + 1));
         tn_now_chunk = c->before;
         c->before = tn_spare;
         tn_spare = c;
     }
+    if (tn_now_chunk) TN_POISON(m, tn_now_chunk->end - m);
     tn_cur = tn_now_chunk ? m : 0;
     tn_end = tn_now_chunk ? tn_now_chunk->end : 0;
 }
 TN void tn_release(char *m) {
-    if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) tn_cur = m; else tn_release_slow(m);
+    if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) {
+        if (__builtin_expect((char *)tn_bigs >= m && (char *)tn_bigs < tn_cur, 0)) tn_drop_after(m);
+        TN_POISON(m, tn_cur - m);
+        tn_cur = m;
+    } else tn_release_slow(m);
 }
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
     n = (n + 7) & ~(int64_t)7;
-    if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; return p; }
+    if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_slow(n);
+}
+// Loops that keep (see spec/memory.md): each round allocates in a side arena of its own, a chain of chunks on top
+// of the arena that was current when the loop began. A value that the round stores in older data is made in, or
+// copied to, that older arena; at the start of the next round the side arena is emptied, and after the loop its
+// chunks go back to the spare list. The chain stays linked, so a `return` or a runtime error in the loop leaves a
+// normal stack of chunks behind. The compiler (src/own.rs) decides which loops and which stores do this.
+typedef struct { char *cur, *end; tn_chunk *chunk, *bottom; tn_bigrec *bigs; } tn_side;
+TN void tn_side_enter(tn_side *s) {
+    s->cur = tn_cur; s->end = tn_end; s->chunk = tn_now_chunk; s->bigs = tn_bigs;
+    tn_chunk *c = tn_spare;
+    if (c) tn_spare = c->before;
+    else {
+        size_t size = (size_t)1 << 20;
+        if (!(c = malloc(size))) tn_panic(10, 0, 0, 0);
+        c->end = (char *)c + size;
+    }
+    c->before = tn_now_chunk;
+    tn_now_chunk = s->bottom = c;
+    TN_POISON(c + 1, c->end - (char *)(c + 1));
+    tn_cur = (char *)(c + 1);
+    tn_end = c->end;
+}
+TN void tn_side_exit(tn_side *s) {
+    tn_drop_after((char *)(s->bottom + 1));
+    for (;;) {
+        tn_chunk *c = tn_now_chunk;
+        TN_POISON(c + 1, c->end - (char *)(c + 1));
+        tn_now_chunk = c->before;
+        c->before = tn_spare;
+        tn_spare = c;
+        if (c == s->bottom) break;
+    }
+    tn_cur = s->cur; tn_end = s->end; tn_now_chunk = s->chunk; tn_bigs = s->bigs;
+}
+// tn_use(s) makes the arena below the side arena of s current, tn_unuse(s) goes back.
+TN_INLINE void tn_use(tn_side *s) {
+    char *c = tn_cur, *e = tn_end;
+    tn_chunk *k = tn_now_chunk;
+    tn_bigrec *b = tn_bigs;
+    tn_cur = s->cur; tn_end = s->end; tn_now_chunk = s->chunk; tn_bigs = s->bigs;
+    s->cur = c; s->end = e; s->chunk = k; s->bigs = b;
+}
+TN_INLINE void tn_unuse(tn_side *s) {
+    tn_use(s);
+    s->bottom->before = s->chunk; // the arena below may have a new chunk now
+}
+// whether p was made in the side arena of s or in a later one
+TN_INLINE int tn_young(const void *p, tn_side *s) {
+    for (tn_chunk *c = tn_now_chunk;; c = c->before) {
+        if ((const char *)p > (const char *)c && (const char *)p < c->end) return 1;
+        if (c == s->bottom) return 0;
+    }
+}
+TN_COLD static void *tn_alloc_in_slow(tn_side *s, int64_t n) {
+    tn_use(s);
+    void *p = tn_alloc(n);
+    tn_unuse(s);
+    return p;
+}
+// tn_alloc in the arena below the side arena of s
+__attribute__((malloc)) TN_INLINE void *tn_alloc_in(tn_side *s, int64_t n) {
+    n = (n + 7) & ~(int64_t)7;
+    if (TN_LIKELY(n <= s->end - s->cur)) { void *p = s->cur; s->cur += n; TN_UNPOISON(p, n); return p; }
+    return tn_alloc_in_slow(s, n);
+}
+static tn_bigrec *tn_own_big(void *owner, int64_t size) {
+    tn_bigrec *r = tn_alloc(sizeof *r);
+    r->next = tn_bigs; r->owner = owner; r->size = size;
+    return tn_bigs = r;
 }
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static void *tn_data(size_t n, int64_t line) {
@@ -416,6 +533,26 @@ static tn_str *tn_mk(const char *s, int64_t n) {
     if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)*s : 256];
     tn_str *r = tn_text(n); tn_cp(r->d, s, n); return r;
 }
+static tn_str *tn_keep_str_slow(tn_str *x, tn_side *s) {
+    int64_t n = x->len;
+    if (n <= 1) return (tn_str *)&tn_bytes[n ? (uint8_t)x->d[0] : 256];
+    tn_str *r = tn_alloc_in(s, 4 + n);
+    r->len = (int32_t)n;
+    tn_cp(r->d, x->d, n);
+    return r;
+}
+// x itself, or a copy in the arena below the side arena of s when x is younger
+// a long text outside the chunks is young when a record of the side arena lists it
+TN_COLD static int tn_young_big(tn_str *x, tn_side *s) {
+    for (tn_bigrec *r = tn_bigs; r && tn_young(r, s); r = r->next)
+        if (r->size < 0 && (char *)x >= (char *)r->owner && (char *)x <= (char *)r->owner + 16) return 1;
+    return 0;
+}
+TN_INLINE tn_str *tn_keep_str(tn_str *x, tn_side *s) {
+    // most young texts are in the first chunk of the side arena
+    if ((char *)x > (char *)s->bottom && (char *)x < s->bottom->end) return tn_keep_str_slow(x, s);
+    return tn_young(x, s) || (x->len > 4000 && tn_young_big(x, s)) ? tn_keep_str_slow(x, s) : x;
+}
 TN tn_str *tn_concat(tn_str *a, tn_str *b) {
     tn_str *r = tn_text((int64_t)a->len + b->len);
     tn_cp(r->d, a->d, a->len); tn_cp(r->d + a->len, b->d, b->len); return r;
@@ -436,19 +573,26 @@ TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x) {
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
     if (cap > INT32_MAX) cap = INT32_MAX;
-    // 8 bytes for the capacity, 4 for the length, then the text
+    // 8 bytes for the record of a large buffer (see tn_bigrec) or 0, 8 for the capacity, 4 for the length, then the text
     int64_t *b;
+    tn_bigrec *rec = 0;
     if (own) {
-        int64_t *p = (int64_t *)s - 1;
+        int64_t *p = (int64_t *)s - 2;
         int self = x == s;
-        b = tn_resize(p, (size_t)*p + 12, (size_t)cap + 12);
-        if (self) x = (tn_str *)(b + 1);
+        rec = (tn_bigrec *)p[0];
+        b = tn_resize(p, (size_t)p[1] + 20, (size_t)cap + 20);
+        if (self) x = (tn_str *)(b + 2);
     } else {
-        b = tn_data((size_t)cap + 12, 0);
-        tn_cp((char *)b + 12, s->d, n);
+        b = tn_data((size_t)cap + 20, 0);
+        tn_cp((char *)b + 20, s->d, n);
     }
-    *b = cap;
-    tn_str *r = (tn_str *)(b + 1);
+    if (cap + 20 > TN_SMALL) {
+        if (rec) { rec->owner = b; rec->size = -(cap + 20); }
+        else rec = tn_own_big(b, -(cap + 20));
+    }
+    b[0] = (int64_t)rec;
+    b[1] = cap;
+    tn_str *r = (tn_str *)(b + 2);
     tn_cp(r->d + n, x->d, k);
     r->len = (int32_t)need;
     return r;
@@ -459,6 +603,24 @@ TN tn_str *tn_append(tn_str *s, int64_t own, tn_str *x) {
     tn_cp(s->d + n, x->d, k);
     s->len = (int32_t)(n + k);
     return s;
+}
+// s += x for a variable older than the loop round
+TN tn_str *tn_append_in(tn_str *s, int64_t own, tn_str *x, tn_side *a) {
+    int64_t n = s->len, k = x->len;
+    if (own && n + k <= ((int64_t *)s)[-1]) { tn_cp(s->d + n, x->d, k); s->len = (int32_t)(n + k); return s; }
+    tn_use(a);
+    tn_str *r = tn_append_slow(s, own, x);
+    tn_unuse(a);
+    return r;
+}
+// s = x for a str variable older than the loop round: x goes into the buffer of s while nothing else has seen it
+TN tn_str *tn_set_in(tn_str *s, int64_t own, tn_str *x, tn_side *a) {
+    int64_t k = x->len;
+    if (own && k <= ((int64_t *)s)[-1]) { memmove(s->d, x->d, (size_t)k); s->len = (int32_t)k; return s; }
+    tn_use(a);
+    tn_str *r = tn_append_slow((tn_str *)&tn_bytes[256], 0, x);
+    tn_unuse(a);
+    return r;
 }
 TN int64_t tn_streq(tn_str *a, tn_str *b) { return a->len == b->len && tn_same(a->d, b->d, a->len); }
 // s[a..b]; b is INT64_MAX for s[a..]
@@ -683,8 +845,10 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
     a->len = a->cap = (int32_t)n;
     a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
+    if (b > TN_SMALL) tn_own_big(a, size);
     return a;
 }
+TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) { tn_use(s); tn_arr *a = tn_arr_new(n, size, line); tn_unuse(s); return a; }
 __attribute__((noinline)) static tn_arr *tn_arr_fill_with(int64_t n, const void *x, int64_t size, int64_t line) {
     tn_arr *a = tn_arr_new(n, size, line);
     if (n) memcpy(a->p, x, (size_t)size);
@@ -705,6 +869,7 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     size_t all = (size_t)(n * size);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
+    tn_own_big(a, size);
     return a;
 }
 // whether c + i is an index for all i from a to b-1
@@ -719,7 +884,11 @@ __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
     a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
     a->cap = cap;
+    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
 }
+
+// push to an array older than the loop round
+TN void tn_grow_in(tn_arr *a, int64_t size, tn_side *s) { tn_use(s); tn_grow(a, size); tn_unuse(s); }
 
 // ---- program arguments, files, standard input, text to number, exit ----
 
@@ -808,6 +977,7 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     int fd = open(s, O_RDONLY | O_CLOEXEC);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
+    if (r) tn_own_big(r, -1); // freed with its region, with free()
     if (!r) tn_io_fail("cannot read ", p, line);
     return r;
 }
@@ -1585,8 +1755,25 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
         idx[j] = x;
     }
     if (old) tn_tmp_free(m->idx, old);
+    else tn_own_big(m, 0);
     m->idx = idx;
     m->cap = cap;
+}
+static void tn_map_free(tn_map *m) {
+    if (!m->cap) return;
+    tn_tmp_free(m->idx, (size_t)m->cap * 16);
+    if (m->cap * 16 > TN_SMALL) tn_tmp_free(m->e, (size_t)m->cap * 16);
+    free(m->dead);
+    m->cap = m->len = 0;
+    m->n = 0;
+    m->dead = 0;
+}
+static void tn_drop(tn_bigrec *r) {
+    if (!r->size) { tn_map_free(r->owner); return; }
+    if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
+    tn_arr *a = r->owner;
+    size_t n = (size_t)a->cap * (size_t)r->size;
+    if (n > TN_SMALL) tn_tmp_free(a->p, n);
 }
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
@@ -1625,6 +1812,19 @@ TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) {
     m->len++;
     e->key = k;
     return &e->val;
+}
+// the same for a map older than the loop round
+// A new str key is kept too, see tn_keep_str.
+TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
+    if (s == 1) {
+        void *p = tn_map_find(m, k, s);
+        if (p) return p;
+        k = (int64_t)tn_keep_str((tn_str *)k, a);
+    }
+    tn_use(a);
+    void *p = tn_map_put(m, k, s);
+    tn_unuse(a);
+    return p;
 }
 TN void tn_map_del(tn_map *m, int64_t k, int64_t s) {
     if (!m->len) return;
@@ -1714,10 +1914,7 @@ TN tn_arr *tn_unique(tn_arr *a, int64_t kind, int64_t line) {
     tn_map *m = tn_map_new(0);
     for (int64_t i = 0; i < a->len; i++) tn_map_put(m, tn_get(a->p, i, kind), kind == TN_STR);
     tn_arr *r = tn_map_keys(m, kind, line);
-    if (m->cap) {
-        tn_tmp_free(m->idx, (size_t)m->cap * 16);
-        if (m->cap * 16 > TN_SMALL) tn_tmp_free(m->e, (size_t)m->cap * 16);
-    }
+    tn_map_free(m);
     return r;
 }
 // Position of x in the array, or -1. x is raw bits: a long, a u64, a double or a string.

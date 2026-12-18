@@ -2,8 +2,8 @@
 use fs
 
 fn main() {
-    let to = args()[0] + "/copy"
-    fs.copy(args()[0] + "/tree", to)?
-    print(len(fs.walk(to)?))
-    fs.remove(to)?
+	let to = args()[0] + "/copy"
+	fs.copy(args()[0] + "/tree", to)?
+	print(len(fs.walk(to)?))
+	fs.remove(to)?
 }

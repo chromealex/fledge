@@ -42,15 +42,15 @@ extern fn hypotf(x: f32, y: f32) -> f32
 
 // also for ints and str: generic, see spec/generics.md
 fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
-    if x < lo {
-        return lo
-    }
-    if x > hi {
-        return hi
-    }
-    return x
+	if x < lo {
+		return lo
+	}
+	if x > hi {
+		return hi
+	}
+	return x
 }
 
 fn is_nan(x: f64) -> bool {
-    return x != x
+	return x != x
 }

@@ -5,65 +5,65 @@ const A = "target/test_jobs_a.txt"
 const T = "target/test_jobs_t.txt"
 
 fn add(path: str, s: str) {
-    let old = if_exists(path)
-    write_file(path, old + s)
+	let old = if_exists(path)
+	write_file(path, old + s)
 }
 
 fn if_exists(path: str) -> str {
-    if file_exists(path) {
-        return read_file(path)
-    }
-    return ""
+	if file_exists(path) {
+		return read_file(path)
+	}
+	return ""
 }
 
 fn first() {
-    add(A, "1")
+	add(A, "1")
 }
 fn second() {
-    add(A, "2")
+	add(A, "2")
 }
 fn tick() {
-    add(T, "t")
+	add(T, "t")
 }
 fn broken() {
-    add(T, "b")
-    let xs: [int] = []
-    print(xs[3])
+	add(T, "b")
+	let xs: [int] = []
+	print(xs[3])
 }
 
 test "after runs once, in order of time" {
-    write_file(A, "")
-    jobs.after(0.06, second)
-    jobs.after(0.02, first)
-    assert jobs.count() == 2
-    jobs.wait()
-    assert read_file(A) == "12"
-    assert jobs.count() == 0
+	write_file(A, "")
+	jobs.after(0.06, second)
+	jobs.after(0.02, first)
+	assert jobs.count() == 2
+	jobs.wait()
+	assert read_file(A) == "12"
+	assert jobs.count() == 0
 }
 
 test "every runs until cancelled; errors do not stop it" {
-    write_file(T, "")
-    let j = jobs.every(0.01, tick)
-    let b = jobs.every(0.01, broken)
-    while len(read_file(T)) < 10 {
-    }
-    assert jobs.cancel(j)
-    assert jobs.cancel(b)
-    assert !jobs.cancel(b)
-    jobs.wait()
-    let s = read_file(T)
-    assert contains(s, "t")
-    assert len(split(s, "b")) >= 3
+	write_file(T, "")
+	let j = jobs.every(0.01, tick)
+	let b = jobs.every(0.01, broken)
+	while len(read_file(T)) < 10 {
+	}
+	assert jobs.cancel(j)
+	assert jobs.cancel(b)
+	assert !jobs.cancel(b)
+	jobs.wait()
+	let s = read_file(T)
+	assert contains(s, "t")
+	assert len(split(s, "b")) >= 3
 }
 
 test "cancel before it runs" {
-    write_file(A, "")
-    let j = jobs.after(0.05, first)
-    assert jobs.cancel(j)
-    jobs.wait()
-    assert read_file(A) == ""
+	write_file(A, "")
+	let j = jobs.after(0.05, first)
+	assert jobs.cancel(j)
+	jobs.wait()
+	assert read_file(A) == ""
 }
 
 fn main() {
-    print("jobs")
+	print("jobs")
 }

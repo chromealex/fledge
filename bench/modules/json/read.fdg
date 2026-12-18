@@ -2,26 +2,26 @@
 use json
 
 struct Address {
-    city: str
-    zip: str
-    line: str
+	city: str
+	zip: str
+	line: str
 }
 
 struct User {
-    id: long
-    name: str
-    email: str
-    age: int
-    score: f64
-    active: bool
-    tags: [str]
-    address: Address
-    note: json.Value
+	id: long
+	name: str
+	email: str
+	age: int
+	score: f64
+	active: bool
+	tags: [str]
+	address: Address
+	note: json.Value
 }
 
 fn main() {
-    let users = json.read([User], read_file(args()[0] + "/data.json"))?
-    let ages = sum(users, u => u.age)
-    let tags = sum(users, u => len(u.tags))
-    print(str(len(users)) + " " + str(ages) + " " + str(tags))
+	let users = json.read([User], read_file(args()[0] + "/data.json"))?
+	let ages = sum(users, u => u.age)
+	let tags = sum(users, u => len(u.tags))
+	print(str(len(users)) + " " + str(ages) + " " + str(tags))
 }

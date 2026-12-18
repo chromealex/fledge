@@ -13,7 +13,7 @@ fn half(x: float) -> float {
 }
 fn main() {
     let xs: [float] = [float(1), 2.5]
-    print("float {half(float(len(xs)))} {is_float("1.5")}")
+    print($"float {half(float(len(xs)))} {is_float("1.5")}")
 }
 X
 cat > want.fdg <<'X'
@@ -24,7 +24,7 @@ fn half(x: f64) -> f64 {
 }
 fn main() {
     let xs: [f64] = [f64(1), 2.5]
-    print("float {half(f64(len(xs)))} {is_f64("1.5")}")
+    print($"float {half(f64(len(xs)))} {is_f64("1.5")}")
 }
 X
 "$fledge" fix --migrate-float a.fdg > out || { echo "FAIL migrate"; cat out; exit 1; }

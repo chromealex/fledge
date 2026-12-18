@@ -14,153 +14,153 @@ extern fn key(ms: int) -> str = "fdg_terminal_key"
 
 // whether stdout is a terminal, not a file or a pipe
 fn is_terminal() -> bool {
-    return _isatty(1)
+	return _isatty(1)
 }
 
 fn width() -> int {
-    return _size(0)
+	return _size(0)
 }
 
 fn height() -> int {
-    return _size(1)
+	return _size(1)
 }
 
 // raw mode: key() gets every key at once, without echo; Ctrl+C is a key then. Undone at exit. False without a terminal.
 fn raw(on: bool) -> bool {
-    return _raw(on)
+	return _raw(on)
 }
 
 fn _wrap(s: str, code: str) -> str {
-    if !_color_on() {
-        return s
-    }
-    return chr(27) + "[" + code + "m" + s + chr(27) + "[0m"
+	if !_color_on() {
+		return s
+	}
+	return chr(27) + "[" + code + "m" + s + chr(27) + "[0m"
 }
 
 fn _code(name: str) -> int {
-    return match name {
-        "black" => 0
-        "red" => 1
-        "green" => 2
-        "yellow" => 3
-        "blue" => 4
-        "magenta" => 5
-        "cyan" => 6
-        "white" => 7
-        "gray" => 60
-        "bright red" => 61
-        "bright green" => 62
-        "bright yellow" => 63
-        "bright blue" => 64
-        "bright magenta" => 65
-        "bright cyan" => 66
-        "bright white" => 67
-        _ => -1
-    }
+	return match name {
+		"black" => 0
+		"red" => 1
+		"green" => 2
+		"yellow" => 3
+		"blue" => 4
+		"magenta" => 5
+		"cyan" => 6
+		"white" => 7
+		"gray" => 60
+		"bright red" => 61
+		"bright green" => 62
+		"bright yellow" => 63
+		"bright blue" => 64
+		"bright magenta" => 65
+		"bright cyan" => 66
+		"bright white" => 67
+		_ => -1
+	}
 }
 
 // s in a colour: black, red, green, yellow, blue, magenta, cyan, white, gray, "bright red" ... "bright white"
 fn color(s: str, name: str) -> str {
-    let c = _code(name)
-    if c < 0 {
-        return s
-    }
-    return _wrap(s, str(30 + c))
+	let c = _code(name)
+	if c < 0 {
+		return s
+	}
+	return _wrap(s, str(30 + c))
 }
 
 // s on a background colour, names as for color
 fn background(s: str, name: str) -> str {
-    let c = _code(name)
-    if c < 0 {
-        return s
-    }
-    return _wrap(s, str(40 + c))
+	let c = _code(name)
+	if c < 0 {
+		return s
+	}
+	return _wrap(s, str(40 + c))
 }
 
 // s in any colour, 0 to 255 each
 fn rgb(s: str, r: int, g: int, b: int) -> str {
-    return _wrap(s, "38;2;" + str(r) + ";" + str(g) + ";" + str(b))
+	return _wrap(s, "38;2;" + str(r) + ";" + str(g) + ";" + str(b))
 }
 
 fn bold(s: str) -> str {
-    return _wrap(s, "1")
+	return _wrap(s, "1")
 }
 
 fn dim(s: str) -> str {
-    return _wrap(s, "2")
+	return _wrap(s, "2")
 }
 
 fn underline(s: str) -> str {
-    return _wrap(s, "4")
+	return _wrap(s, "4")
 }
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-    if find(s, chr(27) + "[") < 0 {
-        return s
-    }
-    var out: [str] = []
-    var i = 0
-    var start = 0
-    while i < len(s) {
-        if s[i] == 27 && i + 1 < len(s) && s[i + 1] == '[' {
-            push(out, slice(s, start, i))
-            i += 2
-            while i < len(s) && (s[i] < 64 || s[i] > 126) {
-                i += 1
-            }
-            i += 1
-            start = i
-        } else {
-            i += 1
-        }
-    }
-    push(out, slice(s, min(start, len(s)), len(s)))
-    return join(out, "")
+	if find(s, chr(27) + "[") < 0 {
+		return s
+	}
+	var out: [str] = []
+	var i = 0
+	var start = 0
+	while i < len(s) {
+		if s[i] == 27 && i + 1 < len(s) && s[i + 1] == '[' {
+			push(out, slice(s, start, i))
+			i += 2
+			while i < len(s) && (s[i] < 64 || s[i] > 126) {
+				i += 1
+			}
+			i += 1
+			start = i
+		} else {
+			i += 1
+		}
+	}
+	push(out, slice(s, min(start, len(s)), len(s)))
+	return join(out, "")
 }
 
 // clears the screen and puts the cursor at the top left
 fn clear() {
-    write(chr(27) + "[2J" + chr(27) + "[H")
+	write(chr(27) + "[2J" + chr(27) + "[H")
 }
 
 // clears the line of the cursor
 fn clear_line() {
-    write(chr(27) + "[2K\r")
+	write(chr(27) + "[2K\r")
 }
 
 // puts the cursor at column x and row y, both from 0
 fn move(x: int, y: int) {
-    write(chr(27) + "[" + str(y + 1) + ";" + str(x + 1) + "H")
+	write(chr(27) + "[" + str(y + 1) + ";" + str(x + 1) + "H")
 }
 
 fn cursor(visible: bool) {
-    if visible {
-        write(chr(27) + "[?25h")
-    } else {
-        write(chr(27) + "[?25l")
-    }
+	if visible {
+		write(chr(27) + "[?25h")
+	} else {
+		write(chr(27) + "[?25l")
+	}
 }
 
 // a bar such as "[=====     ]  50%"; width counts the cells between the brackets
 fn progress(done: long, total: long, width: int) -> str {
-    var part = 0.0
-    if total > 0 {
-        part = min(max(f64(done) / f64(total), 0.0), 1.0)
-    }
-    let full = int(part * f64(width))
-    let pct = str(int(part * 100.0))
-    var pad = ""
-    for i in len(pct)..3 {
-        pad = pad + " "
-    }
-    var bar: [str] = []
-    for i in 0..width {
-        if i < full {
-            push(bar, "=")
-        } else {
-            push(bar, " ")
-        }
-    }
-    return "[" + join(bar, "") + "] " + pad + pct + "%"
+	var part = 0.0
+	if total > 0 {
+		part = min(max(f64(done) / f64(total), 0.0), 1.0)
+	}
+	let full = int(part * f64(width))
+	let pct = str(int(part * 100.0))
+	var pad = ""
+	for i in len(pct)..3 {
+		pad = pad + " "
+	}
+	var bar: [str] = []
+	for i in 0..width {
+		if i < full {
+			push(bar, "=")
+		} else {
+			push(bar, " ")
+		}
+	}
+	return "[" + join(bar, "") + "] " + pad + pct + "%"
 }

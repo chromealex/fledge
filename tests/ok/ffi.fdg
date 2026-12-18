@@ -26,129 +26,129 @@ extern fn uncompress(dest: [u8], dest_len: [u64], src: [u8], src_len: u64) -> in
 enum Found { At(ptr), Nowhere }
 
 struct Handle {
-    p: ptr
-    name: str
+	p: ptr
+	name: str
 }
 
 fn bytes_of(s: str) -> [u8] {
-    var b: [u8] = []
-    for ch in s {
-        push(b, ch)
-    }
-    return b
+	var b: [u8] = []
+	for ch in s {
+		push(b, ch)
+	}
+	return b
 }
 
 fn shout(ch: int) -> int {
-    return toupper(ch)
+	return toupper(ch)
 }
 
 test "texts go to C as copies that end in a zero byte" {
-    assert strlen("hello") == 5
-    assert length("") == 0
-    assert strlen(slice("abcdef", 1, 3)) == 2
-    assert strcmp("abc", "abd") < 0
-    assert strcmp("b", "b") == 0
-    assert atoi("  -42x") == -42
-    assert strtoull("ff", c.null(), 16) == u64(255)
+	assert strlen("hello") == 5
+	assert length("") == 0
+	assert strlen(slice("abcdef", 1, 3)) == 2
+	assert strcmp("abc", "abd") < 0
+	assert strcmp("b", "b") == 0
+	assert atoi("  -42x") == -42
+	assert strtoull("ff", c.null(), 16) == u64(255)
 }
 
 test "numbers of every size" {
-    assert labs(long(-3000000000)) == 3000000000
-    assert toupper('q') == 'Q'
-    assert map([97, 98], x => toupper(x))[1] == 'B'
-    assert shout('z') == 'Z'
-    assert cos(0.0) == 1.0
-    assert pow(2.0, 10.0) == 1024.0
-    assert sqrtf(2.25) == 1.5
-    assert ldexp(1.0, 10) == 1024.0
+	assert labs(long(-3000000000)) == 3000000000
+	assert toupper('q') == 'Q'
+	assert map([97, 98], x => toupper(x))[1] == 'B'
+	assert shout('z') == 'Z'
+	assert cos(0.0) == 1.0
+	assert pow(2.0, 10.0) == 1024.0
+	assert sqrtf(2.25) == 1.5
+	assert ldexp(1.0, 10) == 1024.0
 }
 
 test "arrays give C the address of their items" {
-    let b: [u8] = array(4, 1)
-    memset(b, 7, 3)
-    assert b[0] == 7 && b[2] == 7 && b[3] == 1
-    let empty: [u8] = []
-    memset(empty, 0, long(0))
+	let b: [u8] = array(4, 1)
+	memset(b, 7, 3)
+	assert b[0] == 7 && b[2] == 7 && b[3] == 1
+	let empty: [u8] = []
+	memset(empty, 0, long(0))
 }
 
 test "pointers" {
-    let p = strchr("hello", 'l')
-    assert !c.is_null(p)
-    assert c.is_null(strchr("hello", 'z'))
-    let h = Handle { p: c.alloc(8), name: "buffer" }
-    c.write(h.p, bytes_of("abc"))
-    assert c.text(h.p) == "abc"
-    assert c.text(c.offset(h.p, 1)) == "bc"
-    assert len(c.bytes(h.p, 8)) == 8
-    assert c.bytes(h.p, 8)[7] == 0
-    c.free(h.p)
-    let hs = [h, h]
-    assert hs[1].name == "buffer"
-    assert c.text(c.null()) == ""
+	let p = strchr("hello", 'l')
+	assert !c.is_null(p)
+	assert c.is_null(strchr("hello", 'z'))
+	let h = Handle { p: c.alloc(8), name: "buffer" }
+	c.write(h.p, bytes_of("abc"))
+	assert c.text(h.p) == "abc"
+	assert c.text(c.offset(h.p, 1)) == "bc"
+	assert len(c.bytes(h.p, 8)) == 8
+	assert c.bytes(h.p, 8)[7] == 0
+	c.free(h.p)
+	let hs = [h, h]
+	assert hs[1].name == "buffer"
+	assert c.text(c.null()) == ""
 }
 
 test "zlib" {
-    assert starts_with(zlibVersion(), "1.")
-    let data = bytes_of("hello")
-    assert crc32(u64(0), data, len(data)) == 907060870
-    assert adler32(u64(1), data, len(data)) == 103547413
-    var text = ""
-    for i in 0..200 {
-        text += "fledge " + str(i % 7) + " "
-    }
-    let src = bytes_of(text)
-    let packed: [u8] = array(int(compressBound(u64(len(src)))), 0)
-    let n: [u64] = [u64(len(packed))]
-    assert compress(packed, n, src, u64(len(src))) == 0
-    assert n[0] < u64(len(src) / 4)
-    let back: [u8] = array(len(src), 0)
-    let m: [u64] = [u64(len(back))]
-    assert uncompress(back, m, packed, n[0]) == 0
-    assert m[0] == u64(len(src))
-    assert back[0] == 'f' && back[len(back) - 1] == ' '
+	assert starts_with(zlibVersion(), "1.")
+	let data = bytes_of("hello")
+	assert crc32(u64(0), data, len(data)) == 907060870
+	assert adler32(u64(1), data, len(data)) == 103547413
+	var text = ""
+	for i in 0..200 {
+		text += "fledge " + str(i % 7) + " "
+	}
+	let src = bytes_of(text)
+	let packed: [u8] = array(int(compressBound(u64(len(src)))), 0)
+	let n: [u64] = [u64(len(packed))]
+	assert compress(packed, n, src, u64(len(src))) == 0
+	assert n[0] < u64(len(src) / 4)
+	let back: [u8] = array(len(src), 0)
+	let m: [u64] = [u64(len(back))]
+	assert uncompress(back, m, packed, n[0]) == 0
+	assert m[0] == u64(len(src))
+	assert back[0] == 'f' && back[len(back) - 1] == ' '
 }
 
 test "C functions by name, pointers in data" {
-    assert map([97, 98, 99], toupper)[2] == 'C'
-    var xs = [long(-3), long(1), long(-2)]
-    sort_by(xs, labs)
-    assert xs[0] == 1 && xs[2] == -3
-    let ps: [ptr] = array(3, c.null())
-    assert all(ps, p => c.is_null(p))
-    let m: {str: ptr} = {"path": getenv("PATH"), "none": getenv("NO_SUCH_VARIABLE_HERE")}
-    assert len(c.text(m["path"])) > 0 && c.is_null(m["none"])
-    let f = At(getenv("PATH"))
-    match f {
-        At(p) => assert c.text(p) == c.text(m["path"])
-        Nowhere => assert false
-    }
+	assert map([97, 98, 99], toupper)[2] == 'C'
+	var xs = [long(-3), long(1), long(-2)]
+	sort_by(xs, labs)
+	assert xs[0] == 1 && xs[2] == -3
+	let ps: [ptr] = array(3, c.null())
+	assert all(ps, p => c.is_null(p))
+	let m: {str: ptr} = {"path": getenv("PATH"), "none": getenv("NO_SUCH_VARIABLE_HERE")}
+	assert len(c.text(m["path"])) > 0 && c.is_null(m["none"])
+	let f = At(getenv("PATH"))
+	match f {
+		At(p) => assert c.text(p) == c.text(m["path"])
+		Nowhere => assert false
+	}
 }
 
 fn main() {
-    print(strlen("main"))
+	print(strlen("main"))
 }
 
 extern fn memcmp(a: str, b: str, n: long) -> int
 
 fn big(n: int, last: str) -> str {
-    var parts: [str] = []
-    for i in 0..n {
-        push(parts, "0123456789abcdef")
-    }
-    return join(parts, "") + last
+	var parts: [str] = []
+	for i in 0..n {
+		push(parts, "0123456789abcdef")
+	}
+	return join(parts, "") + last
 }
 
 test "large texts to C: each argument its own copy, also in a loop" {
-    let a = big(10000, "x")
-    let b = big(10000, "y")
-    assert strlen(a) == 160001
-    assert strcmp(a, b) < 0
-    assert strcmp(b, a) > 0
-    assert memcmp(a, a, 160001) == 0
-    var sum: long = 0
-    for i in 0..50 {
-        sum += strlen(a) + strlen(b)
-        assert strcmp(a, big(10000, "x")) == 0
-    }
-    assert sum == long(50) * 320002
+	let a = big(10000, "x")
+	let b = big(10000, "y")
+	assert strlen(a) == 160001
+	assert strcmp(a, b) < 0
+	assert strcmp(b, a) > 0
+	assert memcmp(a, a, 160001) == 0
+	var sum: long = 0
+	for i in 0..50 {
+		sum += strlen(a) + strlen(b)
+		assert strcmp(a, big(10000, "x")) == 0
+	}
+	assert sum == long(50) * 320002
 }

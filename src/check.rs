@@ -2234,7 +2234,10 @@ impl<'a> Checker<'a> {
             }
             EK::Float(_) => Ty::Float,
             EK::Bool(_) => Ty::Bool,
-            EK::Str(_) => Ty::Str,
+            EK::Str(_) => {
+                self.plain(sp);
+                Ty::Str
+            }
             EK::Var(n, id) => {
                 if let Some(l) = self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n) {
                     *id = l.id;
@@ -2894,14 +2897,75 @@ impl<'a> Checker<'a> {
         Ty::Fn(ps.to_vec(), Box::new(ret.clone()))
     }
 
-    /// A checked `"a {x} b"`, as `"a " + str(x) + " b"`.
+    /// A plain "..." with `{name}` in it, where `name` is a variable here: $"..." was surely meant (FDG2002).
+    fn plain(&mut self, sp: Span) {
+        let t = self.text(sp);
+        // f"..." has a fix of its own
+        if !t.starts_with('"') || !t.contains('{') || self.src[..sp.s].ends_with(|c: char| c.is_ascii_alphanumeric()) {
+            return;
+        }
+        let path = |x: &str| !x.is_empty() && x.split('.').all(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+        let known = |n: &str| self.scopes.iter().flatten().any(|l| l.name == n);
+        let body = &t[1..t.len() - 1];
+        // each `{name}` that names a variable: where it starts and ends in body
+        let mut hits = vec![];
+        let mut k = 0;
+        while k < body.len() {
+            let r = &body[k..];
+            if r.starts_with('\\') {
+                k += 2;
+                continue;
+            }
+            if let Some(z) = r.strip_prefix('{').and_then(|x| x.find('}')) {
+                let inner = &r[1..1 + z];
+                // {{name}} of a template is text
+                let double = body[..k].ends_with('{') || r[z + 2..].starts_with('}');
+                if !double && path(inner) && known(inner.split('.').next().unwrap()) {
+                    hits.push((k, k + z + 2));
+                }
+            }
+            k += r.chars().next().unwrap().len_utf8();
+        }
+        let Some(&(first, _)) = hits.first() else { return };
+        let mut out = String::from("$\"");
+        let mut k = 0;
+        while k < body.len() {
+            if let Some(&(a, z)) = hits.iter().find(|h| h.0 == k) {
+                if body[..a].ends_with('$') && out.ends_with('$') && out.len() > 2 {
+                    out.pop(); // JavaScript's ${x}
+                }
+                out += &body[a..z];
+                k = z;
+                continue;
+            }
+            let r = &body[k..];
+            let n = if r.starts_with('\\') { 2 } else { r.chars().next().unwrap().len_utf8() };
+            if matches!(&r[..n], "{" | "}") {
+                out += &r[..n];
+            }
+            out += &r[..n];
+            k += n;
+        }
+        out.push('"');
+        let (a, z) = hits[0];
+        let name = &body[a + 1..z - 1];
+        let m = format!("`{{{name}}}` stays text in a plain string, but `{}` is a variable here; values go in with `$`: $\"... {{{name}}} ...\"", name.split('.').next().unwrap());
+        let at = sp.s + 1 + first;
+        self.errs.push(Diag::new("FDG2002", Span { s: at, e: at + z - a, ..sp }, m).fix(sp.s, sp.e, out));
+    }
+
+    /// A checked `$"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
         for p in parts.iter_mut() {
             if matches!(&p.k, EK::Fmt(v) if v.is_empty()) {
-                let m = "`{}` needs a value inside, as in \"n = {n}\"; braces are written {{ and }}";
+                let m = "`{}` needs a value inside, as in $\"n = {n}\"; braces in a $\"...\" string are written {{ and }}";
                 self.errs.push(Diag::new("FDG0001", p.sp, m).fix(p.sp.s, p.sp.e, "{{}}"));
                 ok = false;
+                continue;
+            }
+            if let EK::Str(_) = p.k {
+                p.ty = Ty::Str; // a piece of text, not a string of its own
                 continue;
             }
             self.expr(p, None);
@@ -2940,33 +3004,40 @@ impl<'a> Checker<'a> {
     /// Rust's format!("{}", x) and println!, or Python's "{}".format(x): the string with the values in it.
     fn formats(&mut self, m: &str, sp: Span, args: &mut [Expr]) -> Ty {
         let mut fix = None;
-        if let Some(f) = args.first() {
+        if let Some(f) = args.first().filter(|f| matches!(f.k, EK::Str(_)) && self.text(f.sp).starts_with('"')) {
+            let lit = self.text(f.sp);
+            let body = &lit[1..lit.len() - 1];
             let mut rest = args[1..].iter();
-            let mut text = String::new();
-            let parts = match &f.k {
-                EK::Fmt(v) => v.as_slice(),
-                _ => std::slice::from_ref(f),
-            };
-            let mut good = matches!(f.k, EK::Fmt(_) | EK::Str(_));
-            for p in parts {
-                match &p.k {
-                    EK::Str(_) if parts.len() == 1 => text += self.text(p.sp),
-                    EK::Str(_) => text += self.text(p.sp),
-                    EK::Fmt(_) => match rest.next() {
-                        Some(x) => text += &format!("{{{}}}", self.text(x.sp)),
-                        None => good = false,
-                    },
-                    _ => text += &format!("{{{}}}", self.text(p.sp)),
+            let (mut text, mut good, mut k) = (String::new(), true, 0);
+            while k < body.len() {
+                let r = &body[k..];
+                let c = r.chars().next().unwrap();
+                let n = if r.starts_with("{{") || r.starts_with("}}") || c == '\\' { 2 } else { c.len_utf8() };
+                match r.find('}').filter(|_| c == '{' && n == 1) {
+                    Some(z) => {
+                        let inner = &r[1..z];
+                        if inner.is_empty() || inner.starts_with(':') {
+                            match rest.next() {
+                                Some(x) => text += &format!("{{{}}}", self.text(x.sp)),
+                                None => good = false,
+                            }
+                        } else {
+                            text += &r[..=z]; // Rust's {name}
+                        }
+                        k += z + 1;
+                    }
+                    None => {
+                        text += &r[..n];
+                        k += n;
+                    }
                 }
             }
-            if parts.len() > 1 {
-                text = format!("\"{text}\"");
-            }
             if good && rest.next().is_none() {
+                let text = format!("{}\"{text}\"", if text.contains('{') { "$" } else { "" });
                 fix = Some(if m == "format" { text } else { format!("print({text})") });
             }
         }
-        let d = Diag::new("FDG0003", sp, "values go into a string as \"n = {n}\"; there are no macros or format functions");
+        let d = Diag::new("FDG0003", sp, "values go into a string as $\"n = {n}\"; there are no macros or format functions");
         self.errs.push(match fix {
             Some(t) => d.fix(sp.s, sp.e, t),
             None => d,

@@ -6,8 +6,8 @@ const _extra = 5
 const MAX = store.LIMIT + _extra
 // a point in meters
 struct Point {
-    x: int // to the right
-    y: int
+	x: int // to the right
+	y: int
 }
 enum Shape { Circle(f64), Square(f64), Dot }
 enum Kind { Small, Big }
@@ -15,22 +15,22 @@ enum Kind { Small, Big }
 // area of a shape,
 // in square meters
 fn area(s: Shape) -> f64 {
-    match s {
-        Circle(r) => return 3.0 * r * r
-        Square(a) => return a * a
-        Dot => return 0.0
-    }
+	match s {
+		Circle(r) => return 3.0 * r * r
+		Square(a) => return a * a
+		Dot => return 0.0
+	}
 }
 
 fn norm(p: Point) -> int {
-    return _sq(p.x) + _sq(p.y)
+	return _sq(p.x) + _sq(p.y)
 }
 
 fn _sq(x: int) -> int {
-    return x * x
+	return x * x
 }
 
 test "norm" {
-    assert norm(Point { x: 3, y: 4 }) == 25
-    assert _sq(3) == 9
+	assert norm(Point { x: 3, y: 4 }) == 25
+	assert _sq(3) == 9
 }

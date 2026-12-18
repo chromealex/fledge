@@ -36,10 +36,10 @@ use c
 extern fn getenv(name: str) -> ptr
 
 fn main() {
-    let home = getenv("HOME")
-    if !c.is_null(home) {
-        print(c.text(home))
-    }
+	let home = getenv("HOME")
+	if !c.is_null(home) {
+		print(c.text(home))
+	}
 }
 ```
 

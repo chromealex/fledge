@@ -2,10 +2,10 @@
 use math
 
 fn main() {
-    var s = 0.0
-    for i in 0..5_000_000 {
-        let x = f64(i) * 0.000002
-        s += math.pow(x, 1.5) + math.exp(-x) + math.log(x + 1.0) + math.log2(x + 1.0) + math.log10(x + 1.0) + math.round(x * 3.7) + math.ceil(x) + math.trunc(-x)
-    }
-    print(long(s))
+	var s = 0.0
+	for i in 0..5_000_000 {
+		let x = f64(i) * 0.000002
+		s += math.pow(x, 1.5) + math.exp(-x) + math.log(x + 1.0) + math.log2(x + 1.0) + math.log10(x + 1.0) + math.round(x * 3.7) + math.ceil(x) + math.trunc(-x)
+	}
+	print(long(s))
 }

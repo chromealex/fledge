@@ -1,216 +1,216 @@
 // Maps: {K: V}
 struct Stock {
-    price: f64
-    tags: {str: bool}
+	price: f64
+	tags: {str: bool}
 }
 
 fn note(log: [int], n: int) -> int {
-    push(log, n)
-    return n
+	push(log, n)
+	return n
 }
 // adds many keys, so the map must move its entries
 fn fill(m: {int: int}, n: int) -> int {
-    for i in 0..n {
-        m[1000 + i] = i
-    }
-    return n
+	for i in 0..n {
+		m[1000 + i] = i
+	}
+	return n
 }
 fn drop(m: {int: int}, k: int) -> int {
-    remove(m, k)
-    return k
+	remove(m, k)
+	return k
 }
 fn table() -> {str: int} {
-    return {"x": 1}
+	return {"x": 1}
 }
 fn digits(m: {int: int}) -> str {
-    var s = ""
-    for k in keys(m) {
-        s += str(k) + "=" + str(m[k]) + " "
-    }
-    return s
+	var s = ""
+	for k in keys(m) {
+		s += str(k) + "=" + str(m[k]) + " "
+	}
+	return s
 }
 
 test "literals and basic use" {
-    let m = {"a": 1, "b": 2}
-    assert len(m) == 2 && m["a"] == 1 && m["b"] == 2
-    m["c"] = 3
-    m["a"] = 10
-    assert join(keys(m), "") == "abc" && m["a"] == 10
-    m["b"] += 5
-    m["b"] *= 2
-    assert m["b"] == 14
-    assert has(m, "a") && !has(m, "z")
-    assert get(m, "z", -1) == -1 && get(m, "c", -1) == 3
-    remove(m, "a")
-    remove(m, "a")
-    assert len(m) == 2 && !has(m, "a")
-    m["a"] = 7
-    assert join(keys(m), "") == "bca"
-    assert table()["x"] == 1
-    let e: {int: str} = {}
-    assert len(e) == 0 && !has(e, 0) && get(e, 0, "none") == "none" && len(keys(e)) == 0
-    remove(e, 0)
-    e[0] = "zero"
-    e[0] += "!"
-    assert e[0] == "zero!"
-    let twice = {"k": 1, "j": 2, "k": 3}
-    assert len(twice) == 2 && twice["k"] == 3 && keys(twice)[0] == "k"
-    // keys are compared by content
-    let k = "ab" + chr('c')
-    let t = {"abc": true}
-    assert t[k] && has(t, k)
+	let m = {"a": 1, "b": 2}
+	assert len(m) == 2 && m["a"] == 1 && m["b"] == 2
+	m["c"] = 3
+	m["a"] = 10
+	assert join(keys(m), "") == "abc" && m["a"] == 10
+	m["b"] += 5
+	m["b"] *= 2
+	assert m["b"] == 14
+	assert has(m, "a") && !has(m, "z")
+	assert get(m, "z", -1) == -1 && get(m, "c", -1) == 3
+	remove(m, "a")
+	remove(m, "a")
+	assert len(m) == 2 && !has(m, "a")
+	m["a"] = 7
+	assert join(keys(m), "") == "bca"
+	assert table()["x"] == 1
+	let e: {int: str} = {}
+	assert len(e) == 0 && !has(e, 0) && get(e, 0, "none") == "none" && len(keys(e)) == 0
+	remove(e, 0)
+	e[0] = "zero"
+	e[0] += "!"
+	assert e[0] == "zero!"
+	let twice = {"k": 1, "j": 2, "k": 3}
+	assert len(twice) == 2 && twice["k"] == 3 && keys(twice)[0] == "k"
+	// keys are compared by content
+	let k = "ab" + chr('c')
+	let t = {"abc": true}
+	assert t[k] && has(t, k)
 }
 
 test "value types and nesting" {
-    let f = {1: 0.5, 2: 1.5}
-    f[1] += 0.25
-    assert f[1] + f[2] == 2.25 && get(f, 9, 1e3) == 1000.0
-    let b = {"on": true}
-    b["off"] = false
-    assert b["on"] && !b["off"] && get(b, "x", true)
-    let groups: {str: [int]} = {}
-    for i in 0..10 {
-        let k = "g" + str(i % 3)
-        if !has(groups, k) {
-            groups[k] = []
-        }
-        push(groups[k], i)
-    }
-    assert len(groups["g0"]) == 4 && groups["g2"][1] == 5
-    groups["g1"][0] = 100
-    assert groups["g1"][0] == 100
-    let deep: {str: {int: str}} = {"a": {}, "b": {1: "x"}}
-    deep["a"][5] = "five"
-    assert deep["a"][5] + deep["b"][1] == "fivex"
-    let s = Stock { price: 2.0, tags: {"new": true} }
-    s.tags["old"] = false
-    assert len(s.tags) == 2
-    let shop = {"tea": s}
-    shop["tea"].price += 1.0
-    assert s.price == 3.0
-    let list: [{str: int}] = [{}, {"q": 4}]
-    list[0]["w"] = 1
-    assert list[0]["w"] + list[1]["q"] == 5
+	let f = {1: 0.5, 2: 1.5}
+	f[1] += 0.25
+	assert f[1] + f[2] == 2.25 && get(f, 9, 1e3) == 1000.0
+	let b = {"on": true}
+	b["off"] = false
+	assert b["on"] && !b["off"] && get(b, "x", true)
+	let groups: {str: [int]} = {}
+	for i in 0..10 {
+		let k = "g" + str(i % 3)
+		if !has(groups, k) {
+			groups[k] = []
+		}
+		push(groups[k], i)
+	}
+	assert len(groups["g0"]) == 4 && groups["g2"][1] == 5
+	groups["g1"][0] = 100
+	assert groups["g1"][0] == 100
+	let deep: {str: {int: str}} = {"a": {}, "b": {1: "x"}}
+	deep["a"][5] = "five"
+	assert deep["a"][5] + deep["b"][1] == "fivex"
+	let s = Stock { price: 2.0, tags: {"new": true} }
+	s.tags["old"] = false
+	assert len(s.tags) == 2
+	let shop = {"tea": s}
+	shop["tea"].price += 1.0
+	assert s.price == 3.0
+	let list: [{str: int}] = [{}, {"q": 4}]
+	list[0]["w"] = 1
+	assert list[0]["w"] + list[1]["q"] == 5
 }
 
 test "maps are shared" {
-    let a = {"x": 1}
-    let b = a
-    b["x"] = 2
-    b["y"] = 3
-    assert a["x"] == 2 && len(a) == 2
+	let a = {"x": 1}
+	let b = a
+	b["x"] = 2
+	b["y"] = 3
+	assert a["x"] == 2 && len(a) == 2
 }
 
 test "growth" {
-    let m: {int: int} = {}
-    for i in 0..5000 {
-        m[i * 4096 - 999] = i
-    }
-    assert len(m) == 5000
-    var ok = 0
-    for i in 0..5000 {
-        if m[i * 4096 - 999] == i && !has(m, i * 4096) {
-            ok += 1
-        }
-    }
-    assert ok == 5000 && keys(m)[4321] == 4321 * 4096 - 999
-    let s: {str: int} = {}
-    for i in 0..5000 {
-        s["key number " + str(i)] = i
-    }
-    for i in 0..5000 {
-        ok += s["key number " + str(i)]
-    }
-    assert ok == 5000 + 4999 * 2500
+	let m: {int: int} = {}
+	for i in 0..5000 {
+		m[i * 4096 - 999] = i
+	}
+	assert len(m) == 5000
+	var ok = 0
+	for i in 0..5000 {
+		if m[i * 4096 - 999] == i && !has(m, i * 4096) {
+			ok += 1
+		}
+	}
+	assert ok == 5000 && keys(m)[4321] == 4321 * 4096 - 999
+	let s: {str: int} = {}
+	for i in 0..5000 {
+		s["key number " + str(i)] = i
+	}
+	for i in 0..5000 {
+		ok += s["key number " + str(i)]
+	}
+	assert ok == 5000 + 4999 * 2500
 }
 
 test "removal keeps order" {
-    let m: {int: int} = {}
-    let model: [int] = []
-    var x: long = 7
-    for round in 0..20000 {
-        x = (x * 1103515245 + 12345) % 2147483648
-        let k = int(x / 65536 % 60)
-        // the model is a plain list of keys in insertion order
-        var at = -1
-        for i in 0..len(model) {
-            if model[i] == k {
-                at = i
-            }
-        }
-        assert has(m, k) == (at >= 0)
-        if x / 1024 % 2 == 0 {
-            if at < 0 {
-                push(model, k)
-            }
-            m[k] = round
-            assert m[k] == round
-        } else {
-            remove(m, k)
-            if at >= 0 {
-                for i in at..len(model) - 1 {
-                    model[i] = model[i + 1]
-                }
-                pop(model)
-            }
-        }
-        assert len(m) == len(model)
-        if round % 50 == 0 {
-            let ks = keys(m)
-            for i in 0..len(ks) {
-                assert ks[i] == model[i]
-            }
-        }
-    }
-    // a queue: constant size, many removed entries
-    let q: {str: int} = {}
-    for i in 0..10000 {
-        q[str(i)] = i
-        if i >= 10 {
-            remove(q, str(i - 10))
-        }
-    }
-    assert len(q) == 10 && keys(q)[0] == "9990" && q["9995"] == 9995
-    for k in keys(q) {
-        remove(q, k)
-    }
-    assert len(q) == 0 && len(keys(q)) == 0
-    q["again"] = 1
-    assert q["again"] == 1
+	let m: {int: int} = {}
+	let model: [int] = []
+	var x: long = 7
+	for round in 0..20000 {
+		x = (x * 1103515245 + 12345) % 2147483648
+		let k = int(x / 65536 % 60)
+		// the model is a plain list of keys in insertion order
+		var at = -1
+		for i in 0..len(model) {
+			if model[i] == k {
+				at = i
+			}
+		}
+		assert has(m, k) == (at >= 0)
+		if x / 1024 % 2 == 0 {
+			if at < 0 {
+				push(model, k)
+			}
+			m[k] = round
+			assert m[k] == round
+		} else {
+			remove(m, k)
+			if at >= 0 {
+				for i in at..len(model) - 1 {
+					model[i] = model[i + 1]
+				}
+				pop(model)
+			}
+		}
+		assert len(m) == len(model)
+		if round % 50 == 0 {
+			let ks = keys(m)
+			for i in 0..len(ks) {
+				assert ks[i] == model[i]
+			}
+		}
+	}
+	// a queue: constant size, many removed entries
+	let q: {str: int} = {}
+	for i in 0..10000 {
+		q[str(i)] = i
+		if i >= 10 {
+			remove(q, str(i - 10))
+		}
+	}
+	assert len(q) == 10 && keys(q)[0] == "9990" && q["9995"] == 9995
+	for k in keys(q) {
+		remove(q, k)
+	}
+	assert len(q) == 0 && len(keys(q)) == 0
+	q["again"] = 1
+	assert q["again"] == 1
 }
 
 test "the value may change the map" {
-    let m = {1: 1}
-    m[2] = fill(m, 100)
-    assert m[2] == 100 && len(m) == 102
-    m[1] += fill(m, 200)
-    assert m[1] == 201
-    m[fill(m, 300)] = len(m)
-    assert m[300] == 302
-    m[1] = drop(m, 1)
-    assert m[1] == 1 && keys(m)[len(m) - 1] == 1
-    assert m[2] + fill(m, 400) * 0 + m[2] == 200
-    m[2] += m[1] + get(m, 5, 3)
-    assert m[2] == 104
-    m[3] = m[2] + m[1]
-    assert m[3] == 105
-    assert get(m, drop(m, 3), 8) == 8
+	let m = {1: 1}
+	m[2] = fill(m, 100)
+	assert m[2] == 100 && len(m) == 102
+	m[1] += fill(m, 200)
+	assert m[1] == 201
+	m[fill(m, 300)] = len(m)
+	assert m[300] == 302
+	m[1] = drop(m, 1)
+	assert m[1] == 1 && keys(m)[len(m) - 1] == 1
+	assert m[2] + fill(m, 400) * 0 + m[2] == 200
+	m[2] += m[1] + get(m, 5, 3)
+	assert m[2] == 104
+	m[3] = m[2] + m[1]
+	assert m[3] == 105
+	assert get(m, drop(m, 3), 8) == 8
 }
 
 test "evaluation order" {
-    let log: [int] = []
-    let m = {note(log, 1): note(log, 2), note(log, 3): note(log, 4)}
-    m[note(log, 5)] = note(log, 6)
-    m[note(log, 1)] += note(log, 7)
-    assert get(m, note(log, 8), note(log, 9)) == 9
-    var order = ""
-    for n in log {
-        order += str(n)
-    }
-    assert order == "1234561789"
-    assert digits(m) == "1=9 3=4 5=6 "
+	let log: [int] = []
+	let m = {note(log, 1): note(log, 2), note(log, 3): note(log, 4)}
+	m[note(log, 5)] = note(log, 6)
+	m[note(log, 1)] += note(log, 7)
+	assert get(m, note(log, 8), note(log, 9)) == 9
+	var order = ""
+	for n in log {
+		order += str(n)
+	}
+	assert order == "1234561789"
+	assert digits(m) == "1=9 3=4 5=6 "
 }
 
 fn main() {
-    print("ok")
+	print("ok")
 }
