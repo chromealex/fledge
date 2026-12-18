@@ -27,6 +27,23 @@
 - [ ] **CHANGELOG** for 1.0.
 - [ ] **No benchmark regressions** against the clean full run (claude/bench-full).
 
+## Also in 1.0 (owner, 18 Dec)
+
+- [ ] **Value structs** (`value struct`, copy on assignment, flat fields; claude/mutable-value-structs).
+- [ ] **Interfaces and operators** (`interface`/`impl`, closed-set dispatch, operator functions, bounds; claude/interfaces).
+- [ ] **C API** `@export` + `--lib`, with debug checks for stale results, `--prefix`, `@c` (claude/c-export).
+- [ ] **Debugger**: `build -g`, `--trace`, `fledge dap`, lldb formatters (claude/debugger).
+- [ ] **Script embedding** replacing Lua, with limits and hot reload (claude/script-embedding, claude/embed-limits).
+- [ ] **ECS concurrency**: freeze, atomics, ring, job graph (claude/ecs-concurrency).
+- [ ] **Targets**: iOS, Android, Web (claude/mobile-web, claude/wasm, claude/js-interop).
+- [ ] **Graphics**: Vulkan in a window, Metal via objc, D3D12 via COM, WebGL2/WebGPU, GLES shaders
+      (claude/vk-window, claude/objc-interop, claude/com-interop, claude/js-interop, claude/shaders-gles).
+- [ ] **Scale**: 100k and 1M-line projects (claude/compiler-scale).
+- [ ] **Memory**: the memory-footprint work that is measured and passing at release time (claude/memory-footprint).
+- [ ] **Benchmarks**: multithreaded tables for all languages, C#/Java/Kotlin/Go/Swift/Zig columns, Slang and
+      rust-gpu in the shader tables (claude/bench-parallel, claude/bench-langs, claude/shaders-slang).
+- [ ] **Final tuning** that is measured and passing at release time (claude/final-tuning).
+
 ## Explicitly after 1.0
 
 - Benchmark rows Fledge still loses (bench/LOSSES.md, final-tuning list in fledge-wt/QUEUE.md); the final-tuning,
