@@ -491,7 +491,8 @@ impl Files {
             t = join_names(t, &f.uses, &mut errs);
         }
         // threads as other languages write them; these lines give no other errors
-        let habits = crate::conc::habits(&t, &self.src);
+        let mut habits = crate::conc::habits(&t, &self.src);
+        habits.extend(crate::foreign::habits(&t, &self.src));
         let mut p = Parser::new(t);
         p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();

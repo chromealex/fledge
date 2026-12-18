@@ -1,0 +1,12 @@
+#1 A1 Deposit 250 -> 750
+#2 rejected: B2 needs 200 but has 120
+#3 A1 Transfer("B2") 300 -> 450
+#4 B2 Withdraw 200 -> 220
+#5 rejected: unknown account D4
+#6 rejected: bad amount -5
+#7 rejected: account C3 is frozen
+#8 A1 Withdraw 450 -> 0
+A1 Ann: balance 0 peak 750 moves 3
+B2 Ben: balance 220 peak 420 moves 2
+C3 Cid: balance 0 peak 0 moves 0
+total 220 failed 4
