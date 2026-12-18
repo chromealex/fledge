@@ -1703,7 +1703,11 @@ impl<'a> G<'_, 'a> {
     fn constant(&self, v: Value) -> Option<i64> {
         let dfg = &self.b.func.dfg;
         match dfg.insts[dfg.value_def(v).inst()?] {
-            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits()),
+            // Cranelift keeps the immediate of a narrow iconst zero-extended: -1 of an i32 is 0xFFFFFFFF
+            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => {
+                let bits = dfg.value_type(v).bits();
+                Some(if bits < 64 { (imm.bits() << (64 - bits)) >> (64 - bits) } else { imm.bits() })
+            }
             _ => None,
         }
     }
