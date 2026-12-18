@@ -100,11 +100,20 @@ static _Thread_local size_t fs_count, fs_room;
 struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
 static _Thread_local struct fs_path_block *fs_blocks;
 static void fs_paths_clear(void) {
+    /* Keep one ordinary block warm, release oversized and excess blocks. */
+    struct fs_path_block *keep = NULL;
     while (fs_blocks) {
         struct fs_path_block *b = fs_blocks;
         fs_blocks = b->next;
-        free(b);
+        if (!keep && b->cap == 16384) {
+            b->used = 0;
+            b->next = NULL;
+            keep = b;
+        } else {
+            free(b);
+        }
     }
+    fs_blocks = keep;
 }
 static char *fs_path_alloc(size_t n) {
     struct fs_path_block *b = fs_blocks;
