@@ -26,8 +26,7 @@ fn node(id: u64, depth: int, n: int) -> Count {
 	var total = long(w)
 	let kids = int(h % 5)
 	if depth < n {
-		// kids > 0: an empty parallel for leaves its sums at the values of an earlier loop (compiler bug, 0.5)
-		if depth < n - 8 && kids > 0 {
+		if depth < n - 8 {
 			parallel for c in 0..kids {
 				let k = node((h + u64(c) + 1) & M32, depth + 1, n)
 				nodes += k.nodes
