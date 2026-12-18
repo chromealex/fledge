@@ -1429,6 +1429,14 @@ int64_t fdg_regex_run(const char *p, int64_t plen, const char *s, int64_t n, int
     rx_outn = 0;
     int groups = mode == 0 || mode == 2;
     int k = groups ? 2 * re->ngroups : 2;
+    // A non-nullable pattern cannot produce an empty match inside UTF-8.
+    // For boolean queries the forward DFA alone establishes existence.
+    if (mode == 1 && !re->nullable && !re->literal) {
+        long end = rx_dfa_run(&re->dfwd, (const uint8_t *)s, (long)n, 0, (long)n, 1, 1);
+        if (end >= 0) return 1;
+        if (end == -1) return 0;
+        // DFA budget exhausted: retain the ordinary Pike fallback.
+    }
     long pos = 0, last = -1;
     int64_t found = 0;
     while (rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, groups, re->caps)) {
