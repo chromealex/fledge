@@ -4348,11 +4348,11 @@ fn ImageCreateInfo_arrayLayers(p: ptr, v: long) {
 fn get_ImageCreateInfo_arrayLayers(p: ptr) -> long {
 	return _getu32(p, 44)
 }
-fn ImageCreateInfo_samples(p: ptr, v: int) {
+fn ImageCreateInfo_samples(p: ptr, v: long) {
 	_put32(p, 48, v)
 }
-fn get_ImageCreateInfo_samples(p: ptr) -> int {
-	return _get32(p, 48)
+fn get_ImageCreateInfo_samples(p: ptr) -> long {
+	return _getu32(p, 48)
 }
 fn ImageCreateInfo_tiling(p: ptr, v: int) {
 	_put32(p, 52, v)
@@ -5106,11 +5106,11 @@ fn PipelineMultisampleStateCreateInfo_flags(p: ptr, v: long) {
 fn get_PipelineMultisampleStateCreateInfo_flags(p: ptr) -> long {
 	return _getu32(p, 16)
 }
-fn PipelineMultisampleStateCreateInfo_rasterizationSamples(p: ptr, v: int) {
+fn PipelineMultisampleStateCreateInfo_rasterizationSamples(p: ptr, v: long) {
 	_put32(p, 20, v)
 }
-fn get_PipelineMultisampleStateCreateInfo_rasterizationSamples(p: ptr) -> int {
-	return _get32(p, 20)
+fn get_PipelineMultisampleStateCreateInfo_rasterizationSamples(p: ptr) -> long {
+	return _getu32(p, 20)
 }
 fn PipelineMultisampleStateCreateInfo_sampleShadingEnable(p: ptr, v: bool) {
 	_putb(p, 24, v)
@@ -5258,11 +5258,11 @@ fn PipelineShaderStageCreateInfo_flags(p: ptr, v: long) {
 fn get_PipelineShaderStageCreateInfo_flags(p: ptr) -> long {
 	return _getu32(p, 16)
 }
-fn PipelineShaderStageCreateInfo_stage(p: ptr, v: int) {
+fn PipelineShaderStageCreateInfo_stage(p: ptr, v: long) {
 	_put32(p, 20, v)
 }
-fn get_PipelineShaderStageCreateInfo_stage(p: ptr) -> int {
-	return _get32(p, 20)
+fn get_PipelineShaderStageCreateInfo_stage(p: ptr) -> long {
+	return _getu32(p, 20)
 }
 fn PipelineShaderStageCreateInfo_module(p: ptr, v: ptr) {
 	_putp(p, 24, v)
@@ -6240,11 +6240,11 @@ fn AttachmentDescription_format(p: ptr, v: int) {
 fn get_AttachmentDescription_format(p: ptr) -> int {
 	return _get32(p, 4)
 }
-fn AttachmentDescription_samples(p: ptr, v: int) {
+fn AttachmentDescription_samples(p: ptr, v: long) {
 	_put32(p, 8, v)
 }
-fn get_AttachmentDescription_samples(p: ptr) -> int {
-	return _get32(p, 8)
+fn get_AttachmentDescription_samples(p: ptr) -> long {
+	return _getu32(p, 8)
 }
 fn AttachmentDescription_loadOp(p: ptr, v: int) {
 	_put32(p, 12, v)
@@ -8027,11 +8027,11 @@ fn PhysicalDeviceSparseImageFormatInfo2_type(p: ptr, v: int) {
 fn get_PhysicalDeviceSparseImageFormatInfo2_type(p: ptr) -> int {
 	return _get32(p, 20)
 }
-fn PhysicalDeviceSparseImageFormatInfo2_samples(p: ptr, v: int) {
+fn PhysicalDeviceSparseImageFormatInfo2_samples(p: ptr, v: long) {
 	_put32(p, 24, v)
 }
-fn get_PhysicalDeviceSparseImageFormatInfo2_samples(p: ptr) -> int {
-	return _get32(p, 24)
+fn get_PhysicalDeviceSparseImageFormatInfo2_samples(p: ptr) -> long {
+	return _getu32(p, 24)
 }
 fn PhysicalDeviceSparseImageFormatInfo2_usage(p: ptr, v: long) {
 	_put32(p, 28, v)
@@ -8598,11 +8598,11 @@ fn BindImagePlaneMemoryInfo_pNext(p: ptr, v: ptr) {
 fn get_BindImagePlaneMemoryInfo_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn BindImagePlaneMemoryInfo_planeAspect(p: ptr, v: int) {
+fn BindImagePlaneMemoryInfo_planeAspect(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_BindImagePlaneMemoryInfo_planeAspect(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_BindImagePlaneMemoryInfo_planeAspect(p: ptr) -> long {
+	return _getu32(p, 16)
 }
 const SIZE_ImagePlaneMemoryRequirementsInfo = 24
 fn new_ImagePlaneMemoryRequirementsInfo(m: ptr) -> ptr {
@@ -8626,11 +8626,11 @@ fn ImagePlaneMemoryRequirementsInfo_pNext(p: ptr, v: ptr) {
 fn get_ImagePlaneMemoryRequirementsInfo_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn ImagePlaneMemoryRequirementsInfo_planeAspect(p: ptr, v: int) {
+fn ImagePlaneMemoryRequirementsInfo_planeAspect(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_ImagePlaneMemoryRequirementsInfo_planeAspect(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_ImagePlaneMemoryRequirementsInfo_planeAspect(p: ptr) -> long {
+	return _getu32(p, 16)
 }
 const SIZE_PhysicalDeviceSamplerYcbcrConversionFeatures = 24
 fn new_PhysicalDeviceSamplerYcbcrConversionFeatures(m: ptr) -> ptr {
@@ -8854,11 +8854,11 @@ fn PhysicalDeviceExternalImageFormatInfo_pNext(p: ptr, v: ptr) {
 fn get_PhysicalDeviceExternalImageFormatInfo_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn PhysicalDeviceExternalImageFormatInfo_handleType(p: ptr, v: int) {
+fn PhysicalDeviceExternalImageFormatInfo_handleType(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_PhysicalDeviceExternalImageFormatInfo_handleType(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_PhysicalDeviceExternalImageFormatInfo_handleType(p: ptr) -> long {
+	return _getu32(p, 16)
 }
 const SIZE_ExternalImageFormatProperties = 32
 fn new_ExternalImageFormatProperties(m: ptr) -> ptr {
@@ -8919,11 +8919,11 @@ fn PhysicalDeviceExternalBufferInfo_usage(p: ptr, v: long) {
 fn get_PhysicalDeviceExternalBufferInfo_usage(p: ptr) -> long {
 	return _getu32(p, 20)
 }
-fn PhysicalDeviceExternalBufferInfo_handleType(p: ptr, v: int) {
+fn PhysicalDeviceExternalBufferInfo_handleType(p: ptr, v: long) {
 	_put32(p, 24, v)
 }
-fn get_PhysicalDeviceExternalBufferInfo_handleType(p: ptr) -> int {
-	return _get32(p, 24)
+fn get_PhysicalDeviceExternalBufferInfo_handleType(p: ptr) -> long {
+	return _getu32(p, 24)
 }
 const SIZE_ExternalBufferProperties = 32
 fn new_ExternalBufferProperties(m: ptr) -> ptr {
@@ -9099,11 +9099,11 @@ fn PhysicalDeviceExternalFenceInfo_pNext(p: ptr, v: ptr) {
 fn get_PhysicalDeviceExternalFenceInfo_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn PhysicalDeviceExternalFenceInfo_handleType(p: ptr, v: int) {
+fn PhysicalDeviceExternalFenceInfo_handleType(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_PhysicalDeviceExternalFenceInfo_handleType(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_PhysicalDeviceExternalFenceInfo_handleType(p: ptr) -> long {
+	return _getu32(p, 16)
 }
 const SIZE_ExternalFenceProperties = 32
 fn new_ExternalFenceProperties(m: ptr) -> ptr {
@@ -9223,11 +9223,11 @@ fn PhysicalDeviceExternalSemaphoreInfo_pNext(p: ptr, v: ptr) {
 fn get_PhysicalDeviceExternalSemaphoreInfo_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn PhysicalDeviceExternalSemaphoreInfo_handleType(p: ptr, v: int) {
+fn PhysicalDeviceExternalSemaphoreInfo_handleType(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_PhysicalDeviceExternalSemaphoreInfo_handleType(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_PhysicalDeviceExternalSemaphoreInfo_handleType(p: ptr) -> long {
+	return _getu32(p, 16)
 }
 const SIZE_ExternalSemaphoreProperties = 32
 fn new_ExternalSemaphoreProperties(m: ptr) -> ptr {
@@ -10329,11 +10329,11 @@ fn AttachmentDescription2_format(p: ptr, v: int) {
 fn get_AttachmentDescription2_format(p: ptr) -> int {
 	return _get32(p, 20)
 }
-fn AttachmentDescription2_samples(p: ptr, v: int) {
+fn AttachmentDescription2_samples(p: ptr, v: long) {
 	_put32(p, 24, v)
 }
-fn get_AttachmentDescription2_samples(p: ptr) -> int {
-	return _get32(p, 24)
+fn get_AttachmentDescription2_samples(p: ptr) -> long {
+	return _getu32(p, 24)
 }
 fn AttachmentDescription2_loadOp(p: ptr, v: int) {
 	_put32(p, 28, v)
@@ -11342,17 +11342,17 @@ fn SubpassDescriptionDepthStencilResolve_pNext(p: ptr, v: ptr) {
 fn get_SubpassDescriptionDepthStencilResolve_pNext(p: ptr) -> ptr {
 	return _getp(p, 8)
 }
-fn SubpassDescriptionDepthStencilResolve_depthResolveMode(p: ptr, v: int) {
+fn SubpassDescriptionDepthStencilResolve_depthResolveMode(p: ptr, v: long) {
 	_put32(p, 16, v)
 }
-fn get_SubpassDescriptionDepthStencilResolve_depthResolveMode(p: ptr) -> int {
-	return _get32(p, 16)
+fn get_SubpassDescriptionDepthStencilResolve_depthResolveMode(p: ptr) -> long {
+	return _getu32(p, 16)
 }
-fn SubpassDescriptionDepthStencilResolve_stencilResolveMode(p: ptr, v: int) {
+fn SubpassDescriptionDepthStencilResolve_stencilResolveMode(p: ptr, v: long) {
 	_put32(p, 20, v)
 }
-fn get_SubpassDescriptionDepthStencilResolve_stencilResolveMode(p: ptr) -> int {
-	return _get32(p, 20)
+fn get_SubpassDescriptionDepthStencilResolve_stencilResolveMode(p: ptr) -> long {
+	return _getu32(p, 20)
 }
 fn SubpassDescriptionDepthStencilResolve_pDepthStencilResolveAttachment(p: ptr, v: ptr) {
 	_putp(p, 24, v)
@@ -14345,11 +14345,11 @@ fn RenderingAttachmentInfo_imageLayout(p: ptr, v: int) {
 fn get_RenderingAttachmentInfo_imageLayout(p: ptr) -> int {
 	return _get32(p, 24)
 }
-fn RenderingAttachmentInfo_resolveMode(p: ptr, v: int) {
+fn RenderingAttachmentInfo_resolveMode(p: ptr, v: long) {
 	_put32(p, 28, v)
 }
-fn get_RenderingAttachmentInfo_resolveMode(p: ptr) -> int {
-	return _get32(p, 28)
+fn get_RenderingAttachmentInfo_resolveMode(p: ptr) -> long {
+	return _getu32(p, 28)
 }
 fn RenderingAttachmentInfo_resolveImageView(p: ptr, v: ptr) {
 	_putp(p, 32, v)
@@ -14516,11 +14516,11 @@ fn CommandBufferInheritanceRenderingInfo_stencilAttachmentFormat(p: ptr, v: int)
 fn get_CommandBufferInheritanceRenderingInfo_stencilAttachmentFormat(p: ptr) -> int {
 	return _get32(p, 44)
 }
-fn CommandBufferInheritanceRenderingInfo_rasterizationSamples(p: ptr, v: int) {
+fn CommandBufferInheritanceRenderingInfo_rasterizationSamples(p: ptr, v: long) {
 	_put32(p, 48, v)
 }
-fn get_CommandBufferInheritanceRenderingInfo_rasterizationSamples(p: ptr) -> int {
-	return _get32(p, 48)
+fn get_CommandBufferInheritanceRenderingInfo_rasterizationSamples(p: ptr) -> long {
+	return _getu32(p, 48)
 }
 const SIZE_PhysicalDeviceShaderIntegerDotProductFeatures = 24
 fn new_PhysicalDeviceShaderIntegerDotProductFeatures(m: ptr) -> ptr {
@@ -14950,11 +14950,11 @@ fn DeviceImageMemoryRequirements_pCreateInfo(p: ptr, v: ptr) {
 fn get_DeviceImageMemoryRequirements_pCreateInfo(p: ptr) -> ptr {
 	return _getp(p, 16)
 }
-fn DeviceImageMemoryRequirements_planeAspect(p: ptr, v: int) {
+fn DeviceImageMemoryRequirements_planeAspect(p: ptr, v: long) {
 	_put32(p, 24, v)
 }
-fn get_DeviceImageMemoryRequirements_planeAspect(p: ptr) -> int {
-	return _get32(p, 24)
+fn get_DeviceImageMemoryRequirements_planeAspect(p: ptr) -> long {
+	return _getu32(p, 24)
 }
 const SIZE_SurfaceCapabilitiesKHR = 52
 fn new_SurfaceCapabilitiesKHR(m: ptr) -> ptr {
@@ -14999,11 +14999,11 @@ fn SurfaceCapabilitiesKHR_supportedTransforms(p: ptr, v: long) {
 fn get_SurfaceCapabilitiesKHR_supportedTransforms(p: ptr) -> long {
 	return _getu32(p, 36)
 }
-fn SurfaceCapabilitiesKHR_currentTransform(p: ptr, v: int) {
+fn SurfaceCapabilitiesKHR_currentTransform(p: ptr, v: long) {
 	_put32(p, 40, v)
 }
-fn get_SurfaceCapabilitiesKHR_currentTransform(p: ptr) -> int {
-	return _get32(p, 40)
+fn get_SurfaceCapabilitiesKHR_currentTransform(p: ptr) -> long {
+	return _getu32(p, 40)
 }
 fn SurfaceCapabilitiesKHR_supportedCompositeAlpha(p: ptr, v: long) {
 	_put32(p, 44, v)
@@ -15124,17 +15124,17 @@ fn SwapchainCreateInfoKHR_pQueueFamilyIndices(p: ptr, v: ptr) {
 fn get_SwapchainCreateInfoKHR_pQueueFamilyIndices(p: ptr) -> ptr {
 	return _getp(p, 72)
 }
-fn SwapchainCreateInfoKHR_preTransform(p: ptr, v: int) {
+fn SwapchainCreateInfoKHR_preTransform(p: ptr, v: long) {
 	_put32(p, 80, v)
 }
-fn get_SwapchainCreateInfoKHR_preTransform(p: ptr) -> int {
-	return _get32(p, 80)
+fn get_SwapchainCreateInfoKHR_preTransform(p: ptr) -> long {
+	return _getu32(p, 80)
 }
-fn SwapchainCreateInfoKHR_compositeAlpha(p: ptr, v: int) {
+fn SwapchainCreateInfoKHR_compositeAlpha(p: ptr, v: long) {
 	_put32(p, 84, v)
 }
-fn get_SwapchainCreateInfoKHR_compositeAlpha(p: ptr) -> int {
-	return _get32(p, 84)
+fn get_SwapchainCreateInfoKHR_compositeAlpha(p: ptr) -> long {
+	return _getu32(p, 84)
 }
 fn SwapchainCreateInfoKHR_presentMode(p: ptr, v: int) {
 	_put32(p, 88, v)
@@ -15391,11 +15391,11 @@ fn DeviceGroupPresentInfoKHR_pDeviceMasks(p: ptr, v: ptr) {
 fn get_DeviceGroupPresentInfoKHR_pDeviceMasks(p: ptr) -> ptr {
 	return _getp(p, 24)
 }
-fn DeviceGroupPresentInfoKHR_mode(p: ptr, v: int) {
+fn DeviceGroupPresentInfoKHR_mode(p: ptr, v: long) {
 	_put32(p, 32, v)
 }
-fn get_DeviceGroupPresentInfoKHR_mode(p: ptr) -> int {
-	return _get32(p, 32)
+fn get_DeviceGroupPresentInfoKHR_mode(p: ptr) -> long {
+	return _getu32(p, 32)
 }
 const SIZE_DeviceGroupSwapchainCreateInfoKHR = 24
 fn new_DeviceGroupSwapchainCreateInfoKHR(m: ptr) -> ptr {
@@ -17025,7 +17025,7 @@ extern fn BindImageMemory(device: ptr, image: ptr, memory: ptr, memoryOffset: lo
 extern fn GetBufferMemoryRequirements(device: ptr, buffer: ptr, pMemoryRequirements: ptr) = "fdg_vk_GetBufferMemoryRequirements"
 extern fn GetImageMemoryRequirements(device: ptr, image: ptr, pMemoryRequirements: ptr) = "fdg_vk_GetImageMemoryRequirements"
 extern fn GetImageSparseMemoryRequirements(device: ptr, image: ptr, pSparseMemoryRequirementCount: ptr, pSparseMemoryRequirements: ptr) = "fdg_vk_GetImageSparseMemoryRequirements"
-extern fn GetPhysicalDeviceSparseImageFormatProperties(physicalDevice: ptr, format: int, type_: int, samples: int, usage: long, tiling: int, pPropertyCount: ptr, pProperties: ptr) = "fdg_vk_GetPhysicalDeviceSparseImageFormatProperties"
+extern fn GetPhysicalDeviceSparseImageFormatProperties(physicalDevice: ptr, format: int, type_: int, samples: long, usage: long, tiling: int, pPropertyCount: ptr, pProperties: ptr) = "fdg_vk_GetPhysicalDeviceSparseImageFormatProperties"
 extern fn QueueBindSparse(queue: ptr, bindInfoCount: long, pBindInfo: ptr, fence: ptr) -> int = "fdg_vk_QueueBindSparse"
 extern fn CreateFence(device: ptr, pCreateInfo: ptr, pAllocator: ptr, pFence: ptr) -> int = "fdg_vk_CreateFence"
 extern fn DestroyFence(device: ptr, fence: ptr, pAllocator: ptr) = "fdg_vk_DestroyFence"
@@ -17122,7 +17122,7 @@ extern fn CmdPipelineBarrier(commandBuffer: ptr, srcStageMask: long, dstStageMas
 extern fn CmdBeginQuery(commandBuffer: ptr, queryPool: ptr, query: long, flags: long) = "fdg_vk_CmdBeginQuery"
 extern fn CmdEndQuery(commandBuffer: ptr, queryPool: ptr, query: long) = "fdg_vk_CmdEndQuery"
 extern fn CmdResetQueryPool(commandBuffer: ptr, queryPool: ptr, firstQuery: long, queryCount: long) = "fdg_vk_CmdResetQueryPool"
-extern fn CmdWriteTimestamp(commandBuffer: ptr, pipelineStage: int, queryPool: ptr, query: long) = "fdg_vk_CmdWriteTimestamp"
+extern fn CmdWriteTimestamp(commandBuffer: ptr, pipelineStage: long, queryPool: ptr, query: long) = "fdg_vk_CmdWriteTimestamp"
 extern fn CmdCopyQueryPoolResults(commandBuffer: ptr, queryPool: ptr, firstQuery: long, queryCount: long, dstBuffer: ptr, dstOffset: long, stride: long, flags: long) = "fdg_vk_CmdCopyQueryPoolResults"
 extern fn CmdPushConstants(commandBuffer: ptr, layout: ptr, stageFlags: long, offset: long, size: long, pValues: ptr) = "fdg_vk_CmdPushConstants"
 extern fn CmdBeginRenderPass(commandBuffer: ptr, pRenderPassBegin: ptr, contents: int) = "fdg_vk_CmdBeginRenderPass"
@@ -17231,7 +17231,7 @@ extern fn CmdEndDebugUtilsLabelEXT(commandBuffer: ptr) = "fdg_vk_CmdEndDebugUtil
 extern fn CmdInsertDebugUtilsLabelEXT(commandBuffer: ptr, pLabelInfo: ptr) = "fdg_vk_CmdInsertDebugUtilsLabelEXT"
 extern fn CreateDebugUtilsMessengerEXT(instance: ptr, pCreateInfo: ptr, pAllocator: ptr, pMessenger: ptr) -> int = "fdg_vk_CreateDebugUtilsMessengerEXT"
 extern fn DestroyDebugUtilsMessengerEXT(instance: ptr, messenger: ptr, pAllocator: ptr) = "fdg_vk_DestroyDebugUtilsMessengerEXT"
-extern fn SubmitDebugUtilsMessageEXT(instance: ptr, messageSeverity: int, messageTypes: long, pCallbackData: ptr) = "fdg_vk_SubmitDebugUtilsMessageEXT"
+extern fn SubmitDebugUtilsMessageEXT(instance: ptr, messageSeverity: long, messageTypes: long, pCallbackData: ptr) = "fdg_vk_SubmitDebugUtilsMessageEXT"
 extern fn CreateXlibSurfaceKHR(instance: ptr, pCreateInfo: ptr, pAllocator: ptr, pSurface: ptr) -> int = "fdg_vk_CreateXlibSurfaceKHR"
 extern fn GetPhysicalDeviceXlibPresentationSupportKHR(physicalDevice: ptr, queueFamilyIndex: long, dpy: ptr, visualID: long) -> bool = "fdg_vk_GetPhysicalDeviceXlibPresentationSupportKHR"
 extern fn CreateWaylandSurfaceKHR(instance: ptr, pCreateInfo: ptr, pAllocator: ptr, pSurface: ptr) -> int = "fdg_vk_CreateWaylandSurfaceKHR"

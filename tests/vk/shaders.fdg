@@ -5,7 +5,7 @@ struct VOut {
 	@location(0) color: vec4
 }
 
-// a triangle with a red, a green and a blue corner; Vulkan's y points down
+// a triangle with a red, a green and a blue corner; y points up, as in WGSL and Metal (the SPIR-V flips it)
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
 	var p = vec2(-0.8, 0.8)
@@ -26,13 +26,11 @@ fn fs(v: VOut) -> vec4 {
 	return v.color
 }
 
-// data[i] = data[i] * 2 + 1
+// data[i] = data[i] * 2 + 1; the host dispatches exactly one invocation per item
 @compute(64)
 fn twice(@builtin(global_invocation_id) id: uvec3, data: [float]) {
 	let i = int(id.x)
-	if i < len(data) {
-		data[i] = data[i] * 2.0 + 1.0
-	}
+	data[i] = data[i] * 2.0 + 1.0
 }
 
 test "the compute shader on the CPU" {

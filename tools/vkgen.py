@@ -232,6 +232,9 @@ class Gen:
         if cat == "handle" or cat == "funcpointer":
             return (8, 8, "ptr")
         if cat == "enum":
+            es = self.r.enums.get(t.get("name"))
+            if es is not None and es.get("type") == "bitmask":
+                return (8, 8, "long") if es.get("bitwidth") == "64" else (4, 4, "long")
             return (4, 4, "int")
         if cat == "bitmask":
             base = t.find("type").text
