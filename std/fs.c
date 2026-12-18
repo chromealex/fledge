@@ -65,19 +65,24 @@ int64_t fdg_fs_list(const char *dir) {
     tn_cap_path(dir, 0);
     DIR *d = opendir(dir);
     if (!d) return fs_fail();
-    char **names = 0;
-    size_t n = 0, cap = 0;
+    char *local[64], **names = local;
+    size_t n = 0, cap = sizeof local / sizeof local[0];
     struct dirent *e;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.' &&
             (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
         if (n == cap) {
-            cap = cap ? cap * 2 : 64;
-            char **x = realloc(names, cap * sizeof *names);
-            if (!x) break;
+            if (cap > SIZE_MAX / 2 / sizeof *names) goto list_oom;
+            size_t next = cap * 2;
+            char **x = names == local ? malloc(next * sizeof *names) : realloc(names, next * sizeof *names);
+            if (!x) goto list_oom;
+            if (names == local) memcpy(x, local, n * sizeof *names);
             names = x;
+            cap = next;
         }
-        names[n++] = strdup(e->d_name);
+        char *name = strdup(e->d_name);
+        if (!name) goto list_oom;
+        names[n++] = name;
     }
     closedir(d);
     if (n) qsort(names, n, sizeof *names, fs_cmp); // names is null when the folder is empty
@@ -88,8 +93,14 @@ int64_t fdg_fs_list(const char *dir) {
         fs_add(names[i], strlen(names[i]));
         free(names[i]);
     }
-    free(names);
+    if (names != local) free(names);
     return (int64_t)n;
+list_oom:
+    closedir(d);
+    for (size_t i = 0; i < n; ++i) free(names[i]);
+    if (names != local) free(names);
+    errno = ENOMEM;
+    return fs_fail();
 }
 
 // The paths of all files below dir, at any depth, sorted per folder; links are not followed. Each is
