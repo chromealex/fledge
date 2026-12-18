@@ -76,6 +76,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("strings"),
     topic!("tools"),
     topic!("values"),
+    topic!("wasm"),
 ];
 
 /// The page `fledge spec NAME` prints: a topic, a standard module, or the entry of an error code (`FDG1003`).

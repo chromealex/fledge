@@ -480,6 +480,15 @@ pub struct Attr {
     pub on: Span,
 }
 
+/// Pointers of 4 bytes: set once, before the program is read, by builds for wasm32 (see src/wasm.rs).
+static PTR32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_ptr32() {
+    PTR32.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn ptr32() -> bool {
+    PTR32.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Ty {
     /// An enum without any values, which is just a number.
     pub fn is_plain_enum(&self) -> bool {
@@ -492,8 +501,13 @@ impl Ty {
             Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => 2,
             Ty::Int | Ty::U32 | Ty::F32 | Ty::Enum(_, 4) => 4,
             Ty::I128 | Ty::U128 => 16,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 8,
         }
+    }
+    /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Ty::Str | Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {
@@ -510,6 +524,7 @@ impl Ty {
             Ty::Str => 10,
             Ty::I128 => 11,
             Ty::U128 => 12,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 6,
         }
     }
