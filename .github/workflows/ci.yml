@@ -2,7 +2,7 @@
 name: ci
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, rev2, "claude/**"]
   pull_request:
   workflow_dispatch:
 concurrency:
@@ -46,7 +46,14 @@ jobs:
           esac
       - name: build
         run: cargo build --release
+      - name: Rust embedding regression tests (rev2)
+        if: github.ref == 'refs/heads/rev2'
+        run: cargo test --lib ffi_safety_tests -- --test-threads=1
+      - name: Release evidence regression tests (rev2)
+        if: github.ref == 'refs/heads/rev2'
+        run: python3 -m unittest discover -s tools -p test_release_evidence.py
       - name: tests
+        if: ${{ !cancelled() }}
         run: bash tests/run.sh
       # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
       - name: vk on lavapipe (Linux)
