@@ -105,6 +105,7 @@ static __thread vm_frames vm_fr;
 // Per-thread bytecode dispatch budget; UINT64_MAX means unlimited.
 static __thread uint64_t vm_fuel = UINT64_MAX;
 uint64_t fvm_swap_fuel(uint64_t fuel) { uint64_t old = vm_fuel; vm_fuel = fuel; return old; }
+void fvm_tick_fuel(int64_t line) { if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) tn_panic(218, line, 0, 0); --vm_fuel; } }
 
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
