@@ -4366,6 +4366,7 @@ typedef struct tn_task {
     uint64_t profile_alloc, profile_print;
     uint64_t profile_id, profile_parent, profile_elapsed_ns, profile_session;
     uint64_t profile_thread, profile_start_ns, profile_end_ns;
+    uint64_t profile_checkpoints;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4390,6 +4391,9 @@ static void tn_task_body(tn_task *t) {
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
     tn_task_profile_current = t->profile_id;
     uint64_t old_session = tn_profile_swap_session(t->profile_session);
+    extern void fvm_profile_begin(int enabled);
+    extern uint64_t fvm_profile_end(void);
+    fvm_profile_begin(t->profile_enabled);
     tn_profile_begin(t->profile_enabled);
     int64_t profile_start = t->profile_enabled ? tn_now() : 0;
     if (t->profile_enabled) {
@@ -4401,6 +4405,7 @@ static void tn_task_body(tn_task *t) {
     }
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
     if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; t->profile_end_ns = end >= 0 ? (uint64_t)end : 0; }
+    t->profile_checkpoints = fvm_profile_end();
     tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_task_profile_current = 0;
     tn_profile_swap_session(old_session);
@@ -4527,6 +4532,18 @@ TN size_t tn_task_timeline(uint64_t session, tn_task_timeline_record *out, size_
         if (out && n < capacity)
             out[n] = (tn_task_timeline_record){t->profile_id, t->profile_parent, t->profile_thread,
                 (uint64_t)t->state, t->profile_start_ns, t->state ? t->profile_end_ns : 0};
+        ++n;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    return n;
+}
+typedef struct { uint64_t id, checkpoints; } tn_task_vm_record;
+TN size_t tn_task_vm_profiles(uint64_t session, tn_task_vm_record *out, size_t capacity) {
+    size_t n = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->profile_id || t->profile_session != session || !t->state) continue;
+        if (out && n < capacity) out[n] = (tn_task_vm_record){t->profile_id, t->profile_checkpoints};
         ++n;
     }
     pthread_mutex_unlock(&tn_tk_mu);
