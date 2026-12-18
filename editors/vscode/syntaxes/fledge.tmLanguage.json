@@ -1,0 +1,528 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fledge",
+  "scopeName": "source.fledge",
+  "fileTypes": [
+    "fdg"
+  ],
+  "firstLineMatch": "^#!.*\\bfledge\\b",
+  "patterns": [
+    {
+      "include": "#shebang"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#attribute"
+    },
+    {
+      "include": "#use"
+    },
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#expression"
+    }
+  ],
+  "repository": {
+    "shebang": {
+      "name": "comment.line.shebang.fledge",
+      "match": "\\A#!.*$"
+    },
+    "comment": {
+      "name": "comment.line.double-slash.fledge",
+      "begin": "//",
+      "end": "$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.fledge"
+        }
+      }
+    },
+    "attribute": {
+      "name": "meta.attribute.fledge",
+      "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.attribute.fledge"
+        },
+        "2": {
+          "name": "entity.name.function.decorator.fledge"
+        }
+      }
+    },
+    "use": {
+      "match": "^\\s*(use)\\s+([A-Za-z0-9_./]+)(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+      "captures": {
+        "1": {
+          "name": "keyword.other.use.fledge"
+        },
+        "2": {
+          "name": "entity.name.namespace.fledge"
+        },
+        "3": {
+          "name": "keyword.other.as.fledge"
+        },
+        "4": {
+          "name": "entity.name.namespace.fledge"
+        }
+      }
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "\\b(extern)\\s+(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.extern.fledge"
+            },
+            "2": {
+              "name": "storage.type.function.fledge"
+            },
+            "3": {
+              "name": "entity.name.function.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.fledge"
+            },
+            "2": {
+              "name": "entity.name.function.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.fledge"
+            },
+            "2": {
+              "name": "entity.name.type.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.const.fledge"
+            },
+            "2": {
+              "name": "variable.other.constant.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.fledge"
+            },
+            "2": {
+              "name": "variable.other.declaration.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(test)\\s+(?=[$@]*\")",
+          "captures": {
+            "1": {
+              "name": "keyword.other.test.fledge"
+            }
+          }
+        },
+        {
+          "match": "\\b(link)\\s+(?=\")",
+          "captures": {
+            "1": {
+              "name": "keyword.other.link.fledge"
+            }
+          }
+        }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string-interpolated-verbatim"
+        },
+        {
+          "include": "#string-interpolated"
+        },
+        {
+          "include": "#string-verbatim"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#char"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#type"
+        },
+        {
+          "include": "#lambda"
+        },
+        {
+          "include": "#call"
+        },
+        {
+          "include": "#operator"
+        },
+        {
+          "include": "#punctuation"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "name": "keyword.control.fledge",
+          "match": "\\b(if|else|while|for|in|return|break|continue|match|parallel|lock|as|fail|exit|assert)\\b"
+        },
+        {
+          "name": "keyword.other.fledge",
+          "match": "\\b(fn|struct|enum|const|let|var|test|use|extern|link)\\b"
+        },
+        {
+          "name": "constant.language.boolean.fledge",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.none.fledge",
+          "match": "\\bnone\\b"
+        }
+      ]
+    },
+    "type": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.fledge",
+          "match": "\\b(int|long|u64|i128|u128|f64|f32|bool|str|ptr|i8|i16|u8|u16|u32|i32|i64|ulong|double|float|byte|sbyte|short|ushort|uint|task|chan|mutex|atomic|vec2|vec3|vec4|ivec2|ivec3|ivec4|uvec2|uvec3|uvec4|mat2|mat3|mat4|quat)\\b(?!\\s*\\()"
+        },
+        {
+          "name": "entity.name.type.fledge",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "lambda": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(=>)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.fledge"
+        },
+        "2": {
+          "name": "storage.type.function.arrow.fledge"
+        }
+      }
+    },
+    "call": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\(|\\[[A-Za-z0-9_, \\[\\]{}:?!]*\\]\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.call.fledge"
+        }
+      }
+    },
+    "identifier": {
+      "name": "variable.other.fledge",
+      "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+    },
+    "number": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.fledge",
+          "match": "\\b0x[0-9A-Fa-f_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.fledge",
+          "match": "\\b0b[01_]+\\b"
+        },
+        {
+          "match": "\\b([0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?)([A-Za-z_][A-Za-z0-9_]*)?",
+          "captures": {
+            "1": {
+              "name": "constant.numeric.decimal.fledge"
+            },
+            "2": {
+              "name": "invalid.illegal.numeric-suffix.fledge"
+            }
+          }
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.fledge",
+      "match": "\\\\[ntr0\\\\'\"]"
+    },
+    "bad-escape": {
+      "name": "invalid.illegal.escape.fledge",
+      "match": "\\\\."
+    },
+    "char": {
+      "name": "string.quoted.single.fledge",
+      "match": "'(?:\\\\[ntr0\\\\'\"]|[^'\\\\])'",
+      "captures": {
+        "0": {
+          "patterns": [
+            {
+              "include": "#escape"
+            }
+          ]
+        }
+      }
+    },
+    "string": {
+      "name": "string.quoted.double.fledge",
+      "begin": "\"",
+      "end": "\"|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.fledge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.fledge"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#bad-escape"
+        }
+      ]
+    },
+    "string-verbatim": {
+      "name": "string.quoted.double.verbatim.fledge",
+      "begin": "@\"",
+      "end": "\"(?!\")",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.fledge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.fledge"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.quote.fledge",
+          "match": "\"\""
+        }
+      ]
+    },
+    "string-interpolated": {
+      "name": "string.interpolated.fledge",
+      "begin": "\\$\"",
+      "end": "\"|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.fledge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.fledge"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#bad-escape"
+        },
+        {
+          "include": "#brace-escape"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "string-interpolated-verbatim": {
+      "name": "string.interpolated.verbatim.fledge",
+      "begin": "(?:\\$@|@\\$)\"",
+      "end": "\"(?!\")",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.fledge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.fledge"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.quote.fledge",
+          "match": "\"\""
+        },
+        {
+          "include": "#brace-escape"
+        },
+        {
+          "include": "#interpolation"
+        }
+      ]
+    },
+    "brace-escape": {
+      "name": "constant.character.escape.brace.fledge",
+      "match": "\\{\\{|\\}\\}"
+    },
+    "interpolation": {
+      "name": "meta.interpolation.fledge",
+      "contentName": "meta.embedded.line.fledge",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.begin.fledge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.interpolation.end.fledge"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#interpolation-inner"
+        }
+      ]
+    },
+    "interpolation-inner": {
+      "patterns": [
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#interpolation-inner"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#interpolation-inner"
+            }
+          ]
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#char"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#type"
+        },
+        {
+          "include": "#call"
+        },
+        {
+          "include": "#operator"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.fledge",
+          "match": "->|=>"
+        },
+        {
+          "name": "keyword.operator.range.fledge",
+          "match": "\\.\\."
+        },
+        {
+          "name": "keyword.operator.optional.fledge",
+          "match": "\\?\\?|\\?|!(?!=)"
+        },
+        {
+          "name": "keyword.operator.assignment.compound.fledge",
+          "match": "(?:<<|>>|[-+*/%&|^])="
+        },
+        {
+          "name": "keyword.operator.comparison.fledge",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.fledge",
+          "match": "&&|\\|\\|"
+        },
+        {
+          "name": "keyword.operator.bitwise.fledge",
+          "match": "<<|>>|[&|^~]"
+        },
+        {
+          "name": "keyword.operator.assignment.fledge",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.fledge",
+          "match": "[-+*/%]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.comma.fledge",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.colon.fledge",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.accessor.fledge",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.brackets.fledge",
+          "match": "[\\[\\](){}]"
+        }
+      ]
+    }
+  }
+}
