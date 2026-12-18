@@ -805,9 +805,10 @@ static void tn_drop(tn_bigrec *r);
 static tn_bigrec *tn_own_big(void *owner, int64_t size);
 TN_COLD static void *tn_alloc_slow(int64_t n) {
     if (n > 1 << 16) {
+        tn_bigrec *record = tn_own_big(0, -n);
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
-        tn_own_big(p, -n);
+        record->owner = p;
         return p;
     }
     tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
@@ -1395,8 +1396,9 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     int64_t b = n * size, in = b <= TN_SMALL ? b : 0; // a small array is one block
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
     a->len = a->cap = (int32_t)n;
-    a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
+    a->p = in ? a + 1 : 0;
     if (b > TN_SMALL) tn_own_big(a, size);
+    if (!in && n) a->p = tn_data((size_t)b, line);
     return a;
 }
 TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
@@ -1427,10 +1429,11 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
+    a->p = 0;
+    tn_own_big(a, size);
     tn_charge_alloc(all);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
-    tn_own_big(a, size);
     return a;
 }
 // whether c + i is an index for all i from a to b-1
@@ -2804,12 +2807,13 @@ typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
 static void tn_drop(tn_bigrec *r) {
+    if (!r->owner) return; // reserved record, allocation did not complete
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
     size_t n = (size_t)a->cap * (size_t)r->size;
-    if (n > TN_SMALL) tn_tmp_free(a->p, n);
+    if (a->p && n > TN_SMALL) tn_tmp_free(a->p, n);
 }
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
