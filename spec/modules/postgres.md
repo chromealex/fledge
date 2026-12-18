@@ -7,6 +7,7 @@
 | `postgres.open(url)` | `postgres.Db!`: a pool of up to 8 connections; url as libpq takes it |
 | `postgres.run(db, sql, values)` | `long!`: rows changed. Without values, sql may be a script of several statements |
 | `postgres.rows(db, sql, values)` | `[[postgres.Value]]!`: each row's columns in the order of the SELECT |
+| `postgres.query(db, sql, values)`, `postgres.next(q)`, `postgres.stop(q)` | rows one by one, as in sqlite: the server sends one row at a time; the connection serves nothing else until the last row or `stop` |
 | `postgres.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `postgres.begin(db)`, `postgres.commit(db)`, `postgres.rollback(db)` | `!`: a transaction on one connection |
 | `postgres.close(db)` | closes all connections |

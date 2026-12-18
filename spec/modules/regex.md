@@ -8,6 +8,8 @@ Patterns in text: `use regex`. Linear time, as in RE2 and Rust. Each pattern is 
 | `regex.find(p, s)` | the first match, `regex.Match?` |
 | `regex.find_all(p, s)` | all matches, not overlapping: `[regex.Match]` |
 | `regex.replace(p, s, to)` | every match replaced; `$1`, `${name}` insert a group, `$$` a `$` |
+| `regex.count(p, s)` | `long`: the number of matches of find_all, without making them |
+| `regex.scan(p, s)`, `regex.next(sc)` | the matches of find_all one by one, `regex.Match?`, none after the last |
 | `regex.split(p, s)` | the parts between matches: `[str]` |
 | `regex.group(m, name)` | text of a named group |
 | `regex.escape(s)` | a pattern for s as it is |

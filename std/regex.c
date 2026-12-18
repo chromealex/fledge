@@ -1613,3 +1613,30 @@ int64_t fdg_regex_run(const char *p, int64_t plen, const char *s, int64_t n, int
 void fdg_regex_take(int64_t *out) {
     if (rx_outn) memcpy(out, rx_out, sizeof *out * rx_outn);
 }
+
+// How many matches s has, as fdg_regex_run mode 3 finds them, without keeping their positions; -1 if the pattern is
+// not valid.
+int64_t fdg_regex_count(const char *p, int64_t plen, const char *s, int64_t n) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    if (!re) return -1;
+    long pos = 0, last = -1;
+    int64_t found = 0;
+    while (rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, 0, re->caps)) found++;
+    return found;
+}
+
+// One step of a scan: the next match of s from st[0] (st[1] is the end of the last match, -1 at first). Writes its
+// positions, 2 per group, to st[2...] and returns 1; 0 at the end, -1 if the pattern is not valid. st has room for
+// 2 + 2 * groups.
+int32_t fdg_regex_step(const char *p, int64_t plen, const char *s, int64_t n, int64_t *st) {
+    const char *err;
+    rx_re *re = rx_get(p, (size_t)plen, &err);
+    if (!re) return -1;
+    long pos = (long)st[0], last = (long)st[1];
+    int r = rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, re->ngroups > 1, re->caps);
+    st[0] = pos; st[1] = last;
+    if (!r) return 0;
+    for (int i = 0; i < 2 * re->ngroups; i++) st[2 + i] = re->caps[i];
+    return 1;
+}

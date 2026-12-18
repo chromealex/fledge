@@ -21,6 +21,10 @@ extern fn PQgetvalue(r: ptr, row: int, col: int) -> str
 extern fn PQgetisnull(r: ptr, row: int, col: int) -> int
 extern fn PQcmdTuples(r: ptr) -> str
 extern fn PQlibVersion() -> int
+extern fn PQsendQuery(c: ptr, sql: str) -> int
+extern fn PQsendQueryPrepared(c: ptr, name: str, n: int, values: ptr, lengths: ptr, formats: ptr, binary: int) -> int
+extern fn PQsetSingleRowMode(c: ptr) -> int
+extern fn PQgetResult(c: ptr) -> ptr
 extern fn _null() -> ptr = "fdg_postgres_null"
 extern fn _is_null(p: ptr) -> bool = "fdg_postgres_is_null"
 extern fn _params(n: long) -> ptr = "fdg_postgres_params"
@@ -28,6 +32,12 @@ extern fn _param(a: ptr, i: long, s: str, n: long) = "fdg_postgres_param"
 extern fn _params_free(a: ptr, n: long) = "fdg_postgres_params_free"
 extern fn _one(sql: str) -> bool = "fdg_postgres_one"
 extern fn _allow(info: str) = "fdg_postgres_allow"
+extern fn _names_new() -> ptr = "fdg_postgres_names_new"
+extern fn _names_clear(n: ptr) = "fdg_postgres_names_clear"
+extern fn _names_free(n: ptr) = "fdg_postgres_names_free"
+extern fn _names_get(n: ptr, sql: str, k: long) -> long = "fdg_postgres_names_get"
+extern fn _names_add(n: ptr, sql: str, k: long) -> long = "fdg_postgres_names_add"
+extern fn _names_count(n: ptr) -> long = "fdg_postgres_names_count"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -36,7 +46,10 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 struct Db {
 	url: str
 	_conns: [ptr]
-	_prepared: [{str: str}]
+	// per connection: the statements prepared there (std/postgres.c)
+	_prepared: [ptr]
+	// connections that a query still reads rows from
+	_busy: [bool]
 	_tx: int
 	_closed: bool
 }
@@ -48,8 +61,9 @@ const _OK = 0
 // "host=/tmp dbname=shop"; the pool keeps up to 8 connections.
 fn open(url: str) -> Db! {
 	let conns: [ptr] = []
-	let prepared: [{str: str}] = []
-	let db = Db { url: url, _conns: conns, _prepared: prepared, _tx: -1, _closed: false }
+	let prepared: [ptr] = []
+	let busy: [bool] = []
+	let db = Db { url: url, _conns: conns, _prepared: prepared, _busy: busy, _tx: -1, _closed: false }
 	_new_conn(db)?
 	return db
 }
@@ -66,19 +80,23 @@ fn _new_conn(db: Db) -> int! {
 	// no NOTICE lines on standard error
 	PQclear(PQexec(c, "SET client_min_messages TO warning"))
 	push(db._conns, c)
-	let names: {str: str} = {}
-	push(db._prepared, names)
+	push(db._prepared, _names_new())
+	push(db._busy, false)
 	return len(db._conns)-1
 }
 
 // A healthy connection: the one of the open transaction, else the first that works; broken ones are reset.
 fn _conn(db: Db) -> int! {
 	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
-	if db._tx>=0 { return db._tx }
+	if db._tx>=0 {
+		if db._busy[db._tx] { fail("postgres: a query of this transaction still has rows to read: read them or stop it") }
+		return db._tx
+	}
 	for i in 0..len(db._conns) {
+		if db._busy[i] { continue }
 		if PQstatus(db._conns[i])==_OK { return i }
 		PQreset(db._conns[i])
-		db._prepared[i] = {}
+		_names_clear(db._prepared[i])
 		if PQstatus(db._conns[i])==_OK { return i }
 	}
 	if len(db._conns)<_MAX { return _new_conn(db)? }
@@ -90,8 +108,12 @@ fn close(db: Db) {
 	for c in db._conns {
 		PQfinish(c)
 	}
+	for n in db._prepared {
+		_names_free(n)
+	}
 	db._conns = []
 	db._prepared = []
+	db._busy = []
 	db._closed = true
 }
 
@@ -127,16 +149,30 @@ fn _exec(db: Db, sql: str, values: [Value]) -> ptr! {
 	if len(values)==0&&!_one(sql) {
 		return _check(PQexec(c, sql), sql)?
 	}
-	let names = db._prepared[i]
-	if !has(names, sql) {
-		let name = "fdg"+str(len(names)+1)
-		let r = PQprepare(c, name, sql, 0, _null())
-		_check(r, sql)?
-		PQclear(r)
-		names[sql] = name
-	}
+	let name = _prepare(db, i, sql)?
 	let n = long(len(values))
-	let a = _params(n)
+	let a = _values(values)
+	let r = PQexecPrepared(c, name, len(values), a, _null(), _null(), 0)
+	_params_free(a, n)
+	return _check(r, sql)?
+}
+
+// The name of sql prepared on connection i
+fn _prepare(db: Db, i: int, sql: str) -> str! {
+	let names = db._prepared[i]
+	let k = _names_get(names, sql, long(len(sql)))
+	if k>0 { return "fdg"+str(k) }
+	let name = "fdg"+str(_names_count(names)+1)
+	let r = PQprepare(db._conns[i], name, sql, 0, _null())
+	_check(r, sql)?
+	PQclear(r)
+	if _names_add(names, sql, long(len(sql)))==0 { fail("postgres: out of memory") }
+	return name
+}
+
+// The C array of parameter texts; _params_free frees it.
+fn _values(values: [Value]) -> ptr {
+	let a = _params(long(len(values)))
 	for k in 0..len(values) {
 		match values[k] {
 			Null => {}
@@ -146,9 +182,7 @@ fn _exec(db: Db, sql: str, values: [Value]) -> ptr! {
 			Blob(s) => _set(a, k, _hex(s))
 		}
 	}
-	let r = PQexecPrepared(c, names[sql], len(values), a, _null(), _null(), 0)
-	_params_free(a, n)
-	return _check(r, sql)?
+	return a
 }
 
 fn _set(a: ptr, k: int, s: str) {
@@ -175,7 +209,7 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 	return long(n)
 }
 
-// The rows of a query, each a list of its column values in the order of the SELECT.
+// The rows of a query, each a list of its column values in the order of the SELECT. For big results use query.
 fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	let r = _exec(db, sql, values)?
 	let n = PQntuples(r)
@@ -194,6 +228,75 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	}
 	PQclear(r)
 	return out
+}
+
+// The rows of a query, read one by one with next: the server sends them one at a time, so a table of any
+// size takes little memory. The connection serves nothing else until the last row or stop.
+struct Rows {
+	err: str
+	_db: Db
+	_sql: str
+	_i: int
+	_done: bool
+}
+
+fn query(db: Db, sql: str, values: [Value]) -> Rows! {
+	let i = _conn(db)?
+	let c = db._conns[i]
+	var sent = 0
+	if len(values)==0&&!_one(sql) {
+		sent = PQsendQuery(c, sql)
+	} else {
+		let name = _prepare(db, i, sql)?
+		let a = _values(values)
+		sent = PQsendQueryPrepared(c, name, len(values), a, _null(), _null(), 0)
+		_params_free(a, long(len(values)))
+	}
+	if sent!=1 { fail("postgres: "+trim(PQerrorMessage(c))+" in: "+sql) }
+	PQsetSingleRowMode(c)
+	db._busy[i] = true
+	return Rows { err: "", _db: db, _sql: sql, _i: i, _done: false }
+}
+
+// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (q.err).
+fn next(q: Rows) -> [Value]? {
+	if q._done { return none }
+	let r = PQgetResult(q._db._conns[q._i])
+	if _is_null(r) {
+		_end(q)
+		return none
+	}
+	let st = PQresultStatus(r)
+	if st==9 {
+		let m = PQnfields(r)
+		var row: [Value] = []
+		for j in 0..m {
+			push(row, _value(r, 0, j, PQftype(r, j)))
+		}
+		PQclear(r)
+		return row
+	}
+	if st!=1&&st!=2 { q.err = "postgres: "+trim(PQresultErrorMessage(r))+" in: "+q._sql }
+	PQclear(r)
+	stop(q)
+	return none
+}
+
+// Ends a query before its last row (the rows left are read and dropped); the end of the rows does this too.
+fn stop(q: Rows) {
+	if q._done { return }
+	let c = q._db._conns[q._i]
+	var r = PQgetResult(c)
+	while !_is_null(r) {
+		PQclear(r)
+		r = PQgetResult(c)
+	}
+	_end(q)
+}
+
+fn _end(q: Rows) {
+	q._done = true
+	if q._i<len(q._db._busy) { q._db._busy[q._i] = false }
 }
 
 fn _value(r: ptr, i: int, j: int, kind: int) -> Value {

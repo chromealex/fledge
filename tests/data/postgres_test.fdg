@@ -78,6 +78,54 @@ fn t_errors(db: postgres.Db) -> ! {
 	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "closed") }
 }
 
+fn t_query_rows_one_by_one(db: postgres.Db) -> ! {
+	postgres.run(db, "drop table if exists many; create table many(id int primary key, name text)", [])?
+	postgres.run(db, "insert into many select i, 'n' || i from generate_series(1, 2000) as i", [])?
+	let q = postgres.query(db, "select id, name from many where id > $1 order by id", [postgres.Int(1000)])?
+	// another query meanwhile takes another connection of the pool
+	assert postgres.as_int(postgres.rows(db, "select count(*) from many", [])?[0][0])==2000
+	var n = 0
+	var sum: long = 0
+	while true {
+		if let r = postgres.next(q) {
+			assert postgres.as_text(r[1])=="n"+str(1001+n)
+			sum += postgres.as_int(r[0])
+			n += 1
+		} else {
+			break
+		}
+	}
+	assert q.err==""
+	assert n==1000
+	assert sum==1500500
+	// stopped early, the connection is free again
+	let a = postgres.query(db, "select id from many order by id", [])?
+	assert postgres.as_int((postgres.next(a)??[postgres.Null])[0])==1
+	postgres.stop(a)
+	if let _ = postgres.next(a) { assert false }
+	assert postgres.as_int(postgres.rows(db, "select count(*) from many", [])?[0][0])==2000
+	// an error after the first rows
+	let bad = postgres.query(db, "select 10/(5-id) from many order by id", [])?
+	var k = 0
+	while true {
+		if let _ = postgres.next(bad) { k += 1 } else { break }
+	}
+	assert contains(bad.err, "division by zero")
+	// in a transaction the query holds its connection until its rows are read
+	postgres.begin(db)?
+	let t = postgres.query(db, "select id from many", [])?
+	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "still has rows") }
+	postgres.stop(t)
+	postgres.commit(db)?
+	postgres.close(db)
+}
+
+test "query reads rows one by one" {
+	if let db = connect() {
+		t_query_rows_one_by_one(db)?
+	}
+}
+
 test "insert, select and the kinds of values" {
 	if let db = connect() {
 		t_insert_select_and_the_kinds_of_values(db)?

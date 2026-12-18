@@ -68,6 +68,39 @@ test "replace with groups" {
 	assert regex.replace("(a)", "ab", "${1}1")=="a1b"
 }
 
+test "count and scan give what find_all gives" {
+	let texts = ["a1 b22 c333", "", "xyz", "é1é22", "aaa"]
+	let pats = ["\\d+", "(\\w)(\\d*)", "", "a*", "(?i)B(\\d)?", "é"]
+	for s in texts {
+		for p in pats {
+			let all = regex.find_all(p, s)
+			assert regex.count(p, s)==long(len(all))
+			let sc = regex.scan(p, s)
+			var i = 0
+			while true {
+				if let m = regex.next(sc) {
+					assert m.start==all[i].start
+					assert m.end==all[i].end
+					assert m.text==all[i].text
+					assert join(m.groups, "|")==join(all[i].groups, "|")
+					i += 1
+				} else {
+					break
+				}
+			}
+			assert i==len(all)
+			if let _ = regex.next(sc) { assert false }
+		}
+	}
+	let sc = regex.scan("(?P<k>\\w+)=(\\d+)", "a=1, bb=22")
+	if let m = regex.next(sc) {
+		assert regex.group(m, "k")=="a"
+		assert m.groups[2]=="1"
+	} else {
+		assert false
+	}
+}
+
 test "split" {
 	assert join(regex.split(" +", "a  b c"), ",")=="a,b,c"
 	assert join(regex.split(",", ",a,,b,"), "|")=="|a||b|"

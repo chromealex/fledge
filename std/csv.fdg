@@ -20,51 +20,45 @@ struct Reader {
 	_short: bool
 }
 
-extern fn _open(path: str) -> ptr = "fdg_csv_open"
+extern fn _file(path: str) -> ptr = "fdg_csv_file"
+extern fn _none() -> ptr = "fdg_csv_none"
+extern fn _close(f: ptr) = "fdg_csv_close"
 extern fn _oserror() -> str = "fdg_csv_error"
-extern fn _read(f: ptr) -> long = "fdg_csv_read"
-extern fn _piece() -> str = "fdg_csv_piece"
+extern fn _row(f: ptr) -> long = "fdg_csv_row"
+extern fn _field(f: ptr, i: long) -> str = "fdg_csv_field"
+extern fn _why(f: ptr) -> str = "fdg_csv_why"
+extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", _f: _open(""), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), err: "", _f: _none(), _more: false, _short: false }
 }
 
+// A file is read in pieces of 1 MB and split into rows by std/csv.c, so only the current row is in memory.
 fn open(path: str) -> Reader! {
-	let f = _open(path)
+	let f = _file(path)
 	if _is_null(f) { fail("csv: cannot open "+path+": "+_oserror()) }
 	return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
 }
 
-extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
-
-// Adds the next piece of the file to what is left of s.
-fn _fill(r: Reader) {
-	let k = _read(r._f)
-	if k<=0 {
-		r._more = false
-		if k==-1 { r.err = "zero byte in the file" }
-		if k==-2 { r.err = "cannot read the file: "+_oserror() }
-		return
-	}
-	r.s = slice(r.s, r.i, r.n)+_piece()
-	r.i = 0
-	r.n = len(r.s)
-}
-
 fn next(r: Reader) -> [str]? {
-	while true {
-		let at = r.i
-		r._short = false
-		let f = row(r)
-		if r._short&&r._more {
-			r.i = at
-			_fill(r)
-			continue
+	if r._more {
+		let k = _row(r._f)
+		if k>0 {
+			var fields: [str] = []
+			for i in 0..k {
+				push(fields, _field(r._f, i))
+			}
+			return fields
 		}
-		if r.err!=""||len(f)==0 { return none }
-		return f
+		if k<0 { r.err = _why(r._f) }
+		_close(r._f)
+		r._f = _none()
+		r._more = false
+		return none
 	}
-	return none
+	let f = row(r)
+	if r.err!=""||len(f)==0 { return none }
+	return f
 }
 
 // The fields of the next row, or an empty array at the end (or after an error). Empty lines are skipped.

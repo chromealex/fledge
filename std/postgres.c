@@ -82,3 +82,52 @@ _Bool fdg_postgres_one(const char *p) {
         return *p == 0;
     }
 }
+
+// ---------- names of the statements prepared on a connection, by SQL text ----------
+// Kept here and not in a Fledge map of the Db, so that postgres.run and postgres.rows store nothing into the Db
+// and a loop of them frees its texts each round. Statement k is named "fdg" k on the server.
+typedef struct { uint64_t h; char *sql; size_t n; } pg_name;
+typedef struct { pg_name *e; int64_t n, cap, last; } pg_names;
+
+static uint64_t pg_hash(const char *s, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; i++) { h ^= (uint8_t)s[i]; h *= 1099511628211ull; }
+    return h;
+}
+void *fdg_postgres_names_new(void) { return calloc(1, sizeof(pg_names)); }
+void fdg_postgres_names_clear(void *p) {
+    pg_names *c = p;
+    if (!c) return;
+    for (int64_t i = 0; i < c->n; i++) free(c->e[i].sql);
+    c->n = 0; c->last = 0;
+}
+void fdg_postgres_names_free(void *p) {
+    fdg_postgres_names_clear(p);
+    if (p) free(((pg_names *)p)->e);
+    free(p);
+}
+// the number of the statement of sql, or 0
+int64_t fdg_postgres_names_get(void *p, const char *s, int64_t n) {
+    pg_names *c = p;
+    uint64_t h = pg_hash(s, (size_t)n);
+    if (c->last < c->n && c->e[c->last].h == h && c->e[c->last].n == (size_t)n && !memcmp(c->e[c->last].sql, s, (size_t)n)) return c->last + 1;
+    for (int64_t i = 0; i < c->n; i++)
+        if (c->e[i].h == h && c->e[i].n == (size_t)n && !memcmp(c->e[i].sql, s, (size_t)n)) { c->last = i; return i + 1; }
+    return 0;
+}
+// keeps sql as the next statement and returns its number; 0 without memory
+int64_t fdg_postgres_names_add(void *p, const char *s, int64_t n) {
+    pg_names *c = p;
+    if (c->n == c->cap) {
+        int64_t cap = c->cap ? c->cap * 2 : 8;
+        pg_name *e = realloc(c->e, sizeof *e * (size_t)cap);
+        if (!e) return 0;
+        c->e = e; c->cap = cap;
+    }
+    char *k = malloc((size_t)n + 1);
+    if (!k) return 0;
+    memcpy(k, s, (size_t)n);
+    c->e[c->n] = (pg_name){pg_hash(s, (size_t)n), k, (size_t)n};
+    return ++c->n;
+}
+int64_t fdg_postgres_names_count(void *p) { return ((pg_names *)p)->n; }
