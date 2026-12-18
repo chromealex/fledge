@@ -54,6 +54,17 @@ struct Range {
 - Clauses may not change anything; they may run twice when they fail. Not on shader functions.
 - Recursion checks every call. `fledge outline` shows the clauses as part of the header.
 
+## Open visibility and invariants
+
+Names beginning with an underscore have no special access restrictions. Types, functions,
+constants and fields are accessible through ordinary module resolution. Existing invariants
+are optional correctness contracts, not access control or a security boundary.
+
+Current invariant coverage is limited to the construction and function-return cases described
+above. Direct field writes, aliases and other mutations are not universally checked. Release
+contract settings can disable checks. Do not rely on invariants as a sandbox; capabilities
+remain independent.
+
 ## Cost
 
 The checks are plain code in the function: `requires` at its start, `ensures` and invariants of changed
