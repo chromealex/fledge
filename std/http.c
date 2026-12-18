@@ -2,6 +2,44 @@
 // How threads and memory work: spec/concurrency.md. The server keeps one event loop per thread (kqueue on macOS,
 // epoll on Linux) and calls the handler on that thread; the request's memory is given back after the answer.
 // libcurl is opened with dlopen when the first request is made, so programs without one need no libcurl.
+#ifdef _WIN32
+// Windows: not ported yet (the server needs sockets with IOCP or select, the client libcurl through LoadLibrary).
+// Every call fails with this message, so that programs that use the module still build.
+#include <stdint.h>
+#include <string.h>
+void *tn_module_text(const char *s, int64_t n);
+void *tn_module_struct(int64_t n);
+void *tn_module_map(void);
+static const char h_no[] = "the http module is not available on Windows yet";
+static void h_set(void *o, int off, void *p) { memcpy((char *)o + off, &p, 8); }
+static void *h_no_text(void) { return tn_module_text(h_no, (int64_t)strlen(h_no)); }
+// struct _Reply { status: int, headers: {str: str}, body: str, error: str }: headers 0, body 8, error 16, status 24
+void *fdg_http_send(void *r) {
+    (void)r;
+    void *o = tn_module_struct(28);
+    h_set(o, 0, tn_module_map()); h_set(o, 8, tn_module_text("", 0)); h_set(o, 16, h_no_text());
+    return o;
+}
+// struct _Opened { _id: long, status: int, headers: {str: str}, error: str }: _id 0, headers 8, error 16, status 24
+void *fdg_http_open(void *r) {
+    (void)r;
+    void *o = tn_module_struct(28);
+    h_set(o, 8, tn_module_map()); h_set(o, 16, h_no_text());
+    return o;
+}
+void *fdg_http_read(int64_t id) { (void)id; void *o = tn_module_struct(8); h_set(o, 0, tn_module_text("", 0)); return o; }
+const char *fdg_http_stream_error(int64_t id) { (void)id; return h_no; }
+void fdg_http_close(int64_t id) { (void)id; }
+int64_t fdg_http_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
+int32_t fdg_http_port(int64_t id) { (void)id; return 0; }
+void fdg_http_stop(int64_t id) { (void)id; }
+const char *fdg_http_serve(int32_t port, void *handler) { (void)port; (void)handler; return h_no; }
+const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
+                               const char *to, const char *subject, const char *body, int32_t timeout_ms) {
+    (void)server; (void)user; (void)password; (void)from; (void)to; (void)subject; (void)body; (void)timeout_ms;
+    return "the mail module is not available on Windows yet";
+}
+#else
 #include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -1514,3 +1552,4 @@ const char *fdg_http_serve(int32_t port, h_handler handler, void *o) {
     for (int i = 0; i < s->threads; i++) pthread_join(s->w[i].t, 0);
     return "";
 }
+#endif // _WIN32

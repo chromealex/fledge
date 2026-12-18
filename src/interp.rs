@@ -2424,8 +2424,10 @@ fn load(p: &Prog) {
     }
 }
 
-/// Integer and float parameters that go in registers, which is all the interpreter passes.
-const INT_REGS: usize = if cfg!(target_arch = "x86_64") { 6 } else { 8 };
+/// Integer and float parameters the interpreter passes: 8 of each, in registers, and on x86-64 the 7th and 8th
+/// integer on the stack, where C finds them as long as there are at most 8 floats.
+/// Windows: 8 parameters in all, by position (see win_call).
+const INT_REGS: usize = 8;
 const FLOAT_REGS: usize = 8;
 
 /// Make ready the C functions of the program, before Program::new.
@@ -2437,6 +2439,9 @@ pub fn prepare(p: &Prog) -> Result<(), String> {
     for f in &p.funcs {
         let Some(x) = &f.ext else { continue };
         let floats = x.params.iter().filter(|t| matches!(t, Ty::Float | Ty::F32)).count();
+        if cfg!(windows) && x.params.len() > 8 {
+            return Err(format!("the interpreter calls C functions with at most 8 parameters on Windows; `extern fn {}` has more", f.name));
+        }
         if floats > FLOAT_REGS || x.params.len() - floats > INT_REGS {
             return Err(format!("the interpreter calls C functions with at most {INT_REGS} integer and {FLOAT_REGS} float parameters; `extern fn {}` has more", f.name));
         }
@@ -2449,21 +2454,67 @@ fn symbol(sym: &str) -> usize {
     if let Some(s) = crate::stdlib::STD_SYMS.iter().find(|s| s.0 == sym) {
         return s.1 as usize;
     }
-    extern "C" {
-        fn dlsym(handle: *mut std::ffi::c_void, name: *const c_char) -> *mut std::ffi::c_void;
-    }
-    #[cfg(target_os = "macos")]
-    const DEFAULT: *mut std::ffi::c_void = -2isize as *mut std::ffi::c_void;
-    #[cfg(not(target_os = "macos"))]
-    const DEFAULT: *mut std::ffi::c_void = std::ptr::null_mut();
-    let c = CString::new(sym).unwrap();
-    unsafe { dlsym(DEFAULT, c.as_ptr()) as usize }
+    crate::native::lookup(sym).map_or(0, |p| p as usize)
 }
 
 // Integer and float parameters go in separate registers, in order, on x86-64 and arm64; a function that takes
 // fewer ignores the rest. So two types of call do for every signature.
 type CallI = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> i64;
 type CallF = unsafe extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64) -> f64;
+
+/// Windows x64 passes the first four parameters in rcx, rdx, r8, r9 or xmm0 to xmm3 by position and type, and the
+/// rest on the stack, where an int and a float look the same. So one type of call for each mix of the first four.
+#[cfg(windows)]
+trait Slot {
+    fn of(bits: u64) -> Self;
+}
+#[cfg(windows)]
+impl Slot for i64 {
+    fn of(bits: u64) -> Self {
+        bits as i64
+    }
+}
+#[cfg(windows)]
+impl Slot for f64 {
+    fn of(bits: u64) -> Self {
+        f64::from_bits(bits)
+    }
+}
+#[cfg(windows)]
+unsafe fn call4<A: Slot, B: Slot, C: Slot, D: Slot>(addr: usize, p: &[u64; 8], float_ret: bool) -> u64 {
+    let (a, b, c, d) = (A::of(p[0]), B::of(p[1]), C::of(p[2]), D::of(p[3]));
+    let rest = [p[4] as i64, p[5] as i64, p[6] as i64, p[7] as i64];
+    if float_ret {
+        let f: unsafe extern "C" fn(A, B, C, D, i64, i64, i64, i64) -> f64 = std::mem::transmute(addr);
+        f(a, b, c, d, rest[0], rest[1], rest[2], rest[3]).to_bits()
+    } else {
+        let f: unsafe extern "C" fn(A, B, C, D, i64, i64, i64, i64) -> i64 = std::mem::transmute(addr);
+        f(a, b, c, d, rest[0], rest[1], rest[2], rest[3]) as u64
+    }
+}
+#[cfg(windows)]
+unsafe fn win_call(addr: usize, p: &[u64; 8], floats: u8, float_ret: bool) -> u64 {
+    type I = i64;
+    type F = f64;
+    match floats & 15 {
+        0 => call4::<I, I, I, I>(addr, p, float_ret),
+        1 => call4::<F, I, I, I>(addr, p, float_ret),
+        2 => call4::<I, F, I, I>(addr, p, float_ret),
+        3 => call4::<F, F, I, I>(addr, p, float_ret),
+        4 => call4::<I, I, F, I>(addr, p, float_ret),
+        5 => call4::<F, I, F, I>(addr, p, float_ret),
+        6 => call4::<I, F, F, I>(addr, p, float_ret),
+        7 => call4::<F, F, F, I>(addr, p, float_ret),
+        8 => call4::<I, I, I, F>(addr, p, float_ret),
+        9 => call4::<F, I, I, F>(addr, p, float_ret),
+        10 => call4::<I, F, I, F>(addr, p, float_ret),
+        11 => call4::<F, F, I, F>(addr, p, float_ret),
+        12 => call4::<I, I, F, F>(addr, p, float_ret),
+        13 => call4::<F, I, F, F>(addr, p, float_ret),
+        14 => call4::<I, F, F, F>(addr, p, float_ret),
+        _ => call4::<F, F, F, F>(addr, p, float_ret),
+    }
+}
 
 /// A float as a C float sees it: in the low half of the register.
 fn as_f32(x: f64) -> f64 {
@@ -2496,10 +2547,15 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     }
     let (mut i, mut f) = ([0i64; 8], [0f64; 8]);
     let (mut ni, mut nf) = (0, 0);
+    // Windows: parameters by position, and which of the first four are floats
+    let (mut pos, mut floats) = ([0u64; 8], 0u8);
     let mut bufs = [[0u8; 64]; 8];
     unsafe { tn_cstr_reset() }; // the buffers of large texts are free again (see tn_cstr)
     for (k, t) in x.params.iter().enumerate() {
         let v = args[k];
+        if matches!(t, Ty::Float | Ty::F32) && k < 4 {
+            floats |= 1 << k;
+        }
         match t {
             Ty::Float => (f[nf], nf) = (fl(v), nf + 1),
             Ty::F32 => (f[nf], nf) = (as_f32(fl(v)), nf + 1),
@@ -2517,15 +2573,25 @@ fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
                 ni += 1;
             }
         }
+        if k < 8 {
+            pos[k] = if matches!(t, Ty::Float | Ty::F32) { f[nf - 1].to_bits() } else { i[ni - 1] as u64 };
+        }
     }
+    #[cfg(windows)]
+    let (i, f) = {
+        let r = unsafe { win_call(addr, &pos, floats, matches!(x.ret, Ty::Float | Ty::F32)) };
+        ([r as i64; 8], [f64::from_bits(r); 8]) // the result, read below as the first of either kind
+    };
+    #[cfg(not(windows))]
+    let _ = (pos, floats);
     unsafe {
         if matches!(x.ret, Ty::Float | Ty::F32) {
             let c: CallF = std::mem::transmute(addr);
-            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            let r = if cfg!(windows) { f[0] } else { c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]) };
             fv(if x.ret == Ty::F32 { f32::from_bits(r.to_bits() as u32) as f64 } else { r })
         } else {
             let c: CallI = std::mem::transmute(addr);
-            let r = c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+            let r = if cfg!(windows) { i[0] } else { c(i[0], i[1], i[2], i[3], i[4], i[5], i[6], i[7], f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]) };
             match x.ret {
                 Ty::Void => 0,
                 Ty::Int => r as i32 as V,

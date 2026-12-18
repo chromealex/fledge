@@ -28,7 +28,7 @@ extern fn _gain(s: [f32], n: long, gain: f64) = "fdg_audio_gain"
 extern fn playing() -> int = "fdg_audio_playing"
 // ends all sounds at once
 extern fn stop() = "fdg_audio_stop"
-extern fn _sleep(us: u32) -> int = "usleep"
+extern fn _sleep(us: u32) -> int = "fdg_audio_sleep"
 
 fn _count(seconds: f64) -> int {
 	return max(int(seconds * f64(RATE) + 0.5), 0)

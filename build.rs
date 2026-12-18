@@ -9,6 +9,9 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none() {
         std::env::set_var("MACOSX_DEPLOYMENT_TARGET", "11.0");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu") {
+        panic!("Fledge on Windows builds with MinGW-w64: rustup default stable-x86_64-pc-windows-gnu, with gcc on PATH (see README)");
+    }
     // The C code of the standard modules, std/NAME.c, is part of the runtime library.
     let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("std");
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
@@ -48,6 +51,10 @@ fn main() {
     println!("cargo:rustc-link-lib=m");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW
+        println!("cargo:rustc-link-arg-bins=-Wl,--stack,8388608"); // 8 MB for `fledge run`, as on Linux and macOS
     }
     // For `fledge run`: the functions of std/*.c by name. Naming them here also keeps the linker from dropping them.
     let mut out = format!("/// C code of the standard modules: name and text\npub const STD_C: &[(&str, &str)] = &[\n{list}];\n");

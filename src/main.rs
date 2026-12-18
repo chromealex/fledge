@@ -38,11 +38,25 @@ runtime!(
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
     tn_div_i128, tn_div_u128, tn_i128_f, tn_u128_f, tn_str_i128, tn_str_u128, tn_no_fit, tn_box, tn_fold_i128, tn_fold_u128, tn_index_i128,
-    tn_fold, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
+    tn_fold, tn_hash64, tn_range, tn_reverse, tn_unique, tn_index, tn_replace, tn_strip, tn_case, tn_starts, tn_ends,
     tn_arr_copy, tn_map_copy, tn_sort_keys, tn_sorter_new, tn_sorter_next, tn_arr_slice, tn_insert, tn_remove_at, tn_cstr, tn_cstr_in, tn_cstr_reset, tn_from_cstr,
     tn_side_enter, tn_side_exit, tn_set_in, tn_use, tn_unuse, tn_keep_str, tn_append_in, tn_grow_in, tn_map_put_in, tn_alloc_in, tn_arr_new_in,
     tn_conc,
 );
+
+/// Windows: the runtime functions with an i128, as Cranelift calls them there (see clif::compile)
+#[cfg(windows)]
+macro_rules! wide {
+    ($($n:ident),*) => {
+        #[link(name = "fledgert", kind = "static")]
+        extern "C" { $(fn $n();)* }
+        const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
+    };
+}
+#[cfg(windows)]
+wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_i128_f32_w, tn_u128_f32_w, tn_str_i128_w, tn_str_u128_w, tn_no_fit_w, tn_box_w, tn_fold_i128_w, tn_fold_u128_w, tn_index_i128_w);
+#[cfg(not(windows))]
+const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
 const HELP: &str = "Fledge 0.5
 
@@ -83,14 +97,23 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     f.set("enable_multi_ret_implicit_sret", "true").unwrap(); // a value struct comes back as many values (spec/values.md)
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
+    if cfg!(windows) {
+        // Windows commits the stack one guard page at a time, so frames of more than 4 KiB must touch each page
+        f.set("enable_probestack", "true").unwrap();
+        f.set("probestack_strategy", "inline").unwrap();
+    }
     f.set("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" }).unwrap();
     cranelift_native::builder_with_options(native).unwrap().finish(settings::Flags::new(f)).unwrap()
 }
 
 fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     let mut b = JITBuilder::with_isa(isa(false, true), default_libcall_names());
-    for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS) {
+    for (n, f) in SYMS.iter().chain(stdlib::STD_SYMS).chain(WIDE_SYMS) {
         b.symbol(*n, *f as *const u8);
+    }
+    if cfg!(windows) {
+        // memcpy, fmod and the functions of `extern fn` live in DLLs, not in fledge.exe
+        b.symbol_lookup_fn(Box::new(native::lookup));
     }
     // the state of std/random.c, which code from clif.rs reads and changes
     extern "C" {
@@ -113,7 +136,6 @@ fn fail(code: &str, m: String) -> ! {
 
 /// For `fledge run`, cut off everything after the file name: it belongs to the program, even if it looks like a flag.
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
-    use std::os::unix::ffi::OsStringExt;
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
         if args[i] == "-o" || args[i] == "--emit-c" {
@@ -132,7 +154,17 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
         }
         i += 1;
     }
-    args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(a.into_vec()).unwrap()).collect()
+    args.split_off(i.min(args.len())).into_iter().map(|a| std::ffi::CString::new(os_bytes(a)).unwrap()).collect()
+}
+
+/// The bytes of an argument: as they are on Unix, as UTF-8 on Windows (where the runtime expects UTF-8).
+#[cfg(unix)]
+fn os_bytes(a: std::ffi::OsString) -> Vec<u8> {
+    std::os::unix::ffi::OsStringExt::into_vec(a)
+}
+#[cfg(not(unix))]
+fn os_bytes(a: std::ffi::OsString) -> Vec<u8> {
+    a.to_string_lossy().into_owned().into_bytes()
 }
 
 /// `fledge fmt [--check] FILE...`: formats the files, or with --check lists those that would change (exit code 1).
@@ -213,6 +245,9 @@ fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
+    }
+    if args.len() >= 4 && args[0] == "__child" {
+        return child(&args[1..]);
     }
     if args.len() > 2 && args[0] == "fix" && args[1] == "--migrate-float" {
         return migrate_float(&args[2..]);
@@ -413,7 +448,10 @@ fn main() {
         }
         _ => {
             need_main(&prog);
-            let out = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            let mut out: String = out.unwrap_or_else(|| std::path::Path::new(file).file_stem().unwrap().to_string_lossy().into());
+            if cfg!(windows) && std::path::Path::new(&out).extension().is_none() {
+                out += ".exe"; // what the linker writes anyway, and what Windows runs
+            }
             let real = |p: &str| std::fs::canonicalize(p).ok();
             if let Some(f) = files.all.iter().find(|f| !f.std && real(&f.shown).is_some_and(|r| real(&out) == Some(r))) {
                 die(format!("the output would overwrite {}; choose another name with -o", f.shown));
@@ -467,13 +505,30 @@ pub fn run_jit(prog: &ast::Prog, prog_args: &[std::ffi::CString], time: bool) {
     }
 }
 
+/// The child process of `fledge eval` and `repl` on Windows, which has no fork: INTERPRET NAME FILE ARGS...
+/// runs the program in FILE as if it were file NAME.
+fn child(a: &[std::ffi::OsString]) {
+    let name = a[1].to_string_lossy().into_owned();
+    let src = std::fs::read_to_string(&a[2]).unwrap_or_else(|e| die(format!("cannot read {}: {e}", a[2].to_string_lossy())));
+    let mut files = Files::read(&name, HashMap::from([(name.clone(), src)])).unwrap_or_else(|e| die(e));
+    let prog = files.front().unwrap_or_else(|e| {
+        println!("{}", diag::report(&files, &e));
+        exit(1)
+    });
+    let args: Vec<std::ffi::CString> = a[3..].iter().map(|x| std::ffi::CString::new(os_bytes(x.clone())).unwrap()).collect();
+    if a[0] == "1" {
+        interp::run(&prog, &args, false);
+    } else {
+        run_jit(&prog, &args, false);
+    }
+}
+
 /// `fledge eval`, `fledge repl` and `fledge watch`, whose arguments after the first ones go to the program.
 fn tools(cmd: &str, args: &[std::ffi::OsString]) {
-    use std::os::unix::ffi::OsStrExt;
     let interpret = args.first().is_some_and(|a| a == "--interpret");
     let args = &args[interpret as usize..];
     let text = |a: &std::ffi::OsString| a.to_string_lossy().into_owned();
-    let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(a.as_bytes()).unwrap()).collect() };
+    let rest = |from: usize| -> Vec<std::ffi::CString> { args.iter().skip(from).map(|a| std::ffi::CString::new(os_bytes(a.clone())).unwrap()).collect() };
     match cmd {
         "eval" => match args.first() {
             Some(code) => repl::eval(&text(code), &rest(1), interpret),
@@ -591,7 +646,8 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     if cfg!(target_os = "linux") {
         args.push("-ldl".into()); // dlopen in standard modules, before glibc 2.34
     }
-    cc(&["cc", "clang", "gcc"], &args)
+    args.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    cc(fledge::CCS, &args)
 }
 
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
@@ -610,7 +666,8 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
     }
     let t = Instant::now();
-    let cc = ["clang", "gcc", "cc"].into_iter().find_map(which).ok_or("none of these compilers is installed: clang, gcc, cc")?;
+    let ccs: &[&str] = if cfg!(windows) { fledge::CCS } else { &["clang", "gcc", "cc"] };
+    let cc = ccs.iter().find_map(|c| which(c)).ok_or(format!("none of these compilers is installed: {}", ccs.join(", ")))?;
     let version = std::process::Command::new(&cc).arg("--version").output().map_err(|e| format!("{}: {e}", cc.display()))?.stdout;
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
@@ -688,6 +745,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
             libs.push("-ldl".into());
         }
     }
+    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
     let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
@@ -703,17 +761,19 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
 
 /// A program in PATH.
 fn which(name: &str) -> Option<std::path::PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+    let name = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
 /// Where object files of release builds are kept: FLEDGE_CACHE, else ~/Library/Caches/fledge on macOS and
-/// $XDG_CACHE_HOME/fledge or ~/.cache/fledge elsewhere. FLEDGE_CACHE=off keeps nothing.
+/// %LOCALAPPDATA%/fledge on Windows, $XDG_CACHE_HOME/fledge or ~/.cache/fledge elsewhere. FLEDGE_CACHE=off keeps nothing.
 fn cache_dir() -> Option<std::path::PathBuf> {
     let env = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     let d = match env("FLEDGE_CACHE") {
         Some(d) if d.as_os_str() == "off" => return None,
         Some(d) => d,
         None if cfg!(target_os = "macos") => env("HOME")?.join("Library/Caches/fledge"),
+        None if cfg!(windows) => env("LOCALAPPDATA")?.join("fledge"),
         None => env("XDG_CACHE_HOME").unwrap_or(env("HOME")?.join(".cache")).join("fledge"),
     };
     std::fs::create_dir_all(&d).ok().map(|_| d)

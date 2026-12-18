@@ -2,6 +2,24 @@
 // std/lib/miniaudio.c, which is part of the runtime library; the fdgma_ functions below come from there.
 #include <math.h>
 #include <stdint.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+// waits us microseconds (Windows: rounded up to milliseconds)
+int32_t fdg_audio_sleep(uint32_t us) {
+#ifdef _WIN32
+    Sleep((us + 999) / 1000);
+    return 0;
+#else
+    return usleep(us);
+#endif
+}
 
 const char *fdgma_error(void);
 int fdgma_play(const float *s, int64_t frames, int channels, int rate);

@@ -1,12 +1,27 @@
-// C side of the standard module `terminal` (std/terminal.fdg): size, raw mode and keys. POSIX only.
-#include <poll.h>
+// C side of the standard module `terminal` (std/terminal.fdg): size, raw mode and keys. POSIX, and the
+// console of Windows 10 and later, which reads and writes the same escape sequences once asked to.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#ifndef ENABLE_VIRTUAL_TERMINAL_INPUT
+#define ENABLE_VIRTUAL_TERMINAL_INPUT 0x0200
+#endif
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+#else
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
-#include <unistd.h>
+#endif
 
 _Bool fdg_terminal_isatty(int32_t fd) { return isatty(fd) == 1; }
 
@@ -18,6 +33,11 @@ _Bool fdg_terminal_color_on(void) {
         if (no && *no) fdg_terminal_colors = 0;
         else if (force && *force && strcmp(force, "0") != 0) fdg_terminal_colors = 1;
         else fdg_terminal_colors = isatty(1) && !(term && strcmp(term, "dumb") == 0);
+#ifdef _WIN32
+        DWORD m; // colours need escape sequences on
+        HANDLE o = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (fdg_terminal_colors && GetConsoleMode(o, &m)) SetConsoleMode(o, m | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#endif
     }
     return fdg_terminal_colors;
 }
@@ -25,11 +45,17 @@ void fdg_terminal_set_color(_Bool on) { fdg_terminal_colors = on; }
 
 // columns (which 0) or rows (which 1) of the terminal; COLUMNS / LINES, else 80 x 24
 int32_t fdg_terminal_size(int32_t which) {
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO b;
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &b) || GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &b))
+        return which ? b.srWindow.Bottom - b.srWindow.Top + 1 : b.srWindow.Right - b.srWindow.Left + 1;
+#else
     struct winsize w;
     for (int fd = 1; fd >= 0; fd = fd == 1 ? 2 : fd == 2 ? 0 : -1) {
         if (ioctl(fd, TIOCGWINSZ, &w) == 0 && w.ws_col > 0 && w.ws_row > 0) return which ? w.ws_row : w.ws_col;
         if (fd == 0) break;
     }
+#endif
     const char *e = getenv(which ? "LINES" : "COLUMNS");
     int v = e ? atoi(e) : 0;
     return v > 0 ? v : which ? 24 : 80;
@@ -41,8 +67,32 @@ void fdg_terminal_write(const char *s) {
     fflush(stdout);
 }
 
-static struct termios fdg_terminal_saved;
 static int fdg_terminal_is_raw = 0, fdg_terminal_hooked = 0;
+#ifdef _WIN32
+static DWORD fdg_terminal_saved, fdg_terminal_saved_out;
+static void fdg_terminal_restore(void) {
+    if (fdg_terminal_is_raw) {
+        SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), fdg_terminal_saved);
+        SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), fdg_terminal_saved_out);
+        fdg_terminal_is_raw = 0;
+    }
+}
+_Bool fdg_terminal_raw(_Bool on) {
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE), out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!on) { fdg_terminal_restore(); return 1; }
+    if (fdg_terminal_is_raw) return 1;
+    if (!GetConsoleMode(in, &fdg_terminal_saved)) return 0;
+    if (!GetConsoleMode(out, &fdg_terminal_saved_out)) fdg_terminal_saved_out = 0;
+    // keys as escape sequences, no line editing, no echo, Ctrl+C as a key
+    DWORD m = (fdg_terminal_saved & ~(DWORD)(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT)) | ENABLE_VIRTUAL_TERMINAL_INPUT;
+    if (!SetConsoleMode(in, m)) return 0;
+    if (fdg_terminal_saved_out) SetConsoleMode(out, fdg_terminal_saved_out | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    fdg_terminal_is_raw = 1;
+    if (!fdg_terminal_hooked) { atexit(fdg_terminal_restore); fdg_terminal_hooked = 1; }
+    return 1;
+}
+#else
+static struct termios fdg_terminal_saved;
 static void fdg_terminal_restore(void) {
     if (fdg_terminal_is_raw) {
         tcsetattr(0, TCSAFLUSH, &fdg_terminal_saved);
@@ -66,16 +116,46 @@ _Bool fdg_terminal_raw(_Bool on) {
     if (!fdg_terminal_hooked) { atexit(fdg_terminal_restore); fdg_terminal_hooked = 1; }
     return 1;
 }
+#endif
 
 // One byte of standard input within ms milliseconds (ms < 0: wait); -1 at the end, -2 on timeout.
 static unsigned char fdg_terminal_buf[256];
 static int fdg_terminal_have = 0, fdg_terminal_at = 0;
 static int fdg_terminal_byte(int ms) {
     if (fdg_terminal_at < fdg_terminal_have) return fdg_terminal_buf[fdg_terminal_at++];
+#ifdef _WIN32
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD m;
+    if (GetConsoleMode(in, &m)) { // a console: wait for input that has characters; other events are dropped
+        DWORD start = GetTickCount();
+        for (;;) {
+            DWORD left = ms < 0 ? INFINITE : (DWORD)ms - (GetTickCount() - start);
+            if (ms >= 0 && (int)left < 0) return -2;
+            DWORD r = WaitForSingleObject(in, left);
+            if (r == WAIT_TIMEOUT) return -2;
+            if (r != WAIT_OBJECT_0) return -1;
+            INPUT_RECORD e;
+            DWORD k = 0;
+            if (!PeekConsoleInputW(in, &e, 1, &k) || k == 0) continue;
+            if (e.EventType == KEY_EVENT && e.Event.KeyEvent.bKeyDown && e.Event.KeyEvent.uChar.UnicodeChar) break;
+            ReadConsoleInputW(in, &e, 1, &k);
+        }
+        // UTF-8 bytes of one character
+        wchar_t w[2];
+        DWORD k = 0;
+        if (!ReadConsoleW(in, w, 1, &k, 0) || k == 0) return -1;
+        int n = WideCharToMultiByte(CP_UTF8, 0, w, 1, (char *)fdg_terminal_buf, sizeof fdg_terminal_buf, 0, 0);
+        if (n <= 0) return -1;
+        fdg_terminal_have = n;
+        fdg_terminal_at = 1;
+        return fdg_terminal_buf[0];
+    }
+#else
     struct pollfd p = { 0, POLLIN, 0 };
     int r = poll(&p, 1, ms < 0 ? -1 : ms);
     if (r == 0) return -2;
     if (r < 0) return -1;
+#endif
     ssize_t n = read(0, fdg_terminal_buf, sizeof fdg_terminal_buf);
     if (n <= 0) return -1;
     fdg_terminal_have = (int)n;

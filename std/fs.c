@@ -9,6 +9,25 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+// Windows (MinGW): no links, mkdir without mode bits, no mkdtemp; paths go through the ANSI functions
+#define WIN32_LEAN_AND_MEAN
+#include <direct.h>
+#include <windows.h>
+#define lstat stat
+#define S_ISLNK(m) 0
+#define mkdir(p, m) _mkdir(p)
+static int fs_rename(const char *from, const char *to) {
+    if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) return 0;
+    DWORD e = GetLastError();
+    errno = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
+    return -1;
+}
+#define rename fs_rename
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
 
 static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
@@ -55,7 +74,7 @@ int64_t fdg_fs_list(const char *dir) {
         names[n++] = strdup(e->d_name);
     }
     closedir(d);
-    qsort(names, n, sizeof *names, fs_cmp);
+    if (n) qsort(names, n, sizeof *names, fs_cmp); // names is null when the folder is empty
     fs_len = 0;
     fs_add("", 0);
     for (size_t i = 0; i < n; i++) {
@@ -105,7 +124,7 @@ static int fs_walk(const char *dir, int top) {
         es[n++].folder = folder;
     }
     closedir(d);
-    qsort(es, n, sizeof *es, fs_cmp);
+    if (n) qsort(es, n, sizeof *es, fs_cmp);
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             fs_walk(es[i].name, 0);
@@ -139,7 +158,10 @@ int32_t fdg_fs_stat(const char *path, int64_t *out) {
     struct stat st;
     if (stat(path, &st)) return (int32_t)fs_fail();
     out[0] = (int64_t)st.st_size;
-#ifdef __APPLE__
+#ifdef _WIN32
+    out[1] = (int64_t)st.st_mtime;
+    out[2] = 0;
+#elif defined __APPLE__
     out[1] = (int64_t)st.st_mtimespec.tv_sec;
     out[2] = (int64_t)st.st_mtimespec.tv_nsec;
 #else
@@ -184,11 +206,11 @@ int32_t fdg_fs_is_link(const char *path) {
 }
 
 int32_t fdg_fs_copy(const char *from, const char *to) {
-    int a = open(from, O_RDONLY);
+    int a = open(from, O_RDONLY | O_BINARY);
     if (a < 0) return (int32_t)fs_fail();
     struct stat st;
     fstat(a, &st);
-    int b = open(to, O_WRONLY | O_CREAT | O_TRUNC, st.st_mode & 0777);
+    int b = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, st.st_mode & 0777);
     if (b < 0) {
         fs_fail();
         close(a);
@@ -224,12 +246,31 @@ bad:
 // A new empty file or folder in the temporary folder; fdg_fs_text() gives its path.
 int32_t fdg_fs_temp(int32_t folder) {
     const char *dir = getenv("TMPDIR");
+#ifdef _WIN32
+    if (!dir || !*dir) dir = getenv("TEMP");
+    if (!dir || !*dir) dir = getenv("TMP");
+    if (!dir || !*dir) dir = ".";
+#else
     if (!dir || !*dir) dir = "/tmp";
+#endif
     size_t n = strlen(dir);
     while (n > 1 && dir[n - 1] == '/') n--;
     fs_len = 0;
     fs_add(dir, n);
     fs_add("/fledge-XXXXXX", 14);
+#ifdef _WIN32
+    // a new name until one is free; _mktemp_s gives 26 names per pattern, so the pattern changes too
+    char *x = fs_buf + fs_len - 6;
+    for (int i = 0;; i++) {
+        snprintf(x, 7, "%06x", (unsigned)((GetTickCount() * 2654435761u + (unsigned)i * 40503u + GetCurrentProcessId()) & 0xffffff));
+        int r = folder ? _mkdir(fs_buf) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
+        if (r >= 0) {
+            if (!folder) close(r);
+            return 0;
+        }
+        if (errno != EEXIST || i > 1000) return (int32_t)fs_fail();
+    }
+#else
     if (folder) {
         if (!mkdtemp(fs_buf)) return (int32_t)fs_fail();
     } else {
@@ -238,4 +279,5 @@ int32_t fdg_fs_temp(int32_t folder) {
         close(fd);
     }
     return 0;
+#endif
 }

@@ -8,7 +8,7 @@ use crate::ast::{Prog, Ty, SK};
 use crate::modules::Files;
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::io::{BufRead, IsTerminal, Read, Write};
+use std::io::{BufRead, IsTerminal, Write};
 
 /// Brackets still open at the end of `text`, and whether its last line goes on after an operator or comma.
 fn open(text: &str) -> (i32, bool) {
@@ -223,6 +223,7 @@ fn check(name: &str, b: &Built) -> (Files, Result<Prog, Vec<crate::diag::Diag>>)
 const MARK: &[u8] = b"\x01fledge-value\x01\n";
 const MARK_CODE: &str = "print(chr(1) + \"fledge-value\" + chr(1))";
 
+#[cfg(unix)]
 extern "C" {
     fn fork() -> i32;
     fn pipe(fds: *mut i32) -> i32;
@@ -232,8 +233,31 @@ extern "C" {
     fn _exit(code: i32) -> !;
 }
 
+/// Windows has no fork: the child is `fledge __child`, which reads the program from a file, as file `name`
+/// (see child() in main.rs).
+#[cfg(windows)]
+fn run_child(_: &Prog, b: &Built, name: &str, capture: bool, stdin_null: bool, args: &[CString], interpret: bool) -> (Vec<u8>, Vec<u8>, i32) {
+    use std::process::{Command, Stdio};
+    let src = std::env::temp_dir().join(format!("fledge-child-{}.fdg", std::process::id()));
+    if std::fs::write(&src, &b.src).is_err() {
+        crate::die("cannot write a temporary file".into());
+    }
+    let exe = std::env::current_exe().unwrap_or_else(|e| crate::die(format!("cannot find fledge: {e}")));
+    let mut c = Command::new(exe);
+    c.arg("__child").arg(if interpret { "1" } else { "0" }).arg(name).arg(&src);
+    c.args(args.iter().map(|a| a.to_string_lossy().into_owned()));
+    c.stdout(if capture { Stdio::piped() } else { Stdio::inherit() }).stderr(Stdio::piped());
+    c.stdin(if stdin_null { Stdio::null() } else { Stdio::inherit() });
+    let _ = std::io::stdout().flush();
+    let o = c.output().unwrap_or_else(|e| crate::die(format!("cannot start a process: {e}")));
+    let _ = std::fs::remove_file(&src);
+    (o.stdout, o.stderr, o.status.code().unwrap_or(101))
+}
+
 /// Run `p` in a child process. Gives its standard output (when `capture`), its standard error and its exit code.
-fn run_child(p: &Prog, capture: bool, stdin_null: bool, args: &[CString], interpret: bool) -> (Vec<u8>, Vec<u8>, i32) {
+#[cfg(unix)]
+fn run_child(p: &Prog, _: &Built, _: &str, capture: bool, stdin_null: bool, args: &[CString], interpret: bool) -> (Vec<u8>, Vec<u8>, i32) {
+    use std::io::Read;
     use std::os::fd::{AsRawFd, FromRawFd};
     let (mut out, mut err) = ([0i32; 2], [0i32; 2]);
     let _ = std::io::stdout().flush();
@@ -374,7 +398,7 @@ impl Session {
     }
     /// Run `p`, made from `next`, and keep `next` if it works.
     fn go(&mut self, next: Session, p: &Prog, b: &Built, repl: bool, args: &[CString]) -> i32 {
-        let (out, err, code) = run_child(p, repl, repl, args, self.interpret);
+        let (out, err, code) = run_child(p, b, &self.name, repl, repl, args, self.interpret);
         let mut o = std::io::stdout().lock();
         let (before, value) = match out.windows(MARK.len()).position(|w| w == MARK) {
             Some(at) => (&out[..at], &out[at + MARK.len()..]),

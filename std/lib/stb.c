@@ -3,8 +3,15 @@
 // PNG files are compressed by the system's zlib when there is one (loaded with dlopen; it is part of macOS and
 // of every Linux) at level 2: twice as fast as stb's own compressor and a third smaller, 2% larger than level 6
 // and 2.5 times as fast. Without zlib stb's own compressor is used (std/lib/stb_zlib.c).
-#include <dlfcn.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define dlopen(name, mode) ((void *)LoadLibraryA(name))
+#define dlsym(lib, name) ((void *)GetProcAddress((HMODULE)(lib), name))
+#else
+#include <dlfcn.h>
+#endif
 
 unsigned char *fdg_stb_deflate(unsigned char *data, int len, int *out_len, int quality);
 
@@ -16,7 +23,7 @@ static unsigned char *fdg_zlib(unsigned char *data, int len, int *out_len, int q
     static int tried = 0;
     (void)quality;
     if (!tried) {
-        const char *names[] = { "libz.1.dylib", "/usr/lib/libz.1.dylib", "libz.so.1", "libz.so", "libz.dylib" };
+        const char *names[] = { "libz.1.dylib", "/usr/lib/libz.1.dylib", "libz.so.1", "libz.so", "libz.dylib", "zlib1.dll" };
         for (size_t i = 0; i < sizeof names / sizeof *names && !fdg_compress2; i++) {
             void *z = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
             if (z) {

@@ -41,13 +41,15 @@ static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char
     return b;
 }
 void *fdg_image_load(const char *path) {
-    int w, h, c;
-    return fdg_image_wrap(stbi_load(path, &w, &h, &c, 4), w, h, path);
+    int w = 0, h = 0, c;
+    unsigned char *px = stbi_load(path, &w, &h, &c, 4); // before reading w and h: C may evaluate arguments in any order
+    return fdg_image_wrap(px, w, h, path);
 }
 void *fdg_image_decode(const unsigned char *data, int64_t n) {
-    int w, h, c;
+    int w = 0, h = 0, c;
     if (n > 2147483647) { fdg_image_fail("decode", "data too large"); return 0; }
-    return fdg_image_wrap(stbi_load_from_memory(data, (int)n, &w, &h, &c, 4), w, h, "decode");
+    unsigned char *px = stbi_load_from_memory(data, (int)n, &w, &h, &c, 4);
+    return fdg_image_wrap(px, w, h, "decode");
 }
 int32_t fdg_image_buf_w(fdg_image_buf *b) { return b->w; }
 int32_t fdg_image_buf_h(fdg_image_buf *b) { return b->h; }
