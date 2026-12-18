@@ -11,6 +11,7 @@ use std::sync::Arc;
 mod conc;
 mod generic;
 pub mod global;
+mod reflect;
 use conc::{visit, visit_expr, Node};
 use generic::{Generics, Inst};
 
@@ -723,21 +724,29 @@ impl<'a> Checker<'a> {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,
             ("config", "read") => Kind::Config,
+            ("reflect", "encode") => Kind::Encode,
+            ("reflect", "decode") => Kind::Decode,
             _ => return None,
         };
-        let want = if kind == Kind::Write { 1 } else { 2 };
+        let one = matches!(kind, Kind::Write | Kind::Encode);
+        let want = if one { 1 } else { 2 };
         if args.len() != want {
             for a in args.iter_mut() {
                 self.expr(a, None);
             }
-            let how = if kind == Kind::Write { format!("{n}(value)") } else if kind == Kind::Read { format!("{n}(Type, text)") } else { format!("{n}(Type, path)") };
+            let how = match kind {
+                Kind::Write | Kind::Encode => format!("{n}(value)"),
+                Kind::Read => format!("{n}(Type, text)"),
+                Kind::Decode => format!("{n}(Type, bytes)"),
+                Kind::Config => format!("{n}(Type, path)"),
+            };
             self.err("FDG0006", sp, format!("`{n}` takes {want} argument(s), got {}: {how}", args.len()));
             return Some(Ty::Err);
         }
-        let ty = if kind == Kind::Write {
+        let ty = if one {
             self.expr(&mut args[0], None);
             let t = args[0].ty.clone();
-            let value = matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
+            let value = kind == Kind::Write && matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
             if value || has_err(&t) {
                 // the function of json.fdg; its argument is checked already
                 let (i, ps, ret) = self.funcs.get(n)?.clone();
@@ -751,7 +760,12 @@ impl<'a> Checker<'a> {
                 Some(t) => self.ty(&t),
                 None => {
                     self.expr(&mut args[0], None);
-                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {})", if kind == Kind::Read { "text" } else { "path" }));
+                    let what = match kind {
+                        Kind::Read => "text",
+                        Kind::Decode => "bytes",
+                        _ => "path",
+                    };
+                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {what})"));
                     Ty::Err
                 }
             }
@@ -759,13 +773,15 @@ impl<'a> Checker<'a> {
         let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
+            Kind::Encode => {}
             _ => {
                 args.remove(0);
             }
         }
         let Some((i, ps, ret)) = made else {
-            if kind != Kind::Write {
-                self.want(&mut args[0], &Ty::Str, &format!("argument 2 of `{n}`"));
+            if !one {
+                let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
+                self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
             }
             if !has_err(&ty) {
                 self.needs.push(Need { kind, ty: ty.clone(), sp });
@@ -773,12 +789,15 @@ impl<'a> Checker<'a> {
             if kind == Kind::Write {
                 return Some(Ty::Str);
             }
+            if kind == Kind::Encode {
+                return Some(Ty::Arr(Box::new(Ty::U8)));
+            }
             // T! exists only once the made file names it; until then the call has no type
             let w = Wrap { val: ty, err: Some(Ty::Str) };
             return Some(self.wraps.iter().position(|x| x.as_ref() == Some(&w)).map_or(Ty::Err, |i| Ty::Enum(i, 0)));
         };
         *callee = Callee::User(i);
-        for (k, a) in args.iter_mut().enumerate().skip(if kind == Kind::Write { 1 } else { 0 }) {
+        for (k, a) in args.iter_mut().enumerate().skip(if one { 1 } else { 0 }) {
             self.want(a, &ps[k], &format!("argument {} of `{n}`", k + 1));
         }
         Some(ret)
@@ -2370,6 +2389,9 @@ impl<'a> Checker<'a> {
                     return t;
                 }
             }
+        }
+        if let Some(t) = self.reflected(e) {
+            return t;
         }
         if let EK::Var(n, _) = &e.k {
             if !self.is_local(n) && self.globals.contains_key(n) {
