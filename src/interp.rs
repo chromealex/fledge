@@ -122,6 +122,7 @@ extern "C" {
     fn tn_try(f: extern "C" fn()) -> *const c_char;
     fn tn_init_embedded();
     fn tn_catch(f: extern "C" fn()) -> *const c_char;
+    fn tn_limit_memory(max: i64);
 }
 
 /// Runtime error `code` (that of tn_panic) at `line`.
@@ -407,8 +408,77 @@ pub struct M {
     /// address in the stack of the thread where the program started, and how many bytes below it calls may use
     sp: usize,
     room: usize,
+    /// steps left before `refuel` is asked: each call and each loop round takes one (vm.c keeps it in a
+    /// register while bytecode runs). Without limits it starts so high that it never runs out.
+    pub(crate) fuel: i64,
+    /// limits of the call, or null
+    gauge: *mut Gauge,
 }
+
+/// Limits of one call of an embedded program (embed.rs). The call stops with a runtime error when one is reached.
+/// Steps are counted exactly, so the same budget stops at the same place every time; time and `stop` are looked
+/// at every `SLICE` steps.
+pub struct Gauge {
+    /// steps the call may take; u64::MAX: any number
+    pub steps: u64,
+    /// steps handed to `M::fuel` so far
+    given: u64,
+    /// when the call must have ended, and its time limit in microseconds for the message
+    pub deadline: Option<(std::time::Instant, u64)>,
+    /// set from another thread to stop the call
+    pub stop: *const std::sync::atomic::AtomicBool,
+    /// `M::fuel` when the call ended
+    left: i64,
+}
+const SLICE: u64 = 10_000;
+impl Gauge {
+    pub fn new(steps: u64, micros: u64, stop: *const std::sync::atomic::AtomicBool) -> Gauge {
+        let deadline = (micros > 0).then(|| (std::time::Instant::now() + std::time::Duration::from_micros(micros), micros));
+        Gauge { steps: if steps == 0 { u64::MAX } else { steps }, given: 0, deadline, stop, left: 0 }
+    }
+    /// Steps the call took.
+    pub fn used(&self) -> u64 {
+        self.given - self.left.max(0) as u64
+    }
+}
+
 impl M {
+    fn blank() -> M {
+        M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0, fuel: i64::MAX, gauge: std::ptr::null_mut() }
+    }
+    /// One step of a loop or a call.
+    #[inline(always)]
+    fn tick(&mut self, line: i64) {
+        self.fuel -= 1;
+        if self.fuel < 0 {
+            self.refuel(line);
+        }
+    }
+    /// The fuel ran out at `line` (0 if not known): give more, or stop the call at a limit.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn refuel(&mut self, line: i64) {
+        let Some(g) = (unsafe { self.gauge.as_mut() }) else {
+            self.fuel = i64::MAX;
+            return;
+        };
+        if !g.stop.is_null() && unsafe { &*g.stop }.load(std::sync::atomic::Ordering::Relaxed) {
+            fail(26, line, 0, 0);
+        }
+        if let Some((end, micros)) = g.deadline {
+            if std::time::Instant::now() >= end {
+                fail(25, line, micros as i64, 0);
+            }
+        }
+        if g.given >= g.steps {
+            self.fuel = 0;
+            fail(24, line, g.steps as i64, 0);
+        }
+        // this step takes one of those given now
+        let n = SLICE.min(g.steps - g.given);
+        g.given += n;
+        self.fuel = n as i64 - 1;
+    }
     #[inline]
     fn var(&self, id: usize) -> V {
         unsafe { *self.stack.get_unchecked(self.base + id) }
@@ -419,15 +489,43 @@ impl M {
         unsafe { *self.stack.get_unchecked_mut(b + id) = v }
     }
     fn call(&mut self, f: usize, args: &[V]) -> V {
+        let base = self.stack.len();
+        self.stack.extend_from_slice(args);
+        self.enter(f, base)
+    }
+    /// Call `f` with the `nparams` values from `self.stack[from..]` (registers of bytecode).
+    fn call_within(&mut self, f: usize, from: usize) -> V {
+        let funcs: &Vec<Fun> = unsafe { &*self.funcs };
+        let n = funcs[f].nparams;
+        let base = self.stack.len();
+        self.stack.extend_from_within(from..from + n);
+        self.enter(f, base)
+    }
+    /// Push values on the stack, above the variables, for `call_top`: values in a Vec of a closure would leak
+    /// when a runtime error jumps over it.
+    #[inline]
+    fn push_all(&mut self, xs: &[E]) -> usize {
+        let at = self.stack.len();
+        for x in xs {
+            let v = x(self);
+            self.stack.push(v);
+        }
+        at
+    }
+    /// Call `f` with the values pushed from `at` on.
+    fn call_top(&mut self, f: usize, at: usize) -> V {
+        self.enter(f, at)
+    }
+    /// Run `f` with its parameters at `base` and up.
+    fn enter(&mut self, f: usize, base: usize) -> V {
         let funcs: &Vec<Fun> = unsafe { &*self.funcs };
         let fun = &funcs[f];
+        self.tick(0);
         self.depth += 1;
         let here = &f as *const usize as usize;
         if self.depth > DEPTH || self.sp.wrapping_sub(here) > self.room {
             fail(9, 0, 0, 0); // stack overflow, as for machine code
         }
-        let base = self.stack.len();
-        self.stack.extend_from_slice(args);
         self.stack.resize(base + fun.nlocals, 0);
         let old = std::mem::replace(&mut self.base, base);
         (fun.body)(self);
@@ -829,6 +927,20 @@ struct C<'a> {
     leaves: usize,
     /// texts that grow in a loop, and the slot that is 1 while nothing else refers to the text, see `tn_append`
     own: HashMap<usize, usize>,
+    deny: &'a Deny,
+}
+
+/// What an embedded program may not do (embed.rs, caps.rs): for each `extern fn` (by index) and built-in that
+/// needs a capability the host did not grant, the number of that capability. A call of one stops with FDG1027.
+#[derive(Default)]
+pub struct Deny {
+    pub funcs: HashMap<usize, i64>,
+    pub builtins: Vec<(B, i64)>,
+}
+impl Deny {
+    fn builtin(&self, b: B) -> Option<i64> {
+        self.builtins.iter().find(|x| std::mem::discriminant(&x.0) == std::mem::discriminant(&b)).map(|x| x.1)
+    }
 }
 
 /// Constant data that lives as long as the program: never freed.
@@ -895,6 +1007,10 @@ impl<'a> C<'a> {
     fn func(&mut self, i: usize) -> Fun {
         let f = &self.p.funcs[i];
         if let Some(x) = &f.ext {
+            if let Some(&cap) = self.deny.funcs.get(&i) {
+                let (n, line) = (f.nparams, f.sp.line as i64);
+                return Fun { nparams: n, code: None, nlocals: n, body: Box::new(move |_| fail(27, line, cap, 0)) };
+            }
             return ext(x.clone(), f.nparams, f.sp.line as i64);
         }
         let mut grow = std::collections::HashSet::new();
@@ -937,7 +1053,7 @@ impl<'a> C<'a> {
             EK::Var(_, id) if peek || !self.own.contains_key(id) => O::Var(*id),
             EK::Int(_) | EK::Float(_) | EK::Bool(_) => {
                 let c = self.expr(e);
-                O::Const(c(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0 }))
+                O::Const(c(&mut M::blank()))
             }
             EK::Widen(x) => self.opnd(x, peek),
             _ if peek => O::E(self.peek(e)),
@@ -1052,6 +1168,7 @@ impl<'a> C<'a> {
                 Box::new(move |m| if c(m) != 0 { x(m) } else { y(m) })
             }
             SK::While(c, body) => {
+                let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(Some(c), body);
                 let (c, body) = (self.expr(c), self.block(body));
@@ -1059,6 +1176,7 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     while c(m) != 0 {
+                        m.tick(ln);
                         if clean {
                             unsafe { tn_release(mark) };
                         }
@@ -1075,6 +1193,7 @@ impl<'a> C<'a> {
                 })
             }
             SK::For(_, _, from, z, body, id) => {
+                let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let unsigned = from.ty == Ty::U64;
@@ -1085,6 +1204,7 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
+                        m.tick(ln);
                         m.put(id, i);
                         if clean {
                             unsafe { tn_release(mark) };
@@ -1103,6 +1223,7 @@ impl<'a> C<'a> {
                 })
             }
             SK::Each(_, _, a, body, id) => {
+                let ln = s.sp.line as i64;
                 let before = self.leaves;
                 let clean = self.cleans(None, body);
                 let t = match &a.ty {
@@ -1116,6 +1237,7 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
+                        m.tick(ln);
                         let v = unsafe {
                             match &t {
                                 Some(t) => get(t, data(x).add(i as usize * t.size() as usize)),
@@ -1475,21 +1597,22 @@ impl<'a> C<'a> {
                 let vs: Vec<E> = args.iter().zip(&tys).map(|(x, t)| self.stored(x, t)).collect();
                 Box::new(move |m| {
                     let mut vals = [0 as V; 8];
-                    let mut more = vec![];
+                    let at = m.stack.len();
                     for (k, x) in vs.iter().enumerate() {
                         let v = x(m);
                         if k < 8 {
                             vals[k] = v;
                         } else {
-                            more.push(v);
+                            m.stack.push(v);
                         }
                     }
                     unsafe {
                         let p = tn_alloc(size);
                         *(p as *mut i32) = tag;
                         for k in 0..vs.len() {
-                            set(&tys[k], p.add(offs[k] as usize), if k < 8 { vals[k] } else { more[k - 8] });
+                            set(&tys[k], p.add(offs[k] as usize), if k < 8 { vals[k] } else { m.stack[at + k - 8] });
                         }
+                        m.stack.truncate(at);
                         p as usize as V
                     }
                 })
@@ -1567,8 +1690,15 @@ impl<'a> C<'a> {
                         let (a, b) = (parts[0](m), parts[1](m));
                         return unsafe { tn_concat(ptr(a), ptr(b)) } as usize as V;
                     }
-                    let v: Vec<P> = parts.iter().map(|x| ptr(x(m))).collect();
-                    unsafe { tn_concat_n(v.as_ptr(), v.len() as i64) as usize as V }
+                    // the parts on the stack, or in memory of the runtime, which a runtime error frees with the rest
+                    unsafe {
+                        let mut few = [std::ptr::null_mut::<u8>(); 8];
+                        let v = if parts.len() <= 8 { few.as_mut_ptr() } else { tn_alloc(8 * parts.len() as i64) as *mut P };
+                        for (k, x) in parts.iter().enumerate() {
+                            *v.add(k) = ptr(x(m));
+                        }
+                        tn_concat_n(v, parts.len() as i64) as usize as V
+                    }
                 })
             }
             EK::Bin(op, l, r) => {
@@ -1641,10 +1771,11 @@ impl<'a> C<'a> {
                 let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
                 Box::new(move |m| {
                     let c = g(m);
-                    let mut v = vec![c];
-                    v.extend(a.iter().map(|x| x(m)));
+                    let at = m.stack.len();
+                    m.stack.push(c);
+                    m.push_all(&a);
                     let f = unsafe { *(ptr(c) as *const u64) } as usize;
-                    m.call(f, &v)
+                    m.call_top(f, at)
                 })
             }
             EK::Index(a, i) => {
@@ -1663,13 +1794,14 @@ impl<'a> C<'a> {
                 let t = (**t).clone();
                 let vs: Vec<E> = v.iter().map(|x| self.stored(x, &t)).collect();
                 Box::new(move |m| {
-                    let xs: Vec<V> = vs.iter().map(|x| x(m)).collect();
+                    let at = m.push_all(&vs);
                     unsafe {
-                        let a = tn_arr_new(xs.len() as i64, t.size(), ln);
+                        let a = tn_arr_new(vs.len() as i64, t.size(), ln);
                         let d = data(a as usize as V);
-                        for (k, v) in xs.into_iter().enumerate() {
-                            set(&t, d.add(k * t.size() as usize), v);
+                        for (k, v) in m.stack[at..].iter().enumerate() {
+                            set(&t, d.add(k * t.size() as usize), *v);
                         }
+                        m.stack.truncate(at);
                         a as usize as V
                     }
                 })
@@ -1680,24 +1812,30 @@ impl<'a> C<'a> {
                 let (size, tys, offs) = (of.at.size.max(8), of.tys.clone(), of.at.off.clone());
                 let vs: Vec<(usize, E)> = inits.iter().map(|i| (i.idx, self.stored(&i.val, &tys[i.idx]))).collect();
                 Box::new(move |m| {
+                    // values past the 16th wait on the stack (see push_all)
                     let mut vals = [0 as V; 16];
-                    let mut more = vec![];
+                    let at = m.stack.len();
                     for (k, (_, x)) in vs.iter().enumerate() {
                         let v = x(m);
                         if k < 16 {
                             vals[k] = v;
                         } else {
-                            more.push(v);
+                            m.stack.push(v);
                         }
                     }
                     unsafe {
                         let p = tn_alloc(size);
                         for (k, (i, _)) in vs.iter().enumerate() {
-                            set(&tys[*i], p.add(offs[*i] as usize), if k < 16 { vals[k] } else { more[k - 16] });
+                            set(&tys[*i], p.add(offs[*i] as usize), if k < 16 { vals[k] } else { m.stack[at + k - 16] });
                         }
+                        m.stack.truncate(at);
                         p as usize as V
                     }
                 })
+            }
+            EK::Call(_, _, _, Callee::User(f)) if self.deny.funcs.contains_key(f) => {
+                let cap = self.deny.funcs[f];
+                Box::new(move |_| fail(27, ln, cap, 0))
             }
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].ext.is_some() => {
                 // as machine code does: a value that does not fit is reported on the line of the call
@@ -1705,8 +1843,11 @@ impl<'a> C<'a> {
                 let addr = symbol(&x.sym);
                 let a: Vec<E> = args.iter().map(|x| self.expr(x)).collect();
                 Box::new(move |m| {
-                    let v: Vec<V> = a.iter().map(|x| x(m)).collect();
-                    call_c(&x, addr, &v, ln)
+                    let mut v = [0 as V; 16]; // at most 8 integers and 8 floats, see prepare
+                    for (k, e) in a.iter().enumerate() {
+                        v[k] = e(m);
+                    }
+                    call_c(&x, addr, &v[..a.len()], ln)
                 })
             }
             EK::Call(_, _, args, Callee::User(f)) => {
@@ -1730,8 +1871,8 @@ impl<'a> C<'a> {
                         })
                     }
                     _ => Box::new(move |m| {
-                        let v: Vec<V> = a.iter().map(|x| x(m)).collect();
-                        m.call(f, &v)
+                        let at = m.push_all(&a);
+                        m.call_top(f, at)
                     }),
                 }
             }
@@ -1837,6 +1978,9 @@ impl<'a> C<'a> {
     }
 
     fn builtin(&mut self, b: B, args: &[Expr], ty: &Ty, ln: i64) -> E {
+        if let Some(cap) = self.deny.builtin(b) {
+            return Box::new(move |_| fail(27, ln, cap, 0));
+        }
         let a: Vec<E> = args
             .iter()
             .enumerate()
@@ -2275,7 +2419,11 @@ pub struct Program {
 }
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
-        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
+        Program::sandboxed(p, tests, &Deny::default())
+    }
+    /// A program that may not do what `deny` lists.
+    pub fn sandboxed(p: &Prog, tests: bool, deny: &Deny) -> Program {
+        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
         let funcs = (0..p.funcs.len())
             .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) })
             .collect();
@@ -2289,7 +2437,7 @@ impl Program {
         if BOTTOM.get() == 0 {
             BOTTOM.set(sp - room);
         }
-        M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room }
+        M { stack: Vec::with_capacity(1 << 10), funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room, ..M::blank() }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
     pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
@@ -2299,21 +2447,34 @@ impl Program {
             code: None,
             nlocals: n,
             body: Box::new(move |m| {
-                let args: Vec<V> = (0..n).map(|i| m.var(i)).collect();
-                m.ret = body(&args);
+                let b = m.base;
+                m.ret = body(&m.stack[b..b + n]);
                 Flow::Return
             }),
         };
     }
     /// Call function `f` on this thread, which has at least `room` bytes of stack left. Gives its value, or the
     /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
-    pub fn call(&self, f: usize, args: &[V], room: usize) -> Result<V, String> {
+    /// `gauge`: its limits, or none.
+    pub fn call(&self, f: usize, args: &[V], room: usize, gauge: Option<&mut Gauge>) -> Result<V, String> {
         unsafe { tn_init_embedded() };
         let mut m = self.machine(room);
+        let g: *mut Gauge = match gauge {
+            Some(g) => {
+                g.given = SLICE.min(g.steps);
+                m.fuel = g.given as i64;
+                g
+            }
+            None => std::ptr::null_mut(),
+        };
+        m.gauge = g;
         let mut out: V = 0;
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
         CALL.set(None);
+        if let Some(g) = unsafe { g.as_mut() } {
+            g.left = m.fuel;
+        }
         if e.is_null() {
             Ok(out)
         } else {
@@ -2380,6 +2541,9 @@ pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_ch
 
 // ---- for embed.rs ----
 
+/// Set when a program runs embedded in another (embed.rs): what would end the process gives an error instead.
+pub static EMBEDDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// A new text with these bytes, in the memory of the runtime.
 pub fn text(b: &[u8]) -> V {
     unsafe {
@@ -2402,6 +2566,10 @@ pub fn mark() -> usize {
 pub fn release(m: usize) {
     unsafe { tn_release(m as P) }
 }
+/// Bytes that this thread may hold from now on, for one call; 0: no limit (see tn_limit_memory).
+pub fn limit_memory(max: i64) {
+    unsafe { tn_limit_memory(max) }
+}
 pub fn float(v: V) -> f64 {
     fl(v)
 }
@@ -2410,7 +2578,11 @@ pub fn of_float(x: f64) -> V {
 }
 /// Stop the program with an unhandled error, as `fail` does.
 pub fn unhandled(msg: &[u8]) -> ! {
-    unsafe { tn_unhandled(ptr(text(msg)), 0) };
+    raise(text(msg))
+}
+/// The same with a text made by `text`: nothing of the caller is left to free, as a runtime error skips it.
+pub fn raise(msg: V) -> ! {
+    unsafe { tn_unhandled(ptr(msg), 0) };
     unreachable!()
 }
 
@@ -2529,8 +2701,8 @@ fn ext(x: Ext, n: usize, line: i64) -> Fun {
         code: None,
         nlocals: n,
         body: Box::new(move |m| {
-            let v: Vec<V> = (0..x.params.len()).map(|k| m.var(k)).collect();
-            m.ret = call_c(&x, addr, &v, line);
+            let b = m.base;
+            m.ret = call_c(&x, addr, &m.stack[b..b + x.params.len()], line);
             Flow::Return
         }),
     }
@@ -2540,6 +2712,10 @@ fn ext(x: Ext, n: usize, line: i64) -> Fun {
 fn call_c(x: &Ext, addr: usize, args: &[V], line: i64) -> V {
     if x.params.iter().any(|t| matches!(t, Ty::Fn(..))) {
         // C would call machine code at the start of the function value; the interpreter has none
+        if EMBEDDED.load(std::sync::atomic::Ordering::Relaxed) {
+            let t = text(format!("an embedded program cannot give a function value to C (`{}`)", x.sym).as_bytes());
+            raise(t);
+        }
         crate::die(format!("`fledge run --interpret` cannot give a function value to C (`{}`; http.serve, jobs, websocket); use `fledge run` or `fledge build`", x.sym));
     }
     if addr == 0 {

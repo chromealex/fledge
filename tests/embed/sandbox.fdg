@@ -1,0 +1,129 @@
+// Functions for tests/embed/sandbox.c: each tries to reach out of the sandbox of an embedded program.
+use c
+use fs
+use http
+use jobs
+use json
+use process
+use time
+
+extern fn getenv(name: str) -> str
+extern fn system(command: str) -> int
+
+fn read() -> int {
+	return len(read_file(path()))
+}
+
+fn write() -> int {
+	write_file("/tmp/fledge-sandbox-escape.txt", "escaped")
+	return 1
+}
+
+fn exists() -> int {
+	if file_exists("/etc/hosts") {
+		return 1
+	}
+	return 0
+}
+
+fn stdin() -> int {
+	return len(read_input())
+}
+
+fn argv() -> int {
+	return len(args())
+}
+
+fn listing() -> int {
+	if let names = fs.list("/") {
+		return len(names)
+	}
+	return -1
+}
+
+fn remove() -> int {
+	if let _ = fs.remove("/tmp/fledge-sandbox-escape.txt") {
+		return 1
+	}
+	return -1
+}
+
+fn run() -> int {
+	if let out = process.run("/bin/echo", ["escaped"]) {
+		return len(out.out)
+	}
+	return -1
+}
+
+fn env() -> int {
+	return len(process.env("HOME") ?? "")
+}
+
+fn set_env() -> int {
+	if let _ = process.set_env("FLEDGE_ESCAPED", "1") {
+		return 1
+	}
+	return -1
+}
+
+fn net() -> int {
+	if let r = http.get("http://127.0.0.1:9/") {
+		return r.status
+	}
+	return -1
+}
+
+fn ffi_env() -> int {
+	if len(getenv("HOME")) > 0 {
+		return 1
+	}
+	return 0
+}
+
+fn ffi_system() -> int {
+	return system("echo escaped")
+}
+
+fn memory() -> int {
+	let p = c.alloc(16)
+	if c.is_null(p) {
+		return 0
+	}
+	return 1
+}
+
+fn sleep() -> int {
+	time.sleep(100000)
+	return 1
+}
+
+fn job() -> int {
+	let j = jobs.every(1000.0, tick)
+	jobs.cancel(j)
+	return 1
+}
+
+fn tick() {
+}
+
+fn threads() -> int {
+	let t = spawn work()
+	return wait(t)
+}
+
+fn work() -> int {
+	return 1
+}
+
+fn quit() -> int {
+	exit(3)
+	return 1
+}
+
+// what needs nothing
+fn compute() -> int {
+	if let v = json.parse("{\"a\": [1, 2, 3]}") {
+		return len(json.write(v))
+	}
+	return -1
+}

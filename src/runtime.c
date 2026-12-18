@@ -441,6 +441,17 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
     }
     case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
+    // limits of embedded programs (embed.rs)
+    case 23: snprintf(m, sizeof m, "memory limit: the call may hold %lld bytes", (long long)a); break;
+    case 24: snprintf(m, sizeof m, "step limit: the call may take %lld steps", (long long)a); break;
+    case 25: snprintf(m, sizeof m, "time limit: the call may run %lld microseconds", (long long)a); break;
+    case 26: snprintf(m, sizeof m, "stopped by the host"); break;
+    case 27: { // the names of src/caps.rs
+        static const char *const caps[] = { "fs", "net", "process", "env", "ffi" };
+        if (a == 5) snprintf(m, sizeof m, "`spawn` and `parallel` do not run in an embedded program");
+        else snprintf(m, sizeof m, "capability `%s` is not granted: the host allows it with fledge_allow", caps[a >= 0 && a < 5 ? a : 4]);
+        break;
+    }
     case 9: memcpy(tn_err, TN_R009, sizeof TN_R009); tn_raise(); // from the interpreter, which counts its calls
     case 112: snprintf(m, sizeof m, "replace needs a text to look for that is not empty"); code = 12; break;
     case 12: snprintf(m, sizeof m, "split needs a separator that is not empty"); break;
@@ -657,9 +668,56 @@ static tn_chunk *tn_gspare_take(void) {
     pthread_mutex_unlock(&tn_gspare_mu);
     return c;
 }
+// A memory limit for one call of an embedded program (see embed.rs, tn_limit_memory): bytes it may hold, in the
+// chunks and outside them. Counted only where the fast paths give way: tn_end stops short of the end of the chunk
+// where the limit would be passed, so tn_alloc goes to tn_alloc_slow there. Without a limit tn_lim_max is 0 and
+// nothing else changes. tn_lim_used counts all bytes the call holds, except the tn_cur - tn_lim_base last made in
+// the current chunk; a chunk that was left counts up to its end.
+TN_VAR __thread int64_t tn_lim_max, tn_lim_used;
+TN_VAR __thread char *tn_lim_base;
+TN_VAR __thread int tn_lim_soft; // see tn_own_big
+// tn_end at the end of the chunk, or earlier where the limit is
+__attribute__((unused)) static void tn_lim_cap(void) {
+    if (!tn_now_chunk) return;
+    char *e = tn_now_chunk->end;
+    int64_t room = tn_lim_max - tn_lim_used - (tn_cur - tn_lim_base);
+    if (room < 0) room = 0;
+    if (room < e - tn_cur) e = tn_cur + room;
+    tn_end = e;
+}
+__attribute__((unused)) static void tn_lim_settle(void) { tn_lim_used += tn_cur - tn_lim_base; tn_lim_base = tn_cur; }
+// n bytes outside the chunks; stops the call with FDG1023 before they are taken when the limit would be passed
+__attribute__((unused)) static void tn_lim_take(int64_t n) {
+    if (TN_LIKELY(!tn_lim_max)) return;
+    tn_lim_settle();
+    if (n > 0 && tn_lim_used + n > tn_lim_max) tn_panic(23, 0, tn_lim_max, 0);
+    tn_lim_used += n;
+    tn_lim_cap();
+}
+__attribute__((unused)) static void tn_lim_give(int64_t n) { if (tn_lim_max) tn_lim_used -= n; }
+// Limit what this thread allocates from now on to max bytes; 0: no limit.
+TN void tn_limit_memory(int64_t max) {
+    tn_lim_max = max; tn_lim_used = 0; tn_lim_base = tn_cur;
+    if (max) tn_lim_cap();
+    else tn_end = tn_now_chunk ? tn_now_chunk->end : 0;
+}
+// bytes held since tn_limit_memory
+TN int64_t tn_memory_used(void) { return tn_lim_used + (tn_cur - tn_lim_base); }
+
 static void tn_drop(tn_bigrec *r);
 static tn_bigrec *tn_own_big(void *owner, int64_t size);
 TN_COLD static void *tn_alloc_slow(int64_t n) {
+    if (tn_lim_max) {
+        tn_lim_settle();
+        int64_t left = tn_now_chunk ? tn_now_chunk->end - tn_cur : 0; // what stays unused in this chunk if it is left
+        int fits = n <= 1 << 16 && n <= left;
+        if (tn_lim_used + n + (n > 1 << 16 || fits ? 0 : left) > tn_lim_max && !tn_lim_soft) tn_panic(23, 0, tn_lim_max, 0);
+        if (fits) { // stopped by the limit, not by the end of the chunk
+            void *p = tn_cur; tn_cur += n; tn_lim_cap(); TN_UNPOISON(p, n); return p;
+        }
+        if (n > 1 << 16) tn_lim_used += n; // freed by tn_drop, through tn_tmp_free
+        else tn_lim_used += left;
+    }
     if (n > 1 << 16) {
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
@@ -685,6 +743,7 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
     TN_UNPOISON(p, n);
     tn_cur = p + n;
     tn_end = c->end;
+    if (tn_lim_max) { tn_lim_base = p; tn_lim_cap(); }
     return p;
 }
 // tn_release(m) frees everything this thread allocated since m = tn_mark(), except large texts.
@@ -702,17 +761,23 @@ TN_COLD static void tn_drop_after(const char *m) {
     while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; tn_bigs = r->next; tn_drop(r); }
 }
 TN_COLD static void tn_release_slow(char *m) {
+    if (tn_lim_max) tn_lim_settle();
     tn_drop_after(m);
+    char *top = tn_cur; // how far the current chunk is used; a chunk that was left counts to its end
     while (tn_now_chunk && !(m > (char *)tn_now_chunk && m <= tn_now_chunk->end)) {
         tn_chunk *c = tn_now_chunk;
+        if (tn_lim_max) tn_lim_used -= top - (char *)(c + 1);
+        top = c->before ? c->before->end : 0;
         TN_POISON(c + 1, c->end - (char *)(c + 1));
         tn_now_chunk = c->before;
         c->before = tn_spare;
         tn_spare = c;
     }
     if (tn_now_chunk) TN_POISON(m, tn_now_chunk->end - m);
+    if (tn_lim_max && tn_now_chunk) tn_lim_used -= top - m;
     tn_cur = tn_now_chunk ? m : 0;
     tn_end = tn_now_chunk ? tn_now_chunk->end : 0;
+    if (tn_lim_max) { tn_lim_base = tn_cur; tn_lim_cap(); }
 }
 TN void tn_release(char *m) {
     if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) {
@@ -791,13 +856,17 @@ __attribute__((malloc)) TN_INLINE void *tn_alloc_in(tn_side *s, int64_t n) {
     return tn_alloc_in_slow(s, n);
 }
 static tn_bigrec *tn_own_big(void *owner, int64_t size) {
+    // the block exists already: the record may pass the memory limit, else a stop here would lose the block
+    tn_lim_soft = 1;
     tn_bigrec *r = tn_alloc(sizeof *r);
+    tn_lim_soft = 0;
     r->next = tn_bigs; r->owner = owner; r->size = size;
     return tn_bigs = r;
 }
 // Data of arrays and of strings that still grow. `n` and `old` are sizes in bytes; panics when there is no memory.
 static void *tn_data(size_t n, int64_t line) {
     if (n <= TN_SMALL) return tn_alloc((int64_t)n);
+    tn_lim_take((int64_t)n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
@@ -805,6 +874,7 @@ static void *tn_data(size_t n, int64_t line) {
 static void *tn_resize(void *p, size_t old, size_t n) {
     void *q;
     if (old >= TN_BIG && n >= TN_BIG) {
+        tn_lim_take((int64_t)n - (int64_t)old);
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
@@ -820,22 +890,24 @@ static void *tn_resize(void *p, size_t old, size_t n) {
         return q;
     }
     if (old > TN_SMALL && old < TN_BIG && n > TN_SMALL && n < TN_BIG) {
+        tn_lim_take((int64_t)n - (int64_t)old);
         q = realloc(p, n);
         if (!q) tn_panic(10, 0, 0, 0);
         return q;
     }
     q = tn_data(n, 0);
     memcpy(q, p, old < n ? old : n);
-    if (old > TN_SMALL) { if (old < TN_BIG) free(p); else tn_unmap(p, tn_round(old)); }
+    if (old > TN_SMALL) { if (old < TN_BIG) free(p); else tn_unmap(p, tn_round(old)); tn_lim_give((int64_t)old); }
     return q;
 }
 // memory for a while
 static void *tn_tmp(size_t n) {
+    tn_lim_take((int64_t)n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
-static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); }
+static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); tn_lim_give((int64_t)n); }
 
 // memcpy and equality that are quick for a few bytes
 static inline void tn_cp(char *to, const char *s, int64_t n) {
@@ -1218,6 +1290,7 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     if (n * size <= TN_SMALL || n > INT32_MAX || (b[0] | b[1])) return tn_arr_fill_with(n, x, size, line);
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
+    tn_lim_take((int64_t)all);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     tn_own_big(a, size);
@@ -2207,6 +2280,7 @@ __attribute__((noinline)) static void tn_map_grow(tn_map *m, int64_t cap) {
     }
     if (cap > (int64_t)1 << 30) tn_panic(10, 0, 0, 0);
     size_t size = (size_t)cap * sizeof(tn_ent), old = (size_t)m->cap * sizeof(tn_ent); // of the entries, and of the index
+    tn_lim_take((int64_t)size); // the new index, before anything changes
     m->e = old ? tn_resize(m->e, old, size) : tn_data(size, 0);
     if (m->dead) {
         m->dead = realloc(m->dead, (size_t)cap);

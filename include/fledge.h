@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 typedef struct fledge_program fledge_program;
+typedef struct fledge_context fledge_context;
 
 enum { FLEDGE_NONE, FLEDGE_INT, FLEDGE_FLOAT, FLEDGE_BOOL, FLEDGE_STR, FLEDGE_ERROR };
 
@@ -52,6 +53,31 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
 void fledge_free(fledge_program *p);
 void fledge_free_error(char *error);
+
+/* EXPERIMENTAL: limits and sandboxing (spec/embedding.md). 0 means no limit; each limit counts per call. */
+
+/* Bytes of memory that a call may hold; more stops it with FDG1023, and all it made is freed. */
+void fledge_set_memory(fledge_program *p, uint64_t bytes);
+/* Steps that a call may take: each call of a function and each round of a loop is one. More stops it with
+ * FDG1024, at the same place in every run with the same values. */
+void fledge_set_steps(fledge_program *p, uint64_t steps);
+/* Microseconds that a call may run; longer stops it with FDG1025. */
+void fledge_set_time(fledge_program *p, uint64_t microseconds);
+/* Steps that the last call took. */
+uint64_t fledge_steps(fledge_program *p);
+/* From any thread: stop the call of p that runs now with FDG1026. Does nothing when none runs. */
+void fledge_interrupt(fledge_program *p);
+
+/* A context: host functions and capabilities of the programs compiled in it. A NULL context is the default one,
+ * which fledge_host and fledge_compile use. Programs keep working after their context is freed. */
+fledge_context *fledge_context_new(void);
+void fledge_context_free(fledge_context *c);
+int32_t fledge_context_host(fledge_context *c, const char *header, fledge_host_fn f, void *user);
+fledge_program *fledge_context_compile(fledge_context *c, const char *source, char **error);
+/* Grant capabilities to the programs compiled in c from now on: names such as "fs,net" of fs (files), net,
+ * process (other programs, terminal, standard input, sleep), env (environment variables), ffi (C code); "all".
+ * Without them a program that uses one stops with FDG1027. Gives 0, or 1 for an unknown name. */
+int32_t fledge_allow(fledge_context *c, const char *names);
 
 #ifdef __cplusplus
 }

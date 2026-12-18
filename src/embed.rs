@@ -1,12 +1,16 @@
 //! The C embedding API of libfledge: compile Fledge source, call its functions with ints, floats, bools and
 //! texts, and let it call functions of the host. Declared in include/fledge.h, described in spec/embedding.md.
 //! Programs run in the interpreter, so this works wherever the host runs, without making machine code.
-use crate::ast::{Prog, Ty};
-use crate::interp::{self, V};
+//! A context holds host functions and the capabilities the host grants (caps.rs); a program has its limits:
+//! memory, steps, time and stack for each call, and can be stopped from another thread.
+use crate::ast::{Prog, Ty, B};
+use crate::caps;
+use crate::interp::{self, Deny, Gauge, V};
 use crate::modules::Files;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 
 pub const FLEDGE_NONE: i32 = 0;
@@ -41,22 +45,39 @@ struct Host {
     f: HostFn,
     user: usize,
 }
-/// Functions of the host, for all programs compiled after they were added.
-static HOSTS: Mutex<Vec<Host>> = Mutex::new(vec![]);
+/// Host functions and capabilities for the programs compiled in it. The functions without a context use DEFAULT.
+pub struct Context {
+    hosts: Mutex<Vec<Host>>,
+    /// bits of caps::NAMES
+    caps: AtomicU32,
+}
+static DEFAULT: Context = Context { hosts: Mutex::new(vec![]), caps: AtomicU32::new(0) };
+fn context<'a>(c: *const Context) -> &'a Context {
+    unsafe { c.as_ref() }.unwrap_or(&DEFAULT)
+}
 /// The runtime keeps one error at a time, so one call runs at a time.
 static ONE: Mutex<()> = Mutex::new(());
 thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Calls take `&Program`: fledge_interrupt may come from another thread while one runs.
 pub struct Program {
     prog: Prog,
     code: interp::Program,
     names: HashMap<String, usize>,
     /// the text of the last value, until the next call
-    last: CString,
+    last: Mutex<CString>,
     /// bytes of stack a call may use
-    room: usize,
+    room: AtomicU64,
+    /// limits of each call, 0 for none: bytes of memory, steps, microseconds
+    memory: AtomicU64,
+    steps: AtomicU64,
+    micros: AtomicU64,
+    /// set by fledge_interrupt; cleared when a call starts
+    stop: AtomicBool,
+    /// steps that the last call took
+    used: AtomicU64,
 }
 
 fn error(code: &str, msg: &str) -> String {
@@ -126,13 +147,43 @@ fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
 /// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
 #[no_mangle]
 pub extern "C" fn fledge_host(header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
+    fledge_context_host(std::ptr::null_mut(), header, f, user)
+}
+
+/// A new context: no host functions, no capabilities.
+#[no_mangle]
+pub extern "C" fn fledge_context_new() -> *mut Context {
+    Box::into_raw(Box::new(Context { hosts: Mutex::new(vec![]), caps: AtomicU32::new(0) }))
+}
+/// Programs compiled in `c` keep working after it is freed.
+#[no_mangle]
+pub extern "C" fn fledge_context_free(c: *mut Context) {
+    if !c.is_null() {
+        drop(unsafe { Box::from_raw(c) });
+    }
+}
+/// Grant the capabilities in `names` ("fs,net"; "all") to programs compiled in `c` (null: the default context)
+/// from now on. Gives 0, or 1 for a name that is not one of caps::NAMES, and then grants nothing.
+#[no_mangle]
+pub extern "C" fn fledge_allow(c: *mut Context, names: *const c_char) -> i32 {
+    match caps::bits(unsafe { text(names) }) {
+        Some(b) => {
+            context(c).caps.fetch_or(b, Relaxed);
+            0
+        }
+        None => 1,
+    }
+}
+/// fledge_host for context `c` (null: the default context).
+#[no_mangle]
+pub extern "C" fn fledge_context_host(c: *mut Context, header: *const c_char, f: HostFn, user: *mut c_void) -> i32 {
     let header = unsafe { text(header) }.trim().to_string();
     let Some(rest) = header.strip_prefix("fn ") else { return 1 };
     let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     if name.is_empty() || !header.contains('(') || header.contains('{') || header.contains('\n') {
         return 1;
     }
-    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut hosts = context(c).hosts.lock().unwrap_or_else(|e| e.into_inner());
     hosts.retain(|h| h.name != name);
     hosts.push(Host { header, name, f, user: user as usize });
     0
@@ -141,8 +192,13 @@ pub extern "C" fn fledge_host(header: *const c_char, f: HostFn, user: *mut c_voi
 /// Compile a program. Gives it, or null and the errors as JSON in `*error` (free with fledge_free_error).
 #[no_mangle]
 pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char) -> *mut Program {
+    fledge_context_compile(std::ptr::null_mut(), source, error)
+}
+/// fledge_compile in context `c` (null: the default context).
+#[no_mangle]
+pub extern "C" fn fledge_context_compile(c: *mut Context, source: *const c_char, error: *mut *mut c_char) -> *mut Program {
     let src = unsafe { text(source) };
-    match compile(src) {
+    match compile(context(c), src) {
         Ok(p) => Box::into_raw(Box::new(p)),
         Err(e) => {
             give(error, e);
@@ -151,8 +207,11 @@ pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char)
     }
 }
 
-fn compile(src: &str) -> Result<Program, String> {
-    let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+fn compile(cx: &Context, src: &str) -> Result<Program, String> {
+    let hosts = cx.hosts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let granted = cx.caps.load(Relaxed);
+    let has = |cap: usize| granted & (1 << cap) != 0;
+    interp::EMBEDDED.store(true, Relaxed);
     // each host function stands in the program with a body that the interpreter replaces
     let mut all = src.to_string();
     for h in &hosts {
@@ -168,14 +227,53 @@ fn compile(src: &str) -> Result<Program, String> {
         all += &format!("\n{} {{\n    return {value}\n}}\n", h.header);
     }
     let name = "embedded.fdg";
+    let denied = |cap: usize, what: &str| error("FDG1027", &format!("capability `{}` is not granted: {what}; the host allows it with fledge_allow", caps::NAMES[cap]));
+    // files of the program besides the source come from the disk: refused before anything is read
+    if !has(caps::FS) {
+        for l in src.lines() {
+            let Some(rest) = l.trim_start().strip_prefix("use ") else { continue };
+            let m = rest.split_whitespace().next().unwrap_or("");
+            if crate::stdlib::get(m).is_none() {
+                return Err(denied(caps::FS, &format!("`use {m}` reads a file")));
+            }
+        }
+    }
     let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
+    if !has(caps::FS) {
+        if let Some(f) = files.all.iter().skip(1).find(|f| !f.std) {
+            return Err(denied(caps::FS, &format!("`use {}` reads a file", f.path)));
+        }
+    }
+    // `link` loads C libraries and compiles C files of the program
+    if !has(caps::FFI) {
+        for f in files.all.iter().filter(|f| !f.std) {
+            if files.src[f.base..f.end].lines().any(|l| l.trim_start().strip_prefix("link").is_some_and(|r| r.starts_with([' ', '\t', '"']))) {
+                return Err(denied(caps::FFI, "`link` loads C code"));
+            }
+        }
+    }
     let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
+    // what the program may not call
+    let mut deny = Deny::default();
+    for (i, f) in prog.funcs.iter().enumerate() {
+        let Some(x) = &f.ext else { continue };
+        let file = &files.all[files.at(f.sp.s)];
+        let module = file.std.then_some(file.path.as_str());
+        if let Some(cap) = caps::of_extern(module, &x.sym).filter(|c| !has(*c)) {
+            deny.funcs.insert(i, cap as i64);
+        }
+    }
+    for b in [B::ReadFile, B::WriteFile, B::FileExists, B::ReadInput, B::Args, B::Conc] {
+        if let Some(cap) = caps::of_builtin(b).filter(|c| !has(*c)) {
+            deny.builtins.push((b, cap as i64));
+        }
+    }
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
     let mut names = HashMap::new();
     for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test) {
         names.entry(f.name.clone()).or_insert(i);
     }
-    let mut code = interp::Program::new(&prog, false);
+    let mut code = interp::Program::sandboxed(&prog, false, &deny);
     for h in hosts {
         let i = names[&h.name];
         let f = &prog.funcs[i];
@@ -191,25 +289,30 @@ fn compile(src: &str) -> Result<Program, String> {
                 let mut keep: Vec<CString> = (0..args.len()).map(|_| CString::default()).collect();
                 let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
                 let r = (h.f)(h.user as *mut c_void, vals.as_ptr(), vals.len() as i32);
-                if r.kind == FLEDGE_ERROR {
-                    let msg = if r.s.is_null() { b"error".to_vec() } else { unsafe { CStr::from_ptr(r.s) }.to_bytes().to_vec() };
-                    interp::unhandled(&msg);
-                }
-                match to_fledge(&r, &ret) {
+                // an error jumps over this frame: free what it holds first, and make the message in memory of
+                // the runtime, which the call frees
+                let out = if r.kind == FLEDGE_ERROR {
+                    Err(interp::text(if r.s.is_null() { b"error" } else { unsafe { CStr::from_ptr(r.s) }.to_bytes() }))
+                } else {
+                    to_fledge(&r, &ret).map_err(|_| interp::text(format!("host function `{}` gave a value of the wrong kind", h.name).as_bytes()))
+                };
+                drop((keep, vals));
+                match out {
                     Ok(v) => v,
-                    Err(_) => interp::unhandled(format!("host function `{}` gave a value of the wrong kind", h.name).as_bytes()),
+                    Err(msg) => interp::raise(msg),
                 }
             }),
         );
     }
-    Ok(Program { prog, code, names, last: CString::default(), room: 1 << 20 })
+    let zero = || AtomicU64::new(0);
+    Ok(Program { prog, code, names, last: Mutex::new(CString::default()), room: AtomicU64::new(1 << 20), memory: zero(), steps: zero(), micros: zero(), stop: AtomicBool::new(false), used: zero() })
 }
 
 /// Call function `name` of `p` with `n` values. Gives 0 and the value in `*result`; 1 when there is no such
 /// function or the values do not fit its parameters; 101 for a runtime error. Errors are JSON in `*error`.
 #[no_mangle]
 pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
-    let Some(p) = (unsafe { p.as_mut() }) else {
+    let Some(p) = (unsafe { p.as_ref() }) else {
         give(error_out, error("FDG0000", "no program"));
         return 1;
     };
@@ -235,6 +338,7 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     INSIDE.set(true);
+    p.stop.store(false, Relaxed);
     let mark = interp::mark();
     let mut vals = vec![];
     for (k, (a, t)) in args.iter().zip(&tys).enumerate() {
@@ -248,11 +352,16 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
             }
         }
     }
-    let r = p.code.call(i, &vals, p.room);
+    let mut gauge = Gauge::new(p.steps.load(Relaxed), p.micros.load(Relaxed), &p.stop);
+    let memory = p.memory.load(Relaxed).min(i64::MAX as u64) as i64;
+    interp::limit_memory(memory);
+    let r = p.code.call(i, &vals, p.room.load(Relaxed) as usize, Some(&mut gauge));
+    p.used.store(gauge.used(), Relaxed);
     let code = match r {
         Ok(v) => {
             if !result.is_null() {
-                let r = from_fledge(v, &ret, &mut p.last);
+                let mut last = p.last.lock().unwrap_or_else(|e| e.into_inner());
+                let r = from_fledge(v, &ret, &mut last);
                 unsafe { *result = r };
             }
             0
@@ -266,6 +375,7 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     };
     // nothing that the call made can be reached any more: Fledge has no global variables
     interp::release(mark);
+    interp::limit_memory(0);
     INSIDE.set(false);
     code
 }
@@ -274,9 +384,45 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
 /// with FDG1009.
 #[no_mangle]
 pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
-    if let Some(p) = unsafe { p.as_mut() } {
-        p.room = bytes as usize;
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.room.store(bytes, Relaxed);
     }
+}
+
+/// Bytes of memory that each call of `p` may hold; 0 (at first): no limit. A call that would need more stops with
+/// FDG1023, and all it made is freed.
+#[no_mangle]
+pub extern "C" fn fledge_set_memory(p: *mut Program, bytes: u64) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.memory.store(bytes, Relaxed);
+    }
+}
+/// Steps that each call of `p` may take (each call of a function and each round of a loop is one); 0 (at first):
+/// no limit. A call that would take more stops with FDG1024, at the same place every time.
+#[no_mangle]
+pub extern "C" fn fledge_set_steps(p: *mut Program, steps: u64) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.steps.store(steps, Relaxed);
+    }
+}
+/// Microseconds that each call of `p` may run; 0 (at first): no limit. A call that runs longer stops with FDG1025.
+#[no_mangle]
+pub extern "C" fn fledge_set_time(p: *mut Program, micros: u64) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.micros.store(micros, Relaxed);
+    }
+}
+/// Stop the call of `p` that runs now, from any thread; it ends with FDG1026. Does nothing when none runs.
+#[no_mangle]
+pub extern "C" fn fledge_interrupt(p: *mut Program) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.stop.store(true, Relaxed);
+    }
+}
+/// Steps that the last call of `p` took.
+#[no_mangle]
+pub extern "C" fn fledge_steps(p: *mut Program) -> u64 {
+    unsafe { p.as_ref() }.map_or(0, |p| p.used.load(Relaxed))
 }
 
 #[no_mangle]
