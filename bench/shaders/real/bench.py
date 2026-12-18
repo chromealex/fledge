@@ -2,8 +2,7 @@
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
 Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu]
-                                  [--save part.json] [--from part1.json,part2.json]
---save keeps the rows of this call, --from writes results.md from saved calls (one short benchmark call per group).
+
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
 Every version runs on Metal (tests/shaders/host/metalrun.m) on the same inputs (scene.py): the Fledge port as
@@ -33,11 +32,11 @@ RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
 ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
 SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
 GPU = "--no-gpu" not in ARGS
-# --cols a,b: only these columns (and the original, the reference)
-SAVE = next((ARGS[i + 1] for i, a in enumerate(ARGS) if a == "--save"), None)
-FROM = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--from"), None)
+# --cols a,b: only these columns (and the original, the reference); nothing written
 ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--cols"), None)
-REPEAT = 30
+# --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
+TEST = "--test" in ARGS
+REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
@@ -255,7 +254,7 @@ def compare(s, got, want):
         a, b = a.reshape(-1, 4)[:, s["lanes"]], b.reshape(-1, 4)[:, s["lanes"]]
     if a.shape != b.shape:
         return f"{a.size} values, not {b.size}"
-    if s.get("as") == "u32":
+    if s.get("as_") == "u32":
         a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
     bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
     n = int(bad.sum())
@@ -341,12 +340,6 @@ def table(title, chart, unit, rows, cols, fmt, caption):
 
 
 def main():
-    if FROM:
-        parts = [json.load(open(f)) for f in FROM]
-        rows = {k: [r for p in parts for r in p[k]] for k in ("gpu", "comp", "toks", "nlines")}
-        loads = [l for p in parts for l in p["loads"]]
-        shutil.rmtree(TMP, ignore_errors=True)
-        return write(rows["gpu"], rows["comp"], rows["toks"], rows["nlines"], loads, parts[0]["date"])
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
@@ -359,7 +352,7 @@ def main():
             continue
         msl, cc = build(s)
         cols = [c for c in COLS if c in msl and (not ONLY_COLS or c in ONLY_COLS or c == "original")]
-        for label, size in s["sizes"]:
+        for label, size in [("test", s.get("test", (192, 108)))] if TEST else s["sizes"]:
             if not GPU or (SIZES and label not in SIZES):
                 continue
             args = write_inputs(s, size)
@@ -367,7 +360,7 @@ def main():
             loads.append(os.getloadavg()[0])
             for col in ["original"] + [c for c in cols if c != "original"]:
                 best = None
-                for _ in range(RUNS):
+                for _ in range(1 if TEST else RUNS):
                     ms, files = run(s, col, msl, size, args, REPEAT)
                     best = ms if best is None else min(best, ms)
                 out = files[s["out"]]
@@ -388,7 +381,9 @@ def main():
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
-        comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items() if not ONLY_COLS or c in ONLY_COLS}))
+        if TEST or ONLY_COLS:
+            continue
+        comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
         files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
         for col, ext in (("slang", "slang"), ("rust-gpu", "rs")):
             if os.path.exists(os.path.join(PORTS, f"{s['name']}.{ext}")):
@@ -399,27 +394,36 @@ def main():
         counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
         toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
-    if SAVE:
-        json.dump({"gpu": gpu, "comp": comp, "toks": toks, "nlines": nlines, "loads": loads, "date": time.strftime("%Y-%m-%d")},
-                  open(SAVE, "w"))
-    write(gpu, comp, toks, nlines, loads, time.strftime("%Y-%m-%d"))
-    shutil.rmtree(TMP, ignore_errors=True)
-
-
-def write(gpu, comp, toks, nlines, loads, date):
+    if TEST or ONLY_COLS:
+        print(f"real shaders: {len(gpu)} agree with their originals")
+        shutil.rmtree(TMP, ignore_errors=True)
+        return
+    # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
+    store = os.path.join(HERE, "results.json")
+    old = json.load(open(store)) if os.path.exists(store) else {}
+    for key, rows in [("gpu", gpu), ("comp", comp), ("toks", toks), ("lines", nlines)]:
+        d = dict(old.get(key, []))
+        if key == "gpu":
+            names = {n.rsplit(" ", 1)[0] for n, _ in rows}
+            d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
+        d.update(dict(rows))
+        order = [x["name"] for x in SHADERS]
+        old[key] = sorted(d.items(), key=lambda kv: (order.index(kv[0].split(" ")[0]), kv[0]))
+    old.setdefault("loads", [])
+    old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
+    json.dump(old, open(store, "w"), indent=0)
+    loads = old["loads"]
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
-    cap = f"{machine()}, {date}, {load}"
+    cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
     src_cols = ["fledge", "original", "hlsl", "slang", "rust-gpu"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
-    if gpu:
-        md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", gpu, COLS, "{:.3g}", cap))
-    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", comp, COLS, "{:.1f}", cap))
-    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", toks, src_cols, "{:.0f}", cap))
-    md.append(table("source, lines", "real-shaders-lines", "", nlines, src_cols, "{:.0f}", cap))
+    md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap))
+    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", old["comp"], COLS, "{:.1f}", cap))
+    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", old["toks"], src_cols, "{:.0f}", cap))
+    md.append(table("source, lines", "real-shaders-lines", "", old["lines"], src_cols, "{:.0f}", cap))
     out = os.path.join(HERE, "results.md")
     open(out, "w").write("\n".join(md))
     print("\n".join(md))
-
 
 if __name__ == "__main__":
     main()

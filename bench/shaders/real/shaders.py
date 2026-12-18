@@ -322,7 +322,7 @@ def nbody_res(n):
 
 
 shader(
-    name="nbody", group="compute", what="N-body gravity with a shared-memory tile per workgroup of 256",
+    name="nbody", test=2048, group="compute", what="N-body gravity with a shared-memory tile per workgroup of 256",
     up=[SASCHA + (["shaders/glsl/computenbody/particle_calculate.comp", "shaders/hlsl/computenbody/particle_calculate.comp"],)],
     entry="nbody", stage="comp", kind="compute", tg=(256, 1, 1), sizes=[("16K", 16384), ("64K", 65536)], res=nbody_res,
     grid=lambda n: (n, 1, 1),
@@ -347,7 +347,7 @@ def cloth_res(n):
 
 
 shader(
-    name="cloth", group="compute", what="cloth: springs to 8 neighbours, integration, sphere collision, normals",
+    name="cloth", test=30, group="compute", what="cloth: springs to 8 neighbours, integration, sphere collision, normals",
     up=[SASCHA + (["shaders/glsl/computecloth/cloth.comp", "shaders/hlsl/computecloth/cloth.comp"],)],
     entry="cloth", stage="comp", kind="compute", tg=(10, 10, 1), sizes=[("200x200", 200), ("1000x1000", 1000)], res=cloth_res,
     grid=lambda n: (n, n, 1),
@@ -355,4 +355,26 @@ shader(
     # no HLSL column: through glslang and SPIRV-Cross its two buffers alias one binding and its push constant is lost
     alias={"original": {"buffer:0": "particle_in", "buffer:1": "particle_out", "buffer:2": "p", "pushConsts": "push"}},
     out="particle_out", tol=1e-3, frac=0.001,
+)
+
+
+def scan_res(n):
+    rng = np.random.default_rng(7)
+    x = rng.integers(0, 16, n, dtype=np.uint32)
+    vec_size = n // 4
+    blocks = (vec_size + 1023) // 1024
+    # the inclusive sums of the blocks, as the reduce and spine passes leave them
+    red = np.cumsum(x.reshape(blocks, -1).sum(1, dtype=np.uint64)).astype(np.uint32)
+    return {"info": ("buf", u32(n, vec_size, blocks, 0)), "scan_in": ("buf", x.tobytes()), "scan_out": ("buf", bytes(4 * n)),
+            "reduction": ("buf", red.tobytes())}
+
+
+shader(
+    name="scan", test=1 << 16, group="compute", what="prefix sum, the downsweep of reduce-then-scan: subgroup scans and a shared-memory spine",
+    up=[PREFIX + (["GPUPrefixSumsWebGPUapis/SharedShaders/rts.wgsl"],)],
+    entry="scan", stage="comp", kind="compute", tg=(256, 1, 1), sizes=[("4M", 1 << 22), ("16M", 1 << 24)], res=scan_res,
+    grid=lambda n: ((n // 4 + 1023) // 1024 * 256, 1, 1),
+    original={"lang": "wgsl", "file": f"{UP}/gpuprefixsums/rts.wgsl", "entry": "downsweep"},
+    alias={"original": {"buffer:0": "info", "buffer:1": "scan_in", "buffer:2": "scan_out", "buffer:4": "reduction"}},
+    out="scan_out", as_="u32", tol=0, frac=0,
 )

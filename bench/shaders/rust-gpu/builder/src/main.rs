@@ -9,7 +9,12 @@ fn main() {
         .release(true)
         .rustc_codegen_spirv_location(backend)
         // texture sizes (textureSize, GetDimensions)
-        .capability(Capability::ImageQuery);
+        .capability(Capability::ImageQuery)
+        // subgroup scans, shuffles and broadcasts (the prefix sum)
+        .capability(Capability::GroupNonUniform)
+        .capability(Capability::GroupNonUniformArithmetic)
+        .capability(Capability::GroupNonUniformShuffle)
+        .capability(Capability::GroupNonUniformBallot);
     b.build_script.defaults = false;
     if let Some(dir) = args.get(3) {
         b = b.target_dir_path(dir);
