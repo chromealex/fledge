@@ -108,10 +108,20 @@ static __thread uint64_t vm_profile_count;
 static __thread int vm_profile_on;
 static __thread uint64_t *vm_function_counts;
 static __thread size_t vm_function_count_len;
+static __thread void (*vm_function_event)(void *, size_t, int);
+static __thread void *vm_function_event_ctx;
+void fvm_function_events(void (*event)(void *, size_t, int), void *ctx) {
+    vm_function_event = event; vm_function_event_ctx = ctx;
+}
+void fvm_function_leave(void) {
+    if (vm_function_event) vm_function_event(vm_function_event_ctx, 0, 0);
+}
+
 void fvm_function_profile(uint64_t *counts, size_t len) {
     vm_function_counts = counts; vm_function_count_len = len;
 }
 void fvm_function_enter(size_t id) {
+    if (vm_function_event) vm_function_event(vm_function_event_ctx, id, 1);
     if (vm_function_counts && id < vm_function_count_len && vm_function_counts[id] != UINT64_MAX)
         ++vm_function_counts[id];
 }
@@ -320,6 +330,7 @@ L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
     if (c->tidy) tn_release(mark);
     if (VF->top == first) return v;
+    fvm_function_leave();
     frame f = VF->frames[--VF->top];
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
     RELOAD();
@@ -345,6 +356,7 @@ L_ST: {
         V v = e->ret;
         if (c->tidy) tn_release(mark);
         if (VF->top == first) return v;
+        fvm_function_leave();
         frame fr = VF->frames[--VF->top];
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
         RELOAD();
