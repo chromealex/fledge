@@ -19,7 +19,7 @@ Run time in seconds:
 
 | | Fledge release | Fledge release, hand-written | Fledge fast | Fledge fast, hand-written | Rust | C | C++ |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| binary search, `T: ord`, 2M calls on [long] and [float] | 🔴 0.35 | 🔴 0.343 | 🔴 0.34 | 0.338 | 0.248 | 🟢 **0.197** | 🟢 **0.193** |
+| binary search, `T: ord`, 2M calls on [long] and [f64] | 🔴 0.35 | 🔴 0.343 | 🔴 0.34 | 0.338 | 0.248 | 🟢 **0.197** | 🟢 **0.193** |
 | dot product, `T: num`, 800 calls on 1M items | 🟢 **0.436** | 🟢 **0.437** | 0.482 | 0.48 | 🟢 **0.431** | 🔴 0.582 | 🔴 0.583 |
 | `Stack[T]` with `T?`, 53M push and pop | 0.301 | 0.3 | 🔴 0.547 | 🔴 0.546 | 0.139 | 🟢 **0.128** | 0.166 |
 

@@ -14,13 +14,13 @@ extern fn sqlite3_step(st: ptr) -> int
 extern fn sqlite3_bind_parameter_count(st: ptr) -> int
 extern fn sqlite3_bind_null(st: ptr, i: int) -> int
 extern fn sqlite3_bind_int64(st: ptr, i: int, x: long) -> int
-extern fn sqlite3_bind_double(st: ptr, i: int, x: float) -> int
+extern fn sqlite3_bind_double(st: ptr, i: int, x: f64) -> int
 extern fn sqlite3_bind_text(st: ptr, i: int, s: str, n: int, how: ptr) -> int
 extern fn sqlite3_bind_blob(st: ptr, i: int, s: str, n: int, how: ptr) -> int
 extern fn sqlite3_column_count(st: ptr) -> int
 extern fn sqlite3_column_type(st: ptr, i: int) -> int
 extern fn sqlite3_column_int64(st: ptr, i: int) -> long
-extern fn sqlite3_column_double(st: ptr, i: int) -> float
+extern fn sqlite3_column_double(st: ptr, i: int) -> f64
 extern fn sqlite3_column_text(st: ptr, i: int) -> str
 extern fn sqlite3_column_blob(st: ptr, i: int) -> ptr
 extern fn sqlite3_column_bytes(st: ptr, i: int) -> int
@@ -37,7 +37,7 @@ extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
 extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
 
 // A value of a column or a `?` parameter: SQLite's five kinds.
-enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
+enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 
 // An open database. Statements are prepared once per SQL text and kept.
 struct Db {
@@ -251,9 +251,9 @@ fn _text_long(s: str) -> long {
 	return 0
 }
 
-fn as_float(v: Value) -> float {
+fn as_float(v: Value) -> f64 {
 	return match v {
-		Int(x) => float(x)
+		Int(x) => f64(x)
 		Float(x) => x
 		Text(s) => _text_float(s)
 		Blob(s) => _text_float(s)
@@ -261,8 +261,8 @@ fn as_float(v: Value) -> float {
 	}
 }
 
-fn _text_float(s: str) -> float {
-	if is_float(s) { return float(s) }
+fn _text_float(s: str) -> f64 {
+	if is_f64(s) { return f64(s) }
 	return 0.0
 }
 

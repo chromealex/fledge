@@ -159,6 +159,8 @@ enum I {
     MulAddL(R, R, R, R),
     MulLK(R, R, i32),
     ToInt(R, R),
+    /// a = b rounded to an f32: f32 values are kept as the f64 of the same value
+    RoundF(R, R),
     /// text a += b, in place while register c is 1
     Append(R, R, R),
     /// float op with a field: opcode, register, register b, struct c, offset (register op field, or the other way)
@@ -446,7 +448,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let d = self.into(d);
                 if int {
                     self.emit(I::CmpI(d, a, b, cmp_code(op)));
-                } else if lt == Ty::Float {
+                } else if lt.is_float() {
                     self.emit(I::CmpF(d, a, b, cmp_code(op)));
                 } else {
                     let t = self.ty(&lt);
@@ -478,6 +480,14 @@ impl<'c, 'a> Bc<'c, 'a> {
                         self.emit(I::MulAddL(d, x, y, c));
                         return d;
                     }
+                }
+                if ty == Ty::F32 && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
+                    // in f64, then rounded once: the same as in f32
+                    let (a, b) = (self.ex_as(l, None, true), self.ex_as(r, None, true));
+                    let d = self.into(d);
+                    self.emit([I::AddF(d, a, b), I::SubF(d, a, b), I::MulF(d, a, b), I::DivF(d, a, b)][op as usize - Op::Add as usize]);
+                    self.emit(I::RoundF(d, d));
+                    return d;
                 }
                 if ty == Ty::Float && matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
                     if let Some(r) = self.float_op(op, l, r, d) {
@@ -558,7 +568,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let d = self.into(d);
                 match e.ty {
                     Ty::Int => self.emit(I::NegI(d, a)),
-                    Ty::Float => self.emit(I::NegF(d, a)),
+                    Ty::Float | Ty::F32 => self.emit(I::NegF(d, a)),
                     _ => {
                         let t = self.ty(&e.ty);
                         self.emit(I::Neg(d, a, t))
@@ -786,7 +796,7 @@ impl<'c, 'a> Bc<'c, 'a> {
     fn native(&self, b: B, a: &Expr, _ty: &Ty) -> bool {
         match b {
             B::Len => matches!(a.ty, Ty::Arr(_) | Ty::Str),
-            B::Sqrt => true,
+            B::Sqrt => a.ty == Ty::Float,
             B::Float => matches!(a.ty, Ty::Int | Ty::Long),
             B::Int => matches!(a.ty, Ty::Int | Ty::Long),
             B::Long => matches!(a.ty, Ty::Int | Ty::Long),
@@ -851,7 +861,7 @@ impl<'c, 'a> Bc<'c, 'a> {
                 let b = self.ex_as(r, None, true);
                 vec![self.emit(ji(c, a, b, NONE))]
             }
-            EK::Bin(op, l, r) if op.is_cmp() && l.ty == Ty::Float => {
+            EK::Bin(op, l, r) if op.is_cmp() && l.ty.is_float() => {
                 let a = self.ex_as(l, None, true);
                 let b = self.ex_as(r, None, true);
                 vec![self.emit(jf(cmp_code(*op), !want, a, b))]
@@ -1342,7 +1352,8 @@ mod o {
     pub const JANDNZ: u8 = 104;
     pub const APPEND: u8 = 105;
     pub const TOINT: u8 = 106;
-    pub const COUNT: i64 = 107;
+    pub const ROUNDF: u8 = 107;
+    pub const COUNT: i64 = 108;
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1375,6 +1386,7 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::AndL(a, b, c) => abc(o::ANDL, a, b, c),
             I::MulLK(a, b, k) => abi(o::MULLK, a, b, k),
             I::ToInt(a, b) => abc(o::TOINT, a, b, 0),
+            I::RoundF(a, b) => abc(o::ROUNDF, a, b, 0),
             I::Append(a, b, c) => abc(o::APPEND, a, b, c),
             I::FOpF(op, a, b, c, off) => Ins { op, a, b, c, i: off as i32, ..Default::default() },
             I::FOpFF(op, a, b, ob, c, oc) => Ins { op, a, b, c, i: (ob as u32 | (oc as u32) << 16) as i32, ..Default::default() },
@@ -1513,6 +1525,7 @@ extern "C" fn cb_slow(e: &mut Env, c: *const CCode, pc: usize, a: V, b: V) -> V 
     let v = match ins.k {
         S_AR => arith(OPS[ins.t as usize], t, a, b, line),
         S_CMP => cmp(OPS[ins.t as usize], t, a, b) as V,
+        S_NEG if t.is_float() => fv(-fl(a)),
         S_NEG => norm(t, a.wrapping_neg()),
         _ => {
             fit(t, a, line);

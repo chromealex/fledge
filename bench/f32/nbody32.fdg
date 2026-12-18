@@ -1,0 +1,73 @@
+// n-body of bench/nbody in f32. Argument: steps (default 5000000).
+struct Body {
+	x: f32
+	y: f32
+	z: f32
+	vx: f32
+	vy: f32
+	vz: f32
+	m: f32
+}
+
+fn advance(bodies: [Body], dt: f32) {
+	for i in 0..len(bodies) {
+		let a = bodies[i]
+		for j in i + 1..len(bodies) {
+			let b = bodies[j]
+			let dx = a.x - b.x
+			let dy = a.y - b.y
+			let dz = a.z - b.z
+			let d2 = dx * dx + dy * dy + dz * dz
+			let mag = dt / (d2 * sqrt(d2))
+			let mb = b.m * mag
+			let ma = a.m * mag
+			a.vx -= dx * mb
+			a.vy -= dy * mb
+			a.vz -= dz * mb
+			b.vx += dx * ma
+			b.vy += dy * ma
+			b.vz += dz * ma
+		}
+	}
+	for i in 0..len(bodies) {
+		let a = bodies[i]
+		a.x += dt * a.vx
+		a.y += dt * a.vy
+		a.z += dt * a.vz
+	}
+}
+
+fn energy(bodies: [Body]) -> f32 {
+	var e: f32 = 0.0
+	for i in 0..len(bodies) {
+		let a = bodies[i]
+		e += 0.5 * a.m * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+		for j in i + 1..len(bodies) {
+			let b = bodies[j]
+			let dx = a.x - b.x
+			let dy = a.y - b.y
+			let dz = a.z - b.z
+			e -= a.m * b.m / sqrt(dx * dx + dy * dy + dz * dz)
+		}
+	}
+	return e
+}
+
+fn main() {
+	let a = args()
+	var steps = 5000000
+	if len(a) > 0 {
+		steps = int(a[0])
+	}
+	let bodies = [
+		Body { x: 0.0, y: 0.0, z: 0.0, vx: -0.00038766341, vy: -0.0032753590, vz: 0.000023935734, m: 39.478416 },
+		Body { x: 4.8414316, y: -1.1603200, z: -0.10362204, vx: 0.6063264, vy: 2.8119867, vz: -0.025218362, m: 0.037693676 },
+		Body { x: 8.343367, y: 4.124799, z: -0.40352342, vx: -1.0107743, vy: 1.8256624, vz: 0.008415761, m: 0.011286326 },
+		Body { x: 12.894370, y: -15.111151, z: -0.22330758, vx: 1.0827910, vy: 0.868713, vz: -0.010832637, m: 0.0017237241 },
+		Body { x: 15.379697, y: -25.919315, z: 0.17925876, vx: 0.97909075, vy: 0.59469900, vz: -0.034755956, m: 0.002033687 },
+	]
+	for i in 0..steps {
+		advance(bodies, 0.01)
+	}
+	print(long(f64(energy(bodies)) * 1000000.0))
+}

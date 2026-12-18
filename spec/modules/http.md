@@ -4,7 +4,7 @@ Client: any URL, HTTP/1.1 and 2, https, redirects, gzip (libcurl). Server: HTTP/
 one thread per core, calling a plain function of yours for each request (spec/concurrency.md).
 
 ```
-struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: float }
+struct Request { method: str, url: str, path: str, headers: {str: str}, body: str, timeout: f64 }
 struct Response { status: int, headers: {str: str}, body: str }
 ```
 

@@ -589,7 +589,7 @@ impl Parser {
             let (name, sp) = self.ident("a variant name")?;
             let mut args = vec![];
             if self.at("{") || self.at("=") {
-                let m = if self.at("{") { "the values of a variant have no names: write Rect(float, float)" } else { "a variant has no number; use a function with `match` to get one" };
+                let m = if self.at("{") { "the values of a variant have no names: write Rect(f64, f64)" } else { "a variant has no number; use a function with `match` to get one" };
                 return Err(Diag::new("FDG0002", self.cur().sp, m));
             }
             if self.eat("(") {
@@ -732,7 +732,7 @@ impl Parser {
                 }
                 let has = |x: &str| all.iter().any(|y| y == x);
                 let right = match (has("unsigned"), has("char"), has("short"), has("long"), has("double")) {
-                    (.., true) => "float",
+                    (.., true) => "f64",
                     (true, true, ..) => "u8",
                     (false, true, ..) => "i8",
                     (true, _, true, ..) => "u16",
@@ -1187,7 +1187,7 @@ impl Parser {
             }
             T::Id(n) if n == "_" => return Ok(Pat { k: PK::Rest, sp }),
             T::Id(n) => (n, sp),
-            T::Float(_) => return Err(Diag::new("FDG0002", sp, "a pattern cannot be a float; use `if`")),
+            T::Float(_) => return Err(Diag::new("FDG0002", sp, "a pattern cannot be an f64; use `if`")),
             t => return Err(Diag::new("FDG0002", sp, format!("expected a pattern (a variant, a literal, a constant or `_`), found {}", show(&t)))),
         };
         let mut of = None;

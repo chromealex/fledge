@@ -45,6 +45,11 @@ extern "C" {
     fn tn_str_int(x: i64) -> P;
     fn tn_str_u64(x: u64) -> P;
     fn tn_str_float(x: f64) -> P;
+    fn tn_str_f32(x: f32) -> P;
+    fn tn_print_f32(x: f32);
+    fn tn_parse_f32(s: P, line: i64) -> f32;
+    fn tn_i128_f32(x: i128) -> f32;
+    fn tn_u128_f32(x: u128) -> f32;
     fn tn_str_bool(x: i64) -> P;
     fn tn_name(names: P, i: i64) -> P;
     fn tn_print(s: P);
@@ -232,6 +237,7 @@ fn to_str(t: &Ty, v: V, names: P) -> P {
             Ty::I128 => tn_str_i128(v),
             Ty::U128 => tn_str_u128(v as u128),
             Ty::Float => tn_str_float(fl(v)),
+            Ty::F32 => tn_str_f32(fl(v) as f32),
             Ty::Bool => tn_str_bool(v as i64),
             Ty::Enum(..) => tn_name(names, v as i64),
             Ty::Arr(_) => tn_str_bytes(ptr(v)),
@@ -249,7 +255,7 @@ fn cmp(op: Op, t: &Ty, a: V, b: V) -> bool {
             }
             unsafe { tn_strcmp(ptr(a), ptr(b)) }.cmp(&0)
         }
-        Ty::Float => {
+        Ty::Float | Ty::F32 => {
             let (x, y) = (fl(a), fl(b));
             return match op {
                 Op::Eq => x == y,
@@ -285,6 +291,15 @@ fn arith(op: Op, t: &Ty, a: V, b: V, line: i64) -> V {
                 Op::Mul => x * y,
                 _ => x / y,
             });
+        }
+        Ty::F32 => {
+            let (x, y) = (fl(a) as f32, fl(b) as f32);
+            return fv(match op {
+                Op::Add => x + y,
+                Op::Sub => x - y,
+                Op::Mul => x * y,
+                _ => x / y,
+            } as f64);
         }
         Ty::I128 | Ty::U128 if matches!(op, Op::Div | Op::Rem) => {
             let rem = (op == Op::Rem) as i64;
@@ -492,6 +507,8 @@ const TI32: u8 = 0;
 const TI64: u8 = 1;
 const TU64: u8 = 2;
 const TF64: u8 = 3;
+/// an f32, kept as the f64 of the same value
+const TF32: u8 = 4;
 
 /// `a op b` for an operation and type known when the closure is made; the same as `arith`.
 #[inline(always)]
@@ -572,6 +589,15 @@ fn ar<const OP: u8, const T: u8>(a: V, b: V, ln: i64) -> V {
                 _ => x.wrapping_shr(b as u32),
             }) as V
         }
+        TF32 => {
+            let (x, y) = (fl(a) as f32, fl(b) as f32);
+            fv(match OP {
+                ADD => x + y,
+                SUB => x - y,
+                MUL => x * y,
+                _ => x / y,
+            } as f64)
+        }
         _ => {
             let (x, y) = (fl(a), fl(b));
             fv(match OP {
@@ -608,12 +634,12 @@ fn arith_e(op: Op, t: &Ty, l: O, r: O, ln: i64) -> E {
                 SUB => pair!(l, r, |m, a, b| ar::<SUB, $T>(a, b, ln)),
                 MUL => pair!(l, r, |m, a, b| ar::<MUL, $T>(a, b, ln)),
                 DIV => pair!(l, r, |m, a, b| ar::<DIV, $T>(a, b, ln)),
-                REM if $T != TF64 => pair!(l, r, |m, a, b| ar::<REM, $T>(a, b, ln)),
-                AND if $T != TF64 => pair!(l, r, |m, a, b| ar::<AND, $T>(a, b, ln)),
-                OR if $T != TF64 => pair!(l, r, |m, a, b| ar::<OR, $T>(a, b, ln)),
-                XOR if $T != TF64 => pair!(l, r, |m, a, b| ar::<XOR, $T>(a, b, ln)),
-                SHL if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHL, $T>(a, b, ln)),
-                SHR if $T != TF64 => pair!(l, r, |m, a, b| ar::<SHR, $T>(a, b, ln)),
+                REM if $T < TF64 => pair!(l, r, |m, a, b| ar::<REM, $T>(a, b, ln)),
+                AND if $T < TF64 => pair!(l, r, |m, a, b| ar::<AND, $T>(a, b, ln)),
+                OR if $T < TF64 => pair!(l, r, |m, a, b| ar::<OR, $T>(a, b, ln)),
+                XOR if $T < TF64 => pair!(l, r, |m, a, b| ar::<XOR, $T>(a, b, ln)),
+                SHL if $T < TF64 => pair!(l, r, |m, a, b| ar::<SHL, $T>(a, b, ln)),
+                SHR if $T < TF64 => pair!(l, r, |m, a, b| ar::<SHR, $T>(a, b, ln)),
                 _ => unreachable!(),
             }
         };
@@ -623,6 +649,7 @@ fn arith_e(op: Op, t: &Ty, l: O, r: O, ln: i64) -> E {
         Ty::Long => ops!(TI64),
         Ty::U64 => ops!(TU64),
         Ty::Float if !matches!(op, Op::Rem) => ops!(TF64),
+        Ty::F32 if !matches!(op, Op::Rem) => ops!(TF32),
         _ => {
             let t = t.clone();
             pair!(l, r, |m, a, b| arith(op, &t, a, b, ln))
@@ -641,7 +668,7 @@ fn cmp_e(op: Op, t: &Ty, l: O, r: O) -> E {
             Op::Gt => pair!(l, r, |m, a, b| (a > b) as V),
             _ => pair!(l, r, |m, a, b| (a >= b) as V),
         },
-        Ty::Float => match op {
+        Ty::Float | Ty::F32 => match op {
             Op::Eq => pair!(l, r, |m, a, b| (fl(a) == fl(b)) as V),
             Op::Ne => pair!(l, r, |m, a, b| (fl(a) != fl(b)) as V),
             Op::Lt => pair!(l, r, |m, a, b| (fl(a) < fl(b)) as V),
@@ -973,6 +1000,7 @@ impl<'a> C<'a> {
             Ty::Int => ops!(TI32),
             Ty::Long => ops!(TI64),
             Ty::Float if matches!(op, Op::Add | Op::Sub | Op::Mul) => ops!(TF64),
+            Ty::F32 if matches!(op, Op::Add | Op::Sub | Op::Mul) => ops!(TF32),
             _ => one!(|a, b| arith(op, &ty, a, b, ln)),
         }
     }
@@ -1503,7 +1531,7 @@ impl<'a> C<'a> {
             EK::Neg(x) => {
                 let xv = self.expr(x);
                 match ty {
-                    Ty::Float => Box::new(move |m| fv(-fl(xv(m)))),
+                    Ty::Float | Ty::F32 => Box::new(move |m| fv(-fl(xv(m)))),
                     Ty::Int => Box::new(move |m| match (xv(m) as i32).checked_neg() {
                         Some(v) => v as V,
                         None => fail(OVERFLOW, ln, 0, 0),
@@ -1754,7 +1782,7 @@ impl<'a> C<'a> {
                 0
             };
             let mut acc: V = match b {
-                B::Sum if rt == Ty::Float => fv(0.0),
+                B::Sum if rt.is_float() => fv(0.0),
                 B::All => 1,
                 _ => 0,
             };
@@ -1879,6 +1907,10 @@ impl<'a> C<'a> {
                     tn_print_float(fl(x));
                     0
                 }),
+                Ty::F32 => one!(|x| {
+                    tn_print_f32(fl(x) as f32);
+                    0
+                }),
                 Ty::Bool => one!(|x| {
                     tn_print_bool(x as i64);
                     0
@@ -1921,14 +1953,28 @@ impl<'a> C<'a> {
                     p(tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln))
                 })
             }
-            B::Int | B::Long if t0 == Ty::Float => {
+            B::Int | B::Long if t0.is_float() => {
                 if ty == Ty::Int {
                     one!(|x| fl(x) as i32 as V)
                 } else {
                     one!(|x| fl(x) as i64 as V)
                 }
             }
-            B::U64 if t0 == Ty::Float => one!(|x| fl(x) as u64 as V),
+            B::U64 if t0.is_float() => one!(|x| fl(x) as u64 as V),
+            // an f32 is kept as the f64 of the same value
+            B::Float | B::F32 if t0.is_float() => {
+                if b == B::F32 {
+                    one!(|x| fv(fl(x) as f32 as f64))
+                } else {
+                    one!(|x| x)
+                }
+            }
+            B::F32 if t0 == Ty::I128 => one!(|x| fv(tn_i128_f32(x) as f64)),
+            B::F32 if t0 == Ty::U128 => one!(|x| fv(tn_u128_f32(x as u128) as f64)),
+            B::F32 if t0 == Ty::U64 => one!(|x| fv(x as u64 as f32 as f64)),
+            B::F32 if t0.is_integer() => one!(|x| fv(x as i64 as f32 as f64)),
+            B::F32 if t0 == Ty::Str => one!(|x| fv(tn_parse_f32(ptr(x), ln) as f64)),
+            B::F32 => unreachable!(),
             B::Float if t0 == Ty::I128 => one!(|x| fv(tn_i128_f(x))),
             B::Float if t0 == Ty::U128 => one!(|x| fv(tn_u128_f(x as u128))),
             B::I128 | B::U128 => one!(|x| x),
@@ -1967,6 +2013,8 @@ impl<'a> C<'a> {
                 }
             }
             B::Int | B::Long | B::U64 | B::Float => one!(|x| norm(&ty, x)),
+            // one rounding to f32 after the f64 square root gives the f32 square root
+            B::Sqrt if ty == Ty::F32 => one!(|x| fv((fl(x) as f32).sqrt() as f64)),
             B::Sqrt => one!(|x| fv(fl(x).sqrt())),
             B::Floor => one!(|x| fv(fl(x).floor())),
             B::Slice => {
@@ -2033,7 +2081,7 @@ impl<'a> C<'a> {
                 tn_unhandled(ptr(x), ln);
                 0
             }),
-            B::Abs if ty == Ty::Float => one!(|x| fv(fl(x).abs())),
+            B::Abs if ty.is_float() => one!(|x| fv(fl(x).abs())),
             B::Abs if ty == Ty::Int => one!(|x| match (x as i32).checked_abs() {
                 Some(v) => v as V,
                 None => fail(OVERFLOW, ln, 0, 0),
@@ -2046,7 +2094,7 @@ impl<'a> C<'a> {
                     Ty::U128 => one!(|a| tn_fold_u128(ptr(a), op, ln) as V),
                     _ => one!(|a| {
                         let r = tn_fold(ptr(a), op, kind, ln);
-                        if ty == Ty::Float {
+                        if ty.is_float() {
                             r as u64 as V
                         } else {
                             norm(&ty, r as V)

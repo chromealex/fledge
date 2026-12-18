@@ -4,11 +4,11 @@ use random
 test "the same seed gives the same sequence" {
 	random.seed(7)
 	let a = random.int(1, 1000000)
-	let b = random.float()
+	let b = random.f64()
 	let c = random.bits()
 	random.seed(7)
 	assert random.int(1, 1000000) == a
-	assert random.float() == b
+	assert random.f64() == b
 	assert random.bits() == c
 }
 test "known values on every machine" {
@@ -19,7 +19,7 @@ test "known values on every machine" {
 		dice += str(random.int(1, 6))
 	}
 	assert dice == "35665565"
-	assert random.float() == 0.58334930973739929
+	assert random.f64() == 0.58334930973739929
 	random.seed(-1)
 	assert random.bits() == 10328197420357168392
 }
@@ -37,7 +37,7 @@ test "ranges" {
 	assert random.int(5, 5) == 5
 	assert random.int(-3, -3) == -3
 	for i in 0..1000 {
-		let f = random.float()
+		let f = random.f64()
 		assert f >= 0.0 && f < 1.0
 	}
 }

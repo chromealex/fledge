@@ -1,0 +1,185 @@
+// f32 as a full type: literals, arithmetic, conversions, text, containers, NaN and inf. See spec/numbers.md.
+use math
+
+struct Body {
+	x: f32
+	v: float
+	m: f64
+}
+
+enum Shape { Circle(f32), Box(f32, f32) }
+
+fn area(s: Shape) -> f32 {
+	match s {
+		Circle(r) => return 3.1415927 * r * r
+		Box(w, h) => return w * h
+	}
+}
+
+fn half(x: f32) -> f32 {
+	return x / 2.0
+}
+
+fn maybe(x: f32) -> f32? {
+	if x < 0.0 {
+		return none
+	}
+	return sqrt(x)
+}
+
+fn parse(s: str) -> f32! {
+	if !is_f64(s) {
+		fail("bad")
+	}
+	return f32(s)
+}
+
+// hide a value from constant folding
+fn id(x: f32) -> f32 {
+	return x
+}
+
+test "literals take the expected type and round once" {
+	let a: f32 = 0.1
+	let b: f32 = 0.2
+	assert str(a + b) == "0.3"
+	assert str(f64(a) + f64(b)) == "0.30000000447034836"
+	assert str(0.1 + 0.2) == "0.30000000000000004"
+	let third: f32 = 1.0 / 3.0
+	assert str(third) == "0.33333334"
+	assert str(id(1.0) / id(3.0)) == "0.33333334"
+	assert f64(third) != 1.0 / 3.0
+	let neg: f32 = -2.5
+	assert neg * 2.0 == -5.0
+	let big: float = 3.4e38
+	assert str(big) == "3.4e+38"
+}
+
+test "arithmetic rounds each step to f32" {
+	var s: f32 = 0.0
+	for i in 0..10 {
+		s += id(0.1)
+	}
+	assert str(s) == "1.0000001"
+	var d = 0.0
+	for i in 0..10 {
+		d += 0.1
+	}
+	assert str(d) == "0.9999999999999999"
+	let x = id(16777216.0)
+	assert x + 1.0 == x
+	assert str(x + 2.0) == "16777218.0"
+	assert half(id(3.0)) == 1.5
+	var p: f32 = 1.0
+	p *= 3.0
+	p -= 0.5
+	p /= 5.0
+	assert p == 0.5
+	assert -id(0.5) < 0.0
+}
+
+test "conversions" {
+	assert f32(16777217) == 16777216.0
+	assert f32(long(16777217)) == 16777216.0
+	assert f32(i128(16777219)) == 16777220.0
+	assert f32(u64(3)) == 3.0
+	assert int(f32(7.9)) == 7 && int(f32(-7.9)) == -7
+	assert long(id(1e10)) == 10000000000
+	assert u64(id(42.5)) == 42
+	assert f64(id(0.5)) == 0.5
+	assert f32(0.1) == f32(f64(f32(0.1)))
+	assert f32("3.14159265358979") == 3.1415927
+	assert str(f32("1e-3")) == "0.001"
+	assert float(2) == f32(2) && double(2) == f64(2)
+	let w: double = f64(id(0.25))
+	assert w == 0.25
+	if let v = parse("2.5") {
+		assert v == 2.5
+	}
+	if let v = parse("x") {
+		assert false
+	}
+}
+
+test "text is the shortest that reads back" {
+	assert str(id(0.1)) == "0.1"
+	assert str(f64(id(0.1))) == "0.10000000149011612"
+	assert str(id(1.0)) == "1.0"
+	assert str(id(100.0)) == "100.0"
+	assert str(id(1e-7)) == "1e-07"
+	assert str(id(f32(123456789))) == "123456790.0"
+	assert $"v = {id(0.75)}" == "v = 0.75"
+	print(id(0.1))
+	print(id(1.0) / 3.0)
+}
+
+test "arrays, maps, fields, enums and optionals" {
+	let xs: [f32] = [1.0, 2.5, -3.25]
+	push(xs, 0.1)
+	assert len(xs) == 4 && xs[3] == id(0.1)
+	assert sum(xs) == 0.35
+	assert min(xs) == -3.25 && max(xs) == 2.5
+	assert sum(xs, x => x * x) == 17.8225
+	let ys = map(xs, x => x * 2.0)
+	assert ys[1] == 5.0
+	sort(xs)
+	assert xs[0] == -3.25 && xs[3] == 2.5
+	assert contains(xs, 2.5) && find(xs, 0.1) == 1
+	let zs = array(3, f32(0.5))
+	assert zs[2] == 0.5
+	let m: {str: f32} = {"a": 0.1}
+	m["b"] = 0.2
+	assert m["a"] + m["b"] == 0.3
+	let b = Body { x: 1.5, v: 0.1, m: 0.1 }
+	b.x += 1.0
+	assert b.x == 2.5 && f64(b.v) != b.m
+	assert area(Circle(1.0)) == 3.1415927 && area(Box(2.0, 0.5)) == 1.0
+	assert (maybe(4.0) ?? 0.0) == 2.0 && (maybe(-1.0) ?? 7.0) == 7.0
+	let f: fn(f32) -> f32 = x => x * 2.0
+	assert f(id(0.25)) == 0.5
+	let o: f32? = 1.25
+	assert (o ?? 0.0) == 1.25
+}
+
+test "literals inside builtins and functions take f32 too" {
+	let v = [1, 2, 3]
+	let a: f32 = sum(v, x => 0.1)
+	let b: f32 = sum(map(v, x => 0.1))
+	assert a == b && str(a) == "0.3"
+	let c: f32 = abs(sum(v, x => -0.5)) + sqrt(0.1)
+	assert c == 1.8162278
+	assert max(0.5, 2.5) * id(2.0) == 5.0
+	assert sqrt(2.0) / id(1.0) == 1.4142135
+	let m: [f32] = map(v, x => 0.25)
+	assert m[2] == 0.25
+}
+
+test "builtins and math" {
+	assert sqrt(id(2.0)) == 1.4142135
+	assert floor(id(-1.5)) == -2.0
+	assert abs(id(-0.1)) == 0.1
+	assert min(id(0.5), 0.25) == 0.25 && max(id(0.5), 0.25) == 0.5
+	assert math.sin(id(0.5)) == 0.47942555
+	assert math.sinf(id(0.5)) == math.sin(id(0.5))
+	assert math.pow(id(2.0), 10.0) == 1024.0
+	assert math.atan2(id(1.0), 1.0) == 0.7853982
+	assert math.sin(0.5) == 0.479425538604203
+}
+
+test "NaN and infinity" {
+	let inf = id(1.0) / 0.0
+	let nan = id(0.0) / 0.0
+	assert inf > 3.0e38 && -inf < -3.0e38
+	assert nan != nan && !(nan < 1.0) && !(nan >= 1.0)
+	assert str(inf) == "inf" && str(-inf) == "-inf" && str(nan) == "nan"
+	assert id(3.0e38) * 10.0 == inf
+	assert f32(f64(id(1.0)) * 1e300) == inf
+	assert int(inf) == 2147483647 && int(nan) == 0
+	assert id(-0.0) == 0.0
+	let xs: [f32] = [nan, 1.0, -inf]
+	sort(xs)
+	assert xs[0] == -inf && xs[1] == 1.0 && xs[2] != xs[2]
+}
+
+fn main() {
+}

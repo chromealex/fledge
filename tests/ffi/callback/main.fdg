@@ -1,7 +1,7 @@
 link "cb.c"
 extern fn apply_twice(f: fn(long) -> long, x: long) -> long
 extern fn each(f: fn(int), n: int)
-extern fn fold(f: fn(float, float) -> float, xs: [float], n: long) -> float
+extern fn fold(f: fn(f64, f64) -> f64, xs: [f64], n: long) -> f64
 
 fn add3(x: long) -> long {
 	return x + 3
@@ -9,7 +9,7 @@ fn add3(x: long) -> long {
 fn show(i: int) {
 	print("item " + str(i))
 }
-fn bigger(a: float, b: float) -> float {
+fn bigger(a: f64, b: f64) -> f64 {
 	return max(a, b)
 }
 fn main() {

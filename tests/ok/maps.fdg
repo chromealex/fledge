@@ -1,6 +1,6 @@
 // Maps: {K: V}
 struct Stock {
-	price: float
+	price: f64
 	tags: {str: bool}
 }
 

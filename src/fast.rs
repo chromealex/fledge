@@ -132,7 +132,7 @@ pub(crate) fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<
     }
 }
 pub fn scalar(t: &Ty) -> bool {
-    t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Ptr | Ty::Void)
+    t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::F32 | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
 pub struct Facts {
@@ -237,7 +237,7 @@ impl Look<'_> {
             B::Min | B::Max if a.len() == 2 => (true, false, Some(1)),
             B::Sqrt => (true, false, Some(16)),
             B::Floor => (true, false, Some(4)),
-            B::Int | B::Long | B::Float | B::U64 | B::I128 | B::U128 => {
+            B::Int | B::Long | B::Float | B::F32 | B::U64 | B::I128 | B::U128 => {
                 let x = &a[0];
                 let large = match b {
                     B::Int => x.ty == Ty::U64 || x.ty.is_128() || x.ty == Ty::Long && !within(x.rg, Ty::Int.rg()),
@@ -848,7 +848,7 @@ impl C<'_> {
         // what one item needed can be freed, unless it is in the result
         let clean = info.makes && (sink != Sink::Items || p.steps.iter().all(|s| scalar(&s.body.ty)));
         // Float sums depend on the order, so only their items can be worked out in parallel, when that is most of the work.
-        let floats = sink == Sink::Sum && *ty == Ty::Float;
+        let floats = sink == Sink::Sum && ty.is_float();
         let short = matches!(sink, Sink::Any | Sink::All);
         let par = !self.part && !ty.is_128() && (!short || info.cost.is_some()) && (!floats || info.cost.is_none());
         if par {

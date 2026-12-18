@@ -264,7 +264,7 @@ fn _value(t: _T, depth: int) -> json.Value {
 }
 
 // A TOML number; NaN if it is none.
-fn _number(w: str) -> float {
+fn _number(w: str) -> f64 {
 	let inf = 1e308 * 10.0
 	let nan = inf - inf
 	var s = replace(w, "_", "")
@@ -293,10 +293,10 @@ fn _number(w: str) -> float {
 				d = c - 'A' + 10
 			}
 			if d >= base { return nan }
-			x = x * float(base) + float(d)
+			x = x * f64(base) + f64(d)
 		}
-	} else if len(s) > 0 && s[0] >= '0' && s[0] <= '9' && is_float(s) {
-		x = float(s)
+	} else if len(s) > 0 && s[0] >= '0' && s[0] <= '9' && is_f64(s) {
+		x = f64(s)
 	} else {
 		return nan
 	}

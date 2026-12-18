@@ -1,6 +1,6 @@
 # math
 
-Floating-point functions and constants: `use math`. All take and give `float`, as in C's `<math.h>`.
+Floating-point functions and constants: `use math`. All take and give `f64`, as in C's `<math.h>`; with f32 arguments they call the f32 function of C (`math.sin(x)` is `sinf`), also written `math.sinf(x)`.
 `abs`, `min`, `max`, `sqrt` and `floor` are built in and work without the module.
 
 | Call | Result |
@@ -17,16 +17,16 @@ Floating-point functions and constants: `use math`. All take and give `float`, a
 | `math.clamp(x, lo, hi)` | x limited to lo..hi; also for int, long and str (generic: `T: ord`) |
 | `math.is_nan(x)` | bool; `x != x` is the same |
 
-Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowest float.
+Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowest f64.
 
 - Results outside the domain give NaN (`math.sqrt(-1.0)`, `math.log(-1.0)`), never an error.
-- To get an int, convert the rounded float: `int(math.round(x))`.
+- To get an int, convert the rounded f64: `int(math.round(x))`.
 - Results are those of the C library of the system, so the last bit may differ between Linux and macOS.
 
 ```
 use math
 
-fn distance(ax: float, ay: float, bx: float, by: float) -> float {
+fn distance(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 	return math.hypot(bx - ax, by - ay)
 }
 

@@ -37,7 +37,7 @@ pub fn satisfies(t: &Ty, b: u8) -> bool {
     if let Ty::Param(_, c) = t {
         return c & b == b;
     }
-    let num = t.is_integer() || t == Ty::Float;
+    let num = t.is_integer() || t.is_float();
     t == Ty::Err
         || (b & EQ == 0 || num || matches!(t, Ty::Bool | Ty::Str | Ty::Enum(_, 1..)))
             && (b & ORD == 0 || num || t == Ty::Str)
@@ -95,7 +95,7 @@ impl<'a> Checker<'a> {
         }
         for (i, (tps, s)) in g.structs.iter().enumerate() {
             self.define(&s.name, s.sp);
-            if TYPES.contains(&s.name.as_str()) || self.snames.contains_key(&s.name) || self.gstructs.insert(s.name.clone(), i).is_some() {
+            if is_type(&s.name) || self.snames.contains_key(&s.name) || self.gstructs.insert(s.name.clone(), i).is_some() {
                 self.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
             }
             self.no_shadow(tps);
@@ -104,7 +104,7 @@ impl<'a> Checker<'a> {
     /// A type parameter must not have the name of a type, and its constraints must exist.
     fn no_shadow(&mut self, tps: &[TParam]) {
         for p in tps {
-            if TYPES.contains(&p.name.as_str()) {
+            if is_type(&p.name) {
                 self.err("FDG0004", p.sp, format!("`{}` is a type; name type parameters T, U, K, V", p.name));
             }
             for (c, sp) in &p.cons {
