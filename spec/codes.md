@@ -933,3 +933,29 @@ fn main() {
 ```
 
 fledge fix: yes
+
+## FDG2005 int sum passes 32 bits
+
+A loop with literal bounds adds to an `int` (32 bits) past 2147483647, which stops the program with FDG1017. Make the variable `long`.
+
+```wrong
+fn main() {
+	var total = 0
+	for i in 0..3000 {
+		total += 1000000
+	}
+	print(total)
+}
+```
+
+```right
+fn main() {
+	var total: long = 0
+	for i in 0..3000 {
+		total += 1000000
+	}
+	print(total)
+}
+```
+
+fledge fix: yes
