@@ -196,12 +196,14 @@ pub struct ParamEffects {
     pub scalar_write: bool,
     pub reference_write: bool,
     pub may_escape: bool,
+    pub returned: bool,
 }
 impl ParamEffects {
     fn merge(&mut self, o: Self) {
         self.scalar_write |= o.scalar_write;
         self.reference_write |= o.reference_write;
         self.may_escape |= o.may_escape;
+        self.returned |= o.returned;
     }
 }
 fn param_root(e: &Expr) -> Option<usize> {
@@ -262,6 +264,19 @@ fn parameter_effects(f: &Func, values: &Vals) -> Vec<ParamEffects> {
                         }
                     }
                 }
+            }
+            if let SK::Return(Some(e)) = &s.k {
+                fn returned_roots(e: &Expr, aliases: &HashMap<usize, HashSet<usize>>, out: &mut [ParamEffects], values: &Vals) {
+                    if plain(&e.ty, values) { return; }
+                    if let Some(roots) = param_root(e).and_then(|i| aliases.get(&i)) {
+                        for &root in roots {
+                            if let Some(p) = out.get_mut(root) { p.returned = true; }
+                        }
+                    }
+                    // Overapproximate aggregate and expression provenance.
+                    parts(e, &mut |x| returned_roots(x, aliases, out, values));
+                }
+                returned_roots(e, aliases, out, values);
             }
             // Until alias and call-argument propagation are proven, no negative
             // escape result may be inferred from this diagnostic summary.
