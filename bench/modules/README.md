@@ -1974,70 +1974,70 @@ were building), so differences under ~10% mean little.
 
 ## json
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs. 10.5 MB, an array of 32,000 user records (gen.py). parse: into dynamic values, then sums. read: straight into structs (json.read([User], text), serde derive; classes or structs filled from parsed values in the interpreters). write: read into structs, then write compact JSON. Lua has no JSON library. Other compiled languages (bench/langs.py): C# System.Text.Json (JsonDocument for parse; records with a source-generated context for read/write, so the same code runs under NativeAOT); Java Jackson 2.20 (readTree; records); Kotlin Jackson with jackson-module-kotlin (data classes); Go encoding/json (into any; structs); Swift Foundation (JSONSerialization; JSONDecoder/JSONEncoder with Codable, encode(to:) written out so that a missing note is written as null); Zig std.json (Value; parseFromSlice into structs; Stringify), with std.heap.smp_allocator. Times are whole processes, so JVM and .NET start-up and JIT warm-up count. 
 
 ### Compiled: run time, seconds
 
-<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: json-time unit=" s" title="json: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
 ![json: run time, compiled](../charts/json-time.svg)
 
-| | fledge --release | fledge | rust |
-|---|---:|---:|---:|
-| parse | 🟢 **0.0403** | 0.0613 | 🔴 0.0674 |
-| read | 🟢 **0.0274** | 🔴 0.0506 | 0.0307 |
-| write | 0.0527 | 🔴 0.0944 | 🟢 **0.0372** |
+| | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 0.0474 | 0.0702 | 0.0839 | 0.106 | 🟢 **0.0318** | 🔴 0.264 | 🔴 0.267 | 0.127 | 0.142 | 0.0789 |
+| read | 🟢 **0.0289** | 0.0533 | 0.0324 | 0.154 | 0.0693 | 0.281 | 🔴 0.506 | 0.0568 | 0.17 | 0.0357 |
+| write | 0.0572 | 0.0998 | 🟢 **0.0418** | 0.19 | 0.0904 | 0.345 | 🔴 0.566 | 0.0815 | 0.348 | 0.0553 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: json-memory unit=" MB" title="json: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
 ![json: peak memory, compiled](../charts/json-memory.svg)
 
-| | fledge --release | fledge | rust |
-|---|---:|---:|---:|
-| parse | 68.3 | 68.3 | 67.8 |
-| read | 🔴 33.4 | 🔴 33.4 | 🟢 **26.0** |
-| write | 🔴 77.5 | 🔴 77.5 | 🟢 **34.1** |
+| | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 68.6 | 68.8 | 68.2 | 62.0 | 🟢 **25.5** | 🔴 197.2 | 🔴 194.0 | 68.0 | 60.6 | 103.8 |
+| read | 33.4 | 33.5 | 🟢 **26.3** | 78.0 | 42.2 | 144.9 | 🔴 191.8 | 40.5 | 73.3 | 32.0 |
+| write | 77.5 | 77.5 | 🟢 **34.2** | 100.8 | 66.8 | 190.9 | 🔴 208.8 | 57.9 | 126.4 | 45.0 |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: json-size unit=" KB" title="json: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: json-size unit=" KB" title="json: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
 ![json: program size](../charts/json-size.svg)
 
-| | fledge --release | fledge | rust |
-|---|---:|---:|---:|
-| parse | 220 | 🟢 **183** | 🔴 485 |
-| read | 240 | 🟢 **184** | 🔴 545 |
-| write | 259 | 🟢 **184** | 🔴 546 |
+| | fledge --release | fledge | rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 220 | 183 | 485 | 6 | 1385 | 🟢 **1** | 🔴 5743 | 3680 | 54 | 577 |
+| read | 240 | 184 | 545 | 31 | 2341 | 🟢 **4** | 🔴 5749 | 3680 | 73 | 597 |
+| write | 275 | 184 | 546 | 30 | 2422 | 🟢 **3** | 🔴 5748 | 3680 | 72 | 632 |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: json-interp-time unit=" s" title="json: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
 ![json: run time, interpreters](../charts/json-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 🔴 0.261 | 0.0707 | 0.0973 | 0.1 | 0.0939 | 🟢 **0.0342** | 0.0887 |
-| read | 🔴 0.234 | 0.0603 | 0.165 | 0.114 | 0.101 | 🟢 **0.0356** | 0.131 |
-| write | 🔴 0.357 | 0.11 | 0.289 | 0.129 | 0.118 | 🟢 **0.0442** | 0.177 |
+| parse | 🔴 0.284 | 0.078 | 0.115 | 0.121 | 0.123 | 🟢 **0.0416** | 0.108 |
+| read | 🔴 0.25 | 0.0637 | 0.204 | 0.124 | 0.112 | 🟢 **0.0403** | 0.147 |
+| write | 🔴 0.383 | 0.113 | 0.358 | 0.153 | 0.14 | 🟢 **0.0511** | 0.2 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.8; best of 5 runs" -->
+<!-- chart: json-interp-memory unit=" MB" title="json: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 26.8; best of 5 runs" -->
 ![json: peak memory, interpreters](../charts/json-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| parse | 73.2 | 80.3 | 66.3 | 🔴 92.8 | 🔴 93.2 | 🟢 **61.6** | 🟢 **63.2** |
-| read | 🟢 **39.2** | 47.9 | 75.5 | 93.5 | 🔴 102.5 | 72.3 | 78.7 |
-| write | 🟢 **84.1** | 92.3 | 92.1 | 101.8 | 🔴 107.0 | 88.3 | 🔴 107.1 |
+| parse | 73.3 | 80.5 | 66.7 | 🔴 93.4 | 🔴 95.4 | 🟢 **61.6** | 🟢 **63.5** |
+| read | 🟢 **38.6** | 46.5 | 76.0 | 94.2 | 🔴 103.8 | 71.8 | 79.5 |
+| write | 🟢 **84.8** | 90.9 | 92.3 | 102.7 | 🔴 117.3 | 88.0 | 110.8 |
 
 ### Size of the source: lines / tokens
 
-| | fledge | rust | python | php | js | ruby |
-|---|---:|---:|---:|---:|---:|---:|
-| parse | 22 / 166 | 10 / 194 | 4 / 78 | 9 / 102 | 8 / 88 | 3 / 80 |
-| read | 23 / 142 | 29 / 254 | 24 / 164 | 22 / 230 | 28 / 222 | 8 / 164 |
-| write | 21 / 97 | 25 / 195 | 25 / 178 | 16 / 184 | 23 / 192 | 8 / 158 |
+| | fledge | rust | C# | Java | Kotlin | Go | Swift | Zig | python | php | js | ruby |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| parse | 22 / 166 | 10 / 194 | 12 / 126 | 17 / 171 | 8 / 108 | 26 / 178 | 10 / 106 | 21 / 314 | 4 / 78 | 9 / 102 | 8 / 88 | 3 / 80 |
+| read | 23 / 142 | 29 / 254 | 10 / 178 | 16 / 244 | 12 / 186 | 40 / 263 | 20 / 157 | 36 / 368 | 24 / 164 | 22 / 230 | 28 / 222 | 8 / 164 |
+| write | 21 / 97 | 25 / 195 | 15 / 183 | 15 / 192 | 13 / 162 | 38 / 246 | 33 / 302 | 31 / 338 | 25 / 178 | 16 / 184 | 23 / 192 | 8 / 158 |
 
 ## config
 
