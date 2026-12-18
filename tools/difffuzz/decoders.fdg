@@ -1,0 +1,129 @@
+// Harness of tools/difffuzz/decfuzz.py: runs the decoders of the standard modules on every input of standard
+// input. Inputs are separated by the byte 1 twice; an input is KIND, byte 2, then the data.
+use json
+use csv
+use regex
+use url
+use encoding
+use html
+use unicode
+use config
+
+struct Rec {
+	a: int
+	b: str
+	c: [f64]
+	d: bool
+}
+
+fn show(v: json.Value) -> str {
+	return json.write(v)
+}
+
+fn one(kind: str, data: str) {
+	if kind == "json" {
+		if let v = json.parse(data) {
+			print("json " + show(v))
+			print(json.pretty(v))
+			print(show(json.at(json.get(v, "a"), 0)))
+		} else e {
+			print("json error " + e)
+		}
+		if let r = json.read(Rec, data) {
+			print("rec " + json.write(r))
+		} else e {
+			print("rec error " + e)
+		}
+		if let xs = json.read([long], data) {
+			print("longs " + json.write(xs))
+		} else e {
+			print("longs error " + e)
+		}
+		if let m = json.read({str: str}, data) {
+			print("map " + json.write(m))
+		} else e {
+			print("map error " + e)
+		}
+	} else if kind == "csv" {
+		if let rows = csv.parse(data) {
+			print("csv " + str(len(rows)))
+			for row in rows {
+				print(join(row, "|"))
+			}
+			print(csv.write(rows))
+		} else e {
+			print("csv error " + e)
+		}
+	} else if kind == "regex" {
+		let parts = split(data, chr(3))
+		let p = parts[0]
+		let s = parts[len(parts) - 1]
+		let err = regex.error(p)
+		if err != "" {
+			print("regex error " + err)
+			return
+		}
+		print(regex.is_match(p, s))
+		for m in regex.find_all(p, s) {
+			print(str(m.start) + "-" + str(m.end) + " " + json.quote(m.text) + " " + json.quote(join(m.groups, "/")))
+		}
+		print(json.quote(regex.replace(p, s, "<$1|$0>")))
+		print(json.quote(join(regex.split(p, s), "|")))
+		print(regex.escape(s))
+	} else if kind == "url" {
+		if let u = url.parse(data) {
+			print("url " + u.scheme + " " + u.user + " " + u.password + " " + u.host + " " + str(u.port) + " " + u.path + " " + u.query + " " + u.fragment)
+			print(url.build(u))
+			print(url.resolve(url.build(u), "../a/./b?x#y") ?? "no resolve")
+		} else e {
+			print("url error " + e)
+		}
+		print(url.decode(data) ?? "no decode")
+		print(url.encode(data))
+		if let q = url.parse_query(data) {
+			print(url.encode_query(q))
+		} else e {
+			print("query error " + e)
+		}
+	} else if kind == "base64" {
+		print(encoding.from_base64(data) ?? "no b64")
+		print(encoding.from_base64_url(data) ?? "no b64u")
+		print(encoding.from_hex(data) ?? "no hex")
+		print(encoding.base64(data))
+		print(encoding.base64_url(data))
+		print(encoding.hex(data))
+		print(encoding.is_utf8(data))
+	} else if kind == "html" {
+		print(html.escape(data))
+		print(html.render(data, {"a": "<x>", "b": "", "name": "n&m"}) ?? "no render")
+	} else if kind == "unicode" {
+		print(unicode.len(data))
+		print(unicode.width(data))
+		print(unicode.upper(data))
+		print(unicode.lower(data))
+		print(unicode.nfc(data))
+		print(join(map(unicode.codes(data), x => str(x)), ","))
+	} else if kind == "toml" {
+		if let v = config.parse_toml(data) {
+			print("toml " + json.write(v))
+		} else e {
+			print("toml error " + e)
+		}
+		if let m = config.parse_env(data) {
+			print("env " + json.write(m))
+		} else e {
+			print("env error " + e)
+		}
+	}
+}
+
+fn main() {
+	let all = read_input()
+	for item in split(all, chr(1) + chr(1)) {
+		let k = find(item, chr(2))
+		if k > 0 {
+			print("== " + item[..k])
+			one(item[..k], item[k + 1..])
+		}
+	}
+}

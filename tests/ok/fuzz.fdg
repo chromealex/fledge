@@ -1,0 +1,34 @@
+// Programs found by the differential fuzzer (tools/difffuzz), kept as tests. Each runs in every mode (tests/run.sh).
+use unicode
+
+fn junk(k: int) -> int {
+	let a = array(64, long(k) * long(1000003))
+	return len(a)
+}
+fn psum(n: int) -> long {
+	var t: long = 0
+	parallel for i in 0..n {
+		t += long(i)
+	}
+	return t
+}
+fn psum_after_junk(n: int) -> long {
+	let j = junk(n + 7)
+	return psum(n) + long(j)
+}
+test "a parallel for without items leaves its sums at 0" {
+	// the sums came from arena memory that was not cleared: freed data of junk showed through
+	assert psum_after_junk(0) == 64
+	assert psum_after_junk(3) == 67
+}
+test "nfc keeps a bad byte and does not read past its tables" {
+	// a byte that is not UTF-8 went into the part that is normalised, as the code point 0xFFFFFFFF
+	let a: [u8] = [97, 204, 129, 255, 204, 129, 204, 129, 101, 204, 129]
+	let want: [u8] = [195, 161, 255, 204, 129, 204, 129, 195, 169]
+	assert unicode.nfc(str(a)) == str(want)
+	let b: [u8] = [255, 204, 129]
+	assert unicode.nfc(str(b)) == str(b)
+}
+
+fn main() {
+}

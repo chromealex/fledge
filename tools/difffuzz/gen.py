@@ -1,0 +1,1742 @@
+#!/usr/bin/env python3
+"""Random well-typed Fledge programs for the differential fuzzer (tools/difffuzz/run.py).
+
+    gen.py SEED [--no-modules]      prints one program; the same seed gives the same program
+
+Programs are deterministic: no clocks, no unseeded random, no output of threads in an order that can change.
+Expressions may hit runtime errors (overflow, division by zero, index): all modes must stop the same way.
+"""
+import random
+import sys
+
+INT, LONG, U64, F64, F32, BOOL, STR = "int", "long", "u64", "f64", "f32", "bool", "str"
+PRINTABLE = [INT, LONG, U64, F64, F32, BOOL, STR]
+
+
+def arr(t):
+    return ("arr", t)
+
+
+def mp(k, v):
+    return ("map", k, v)
+
+
+def opt(t):
+    return ("opt", t)
+
+
+def res(t):
+    return ("res", t)
+
+
+def fnt(ps, r):
+    return ("fn", tuple(ps), r)
+
+
+def tn(t):
+    if isinstance(t, str):
+        return t
+    k = t[0]
+    if k == "arr":
+        return "[" + tn(t[1]) + "]"
+    if k == "map":
+        return "{" + tn(t[1]) + ": " + tn(t[2]) + "}"
+    if k == "opt":
+        return tn(t[1]) + "?"
+    if k == "res":
+        return tn(t[1]) + "!"
+    if k in ("struct", "enum", "kind"):
+        return t[1]
+    if k == "fn":
+        return "fn(" + ", ".join(tn(a) for a in t[1]) + ") -> " + tn(t[2])
+    raise ValueError(t)
+
+
+def q(s):
+    return '"' + s + '"'
+
+
+# bodies of string literals, as written in the source
+STRS = ["", "a", "abc", "hello world", "x,y,,z", "héllo", "日本語", "tab\\there", "q\\\"uote", "back\\\\slash",
+        "  pad  ", "UPPER lower", "a-b-c", "0", "42", "-17", "3.25", "1e3", "line\\nbreak", "{x}", "{", "}",
+        "%d%s", "aaaa", "abcabcabc", "nul\\0in", "ü", "emoji 😀", " ", ",", "a.b.c", "Zz", "9999999999", "\\r\\n"]
+SEPS = [",", "-", " ", ".", "ab", "😀", "c", "\\n"]
+F64S = ["0.0", "1.0", "0.5", "0.1", "2.5", "-1.5", "3.14159", "1e10", "1e-7", "100.25", "-0.0", "1e300",
+        "123456789.125", "0.3", "7.0", "1e15", "2.0e-3", "6.02e23", "1e16", "0.000123", "-2.75", "1e-310", "4503599627370497.0"]
+
+
+F32S = ["0.0", "1.0", "0.5", "2.5", "-1.5", "0.25", "100.0", "3.0", "1e10", "-0.0", "7.75", "0.1", "1e30"]
+
+
+class Gen:
+    def __init__(self, seed, modules=True):
+        self.r = random.Random(seed)
+        self.modules = modules
+        self.n = 0
+        self.scopes = []
+        self.structs = {}  # name -> [(field, type)]
+        self.mutable = set()  # structs whose fields statements may change
+        self.enums = {}  # name -> [(variant, [types])]
+        self.kinds = {}  # enums without values: name -> [variants]
+        self.funcs = []  # dicts: name, params [(n, t)], ret, idx
+        self.cur = None  # index of the function being made
+        self.lines = []
+        self.ind = 0
+        self.loops = 0
+        self.frozen = set()  # element types of arrays an enclosing `for x in a` walks: no push/insert then
+        self.hoist = []  # statements an expression needs before the statement that uses it
+        self.lam = 0  # >0 inside an inline function: nothing can be hoisted
+        self.uses = set()
+        self.ret = None
+        self.chan_ok = True
+
+    # ---- small helpers
+    def name(self, p="v"):
+        self.n += 1
+        return f"{p}{self.n}"
+
+    def emit(self, s):
+        self.lines.append("\t" * self.ind + s)
+
+    def chance(self, p):
+        return self.r.random() < p
+
+    def pick(self, xs):
+        return self.r.choice(xs)
+
+    def vars(self, pred):
+        seen, out = set(), []
+        for sc in reversed(self.scopes):
+            for v in reversed(sc):
+                if v["n"] in seen:
+                    continue
+                seen.add(v["n"])
+                if pred(v):
+                    out.append(v)
+        return out
+
+    def declare(self, n, t, mut):
+        self.scopes[-1].append({"n": n, "t": t, "mut": mut})
+
+    def var_of(self, t, mut=False):
+        vs = self.vars(lambda v: v["t"] == t and (v["mut"] or not mut))
+        return self.pick(vs)["n"] if vs else None
+
+    def fresh_block(self):
+        self.scopes.append([])
+
+    # ---- types
+    def scalar_type(self):
+        return self.pick([INT, INT, INT, LONG, U64, F64, F64, F32, BOOL, STR, STR, STR])
+
+    def any_type(self):
+        x = self.r.random()
+        if x < 0.5:
+            return self.scalar_type()
+        if x < 0.72:
+            el = [INT, INT, STR, F64, LONG, BOOL] + [("struct", s) for s in self.structs]
+            return arr(self.pick(el))
+        if x < 0.8:
+            return ("struct", self.pick(list(self.structs)))
+        if x < 0.86:
+            return ("enum", self.pick(list(self.enums)))
+        if x < 0.89:
+            return ("kind", self.pick(list(self.kinds)))
+        if x < 0.95:
+            return mp(self.pick([STR, INT, LONG]), self.pick([INT, STR, F64]))
+        return opt(self.pick([INT, STR, F64]))
+
+    # ---- literals
+    def int_lit(self):
+        x = self.r.random()
+        if x < 0.7:
+            v = self.r.randint(0, 20)
+        elif x < 0.92:
+            v = self.r.randint(-1000, 1000)
+        else:
+            v = self.pick([2147483647, -2147483647, 65535, 255, 256, 1 << 20, 46341, -46341, 1000000, -128, 127])
+        return f"({v})" if v < 0 else str(v)
+
+    def long_lit(self):
+        x = self.r.random()
+        if x < 0.5:
+            v = self.r.randint(-100, 100)
+        elif x < 0.8:
+            v = self.r.randint(-(1 << 40), 1 << 40)
+        else:
+            v = self.pick([9223372036854775807, -9223372036854775807, 4294967296, 4294967295, 2147483648, 3037000499, -2147483649])
+        if -(1 << 31) < v < (1 << 31):
+            return f"long({v})"
+        return f"({v})" if v < 0 else str(v)
+
+    def u64_lit(self):
+        v = self.pick([0, 1, 2, 7, 255, 1 << 32, 1 << 63, (1 << 64) - 1, self.r.randint(0, (1 << 64) - 1), self.r.randint(0, 1000)])
+        if v < (1 << 31):
+            return f"u64({v})"
+        if v < (1 << 63):
+            return f"u64({v})"
+        return f"u64({v - (1 << 64)})" if self.chance(0.5) else f"(u64(0) - u64({(1 << 64) - v}))"
+
+    def f64_lit(self):
+        v = self.pick(F64S)
+        return f"({v})" if v.startswith("-") else v
+
+    def lit(self, t):
+        if t == INT:
+            return self.int_lit()
+        if t == LONG:
+            return self.long_lit()
+        if t == U64:
+            return self.u64_lit()
+        if t == F64:
+            return self.f64_lit()
+        if t == F32:
+            v = self.pick(F32S)
+            return f"f32({v})" if self.chance(0.5) else f"f32(({v}))"
+        if t == BOOL:
+            return self.pick(["true", "false"])
+        if t == STR:
+            return q(self.pick(STRS))
+        return self.expr(t, 5)
+
+    # ---- expressions
+    def expr(self, t, d=0):
+        if isinstance(t, str):
+            return self.scalar(t, d)
+        k = t[0]
+        if k == "arr":
+            return self.array(t[1], d)
+        if k == "map":
+            return self.map_e(t, d)
+        if k == "struct":
+            return self.struct_e(t[1], d)
+        if k == "enum":
+            return self.enum_e(t[1], d)
+        if k == "kind":
+            v = self.var_of(t)
+            if v and self.chance(0.5):
+                return v
+            return t[1] + "." + self.pick(self.kinds[t[1]])
+        if k == "opt":
+            return self.opt_e(t, d)
+        if k == "fn":
+            return self.lambda_e(t, d)
+        raise ValueError(t)
+
+    def leaf(self, t):
+        v = self.var_of(t)
+        if v and self.chance(0.75):
+            return v
+        return self.lit(t)
+
+    def scalar(self, t, d):
+        if d >= 4 or self.chance(0.2 + 0.17 * d):
+            return self.leaf(t)
+        f = {INT: self.int_e, LONG: self.long_e, U64: self.u64_e, F64: self.f64_e, F32: self.f32_e, BOOL: self.bool_e, STR: self.str_e}[t]
+        return f(d + 1)
+
+    def idx(self, n, d):
+        """An index into something of length n, usually in range."""
+        e = self.expr(INT, d + 1)
+        if self.chance(0.02):
+            return e
+        return f"(({e}) % max({n}, 1) + max({n}, 1)) % max({n}, 1)"
+
+    def divisor(self, e, one):
+        return e if self.chance(0.04) else f"({e} | {one})"
+
+    def int_e(self, d):
+        c = self.r.randint(0, 34)
+        e = lambda: self.expr(INT, d)
+        if c <= 5:
+            return f"({e()} {self.pick(['+', '-', '*', '+', '-'])} {e()})"
+        if c == 6:
+            return f"({e()} / {self.divisor(e(), '1')})"
+        if c == 7:
+            return f"({e()} % {self.divisor(e(), '1')})"
+        if c == 8:
+            return f"({e()} {self.pick(['&', '|', '^'])} {e()})"
+        if c == 9:
+            return f"({e()} {self.pick(['<<', '>>'])} {e() if self.chance(0.5) else self.r.randint(0, 40)})"
+        if c == 10:
+            return f"(-{e()})" if self.chance(0.5) else f"(~{e()})"
+        if c == 11:
+            return f"len({self.expr(self.pick([STR, arr(INT), arr(STR)]), d)})"
+        if c == 12:
+            a = self.arr_ref(INT, d)
+            if self.chance(0.6):
+                return f"g_at({a}, {self.expr(INT, d + 1)}, {self.leaf(INT)})"
+            return f"{a}[{self.idx('len(' + a + ')', d)}]"
+        if c == 13:
+            s = self.expr(STR, d)
+            return f"({s} + \"z\")[{self.idx('len(' + s + ') + 1', d)}]"
+        if c == 14:
+            return f"{self.pick(['min', 'max'])}({e()}, {e()})"
+        if c == 15:
+            return f"abs({e()})"
+        if c == 16:
+            src = self.pick([LONG, F64, F32, U64])
+            inner = self.expr(src, d)
+            if src == LONG and self.chance(0.8):
+                inner = f"({inner} % long(1000000))"
+            if src == U64 and self.chance(0.8):
+                inner = f"({inner} % u64(1000000))"
+            return f"int({inner})"
+        if c == 17:
+            return f"find({self.expr(STR, d)}, {self.expr(STR, d)})"
+        if c == 18:
+            return f"count({self.expr(arr(INT), d)}, {self.lam1(INT, BOOL, d)})"
+        if c == 19:
+            return self.call(INT, d) or e()
+        if c == 20:
+            return f"({self.expr(opt(INT), d)} ?? {e()})"
+        if c == 21:
+            return self.match_value(INT, d) or e()
+        if c == 22:
+            return self.field(INT, d) or e()
+        if c == 23:
+            return f"({self.err_call(INT, d)} ?? {e()})"
+        if c == 24:
+            return "'" + self.pick(list("az09 _~AZ")) + "'"
+        if c == 25:
+            return self.fnval_call(INT, d) or e()
+        if c == 26:
+            return f"{self.pick(['min', 'max'])}({self.nonempty(INT, d)})"
+        if c == 27:
+            return self.enum_value(INT, d) or e()
+        if c == 28:
+            return f"len(split({self.expr(STR, d)}, {q(self.pick(SEPS))}))"
+        if c == 29:
+            return self.generic(INT, d) or e()
+        if c == 30:
+            return f"int({q(self.pick(['12', '-7', ' 42 ', '2147483647', '0']))})"
+        if c == 31:
+            return f"find({self.arr_ref(INT, d)}, {e()})"
+        if c == 32 and self.modules:
+            return self.module_int(d)
+        if c == 33:
+            return f"int({self.expr(F64, d)})"
+        return self.leaf(INT)
+
+    def nonempty(self, t, d):
+        return "[" + ", ".join(self.expr(t, d + 1) for _ in range(self.r.randint(1, 3))) + "]"
+
+    def long_e(self, d):
+        c = self.r.randint(0, 17)
+        e = lambda: self.expr(LONG, d)
+        if c <= 4:
+            return f"({e()} {self.pick(['+', '-', '*'])} {e()})"
+        if c == 5:
+            return f"({e()} / {self.divisor(e(), 'long(1)')})"
+        if c == 6:
+            return f"({e()} % {self.divisor(e(), 'long(1)')})"
+        if c == 7:
+            return f"({e()} {self.pick(['&', '|', '^', '<<', '>>'])} {e() if self.chance(0.5) else self.int_lit()})"
+        if c == 8:
+            return f"long({self.expr(self.pick([INT, U64, F64, F32]), d)})"
+        if c == 9:
+            return f"sum({self.expr(arr(INT), d)})"
+        if c == 10:
+            return f"hash({self.expr(self.pick([INT, LONG, STR, U64]), d)})"
+        if c == 11:
+            return f"({self.expr(INT, d)} * {e()})"
+        if c == 12:
+            return f"sum({self.expr(arr(INT), d)}, {self.lam1(INT, INT, d)})"
+        if c == 13:
+            return self.call(LONG, d) or e()
+        if c == 14:
+            return f"(-{e()})"
+        if c == 15:
+            return f"{self.pick(['min', 'max'])}({e()}, {e()})"
+        if c == 16:
+            return f"(long({self.expr(INT, d)}) + {self.expr(INT, d)})"
+        return self.leaf(LONG)
+
+    def u64_e(self, d):
+        c = self.r.randint(0, 9)
+        e = lambda: self.expr(U64, d)
+        if c <= 3:
+            return f"({e()} {self.pick(['+', '-', '*', '&', '|', '^'])} {e()})"
+        if c == 4:
+            return f"({e()} {self.pick(['/', '%'])} {self.divisor(e(), 'u64(1)')})"
+        if c == 5:
+            return f"({e()} {self.pick(['<<', '>>'])} {self.int_lit()})"
+        if c == 6:
+            return f"u64({self.expr(LONG, d)})"
+        if c == 7:
+            return f"(~{e()})"
+        if c == 8:
+            return f"{self.pick(['min', 'max'])}({e()}, {e()})"
+        return self.leaf(U64)
+
+    def f64_e(self, d):
+        c = self.r.randint(0, 19)
+        e = lambda: self.expr(F64, d)
+        if c <= 5:
+            return f"({e()} {self.pick(['+', '-', '*', '/'])} {e()})"
+        if c == 6:
+            return f"f64({self.expr(self.pick([INT, LONG, F32, U64]), d)})"
+        if c == 7:
+            return f"sqrt({e()})"
+        if c == 8:
+            return f"floor({e()})"
+        if c == 9:
+            return f"abs({e()})"
+        if c == 10:
+            return f"{self.pick(['min', 'max'])}({e()}, {e()})"
+        if c == 11:
+            return f"(-{e()})"
+        if c == 12:
+            a = self.arr_ref(F64, d)
+            if self.chance(0.6):
+                return f"g_at({a}, {self.expr(INT, d + 1)}, {self.leaf(F64)})"
+            return f"{a}[{self.idx('len(' + a + ')', d)}]"
+        if c == 13:
+            return f"sum({self.expr(arr(F64), d)})"
+        if c == 14:
+            return self.call(F64, d) or e()
+        if c == 15:
+            return self.field(F64, d) or e()
+        if c == 16:
+            return f"f64({q(self.pick(['1.5', '-2e3', ' 7 ', '0.1', '-0', '1e308']))})"
+        if c == 17 and self.modules:
+            self.uses.add("math")
+            f = self.pick(["sin", "cos", "exp", "atan", "round", "ceil", "trunc", "log2", "tan", "log", "log10"])
+            return f"math.{f}({e()})"
+        if c == 18:
+            return f"({e()} * {e()} + {e()})"
+        return self.leaf(F64)
+
+    def f32_e(self, d):
+        c = self.r.randint(0, 10)
+        e = lambda: self.expr(F32, d)
+        if c <= 4:
+            return f"({e()} {self.pick(['+', '-', '*', '/'])} {e()})"
+        if c == 5:
+            src = self.pick([INT, F64, LONG])
+            return f"f32(f64({self.expr(src, d)}))" if src == F64 else f"f32({self.expr(src, d)})"
+        if c == 6:
+            return f"sqrt({e()})"
+        if c == 7:
+            return f"abs({e()})"
+        if c == 8:
+            return f"floor({e()})"
+        if c == 9:
+            return f"{self.pick(['min', 'max'])}({e()}, {e()})"
+        return self.leaf(F32)
+
+    def bool_e(self, d):
+        c = self.r.randint(0, 17)
+        if c <= 4:
+            t = self.pick([INT, INT, LONG, U64, F64, F32, STR])
+            op = self.pick(["==", "!=", "<", "<=", ">", ">="])
+            return f"({self.expr(t, d)} {op} {self.expr(t, d)})"
+        if c == 5:
+            return f"({self.expr(BOOL, d)} {self.pick(['&&', '||'])} {self.expr(BOOL, d)})"
+        if c == 6:
+            return f"(!{self.expr(BOOL, d)})"
+        if c == 7:
+            return f"contains({self.expr(STR, d)}, {self.expr(STR, d)})"
+        if c == 8:
+            t = self.pick([INT, STR])
+            return f"contains({self.expr(arr(t), d)}, {self.expr(t, d)})"
+        if c == 9:
+            m = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "map")
+            if m:
+                v = self.pick(m)
+                return f"has({v['n']}, {self.expr(v['t'][1], d)})"
+        if c == 10:
+            return f"{self.pick(['starts_with', 'ends_with'])}({self.expr(STR, d)}, {self.expr(STR, d)})"
+        if c == 11:
+            return f"{self.pick(['is_int', 'is_long', 'is_f64'])}({self.expr(STR, d)})"
+        if c == 12:
+            return f"{self.pick(['any', 'all'])}({self.expr(arr(INT), d)}, {self.lam1(INT, BOOL, d)})"
+        if c == 13:
+            return f"({self.expr(opt(INT), d)} {self.pick(['==', '!='])} none)"
+        if c == 14 and self.kinds:
+            k = ("kind", self.pick(list(self.kinds)))
+            return f"({self.expr(k, d)} {self.pick(['==', '!='])} {self.expr(k, d)})"
+        if c == 15:
+            return self.call(BOOL, d) or self.leaf(BOOL)
+        if c == 16:
+            return f"({self.expr(F64, d)} != {self.expr(F64, d)})"
+        return self.leaf(BOOL)
+
+    def str_e(self, d):
+        c = self.r.randint(0, 25)
+        e = lambda: self.expr(STR, d)
+        if c <= 2:
+            return f"({e()} + {e()})"
+        if c <= 5:
+            return self.interp(d)
+        if c == 6:
+            return f"str({self.expr(self.pick([INT, LONG, U64, F64, F32, BOOL]), d)})"
+        if c == 7:
+            s = e()
+            a = self.r.randint(0, 4)
+            if self.chance(0.5):
+                return f"{s}[min({a}, len({s}))..]"
+            return f"{s}[..min({a}, len({s}))]"
+        if c == 8:
+            return f"{self.pick(['upper', 'lower', 'trim'])}({e()})"
+        if c == 9:
+            return f"replace({e()}, {q(self.pick(['a', 'b', ',', 'l', '😀', 'ab']))}, {e()})"
+        if c == 10:
+            return f"join({self.expr(arr(STR), d)}, {q(self.pick([',', '', ' - ']))})"
+        if c == 11:
+            return f"chr(97 + (({self.expr(INT, d)}) % 26 + 26) % 26)"
+        if c == 12:
+            a = self.arr_ref(STR, d)
+            if self.chance(0.6):
+                return f"g_at({a}, {self.expr(INT, d + 1)}, {self.leaf(STR)})"
+            return f"{a}[{self.idx('len(' + a + ')', d)}]"
+        if c == 13:
+            return self.call(STR, d) or e()
+        if c == 14:
+            return self.field(STR, d) or e()
+        if c == 15:
+            return f"({self.expr(opt(STR), d)} ?? {e()})"
+        if c == 16:
+            return f"({self.err_call(STR, d)} ?? {e()})"
+        if c == 17 and self.kinds:
+            return f"str({self.expr(('kind', self.pick(list(self.kinds))), d)})"
+        if c == 18:
+            return self.enum_value(STR, d) or e()
+        if c == 19:
+            return f"join(map({self.expr(arr(INT), d)}, {self.lam1(INT, STR, d)}), \",\")"
+        if c == 20:
+            return self.fnval_call(STR, d) or e()
+        if c == 21:
+            return "@" + q(self.pick(["C:\\dir", 'a""b', "\\d+", "x{y}", "multi\nline"]))
+        if c == 22:
+            return self.generic(STR, d) or e()
+        if c == 23 and self.modules:
+            return self.module_str(d)
+        if c == 24:
+            return self.match_value(STR, d) or e()
+        return self.leaf(STR)
+
+    def interp(self, d):
+        parts = []
+        for _ in range(self.r.randint(1, 3)):
+            txt = self.pick(["", "a=", " ", "x:", "{{", "}}", "é", ", "])
+            t = self.pick([INT, LONG, F64, F32, BOOL, STR, U64])
+            ex = self.expr(t, d + 1)
+            if '"' in ex:
+                ex = self.leaf(t)
+            if '"' in ex:
+                ex = "str(" + self.int_lit() + ")"
+            parts.append(txt + "{" + ex + "}")
+        return self.pick(["$", "$", "$", "$@"]) + '"' + "".join(parts) + self.pick(["", "!", "}}"]) + '"'
+
+    def arr_ref(self, t, d):
+        v = self.vars(lambda v: v["t"] == arr(t))
+        if v and self.chance(0.7):
+            return self.pick(v)["n"]
+        return self.nonempty(t, d)
+
+    def array(self, t, d):
+        c = self.r.randint(0, 11)
+        if d >= 4 or c <= 2:
+            v = self.var_of(arr(t))
+            if v and self.chance(0.6):
+                return v
+            return self.nonempty(t, d)
+        if c == 3:
+            src = self.pick([INT, STR, F64])
+            return f"map({self.expr(arr(src), d + 1)}, {self.lam1(src, t, d + 1)})"
+        if c == 4:
+            return f"filter({self.expr(arr(t), d + 1)}, {self.lam1(t, BOOL, d + 1)})"
+        if c == 5 and t == INT:
+            return f"range({self.r.randint(-3, 3)}, {self.r.randint(0, 8)})"
+        if c == 6:
+            return f"copy({self.expr(arr(t), d + 1)})"
+        if c == 7:
+            a = self.expr(arr(t), d + 1)
+            return f"{a}[min({self.r.randint(0, 3)}, len({a}))..]"
+        if c == 8 and t == STR:
+            return f"split({self.expr(STR, d + 1)}, {q(self.pick(SEPS))})"
+        if c == 9 and t in (INT, STR):
+            return f"unique({self.expr(arr(t), d + 1)})"
+        if c == 10:
+            return f"array({self.r.randint(0, 4)}, {self.expr(t, d + 1)})"
+        if c == 11 and t in (INT, STR, LONG):
+            ms = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "map" and v["t"][1] == t)
+            if ms:
+                return f"keys({self.pick(ms)['n']})"
+        return self.nonempty(t, d)
+
+    def map_e(self, t, d):
+        v = self.var_of(t)
+        if v and self.chance(0.5):
+            return v
+        items = [f"{self.expr(t[1], d + 2)}: {self.expr(t[2], d + 2)}" for _ in range(self.r.randint(1, 3))]
+        return "{" + ", ".join(items) + "}"
+
+    def struct_e(self, s, d):
+        v = self.var_of(("struct", s))
+        if v and (self.chance(0.5) or d > 3):
+            return v
+        if self.chance(0.15) and d < 3:
+            c = self.call(("struct", s), d)
+            if c:
+                return c
+        fs = ", ".join(f"{f}: {self.expr(ft, d + 2)}" for f, ft in self.structs[s])
+        return f"{s} {{ {fs} }}"
+
+    def enum_e(self, en, d):
+        v = self.var_of(("enum", en))
+        if v and (self.chance(0.4) or d > 3):
+            return v
+        var, ts = self.pick(self.enums[en])
+        if not ts:
+            return f"{en}.{var}" if self.chance(0.3) else var
+        return f"{var}(" + ", ".join(self.expr(t, d + 2) for t in ts) + ")"
+
+    def opt_e(self, t, d):
+        v = self.var_of(t)
+        if v and self.chance(0.5):
+            return v
+        c = self.r.randint(0, 3)
+        if c <= 1:
+            e = self.call(t, d)
+            if e:
+                return e
+        if c == 2 and t[1] in (INT, STR, F64):
+            return f"g_first[{tn(t[1])}]([])"
+        return f"g_first({self.nonempty(t[1], d)})"
+
+    def lam1(self, xt, rt, d):
+        x = self.name("x")
+        return x + " => " + self.in_lambda(x, xt, rt, d)
+
+    def in_lambda(self, x, xt, rt, d):
+        self.lam += 1
+        self.scopes.append([{"n": x, "t": xt, "mut": False}])
+        e = self.expr(rt, d + 1)
+        self.scopes.pop()
+        self.lam -= 1
+        return e
+
+    def lambda_e(self, t, d):
+        ps, rt = t[1], t[2]
+        names = [self.name("a") for _ in ps]
+        self.lam += 1
+        self.scopes.append([{"n": n, "t": pt, "mut": False} for n, pt in zip(names, ps)])
+        e = self.expr(rt, d + 1)
+        self.scopes.pop()
+        self.lam -= 1
+        head = names[0] if len(names) == 1 else "(" + ", ".join(names) + ")"
+        return f"{head} => {e}"
+
+    def fnval_call(self, rt, d):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "fn" and v["t"][2] == rt)
+        if not vs or d > 3:
+            return None
+        v = self.pick(vs)
+        return f"{v['n']}(" + ", ".join(self.expr(a, d + 1) for a in v["t"][1]) + ")"
+
+    def callable(self, rt):
+        return [f for f in self.funcs if f["ret"] == rt and (self.cur is None or f["idx"] < self.cur)]
+
+    def args(self, f, d):
+        return ", ".join(self.expr(t, d + 1) for _, t in f["params"])
+
+    def call(self, rt, d):
+        fs = self.callable(rt)
+        if not fs or d > 3:
+            return None
+        f = self.pick(fs)
+        if f["name"] == "rec":
+            # deep recursion is FDG1009, or an endless loop in release builds (SPEC.md): keep it shallow
+            return f"rec(({self.expr(INT, d + 1)}) % 40, {self.expr(LONG, d + 1)})"
+        return f"{f['name']}({self.args(f, d)})"
+
+    def err_call(self, t, d):
+        fs = self.callable(res(t))
+        if not fs or d > 3 or self.chance(0.2):
+            return f"g_check({self.expr(BOOL, d + 1)}, {self.expr(t, d + 1)})"
+        f = self.pick(fs)
+        if f["name"] == "rec":
+            # deep recursion is FDG1009, or an endless loop in release builds (SPEC.md): keep it shallow
+            return f"rec(({self.expr(INT, d + 1)}) % 40, {self.expr(LONG, d + 1)})"
+        return f"{f['name']}({self.args(f, d)})"
+
+    def generic(self, t, d):
+        if d > 3:
+            return None
+        c = self.r.randint(0, 4)
+        if c == 0:
+            return f"g_last({self.nonempty(t, d)}, {self.expr(t, d + 1)})"
+        if c == 1:
+            return f"g_pick({self.expr(BOOL, d + 1)}, {self.expr(t, d + 1)}, {self.expr(t, d + 1)})"
+        if c == 2:
+            return f"g_top({self.nonempty(t, d)})"
+        if c == 3:
+            return f"(g_first({self.nonempty(t, d)}) ?? {self.expr(t, d + 1)})"
+        return f"g_box({self.expr(t, d + 1)}).item"
+
+    def field(self, t, d):
+        cands = [(s, f) for s, fs in self.structs.items() for f, ft in fs if ft == t]
+        if not cands:
+            return None
+        s, f = self.pick(cands)
+        return f"{self.struct_e(s, d + 1)}.{f}"
+
+    def match_value(self, rt, d):
+        """`let m = match x { ... }`, hoisted before the statement."""
+        if self.lam or d > 3:
+            return None
+        n = self.name("m")
+        self.lam += 1
+        if self.chance(0.5) or not self.enums:
+            st = self.pick([INT, STR])
+            x = self.expr(st, d + 1)
+            arms, used = [], set()
+            for _ in range(self.r.randint(1, 4)):
+                v = self.lit(st) if st == STR else str(self.r.randint(-2, 6))
+                if st == INT and self.chance(0.2):
+                    v = "'a' | 'b'"
+                if v in used:
+                    continue
+                used.add(v)
+                arms.append(f"{v} => {self.expr(rt, d + 2)}")
+            arms.append(f"_ => {self.expr(rt, d + 2)}")
+        else:
+            en = self.pick(list(self.enums))
+            x = self.expr(("enum", en), d + 1)
+            arms = []
+            for var, ts in self.enums[en]:
+                if ts:
+                    ns = [self.name("p") for _ in ts]
+                    self.scopes.append([{"n": a, "t": t, "mut": False} for a, t in zip(ns, ts)])
+                    arms.append(f"{var}({', '.join(ns)}) => {self.expr(rt, d + 2)}")
+                    self.scopes.pop()
+                else:
+                    arms.append(f"{var} => {self.expr(rt, d + 2)}")
+            if self.chance(0.3):
+                arms[-1] = arms[-1].split(" => ")[0] + " => " + self.expr(rt, d + 2)
+        self.lam -= 1
+        self.hoist.append([f"let {n} = match ({x}) {{"] + ["\t" + a for a in arms] + ["}"])
+        self.declare_later = (n, rt)
+        return n
+
+    def enum_value(self, rt, d):
+        return self.match_value(rt, d)
+
+    # ---- module calls in expressions
+    def module_int(self, d):
+        c = self.r.randint(0, 3)
+        s = self.expr(STR, d + 1)
+        if c == 0:
+            self.uses.add("unicode")
+            return f"unicode.{self.pick(['len', 'width'])}({s})"
+        if c == 1:
+            self.uses.add("regex")
+            return f"len(regex.find_all({q(self.pick(REGEXES))}, {s}))"
+        if c == 2:
+            self.uses.add("encoding")
+            return f"encoding.from_u32_le({s} + \"abcd\", 0) > long(0) ? 1 : 0" if False else f"int(encoding.from_u32_le({s} + \"abcd\", 0) % long(1000))"
+        self.uses.add("math")
+        return f"math.clamp({self.expr(INT, d + 1)}, {self.r.randint(-5, 0)}, {self.r.randint(0, 9)})"
+
+    def module_str(self, d):
+        c = self.r.randint(0, 8)
+        s = self.expr(STR, d + 1)
+        if c == 0:
+            self.uses.add("encoding")
+            return f"encoding.{self.pick(['base64', 'hex', 'base64_url'])}({s})"
+        if c == 1:
+            self.uses.add("json")
+            return f"json.quote({s})"
+        if c == 2:
+            self.uses.add("unicode")
+            return f"unicode.{self.pick(['upper', 'lower', 'nfc'])}({s})"
+        if c == 3:
+            self.uses.add("url")
+            return f"url.encode({s})"
+        if c == 4:
+            self.uses.add("html")
+            return f"html.escape({s})"
+        if c == 5:
+            self.uses.add("regex")
+            return f"regex.replace({q(self.pick(REGEXES))}, {s}, {q(self.pick(['<$1>', '', '-', '$$', '[$0]']))})"
+        if c == 6:
+            self.uses.add("crypto")
+            return f"crypto.{self.pick(['sha256', 'blake2b'])}({s})"
+        if c == 7:
+            self.uses.add("encoding")
+            return f"(encoding.from_hex({s}) ?? \"bad hex\")"
+        self.uses.add("json")
+        return f"json.write({self.pick([s, self.expr(arr(INT), d + 1), self.expr(arr(STR), d + 1), self.expr(F64, d + 1)])})"
+
+    # ---- statements
+    def expr_stmt(self, t, d=0):
+        """An expression for a statement; emits what it hoisted first."""
+        self.hoist = []
+        self.declare_later = None
+        e = self.expr(t, d)
+        for h in self.hoist:
+            for line in h:
+                self.emit(line)
+        return e
+
+    def flush(self, e_fn):
+        self.hoist = []
+        e = e_fn()
+        hs = self.hoist
+        self.hoist = []
+        for h in hs:
+            for line in h:
+                self.emit(line)
+        return e
+
+    def block(self, n, depth):
+        self.fresh_block()
+        self.ind += 1
+        for _ in range(n):
+            self.stmt(depth)
+        self.ind -= 1
+        self.scopes.pop()
+
+    def printable_vars(self):
+        return self.vars(lambda v: v["t"] in PRINTABLE)
+
+    def stmt(self, depth):
+        c = self.r.randint(0, 40)
+        if depth >= 3 and c >= 20:
+            c = self.r.randint(0, 19)
+        if c <= 4:
+            return self.decl()
+        if c <= 7:
+            return self.assign()
+        if c <= 9:
+            return self.print_stmt()
+        if c == 10:
+            return self.array_stmt()
+        if c == 11:
+            return self.map_stmt()
+        if c == 12:
+            return self.field_stmt()
+        if c == 13:
+            return self.call_stmt()
+        if c == 14:
+            return self.str_append()
+        if c == 15:
+            return self.loop_exit()
+        if c == 16:
+            return self.fn_decl()
+        if c == 17:
+            return self.sort_stmt()
+        if c == 18:
+            return self.early_return()
+        if c == 19:
+            return self.decl()
+        if c <= 23:
+            return self.if_stmt(depth)
+        if c <= 26:
+            return self.for_range(depth)
+        if c <= 28:
+            return self.for_each(depth)
+        if c == 29:
+            return self.while_stmt(depth)
+        if c <= 31:
+            return self.match_stmt(depth)
+        if c <= 33:
+            return self.iflet_stmt(depth)
+        if c == 34:
+            return self.parallel_stmt()
+        if c == 35:
+            return self.spawn_stmt()
+        if c == 36:
+            return self.keep_loop(depth)
+        if c == 37 and self.modules:
+            return self.module_stmt()
+        if c == 38:
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt])()
+        return self.decl()
+
+    def decl(self, t=None):
+        t = t or self.any_type()
+        n = self.name()
+        outer = [v["n"] for sc in self.scopes[1:-1] for v in sc if v["n"][0] == "v"]
+        here = {v["n"] for v in self.scopes[-1]}
+        if outer and self.chance(0.05) and not self.lam:
+            m = self.pick(outer)
+            if m not in here:
+                n = m  # a name of an outer block, again in an inner one: may have another type
+        mut = self.chance(0.6)
+        e = self.flush(lambda: self.expr(t, 0))
+        need_type = not isinstance(t, str) or t in (LONG, U64, F32) and self.chance(0.5)
+        if isinstance(t, tuple) and t[0] == "arr" and self.chance(0.15):
+            e = "[]"
+        if isinstance(t, tuple) and t[0] == "map" and self.chance(0.1):
+            e = "{}"
+        ann = f": {tn(t)}" if need_type and (self.chance(0.6) or e in ("[]", "{}") or t[0] in ("opt", "fn")) else ""
+        self.emit(f"{'var' if mut else 'let'} {n}{ann} = {e}")
+        self.declare(n, t, mut)
+        return n
+
+    def assign(self):
+        vs = self.vars(lambda v: v["mut"])
+        if not vs:
+            return self.decl()
+        v = self.pick(vs)
+        t = v["t"]
+        if t in (INT, LONG, U64) and self.chance(0.5):
+            op = self.pick(["+=", "-=", "*=", "&=", "|=", "^=", "/=", "%=", "<<=", ">>="])
+            rhs = self.flush(lambda: self.expr(t, 1))
+            if op in ("/=", "%="):
+                rhs = self.divisor(rhs, {INT: "1", LONG: "long(1)", U64: "u64(1)"}[t])
+            if op in ("<<=", ">>="):
+                rhs = str(self.r.randint(0, 33))
+            if op == "*=" and t == INT and self.chance(0.7):
+                self.emit(f"{v['n']} = {v['n']} % 10007")
+            self.emit(f"{v['n']} {op} {rhs}")
+            return
+        if t in (F64, F32) and self.chance(0.5):
+            rhs = self.flush(lambda: self.expr(t, 1))
+            self.emit(f"{v['n']} {self.pick(['+=', '-=', '*=', '/='])} {rhs}")
+            return
+        rhs = self.flush(lambda: self.expr(t, 0))
+        if t == STR and self.loops:
+            rhs = f"g_cut({rhs})"  # a text that takes itself twice per round would grow without end
+        self.emit(f"{v['n']} = {rhs}")
+
+    def print_stmt(self):
+        t = self.pick(PRINTABLE + [STR, STR])
+        e = self.flush(lambda: self.expr(t, 0))
+        self.emit(f"print({e})")
+
+    def array_stmt(self):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "arr")
+        if not vs:
+            return self.decl(arr(self.pick([INT, STR])))
+        v = self.pick(vs)
+        a, t = v["n"], v["t"][1]
+        c = self.r.randint(0, 6)
+        if t in self.frozen and c in (0, 2, 4):
+            c = 1
+        if c == 0:
+            self.emit(f"push({a}, {self.flush(lambda: self.expr(t, 1))})")
+        elif c == 1:
+            i = self.flush(lambda: self.idx(f"len({a})", 1))
+            e = self.flush(lambda: self.expr(t, 1))
+            self.emit(f"if len({a}) > 0 {{")
+            self.emit(f"\t{a}[{i}] = {e}")
+            self.emit("}")
+        elif c == 2:
+            n = self.name("p")
+            self.emit(f"if len({a}) > 0 {{")
+            self.emit(f"\tlet {n} = pop({a})")
+            if t in PRINTABLE:
+                self.emit(f"\tprint({n})")
+            self.emit("}")
+        elif c == 3 and t in PRINTABLE and t not in (BOOL,):
+            self.emit(f"print(join(map({a}, x => str(x)), \",\"))")
+        elif c == 4:
+            e = self.flush(lambda: self.expr(t, 1))
+            self.emit(f"insert({a}, {self.r.randint(0, 2)} % (len({a}) + 1), {e})")
+        elif c == 5 and t not in self.frozen:
+            self.emit(f"if len({a}) > 1 {{")
+            self.emit(f"\tlet {self.name('r')} = remove({a}, 1)")
+            self.emit("}")
+        else:
+            self.emit(f"print(len({a}))")
+
+    def map_stmt(self):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "map")
+        if not vs:
+            return self.decl(mp(self.pick([STR, INT]), self.pick([INT, STR])))
+        v = self.pick(vs)
+        m, kt, vt = v["n"], v["t"][1], v["t"][2]
+        c = self.r.randint(0, 5)
+        k = self.flush(lambda: self.expr(kt, 2))
+        if c <= 1:
+            self.emit(f"{m}[{k}] = {self.flush(lambda: self.expr(vt, 1))}")
+        elif c == 2:
+            self.emit(f"remove({m}, {k})")
+        elif c == 3 and vt in PRINTABLE:
+            self.emit(f"print(get({m}, {k}, {self.flush(lambda: self.expr(vt, 2))}))")
+        elif c == 4 and vt == INT:
+            self.emit(f"if has({m}, {k}) {{")
+            self.emit(f"\t{m}[{k}] += 1")
+            self.emit("}")
+        else:
+            kk = self.name("k")
+            self.emit(f"for {kk} in keys({m}) {{")
+            self.emit(f"\tprint(str({kk}))" if kt != STR else f"\tprint({kk})")
+            if vt in PRINTABLE:
+                self.emit(f"\tprint({m}[{kk}])")
+            self.emit("}")
+
+    def field_stmt(self):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "struct" and v["t"][1] in self.mutable)
+        if not vs:
+            return self.print_stmt()
+        v = self.pick(vs)
+        f, ft = self.pick(self.structs[v["t"][1]])
+        if ft in (INT, LONG, F64) and self.chance(0.4):
+            self.emit(f"{v['n']}.{f} += {self.flush(lambda: self.expr(ft, 2))}")
+        elif isinstance(ft, tuple) and ft[0] == "arr" and ft[1] not in self.frozen and self.chance(0.6):
+            self.emit(f"push({v['n']}.{f}, {self.flush(lambda: self.expr(ft[1], 2))})")
+        else:
+            self.emit(f"{v['n']}.{f} = {self.flush(lambda: self.expr(ft, 1))}")
+
+    def call_stmt(self):
+        fs = [f for f in self.funcs if f["ret"] is None and (self.cur is None or f["idx"] < self.cur)]
+        if not fs:
+            return self.print_stmt()
+        f = self.pick(fs)
+        a = self.flush(lambda: self.args(f, 1))
+        self.emit(f"{f['name']}({a})")
+
+    def str_append(self):
+        vs = self.vars(lambda v: v["mut"] and v["t"] == STR)
+        if not vs:
+            return self.decl(STR)
+        v = self.pick(vs)["n"]
+        e = self.flush(lambda: self.expr(STR, 1))
+        if self.loops and v in e:
+            self.emit(f"{v} = g_cut({v} + {e})")
+        else:
+            self.emit(f"{v} += {e}")
+
+    def loop_exit(self):
+        if not self.loops:
+            return self.print_stmt()
+        c = self.flush(lambda: self.expr(BOOL, 2))
+        self.emit(f"if {c} {{")
+        self.emit(f"\t{self.pick(['break', 'continue'])}")
+        self.emit("}")
+
+    def fn_decl(self):
+        ps = [self.pick([INT, INT, STR, F64])]
+        if self.chance(0.4):
+            ps.append(self.pick([INT, STR]))
+        rt = self.pick([INT, STR, F64, BOOL])
+        n = self.name("f")
+        e = self.flush(lambda: self.lambda_e(fnt(ps, rt), 0))
+        self.emit(f"let {n}: {tn(fnt(ps, rt))} = {e}")
+        self.declare(n, fnt(ps, rt), False)
+
+    def sort_stmt(self):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "arr" and v["t"][1] not in self.frozen)
+        if not vs:
+            return self.print_stmt()
+        v = self.pick(vs)
+        t = v["t"][1]
+        if t in (INT, LONG, F64, STR, U64, F32) and self.chance(0.5):
+            self.emit(f"{self.pick(['sort', 'reverse'])}({v['n']})")
+        elif t in (INT, STR) or (isinstance(t, tuple) and t[0] == "struct"):
+            kt = self.pick([INT, STR])
+            key = self.lam1(t, kt, 1)
+            if self.chance(0.3):
+                self.lam += 1
+                a, b = self.name("x"), self.name("y")
+                self.scopes.append([{"n": a, "t": t, "mut": False}, {"n": b, "t": t, "mut": False}])
+                body = self.expr(BOOL, 2)
+                self.scopes.pop()
+                self.lam -= 1
+                self.emit(f"sort_by({v['n']}, ({a}, {b}) => {body})")
+            else:
+                self.emit(f"sort_by({v['n']}, {key})")
+        else:
+            self.emit(f"reverse({v['n']})")
+        if t in PRINTABLE and t != BOOL:
+            self.emit(f"print(join(map({v['n']}, x => str(x)), \" \"))")
+
+    def early_return(self):
+        if self.ret is False or self.ret is None:
+            return self.print_stmt()
+        c = self.flush(lambda: self.expr(BOOL, 2))
+        if self.ret == "void":
+            self.emit(f"if {c} {{")
+            self.emit("\treturn")
+        else:
+            rt = self.ret
+            if rt[0] == "res" if isinstance(rt, tuple) else False:
+                self.emit(f"if {c} {{")
+                if self.chance(0.5):
+                    self.emit(f"\tfail({self.flush(lambda: self.expr(STR, 2))})")
+                    self.emit("}")
+                    return
+            else:
+                self.emit(f"if {c} {{")
+            want = rt[1] if isinstance(rt, tuple) and rt[0] == "res" else rt
+            self.emit(f"\treturn {self.flush(lambda: self.expr(want, 1))}")
+        self.emit("}")
+
+    def if_stmt(self, depth):
+        c = self.flush(lambda: self.expr(BOOL, 1))
+        self.emit(f"if {c} {{")
+        self.block(self.r.randint(1, 4), depth + 1)
+        while self.chance(0.3):
+            c = self.flush(lambda: self.expr(BOOL, 2))
+            self.emit(f"}} else if {c} {{")
+            self.block(self.r.randint(1, 3), depth + 1)
+        if self.chance(0.5):
+            self.emit("} else {")
+            self.block(self.r.randint(1, 3), depth + 1)
+        self.emit("}")
+
+    def for_range(self, depth):
+        i = self.name("i")
+        a = self.r.randint(-2, 2)
+        b = self.r.randint(0, 6) if depth < 2 else self.r.randint(0, 3)
+        lo = str(a) if a >= 0 else f"({a})"
+        hi = str(b)
+        if self.chance(0.3):
+            vs = self.vars(lambda v: v["t"] == arr(INT) or v["t"] == arr(STR))
+            if vs:
+                hi = f"min(len({self.pick(vs)['n']}), 6)"
+        if self.chance(0.1):
+            lo, hi = f"long({lo})", f"long({hi})"
+        self.emit(f"for {i} in {lo}..{hi} {{")
+        self.fresh_block()
+        self.declare(i, LONG if lo.startswith("long") else INT, False)
+        self.loops += 1
+        self.block(self.r.randint(1, 5), depth + 1)
+        self.loops -= 1
+        self.scopes.pop()
+        self.emit("}")
+
+    def for_each(self, depth):
+        vs = self.vars(lambda v: isinstance(v["t"], tuple) and v["t"][0] == "arr" or v["t"] == STR)
+        if not vs:
+            return self.for_range(depth)
+        v = self.pick(vs)
+        x = self.name("x")
+        t = INT if v["t"] == STR else v["t"][1]
+        self.emit(f"for {x} in {v['n']} {{")
+        self.fresh_block()
+        self.declare(x, t, False)
+        self.loops += 1
+        added = t not in self.frozen
+        self.frozen.add(t)
+        self.block(self.r.randint(1, 4), depth + 1)
+        if added:
+            self.frozen.discard(t)
+        self.loops -= 1
+        self.scopes.pop()
+        self.emit("}")
+
+    def while_stmt(self, depth):
+        w = self.name("w")
+        self.emit(f"var {w} = 0")
+        c = self.flush(lambda: self.expr(BOOL, 2))
+        self.emit(f"while {w} < {self.r.randint(0, 6)} && {c} {{")
+        self.emit(f"\t{w} += 1")
+        self.loops += 1
+        self.block(self.r.randint(1, 4), depth + 1)
+        self.loops -= 1
+        self.emit("}")
+
+    def bytes_stmt(self):
+        """Compact arrays: [u8], [i16], [u32] check the range of what is stored (FDG1017)."""
+        t, mask = self.pick([("u8", "255"), ("i16", "32767"), ("u32", "65535"), ("i8", "127"), ("u16", "65535")])
+        n, i = self.name("b"), self.name("i")
+        k = self.r.randint(0, 20)
+        self.emit(f"let {n}: [{t}] = array({k}, 0)")
+        e = self.flush(lambda: self.expr(INT, 2))
+        self.emit(f"for {i} in 0..len({n}) {{")
+        self.scopes.append([{"n": i, "t": INT, "mut": False}])
+        e2 = self.expr(INT, 3) if not self.hoist else "1"
+        self.scopes.pop()
+        if self.chance(0.9):
+            self.emit(f"\t{n}[{i}] = ({e} + {i} * {e2}) & {mask}")
+        else:
+            self.emit(f"\t{n}[{i}] = {e} + {i}")
+        self.emit("}")
+        self.emit(f"print(sum({n}))")
+        self.emit(f"print(join(map({n}, x => str(x)), \",\"))")
+        if t == "u8":
+            self.emit(f"print(len(str({n})))")
+            self.emit(f"print(hash(str({n})))")
+        if k and self.chance(0.5):
+            self.emit(f"{n}[0] += {self.flush(lambda: self.expr(INT, 2))}")
+            self.emit(f"print({n}[0])")
+
+    def big_loop(self):
+        """Loops long enough for big strings and arrays (malloc'd items, reused str buffers)."""
+        s, a, i = self.name("big"), self.name("ba"), self.name("i")
+        n = self.pick([100, 1000, 5000, 20000])
+        self.emit(f"var {s} = \"\"")
+        self.emit(f"var {a}: [int] = []")
+        self.emit(f"for {i} in 0..{n} {{")
+        self.emit(f"\t{s} += str({i} % 10)")
+        self.emit(f"\tpush({a}, {i} * {self.r.randint(1, 9)} % 1000)")
+        if self.chance(0.5):
+            self.emit(f"\tlet {self.name('t')} = {s}[len({s}) / 2..]")
+        if self.chance(0.5):
+            self.emit(f"\t{s} = {s}[..min(len({s}), {self.r.randint(10, 5000)})]")
+        self.emit("}")
+        self.emit(f"print(len({s}))")
+        self.emit(f"print(hash({s}))")
+        self.emit(f"print(sum({a}))")
+        self.emit(f"print({a}[len({a}) - 1])")
+        self.declare(s, STR, True)
+        self.declare(a, arr(INT), True)
+
+    def channel_stmt(self):
+        """One producer and one consumer: the order of the values is fixed."""
+        if self.lam or not self.chan_ok:
+            return self.print_stmt()
+        c, n = self.name("ch"), self.r.randint(0, 30)
+        self.emit(f"let {c}: chan[int] = channel({self.r.randint(1, 4)})")
+        self.emit(f"spawn produce({c}, {n}, {self.r.randint(1, 9)})")
+        x, t = self.name("x"), self.name("t")
+        self.emit(f"var {t}: long = 0")
+        self.emit(f"for {x} in {c} {{")
+        self.emit(f"\t{t} = {t} * long(31) + long({x})")
+        self.emit("}")
+        self.emit(f"print({t})")
+        self.uses_chan = True
+
+    def par_block(self):
+        fs = [f for f in self.callable(INT) + self.callable(STR) + self.callable(LONG) if f["pure"]]
+        if not fs or self.lam or self.loops:
+            return self.print_stmt()
+        names = []
+        lines = []
+        for _ in range(self.r.randint(1, 3)):
+            f = self.pick(fs)
+            n = self.name("pb")
+            a = self.flush(lambda: self.args(f, 1))
+            if f["name"] == "rec":
+                a = f"({self.flush(lambda: self.expr(INT, 2))}) % 40, long(1)"
+            lines.append(f"\tlet {n} = {f['name']}({a})")
+            names.append((n, f["ret"]))
+        self.emit("parallel {")
+        for l in lines:
+            self.emit(l)
+        self.emit("}")
+        for n, t in names:
+            self.emit(f"print({n})")
+            self.declare(n, t, False)
+
+    def wide_stmt(self):
+        """i128 and u128: they wrap."""
+        t = self.pick(["i128", "u128"])
+        n = self.name("w")
+        a = self.flush(lambda: self.expr(LONG, 2))
+        b = self.flush(lambda: self.expr(LONG, 2))
+        conv = "i128" if t == "i128" else "u128"
+        src = (lambda e: f"{conv}({e})") if t == "i128" else (lambda e: f"u128(u64({e}))")
+        self.emit(f"var {n}: {t} = {src(a)}")
+        for _ in range(self.r.randint(1, 5)):
+            op = self.pick(["*", "+", "-", "^", "|", "&", "/", "%", "<<", ">>"])
+            if op in ("/", "%"):
+                self.emit(f"{n} = {n} {op} ({src(b)} | {conv}(1))")
+            elif op in ("<<", ">>"):
+                self.emit(f"{n} = {n} {op} {self.r.randint(0, 127)}")
+            else:
+                self.emit(f"{n} = {n} {op} {src(self.flush(lambda: self.expr(LONG, 2)))}")
+        self.emit(f"print({n})")
+        self.emit(f"print(str({n} > {src(b)}) + \" \" + str({n} == {n}))")
+        self.emit(f"print(long({n} % {conv}(1000000007)))" if t == "i128" else f"print(u64({n} % u128(u64(1000000007))))")
+
+    def errenum_stmt(self):
+        """T!E with an enum of the program."""
+        if self.lam:
+            return self.print_stmt()
+        e = self.flush(lambda: self.expr(INT, 1))
+        y, er = self.name("y"), self.name("e")
+        self.emit(f"if let {y} = checked({e}) {{")
+        self.emit(f"\tprint({y})")
+        self.emit(f"}} else {er} {{")
+        self.emit(f"\tmatch {er} {{")
+        self.emit("\t\tTooBig(n) => print(\"too big \" + str(n))")
+        self.emit("\t\tNegative => print(\"negative\")")
+        self.emit("\t}")
+        self.emit("}")
+        self.emit(f"print(checked_all({self.flush(lambda: self.expr(arr(INT), 1))}) ?? -1)")
+
+    def keep_loop(self, depth):
+        """A loop that makes temporaries and stores some of them into older data (keep loops of spec/memory.md)."""
+        outer = self.name("acc")
+        t = self.pick([STR, INT, ("struct", self.pick(list(self.structs)))])
+        self.emit(f"var {outer}: [{tn(t)}] = []")
+        self.declare(outer, arr(t), True)
+        m = self.name("mk")
+        self.emit(f"var {m}: {{str: {tn(t)}}} = {{}}")
+        self.declare(m, mp(STR, t), True)
+        i = self.name("i")
+        self.emit(f"for {i} in 0..{self.r.randint(1, 30)} {{")
+        self.fresh_block()
+        self.ind += 1
+        self.declare(i, INT, False)
+        self.loops += 1
+        tmp = self.name("t")
+        self.emit(f"let {tmp} = {self.flush(lambda: self.expr(t, 1))}")
+        self.declare(tmp, t, False)
+        for _ in range(self.r.randint(0, 2)):
+            self.stmt(depth + 2)
+        self.emit(f"if {i} % {self.r.randint(1, 4)} == 0 {{")
+        self.emit(f"\tpush({outer}, {tmp})")
+        self.emit(f"\t{m}[str({i} % 5)] = {tmp}")
+        self.emit("}")
+        self.loops -= 1
+        self.ind -= 1
+        self.scopes.pop()
+        self.emit("}")
+        self.emit(f"print(len({outer}) + len({m}))")
+        if t in PRINTABLE:
+            self.emit(f"print(join(map({outer}, x => str(x)), \"|\"))")
+
+    def match_stmt(self, depth):
+        if self.chance(0.3):
+            # T? or T!
+            t = self.pick([INT, STR])
+            if self.chance(0.5) and self.callable(res(t)):
+                e = self.flush(lambda: self.err_call(t, 1))
+                a, b = ("ok", "err")
+                bt = STR
+            else:
+                e = self.flush(lambda: self.expr(opt(t), 1))
+                a, b = ("some", "none")
+                bt = None
+            x = self.name("o")
+            self.emit(f"match ({e}) {{")
+            self.ind += 1
+            self.emit(f"{a}({x}) => {{")
+            self.fresh_block()
+            self.declare(x, t, False)
+            self.block(self.r.randint(1, 2), depth + 1)
+            self.scopes.pop()
+            self.emit("}")
+            if bt:
+                y = self.name("e")
+                self.emit(f"{b}({y}) => print({y})")
+            else:
+                self.emit(f"{b} => {{}}")
+            self.ind -= 1
+            self.emit("}")
+            return
+        en = self.pick(list(self.enums) + list(self.kinds))
+        if en in self.kinds:
+            e = self.flush(lambda: self.expr(("kind", en), 1))
+            self.emit(f"match ({e}) {{")
+            vs = self.kinds[en][:]
+            self.r.shuffle(vs)
+            cut = self.r.randint(1, len(vs))
+            for v in vs[:cut]:
+                self.emit(f"\t{v} => print({q(v)})")
+            if cut < len(vs):
+                self.emit("\t_ => print(\"other\")")
+            self.emit("}")
+            return
+        e = self.flush(lambda: self.expr(("enum", en), 1))
+        self.emit(f"match ({e}) {{")
+        self.ind += 1
+        for var, ts in self.enums[en]:
+            ns = [self.name("p") if self.chance(0.8) else "_" for _ in ts]
+            pat = f"{var}({', '.join(ns)})" if ts else var
+            self.fresh_block()
+            for a, t in zip(ns, ts):
+                if a != "_":
+                    self.declare(a, t, False)
+            if self.chance(0.5):
+                self.emit(f"{pat} => {{")
+                self.block(self.r.randint(1, 3), depth + 1)
+                self.emit("}")
+            else:
+                self.lam += 1
+                self.emit(f"{pat} => print({self.expr(self.pick([INT, STR]), 2)})")
+                self.lam -= 1
+            self.scopes.pop()
+        self.ind -= 1
+        self.emit("}")
+
+    def iflet_stmt(self, depth):
+        t = self.pick([INT, STR, F64])
+        x = self.name("y")
+        if self.chance(0.5) and self.callable(res(t)):
+            e = self.flush(lambda: self.err_call(t, 1))
+            err = self.name("e")
+            self.emit(f"if let {x} = {e} {{")
+            self.fresh_block()
+            self.declare(x, t, False)
+            self.block(self.r.randint(1, 3), depth + 1)
+            self.scopes.pop()
+            self.emit(f"}} else {err} {{")
+            self.emit(f"\tprint({err})")
+            self.emit("}")
+            return
+        e = self.flush(lambda: self.expr(opt(t), 1))
+        self.emit(f"if let {x} = {e} {{")
+        self.fresh_block()
+        self.declare(x, t, False)
+        self.block(self.r.randint(1, 3), depth + 1)
+        self.scopes.pop()
+        if self.chance(0.5):
+            self.emit("} else {")
+            self.block(1, depth + 1)
+        self.emit("}")
+
+    def parallel_stmt(self):
+        """parallel for with slots and a long sum: the body only reads outer data."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        out, tot, i = self.name("out"), self.name("tot"), self.name("i")
+        n = self.r.randint(0, 40)
+        t = self.pick([INT, F64, STR])
+        zero = {INT: "0", F64: "0.0", STR: '""'}[t]
+        self.emit(f"let {out} = array({n}, {zero})")
+        self.emit(f"var {tot}: long = 0")
+        self.lam += 1  # no hoisting: the body is pure expressions
+        self.scopes.append([{"n": i, "t": INT, "mut": False}])
+        saved = self.funcs
+        self.funcs = []  # functions may change their parameters; keep calls out of the body
+        v = self.expr(t, 1)
+        s = self.expr(INT, 2)
+        self.funcs = saved
+        self.scopes.pop()
+        self.lam -= 1
+        self.emit(f"parallel for {i} in 0..{n} {{")
+        self.emit(f"\t{out}[{i}] = {v}")
+        self.emit(f"\t{tot} += long({s})")
+        self.emit("}")
+        self.emit(f"print({tot})")
+        if t == STR:
+            self.emit(f"print(join({out}, \";\"))")
+        else:
+            self.emit(f"print(join(map({out}, x => str(x)), \";\"))")
+        self.declare(out, arr(t), False)
+
+    def spawn_stmt(self):
+        fs = [f for f in self.callable(INT) + self.callable(STR) + self.callable(LONG) if f["pure"]]
+        if not fs or self.lam:
+            return self.print_stmt()
+        f = self.pick(fs)
+        a = self.flush(lambda: self.args(f, 1))
+        if f["name"] == "rec":
+            a = f"({self.flush(lambda: self.expr(INT, 2))}) % 40, long(1)"
+        n = self.name("task")
+        self.emit(f"let {n} = spawn {f['name']}({a})")
+        if self.chance(0.5):
+            self.emit(f"print({self.flush(lambda: self.expr(STR, 1))})")
+        self.emit(f"print(wait({n}))")
+
+    def module_stmt(self):
+        c = self.r.randint(0, 9)
+        s = self.flush(lambda: self.expr(STR, 1))
+        if c == 0:
+            self.uses.add("json")
+            t = self.pick([arr(INT), arr(STR), mp(STR, INT), ("struct", self.pick(list(self.structs))), arr(F64)])
+            e = self.flush(lambda: self.expr(t, 1))
+            n = self.name("j")
+            self.emit(f"let {n} = json.write({e})")
+            self.emit(f"print({n})")
+            self.emit(f"if let {n}b = json.read({tn(t)}, {n}) {{")
+            self.emit(f"\tprint(json.write({n}b) == {n})")
+            self.emit(f"}} else e {{")
+            self.emit("\tprint(e)")
+            self.emit("}")
+        elif c == 1:
+            self.uses.add("json")
+            src = self.pick(JSONS) if self.chance(0.7) else s
+            self.emit(f"if let v = json.parse({src}) {{")
+            self.emit(f"\tprint(json.{self.pick(['write', 'pretty'])}(v))")
+            self.emit(f"\tprint(json.write(json.at(json.get(v, \"a\"), {self.r.randint(0, 2)})))")
+            self.emit("} else e {")
+            self.emit("\tprint(e)")
+            self.emit("}")
+        elif c == 2:
+            self.uses.add("csv")
+            src = self.pick(CSVS) if self.chance(0.7) else s
+            self.emit(f"if let rows = csv.parse({src}) {{")
+            self.emit("\tfor row in rows {")
+            self.emit("\t\tprint(join(row, \"|\"))")
+            self.emit("\t}")
+            self.emit("\tprint(csv.write(rows))")
+            self.emit("} else e {")
+            self.emit("\tprint(e)")
+            self.emit("}")
+        elif c == 3:
+            self.uses.add("regex")
+            p = q(self.pick(REGEXES))
+            self.emit(f"for m in regex.find_all({p}, {s}) {{")
+            self.emit("\tprint($\"{m.start}-{m.end}:{m.text}:{join(m.groups, \"/\")}\")" if False else "\tprint(str(m.start) + \"-\" + str(m.end) + \":\" + m.text + \":\" + join(m.groups, \"/\"))")
+            self.emit("}")
+            self.emit(f"print(join(regex.split({p}, {s}), \"|\"))")
+        elif c == 4:
+            self.uses.add("encoding")
+            n = self.name("b")
+            self.emit(f"let {n} = encoding.base64({s})")
+            self.emit(f"print({n})")
+            self.emit(f"print((encoding.from_base64({n}) ?? \"?\") == {s})")
+            self.emit(f"print(encoding.from_base64_url({s}) ?? \"bad\")")
+            self.emit(f"print(encoding.hex(encoding.f64_be({self.flush(lambda: self.expr(F64, 2))})))")
+            self.emit(f"print(encoding.is_utf8({s}))")
+        elif c == 5:
+            self.uses.add("unicode")
+            self.emit(f"print(join(unicode.chars({s}), \"|\"))")
+            self.emit(f"print(join(map(unicode.codes({s}), x => str(x)), \",\"))")
+            self.emit(f"print(unicode.width({s}))")
+        elif c == 6:
+            self.uses.add("url")
+            src = self.pick(URLS) if self.chance(0.7) else s
+            self.emit(f"if let u = url.parse({src}) {{")
+            self.emit("\tprint(u.scheme + \" \" + u.host + \" \" + str(u.port) + \" \" + u.path + \" \" + u.query + \" \" + u.fragment)")
+            self.emit("\tprint(url.build(u))")
+            self.emit(f"\tprint(url.resolve(url.build(u), {q(self.pick(['../x', '?q=1', '#f', '/abs', 'rel/a', '//h/p']))}) ?? \"bad\")")
+            self.emit("} else e {")
+            self.emit("\tprint(e)")
+            self.emit("}")
+            self.emit(f"print(url.decode({s}) ?? \"bad\")")
+            self.emit(f"if let m = url.parse_query({s}) {{")
+            self.emit("\tprint(url.encode_query(m))")
+            self.emit("}")
+        elif c == 7:
+            self.uses.add("html")
+            tpl = self.pick(["<p>{{a}}</p>", "{{#a}}yes {{a}}{{/a}}{{^a}}no{{/a}}", "{{{a}}}|{{ a }}", "{{b}}", "{{#a}}x"])
+            self.emit(f"print(html.render({q(tpl)}, {{\"a\": {s}}}) ?? \"bad template\")")
+        elif c == 8:
+            self.uses.add("collections")
+            n = self.name("c")
+            ar = self.flush(lambda: self.expr(arr(INT), 1))
+            kind = self.pick(["heap", "set", "deque", "counter", "sorted"])
+            if kind == "heap":
+                self.emit(f"let {n} = collections.heap_of({ar})")
+                self.emit(f"while len({n}) > 0 {{")
+                self.emit(f"\tprint(pop({n}) ?? -1)")
+                self.emit("}")
+            elif kind == "set":
+                self.emit(f"let {n} = collections.set_of({ar})")
+                self.emit(f"add({n}, {self.flush(lambda: self.expr(INT, 2))})")
+                self.emit(f"let {n}s = items({n})")
+                self.emit(f"sort({n}s)")
+                self.emit(f"print(join(map({n}s, x => str(x)), \",\"))")
+            elif kind == "deque":
+                self.emit(f"let {n} = collections.deque_of({ar})")
+                self.emit(f"push_front({n}, {self.flush(lambda: self.expr(INT, 2))})")
+                self.emit(f"print(pop_back({n}) ?? -1)")
+                self.emit(f"print(front({n}) ?? -1)")
+                self.emit(f"for x in {n} {{")
+                self.emit("\tprint(x)")
+                self.emit("}")
+            elif kind == "counter":
+                self.emit(f"let {n} = collections.counter_of({ar})")
+                self.emit(f"print(total({n}))")
+                self.emit(f"print(get({n}, {self.flush(lambda: self.expr(INT, 2))}))")
+            else:
+                self.emit(f"let {n} = collections.sorted_map[int, str]()")
+                self.emit(f"for x in {ar} {{")
+                self.emit(f"\tset({n}, x, str(x * 2))")
+                self.emit("}")
+                self.emit(f"for k in keys({n}) {{")
+                self.emit(f"\tprint(str(k) + \"=\" + (get({n}, k) ?? \"\"))")
+                self.emit("}")
+                self.emit(f"print(floor({n}, {self.r.randint(-3, 10)}) ?? -99)")
+        else:
+            self.uses.add("random")
+            self.emit(f"random.seed(long({self.r.randint(0, 1000)}))")
+            n = self.name("rr")
+            ar = self.flush(lambda: self.expr(arr(INT), 1))
+            self.emit(f"let {n} = {ar}")
+            self.emit(f"random.shuffle({n})")
+            self.emit(f"print(join(map({n}, x => str(x)), \",\"))")
+            self.emit(f"print(random.int({self.r.randint(-5, 0)}, {self.r.randint(0, 100)}))")
+            self.emit("print(random.f64())")
+            self.emit("print(random.bits())")
+
+    # ---- program
+    def make(self):
+        self.scopes = [[]]
+        nst = self.r.randint(1, 3)
+        for k in range(nst):
+            s = f"S{k}"
+            fs = []
+            for j in range(self.r.randint(1, 4)):
+                if k == 0:
+                    ft = self.pick([INT, F64, BOOL, LONG, F32])
+                else:
+                    ft = self.pick([INT, F64, STR, BOOL, arr(INT), arr(STR), LONG, ("struct", "S0")])
+                fs.append((f"f{j}", ft))
+            self.structs[s] = fs
+            if k > 0 or self.chance(0.3):
+                self.mutable.add(s)
+        for k in range(self.r.randint(1, 2)):
+            vs = []
+            for j in range(self.r.randint(1, 4)):
+                ts = [self.pick([INT, STR, F64, BOOL]) for _ in range(self.r.randint(0, 2))]
+                vs.append((f"V{k}x{j}", ts))
+            self.enums[f"E{k}"] = vs
+        self.kinds["K0"] = [f"K0v{j}" for j in range(self.r.randint(1, 4))]
+        self.consts = []
+        for k in range(self.r.randint(0, 3)):
+            t = self.pick([INT, INT, F64, STR, LONG])
+            v = {INT: f"{self.r.randint(-50, 50)} * {self.r.randint(0, 9)} + {self.r.randint(0, 99)}", F64: f"{self.f64_lit()} * 2.0", STR: q(self.pick(STRS)) + " + " + q("c"), LONG: "4294967296 * 3"}[t]
+            self.consts.append((f"C{k}", t, v))
+        # function headers first
+        nf = self.r.randint(1, 6)
+        for k in range(nf):
+            ps = [(f"q{k}x{j}", self.pick([INT, INT, STR, F64, LONG, arr(INT), arr(STR), ("struct", self.pick(list(self.structs))), BOOL]))
+                  for j in range(self.r.randint(0, 3))]
+            ret = self.pick([INT, STR, F64, LONG, BOOL, None, res(INT), res(STR), opt(INT), opt(STR), ("struct", self.pick(list(self.structs))), arr(INT)])
+            self.funcs.append({"name": f"fn{k}", "params": ps, "ret": ret, "idx": k, "pure": all(isinstance(t, str) for _, t in ps)})
+        body = []
+        for f in self.funcs:
+            text = self.function(f)
+            # spawn runs only functions that print nothing (and call only such functions): output order stays fixed
+            calls_impure = any(g["name"] + "(" in "\n".join(text[1:]) for g in self.funcs if not g["pure"] and g is not f)
+            f["pure"] = f["pure"] and not any("print(" in l for l in text) and not calls_impure
+            body += text
+        # a bounded recursive function
+        rec = ["fn rec(n: int, acc: long) -> long {", "\tif n <= 0 {", "\t\treturn acc", "\t}",
+               f"\treturn rec(n - 1, acc * long({self.r.randint(1, 7)}) + long(n))", "}"]
+        self.funcs.append({"name": "rec", "params": [("n", INT), ("acc", LONG)], "ret": LONG, "idx": nf, "pure": True})
+        # main
+        self.cur = None
+        self.ret = "void"
+        self.lines = []
+        self.ind = 1
+        self.scopes = [[{"n": n, "t": t, "mut": False} for n, t, _ in self.consts], []]
+        for _ in range(self.r.randint(5, 25)):
+            self.stmt(0)
+        self.emit(f"print(rec({self.r.randint(0, 30)}, long(1)))")
+        for v in self.vars(lambda v: v["t"] in PRINTABLE and not v["n"].startswith("C")):
+            self.emit(f"print({v['n']})")
+        main = ["fn main() {"] + self.lines + ["}"]
+        head = [f"use {m}" for m in sorted(self.uses)]
+        types = []
+        for s, fs in self.structs.items():
+            types.append(f"struct {s} {{")
+            types += [f"\t{f}: {tn(t)}" for f, t in fs]
+            types.append("}")
+        for e, vs in self.enums.items():
+            types.append(f"enum {e} {{ " + ", ".join(v + (f"({', '.join(tn(t) for t in ts)})" if ts else "") for v, ts in vs) + " }")
+        for e, vs in self.kinds.items():
+            types.append(f"enum {e} {{ " + ", ".join(vs) + " }")
+        types += GENERICS
+        types += [f"const {n} = {v}" for n, _, v in self.consts]
+        return "\n".join(head + types + body + rec + main) + "\n"
+
+    def function(self, f):
+        self.cur = f["idx"]
+        self.ret = f["ret"] if f["ret"] is not None else "void"
+        self.lines = []
+        self.ind = 1
+        self.scopes = [[{"n": n, "t": t, "mut": False} for n, t, _ in self.consts], [{"n": n, "t": t, "mut": False} for n, t in f["params"]]]
+        self.loops = 0
+        for _ in range(self.r.randint(1, 8)):
+            self.stmt(1)
+        rt = f["ret"]
+        if rt is not None:
+            if isinstance(rt, tuple) and rt[0] == "res" and self.chance(0.6):
+                self.emit(f"if {self.flush(lambda: self.expr(BOOL, 2))} {{")
+                self.emit(f"\tfail({self.flush(lambda: self.expr(STR, 2))})")
+                self.emit("}")
+                # ? on another error function
+                inner = self.callable(rt)
+                if inner and self.chance(0.5):
+                    g = self.pick(inner)
+                    n = self.name("u")
+                    self.emit(f"let {n} = {g['name']}({self.flush(lambda: self.args(g, 1))})?")
+                    self.declare(n, rt[1], False)
+            if isinstance(rt, tuple) and rt[0] == "opt" and self.chance(0.4):
+                inner = self.callable(rt)
+                if inner:
+                    g = self.pick(inner)
+                    n = self.name("u")
+                    self.emit(f"let {n} = {g['name']}({self.flush(lambda: self.args(g, 1))})?")
+                    self.declare(n, rt[1], False)
+            want = rt[1] if isinstance(rt, tuple) and rt[0] in ("res",) else rt
+            self.emit(f"return {self.flush(lambda: self.expr(want, 0))}")
+        head = ", ".join(f"{n}: {tn(t)}" for n, t in f["params"])
+        ret = f" -> {tn(rt)}" if rt is not None else ""
+        return [f"fn {f['name']}({head}){ret} {{"] + self.lines + ["}"]
+
+
+GENERICS = """enum Bad { TooBig(int), Negative }
+fn checked(x: int) -> int!Bad {
+	if x < 0 {
+		fail(Negative)
+	}
+	if x > 1000 {
+		fail(TooBig(x))
+	}
+	return x * 2
+}
+fn checked_all(xs: [int]) -> int! {
+	var t = 0
+	for x in xs {
+		t += checked(x)?
+	}
+	return t
+}
+fn produce(c: chan[int], n: int, k: int) {
+	for i in 0..n {
+		send(c, i * k)
+	}
+	close(c)
+}
+fn g_cut(s: str) -> str {
+	if len(s) > 300 {
+		return s[..300]
+	}
+	return s
+}
+fn g_at[T](a: [T], i: int, d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[(i % len(a) + len(a)) % len(a)]
+}
+fn g_check[T](c: bool, x: T) -> T! {
+	if c {
+		fail("checked")
+	}
+	return x
+}
+struct Box[T] {
+	item: T
+}
+fn g_box[T](x: T) -> Box[T] {
+	return Box { item: x }
+}
+fn g_last[T](a: [T], d: T) -> T {
+	if len(a) == 0 {
+		return d
+	}
+	return a[len(a) - 1]
+}
+fn g_pick[T](c: bool, a: T, b: T) -> T {
+	if c {
+		return a
+	}
+	return b
+}
+fn g_first[T](a: [T]) -> T? {
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
+}
+fn g_top[T: ord](a: [T]) -> T {
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}""".split("\n")
+
+REGEXES = ["a+", "[0-9]+", "(.)(.)", "\\\\s+", "^", "$", "\\\\b", "(?i)A", "(?P<w>\\\\w+)", "a*?", "[^,]*", "x|y|", "(a|b)*c",
+           "\\\\d{2,3}", "[[:alpha:]]+", "(?m)^.", ".", "é|日", "(?s).+", "\\\\B", "(a)?b"]
+JSONS = ['"{\\"a\\": [1, 2.5, \\"x\\"], \\"b\\": null}"', '"[1, 2, 3]"', '"{\\"a\\": {\\"b\\": true}}"', '"\\"\\\\u00e9\\\\ud83d\\\\ude00\\""',
+         '"1e999"', '"[1,]"', '"{\\"a\\":1,\\"a\\":2}"', '"-0"', '"[[[[]]]]"', '"{\\"a\\":[\\"\\\\n\\"]}"', '"12345678901234567890"', '"tru"', '""']
+CSVS = ['"a,b\\n1,2\\n"', '"\\"x,y\\",z\\r\\n\\"q\\"\\"q\\",\\n"', '"a,\\"b\\nc\\",d"', '"\\"open"', '"a\\"b,c"', '",,\\n\\n,"', '""']
+URLS = ['"https://Example.com:8080/a%20b/c?q=fledge+lang&page=2#top"', '"http://u:p@[::1]:80/x"', '"mailto:a@b.c"', '"ftp://h/%zz"',
+        '"https://h:99999/"', '"a:b"', '"HTTP://H.COM/./a/../b?#"', '"https://h/p?a=1&a=2&b"']
+
+
+def main():
+    seed = int(sys.argv[1])
+    print(Gen(seed, "--no-modules" not in sys.argv).make(), end="")
+
+
+if __name__ == "__main__":
+    main()

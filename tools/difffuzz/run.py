@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Differential fuzzer: runs random programs of gen.py in every mode and compares what they print.
+
+    run.py [--jobs 4] [--hours 1] [--seed N] [--out DIR] [--fledge PATH] [--asan-every 4] [--no-reduce]
+    run.py --one FILE           run one program in every mode and show the results
+
+Modes: jit (`fledge run`), vm (`run --interpret`), tree (FLEDGE_TREE=1 `run --interpret`), fast (`fledge build`),
+release (`build --release`), noasm (the release binary with FLEDGE_NO_ASM=1), asan (the C of the release build
+compiled with AddressSanitizer and UBSan; every --asan-every program). Each must give the same standard output,
+exit code and runtime error code and line. A difference, a crash of the compiler or a sanitizer report is a
+finding: it is saved under OUT/findings/ and reduced to a small program (reduce.py).
+Statistics go to OUT/stats.jsonl, one line per worker and minute.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gen  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+TIMEOUT = 20
+MODES = ["jit", "vm", "tree", "fast", "release", "noasm"]
+
+
+def clean_env():
+    env = dict(os.environ)
+    for k in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "FLEDGE_TREE", "FLEDGE_NO_ASM"):
+        env.pop(k, None)
+    env["FLEDGE_CACHE"] = "off"
+    return env
+
+
+ENV = clean_env()
+
+
+MAX_OUT = 4 << 20
+
+
+def sh(cmd, env=None, timeout=TIMEOUT, cwd=None):
+    """(exit code, stdout, stderr); exit code 'timeout' when it took too long, 'big' when it printed more than
+    MAX_OUT bytes (a program can grow a text without end; faster modes print more of it in the time)."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(cmd, env=env or ENV, stdout=out, stderr=err, cwd=cwd)
+        t0 = time.time()
+        rc = None
+        while True:
+            try:
+                rc = p.wait(timeout=0.05 if time.time() - t0 < 1 else 0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if os.fstat(out.fileno()).st_size > MAX_OUT or os.fstat(err.fileno()).st_size > MAX_OUT:
+                    rc = "big"
+                elif time.time() - t0 > timeout:
+                    rc = "timeout"
+                else:
+                    continue
+                p.kill()
+                p.wait()
+                break
+        if os.fstat(out.fileno()).st_size > MAX_OUT:
+            rc = "big"
+        out.seek(0)
+        err.seek(0)
+        return rc, out.read(MAX_OUT), err.read(MAX_OUT)
+
+
+def outcome(rc, out, err):
+    """What a run did, in a form that must be the same in every mode."""
+    if rc in ("timeout", "big"):
+        return ("timeout",)
+    code = line = None
+    crash = None
+    for l in err.decode("utf-8", "replace").splitlines():
+        if '"runtime_error"' in l:
+            try:
+                j = json.loads(l)["runtime_error"]
+                code, line = j.get("code"), j.get("line")
+            except Exception:
+                code = "unparsed"
+        elif "panicked at" in l or "AddressSanitizer" in l or "runtime error:" in l or "UndefinedBehaviorSanitizer" in l:
+            crash = l.strip()[:300]
+    if crash or (isinstance(rc, int) and rc < 0):
+        return ("crash", rc, crash)
+    return (rc, out, code, line)
+
+
+def same(a, b):
+    return a == b
+
+
+class Runner:
+    def __init__(self, fledge, work):
+        self.f = fledge
+        self.w = work
+
+    def run(self, src, modes, asan=False):
+        """Outcome of each mode, or None if the program does not compile (a generator bug)."""
+        p = os.path.join(self.w, "p.fdg")
+        with open(p, "w") as fh:
+            fh.write(src)
+        rc, out, err = sh([self.f, "check", p])
+        if rc != 0:
+            if rc == 1 and b'"ok":false' in out:
+                return None, out.decode("utf-8", "replace")
+            return {"check": ("crash", rc, (out + err).decode("utf-8", "replace")[-600:])}, None
+        res = {}
+        bf, br = os.path.join(self.w, "bf"), os.path.join(self.w, "br")
+        for m in modes:
+            if m == "jit":
+                res[m] = outcome(*sh([self.f, "run", p]))
+            elif m == "vm":
+                res[m] = outcome(*sh([self.f, "run", "--interpret", p]))
+            elif m == "tree":
+                res[m] = outcome(*sh([self.f, "run", "--interpret", p], env=dict(ENV, FLEDGE_TREE="1")))
+            elif m == "fast":
+                rc, out, err = sh([self.f, "build", p, "-o", bf], timeout=60)
+                res[m] = outcome(*sh([bf])) if rc == 0 else ("build failed", (out + err)[-600:])
+            elif m in ("release", "noasm"):
+                if m == "release" or "release" not in modes:
+                    rc, out, err = sh([self.f, "build", "--release", p, "-o", br], timeout=120)
+                    built = rc == 0
+                    if not built:
+                        res[m] = ("build failed", (out + err)[-600:])
+                        continue
+                if m == "release":
+                    res[m] = outcome(*sh([br]))
+                elif os.path.exists(br):
+                    res[m] = outcome(*sh([br], env=dict(ENV, FLEDGE_NO_ASM="1")))
+        if asan:
+            a = self.asan(p)
+            if a is not None:
+                res["asan"] = a
+        return res, None
+
+    def asan(self, p):
+        c, b = os.path.join(self.w, "a.c"), os.path.join(self.w, "ba")
+        rc, out, err = sh([self.f, "build", "--release", "--emit-c", c, p, "-o", os.path.join(self.w, "bx")], timeout=120)
+        if rc != 0:
+            return None
+        src = open(p).read()
+        libs = []
+        if "use crypto" in src:
+            libs += ["-L/opt/homebrew/lib", "-lsodium"]
+        rc, out, err = sh(["clang", "-O1", "-g", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w",
+                           "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
+                           c, "-o", b, "-lm", "-pthread"] + libs, timeout=300)
+        if rc != 0:
+            return None
+        env = dict(ENV, ASAN_OPTIONS="detect_leaks=0:abort_on_error=0:detect_stack_use_after_return=0",
+                   UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
+        return outcome(*sh([b], env=env, timeout=120))
+
+
+def differs(res):
+    """The modes whose outcome differs from the JIT's, or that crashed."""
+    if "check" in res:
+        return ["check"]
+    ref = res.get("jit")
+    bad = []
+    for m, o in res.items():
+        if o[0] in ("crash", "build failed") or (o[0] == "timeout" and m != "asan"):
+            bad.append(m)
+        elif m != "jit" and not same(o, ref):
+            if m == "asan" and o[0] == "timeout":
+                continue
+            bad.append(m)
+    if ref and ref[0] in ("crash", "build failed", "timeout"):
+        # everything timing out alike (an endless loop in the program) is no finding
+        if ref[0] == "timeout" and all(o[0] == "timeout" for o in res.values()):
+            return []
+    return sorted(set(bad))
+
+
+def signature(res, bad):
+    """Short name of a finding, to group duplicates."""
+    parts = []
+    for m in bad:
+        o = res[m]
+        if o[0] == "crash":
+            msg = re.sub(r"0x[0-9a-f]+|\d+", "N", str(o[2]))[:80]
+            parts.append(f"{m}-crash-{msg}")
+        elif o[0] in ("timeout", "build failed"):
+            parts.append(f"{m}-{o[0]}")
+        else:
+            ref = res.get("jit")
+            kind = "out"
+            if ref and ref[0] != o[0]:
+                kind = f"rc{ref[0]}vs{o[0]}"
+            elif ref and len(o) > 2 and ref[2] != o[2]:
+                kind = f"err{ref[2]}vs{o[2]}"
+            parts.append(f"{m}-{kind}")
+    return "_".join(parts)
+
+
+def show(res):
+    lines = []
+    for m, o in res.items():
+        if o[0] in ("crash", "timeout", "build failed"):
+            lines.append(f"== {m}: {o!r}"[:2000])
+        else:
+            out = o[1].decode("utf-8", "replace")
+            lines.append(f"== {m}: exit {o[0]} error {o[2]} line {o[3]}, {len(out)} bytes\n{out[-3000:]}")
+    return "\n".join(lines)
+
+
+def worker(k, args, deadline, seeds):
+    os.nice(10)
+    work = tempfile.mkdtemp(prefix=f"dfz{k}-")
+    r = Runner(args.fledge, work)
+    stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "start": time.time()}
+    last = time.time()
+    seed = seeds
+    try:
+        while time.time() < deadline:
+            seed += args.jobs
+            src = gen.Gen(seed, not args.no_modules).make()
+            asan = args.asan_every > 0 and (seed // args.jobs) % args.asan_every == 0
+            res, rej = r.run(src, MODES, asan)
+            if res is None:
+                stats["rejected"] += 1
+                d = os.path.join(args.out, "rejected")
+                os.makedirs(d, exist_ok=True)
+                if len(os.listdir(d)) < 200:
+                    with open(os.path.join(d, f"{seed}.fdg"), "w") as fh:
+                        fh.write(src + "\n/*\n" + rej + "\n*/\n")
+                continue
+            stats["programs"] += 1
+            stats["asan"] += "asan" in res
+            bad = differs(res)
+            if bad:
+                stats["findings"] += 1
+                save(args, seed, src, res, bad, r)
+            if time.time() - last > 60:
+                log_stats(args, stats)
+                last = time.time()
+    finally:
+        log_stats(args, stats)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def log_stats(args, stats):
+    s = dict(stats, now=time.time(), seconds=time.time() - stats["start"])
+    with open(os.path.join(args.out, "stats.jsonl"), "a") as fh:
+        fh.write(json.dumps(s) + "\n")
+
+
+def save(args, seed, src, res, bad, r):
+    sig = signature(res, bad)
+    h = hashlib.sha1(sig.encode()).hexdigest()[:10]
+    d = os.path.join(args.out, "findings", h)
+    first = not os.path.exists(d)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "signature"), "w") as fh:
+        fh.write(sig + "\n")
+    with open(os.path.join(d, f"{seed}.fdg"), "w") as fh:
+        fh.write(src)
+    with open(os.path.join(d, f"{seed}.txt"), "w") as fh:
+        fh.write(show(res))
+    if first and not args.no_reduce:
+        import reduce
+        small = reduce.reduce(src, r, bad)
+        with open(os.path.join(d, "small.fdg"), "w") as fh:
+            fh.write(small)
+        res2, _ = r.run(small, sorted(set(["jit"] + [m for m in bad if m in MODES])), "asan" in bad)
+        if res2:
+            with open(os.path.join(d, "small.txt"), "w") as fh:
+                fh.write(show(res2))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--hours", type=float, default=1.0)
+    ap.add_argument("--seed", type=int, default=int(time.time()) * 1000)
+    ap.add_argument("--out", default=os.path.join(ROOT, "target", "difffuzz"))
+    ap.add_argument("--fledge", default=os.path.join(ROOT, "target", "release", "fledge"))
+    ap.add_argument("--asan-every", type=int, default=4)
+    ap.add_argument("--no-reduce", action="store_true")
+    ap.add_argument("--no-modules", action="store_true")
+    ap.add_argument("--one")
+    args = ap.parse_args()
+    args.fledge = os.path.abspath(args.fledge)
+    os.makedirs(args.out, exist_ok=True)
+    if args.one:
+        work = tempfile.mkdtemp(prefix="dfz-one-")
+        res, rej = Runner(args.fledge, work).run(open(args.one).read(), MODES, True)
+        print(rej if res is None else show(res))
+        print("differs:", differs(res) if res else "rejected")
+        shutil.rmtree(work, ignore_errors=True)
+        return
+    deadline = time.time() + args.hours * 3600
+    pids = []
+    for k in range(args.jobs):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                worker(k, args, deadline, args.seed + k)
+            finally:
+                os._exit(0)
+        pids.append(pid)
+    for p in pids:
+        os.waitpid(p, 0)
+
+
+if __name__ == "__main__":
+    main()
