@@ -722,22 +722,26 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     }
     // The start that the units share (the runtime) as a precompiled header of clang, kept in the cache: each
     // unit then reads only its own code. The header text stays next to it, unchanged, as clang wants.
+    // A build that finds none makes it beside its units, for the builds after it: made first, it would cost as
+    // much time as it saves.
     let head = &texts.first().map_or("", |t| &t[..c.head]);
+    let mut making = None;
     let pch = match &cache {
-        Some(d) if c.head > 0 && String::from_utf8_lossy(&version).contains("clang") && todo.iter().filter(|i| texts[**i].starts_with(head)).count() > 0 => {
+        Some(d) if c.head > 0 && String::from_utf8_lossy(&version).contains("clang") && todo.iter().any(|i| texts[*i].starts_with(head)) => {
             let base = d.join(format!("{:032x}", hash(&[&id, head.as_bytes()])));
             let (h, pch) = (base.with_extension("h"), base.with_extension("pch"));
-            let ready = h.exists() && touch(&pch);
-            let made = ready || {
+            if h.exists() && touch(&pch) {
+                Some(pch)
+            } else {
                 let pid = std::process::id();
                 let (th, tp) = (base.with_extension(format!("h.{pid}.tmp")), base.with_extension(format!("pch.{pid}.tmp")));
-                let ok = (h.exists() || std::fs::write(&th, head).and_then(|_| std::fs::rename(&th, &h)).is_ok())
-                    && std::process::Command::new(&cc).args(flags.iter().filter(|f| *f != "-c")).args(["-x", "c-header"]).arg(&h).arg("-o").arg(&tp).output().is_ok_and(|o| o.status.success())
-                    && std::fs::rename(&tp, &pch).is_ok();
-                let _ = std::fs::remove_file(&tp);
-                ok
-            };
-            made.then_some(pch)
+                if h.exists() || std::fs::write(&th, head).and_then(|_| std::fs::rename(&th, &h)).is_ok() {
+                    let null = std::process::Stdio::null;
+                    let child = std::process::Command::new(&cc).args(flags.iter().filter(|f| *f != "-c")).args(["-x", "c-header"]).arg(&h).arg("-o").arg(&tp).stdout(null()).stderr(null()).spawn();
+                    making = child.ok().map(|c| (c, tp, pch));
+                }
+                None
+            }
         }
         _ => None,
     };
@@ -772,6 +776,12 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
             });
         }
     });
+    if let Some((mut child, tp, pch)) = making {
+        if child.wait().is_ok_and(|s| s.success()) {
+            let _ = std::fs::rename(&tp, &pch);
+        }
+        let _ = std::fs::remove_file(&tp);
+    }
     if let Some(e) = errs.into_inner().unwrap().into_iter().next() {
         return Err(e);
     }
