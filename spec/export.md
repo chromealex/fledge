@@ -122,7 +122,9 @@ report. FDG1031 still comes first when the host passes the value in.
 
 A release library checks nothing: the same mistake reads memory that another call now uses. The cost of the
 checks, on the 200,000-iteration loop of tests/export/host.c (400,000 calls of `greet` and `words`, each making
-a str or a `[str]`), Apple M3 Ultra, 18 December 2026: release DEBUG_NUMBERS.
+a str or a `[str]`), Apple M3 Ultra, 18 December 2026, median of 5 runs, measured while the machine was busy (load average
+about 40, so these are rough): release 27 ms (67 ns a call), debug 39 ms (98 ns, 1.5 times), debug with
+`--asan` 330 ms (12 times, mostly ASan itself).
 
 ## Names: --prefix
 

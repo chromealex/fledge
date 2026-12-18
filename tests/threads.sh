@@ -35,7 +35,8 @@ done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
 for f in "$here"/threads/check/*.fdg; do
-    head=$(head -1 "$f")
+    [ -f "$f" ] || continue # a file that moved while the loop ran
+    head=$(head -1 "$f" </dev/null)
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
     cp "$f" "$dir/a.fdg"
@@ -53,7 +54,8 @@ done
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
 # `line N` is also found as the line of the error, "line":N.
 for f in "$here"/threads/runtime/*.fdg; do
-    head=$(head -1 "$f")
+    [ -f "$f" ] || continue # a file that moved while the loop ran
+    head=$(head -1 "$f" </dev/null)
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
     alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"line":\1}/p')
