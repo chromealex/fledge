@@ -63,7 +63,7 @@ fn kept(v: &FledgeValue, keep: &mut Keep) -> FledgeValue {
 extern "C" fn body(arg: *mut c_void) {
     let co = unsafe { &mut *(arg as *mut Co) };
     let p = unsafe { &*co.p };
-    let sig = p.sigs[co.f].clone().unwrap();
+    let sig = p.shape().sigs[co.f].clone().unwrap();
     interp::limit_memory(p.memory.load(Relaxed).min(i64::MAX as u64) as i64);
     let mut vals = vec![];
     for (k, (a, t)) in co.args.iter().zip(&sig.params).enumerate() {

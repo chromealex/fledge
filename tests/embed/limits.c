@@ -144,6 +144,9 @@ int main(int argc, char **argv) {
     call(p, "fib", 15, 0);
     printf("steps of fib(15) the same twice: %s\n", s1 == fledge_steps(p) && s1 > 0 ? "yes" : "no");
     fledge_set_steps(p, 0);
+    /* without limits a call counts nothing: it runs the code that does not count */
+    call(p, "fib", 15, 0);
+    printf("steps counted without limits: %s\n", fledge_steps(p) == 0 ? "no" : "yes");
 
     /* the same step limit stops at the same place with the same output; more steps go further */
     char *a = walk(p, 54321), *b = walk(p, 54321), *c = walk(p, 54321), *d = walk(p, 99999);
@@ -161,8 +164,9 @@ int main(int argc, char **argv) {
     call(p, "fib", 10, "time enough");
     fledge_set_time(p, 0);
 
-    /* another thread stops the call */
+    /* another thread stops the call; it counts steps for that */
     interrupted = p;
+    fledge_set_interruptible(p, 1);
     pthread_t th;
     pthread_create(&th, 0, stopper, 0);
     t = now();
@@ -171,6 +175,7 @@ int main(int argc, char **argv) {
     pthread_join(th, 0);
     printf("interrupted soon: %s\n", t < 2 ? "yes" : "no");
     call(p, "fib", 10, "after interrupt");
+    fledge_set_interruptible(p, 0);
 
     /* stack */
     fledge_set_stack(p, 64 << 10);
@@ -194,6 +199,28 @@ int main(int argc, char **argv) {
     call(p, "grow", -1, "a with memory");
     call(q, "big", 1000000, "b without");
     fledge_free(q);
+
+    /* fledge_reload keeps the limits and the host functions: new code is limited as the old */
+    size_t n = strlen(src);
+    const char *more = "\nfn spin2() -> long {\n\tvar i: long = 1\n\twhile true {\n\t\ti += 2\n\t}\n\treturn i\n}\n"
+                       "fn grow2() -> int {\n\tvar xs: [int] = []\n\twhile true {\n\t\tpush(xs, 2)\n\t}\n\treturn len(xs)\n}\n";
+    char *src2 = malloc(n + strlen(more) + 1);
+    memcpy(src2, src, n);
+    strcpy(src2 + n, more);
+    int rr = fledge_reload(p, src2, &err);
+    printf("reload: %d\n", rr);
+    if (rr) printf("  %s\n", err);
+    free(src2);
+    fledge_set_steps(p, 5000);
+    call(p, "spin2", -1, "reloaded with steps");
+    fledge_set_steps(p, 0);
+    fledge_set_memory(p, 1 << 20);
+    call(p, "grow2", -1, "reloaded with memory");
+    fledge_set_memory(p, 0);
+    fledge_set_time(p, 20000);
+    call(p, "spin2", -1, "reloaded with time");
+    fledge_set_time(p, 0);
+    call(p, "level", -1, "reloaded host function");
 
     /* a runtime error frees what the frames it skips held */
     fledge_set_memory(p, 0);

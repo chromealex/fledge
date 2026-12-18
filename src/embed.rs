@@ -126,13 +126,13 @@ pub(crate) struct Stop {
 
 /// Calls take `&Program`: fledge_interrupt may come from another thread while one runs.
 pub struct Program {
-    pub(crate) prog: Prog,
+    /// the program, its functions by name and their types; fledge_reload puts a new one in place
+    shape: std::sync::atomic::AtomicPtr<Shape>,
+    /// every shape the program had: calls that run may still use an old one
+    shapes: Mutex<Vec<Box<Shape>>>,
     pub(crate) code: interp::Program,
     /// machine code, when the context asked for it
     pub(crate) jit: Option<crate::embed_jit::Jit>,
-    pub(crate) names: HashMap<String, usize>,
-    /// per function: its types, when they cross
-    pub(crate) sigs: Vec<Option<Sig>>,
     /// the values the last call gave, until the next call
     last: Mutex<Keep>,
     /// bytes of stack a call may use
@@ -141,6 +141,8 @@ pub struct Program {
     pub(crate) memory: AtomicU64,
     pub(crate) steps: AtomicU64,
     pub(crate) micros: AtomicU64,
+    /// set by fledge_set_interruptible: the interpreter counts steps, so that fledge_interrupt can stop a call
+    interruptible: AtomicBool,
     /// set by fledge_interrupt; cleared when a call starts
     /// boxed: machine code reads it at a fixed address (clif.rs `poll`)
     pub(crate) stop: Box<Stop>,
@@ -149,6 +151,25 @@ pub struct Program {
     /// host functions called from machine code, at fixed addresses
     #[allow(dead_code)]
     pub(crate) natives: Vec<Box<Native>>,
+    /// the host functions, types and capabilities (bits of caps::NAMES) of its context when it was compiled;
+    /// fledge_reload keeps them
+    hosts: Vec<Host>,
+    types: Vec<HostType>,
+    caps: u32,
+}
+
+/// What fledge_reload replaces.
+pub(crate) struct Shape {
+    pub(crate) prog: Prog,
+    pub(crate) names: HashMap<String, usize>,
+    /// per function: its types, when they cross
+    pub(crate) sigs: Vec<Option<Sig>>,
+}
+impl Program {
+    /// The shape of the program now. It lives as long as the program.
+    pub(crate) fn shape(&self) -> &Shape {
+        unsafe { &*self.shape.load(std::sync::atomic::Ordering::Acquire) }
+    }
 }
 
 /// A host function as the interpreter and the machine code call it.
@@ -719,24 +740,22 @@ pub extern "C" fn fledge_context_compile(c: *mut Context, source: *const c_char,
     }
 }
 
-fn compile(cx: &Context, src: &str) -> Result<Program, String> {
-    let hosts = cx.hosts.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let types = cx.types.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let granted = cx.caps.load(Relaxed);
-    let jit = cx.jit.load(Relaxed);
+/// The program of `src` with the host types and functions added and checked, what it may not do with the
+/// capabilities `granted` (bits of caps::NAMES), and the shape of each struct that the host makes.
+fn front(src: &str, hosts: &[Host], types: &[HostType], granted: u32) -> Result<(Prog, Deny, Vec<Option<Sh>>), String> {
     let has = |cap: usize| granted & (1 << cap) != 0;
     interp::EMBEDDED.store(true, Relaxed);
     // host types first; each host function stands in the program with a body that the interpreter replaces, or
     // as an `extern fn` of the host's C function
     let mut all = src.to_string();
     let prelude = all.len();
-    for t in &types {
+    for t in types {
         all += &format!("\n{}\n", t.decl);
         // a field that the program may change: never a value struct (spec/values.md), so it stays where the host has it
         let f = t.decl.split_once('{').and_then(|x| x.1.split(':').next()).map(str::trim).unwrap_or("handle");
         all += &format!("\nfn __fledge_keep_{}(v: {}) {{\n    v.{f} = v.{f}\n}}\n", t.name, t.name);
     }
-    for h in &hosts {
+    for h in hosts {
         if let HostKind::C(sym) = &h.kind {
             all += &format!("\nextern {} = \"{sym}\"\n", h.header);
             continue;
@@ -756,7 +775,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         all += &format!("\n{} {{\n    return {value}\n}}\n", h.header);
     }
     // a host function that gives a host struct needs a value of it to stand in the program: one that is never made
-    for t in &types {
+    for t in types {
         if hosts.iter().any(|h| matches!(h.kind, HostKind::Values(..)) && h.header.rsplit_once("->").is_some_and(|x| x.1.trim() == t.name)) {
             all += &format!("\nfn abort_host_{n}() -> {n} {{\n    let xs: [{n}] = []\n    return xs[0]\n}}\n", n = t.name);
         }
@@ -810,7 +829,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
     }
     // host structs: the layout of C, and the shape of each struct of the program that the host made
     let mut kinds: Vec<Option<Sh>> = vec![None; prog.structs.len()];
-    for t in &types {
+    for t in types {
         let Some(i) = prog.structs.iter().position(|s| s.name == t.name) else { continue };
         let s = &mut prog.structs[i];
         match (&t.layout, t.handle) {
@@ -824,13 +843,23 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         }
     }
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
+    Ok((prog, deny, kinds))
+}
+
+/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays).
+fn names_of(prog: &Prog, gone: &[String]) -> HashMap<String, usize> {
     let mut names = HashMap::new();
-    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test && !f.1.name.starts_with("__fledge_keep_") && !f.1.name.starts_with("abort_host_")) {
-        names.entry(f.name.clone()).or_insert(i);
+    for (i, f) in prog.funcs.iter().enumerate() {
+        if !f.is_test && !f.name.starts_with("__fledge_keep_") && !f.name.starts_with("abort_host_") && !gone.contains(&f.name) {
+            names.entry(f.name.clone()).or_insert(i);
+        }
     }
-    let sigs: Vec<Option<Sig>> = (0..prog.funcs.len()).map(|i| sig_of(&prog, i, &kinds)).collect();
-    let mut code = interp::Program::sandboxed(&prog, false, &deny);
-    let mut natives = vec![];
+    names
+}
+
+/// The host functions that take and give values: the index of each in `prog`, and its code.
+fn natives(names: &HashMap<String, usize>, sigs: &[Option<Sig>], hosts: &[Host]) -> Result<Vec<(usize, Box<Native>)>, String> {
+    let mut out = vec![];
     for h in hosts {
         let HostKind::Values(f, user) = h.kind else { continue };
         let i = names[&h.name];
@@ -838,27 +867,107 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
             return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, f64, f32, bool, str, host types and arrays of them", h.name)));
         };
         let body = native(h.name.clone(), f, user, sig.clone());
-        code.set_native(i, sig.params.len(), native(h.name, f, user, sig.clone()));
-        natives.push((i, Box::new(Native { sig, body })));
+        out.push((i, Box::new(Native { sig, body })));
+    }
+    Ok(out)
+}
+
+/// Room for functions that fledge_reload adds.
+const ROOM: usize = 1024;
+
+fn compile(cx: &Context, src: &str) -> Result<Program, String> {
+    let hosts = cx.hosts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let types = cx.types.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let caps = cx.caps.load(Relaxed);
+    let jit = cx.jit.load(Relaxed);
+    let (prog, deny, kinds) = front(src, &hosts, &types, caps)?;
+    let names = names_of(&prog, &[]);
+    let sigs: Vec<Option<Sig>> = (0..prog.funcs.len()).map(|i| sig_of(&prog, i, &kinds)).collect();
+    let mut code = interp::Program::sandboxed(&prog, false, prog.funcs.len() + ROOM, &deny);
+    let natives = natives(&names, &sigs, &hosts)?;
+    for (i, n) in &natives {
+        let n: *const Native = &**n;
+        // the Native lives in the program as long as the code
+        code.set_native(*i, unsafe { &*n }.sig.params.len(), Box::new(move |a| (unsafe { &*n }.body)(a)));
     }
     let stop = Box::new(Stop { stop: AtomicBool::new(false), late: AtomicBool::new(false), micros: AtomicU64::new(0) });
     let jit = if jit { Some(crate::embed_jit::Jit::new(&prog, &natives, &sigs, &names, &deny, &*stop as *const Stop as usize)?) } else { None };
     let zero = || AtomicU64::new(0);
+    let shape = Box::new(Shape { prog, names, sigs });
     Ok(Program {
-        prog,
+        shape: std::sync::atomic::AtomicPtr::new(&*shape as *const Shape as *mut Shape),
+        shapes: Mutex::new(vec![shape]),
         code,
         jit,
-        names,
-        sigs,
         last: Mutex::new(Keep::default()),
         room: AtomicU64::new(1 << 20),
         memory: zero(),
         steps: zero(),
         micros: zero(),
+        interruptible: AtomicBool::new(false),
         stop,
         used: zero(),
         natives: natives.into_iter().map(|n| n.1).collect(),
+        hosts,
+        types,
+        caps,
     })
+}
+
+/// Only one fledge_reload at a time.
+static RELOAD: Mutex<()> = Mutex::new(());
+
+/// EXPERIMENTAL (spec/hot.md): replace the functions of `p` with those of `source`, also while a call runs (for
+/// example from a host function); running calls finish with the old code, later calls of each function take the
+/// new one. Gives 0; 1 with JSON in `*error` when `source` has errors; 2 when the change needs a new program
+/// (types or headers changed, or `p` is machine code), with the reason as JSON. On 1 and 2, `p` stays as it was.
+/// The host functions, types and capabilities stay those the program was compiled with.
+#[no_mangle]
+pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_out: *mut *mut c_char) -> i32 {
+    let Some(p) = (unsafe { p.as_ref() }) else {
+        give(error_out, error("FDG0000", "no program"));
+        return 1;
+    };
+    let _one = RELOAD.lock().unwrap_or_else(|e| e.into_inner());
+    let (new, deny, kinds) = match front(unsafe { text(source) }, &p.hosts, &p.types, p.caps) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    if p.jit.is_some() {
+        give(error_out, "{\"ok\":false,\"restart\":{\"what\":\"program\",\"why\":\"machine code is not reloaded: compile the program again\"}}".into());
+        return 2;
+    }
+    let mut plan = match crate::hot::plan(&p.shape().prog, new, p.code.room(), false) {
+        Ok(plan) => plan,
+        Err(why) => {
+            give(error_out, format!("{{\"ok\":false,\"restart\":{why}}}"));
+            return 2;
+        }
+    };
+    let names = names_of(&plan.prog, &plan.removed);
+    let sigs: Vec<Option<Sig>> = (0..plan.prog.funcs.len()).map(|i| sig_of(&plan.prog, i, &kinds)).collect();
+    let natives = match natives(&names, &sigs, &p.hosts) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    plan.install.retain(|i| !natives.iter().any(|n| n.0 == *i));
+    unsafe {
+        p.code.install(&plan.prog, &plan.install, &deny);
+        for (i, n) in natives {
+            p.code.set_native_shared(i, n.sig.params.len(), n.body);
+        }
+    }
+    let shape = Box::new(Shape { prog: plan.prog, names, sigs });
+    let mut all = p.shapes.lock().unwrap_or_else(|e| e.into_inner());
+    p.shape.store(&*shape as *const Shape as *mut Shape, std::sync::atomic::Ordering::Release);
+    all.push(shape);
+    0
 }
 
 /// The code of host function `name`, which takes and gives values as `sig` says.
@@ -896,22 +1005,23 @@ pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const
     let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
     // a host calls the same function many times in a row: the last one found on this thread is checked first
     let (lp, li) = LAST_FN.get();
-    let i = if lp == p as *const Program as usize && li < p.prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == p.prog.funcs[li].name.as_bytes() {
+    let i = if lp == p as *const Program as usize && li < p.shape().prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == p.shape().prog.funcs[li].name.as_bytes() {
         li
     } else {
         let name = unsafe { text(name) };
-        let Some(&i) = p.names.get(name) else {
+        let Some(&i) = p.shape().names.get(name) else {
             return Err(error("FDG0005", &format!("there is no function `{name}`")));
         };
         LAST_FN.set((p as *const Program as usize, i));
         i
     };
-    let name = p.prog.funcs[i].name.as_str();
-    let f = &p.prog.funcs[i];
+    let shape = p.shape();
+    let name = shape.prog.funcs[i].name.as_str();
+    let f = &shape.prog.funcs[i];
     if args.len() != f.nparams {
         return Err(error("FDG0006", &format!("`{name}` takes {} values, not {}", f.nparams, args.len())));
     }
-    let Some(sig) = &p.sigs[i] else {
+    let Some(sig) = &shape.sigs[i] else {
         return Err(error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, f64, f32, bool, str, host types and arrays of them")));
     };
     Ok((i, sig, args))
@@ -921,21 +1031,24 @@ pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const
 /// `p`. Must be inside a call (`enter`). `co`: in a coroutine, whose time stops while it waits, so no time limit.
 pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Result<V, String> {
     let micros = if co { 0 } else { p.micros.load(Relaxed) };
-    let mut gauge = Gauge::new(p.steps.load(Relaxed), micros, &p.stop.stop);
+    let steps = p.steps.load(Relaxed);
+    // the interpreter counts steps only with a limit of steps or time, or for fledge_interrupt: else it runs the
+    // code that does not count, at full speed (machine code checks a flag instead, which costs nothing measurable)
+    let mut gauge = (steps > 0 || micros > 0 || p.interruptible.load(Relaxed)).then(|| Gauge::new(steps, micros, &p.stop.stop));
     let r = match &p.jit {
         Some(j) => {
             // machine code counts no time: a watchdog thread sets `late`, which its loops check
             p.stop.micros.store(micros, Relaxed);
             let w = (micros > 0).then(|| crate::embed_jit::watch(micros, &p.stop));
-            let r = j.call(i, vals, &p.sigs[i].as_ref().unwrap().params, ret);
+            let r = j.call(i, vals, &p.shape().sigs[i].as_ref().unwrap().params, ret);
             if let Some(w) = w {
                 crate::embed_jit::unwatch(w);
             }
             r
         }
-        None => p.code.call(i, vals, p.room.load(Relaxed) as usize, Some(&mut gauge)),
+        None => p.code.call(i, vals, p.room.load(Relaxed) as usize, gauge.as_mut()),
     };
-    p.used.store(if p.jit.is_some() { 0 } else { gauge.used() }, Relaxed);
+    p.used.store(gauge.map_or(0, |g| g.used()), Relaxed);
     r
 }
 
@@ -1060,14 +1173,23 @@ pub extern "C" fn fledge_set_time(p: *mut Program, micros: u64) {
         p.micros.store(micros, Relaxed);
     }
 }
-/// Stop the call of `p` that runs now, from any thread; it ends with FDG1026. Does nothing when none runs.
+/// Whether calls of `p` in the interpreter can be stopped by fledge_interrupt (0 at first). They then count
+/// steps, as with a limit of steps or time, which costs a little speed. Machine code can always be stopped.
+#[no_mangle]
+pub extern "C" fn fledge_set_interruptible(p: *mut Program, on: i32) {
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.interruptible.store(on != 0, Relaxed);
+    }
+}
+/// Stop the call of `p` that runs now, from any thread; it ends with FDG1026. Does nothing when none runs, or
+/// when an interpreted call counts no steps: no limit of steps or time, and not fledge_set_interruptible.
 #[no_mangle]
 pub extern "C" fn fledge_interrupt(p: *mut Program) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.stop.stop.store(true, Relaxed);
     }
 }
-/// Steps that the last call of `p` took.
+/// Steps that the last call of `p` took; 0 when it counted none (see fledge_interrupt).
 #[no_mangle]
 pub extern "C" fn fledge_steps(p: *mut Program) -> u64 {
     unsafe { p.as_ref() }.map_or(0, |p| p.used.load(Relaxed))

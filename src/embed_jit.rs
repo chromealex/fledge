@@ -113,7 +113,7 @@ impl Jit {
         b.symbol_lookup_fn(Box::new(crate::native::lookup));
         let mut m = JITModule::new(b);
         let outside: Vec<usize> = natives.iter().map(|n| n.0).collect();
-        let c = crate::clif::compile(&mut m, prog, false, &outside, (stop, fledge_jit_stopped as *const () as usize));
+        let c = crate::clif::compile(&mut m, prog, false, None, &outside, (stop, fledge_jit_stopped as *const () as usize));
         let mut ctx = m.make_context();
         let mut fbc = FunctionBuilderContext::new();
         let fc = m.isa().frontend_config();

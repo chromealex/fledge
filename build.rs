@@ -3,6 +3,7 @@ use std::fmt::Write;
 fn main() {
     println!("cargo:rerun-if-changed=src/runtime.c");
     println!("cargo:rerun-if-changed=src/vm.c");
+    println!("cargo:rerun-if-changed=src/vm_loop.h");
     println!("cargo:rerun-if-changed=std");
     // Without this cc-rs targets the version of the installed SDK (say macOS 26), while rustc targets 11.0,
     // so the runtime would claim to need a newer macOS than the compiler that links it.

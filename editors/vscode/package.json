@@ -1,0 +1,96 @@
+{
+  "name": "fledge",
+  "displayName": "Fledge",
+  "description": "Fledge language support: highlighting, diagnostics, fixes, hover, go to definition, symbols, completion and formatting through `fledge lsp`",
+  "version": "0.1.0",
+  "publisher": "fledge-lang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chromealex/fledge"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "fledge",
+    "fdg"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:fledge",
+    "workspaceContains:**/*.fdg"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "fledge",
+        "aliases": [
+          "Fledge",
+          "fledge"
+        ],
+        "extensions": [
+          ".fdg"
+        ],
+        "firstLine": "^#!.*\\bfledge\\b",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fledge",
+        "scopeName": "source.fledge",
+        "path": "./syntaxes/fledge.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Fledge",
+      "properties": {
+        "fledge.path": {
+          "type": "string",
+          "default": "fledge",
+          "description": "The fledge command; the extension starts `fledge lsp` with it."
+        },
+        "fledge.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Log the messages between VS Code and `fledge lsp` in the Output panel."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[fledge]": {
+        "editor.formatOnSave": true,
+        "editor.insertSpaces": false,
+        "editor.detectIndentation": false,
+        "editor.tabSize": 4,
+        "editor.defaultFormatter": "fledge-lang.fledge"
+      }
+    },
+    "commands": [
+      {
+        "command": "fledge.restartServer",
+        "title": "Fledge: Restart Language Server"
+      }
+    ]
+  },
+  "scripts": {
+    "package": "vsce package --out fledge.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0"
+  }
+}

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "fledge.h"
 
 typedef struct { float x, z; int32_t hp; uint8_t team; bool alive; } Unit;
@@ -115,6 +116,7 @@ static fledge_value call(const char *f, const fledge_value *args, int n, const c
 }
 
 int main(int argc, char **argv) {
+    alarm(60); /* a limit that does not stop a call must fail the test, not hang it */
     if (argc < 3) return 2;
     fledge_context *c = fledge_context_new();
     if (fledge_context_jit(c, atoi(argv[2]))) { printf("no machine code here\n"); return 1; }
@@ -265,11 +267,13 @@ int main(int argc, char **argv) {
     fledge_set_time(prog, 20000);
     call("spin", a, 0, "time");
     fledge_set_time(prog, 0);
+    fledge_set_interruptible(prog, 1); /* the interpreter counts steps only then; machine code needs nothing */
     pthread_t th;
     pthread_create(&th, 0, stopper, 0);
     call("spin", a, 0, "interrupt");
     stopped = 1;
     pthread_join(th, 0);
+    fledge_set_interruptible(prog, 0);
     fledge_set_memory(prog, 1 << 20);
     a[0] = fledge_int(1 << 22);
     call("hog", a, 1, "memory");

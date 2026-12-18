@@ -8,8 +8,9 @@ use crate::cgen::{fold_op, key_str, text_type};
 use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
 #[path = "vm.rs"]
 mod vm;
-use std::cell::Cell;
+use std::cell::{Cell, UnsafeCell};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::ffi::{c_char, CString};
 
 /// Every value: an int, long, u64 or bool as a number of its type, a float by its bits, data by its address.
@@ -65,6 +66,7 @@ extern "C" {
     fn tn_read_file(p: P, line: i64) -> P;
     fn tn_write_file(p: P, t: P, line: i64);
     fn tn_file_exists(p: P, line: i64) -> i64;
+    fn tn_snap(name: P, text: P, at: P, line: i64);
     fn tn_exit(code: i64, line: i64);
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
     fn tn_set_conc_hook(f: extern "C" fn(*mut u8, i64, i64, i64, i64), stack: i64);
@@ -402,7 +404,8 @@ pub struct M {
     depth: usize,
     /// a `return`, `break` or `continue` in an arm of a `match` that gives a value
     pend: Flow,
-    funcs: *const Vec<Fun>,
+    /// the code of each function; hot reload (src/hot.rs) replaces entries while the program runs
+    funcs: *const AtomicPtr<Fun>,
     /// the bytecode of each function, or null
     codes: *const *const vm::CCode,
     /// address in the stack of the thread where the program started, and how many bytes below it calls may use
@@ -488,6 +491,11 @@ impl M {
         let b = self.base;
         unsafe { *self.stack.get_unchecked_mut(b + id) = v }
     }
+    /// The code of function `f` now. It lives as long as the program.
+    #[inline]
+    fn fun<'x>(&self, f: usize) -> &'x Fun {
+        unsafe { &*(*self.funcs.add(f)).load(Ordering::Acquire) }
+    }
     fn call(&mut self, f: usize, args: &[V]) -> V {
         let base = self.stack.len();
         self.stack.extend_from_slice(args);
@@ -495,8 +503,7 @@ impl M {
     }
     /// Call `f` with the `nparams` values from `self.stack[from..]` (registers of bytecode).
     fn call_within(&mut self, f: usize, from: usize) -> V {
-        let funcs: &Vec<Fun> = unsafe { &*self.funcs };
-        let n = funcs[f].nparams;
+        let n = self.fun(f).nparams;
         let base = self.stack.len();
         self.stack.extend_from_within(from..from + n);
         self.enter(f, base)
@@ -518,8 +525,7 @@ impl M {
     }
     /// Run `f` with its parameters at `base` and up.
     fn enter(&mut self, f: usize, base: usize) -> V {
-        let funcs: &Vec<Fun> = unsafe { &*self.funcs };
-        let fun = &funcs[f];
+        let fun = self.fun(f);
         self.tick(0);
         self.depth += 1;
         let here = &f as *const usize as usize;
@@ -2233,6 +2239,10 @@ impl<'a> C<'a> {
                 tn_write_file(ptr(x), ptr(y), ln);
                 0
             }),
+            B::Snap => three!(|x, y, z| {
+                tn_snap(ptr(x), ptr(y), ptr(z), ln);
+                0
+            }),
             B::Exit => one!(|c| {
                 tn_exit(c as i64, ln);
                 0
@@ -2418,22 +2428,65 @@ extern "C" fn one_test() {
 
 /// A program ready to run.
 pub struct Program {
-    funcs: Box<Vec<Fun>>,
-    codes: Vec<*const vm::CCode>,
+    /// the code of each function, which hot reload replaces (src/hot.rs); a table that never moves, with room
+    /// for functions that a reload adds
+    funcs: Box<[AtomicPtr<Fun>]>,
+    /// the bytecode of each function, or null; read by vm.c
+    codes: Box<[AtomicPtr<vm::CCode>]>,
+    /// all code the table ever pointed to: frames that still run old code need it
+    all: UnsafeCell<Vec<Box<Fun>>>,
 }
+// The table is changed only with atomic stores, and `all` only by `install` and `set_native`, one at a time.
+unsafe impl Send for Program {}
+unsafe impl Sync for Program {}
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
-        Program::sandboxed(p, tests, &Deny::default())
+        Program::with_room(p, tests, p.funcs.len())
     }
-    /// A program that may not do what `deny` lists.
-    pub fn sandboxed(p: &Prog, tests: bool, deny: &Deny) -> Program {
+    /// The same, with room for `room` functions in all (hot reload adds functions).
+    pub fn with_room(p: &Prog, tests: bool, room: usize) -> Program {
+        Program::sandboxed(p, tests, room, &Deny::default())
+    }
+    /// A program that may not do what `deny` lists, with room for `room` functions.
+    pub fn sandboxed(p: &Prog, tests: bool, room: usize, deny: &Deny) -> Program {
+        let prog = Program {
+            funcs: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
+            codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
+            all: UnsafeCell::new(vec![]),
+        };
         let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
-        let funcs = (0..p.funcs.len())
-            .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) })
-            .collect();
-        let funcs: Vec<Fun> = funcs;
-        let codes = funcs.iter().map(|f| f.code.as_ref().map_or(std::ptr::null(), |c| c.ccode())).collect();
-        Program { funcs: Box::new(funcs), codes }
+        for i in 0..p.funcs.len() {
+            let f = if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) };
+            unsafe { prog.put(i, f) };
+        }
+        prog
+    }
+    /// Make `f` the code of function `i`: its next call runs it.
+    /// # Safety
+    /// Not at the same time as another `put`.
+    unsafe fn put(&self, i: usize, f: Fun) {
+        let f = Box::new(f);
+        let code = f.code.as_ref().map_or(std::ptr::null(), |c| c.ccode()) as *mut vm::CCode;
+        let at = &*f as *const Fun as *mut Fun;
+        (*self.all.get()).push(f);
+        self.codes[i].store(code, Ordering::Release);
+        self.funcs[i].store(at, Ordering::Release);
+    }
+    /// How many functions the table has room for.
+    pub fn room(&self) -> usize {
+        self.funcs.len()
+    }
+    /// Hot reload: compile functions `which` of `p`, a program numbered like this one (src/hot.rs), and put them
+    /// in place while the program may run on other threads. Calls that run finish with the old code. `deny`: what
+    /// the new code may not do, as for `sandboxed`.
+    /// # Safety
+    /// Not at the same time as another `install` or `set_native`.
+    pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
+        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
+        let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
+        for (i, f) in made {
+            self.put(i, f);
+        }
     }
     /// A machine for this program; `room`: bytes of stack below this point that it may use.
     fn machine(&self, room: usize) -> M {
@@ -2445,21 +2498,30 @@ impl Program {
         if stack.capacity() == 0 {
             stack.reserve(1 << 10);
         }
-        M { stack, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room, ..M::blank() }
+        M { stack, funcs: self.funcs.as_ptr(), codes: self.codes.as_ptr() as *const *const vm::CCode, sp, room, ..M::blank() }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
     pub fn set_native(&mut self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
-        self.codes[f] = std::ptr::null();
-        self.funcs[f] = Fun {
-            nparams: n,
-            code: None,
-            nlocals: n,
-            body: Box::new(move |m| {
-                let b = m.base;
-                m.ret = body(&m.stack[b..b + n]);
-                Flow::Return
-            }),
-        };
+        unsafe { self.set_native_shared(f, n, body) }
+    }
+    /// The same while the program may run (hot reload of an embedded program).
+    /// # Safety
+    /// Not at the same time as `install` or another `set_native`.
+    pub unsafe fn set_native_shared(&self, f: usize, n: usize, body: Box<dyn Fn(&[V]) -> V>) {
+        self.put(
+            f,
+            Fun {
+                nparams: n,
+                code: None,
+                nlocals: n,
+                body: Box::new(move |m| {
+                    // the values stay on the stack: a Vec here would leak when `body` raises a runtime error
+                    let b = m.base;
+                    m.ret = body(&m.stack[b..b + n]);
+                    Flow::Return
+                }),
+            },
+        );
     }
     /// Call function `f` on this thread, which has at least `room` bytes of stack left. Gives its value, or the
     /// JSON of a runtime error. Not for two threads at once: the runtime keeps one error at a time.
@@ -2502,13 +2564,14 @@ pub fn on_big_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     })
 }
 
-/// `fledge run --interpret`
-pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
+/// `fledge run --interpret`; with `hot`, the main file, its functions are reloaded when its files change
+/// (`--hot`, src/hot.rs).
+pub fn run(p: &Prog, prog_args: &[CString], time: bool, hot: Option<&str>) {
     let i = crate::need_main(p);
     load(p);
     on_big_stack(|| {
         let t = std::time::Instant::now();
-        let prog = Program::new(p, false);
+        let prog = Program::with_room(p, false, p.funcs.len() + if hot.is_some() { crate::hot::ROOM } else { 0 });
         if time {
             eprintln!("codegen: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
         }
@@ -2518,13 +2581,21 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
         let t = std::time::Instant::now();
         let mut m = prog.machine(STACK - (1 << 20));
         start_threads(&prog);
-        unsafe {
-            tn_init();
-            crate::set_files(p);
-            tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
-            m.call(i, &[]);
-            tn_flush();
-        }
+        std::thread::scope(|s| {
+            let (stop, stopped) = std::sync::mpsc::channel::<()>();
+            if let Some(file) = hot {
+                let (prog, cur) = (&prog, p.clone());
+                s.spawn(move || crate::hot::watch(file, cur, prog.room(), false, stopped, &mut |plan| unsafe { prog.install(&plan.prog, &plan.install, &Deny::default()) }));
+            }
+            unsafe {
+                tn_init();
+                crate::set_files(p);
+                tn_set_args(argv.len() as i32 - 1, argv.as_ptr());
+                m.call(i, &[]);
+                tn_flush();
+            }
+            drop(stop);
+        });
         if time {
             eprintln!("run: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
         }

@@ -11,10 +11,19 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 libs="-lm -lpthread"
 [ "$(uname)" = Linux ] && libs="$libs -ldl"
+# run a command for at most $1 seconds: a hang fails the test instead of holding a job slot
+limit() {
+    local secs=$1; shift
+    "$@" & local pid=$!
+    ( sleep "$secs"; kill -9 $pid 2>/dev/null && echo "FAIL timeout after ${secs}s: $*" >&2 ) & local guard=$!
+    wait $pid; local r=$?
+    kill $guard 2>/dev/null; wait $guard 2>/dev/null
+    return $r
+}
 bad=0
 cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/script.c" "$lib" $libs -o "$dir/script" || { echo "FAIL build"; exit 1; }
 for jit in 0 1; do
-    "$dir/script" "$root/tests/embed" $jit > "$dir/out" 2>&1
+    limit 60 "$dir/script" "$root/tests/embed" $jit > "$dir/out" 2>&1
     sed "s/^machine code: .*/machine code: $jit/" "$root/tests/embed/script.out" > "$dir/want"
     diff -q "$dir/want" "$dir/out" > /dev/null || { echo "FAIL script (jit $jit)"; diff "$dir/want" "$dir/out" | head -30; bad=1; }
 done
@@ -25,7 +34,7 @@ if command -v clang > /dev/null && command -v python3 > /dev/null; then
     grep -q '"skipped": \["struct Matrix: field m has type float\[16\]", "fmt: variadic"\]' "$dir/bind.json" || { echo "FAIL bind skipped list"; cat "$dir/bind.json"; bad=1; }
     for jit in 0 1; do
         cc -O2 -Wall -Wno-unused-parameter -I"$root/include" -I"$dir" "$dir/bind.c" "$dir/bind_api_bind.c" "$lib" $libs -o "$dir/bind" || { echo "FAIL build bind"; bad=1; break; }
-        out=$("$dir/bind" $jit 2>&1)
+        out=$(limit 30 "$dir/bind" $jit 2>&1)
         want='bound: 0
 moved: 3.5 2.0 | 11.5 4.0
 names: hero orc

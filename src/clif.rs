@@ -29,7 +29,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
-    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
+    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_snap", &[I, I, I, I], None), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
@@ -95,6 +95,9 @@ struct Env<'a> {
     /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
     /// function that stops the call; (0, 0) for others
     poll: (usize, usize),
+    /// `fledge run --hot` (src/hot.rs): the address of a table with the code of each function, through which
+    /// calls go, so that a reload can replace functions. None: direct calls.
+    hot: Option<usize>,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -124,10 +127,10 @@ const OVERFLOW: u8 = 217;
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
 
-/// Compile everything into `m`. Tests are included only when `tests` is set. The functions in `outside` are
-/// declared but not defined: the caller defines them (host functions of an embedded program, embed_jit.rs).
-/// `poll`: see Env.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize], poll: (usize, usize)) -> Compiled {
+/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`. The functions
+/// in `outside` are declared but not defined: the caller defines them (host functions of an embedded program,
+/// embed_jit.rs). `poll`: see `Env::poll`.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -171,7 +174,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize], p
         let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, poll };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot, poll };
     env.inl = bodies(p, &env);
     let mut codes = generate(p, &env);
     codes.retain(|c| !outside.contains(&c.0));
@@ -853,6 +856,16 @@ impl<'a> G<'_, 'a> {
         let r = self.declare(id);
         self.refs.insert(id, r);
         r
+    }
+    /// A call of function `f` of the program: direct, or with `--hot` through the table of `Env::hot`.
+    fn call_user(&mut self, f: usize, a: &[Value]) -> cranelift::codegen::ir::Inst {
+        let r = self.fref(self.env.ids[f].unwrap());
+        // small functions of standard modules, which do not change, stay direct calls that Cranelift inlines
+        let Some(table) = self.env.hot.filter(|_| self.env.inl.get(f).is_none_or(|x| x.is_none())) else { return self.b.ins().call(r, a) };
+        let sig = self.b.func.dfg.ext_funcs[r].signature;
+        let at = self.b.ins().iconst(I, (table + 8 * f) as i64);
+        let code = self.b.ins().load(I, MemFlagsData::trusted(), at, 0);
+        self.b.ins().call_indirect(sig, code, a)
     }
     /// Same as `Module::declare_func_in_func`, which needs the module itself.
     fn declare(&mut self, id: FuncId) -> FuncRef {
@@ -1736,7 +1749,11 @@ impl<'a> G<'_, 'a> {
     fn constant(&self, v: Value) -> Option<i64> {
         let dfg = &self.b.func.dfg;
         match dfg.insts[dfg.value_def(v).inst()?] {
-            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => Some(imm.bits()),
+            // Cranelift keeps the immediate of a narrow iconst zero-extended: -1 of an i32 is 0xFFFFFFFF
+            InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } => {
+                let bits = dfg.value_type(v).bits();
+                Some(if bits < 64 { (imm.bits() << (64 - bits)) >> (64 - bits) } else { imm.bits() })
+            }
             _ => None,
         }
     }
@@ -1908,8 +1925,7 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 self.b.inst_results(c).to_vec()
             }
             EK::CallFn(..) => self.call_fn(e),
@@ -2282,8 +2298,7 @@ impl<'a> G<'_, 'a> {
                     return None;
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 return self.b.inst_results(c).first().copied();
             }
             EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
@@ -2345,8 +2360,7 @@ impl<'a> G<'_, 'a> {
         }
         let r = match (&args[1].k, g) {
             (EK::Func(f), _) => {
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 self.b.inst_results(c)[0]
             }
             (_, Some(g)) => {
@@ -2740,6 +2754,10 @@ impl<'a> G<'_, 'a> {
             B::WriteFile => {
                 let l = self.int(ln as i64);
                 return self.rt("tn_write_file", &[a[0], a[1], l]);
+            }
+            B::Snap => {
+                let l = self.int(ln as i64);
+                return self.rt("tn_snap", &[a[0], a[1], a[2], l]);
             }
             B::Exit => {
                 let l = self.int(ln as i64);
