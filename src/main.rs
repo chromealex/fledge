@@ -655,6 +655,7 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
         args.push("-ldl".into()); // dlopen in standard modules, before glibc 2.34
     }
     args.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    args.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
     cc(fledge::CCS, &args)
 }
 
@@ -680,6 +681,10 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     let mut flags: Vec<String> = ["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-c"].map(String::from).to_vec();
     // nothing unwinds through Fledge code
     flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
+    if !cfg!(target_os = "macos") {
+        // one section per function, so that the linker can drop unused ones (macOS does this by itself)
+        flags.extend(["-ffunction-sections", "-fdata-sections"].map(String::from));
+    }
     if native {
         flags.push("-march=native".into());
     }
@@ -754,6 +759,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         }
     }
     libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    libs.extend(fledge::GC_SECTIONS.iter().map(|a| a.to_string()));
     let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
     if !o.status.success() {
         return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));

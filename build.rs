@@ -43,7 +43,7 @@ fn main() {
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = cc::Build::new();
     b.file("src/runtime.c").define("TN_UNIT_RT", None).opt_level(3).pic(true).warnings(false);
-    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-w"] {
+    for f in ["-fno-common", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-ffunction-sections", "-fdata-sections", "-w"] {
         b.flag_if_supported(f);
     }
     let objs = b.compile_intermediates();
