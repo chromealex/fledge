@@ -475,6 +475,25 @@ mod ffi_safety_tests {
     use super::*;
 
     #[test]
+    fn reload_publishes_new_function_and_preserves_old_on_error() {
+        let source = CString::new("fn answer() -> int { return 42 }").unwrap();
+        let new_source = CString::new("fn answer() -> int { return 43 }\nfn added() -> int { return 7 }").unwrap();
+        let invalid = CString::new("fn").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        assert_eq!(fledge_reload(p, new_source.as_ptr(), std::ptr::null_mut()), 0);
+        assert_ne!(fledge_reload(p, invalid.as_ptr(), std::ptr::null_mut()), 0);
+        for (name, expected) in [("answer", 43), ("added", 7)] {
+            let name = CString::new(name).unwrap();
+            let mut result = FledgeValue::none();
+            assert_eq!(fledge_call(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+            assert_eq!(result.kind, FLEDGE_INT);
+            assert_eq!(result.i, expected);
+        }
+        fledge_free(p);
+    }
+
+    #[test]
     fn owned_call_survives_later_call_and_program_free() {
         let source = CString::new("fn echo(s: str) -> str { return s }").unwrap();
         let name = CString::new("echo").unwrap();
