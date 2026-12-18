@@ -815,7 +815,11 @@ static uint64_t tn_shortest(double x, int *ex) {
             *ex = -k;
             return n;
         }
-#if LDBL_MANT_DIG >= 64
+// Windows: threads start with the x87 unit at 53 bits of precision, so long double is no wider than double there
+#if LDBL_MANT_DIG >= 64 && !defined(_WIN32)
+#define TN_LONG_DIGITS 1
+#endif
+#ifdef TN_LONG_DIGITS
         // 16 digits if they are closer to x than half the gap to the next double, else 17
         for (int d = 16; f != 0.5 && d <= 17; d++) {
             k = d - 1 - e;
@@ -838,7 +842,7 @@ static uint64_t tn_shortest(double x, int *ex) {
         }
 #endif
     }
-#if LDBL_MANT_DIG >= 64
+#ifdef TN_LONG_DIGITS
 slow:
 #endif
     for (int p = x < DBL_MIN ? 0 : 14;; p++) {
