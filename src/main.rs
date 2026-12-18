@@ -75,6 +75,7 @@ const HELP: &str = "Fledge 0.5
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge build --target wasm32-wasi FILE  WebAssembly for WASI (wasmtime); wasm32-browser also writes
                                   OUT.mjs, which runs it in a page or node (experimental, needs wasi-sdk)
+  fledge build --release --lib static|shared FILE [-o OUT]  a C library of the `@export fn`s and a header
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -282,8 +283,15 @@ fn main() {
     let out = value("-o");
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
+    let lib = value("--lib");
     if args.first().is_some_and(|c| c == "build") && target.as_deref().and_then(wasm::parse).is_some() {
         ast::set_ptr32(); // sizes of items in arrays, from the start: the checker uses them too
+    }
+    if lib.as_deref().is_some_and(|l| l != "static" && l != "shared") {
+        die("--lib takes static or shared".into());
+    }
+    if lib.is_some() && (!release || args.first().is_some_and(|a| a != "build")) {
+        die("--lib works only with build --release".into());
     }
     if native && !release {
         die("--native works only with --release".into());
@@ -469,6 +477,22 @@ fn main() {
             };
             if fail > 0 {
                 exit(1);
+            }
+        }
+        _ if lib.is_some() => {
+            let dir = temp_dir(t0);
+            let t = Instant::now();
+            let ok = build_lib(&prog, file, &dir, out.as_deref(), lib.as_deref() == Some("shared"), native, emit_c.as_deref(), time);
+            let _ = std::fs::remove_dir_all(&dir);
+            match ok {
+                Ok(r) => {
+                    tick("build", t);
+                    println!("{r}");
+                }
+                Err(e) => match e.strip_prefix("FDG0009: ") {
+                    Some(e) => fail("FDG0009", e.into()),
+                    None => die(e),
+                },
             }
         }
         _ => {
@@ -691,17 +715,51 @@ fn build_fast(p: &ast::Prog, dir: &std::path::Path, out: &str) -> Result<(), Str
     cc(fledge::CCS, &args)
 }
 
+/// Object files of a release build, compiled in parallel and kept in the cache: the units of the program and the
+/// runtime unit. With `lib`, the unit of exported functions too (src/export.rs), compiled for a library.
+struct Objects {
+    objs: Vec<std::path::PathBuf>,
+    cc: std::path::PathBuf,
+    /// the runtime library with the C of standard modules, when the program uses them
+    rt_a: Option<std::path::PathBuf>,
+    header: String,
+}
+
 fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, keep: Option<&str>, time: bool) -> Result<(), String> {
+    let o = objects(p, dir, native, keep, time, None)?;
+    let t = Instant::now();
+    let mut libs: Vec<String> = vec![];
+    if let Some(a) = &o.rt_a {
+        libs.push(a.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") {
+            libs.push("-ldl".into());
+        }
+    }
+    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
+    let r = std::process::Command::new(&o.cc).args(&o.objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
+    if !r.status.success() {
+        return Err(format!("{} failed: {}", o.cc.display(), String::from_utf8_lossy(&r.stderr)));
+    }
+    if time {
+        eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    if let Some(d) = &cache_dir() {
+        prune(d);
+    }
+    Ok(())
+}
+
+fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>) -> Result<Objects, String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
     for (name, code) in stdlib::STD_C.iter().filter(|m| p.native.std.iter().any(|n| n == m.0)) {
         std_c += &format!("\n// std/{name}.c\n{code}");
     }
-    let c = cgen::emit(p, RUNTIME_C, &std_c, false);
+    let c = cgen::emit(p, RUNTIME_C, &std_c, false, lib);
     if let Some(keep) = keep {
         // the whole program in one file
-        std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
+        std::fs::write(keep, &cgen::emit(p, RUNTIME_C, &std_c, true, lib).units[0]).map_err(|e| format!("cannot write {keep}: {e}"))?;
     }
     if time {
         eprintln!("codegen: {:.3} ms, {} units", t.elapsed().as_secs_f64() * 1e3, c.units.len());
@@ -715,6 +773,18 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     if native {
         flags.push("-march=native".into());
+    }
+    if lib.is_some() {
+        // only the exported functions are seen from outside; -fPIC for shared libraries and hosts that are PIE
+        flags.push("-fvisibility=hidden".into());
+        if !cfg!(windows) {
+            flags.push("-fPIC".into());
+        } else {
+            // MinGW reaches variables of other units through .refptr COMDAT sections, which the linker merges by
+            // name across libraries: two Fledge libraries would share one runtime's variables. The small model
+            // reaches them directly (the library is far below 2 GB).
+            flags.push("-mcmodel=small".into());
+        }
     }
     if time {
         eprintln!("find compiler: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
@@ -774,30 +844,133 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     if time {
         eprintln!("compile: {:.3} ms, {} of {} units, {} at a time", t.elapsed().as_secs_f64() * 1e3, todo.len(), texts.len(), jobs.min(todo.len()));
     }
-    let t = Instant::now();
     objs.push(rt);
-    let mut libs: Vec<String> = vec![];
+    let mut rt_a = None;
     if !p.native.std.is_empty() {
         // vendored libraries of standard modules (std/lib/*.c); the linker takes only what is missing
         let a = dir.join("rt.a");
         std::fs::write(&a, RUNTIME_A).map_err(|e| e.to_string())?;
-        libs.push(a.to_string_lossy().into_owned());
-        if cfg!(target_os = "linux") {
-            libs.push("-ldl".into());
+        rt_a = Some(a);
+    }
+    Ok(Objects { objs, cc, rt_a, header: c.header })
+}
+
+/// `fledge build --release --lib static|shared`: a C library of the `@export fn`s and its header (spec/export.md).
+/// Gives the JSON to print.
+#[allow(clippy::too_many_arguments)]
+fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>, shared: bool, native: bool, keep: Option<&str>, time: bool) -> Result<String, String> {
+    use std::path::{Path, PathBuf};
+    let (mac, win) = (cfg!(target_os = "macos"), cfg!(windows));
+    let raw = Path::new(file).file_stem().unwrap().to_string_lossy().into_owned();
+    let mut stem: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    if stem.starts_with(|c: char| c.is_ascii_digit()) {
+        stem.insert_str(0, "fl");
+    }
+    let exports = fledge::export::exports(p);
+    if exports.is_empty() {
+        return Err("this program has no `@export fn`: mark the functions that C calls, as in `@export fn add(a: int, b: int) -> int`".into());
+    }
+    let syms = fledge::export::symbols(p, &stem);
+    for (_, n) in &exports {
+        if syms.iter().filter(|s| *s == n).count() > 1 {
+            return Err(format!("the exported name `{n}` is also a function of the library itself; rename it with @export(c_name)"));
         }
     }
-    libs.extend(fledge::STACK.iter().map(|a| a.to_string()));
-    let o = std::process::Command::new(&cc).args(&objs).args(&libs).args(["-lm", "-pthread", "-o", out]).args(native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?).output().map_err(|e| e.to_string())?;
-    if !o.status.success() {
-        return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));
+    let out: PathBuf = match out {
+        Some(o) => o.into(),
+        None if !shared => format!("lib{stem}.a").into(),
+        None if win => format!("{stem}.dll").into(),
+        None if mac => format!("lib{stem}.dylib").into(),
+        None => format!("lib{stem}.so").into(),
+    };
+    let header = out.parent().unwrap_or(Path::new("")).join(format!("{stem}.h"));
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    if [&out, &header].iter().any(|o| real(o).is_some() && real(o) == real(Path::new(file))) {
+        return Err(format!("the output would overwrite {file}; choose another name with -o"));
     }
+    let lib = fledge::export::Lib { prefix: stem.clone(), shared, windows: win };
+    let o = objects(p, dir, native, keep, time, Some((&lib, &stem)))?;
+    let t = Instant::now();
+    let run = |cmd: &mut std::process::Command| -> Result<(), String> {
+        let r = cmd.output().map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+        if r.status.success() { Ok(()) } else { Err(format!("{:?} failed: {}{}", cmd.get_program(), String::from_utf8_lossy(&r.stderr), String::from_utf8_lossy(&r.stdout))) }
+    };
+    let mut objs = o.objs.clone();
+    // C files of `link "x.c"` become part of the library
+    for (i, c) in p.native.cfiles.iter().enumerate() {
+        let obj = dir.join(format!("c{i}.o"));
+        let mut cmd = std::process::Command::new(&o.cc);
+        cmd.args(["-O3", "-w", "-fvisibility=hidden", "-c"]).arg(c).arg("-o").arg(&obj);
+        if !win {
+            cmd.arg("-fPIC");
+        }
+        run(&mut cmd)?;
+        objs.push(obj);
+    }
+    if let Some(a) = &o.rt_a {
+        objs.push(a.clone());
+    }
+    // libraries of `link`, without the C files that link_args lists too
+    let mut libs: Vec<String> = native::link_args(p, "-O3").map_err(|e| format!("FDG0009: {e}"))?.into_iter().filter(|a| a != "-O3" && !p.native.cfiles.contains(a)).collect();
+    if !win {
+        libs.extend(["-lm".to_string(), "-lpthread".to_string()]);
+    }
+    if cfg!(target_os = "linux") && o.rt_a.is_some() {
+        libs.push("-ldl".into());
+    }
+    let list = dir.join("exports.txt");
+    let _ = std::fs::remove_file(&out);
+    if shared {
+        let mut cmd = std::process::Command::new(&o.cc);
+        if mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("_{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            let name = out.file_name().unwrap().to_string_lossy();
+            cmd.arg("-dynamiclib").arg(format!("-Wl,-exported_symbols_list,{}", list.display())).arg(format!("-Wl,-install_name,@rpath/{name}"));
+        } else if win {
+            let imp = out.with_file_name(format!("lib{}.dll.a", out.file_stem().unwrap().to_string_lossy()));
+            cmd.arg("-shared").arg(format!("-Wl,--out-implib,{}", imp.display()));
+        } else {
+            std::fs::write(&list, format!("{{ global: {}; local: *; }};\n", syms.join("; "))).map_err(|e| e.to_string())?;
+            let name = out.file_name().unwrap().to_string_lossy();
+            cmd.arg("-shared").arg(format!("-Wl,--version-script={}", list.display())).arg(format!("-Wl,-soname,{name}"));
+        }
+        cmd.args(&objs).arg("-o").arg(&out).args(&libs);
+        if !win {
+            cmd.arg("-pthread");
+        }
+        run(&mut cmd)?;
+    } else {
+        // one object in which only the exported names are global: the runtime of two Fledge libraries, or a
+        // function of the host, cannot clash with it
+        let all = dir.join(format!("{stem}.o"));
+        let mut cmd = std::process::Command::new(&o.cc);
+        cmd.args(["-r", "-nostdlib"]).args(&objs).arg("-o").arg(&all);
+        if cfg!(target_os = "linux") {
+            cmd.arg("-no-pie"); // gcc of distributions that make PIE by default would pass -pie, which -r refuses
+        }
+        if mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("_{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            cmd.arg(format!("-Wl,-exported_symbols_list,{}", list.display()));
+        }
+        run(&mut cmd)?;
+        if !mac {
+            std::fs::write(&list, syms.iter().map(|s| format!("{s}\n")).collect::<String>()).map_err(|e| e.to_string())?;
+            let objcopy = ["objcopy", "x86_64-w64-mingw32-objcopy", "llvm-objcopy"].iter().find_map(|c| which(c)).ok_or("objcopy is not installed (binutils)")?;
+            run(std::process::Command::new(objcopy).arg(format!("--keep-global-symbols={}", list.display())).arg(&all))?;
+        }
+        let ar = ["ar", "x86_64-w64-mingw32-ar", "llvm-ar"].iter().find_map(|c| which(c)).ok_or("ar is not installed (binutils)")?;
+        run(std::process::Command::new(ar).arg("rcs").arg(&out).arg(&all))?;
+    }
+    std::fs::write(&header, &o.header).map_err(|e| format!("cannot write {}: {e}", header.display()))?;
     if time {
         eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
-    if let Some(d) = &cache {
+    if let Some(d) = &cache_dir() {
         prune(d);
     }
-    Ok(())
+    let link: Vec<String> = if shared { vec![] } else { libs };
+    let link: Vec<String> = link.iter().map(|l| esc(l)).collect();
+    Ok(format!("{{\"ok\":true,\"output\":{},\"header\":{},\"link\":[{}]}}", esc(&out.to_string_lossy()), esc(&header.to_string_lossy()), link.join(",")))
 }
 
 /// A program in PATH.

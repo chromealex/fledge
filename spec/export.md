@@ -1,0 +1,110 @@
+# Fledge as a C library (EXPERIMENTAL)
+
+`@export` marks a function that C and C++ call. `fledge build --release --lib static|shared` makes a library
+of the program and a header for it. The program needs no `main`; a `main` it has is not exported.
+This is how a C or C++ program moves code to Fledge piece by piece. Everything here may still change.
+
+```
+// physics.fdg
+struct Vec3 {
+	x: f32
+	y: f32
+	z: f32
+}
+
+@export fn step(ps: [Vec3], vs: [Vec3], dt: f32) {
+	for i in 0..len(ps) {
+		let p = ps[i]
+		let v = vs[i]
+		ps[i] = Vec3 { x: p.x + v.x * dt, y: p.y + v.y * dt, z: p.z + v.z * dt }
+	}
+}
+
+@export(physics_version) fn version() -> str {
+	return "1.0"
+}
+```
+
+```
+fledge build --release --lib static physics.fdg   # libphysics.a and physics.h
+fledge build --release --lib shared physics.fdg   # libphysics.dylib, .so, or physics.dll and libphysics.dll.a
+```
+
+`-o` names the library; the header goes next to it as `physics.h` (the name of the main file). The JSON
+result lists in `"link"` what a host also links with a static library, such as `-lm -lpthread` and the
+libraries of `link` lines. C files of `link "x.c"` become part of the library.
+
+```c
+#include "physics.h"
+Vec3 ps[100], vs[100];
+step((fl_arr_Vec3){ ps, 100 }, (fl_arr_Vec3){ vs, 100 }, 0.016f);
+printf("%s\n", physics_version().ptr);
+```
+
+`@export fn name` gives the C function `name`; `@export(c_name) fn name` another name. C names that start with
+`tn_`, `f_`, `fdg_`, `x_` or `fl_` belong to the runtime. Only exported names are global in the library, so two
+Fledge libraries, static or shared, can be linked into one program.
+
+## Types
+
+| Fledge | C |
+|---|---|
+| `int long u64 f64 f32` | `int32_t int64_t uint64_t double float` |
+| `bool`, `ptr` | `bool`, `void *` |
+| enum without values `Shape` | `typedef uint8_t Shape` (uint16_t past 256 variants) and constants `Shape_Ball` |
+| struct of numbers, bool, ptr, such enums and value structs | a C struct of the same name, by value; fields largest first, in the order Fledge keeps them; `_Static_assert` checks the size |
+| `str` | `fl_str { const char *ptr; int64_t len; }`; given to Fledge, `len` -1 means up to the zero byte, and `fl_cstr(s)` makes one; from Fledge, a zero byte follows |
+| `[T]`, T a number, bool, such an enum or a value struct | `fl_arr_T { T *ptr; int64_t len; }`, such as `fl_arr_f32`, `fl_arr_Vec3` |
+| `[str]` | `fl_arr_str { fl_str *ptr; int64_t len; }` |
+| `fn(A, B) -> R` | `fl_fn_A_B__R { R (*fn)(void *ctx, A, B); void *ctx; }`, such as `fl_fn_int__int`, `fl_fn_void__void` |
+| `T?` parameter | `const T *`, NULL for none |
+| result `T?` | `int32_t f(..., T *out)`: 0 and `*out` a value, 1 none; `out` may be NULL |
+| result `T!`, `T!E`, `!` | `int32_t f(..., T *out)`: 0 done, 1 an error of `fail` (`physics_error()` is its text, `physics_error_code()` the variant of E or -1) |
+
+- An array parameter is C memory, not a copy: Fledge reads and changes the items in place. A `push`, `insert` or
+  other growth copies the items into Fledge memory first; C keeps its own length.
+- A struct whose fields are changed somewhere in the program is still passed by value. Arrays of it are not
+  possible, as its items are not in place (spec/values.md); FDG0019 says so.
+- Function values for C take and give numbers, bool, str, ptr, such enums and structs. C calls one from Fledge as
+  `f.fn(f.ctx, ...)`; Fledge calls one from C the same way, passing your `ctx` back.
+- Not possible: maps, enums with values, `i128`, nested arrays, `T?` parameters of arrays, generic functions (export a
+  function with concrete types that calls one). FDG0019 names the reason.
+
+## Errors
+
+A runtime error (FDG1xxx) ends only the call. A function with a status gives 101; any other gives zero (zero
+fields, a NULL `ptr`). `physics_error()` is then the error as JSON, as `fledge run` prints it, and stays until
+the next call on the thread; after a call that worked it is NULL. `physics_on_error(handler, ctx)` gets every
+runtime error of every thread. `exit` inside the library is FDG1016, not the end of the host. Endless recursion
+crashes the host as in C: the library installs no signal handlers and does not touch stdout buffering.
+
+## Memory
+
+Each host thread has two arenas, and calls from the host take turns between them. A str, array or function
+value that a call gives stays valid during the next call on the same thread, so it can be passed to it, and is
+freed when the call after that one starts. Copy what you keep longer, or:
+
+- `physics_keep()`: everything calls on this thread gave so far stays, until `physics_thread_end()`.
+  For a function value that C stores, as a callback of an engine: make it, then keep.
+- `physics_thread_end()`: frees all memory of this thread. Call it before a thread that called the library ends.
+
+A function value that C calls frees nothing itself (Fledge functions that return a number free what they make);
+what its calls keep stays with the arenas above. Calls from Fledge back into the library (a callback that calls
+an exported function) free nothing either.
+
+## Threads
+
+Any thread may call any exported function at any time, also many at once: each thread has its own memory.
+`physics_init()` is optional and safe from any thread; the first call does it. Data of a call belongs to the
+thread that made it: another thread may read it while it is valid, not change it. A function value made on one
+thread may be called on another, as long as its thread keeps it (`physics_keep`). `parallel` loops and `spawn`
+inside a call work as in a program.
+
+## How it works
+
+`src/export.rs` checks the exports (FDG0019) and writes the header and a unit of C wrappers. A wrapper converts
+the C values, calls the Fledge function under `sigsetjmp` (`tn_lib_enter` in src/runtime.c) and converts the
+result. A static library is one object made with `cc -r`, in which only the exported names stay global (ld64
+`-exported_symbols_list`, elsewhere `objcopy --keep-global-symbols`); a shared one is linked with an export list
+(macOS), a version script (Linux) or `__declspec(dllexport)` (Windows). Tests: tests/export.sh with the C and
+C++ hosts in tests/export.
