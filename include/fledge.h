@@ -103,6 +103,13 @@ typedef struct fledge_execution_stats_v1 {
     uint64_t host_cost, alloc_bytes, fuel_used, measured_flags;
 } fledge_execution_stats_v1;
 int32_t fledge_execution_stats(fledge_program *p, fledge_execution_stats_v1 *out);
+/* Opt-in profiling independent of resource limits; calling thread only.
+ * Counts dispatch/checkpoint attempts, admitted allocation and print requests. */
+typedef struct fledge_profile_stats_v1 {
+    uint64_t version, checkpoints, alloc_bytes, print_bytes;
+} fledge_profile_stats_v1;
+void fledge_set_profiling(fledge_program *p, int32_t enabled);
+int32_t fledge_profile_stats(fledge_program *p, fledge_profile_stats_v1 *out);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
