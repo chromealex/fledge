@@ -491,7 +491,8 @@ impl Files {
             t = join_names(t, &f.uses, &mut errs);
         }
         // threads as other languages write them; these lines give no other errors
-        let habits = crate::conc::habits(&t, &self.src);
+        let mut habits = crate::conc::habits(&t, &self.src);
+        habits.extend(crate::foreign::habits(&t, &self.src));
         let mut p = Parser::new(t);
         p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();
@@ -586,9 +587,15 @@ impl Files {
     }
     /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
     pub fn calls(&self, name: &str) -> Result<String, String> {
+        let (p, used) = self.analyse();
+        crate::outline::calls(self, &p, &used, name)
+    }
+    /// The program as checked, also when it has errors, and where functions, types and constants are used:
+    /// for `fledge outline --calls` and `fledge lsp`.
+    pub fn analyse(&self) -> (Prog, Vec<(Span, usize, String)>) {
         let mut used = vec![];
         let (p, _, _) = self.join(Some(&mut used));
-        crate::outline::calls(self, &p, &used, name)
+        (p, used)
     }
     /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
     #[allow(clippy::type_complexity)]
@@ -596,10 +603,8 @@ impl Files {
         let file = |path: &str| self.all.iter().position(|f| f.std && f.path == path);
         let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
         let json = file("json");
-        if json.is_none() {
-            if let Some(n) = needs.iter().find(|n| n.kind != crate::derive::Kind::Any) {
-                return Err(vec![Diag::new("FDG0005", n.sp, "config.read needs `use json` in config.fdg")]);
-            }
+        if let (None, Some(n)) = (json, needs.iter().find(|n| !matches!(n.kind, crate::derive::Kind::Snap | crate::derive::Kind::Any))) {
+            return Err(vec![Diag::new("FDG0005", n.sp, "config.read needs `use json` in config.fdg")]);
         }
         let gen = crate::derive::Gen::new(p, homes, json, file("config"), file("prop"));
         let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();

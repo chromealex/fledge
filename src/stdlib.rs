@@ -55,5 +55,56 @@ pub fn get(name: &str) -> Option<&'static Module> {
     MODULES.iter().find(|m| m.name == name)
 }
 
+macro_rules! topic {
+    ($n:literal) => {
+        ($n, include_str!(concat!("../spec/", $n, ".md")))
+    };
+}
+
+/// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
+pub const TOPICS: &[(&str, &str)] = &[
+    topic!("codes"),
+    topic!("concurrency"),
+    topic!("editors"),
+    topic!("embedding"),
+    topic!("errors"),
+    topic!("functions"),
+    topic!("generics"),
+    topic!("hot"),
+    topic!("memory"),
+    topic!("numbers"),
+    topic!("shaders"),
+    topic!("stability"),
+    topic!("strings"),
+    topic!("tools"),
+    topic!("values"),
+    topic!("wasm"),
+];
+
+/// The page `fledge spec NAME` prints: a topic, a standard module, or the entry of an error code (`FDG1003`).
+pub fn page(name: &str) -> Option<String> {
+    if let Some((_, t)) = TOPICS.iter().find(|t| t.0 == name) {
+        return Some(t.to_string());
+    }
+    if let Some(m) = get(name) {
+        return Some(m.spec.to_string());
+    }
+    code_entry(name)
+}
+
+/// The entry of one error code in spec/codes.md: from its `## FDGxxxx` heading to the next heading.
+pub fn code_entry(code: &str) -> Option<String> {
+    let code = code.to_ascii_uppercase();
+    if code.len() != 7 || !code.starts_with("FDG") || !code[3..].bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let codes = TOPICS[0].1;
+    let head = format!("\n## {code}");
+    let at = codes.find(&head)? + 1;
+    let rest = &codes[at..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |e| e + 4);
+    Some(rest[..end].to_string())
+}
+
 // From build.rs: STD_C, the C code of each module for release builds, and STD_SYMS, its functions for `fledge run`.
 include!(concat!(env!("OUT_DIR"), "/std_c.rs"));

@@ -1,0 +1,140 @@
+// Order report: parses orders from text, validates them, and prints totals per customer and product.
+
+const DATA = @"# id, customer, product, quantity, unit price in cents
+1001, alice, keyboard, 2, 4599
+1002, bob, mouse, 1, 1999
+1003, alice, monitor, 1, 18900
+1004, carol, mouse, 3, 1999
+1005, bob, cable, x, 499
+1006, dave, keyboard, 1, 4599
+1007, carol, , 2, 999
+1008, alice, cable, 4, 499
+1009, erin, monitor, 2, 18900
+1010, bob, keyboard, 1, 4599
+"
+
+struct Order {
+	id: int
+	customer: str
+	product: str
+	quantity: int
+	price: int
+}
+
+struct Customer {
+	name: str
+	orders: [Order]
+}
+
+fn total(o: Order) -> int {
+	return o.quantity * o.price
+}
+
+fn spent(c: Customer) -> int {
+	var s = 0
+	for o in c.orders {
+		s += total(o)
+	}
+	return s
+}
+
+fn is_digits(s: str) -> bool {
+	if len(s) == 0 { return false }
+	for b in s {
+		if b < '0' || b > '9' { return false }
+	}
+	return true
+}
+
+fn parse_line(line: str) -> Order! {
+	let parts = map(split(line, ","), p => trim(p))
+	if len(parts) != 5 {
+		fail($"expected 5 fields, got {len(parts)}")
+	}
+	let oid = parts[0]
+	let customer = parts[1]
+	let product = parts[2]
+	let qty = parts[3]
+	let price = parts[4]
+	if len(product) == 0 {
+		fail($"order {oid}: no product")
+	}
+	if !is_digits(qty) {
+		fail($"order {oid}: bad quantity '{qty}'")
+	}
+	return Order { id: int(oid), customer: customer, product: product, quantity: int(qty), price: int(price) }
+}
+
+fn money(cents: int) -> str {
+	let r = cents % 100
+	var rs = str(r)
+	if r < 10 { rs = "0" + rs }
+	return $"{cents / 100}.{rs}"
+}
+
+fn discount_for(name: str) -> int? {
+	if name == "alice" { return 10 }
+	if name == "erin" { return 5 }
+	return none
+}
+
+fn main() {
+	let customers: {str: Customer} = {}
+	let errors: [str] = []
+	for line in split(DATA, "\n") {
+		if len(line) == 0 || starts_with(line, "#") { continue }
+		if let order = parse_line(line) {
+			if !has(customers, order.customer) {
+				let empty: [Order] = []
+				customers[order.customer] = Customer { name: order.customer, orders: empty }
+			}
+			push(customers[order.customer].orders, order)
+		} else e {
+			push(errors, e)
+		}
+	}
+
+	print("errors:")
+	for e in errors {
+		print("  " + e)
+	}
+
+	let per_product: {str: int} = {}
+	for k in keys(customers) {
+		for o in customers[k].orders {
+			per_product[o.product] = get(per_product, o.product, 0) + o.quantity
+		}
+	}
+
+	print("customers by spending:")
+	let ranked = map(keys(customers), k => customers[k])
+	sort_by(ranked, c => -spent(c))
+	var grand = 0
+	for i in 0..len(ranked) {
+		let c = ranked[i]
+		var s = spent(c)
+		var note = ""
+		if let d = discount_for(c.name) {
+			s = s - s * d / 100
+			if d != 0 { note = $" (-{d}%)" }
+		}
+		grand += s
+		print($"  {i + 1}. {c.name}: {money(s)}{note}, {len(c.orders)} orders")
+	}
+
+	print("products:")
+	let names = keys(per_product)
+	sort(names)
+	for n in names {
+		print($"  {n}: {per_product[n]}")
+	}
+	let big: [int] = []
+	for k in keys(customers) {
+		for o in customers[k].orders {
+			if total(o) > 10000 { push(big, o.id) }
+		}
+	}
+	sort(big)
+	print("big orders: " + join(map(big, x => str(x)), ", "))
+	print("total: " + money(grand))
+}
