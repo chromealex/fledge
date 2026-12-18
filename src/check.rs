@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+mod sums;
 use generic::{Generics, Inst};
 
 #[derive(Clone)]
@@ -1378,6 +1379,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.block(&mut f.body);
+        sums::overflow(&f.body, &mut self.warns);
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
