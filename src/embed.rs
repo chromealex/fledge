@@ -487,6 +487,35 @@ pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     }
 }
 
+/// Versioned resource policy. Apply only while the program is idle.
+#[repr(C)]
+pub struct FledgeSandboxPolicy {
+    pub version: u64,
+    pub stack_bytes: u64,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub fuel: u64,
+    pub timeout_ms: u64,
+    pub alloc_bytes: u64,
+    pub deny_workers: u64,
+}
+
+/// Returns 1 for invalid policy metadata without modifying the program.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *const FledgeSandboxPolicy) -> i32 {
+    if p.is_null() || policy.is_null() { return 1; }
+    let q = &*policy;
+    if q.version != 1 || q.deny_workers > 1 { return 1; }
+    fledge_set_stack(p, q.stack_bytes);
+    fledge_set_input_limit(p, q.input_bytes);
+    fledge_set_output_limit(p, q.output_bytes);
+    fledge_set_vm_fuel(p, q.fuel);
+    fledge_set_timeout(p, q.timeout_ms);
+    fledge_set_alloc_budget(p, q.alloc_bytes);
+    fledge_set_deny_workers(p, q.deny_workers as i32);
+    0
+}
+
 /// Limit returned string bytes before copying into host storage.
 #[no_mangle]
 pub extern "C" fn fledge_set_output_limit(p: *mut Program, bytes: u64) {
