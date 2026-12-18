@@ -64,6 +64,7 @@ pub struct Program {
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
+    last_alloc_bytes: std::sync::atomic::AtomicU64,
     cancel_epoch: std::sync::atomic::AtomicU64,
 }
 
@@ -266,7 +267,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -419,9 +420,11 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     unsafe { fvm_set_stop(Some(check_stop), (&mut stop as *mut Stop<'_>).cast()); }
     let old_fuel = unsafe { fvm_swap_fuel(p.fuel.load(Ordering::Relaxed)) };
     extern "C" { fn tn_swap_alloc_budget(bytes: u64) -> u64; }
-    let old_alloc = unsafe { tn_swap_alloc_budget(p.alloc_budget.load(Ordering::Relaxed)) };
+    let budget = p.alloc_budget.load(Ordering::Relaxed);
+    let old_alloc = unsafe { tn_swap_alloc_budget(budget) };
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
-    unsafe { tn_swap_alloc_budget(old_alloc); }
+    let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
+    p.last_alloc_bytes.store(if budget == u64::MAX { 0 } else { budget.saturating_sub(remaining) }, Ordering::Relaxed);
     unsafe { fvm_set_stop(None, std::ptr::null_mut()); fvm_swap_fuel(old_fuel); }
     crate::set_caps(None);
     let code = match r {
@@ -470,6 +473,12 @@ pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
     if let Some(p) = unsafe { p.as_ref() } {
         p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
     }
+}
+
+/// Charged bytes of the last execution with a finite allocation budget.
+#[no_mangle]
+pub extern "C" fn fledge_last_alloc_bytes(p: *mut Program) -> u64 {
+    unsafe { p.as_ref() }.map_or(0, |p| p.last_alloc_bytes.load(Ordering::Relaxed))
 }
 
 /// Set cumulative arena allocation budget for execution on the calling thread.
