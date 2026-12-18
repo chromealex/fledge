@@ -66,6 +66,7 @@ What may change in 1.x even when stable:
 | `unicode` | stable | |
 | `url` | stable | |
 | `vector` | experimental | shares its types with shaders |
+| `vk` | experimental | Vulkan C API from vk.xml; window surfaces and swapchain |
 | `websocket` | experimental | not on Windows yet |
-| `window` | experimental | |
+| `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
 | `zip` | stable | |
