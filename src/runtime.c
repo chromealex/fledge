@@ -1242,9 +1242,18 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
     int64_t n;
     return !__builtin_sub_overflow(b, a, &n) && tn_counts(v, d, n);
 }
+static int tn_lib_is_foreign(const void *p);
+TN_VAR __thread int tn_lib_nforeign;
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+    if (tn_lib_nforeign && old && tn_lib_is_foreign(a->p)) { // items in C memory (spec/export.md): copy them
+        void *q = tn_data((size_t)cap * (size_t)size, 0);
+        memcpy(q, a->p, (size_t)old * (size_t)size);
+        a->p = q; a->cap = cap;
+        if ((int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
+        return;
+    }
     a->p = old ? tn_resize(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size) : tn_data((size_t)cap * (size_t)size, 0);
     a->cap = cap;
     if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big(a, size);
@@ -1513,10 +1522,11 @@ TN float tn_parse_f32(tn_str *s, int64_t line) {
 TN int64_t tn_is_int(tn_str *s, int64_t type) { int64_t v; return tn_scan_int(s, type, &v) == 0; }
 TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float(s, &v, line) == 0; }
 
+TN_VAR __thread int tn_lib_depth;
 __attribute__((noreturn)) TN void tn_exit(int64_t code, int64_t line) {
-    if (tn_catching) {
+    if (tn_catching || tn_lib_depth) {
         snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1016\",\"message\":\"exit(%lld) was called inside a %s\",\"line\":%lld}", (long long)code,
-                 tn_embedded ? "program embedded in another one" : "test", (long long)line);
+                 tn_lib_depth ? "library called from C" : tn_embedded ? "program embedded in another one" : "test", (long long)line);
         tn_raise();
     }
     tn_flush();
@@ -3646,6 +3656,153 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     default: return 0;
     }
 }
+// ---- libraries for C and C++ hosts: `@export fn`, `fledge build --release --lib` (spec/export.md) ----
+// The generated wrapper of each exported function calls tn_lib_enter, sigsetjmp(f->j) and then the Fledge function;
+// a runtime error jumps back there and tn_lib_failed records it. Memory: each host thread has two arenas, and the
+// calls from the host (depth 0) take turns: a call frees what the call before the last one made, back to the base
+// of its arena, so that what the last call gave can still be passed to this one. tn_lib_keep moves both bases up.
+// Arrays of C memory (tn_lib_view) are noted in tn_lib_foreign, so that a push copies them into Fledge memory
+// instead of resizing them (tn_grow).
+typedef struct { sigjmp_buf j; sigjmp_buf *before; int held, nforeign, depth; } tn_lib_frame;
+TN_VAR int tn_lib_state;                // 0 not ready, 1 getting ready, 2 ready
+TN_VAR __thread int tn_lib_ready;       // this thread has made a call
+// tn_lib_depth (calls of exported functions on this thread that have not returned) is defined at tn_exit
+TN_VAR __thread char *tn_lib_base;
+typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; } tn_lib_arena;
+TN_VAR __thread tn_lib_arena tn_lib_other; // the arena of the call before
+static void tn_lib_swap(void) {
+    tn_lib_arena a = tn_lib_other;
+    tn_lib_other = (tn_lib_arena){ tn_cur, tn_end, tn_now_chunk, tn_bigs, tn_lib_base };
+    tn_cur = a.cur; tn_end = a.end; tn_now_chunk = a.chunk; tn_bigs = a.bigs; tn_lib_base = a.base;
+}
+TN_VAR __thread int tn_lib_status;      // of the last call: 0, 1 (an error of `fail`) or 101 (a runtime error)
+TN_VAR __thread int32_t tn_lib_code;    // the variant of an error enum, or -1
+TN_VAR __thread char tn_lib_msg[4096];
+TN_VAR __thread void *tn_lib_foreign[64];
+// tn_lib_nforeign: at tn_grow
+TN_VAR void (*tn_lib_handler)(void *, const char *);
+TN_VAR void *tn_lib_handler_ctx;
+TN_VAR const char *tn_lib_files;
+TN void tn_lib_init(void) {
+    int z = 0;
+    if (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) == 2) return;
+    if (__atomic_compare_exchange_n(&tn_lib_state, &z, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        tn_bytes_init();
+        if (tn_lib_files) tn_set_files(tn_lib_files);
+        __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
+        __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
+    } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
+}
+// A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
+// itself is memory of an earlier call.
+TN void tn_lib_enter(tn_lib_frame *f, int top) {
+    if (!tn_lib_ready) {
+        tn_lib_init();
+        tn_lib_ready = 1;
+        __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST); // a host thread can always go on, see tn_awake
+        tn_lib_base = tn_mark();
+    }
+    // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
+    if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) { tn_lib_swap(); tn_release(tn_lib_base); }
+    tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0;
+    f->before = tn_guard; f->held = tn_held_n; f->nforeign = tn_lib_nforeign; f->depth = tn_lib_depth;
+    tn_lib_depth++;
+    tn_guard = &f->j;
+}
+TN void tn_lib_leave(tn_lib_frame *f) { tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign; }
+// after a runtime error, which jumped to f->j
+TN void tn_lib_failed(tn_lib_frame *f) {
+    tn_lib_leave(f);
+    tn_unlock_to(f->held);
+    snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    tn_lib_status = 101;
+    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
+    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+}
+// an error that a function gave with `fail`: its text, and the variant of an error enum or -1
+TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
+    if (n < 0) n = (int64_t)strlen(s);
+    if (n > (int64_t)sizeof tn_lib_msg - 1) n = sizeof tn_lib_msg - 1;
+    memcpy(tn_lib_msg, s, (size_t)n); tn_lib_msg[n] = 0;
+    tn_lib_status = 1; tn_lib_code = code;
+}
+// after the Fledge function returned: calls of exported functions from inside it do not count
+TN void tn_lib_ok(void) { tn_lib_status = 0; tn_lib_code = -1; tn_lib_msg[0] = 0; }
+TN const char *tn_lib_error(void) { return tn_lib_status ? tn_lib_msg : 0; }
+TN int32_t tn_lib_error_code(void) { return tn_lib_status == 1 ? tn_lib_code : -1; }
+TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
+    tn_lib_handler_ctx = ctx;
+    __atomic_store_n(&tn_lib_handler, h, __ATOMIC_RELEASE);
+}
+TN void tn_lib_keep(void) {
+    if (!tn_lib_ready) { tn_lib_frame f; tn_lib_enter(&f, 0); tn_lib_leave(&f); }
+    tn_lib_base = tn_mark();
+    tn_lib_other.base = tn_lib_other.cur;
+}
+// Frees all memory of this thread; the next call starts again.
+TN void tn_lib_thread_end(void) {
+    if (!tn_lib_ready || tn_lib_depth) return;
+    tn_release(0);
+    tn_lib_swap();
+    tn_release(0);
+    memset(&tn_lib_other, 0, sizeof tn_lib_other);
+    for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
+    tn_spare = 0;
+    tn_lib_ready = 0;
+    __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
+}
+// A str of C text: len -1 means up to the zero byte; null is "".
+TN tn_str *tn_lib_str(const char *p, int64_t len) {
+    if (!p) return tn_mk("", 0);
+    if (len < 0) len = (int64_t)strlen(p);
+    return tn_mk(p, len);
+}
+// A str for C: a copy with a zero byte after it, in the memory of this call.
+TN const char *tn_lib_cstr(tn_str *s) {
+    char *r = tn_alloc(s->len + 1);
+    memcpy(r, s->d, (size_t)s->len); r[s->len] = 0;
+    return r;
+}
+// An array whose items are C memory: changes go there; a push copies the items first (tn_grow). Items of `size`
+// bytes; past 64 such arrays in the open calls of this thread they are copied at once.
+TN tn_arr *tn_lib_view(void *p, int64_t len, int64_t size) {
+    if (len < 0 || len > INT32_MAX) tn_panic(5, 0, len, 0);
+    if (len && (!p || tn_lib_nforeign >= 64)) {
+        tn_arr *a = tn_arr_new(len, size, 0);
+        if (p) memcpy(a->p, p, (size_t)(len * size));
+        return a;
+    }
+    tn_arr *a = tn_alloc(sizeof(tn_arr));
+    a->len = a->cap = (int32_t)len;
+    a->p = len ? p : 0;
+    if (len) tn_lib_foreign[tn_lib_nforeign++] = p;
+    return a;
+}
+static int tn_lib_is_foreign(const void *p) {
+    for (int i = 0; i < tn_lib_nforeign; i++) if (tn_lib_foreign[i] == p) return 1;
+    return 0;
+}
+// [str] of n C texts
+TN tn_arr *tn_lib_strs(const void *p, int64_t len) {
+    if (len < 0 || len > INT32_MAX) tn_panic(5, 0, len, 0);
+    const struct { const char *ptr; int64_t len; } *x = p;
+    tn_arr *a = tn_arr_new(len, 8, 0);
+    for (int64_t i = 0; i < len; i++) ((tn_str **)a->p)[i] = tn_lib_str(x[i].ptr, x[i].len);
+    return a;
+}
+// [str] for C: an array of {ptr, len} in the memory of this call
+TN void *tn_lib_out_strs(tn_arr *a) {
+    struct { const char *ptr; int64_t len; } *r = tn_alloc(16 * (int64_t)(a->len ? a->len : 1));
+    for (int64_t i = 0; i < a->len; i++) { tn_str *s = ((tn_str **)a->p)[i]; r[i].ptr = tn_lib_cstr(s); r[i].len = s->len; }
+    return r;
+}
+// a function value for a C function pointer and its context; `code` converts and calls it
+TN void *tn_lib_closure(void *code, void *fn, void *ctx) {
+    void **c = tn_alloc(3 * sizeof(void *));
+    c[0] = code; c[1] = fn; c[2] = ctx;
+    return c;
+}
+
 #ifdef _WIN32
 // For code from Cranelift on Windows, where C passes an i128 by reference and returns it in xmm0: the same
 // functions with each i128 as two halves, and an i128 result written to *r.

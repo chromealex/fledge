@@ -1,0 +1,685 @@
+//! `@export fn` and `fledge build --release --lib`: compiled Fledge as a C library with a header (spec/export.md).
+//!
+//! Each exported function gets a C function of its own name (or the name in `@export(name)`) that converts the
+//! C values, calls the Fledge function inside tn_lib_enter / sigsetjmp, and converts the result back. The header
+//! declares the same functions and the C types they use; it is pasted into the unit of these wrappers too, so that
+//! C checks that both agree.
+use crate::ast::*;
+use crate::diag::{Diag, Span};
+use std::collections::HashMap;
+use std::fmt::Write;
+
+/// How a library is built: the prefix of its own functions (`physics_init`), and whether it is shared.
+pub struct Lib {
+    pub prefix: String,
+    pub shared: bool,
+    pub windows: bool,
+}
+
+/// A type at the C boundary.
+#[derive(Clone, PartialEq, Debug)]
+enum K {
+    /// int, long, u64, f64, f32, ptr, an enum without values
+    Num(Ty),
+    Bool,
+    Str,
+    Struct(usize),
+    /// `[T]`: the type of the items in memory
+    Arr(Ty),
+    Strs,
+    Fn(Vec<K>, Box<K>),
+    Void,
+}
+/// What C gets back: a value, or a status and the value through `out`.
+#[derive(Clone, Debug)]
+enum Ret {
+    Plain(K),
+    /// `T?`: the enum of it
+    Opt(K, usize),
+    /// `T!` and `T!E`: the enum, the value (Void for `!`) and the error type
+    Res(K, usize, Ty),
+}
+/// A parameter: a value, or for `T?` a pointer that is null for none.
+#[derive(Clone, Debug)]
+enum Par {
+    Plain(K),
+    Opt(K, usize),
+}
+
+/// The exported functions: index and C name.
+pub fn exports(p: &Prog) -> Vec<(usize, String)> {
+    let mut v = vec![];
+    for a in p.attrs.iter().filter(|a| a.name == "export") {
+        if let Some(i) = p.funcs.iter().position(|f| f.sp == a.on && !f.is_test && f.ext.is_none()) {
+            v.push((i, a.args.first().cloned().unwrap_or_else(|| p.funcs[i].name.clone())));
+        }
+    }
+    v
+}
+
+const KEYWORDS: &[&str] = &[
+    "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int",
+    "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile",
+    "while", "bool", "true", "false", "class", "delete", "new", "namespace", "operator", "private", "protected", "public", "template", "this", "throw",
+    "try", "catch", "typename", "using", "virtual", "friend", "explicit", "mutable", "export", "main", "out",
+];
+
+fn c_ident(s: &str) -> bool {
+    s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The name a struct or enum has in Fledge: the backends put the number of its file in front of some.
+fn plain_name(n: &str) -> String {
+    let n = match n.split_once('_') {
+        Some((d, rest)) if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) => rest,
+        _ => n,
+    };
+    n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect()
+}
+
+/// FDG0019 for every `@export` that cannot be one.
+pub fn check(p: &Prog) -> Vec<Diag> {
+    let mut errs = vec![];
+    let mut seen: HashMap<String, Span> = HashMap::new();
+    for a in p.attrs.iter().filter(|a| a.name == "export") {
+        let e = |m: String| Diag::new("FDG0019", a.sp, m);
+        if p.gfuncs.iter().any(|(_, g)| g.sp == a.on) {
+            errs.push(e("a generic function cannot be exported: export a function with concrete types that calls it".into()));
+            continue;
+        }
+        let Some(fi) = p.funcs.iter().position(|f| f.sp == a.on) else {
+            errs.push(e("@export stands before a function: @export fn name(...) or @export(c_name) fn name(...)".into()));
+            continue;
+        };
+        let f = &p.funcs[fi];
+        if f.is_test || f.ext.is_some() {
+            errs.push(e("@export stands before a function with a body, not a test or an `extern fn`".into()));
+            continue;
+        }
+        if a.args.len() > 1 {
+            errs.push(e("@export takes at most one C name: @export(c_name)".into()));
+            continue;
+        }
+        let name = a.args.first().cloned().unwrap_or_else(|| f.name.clone());
+        if !c_ident(&name) || KEYWORDS.contains(&name.as_str()) {
+            errs.push(e(format!("`{name}` is no C name for an exported function; give one: @export(c_name)")));
+            continue;
+        }
+        if ["tn_", "f_", "fdg_", "x_", "fl_"].iter().any(|x| name.starts_with(x)) {
+            errs.push(e(format!("C names that start with tn_, f_, fdg_, x_ or fl_ belong to the Fledge runtime: rename `{name}` with @export(c_name)")));
+            continue;
+        }
+        if seen.insert(name.clone(), a.sp).is_some() {
+            errs.push(e(format!("the C name `{name}` is exported twice: give one of them another with @export(c_name)")));
+            continue;
+        }
+        for k in 0..f.nparams {
+            if let Err(m) = param(p, &f.locals[k], Some(&f.params[k].2)) {
+                errs.push(e(format!("parameter `{}` cannot cross to C: {m}", f.params[k].0)));
+            }
+        }
+        if let Err(m) = ret(p, &f.ret_ty, f.ret.as_ref()) {
+            errs.push(e(format!("the result cannot cross to C: {m}")));
+        }
+    }
+    errs
+}
+
+const SUPPORTED: &str = "exported functions take and give numbers, bool, str, ptr, enums without values, structs of those, arrays of numbers, bool, value structs or str, function values of those, and give `T?` and `T!`";
+
+fn show(p: &Prog, t: &Ty) -> String {
+    match t {
+        Ty::Struct(i) => plain_name(&p.structs[*i].name),
+        Ty::Enum(i, _) => plain_name(&p.enums[*i].name),
+        Ty::Arr(t) => format!("[{}]", show(p, t)),
+        Ty::Map(..) => "a map".into(),
+        Ty::Fn(..) => "a function value".into(),
+        Ty::Float => "f64".into(),
+        t => format!("{t:?}").to_lowercase(),
+    }
+}
+
+/// Fields of only numbers, bool, plain enums, ptr and value structs of those: the struct is the same in C.
+fn plain_struct(p: &Prog, i: usize) -> Result<(), String> {
+    let s = &p.structs[i];
+    if s.tys.is_empty() {
+        return Err(format!("struct {} has no fields", plain_name(&s.name)));
+    }
+    for (k, t) in s.tys.iter().enumerate() {
+        let ok = match t {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Ptr | Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 | Ty::Enum(_, 1..) => true,
+            Ty::Struct(j) if p.structs[*j].value => plain_struct(p, *j).is_ok(),
+            _ => false,
+        };
+        if !ok {
+            let why = if matches!(t, Ty::Struct(_)) { " (a struct whose fields are changed somewhere is no value)" } else { "" };
+            return Err(format!("field `{}` of struct {} is {}{why}; a struct for C holds numbers, bool, ptr, enums without values and value structs", s.fields[k].0, plain_name(&s.name), show(p, t)));
+        }
+    }
+    Ok(())
+}
+
+/// A value inside: a parameter, a field of a callback or the value of a result.
+fn kind(p: &Prog, t: &Ty) -> Result<K, String> {
+    Ok(match t {
+        Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Enum(_, 1..) => K::Num(t.clone()),
+        Ty::Bool => K::Bool,
+        Ty::Str => K::Str,
+        Ty::Void => K::Void,
+        Ty::Struct(i) => {
+            plain_struct(p, *i)?;
+            K::Struct(*i)
+        }
+        Ty::Arr(x) => match &**x {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool | Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::U32 | Ty::Enum(_, 1..) => K::Arr((**x).clone()),
+            Ty::Str => K::Strs,
+            Ty::Struct(i) if p.structs[*i].value => {
+                plain_struct(p, *i)?;
+                K::Arr((**x).clone())
+            }
+            Ty::Struct(i) => {
+                return Err(format!(
+                    "the items of [{0}] are not in place, as a field of {0} is changed somewhere (spec/values.md); C gets arrays of numbers, bool, value structs or str",
+                    plain_name(&p.structs[*i].name)
+                ))
+            }
+            x => return Err(format!("C gets arrays of numbers, bool, value structs or str, not [{}]", show(p, x))),
+        },
+        Ty::Fn(ps, r) => {
+            let mut ks = vec![];
+            for t in ps.iter().chain([&**r]) {
+                let k = kind(p, t)?;
+                if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_) | K::Void) || (k == K::Void && !std::ptr::eq(t, &**r)) {
+                    return Err(format!("a function value for C takes and gives numbers, bool, str, ptr, enums without values and structs of those, not {}", show(p, t)));
+                }
+                ks.push(k);
+            }
+            let r = ks.pop().unwrap();
+            K::Fn(ks, Box::new(r))
+        }
+        t => return Err(format!("{SUPPORTED}, not {}", show(p, t))),
+    })
+}
+
+fn param(p: &Prog, t: &Ty, tx: Option<&TyEx>) -> Result<Par, String> {
+    if let (Ty::Enum(i, 0), Some(TyEx::Opt(..))) = (t, tx) {
+        let k = kind(p, &p.enums[*i].variants[0].tys[0].val())?;
+        if !matches!(k, K::Num(_) | K::Bool | K::Str | K::Struct(_)) {
+            return Err("a `T?` parameter is a pointer in C, so T is a number, bool, str, ptr or a struct".into());
+        }
+        return Ok(Par::Opt(k, *i));
+    }
+    if let Ty::Enum(_, 0) = t {
+        return Err(format!("{SUPPORTED}, not {}", show(p, t)));
+    }
+    let k = kind(p, t)?;
+    if k == K::Void {
+        return Err(SUPPORTED.into());
+    }
+    Ok(Par::Plain(k))
+}
+
+fn ret(p: &Prog, t: &Ty, tx: Option<&TyEx>) -> Result<Ret, String> {
+    match (t, tx) {
+        (Ty::Enum(i, 0), Some(TyEx::Opt(..))) => Ok(Ret::Opt(kind(p, &p.enums[*i].variants[0].tys[0].val())?, *i)),
+        (Ty::Enum(i, 0), Some(TyEx::Res(..))) => {
+            let e = &p.enums[*i];
+            let v = match e.variants[0].tys.first() {
+                Some(t) => kind(p, &t.val())?,
+                None => K::Void,
+            };
+            Ok(Ret::Res(v, *i, e.variants[1].tys[0].clone()))
+        }
+        (Ty::Enum(_, 0), _) => Err(format!("{SUPPORTED}, not {}", show(p, t))),
+        _ => Ok(Ret::Plain(kind(p, t)?)),
+    }
+}
+
+/// Names in the C of the header and of the wrappers.
+struct Gen<'a> {
+    p: &'a Prog,
+    /// C types of the internal values, from cgen
+    ity: &'a dyn Fn(&Ty) -> String,
+    /// typedefs of the header, each once: arrays, function values
+    types: Vec<String>,
+    seen: std::collections::HashSet<String>,
+    structs: Vec<usize>,
+    enums: Vec<usize>,
+    /// wrappers of function values: signature -> number
+    fns: Vec<(Vec<K>, K)>,
+    /// C of the trampolines and shims
+    code: String,
+    /// error enums with a table of their names
+    names: Vec<usize>,
+}
+
+impl Gen<'_> {
+    fn mangle(&self, t: &Ty) -> String {
+        match t {
+            Ty::Int => "int".into(),
+            Ty::Long => "long".into(),
+            Ty::U64 => "u64".into(),
+            Ty::Float => "f64".into(),
+            Ty::F32 => "f32".into(),
+            Ty::I8 => "i8".into(),
+            Ty::U8 => "u8".into(),
+            Ty::I16 => "i16".into(),
+            Ty::U16 => "u16".into(),
+            Ty::U32 => "u32".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Ptr => "ptr".into(),
+            Ty::Str => "str".into(),
+            Ty::Enum(i, _) => plain_name(&self.p.enums[*i].name),
+            Ty::Struct(i) => plain_name(&self.p.structs[*i].name),
+            _ => "x".into(),
+        }
+    }
+    fn kmangle(&self, k: &K) -> String {
+        match k {
+            K::Num(t) => self.mangle(t),
+            K::Bool => "bool".into(),
+            K::Str => "str".into(),
+            K::Struct(i) => self.mangle(&Ty::Struct(*i)),
+            K::Void => "void".into(),
+            _ => "x".into(),
+        }
+    }
+    /// The C type of an item in memory, or of a number.
+    fn item(&mut self, t: &Ty) -> String {
+        match t {
+            Ty::Int => "int32_t".into(),
+            Ty::Long => "int64_t".into(),
+            Ty::U64 => "uint64_t".into(),
+            Ty::Float => "double".into(),
+            Ty::F32 => "float".into(),
+            Ty::I8 => "int8_t".into(),
+            Ty::U8 => "uint8_t".into(),
+            Ty::I16 => "int16_t".into(),
+            Ty::U16 => "uint16_t".into(),
+            Ty::U32 => "uint32_t".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Ptr => "void *".into(),
+            Ty::Enum(i, _) => {
+                self.enum_(*i);
+                plain_name(&self.p.enums[*i].name)
+            }
+            Ty::Struct(i) => {
+                self.struct_(*i);
+                plain_name(&self.p.structs[*i].name)
+            }
+            _ => unreachable!(),
+        }
+    }
+    fn enum_(&mut self, i: usize) {
+        if !self.enums.contains(&i) {
+            self.enums.push(i);
+        }
+    }
+    fn struct_(&mut self, i: usize) {
+        if self.structs.contains(&i) {
+            return;
+        }
+        for t in self.p.structs[i].tys.clone() {
+            if let Ty::Struct(j) = t {
+                self.struct_(j);
+            }
+            if let Ty::Enum(j, _) = t {
+                self.enum_(j);
+            }
+        }
+        self.structs.push(i);
+    }
+    fn typedef(&mut self, name: &str, body: String) {
+        if self.seen.insert(name.to_string()) {
+            self.types.push(format!("#ifndef FL_TYPE_{name}\n#define FL_TYPE_{name}\ntypedef {body} {name};\n#endif\n"));
+        }
+    }
+    /// The C type of `k` in the header.
+    fn cty(&mut self, k: &K) -> String {
+        match k {
+            K::Num(t) => self.item(t),
+            K::Bool => "bool".into(),
+            K::Str => "fl_str".into(),
+            K::Struct(i) => self.item(&Ty::Struct(*i)),
+            K::Void => "void".into(),
+            K::Arr(t) => {
+                let (it, n) = (self.item(t), format!("fl_arr_{}", self.mangle(t)));
+                self.typedef(&n, format!("struct {{ {it} *ptr; int64_t len; }}"));
+                n
+            }
+            K::Strs => {
+                self.typedef("fl_arr_str", "struct { fl_str *ptr; int64_t len; }".into());
+                "fl_arr_str".into()
+            }
+            K::Fn(ps, r) => {
+                let ms: Vec<String> = ps.iter().map(|k| self.kmangle(k)).collect();
+                let n = format!("fl_fn_{}__{}", if ms.is_empty() { "void".into() } else { ms.join("_") }, self.kmangle(r));
+                let rt = self.cty(r);
+                let pt: String = ps.iter().map(|k| format!(", {}", self.cty(k))).collect();
+                self.typedef(&n, format!("struct {{ {rt} (*fn)(void *ctx{pt}); void *ctx; }}"));
+                n
+            }
+        }
+    }
+    /// The C type of `k` inside, as cgen has it.
+    fn ity(&self, k: &K) -> String {
+        match k {
+            K::Num(t) => (self.ity)(t),
+            K::Bool => "uint8_t".into(),
+            K::Str => "tn_str *".into(),
+            K::Struct(i) => (self.ity)(&Ty::Struct(*i)),
+            K::Void => "void".into(),
+            K::Arr(_) | K::Strs => "tn_arr *".into(),
+            K::Fn(..) => "void *".into(),
+        }
+    }
+    /// A C value `v` of `k` as Fledge has it.
+    fn cin(&mut self, k: &K, v: &str) -> String {
+        match k {
+            K::Num(t) => format!("({})({v})", (self.ity)(t)),
+            K::Bool => format!("(uint8_t)(({v}) != 0)"),
+            K::Str => format!("tn_lib_str(({v}).ptr, ({v}).len)"),
+            K::Struct(i) => {
+                let s = plain_name(&self.p.structs[*i].name);
+                if self.p.structs[*i].value { format!("fl_in_{s}({v})") } else { format!("fl_inp_{s}({v})") }
+            }
+            K::Arr(t) => {
+                let it = if let Ty::Struct(_) = t { (self.ity)(t) } else { self.item(t) };
+                format!("tn_lib_view(({v}).ptr, ({v}).len, sizeof({it}))")
+            }
+            K::Strs => format!("tn_lib_strs(({v}).ptr, ({v}).len)"),
+            K::Fn(ps, r) => {
+                let n = self.fn_index(ps, r);
+                format!("tn_lib_closure((void *)fl_tramp{n}, (void *)({v}).fn, ({v}).ctx)")
+            }
+            K::Void => unreachable!(),
+        }
+    }
+    /// A Fledge value `v` of `k` as C gets it.
+    fn cout(&mut self, k: &K, v: &str) -> String {
+        match k {
+            K::Num(t) => format!("({})({v})", self.item(t)),
+            K::Bool => format!("(({v}) != 0)"),
+            K::Str => format!("(fl_str){{ tn_lib_cstr({v}), ({v})->len }}"),
+            K::Struct(i) => {
+                let s = plain_name(&self.p.structs[*i].name);
+                if self.p.structs[*i].value { format!("fl_out_{s}({v})") } else { format!("fl_out_{s}(*({v}))") }
+            }
+            K::Arr(t) => {
+                let n = self.cty(k);
+                let it = self.item(t);
+                format!("({n}){{ ({it} *)({v})->p, ({v})->len }}")
+            }
+            K::Strs => format!("(fl_arr_str){{ (fl_str *)tn_lib_out_strs({v}), ({v})->len }}"),
+            K::Fn(ps, r) => {
+                let n = self.fn_index(ps, r);
+                let t = self.cty(k);
+                format!("({t}){{ fl_shim{n}, {v} }}")
+            }
+            K::Void => unreachable!(),
+        }
+    }
+    /// The number of a signature of function values; makes its trampoline (C function in a Fledge value) and
+    /// shim (Fledge value as a C function) the first time.
+    fn fn_index(&mut self, ps: &[K], r: &K) -> usize {
+        if let Some(i) = self.fns.iter().position(|(a, b)| a == ps && b == r) {
+            return i;
+        }
+        let n = self.fns.len();
+        self.fns.push((ps.to_vec(), r.clone()));
+        let (crt, irt) = (self.cty(r), self.ity(r));
+        let cps: Vec<String> = ps.iter().map(|k| self.cty(k)).collect();
+        let ips: Vec<String> = ps.iter().map(|k| self.ity(k)).collect();
+        let mut o = String::new();
+        // Fledge calls a C function: (self, values as Fledge has them)
+        let params: String = ips.iter().enumerate().map(|(i, t)| format!(", {t} b{i}")).collect();
+        let _ = writeln!(o, "static {irt} fl_tramp{n}(void *self{params}) {{");
+        let args: Vec<String> = ps.iter().enumerate().map(|(i, k)| self.cout(k, &format!("b{i}"))).collect();
+        let cpt: String = cps.iter().map(|t| format!(", {t}")).collect();
+        let call = format!("(({crt} (*)(void *{cpt}))((void **)self)[1])(((void **)self)[2]{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
+        if *r == K::Void {
+            let _ = writeln!(o, "\t{call};\n}}");
+        } else {
+            let _ = writeln!(o, "\t{crt} r = {call};\n\treturn {};\n}}", self.cin(r, "r"));
+        }
+        // C calls a Fledge function value: (ctx, values as C has them)
+        let params: String = cps.iter().enumerate().map(|(i, t)| format!(", {t} a{i}")).collect();
+        let _ = writeln!(o, "static {crt} fl_shim{n}(void *ctx{params}) {{");
+        let args: Vec<String> = ps.iter().enumerate().map(|(i, k)| self.cin(k, &format!("a{i}"))).collect();
+        let ipt: String = ips.iter().map(|t| format!(", {t}")).collect();
+        let call = format!("(({irt} (*)(void *{ipt}))*(void **)ctx)(ctx{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
+        o.push_str("\ttn_lib_frame fr;\n");
+        if *r != K::Void {
+            let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
+        }
+        o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        if *r == K::Void {
+            let _ = writeln!(o, "\t\t{call};\n\t\ttn_lib_ok();");
+        } else {
+            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", self.cout(r, "x"));
+        }
+        o.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
+        o.push_str(if *r == K::Void { "}\n" } else { "\treturn r;\n}\n" });
+        self.code.push_str(&o);
+        n
+    }
+}
+
+/// `int32_t n`, `void *p`
+fn decl(t: &str, n: &str) -> String {
+    if t.ends_with('*') { format!("{t}{n}") } else { format!("{t} {n}") }
+}
+
+/// The C type of `t` for C, and how a `T?` parameter looks.
+fn par_cty(g: &mut Gen, x: &Par) -> String {
+    match x {
+        Par::Plain(k) => g.cty(k),
+        Par::Opt(k, _) => format!("const {}*", decl(&g.cty(k), "")),
+    }
+}
+
+/// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
+/// (cgen), `ity`: C types of the values inside (cgen).
+pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str) -> (String, String) {
+    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![] };
+    let pre = &lib.prefix;
+    let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
+    let mut decls = String::new();
+    let mut wraps = String::new();
+    for (fi, cname) in exports(p) {
+        let f = &p.funcs[fi];
+        let pars: Vec<Par> = (0..f.nparams).map(|k| param(p, &f.locals[k], Some(&f.params[k].2)).unwrap()).collect();
+        let r = ret(p, &f.ret_ty, f.ret.as_ref()).unwrap();
+        let pnames: Vec<String> = (0..f.nparams)
+            .map(|k| {
+                let n = &f.params[k].0;
+                if c_ident(n) && !KEYWORDS.contains(&n.as_str()) && !n.starts_with("fl_") && !n.starts_with("tn_") { n.clone() } else { format!("a{k}") }
+            })
+            .collect();
+        let (rty, out) = match &r {
+            Ret::Plain(k) => (g.cty(k), None),
+            Ret::Opt(k, _) | Ret::Res(k, ..) => ("int32_t".to_string(), (*k != K::Void).then(|| g.cty(k))),
+        };
+        // in the header with the names of Fledge, in the wrapper with names that no local there has
+        let mut sigs = vec![];
+        for names in [pnames.clone(), (0..pnames.len()).map(|k| format!("fl_a{k}")).collect()] {
+            let mut ps: Vec<String> = pars.iter().zip(&names).map(|(x, n)| decl(&par_cty(&mut g, x), n)).collect();
+            if let Some(o) = &out {
+                ps.push(decl(&format!("{}*", decl(o, "")), if sigs.is_empty() { "out" } else { "fl_out" }));
+            }
+            sigs.push(format!("{}({})", decl(&rty, &cname), if ps.is_empty() { "void".into() } else { ps.join(", ") }));
+        }
+        let sig = &sigs[0];
+        let pnames: Vec<String> = (0..pnames.len()).map(|k| format!("fl_a{k}")).collect();
+        let doc = match &r {
+            Ret::Plain(_) => String::new(),
+            Ret::Opt(..) => " /* 0 and *out: a value; 1: none; 101: a runtime error */".into(),
+            Ret::Res(..) => format!(" /* 0{}: done; 1: an error of `fail`, see {pre}_error(); 101: a runtime error */", if out.is_some() { " and *out" } else { "" }),
+        };
+        let _ = writeln!(decls, "{sig};{doc}");
+        // the wrapper
+        let mut w = format!("{api} {} {{\n\ttn_lib_frame fr;\n", sigs[1]);
+        let plain_res = match &r {
+            Ret::Plain(K::Void) => false,
+            Ret::Plain(_) => true,
+            _ => false,
+        };
+        if plain_res {
+            let _ = writeln!(w, "\tvolatile {rty} r;\n\tmemset((void *)&r, 0, sizeof r);");
+        } else if !matches!(r, Ret::Plain(_)) {
+            w.push_str("\tvolatile int32_t r = 101;\n");
+        }
+        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        let mut args = vec![];
+        for (k, (x, n)) in pars.iter().zip(&pnames).enumerate() {
+            let it = (g.ity)(&f.locals[k]);
+            let v = match x {
+                Par::Plain(kk) => g.cin(kk, n),
+                Par::Opt(kk, e) => {
+                    let inner = g.cin(kk, &format!("(*{n})"));
+                    if p.enums[*e].value {
+                        format!("{n} ? (E{e}){{ .tag = 0, .v0_0 = {inner} }} : (E{e}){{ .tag = 1 }}")
+                    } else {
+                        let _ = writeln!(w, "\t\ttn_enum *o{k} = (tn_enum *)&tags[1];\n\t\tif ({n}) {{ V{e}_0 *fl_o = tn_alloc(sizeof(V{e}_0)); fl_o->tag = 0; fl_o->f0 = {inner}; o{k} = (tn_enum *)fl_o; }}");
+                        format!("o{k}")
+                    }
+                }
+            };
+            let _ = writeln!(w, "\t\t{it} q{k} = {v};");
+            args.push(format!("q{k}"));
+        }
+        let call = format!("{}({})", names[fi], args.join(", "));
+        let irt = (g.ity)(&f.ret_ty);
+        match &r {
+            Ret::Plain(K::Void) => {
+                let _ = writeln!(w, "\t\t{call};\n\t\ttn_lib_ok();");
+            }
+            Ret::Plain(k) => {
+                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", g.cout(k, "x"));
+            }
+            Ret::Opt(k, e) | Ret::Res(k, e, _) => {
+                let value = p.enums[*e].value;
+                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();");
+                let tag = if value { "x.tag".to_string() } else { "((tn_enum *)x)->tag".into() };
+                let payload = |v: usize| if value { format!("x.v{v}_0") } else { format!("((V{e}_{v} *)x)->f0") };
+                let mut body = String::new();
+                if *k != K::Void {
+                    let _ = write!(body, "if (fl_out) *fl_out = {}; ", g.cout(k, &payload(0)));
+                }
+                let _ = writeln!(w, "\t\tif ({tag} == 0) {{ {body}r = 0; }}");
+                match &r {
+                    Ret::Res(_, _, et) => {
+                        let ev = payload(1);
+                        let fail = match et {
+                            Ty::Str => format!("tn_lib_fail(({ev})->d, ({ev})->len, -1)"),
+                            Ty::Enum(en, size) => {
+                                if !g.names.contains(en) {
+                                    g.names.push(*en);
+                                    let names: Vec<String> = p.enums[*en].variants.iter().map(|v| format!("\"{}\"", v.name)).collect();
+                                    let _ = writeln!(g.code, "static const char *const fl_en{en}[] = {{ {} }};", names.join(", "));
+                                }
+                                let t = if *size > 0 { format!("(int32_t)({ev})") } else if p.enums[*en].value { format!("({ev}).tag") } else { format!("((tn_enum *)({ev}))->tag") };
+                                format!("int32_t t = {t}; tn_lib_fail(fl_en{en}[t], -1, t)")
+                            }
+                            _ => unreachable!(),
+                        };
+                        let _ = writeln!(w, "\t\telse {{ {fail}; r = 1; }}");
+                    }
+                    _ => {
+                        let _ = writeln!(w, "\t\telse r = 1;");
+                    }
+                }
+            }
+        }
+        w.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
+        if matches!(r, Ret::Plain(K::Void)) {
+            w.push_str("}\n");
+        } else {
+            w.push_str("\treturn r;\n}\n");
+        }
+        wraps.push_str(&w);
+    }
+    // the header
+    let guard: String = format!("FLEDGE_{}_H", pre.to_uppercase());
+    let mut h = String::new();
+    let _ = writeln!(h, "/* {stem}.h: the C interface of the Fledge library {stem}, made by `fledge build --release --lib`. Do not edit.");
+    h.push_str(" * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid until the next\n");
+    let _ = writeln!(h, " * call on the same thread, or until {pre}_thread_end() after {pre}_keep(). Copy what you keep longer. */");
+    let _ = writeln!(h, "#ifndef {guard}\n#define {guard}\n#include <stdint.h>\n#include <stddef.h>\n#ifndef __cplusplus\n#include <stdbool.h>\n#endif\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
+    h.push_str("#ifndef FL_TYPE_fl_str\n#define FL_TYPE_fl_str\n/* a text: len bytes at ptr, then a zero byte. Given to Fledge, len -1 means up to the zero byte. */\n");
+    h.push_str("typedef struct { const char *ptr; int64_t len; } fl_str;\nstatic inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }\n#endif\n");
+    h.push_str("#ifndef FL_STATIC_ASSERT\n#ifdef __cplusplus\n#define FL_STATIC_ASSERT(x) static_assert(x, #x)\n#else\n#define FL_STATIC_ASSERT(x) _Static_assert(x, #x)\n#endif\n#endif\n\n");
+    let mut body = String::new();
+    // enums and structs, each after those it holds
+    for e in g.enums.clone() {
+        let en = &p.enums[e];
+        let n = plain_name(&en.name);
+        let it = match en.variants.len() {
+            0..=256 => "uint8_t",
+            257..=65536 => "uint16_t",
+            _ => "int32_t",
+        };
+        let vs: Vec<String> = en.variants.iter().enumerate().map(|(k, v)| format!("{n}_{} = {k}", v.name)).collect();
+        let _ = writeln!(body, "typedef {it} {n};\nenum {{ {} }};", vs.join(", "));
+    }
+    for s in g.structs.clone() {
+        let st = &p.structs[s];
+        let n = plain_name(&st.name);
+        let mut fs = String::new();
+        for i in &st.vat.order {
+            let t = st.tys[*i].clone();
+            let ct = g.item(&t);
+            let _ = write!(fs, "{ct} {}; ", st.fields[*i].0);
+        }
+        let _ = writeln!(body, "typedef struct {n} {{ {fs}}} {n}; /* fields: largest first, as Fledge keeps them */");
+        let (size, align) = (st.vat.size, st.vat.align.max(1));
+        let _ = writeln!(body, "FL_STATIC_ASSERT(sizeof({n}) == {});", (size + align - 1) / align * align);
+    }
+    h.push_str(&body);
+    for t in &g.types {
+        h.push_str(t);
+    }
+    let _ = writeln!(h, "\n/* the library: {pre}_init is optional (the first call does it); see spec/export.md */");
+    let _ = writeln!(h, "void {pre}_init(void);\nvoid {pre}_keep(void); /* what calls on this thread made so far stays until {pre}_thread_end */");
+    let _ = writeln!(h, "void {pre}_thread_end(void); /* frees all memory of this thread; call before it ends */");
+    let _ = writeln!(h, "const char *{pre}_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */");
+    let _ = writeln!(h, "int32_t {pre}_error_code(void); /* the variant of an error enum after `fail`, else -1 */");
+    let _ = writeln!(h, "void {pre}_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */\n");
+    h.push_str(&decls);
+    let _ = writeln!(h, "\n#ifdef __cplusplus\n}}\n#endif\n#endif");
+    // the unit: the header without its include of the C++ parts, helpers for structs, function values, wrappers
+    let mut c = String::from("\n// ---- exported functions (src/export.rs) ----\n");
+    c.push_str(&h);
+    for s in g.structs.clone() {
+        let n = plain_name(&p.structs[s].name);
+        let it = format!("S_{}", p.structs[s].name);
+        let _ = writeln!(c, "static inline {n} fl_out_{n}({it} v) {{ {n} r; memcpy(&r, &v, sizeof r); return r; }}");
+        if p.structs[s].value {
+            let _ = writeln!(c, "static inline {it} fl_in_{n}({n} v) {{ {it} r; memcpy(&r, &v, sizeof r); return r; }}");
+        } else {
+            let _ = writeln!(c, "static inline {it} *fl_inp_{n}({n} v) {{ {it} *r = tn_alloc(sizeof *r); memcpy(r, &v, sizeof *r); return r; }}");
+        }
+        let _ = writeln!(c, "FL_STATIC_ASSERT(sizeof({n}) == sizeof({it}));");
+    }
+    c.push_str(&g.code);
+    c.push_str(&wraps);
+    let _ = writeln!(c, "{api} void {pre}_init(void) {{ tn_lib_init(); }}");
+    let _ = writeln!(c, "{api} void {pre}_keep(void) {{ tn_lib_keep(); }}");
+    let _ = writeln!(c, "{api} void {pre}_thread_end(void) {{ tn_lib_thread_end(); }}");
+    let _ = writeln!(c, "{api} const char *{pre}_error(void) {{ return tn_lib_error(); }}");
+    let _ = writeln!(c, "{api} int32_t {pre}_error_code(void) {{ return tn_lib_error_code(); }}");
+    let _ = writeln!(c, "{api} void {pre}_on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
+    if !p.files.is_empty() {
+        c.push_str("extern const char tn_prog_files[];\n__attribute__((constructor)) static void fl_files(void) { tn_lib_files = tn_prog_files; }\n");
+    }
+    (h, c)
+}
+
+/// The C names the library gives: for the list of exported symbols of the linker.
+pub fn symbols(p: &Prog, prefix: &str) -> Vec<String> {
+    let mut v: Vec<String> = exports(p).into_iter().map(|x| x.1).collect();
+    for s in ["init", "keep", "thread_end", "error", "error_code", "on_error"] {
+        v.push(format!("{prefix}_{s}"));
+    }
+    v
+}

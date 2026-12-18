@@ -77,13 +77,14 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "vertex" | "fragment" => a.args.is_empty() && p.funcs.iter().any(|f| f.sp == a.on),
             "compute" => p.funcs.iter().any(|f| f.sp == a.on),
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            "export" => true, // src/export.rs checks it
             _ => false,
         };
         if !ok {
             let m = match a.name.as_str() {
                 "vertex" | "fragment" | "compute" => format!("@{} stands before a function: @{} fn name(...)", a.name, a.name),
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n) and @builtin(name)"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @location(n), @builtin(name) and @export"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }

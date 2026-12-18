@@ -1,0 +1,12 @@
+fn scaled(x: long, k: long) -> long {
+	return x * k
+}
+
+fn pick(i: int) -> int {
+	let xs = [10, 20, 30]
+	return xs[i]
+}
+
+@export(helper_len) fn text_len(s: str) -> int {
+	return len(s)
+}

@@ -1,0 +1,6 @@
+twice: 42
+at: 20 0
+error: {"code":"FDG1001","message":"index 5 is out of range for length 3","file":"helper.fdg","line":7}
+helper_len: 4
+geo add: 3, greet: hello, two!
+geo error: none
