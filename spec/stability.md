@@ -27,6 +27,7 @@ What may change in 1.x even when stable:
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`; the no-data-race rule stays |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
+| `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | experimental | which structs are kept as values; results never depend on it |

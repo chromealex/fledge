@@ -64,6 +64,7 @@ macro_rules! topic {
 pub const TOPICS: &[(&str, &str)] = &[
     topic!("codes"),
     topic!("concurrency"),
+    topic!("editors"),
     topic!("embedding"),
     topic!("errors"),
     topic!("functions"),
