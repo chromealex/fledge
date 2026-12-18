@@ -1,4 +1,4 @@
-// A million points {x, y, z, mass} in an array, moved 50 times; see points.fdg.
+// A million points {x, y, z, mass} in an array, moved K times; see points.fdg.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,8 +13,8 @@ static double dist2(Point a, Point b) {
     return dx * dx + dy * dy + dz * dz;
 }
 
-int main(void) {
-    int n = 1000000;
+int main(int argc, char **argv) {
+    int n = argc > 1 ? atoi(argv[1]) : 1000000, k = argc > 2 ? atoi(argv[2]) : 50;
     Point *pts = malloc(sizeof(Point) * n);
     int64_t s = 42;
     for (int i = 0; i < n; i++) {
@@ -27,7 +27,7 @@ int main(void) {
     }
     int near = 0;
     Point sum = { 0, 0, 0, 0 };
-    for (int step = 0; step < 50; step++) {
+    for (int step = 0; step < k; step++) {
         sum = (Point){ 0, 0, 0, 0 };
         for (int i = 0; i < n; i++) {
             Point p = moved(pts[i], 0.01);

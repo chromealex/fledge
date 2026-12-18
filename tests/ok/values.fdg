@@ -9,10 +9,10 @@ enum Kind {
 
 // a value: never changed after it is made
 struct Point {
-	x: float
-	y: float
-	z: float
-	mass: float
+	x: f64
+	y: f64
+	z: f64
+	mass: f64
 }
 
 struct Tag {
@@ -38,7 +38,7 @@ struct Big {
 }
 
 // a field is assigned below: shared, with its vectors in place
-struct Body {
+struct Mover {
 	pos: vec3
 	vel: vec3
 	name: str
@@ -71,7 +71,7 @@ enum Shape {
 	Nothing
 }
 
-fn pt(x: float) -> Point {
+fn pt(x: f64) -> Point {
 	return Point { x: x, y: x * 2.0, z: -x, mass: 1.0 }
 }
 
@@ -79,7 +79,7 @@ fn sum_pt(a: Point, b: Point) -> Point {
 	return Point { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, mass: a.mass + b.mass }
 }
 
-fn weight(p: Point) -> float {
+fn weight(p: Point) -> f64 {
 	return p.mass * (p.x + p.y + p.z)
 }
 
@@ -138,7 +138,7 @@ test "a copy and the original are the same data" {
 test "arrays of points hold them in place" {
 	let ps: [Point] = []
 	for i in 0..10 {
-		push(ps, pt(float(i)))
+		push(ps, pt(f64(i)))
 	}
 	assert len(ps) == 10 && ps[3].y == 6.0
 	ps[3] = pt(30.0)
@@ -243,14 +243,14 @@ test "optionals, results and enums hold points" {
 
 test "closures capture points" {
 	let p = pt(2.0)
-	let f: fn(float) -> float = k => p.x * k + p.mass
+	let f: fn(f64) -> f64 = k => p.x * k + p.mass
 	assert f(3.0) == 7.0
 	let v = vec3(1.0, 2.0, 3.0)
 	let g: fn(float) -> vec3 = k => scaled(v, k)
 	assert g(2.0).z == 6.0
-	let h: fn(Point) -> float = weight
+	let h: fn(Point) -> f64 = weight
 	assert h(p) == 4.0
-	let make: fn(float) -> Point = x => pt(x)
+	let make: fn(f64) -> Point = x => pt(x)
 	assert make(4.0).y == 8.0
 	let shift: fn(Point) -> Point = q => sum_pt(q, p)
 	assert shift(pt(1.0)).x == 3.0
@@ -275,7 +275,7 @@ test "vectors are values, also inside shared structs" {
 	a.x = 5.0
 	a.yz = vec2(8.0, 9.0)
 	assert b.x == 1.0 && b.y == 2.0 && a.y == 8.0 && a.z == 9.0
-	let body = Body { pos: vec3(0.0), vel: vec3(1.0, 0.0, 0.0), name: "rock" }
+	let body = Mover { pos: vec3(0.0), vel: vec3(1.0, 0.0, 0.0), name: "rock" }
 	let same = body
 	body.pos.x = 4.0
 	body.vel = vec3(0.0, 2.0, 0.0)
@@ -285,7 +285,7 @@ test "vectors are values, also inside shared structs" {
 	assert pos.y == 0.0 && body.pos.y == 3.0
 	body.pos.xz = vec2(7.0, 8.0)
 	assert same.pos.z == 8.0
-	let bodies = [body, Body { pos: vec3(1.0), vel: vec3(0.0), name: "dust" }]
+	let bodies = [body, Mover { pos: vec3(1.0), vel: vec3(0.0), name: "dust" }]
 	bodies[1].vel.x += 2.0
 	bodies[1].pos = bodies[1].pos + bodies[1].vel
 	assert bodies[1].pos.x == 3.0 && bodies[0].pos.x == 7.0
@@ -339,10 +339,10 @@ test "loops that keep points in older data" {
 	let m: {int: Point} = {}
 	let names: [str] = []
 	for i in 0..2000 {
-		let p = pt(float(i))
+		let p = pt(f64(i))
 		let q = sum_pt(p, pt(1.0))
 		push(ps, q)
-		m[i % 100] = Point { x: q.x, y: q.y, z: q.z, mass: float(i) }
+		m[i % 100] = Point { x: q.x, y: q.y, z: q.z, mass: f64(i) }
 		push(names, "n" + str(i))
 	}
 	assert len(ps) == 2000 && ps[1999].x == 2000.0 && m[99].mass == 1999.0 && names[5] == "n5"
@@ -354,9 +354,94 @@ test "loops that keep points in older data" {
 	let lines: [Line] = []
 	for i in 0..100 {
 		lines[0..0]
-		push(lines, Line { a: pt(float(i)), b: ps[i] })
+		push(lines, Line { a: pt(f64(i)), b: ps[i] })
 	}
 	assert lines[99].b.x == 100.0
+}
+
+enum Form {
+	ring(f64)
+	rect(f64, f64)
+	blank
+}
+
+fn surface(s: Form) -> f64 {
+	match s {
+		ring(r) => return 3.0 * r * r
+		rect(w, h) => return w * h
+		blank => return 0.0
+	}
+}
+
+fn find_in(a: [int], x: int) -> int? {
+	for i in 0..len(a) {
+		if a[i] == x {
+			return i
+		}
+	}
+	return none
+}
+
+fn past(ps: [Point], x: f64) -> Point? {
+	for p in ps {
+		if p.x > x {
+			return p
+		}
+	}
+	return none
+}
+
+fn half(x: int) -> int!str {
+	if x % 2 == 1 {
+		fail("odd")
+	}
+	return x / 2
+}
+
+test "optionals, results and enums of numbers" {
+	let forms = [ring(1.0), rect(2.0, 3.0), blank, ring(2.0)]
+	var t = 0.0
+	for s in forms {
+		t += surface(s)
+	}
+	assert t == 21.0
+	let m: {str: Form} = {}
+	m["a"] = rect(1.0, 5.0)
+	m["b"] = ring(1.0)
+	assert surface(m["a"]) + surface(m["b"]) == 8.0
+	let a = [5, 7, 9]
+	assert (find_in(a, 7) ?? -1) == 1 && (find_in(a, 8) ?? -1) == -1
+	assert find_in(a, 9) != none && find_in(a, 4) == none && none == find_in(a, 4)
+	let ps = [pt(1.0), pt(3.0)]
+	var y = 0.0
+	if let p = past(ps, 2.0) {
+		y = p.x
+	}
+	assert y == 3.0 && past(ps, 5.0) == none
+	let opts: [int?] = [1, none, 3]
+	var s = 0
+	for o in opts {
+		s += o ?? 100
+	}
+	assert s == 104
+	let f: fn(int) -> int = k => (find_in(a, k) ?? 0) + 1
+	let o = find_in(a, 7)
+	let g: fn(int) -> int = k => k + (o ?? 0)
+	assert f(9) == 3 && g(10) == 11
+	assert (half(8) ?? -1) == 4 && (half(7) ?? -1) == -1
+	var e = ""
+	if let v = half(3) {
+		e = str(v)
+	} else err {
+		e = err
+	}
+	assert e == "odd"
+	forms[1] = blank
+	assert surface(forms[1]) == 0.0
+	let many: [Form] = array(3, rect(2.0, 2.0))
+	assert surface(many[2]) == 4.0 && len(filter(forms, x => surface(x) > 1.0)) == 2
+	let last = pop(forms)
+	assert surface(last) == 12.0 && len(forms) == 3
 }
 
 fn main() {

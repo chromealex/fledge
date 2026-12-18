@@ -1,5 +1,6 @@
-// A million points {x, y, z, mass} in a vector, moved 50 times; see points.fdg.
+// A million points {x, y, z, mass} in a vector, moved K times; see points.fdg.
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <vector>
 
@@ -13,8 +14,8 @@ static double dist2(Point a, Point b) {
     return dx * dx + dy * dy + dz * dz;
 }
 
-int main() {
-    const int n = 1000000;
+int main(int argc, char **argv) {
+    const int n = argc > 1 ? atoi(argv[1]) : 1000000, k = argc > 2 ? atoi(argv[2]) : 50;
     std::vector<Point> pts;
     pts.reserve(n);
     int64_t s = 42;
@@ -28,7 +29,7 @@ int main() {
     }
     int near = 0;
     Point sum{};
-    for (int step = 0; step < 50; step++) {
+    for (int step = 0; step < k; step++) {
         sum = {};
         for (auto &q : pts) {
             Point p = moved(q, 0.01);

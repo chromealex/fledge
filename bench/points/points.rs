@@ -1,4 +1,4 @@
-// A million points {x, y, z, mass} in a Vec, moved 50 times; see points.fdg.
+// A million points {x, y, z, mass} in a Vec, moved K times; see points.fdg.
 #[derive(Clone, Copy)]
 struct Point { x: f64, y: f64, z: f64, mass: f64 }
 
@@ -11,7 +11,9 @@ fn dist2(a: Point, b: Point) -> f64 {
 }
 
 fn main() {
-    let n = 1_000_000;
+    let a: Vec<usize> = std::env::args().skip(1).map(|x| x.parse().unwrap()).collect();
+    let n = *a.first().unwrap_or(&1_000_000);
+    let k = *a.get(1).unwrap_or(&50);
     let mut pts = Vec::with_capacity(n);
     let mut s: i64 = 42;
     for i in 0..n {
@@ -24,7 +26,7 @@ fn main() {
     }
     let mut near = 0;
     let mut sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 };
-    for _ in 0..50 {
+    for _ in 0..k {
         sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 };
         for q in pts.iter_mut() {
             let p = moved(*q, 0.01);

@@ -1,13 +1,13 @@
-// A million points {x, y, z, mass} in an array, moved 50 times: a new point for each, its center of mass and how
+// N points {x, y, z, mass} in an array (default a million), moved K times (default 50): a new point for each, its center of mass and how
 // many are near it. Point is never changed in place, so the compilers keep it as a value (spec/values.md).
 struct Point {
-	x: float
-	y: float
-	z: float
-	mass: float
+	x: f64
+	y: f64
+	z: f64
+	mass: f64
 }
 
-fn moved(p: Point, dt: float) -> Point {
+fn moved(p: Point, dt: f64) -> Point {
 	return Point { x: p.x + dt * p.y, y: p.y - dt * p.x, z: p.z * 0.999 + dt, mass: p.mass }
 }
 
@@ -19,7 +19,7 @@ fn add(a: Point, b: Point) -> Point {
 	return Point { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, mass: a.mass + b.mass }
 }
 
-fn dist2(a: Point, b: Point) -> float {
+fn dist2(a: Point, b: Point) -> f64 {
 	let dx = a.x - b.x
 	let dy = a.y - b.y
 	let dz = a.z - b.z
@@ -27,20 +27,26 @@ fn dist2(a: Point, b: Point) -> float {
 }
 
 fn main() {
-	let n = 1000000
+	let a = args()
+	var n = 1000000
+	var k = 50
+	if len(a) > 1 {
+		n = int(a[0])
+		k = int(a[1])
+	}
 	let pts: [Point] = []
 	var s: long = 42
 	for i in 0..n {
 		s = (s * 1103515245 + 12345) % 2147483648
-		let x = float(s % 20000) / 100.0 - 100.0
+		let x = f64(s % 20000) / 100.0 - 100.0
 		s = (s * 1103515245 + 12345) % 2147483648
-		let y = float(s % 20000) / 100.0 - 100.0
+		let y = f64(s % 20000) / 100.0 - 100.0
 		s = (s * 1103515245 + 12345) % 2147483648
-		push(pts, Point { x: x, y: y, z: float(s % 1000) / 100.0, mass: 1.0 + float(i % 7) })
+		push(pts, Point { x: x, y: y, z: f64(s % 1000) / 100.0, mass: 1.0 + f64(i % 7) })
 	}
 	var near = 0
 	var sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 }
-	for step in 0..50 {
+	for step in 0..k {
 		sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 }
 		for i in 0..n {
 			let p = moved(pts[i], 0.01)

@@ -940,7 +940,17 @@ impl<'a> G<'_, 'a> {
     fn evs(&mut self, e: &'a Expr, t: &Ty) -> Vec<Value> {
         match self.p.is_value(&e.ty) {
             true => self.vexpr(e),
-            false => vec![self.stored(e, t)],
+            false => {
+                // a leaf has the type that reading the field gives, which may be narrower than `e`
+                let v = self.stored(e, t);
+                let want = ct(&t.val());
+                let have = self.b.func.dfg.value_type(v);
+                vec![match (have.is_int() && want.is_int(), have.bits().cmp(&want.bits())) {
+                    (true, std::cmp::Ordering::Greater) => self.b.ins().ireduce(want, v),
+                    (true, std::cmp::Ordering::Less) => self.b.ins().uextend(want, v),
+                    _ => v,
+                }]
+            }
         }
     }
     /// Find a place to assign to; see `Place`.
