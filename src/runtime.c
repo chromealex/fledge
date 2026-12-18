@@ -169,6 +169,12 @@ typedef unsigned __int128 tn_u128 __attribute__((aligned(8)));
 #define TN_WIDE(X) X(i128, tn_i128, 11) X(u128, tn_u128, 12)
 #define TN_I128_MIN ((tn_i128)((tn_u128)1 << 127))
 
+#ifdef TN_UNIT
+// A unit of generated C calls the vector code in the runtime unit: reading <arm_neon.h> took 30 ms of each unit.
+int tn_simd_get(void);
+const char *tn_memmem_simd(const char *h, size_t hn, const char *n, size_t nn);
+#define tn_memmem_fast tn_memmem_simd
+#else
 // ---- simd begin (tests/asm.sh compiles this block on its own)
 // Hand-written vector code for a few hot loops: ARM64 NEON, x86-64 SSE2 (always there) and AVX2 (if the processor
 // has it), each next to the portable C it stands in for. tn_simd() decides once per process: 0 C only (no vector
@@ -359,6 +365,7 @@ TN int tn_sets3_vector_simd(void) { return tn_sets3_vector(); }
 TN void tn_sets3_tables_simd(const uint8_t sets[3][256], uint8_t tab[6][16]) { tn_sets3_tables(sets, tab); }
 TN size_t tn_sets3_simd(const uint8_t *p, size_t n, const uint8_t sets[3][256], const uint8_t tab[6][16]) { return tn_sets3_fast(p, n, sets, tab); }
 // ---- simd end
+#endif // TN_UNIT
 
 TN_VAR jmp_buf tn_jmp;
 TN_VAR char tn_buf[1 << 16]; // buffer of stdout
@@ -775,16 +782,24 @@ __attribute__((malloc)) static void *tn_big(size_t n) {
 }
 #endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
-TN_VAR __thread char *tn_cur, *tn_end;
-TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
 // Arrays and maps whose items lie outside the chunks (more than TN_SMALL bytes) are listed in a record in the
 // chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
 // -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
 typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } tn_bigrec;
-TN_VAR __thread tn_bigrec *tn_bigs;
-// running a part of `parallel` in a loan arena: its chunks stay at 1 MB, which malloc keeps for reuse; one of 32 MB
-// would be mapped and zeroed by the system for every part that makes a lot
-TN_VAR __thread int tn_loaning;
+// The arena of this thread. One thread-local struct, not a variable each: on macOS finding a thread-local variable
+// is a call, made once per variable in a function, so tn_alloc and tn_release made two to four of them.
+// loaning: running a part of `parallel` in a loan arena: its chunks stay at 1 MB, which malloc keeps for reuse;
+// one of 32 MB would be mapped and zeroed by the system for every part that makes a lot.
+// cur and end are not next to each other: clang would load both with one ldp, which on Apple cores waits for the
+// store of cur by the allocation before (trees 8% slower).
+typedef struct { char *cur; tn_chunk *now_chunk; char *end; tn_chunk *spare; tn_bigrec *bigs; int loaning; } tn_arena_state;
+TN_VAR __thread tn_arena_state tn_ar;
+#define tn_cur (tn_ar.cur)
+#define tn_end (tn_ar.end)
+#define tn_now_chunk (tn_ar.now_chunk)
+#define tn_spare (tn_ar.spare)
+#define tn_bigs (tn_ar.bigs)
+#define tn_loaning (tn_ar.loaning)
 // Chunks of 1 MB that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena.
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_chunk *tn_gspare;
@@ -1173,7 +1188,30 @@ TN char *tn_cstr(tn_str *s) {
 // The same into b, which has room for 64 bytes, when the text fits: no memory to free.
 TN char *tn_cstr_in(tn_str *s, char *b) {
     if (s->len >= 64) return tn_cstr(s);
-    memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
+    tn_cp(b, s->d, s->len); b[s->len] = 0; return b;
+}
+// The copy for parameter k of a call into b (64 bytes) when it fits, else as tn_cstr, but a large text goes to
+// buffer k, which needs no tn_cstr_reset: the next call reuses it.
+TN_COLD static char *tn_cstr_big(tn_str *s, int64_t k) {
+    if (s->len < TN_CSTR_BIG || k >= TN_CSTR_SLOTS) {
+        char *p = tn_alloc((int64_t)s->len + 1);
+        memcpy(p, s->d, (size_t)s->len);
+        p[s->len] = 0;
+        return p;
+    }
+    if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
+        free(tn_cstr_ring[k].p);
+        tn_cstr_ring[k].cap = (size_t)s->len + 1;
+        tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
+        if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
+    }
+    memcpy(tn_cstr_ring[k].p, s->d, (size_t)s->len);
+    tn_cstr_ring[k].p[s->len] = 0;
+    return tn_cstr_ring[k].p;
+}
+TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
+    if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
+    return tn_cstr_big(s, k);
 }
 TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
 // str(b) of a [u8]: a text of those bytes
