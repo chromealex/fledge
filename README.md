@@ -99,23 +99,23 @@ Apple M3 Ultra, macOS 15.6, median of 7 runs, other jobs running (load 10 to 20)
 
 The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
-Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5`, other jobs running, load about 14 to 20), 18 December 2026; rustc 1.99, Apple clang 17. Fledge rows for words and text are from the run after regions. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min`, other jobs running, load about 10), 18 December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
 
 <!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
 
 | | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.419** | 🟢 **0.416** | 🔴 1.03 | 0.78 | 0.735 | 0.743 | 0.984 | 0.592 |
-| sieve, 50M | 0.179 | 0.18 | 🔴 0.219 | 0.19 | 0.195 | 0.194 | 0.185 | 🟢 **0.136** |
-| matrix multiply, 800x800 | 0.0798 | 0.0795 | 🔴 0.302 | 0.0798 | 0.0779 | 0.0801 | 0.158 | 🟢 **0.0376** |
-| n-body, 5M steps | 0.131 | 0.127 | 🔴 0.217 | 0.136 | 0.13 | 0.129 | 0.21 | 🟢 **0.122** |
-| collatz, 5M | 0.662 | 0.666 | 🔴 0.914 | 0.67 | 0.661 | 0.662 | 🔴 0.899 | 🟢 **0.435** |
-| words | 0.17 | 0.167 | 0.217 | 🔴 0.261 | 🟢 **0.0894** | 0.202 | – | – |
-| trees | 🟢 **0.0291** | 🟢 **0.0291** | 0.0652 | 0.19 | 🔴 0.351 | 0.338 | – | – |
-| sort | 🟢 **0.0593** | 0.0863 | 0.0815 | 0.312 | 🔴 0.368 | 0.245 | – | – |
-| text | 🟢 **0.081** | 🟢 **0.0815** | 0.15 | 0.169 | 0.143 | 🔴 0.25 | – | – |
-| pipeline | 🟢 **0.0137** | 0.0611 | 🔴 0.126 | 0.0502 | 0.0481 | 0.0699 | – | – |
+| fib(42) | 🟢 **0.4** | 🟢 **0.401** | 🔴 0.986 | 0.74 | 0.699 | 0.7 | 0.937 | 0.548 |
+| sieve, 50M | 0.15 | 0.149 | 🔴 0.179 | 0.162 | 0.157 | 0.156 | 0.158 | 🟢 **0.105** |
+| matrix multiply, 800x800 | 0.077 | 0.0771 | 🔴 0.293 | 0.0773 | 0.0759 | 0.0768 | 0.152 | 🟢 **0.0324** |
+| n-body, 5M steps | 0.123 | 0.122 | 🔴 0.206 | 0.129 | 0.125 | 0.125 | 🔴 0.202 | 🟢 **0.118** |
+| collatz, 5M | 0.639 | 0.641 | 🔴 0.873 | 0.639 | 0.639 | 0.64 | 🔴 0.86 | 🟢 **0.417** |
+| words | 0.158 | 0.157 | 0.21 | 🔴 0.237 | 🟢 **0.0832** | 0.184 | – | – |
+| trees | 🟢 **0.0281** | 🟢 **0.0286** | 0.067 | 0.183 | 🔴 0.336 | 🔴 0.326 | – | – |
+| sort | 🟢 **0.0585** | 0.0752 | 0.0755 | 0.282 | 🔴 0.355 | 0.237 | – | – |
+| text | 🟢 **0.078** | 🟢 **0.0773** | 0.13 | 0.156 | 0.134 | 🔴 0.231 | – | – |
+| pipeline | 🟢 **0.0124** | 0.0588 | 🔴 0.118 | 0.0474 | 0.0461 | 0.0672 | – | – |
 
 Peak memory in MB, same runs. "before regions" is Fledge release just before loops that store into older data
 got their own arena for each round (spec/memory.md): words and text now free each round's words and cells.

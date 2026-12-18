@@ -1,8 +1,10 @@
 """Benchmark of the `vector` module: vector and matrix math.
 
 Compiled, all in f32 (vec3 and mat4 of Fledge have f32 components): Fledge, C (structs of float by value,
--ffp-contract=off as Fledge), Rust (glam Vec3, Mat4, Quat). The sums at the end are f64 everywhere; all print the
-same numbers. Interpreters (bench/modules/interpreters.py): Fledge's interpreter and JIT (f32), Python, PHP,
+-ffp-contract=off as Fledge), Rust (glam Vec3, Mat4, Quat). The sums at the end are f64 everywhere. On macOS
+clang and rustc join sin and cos of the angle into one sincos call, whose last bit can differ from sinf and cosf,
+which Fledge calls in every mode; so `transform` may differ in the last digits, and outputs are compared with a
+relative tolerance of 1e-6. Interpreters (bench/modules/interpreters.py): Fledge's interpreter and JIT (f32), Python, PHP,
 Node.js, Bun, Lua, LuaJIT and Ruby (f64, a small vector class each), on 1/5 of the points and 1/5 of the steps
 or frames; their output is checked with a relative tolerance of 1e-5.
 Workloads: `particles` moves 200k particles 100 steps (add, scale, normalize, dot, a bounce); `transform` builds model, view and projection matrices each frame and projects 1M points, 100
@@ -31,7 +33,7 @@ exe["rust glam"] = os.path.join(target, "release", "vec")
 cols = list(exe)
 times, memory = [], []
 for w, (n, k) in WORK.items():
-    t, mb = measure({v: [x, w, str(n), str(k)] for v, x in exe.items()})
+    t, mb = measure({v: [x, w, str(n), str(k)] for v, x in exe.items()}, tol=1e-6)
     times.append((f"{w}, {n // 1000}k x {k}", t))
     memory.append((w, mb))
     print(f"{w}: done", file=sys.stderr, flush=True)
