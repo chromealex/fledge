@@ -8,6 +8,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const FLEDGE_NONE: i32 = 0;
 pub const FLEDGE_INT: i32 = 1;
@@ -58,7 +59,7 @@ pub struct Program {
     /// the text of the last value, until the next call
     last: Mutex<Vec<u8>>,
     /// bytes of stack a call may use
-    room: usize,
+    room: AtomicUsize,
 }
 
 fn error(code: &str, msg: &str) -> String {
@@ -258,7 +259,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: 1 << 20 })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20) })
 }
 
 /// Only one fledge_reload at a time.
@@ -360,7 +361,7 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
         }
     }
     crate::set_caps(caps.as_deref());
-    let r = p.code.call(i, &vals, p.room);
+    let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     crate::set_caps(None);
     let code = match r {
         Ok(v) => {
@@ -387,8 +388,8 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
 /// with FDG1009.
 #[no_mangle]
 pub extern "C" fn fledge_set_stack(p: *mut Program, bytes: u64) {
-    if let Some(p) = unsafe { p.as_mut() } {
-        p.room = bytes as usize;
+    if let Some(p) = unsafe { p.as_ref() } {
+        p.room.store(usize::try_from(bytes).unwrap_or(usize::MAX), Ordering::Relaxed);
     }
 }
 
