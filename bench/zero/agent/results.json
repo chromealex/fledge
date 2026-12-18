@@ -1,0 +1,172 @@
+[
+ {
+  "task": "t01-fizzbuzz",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 79,
+   "agent_tokens": 65336
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 173,
+   "agent_tokens": 92180
+  }
+ },
+ {
+  "task": "t02-primes",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 131,
+   "agent_tokens": 65400
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 221,
+   "agent_tokens": 92664
+  }
+ },
+ {
+  "task": "t03-gcd",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 112,
+   "agent_tokens": 65414
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 326,
+   "agent_tokens": 87974
+  }
+ },
+ {
+  "task": "t04-collatz",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 142,
+   "agent_tokens": 65564
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 315,
+   "agent_tokens": 88591
+  }
+ },
+ {
+  "task": "t05-reverse",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 32,
+   "agent_tokens": 66234
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 218,
+   "agent_tokens": 87684
+  }
+ },
+ {
+  "task": "t06-parse",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 264,
+   "agent_tokens": 68958
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 750,
+   "agent_tokens": 92893
+  }
+ },
+ {
+  "task": "t07-sort",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 151,
+   "agent_tokens": 68726
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 311,
+   "agent_tokens": 90690
+  }
+ },
+ {
+  "task": "t08-vowels",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 99,
+   "agent_tokens": 68638
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 369,
+   "agent_tokens": 87930
+  }
+ },
+ {
+  "task": "t09-bsearch",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 175,
+   "agent_tokens": 68676
+  },
+  "zero": {
+   "first_try_compiles": false,
+   "fix_rounds": 1,
+   "correct": true,
+   "answer_tokens": 341,
+   "agent_tokens": 185797
+  }
+ },
+ {
+  "task": "t10-rle",
+  "fledge": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 90,
+   "agent_tokens": 68619
+  },
+  "zero": {
+   "first_try_compiles": true,
+   "fix_rounds": 0,
+   "correct": true,
+   "answer_tokens": 287,
+   "agent_tokens": 88099
+  }
+ }
+]

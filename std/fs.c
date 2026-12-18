@@ -270,6 +270,18 @@ int32_t fdg_fs_temp(int32_t folder) {
         }
         if (errno != EEXIST || i > 1000) return (int32_t)fs_fail();
     }
+#elif defined(__wasi__)
+    // WASI has no mkdtemp: random names until one is free
+    char *x = fs_buf + fs_len - 6;
+    for (int i = 0;; i++) {
+        snprintf(x, 7, "%06x", (unsigned)(arc4random() & 0xffffff));
+        int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (r >= 0) {
+            if (!folder) close(r);
+            return 0;
+        }
+        if (errno != EEXIST || i > 1000) return (int32_t)fs_fail();
+    }
 #else
     if (folder) {
         if (!mkdtemp(fs_buf)) return (int32_t)fs_fail();

@@ -1,0 +1,154 @@
+// Maze solver: reads a grid, finds the shortest path with BFS, marks it, and counts reachable cells.
+
+struct Point {
+	x: int
+	y: int
+}
+
+struct Maze {
+	cells: [[u8]]
+	w: int
+	h: int
+	start: Point
+	goal: Point
+}
+
+struct BfsResult {
+	len: int
+	prev: [int]
+	reached: int
+}
+
+fn rows() -> [str] {
+	return [
+		"##########",
+		"#S..#....#",
+		"#.#.#.##.#",
+		"#.#...#..#",
+		"#.####.#.#",
+		"#......#G#",
+		"##########",
+	]
+}
+
+fn dx() -> [int] {
+	return [1, 0, -1, 0]
+}
+
+fn dy() -> [int] {
+	return [0, 1, 0, -1]
+}
+
+fn load() -> Maze!str {
+	let r = rows()
+	let h = len(r)
+	let w = len(r[0])
+	var found = 0
+	let cells: [[u8]] = []
+	var start = Point { x: 0, y: 0 }
+	var goal = Point { x: 0, y: 0 }
+	for y in 0..h {
+		if len(r[y]) != w {
+			fail("-1")
+		}
+		let row: [u8] = []
+		for x in 0..w {
+			let c = r[y][x]
+			push(row, c)
+			if c == 'S' {
+				start = Point { x: x, y: y }
+				found |= 1
+			}
+			if c == 'G' {
+				goal = Point { x: x, y: y }
+				found |= 2
+			}
+		}
+		push(cells, row)
+	}
+	if found != 3 {
+		fail("-2")
+	}
+	return Maze { cells: cells, w: w, h: h, start: start, goal: goal }
+}
+
+fn bfs(m: Maze) -> BfsResult {
+	let n = m.w * m.h
+	let dist = array(n, -1)
+	let prev = array(n, -1)
+	let queue: [Point] = []
+	var head = 0
+	push(queue, m.start)
+	dist[m.start.y * m.w + m.start.x] = 0
+	var reached = 1
+	let ddx = dx()
+	let ddy = dy()
+	while head < len(queue) {
+		let p = queue[head]
+		head += 1
+		for d in 0..4 {
+			let nx = p.x + ddx[d]
+			let ny = p.y + ddy[d]
+			if nx < 0 || ny < 0 || nx >= m.w || ny >= m.h {
+				continue
+			}
+			if m.cells[ny][nx] == '#' {
+				continue
+			}
+			let k = ny * m.w + nx
+			if dist[k] != -1 {
+				continue
+			}
+			dist[k] = dist[p.y * m.w + p.x] + 1
+			prev[k] = p.y * m.w + p.x
+			push(queue, Point { x: nx, y: ny })
+			reached += 1
+		}
+	}
+	return BfsResult { len: dist[m.goal.y * m.w + m.goal.x], prev: prev, reached: reached }
+}
+
+fn main() {
+	var m = Maze { cells: [], w: 0, h: 0, start: Point { x: 0, y: 0 }, goal: Point { x: 0, y: 0 } }
+	if let v = load() {
+		m = v
+	} else e {
+		print("bad maze: " + e)
+		exit(1)
+	}
+	print($"maze {m.w}x{m.h}, start ({m.start.x},{m.start.y}), goal ({m.goal.x},{m.goal.y})")
+	let res = bfs(m)
+	let prev = res.prev
+	if res.len < 0 {
+		print("no path")
+		return
+	}
+	var turns = 0
+	var lastdir = -1
+	var k = prev[m.goal.y * m.w + m.goal.x]
+	while k != -1 && prev[k] != -1 {
+		m.cells[k / m.w][k % m.w] = '*'
+		k = prev[k]
+	}
+	k = m.goal.y * m.w + m.goal.x
+	while prev[k] != -1 {
+		let dir = k - prev[k]
+		if lastdir != -1 && dir != lastdir {
+			turns += 1
+		}
+		lastdir = dir
+		k = prev[k]
+	}
+	for y in 0..m.h {
+		print(str(m.cells[y]))
+	}
+	var open = 0
+	for y in 0..m.h {
+		for x in 0..m.w {
+			if m.cells[y][x] != '#' {
+				open += 1
+			}
+		}
+	}
+	print($"path {res.len} steps, {turns} turns, reached {res.reached} of {open} open cells")
+}
