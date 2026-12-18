@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+pub mod global;
+use conc::{visit, visit_expr, Node};
 use generic::{Generics, Inst};
 
 #[derive(Clone)]
@@ -91,6 +93,14 @@ pub struct Checker<'a> {
     sdepth: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
+    /// module-level variables by name: their number in `Prog::globals`
+    globals: Names<usize>,
+    /// of each global: type (Err until known), whether it is a `var`
+    gtys: Vec<(Ty, bool)>,
+    /// the struct `GLOBALS`, if the program has globals
+    gstruct: Option<usize>,
+    /// checking the function that sets the globals, which may set a `let` too
+    initing: bool,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -438,6 +448,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        globals: Names::new(&links),
+        gtys: vec![],
+        gstruct: None,
+        initing: false,
     };
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
@@ -447,6 +461,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         c.structs.push((s.name.clone(), vec![]));
     }
+    c.declare_globals(p);
     c.declare_generics();
     for (i, e) in p.enums.iter().enumerate() {
         c.define(&e.name, e.sp);
@@ -479,6 +494,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         p.structs.iter().for_each(|s| s.fields.iter().for_each(|f| add(s.sp, &f.2)));
         p.enums.iter().for_each(|e| e.variants.iter().for_each(|v| v.args.iter().for_each(|t| add(e.sp, t))));
         p.consts.iter().for_each(|k| k.ty.iter().for_each(|t| add(k.sp, t)));
+        p.globals.iter().for_each(|g| g.ty.iter().for_each(|t| add(g.sp, t)));
         for f in &p.funcs {
             f.params.iter().for_each(|x| add(f.sp, &x.2));
             f.ret.iter().for_each(|t| add(f.sp, t));
@@ -502,6 +518,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enums[i].1 = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
     }
     for (i, s) in p.structs.iter_mut().enumerate() {
+        if Some(i) == c.gstruct {
+            continue; // global::types, once functions have types
+        }
         c.enter(s.sp);
         for (n, sp, t) in &s.fields {
             let ty = c.stored(t);
@@ -555,6 +574,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enter(p.consts[i].sp);
         c.constant(&mut p.consts[i]);
     }
+    c.global_types(p);
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
     let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
@@ -581,7 +601,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.func(f);
         }
     }
-    c.generics(p, nstructs);
+    c.generics(p, nstructs + c.gstruct.is_some() as usize);
+    if c.errs.is_empty() && c.gstruct.is_some() {
+        let e = global::order(p);
+        c.errs.extend(e);
+    }
     // what parallel code changes, once all functions have types
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
@@ -762,7 +786,7 @@ impl<'a> Checker<'a> {
     /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
-            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()),
+            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
                 _ => None,
@@ -900,6 +924,7 @@ impl<'a> Checker<'a> {
             self.consts.enter(f);
             self.gfuncs.enter(f);
             self.gstructs.enter(f);
+            self.globals.enter(f);
         }
     }
     /// Go to the file of an item and report a name that it cannot have.
@@ -1355,6 +1380,7 @@ impl<'a> Checker<'a> {
         self.ret = f.ret_ty.clone();
         self.loops = 0;
         self.in_main = f.is_test || f.name == "main";
+        self.initing = f.name.starts_with("0init");
         self.fence = 0;
         for (i, (n, sp, _)) in f.params.iter().enumerate() {
             self.declare(n, *sp, f.locals[i].clone(), false, None);
@@ -1663,6 +1689,12 @@ impl<'a> Checker<'a> {
                         self.err("FDG0007", l.sp, format!("`{n}` is a constant and cannot be changed"));
                         self.expr(r, None);
                         return;
+                    }
+                }
+                if let EK::Var(n, _) = &l.k {
+                    if !self.is_local(n) {
+                        let n = n.clone();
+                        self.global_assign(&n, l.sp);
                     }
                 }
                 self.expr(l, None);
@@ -2339,6 +2371,15 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if let EK::Var(n, _) = &e.k {
+            if !self.is_local(n) && self.globals.contains_key(n) {
+                let name = n.clone();
+                if let Some(t) = self.global_ref(e, &name) {
+                    self.used(&name, sp);
+                    return t;
+                }
+            }
+        }
         if let Some(t) = self.variant(e, hint) {
             return t;
         }
@@ -2498,6 +2539,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            EK::Field(x, _, _, idx) if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) => self.gtys[*idx].0.clone(),
             EK::Field(x, n, nsp, idx) => {
                 self.expr(x, None);
                 match x.ty.clone() {
@@ -3623,6 +3665,7 @@ impl<'a> Checker<'a> {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
             B::Unhandled => unreachable!("made by the checker"),
+            B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);

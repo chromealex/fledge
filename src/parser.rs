@@ -351,7 +351,16 @@ impl Parser {
             let d = Diag::new("FDG0002", sp.to(self.prev()), "write `use shapes` for shapes.fdg, at the top of the file, above everything else");
             self.errs.push(d);
         } else if self.at("let") || self.at("var") {
-            return Err(Diag::new("FDG0002", self.cur().sp, "there are no global variables; write `const NAME = value`, or pass the value to functions"));
+            let mutable = self.at("var");
+            self.bump();
+            let (name, sp) = self.ident("a variable name")?;
+            let ty = if self.eat(":") { Some(self.ty()?) } else { None };
+            self.expect("=", "and a value: a global needs one")?;
+            let val = self.expr()?;
+            p.globals.push(Global { name, sp, ty, val, mutable });
+            if !self.semicolons("\n") && self.cur().t != T::Eof && !self.cur().nl {
+                return Err(self.junk());
+            }
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
