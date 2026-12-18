@@ -1237,7 +1237,11 @@ TN char *tn_cstr_in(tn_str *s, char *b) {
     if (s->len == 0) { b[0] = 0; return b; }
     memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
 }
-TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
+TN tn_str *tn_from_cstr(const char *p) {
+    if (!p || !p[0]) return (tn_str *)&tn_bytes[256];
+    if (!p[1]) return (tn_str *)&tn_bytes[(uint8_t)p[0]];
+    return tn_mk(p, (int64_t)strlen(p));
+}
 // str(b) of a [u8]: a text of those bytes
 TN tn_str *tn_str_bytes(tn_arr *a) { return tn_mk(a->p ? (const char *)a->p : "", a->len); }
 
