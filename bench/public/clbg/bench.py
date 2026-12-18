@@ -421,15 +421,18 @@ def measure(tasks, runs):
             for col in cols:
                 if not cmds[task].get(col):
                     continue
-                best = None
+                best, n = None, 0
                 for _ in range(runs):
                     x = timed(cmds[task][col], cfg[size], stdin)
                     if x is None:
                         best = None
                         break
+                    n += 1
                     best = x if best is None else (min(best[0], x[0]), min(best[1], x[1]))
+                    if best[0] > 30.0:
+                        break  # a run this long is measured once (noted in the README)
                 if best:
-                    r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1)}
+                    r[key][col] = {"s": round(best[0], 4), "mb": round(best[1] / 1024, 1), "runs": n}
                 print(task, key, col, best, flush=True)
         r["load_after"] = round(load(), 1)
         res[task] = r

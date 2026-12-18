@@ -30,6 +30,9 @@ extern fn _one(sql: str) -> bool = "fdg_postgres_one"
 extern fn _slots(n: long) -> ptr = "fdg_postgres_slots"
 extern fn _take(s: ptr) -> long = "fdg_postgres_take"
 extern fn _give(s: ptr, i: long) = "fdg_postgres_give"
+extern fn _prepared(s: ptr, i: long, h: long) -> bool = "fdg_postgres_prepared"
+extern fn _mark(s: ptr, i: long, h: long) = "fdg_postgres_mark"
+extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 
 // A value of a column or a `$1` parameter.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -40,7 +43,6 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 struct Db {
 	url: str
 	_conns: [ptr]
-	_prepared: [{long: bool}]
 	_slots: ptr
 	_tx: int
 	_closed: bool
@@ -53,12 +55,7 @@ const _OK = 0
 // "host=/tmp dbname=shop"; the pool keeps up to 8 connections.
 fn open(url: str) -> Db! {
 	let conns: [ptr] = array(_MAX, _null())
-	let prepared: [{long: bool}] = []
-	for i in 0.._MAX {
-		let names: {long: bool} = {}
-		push(prepared, names)
-	}
-	let db = Db { url: url, _conns: conns, _prepared: prepared, _slots: _slots(_MAX), _tx: -1, _closed: false }
+	let db = Db { url: url, _conns: conns, _slots: _slots(_MAX), _tx: -1, _closed: false }
 	_ready(db, 0)?
 	return db
 }
@@ -69,7 +66,7 @@ fn _ready(db: Db, i: int) -> ! {
 	if !_is_null(c) {
 		if PQstatus(c) == _OK { return }
 		PQreset(c)
-		_forget(db._prepared[i])
+		_forget(db._slots, long(i))
 		if PQstatus(c) == _OK { return }
 		fail("postgres: no connection to the server works: " + trim(PQerrorMessage(c)))
 	}
@@ -83,12 +80,6 @@ fn _ready(db: Db, i: int) -> ! {
 	// no NOTICE lines on standard error
 	PQclear(PQexec(c, "SET client_min_messages TO warning"))
 	db._conns[i] = c
-}
-
-fn _forget(names: {long: bool}) {
-	for k in keys(names) {
-		remove(names, k)
-	}
 }
 
 // Closes all connections; db cannot be used after this.
@@ -146,12 +137,11 @@ fn _exec_on(db: Db, i: int, sql: str, values: [Value]) -> ptr! {
 	}
 	let h = hash(sql)
 	let name = "fdg" + str(h)
-	let names = db._prepared[i]
-	if !has(names, h) {
+	if !_prepared(db._slots, long(i), h) {
 		let r = PQprepare(c, name, sql, 0, _null())
 		_check(r, sql)?
 		PQclear(r)
-		names[h] = true
+		_mark(db._slots, long(i), h)
 	}
 	let n = long(len(values))
 	let a = _params(n)

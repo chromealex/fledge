@@ -47,6 +47,10 @@ typedef struct {
     pthread_cond_t cond;
 #endif
     int64_t n;
+    // per connection, the hashes of the statements prepared on it (kept here, in malloc'd memory, since calls
+    // run in request memory that is released after each request)
+    int64_t **names;
+    int64_t *count, *cap;
     unsigned char busy[];
 } fdg_postgres_slots_t;
 
@@ -54,6 +58,10 @@ void *fdg_postgres_slots(int64_t n) {
     fdg_postgres_slots_t *s = calloc(1, sizeof *s + (size_t)n);
     if (!s) return 0;
     s->n = n;
+    s->names = calloc((size_t)n, sizeof *s->names);
+    s->count = calloc((size_t)n, sizeof *s->count);
+    s->cap = calloc((size_t)n, sizeof *s->cap);
+    if (!s->names || !s->count || !s->cap) { free(s->names); free(s->count); free(s->cap); free(s); return 0; }
 #ifdef _WIN32
     InitializeSRWLock(&s->lock);
     InitializeConditionVariable(&s->cond);
@@ -88,6 +96,27 @@ int64_t fdg_postgres_take(void *p) {
         pthread_cond_wait(&s->cond, &s->lock);
 #endif
     }
+}
+// whether connection i (taken by the caller) has prepared the statement of hash h; mark adds it; forget clears all
+_Bool fdg_postgres_prepared(void *p, int64_t i, int64_t h) {
+    fdg_postgres_slots_t *s = p;
+    for (int64_t k = 0; k < s->count[i]; k++)
+        if (s->names[i][k] == h) return 1;
+    return 0;
+}
+void fdg_postgres_mark(void *p, int64_t i, int64_t h) {
+    fdg_postgres_slots_t *s = p;
+    if (s->count[i] == s->cap[i]) {
+        int64_t c = s->cap[i] ? 2 * s->cap[i] : 16;
+        int64_t *a = realloc(s->names[i], (size_t)c * sizeof *a);
+        if (!a) return;  // not remembered: the next call prepares again and fails with the server's message
+        s->names[i] = a;
+        s->cap[i] = c;
+    }
+    s->names[i][s->count[i]++] = h;
+}
+void fdg_postgres_forget(void *p, int64_t i) {
+    ((fdg_postgres_slots_t *)p)->count[i] = 0;
 }
 void fdg_postgres_give(void *p, int64_t i) {
     fdg_postgres_slots_t *s = p;
