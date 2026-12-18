@@ -29,7 +29,7 @@ extern fn _params_free(a: ptr, n: long) = "fdg_postgres_params_free"
 extern fn _one(sql: str) -> bool = "fdg_postgres_one"
 
 // A value of a column or a `$1` parameter.
-enum Value { Null, Int(long), Float(float), Text(str), Blob(str) }
+enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 
 // A pool of connections to one server. Statements are prepared once per connection and SQL text.
 struct Db {
@@ -199,7 +199,7 @@ fn _value(r: ptr, i: int, j: int, kind: int) -> Value {
 	let s = PQgetvalue(r, i, j)
 	return match kind {
 		20 | 21 | 23 | 26 => Int(long(s))
-		700 | 701 => Float(float(s))
+		700 | 701 => Float(f64(s))
 		16 => Int(_bool(s))
 		17 => Blob(_unhex(s))
 		_ => Text(s)
@@ -262,13 +262,13 @@ fn as_int(v: Value) -> long {
 
 fn _text_long(s: str) -> long {
 	if is_long(s) { return long(s) }
-	if is_float(s) { return long(float(s)) }
+	if is_f64(s) { return long(f64(s)) }
 	return 0
 }
 
-fn as_float(v: Value) -> float {
+fn as_float(v: Value) -> f64 {
 	return match v {
-		Int(x) => float(x)
+		Int(x) => f64(x)
 		Float(x) => x
 		Text(s) => _text_float(s)
 		Blob(s) => _text_float(s)
@@ -276,8 +276,8 @@ fn as_float(v: Value) -> float {
 	}
 }
 
-fn _text_float(s: str) -> float {
-	if is_float(s) { return float(s) }
+fn _text_float(s: str) -> f64 {
+	if is_f64(s) { return f64(s) }
 	return 0.0
 }
 

@@ -841,13 +841,26 @@ slow:
         return n;
     }
 }
-static int tn_fmt(char *b, double x) {
+// the fewest decimal digits that strtof reads back as x, which is finite and above 0: n * 10^ex
+static uint64_t tn_shortest_f32(float x, int *ex) {
+    for (int p = 0;; p++) {
+        char b[40];
+        sprintf(b, "%.*e", p, (double)x);
+        if (p < 8 && strtof(b, 0) != x) continue;
+        uint64_t n = (uint64_t)(b[0] - '0');
+        for (int i = 2; i < p + 2; i++) n = n * 10 + (uint64_t)(b[i] - '0');
+        *ex = atoi(strchr(b, 'e') + 1) - p;
+        while (n % 10 == 0 && n) { n /= 10; ++*ex; }
+        return n;
+    }
+}
+static int tn_fmt_as(char *b, double x, int f32) {
     if (x != x) return sprintf(b, "nan");
     if (x - x != 0) return sprintf(b, x > 0 ? "inf" : "-inf");
     char *o = b, d[24];
     if (signbit(x)) { *o++ = '-'; x = -x; }
     if (x == 0) { memcpy(o, "0.0", 4); return (int)(o + 3 - b); }
-    int ex, p = tn_digits_of(d, tn_shortest(x, &ex)), e = ex + p - 1; // x is d[0].d[1]... * 10^e
+    int ex, p = tn_digits_of(d, f32 ? tn_shortest_f32((float)x, &ex) : tn_shortest(x, &ex)), e = ex + p - 1; // x is d[0].d[1]... * 10^e
     if (e < -4 || (e >= p && e >= 15)) { // like %g, but whole numbers below 1e15 get all their digits
         *o++ = d[0];
         if (p > 1) { *o++ = '.'; memcpy(o, d + 1, (size_t)p - 1); o += p - 1; }
@@ -865,6 +878,8 @@ static int tn_fmt(char *b, double x) {
     *o = 0;
     return (int)(o - b);
 }
+static int tn_fmt(char *b, double x) { return tn_fmt_as(b, x, 0); }
+TN tn_str *tn_str_f32(float x) { char b[64]; return tn_mk(b, tn_fmt_as(b, x, 1)); }
 TN tn_str *tn_str_int(int64_t x) { char b[32]; return tn_mk(b, tn_fmt_int(b, x)); }
 TN tn_str *tn_str_u64(uint64_t x) { char b[32]; return tn_mk(b, tn_digits_of(b, x)); }
 // the same in memory of the caller, for a text that is copied at once
@@ -881,6 +896,7 @@ static void tn_put(char *b, int n) { b[n] = '\n'; fwrite_unlocked(b, 1, (size_t)
 TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
 TN void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
 TN void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
+TN void tn_print_f32(float x) { char b[64]; tn_put(b, tn_fmt_as(b, x, 1)); }
 TN void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
 
 static int tn_fmt_128(char *b, tn_u128 x, int neg) {
@@ -906,6 +922,8 @@ __attribute__((noreturn, noinline, cold)) TN void tn_no_fit(tn_u128 x, int64_t n
 TN tn_i128 *tn_box(tn_i128 x) { tn_i128 *p = tn_alloc(16); *p = x; return p; }
 TN double tn_i128_f(tn_i128 x) { return (double)x; }
 TN double tn_u128_f(tn_u128 x) { return (double)x; }
+TN float tn_i128_f32(tn_i128 x) { return (float)x; }
+TN float tn_u128_f32(tn_u128 x) { return (float)x; }
 // op: 0 division, 1 remainder
 TN tn_i128 tn_div_i128(tn_i128 a, tn_i128 b, int64_t op, int64_t line) {
     if (b == 0) tn_panic(2, line, 0, 0);
@@ -1203,8 +1221,27 @@ TN int64_t tn_parse_int(tn_str *s, int64_t type, int64_t line) {
 TN double tn_parse_float(tn_str *s, int64_t line) {
     double v = 0;
     int r = tn_scan_float(s, &v, line);
-    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid float" : " is out of range for float");
+    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid f64" : " is out of range for f64");
     return v;
+}
+// f32(s): the same numbers as f64(s), rounded once
+TN float tn_parse_f32(tn_str *s, int64_t line) {
+    double v = 0;
+    int r = tn_scan_float(s, &v, line);
+    float f = (float)v;
+    if (!r) {
+        const char *a, *z;
+        tn_trim(s, &a, &z);
+        char small[64], *b = small;
+        size_t len = (size_t)(z - a);
+        if (len >= sizeof small && !(b = malloc(len + 1))) tn_panic(10, line, 0, 0);
+        memcpy(b, a, len); b[len] = 0;
+        f = strtof(b, 0);
+        if (b != small) free(b);
+        if (f - f != 0) r = 2;
+    }
+    if (r) tn_fail(15, line, "", s, r == 1 ? " is not a valid f32" : " is out of range for f32");
+    return f;
 }
 TN int64_t tn_is_int(tn_str *s, int64_t type) { int64_t v; return tn_scan_int(s, type, &v) == 0; }
 TN int64_t tn_is_float(tn_str *s, int64_t line) { double v; return tn_scan_float(s, &v, line) == 0; }
@@ -1859,6 +1896,17 @@ static inline uint32_t tn_hash(int64_t k, int64_t s) {
     h = tn_mix(h ^ tn_few(p, n), c);
     return (uint32_t)(h ^ h >> 32);
 }
+// hash(x): 64 bits that are the same in every mode and run; of the bytes of a str (s == 1), else of the integer
+TN int64_t tn_hash64(int64_t k, int64_t s) {
+    const uint64_t c = 0x9E3779B97F4A7C15u;
+    if (s != 1) return (int64_t)tn_mix((uint64_t)k ^ 0xD6E8FEB86659FD93u, c);
+    tn_str *x = (tn_str *)k;
+    const char *p = x->d;
+    int64_t n = x->len;
+    uint64_t h = tn_mix((uint64_t)n ^ 0xD6E8FEB86659FD93u, c), w;
+    for (; n > 8; n -= 8, p += 8) { memcpy(&w, p, 8); h = tn_mix(h ^ w, c); }
+    return (int64_t)tn_mix(h ^ tn_few(p, n), c);
+}
 // index slot of a key, or ~slot of the free place for it
 static inline int64_t tn_probe(tn_map *m, int64_t k, int64_t s, uint32_t h) {
     uint64_t mask = (uint64_t)m->cap * 2 - 1, i = h & mask, x;
@@ -2026,7 +2074,8 @@ TN_INTS(TN_Y)
 #define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T))
 TN_WIDE(TN_Y)
 #undef TN_Y
-#define TN_Y(N, T, K) TN_X(N, T, double, int64_t, tn_bits)
+// an f32 sum is added up in f32, as `sum(a, x => x)` does; its result is a double of the same value
+#define TN_Y(N, T, K) TN_X(N, T, T, int64_t, tn_bits)
 TN_FLOATS(TN_Y)
 #undef TN_Y
 #undef TN_X

@@ -22,7 +22,7 @@ Numbers come in these types; each has `_le` (little endian, lowest byte first) a
 | `i16`, `u16`, `i32` | 2, 2, 4 | int |
 | `u32`, `i64` | 4, 8 | long |
 | `u64` | 8 | u64 |
-| `f32`, `f64` | 4, 8 | float |
+| `f32`, `f64` | 4, 8 | f32, f64 |
 
 So `encoding.f64_be(x)`, `encoding.from_i16_le(data, at)`. A single byte is `data[at]` and `chr(n)`.
 Many numbers: `put_le` into one `array(n, 0)` of type `[u8]`, then `str(buf)`; that makes no str per number.

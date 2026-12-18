@@ -9,7 +9,7 @@ fn main() {
 	sqlite.begin(db)?
 	for i in 0..200000 {
 		sqlite.run(db, "insert into users(name, age, score) values(?, ?, ?)",
-			[sqlite.Text("user" + str(i)), sqlite.Int(long(18 + i % 72)), sqlite.Float(float(i % 10000) / 100.0)])?
+			[sqlite.Text("user" + str(i)), sqlite.Int(long(18 + i % 72)), sqlite.Float(f64(i % 10000) / 100.0)])?
 	}
 	sqlite.commit(db)?
 	print(sqlite.as_int(sqlite.rows(db, "select count(*) from users", [])?[0][0]))

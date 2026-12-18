@@ -1,7 +1,7 @@
 // Enums and match. Run with: fledge test tests/ok/enums.fdg
 enum Shape {
-	Circle(float)
-	Rect(float, float)
+	Circle(f64)
+	Rect(f64, f64)
 	Empty
 }
 enum Color { Red, Green, Blue }
@@ -30,7 +30,7 @@ const SAME = START == Color.Green && Blue != START
 const PLUS = '+'
 const WORD = "word"
 
-fn area(s: Shape) -> float {
+fn area(s: Shape) -> f64 {
 	match s {
 		Circle(r) => return 3.0 * r * r
 		Rect(w, h) => return w * h
@@ -95,7 +95,7 @@ fn run(code: [Op], limit: int) -> [int] {
 			}
 			Less(n) => {
 				let top = pop(stack)
-				push(stack, int(float(n)) - top)
+				push(stack, int(f64(n)) - top)
 			}
 			Halt => break
 		}
@@ -282,14 +282,14 @@ fn note(log: [int], n: int) -> int {
 	return n
 }
 
-fn total(shapes: [Shape], rows: [[int]]) -> float {
+fn total(shapes: [Shape], rows: [[int]]) -> f64 {
 	var t = 0.0
 	for i in 0..len(shapes) {
 		match shapes[i] {
 			Circle(r) => {
 				let row = rows[i]
 				for k in 0..len(row) {
-					t += r * float(row[k])
+					t += r * f64(row[k])
 				}
 			}
 			Rect(_, h) => t += h

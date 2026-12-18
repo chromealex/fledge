@@ -37,7 +37,7 @@ pub fn satisfies(t: &Ty, b: u8) -> bool {
     if let Ty::Param(_, c) = t {
         return c & b == b;
     }
-    let num = t.is_integer() || t == Ty::Float;
+    let num = t.is_integer() || t.is_float();
     t == Ty::Err
         || (b & EQ == 0 || num || matches!(t, Ty::Bool | Ty::Str | Ty::Enum(_, 1..)))
             && (b & ORD == 0 || num || t == Ty::Str)
@@ -95,7 +95,7 @@ impl<'a> Checker<'a> {
         }
         for (i, (tps, s)) in g.structs.iter().enumerate() {
             self.define(&s.name, s.sp);
-            if TYPES.contains(&s.name.as_str()) || self.snames.contains_key(&s.name) || self.gstructs.insert(s.name.clone(), i).is_some() {
+            if is_type(&s.name) || self.snames.contains_key(&s.name) || self.gstructs.insert(s.name.clone(), i).is_some() {
                 self.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
             }
             self.no_shadow(tps);
@@ -104,7 +104,7 @@ impl<'a> Checker<'a> {
     /// A type parameter must not have the name of a type, and its constraints must exist.
     fn no_shadow(&mut self, tps: &[TParam]) {
         for p in tps {
-            if TYPES.contains(&p.name.as_str()) {
+            if is_type(&p.name) {
                 self.err("FDG0004", p.sp, format!("`{}` is a type; name type parameters T, U, K, V", p.name));
             }
             for (c, sp) in &p.cons {
@@ -309,7 +309,10 @@ impl<'a> Checker<'a> {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
         let Some(&t) = self.gstructs.get(n) else {
             let mut d = Diag::new("FDG0005", sp, format!("unknown generic struct `{n}`"));
-            if self.snames.contains_key(n) || self.enames.contains_key(n) {
+            let other = self.files.all[self.at].uses.iter().map(|u| format!("{}.{n}", u.name)).find(|m| self.gstructs.contains_key(m));
+            if let Some(m) = other {
+                d = Diag::new("FDG0005", sp, format!("`{n}` is `{m}`")).fix(sp.s, sp.s + n.len(), m);
+            } else if self.snames.contains_key(n) || self.enames.contains_key(n) {
                 d = Diag::new("FDG0016", sp, format!("`{n}` has no type parameters; write `{n}`")).fix(sp.s, sp.e, n);
             } else if let Some(x) = nearest(n, self.gstructs.keys().map(|s| s.as_str())) {
                 d.msg += &format!("; did you mean `{x}`?");

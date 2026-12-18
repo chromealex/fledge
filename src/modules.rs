@@ -491,6 +491,7 @@ impl Files {
             t = join_names(t, &f.uses, &mut errs);
         }
         let mut p = Parser::new(t);
+        p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();
         // a `use` below the top has its own message
         p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));

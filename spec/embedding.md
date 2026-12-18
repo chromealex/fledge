@@ -30,7 +30,7 @@ A program can be called again after an error.
 | Fledge | kind | field |
 |---|---|---|
 | `int`, `long` | `FLEDGE_INT` | `i` |
-| `float` | `FLEDGE_FLOAT` | `f`; an int is taken too |
+| `f64` | `FLEDGE_FLOAT` | `f`; an int is taken too |
 | `bool` | `FLEDGE_BOOL` | `i`, 0 or 1 |
 | `str` | `FLEDGE_STR` | `s` and `len`; `len` -1 means up to the first 0 byte |
 

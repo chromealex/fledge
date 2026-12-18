@@ -115,7 +115,7 @@ impl<'a> Gen<'a> {
                 let a = self.alias(self.homes.1[*i]);
                 format!("{a}.{}", self.p.enums[*i].name)
             }
-            t => format!("{t:?}").to_lowercase(),
+            t => crate::check::type_name(t).to_string(),
         }
     }
     /// The name of a type for messages.
@@ -125,7 +125,7 @@ impl<'a> Gen<'a> {
             Ty::Map(k, v) => format!("{{{}: {}}}", self.shown(k), self.shown(v)),
             Ty::Struct(i) => self.p.structs[*i].name.clone(),
             Ty::Enum(i, _) => self.p.enums[*i].name.clone(),
-            t => format!("{t:?}").to_lowercase(),
+            t => crate::check::type_name(t).to_string(),
         }
     }
     /// Can a struct be read or written from another file?
@@ -218,7 +218,8 @@ impl<'a> Gen<'a> {
             Ty::U64 => "u64(json.whole(r))".into(),
             Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => format!("json.int_in(r, {}, {})", t.rg().0, t.rg().1),
             Ty::U32 => format!("json.long_in(r, 0, {})", u32::MAX),
-            Ty::Float | Ty::F32 => "json.number(r)".into(),
+            Ty::Float => "json.number(r)".into(),
+            Ty::F32 => "f32(json.number(r))".into(),
             Ty::Bool => "json.bool_of(r)".into(),
             Ty::Str => "json.string(r)".into(),
             t if self.is_value(t) => "json.value(r)".into(),
@@ -311,7 +312,8 @@ impl<'a> Gen<'a> {
     /// A statement that writes `x`, a `t`, to `out` at the depth `ind`.
     fn wr(&mut self, t: &Ty, x: &str, ind: &str) -> String {
         match t {
-            Ty::Float | Ty::F32 => format!("push(out, json.num({x}))"),
+            Ty::Float => format!("push(out, json.num({x}))"),
+            Ty::F32 => format!("push(out, json.num(f64({x})))"),
             Ty::Str => format!("push(out, json.quote({x}))"),
             t if self.is_value(t) => format!("json.put({x}, out, {ind})"),
             Ty::Enum(..) => format!("push(out, json.quote(str({x})))"),

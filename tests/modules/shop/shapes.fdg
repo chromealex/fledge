@@ -9,12 +9,12 @@ struct Point {
 	x: int // to the right
 	y: int
 }
-enum Shape { Circle(float), Square(float), Dot }
+enum Shape { Circle(f64), Square(f64), Dot }
 enum Kind { Small, Big }
 
 // area of a shape,
 // in square meters
-fn area(s: Shape) -> float {
+fn area(s: Shape) -> f64 {
 	match s {
 		Circle(r) => return 3.0 * r * r
 		Square(a) => return a * a

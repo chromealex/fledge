@@ -160,10 +160,10 @@ fn compile(src: &str) -> Result<Program, String> {
         let value = match ret {
             None => "",
             Some("int" | "long") => "0",
-            Some("float") => "0.0",
+            Some("f64" | "double") => "0.0",
             Some("bool") => "false",
             Some("str") => "\"\"",
-            Some(t) => return Err(error("FDG0006", &format!("host function `{}` gives {t}; host functions take and give int, long, float, bool and str", h.name))),
+            Some(t) => return Err(error("FDG0006", &format!("host function `{}` gives {t}; host functions take and give int, long, f64, bool and str", h.name))),
         };
         all += &format!("\n{} {{\n    return {value}\n}}\n", h.header);
     }
@@ -182,7 +182,7 @@ fn compile(src: &str) -> Result<Program, String> {
         let tys: Vec<Ty> = f.locals[..f.nparams].to_vec();
         let ret = f.ret_ty.clone();
         if !tys.iter().chain([&ret]).all(plain) {
-            return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, float, bool and str", h.name)));
+            return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, f64, bool and str", h.name)));
         }
         code.set_native(
             i,
@@ -230,7 +230,7 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     }
     let (tys, ret) = (f.locals[..f.nparams].to_vec(), f.ret_ty.clone());
     if !tys.iter().chain([&ret]).all(plain) {
-        give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, float, bool or str")));
+        give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, f64, bool or str")));
         return 1;
     }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());

@@ -6,7 +6,7 @@ extern fn counter_add(c: ptr, x: long)
 extern fn counter_total(c: ptr) -> long
 extern fn counter_count(c: ptr) -> int
 extern fn counter_free(c: ptr)
-extern fn mean(xs: [float], n: long) -> float
+extern fn mean(xs: [f64], n: long) -> f64
 extern fn scale_f32(xs: [f32], n: int, k: f32)
 extern fn neg16(x: i16) -> i16
 extern fn big32() -> u32
