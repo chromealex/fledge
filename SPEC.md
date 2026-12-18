@@ -18,6 +18,7 @@ fledge run --interpret file.fdg  # no machine code: an interpreter; also for tes
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage, 101 runtime error. More in spec/tools.md.
+Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
 WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md; JavaScript interop: spec/interop.md.
 
