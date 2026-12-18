@@ -2,5 +2,5 @@
 use unicode
 
 fn main() {
-    print(len(unicode.nfc(read_file(args()[0] + "/nfd.txt"))))
+	print(len(unicode.nfc(read_file(args()[0] + "/nfd.txt"))))
 }

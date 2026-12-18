@@ -17,6 +17,17 @@ fn open(text: &str) -> (i32, bool) {
     while i < b.len() {
         let c = b[i];
         match c {
+            b'"' if b[i.saturating_sub(2)..i].contains(&b'@') => {
+                // a @"..." string may go on over lines; "" is a quote in it
+                i += 1;
+                while i < b.len() && (b[i] != b'"' || b.get(i + 1) == Some(&b'"')) {
+                    i += 1 + (b[i] == b'"') as usize;
+                }
+                if i >= b.len() {
+                    return (depth + 1, false);
+                }
+                last = c;
+            }
             b'"' | b'\'' => {
                 i += 1;
                 while i < b.len() && b[i] != c && b[i] != b'\n' {
@@ -155,7 +166,7 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
         Ty::Str => format!("\"\\\"\" + {x} + \"\\\"\""),
         Ty::Arr(t) => format!("\"[\" + join(map({x}, {y} => {}), \", \") + \"]\"", show(p, t, &y, depth + 1, false)?),
         Ty::Map(k, v) => format!(
-            "\"{{{{\" + join(map(keys({x}), {y} => {} + \": \" + {}), \", \") + \"}}}}\"",
+            "\"{{\" + join(map(keys({x}), {y} => {} + \": \" + {}), \", \") + \"}}\"",
             show(p, k, &y, depth + 1, false)?,
             show(p, v, &format!("{x}[{y}]"), depth + 1, false)?
         ),
@@ -167,9 +178,9 @@ fn show(p: &Prog, t: &Ty, x: &str, depth: usize, top: bool) -> Option<String> {
                 parts.push(format!("\"{}: \" + {}", f.0, show(p, &s.tys[i].val(), &format!("{x}.{}", f.0), depth + 1, false)?));
             }
             if parts.is_empty() {
-                format!("\"{name} {{{{}}}}\"")
+                format!("\"{name} {{}}\"")
             } else {
-                format!("\"{name} {{{{ \" + {} + \" }}}}\"", parts.join(" + \", \" + "))
+                format!("\"{name} {{ \" + {} + \" }}\"", parts.join(" + \", \" + "))
             }
         }
         Ty::Enum(e, 0) => format!("\"{}(...)\"", p.enums[*e].name),

@@ -25,6 +25,7 @@ same "match" "$("$fledge" eval "$(printf 'match 2 {\n    2 => "two"\n    _ => "o
 same "args" "$("$fledge" eval 'args()' a b)" '["a", "b"]'
 same "input" "$(echo xyz | "$fledge" eval 'trim(read_input())')" xyz
 same "own main" "$("$fledge" eval "$(printf 'fn main() {\n    print(5)\n}')")" 5
+same "verbatim over lines" "$("$fledge" eval "$(printf 'let n = 1\nlet s = $@"a {n}\n""b"""\ns')")" "$(printf 'a 1\n"b"')"
 printf 'fn twice(x: int) -> int {\n    return x * 2\n}\n' > lib.fdg
 same "use" "$("$fledge" eval "$(printf 'use lib\nlib.twice(4)')")" 8
 # errors are JSON, with lines and columns of the input

@@ -4,28 +4,28 @@ use main
 const LIMIT = 5
 
 struct Store {
-    count: int
-    _items: {str: int}
+	count: int
+	_items: {str: int}
 }
 
 // an empty store
 fn create() -> Store {
-    return Store { count: 0, _items: {} }
+	return Store { count: 0, _items: {} }
 }
 fn add(s: Store, name: str, price: int) {
-    s._items[name] = price
-    s.count += 1
+	s._items[name] = price
+	s.count += 1
 }
 fn total(s: Store) -> int {
-    var sum = 0
-    for k in keys(s._items) {
-        sum += s._items[k]
-    }
-    return main.scale(sum) / money.RATE
+	var sum = 0
+	for k in keys(s._items) {
+		sum += s._items[k]
+	}
+	return main.scale(sum) / money.RATE
 }
 
 test "total" {
-    let s = create()
-    add(s, "tea", 3)
-    assert total(s) == 3
+	let s = create()
+	add(s, "tea", 3)
+	assert total(s) == 3
 }

@@ -1,74 +1,74 @@
 // Shapes that the fast backend compiles without jumps or with reordered loads.
 fn swap_if(c: bool, x: int, y: int) -> str {
-    var a = x
-    var b = y
-    if c {
-        a = b
-        b = a + 1
-    } else {
-        b -= a
-        a = b * 2
-    }
-    return str(a) + " " + str(b)
+	var a = x
+	var b = y
+	if c {
+		a = b
+		b = a + 1
+	} else {
+		b -= a
+		a = b * 2
+	}
+	return str(a) + " " + str(b)
 }
 fn divide(x: int, y: int) -> int {
-    var r = 0
-    if y != 0 {
-        r = x / y
-    }
-    return r
+	var r = 0
+	if y != 0 {
+		r = x / y
+	}
+	return r
 }
 test "short arms assign in order" {
-    assert swap_if(true, 1, 5) == "5 6"
-    assert swap_if(false, 1, 5) == "8 4"
-    var s = "a"
-    var on = false
-    if len(s) == 1 {
-        s = "b"
-        on = !on
-    }
-    assert s == "b" && on
+	assert swap_if(true, 1, 5) == "5 6"
+	assert swap_if(false, 1, 5) == "8 4"
+	var s = "a"
+	var on = false
+	if len(s) == 1 {
+		s = "b"
+		on = !on
+	}
+	assert s == "b" && on
 }
 test "arms that can fail run only when taken" {
-    assert divide(7, 0) == 0 && divide(7, 2) == 3
-    let xs = [1]
-    var i = 5
-    var v = 0
-    if i < len(xs) {
-        v = xs[i]
-    }
-    assert v == 0
-    assert !(i < len(xs) && xs[i] == 1)
+	assert divide(7, 0) == 0 && divide(7, 2) == 3
+	let xs = [1]
+	var i = 5
+	var v = 0
+	if i < len(xs) {
+		v = xs[i]
+	}
+	assert v == 0
+	assert !(i < len(xs) && xs[i] == 1)
 }
 test "constant divisors" {
-    let x = -7
-    assert x / 2 == -3 && x % 2 == -1 && x / -1 == 7 && x % -1 == 0
+	let x = -7
+	assert x / 2 == -3 && x % 2 == -1 && x / -1 == 7 && x % -1 == 0
 }
 test "loops see new lengths and items" {
-    let xs = [1, 2, 3]
-    var n = 0
-    while n < len(xs) && n < 6 {
-        if n < 2 {
-            push(xs, xs[n] * 10)
-        }
-        xs[0] += 1
-        n += 1
-    }
-    assert len(xs) == 5 && n == 5 && xs[0] == 6 && xs[3] == 10 && xs[4] == 20
-    var k = 0
-    var odd = 0
-    while k < 10 {
-        k += 1
-        if k % 2 == 0 {
-            continue
-        }
-        if k == 9 {
-            break
-        }
-        odd += k
-    }
-    assert k == 9 && odd == 16
+	let xs = [1, 2, 3]
+	var n = 0
+	while n < len(xs) && n < 6 {
+		if n < 2 {
+			push(xs, xs[n] * 10)
+		}
+		xs[0] += 1
+		n += 1
+	}
+	assert len(xs) == 5 && n == 5 && xs[0] == 6 && xs[3] == 10 && xs[4] == 20
+	var k = 0
+	var odd = 0
+	while k < 10 {
+		k += 1
+		if k % 2 == 0 {
+			continue
+		}
+		if k == 9 {
+			break
+		}
+		odd += k
+	}
+	assert k == 9 && odd == 16
 }
 fn main() {
-    print("ok")
+	print("ok")
 }

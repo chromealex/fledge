@@ -2,9 +2,9 @@
 use process
 
 fn main() {
-    var total = 0
-    for i in 0..1000 {
-        total += len(process.run("echo", ["run", str(i)])?.out)
-    }
-    print(total)
+	var total = 0
+	for i in 0..1000 {
+		total += len(process.run("echo", ["run", str(i)])?.out)
+	}
+	print(total)
 }

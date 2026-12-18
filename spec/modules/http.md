@@ -33,18 +33,18 @@ It sets `Content-Length`, `Date` and `Connection` itself. For TLS put a proxy su
 use http
 
 fn handle(r: http.Request) -> http.Response {
-    if r.method == "POST" && r.path == "/echo" {
-        return http.json(200, r.body)
-    }
-    return http.text(404, "no page " + r.path)
+	if r.method == "POST" && r.path == "/echo" {
+		return http.json(200, r.body)
+	}
+	return http.text(404, "no page " + r.path)
 }
 
 fn main() {
-    let s = http.start(0, handle)?
-    let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{{\"n\":1}}", "application/json")?
-    print(str(a.status) + " " + a.body)      // 200 {"n":1}
-    if let x = http.get("http://127.0.0.1:1/") { print(x.status) } else e { print("failed: " + e) }
-    http.stop(s)
+	let s = http.start(0, handle)?
+	let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{\"n\":1}", "application/json")?
+	print(str(a.status) + " " + a.body)      // 200 {"n":1}
+	if let x = http.get("http://127.0.0.1:1/") { print(x.status) } else e { print("failed: " + e) }
+	http.stop(s)
 }
 ```
 

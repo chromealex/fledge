@@ -30,12 +30,12 @@ Parse must match the whole text; its error says where it does not. Years are 1 t
 use time
 
 fn main() {
-    let start = time.monotonic()
-    let t = time.now()
-    print(time.format(t, "%Y-%m-%dT%H:%M:%SZ"))
-    print(time.local(t).hour)
-    let week = time.make(2026, 1, 1, 0, 0, 0) + 7 * time.DAY
-    print(time.format(week, "%a %d %b"))              // Thu 08 Jan
-    print(time.duration((time.monotonic() - start) / 1_000_000))
+	let start = time.monotonic()
+	let t = time.now()
+	print(time.format(t, "%Y-%m-%dT%H:%M:%SZ"))
+	print(time.local(t).hour)
+	let week = time.make(2026, 1, 1, 0, 0, 0) + 7 * time.DAY
+	print(time.format(week, "%a %d %b"))              // Thu 08 Jan
+	print(time.duration((time.monotonic() - start) / 1_000_000))
 }
 ```

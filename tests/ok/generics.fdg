@@ -1,257 +1,257 @@
 // Generic functions and structs: each instance is its own function, so all modes must agree.
 
 struct Pair[A, B] {
-    a: A
-    b: B
+	a: A
+	b: B
 }
 
 struct Stack[T] {
-    items: [T]
+	items: [T]
 }
 
 struct Node[T] {
-    val: T
-    next: Node[T]?
+	val: T
+	next: Node[T]?
 }
 
 struct Counter[K: key] {
-    counts: {K: int}
+	counts: {K: int}
 }
 
 enum Color { Red, Green, Blue }
 
 enum Problem {
-    Empty
-    TooBig(int)
+	Empty
+	TooBig(int)
 }
 
 fn first[T](a: [T]) -> T? {
-    if len(a) == 0 {
-        return none
-    }
-    return a[0]
+	if len(a) == 0 {
+		return none
+	}
+	return a[0]
 }
 
 fn last[T](a: [T]) -> T! {
-    if len(a) == 0 {
-        fail("empty")
-    }
-    return a[len(a) - 1]
+	if len(a) == 0 {
+		fail("empty")
+	}
+	return a[len(a) - 1]
 }
 
 fn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {
-    return Pair { a: p.b, b: p.a }
+	return Pair { a: p.b, b: p.a }
 }
 
 fn apply[T, U](a: [T], f: fn(T) -> U) -> [U] {
-    var out: [U] = []
-    for x in a {
-        push(out, f(x))
-    }
-    return out
+	var out: [U] = []
+	for x in a {
+		push(out, f(x))
+	}
+	return out
 }
 
 fn keep[T](a: [T], ok: fn(T) -> bool) -> [T] {
-    return filter(a, x => ok(x))
+	return filter(a, x => ok(x))
 }
 
 fn biggest[T: ord](a: [T]) -> T {
-    var m = a[0]
-    for x in a {
-        if x > m {
-            m = x
-        }
-    }
-    return m
+	var m = a[0]
+	for x in a {
+		if x > m {
+			m = x
+		}
+	}
+	return m
 }
 
 fn total[T: num](a: [T], zero: T) -> T {
-    var s = zero
-    for x in a {
-        s = s + x
-    }
-    return s
+	var s = zero
+	for x in a {
+		s = s + x
+	}
+	return s
 }
 
 fn index_of[T: eq](a: [T], x: T) -> int {
-    for i in 0..len(a) {
-        if a[i] == x {
-            return i
-        }
-    }
-    return -1
+	for i in 0..len(a) {
+		if a[i] == x {
+			return i
+		}
+	}
+	return -1
 }
 
 fn tally[K: key](items: [K]) -> {K: int} {
-    var m: {K: int} = {}
-    for x in items {
-        m[x] = get(m, x, 0) + 1
-    }
-    return m
+	var m: {K: int} = {}
+	for x in items {
+		m[x] = get(m, x, 0) + 1
+	}
+	return m
 }
 
 fn sorted[T: ord](a: [T]) -> [T] {
-    let b = copy(a)
-    sort(b)
-    return b
+	let b = copy(a)
+	sort(b)
+	return b
 }
 
 fn push_on[T](s: Stack[T], x: T) {
-    push(s.items, x)
+	push(s.items, x)
 }
 
 fn pop_off[T](s: Stack[T]) -> T? {
-    if len(s.items) == 0 {
-        return none
-    }
-    return pop(s.items)
+	if len(s.items) == 0 {
+		return none
+	}
+	return pop(s.items)
 }
 
 fn length[T](n: Node[T]?) -> int {
-    var k = 0
-    var at = n
-    while true {
-        if let x = at {
-            k += 1
-            at = x.next
-        } else {
-            break
-        }
-    }
-    return k
+	var k = 0
+	var at = n
+	while true {
+		if let x = at {
+			k += 1
+			at = x.next
+		} else {
+			break
+		}
+	}
+	return k
 }
 
 fn checked[T: ord](x: T, limit: T) -> T!Problem {
-    if x > limit {
-        fail(TooBig(0))
-    }
-    return x
+	if x > limit {
+		fail(TooBig(0))
+	}
+	return x
 }
 
 fn twice[T](f: fn(T) -> T, x: T) -> T {
-    return f(f(x))
+	return f(f(x))
 }
 
 fn same[T](x: T) -> T {
-    return x
+	return x
 }
 
 fn deep[T](x: T, n: int) -> T {
-    if n == 0 {
-        return same(x)
-    }
-    return deep(x, n - 1)
+	if n == 0 {
+		return same(x)
+	}
+	return deep(x, n - 1)
 }
 
 fn describe[T: eq](x: T) -> str {
-    return "<{x}>"
+	return $"<{x}>"
 }
 
 fn pair_up[A, B](a: [A], b: [B]) -> [Pair[A, B]] {
-    var out: [Pair[A, B]] = []
-    for i in 0..min(len(a), len(b)) {
-        push(out, Pair { a: a[i], b: b[i] })
-    }
-    return out
+	var out: [Pair[A, B]] = []
+	for i in 0..min(len(a), len(b)) {
+		push(out, Pair { a: a[i], b: b[i] })
+	}
+	return out
 }
 
 fn at[T](a: [T], i: int) -> T {
-    return a[i]
+	return a[i]
 }
 
 test "functions of several types" {
-    assert (first([1, 2, 3]) ?? 0) == 1
-    assert (first(["a", "b"]) ?? "") == "a"
-    let e: [float] = []
-    assert (first(e) ?? 1.5) == 1.5
-    assert (first[int]([]) ?? -1) == -1
-    assert (last([4, 5]) ?? 0) == 5
-    assert (last[str]([]) ?? "none") == "none"
-    assert biggest([3, 9, 2]) == 9
-    assert biggest(["b", "z", "a"]) == "z"
-    assert biggest([1.5, -2.0]) == 1.5
-    let big: [long] = [5000000000, 7]
-    assert biggest(big) == 5000000000
+	assert (first([1, 2, 3]) ?? 0) == 1
+	assert (first(["a", "b"]) ?? "") == "a"
+	let e: [float] = []
+	assert (first(e) ?? 1.5) == 1.5
+	assert (first[int]([]) ?? -1) == -1
+	assert (last([4, 5]) ?? 0) == 5
+	assert (last[str]([]) ?? "none") == "none"
+	assert biggest([3, 9, 2]) == 9
+	assert biggest(["b", "z", "a"]) == "z"
+	assert biggest([1.5, -2.0]) == 1.5
+	let big: [long] = [5000000000, 7]
+	assert biggest(big) == 5000000000
 }
 
 test "constraints" {
-    assert total([1, 2, 3], 0) == 6
-    assert total([1.5, 2.5], 0.0) == 4.0
-    assert index_of(["x", "y"], "y") == 1
-    assert index_of([Red, Green, Blue], Blue) == 2
-    assert index_of([true, false], false) == 1
-    let m = tally(["a", "b", "a"])
-    assert m["a"] == 2 && m["b"] == 1
-    let c = tally([Red, Red, Blue])
-    assert c[Red] == 2 && !has(c, Green)
-    assert join(sorted(["c", "a", "b"]), "") == "abc"
-    assert sorted([3, 1, 2])[0] == 1
-    assert describe(5) + describe("s") + describe(Green) == "<5><s><Green>"
+	assert total([1, 2, 3], 0) == 6
+	assert total([1.5, 2.5], 0.0) == 4.0
+	assert index_of(["x", "y"], "y") == 1
+	assert index_of([Red, Green, Blue], Blue) == 2
+	assert index_of([true, false], false) == 1
+	let m = tally(["a", "b", "a"])
+	assert m["a"] == 2 && m["b"] == 1
+	let c = tally([Red, Red, Blue])
+	assert c[Red] == 2 && !has(c, Green)
+	assert join(sorted(["c", "a", "b"]), "") == "abc"
+	assert sorted([3, 1, 2])[0] == 1
+	assert describe(5) + describe("s") + describe(Green) == "<5><s><Green>"
 }
 
 test "structs" {
-    let p = Pair { a: 1, b: "x" }
-    let q = swap(p)
-    assert q.a == "x" && q.b == 1
-    let r: Pair[str, int] = Pair { a: "k", b: 2 }
-    assert r.a == "k"
-    let s = Pair[long, float] { a: 1, b: 2.0 }
-    assert s.a + 1 == 2
-    let st = Stack { items: [1, 2] }
-    push_on(st, 3)
-    assert (pop_off(st) ?? 0) == 3 && len(st.items) == 2
-    let words: Stack[str] = Stack { items: [] }
-    assert (pop_off(words) ?? "empty") == "empty"
-    let list = Node { val: 1, next: Node { val: 2, next: none } }
-    assert length(list) == 2
-    let ps = pair_up([1, 2, 3], ["a", "b"])
-    assert len(ps) == 2 && ps[1].b == "b"
-    let cnt: Counter[str] = Counter { counts: {"x": 1} }
-    assert cnt.counts["x"] == 1
-    let nested = Pair { a: Pair { a: 1, b: 2 }, b: [Pair { a: "z", b: true }] }
-    assert nested.a.b == 2 && nested.b[0].b
+	let p = Pair { a: 1, b: "x" }
+	let q = swap(p)
+	assert q.a == "x" && q.b == 1
+	let r: Pair[str, int] = Pair { a: "k", b: 2 }
+	assert r.a == "k"
+	let s = Pair[long, float] { a: 1, b: 2.0 }
+	assert s.a + 1 == 2
+	let st = Stack { items: [1, 2] }
+	push_on(st, 3)
+	assert (pop_off(st) ?? 0) == 3 && len(st.items) == 2
+	let words: Stack[str] = Stack { items: [] }
+	assert (pop_off(words) ?? "empty") == "empty"
+	let list = Node { val: 1, next: Node { val: 2, next: none } }
+	assert length(list) == 2
+	let ps = pair_up([1, 2, 3], ["a", "b"])
+	assert len(ps) == 2 && ps[1].b == "b"
+	let cnt: Counter[str] = Counter { counts: {"x": 1} }
+	assert cnt.counts["x"] == 1
+	let nested = Pair { a: Pair { a: 1, b: 2 }, b: [Pair { a: "z", b: true }] }
+	assert nested.a.b == 2 && nested.b[0].b
 }
 
 test "function values" {
-    assert apply([1, 2, 3], x => x * 2)[2] == 6
-    assert apply([1, 2], x => "n{x}")[1] == "n2"
-    assert len(keep([1, 5, 9], x => x > 3)) == 2
-    assert twice(x => x + 1, 5) == 7
-    assert twice(s => s + "!", "a") == "a!!"
-    let f: fn(int) -> int = same
-    assert f(4) == 4
-    assert sum(map([1, 2], same)) == 3
-    assert deep(7, 30) == 7 && deep("d", 3) == "d"
+	assert apply([1, 2, 3], x => x * 2)[2] == 6
+	assert apply([1, 2], x => $"n{x}")[1] == "n2"
+	assert len(keep([1, 5, 9], x => x > 3)) == 2
+	assert twice(x => x + 1, 5) == 7
+	assert twice(s => s + "!", "a") == "a!!"
+	let f: fn(int) -> int = same
+	assert f(4) == 4
+	assert sum(map([1, 2], same)) == 3
+	assert deep(7, 30) == 7 && deep("d", 3) == "d"
 }
 
 test "results and optionals" {
-    assert (checked(5, 10) ?? -1) == 5
-    assert (checked(50, 10) ?? -1) == -1
-    if let v = checked("b", "a") {
-        assert false
-    } else e {
-        let k = match e {
-            TooBig(n) => n + 1
-            Empty => 0
-        }
-        assert k == 1
-    }
-    let maybe: [int?] = [none, 3]
-    assert (at(maybe, 1) ?? 9) == 3
+	assert (checked(5, 10) ?? -1) == 5
+	assert (checked(50, 10) ?? -1) == -1
+	if let v = checked("b", "a") {
+		assert false
+	} else e {
+		let k = match e {
+			TooBig(n) => n + 1
+			Empty => 0
+		}
+		assert k == 1
+	}
+	let maybe: [int?] = [none, 3]
+	assert (at(maybe, 1) ?? 9) == 3
 }
 
 test "small item types" {
-    let bytes: [u8] = [200, 7]
-    assert (first(bytes) ?? 0) == 200
-    assert biggest(bytes) == 200
+	let bytes: [u8] = [200, 7]
+	assert (first(bytes) ?? 0) == 200
+	assert biggest(bytes) == 200
 }
 
 test "runtime errors inside an instance" {
-    assert at([1, 2], 1) == 2
+	assert at([1, 2], 1) == 2
 }
 
 fn main() {
-    print(swap(Pair { a: 3, b: "three" }).a)
-    print(biggest(apply(range(0, 10), x => x * x % 7)))
-    print(total(apply(["a", "bb", "ccc"], s => len(s)), 0))
+	print(swap(Pair { a: 3, b: "three" }).a)
+	print(biggest(apply(range(0, 10), x => x * x % 7)))
+	print(total(apply(["a", "bb", "ccc"], s => len(s)), 0))
 }
