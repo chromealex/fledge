@@ -1,0 +1,38 @@
+// A function returns an array made inside a loop that calls a function storing into its parameter (a reader,
+// as csv.next does); it is called 200,000 times from a loop that frees nothing (it keeps the last result).
+// Each call must not keep more than its result.
+struct Reader {
+	s: str
+	i: int
+	short: bool
+}
+
+fn row(r: Reader) -> [str] {
+	r.short = r.i % 3 == 0
+	r.s = "line " + str(r.i)
+	return split(r.s, " ")
+}
+
+fn next(r: Reader) -> [str] {
+	while true {
+		let f = row(r)
+		r.i += 1
+		if r.short {
+			continue
+		}
+		return f
+	}
+	return []
+}
+
+fn main() {
+	let r = Reader { s: "", i: 0, short: false }
+	var last: [str] = []
+	var n = 0
+	while n < 200000 {
+		last = next(r)
+		n += 1
+	}
+	print(r.i)
+	print(join(last, "|"))
+}

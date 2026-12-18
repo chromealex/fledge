@@ -53,9 +53,25 @@ pub struct Keep {
     /// `return`s inside keep loops after which the loops can leave their side arenas: the value is no array,
     /// struct or enum made in a round (a text is copied below them)
     pub exits: HashSet<*const Stmt>,
+    /// such `return`s of an empty array or map: made in the arena below the outermost of those loops (their number)
+    pub below: HashMap<*const Stmt, usize>,
     /// str variables that such a store sets: they keep one buffer, which a new value overwrites while nothing
     /// else has seen the old one (the `own` flag of growing texts, see `tn_set_in`)
     pub texts: HashSet<usize>,
+}
+impl Walk<'_> {
+    /// Can the keep loops around a `return` of `value` leave their side arenas (a text is copied below them)?
+    fn leaves(&self, value: Option<&Expr>, around: &[*const Stmt], keep: &[*const Stmt], values: &Vals) -> bool {
+        match value {
+            None => true,
+            Some(e) if e.ty == Ty::Str || plain(&e.ty, values) => true,
+            // made below the keep loops (Keep::below)
+            Some(e) if empty(e) => true,
+            // data of a variable from outside the keep loops is not in their side arenas: stores into it go below
+            Some(Expr { k: EK::Var(_, v), .. }) => !self.decl.get(v).is_some_and(|d| d.iter().any(|l| keep.contains(l) && around.contains(l))),
+            _ => false,
+        }
+    }
 }
 impl Keep {
     pub fn of_loop(&self, s: &Stmt) -> Option<usize> {
@@ -122,10 +138,23 @@ pub fn plan(facts: &Facts, f: &Func, me: usize) -> Keep {
             keep.push(*s);
         }
     }
-    // a store that cannot be kept for its target takes the keep away from that loop; then targets change
+    // a store that cannot be kept for its target takes the keep away from that loop; then targets change.
+    // So does a `return` of data that may be in the side arenas: they could not be left, and each call would keep
+    // a chunk of its own.
     loop {
         let mut drop = None;
+        for (_, around, value) in &w.returns {
+            if !w.leaves(*value, around, &keep, &facts.values) {
+                drop = keep.iter().position(|l| around.contains(l));
+                if drop.is_some() {
+                    break;
+                }
+            }
+        }
         for site in &w.sites {
+            if drop.is_some() {
+                break;
+            }
             let Some(Target::Loop(t) | Target::OuterOr(t)) = w.target(site, &keep, &own, takes) else { continue };
             if site.call.is_some() {
                 continue;
@@ -147,15 +176,13 @@ pub fn plan(facts: &Facts, f: &Func, me: usize) -> Keep {
         k.loops.insert(*s, i);
     }
     for (s, around, value) in &w.returns {
-        let safe = match value {
-            None => true,
-            Some(e) if e.ty == Ty::Str || plain(&e.ty, &facts.values) => true,
-            // data of a variable from outside the keep loops is not in their side arenas: stores into it go below
-            Some(Expr { k: EK::Var(_, v), .. }) => !w.decl.get(v).is_some_and(|d| d.iter().any(|l| keep.contains(l) && around.contains(l))),
-            _ => false,
-        };
-        if safe {
+        if w.leaves(*value, around, &keep, &facts.values) {
             k.exits.insert(*s);
+            if let (Some(e), Some(l)) = (value, keep.iter().position(|l| around.contains(l))) {
+                if empty(e) && !(e.ty == Ty::Str || plain(&e.ty, &facts.values)) {
+                    k.below.insert(*s, l);
+                }
+            }
         }
     }
     for site in &w.sites {
@@ -407,4 +434,8 @@ fn number_text(e: &Expr) -> bool {
 /// `for x in split(s, sep)`: the backends take the pieces one by one (tn_split_next), each made in its round
 pub fn lazy_split(a: &Expr) -> bool {
     matches!(a.k, EK::Call(_, _, _, Callee::Builtin(B::Split)))
+}
+/// `[]` or `{}`
+fn empty(e: &Expr) -> bool {
+    matches!(&e.k, EK::Array(a) if a.is_empty()) || matches!(&e.k, EK::Map(m) if m.is_empty())
 }

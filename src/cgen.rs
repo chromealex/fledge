@@ -1103,7 +1103,11 @@ impl<'a> C<'a> {
             }
             SK::Return(e) => match e {
                 Some(e) => {
+                    if let Some(&k) = self.keep.below.get(&(s as *const Stmt)) {
+                        self.keep_to = Some(Target::Loop(k));
+                    }
                     let v = self.expr(e);
+                    self.keep_to = None;
                     let v = self.leave_sides(s, Some((&e.ty, v))).unwrap();
                     if self.tidy.is_some() {
                         let v = self.tmp(&e.ty, v);

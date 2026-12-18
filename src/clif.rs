@@ -1560,7 +1560,11 @@ impl<'a> G<'_, 'a> {
             SK::Return(e) => {
                 match e {
                     Some(e) => {
+                        if let Some(&k) = self.keep.below.get(&(s as *const Stmt)) {
+                            self.keep_to = Some(Target::Loop(k));
+                        }
                         let mut v = self.ev(e);
+                        self.keep_to = None;
                         self.leave_sides(s, &e.ty, &mut v);
                         self.release(self.mark);
                         self.b.ins().return_(&v);

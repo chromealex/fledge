@@ -33,8 +33,8 @@ Memory is given back by regions, never one value at a time:
 - **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
   piece that the round stores into older data is kept like any value made in the round.
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
-  plain value or a text (copied below them first); with an array or struct made in a round they stay, as part
-  of the caller's region.
+  plain value, a text (copied below them first), `[]` or `{}` (made below them) or data from outside them. A
+  loop with a `return` of an array or struct made in a round is no keep loop.
 - **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
   functions of `crypto` read their texts in place: no copies of large data.
 

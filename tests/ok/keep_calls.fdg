@@ -122,6 +122,61 @@ test "nested loops of the caller" {
 	assert outer[7].recs[0].tags[1] == "K0"
 }
 
+struct Lines {
+	s: str
+	i: int
+	short: bool
+}
+
+fn piece(r: Lines) -> [str] {
+	r.i += 1
+	r.short = r.i % 4 == 0
+	if r.i % 5 == 0 {
+		return []
+	}
+	r.s = "line " + str(r.i)
+	return split(r.s, " ")
+}
+
+// returns from inside a loop that calls a keeper: an empty array, a row of the round, and a text
+fn next_piece(r: Lines) -> [str] {
+	while true {
+		let f = piece(r)
+		if r.short {
+			continue
+		}
+		if len(f) == 0 {
+			return []
+		}
+		return f
+	}
+	return []
+}
+
+fn first_long(r: Lines) -> str {
+	for k in 0..100 {
+		let f = piece(r)
+		if len(f) == 2 && len(f[1]) > 2 {
+			return f[1] + "!"
+		}
+	}
+	return ""
+}
+
+test "returns from loops that call keepers" {
+	let r = Lines { s: "", i: 0, short: false }
+	var rows: [[str]] = []
+	for k in 0..30 {
+		push(rows, next_piece(r))
+	}
+	assert len(rows) == 30
+	assert join(rows[0], "|") == "line|1"
+	assert len(rows[3]) == 0
+	assert join(rows[29], "|") == "line|39"
+	assert first_long(r) == "101!"
+	assert r.s == "line 101"
+}
+
 fn main() {
 	print("keep calls")
 }
