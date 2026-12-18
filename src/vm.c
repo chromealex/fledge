@@ -106,6 +106,16 @@ static __thread vm_frames vm_fr;
 static __thread uint64_t vm_fuel = UINT64_MAX;
 static __thread uint64_t vm_profile_count;
 static __thread int vm_profile_on;
+static __thread uint64_t *vm_function_counts;
+static __thread size_t vm_function_count_len;
+void fvm_function_profile(uint64_t *counts, size_t len) {
+    vm_function_counts = counts; vm_function_count_len = len;
+}
+void fvm_function_enter(size_t id) {
+    if (vm_function_counts && id < vm_function_count_len && vm_function_counts[id] != UINT64_MAX)
+        ++vm_function_counts[id];
+}
+
 void fvm_profile_begin(int enabled) { vm_profile_count = 0; vm_profile_on = enabled; }
 uint64_t fvm_profile_end(void) { vm_profile_on = 0; return vm_profile_count; }
 #define FVM_PROFILE_TICK() do { if (vm_profile_on && vm_profile_count != UINT64_MAX) ++vm_profile_count; } while (0)
@@ -291,6 +301,7 @@ L_CALL: {
         STEP();
     }
     if (VF->top >= limit) fail(9, 0, 0, 0);
+    fvm_function_enter(ip->t);
     if (VF->top == VF->cap) {
         VF->cap = VF->cap ? VF->cap * 2 : 1024;
         VF->frames = realloc(VF->frames, VF->cap * sizeof(frame));
