@@ -46,9 +46,10 @@ ENV = clean_env()
 MAX_OUT = 4 << 20
 
 
-def sh(cmd, env=None, timeout=TIMEOUT, cwd=None):
+def sh(cmd, env=None, timeout=None, cwd=None):
     """(exit code, stdout, stderr); exit code 'timeout' when it took too long, 'big' when it printed more than
     MAX_OUT bytes (a program can grow a text without end; faster modes print more of it in the time)."""
+    timeout = timeout or TIMEOUT
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         p = subprocess.Popen(cmd, env=env or ENV, stdout=out, stderr=err, cwd=cwd)
         t0 = time.time()
@@ -341,6 +342,17 @@ def worker(k, args, deadline, seeds_start):
             stats["programs"] += 1
             stats["asan"] += "asan" in res
             bad = differs(res)
+            if bad and all(res[m] == ("timeout",) for m in bad) and res.get("jit", ("timeout",))[0] != "timeout":
+                # a slow mode (the interpreters on a long loop, under load) gets six times as long once more
+                global TIMEOUT
+                saved, TIMEOUT = TIMEOUT, TIMEOUT * 6
+                try:
+                    again, _ = r.run(src, sorted(set(["jit"] + [m for m in bad if m in MODES])), False)
+                finally:
+                    TIMEOUT = saved
+                if again and not differs(again):
+                    stats["slow"] = stats.get("slow", 0) + 1
+                    bad = []
             if bad:
                 stats["findings"] += 1
                 save(args, seed, src, res, bad, r)
