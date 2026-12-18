@@ -125,6 +125,9 @@ typedef struct fledge_call_edge {
 size_t fledge_call_edges(fledge_program *p, fledge_call_edge *out, size_t capacity);
 /* Required bytes including NUL; copies only if capacity is sufficient. */
 size_t fledge_profile_function_name(fledge_program *p, size_t slot, char *out, size_t capacity);
+/* Folded stacks weighted in exclusive elapsed nanoseconds. Returns required
+ * bytes including NUL, or zero when unavailable. No partial copies. */
+size_t fledge_profile_folded(fledge_program *p, char *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
