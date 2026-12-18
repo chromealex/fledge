@@ -6,11 +6,11 @@ call built-ins and short names on it: `f(x, ...)` with x a `Set` is `collections
 
 | Make | Functions |
 |---|---|
-| `set[T]()`, `set_of(a)` | `add remove has len items`; `collections.set_union(a, b)`, `set_intersect`, `set_diff` |
+| `set[T]()`, `set_of(a)` | `add remove has len items copy`, `is_subset(a, b)`; `collections.set_union(a, b)`, `set_intersect`, `set_diff` |
 | `deque[T]()`, `deque_of(a)` | `push_back push_front`, `pop_back pop_front -> T?`, `front back -> T?`, `get(d, i) len clear` |
-| `heap[T]()`, `max_heap[T]()`, `heap_of(a)` | `push`, `pop peek -> T?` (smallest, or largest), `len`, `sorted` |
+| `heap[T]()`, `max_heap[T]()`, `heap_of(a)`, `max_heap_of(a)` | `push`, `pop peek -> T?` (smallest, or largest), `len`, `sorted` |
 | `sorted_map[K, V]()` | `set`, `get -> V?`, `has remove len`, `first last -> K?`, `floor ceil -> K?`, `range(m, lo, hi) -> [K]`, `keys values` |
-| `counter[T]()`, `counter_of(a)` | `add`, `add_n(c, x, n)`, `get -> int`, `len total`, `most_common(c, n) -> [T]` |
+| `counter[T]()`, `counter_of(a)` | `add`, `add_n(c, x, n)`, `get -> int`, `len total`, `most_common(c, n) -> [T]`, `update(c, a)`, `has remove keys` |
 | `lru[K, V](capacity)` | `put`, `get -> V?` (makes it recent), `peek has len keys` |
 
 Sets, counters and LRU keys are `key` types (int, long, u64, str); heap items and sorted-map keys are `ord`.
