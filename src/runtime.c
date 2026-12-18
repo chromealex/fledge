@@ -1458,9 +1458,12 @@ __attribute__((unused)) static inline int tn_counts_in(int64_t v, int64_t d, int
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+    if (size <= 0 || (uint64_t)cap > (uint64_t)INT64_MAX / (uint64_t)size || (uint64_t)cap > (uint64_t)SIZE_MAX / (uint64_t)size) tn_panic(10, 0, 0, 0);
+    tn_bigrec *record = 0;
+    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) record = tn_own_big_rs(0, size, rs);
     a->p = old ? tn_resize_rs(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size, rs) : tn_data_rs((size_t)cap * (size_t)size, 0, rs);
     a->cap = cap;
-    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
+    if (record) record->owner = a;
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
