@@ -989,7 +989,7 @@ fn build_lib(p: &ast::Prog, file: &str, dir: &std::path::Path, out: Option<&str>
     if let Some(a) = &o.rt_a {
         objs.push(a.clone());
     }
-    // JNI functions for Java (src/jni.rs), made from the header: exported too
+    // JNI functions for Java (src/bind.rs), made from the header: exported too
     let mut syms = syms;
     if let Some(class) = jni {
         let (c, _) = bind::jni(&o.header, &stem, class)?;
