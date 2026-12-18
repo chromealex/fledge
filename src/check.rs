@@ -2790,7 +2790,8 @@ impl<'a> Checker<'a> {
                     let ty = self.builtin(b, n, *nsp, args, hint);
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
                         // without the array in between: sum(map(a, f)) is sum(a, f), and len(filter(a, f)) is count(a, f)
-                        if (b, *b2) == (B::Sum, B::Map) || (b, *b2) == (B::Len, B::Filter) {
+                        // (a call with the wrong number of arguments is reported and left alone)
+                        if ((b, *b2) == (B::Sum, B::Map) || (b, *b2) == (B::Len, B::Filter)) && inner.len() == 2 {
                             *callee = Callee::Builtin(if b == B::Len { B::Count } else { b });
                             *args = std::mem::take(inner);
                             if let (Ty::Long, EK::Fun(_, body)) = (&ty, &mut args[1].k) {
