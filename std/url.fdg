@@ -21,15 +21,15 @@ struct _Ref {
 }
 
 fn _hex(c: int) -> int {
-	if c >= '0' && c <= '9' { return c - '0' }
-	if c >= 'a' && c <= 'f' { return c - 'a' + 10 }
-	if c >= 'A' && c <= 'F' { return c - 'A' + 10 }
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	if c>='A'&&c<='F' { return c-'A'+10 }
 	return -1
 }
 
 fn _lower(s: str) -> str {
 	for i in 0..len(s) {
-		if s[i] >= 'A' && s[i] <= 'Z' { return lower(s) }
+		if s[i]>='A'&&s[i]<='Z' { return lower(s) }
 	}
 	return s
 }
@@ -38,11 +38,11 @@ fn _lower(s: str) -> str {
 fn _bad_chars(s: str) -> str {
 	let n = len(s)
 	var i = 0
-	while i < n {
+	while i<n {
 		let c = s[i]
-		if c <= ' ' || c == 127 { return "space or control character at byte " + str(i) }
-		if c == '%' {
-			if i + 2 >= n || _hex(s[i + 1]) < 0 || _hex(s[i + 2]) < 0 { return "% without two hex digits at byte " + str(i) }
+		if c<=' '||c==127 { return "space or control character at byte "+str(i) }
+		if c=='%' {
+			if i+2>=n||_hex(s[i+1])<0||_hex(s[i+2])<0 { return "% without two hex digits at byte "+str(i) }
 		}
 		i += 1
 	}
@@ -53,7 +53,7 @@ fn _bad_chars(s: str) -> str {
 fn _parse(s: str, relative: bool) -> _Ref {
 	let r = _Ref { u: Url { scheme: "", user: "", password: "", host: "", port: 0, path: "", query: "", fragment: "" }, auth: false, has_query: false, has_fragment: false, err: "" }
 	let bad = _bad_chars(s)
-	if bad != "" {
+	if bad!="" {
 		r.err = bad
 		return r
 	}
@@ -61,12 +61,12 @@ fn _parse(s: str, relative: bool) -> _Ref {
 	var i = 0
 	// scheme: a letter, then letters, digits, + - . up to ':'
 	var j = 0
-	while j < n && ((s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z') || (j > 0 && ((s[j] >= '0' && s[j] <= '9') || s[j] == '+' || s[j] == '-' || s[j] == '.'))) {
+	while j<n&&((s[j]>='a'&&s[j]<='z')||(s[j]>='A'&&s[j]<='Z')||(j>0&&((s[j]>='0'&&s[j]<='9')||s[j]=='+'||s[j]=='-'||s[j]=='.'))) {
 		j += 1
 	}
-	if j > 0 && j < n && s[j] == ':' {
+	if j>0&&j<n&&s[j]==':' {
 		r.u.scheme = _lower(slice(s, 0, j))
-		i = j + 1
+		i = j+1
 	} else if !relative {
 		r.err = "no scheme such as https: at the start"
 		return r
@@ -74,28 +74,28 @@ fn _parse(s: str, relative: bool) -> _Ref {
 	// the rest ends at '#', the query at '#'
 	var end = n
 	let hash = find(s, "#")
-	if hash >= 0 {
+	if hash>=0 {
 		end = hash
 		r.has_fragment = true
-		r.u.fragment = slice(s, hash + 1, n)
+		r.u.fragment = slice(s, hash+1, n)
 	}
-	if i + 1 < end && s[i] == '/' && s[i + 1] == '/' {
+	if i+1<end&&s[i]=='/'&&s[i+1]=='/' {
 		r.auth = true
 		i += 2
 		var a = i
-		while a < end && s[a] != '/' && s[a] != '?' {
+		while a<end&&s[a]!='/'&&s[a]!='?' {
 			a += 1
 		}
 		var auth = slice(s, i, a)
 		i = a
 		let at = find(auth, "@")
-		if at >= 0 {
+		if at>=0 {
 			let info = slice(auth, 0, at)
-			auth = slice(auth, at + 1, len(auth))
+			auth = slice(auth, at+1, len(auth))
 			let colon = find(info, ":")
-			if colon >= 0 {
+			if colon>=0 {
 				r.u.user = slice(info, 0, colon)
-				r.u.password = slice(info, colon + 1, len(info))
+				r.u.password = slice(info, colon+1, len(info))
 			} else {
 				r.u.user = info
 			}
@@ -103,13 +103,13 @@ fn _parse(s: str, relative: bool) -> _Ref {
 		var port = ""
 		if starts_with(auth, "[") {
 			let close = find(auth, "]")
-			if close < 0 {
+			if close<0 {
 				r.err = "missing ] after an IPv6 host"
 				return r
 			}
-			r.u.host = _lower(slice(auth, 0, close + 1))
-			let rest = slice(auth, close + 1, len(auth))
-			if rest != "" {
+			r.u.host = _lower(slice(auth, 0, close+1))
+			let rest = slice(auth, close+1, len(auth))
+			if rest!="" {
 				if !starts_with(rest, ":") {
 					r.err = "text after the ] of an IPv6 host"
 					return r
@@ -118,62 +118,62 @@ fn _parse(s: str, relative: bool) -> _Ref {
 			}
 		} else {
 			let colon = find(auth, ":")
-			if colon >= 0 {
-				port = slice(auth, colon + 1, len(auth))
+			if colon>=0 {
+				port = slice(auth, colon+1, len(auth))
 				auth = slice(auth, 0, colon)
 			}
 			r.u.host = _lower(auth)
 		}
-		if port != "" {
+		if port!="" {
 			for k in 0..len(port) {
-				if port[k] < '0' || port[k] > '9' {
-					r.err = "port `" + port + "` is not a number"
+				if port[k]<'0'||port[k]>'9' {
+					r.err = "port `"+port+"` is not a number"
 					return r
 				}
 			}
-			if len(port) > 5 || int(port) > 65535 {
-				r.err = "port " + port + " is above 65535"
+			if len(port)>5||int(port)>65535 {
+				r.err = "port "+port+" is above 65535"
 				return r
 			}
 			r.u.port = int(port)
 		}
 	}
 	var q = i
-	while q < end && s[q] != '?' {
+	while q<end&&s[q]!='?' {
 		q += 1
 	}
 	r.u.path = slice(s, i, q)
-	if q < end {
+	if q<end {
 		r.has_query = true
-		r.u.query = slice(s, q + 1, end)
+		r.u.query = slice(s, q+1, end)
 	}
 	return r
 }
 
 fn parse(s: str) -> Url! {
 	let r = _parse(s, false)
-	if r.err != "" { fail("url: " + r.err) }
+	if r.err!="" { fail("url: "+r.err) }
 	return r.u
 }
 
 fn _build(u: Url, auth: bool, has_query: bool, has_fragment: bool) -> str {
 	var parts: [str] = []
-	if u.scheme != "" {
+	if u.scheme!="" {
 		push(parts, u.scheme)
 		push(parts, ":")
 	}
 	if auth {
 		push(parts, "//")
-		if u.user != "" || u.password != "" {
+		if u.user!=""||u.password!="" {
 			push(parts, u.user)
-			if u.password != "" {
+			if u.password!="" {
 				push(parts, ":")
 				push(parts, u.password)
 			}
 			push(parts, "@")
 		}
 		push(parts, u.host)
-		if u.port != 0 {
+		if u.port!=0 {
 			push(parts, ":")
 			push(parts, str(u.port))
 		}
@@ -191,8 +191,8 @@ fn _build(u: Url, auth: bool, has_query: bool, has_fragment: bool) -> str {
 }
 
 fn build(u: Url) -> str {
-	let auth = u.host != "" || u.user != "" || u.port != 0 || u.scheme == "file"
-	return _build(u, auth, u.query != "", u.fragment != "")
+	let auth = u.host!=""||u.user!=""||u.port!=0||u.scheme=="file"
+	return _build(u, auth, u.query!="", u.fragment!="")
 }
 
 // RFC 3986, 5.2.4
@@ -203,42 +203,42 @@ fn _remove_dots(path: str) -> str {
 	let n = len(segs)
 	for k in 0..n {
 		let seg = segs[k]
-		if seg == "." {
-			if k == n - 1 { push(out, "") }
-		} else if seg == ".." {
-			if len(out) > 1 || (len(out) == 1 && out[0] != "") {
+		if seg=="." {
+			if k==n-1 { push(out, "") }
+		} else if seg==".." {
+			if len(out)>1||(len(out)==1&&out[0]!="") {
 				let gone = pop(out)
 			}
-			if k == n - 1 { push(out, "") }
+			if k==n-1 { push(out, "") }
 		} else {
 			push(out, seg)
 		}
 	}
 	var res = join(out, "/")
-	if starts_with(path, "/") && !starts_with(res, "/") { res = "/" + res }
+	if starts_with(path, "/")&&!starts_with(res, "/") { res = "/"+res }
 	return res
 }
 
 // RFC 3986, 5.2.3
 fn _merge(base: _Ref, path: str) -> str {
-	if base.auth && base.u.path == "" { return "/" + path }
+	if base.auth&&base.u.path=="" { return "/"+path }
 	let b = base.u.path
-	var k = len(b) - 1
-	while k >= 0 && b[k] != '/' {
+	var k = len(b)-1
+	while k>=0&&b[k]!='/' {
 		k -= 1
 	}
-	return slice(b, 0, k + 1) + path
+	return slice(b, 0, k+1)+path
 }
 
 fn resolve(base: str, ref: str) -> str! {
 	let b = _parse(base, false)
-	if b.err != "" { fail("url: base: " + b.err) }
+	if b.err!="" { fail("url: base: "+b.err) }
 	let r = _parse(ref, true)
-	if r.err != "" { fail("url: " + r.err) }
+	if r.err!="" { fail("url: "+r.err) }
 	let t = r.u
 	var auth = r.auth
 	var has_query = r.has_query
-	if t.scheme != "" {
+	if t.scheme!="" {
 		t.path = _remove_dots(t.path)
 	} else {
 		t.scheme = b.u.scheme
@@ -250,7 +250,7 @@ fn resolve(base: str, ref: str) -> str! {
 			t.password = b.u.password
 			t.host = b.u.host
 			t.port = b.u.port
-			if t.path == "" {
+			if t.path=="" {
 				t.path = b.u.path
 				if !r.has_query {
 					t.query = b.u.query
@@ -282,17 +282,17 @@ fn encode(s: str) -> str {
 	for i in 0..n {
 		let c = s[i]
 		if !_unreserved(c) {
-			if from < i { push(parts, slice(s, from, i)) }
-			push(parts, "%" + chr(digits[c >> 4]) + chr(digits[c & 15]))
-			from = i + 1
+			if from<i { push(parts, slice(s, from, i)) }
+			push(parts, "%"+chr(digits[c>>4])+chr(digits[c&15]))
+			from = i+1
 		}
 	}
-	if from < n { push(parts, slice(s, from, n)) }
+	if from<n { push(parts, slice(s, from, n)) }
 	return join(parts, "")
 }
 
 fn _unreserved(c: int) -> bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~'
+	return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='.'||c=='_'||c=='~'
 }
 
 // s with %XX as bytes (and + as space if plus); err is set when a % lacks its digits.
@@ -302,23 +302,23 @@ struct _Decoded {
 }
 
 fn _decode(s: str, plus: bool) -> _Decoded {
-	if !contains(s, "%") && !(plus && contains(s, "+")) { return _Decoded { s: s, err: "" } }
+	if !contains(s, "%")&&!(plus&&contains(s, "+")) { return _Decoded { s: s, err: "" } }
 	var parts: [str] = []
 	let n = len(s)
 	var from = 0
 	var i = 0
-	while i < n {
+	while i<n {
 		let c = s[i]
-		if c == '%' {
-			if i + 2 >= n || _hex(s[i + 1]) < 0 || _hex(s[i + 2]) < 0 {
-				return _Decoded { s: "", err: "% without two hex digits at byte " + str(i) }
+		if c=='%' {
+			if i+2>=n||_hex(s[i+1])<0||_hex(s[i+2])<0 {
+				return _Decoded { s: "", err: "% without two hex digits at byte "+str(i) }
 			}
-			if from < i { push(parts, slice(s, from, i)) }
-			push(parts, chr(_hex(s[i + 1]) * 16 + _hex(s[i + 2])))
+			if from<i { push(parts, slice(s, from, i)) }
+			push(parts, chr(_hex(s[i+1])*16+_hex(s[i+2])))
 			i += 3
 			from = i
-		} else if c == '+' && plus {
-			if from < i { push(parts, slice(s, from, i)) }
+		} else if c=='+'&&plus {
+			if from<i { push(parts, slice(s, from, i)) }
 			push(parts, " ")
 			i += 1
 			from = i
@@ -326,31 +326,31 @@ fn _decode(s: str, plus: bool) -> _Decoded {
 			i += 1
 		}
 	}
-	if from < n { push(parts, slice(s, from, n)) }
+	if from<n { push(parts, slice(s, from, n)) }
 	return _Decoded { s: join(parts, ""), err: "" }
 }
 
 fn decode(s: str) -> str! {
 	let d = _decode(s, false)
-	if d.err != "" { fail("url: " + d.err) }
+	if d.err!="" { fail("url: "+d.err) }
 	return d.s
 }
 
 fn parse_query(q: str) -> {str: str}! {
 	let m: {str: str} = {}
 	for pair in split(q, "&") {
-		if pair == "" { continue }
+		if pair=="" { continue }
 		let eq = find(pair, "=")
 		var k = pair
 		var v = ""
-		if eq >= 0 {
+		if eq>=0 {
 			k = slice(pair, 0, eq)
-			v = slice(pair, eq + 1, len(pair))
+			v = slice(pair, eq+1, len(pair))
 		}
 		let dk = _decode(k, true)
-		if dk.err != "" { fail("url: " + dk.err) }
+		if dk.err!="" { fail("url: "+dk.err) }
 		let dv = _decode(v, true)
-		if dv.err != "" { fail("url: " + dv.err) }
+		if dv.err!="" { fail("url: "+dv.err) }
 		m[dk.s] = dv.s
 	}
 	return m
@@ -359,7 +359,7 @@ fn parse_query(q: str) -> {str: str}! {
 fn encode_query(m: {str: str}) -> str {
 	var parts: [str] = []
 	for k in keys(m) {
-		push(parts, encode(k) + "=" + encode(m[k]))
+		push(parts, encode(k)+"="+encode(m[k]))
 	}
 	return join(parts, "&")
 }

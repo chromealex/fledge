@@ -56,31 +56,31 @@ fn open(url: str) -> Db! {
 fn _new_conn(db: Db) -> int! {
 	let c = PQconnectdb(db.url)
 	if _is_null(c) { fail("postgres: out of memory") }
-	if PQstatus(c) != _OK {
+	if PQstatus(c)!=_OK {
 		let m = trim(PQerrorMessage(c))
 		PQfinish(c)
-		fail("postgres: " + m)
+		fail("postgres: "+m)
 	}
 	// no NOTICE lines on standard error
 	PQclear(PQexec(c, "SET client_min_messages TO warning"))
 	push(db._conns, c)
 	let names: {str: str} = {}
 	push(db._prepared, names)
-	return len(db._conns) - 1
+	return len(db._conns)-1
 }
 
 // A healthy connection: the one of the open transaction, else the first that works; broken ones are reset.
 fn _conn(db: Db) -> int! {
-	if db._closed { fail("postgres: the pool of " + db.url + " is closed") }
-	if db._tx >= 0 { return db._tx }
+	if db._closed { fail("postgres: the pool of "+db.url+" is closed") }
+	if db._tx>=0 { return db._tx }
 	for i in 0..len(db._conns) {
-		if PQstatus(db._conns[i]) == _OK { return i }
+		if PQstatus(db._conns[i])==_OK { return i }
 		PQreset(db._conns[i])
 		db._prepared[i] = {}
-		if PQstatus(db._conns[i]) == _OK { return i }
+		if PQstatus(db._conns[i])==_OK { return i }
 	}
-	if len(db._conns) < _MAX { return _new_conn(db)? }
-	fail("postgres: no connection to the server works: " + trim(PQerrorMessage(db._conns[0])))
+	if len(db._conns)<_MAX { return _new_conn(db)? }
+	fail("postgres: no connection to the server works: "+trim(PQerrorMessage(db._conns[0])))
 }
 
 // Closes all connections; db cannot be used after this.
@@ -97,37 +97,37 @@ fn _hex(s: str) -> str {
 	let digits = "0123456789abcdef"
 	var parts: [str] = ["\\x"]
 	for b in s {
-		push(parts, slice(digits, b / 16, b / 16 + 1) + slice(digits, b % 16, b % 16 + 1))
+		push(parts, slice(digits, b/16, b/16+1)+slice(digits, b%16, b%16+1))
 	}
 	return join(parts, "")
 }
 
 fn _unhex(s: str) -> str {
 	if !starts_with(s, "\\x") { return s }
-	let n = (len(s) - 2) / 2
+	let n = (len(s)-2)/2
 	let b: [u8] = array(n, 0)
 	for i in 0..n {
-		b[i] = _digit(s[2 + 2 * i]) * 16 + _digit(s[3 + 2 * i])
+		b[i] = _digit(s[2+2*i])*16+_digit(s[3+2*i])
 	}
 	return str(b)
 }
 
 fn _digit(c: int) -> int {
-	if c >= 'a' { return c - 'a' + 10 }
-	if c >= 'A' { return c - 'A' + 10 }
-	return c - '0'
+	if c>='a' { return c-'a'+10 }
+	if c>='A' { return c-'A'+10 }
+	return c-'0'
 }
 
 // Runs sql with values and gives the result; the caller clears it.
 fn _exec(db: Db, sql: str, values: [Value]) -> ptr! {
 	let i = _conn(db)?
 	let c = db._conns[i]
-	if len(values) == 0 && !_one(sql) {
+	if len(values)==0&&!_one(sql) {
 		return _check(PQexec(c, sql), sql)?
 	}
 	let names = db._prepared[i]
 	if !has(names, sql) {
-		let name = "fdg" + str(len(names) + 1)
+		let name = "fdg"+str(len(names)+1)
 		let r = PQprepare(c, name, sql, 0, _null())
 		_check(r, sql)?
 		PQclear(r)
@@ -155,12 +155,12 @@ fn _set(a: ptr, k: int, s: str) {
 
 // r if it succeeded; else its error, and r is cleared
 fn _check(r: ptr, sql: str) -> ptr! {
-	if _is_null(r) { fail("postgres: out of memory or no connection, in: " + sql) }
+	if _is_null(r) { fail("postgres: out of memory or no connection, in: "+sql) }
 	let st = PQresultStatus(r)
-	if st == 1 || st == 2 { return r }
+	if st==1||st==2 { return r }
 	let m = trim(PQresultErrorMessage(r))
 	PQclear(r)
-	fail("postgres: " + m + " in: " + sql)
+	fail("postgres: "+m+" in: "+sql)
 }
 
 // Runs sql with values for its `$1`, `$2`, ... parameters; returns how many rows it changed.
@@ -169,7 +169,7 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 	let r = _exec(db, sql, values)?
 	let n = PQcmdTuples(r)
 	PQclear(r)
-	if n == "" { return 0 }
+	if n=="" { return 0 }
 	return long(n)
 }
 
@@ -195,11 +195,11 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 }
 
 fn _value(r: ptr, i: int, j: int, kind: int) -> Value {
-	if PQgetisnull(r, i, j) != 0 { return Null }
+	if PQgetisnull(r, i, j)!=0 { return Null }
 	let s = PQgetvalue(r, i, j)
 	return match kind {
-		20 | 21 | 23 | 26 => Int(long(s))
-		700 | 701 => Float(f64(s))
+		20|21|23|26 => Int(long(s))
+		700|701 => Float(f64(s))
 		16 => Int(_bool(s))
 		17 => Blob(_unhex(s))
 		_ => Text(s)
@@ -207,13 +207,13 @@ fn _value(r: ptr, i: int, j: int, kind: int) -> Value {
 }
 
 fn _bool(s: str) -> long {
-	if s == "t" { return 1 }
+	if s=="t" { return 1 }
 	return 0
 }
 
 // The names of the columns that sql gives.
 fn columns(db: Db, sql: str) -> [str]! {
-	let r = _exec(db, "SELECT * FROM (" + sql + ") AS q LIMIT 0", [])?
+	let r = _exec(db, "SELECT * FROM ("+sql+") AS q LIMIT 0", [])?
 	var out: [str] = []
 	for j in 0..PQnfields(r) {
 		push(out, PQfname(r, j))

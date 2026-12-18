@@ -9,39 +9,39 @@ fn shade(p: vec3, n: vec3) -> vec3 {
 	let l = normalize(vec3(1.0, 2.0, 3.0))
 	let d = max(dot(n, l), 0.0)
 	let r = reflect(-l, n)
-	return mix(p, vec3(d), 0.25) + r * 0.1
+	return mix(p, vec3(d), 0.25)+r*0.1
 }
 
 @compute(32)
 fn ops(@builtin(global_invocation_id) gid: uvec3, u: U, out: [vec4]) {
 	let i = int(gid.x)
-	let t = float(i) * 0.37
-	var v = vec4(sin(t), cos(t), fract(t * 1.3), 1.0)
-	v.xy = v.yx * 2.0
+	let t = float(i)*0.37
+	var v = vec4(sin(t), cos(t), fract(t*1.3), 1.0)
+	v.xy = v.yx*2.0
 	v.z += 0.5
-	v[3] = v[3] + 0.25
-	let q = u.m * v
+	v[3] = v[3]+0.25
+	let q = u.m*v
 	let n = normalize(cross(vec3(t, 1.0, 0.5), vec3(0.0, 1.0, t)))
 	let s = shade(q.xyz, n)
 	var acc = vec3(0.0)
 	for k in 0..4 {
-		acc += clamp(s * float(k), vec3(-1.0), vec3(1.0))
+		acc += clamp(s*float(k), vec3(-1.0), vec3(1.0))
 	}
 	let w = smoothstep(0.0, 1.0, fract(t))
-	let iv = ivec2(i, i * 3) % 7
-	let uv = uvec2(u32(i), 5) * 3
-	out[i * 4] = vec4(acc, w)
-	out[i * 4 + 1] = vec4(float(iv.x), float(iv.y), float(uv.x), float(uv.y))
-	out[i * 4 + 2] = vec4(length(q), distance(q.xy, v.xy), step(0.5, w), pow(abs(t) + 1.0, 0.5))
-	let m2 = transpose(u.m) * u.m
-	out[i * 4 + 3] = m2 * vec4(1.0) * u.scale + vec4(u.tint, 0.0) + vec4(determinant(u.m)) - v.wzyx
+	let iv = ivec2(i, i*3)%7
+	let uv = uvec2(u32(i), 5)*3
+	out[i*4] = vec4(acc, w)
+	out[i*4+1] = vec4(float(iv.x), float(iv.y), float(uv.x), float(uv.y))
+	out[i*4+2] = vec4(length(q), distance(q.xy, v.xy), step(0.5, w), pow(abs(t)+1.0, 0.5))
+	let m2 = transpose(u.m)*u.m
+	out[i*4+3] = m2*vec4(1.0)*u.scale+vec4(u.tint, 0.0)+vec4(determinant(u.m))-v.wzyx
 }
 
 fn main() {
 	let m = mat4(vec4(1.0, 0.5, 0.0, 0.0), vec4(0.0, 2.0, 0.25, 0.0), vec4(0.1, 0.0, 1.5, 0.0), vec4(0.3, -0.2, 0.1, 1.0))
 	let u = U { m: m, tint: vec3(0.1, 0.2, 0.3), scale: 0.5 }
 	let n = 64
-	let out = array(n * 4, vec4(0.0))
+	let out = array(n*4, vec4(0.0))
 	for i in 0..n {
 		ops(uvec3(i, 0, 0), u, out)
 	}

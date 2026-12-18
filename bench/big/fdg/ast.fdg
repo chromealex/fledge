@@ -166,16 +166,16 @@ fn agg_name(f: int) -> str {
 fn show(n: Node) -> str {
 	return match n.e {
 		Num(v) => str(v)
-		Str(s) => "'" + s + "'"
+		Str(s) => "'"+s+"'"
 		Col(t, c) => {
-			if t == "" {
+			if t=="" {
 				return c
 			}
-			return t + "." + c
+			return t+"."+c
 		}
-		Unary(op, a) => "(" + op_name(op) + " " + show(a) + ")"
-		Binary(op, a, b) => "(" + show(a) + " " + op_name(op) + " " + show(b) + ")"
-		Agg(f, a) => agg_name(f) + "(" + show(a) + ")"
+		Unary(op, a) => "("+op_name(op)+" "+show(a)+")"
+		Binary(op, a, b) => "("+show(a)+" "+op_name(op)+" "+show(b)+")"
+		Agg(f, a) => agg_name(f)+"("+show(a)+")"
 		CountStar => "COUNT(*)"
 	}
 }

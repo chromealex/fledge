@@ -53,20 +53,20 @@ fn parse(s: str, format: str) -> long! {
 	let out: [long] = array(2, 0)
 	let k = _parse(s, len(s), format, len(format), out)
 	let at = int(out[1])
-	if k == 1 {
-		fail("text does not match the format at position " + str(at) + ": " + _rest(s, at))
+	if k==1 {
+		fail("text does not match the format at position "+str(at)+": "+_rest(s, at))
 	}
-	if k == 2 {
-		fail("number out of range at position " + str(at) + ": " + _rest(s, at))
+	if k==2 {
+		fail("number out of range at position "+str(at)+": "+_rest(s, at))
 	}
-	if k == 3 {
-		fail("unknown code " + slice(format, at, at + 2) + " in the format")
+	if k==3 {
+		fail("unknown code "+slice(format, at, at+2)+" in the format")
 	}
-	if k == 4 {
-		fail("text goes on after the format at position " + str(at) + ": " + _rest(s, at))
+	if k==4 {
+		fail("text goes on after the format at position "+str(at)+": "+_rest(s, at))
 	}
 	return out[0]
 }
 fn _rest(s: str, at: int) -> str {
-	return "\"" + slice(s, at, min(at + 10, len(s))) + "\""
+	return "\""+slice(s, at, min(at+10, len(s)))+"\""
 }

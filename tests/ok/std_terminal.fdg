@@ -6,36 +6,36 @@ const ESC = 27
 test "colours wrap text in escape codes when they are on" {
 	terminal.set_color(true)
 	let red = terminal.color("hi", "red")
-	assert red == chr(ESC) + "[31mhi" + chr(ESC) + "[0m"
-	assert terminal.background("x", "bright blue") == chr(ESC) + "[104mx" + chr(ESC) + "[0m"
-	assert terminal.rgb("x", 1, 2, 3) == chr(ESC) + "[38;2;1;2;3mx" + chr(ESC) + "[0m"
-	assert terminal.bold("b") == chr(ESC) + "[1mb" + chr(ESC) + "[0m"
-	assert terminal.color("same", "no such colour") == "same"
-	assert terminal.strip(terminal.underline(red) + " and " + terminal.dim("z")) == "hi and z"
+	assert red==chr(ESC)+"[31mhi"+chr(ESC)+"[0m"
+	assert terminal.background("x", "bright blue")==chr(ESC)+"[104mx"+chr(ESC)+"[0m"
+	assert terminal.rgb("x", 1, 2, 3)==chr(ESC)+"[38;2;1;2;3mx"+chr(ESC)+"[0m"
+	assert terminal.bold("b")==chr(ESC)+"[1mb"+chr(ESC)+"[0m"
+	assert terminal.color("same", "no such colour")=="same"
+	assert terminal.strip(terminal.underline(red)+" and "+terminal.dim("z"))=="hi and z"
 	terminal.set_color(false)
-	assert terminal.color("hi", "red") == "hi"
-	assert terminal.bold("hi") == "hi"
+	assert terminal.color("hi", "red")=="hi"
+	assert terminal.bold("hi")=="hi"
 }
 
 test "strip keeps text without codes" {
-	assert terminal.strip("plain") == "plain"
-	assert terminal.strip("") == ""
-	assert terminal.strip(chr(ESC) + "[1m") == ""
+	assert terminal.strip("plain")=="plain"
+	assert terminal.strip("")==""
+	assert terminal.strip(chr(ESC)+"[1m")==""
 }
 
 test "progress bar" {
-	assert terminal.progress(5, 10, 10) == "[=====     ]  50%"
-	assert terminal.progress(0, 0, 4) == "[    ]   0%"
-	assert terminal.progress(20, 10, 4) == "[====] 100%"
-	assert terminal.progress(long(1) << 40, long(1) << 41, 2) == "[= ]  50%"
+	assert terminal.progress(5, 10, 10)=="[=====     ]  50%"
+	assert terminal.progress(0, 0, 4)=="[    ]   0%"
+	assert terminal.progress(20, 10, 4)=="[====] 100%"
+	assert terminal.progress(long(1)<<40, long(1)<<41, 2)=="[= ]  50%"
 }
 
 test "size has a default without a terminal" {
-	assert terminal.width() > 0
-	assert terminal.height() > 0
+	assert terminal.width()>0
+	assert terminal.height()>0
 }
 
 fn main() {
 	terminal.set_color(false)
-	print(terminal.color("plain", "red") + " " + terminal.progress(1, 4, 8))
+	print(terminal.color("plain", "red")+" "+terminal.progress(1, 4, 8))
 }

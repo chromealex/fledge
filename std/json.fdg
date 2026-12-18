@@ -22,40 +22,40 @@ fn reader(text: str) -> Reader {
 
 // Stops reading: keeps the first error with its line and column.
 fn _fail(r: Reader, what: str) {
-	if r.err != "" { return }
-	if r.from != "" {
-		r.err = r.from + ": " + what
+	if r.err!="" { return }
+	if r.from!="" {
+		r.err = r.from+": "+what
 		r.i = r.n
 		return
 	}
 	var line = 1
 	var col = 1
 	for k in 0..min(r.i, r.n) {
-		if r.s[k] == '\n' {
+		if r.s[k]=='\n' {
 			line += 1
 			col = 1
 		} else {
 			col += 1
 		}
 	}
-	r.err = "json: " + what + " at line " + str(line) + ", column " + str(col)
+	r.err = "json: "+what+" at line "+str(line)+", column "+str(col)
 	r.i = r.n
 }
 
 fn _expected(r: Reader, what: str) {
-	if r.i >= r.n {
-		_fail(r, "expected " + what + ", found the end")
+	if r.i>=r.n {
+		_fail(r, "expected "+what+", found the end")
 	} else {
-		_fail(r, "expected " + what + ", found `" + chr(r.s[r.i]) + "`")
+		_fail(r, "expected "+what+", found `"+chr(r.s[r.i])+"`")
 	}
 }
 
 fn space(r: Reader) {
 	var i = r.i
 	let s = r.s
-	while i < r.n {
+	while i<r.n {
 		let c = s[i]
-		if c != ' ' && c != '\n' && c != '\r' && c != '\t' { break }
+		if c!=' '&&c!='\n'&&c!='\r'&&c!='\t' { break }
 		i += 1
 	}
 	r.i = i
@@ -64,24 +64,24 @@ fn space(r: Reader) {
 // After the last value: only whitespace may follow.
 fn done(r: Reader) {
 	space(r)
-	if r.i < r.n { _fail(r, "unexpected `" + chr(r.s[r.i]) + "` after the value") }
+	if r.i<r.n { _fail(r, "unexpected `"+chr(r.s[r.i])+"` after the value") }
 }
 
 // Skips whitespace and `c`; false (and an error) if `c` is not there.
 fn take(r: Reader, c: int) -> bool {
 	space(r)
-	if r.i < r.n && r.s[r.i] == c {
+	if r.i<r.n&&r.s[r.i]==c {
 		r.i += 1
 		return true
 	}
-	_expected(r, "`" + chr(c) + "`")
+	_expected(r, "`"+chr(c)+"`")
 	return false
 }
 
 // Whether the next value is `null`; takes it if so.
 fn null(r: Reader) -> bool {
 	space(r)
-	if r.i + 4 <= r.n && r.s[r.i] == 'n' && slice(r.s, r.i, r.i + 4) == "null" {
+	if r.i+4<=r.n&&r.s[r.i]=='n'&&slice(r.s, r.i, r.i+4)=="null" {
 		r.i += 4
 		return true
 	}
@@ -93,7 +93,7 @@ fn open(r: Reader, c: int) -> bool {
 	if !take(r, c) { return false }
 	r.first = true
 	r.depth += 1
-	if r.depth > 500 { _fail(r, "nesting deeper than 500") }
+	if r.depth>500 { _fail(r, "nesting deeper than 500") }
 	return true
 }
 
@@ -107,24 +107,24 @@ fn _close(r: Reader) -> bool {
 // In an array after `open(r, '[')`: whether another item follows. Takes the `,` or the `]`.
 fn next_item(r: Reader) -> bool {
 	space(r)
-	if r.i < r.n && r.s[r.i] == ']' { return _close(r) }
+	if r.i<r.n&&r.s[r.i]==']' { return _close(r) }
 	if !r.first {
-		if r.i >= r.n || r.s[r.i] != ',' {
+		if r.i>=r.n||r.s[r.i]!=',' {
 			_expected(r, "`,` or `]`")
 			return false
 		}
 		r.i += 1
 	}
 	r.first = false
-	return r.err == ""
+	return r.err==""
 }
 
 // In an object after `open(r, '{')`: whether another key follows; it goes to r.key, and the `:` after it is taken.
 fn next_key(r: Reader) -> bool {
 	space(r)
-	if r.i < r.n && r.s[r.i] == '}' { return _close(r) }
+	if r.i<r.n&&r.s[r.i]=='}' { return _close(r) }
 	if !r.first {
-		if r.i >= r.n || r.s[r.i] != ',' {
+		if r.i>=r.n||r.s[r.i]!=',' {
 			_expected(r, "`,` or `}`")
 			return false
 		}
@@ -132,7 +132,7 @@ fn next_key(r: Reader) -> bool {
 		space(r)
 	}
 	r.first = false
-	if r.i >= r.n || r.s[r.i] != '"' {
+	if r.i>=r.n||r.s[r.i]!='"' {
 		_expected(r, "a key in quotes")
 		return false
 	}
@@ -142,62 +142,62 @@ fn next_key(r: Reader) -> bool {
 
 fn string(r: Reader) -> str {
 	space(r)
-	if r.i >= r.n || r.s[r.i] != '"' {
+	if r.i>=r.n||r.s[r.i]!='"' {
 		_expected(r, "a string")
 		return ""
 	}
 	let s = r.s
-	let start = r.i + 1
+	let start = r.i+1
 	var i = start
-	while i < r.n {
+	while i<r.n {
 		let c = s[i]
-		if c == '"' {
-			r.i = i + 1
+		if c=='"' {
+			r.i = i+1
 			return slice(s, start, i)
 		}
-		if c == '\\' || c < 32 { break }
+		if c=='\\'||c<32 { break }
 		i += 1
 	}
 	// escapes: collect the parts
 	let parts: [str] = [slice(s, start, i)]
 	var from = i
-	while i < r.n {
+	while i<r.n {
 		let c = s[i]
-		if c == '"' {
+		if c=='"' {
 			push(parts, slice(s, from, i))
-			r.i = i + 1
+			r.i = i+1
 			return join(parts, "")
 		}
-		if c < 32 {
+		if c<32 {
 			r.i = i
 			_fail(r, "control character in a string")
 			return ""
 		}
-		if c == '\\' {
+		if c=='\\' {
 			push(parts, slice(s, from, i))
-			if i + 1 >= r.n { break }
-			let e = s[i + 1]
+			if i+1>=r.n { break }
+			let e = s[i+1]
 			i += 2
-			if e == 'n' {
+			if e=='n' {
 				push(parts, "\n")
-			} else if e == 't' {
+			} else if e=='t' {
 				push(parts, "\t")
-			} else if e == 'r' {
+			} else if e=='r' {
 				push(parts, "\r")
-			} else if e == '"' || e == '\\' || e == '/' {
+			} else if e=='"'||e=='\\'||e=='/' {
 				push(parts, chr(e))
-			} else if e == 'b' {
+			} else if e=='b' {
 				push(parts, chr(8))
-			} else if e == 'f' {
+			} else if e=='f' {
 				push(parts, chr(12))
-			} else if e == 'u' {
+			} else if e=='u' {
 				var u = _hex4(s, i, r.n)
-				if u >= 0 {
+				if u>=0 {
 					i += 4
-					if u >= 0xD800 && u < 0xDC00 && i + 6 <= r.n && s[i] == '\\' && s[i + 1] == 'u' {
-						let low = _hex4(s, i + 2, r.n)
-						if low >= 0xDC00 && low < 0xE000 {
-							u = 0x10000 + ((u - 0xD800) << 10) + (low - 0xDC00)
+					if u>=0xD800&&u<0xDC00&&i+6<=r.n&&s[i]=='\\'&&s[i+1]=='u' {
+						let low = _hex4(s, i+2, r.n)
+						if low>=0xDC00&&low<0xE000 {
+							u = 0x10000+((u-0xD800)<<10)+(low-0xDC00)
 							i += 6
 						}
 					}
@@ -208,8 +208,8 @@ fn string(r: Reader) -> str {
 					return ""
 				}
 			} else {
-				r.i = i - 2
-				_fail(r, "bad escape `\\" + chr(e) + "`")
+				r.i = i-2
+				_fail(r, "bad escape `\\"+chr(e)+"`")
 				return ""
 			}
 			from = i
@@ -223,30 +223,30 @@ fn string(r: Reader) -> str {
 }
 
 fn _hex4(s: str, i: int, n: int) -> int {
-	if i + 4 > n { return -1 }
+	if i+4>n { return -1 }
 	var v = 0
-	for k in i..i + 4 {
+	for k in i..i+4 {
 		let c = s[k]
 		var d = -1
-		if c >= '0' && c <= '9' {
-			d = c - '0'
-		} else if c >= 'a' && c <= 'f' {
-			d = c - 'a' + 10
-		} else if c >= 'A' && c <= 'F' {
-			d = c - 'A' + 10
+		if c>='0'&&c<='9' {
+			d = c-'0'
+		} else if c>='a'&&c<='f' {
+			d = c-'a'+10
+		} else if c>='A'&&c<='F' {
+			d = c-'A'+10
 		}
-		if d < 0 { return -1 }
-		v = v * 16 + d
+		if d<0 { return -1 }
+		v = v*16+d
 	}
 	return v
 }
 
 // The UTF-8 bytes of the character with code `u`.
 fn utf8(u: int) -> str {
-	if u < 0x80 { return chr(u) }
-	if u < 0x800 { return chr(0xC0 | (u >> 6)) + chr(0x80 | (u & 63)) }
-	if u < 0x10000 { return chr(0xE0 | (u >> 12)) + chr(0x80 | ((u >> 6) & 63)) + chr(0x80 | (u & 63)) }
-	return chr(0xF0 | (u >> 18)) + chr(0x80 | ((u >> 12) & 63)) + chr(0x80 | ((u >> 6) & 63)) + chr(0x80 | (u & 63))
+	if u<0x80 { return chr(u) }
+	if u<0x800 { return chr(0xC0|(u>>6))+chr(0x80|(u&63)) }
+	if u<0x10000 { return chr(0xE0|(u>>12))+chr(0x80|((u>>6)&63))+chr(0x80|(u&63)) }
+	return chr(0xF0|(u>>18))+chr(0x80|((u>>12)&63))+chr(0x80|((u>>6)&63))+chr(0x80|(u&63))
 }
 
 // The text of the next number, checked against the JSON grammar.
@@ -255,30 +255,30 @@ fn number_text(r: Reader) -> str {
 	let s = r.s
 	let start = r.i
 	var i = start
-	if i < r.n && s[i] == '-' { i += 1 }
+	if i<r.n&&s[i]=='-' { i += 1 }
 	let d = i
-	while i < r.n && s[i] >= '0' && s[i] <= '9' { i += 1 }
-	if i == d || (s[d] == '0' && i > d + 1) {
+	while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
+	if i==d||(s[d]=='0'&&i>d+1) {
 		r.i = start
 		_expected(r, "a value")
 		return "0"
 	}
-	if i < r.n && s[i] == '.' {
+	if i<r.n&&s[i]=='.' {
 		i += 1
 		let f = i
-		while i < r.n && s[i] >= '0' && s[i] <= '9' { i += 1 }
-		if i == f {
+		while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
+		if i==f {
 			r.i = i
 			_fail(r, "digits must follow `.`")
 			return "0"
 		}
 	}
-	if i < r.n && (s[i] == 'e' || s[i] == 'E') {
+	if i<r.n&&(s[i]=='e'||s[i]=='E') {
 		i += 1
-		if i < r.n && (s[i] == '+' || s[i] == '-') { i += 1 }
+		if i<r.n&&(s[i]=='+'||s[i]=='-') { i += 1 }
 		let f = i
-		while i < r.n && s[i] >= '0' && s[i] <= '9' { i += 1 }
-		if i == f {
+		while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
+		if i==f {
 			r.i = i
 			_fail(r, "digits must follow the exponent")
 			return "0"
@@ -291,14 +291,14 @@ fn number_text(r: Reader) -> str {
 // The text of a number; for config also one in a string.
 fn _num(r: Reader) -> str {
 	space(r)
-	if r.from != "" && r.i < r.n && r.s[r.i] == '"' { return trim(string(r)) }
+	if r.from!=""&&r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
 	return number_text(r)
 }
 
 fn number(r: Reader) -> f64 {
 	let t = _num(r)
 	if !is_f64(t) {
-		_fail(r, "`" + t + "` is not a number")
+		_fail(r, "`"+t+"` is not a number")
 		return 0.0
 	}
 	return f64(t)
@@ -307,7 +307,7 @@ fn number(r: Reader) -> f64 {
 fn int_of(r: Reader) -> int {
 	let t = _num(r)
 	if !is_int(t) {
-		_fail(r, "`" + t + "` is not an int")
+		_fail(r, "`"+t+"` is not an int")
 		return 0
 	}
 	return int(t)
@@ -316,7 +316,7 @@ fn int_of(r: Reader) -> int {
 fn long_of(r: Reader) -> long {
 	let t = _num(r)
 	if !is_long(t) {
-		_fail(r, "`" + t + "` is not a long")
+		_fail(r, "`"+t+"` is not a long")
 		return 0
 	}
 	return long(t)
@@ -325,31 +325,31 @@ fn long_of(r: Reader) -> long {
 // A whole number in range, for the small types.
 fn int_in(r: Reader, lo: int, hi: int) -> int {
 	let x = int_of(r)
-	if x < lo || x > hi { _fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+	if x<lo||x>hi { _fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
 	return x
 }
 
 fn long_in(r: Reader, lo: long, hi: long) -> long {
 	let x = long_of(r)
-	if x < lo || x > hi { _fail(r, str(x) + " is out of range " + str(lo) + ".." + str(hi)) }
+	if x<lo||x>hi { _fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
 	return x
 }
 
 // The text of a whole number from 0 to the largest u64.
 fn whole(r: Reader) -> str {
 	let t = _num(r)
-	if t == "" {
+	if t=="" {
 		_fail(r, "expected a u64")
 		return "0"
 	}
 	for i in 0..len(t) {
-		if t[i] < '0' || t[i] > '9' {
-			_fail(r, "`" + t + "` is not a u64")
+		if t[i]<'0'||t[i]>'9' {
+			_fail(r, "`"+t+"` is not a u64")
 			return "0"
 		}
 	}
-	if len(t) > 20 || len(t) == 20 && t > "18446744073709551615" {
-		_fail(r, "`" + t + "` is not a u64")
+	if len(t)>20||len(t)==20&&t>"18446744073709551615" {
+		_fail(r, "`"+t+"` is not a u64")
 		return "0"
 	}
 	return t
@@ -358,7 +358,7 @@ fn whole(r: Reader) -> str {
 // The key just read, as a number.
 fn key_int(r: Reader) -> int {
 	if !is_int(r.key) {
-		_fail(r, "key `" + r.key + "` is not an int")
+		_fail(r, "key `"+r.key+"` is not an int")
 		return 0
 	}
 	return int(r.key)
@@ -366,34 +366,34 @@ fn key_int(r: Reader) -> int {
 
 fn key_long(r: Reader) -> long {
 	if !is_long(r.key) {
-		_fail(r, "key `" + r.key + "` is not a long")
+		_fail(r, "key `"+r.key+"` is not a long")
 		return 0
 	}
 	return long(r.key)
 }
 
 fn missing(r: Reader, key: str, type: str) {
-	_fail(r, "missing field `" + key + "` of " + type)
+	_fail(r, "missing field `"+key+"` of "+type)
 }
 
 fn bad(r: Reader, name: str, type: str) {
-	_fail(r, "`" + name + "` is not a variant of " + type)
+	_fail(r, "`"+name+"` is not a variant of "+type)
 }
 
 fn bool_of(r: Reader) -> bool {
 	space(r)
-	if r.from != "" && r.i < r.n && r.s[r.i] == '"' {
+	if r.from!=""&&r.i<r.n&&r.s[r.i]=='"' {
 		let t = lower(trim(string(r)))
-		if t == "true" || t == "1" || t == "yes" { return true }
-		if t == "false" || t == "0" || t == "no" || t == "" { return false }
-		_fail(r, "`" + t + "` is not true or false")
+		if t=="true"||t=="1"||t=="yes" { return true }
+		if t=="false"||t=="0"||t=="no"||t=="" { return false }
+		_fail(r, "`"+t+"` is not true or false")
 		return false
 	}
-	if r.i + 4 <= r.n && slice(r.s, r.i, r.i + 4) == "true" {
+	if r.i+4<=r.n&&slice(r.s, r.i, r.i+4)=="true" {
 		r.i += 4
 		return true
 	}
-	if r.i + 5 <= r.n && slice(r.s, r.i, r.i + 5) == "false" {
+	if r.i+5<=r.n&&slice(r.s, r.i, r.i+5)=="false" {
 		r.i += 5
 		return false
 	}
@@ -406,7 +406,7 @@ fn parse(text: str) -> Value! {
 	let r = reader(text)
 	let v = value(r)
 	done(r)
-	if r.err != "" {
+	if r.err!="" {
 		fail(r.err)
 	}
 	return v
@@ -415,13 +415,13 @@ fn parse(text: str) -> Value! {
 // Reads the next value of any kind.
 fn value(r: Reader) -> Value {
 	space(r)
-	if r.i >= r.n {
+	if r.i>=r.n {
 		_expected(r, "a value")
 		return Null
 	}
 	let c = r.s[r.i]
-	if c == '"' { return Str(string(r)) }
-	if c == '{' {
+	if c=='"' { return Str(string(r)) }
+	if c=='{' {
 		let m: {str: Value} = {}
 		open(r, '{')
 		while next_key(r) {
@@ -429,7 +429,7 @@ fn value(r: Reader) -> Value {
 		}
 		return Obj(m)
 	}
-	if c == '[' {
+	if c=='[' {
 		let a: [Value] = []
 		open(r, '[')
 		while next_item(r) {
@@ -437,8 +437,8 @@ fn value(r: Reader) -> Value {
 		}
 		return Arr(a)
 	}
-	if c == 't' || c == 'f' { return Bool(bool_of(r)) }
-	if c == 'n' {
+	if c=='t'||c=='f' { return Bool(bool_of(r)) }
+	if c=='n' {
 		if null(r) { return Null }
 		_expected(r, "a value")
 		return Null
@@ -458,9 +458,9 @@ fn quote(s: str) -> str {
 	let n = len(s)
 	for i in 0..n {
 		let c = s[i]
-		if c < 32 || c == '"' || c == '\\' { return _escape(s) }
+		if c<32||c=='"'||c=='\\' { return _escape(s) }
 	}
-	return "\"" + s + "\""
+	return "\""+s+"\""
 }
 
 fn _escape(s: str) -> str {
@@ -469,21 +469,21 @@ fn _escape(s: str) -> str {
 	let n = len(s)
 	for i in 0..n {
 		let c = s[i]
-		if c < 32 || c == '"' || c == '\\' {
+		if c<32||c=='"'||c=='\\' {
 			push(parts, slice(s, from, i))
-			from = i + 1
-			if c == '"' {
+			from = i+1
+			if c=='"' {
 				push(parts, "\\\"")
-			} else if c == '\\' {
+			} else if c=='\\' {
 				push(parts, "\\\\")
-			} else if c == '\n' {
+			} else if c=='\n' {
 				push(parts, "\\n")
-			} else if c == '\t' {
+			} else if c=='\t' {
 				push(parts, "\\t")
-			} else if c == '\r' {
+			} else if c=='\r' {
 				push(parts, "\\r")
 			} else {
-				push(parts, "\\u00" + chr(_HEX[c >> 4]) + chr(_HEX[c & 15]))
+				push(parts, "\\u00"+chr(_HEX[c>>4])+chr(_HEX[c&15]))
 			}
 		}
 	}
@@ -496,8 +496,8 @@ const _HEX = "0123456789abcdef"
 
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.
 fn num(f: f64) -> str {
-	if f - f != 0.0 { return "null" }
-	if f == floor(f) && abs(f) < 1e15 { return str(long(f)) }
+	if f-f!=0.0 { return "null" }
+	if f==floor(f)&&abs(f)<1e15 { return str(long(f)) }
 	return str(f)
 }
 
@@ -523,7 +523,7 @@ fn put(v: Value, out: [str], indent: int) {
 		Num(f) => push(out, num(f))
 		Str(s) => push(out, quote(s))
 		Arr(a) => {
-			if len(a) == 0 {
+			if len(a)==0 {
 				push(out, "[]")
 				return
 			}
@@ -537,7 +537,7 @@ fn put(v: Value, out: [str], indent: int) {
 		}
 		Obj(m) => {
 			let ks = keys(m)
-			if len(ks) == 0 {
+			if len(ks)==0 {
 				push(out, "{}")
 				return
 			}
@@ -553,12 +553,12 @@ fn put(v: Value, out: [str], indent: int) {
 }
 
 fn deeper(indent: int) -> int {
-	if indent < 0 { return -1 }
-	return indent + 1
+	if indent<0 { return -1 }
+	return indent+1
 }
 
 fn _line(out: [str], indent: int) {
-	if indent < 0 { return }
+	if indent<0 { return }
 	var s = "\n"
 	for i in 0..indent { s += "  " }
 	push(out, s)
@@ -566,7 +566,7 @@ fn _line(out: [str], indent: int) {
 
 // Before item `i` of an array.
 fn item(out: [str], indent: int, i: int) {
-	if i > 0 { push(out, ",") }
+	if i>0 { push(out, ",") }
 	_line(out, deeper(indent))
 }
 
@@ -574,7 +574,7 @@ fn item(out: [str], indent: int, i: int) {
 fn field(out: [str], indent: int, i: int, key: str) {
 	item(out, indent, i)
 	push(out, quote(key))
-	if indent < 0 {
+	if indent<0 {
 		push(out, ":")
 	} else {
 		push(out, ": ")
@@ -604,7 +604,7 @@ fn get(v: Value, key: str) -> Value {
 fn at(v: Value, i: int) -> Value {
 	match v {
 		Arr(a) => {
-			if i >= 0 && i < len(a) { return a[i] }
+			if i>=0&&i<len(a) { return a[i] }
 			return Null
 		}
 		_ => return Null

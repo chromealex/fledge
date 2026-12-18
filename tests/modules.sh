@@ -154,7 +154,7 @@ cat > "$dir/want" <<'FLEDGE'
 // Areas and points.
 use data/store
 // at most this many, from another file that uses this one
-const MAX = store.LIMIT + _extra
+const MAX = store.LIMIT+_extra
 // a point in meters
 struct Point {
 	x: int  // to the right
@@ -188,8 +188,8 @@ fn unfinished(a: int) -> [int] {
 FLEDGE
 [ "$("$fledge" outline "$dir/e/o.fdg")" = $'fn f(a: int, m: {str: [int]}) -> {str: int}\nenum E { A(int, {str: int}), B }\nfn unfinished(a: int) -> [int]' ] || fail "outline of an unfinished file"
 calls() { [ "$("$fledge" outline --calls "$1" main.fdg)" = "$2" ] || { fail "calls $1"; "$fledge" outline --calls "$1" main.fdg; }; }
-calls shapes.MAX '{"ok":true,"name":"shapes.MAX","defined":{"file":"shapes.fdg","line":6,"text":"const MAX = store.LIMIT + _extra"},"uses":[{"file":"main.fdg","line":6,"text":"const DOUBLE = shapes.MAX * 2"},{"file":"main.fdg","line":55,"text":"shapes.MAX => print(\"max\")"}]}'
-calls scale '{"ok":true,"name":"scale","defined":{"file":"main.fdg","line":22,"text":"fn scale(n: int) -> int {"},"uses":[{"file":"data/store.fdg","line":24,"text":"return main.scale(sum) / money.RATE"}]}'
+calls shapes.MAX '{"ok":true,"name":"shapes.MAX","defined":{"file":"shapes.fdg","line":6,"text":"const MAX = store.LIMIT+_extra"},"uses":[{"file":"main.fdg","line":6,"text":"const DOUBLE = shapes.MAX*2"},{"file":"main.fdg","line":55,"text":"shapes.MAX => print(\"max\")"}]}'
+calls scale '{"ok":true,"name":"scale","defined":{"file":"main.fdg","line":22,"text":"fn scale(n: int) -> int {"},"uses":[{"file":"data/store.fdg","line":24,"text":"return main.scale(sum)/money.RATE"}]}'
 calls less '{"ok":true,"name":"data/money.less","defined":{"file":"data/money.fdg","line":8,"text":"fn less(a: int, b: int) -> bool {"},"uses":[{"file":"main.fdg","line":63,"text":"sort_by(prices, cash.less)"}]}'
 calls shapes.are '{"ok":false,"errors":[{"code":"FDG0005","message":"no function, type or constant `shapes.are` in this program; did you mean `shapes.area`?"}]}'
 [ $bad = 0 ] && echo "module tests passed"

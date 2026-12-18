@@ -21,31 +21,31 @@ fn t_insert_select_and_the_kinds_of_values(db: postgres.Db) -> ! {
 	postgres.begin(db)?
 	for i in 0..100 {
 		postgres.run(db, "insert into users(name, age, score, ok) values($1, $2, $3, $4)",
-			[postgres.Text("u" + str(i)), postgres.Int(long(i % 10)), postgres.Float(f64(i) / 4.0), postgres.Int(long(i % 2))])?
+			[postgres.Text("u"+str(i)), postgres.Int(long(i%10)), postgres.Float(f64(i)/4.0), postgres.Int(long(i%2))])?
 	}
 	postgres.commit(db)?
 	assert postgres.run(db, "update users set pic = $1, n = $2, at = $3 where id <= $4",
-		[postgres.Blob("a" + chr(0) + chr(255)), postgres.Text("12.50"), postgres.Text("2026-12-18"), postgres.Int(3)])? == 3
+		[postgres.Blob("a"+chr(0)+chr(255)), postgres.Text("12.50"), postgres.Text("2026-12-18"), postgres.Int(3)])?==3
 	let rs = postgres.rows(db, "select id, name, score, pic, ok, n, at, age from users where age = $1 order by id", [postgres.Int(2)])?
-	assert len(rs) == 10
-	assert postgres.as_int(rs[0][0]) == 3
-	assert postgres.as_text(rs[0][1]) == "u2"
-	assert postgres.as_float(rs[1][2]) == 3.0
-	assert postgres.as_text(rs[0][3]) == "a" + chr(0) + chr(255)
+	assert len(rs)==10
+	assert postgres.as_int(rs[0][0])==3
+	assert postgres.as_text(rs[0][1])=="u2"
+	assert postgres.as_float(rs[1][2])==3.0
+	assert postgres.as_text(rs[0][3])=="a"+chr(0)+chr(255)
 	assert postgres.is_null(rs[1][3])
-	assert postgres.as_int(rs[1][4]) == 0
-	assert postgres.as_int(postgres.rows(db, "select ok from users where id = $1", [postgres.Int(2)])?[0][0]) == 1
-	assert postgres.as_text(rs[0][5]) == "12.50"
-	assert postgres.as_text(rs[0][6]) == "2026-12-18"
+	assert postgres.as_int(rs[1][4])==0
+	assert postgres.as_int(postgres.rows(db, "select ok from users where id = $1", [postgres.Int(2)])?[0][0])==1
+	assert postgres.as_text(rs[0][5])=="12.50"
+	assert postgres.as_text(rs[0][6])=="2026-12-18"
 	match rs[0][7] {
-		Int(x) => assert x == 2
+		Int(x) => assert x==2
 		_ => assert false
 	}
-	assert join(postgres.columns(db, "select id, name as who from users")?, ",") == "id,who"
+	assert join(postgres.columns(db, "select id, name as who from users")?, ",")=="id,who"
 	let n = postgres.rows(db, "select count(*), sum(score), max(name) from users", [])?
-	assert postgres.as_int(n[0][0]) == 100
-	assert postgres.as_float(n[0][1]) == 1237.5
-	assert postgres.as_text(n[0][2]) == "u99"
+	assert postgres.as_int(n[0][0])==100
+	assert postgres.as_float(n[0][1])==1237.5
+	assert postgres.as_text(n[0][2])=="u99"
 	postgres.close(db)
 }
 
@@ -54,9 +54,9 @@ fn t_transactions_roll_back(db: postgres.Db) -> ! {
 	postgres.run(db, "insert into kv values($1, $2)", [postgres.Text("a"), postgres.Text("1")])?
 	postgres.begin(db)?
 	postgres.run(db, "delete from kv", [])?
-	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0]) == 0
+	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0])==0
 	postgres.rollback(db)?
-	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0]) == 1
+	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0])==1
 	postgres.close(db)
 }
 
@@ -71,7 +71,7 @@ fn t_errors(db: postgres.Db) -> ! {
 	postgres.begin(db)?
 	if let _ = postgres.run(db, "select 1/0", [postgres.Int(1)]) { assert false }
 	postgres.rollback(db)?
-	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0]) == 1
+	assert postgres.as_int(postgres.rows(db, "select count(*) from kv", [])?[0][0])==1
 	if let _ = postgres.open("host=/no/such/folder port=1 dbname=x connect_timeout=1") { assert false } else e { assert starts_with(e, "postgres: ") }
 	postgres.close(db)
 	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "closed") }

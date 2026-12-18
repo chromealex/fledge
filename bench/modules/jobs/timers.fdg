@@ -7,7 +7,7 @@ fn task() {
 fn main() {
 	let n = int(args()[0])
 	for i in 0..n {
-		jobs.after(f64(i % 100) / 1000.0, task)
+		jobs.after(f64(i%100)/1000.0, task)
 	}
 	jobs.wait()
 	print(n)

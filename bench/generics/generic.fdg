@@ -8,10 +8,10 @@ struct Stack[T] {
 fn search[T: ord](a: [T], x: T) -> int {
 	var lo = 0
 	var hi = len(a)
-	while lo < hi {
-		let mid = (lo + hi) / 2
-		if a[mid] < x {
-			lo = mid + 1
+	while lo<hi {
+		let mid = (lo+hi)/2
+		if a[mid]<x {
+			lo = mid+1
 		} else {
 			hi = mid
 		}
@@ -22,7 +22,7 @@ fn search[T: ord](a: [T], x: T) -> int {
 fn dot[T: num](a: [T], b: [T], zero: T) -> T {
 	var s = zero
 	for i in 0..len(a) {
-		s += a[i] * b[i]
+		s += a[i]*b[i]
 	}
 	return s
 }
@@ -32,7 +32,7 @@ fn put[T](s: Stack[T], x: T) {
 }
 
 fn take[T](s: Stack[T]) -> T? {
-	if len(s.items) == 0 {
+	if len(s.items)==0 {
 		return none
 	}
 	return pop(s.items)
@@ -41,28 +41,28 @@ fn take[T](s: Stack[T]) -> T? {
 fn main() {
 	let what = args()[0]
 	let n = 1000000
-	if what == "search" {
+	if what=="search" {
 		var ints: [long] = []
 		var floats: [f64] = []
 		for i in 0..n {
-			push(ints, long(i) * 3)
-			push(floats, f64(i) * 0.5)
+			push(ints, long(i)*3)
+			push(floats, f64(i)*0.5)
 		}
 		var r: u64 = 12345
 		var found: long = 0
 		for k in 0..1000000 {
-			r = r * 6364136223846793005 + 1442695040888963407
-			let x = long(r >> 33) % (long(n) * 3)
+			r = r*6364136223846793005+1442695040888963407
+			let x = long(r>>33)%(long(n)*3)
 			found += search(ints, x)
-			found += search(floats, f64(x) * 0.25)
+			found += search(floats, f64(x)*0.25)
 		}
 		print(found)
-	} else if what == "dot" {
+	} else if what=="dot" {
 		var fs: [f64] = []
 		var ls: [long] = []
 		for i in 0..n {
-			push(fs, f64(i % 1000) * 0.5)
-			push(ls, long(i % 1000))
+			push(fs, f64(i%1000)*0.5)
+			push(ls, long(i%1000))
 		}
 		var d = 0.0
 		var e: long = 0
@@ -79,15 +79,15 @@ fn main() {
 		var ftotal = 0.0
 		for i in 0..40000000 {
 			put(s, long(i))
-			put(t, f64(i % 100))
-			if i % 3 == 0 {
-				total += take(s) ?? 0
-				ftotal += take(t) ?? 0.0
+			put(t, f64(i%100))
+			if i%3==0 {
+				total += take(s)??0
+				ftotal += take(t)??0.0
 			}
 		}
-		while len(s.items) > 0 {
-			total += take(s) ?? 0
-			ftotal += take(t) ?? 0.0
+		while len(s.items)>0 {
+			total += take(s)??0
+			ftotal += take(t)??0.0
 		}
 		print(total)
 		print(long(ftotal))

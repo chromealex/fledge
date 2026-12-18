@@ -4,7 +4,7 @@ use process
 fn main() {
 	var total = 0
 	for i in 0..10 {
-		total += len(process.run("cat", [args()[0] + "/big.txt"])?.out)
+		total += len(process.run("cat", [args()[0]+"/big.txt"])?.out)
 	}
 	print(total)
 }
