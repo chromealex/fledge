@@ -72,6 +72,7 @@ pub struct Program {
     last_host_calls: std::sync::atomic::AtomicU64,
     host_cost_budget: std::sync::atomic::AtomicU64,
     last_host_cost: std::sync::atomic::AtomicU64,
+    last_execution: Mutex<FledgeExecutionStats>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -360,7 +361,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -511,7 +512,8 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     }
     let mut stop = Stop { epoch: &p.cancel_epoch, initial: p.cancel_epoch.load(Ordering::Relaxed), start: std::time::Instant::now(), timeout: p.timeout_ms.load(Ordering::Relaxed) };
     unsafe { fvm_set_stop(Some(check_stop), (&mut stop as *mut Stop<'_>).cast()); }
-    let old_fuel = unsafe { fvm_swap_fuel(p.fuel.load(Ordering::Relaxed)) };
+    let configured_fuel = p.fuel.load(Ordering::Relaxed);
+    let old_fuel = unsafe { fvm_swap_fuel(configured_fuel) };
     extern "C" { fn tn_swap_alloc_budget(bytes: u64) -> u64; }
     let budget = p.alloc_budget.load(Ordering::Relaxed);
     let old_alloc = unsafe { tn_swap_alloc_budget(budget) };
@@ -521,7 +523,10 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let old_print = unsafe { tn_swap_print_budget(p.print_budget.load(Ordering::Relaxed)) };
     let old_host_cost = HOST_COST.with(|s| s.replace((p.host_cost_budget.load(Ordering::Relaxed), 0)));
     let old_host_calls = HOST_CALLS.with(|s| s.replace((p.host_budget.load(Ordering::Relaxed), 0)));
+    let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
+    let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+    let runtime_failed = r.is_err();
     let (_, used) = HOST_CALLS.with(|s| s.replace(old_host_calls));
     p.last_host_calls.store(used, Ordering::Relaxed);
     let (_, spent) = HOST_COST.with(|s| s.replace(old_host_cost));
@@ -530,7 +535,16 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     unsafe { tn_swap_deny_workers(old_workers); }
     let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
     p.last_alloc_bytes.store(if budget == u64::MAX { 0 } else { budget.saturating_sub(remaining) }, Ordering::Relaxed);
-    unsafe { fvm_set_stop(None, std::ptr::null_mut()); fvm_swap_fuel(old_fuel); }
+    unsafe { fvm_set_stop(None, std::ptr::null_mut()); }
+    let fuel_remaining = unsafe { fvm_swap_fuel(old_fuel) };
+    let fuel_initial = configured_fuel;
+    *p.last_execution.lock().unwrap_or_else(|e| e.into_inner()) = FledgeExecutionStats {
+        version: 1, elapsed_ns, runtime_failed: runtime_failed as u64,
+        host_calls: used, host_cost: spent,
+        alloc_bytes: if budget == u64::MAX { 0 } else { budget.saturating_sub(remaining) },
+        fuel_used: if fuel_initial == u64::MAX { 0 } else { fuel_initial.saturating_sub(fuel_remaining) },
+        measured_flags: (if budget != u64::MAX { 1 } else { 0 }) | (if fuel_initial != u64::MAX { 2 } else { 0 }),
+    };
     crate::set_caps(None);
     let code = match r {
         Ok(v) => {
@@ -613,6 +627,30 @@ pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *con
     fledge_set_timeout(p, q.timeout_ms);
     fledge_set_alloc_budget(p, q.alloc_bytes);
     fledge_set_deny_workers(p, q.deny_workers as i32);
+    0
+}
+
+/// Coherent snapshot of the last runtime execution (not argument/result conversion).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FledgeExecutionStats {
+    pub version: u64,
+    pub elapsed_ns: u64,
+    pub runtime_failed: u64,
+    pub host_calls: u64,
+    pub host_cost: u64,
+    pub alloc_bytes: u64,
+    pub fuel_used: u64,
+    pub measured_flags: u64,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn fledge_execution_stats(p: *mut Program, out: *mut FledgeExecutionStats) -> i32 {
+    let Some(p) = p.as_ref() else { return 1 };
+    if out.is_null() { return 1; }
+    let snapshot = *p.last_execution.lock().unwrap_or_else(|e| e.into_inner());
+    if snapshot.version == 0 { return 1; }
+    out.write(snapshot);
     0
 }
 
