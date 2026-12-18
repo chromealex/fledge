@@ -80,6 +80,7 @@ pub struct Program {
     function_edges: Mutex<Vec<FledgeCallEdge>>,
     profile_names: Mutex<Vec<String>>,
     folded_profile: Mutex<String>,
+    speedscope_profile: Mutex<String>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -368,7 +369,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), speedscope_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -561,10 +562,37 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     }
     *p.function_edges.lock().unwrap_or_else(|e| e.into_inner()) = edges;
     let mut folded = String::new();
+    let mut speedscope = String::new();
     if profiling && !runtime_failed && timing.valid && timing.frames.is_empty() {
         use std::fmt::Write;
         let mut paths: Vec<_> = timing.paths.into_iter().collect();
         paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        // Sampled Speedscope representation: each distinct stack is weighted
+        // by exclusive elapsed time, not a chronological event trace.
+        let mut frames = Vec::new();
+        let mut indices = HashMap::new();
+        let mut samples = Vec::new();
+        let mut weights = Vec::new();
+        let mut total = 0u128;
+        for (path, weight) in &paths {
+            if *weight == 0 { continue; }
+            let mut sample = Vec::new();
+            for &slot in path {
+                let index = *indices.entry(slot).or_insert_with(|| {
+                    let name = profile_names.get(slot).map(String::as_str).unwrap_or("slot");
+                    frames.push(format!("{{\"name\":{}}}", crate::diag::esc(&format!("{name}#{slot}"))));
+                    frames.len() - 1
+                });
+                sample.push(index.to_string());
+            }
+            samples.push(format!("[{}]", sample.join(",")));
+            weights.push(weight.to_string());
+            total += *weight as u128;
+        }
+        speedscope = format!(
+            "{{\"$schema\":\"https://www.speedscope.app/file-format-schema.json\",\"shared\":{{\"frames\":[{}]}},\"profiles\":[{{\"type\":\"sampled\",\"name\":\"Fledge\",\"unit\":\"nanoseconds\",\"startValue\":0,\"endValue\":{},\"samples\":[{}],\"weights\":[{}]}}],\"activeProfileIndex\":0,\"exporter\":\"Fledge\"}}",
+            frames.join(","), total, samples.join(","), weights.join(",")
+        );
         for (path, weight) in paths {
             if weight == 0 { continue; }
             for (i, slot) in path.into_iter().enumerate() {
@@ -578,6 +606,7 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
         }
     }
     *p.folded_profile.lock().unwrap_or_else(|e| e.into_inner()) = folded;
+    *p.speedscope_profile.lock().unwrap_or_else(|e| e.into_inner()) = speedscope;
     *p.profile_names.lock().unwrap_or_else(|e| e.into_inner()) = profile_names;
     *p.function_times.lock().unwrap_or_else(|e| e.into_inner()) = timing.slots;
     unsafe { fvm_function_profile(std::ptr::null_mut(), 0); }
@@ -796,6 +825,20 @@ pub unsafe extern "C" fn fledge_profile_function_name(p: *mut Program, slot: usi
     if !out.is_null() && capacity >= needed {
         std::ptr::copy_nonoverlapping(name.as_ptr(), out.cast::<u8>(), name.len());
         *out.add(name.len()) = 0;
+    }
+    needed
+}
+
+/// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_speedscope(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let json = p.speedscope_profile.lock().unwrap_or_else(|e| e.into_inner());
+    if json.is_empty() { return 0; }
+    let needed = json.len() + 1;
+    if !out.is_null() && capacity >= needed {
+        std::ptr::copy_nonoverlapping(json.as_ptr(), out.cast::<u8>(), json.len());
+        *out.add(json.len()) = 0;
     }
     needed
 }
