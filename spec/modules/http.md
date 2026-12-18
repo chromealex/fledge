@@ -25,25 +25,22 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.start_tls(port, cert, key, handler)`, `http.serve_tls(...)` | HTTPS; cert and key are PEM files |
 | `http.options()` | `Options`: change fields, then `http.start_with(port, o, handler)` or `http.serve_with` |
 | `http.stop(server)` | ends it |
-| `http.text(status, body)`, `http.json(status, body)`, `http.html(status, body)` | a Response with that content type |
+| `http.text`, `http.json`, `http.html` `(status, body)` | a Response with that content type |
 | `http.query(r, name)` | decoded value of `name` in the query, or ""; `http.decode(s)` decodes `%XX` and `+` |
 
-`Options`: `header_timeout` (10 s for a whole head), `body_timeout` (30 s of silence in a body), `idle_timeout`
-(60 s between requests), `max_body` (64 MB, else 413), `threads` (0: one per core), `cert`, `key`.
-A late request gets 408 and is closed. TLS (1.2 and 1.3, ALPN http/1.1) needs OpenSSL 3: `brew install openssl@3`,
-`apt install libssl3`. The client trusts the system's CAs, or the PEM file in `SSL_CERT_FILE`.
+`Options`: `header_timeout` (10 s per head), `body_timeout` (30 s of silence), `idle_timeout` (60 s), `max_body`
+(64 MB, else 413), `threads` (0: one per core), `cert`, `key`. A late request gets 408. TLS 1.2/1.3 needs OpenSSL 3
+(`brew install openssl@3`, `apt install libssl3`); the client trusts the system's CAs or `SSL_CERT_FILE`.
 
-A runtime error in a handler gives a 500 answer and a line on stderr; the server goes on.
-It sets `Content-Length`, `Date` and `Connection` itself. It follows RFC 9112 strictly: unclear framing (bare LF,
-obs-fold, Content-Length with Transfer-Encoding, no Host in HTTP/1.1) gets 400 and a close. Repeated headers are joined with ", ".
+A runtime error in a handler gives 500 and a line on stderr; the server goes on. It sets `Content-Length`, `Date`
+and `Connection`. Unclear framing (RFC 9112: bare LF, obs-fold, Content-Length with Transfer-Encoding, no Host)
+gets 400 and a close. Repeated headers are joined with ", ".
 
 ```
 use http
 
 fn handle(r: http.Request) -> http.Response {
-	if r.method == "POST" && r.path == "/echo" {
-		return http.json(200, r.body)
-	}
+	if r.path == "/echo" { return http.json(200, r.body) }
 	return http.text(404, "no page " + r.path)
 }
 
@@ -51,7 +48,6 @@ fn main() {
 	let s = http.start(0, handle)?
 	let a = http.post("http://127.0.0.1:" + str(s.port) + "/echo", "{\"n\":1}", "application/json")?
 	print(str(a.status) + " " + a.body)      // 200 {"n":1}
-	if let x = http.get("http://127.0.0.1:1/") { print(x.status) } else e { print("failed: " + e) }
 	http.stop(s)
 }
 ```
