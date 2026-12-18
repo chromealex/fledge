@@ -150,7 +150,7 @@ def tables(lines):
 
 
 def norm(s):
-    return re.sub(r"[^a-z0-9]", "", s.lower())
+    return re.sub(r"[^a-z0-9+]", "", s.lower())
 
 
 def find_col(col, cols):
