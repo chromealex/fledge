@@ -400,6 +400,35 @@ pub extern "C" fn fledge_free(p: *mut Program) {
     }
 }
 
+/// Copy a borrowed string into host-owned storage. The source must remain valid
+/// for the duration of this call. Free the copy with fledge_free_string.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_copy_string(value: *const FledgeValue) -> *mut c_char {
+    let Some(v) = value.as_ref() else { return std::ptr::null_mut() };
+    if v.kind != FLEDGE_STR || v.len < 0 || v.len >= isize::MAX as i64
+        || (v.s.is_null() && v.len != 0) {
+        return std::ptr::null_mut();
+    }
+    let len = v.len as usize;
+    let mut bytes = Vec::new();
+    if bytes.try_reserve_exact(len + 1).is_err() {
+        return std::ptr::null_mut();
+    }
+    if len != 0 {
+        bytes.extend_from_slice(std::slice::from_raw_parts(v.s.cast::<u8>(), len));
+    }
+    bytes.push(0);
+    Box::into_raw(bytes.into_boxed_slice()) as *mut u8 as *mut c_char
+}
+
+/// Release a copy using its original byte length (excluding the trailing NUL).
+#[no_mangle]
+pub unsafe extern "C" fn fledge_free_string(s: *mut c_char, len: i64) {
+    if !s.is_null() && len >= 0 && len < isize::MAX as i64 {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(s.cast::<u8>(), len as usize + 1)));
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn fledge_free_error(e: *mut c_char) {
     if !e.is_null() {
