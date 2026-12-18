@@ -1108,6 +1108,21 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// The zero value of a field of type `t` that a struct literal leaves out: 0, 0.0, false, "", [], {} or none.
+    fn zero(&self, t: &Ty) -> Option<EK> {
+        Some(match t {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 => EK::Int(0),
+            Ty::Float | Ty::F32 => EK::Float(0.0),
+            Ty::Bool => EK::Bool(false),
+            Ty::Str => EK::Str(String::new()),
+            Ty::Arr(_) => EK::Array(vec![]),
+            Ty::Map(..) => EK::Map(vec![]),
+            _ => match self.wrap_of(t) {
+                Some((_, w)) if w.err.is_none() => EK::Var("none".into(), 0),
+                _ => return None,
+            },
+        })
+    }
     /// Whether `e` is a variable of a T? or T! that an error already showed used as a T; else it is noted now.
     fn unwrapped_again(&mut self, e: &Expr) -> bool {
         let EK::Var(_, id) = e.k else { return false };
@@ -2688,6 +2703,20 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+                // a field that is left out gets its zero value, if its type has one
+                if !typo {
+                    for (k, f) in fields.iter().enumerate() {
+                        if seen[k] {
+                            continue;
+                        }
+                        if let Some(z) = self.zero(&f.1) {
+                            let mut val = ex_at(z, sp);
+                            self.want(&mut val, &f.1, &format!("field `{}`", f.0));
+                            inits.push(Init { name: f.0.clone(), sp, idx: k, val });
+                            seen[k] = true;
+                        }
+                    }
+                }
                 let miss: Vec<String> = fields.iter().zip(&seen).filter(|x| !x.1).map(|x| format!("{}: {}", x.0 .0, self.name(&x.0 .1))).collect();
                 if !miss.is_empty() && !typo {
                     self.err("FDG0006", sp, format!("missing fields in {n}: {}", miss.join(", ")));
@@ -4229,4 +4258,9 @@ fn regex_error(p: &str) -> Option<String> {
     let e = unsafe { std::ffi::CStr::from_ptr(std::mem::transmute::<unsafe extern "C" fn(), F>(f)(c.as_ptr(), p.len() as i64)) };
     let e = e.to_string_lossy();
     (!e.is_empty()).then(|| e.into_owned())
+}
+
+/// A new expression of kind `k` at `sp`, not checked yet.
+fn ex_at(k: EK, sp: Span) -> Expr {
+    Expr { k, sp, ty: Ty::Void, paren: false, height: 1, rg: Ty::Void.rg() }
 }

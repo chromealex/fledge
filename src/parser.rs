@@ -148,6 +148,32 @@ impl Parser {
         }
         t
     }
+    /// The statement from here ends with `++` or `--`: the place of the first sign, and whether it is `--`.
+    fn incr_ahead(&self) -> Option<(usize, bool)> {
+        let mut depth = 0i32;
+        let mut j = self.i;
+        while j < self.t.len() {
+            let t = &self.t[j];
+            if j > self.i && depth == 0 && (t.nl || matches!(t.t, T::Eof | T::P("}"))) {
+                break;
+            }
+            match t.t {
+                T::Eof => break,
+                T::P("(" | "[" | "{") => depth += 1,
+                T::P(")" | "]" | "}") => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        if j < self.i + 3 {
+            return None;
+        }
+        let (a, b) = (&self.t[j - 2], &self.t[j - 1]);
+        match (&a.t, &b.t) {
+            (T::P("+"), T::P("+")) | (T::P("-"), T::P("-")) if a.sp.e == b.sp.s && !b.nl => Some((j - 2, a.t == T::P("-"))),
+            _ => None,
+        }
+    }
     fn eat(&mut self, p: &str) -> bool {
         let y = self.at(p);
         if y && self.i + 1 < self.t.len() {
@@ -306,10 +332,19 @@ impl Parser {
             let mut fields = vec![];
             while !self.at("}") {
                 self.attributes()?;
-                let (n, s) = self.ident("a field name")?;
-                self.attach(s);
+                // `a, b: long` declares both
+                let mut names = vec![self.ident("a field name")?];
+                while self.eat(",") {
+                    names.push(self.ident("a field name")?);
+                }
+                for (_, s) in &names {
+                    self.attach(*s);
+                }
                 self.expect(":", "and a type after the field name")?;
-                fields.push((n, s, self.ty()?));
+                let ty = self.ty()?;
+                for (n, s) in names {
+                    fields.push((n, s, ty.clone()));
+                }
                 if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
                     return Err(Diag::new("FDG0002", self.cur().sp, "separate fields with `,` or a new line"));
                 }
@@ -365,10 +400,20 @@ impl Parser {
         self.expect("(", "after the function name")?;
         while !self.at(")") {
             self.attributes()?;
-            let (n, s) = self.ident("a parameter name")?;
-            self.attach(s);
+            // `(lo, hi: int)` gives both the type
+            let mut names = vec![self.ident("a parameter name")?];
+            while self.at(",") && matches!(self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(_))) && matches!(self.t.get(self.i + 2).map(|t| &t.t), Some(T::P("," | ":"))) {
+                self.bump();
+                names.push(self.ident("a parameter name")?);
+            }
+            for (_, s) in &names {
+                self.attach(*s);
+            }
             self.expect(":", "and a type after the parameter name")?;
-            params.push((n, s, self.ty()?));
+            let ty = self.ty()?;
+            for (n, s) in names {
+                params.push((n, s, ty.clone()));
+            }
             if !self.eat(",") {
                 break;
             }
@@ -1009,6 +1054,19 @@ impl Parser {
                 let sp = kw.to(e.sp);
                 SK::Expr(ex(EK::Call("fail".into(), kw, vec![e], Callee::Unresolved), sp))
             }
+            _ if self.incr_ahead().is_some() => {
+                // `x++` and `x--` are `x += 1` and `x -= 1`: the expression ends before the two signs
+                let (k, minus) = self.incr_ahead().unwrap();
+                let saved = std::mem::replace(&mut self.t[k].t, T::P("}"));
+                let e = self.expr();
+                self.t[k].t = saved;
+                let e = e?;
+                if self.i != k {
+                    return Err(Diag::new("FDG0002", self.cur().sp, "expected `++` or `--` after the value"));
+                }
+                let at = self.bump().sp.to(self.bump().sp);
+                SK::Assign(e, Some(if minus { Op::Sub } else { Op::Add }), ex(EK::Int(1), at))
+            }
             _ => {
                 let e = self.expr()?;
                 let op = match self.cur().t {
@@ -1646,8 +1704,13 @@ impl Parser {
             let mut v = vec![];
             while !p.at("}") {
                 let (name, sp) = p.ident("a field name")?;
-                p.expect(":", "and a value after the field name")?;
-                let val = p.expr()?;
+                // `Point { x, y }` is `Point { x: x, y: y }`
+                let val = if p.at(",") || p.at("}") || p.cur().nl {
+                    ex(EK::Var(name.clone(), 0), sp)
+                } else {
+                    p.expect(":", "and a value after the field name")?;
+                    p.expr()?
+                };
                 v.push(Init { name, sp, idx: 0, val });
                 if !p.eat(",") && !p.at("}") && !p.cur().nl {
                     return Err(Diag::new("FDG0002", p.cur().sp, "separate fields with `,`"));

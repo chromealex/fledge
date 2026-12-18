@@ -1,0 +1,44 @@
+// Proposed compact syntax (experiments/tokens): zero fields, field-init shorthand, grouped types, x++ and x--.
+struct Acc {
+	requests, errors: long
+	name: str
+	lat: [int]
+	tags: {str: int}
+	best: int?
+	on: bool
+	ratio: f64
+}
+
+struct P {
+	x, y: int
+}
+
+fn mk(x, y: int, name: str) -> P {
+	return P { x, y }
+}
+
+test "syntax" {
+	let a = Acc {}
+	assert a.requests == 0 && a.name == "" && len(a.lat) == 0 && len(a.tags) == 0 && !a.on && a.ratio == 0.0
+	assert (a.best ?? 7) == 7
+	a.requests++
+		a.requests++
+		a.errors--
+		assert a.requests == 2 && a.errors == -1
+	var i = 0
+	i++
+		let xs = [1, 2]
+	xs[i]++
+		assert xs[1] == 3
+	let name = "n"
+	let b = Acc { name, ratio: 1.5 }
+	assert b.name == "n" && b.ratio == 1.5
+	let p = mk(1, 2, "q")
+	assert p.x == 1 && p.y == 2
+}
+
+fn main() {
+	var k = 5
+	k--
+		print(k)
+}
