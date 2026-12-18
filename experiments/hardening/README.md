@@ -10,10 +10,15 @@ modules with nothing new; every finding is fixed and kept as a test.
 | `gen.py` + `run.py` | Random well-typed programs (ints with overflow checks, long/u64/i128/u128, f32/f64, strings with `$"..."`, `@"..."`, arrays, compact `[u8]`/`[i16]` arrays, maps, structs and value structs, enums, `T?`, `T!`, `T!E`, generics, lambdas and fn values, loops with break/continue, keep loops, big loops, `parallel for`, `parallel { }`, `spawn`/`wait`, channels, consts, shadowing, and calls into json, csv, regex, url, html, encoding, unicode, math, crypto, collections, random). Each runs in 7 modes: JIT, bytecode VM, closure interpreter (`FLEDGE_TREE=1`), `fledge build`, `build --release`, the release binary with `FLEDGE_NO_ASM=1`, and every 4th program the release C under ASan+UBSan. Output, exit code and runtime error code and line must agree. Failing programs are reduced (`reduce.py`). |
 | `parsefuzz.py` | Mutated sources (all .fdg of the repo and generated programs): `fledge check`, `fmt --check` and `outline` must never panic or hang. |
 | `decfuzz.py` | Mutated inputs for the decoders (json parse/read, csv, regex, url, base64/hex, html templates, unicode, toml/.env) through `decoders.fdg`, in the JIT, VM, interpreter, both builds, NO_ASM and ASan+UBSan. |
+| `run.py` seeds | Every 4th program is a test of tests/ok with a few numbers changed (asserts become prints), in the same modes. |
+| mode `meta` | The program again with a file of GPU code (a kernel, vectors) that main touches: the output must not change (found nothing alone, made for the u32/vector bug that all modes shared). |
+| `lspfuzz.py` | Sessions of `fledge lsp`: mutated sources opened and changed, hover, definition, completion, symbols, formatting and code actions at any position (past line ends, inside characters of several bytes), broken JSON-RPC among them; no panic, death or hang. |
+| `public.py` | The ports of bench/public (tests.txt) with smaller sizes and cut or changed standard input, in 6 modes (with the expected output at the suite sizes). Waits for bench/public on main; tried on the claude/bench-public branch. |
 | tests/fuzz.sh (earlier) | http request parser and websocket frames under ASan+UBSan. |
 
-Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (3 cores for programs, 1 core alternating front end
-and decoders, `nice -n 10`); `tools/difffuzz/report.py OUT` prints the table below for a run.
+Keep them running: `tools/difffuzz/campaign.sh HOURS [OUT]` (3 cores for programs, 1 core taking turns between
+front end, decoders, `fledge lsp` and, once bench/public exists, the public benchmark ports; `nice -n 10`; all of it
+stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` prints the table below for a run.
 
 ## Findings and fixes
 
@@ -26,6 +31,9 @@ and decoders, `nice -n 10`); `tools/difffuzz/report.py OUT` prints the table bel
 | 5 | parsefuzz | panic in shader/layout.rs: two buffer structs of one name (FDG0004) checked against each other's fields | skip the field when the entry has fewer (ec5c4f8) | tests/fuzz/front/layout_twice.in |
 | 6 | parsefuzz | panic in shader/emit.rs `field_span` for the same reason, at an entry point parameter | `fields.get(k)` (8c6365e) | tests/fuzz/front/entry_twice.in |
 | 7 | public.py (fannkuch-redux port, checksum in `--interpret`), then run.py (generated program) | the interpreter and the VM lost a struct or a value enum (`T?`, enum with data) that a call returned after making an array: since value structs (main, 2026-12-18) such a call counts as tidy and frees all it made on return; compiled code returns the struct by value, the interpreters keep it on the heap, so it was freed and the next call wrote over it (every slot showed the last result) | `Facts::heap` for the interpreters: no struct or enum counts as a value there (8c31b34) | tests/ok/fuzz.fdg (two tests) |
+| 8 | lspfuzz | `fledge lsp` completion after a character of several bytes before a dot sliced inside it | the name before the dot starts after that whole character (ad880ad) | tests/fuzz/lsp/completion_utf8.jsonl (tests/front_fuzz.sh replays it) |
+| 9 | lspfuzz, then also `fledge check` | a constant that uses a constant whose check failed (`const A = G` then `const B = A == Color.Green`) hit `unreachable!` in constant folding | constants that use a value of type Err are not folded (56f9f8d) | tests/fuzz/front/const_after_bad.in |
+| 10 | parsefuzz | `len(filter(f))` / `sum(map(a))` with one argument inside: the rewrite to `count`/`sum(a, f)` read a second argument | rewrite only calls with two (64ecc88) | tests/fuzz/front/filter_one_arg.in |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Not findings (generator or harness, fixed there): output of spawned functions that print (order), endless
@@ -44,3 +52,7 @@ interpreters slower than 20 s on mutated seeds (retried with 120 s).
 | 2026-12-18 | programs (camp3; tests/ok seeds added) | 1.61 | 1 183 (292 with ASan) | #7 |
 | 2026-12-18 | front end, decoders (camp3) | 0.53 | 156 000 + 179 000 | none |
 | 2026-12-18 | public ports (trial, bench-public branch) | 0.08 | 64 | #7 |
+| 2026-12-18 | programs, front end (camp4, camp5) | lost | - | the build folders moved to the external disk at 12:07 and took the statistics along; not counted |
+| 2026-12-18 | programs (camp6) | 1.30 | 704 (166 with ASan) | none |
+| 2026-12-18 | front end (camp6) | 0.43 | 59 700 | #10 |
+| 2026-12-18 | lsp (trials) | 0.08 | 12 650 sessions, 231 000 requests | #8, #9 |
