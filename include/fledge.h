@@ -76,6 +76,12 @@ void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
  * Does not bound tree interpreter, native functions, workers or wall time. */
 void fledge_set_vm_fuel(fledge_program *p, uint64_t fuel);
 
+/* Cooperative deadline in milliseconds, zero disables. Cancel affects an active
+ * execution at its next checkpoint, not queued calls. Neither interrupts native
+ * code, blocking I/O or worker threads. Keep p alive during all operations. */
+void fledge_set_timeout(fledge_program *p, uint64_t milliseconds);
+void fledge_cancel(fledge_program *p);
+
 /* Diagnostic count of retained function versions (including current code).
  * May grow on reload; NULL returns zero. Keep p alive during the call. */
 uint64_t fledge_retained_versions(fledge_program *p);
