@@ -104,13 +104,19 @@ typedef struct { frame *frames; size_t cap, top; } vm_frames;
 static __thread vm_frames vm_fr;
 // Per-thread bytecode dispatch budget; UINT64_MAX means unlimited.
 static __thread uint64_t vm_fuel = UINT64_MAX;
+static __thread uint64_t vm_profile_count;
+static __thread int vm_profile_on;
+void fvm_profile_begin(int enabled) { vm_profile_count = 0; vm_profile_on = enabled; }
+uint64_t fvm_profile_end(void) { vm_profile_on = 0; return vm_profile_count; }
+#define FVM_PROFILE_TICK() do { if (vm_profile_on && vm_profile_count != UINT64_MAX) ++vm_profile_count; } while (0)
+
 // Optional host checkpoint, installed only for embedded execution.
 static __thread int (*vm_stop)(void *);
 static __thread void *vm_stop_ctx;
 void fvm_set_stop(int (*check)(void *), void *ctx) { vm_stop = check; vm_stop_ctx = ctx; }
 
 uint64_t fvm_swap_fuel(uint64_t fuel) { uint64_t old = vm_fuel; vm_fuel = fuel; return old; }
-void fvm_tick_fuel(int64_t line) { if (vm_stop && vm_stop(vm_stop_ctx)) tn_panic(219, line, 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) tn_panic(218, line, 0, 0); --vm_fuel; } }
+void fvm_tick_fuel(int64_t line) { FVM_PROFILE_TICK(); if (vm_stop && vm_stop(vm_stop_ctx)) tn_panic(219, line, 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) tn_panic(218, line, 0, 0); --vm_fuel; } }
 
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
@@ -132,7 +138,7 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
 #define LINE() ((int64_t)c->lines[ip - c->ops])
 // Every instruction has its own jump to the next one: the empty asm with a number of its own (%=) keeps the
 // compiler from merging them into one shared jump, which predicts badly.
-#define NEXT() do { if (vm_stop && vm_stop(vm_stop_ctx)) fail(219, LINE(), 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) fail(218, LINE(), 0, 0); --vm_fuel; } void *to_ = lab[ip->op]; __asm__ volatile("/* %= */" : "+r"(to_)); goto *to_; } while (0)
+#define NEXT() do { FVM_PROFILE_TICK(); if (vm_stop && vm_stop(vm_stop_ctx)) fail(219, LINE(), 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) fail(218, LINE(), 0, 0); --vm_fuel; } void *to_ = lab[ip->op]; __asm__ volatile("/* %= */" : "+r"(to_)); goto *to_; } while (0)
 #define STEP() do { ip++; NEXT(); } while (0)
 #define RELOAD() (r = e->st + base)
 #define JUMP(cond) do { if (cond) { ip = c->ops + ip->t; NEXT(); } STEP(); } while (0)
