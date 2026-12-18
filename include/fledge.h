@@ -87,6 +87,9 @@ void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
 void fledge_set_output_limit(fledge_program *p, uint64_t bytes);
 /* Language print bytes including newline; UINT64_MAX unlimited. */
 void fledge_set_print_budget(fledge_program *p, uint64_t bytes);
+/* Native callback attempts per execution on calling thread. Zero denies. */
+void fledge_set_host_budget(fledge_program *p, uint64_t calls);
+uint64_t fledge_last_host_calls(fledge_program *p);
 
 /* Experimental bytecode dispatch budget on calling thread; UINT64_MAX disables.
  * Does not bound tree interpreter, native functions, workers or wall time. */
