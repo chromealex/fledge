@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/fledge-logo-white.svg">
+    <img alt="Fledge" src="assets/logo/fledge-logo.svg" width="360">
+  </picture>
+</p>
+
 # Fledge
 
 A small compiled language designed for AI coding agents: quick to check, quick to build, easy to repair.
@@ -47,6 +54,12 @@ target/release/fledge build --release bench/nbody/nbody.fdg -o nbody
 
 `--release --native` builds for the processor of this machine only. `--release --emit-c out.c` also keeps the generated C. Long sorts, and in release builds long loops in `map`, `filter`, `sum` and the like, use all cores; the environment variable `FLEDGE_THREADS` sets the number of threads, and 1 turns this off. A few hot loops of the runtime and the standard modules (find, split and replace on texts, regex prefilters, base64 and hex) have hand-written vector code for ARM64 (NEON) and x86-64 (SSE2, AVX2 when the processor has it), chosen when the program starts; `FLEDGE_NO_ASM=1` runs the plain C instead.
 `build --release` compiles its C in parts on all cores and keeps the object files in `~/Library/Caches/fledge` (macOS) or `$XDG_CACHE_HOME/fledge`, so building again after a small change is quick; `FLEDGE_CACHE` sets another folder, `FLEDGE_CACHE=off` keeps nothing.
+
+### Editors
+
+`fledge lsp` is a language server (diagnostics, fixes as code actions, formatting, hover with types, go to definition,
+symbols, completion). editors/vscode is the VS Code extension, editors/textmate/fledge.tmLanguage.json a grammar for
+other editors. Setup for VS Code, Neovim, Helix and others: spec/editors.md.
 
 ## Benchmarks
 
