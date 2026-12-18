@@ -52,7 +52,7 @@ fn main() {
 	print(sum_f32(f))
 	let a: [int] = array(4, 0)
 	fill(a)
-	print(a)
+	print($"{a[0]} {a[1]} {a[2]} {a[3]}")
 	print(big(1 << 40))
 	print(flip(true))
 	let o = make()

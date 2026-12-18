@@ -17,7 +17,10 @@ fn failed(e: ptr) {
 
 // pixel (x, y) of RGBA rows of width w, y counted from the bottom when up
 fn pixel(px: [u8], w: int, h: int, x: int, y: int, up: bool) -> str {
-	let row = up ? y : h - 1 - y
+	var row = h - 1 - y
+	if up {
+		row = y
+	}
 	let i = (row * w + x) * 4
 	return $"{px[i]} {px[i + 1]} {px[i + 2]} {px[i + 3]}"
 }

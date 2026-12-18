@@ -29,6 +29,7 @@ if "$fledge" build --target wasm32-browser "$tmp/hi.fdg" -o "$tmp/hi.wasm" 2>&1 
 # interop in node
 mkdir "$tmp/i"
 cp tests/js/interop.fdg tests/js/interop.js tests/js/driver.mjs "$tmp/i/"
+echo '{"type": "module"}' >"$tmp/i/package.json" # interop.js is an ES module for node too
 out=$("$fledge" build --target wasm32-browser "$tmp/i/interop.fdg" -o "$tmp/i/interop.wasm" 2>&1)
 if [ $? -ne 0 ]; then
 	fail "build interop: $(head -c 2000 <<<"$out")"

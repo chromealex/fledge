@@ -571,7 +571,7 @@ impl Files {
             } else if let Some(stem) = name.strip_suffix(".js") {
                 // JavaScript for the browser target: its exported functions are what `extern fn` imports
                 let text = if f.std {
-                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.js"), m.1.to_string()))
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
                 } else {
                     let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
                     std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
