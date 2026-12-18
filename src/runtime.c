@@ -4612,6 +4612,21 @@ TN size_t tn_task_vm_profiles(uint64_t session, tn_task_vm_record *out, size_t c
     return n;
 }
 typedef struct { uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns; } tn_worker_event_record;
+/* Explicitly discard completed worker event buffers for a session.
+ * Running tasks are untouched and may publish later. */
+TN size_t tn_task_clear_events(uint64_t session) {
+    size_t n = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->state || t->profile_session != session || !t->profile_events) continue;
+        free(t->profile_events);
+        t->profile_events = 0;
+        t->profile_event_count = 0;
+        ++n;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    return n;
+}
 TN size_t tn_task_function_events(uint64_t session, tn_worker_event_record *out, size_t capacity) {
     size_t n = 0;
     pthread_mutex_lock(&tn_tk_mu);
