@@ -21,3 +21,4 @@ bench/**/bin/
 bench/flagship/data/
 # downloads of the public benchmark suites (see each bench/public/<suite>/README.md for URL and commit)
 bench/public/*/upstream/
+editors/vscode/*.vsix
