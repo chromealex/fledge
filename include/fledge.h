@@ -13,7 +13,7 @@ typedef struct fledge_program fledge_program;
 
 enum { FLEDGE_NONE, FLEDGE_INT, FLEDGE_FLOAT, FLEDGE_BOOL, FLEDGE_STR, FLEDGE_ERROR };
 
-/* A value. int and long are FLEDGE_INT in i, float is f, bool is i (0 or 1).
+/* A value. int and long are FLEDGE_INT in i, f64 is f, bool is i (0 or 1).
  * A str is s with len bytes (len -1: up to the first 0 byte). A str that Fledge gives stays valid until the
  * next fledge_call on the same program. A host function gives FLEDGE_ERROR with a message in s to fail. */
 typedef struct fledge_value {
@@ -34,7 +34,7 @@ static inline fledge_value fledge_error(const char *message) { fledge_value v = 
 typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int32_t n);
 
 /* Add a host function for the programs compiled after this. header is its Fledge header, such as
- * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, float, bool and str.
+ * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
  * Gives 0, or 1 when the header is not one. */
 int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
 

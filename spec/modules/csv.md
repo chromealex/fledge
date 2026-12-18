@@ -12,7 +12,7 @@ A field in double quotes may hold commas, line breaks and `""` for a quote.
 | `csv.next(r)` | the next row of the reader, `[str]?`; none at the end |
 
 `csv.read` takes the field names from the first line, in any order; columns that `Row` does not have are skipped.
-Fields of `Row` can be `str`, `int`, `long`, `float` and `bool` (`true`, `false`). A missing column, a row
+Fields of `Row` can be `str`, `int`, `long`, `f64` and `bool` (`true`, `false`). A missing column, a row
 with too few fields or a number that does not fit is an error that names the line and column.
 `csv.write` quotes a field only when it needs it and ends every row with `\n`.
 
@@ -24,7 +24,7 @@ use csv
 
 struct Sale {
 	city: str
-	amount: float
+	amount: f64
 }
 
 fn main() {

@@ -1,7 +1,7 @@
 // Standard module `json`: read and write JSON (RFC 8259). Page: fledge spec json
 // json.read(Type, text), json.write(x) and json.pretty(x) for other types than Value are made by the compiler (src/derive.rs).
 
-enum Value { Null, Bool(bool), Num(float), Str(str), Arr([Value]), Obj({str: Value}) }
+enum Value { Null, Bool(bool), Num(f64), Str(str), Arr([Value]), Obj({str: Value}) }
 
 // The state of reading one text. Used by `parse`, and by the code that `json.read(Type, text)` makes.
 struct Reader {
@@ -295,13 +295,13 @@ fn _num(r: Reader) -> str {
 	return number_text(r)
 }
 
-fn number(r: Reader) -> float {
+fn number(r: Reader) -> f64 {
 	let t = _num(r)
-	if !is_float(t) {
+	if !is_f64(t) {
 		_fail(r, "`" + t + "` is not a number")
 		return 0.0
 	}
-	return float(t)
+	return f64(t)
 }
 
 fn int_of(r: Reader) -> int {
@@ -495,7 +495,7 @@ fn _escape(s: str) -> str {
 const _HEX = "0123456789abcdef"
 
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.
-fn num(f: float) -> str {
+fn num(f: f64) -> str {
 	if f - f != 0.0 { return "null" }
 	if f == floor(f) && abs(f) < 1e15 { return str(long(f)) }
 	return str(f)

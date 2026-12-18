@@ -30,6 +30,7 @@ pub enum Ty {
     U8,
     U16,
     U32,
+    /// a 32-bit float: a value like Float, in a register of its own size (see spec/numbers.md)
     F32,
     /// a type parameter while a generic function is checked for itself: its number, and the constraints it
     /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
@@ -46,7 +47,7 @@ pub const KEY: u8 = 8;
 pub const CONS: &[(&str, u8, &str)] = &[
     ("eq", EQ, "numbers, bool, str and enums without values"),
     ("ord", ORD | EQ, "numbers and str"),
-    ("num", NUM | ORD | EQ, "int, long, u64, i128, u128 and float"),
+    ("num", NUM | ORD | EQ, "int, long, u64, i128, u128 and f64"),
     ("key", KEY | EQ, "int, long, u64, str and enums without values"),
 ];
 /// A type parameter of a generic function or struct: name, span, and its constraints as written.
@@ -85,21 +86,21 @@ impl Op {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
-    Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, Sqrt, Floor, Slice, Chr,
+    Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, F32, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
-    StartsWith, EndsWith, Copy, Insert,
+    StartsWith, EndsWith, Copy, Insert, Hash,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
 }
 pub const BUILTINS: &[(&str, B, usize)] = &[
     ("print", B::Print, 1), ("str", B::Str, 1), ("len", B::Len, 1), ("push", B::Push, 2),
-    ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("float", B::Float, 1),
+    ("pop", B::Pop, 1), ("array", B::Array, 2), ("int", B::Int, 1), ("f64", B::Float, 1),
     ("long", B::Long, 1), ("u64", B::U64, 1), ("i128", B::I128, 1), ("u128", B::U128, 1), ("is_long", B::IsLong, 1),
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
-    ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_float", B::IsFloat, 1), ("exit", B::Exit, 1),
+    ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_f64", B::IsFloat, 1), ("exit", B::Exit, 1),
     ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
     ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
     ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
@@ -107,7 +108,9 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("count", B::Count, 2), ("sum", B::Sum, 1), ("range", B::Range, 2), ("reverse", B::Reverse, 1),
     ("unique", B::Unique, 1), ("contains", B::Contains, 2), ("replace", B::Replace, 3), ("trim", B::Trim, 1),
     ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
-    ("copy", B::Copy, 1), ("insert", B::Insert, 3),
+    ("copy", B::Copy, 1), ("insert", B::Insert, 3), ("hash", B::Hash, 1),
+    // conversions by the synonyms of type names, see check::TYPE_NAMES
+    ("i32", B::Int, 1), ("i64", B::Long, 1), ("ulong", B::U64, 1), ("double", B::Float, 1), ("float", B::F32, 1), ("f32", B::F32, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -447,13 +450,16 @@ impl Ty {
         match self {
             Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => Ty::Int,
             Ty::U32 => Ty::Long,
-            Ty::F32 => Ty::Float,
             t => t.clone(),
         }
     }
     /// Only for stored data?
     pub fn small(&self) -> bool {
-        matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32)
+        matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32)
+    }
+    /// An f64 or f32.
+    pub fn is_float(&self) -> bool {
+        matches!(self, Ty::Float | Ty::F32)
     }
     pub fn is_integer(&self) -> bool {
         matches!(self, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128)
@@ -593,7 +599,7 @@ impl Expr {
                     B::Str | B::Len | B::Array | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Sqrt | B::Floor | B::Slice | B::Chr
                         | B::Abs | B::Min | B::Max | B::Split | B::Join | B::Find | B::Has | B::Get | B::Keys
                         | B::Filter | B::Map | B::Any | B::All | B::Count | B::Sum | B::Range | B::Unique | B::Contains
-                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy
+                        | B::Replace | B::Trim | B::Upper | B::Lower | B::StartsWith | B::EndsWith | B::Copy | B::Hash
                         | B::Args | B::ReadInput | B::ReadFile | B::FileExists | B::IsInt | B::IsLong | B::IsFloat
                 ) && a.iter().all(|x| x.is_simple())
             }

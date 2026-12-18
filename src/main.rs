@@ -32,7 +32,7 @@ macro_rules! runtime {
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_str_bytes, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
@@ -164,10 +164,57 @@ fn is_script(a: &std::ffi::OsStr) -> bool {
     !COMMANDS.contains(&s.as_ref()) && !s.starts_with('-') && (s.ends_with(".fdg") || std::path::Path::new(a).is_file())
 }
 
+/// `fledge fix --migrate-float FILE...`: until version 0.6, `float` was the 64-bit type; now it is a synonym of f32.
+/// Rewrites every `float` and `is_float` of the code (not of comments or the text of strings) to `f64` and `is_f64`.
+fn migrate_float(files: &[std::ffi::OsString]) {
+    let mut bad = false;
+    for f in files {
+        let Ok(src) = std::fs::read_to_string(f) else {
+            eprintln!("cannot read {}", f.to_string_lossy());
+            bad = true;
+            continue;
+        };
+        let start = if src.starts_with("#!") { src.find('\n').unwrap_or(src.len()) } else { 0 };
+        let toks = match fledge::lexer::lex_from(&src, start, 1) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("{}:{}: {} (file left as it is)", f.to_string_lossy(), e.span.line, e.msg);
+                bad = true;
+                continue;
+            }
+        };
+        let mut out = String::new();
+        let mut end = 0;
+        let mut n = 0;
+        for t in &toks {
+            let to = match &t.t {
+                fledge::lexer::T::Id(x) if x == "float" => "f64",
+                fledge::lexer::T::Id(x) if x == "is_float" => "is_f64",
+                _ => continue,
+            };
+            out.push_str(&src[end..t.sp.s]);
+            out.push_str(to);
+            end = t.sp.e;
+            n += 1;
+        }
+        out.push_str(&src[end..]);
+        if n > 0 {
+            std::fs::write(f, out).unwrap_or_else(|e| die(format!("cannot write {}: {e}", f.to_string_lossy())));
+            println!("{}: {n}", f.to_string_lossy());
+        }
+    }
+    if bad {
+        exit(1);
+    }
+}
+
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
+    }
+    if args.len() > 2 && args[0] == "fix" && args[1] == "--migrate-float" {
+        return migrate_float(&args[2..]);
     }
     let prog_args = split_prog_args(&mut args);
     let mut args: Vec<String> = args.into_iter().map(|a| a.to_string_lossy().into_owned()).collect();

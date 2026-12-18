@@ -1,14 +1,14 @@
 struct Body {
-	x: float
-	y: float
-	z: float
-	vx: float
-	vy: float
-	vz: float
-	m: float
+	x: f64
+	y: f64
+	z: f64
+	vx: f64
+	vy: f64
+	vz: f64
+	m: f64
 }
 
-fn advance(bodies: [Body], dt: float) {
+fn advance(bodies: [Body], dt: f64) {
 	for i in 0..len(bodies) {
 		let a = bodies[i]
 		for j in i + 1..len(bodies) {
@@ -36,7 +36,7 @@ fn advance(bodies: [Body], dt: float) {
 	}
 }
 
-fn energy(bodies: [Body]) -> float {
+fn energy(bodies: [Body]) -> f64 {
 	var e = 0.0
 	for i in 0..len(bodies) {
 		let a = bodies[i]

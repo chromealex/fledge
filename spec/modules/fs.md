@@ -19,7 +19,7 @@
 ```
 struct Info {
 	size: long
-	modified: float    // seconds since 1970-01-01 UTC
+	modified: f64    // seconds since 1970-01-01 UTC
 	is_dir: bool
 	is_file: bool
 	mode: int          // permission bits: 0o644 is 420

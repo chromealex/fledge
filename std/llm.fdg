@@ -52,7 +52,7 @@ struct Options {
 	effort: str          // Anthropic: "low" to "max"; "" the model's default
 	schema: str          // a JSON Schema: the reply's text is JSON of that shape
 	tools: [Tool]
-	timeout: float       // seconds for each try; 0 is 600
+	timeout: f64       // seconds for each try; 0 is 600
 	retries: int         // tries again on 429, 5xx and lost connections, waiting longer each time
 	max_turns: int       // llm.run: rounds of tool calls before it gives up
 	headers: {str: str}  // more headers for each request
@@ -411,10 +411,10 @@ fn _wait(n: int, h: {str: str}) {
 	for i in 0..min(n, 4) { ms *= 2 }
 	let after = get(h, "retry-after-ms", "")
 	let secs = get(h, "retry-after", "")
-	if after != "" && is_float(after) {
-		ms = long(float(after))
-	} else if secs != "" && is_float(secs) {
-		ms = long(float(secs) * 1000.0)
+	if after != "" && is_f64(after) {
+		ms = long(f64(after))
+	} else if secs != "" && is_f64(secs) {
+		ms = long(f64(secs) * 1000.0)
 	} else {
 		ms += time.monotonic() % (ms / 4 + 1)
 	}

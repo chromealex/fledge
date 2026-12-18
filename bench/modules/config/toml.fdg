@@ -10,7 +10,7 @@ struct Server {
 	name: str
 	ip: str
 	port: int
-	weight: float
+	weight: f64
 	active: bool
 	tags: [str]
 	limits: Limits

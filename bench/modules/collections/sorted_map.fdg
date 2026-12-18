@@ -1,0 +1,37 @@
+// Ordered map int -> int: 500k sets, 500k gets, 100k removes, 10k range counts, then all keys in order.
+use collections
+
+fn main() {
+	let m = collections.sorted_map[int, int]()
+	var x: long = 1
+	for i in 0..500_000 {
+		x = x * 48271 % 2147483647
+		set(m, int(x % 2_000_000), i)
+	}
+	var found = 0
+	var sum: long = 0
+	for _ in 0..500_000 {
+		x = x * 48271 % 2147483647
+		if let v = get(m, int(x % 2_000_000)) {
+			found += 1
+			sum += v
+		}
+	}
+	for _ in 0..100_000 {
+		x = x * 48271 % 2147483647
+		remove(m, int(x % 2_000_000))
+	}
+	var inside = 0
+	for _ in 0..10_000 {
+		x = x * 48271 % 2147483647
+		let lo = int(x % 2_000_000)
+		inside += len(range(m, lo, lo + 1000))
+	}
+	var check: long = 0
+	var i: long = 0
+	for k in m {
+		i += 1
+		check += k * (i % 7)
+	}
+	print(str(len(m)) + " " + str(found) + " " + str(sum) + " " + str(inside) + " " + str(check))
+}

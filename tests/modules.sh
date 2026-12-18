@@ -65,9 +65,9 @@ cmp "$dir/one" "$dir/out" || { fail "release build of all files"; head -c 600 "$
 mkdir "$dir/e" "$dir/e/net"; cd "$dir/e" || exit 1
 cat > shapes.fdg <<'FLEDGE'
 const MAX = 10
-enum Shape { Circle(float), Dot }
+enum Shape { Circle(f64), Dot }
 struct Point { x: int, y: int }
-fn area(s: Shape) -> float { return 1.0 }
+fn area(s: Shape) -> f64 { return 1.0 }
 fn find(x: int) -> int { return x }
 fn _help() { }
 FLEDGE
@@ -135,9 +135,9 @@ printf 'use a\nconst Y = a.Z\n' > b.fdg
 [ "$("$fledge" run a.fdg)" = 2 ] || fail "constants"
 printf 'use a\nconst Y = a.X\n' > b.fdg
 "$fledge" check a.fdg | grep -q 'the value of `b.Y` needs this constant' || "$fledge" check a.fdg | grep -q 'the value of `a.X` needs this constant' || fail "constants in a circle"
-printf 'use a\n\nconst Y: int = "a"\nfn f(n: i64) { }\n' > b.fdg
+printf 'use a\n\nconst Y: int = "a"\nfn f(n: usize) { }\n' > b.fdg
 "$fledge" check a.fdg | grep -qF '"file":"a.fdg","errors":[{"code":"FDG0006","message":"`Y` must be int, found str","file":"b.fdg","line":3,"col":16,' || fail "error in b"
-printf 'const Y = 1\nfn f(n: i64) { }\n' > b.fdg
+printf 'const Y = 1\nfn f(n: usize) { }\n' > b.fdg
 [ "$("$fledge" fix a.fdg)" = '{"ok":true,"fixed":1,"changed":["b.fdg"]}' ] && grep -q 'n: long' b.fdg || fail "fix in b"
 printf 'use b\nfn main() { print(b.Y) }\nfn g() -> int { return "" }\n' > a.fdg; printf 'const Y = \n' > b.fdg
 "$fledge" check a.fdg | grep -q '"errors":\[{"code":"FDG0002","message":"expected a value[^}]*"file":"b.fdg"[^}]*}\]' || fail "syntax error in b"
@@ -156,11 +156,11 @@ struct Point {
     x: int  // to the right
     y: int
 }
-enum Shape { Circle(float), Square(float), Dot }
+enum Shape { Circle(f64), Square(f64), Dot }
 enum Kind { Small, Big }
 // area of a shape,
 // in square meters
-fn area(s: Shape) -> float
+fn area(s: Shape) -> f64
 fn norm(p: Point) -> int
 FLEDGE
 "$fledge" outline shapes.fdg | cmp - "$dir/want" || fail "outline"

@@ -5,22 +5,40 @@ const E = 2.718281828459045
 const INF = 1.0 / 0.0
 const NAN = 0.0 / 0.0
 
-extern fn sin(x: float) -> float
-extern fn cos(x: float) -> float
-extern fn tan(x: float) -> float
-extern fn asin(x: float) -> float
-extern fn acos(x: float) -> float
-extern fn atan(x: float) -> float
-extern fn atan2(y: float, x: float) -> float
-extern fn pow(x: float, y: float) -> float
-extern fn exp(x: float) -> float
-extern fn log(x: float) -> float
-extern fn log2(x: float) -> float
-extern fn log10(x: float) -> float
-extern fn ceil(x: float) -> float
-extern fn trunc(x: float) -> float
-extern fn round(x: float) -> float
-extern fn hypot(x: float, y: float) -> float
+extern fn sin(x: f64) -> f64
+extern fn cos(x: f64) -> f64
+extern fn tan(x: f64) -> f64
+extern fn asin(x: f64) -> f64
+extern fn acos(x: f64) -> f64
+extern fn atan(x: f64) -> f64
+extern fn atan2(y: f64, x: f64) -> f64
+extern fn pow(x: f64, y: f64) -> f64
+extern fn exp(x: f64) -> f64
+extern fn log(x: f64) -> f64
+extern fn log2(x: f64) -> f64
+extern fn log10(x: f64) -> f64
+extern fn ceil(x: f64) -> f64
+extern fn trunc(x: f64) -> f64
+extern fn round(x: f64) -> f64
+extern fn hypot(x: f64, y: f64) -> f64
+
+// the same for f32: math.sin(x) of an f32 calls sinf, see spec/numbers.md
+extern fn sinf(x: f32) -> f32
+extern fn cosf(x: f32) -> f32
+extern fn tanf(x: f32) -> f32
+extern fn asinf(x: f32) -> f32
+extern fn acosf(x: f32) -> f32
+extern fn atanf(x: f32) -> f32
+extern fn atan2f(y: f32, x: f32) -> f32
+extern fn powf(x: f32, y: f32) -> f32
+extern fn expf(x: f32) -> f32
+extern fn logf(x: f32) -> f32
+extern fn log2f(x: f32) -> f32
+extern fn log10f(x: f32) -> f32
+extern fn ceilf(x: f32) -> f32
+extern fn truncf(x: f32) -> f32
+extern fn roundf(x: f32) -> f32
+extern fn hypotf(x: f32, y: f32) -> f32
 
 // also for ints and str: generic, see spec/generics.md
 fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
@@ -33,6 +51,6 @@ fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
 	return x
 }
 
-fn is_nan(x: float) -> bool {
+fn is_nan(x: f64) -> bool {
 	return x != x
 }

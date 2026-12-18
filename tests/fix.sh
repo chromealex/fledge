@@ -7,7 +7,7 @@ trap 'rm -rf "$dir"' EXIT
 cd "$dir" || exit 1
 bad=0
 prog() {
-    printf 'struct P {\n    n: int\n    s: str\n}\nfn twice(x: int) -> int {\n    return x * 2\n}\nfn name(p: P) -> str {\n    return p.s\n}\nfn use(a: [int], s: str, w: [str], m: {str: int}, p: P, ps: [P], x: float) {\n    %s\n}\nfn main() {\n}\n' "$1"
+    printf 'struct P {\n    n: int\n    s: str\n}\nfn twice(x: int) -> int {\n    return x * 2\n}\nfn name(p: P) -> str {\n    return p.s\n}\nfn use(a: [int], s: str, w: [str], m: {str: int}, p: P, ps: [P], x: f64) {\n    %s\n}\nfn main() {\n}\n' "$1"
 }
 # fixed BEFORE AFTER: the fixes turn one statement into the other, without errors left
 fixed() {
@@ -73,7 +73,7 @@ fixed 'let t = $"a}" + $"{} x"' 'let t = $"a}}" + $"{{}} x"'
 fixed 'let t = r"\d{4}-\d{1,2}"' 'let t = @"\d{4}-\d{1,2}"'
 fixed 'let t = "\d{4}\.\\x\"y\""' 'let t = @"\d{4}\.\x""y"""'
 fixed 'let t = "\d\n"' 'let t = "\\d\n"'
-wrong 'let t = $"{a}"' FDG0006 'only int, float, bool, str and enums without values go into a string, found [int]'
+wrong 'let t = $"{a}"' FDG0006 'only int, f64, bool, str and enums without values go into a string, found [int]'
 wrong 'let t = $"{p}"' FDG0006 'go into a string, found P'
 wrong 'let t = $"{w}"' FDG0006 'found [str]; join(items, '
 wrong 'let t = $"{x +}"' FDG0001 'and `x +` is not one; write `{{` and `}}` for braces'
@@ -83,10 +83,10 @@ b"' FDG0001 'for text over several lines'
 # plain strings keep their braces, and names that are no variables stay without a warning
 prog 'let t = "{\"a\": 1} {} {y} ${z} \\d{4}" + @"{x}"' > a.fdg
 "$fledge" check a.fdg > out && ! grep -q warnings out || { echo "FAIL plain braces"; cat out; bad=1; }
-wrong 'let t = x[1..2]' FDG0006 'only a str or an array can be sliced, found float'
+wrong 'let t = x[1..2]' FDG0006 'only a str or an array can be sliced, found f64'
 wrong 'let t = m[1..2]' FDG0006 'only a str or an array can be sliced'
 wrong 'let t = remove(s, 1)' FDG0006 '`remove` needs a map or an array, found str'
-wrong 'let t = find(ps, p)' FDG0006 '`find` takes a str or an array of int, float, bool or str, found [P]'
+wrong 'let t = find(ps, p)' FDG0006 '`find` takes a str or an array of int, f64, bool or str, found [P]'
 wrong 'insert(a, 0, "x")' FDG0006 'the inserted value must be int, found str'
 wrong 'm.push(1)' FDG0005 'there are no methods'
 wrong 'let f = x => x + 1' FDG0006 'the parameter types of this function are not known here; write them in a type, as in let f: fn(int) -> int'
@@ -116,13 +116,13 @@ wrong 'let b = map(a, (x, y) => x)' FDG0006 '`map` needs a function with 1 param
 wrong 'let b = map(a, name)' FDG0006 '`map` needs a function of (int) here, but `name` takes (P)'
 wrong 'let b = map(a, x => push(a, x))' FDG0006 'this call returns nothing'
 wrong 'let b = map(a, 5)' FDG0006 '`map` needs a function here: x => value, or the name of one'
-wrong 'sort_by(ps, p => p)' FDG0006 '`sort_by` needs x => key, where the key is int, float or str; this function gives P'
+wrong 'sort_by(ps, p => p)' FDG0006 '`sort_by` needs x => key, where the key is int, f64 or str; this function gives P'
 wrong 'sort_by(a, (x, y) => x)' FDG0006 '`sort_by` needs (a, b) => bool'
 wrong 'let b = map(a, x => y)' FDG0005 'unknown name `y`'
 wrong 'let b = map(a, x => x) + x2' FDG0005 'unknown name `x2`'
 wrong 'let b = map(s, c => c)' FDG0006 '`map` needs an array, found str'
-wrong 'let b = sum(w)' FDG0006 '`sum` takes [int] or [float], found [str]'
-wrong 'let b = sum(w, t => t)' FDG0006 '`sum` adds int or float values, found str'
+wrong 'let b = sum(w)' FDG0006 '`sum` takes [int] or [f64], found [str]'
+wrong 'let b = sum(w, t => t)' FDG0006 '`sum` adds int or f64 values, found str'
 wrong 'let b = min(a, 1, 2)' FDG0006 '`min` takes 1 or 2 argument(s), got 3'
 wrong 'let b = unique(ps)' FDG0006 '`unique` takes [int] or [str], found [P]'
 wrong 'let b = contains(ps, p)' FDG0006 'use any(items, x => ...)'
@@ -162,11 +162,11 @@ wrong 'match e { Pair(Num(a), _) => {}, _ => {} }' FDG0002 'patterns cannot be n
 wrong 'match n { 1 if c == Red => {}, _ => {} }' FDG0002 'a pattern has no condition'
 wrong 'match n { 1..5 => {}, _ => {} }' FDG0002 'a pattern cannot be a range'
 wrong 'match n { x => {} }' FDG0005 'a pattern for int is a literal, a constant or `_`, found `x`'
-wrong 'match 1.5 { _ => {} }' FDG0006 '`match` works on an enum, int, str or bool, found float'
+wrong 'match 1.5 { _ => {} }' FDG0006 '`match` works on an enum, int, str or bool, found f64'
 wrong 'match e { C.Red => {}, _ => {} }' FDG0006 'this value is of type E, not `C`'
 wrong 'match e { Num(x) => x = 1, _ => {} }' FDG0007 'is a parameter, loop or pattern variable'
 wrong 'if e == Nothing { return 1 }' FDG0006 'which has variants with values; use `match`'
-wrong 'print(e)' FDG0006 '`print` takes int, float, bool or str, found E'
+wrong 'print(e)' FDG0006 '`print` takes int, f64, bool or str, found E'
 wrong 'let x = Num(1, 2)' FDG0006 '`Num` has 1 value(s), got 2; write Num(int)'
 wrong 'let x = Num' FDG0006 '`Num` has 1 value(s), got 0; write Num(int)'
 wrong 'let x = E.Foo' FDG0005 'E has no variant `Foo`; variants: Num, Pair, Nothing'
@@ -196,31 +196,60 @@ bad_file 'enum A { X(int) }\nfn f(m: {A: int}) {\n}' FDG0006 'a map key must be 
 bad_file 'enum A { X(int) }\nfn f(a: A) -> int {\n    while true {\n        let x = match a { X(n) => break }\n    }\n}' FDG0008 'can end without returning'
 bad_file 'fn f() {\n    i64::max(1, 2)\n}' FDG0002 'there is no `::`'
 prog() {
-    printf 'fn twice(x: int) -> int {\n    return x * 2\n}\nfn use(a: [int], x: float, n: long, h: u64) {\n    var y = 1\n    %s\n}\nfn main() {\n}\n' "$1"
+    printf 'fn twice(x: int) -> int {\n    return x * 2\n}\nfn use(a: [int], x: f64, n: long, h: u64) {\n    var y = 1\n    %s\n}\nfn main() {\n}\n' "$1"
 }
-# number types
-fixed 'let q: i32 = 5' 'let q: int = 5'
-fixed 'let q: i64 = 5' 'let q: long = 5'
+# number types; synonyms of type names are accepted as they are
+accepted() {
+    prog "$1" > a.fdg
+    "$fledge" check a.fdg > out || { echo "FAIL not accepted: $1"; cat out; bad=1; }
+}
+accepted 'let q: i32 = 5'
+accepted 'let q: i64 = 5'
+accepted 'let q: [short] = [5]'
+accepted 'let q: [byte] = [5]'
+accepted 'let q: {int: ushort} = {}'
+accepted 'let q: [sbyte] = [5]'
+accepted 'let q: [uint] = [5]'
+accepted 'let q: ulong = 5'
+accepted 'let t = i64(5) + i32(2)'
+accepted 'let q: double = 5.0'
+fixed 'let q: Int = 5' 'let q: int = 5'
 fixed 'let q: usize = 5' 'let q: long = 5'
 fixed 'let q: long long = 5' 'let q: long = 5'
 fixed 'let q: unsigned long long = 5' 'let q: u64 = 5'
-fixed 'let q: double = 5' 'let q: float = 5.0'
+fixed 'let q: double = 5' 'let q: double = 5.0'
 fixed 'let q: u8 = 5' 'let q: int = 5'
 fixed 'let q: u32 = 5' 'let q: long = 5'
-fixed 'let q: f32 = 1.5' 'let q: float = 1.5'
 fixed 'let q: short = 5' 'let q: int = 5'
-fixed 'let q: [short] = [5]' 'let q: [i16] = [5]'
-fixed 'let q: [i32] = [5]' 'let q: [int] = [5]'
-fixed 'let q: [byte] = [5]' 'let q: [u8] = [5]'
+fixed 'let q: [int16_t] = [5]' 'let q: [i16] = [5]'
+fixed 'let q: [uint8] = [5]' 'let q: [u8] = [5]'
 fixed 'let q: {u8: u8} = {}' 'let q: {int: u8} = {}'
 fixed 'let t = twice(n)' 'let t = twice(int(n))'
 fixed 'let t = chr(n + 1)' 'let t = chr(int(n + 1))'
 fixed 'let t: u64 = a[0]' 'let t: u64 = u64(a[0])'
-fixed 'let t: [f32] = [n, 5]' 'let t: [f32] = [float(n), 5.0]'
+fixed 'let t: [f32] = [n, 5]' 'let t: [f32] = [f32(n), 5.0]'
 fixed 'let t = "n" + n + h' 'let t = "n" + str(n) + str(h)'
-fixed 'let t = x * n' 'let t = x * float(n)'
+fixed 'let t = x * n' 'let t = x * f64(n)'
 fixed 'let t = a[h]' 'let t = a[int(h)]'
-fixed 'let t = i64(5)' 'let t = long(5)'
+fixed 'let t = is_float("1")' 'let t = is_f64("1")'
+# f32 and f64: float is f32, double f64; literals take the expected type
+accepted 'let q: float = 0.5'
+accepted 'let q: f32 = 0.5 * 3.0'
+accepted 'let q = float(2) + f32(1) + f32(n)'
+accepted 'let q: [float] = [0.5, -1.0]'
+accepted 'let q: double = x + 0.1'
+fixed 'let q = 1.5f' 'let q = f32(1.5)'
+fixed 'let q = 2f * 1.0F' 'let q = f32(2.0) * f32(1.0)'
+fixed 'let q = 1.5f64 + 2d' 'let q = 1.5 + 2.0'
+fixed 'let q = 1.5f32' 'let q = f32(1.5)'
+fixed 'let q: Float = 1.5' 'let q: f32 = 1.5'
+fixed 'let q: number = 1.5' 'let q: f64 = 1.5'
+fixed 'let q = f32(1.0) + x' 'let q = f64(f32(1.0)) + x'
+fixed 'let q: float = x' 'let q: float = f32(x)'
+fixed 'let q: f32 = 0.123456789' 'let q: f64 = 0.123456789'
+fixed 'let q: float = 1.0 / 3.0 + 0.1234567891' 'let q: f64 = 1.0 / 3.0 + 0.1234567891'
+wrong 'let q: f32 = 1e39' FDG0006 '1e39 is too large for f32'
+fixed 'let q: float = n' 'let q: float = f32(n)'
 wrong 'let q: [unsigned char] = []' FDG0002 '`unsigned char` is u8 in Fledge; a variable is int'
 wrong 'let q: [signed short int] = []' FDG0002 '`signed short int` is i16 in Fledge'
 wrong 'let q: int = n' FDG0006 '`q` must be int, found long; make it long too, or write int(x) if it always fits'
@@ -238,7 +267,7 @@ wrong 'let q: [u8] = a' FDG0006 'must be [u8], found [int]; to convert all items
 wrong 'let q = u8(5)' FDG0005 'storing an int checks its range'
 wrong 'let q = 0xG1' FDG0001 'invalid hexadecimal number'
 wrong 'let q = 0b12' FDG0001 'invalid binary number'
-wrong 'h <<= 1.5' FDG0006 'the assigned value must be u64, found float'
+wrong 'h <<= 1.5' FDG0006 'the assigned value must be u64, found f64'
 wrong 'let q: {i128: int} = {}' FDG0006 'a map key must be int, long, u64, str or an enum without values, found i128'
 wrong 'match i128(5) { _ => {} }' FDG0006 '`match` works on an enum, int, str or bool, found i128'
 wrong 'sort_by(a, x => i128(x))' FDG0006 'this function gives i128'
@@ -313,7 +342,7 @@ eval "$plain"
 
 # runtime errors are the same in all modes
 panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [float] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
+    printf 'fn main() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\n' "$1" > r.fdg
     local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"line\":8}}"
     "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
     for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
@@ -378,7 +407,7 @@ file 'fn f[T](a: T, b: T) -> bool {\n    return a < b\n}\nfn g[K](m: {K: int}) {
 file 'fn f[T: eq](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n' 'fn f[T: eq + ord](a: T, b: T) -> T {\n    return max(a, b)\n}\nfn main() {\n}\n'
 file 'fn f[T: Ordd](a: T) -> T {\n    return a\n}\nfn main() {\n}\n' 'fn f[T: ord](a: T) -> T {\n    return a\n}\nfn main() {\n}\n'
 file 'struct P<A, B> {\n    a: A\n    b: B\n}\nfn f(p: P<int, List<str>>, m: HashMap<str, Vec<Vec<int>>>) -> Option<Vec<str>> {\n    return none\n}\nfn main() {\n}\n' 'struct P[A, B] {\n    a: A\n    b: B\n}\nfn f(p: P[int, [str]], m: {str: [[int]]}) -> [str]? {\n    return none\n}\nfn main() {\n}\n'
-file 'fn f(a: list[int], b: dict[str, list[float]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [float]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
+file 'fn f(a: list[int], b: dict[str, list[f64]]) -> Optional[str] {\n    return none\n}\nfn main() {\n}\n' 'fn f(a: [int], b: {str: [f64]}) -> str? {\n    return none\n}\nfn main() {\n}\n'
 file 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n' 'fn f(x: int) -> int {\n    return x\n}\nfn main() {\n    print(f(1))\n}\n'
 bad_file 'fn f[T]() -> [T] {\n    let x: [T] = []\n    return x\n}\nfn main() {\n    let x = f()\n}' FDG0016 'the arguments do not tell what `T` of `f` is; write it: f[int](...)'
 bad_file 'struct P {\n    x: int\n}\nfn m[T: ord](a: T, b: T) -> T {\n    return a\n}\nfn main() {\n    let p = m(P { x: 1 }, P { x: 2 })\n}' FDG0016 '`T` of `m` must be ord (numbers and str); P is not'
