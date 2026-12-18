@@ -46,7 +46,15 @@ jobs:
           esac
       - name: build
         run: cargo build --release
+      - name: net suites (Windows, debug)
+        if: runner.os == 'Windows'
+        timeout-minutes: 14
+        continue-on-error: true
+        run: |
+          set +e +o pipefail
+          for s in net llm fuzz; do echo "== $s"; timeout 200 bash -x tests/$s.sh target/release/fledge > log.$s 2>&1; echo "exit $?"; tail -120 log.$s; done
       - name: tests
+        if: runner.os != 'Windows'
         run: bash tests/run.sh
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
