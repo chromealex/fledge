@@ -49,7 +49,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
-    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_side_drop", &[I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_drop_text", &[I], None),
+    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_ks_take", &[], Some(I)), ("tn_ks_set", &[I], None), ("tn_side_drop", &[I], None), ("tn_drop_unless", &[I, I], None), ("tn_split_next", &[I, I, I, I], Some(I)), ("tn_drop_text", &[I], None), ("tn_strip_own", &[I], Some(I)), ("tn_case_own", &[I, I], Some(I)),
 ];
 
 /// A runtime function that takes or returns an i128.
@@ -2363,7 +2363,16 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 if matches!(b, B::Split | B::Trim | B::Replace | B::Upper | B::Lower) && fresh_text(&args[0]) {
-                    // a long text that only this call sees (see the same in cgen.rs): freed after it
+                    // a long text that only this call sees (see the same in cgen.rs): changed in its own buffer, or
+                    // freed after the call
+                    match b {
+                        B::Trim => return self.rt("tn_strip_own", &a),
+                        B::Upper | B::Lower => {
+                            let up = self.int((*b == B::Upper) as i64);
+                            return self.rt("tn_case_own", &[a[0], up]);
+                        }
+                        _ => {}
+                    }
                     let r = self.builtin(*b, args, &a, &e.ty, ln);
                     self.rt("tn_drop_unless", &[a[0], r.unwrap()]);
                     return r;

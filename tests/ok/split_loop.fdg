@@ -78,6 +78,32 @@ test "pieces kept after the round, and rounds that free" {
 	assert nested == 12
 }
 
+test "long texts read from a file, trimmed and cased in their own buffer" {
+	let p = "/tmp/fledge-split-loop-test.txt"
+	var s = "  \n"
+	for i in 0..2000 {
+		s += "Line" + str(i) + "\n"
+	}
+	write_file(p, s + "\n \t")
+	var n = 0
+	var last = ""
+	for line in split(trim(read_file(p)), "\n") {
+		n += 1
+		last = line
+	}
+	assert n == 2000
+	assert last == "Line1999"
+	let up = upper(trim(read_file(p)))
+	assert len(up) == len(s) - 4
+	assert slice(up, 0, 6) == "LINE0\n"
+	let low = lower(read_file(p))
+	assert slice(low, 3, 9) == "line0\n"
+	assert len(split(trim(read_file(p)), "\n")) == 2000
+	write_file(p, "x")
+	assert trim(read_file(p)) == "x"
+	assert upper(read_file(p)) == "X"
+}
+
 fn main() {
 	print("split loops")
 }

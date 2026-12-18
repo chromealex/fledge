@@ -2534,12 +2534,28 @@ TN tn_str *tn_replace(tn_str *s, tn_str *from, tn_str *to, int64_t line) {
     return r;
 }
 TN tn_str *tn_strip(tn_str *s) { const char *a, *z; tn_trim(s, &a, &z); return z - a == s->len ? s : tn_mk(a, z - a); }
+// trim and upper/lower of a long text that nothing else can reach (fresh_text in fast.rs): in its own buffer.
+// Short texts may be shared (one-byte texts are), so they get the usual copy.
+TN tn_str *tn_strip_own(tn_str *s) {
+    if (s->len < 4096) return tn_strip(s);
+    const char *a, *z;
+    tn_trim(s, &a, &z);
+    memmove(s->d, a, (size_t)(z - a));
+    s->len = (tn_len)(z - a);
+    return s;
+}
 TN tn_str *tn_case(tn_str *s, int64_t up) {
     tn_str *r = tn_text(s->len);
     tn_cp(r->d, s->d, s->len);
     char a = up ? 'a' : 'A';
     for (int64_t i = 0; i < r->len; i++) if ((unsigned char)(r->d[i] - a) < 26) r->d[i] ^= 32;
     return r;
+}
+TN tn_str *tn_case_own(tn_str *s, int64_t up) {
+    if (s->len < 4096) return tn_case(s, up);
+    char a = up ? 'a' : 'A';
+    for (int64_t i = 0; i < s->len; i++) if ((unsigned char)(s->d[i] - a) < 26) s->d[i] ^= 32;
+    return s;
 }
 TN int64_t tn_starts(tn_str *s, tn_str *p) { return p->len <= s->len && memcmp(s->d, p->d, (size_t)p->len) == 0; }
 TN int64_t tn_ends(tn_str *s, tn_str *p) { return p->len <= s->len && memcmp(s->d + s->len - p->len, p->d, (size_t)p->len) == 0; }

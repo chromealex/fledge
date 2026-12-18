@@ -1625,6 +1625,13 @@ impl<'a> C<'a> {
                 if matches!(b, B::Split | B::Trim | B::Replace | B::Upper | B::Lower) && fresh_text(&args[0]) {
                     // a long text that only this call sees, such as `split(read_file(p), "\n")`: free it after
                     a[0] = self.atom(&Ty::Str, &a[0]);
+                    if matches!(b, B::Trim | B::Upper | B::Lower) {
+                        // changed in its own buffer
+                        return match b {
+                            B::Trim => format!("tn_strip_own({})", a[0]),
+                            _ => format!("tn_case_own({}, {})", a[0], (*b == B::Upper) as i32),
+                        };
+                    }
                     let r = self.builtin(*b, args, &a, &e.ty, ln);
                     let r = self.atom(&e.ty, &r);
                     if *b == B::Split {
