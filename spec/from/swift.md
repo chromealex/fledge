@@ -12,6 +12,8 @@ Like Swift without classes, protocols or methods, but structs, arrays and maps a
 | `map`, `filter`, `reduce` | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
 | `sorted` | `sort_by(ps, q => q.x)` (in place) |
 | struct with methods, class, protocol | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
+| protocol (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
+| `static func +` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
 | `enum`, `switch` | `enum E { A(int), B }`, `match` |
 | `async`, actors | `let t = spawn work(5)`, `wait(t)`, `lock mu as v { }` |
 

@@ -11,6 +11,7 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | streams `map`, `filter`, `sum` | `map(filter(xs, v => v > 1), v => v * 2)`, `sum(xs)` |
 | `list.size()`, `map.getOrDefault` | `len(xs)`, `get(m, "a", 0)` |
 | class, record, data class | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
+| interface (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
 | generics | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
 | threads, `synchronized`, `AtomicLong` | `let t = spawn work(5)`, `wait(t)`, `lock mu as v { }`, `atomic(0)` |
 

@@ -10,6 +10,8 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |
 | classes | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
+| virtual functions, abstract class (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
+| `operator+`, `operator[]` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
 | `NULL`, error codes | `return none`; `fn f() -> int! { fail("bad") }` (a str or enum, not int) |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
 | `int main(int argc, char** argv)` | `fn main() { }`, `args()`, `exit(1)` |

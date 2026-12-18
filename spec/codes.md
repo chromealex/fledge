@@ -354,6 +354,7 @@ fledge fix: no
 ## FDG0016 generic type argument
 
 A type argument lacks the constraint the generic code needs, or cannot be inferred. Add the constraint, or give the type: `f[int](x)`.
+Also for interfaces (EXPERIMENTAL, `fledge spec interfaces`): a type used as an interface it does not implement, or an `impl` that lacks a function of the interface or has one of another signature.
 
 ```wrong
 fn big[T](a: T, b: T) -> bool {
