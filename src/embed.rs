@@ -92,6 +92,14 @@ pub struct Program {
     cancel_epoch: std::sync::atomic::AtomicU64,
 }
 
+extern "C" { fn tn_task_retire_session(session: u64); }
+impl Drop for Program {
+    fn drop(&mut self) {
+        let session = self.profile_session.load(Ordering::Relaxed);
+        if session != 0 { unsafe { tn_task_retire_session(session); } }
+    }
+}
+
 fn error(code: &str, msg: &str) -> String {
     format!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", crate::diag::esc(msg))
 }
@@ -569,7 +577,10 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
     unsafe { tn_profile_swap_session(old_session); }
-    p.profile_session.store(session, Ordering::Release);
+    let previous_session = p.profile_session.swap(session, Ordering::AcqRel);
+    if previous_session != 0 && previous_session != session {
+        unsafe { tn_task_retire_session(previous_session); }
+    }
     unsafe { fvm_function_events(None, std::ptr::null_mut()); }
     // Runtime errors may bypass exits through longjmp; do not publish partial timing.
     if runtime_failed || !timing.valid || !timing.frames.is_empty() { timing.slots.clear(); }
