@@ -34,7 +34,15 @@ stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` p
 | 8 | lspfuzz | `fledge lsp` completion after a character of several bytes before a dot sliced inside it | the name before the dot starts after that whole character (ad880ad) | tests/fuzz/lsp/completion_utf8.jsonl (tests/front_fuzz.sh replays it) |
 | 9 | lspfuzz, then also `fledge check` | a constant that uses a constant whose check failed (`const A = G` then `const B = A == Color.Green`) hit `unreachable!` in constant folding | constants that use a value of type Err are not folded (56f9f8d) | tests/fuzz/front/const_after_bad.in |
 | 10 | parsefuzz | `len(filter(f))` / `sum(map(a))` with one argument inside: the rewrite to `count`/`sum(a, f)` read a second argument | rewrite only calls with two (64ecc88) | tests/fuzz/front/filter_one_arg.in |
+| 11 | run.py (tests/ok/parallel.fdg with `build(depth - 2)`) | endless recursion inside `parallel { }` killed built programs (always) and the JIT (mostly) with SIGILL instead of FDG1009 on macOS: the guards of parallel code were left by `siglongjmp` without the signal mask, so macOS kept the thread's alternate signal stack marked in use and could not run the handler of the next overflow | on macOS those two guards save the mask (8fcd61f); the JIT still ends with SIGILL in about 1 run of 16 (open) | tests/stack.sh |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
+
+Memory (coordinator, 18 Dec): the owner saw a release binary of run.py at ~99 GB and an ASan one at ~360 GB around
+10:30-10:42 UTC. Every program of that window (the end of camp7: two workers took 12 and 7 minutes per few programs
+then, and the start of camp8, 130 programs per worker) was generated again from its seed and run in release, the
+JIT, the interpreter and under ASan: none went above 0.6 GB (the biggest prints 51 MB of text; one, a mutated test
+with `i += 0`, is an endless loop at 1 MB). Not reproduced. For scale: every Fledge program reserves ~390 GB of
+address space for its arenas and an ASan build ~20 TB (`ps -o vsz`), while using a few MB.
 
 Not findings (generator or harness, fixed there): output of spawned functions that print (order), endless
 recursion after reduction, strings that double every round (capped by `g_cut`, output capped at 4 MB),
@@ -56,3 +64,5 @@ interpreters slower than 20 s on mutated seeds (retried with 120 s).
 | 2026-12-18 | programs (camp6) | 1.30 | 704 (166 with ASan) | none |
 | 2026-12-18 | front end (camp6) | 0.43 | 59 700 | #10 |
 | 2026-12-18 | lsp (trials) | 0.08 | 12 650 sessions, 231 000 requests | #8, #9 |
+| 2026-12-18 | programs (camp7, camp8 so far) | 1.59 + 2.07 | 743 + 1 168 (182 + 281 with ASan) | #11 |
+| 2026-12-18 | front end, decoders (camp7, camp8) | 0.58 + 0.50, 0.03 + 0.18 | 219 000; 918 000 | none new |
