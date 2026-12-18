@@ -68,6 +68,14 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
 void fledge_free(fledge_program *p);
 void fledge_free_error(char *error);
 
+/* Copy a FLEDGE_STR with explicit nonnegative len into owned storage, preserving
+ * embedded NUL bytes and adding a trailing NUL. NULL on invalid metadata or
+ * allocation failure. Host must keep source valid throughout the copy, including
+ * synchronizing against calls/free that could invalidate borrowed results.
+ * Free exactly once with the original len; do not use free() or fledge_free_error(). */
+char *fledge_copy_string(const fledge_value *value);
+void fledge_free_string(char *s, int64_t len);
+
 #ifdef __cplusplus
 }
 #endif
