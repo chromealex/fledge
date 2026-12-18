@@ -375,7 +375,8 @@ impl Parser {
         loop {
             let t = (self.cur().t.clone(), self.cur().sp);
             let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
-            let paren = matches!(next.t, T::P("(")) && next.sp.s == t.1.e;
+            // these words cannot stand after a signature otherwise
+            let (paren, open) = (matches!(next.t, T::P("(")) && !next.nl, next.sp.s);
             let word = |w: &str| matches!(&t.0, T::Id(x) if x == w);
             let sp = t.1;
             let kind = if word("requires") || word("ensures") {
@@ -389,7 +390,7 @@ impl Parser {
                 if word("require") { REQUIRES } else { ENSURES }
             } else if (word("pre") || t.0 == T::Kw("in")) && paren {
                 // C++26 pre(x > 0), D in(x > 0)
-                self.errs.push(Diag::new("FDG0003", sp, "a precondition is written `requires x > 0` after the signature").fix(sp.s, sp.e, "requires "));
+                self.errs.push(Diag::new("FDG0003", sp, "a precondition is written `requires x > 0` after the signature").fix(sp.s, open, "requires "));
                 self.bump();
                 REQUIRES
             } else if (word("post") || word("out")) && paren {
@@ -408,18 +409,23 @@ impl Parser {
                     self.bump();
                 }
                 let start = self.cur().sp.s;
-                let from = self.i;
-                let e = self.inside(|p| p.expr())?;
-                self.expect(")", "to close the bracket")?;
-                self.errs.push(Diag::new("FDG0003", sp, "a postcondition is written `ensures result > 0` after the signature").fix(sp.s, start, "ensures ("));
-                if let Some(n) = name {
-                    for k in from..self.i {
-                        if matches!(&self.t[k].t, T::Id(x) if *x == n) || self.t[k].t == T::Eof {
+                // the uses of the name, up to the closing bracket; parsing takes the text out of the tokens
+                let (mut k, mut open) = (self.i, 1);
+                while open > 0 && self.t[k].t != T::Eof {
+                    match &self.t[k].t {
+                        T::P("(") => open += 1,
+                        T::P(")") => open -= 1,
+                        T::Id(x) if Some(x) == name.as_ref() => {
                             let s = self.t[k].sp;
                             self.errs.push(Diag::new("FDG0003", s, "the result is called `result`").fix(s.s, s.e, "result"));
                         }
+                        _ => {}
                     }
+                    k += 1;
                 }
+                let e = self.inside(|p| p.expr())?;
+                self.expect(")", "to close the bracket")?;
+                self.errs.push(Diag::new("FDG0003", sp, "a postcondition is written `ensures result > 0` after the signature").fix(sp.s, start, "ensures ("));
                 out.push(Clause { kind: ENSURES, sp: sp.to(self.prev()), e, on });
                 continue;
             } else if word("with") && matches!(&self.t[self.i + 1].t, T::Id(x) if x == "Pre" || x == "Post") {
@@ -446,8 +452,24 @@ impl Parser {
                 return Ok(());
             };
             let e = self.header()?;
+            self.message("a contract has no message; FDG1028 shows the clause and its values");
             out.push(Clause { kind, sp: sp.to(e.sp), e, on });
         }
+    }
+
+    /// Python's `assert x > 0, "message"`: the message becomes a comment, or goes if code follows on the line.
+    fn message(&mut self, m: &str) {
+        if !self.at(",") || self.cur().nl {
+            return;
+        }
+        let next = &self.t[self.i + 1];
+        let T::Str(text) = &next.t else { return };
+        let (comma, s) = (self.cur().sp, next.sp);
+        let after = &self.t[(self.i + 2).min(self.t.len() - 1)];
+        let text = if after.nl || after.t == T::Eof { format!(" // {}", text.replace(['\n', '\r'], " ")) } else { String::new() };
+        self.errs.push(Diag::new("FDG0003", comma.to(s), m).fix(comma.s, s.e, text));
+        self.bump();
+        self.bump();
     }
 
     /// `(a: int, b: str) -> T` of a function
@@ -1073,7 +1095,9 @@ impl Parser {
                     self.errs.push(Diag::new("FDG0003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
                     self.bump();
                 }
-                SK::Assert(self.expr()?)
+                let e = self.expr()?;
+                self.message("`assert` has no message; a false comparison shows both values");
+                SK::Assert(e)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
             _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {

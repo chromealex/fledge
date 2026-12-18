@@ -229,6 +229,7 @@ Release builds run long loops of this kind without side effects on all cores, an
 A function of yours with the name of a built-in replaces it.
 
 Generic functions and structs take types in `[ ]`: `fn first[T](a: [T]) -> T?`, `struct Pair[A, B]`, `fn top[T: ord]`; see spec/generics.md.
+Experimental contracts: `fn isqrt(n: int) -> int requires n >= 0 ensures result >= 0 {`, `invariant lo <= hi` in a struct; `fledge spec contracts`.
 There are no methods, exceptions or macros.
 
 ## Errors
@@ -258,7 +259,8 @@ FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`,
+FDG1028 a false `requires`, `ensures` or `invariant` (experimental).
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits of version 0.5

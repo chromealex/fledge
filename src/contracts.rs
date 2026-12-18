@@ -158,8 +158,6 @@ impl Lower<'_> {
             args.push(v);
         }
         let fail = st(SK::Expr(call("?contract", sp, args)), sp);
-        let mut cond = cond;
-        cond.paren = true;
         st(SK::If(ex(EK::Not(Box::new(cond)), sp), vec![fail], vec![]), sp)
     }
 
@@ -187,6 +185,16 @@ impl Lower<'_> {
             }
         }
         for c in &ens {
+            // Eiffel's Result
+            if !f.params.iter().any(|p| p.0 == "Result") {
+                let mut e = c.e.clone();
+                walk_expr(&mut e, &mut |x| {
+                    if matches!(&x.k, EK::Var(n, _) if n == "Result") {
+                        self.errs.push(Diag::new("FDG0003", x.sp, "the result is called `result`").fix(x.sp.s, x.sp.e, "result"));
+                        bad = true;
+                    }
+                }, &mut |_| {});
+            }
             if let Some(p) = f.params.iter().find(|p| p.0 == "result") {
                 self.errs.push(Diag::new("FDG0004", p.1, "in a function with `ensures`, `result` is the name of its result; rename this parameter"));
                 bad = true;
@@ -277,6 +285,48 @@ impl Lower<'_> {
     }
 }
 
+impl Lower<'_> {
+    /// Kotlin's `require(x > 0)` and Swift's `precondition(x > 0)` at the start of a body, unless the program has
+    /// such a function: FDG0003 with fixes that move them into the signature as `requires x > 0`.
+    fn preconditions(&mut self, p: &mut Prog, all: &mut Vec<Clause>) {
+        let user = |n: &str| p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)).any(|f| f.name == n);
+        let words: Vec<&str> = ["require", "precondition"].into_iter().filter(|w| !user(w)).collect();
+        if words.is_empty() {
+            return;
+        }
+        let src = self.src;
+        for f in p.funcs.iter_mut().filter(|f| !f.is_test && f.ext.is_none()).chain(p.gfuncs.iter_mut().map(|g| &mut g.1)) {
+            let mut conds = vec![];
+            while let Some(s) = f.body.first() {
+                let SK::Expr(Expr { k: EK::Call(n, _, a, Callee::Unresolved), .. }) = &s.k else { break };
+                if !words.contains(&n.as_str()) || a.is_empty() || a.len() > 2 {
+                    break;
+                }
+                let start = src[..s.sp.s].rfind('\n').map_or(0, |i| i + 1);
+                let end = src[s.sp.e..].find('\n').map_or(src.len(), |i| s.sp.e + i + 1);
+                let alone = src[start..s.sp.s].trim().is_empty() && src[s.sp.e..end].trim().is_empty();
+                let (ds, de) = if alone { (start, end) } else { (s.sp.s, s.sp.e) };
+                let m = format!("write `requires {}` after the signature of {}; `{n}` is not a function here", text(src, a[0].sp), f.name);
+                self.errs.push(Diag::new("FDG0003", s.sp, m).fix(ds, de, ""));
+                conds.push((a[0].clone(), s.sp));
+                f.body.remove(0);
+            }
+            if conds.is_empty() {
+                continue;
+            }
+            // one fix puts all of them before the `{` of the body
+            if let Some(brace) = src[..conds[0].1.s].rfind('{') {
+                let t: String = conds.iter().map(|(e, _)| format!("requires {} ", text(src, e.sp))).collect();
+                let at = Span { s: brace, e: brace + 1, line: conds[0].1.line };
+                self.errs.push(Diag::new("FDG0003", at, "preconditions go after the signature").fix(brace, brace, t));
+            }
+            for (e, sp) in conds {
+                all.push(Clause { kind: REQUIRES, e, sp, on: f.sp });
+            }
+        }
+    }
+}
+
 /// Whether `b` assigns to a field of the variable `n`, as in `n.x = 1` or `n.a.b += 2`.
 fn assigns(b: &[Stmt], n: &str) -> bool {
     fn root(e: &Expr) -> Option<&str> {
@@ -302,11 +352,15 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
 /// Turns the contracts of `p` into code; with `on` false (`build --release --no-contracts`) drops them.
 /// `at` gives the file of a place in the source.
 pub fn lower(p: &mut Prog, src: &str, on: bool, at: &dyn Fn(usize) -> usize) -> Vec<Diag> {
-    let all = std::mem::take(&mut p.contracts);
-    if !on || all.is_empty() {
+    let mut all = std::mem::take(&mut p.contracts);
+    if !on {
         return vec![];
     }
     let mut l = Lower { src, errs: vec![] };
+    l.preconditions(p, &mut all);
+    if all.is_empty() {
+        return l.errs;
+    }
     // invariants: file and name of the struct -> its check
     let mut invs: HashMap<(usize, String), Inv> = HashMap::new();
     let mut made = vec![];

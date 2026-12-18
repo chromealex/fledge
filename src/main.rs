@@ -293,6 +293,7 @@ fn main() {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
             Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
+            Some(n) if n == "contracts" => print!("{}", include_str!("../spec/contracts.md")),
             Some(n) => match stdlib::get(n) {
                 Some(m) => print!("{}", m.spec),
                 None => {
