@@ -28,7 +28,7 @@ textures alive after the call: 0
 kept: kind 8, alive 1
 use_texture: 300
   texture sky freed
-freed: alive 0, get 0x0
+freed: alive 0, get null
 use_texture freed: FDG0006 value 1 of `use_texture` is not a live handle of its type
 forged: FDG1018 unhandled error: `not a texture`
   [0] patrol 0 step 0 x=4.0

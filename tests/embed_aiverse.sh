@@ -29,7 +29,7 @@ for t in victory bounty; do
     cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$src/$t.c" "$lib" $libs -o "$dir/$t" || { echo "FAIL build $t"; bad=1; continue; }
     for mode in "" jit; do
         limit 60 "$dir/$t" "$src" $mode > "$dir/$t.$mode.out" 2>&1
-        diff -q "$src/$t.out" "$dir/$t.$mode.out" > /dev/null || { echo "FAIL $t ${mode:-interp}"; diff "$src/$t.out" "$dir/$t.$mode.out" | head -20; bad=1; }
+        diff -q "$src/$t.out" "$dir/$t.$mode.out" > /dev/null || { echo "FAIL $t ${mode:-interp}"; diff "$src/$t.out" "$dir/$t.$mode.out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
     done
 done
 # the original scripts, when they are there
@@ -39,7 +39,7 @@ if [ -n "$lua" ] && [ -d "$aiverse" ]; then
         name=${t%%:*}
         [ -f "$aiverse/${t#*:}" ] || continue
         "$lua" "$src/${name}_lua.lua" "$aiverse/${t#*:}" "$src/$name.txt" > "$dir/$name.lua.out" 2>&1
-        diff -q "$src/$name.out" "$dir/$name.lua.out" > /dev/null || { echo "FAIL $name: the port differs from the Lua script"; diff "$src/$name.out" "$dir/$name.lua.out" | head -20; bad=1; }
+        diff -q "$src/$name.out" "$dir/$name.lua.out" > /dev/null || { echo "FAIL $name: the port differs from the Lua script"; diff "$src/$name.out" "$dir/$name.lua.out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
     done
 fi
 [ $bad = 0 ] && echo "embed_aiverse: ok"

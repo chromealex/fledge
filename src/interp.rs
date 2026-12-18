@@ -2417,6 +2417,15 @@ thread_local! {
     /// The value stack of the last call on this thread, kept for the next: an embedded call is often short.
     static SPARE: std::cell::Cell<Vec<V>> = const { std::cell::Cell::new(Vec::new()) };
 }
+/// The value stack of the last call on this thread, or a new one. Not inlined, so that `machine` stays small.
+#[inline(never)]
+fn spare() -> Vec<V> {
+    let mut stack = SPARE.take();
+    if stack.capacity() == 0 {
+        stack.reserve(1 << 10);
+    }
+    stack
+}
 extern "C" fn one_call() {
     let (m, f, a, n, out) = CALL.get().unwrap();
     unsafe { *out = (*m).call(f, std::slice::from_raw_parts(a, n)) };
@@ -2488,16 +2497,15 @@ impl Program {
             self.put(i, f);
         }
     }
-    /// A machine for this program; `room`: bytes of stack below this point that it may use.
+    /// A machine for this program; `room`: bytes of stack below this point that it may use. Inlined: the place
+    /// of `room` stands for the stack of the caller, which calls must not be below of.
+    #[inline(always)]
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
         if BOTTOM.get() == 0 {
             BOTTOM.set(sp - room);
         }
-        let mut stack = SPARE.take();
-        if stack.capacity() == 0 {
-            stack.reserve(1 << 10);
-        }
+        let stack = spare();
         M { stack, funcs: self.funcs.as_ptr(), codes: self.codes.as_ptr() as *const *const vm::CCode, sp, room, ..M::blank() }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.

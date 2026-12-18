@@ -25,7 +25,7 @@ cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/embed/script.c
 for jit in 0 1; do
     limit 60 "$dir/script" "$root/tests/embed" $jit > "$dir/out" 2>&1
     sed "s/^machine code: .*/machine code: $jit/" "$root/tests/embed/script.out" > "$dir/want"
-    diff -q "$dir/want" "$dir/out" > /dev/null || { echo "FAIL script (jit $jit)"; diff "$dir/want" "$dir/out" | head -30; bad=1; }
+    diff -q "$dir/want" "$dir/out" > /dev/null || { echo "FAIL script (jit $jit)"; diff "$dir/want" "$dir/out" | head -8 | sed "s/^/FAIL | /"; bad=1; }
 done
 # bindings from a C header
 if command -v clang > /dev/null && command -v python3 > /dev/null; then

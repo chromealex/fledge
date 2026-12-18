@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
     printf("kept: kind %d, alive %d\n", t.kind, textures_alive);
     printf("use_texture: %lld\n", (long long)call("use_texture", &t, 1, "use_texture").i);
     fledge_handle_free(t);
-    printf("freed: alive %d, get %p\n", textures_alive, fledge_handle_get(t, "Texture"));
+    printf("freed: alive %d, get %s\n", textures_alive, fledge_handle_get(t, "Texture") ? "a pointer" : "null"); /* not %p: glibc prints (nil) */
     call("use_texture", &t, 1, "use_texture freed");
     call("forged", a, 0, "forged");
 
