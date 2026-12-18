@@ -49,6 +49,7 @@
 - **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
   implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
   interface values opaque, so 1.1 adds vtables without breaking source code.
+- **After 1.0: porting AIVERSE** to Fledge (the owner, 18 Dec). Estimates are in experiments/aiverse/README.md.
 - **1.1 and later: every table.** Fledge first in every benchmark row (bench/LOSSES.md lists the rows it still
   loses), and peak memory below C and Rust everywhere, which needs streaming APIs (a sqlite row iterator, a regex
   find iterator, zero-copy string views). The owner chose to release 1.0 without them (18 Dec).
