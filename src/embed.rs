@@ -75,6 +75,7 @@ pub struct Program {
     last_execution: Mutex<FledgeExecutionStats>,
     profiling: std::sync::atomic::AtomicBool,
     last_profile: Mutex<FledgeProfileStats>,
+    function_counts: Mutex<Vec<u64>>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -363,7 +364,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -533,10 +534,15 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     }
     let profiling = p.profiling.load(Ordering::Relaxed);
     unsafe { fvm_profile_begin(profiling as i32); tn_profile_begin(profiling as i32); }
+    extern "C" { fn fvm_function_profile(counts: *mut u64, len: usize); }
+    let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
+    unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
+    unsafe { fvm_function_profile(std::ptr::null_mut(), 0); }
+    *p.function_counts.lock().unwrap_or_else(|e| e.into_inner()) = function_counts;
     let (mut alloc, mut printed) = (0, 0);
     let checkpoints = unsafe { fvm_profile_end() };
     unsafe { tn_profile_end(&mut alloc, &mut printed); }
@@ -666,6 +672,18 @@ pub unsafe extern "C" fn fledge_profile_stats(p: *mut Program, out: *mut FledgeP
     if stats.version == 0 { return 1; }
     out.write(stats);
     0
+}
+
+/// Copy last profiled function entry counts by stable runtime slot.
+/// Returns required number of slots; copies at most capacity entries.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_function_counts(p: *mut Program, out: *mut u64, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let counts = p.function_counts.lock().unwrap_or_else(|e| e.into_inner());
+    if !out.is_null() && capacity != 0 {
+        std::ptr::copy_nonoverlapping(counts.as_ptr(), out, capacity.min(counts.len()));
+    }
+    counts.len()
 }
 
 /// Coherent snapshot of the last runtime execution (not argument/result conversion).
