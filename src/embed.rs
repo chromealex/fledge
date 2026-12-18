@@ -857,6 +857,24 @@ pub unsafe extern "C" fn fledge_profile_tasks(p: *mut Program, out: *mut FledgeT
     tn_task_profiles(session, out, capacity)
 }
 
+#[repr(C)]
+pub struct FledgeTaskTimeline {
+    pub id: u64,
+    pub parent: u64,
+    pub thread: u64,
+    pub state: u64,
+    pub start_ns: u64,
+    pub end_ns: u64,
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_task_timeline(p: *mut Program, out: *mut FledgeTaskTimeline, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let session = p.profile_session.load(Ordering::Acquire);
+    if session == 0 { return 0; }
+    extern "C" { fn tn_task_timeline(session: u64, out: *mut FledgeTaskTimeline, capacity: usize) -> usize; }
+    tn_task_timeline(session, out, capacity)
+}
+
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
 #[no_mangle]
 pub unsafe extern "C" fn fledge_profile_speedscope(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
