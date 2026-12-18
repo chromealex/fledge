@@ -58,7 +58,7 @@ for f in "${files[@]}"; do
             leaks --atExit -- "$tmp/$n" >"$tmp/leaks" 2>&1
             grep -q "leaks for" "$tmp/leaks" && break
         done
-        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || fail "leaks $f: $( (grep -E 'leaks for|LEAK' "$tmp/leaks" || tail -3 "$tmp/leaks") | head -5)"
+        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || { fail "leaks $f: $(grep -E 'leaks for' "$tmp/leaks" | head -1), full output:"; head -60 "$tmp/leaks"; }
     fi
 done
 
