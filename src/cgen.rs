@@ -803,7 +803,7 @@ impl<'a> C<'a> {
     fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
         match keep {
             Some(t) if *ty == Ty::Str => {
-                let f = if self.keep.frees() { "tn_keep_new" } else { "tn_keep_str" };
+                let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
                 self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
             }
             _ => v,
@@ -839,7 +839,7 @@ impl<'a> C<'a> {
             return v;
         }
         // in a loop that frees, a kept text is a copy of its own unless it is a literal
-        let f = if self.keep.frees() && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
+        let f = if self.keep.frees(t) && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
         self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
     }
 
@@ -902,7 +902,7 @@ impl<'a> C<'a> {
                                 self.line(format!("if ({p}) *{p} = {rv}; else"));
                             }
                             match keep {
-                                Some(t) if self.keep.frees() => {
+                                Some(t) if self.keep.frees(t) => {
                                     let ty = self.map_ty(pt);
                                     let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
                                     let d = self.drop_shape(s);
@@ -1486,7 +1486,7 @@ impl<'a> C<'a> {
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
                     // not in a loop that frees them one by one
-                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !(to.is_some() && self.keep.frees()) => {
+                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }

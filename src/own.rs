@@ -30,8 +30,9 @@ pub struct Keep {
     /// `tn_drop_in` (see `shape`)
     pub drops: HashMap<*const Stmt, Vec<i32>>,
     /// keep loops that reuse freed memory: `tn_side_enter_f` instead of `tn_side_enter`, and `tn_side_round` each
-    /// round. When there is one, every kept str is a copy of its own (`tn_keep_new`), unless it is a literal, and so
-    /// is every new str key of a map (`tn_map_put_drop`).
+    /// round. Every str kept into the arena below such a loop is a copy of its own (`tn_keep_new`), unless it is a
+    /// literal, and so is every new str key of a map (`tn_map_put_drop`). A text kept by another loop is copied
+    /// when it is younger than that loop (`tn_keep_str`), so it never shares a text this loop may free.
     pub reuse: HashSet<usize>,
 }
 impl Keep {
@@ -48,15 +49,18 @@ impl Keep {
     pub fn of_drop(&self, s: &Stmt) -> Option<&[i32]> {
         self.drops.get(&(s as *const Stmt)).map(|v| v.as_slice())
     }
-    /// Does this function free replaced values? Then kept texts are copies of their own.
-    pub fn frees(&self) -> bool {
-        !self.reuse.is_empty()
+    /// Does keep loop `t` free replaced values? Then texts kept into its arena are copies of their own.
+    pub fn frees(&self, t: Target) -> bool {
+        self.reuse.contains(&t)
     }
 }
 
 /// A store that may reach data older than a loop round
 struct Site<'a> {
     stmt: *const Stmt,
+    /// the block of the store leaves the function (`return`), or with `break` the innermost loop around it: the
+    /// store runs once per run of that loop
+    once: Option<bool>,
     push: Option<*const Expr>,
     /// the loops around it, outermost first
     around: Vec<*const Stmt>,
@@ -158,7 +162,7 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
         if !k.stores.contains_key(&site.stmt) {
             continue;
         }
-        if site.push.is_some() || site.text {
+        if site.push.is_some() || site.text || site.once_in(&k.loops, k.stores[&site.stmt]) {
             continue;
         }
         let Some((l, op)) = site.place else { continue };
@@ -173,15 +177,10 @@ fn frees(p: &Prog, w: &Walk, k: &mut Keep) {
         let map = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
         let sh = if map && (ty.is_128() || p.is_value(ty)) { boxed(p, ty) } else { shape(p, ty, &shared) };
         if !sh.is_empty() {
+            k.reuse.insert(k.stores[&site.stmt]);
             k.drops.insert(site.stmt, sh);
         }
     }
-    if k.drops.is_empty() {
-        k.reuse.clear();
-        return;
-    }
-    // every keep loop of the function reuses memory, so that its stores copy texts
-    k.reuse.extend(k.loops.values().copied());
 }
 
 /// Can a store into `p` free the value it replaces?
@@ -334,10 +333,33 @@ impl Shape<'_> {
     }
 }
 
+impl Site<'_> {
+    /// Does the store run at most once per run of keep loop `t`? Then freeing what it replaces gains nothing.
+    fn once_in(&self, loops: &HashMap<*const Stmt, usize>, t: Target) -> bool {
+        match self.once {
+            Some(true) => true,
+            Some(false) => self.around.last().is_some_and(|l| loops.get(l) == Some(&t)),
+            None => false,
+        }
+    }
+}
+
 impl<'a> Walk<'a> {
     fn block(&mut self, b: &'a [Stmt], around: &mut Vec<*const Stmt>) {
+        let n = self.sites.len();
         for s in b {
             self.stmt(s, around);
+        }
+        // Some(true): leaves the function, Some(false): leaves the innermost loop
+        let leaves = b.iter().find_map(|s| match s.k {
+            SK::Return(_) => Some(true),
+            SK::Break => Some(false),
+            _ => None,
+        });
+        for site in &mut self.sites[n..] {
+            if site.once.is_none() && site.around.len() == around.len() && b.iter().any(|s| std::ptr::eq(s, site.stmt)) {
+                site.once = leaves;
+            }
         }
     }
     fn stmt(&mut self, s: &'a Stmt, around: &mut Vec<*const Stmt>) {
@@ -355,13 +377,13 @@ impl<'a> Walk<'a> {
                 };
                 let map = key.is_some();
                 if !scalar(&l.ty) || map {
-                    self.sites.push(Site { stmt: s, push: None, around: around.clone(), root, whole, value: r, key, boxed, text, place: Some((l, *op)) });
+                    self.sites.push(Site { stmt: s, once: None, push: None, around: around.clone(), root, whole, value: r, key, boxed, text, place: Some((l, *op)) });
                 }
             }
             SK::Expr(e) => {
                 if let EK::Call(_, _, a, Callee::Builtin(B::Push)) = &e.k {
                     let v = &a[1];
-                    self.sites.push(Site { stmt: s, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false, text: false, place: None });
+                    self.sites.push(Site { stmt: s, once: None, push: Some(e), around: around.clone(), root: var(&a[0]), whole: false, value: v, key: None, boxed: false, text: false, place: None });
                 }
             }
             _ => {}
@@ -421,7 +443,7 @@ impl<'a> Walk<'a> {
     /// even when it makes nothing else.
     fn replaces(&self, l: *const Stmt) -> bool {
         // only when the new value takes memory: a loop that moves values around (`a[i] = a[j]`) frees nothing
-        self.sites.iter().any(|s| s.around.contains(&l) && self.facts.expr(s.value).makes && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)))
+        self.sites.iter().any(|s| s.around.contains(&l) && s.once.is_none() && self.facts.expr(s.value).makes && s.place.is_some_and(|(p, op)| replaced(self.p, p, op, s.text)))
     }
     /// Does a round make something that it does not keep? Else a keep loop would only cost time.
     fn waste(&self, l: *const Stmt, cond: Option<&Expr>, body: &[Stmt]) -> bool {

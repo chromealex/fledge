@@ -772,7 +772,7 @@ impl<'a> G<'_, 'a> {
     /// The second value is the saved arena of a keep loop (own.rs), which `exit` leaves after the loop.
     fn cleaner(&mut self, s: &Stmt, cond: Option<&Expr>, body: &[Stmt]) -> (Option<Value>, Option<Value>) {
         if let Some(k) = self.keep.of_loop(s) {
-            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 64, 3)); // a tn_side
+            let slot = self.b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 72, 3)); // a tn_side
             let sv = self.b.ins().stack_addr(I, slot, 0);
             self.rt(if self.keep.reuse.contains(&k) { "tn_side_enter_f" } else { "tn_side_enter" }, &[sv]);
             self.svs.insert(k, sv);
@@ -783,8 +783,18 @@ impl<'a> G<'_, 'a> {
     /// The start of a round: what the last one made is freed, and a keep loop that frees reuses memory
     fn round(&mut self, mark: Option<Value>, sv: Option<Value>) {
         self.release(mark);
-        if let Some(sv) = sv.filter(|_| self.keep.frees()) {
+        if let Some(sv) = sv.filter(|sv| self.svs.iter().any(|(k, v)| v == sv && self.keep.frees(*k))) {
+            // tn_side_round when something was freed (the field np of tn_side)
+            let np = self.b.ins().load(I, MemFlagsData::trusted(), sv, 64);
+            let (call, next) = (self.b.create_block(), self.b.create_block());
+            self.b.set_cold_block(call);
+            self.b.ins().brif(np, call, &[], next, &[]);
+            self.b.switch_to_block(call);
+            self.b.seal_block(call);
             self.rt("tn_side_round", &[sv]);
+            self.b.ins().jump(next, &[]);
+            self.b.switch_to_block(next);
+            self.b.seal_block(next);
         }
     }
     /// Before a store that frees what it replaces (own.rs): frees `old`
@@ -824,7 +834,7 @@ impl<'a> G<'_, 'a> {
         match keep {
             Some(t) if *ty == Ty::Str => {
                 let sv = self.svs[&t];
-                self.rt(if self.keep.frees() { "tn_keep_new" } else { "tn_keep_str" }, &[v, sv]).unwrap()
+                self.rt(if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" }, &[v, sv]).unwrap()
             }
             _ => v,
         }
@@ -1340,7 +1350,7 @@ impl<'a> G<'_, 'a> {
                         let Some(op) = op else {
                             let v = self.value(r, t, keep);
                             match keep {
-                                Some(to) if self.keep.frees() => {
+                                Some(to) if self.keep.frees(to) => {
                                     let (sk, kb, sv) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv), self.svs[&to]);
                                     let d = match self.keep.of_drop(s) {
                                         Some(d) => self.literal(Lit::Shape(shape_lit(d))),
@@ -1985,7 +1995,7 @@ impl<'a> G<'_, 'a> {
                     let b = self.boxed(&t, &vs, keep);
                     let (sk, kb) = (self.int(key_str(&k.ty)), self.bits(&k.ty, kv));
                     let p = match keep {
-                        Some(to) if self.keep.frees() => {
+                        Some(to) if self.keep.frees(to) => {
                             let sv = self.svs[&to];
                             let d = match self.keep.of_drop(s) {
                                 Some(d) => self.literal(Lit::Shape(shape_lit(d))),
