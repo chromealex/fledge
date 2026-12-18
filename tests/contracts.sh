@@ -56,6 +56,11 @@ fn greet(name: str) -> str requires starts_with(name, "A") {
 	return "hi " + name
 }
 
+fn hidden(n: int) -> int ensures result > n {
+	let n = 100
+	return n - 95
+}
+
 fn main() {
 	let a = args()
 	print("start")
@@ -71,6 +76,7 @@ fn main() {
 			print(r.lo)
 		}
 		"changed" => shrink(Range { lo: 1, hi: 2 })
+		"hidden" => print(hidden(10))
 		_ => print("ok")
 	}
 }
@@ -101,6 +107,7 @@ check optional 'ensures result < len(xs) of find failed: result = 2, len(xs) = 2
 check error 'ensures result != 13 of parse failed: result = 13, s = \"13\"' 33
 check str 'requires starts_with(name, \"A\") of greet failed: name = \"bob\"' 41
 check literal 'invariant lo <= hi of Range failed: lo = 5, hi = 1' 4
+check hidden 'ensures result > n of hidden failed: result = 5, n = 10' 45
 check changed 'invariant lo <= hi of Range failed after shrink changed r: r.lo = 3, r.hi = 2' 4
 
 # --no-contracts: the same program runs on

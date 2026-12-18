@@ -202,6 +202,8 @@ impl Look<'_> {
                 let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
                 Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !plain(&l.ty, self.values)), ..i }
             }
+            // a false contract (src/contracts.rs) stops the program: what its message makes needs no freeing
+            SK::If(c, x, y) if stops(x) => self.expr(c).and(Info { fails: true, ..NOTHING }).and(self.block(y)),
             SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
             SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
             SK::For(_, _, a, b, x, _) => looped(self.expr(a).and(self.expr(b)).and(self.block(x))),
@@ -378,6 +380,10 @@ fn cap_stores(f: &Func) -> Vec<usize> {
     }
     walk(&f.body, f, &mut v);
     v
+}
+/// A block that ends in the stop of a false contract.
+pub fn stops(b: &[Stmt]) -> bool {
+    matches!(b.last(), Some(Stmt { k: SK::Expr(Expr { k: EK::Call(_, _, _, Callee::Builtin(B::Contract)), .. }), .. }))
 }
 fn made(n: i64) -> Info {
     Info { makes: true, ..cost(n) }

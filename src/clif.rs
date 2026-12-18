@@ -1354,6 +1354,9 @@ impl<'a> G<'_, 'a> {
                     return;
                 }
                 let (t, e, end) = (self.b.create_block(), self.b.create_block(), self.b.create_block());
+                if crate::fast::stops(x) {
+                    self.b.set_cold_block(t); // a false contract (src/contracts.rs)
+                }
                 self.b.ins().brif(c, t, &[], e, &[]);
                 for (blk, body) in [(t, x), (e, y)] {
                     self.b.switch_to_block(blk);

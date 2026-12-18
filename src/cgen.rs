@@ -949,6 +949,8 @@ impl<'a> C<'a> {
             }
             SK::If(c, a, b) => {
                 let c = self.expr(c);
+                // a false contract (src/contracts.rs) is rare: its message goes out of the way
+                let c = if crate::fast::stops(a) { format!("__builtin_expect(!!({c}), 0)") } else { c };
                 self.line(format!("if ({c}) {{"));
                 self.block(a);
                 if !b.is_empty() {

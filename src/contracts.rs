@@ -1,9 +1,10 @@
 //! Contracts (spec/contracts.md): `requires`, `ensures` and struct `invariant` clauses become ordinary code
 //! before checking, so the JIT, the C build and both interpreters run the same checks.
 //!
-//! - Only `requires`: `if !(cond) { ?contract(...) }` at the start of the body.
-//! - `ensures`, or a parameter whose struct has an invariant and whose fields the function assigns: the function
-//!   becomes `NAME'body`, and a new NAME checks `requires`, calls it, then checks the rest.
+//! - `requires`: `if !(cond) { ?contract(...) }` at the start of the body.
+//! - `ensures`, and the invariant of a parameter whose fields the function assigns: checked at every `return`,
+//!   which becomes `let ret'1: T = value`, the checks with `result` bound to it, `return ret'1`; and at the end of
+//!   a function without a result. No extra call, so no extra cost in the JIT. `old(x)` is a `let` at the start.
 //! - `invariant` of struct S: a function `S'inv(it') -> S` checks it and gives the value back; every literal of
 //!   S is wrapped in a call of it.
 //!
@@ -162,12 +163,12 @@ impl Lower<'_> {
     }
 
     /// Contracts of function `f` (generic with `tps`). Gives the new function that checks them, if one is needed.
-    fn func(&mut self, f: &mut Func, tps: Option<&[TParam]>, cs: &[&Clause], invs: &HashMap<(usize, String), Inv>, file: usize, shader: bool) -> Option<Func> {
+    fn func(&mut self, f: &mut Func, cs: &[&Clause], invs: &HashMap<(usize, String), Inv>, file: usize, shader: bool) {
         let req: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == REQUIRES).collect();
         let ens: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == ENSURES).collect();
         if shader && !cs.is_empty() {
             self.errs.push(Diag::new("FDG0002", cs[0].sp, "contracts do not work on shader functions; use `assert` in a test"));
-            return None;
+            return;
         }
         let value = match &f.ret {
             None | Some(TyEx::Res(None, ..)) => false,
@@ -204,7 +205,7 @@ impl Lower<'_> {
             }
         }
         if bad {
-            return None;
+            return;
         }
         // parameters of a struct with an invariant whose fields the function assigns
         let mut keep: Vec<(String, &Inv)> = vec![];
@@ -222,12 +223,22 @@ impl Lower<'_> {
         if ens.is_empty() && keep.is_empty() {
             let checks: Vec<Stmt> = req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names)).collect();
             f.body.splice(0..0, checks);
-            return None;
+            return;
         }
         let sp = f.sp;
-        let mut body: Vec<Stmt> = req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names)).collect();
-        // old(x): its value before the call
-        let mut names = names;
+        let mut pre: Vec<Stmt> = req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names)).collect();
+        // a parameter that the body hides with a name of its own: the checks at a return read a copy
+        let mut copies: Vec<(String, String)> = vec![];
+        for (n, psp, _) in &f.params {
+            if hides(&f.body, n) {
+                let c = format!("{n}'0");
+                pre.push(st(SK::Let(c.clone(), *psp, *psp, false, None, var(n, *psp), 0), *psp));
+                copies.push((n.clone(), c));
+            }
+        }
+        let to = |x: &str, sp: Span| copies.iter().find(|c| c.0 == x).map(|c| var(&c.1, sp));
+        let mut names: Vec<(String, String, Expr)> = f.params.iter().map(|p| (p.0.clone(), p.0.clone(), to(&p.0, p.1).unwrap_or_else(|| var(&p.0, p.1)))).collect();
+        // old(x): its value at the call
         let mut ens_conds = vec![];
         for c in &ens {
             let mut cond = c.e.clone();
@@ -243,46 +254,119 @@ impl Lower<'_> {
                 }
             }, &mut |_| {});
             for (k, v, osp, label) in olds {
-                body.push(st(SK::Let(k.clone(), osp, osp, false, None, v, 0), osp));
+                pre.push(st(SK::Let(k.clone(), osp, osp, false, None, v, 0), osp));
                 names.push((k.clone(), label, var(&k, osp)));
             }
+            rename(&mut cond, &to);
             ens_conds.push(cond);
         }
         if value {
             names.push(("result".into(), "result".into(), var("result", sp)));
         }
-        let args = f.params.iter().map(|p| var(&p.0, sp)).collect();
-        let inner = format!("{}'body", f.name);
-        let mut run = call(&inner, sp, args);
-        if let Some(tps) = tps {
-            let tys = tps.iter().map(|t| TyEx::Name(t.name.clone(), sp)).collect();
-            run = ex(EK::Generic(tys, Box::new(run)), sp);
-        }
-        if matches!(f.ret, Some(TyEx::Opt(..) | TyEx::Res(..))) {
-            // ensures hold when it gives a value; its none or error goes on as it is
-            run = call("?", sp, vec![run]);
-        }
-        body.push(st(if value { SK::Let("result".into(), sp, sp, false, None, run, 0) } else { SK::Expr(run) }, sp));
-        for (c, cond) in ens.iter().zip(ens_conds) {
-            body.push(self.check(c, cond, &owner, &names));
-        }
-        // the invariant again, named after this function, which changed the fields
+        // what is checked at every return
+        let mut checks: Vec<Stmt> = ens.iter().zip(ens_conds).map(|(c, cond)| self.check(c, cond, &owner, &names)).collect();
+        // the invariant of a struct whose fields the function changed, named after the function
         for (n, inv) in keep {
-            let to = |x: &str, sp: Span| inv.fields.iter().any(|f| f == x).then(|| ex(EK::Field(Box::new(var(&n, sp)), x.into(), sp, 0), sp));
-            let names: Vec<(String, String, Expr)> = inv.fields.iter().map(|f| (f.clone(), format!("{n}.{f}"), to(f, sp).unwrap())).collect();
+            let v = to(&n, sp).unwrap_or_else(|| var(&n, sp));
+            let field = |x: &str, sp: Span| inv.fields.iter().any(|f| f == x).then(|| ex(EK::Field(Box::new(Expr { sp, ..v.clone() }), x.into(), sp, 0), sp));
+            let names: Vec<(String, String, Expr)> = inv.fields.iter().map(|f| (f.clone(), format!("{n}.{f}"), field(f, sp).unwrap())).collect();
             for c in &inv.clauses {
                 let mut cond = c.e.clone();
-                rename(&mut cond, &to);
-                body.push(self.check(c, cond, &format!("{}\t after {owner} changed {n}", inv.name), &names));
+                rename(&mut cond, &field);
+                checks.push(self.check(c, cond, &format!("{}\t after {owner} changed {n}", inv.name), &names));
             }
         }
-        if value {
-            body.push(st(SK::Return(Some(var("result", sp))), sp));
+        let ret = f.ret.clone();
+        let optional = matches!(ret, Some(TyEx::Opt(..) | TyEx::Res(..)));
+        let mut k = 0;
+        let mut make = |e: Option<Expr>, rsp: Span| -> Vec<Stmt> {
+            let Some(e) = e.filter(|_| value) else {
+                let mut v = checks.clone();
+                v.push(st(SK::Return(None), rsp));
+                return v;
+            };
+            k += 1;
+            let r = format!("ret'{k}");
+            let mut v = vec![st(SK::Let(r.clone(), rsp, rsp, false, ret.clone(), e, 0), rsp)];
+            let ok = |body: Vec<Stmt>| Arm { pats: vec![Pat { k: PK::Name(None, "?ok".into(), rsp, Some(vec![("result".into(), rsp)])), sp: rsp }], body, value: None, sp: rsp, keys: vec![], rest: false, binds: vec![] };
+            let no = Arm { pats: vec![Pat { k: PK::Name(None, "?else".into(), rsp, None), sp: rsp }], body: vec![], value: None, sp: rsp, keys: vec![], rest: false, binds: vec![] };
+            if optional {
+                // ensures hold when there is a value; a none or an error goes back unchecked
+                v.push(st(SK::Match(Match { on: var(&r, rsp), arms: vec![ok(checks.clone()), no] }), rsp));
+            } else {
+                // in a block of its own: the body may have a `result` of its own
+                let mut inner = vec![st(SK::Let("result".into(), rsp, rsp, false, None, var(&r, rsp), 0), rsp)];
+                inner.extend(checks.iter().cloned());
+                v.push(st(SK::If(ex(EK::Bool(true), rsp), inner, vec![]), rsp));
+            }
+            v.push(st(SK::Return(Some(var(&r, rsp))), rsp));
+            v
+        };
+        returns(&mut f.body, &mut make);
+        if !value && !matches!(f.body.last(), Some(Stmt { k: SK::Return(_), .. })) {
+            f.body.extend(checks.iter().cloned());
         }
-        let w = Func { name: owner, sp, params: f.params.clone(), ret: f.ret.clone(), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
-        f.name = inner;
-        Some(w)
+        f.body.splice(0..0, pre);
     }
+}
+
+/// Replaces every `return` in `b`, also in blocks and arms, by what `make` gives for its value.
+fn returns(b: &mut Vec<Stmt>, make: &mut dyn FnMut(Option<Expr>, Span) -> Vec<Stmt>) {
+    fn arms(e: &mut Expr, make: &mut dyn FnMut(Option<Expr>, Span) -> Vec<Stmt>) {
+        if let EK::Match(m) = &mut e.k {
+            m.arms.iter_mut().for_each(|a| returns(&mut a.body, make));
+        }
+    }
+    let mut i = 0;
+    while i < b.len() {
+        match &mut b[i].k {
+            SK::If(_, x, y) => {
+                returns(x, make);
+                returns(y, make);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => returns(x, make),
+            SK::Match(m) => m.arms.iter_mut().for_each(|a| returns(&mut a.body, make)),
+            SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => arms(e, make),
+            SK::Conc(c) => {
+                if let Conc::Lock { body, .. } = &mut **c {
+                    returns(body, make);
+                }
+            }
+            _ => {}
+        }
+        if let SK::Return(e) = &mut b[i].k {
+            let (e, sp) = (e.take(), b[i].sp);
+            let new = make(e, sp);
+            let n = new.len();
+            b.splice(i..i + 1, new);
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Whether `b` declares the name `n` anywhere: a `let`, a loop variable, a name in a pattern.
+fn hides(b: &[Stmt], n: &str) -> bool {
+    fn arms(m: &Match, n: &str) -> bool {
+        m.arms.iter().any(|a| a.pats.iter().any(|p| matches!(&p.k, PK::Name(_, _, _, Some(v)) if v.iter().any(|x| x.0 == n))) || hides(&a.body, n))
+    }
+    fn value(e: &Expr, n: &str) -> bool {
+        matches!(&e.k, EK::Match(m) if arms(m, n))
+    }
+    b.iter().any(|s| match &s.k {
+        SK::Let(x, _, _, _, _, e, _) => x == n || value(e, n),
+        SK::For(x, _, _, _, body, _) | SK::Each(x, _, _, body, _) => x == n || hides(body, n),
+        SK::If(_, x, y) => hides(x, n) || hides(y, n),
+        SK::While(_, x) => hides(x, n),
+        SK::Match(m) => arms(m, n),
+        SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => value(e, n),
+        SK::Conc(c) => match &**c {
+            Conc::For { name, body, .. } | Conc::Lock { name, body, .. } => name == n || hides(body, n),
+            Conc::Block { lines, .. } => lines.iter().any(|l| l.name.as_ref().is_some_and(|x| x.0 == n)),
+        },
+        _ => false,
+    })
 }
 
 impl Lower<'_> {
@@ -404,22 +488,18 @@ pub fn lower(p: &mut Prog, src: &str, on: bool, at: &dyn Fn(usize) -> usize) -> 
             continue;
         }
         let file = at(f.sp.s);
-        made.extend(l.func(f, None, &cs, &invs, file, shaders[k - 1]));
+        l.func(f, &cs, &invs, file, shaders[k - 1]);
     }
-    let mut gmade = vec![];
-    for (tps, f) in &mut p.gfuncs {
+    for (_, f) in &mut p.gfuncs {
         let cs: Vec<&Clause> = all.iter().filter(|c| c.kind != INVARIANT && c.on == f.sp).collect();
         k += 1;
         if cs.is_empty() && invs.is_empty() {
             continue;
         }
         let file = at(f.sp.s);
-        if let Some(w) = l.func(f, Some(tps), &cs, &invs, file, shaders[k - 1]) {
-            gmade.push((tps.clone(), w));
-        }
+        l.func(f, &cs, &invs, file, shaders[k - 1]);
     }
     p.funcs.extend(made);
-    p.gfuncs.extend(gmade);
     // every literal of a struct with an invariant goes through its check
     if !invs.is_empty() {
         let wrap = |b: &mut Vec<Stmt>| {
