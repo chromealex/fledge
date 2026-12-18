@@ -125,6 +125,18 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                     i += 1;
                 }
+                // 1.5f of C, 1.5f32 of Rust, 1.5d of C#: a float literal takes the expected type
+                let (num, suf) = (&src[s..sp.e], &src[sp.e..i]);
+                let num = if fl { num.to_string() } else { format!("{num}.0") };
+                let to = match suf {
+                    "f" | "F" | "f32" => Some(format!("f32({num})")),
+                    "d" | "D" | "f64" => Some(num),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    let m = "a float literal takes the expected type, as in let x: f32 = 1.5; elsewhere it is an f64. Write f32(1.5) for an f32";
+                    return Err(Diag::new("FDG0003", Span { s, e: i, line }, m).fix(s, i, to));
+                }
                 return Err(Diag::new("FDG0001", Span { s, e: i, line }, "invalid number; numbers have no suffix"));
             }
             let txt = src[s..i].replace('_', "");

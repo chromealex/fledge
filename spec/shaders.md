@@ -28,7 +28,7 @@ fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 }
 
 test "the center is in the set" {
-    let out = array(8, 0.0)
+    let out: [float] = array(8, 0.0)
     mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
     assert out[6] == 50.0
 }
@@ -38,7 +38,7 @@ test "the center is in the set" {
 
 | Type | Meaning |
 |---|---|
-| `float`, `int`, `u32`, `bool` | 32 bits on the GPU; on the CPU a float has 64 bits and a u32 is a long kept below 2^32 |
+| `float`, `int`, `u32`, `bool` | 32 bits; `float` is f32 on the GPU and the CPU; on the CPU a u32 is a long kept below 2^32 |
 | `vec2`, `vec3`, `vec4` | float vectors; `ivec2..4` of int, `uvec2..4` of u32, `bvec2..4` of bool |
 | `mat2`, `mat3`, `mat4` | float matrices, column by column; `m[0]` is the first column |
 | `texture2d`, `image2d`, `sampler` | a texture to read, an rgba32float image to write, a sampler |

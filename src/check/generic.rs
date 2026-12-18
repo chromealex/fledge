@@ -37,7 +37,7 @@ pub fn satisfies(t: &Ty, b: u8) -> bool {
     if let Ty::Param(_, c) = t {
         return c & b == b;
     }
-    let num = t.is_integer() || t == Ty::Float;
+    let num = t.is_integer() || t.is_float();
     t == Ty::Err
         || (b & EQ == 0 || num || matches!(t, Ty::Bool | Ty::Str | Ty::Enum(_, 1..)))
             && (b & ORD == 0 || num || t == Ty::Str)

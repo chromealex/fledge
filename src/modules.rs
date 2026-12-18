@@ -511,6 +511,13 @@ impl Files {
             all.extend(needs);
             (prog, errs, needs) = self.derive(&prog, &all)?;
         }
+        // warnings of the checker (FDG2xxx), but none for the standard modules
+        let (warns, errs): (Vec<Diag>, Vec<Diag>) = errs.into_iter().partition(|d| d.code.starts_with("FDG2"));
+        for w in warns {
+            if !self.all[self.at(w.span.s)].std && !self.warns.iter().any(|x| x.span == w.span && x.code == w.code) {
+                self.warns.push(w);
+            }
+        }
         if !errs.is_empty() {
             return Err(errs);
         }

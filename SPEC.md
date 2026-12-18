@@ -72,7 +72,7 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 | `int` | 32-bit signed integer; overflow of `+ - *` stops the program (FDG1017) |
 | `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
 | `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
-| `f64`, `f32` | 64-bit and 32-bit floating point, see spec/numbers.md |
+| `f64`, `f32` | 64-bit and 32-bit floating point; f32 with f32 gives f32, mixing with f64 needs a conversion. See spec/numbers.md |
 | `bool` | `true` or `false` |
 | `str` | immutable bytes, normally UTF-8 |
 | `ptr` | a C pointer, only for `extern fn` |
@@ -82,10 +82,11 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 | `T?`, `T!`, `T!E` | a T or `none`; a T or an error, which is a str or your enum E. See spec/errors.md |
 | `fn(int, str) -> bool` | a function value; `fn(int)` gives nothing. See spec/functions.md |
 
-- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32 f32`, as in `[u8]`. Reading one gives an int, for `u32` a long, for `f32` an f64; storing checks the range (FDG1017).
+- Compact data: array items, fields, and values of maps and enums can also be `i8 i16 u8 u16 u32`, as in `[u8]`. Reading one gives an int, for `u32` a long; storing checks the range (FDG1017).
+- Synonyms: `float` = f32, `double` = f64, `i32` = int, `i64` = long, `byte` = u8, `sbyte` = i8, `short` = i16, `ushort` = u16, `uint` = u32, `ulong` = u64; also as conversions: `float(x)`.
 - An int becomes a long where one is expected or the other side is a long. The whole calculation is then done as a long: `let x: long = a * b`. Use long for sums, products, times and file sizes that can pass 2 billion.
-- A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
-- Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`. Underscores are allowed: `1_000_000`.
+- A T becomes a `T?` or `T!` where one is expected; no other implicit conversions. Convert with `int(x)`, `long(x)`, `u64(x)`, `f64(x)`, `f32(x)`, `str(x)`; a whole array with `let b: [u8] = map(a, x => x)`.
+- Integer literals take the expected type, else int, or long if they need it; also `0xFF`, `0b1010`. Float literals need a dot or exponent: `2.0`, `1e9`; they take the expected type, else f64. Underscores are allowed: `1_000_000`.
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`, and `\$`.
 - `"n = {n}, next {f(n) + 1}"` puts values that `str` takes into a string; `{{` and `}}` are braces. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
@@ -162,7 +163,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
 | `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
-| `f64(x)` | any number or decimal str to f64 |
+| `f64(x)`, `f32(x)` | any number or decimal str to f64 or f32 |
 | `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it; outer whitespace is fine |
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |
@@ -181,7 +182,7 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 | `starts_with(s, p)`, `ends_with(s, p)` | bool |
 | `abs(x)`, `min(a, b)`, `max(a, b)` | a number of the same type |
 | `min(a)`, `max(a)`, `sum(a)` | of an array of numbers; min and max need an item; the sum of ints is a long |
-| `sqrt(x)`, `floor(x)` | f64 to f64 |
+| `sqrt(x)`, `floor(x)` | f64 to f64, f32 to f32 |
 | `range(a, b)` | [int] from a to b-1 |
 | `sort(a)` | sorts numbers (NaN last) or str in place, ascending |
 | `reverse(a)` | in place |
@@ -252,7 +253,7 @@ FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed asser
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
 FDG1018 error not handled in `main` or a test.
-Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name.
+Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name, FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits of version 0.5
 

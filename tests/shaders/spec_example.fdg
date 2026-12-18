@@ -22,7 +22,7 @@ fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 }
 
 test "the center is in the set" {
-    let out = array(8, 0.0)
+    let out: [float] = array(8, 0.0)
     mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
     assert out[6] == 50.0
 }

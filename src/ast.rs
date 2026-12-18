@@ -30,6 +30,7 @@ pub enum Ty {
     U8,
     U16,
     U32,
+    /// a 32-bit float: a value like Float, in a register of its own size (see spec/numbers.md)
     F32,
     /// a type parameter while a generic function is checked for itself: its number, and the constraints it
     /// has (bits of CONS). Never reaches a backend: instances replace it by real types.
@@ -85,7 +86,7 @@ impl Op {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum B {
-    Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, Sqrt, Floor, Slice, Chr,
+    Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, F32, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
@@ -109,7 +110,7 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("upper", B::Upper, 1), ("lower", B::Lower, 1), ("starts_with", B::StartsWith, 2), ("ends_with", B::EndsWith, 2),
     ("copy", B::Copy, 1), ("insert", B::Insert, 3),
     // conversions by the synonyms of type names, see check::TYPE_NAMES
-    ("i32", B::Int, 1), ("i64", B::Long, 1), ("ulong", B::U64, 1), ("double", B::Float, 1), ("float", B::Float, 1),
+    ("i32", B::Int, 1), ("i64", B::Long, 1), ("ulong", B::U64, 1), ("double", B::Float, 1), ("float", B::F32, 1), ("f32", B::F32, 1),
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -420,13 +421,16 @@ impl Ty {
         match self {
             Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 => Ty::Int,
             Ty::U32 => Ty::Long,
-            Ty::F32 => Ty::Float,
             t => t.clone(),
         }
     }
     /// Only for stored data?
     pub fn small(&self) -> bool {
-        matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32)
+        matches!(self, Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32)
+    }
+    /// An f64 or f32.
+    pub fn is_float(&self) -> bool {
+        matches!(self, Ty::Float | Ty::F32)
     }
     pub fn is_integer(&self) -> bool {
         matches!(self, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128)

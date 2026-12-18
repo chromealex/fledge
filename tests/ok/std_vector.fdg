@@ -1,10 +1,10 @@
-// Standard module vector on the built-in vec3, vec4 and mat4. Run with: fledge test tests/ok/std_vector.fdg
+// Standard module vector on the built-in vec3, vec4 and mat4 (of f32, so near means within 1e-5). Run with: fledge test tests/ok/std_vector.fdg
 use vector
 
 const PI = 3.141592653589793
 
 fn near(a: float, b: float) -> bool {
-    return abs(a - b) < 1e-9
+    return abs(a - b) < 1e-5
 }
 
 fn near3(a: vec3, x: float, y: float, z: float) -> bool {
@@ -14,7 +14,7 @@ fn near3(a: vec3, x: float, y: float, z: float) -> bool {
 fn same(a: mat4, b: mat4) -> bool {
     for i in 0..4 {
         let d = a[i] - b[i]
-        if dot(d, d) > 1e-18 {
+        if dot(d, d) > 1e-10 {
             return false
         }
     }

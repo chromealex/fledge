@@ -23,7 +23,7 @@ fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 
 fn main() {
     let p = Params { width: 64, height: 48, iters: 100 }
-    let out = array(p.width * p.height, 0.0)
+    let out: [float] = array(p.width * p.height, 0.0)
     for i in 0..p.width * p.height {
         mandel(uvec3(i, 0, 0), p, out)
     }

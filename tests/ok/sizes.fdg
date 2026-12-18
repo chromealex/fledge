@@ -88,7 +88,7 @@ test "stored items can be updated" {
     let f: [f32] = [0.1]
     f[0] += 0.5
     f[0] *= 2.0
-    assert f[0] > 1.1999 && f[0] < 1.2001 && f[0] != 1.2
+    assert f[0] > 1.1999 && f[0] < 1.2001 && f[0] == 1.2 && f64(f[0]) != 1.2
     let g: [i16] = [5, 6]
     g[id(0)] += pop(g) // the item is read before the call and stored after it
     assert g[0] == 11
@@ -157,7 +157,7 @@ test "built-in functions on other sizes" {
     assert c[0] == 4294967295 && unique(c)[0] == 4294967295 && !contains(c, -1)
     let d: [f32] = [2.5, -1.0, 0.1]
     sort(d)
-    assert d[0] == -1.0 && min(d) == -1.0 && max(d) == 2.5 && contains(d, 2.5) && !contains(d, 0.1) && contains(d, d[1])
+    assert d[0] == -1.0 && min(d) == -1.0 && max(d) == 2.5 && contains(d, 2.5) && contains(d, 0.1) && !contains(map(d, x => f64(x)), 0.1) && contains(d, d[1])
     sort_by(d, x => -x)
     assert d[0] == 2.5 && sum(d, x => x * 2.0) > 3.1999 && sum(d) < 1.6001
     sort_by(d, (x, y) => x < y)
@@ -214,7 +214,7 @@ test "long arrays of each size" {
 test "fields and values" {
     let s = Small { a: 255, long1: -9000000000, b: -32768, f: 0.1, c: 4294967295, on: true, g: 65535, d: -128, name: "n", k: Blue }
     assert s.a == 255 && s.long1 == -9000000000 && s.b == -32768 && s.c == 4294967295 && s.on && s.g == 65535 && s.d == -128
-    assert s.name == "n" && s.k == Blue && s.f != 0.1 && abs(s.f - 0.1) < 0.00001
+    assert s.name == "n" && s.k == Blue && s.f == 0.1 && f64(s.f) != 0.1 && abs(f64(s.f) - 0.1) < 0.00001
     s.a -= 255
     s.d += 100
     s.c = 7

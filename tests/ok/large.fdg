@@ -179,7 +179,7 @@ test "long sorts" {
     let longs: [long] = map(rows, r => long(r.key) * r.id * 100000)
     let big = map(rows, r => u64(longs[r.id]))
     let tiny: [i8] = map(rows, r => r.key / 20)
-    let half: [f32] = map(rows, r => r.part)
+    let half: [f32] = map(rows, r => f32(r.part))
     let floats = map(rows, r => r.part)
     let names = map(rows, r => r.name)
     sort(ints)

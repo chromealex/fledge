@@ -22,6 +22,24 @@ extern fn trunc(x: f64) -> f64
 extern fn round(x: f64) -> f64
 extern fn hypot(x: f64, y: f64) -> f64
 
+// the same for f32: math.sin(x) of an f32 calls sinf, see spec/numbers.md
+extern fn sinf(x: f32) -> f32
+extern fn cosf(x: f32) -> f32
+extern fn tanf(x: f32) -> f32
+extern fn asinf(x: f32) -> f32
+extern fn acosf(x: f32) -> f32
+extern fn atanf(x: f32) -> f32
+extern fn atan2f(y: f32, x: f32) -> f32
+extern fn powf(x: f32, y: f32) -> f32
+extern fn expf(x: f32) -> f32
+extern fn logf(x: f32) -> f32
+extern fn log2f(x: f32) -> f32
+extern fn log10f(x: f32) -> f32
+extern fn ceilf(x: f32) -> f32
+extern fn truncf(x: f32) -> f32
+extern fn roundf(x: f32) -> f32
+extern fn hypotf(x: f32, y: f32) -> f32
+
 // also for ints and str: generic, see spec/generics.md
 fn clamp[T: ord](x: T, lo: T, hi: T) -> T {
     if x < lo {

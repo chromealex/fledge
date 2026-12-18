@@ -32,7 +32,7 @@ macro_rules! runtime {
 }
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
-    tn_str_bool, tn_str_bytes, tn_name, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
+    tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
     tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
@@ -256,8 +256,10 @@ fn main() {
         // fixing one error can reveal the next, so repeat until nothing changes
         for _ in 0..50 {
             let mut files = read(file, &changed);
-            let Err(errs) = files.front() else { break };
-            let mut fixes: Vec<_> = errs.into_iter().filter_map(|e| e.fix).collect();
+            // errors first; warnings with a fix too, such as FDG2003
+            let errs = files.front().err().unwrap_or_default();
+            let warns = std::mem::take(&mut files.warns);
+            let mut fixes: Vec<_> = errs.into_iter().chain(warns).filter_map(|e| e.fix).collect();
             fixes.sort_by_key(|f| (f.s, f.e));
             let mut fixes = fixes.into_iter().peekable();
             let before = n;

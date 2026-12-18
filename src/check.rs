@@ -32,6 +32,10 @@ pub struct Checker<'a> {
     /// where names are used, if somebody asks: place, then file and name of the function, type or constant
     pub used: Option<Vec<(Span, usize, String)>>,
     pub errs: Vec<Diag>,
+    /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
+    pub warns: Vec<Diag>,
+    /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
+    f32_at: Option<Span>,
     structs: Vec<(String, Vec<(String, Ty)>)>,
     snames: Names<usize>,
     /// name and variants
@@ -62,6 +66,8 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// the extern functions of the standard module math
+    libm: Vec<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
     fence: usize,
     /// generic functions and structs as written, and their names
@@ -253,7 +259,7 @@ pub const TYPE_NAMES: &[(&str, Ty)] = &[
     ("i64", Ty::Long),
     ("ulong", Ty::U64),
     ("double", Ty::Float),
-    ("float", Ty::Float),
+    ("float", Ty::F32),
     ("byte", Ty::U8),
     ("sbyte", Ty::I8),
     ("short", Ty::I16),
@@ -265,7 +271,7 @@ fn type_named(n: &str) -> Option<Ty> {
     TYPE_NAMES.iter().find(|x| x.0 == n).map(|x| x.1.clone())
 }
 /// The name that messages use for a built-in type.
-fn type_name(t: &Ty) -> &'static str {
+pub(crate) fn type_name(t: &Ty) -> &'static str {
     TYPE_NAMES.iter().find(|x| x.1 == *t).map_or("?", |x| x.0)
 }
 pub(crate) fn is_type(n: &str) -> bool {
@@ -406,6 +412,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             let file = &files.all[files.at(f.sp.s)];
             file.std && file.path == "regex" && ["is_match", "find", "find_all", "replace", "split"].contains(&f.name.as_str())
         }).map(|(i, _)| i).collect(),
+        libm: p.funcs.iter().enumerate().filter(|(_, f)| {
+            let file = &files.all[files.at(f.sp.s)];
+            file.std && file.path == "math" && f.ext.is_some()
+        }).map(|(i, _)| i).collect(),
         fence: 0,
         gen: Arc::new(Generics { funcs: std::mem::take(&mut p.gfuncs), structs: std::mem::take(&mut p.gstructs) }),
         gfuncs: Names::new(&links),
@@ -418,6 +428,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         depth: 0,
         sdepth: 0,
         grow: true,
+        warns: vec![],
+        f32_at: None,
     };
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
@@ -541,12 +553,13 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     c.grow = !many;
     if many {
         let start = c.clone();
-        let copy = || Checker { errs: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
+        let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
         let parts = parallel_with(p.funcs.chunks_mut(100).collect(), many, copy, |c, part| {
             for f in part.iter_mut().filter(|f| f.ext.is_none()) {
                 c.enter(f.sp);
                 c.func(f);
             }
+            c.errs.append(&mut c.warns);
             (std::mem::take(&mut c.errs), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs))
         });
         for (errs, used, needs) in parts {
@@ -579,10 +592,83 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if let Ok(g) = Arc::try_unwrap(std::mem::replace(&mut c.gen, Arc::new(Generics { funcs: vec![], structs: vec![] }))) {
         (p.gfuncs, p.gstructs) = (g.funcs, g.structs);
     }
+    c.errs.append(&mut c.warns);
     (c.errs, c.needs)
 }
 
 impl<'a> Checker<'a> {
+    /// Make `e`, an f64 literal or an expression of only such literals, an f32. False if it is something else.
+    fn to_f32(&mut self, e: &mut Expr) -> bool {
+        fn lit(e: &Expr) -> bool {
+            match &e.k {
+                EK::Float(_) => true,
+                EK::Neg(x) => lit(x),
+                EK::Bin(op, l, r) => matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) && lit(l) && lit(r),
+                _ => false,
+            }
+        }
+        if !lit(e) {
+            return false;
+        }
+        match &mut e.k {
+            EK::Float(v) => {
+                let x = *v as f32;
+                if x.is_infinite() && v.is_finite() {
+                    self.err("FDG0006", e.sp, format!("{} is too large for f32, which holds up to 3.4e38; use f64", self.text(e.sp)));
+                }
+                let short = format!("{x:?}");
+                // only for a number as written, not for a constant such as math.PI
+                if x.is_finite() && short.parse::<f64>() != Ok(*v) && self.text(e.sp).starts_with(|c: char| c.is_ascii_digit()) {
+                    let mut d = Diag::new("FDG2003", e.sp, format!("{} has more digits than an f32 keeps; it is {short}. For all of them use f64 (or double)", self.text(e.sp)));
+                    if let Some(sp) = self.f32_at {
+                        d = d.fix(sp.s, sp.e, "f64");
+                    }
+                    self.warns.push(d);
+                }
+                *v = x as f64;
+            }
+            EK::Neg(x) => {
+                self.to_f32(x);
+            }
+            EK::Bin(_, l, r) => {
+                self.to_f32(l);
+                self.to_f32(r);
+            }
+            _ => unreachable!(),
+        }
+        e.ty = Ty::F32;
+        true
+    }
+    /// An f64 literal beside an f32 becomes an f32: `x * 2.0`.
+    /// Are the arguments f32, and none of them f64, without errors?
+    fn f32_args(&mut self, args: &[Expr]) -> bool {
+        let (ne, nw) = (self.errs.len(), self.warns.len());
+        let mut f32 = false;
+        let mut ok = true;
+        for a in args {
+            let mut x = a.clone();
+            self.expr(&mut x, None);
+            match x.ty {
+                Ty::F32 => f32 = true,
+                Ty::Float if matches!(x.k, EK::Float(_) | EK::Neg(_)) => {}
+                _ => ok = false,
+            }
+        }
+        self.errs.truncate(ne);
+        self.warns.truncate(nw);
+        f32 && ok
+    }
+    fn same_float(&mut self, l: &mut Expr, r: &mut Expr) {
+        match (&l.ty, &r.ty) {
+            (Ty::F32, Ty::Float) => {
+                self.to_f32(r);
+            }
+            (Ty::Float, Ty::F32) => {
+                self.to_f32(l);
+            }
+            _ => {}
+        }
+    }
     /// `json.read(T, text)`, `json.write(x)`, `json.pretty(x)` and `config.read(T, path)` go to functions that
     /// derive.rs makes. Until they exist, note what is needed.
     fn derived(&mut self, n: &str, args: &mut Vec<Expr>, callee: &mut Callee, sp: Span) -> Option<Ty> {
@@ -898,7 +984,7 @@ impl<'a> Checker<'a> {
     /// `at`: where to point when the type has no place of its own (a fn type)
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
-        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Ptr | Ty::Bool) || t.small();
+        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool) || t.small();
         // the C code of a standard module knows the runtime: a struct is the address of its fields
         let std = self.files.all[self.at].std;
         let ok = match &ty {
@@ -1012,7 +1098,7 @@ impl<'a> Checker<'a> {
                     let alias = match n.as_str() {
                         "int32" | "int32_t" | "Int" | "Int32" | "integer" | "signed" => Some("int".to_string()),
                         "isize" | "usize" | "int64" | "int64_t" | "Int64" | "Long" | "size_t" | "ssize_t" => Some("long".into()),
-                        "Double" | "Float" | "number" | "float64" => Some("f64".into()),
+                        "Double" | "number" | "float64" => Some("f64".into()),
                         "uint8" | "uint8_t" | "uchar" => Some("u8".into()),
                         "int8" | "int8_t" | "char" => Some("i8".into()),
                         "int16" | "int16_t" => Some("i16".into()),
@@ -1021,7 +1107,7 @@ impl<'a> Checker<'a> {
                         "uint64" | "uint64_t" | "UInt64" => Some("u64".into()),
                         "__int128" | "int128" | "Int128" => Some("i128".into()),
                         "uint128" | "UInt128" => Some("u128".into()),
-                        "float32" | "single" | "Single" | "Float32" => Some("f32".into()),
+                        "float32" | "single" | "Single" | "Float32" | "Float" => Some("f32".into()),
                         "String" | "string" | "Str" => Some("str".into()),
                         "boolean" | "Bool" => Some("bool".into()),
                         _ => {
@@ -1220,6 +1306,9 @@ impl<'a> Checker<'a> {
     /// Require that `e` can be stored as a `want`, and widen it if needed.
     fn same(&mut self, e: &mut Expr, want: &Ty, what: &str) {
         let val = want.val();
+        if e.ty == Ty::Float && (val == Ty::F32 || self.wrap_of(&val).is_some_and(|(_, w)| w.val == Ty::F32)) {
+            self.to_f32(e);
+        }
         if e.ty == val || has_err(&e.ty) || has_err(want) {
             if let (EK::Int(v), true) = (&e.k, want.small()) {
                 let (a, b) = want.rg();
@@ -1299,26 +1388,34 @@ impl<'a> Checker<'a> {
                 if let (EK::Int(v), true) = (&e.k, t.starts_with(|c: char| c.is_ascii_digit() || c == '-')) {
                     return d.fix(e.sp.s, e.sp.e, format!("{sep}{v}.0"));
                 }
+                let f = type_name(want);
                 if divides(e) {
                     let mut d = d;
-                    d.msg += "; `/` on ints drops the fraction: write f64(a) / f64(b) to keep it, or f64(a / b)";
+                    d.msg += &format!("; `/` on ints drops the fraction: write {f}(a) / {f}(b) to keep it, or {f}(a / b)");
                     return d;
                 }
-                d.fix(e.sp.s, e.sp.e, wrap("f64"))
+                d.fix(e.sp.s, e.sp.e, wrap(f))
             }
             // int(3.7) would silently be 3
-            (Ty::Float, t) if t.val().is_integer() && matches!(e.k, EK::Float(v) if v.fract() != 0.0) => d,
-            (Ty::Float | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128, Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16) => d.fix(e.sp.s, e.sp.e, wrap("int")),
-            (Ty::Float | Ty::U64 | Ty::I128 | Ty::U128, Ty::Long | Ty::U32) => d.fix(e.sp.s, e.sp.e, wrap("long")),
+            (Ty::Float | Ty::F32, t) if t.val().is_integer() && matches!(e.k, EK::Float(v) if v.fract() != 0.0) => d,
+            (Ty::Float | Ty::F32 | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128, Ty::Int | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16) => d.fix(e.sp.s, e.sp.e, wrap("int")),
+            (Ty::Float | Ty::F32 | Ty::U64 | Ty::I128 | Ty::U128, Ty::Long | Ty::U32) => d.fix(e.sp.s, e.sp.e, wrap("long")),
+            // the two sizes of floats: never by themselves, as in Rust
+            (Ty::Float, Ty::F32) => {
+                let mut d = d.fix(e.sp.s, e.sp.e, wrap("f32"));
+                d.msg += "; `float` is f32, write f64 (or double) for 64 bits";
+                d
+            }
+            (Ty::F32, Ty::Float) => d.fix(e.sp.s, e.sp.e, wrap("f64")),
             (a, Ty::U64) if a.is_integer() => d.fix(e.sp.s, e.sp.e, wrap("u64")),
             (a, Ty::I128 | Ty::U128) if a.is_integer() => d.fix(e.sp.s, e.sp.e, wrap(&self.name(want))),
-            (Ty::U64 | Ty::I128 | Ty::U128, Ty::Float | Ty::F32) if !divides(e) => d.fix(e.sp.s, e.sp.e, wrap("f64")),
+            (Ty::U64 | Ty::I128 | Ty::U128, Ty::Float | Ty::F32) if !divides(e) => d.fix(e.sp.s, e.sp.e, wrap(type_name(want))),
             (Ty::Int, Ty::Str) if t.starts_with('\'') && matches!(e.k, EK::Int(_)) => match t {
                 "'\"'" => d.fix(e.sp.s, e.sp.e, "\"\\\"\""),
                 "'\\''" => d.fix(e.sp.s, e.sp.e, "\"'\""),
                 _ => d.fix(e.sp.s, e.sp.e, format!("\"{}\"", &t[1..t.len() - 1])),
             },
-            (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
+            (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) => d.fix(e.sp.s, e.sp.e, wrap("str")),
             _ => d,
         }
     }
@@ -1369,7 +1466,12 @@ impl<'a> Checker<'a> {
                     Some(t) => {
                         let ty = self.ty(t);
                         self.top = true;
+                        self.f32_at = match t {
+                            TyEx::Name(x, sp) if x == "float" || x == "f32" => Some(*sp),
+                            _ => None,
+                        };
                         self.want(e, &ty, &format!("`{n}`"));
+                        self.f32_at = None;
                         ty
                     }
                     None => {
@@ -1920,7 +2022,7 @@ impl<'a> Checker<'a> {
 
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
         if let Some(op) = op {
-            let ok = l.ty.is_integer() || matches!(l.ty, Ty::Float | Ty::Err) || (l.ty == Ty::Str && op == Op::Add);
+            let ok = l.ty.is_integer() || l.ty.is_float() || l.ty == Ty::Err || (l.ty == Ty::Str && op == Op::Add);
             if let Ty::Param(..) = l.ty {
                 if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
                     self.err("FDG0006", l.sp, format!("this operator works on integers only, and {} may be another type", self.name(&l.ty)));
@@ -1930,7 +2032,7 @@ impl<'a> Checker<'a> {
                 }
             } else if !ok {
                 self.err("FDG0006", l.sp, format!("this operator does not work on {}", self.name(&l.ty)));
-            } else if l.ty == Ty::Float && matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) {
+            } else if l.ty.is_float() && matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) {
                 self.err("FDG0006", l.sp, "this operator works only on integers");
             }
             self.expr(r, Some(&l.ty));
@@ -2119,6 +2221,10 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            EK::Float(_) if hint == Some(&Ty::F32) => {
+                self.to_f32(e);
+                Ty::F32
+            }
             EK::Float(_) => Ty::Float,
             EK::Bool(_) => Ty::Bool,
             EK::Str(_) => Ty::Str,
@@ -2173,7 +2279,7 @@ impl<'a> Checker<'a> {
                 if let Ty::Param(..) = x.ty {
                     return if self.need(&x.ty, "num", "`-`", sp) { x.ty.clone() } else { Ty::Err };
                 }
-                if !x.ty.is_integer() && !matches!(x.ty, Ty::Float | Ty::Err) {
+                if !x.ty.is_integer() && !matches!(x.ty, Ty::Float | Ty::F32 | Ty::Err) {
                     self.err("FDG0006", sp, format!("`-` needs a number, found {}", self.name(&x.ty)));
                     return Ty::Err;
                 }
@@ -2417,6 +2523,16 @@ impl<'a> Checker<'a> {
                     return ty;
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
+                    // math.sin(x) of an f32 is math.sinf(x): an extern of f64 with an f32 sibling
+                    if ret == Ty::Float && !ps.is_empty() && ps.iter().all(|t| *t == Ty::Float) && self.libm.contains(&i) {
+                        let f = format!("{n}f");
+                        if let Some((j, qs, r)) = self.funcs.get(f.as_str()).cloned() {
+                            if r == Ty::F32 && qs.len() == ps.len() && self.libm.contains(&j) && self.f32_args(args) {
+                                *n = f.into();
+                                return self.infer(e, hint);
+                            }
+                        }
+                    }
                     *callee = Callee::User(i);
                     self.used(n, *nsp);
                     if ps.len() != args.len() {
@@ -3102,24 +3218,26 @@ impl<'a> Checker<'a> {
         }
         let wide = |t: &&Ty| t.is_integer() && **t != Ty::Int;
         let shift = matches!(op, Op::Shl | Op::Shr);
-        let hint = hint.filter(|_| !op.is_cmp()).filter(wide);
+        let f32_hint = hint.filter(|t| **t == Ty::F32 && !op.is_cmp() && !shift);
+        let hint = hint.filter(|_| !op.is_cmp()).filter(wide).or(f32_hint);
         // a number takes the type of the other side
         let rest = hint.filter(|t| matches!(t, Ty::Long | Ty::I128)); // an int beside it can become a long, but not a u64
         let up = |t: &Ty| hint.filter(|h| t.widens(h) && wide(h)).cloned().unwrap_or(t.clone());
         if !shift && is_literal(l) && !is_literal(r) {
             self.expr(r, hint);
             let of = up(&r.ty);
-            self.expr(l, Some(&of).filter(wide).or(rest));
+            self.expr(l, Some(&of).filter(|t| wide(t) || **t == Ty::F32).or(rest));
         } else {
             self.expr(l, hint);
             let of = up(&l.ty);
-            let of = Some(&of).filter(|t| wide(t) || matches!(t, Ty::Enum(..)));
+            let of = Some(&of).filter(|t| wide(t) || matches!(t, Ty::Enum(..) | Ty::F32));
             self.expr(r, if shift { None } else { of.or(if is_literal(l) { hint } else { rest }) });
         }
         if shift && wide(&&l.ty) && matches!(r.ty, Ty::Int | Ty::Long) {
             return l.ty.clone();
         }
         self.join(l, r);
+        self.same_float(l, r);
         let out = |t: &Ty| if op.is_cmp() { Ty::Bool } else { t.clone() };
         if has_err(&l.ty) || has_err(&r.ty) {
             return if op.is_cmp() { Ty::Bool } else { Ty::Err };
@@ -3135,15 +3253,18 @@ impl<'a> Checker<'a> {
                     d
                 }
                 _ if matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) => d, // integers only
-                (Ty::Int | Ty::Long, Ty::Float) => self.conv(d, l, &Ty::Float),
-                (Ty::Float, Ty::Int | Ty::Long) => self.conv(d, r, &Ty::Float),
+                (Ty::Int | Ty::Long, Ty::Float | Ty::F32) => self.conv(d, l, &r.ty),
+                (Ty::Float | Ty::F32, Ty::Int | Ty::Long) => self.conv(d, r, &l.ty),
+                // without loss: the f32 side as an f64
+                (Ty::F32, Ty::Float) => self.conv(d, l, &Ty::Float),
+                (Ty::Float, Ty::F32) => self.conv(d, r, &Ty::Float),
                 (Ty::Str, Ty::Int) if op.is_cmp() && self.text(r.sp).starts_with('\'') => self.conv(d, r, &Ty::Str),
                 (Ty::Int, Ty::Str) if op.is_cmp() && self.text(l.sp).starts_with('\'') => self.conv(d, l, &Ty::Str),
                 // s[i] == "a"
                 (Ty::Int, Ty::Str) if op.is_cmp() && is_byte(l) => self.as_char(d, r),
                 (Ty::Str, Ty::Int) if op.is_cmp() && is_byte(r) => self.as_char(d, l),
-                (Ty::Str, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..)) if op == Op::Add => self.conv(d, r, &Ty::Str),
-                (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
+                (Ty::Str, Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Enum(_, 1..)) if op == Op::Add => self.conv(d, r, &Ty::Str),
+                (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Enum(_, 1..), Ty::Str) if op == Op::Add => self.conv(d, l, &Ty::Str),
                 _ => d,
             };
             self.errs.push(d);
@@ -3165,10 +3286,10 @@ impl<'a> Checker<'a> {
         }
         let ok = match op {
             _ if l.ty.is_integer() => true,
-            Op::Add => matches!(l.ty, Ty::Float | Ty::Str),
+            Op::Add => matches!(l.ty, Ty::Float | Ty::F32 | Ty::Str),
             Op::Lt | Op::Le | Op::Gt | Op::Ge if l.ty == Ty::Str => true,
-            Op::Sub | Op::Mul | Op::Div | Op::Lt | Op::Le | Op::Gt | Op::Ge => l.ty == Ty::Float,
-            Op::Eq | Op::Ne => matches!(l.ty, Ty::Float | Ty::Str | Ty::Bool | Ty::Enum(_, 1..)),
+            Op::Sub | Op::Mul | Op::Div | Op::Lt | Op::Le | Op::Gt | Op::Ge => l.ty.is_float(),
+            Op::Eq | Op::Ne => matches!(l.ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Bool | Ty::Enum(_, 1..)),
             _ => false,
         };
         if !ok {
@@ -3260,7 +3381,7 @@ impl<'a> Checker<'a> {
                 }
                 t
             }
-            B::Int | B::Long | B::U64 | B::Float => {
+            B::Int | B::Long | B::U64 | B::Float | B::F32 => {
                 // u64(-1) keeps the bits, like u64(x)
                 let t = match (b, &a[0].k) {
                     (B::U64, EK::Int(0..)) => Some(Ty::U64),
@@ -3274,25 +3395,33 @@ impl<'a> Checker<'a> {
                         B::Int => Ty::Int,
                         B::Long => Ty::Long,
                         B::U64 => Ty::U64,
+                        B::F32 => Ty::F32,
                         _ => Ty::Float,
                     };
                 }
                 if matches!(b, B::Long | B::U64) {
                     widen(&mut a[0], &Ty::Long);
                 }
-                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::Str | Ty::Err) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes int, f64 or str, found {}", self.name(&a[0].ty)));
+                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Err) {
+                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number or str, found {}", self.name(&a[0].ty)));
                 }
                 match b {
                     B::Int => Ty::Int,
                     B::Long => Ty::Long,
                     B::U64 => Ty::U64,
+                    B::F32 => {
+                        // f32(1.5) is a literal of its own
+                        self.to_f32(&mut a[0]);
+                        Ty::F32
+                    }
                     _ => Ty::Float,
                 }
             }
             B::Sqrt | B::Floor => {
-                self.want(&mut a[0], &Ty::Float, &arg(1));
-                Ty::Float
+                self.expr(&mut a[0], hint.filter(|t| **t == Ty::F32));
+                let t = if a[0].ty == Ty::F32 { Ty::F32 } else { Ty::Float };
+                self.same(&mut a[0], &t, &arg(1));
+                t
             }
             B::Slice => {
                 self.expr(&mut a[0], None);
@@ -3338,8 +3467,8 @@ impl<'a> Checker<'a> {
                     let t = a[0].ty.clone();
                     return if self.need(&t, "num", "`abs`", a[0].sp) { t } else { Ty::Err };
                 }
-                if !matches!(a[0].ty, Ty::Int | Ty::Long | Ty::I128 | Ty::Float | Ty::Err) {
-                    self.err("FDG0006", a[0].sp, format!("`abs` takes int, long, i128 or f64, found {}", self.name(&a[0].ty)));
+                if !matches!(a[0].ty, Ty::Int | Ty::Long | Ty::I128 | Ty::Float | Ty::F32 | Ty::Err) {
+                    self.err("FDG0006", a[0].sp, format!("`abs` takes int, long, i128, f64 or f32, found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
                 a[0].ty.clone()
@@ -3354,7 +3483,7 @@ impl<'a> Checker<'a> {
                     }
                     return if self.need(&t, "ord", &format!("`{n}`"), a[0].sp) { t } else { Ty::Err };
                 }
-                if !t.is_integer() && !matches!(t, Ty::Float | Ty::Err) {
+                if !t.is_integer() && !matches!(t, Ty::Float | Ty::F32 | Ty::Err) {
                     self.err("FDG0006", a[0].sp, format!("`{n}` takes [int] or [f64], found {}", self.name(&a[0].ty)));
                     return Ty::Err;
                 }
@@ -3371,18 +3500,21 @@ impl<'a> Checker<'a> {
                     self.expr(y, Some(&x.ty.clone()));
                 }
                 self.join(x, y);
+                self.same_float(x, y);
                 if let (Ty::Param(..), true) = (&x.ty, x.ty == y.ty) {
                     let t = x.ty.clone();
                     return if self.need(&t, "ord", &format!("`{n}`"), x.sp) { t } else { Ty::Err };
                 }
                 let d = |e: &Expr, m: String| Diag::new("FDG0006", e.sp, format!("`{n}` takes two values of the same number type, found {m}"));
                 match (&x.ty, &y.ty) {
-                    (a, b) if a == b && (a.is_integer() || *a == Ty::Float) => return a.clone(),
-                    (Ty::Int | Ty::Long, Ty::Float) => self.errs.push(self.conv(d(x, "int and f64".into()), x, &Ty::Float)),
-                    (Ty::Float, Ty::Int | Ty::Long) => self.errs.push(self.conv(d(y, "f64 and int".into()), y, &Ty::Float)),
+                    (a, b) if a == b && (a.is_integer() || a.is_float()) => return a.clone(),
+                    (Ty::Int | Ty::Long, t @ (Ty::Float | Ty::F32)) => self.errs.push(self.conv(d(x, format!("int and {}", self.name(t))), x, t)),
+                    (t @ (Ty::Float | Ty::F32), Ty::Int | Ty::Long) => self.errs.push(self.conv(d(y, format!("{} and int", self.name(t))), y, t)),
+                    (Ty::F32, Ty::Float) => self.errs.push(self.conv(d(x, "f32 and f64".into()), x, &Ty::Float)),
+                    (Ty::Float, Ty::F32) => self.errs.push(self.conv(d(y, "f64 and f32".into()), y, &Ty::Float)),
                     (a, b) if has_err(a) || has_err(b) => {}
                     (a, b) if a.is_integer() && b.is_integer() => self.errs.push(d(y, format!("{} and {}", self.name(a), self.name(b)))),
-                    (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float, t) => self.errs.push(d(y, self.name(t))),
+                    (Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32, t) => self.errs.push(d(y, self.name(t))),
                     (t, _) => self.errs.push(d(x, self.name(t))),
                 }
                 Ty::Err
@@ -3395,7 +3527,7 @@ impl<'a> Checker<'a> {
                         return Ty::Void;
                     }
                 }
-                if !matches!(&a[0].ty, Ty::Arr(t) if t.val().is_integer() || matches!(t.val(), Ty::Float | Ty::Str)) && !has_err(&a[0].ty) {
+                if !matches!(&a[0].ty, Ty::Arr(t) if t.val().is_integer() || matches!(t.val(), Ty::Float | Ty::F32 | Ty::Str)) && !has_err(&a[0].ty) {
                     self.err("FDG0006", a[0].sp, format!("`sort` takes [int], [f64] or [str], found {}; for other arrays use sort_by(items, x => key)", self.name(&a[0].ty)));
                 }
                 Ty::Void
@@ -3416,10 +3548,10 @@ impl<'a> Checker<'a> {
                     },
                     _ => (false, None),
                 };
-                let direct = !t.small() && t != Ty::Float && t.size() >= 4;
+                let direct = !t.small() && !t.is_float() && t.size() >= 4;
                 let ps = if two { vec![t.clone(), t] } else { vec![t] };
                 let r = self.inline(n, f, &ps, None);
-                let ok = if two { r == Ty::Bool } else { r.is_integer() && !r.is_128() || matches!(r, Ty::Float | Ty::Str) || matches!(r, Ty::Param(..)) && self.need(&r, "ord", "a key of `sort_by`", f.sp) };
+                let ok = if two { r == Ty::Bool } else { r.is_integer() && !r.is_128() || matches!(r, Ty::Float | Ty::F32 | Ty::Str) || matches!(r, Ty::Param(..)) && self.need(&r, "ord", "a key of `sort_by`", f.sp) };
                 if !ok && !has_err(&r) {
                     let what = if two { "(a, b) => bool, true when a comes before b" } else { "x => key, where the key is int, f64 or str" };
                     self.err("FDG0006", f.sp, format!("`sort_by` needs {what}; this function gives {}", self.name(&r)));
@@ -3471,7 +3603,7 @@ impl<'a> Checker<'a> {
                         return if r == Ty::Err { Ty::Err } else { Ty::Arr(Box::new(r)) };
                     }
                     B::Sum => {
-                        if !r.is_integer() && r != Ty::Float && !has_err(&r) {
+                        if !r.is_integer() && !r.is_float() && !has_err(&r) {
                             self.err("FDG0006", at, format!("`sum` adds int or f64 values, found {}", self.name(&r)));
                             return Ty::Err;
                         }
@@ -3517,7 +3649,7 @@ impl<'a> Checker<'a> {
                         self.need(&t, "eq", &format!("`{n}`"), a[0].sp);
                         self.want(&mut a[1], &t, &arg(2));
                     }
-                    Ty::Arr(t) if matches!(t.val(), Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::Bool | Ty::Str | Ty::Enum(_, 1..) | Ty::Err) => {
+                    Ty::Arr(t) if matches!(t.val(), Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str | Ty::Enum(_, 1..) | Ty::Err) => {
                         let t = t.val();
                         self.want(&mut a[1], if t == Ty::Int { &Ty::Long } else { &t }, &arg(2)); // looks for any integer
                     }

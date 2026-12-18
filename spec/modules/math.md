@@ -1,6 +1,6 @@
 # math
 
-Floating-point functions and constants: `use math`. All take and give `f64`, as in C's `<math.h>`.
+Floating-point functions and constants: `use math`. All take and give `f64`, as in C's `<math.h>`; with f32 arguments they call the f32 function of C (`math.sin(x)` is `sinf`), also written `math.sinf(x)`.
 `abs`, `min`, `max`, `sqrt` and `floor` are built in and work without the module.
 
 | Call | Result |

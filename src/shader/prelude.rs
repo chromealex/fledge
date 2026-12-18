@@ -406,7 +406,8 @@ fn builtin(name: &str, f: &str, ts: &[G], more: &mut Vec<String>) -> String {
         return format!("{} {{\n    return {}\n}}", head(&r), build(&r, &ls));
     }
     if FROM_C.contains(&f) {
-        return format!("extern fn {name}({}) -> float = \"{f}\"", ps.join(", "));
+        // a float is an f32, so sinf of C
+        return format!("extern fn {name}({}) -> float = \"{f}f\"", ps.join(", "));
     }
     let t = &ts[0];
     let n = t.lanes() as usize;
