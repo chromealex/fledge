@@ -50,6 +50,7 @@ static HOSTS: Mutex<Vec<Host>> = Mutex::new(vec![]);
 static ONE: Mutex<()> = Mutex::new(());
 thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
+    static HOST_CALLS: Cell<(u64, u64)> = const { Cell::new((u64::MAX, 0)) };
 }
 
 pub struct Program {
@@ -65,6 +66,8 @@ pub struct Program {
     max_input_bytes: AtomicUsize,
     max_output_bytes: AtomicUsize,
     print_budget: std::sync::atomic::AtomicU64,
+    host_budget: std::sync::atomic::AtomicU64,
+    last_host_calls: std::sync::atomic::AtomicU64,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -293,6 +296,13 @@ fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Res
             i,
             n,
             Box::new(move |args| {
+                let allowed = HOST_CALLS.with(|state| {
+                    let (limit, used) = state.get();
+                    if used >= limit { return false; }
+                    state.set((limit, used.saturating_add(1)));
+                    true
+                });
+                if !allowed { interp::unhandled(b"host call budget exhausted"); }
                 let mut keep: Vec<Vec<u8>> = (0..args.len()).map(|_| Vec::new()).collect();
                 let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
                 let r = (h.f)(h.user as *mut c_void, vals.as_ptr(), vals.len() as i32);
@@ -326,7 +336,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -485,7 +495,10 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let old_workers = unsafe { tn_swap_deny_workers(p.deny_workers.load(Ordering::Relaxed) as i32) };
     extern "C" { fn tn_swap_print_budget(bytes: u64) -> u64; }
     let old_print = unsafe { tn_swap_print_budget(p.print_budget.load(Ordering::Relaxed)) };
+    let old_host_calls = HOST_CALLS.with(|s| s.replace((p.host_budget.load(Ordering::Relaxed), 0)));
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
+    let (_, used) = HOST_CALLS.with(|s| s.replace(old_host_calls));
+    p.last_host_calls.store(used, Ordering::Relaxed);
     unsafe { tn_swap_print_budget(old_print); }
     unsafe { tn_swap_deny_workers(old_workers); }
     let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
@@ -574,6 +587,18 @@ pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *con
     fledge_set_alloc_budget(p, q.alloc_bytes);
     fledge_set_deny_workers(p, q.deny_workers as i32);
     0
+}
+
+/// Limit native callback attempts on the calling thread.
+#[no_mangle]
+pub extern "C" fn fledge_set_host_budget(p: *mut Program, calls: u64) {
+    if let Some(p) = unsafe { p.as_ref() } { p.host_budget.store(calls, Ordering::Relaxed); }
+}
+
+/// Number of admitted callback attempts in the last execution.
+#[no_mangle]
+pub extern "C" fn fledge_last_host_calls(p: *mut Program) -> u64 {
+    unsafe { p.as_ref() }.map_or(0, |p| p.last_host_calls.load(Ordering::Relaxed))
 }
 
 /// Limit language print bytes per execution, including newlines.
