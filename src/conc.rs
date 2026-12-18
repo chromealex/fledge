@@ -799,7 +799,7 @@ fn each_expr(b: &[Stmt], f: &mut dyn FnMut(&Expr)) {
     let mut b = b.to_vec();
     walk(&mut b, &mut |e| f(e), &mut |_| {});
 }
-fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
+pub fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     walk(b, f, &mut |_| {});
 }
 /// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.
