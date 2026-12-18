@@ -66,6 +66,8 @@ for name in $files; do
 		got=
 		if [ -n "$FLEDGE_SIM" ] && [ "$t" = "$( [ "$(uname -m)" = arm64 ] && echo aarch64 || echo x86_64)-apple-ios-sim" ]; then
 			got=$(cd "$tmp" && xcrun simctl spawn "$FLEDGE_SIM" "./$name-$t" 2>&1)
+		elif [ -n "$adb_ok" ] && grep -q '"/tmp/' "$f"; then
+			continue # Android has no /tmp
 		elif [ -n "$adb_ok" ] && { [ "$abi" = arm64-v8a ] && [ "$t" = aarch64-linux-android ] || [ "$abi" = x86_64 ] && [ "$t" = x86_64-linux-android ]; }; then
 			adb push "$tmp/$name-$t" /data/local/tmp/fledge-test >/dev/null 2>&1
 			got=$(adb shell "cd /data/local/tmp && chmod 755 fledge-test && ./fledge-test" 2>&1 | tr -d '\r')

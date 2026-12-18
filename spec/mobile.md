@@ -50,6 +50,7 @@ C++ through the header. `error()` gives the error of the last call, as `geo_erro
   `z` in the NDK); a C file of `link` is compiled for the target.
 - `use http`: servers work; requests need libcurl, which phones lack, and fail with an error.
 - `use window`: drawing and offscreen windows work; windows on the screen need SDL, so an app shows its own.
+- Android has no /tmp: an app writes below its own folder (`getFilesDir()`), which it passes to Fledge.
 - `use process` needs Android API 28 (posix_spawn). iOS apps may not start processes.
 - Android libraries are linked for 16 KB pages, which Google Play asks of new apps.
 
