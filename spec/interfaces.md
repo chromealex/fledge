@@ -106,7 +106,8 @@ fn main() {
   enum, a number, bool or str. Two interfaces may have a function of the same name.
 - An interface is a constraint of a type parameter, alone or with others: `[T: Shape + ord]`.
 - A value of an interface holds a value of any type that implements it: a T becomes a `Shape` where one is
-  expected. A `match` on it has a variant per type, named like the type.
+  expected. A `match` on it has an arm per type, named like the type, and always needs `_ => ...`: more types
+  may implement the interface later (plugins, below).
 - An interface may list operators, as `fn +(a: Self, b: Self) -> Self`. A type gives them by the operator
   functions of the program, or, for numbers, by the operators of the language:
 
@@ -147,14 +148,25 @@ fn lerp[T: Real](a: T, b: T, t: T) -> T {
 
 ## How it works
 
-The program is compiled as a whole, so all types of an interface are known. A value of `Shape` is an enum with
-one variant per type that implements it, and `area` of a `Shape` is a function that matches the variant and
-calls `area` of that type: a switch, which compilers make a jump table or a few compares, and which they can
-inline. Generic functions get an instance per type, as always. A default is a generic function over `Self`.
-Operators are calls of their functions, which are inlined like any small function.
+What is promised: calls on a value of an interface reach the function of the type it holds, generic functions
+get an instance per type, and a default is used where an impl leaves a function out. Not promised: how a value
+of an interface is kept in memory. It is opaque, also to C (it cannot cross `extern fn` or an export).
+
+In 1.0 the program is compiled as a whole, so all types of an interface are known: a value of `Shape` holds a
+tag of its type, and `area` of a `Shape` switches on it and calls `area` of that type, which compilers make a
+jump table or a few compares, and can inline. Operators are calls of their functions, inlined like any small
+function.
+
+## 1.1: vtables and plugins
+
+Reserved for 1.1: types from a plugin (a library loaded at run time) implementing an interface of the program.
+Values of an interface then carry a table of functions (a vtable) where the type is not known when the program
+is compiled. Source stays the same: that is why a `match` on an interface value needs `_`, and why the layout is
+not promised. There is no inheritance, of structs or of interfaces, and none is planned: an interface lists
+functions, and a type implements each interface on its own.
 
 ## Errors
 
 FDG0016: a type that does not implement an interface it is used as, an impl that lacks a function or has one
 of another signature, a constraint missing in a generic function. FDG0006: an operator with wrong parameters,
-or no operator for the types of both sides. FDG0004: an operator or impl defined twice.
+or no operator for the types of both sides. FDG0004: an operator or impl defined twice. FDG0008: a `match` on an interface value without `_`.

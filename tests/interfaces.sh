@@ -27,6 +27,8 @@ bad 'interface Q {\n\tfn q(a: int) -> int\n}\n' FDG0006 'the first parameter of 
 bad 'interface Q[T] {\n\tfn q(a: Self) -> int\n}\n' FDG0002 'an interface takes no type parameters'
 bad 'trait Q {\n\tfn q(s: Self) -> int\n}\n' FDG0003 'write `interface`'
 bad 'impl C {\n\tfn area(c: C) -> f64 {\n\t\treturn 1.0\n\t}\n}\n' FDG0002 'there are no methods'
+bad "$area"'impl Shape for P {\n\tfn area(p: P) -> f64 {\n\t\treturn 1.0\n\t}\n}\nfn main() {\n\tlet s: Shape = P { x: 1 }\n\tmatch s {\n\t\tC(c) => print(c.r)\n\t\tP(p) => print(p.x)\n\t}\n}\n' FDG0008 'a `match` on a value of an interface needs `_ => ...`'
+bad "$area"'extern fn f(s: Shape)\n' FDG0006 'C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr, not Shape'
 # operators
 bad 'fn +(a: P, b: P) -> P {\n\treturn P { x: a.x + b.x }\n}\nfn main() {\n\tlet a = P { x: 1 }\n\tprint((a - a).x)\n}\n' FDG0006 'there is no operator `-` for P; define it: fn -(a: P, b: P) -> P'
 bad 'fn main() {\n\tlet a = P { x: 1 }\n\tprint(a >= a)\n}\n' FDG0006 'there is no operator `>=` for P; define it: fn <(a: P, b: P) -> bool (`>=` comes from `<`)'

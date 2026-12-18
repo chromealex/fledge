@@ -2183,7 +2183,13 @@ impl<'a> Checker<'a> {
             }
             self.scopes.pop();
         }
-        if sure && !rest && seen.len() < total {
+        // the types of an interface are a closed set in 1.0 only: plugins (1.1) may add more (spec/interfaces.md)
+        // (the dispatch functions that src/iface.rs makes bind `__self` and cover the types of this program)
+        let made = m.arms.iter().any(|a| a.pats.iter().any(|p| matches!(&p.k, PK::Name(_, _, _, Some(b)) if b.iter().any(|x| x.0 == "__self"))));
+        let open = !made && matches!(&on, Ty::Enum(i, 0) if self.ifs.list.iter().any(|f| f.en == Some(*i)));
+        if open && !rest {
+            self.err("FDG0008", sp.to(m.on.sp), "a `match` on a value of an interface needs `_ => ...`: more types may implement it later");
+        } else if sure && !rest && seen.len() < total {
             let missing: Vec<String> = match on {
                 Ty::Enum(i, _) => (0..total).filter(|v| !seen.contains(&Key::Int(*v as i64))).map(|v| self.show(i, v)).collect(),
                 Ty::Bool => [0, 1].iter().filter(|v| !seen.contains(&Key::Int(**v))).map(|v| (*v == 1).to_string()).collect(),
