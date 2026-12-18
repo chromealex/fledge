@@ -34,7 +34,7 @@ fn _wrap(s: str, code: str) -> str {
 	if !_color_on() {
 		return s
 	}
-	return chr(27)+"["+code+"m"+s+chr(27)+"[0m"
+	return $"{chr(27)}[{code}m{s}{chr(27)}[0m"
 }
 
 fn _code(name: str) -> int {
@@ -79,7 +79,7 @@ fn background(s: str, name: str) -> str {
 
 // s in any colour, 0 to 255 each
 fn rgb(s: str, r: int, g: int, b: int) -> str {
-	return _wrap(s, "38;2;"+str(r)+";"+str(g)+";"+str(b))
+	return _wrap(s, $"38;2;{r};{g};{b}")
 }
 
 fn bold(s: str) -> str {
@@ -131,7 +131,7 @@ fn clear_line() {
 
 // puts the cursor at column x and row y, both from 0
 fn move(x: int, y: int) {
-	write(chr(27)+"["+str(y+1)+";"+str(x+1)+"H")
+	write($"{chr(27)}[{y+1};{x+1}H")
 }
 
 fn cursor(visible: bool) {
@@ -157,7 +157,7 @@ fn progress(done: long, total: long, width: int) -> str {
 	// Build homogeneous runs by doubling, avoiding one array entry per cell.
 	let filled = max(0, min(full, width))
 	let empty = max(0, width)-filled
-	return "["+_run("=", filled)+_run(" ", empty)+"] "+pad+pct+"%"
+	return $"[{_run("=", filled)}{_run(" ", empty)}] {pad}{pct}%"
 }
 
 // Repeated text in logarithmically many concatenations.
