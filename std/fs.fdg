@@ -10,6 +10,7 @@ extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
 extern fn _unlink(path: str) -> int = "fdg_fs_unlink"
 extern fn _rmdir(path: str) -> int = "fdg_fs_rmdir"
 extern fn _rename(from: str, to: str) -> int = "fdg_fs_rename"
+extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
 extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
 extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
 extern fn _temp(folder: int) -> int = "fdg_fs_temp"
@@ -147,6 +148,20 @@ fn copy(from: str, to: str) -> ! {
 	}
 	if _copy(from, to) != 0 {
 		fail(_why("copy", from + " to " + to))
+	}
+}
+
+// Writes text to a file, replacing it; makes the file if it is not there. Unlike write_file, a failure is an error value.
+fn write(path: str, text: str) -> ! {
+	if _write(path, text, len(text), 0) != 0 {
+		fail(_why("write", path))
+	}
+}
+
+// Adds text to the end of a file; makes the file if it is not there.
+fn append(path: str, text: str) -> ! {
+	if _write(path, text, len(text), 1) != 0 {
+		fail(_why("append to", path))
 	}
 }
 

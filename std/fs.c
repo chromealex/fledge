@@ -198,6 +198,23 @@ int32_t fdg_fs_mkdir(const char *path) {
 
 int32_t fdg_fs_unlink(const char *path) { return unlink(path) ? (int32_t)fs_fail() : 0; }
 int32_t fdg_fs_rmdir(const char *path) { return rmdir(path) ? (int32_t)fs_fail() : 0; }
+// Writes n bytes of text to path, replacing the file (append 0) or adding to its end (append 1); creates it.
+int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t append) {
+    int f = open(path, O_WRONLY | O_CREAT | O_BINARY | (append ? O_APPEND : O_TRUNC), 0666);
+    if (f < 0) return (int32_t)fs_fail();
+    for (int64_t w = 0; w < n;) {
+        ssize_t x = write(f, text + w, (size_t)(n - w));
+        if (x < 0) {
+            if (errno == EINTR) continue;
+            fs_fail();
+            close(f);
+            return -1;
+        }
+        w += x;
+    }
+    if (close(f) != 0) return (int32_t)fs_fail();
+    return 0;
+}
 int32_t fdg_fs_rename(const char *from, const char *to) { return rename(from, to) ? (int32_t)fs_fail() : 0; }
 // Is path a symbolic link? Folders are removed and copied without following links.
 int32_t fdg_fs_is_link(const char *path) {

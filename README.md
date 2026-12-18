@@ -306,9 +306,12 @@ in both plus 4 Zero-only ones. Zero's readable `zero check` text is what its doc
 
 Zero has `zero explain CODE` (as Fledge's `fledge explain`) and `zero fix --plan --json`, which names a repair kind
 (`guard-maybe-payload`, `make-binding-mutable`, `initialize-missing-field`, ...; median 165 tokens) but writes
-nothing and gave no concrete edit for any of the mistakes. Zero found 3 more mistakes at compile time (a 32-bit sum
-of bytes, a byte compared with a text, an unchecked write), Fledge 1 more as a run-time error (index past the end;
-Zero read on silently and printed a wrong report).
+nothing and gave no concrete edit for any of the mistakes. Zero caught a 32-bit sum of bytes at compile time; in
+Fledge it stops with FDG1017 only when the sum passes 2^31 (not with this data), and FDG2005 now warns where a loop
+with literal bounds certainly passes it. A byte compared with a text and an unchecked write were Zero-only rows: in
+Fledge the first is FDG0006 with a fix, and a failed `write_file` stops the program (FDG1014). Unchecked write:
+Fledge now also has `fs.write` / `fs.append`, which return the failure as an error value. Fledge found 1 more
+mistake as a run-time error (index past the end; Zero read on silently and printed a wrong report).
 
 **Agent accuracy** ([bench/zero/agent/](bench/zero/agent/), [results.json](bench/zero/agent/results.json)): ten
 small tasks that fit Zero's subset (FizzBuzz, a sieve, gcd, Collatz, reversing words, parsing numbers with errors,

@@ -1,0 +1,4 @@
+fn main() {
+	write_file("/nonexistent-dir/x.txt", "hi")
+	print("after")
+}
