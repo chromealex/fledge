@@ -63,6 +63,7 @@ macro_rules! topic {
 
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
 pub const TOPICS: &[(&str, &str)] = &[
+    topic!("bind"),
     topic!("codes"),
     topic!("concurrency"),
     topic!("editors"),

@@ -33,6 +33,7 @@ What may change in 1.x even when stable:
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
+| `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules
 
@@ -42,6 +43,7 @@ What may change in 1.x even when stable:
 | `c` | stable | `extern fn`, `link`, pointer helpers |
 | `cli` | stable | |
 | `collections` | stable | |
+| `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |

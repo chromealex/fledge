@@ -68,7 +68,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
-Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`.
+Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
 Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
 
@@ -271,7 +271,7 @@ FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow,
 FDG1005 bad array size, FDG1006 bad slice, FDG1007 bad chr, FDG1008 failed assert, FDG1009 stack overflow,
 FDG1010 out of memory, FDG1011 missing map key, FDG1012 empty `sep` in `split` or `from` in `replace`, FDG1013 `min` or `max` of an empty array, FDG1014 file or input error,
 FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 int overflow or number too large for its type,
-FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1022 a value differs from its snapshot (spec/tools.md).
+FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`, FDG1022 a value differs from its snapshot (spec/tools.md), FDG1032 a function of `fledge bind` bindings is not in its DLL (spec/bind.md).
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
 ## Limits

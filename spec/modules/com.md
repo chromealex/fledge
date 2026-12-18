@@ -1,7 +1,7 @@
 # com: COM objects and Win32 bindings (EXPERIMENTAL)
 
 For Windows APIs (Direct3D 12, DXGI, WIC, audio) through bindings that `fledge bind` writes from Microsoft's
-metadata (Windows.Win32.winmd of win32metadata), as windows-rs does. Spec of the generator: spec/com.md.
+metadata (Windows.Win32.winmd of win32metadata), as windows-rs does. Spec of the generator: `fledge spec bind`.
 
 ```
 fledge bind gfx.fdg --winmd Windows.Win32.winmd ID3D12Device D3D12CreateDevice "D3D12_*"   # gfx.fdg + gfx.c
@@ -29,7 +29,7 @@ with a count parameter are `[T]`; an out parameter is the result; `riid, ppv` is
 Every object a binding returns holds one reference: call `IFoo_Release(x)` once when done, `IFoo_AddRef` for a
 second owner. Tests can `assert com.live() == 0`.
 
-```
+```fledge
 use gfx
 use com
 

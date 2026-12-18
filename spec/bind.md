@@ -5,7 +5,7 @@ win32metadata (the source of windows-rs). Nothing in the language changes: the b
 structs, constants and wrapper functions, and a C file of one small function per COM method or DLL function.
 Runtime support is the standard module `com` (`fledge spec com`).
 
-```
+```sh
 bash tools/winmd.sh                    # downloads the metadata once (6.7 MB), prints its path
 fledge bind gfx.fdg --winmd PATH ID3D12Device D3D12CreateDevice "D3D12_*"
 ```

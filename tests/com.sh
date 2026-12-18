@@ -1,5 +1,5 @@
 #!/bin/bash
-# COM interop (spec/com.md): an object written in Fledge called through its vtable (every system), the bindings
+# COM interop (spec/bind.md): an object written in Fledge called through its vtable (every system), the bindings
 # that `fledge bind` writes from Windows metadata (when the metadata is there, as in CI), and on Windows the
 # Direct3D 12 example on the WARP adapter: a triangle and a compute shader, checked by their pixels and numbers.
 # Usage: tests/com.sh [path to fledge]

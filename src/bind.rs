@@ -1,5 +1,5 @@
 //! `fledge bind`: Fledge bindings for Win32 functions and COM interfaces, written from Windows metadata
-//! (Windows.Win32.winmd of Microsoft's win32metadata), as windows-rs does for Rust. See spec/com.md.
+//! (Windows.Win32.winmd of Microsoft's win32metadata), as windows-rs does for Rust. See spec/bind.md.
 //!
 //! Output: a Fledge file (structs, constants, typed wrappers) and a C file next to it (one small function per
 //! COM method or DLL function, which calls through the vtable or GetProcAddress with the C types of Windows x64).
@@ -1731,7 +1731,7 @@ const USAGE: &str = "usage: fledge bind OUT.fdg --winmd FILE.winmd|FOLDER [--win
   NAME: a COM interface (with all its methods), struct, enum, function or constant of the metadata,
         or a prefix ending in * (all constants, functions and types that start with it).
   --impl NAME: also let Fledge implement the interface NAME (NAME_impl, NAME_new).
-  Writes OUT.fdg and OUT.c next to it; `use OUT` in a program. See `fledge spec com`.";
+  Writes OUT.fdg and OUT.c next to it; `use OUT` in a program. See `fledge spec bind`.";
 
 pub fn main(args: &[String]) -> Result<String, String> {
     let mut winmds = vec![];
