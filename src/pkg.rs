@@ -117,6 +117,30 @@ fn check_path(p: &str) -> R<()> {
     Ok(())
 }
 
+/// Reject case-folded file/directory collisions before materializing a tree.
+fn check_tree_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> R<()> {
+    let mut seen: HashMap<String, (String, bool)> = HashMap::new();
+    for path in paths {
+        check_path(path)?;
+        let mut prefix = String::new();
+        let mut parts = path.split('/').peekable();
+        while let Some(part) = parts.next() {
+            if !prefix.is_empty() { prefix.push('/'); }
+            prefix.push_str(part);
+            let file = parts.peek().is_none();
+            let key = prefix.to_lowercase();
+            if let Some((old, old_file)) = seen.get(&key) {
+                if old != &prefix || *old_file || file {
+                    return Err(format!("colliding package paths: {old:?} and {prefix:?}"));
+                }
+            } else {
+                seen.insert(key, (prefix.clone(), file));
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- JSON
 
 #[derive(Clone, Debug, PartialEq)]
@@ -642,20 +666,32 @@ impl Ctx {
                 _ => return Err(format!("{path} is a submodule; packages may not hold submodules")),
             }
         }
+        check_tree_paths(items.iter().map(|x| x.0.as_str()))?;
         let mut c = Command::new("git").arg("-C").arg(&m).args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
         let input: String = items.iter().map(|x| format!("{}\n", x.1)).collect();
         let mut stdin = c.stdin.take().unwrap();
         let w = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
         let o = c.wait_with_output().map_err(|e| e.to_string())?;
-        let _ = w.join();
+        w.join().map_err(|_| "git input writer panicked")?.map_err(|e| e.to_string())?;
+        if !o.status.success() { return Err("git cat-file failed".into()); }
         let (b, mut at, mut files) = (&o.stdout, 0, vec![]);
-        for (path, _) in items {
-            let nl = at + b[at..].iter().position(|c| *c == b'\n').ok_or("git cat-file ended early")?;
-            let head = String::from_utf8_lossy(&b[at..nl]).into_owned();
-            let size: usize = head.rsplit(' ').next().and_then(|s| s.parse().ok()).ok_or("unexpected git cat-file output")?;
-            files.push((path, b[nl + 1..nl + 1 + size].to_vec()));
-            at = nl + 1 + size + 1;
+        for (path, oid) in items {
+            let tail = b.get(at..).ok_or("git cat-file ended early")?;
+            let nl = at + tail.iter().position(|c| *c == b'\n').ok_or("git cat-file ended early")?;
+            let head = std::str::from_utf8(&b[at..nl]).map_err(|_| "invalid git cat-file header")?;
+            let mut fields = head.split(' ');
+            if fields.next() != Some(oid.as_str()) || fields.next() != Some("blob") {
+                return Err("unexpected git cat-file object".into());
+            }
+            let size: usize = fields.next().and_then(|s| s.parse().ok()).ok_or("unexpected git cat-file size")?;
+            if fields.next().is_some() { return Err("unexpected git cat-file header".into()); }
+            let end = (nl + 1).checked_add(size).ok_or("git cat-file size overflow")?;
+            let bytes = b.get(nl + 1..end).ok_or("truncated git cat-file blob")?;
+            if b.get(end) != Some(&b'\n') { return Err("missing git cat-file delimiter".into()); }
+            files.push((path, bytes.to_vec()));
+            at = end + 1;
         }
+        if at != b.len() { return Err("extra git cat-file output".into()); }
         Ok(files)
     }
 
@@ -1791,6 +1827,13 @@ mod rev2_package_safety_tests {
     fn rejects_duplicate_json_keys() {
         assert!(J::parse(r#"{"name":"a","name":"b"}"#).is_err());
         assert!(J::parse(r#"{"name":"a","nested":{"name":"b"}}"#).is_ok());
+    }
+    #[test]
+    fn rejects_tree_collisions() {
+        for paths in [vec!["A/x", "a/y"], vec!["a", "a/b"], vec!["a", "a"], vec!["a/X", "a/x"]] {
+            assert!(check_tree_paths(paths).is_err());
+        }
+        assert!(check_tree_paths(["a/x", "a/y", "b/z"]).is_ok());
     }
     #[test]
     fn rejects_nonportable_paths() {
