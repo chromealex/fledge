@@ -10,10 +10,18 @@
 // index KIND@N gives (buf@2:PATH):
 //   buf:PATH          a buffer with the bytes of PATH; written back to PATH.out after the run
 //   tex:W:H:PATH      an rgba32float texture from PATH
-//   img:W:H:OUTPATH   a writable rgba32float texture, written to OUTPATH after the run
+//   img:W:H:OUTPATH[:FMT]  a writable texture, rgba32float or FMT (r32float, rg32float, rgba16float, rgba8unorm,
+//                     rgba8snorm, r32uint, r32sint, rgba32uint, rgba32sint), written to OUTPATH after the run as
+//                     4 floats per pixel (lanes a format lacks: 0, 0, 1)
+//   arr:W:H:N:PATH    an rgba32float texture2d_array of N layers
+//   tex3:W:H:D:PATH   an rgba32float texture3d
+//   depth:W:H:PATH    a depth32float texture, one float per pixel
+//   deptharr:W:H:N:PATH  a depth32float texture2d_array
+//   smpcmp:linear|nearest  a comparison sampler, less-equal (1 where the reference <= the depth)
 //   cube:SIZE:LEVELS:PATH  an rgba32float cube texture: for each level the faces +x, -x, +y, -y, +z, -z
 //   smp:linear|nearest[:repeat]  a sampler, clamp-to-edge or repeat; it also filters between mip levels
-// Options before FILE: --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
+// Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
+// threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -40,8 +48,10 @@ static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(do
 int main(int argc, char **argv) {
     @autoreleasepool {
         int repeat = 1, a = 1, r32 = 0;
+        const char *then = NULL;
         for (;;) {
             if (argc > a + 1 && !strcmp(argv[a], "--repeat")) { repeat = atoi(argv[a + 1]); a += 2; }
+            else if (argc > a + 1 && !strcmp(argv[a], "--then")) { then = argv[a + 1]; a += 2; }
             else if (argc > a && !strcmp(argv[a], "--r32")) { r32 = 1; a += 1; }
             else break;
         }
@@ -78,10 +88,50 @@ int main(int argc, char **argv) {
                 id<MTLBuffer> b = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
                 [bufs addObject:b];
                 [bufOut addObject:@[ b, [NSString stringWithFormat:@"%s.out", r + 4] ]];
+            } else if (!strncmp(r, "arr:", 4) || !strncmp(r, "tex3:", 5) || !strncmp(r, "depth:", 6) || !strncmp(r, "deptharr:", 9)) {
+                int w, h, n = 1; char path[4096];
+                int depth = r[0] == 'd', three = r[0] == 't', layered = r[0] == 'a' || !strncmp(r, "deptharr:", 9);
+                const char *q = strchr(r, ':') + 1;
+                int got = layered || three ? sscanf(q, "%d:%d:%d:%4095s", &w, &h, &n, path) : sscanf(q, "%d:%d:%4095s", &w, &h, path);
+                if (got != (layered || three ? 4 : 3)) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+                td.textureType = three ? MTLTextureType3D : layered ? MTLTextureType2DArray : MTLTextureType2D;
+                td.pixelFormat = depth ? MTLPixelFormatDepth32Float : MTLPixelFormatRGBA32Float;
+                td.width = w; td.height = h;
+                if (three) td.depth = n; else td.arrayLength = n;
+                td.usage = MTLTextureUsageShaderRead;
+                td.storageMode = MTLStorageModePrivate;
+                id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+                NSData *d = readAll(path);
+                size_t px = depth ? 4 : 16;
+                id<MTLBuffer> up = [dev newBufferWithBytes:d.bytes length:d.length options:MTLResourceStorageModeShared];
+                id<MTLCommandQueue> uq = [dev newCommandQueue];
+                id<MTLCommandBuffer> ucb = [uq commandBuffer];
+                id<MTLBlitCommandEncoder> bl = [ucb blitCommandEncoder];
+                for (int l = 0; l < (three ? 1 : n); l++)
+                    [bl copyFromBuffer:up sourceOffset:(size_t)l * w * h * px sourceBytesPerRow:w * px sourceBytesPerImage:(size_t)w * h * px
+                            sourceSize:MTLSizeMake(w, h, three ? n : 1) toTexture:t destinationSlice:l destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+                [bl endEncoding];
+                [ucb commit];
+                [ucb waitUntilCompleted];
+                [texs addObject:t];
             } else if (!strncmp(r, "tex:", 4) || !strncmp(r, "img:", 4)) {
                 int w, h; char path[4096];
                 if (sscanf(r + 4, "%d:%d:%4095s", &w, &h, path) != 3) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
-                MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:w height:h mipmapped:NO];
+                // img:W:H:PATH:FMT
+                MTLPixelFormat pf = MTLPixelFormatRGBA32Float;
+                char *fm = strrchr(path, ':');
+                if (r[0] == 'i' && fm) {
+                    *fm++ = 0;
+                    const char *names[] = {"r32float", "rg32float", "rgba16float", "rgba8unorm", "rgba8snorm", "r32uint", "r32sint", "rgba32uint", "rgba32sint", "rgba32float"};
+                    MTLPixelFormat fs[] = {MTLPixelFormatR32Float, MTLPixelFormatRG32Float, MTLPixelFormatRGBA16Float, MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA8Snorm,
+                                           MTLPixelFormatR32Uint, MTLPixelFormatR32Sint, MTLPixelFormatRGBA32Uint, MTLPixelFormatRGBA32Sint, MTLPixelFormatRGBA32Float};
+                    int k = 0;
+                    while (k < 10 && strcmp(names[k], fm)) k++;
+                    if (k == 10) { fprintf(stderr, "metalrun: no format %s\n", fm); return 2; }
+                    pf = fs[k];
+                }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pf width:w height:h mipmapped:NO];
                 td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
                 td.storageMode = MTLStorageModeShared;
                 id<MTLTexture> t = [dev newTextureWithDescriptor:td];
@@ -106,6 +156,13 @@ int main(int argc, char **argv) {
                     for (int f = 0; f < 6; f++, p += (size_t)m * m * 16)
                         [t replaceRegion:MTLRegionMake2D(0, 0, m, m) mipmapLevel:l slice:f withBytes:p bytesPerRow:m * 16 bytesPerImage:(size_t)m * m * 16];
                 [texs addObject:t];
+            } else if (!strncmp(r, "smpcmp:", 7)) {
+                MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
+                MTLSamplerMinMagFilter f = !strncmp(r + 7, "linear", 6) ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
+                sd.minFilter = f; sd.magFilter = f;
+                sd.compareFunction = MTLCompareFunctionLessEqual;
+                sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = MTLSamplerAddressModeClampToEdge;
+                [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else if (!strncmp(r, "smp:", 4)) {
                 MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
                 int lin = !strncmp(r + 4, "linear", 6);
@@ -129,7 +186,9 @@ int main(int argc, char **argv) {
         NSMutableArray *targets = [NSMutableArray array];
         NSArray *targetPaths = nil;
         int W = 0, H = 0;
-        id<MTLComputePipelineState> cps = nil;
+        id<MTLComputePipelineState> cps = nil, cps2 = nil;
+        MTLSize tg2 = {1, 1, 1};
+        int thenBuf = 0;
         id<MTLRenderPipelineState> rps = nil;
         MTLSize grid = {0}, tg = {1, 1, 1};
         if (!render) {
@@ -138,6 +197,25 @@ int main(int argc, char **argv) {
             cps = [dev newComputePipelineStateWithFunction:f error:&err];
             if (!cps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
             grid = MTLSizeMake(atoi(argv[a + 3]), atoi(argv[a + 4]), atoi(argv[a + 5]));
+            if (then) {
+                char e2[256];
+                snprintf(e2, sizeof e2, "%s", then);
+                char *at = strchr(e2, '@');
+                if (!at) { fprintf(stderr, "metalrun: --then ENTRY@BUFFER\n"); return 2; }
+                *at = 0;
+                thenBuf = atoi(at + 1);
+                id<MTLFunction> f2 = fn(lib, [NSString stringWithUTF8String:e2]);
+                if (!f2) { fprintf(stderr, "metalrun: no kernel %s\n", e2); return 2; }
+                cps2 = [dev newComputePipelineStateWithFunction:f2 error:&err];
+                if (!cps2) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
+                NSRange k2 = [src rangeOfString:[NSString stringWithFormat:@"kernel void %s(", e2]];
+                NSRange l2 = [src rangeOfString:@"// workgroup size " options:NSBackwardsSearch range:NSMakeRange(0, k2.location)];
+                if (l2.location != NSNotFound) {
+                    int x, y, z;
+                    sscanf(src.UTF8String + l2.location, "// workgroup size %d %d %d", &x, &y, &z);
+                    tg2 = MTLSizeMake(x, y, z);
+                }
+            }
             NSString *key = [NSString stringWithFormat:@"kernel void %s(", argv[a + 2]];
             NSRange k = [src rangeOfString:key];
             NSRange line = [src rangeOfString:@"// workgroup size " options:NSBackwardsSearch range:NSMakeRange(0, k.location)];
@@ -181,6 +259,10 @@ int main(int argc, char **argv) {
                 for (NSUInteger i = 0; i < texs.count; i++) [e setTexture:texs[i] atIndex:place(texs, i)];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setSamplerState:smps[i] atIndex:place(smps, i)];
                 [e dispatchThreads:grid threadsPerThreadgroup:tg];
+                if (cps2) {
+                    [e setComputePipelineState:cps2];
+                    [e dispatchThreadgroupsWithIndirectBuffer:bufs[thenBuf] indirectBufferOffset:0 threadsPerThreadgroup:tg2];
+                }
                 [e endEncoding];
             } else {
                 MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -215,9 +297,45 @@ int main(int argc, char **argv) {
         for (NSUInteger k = 0; k < targets.count; k++) [outs addObject:@[ targets[k], targetPaths[k] ]];
         for (NSArray *o in outs) {
             id<MTLTexture> t = o[0];
-            NSUInteger px = t.pixelFormat == MTLPixelFormatR32Float ? 4 : 16;
-            NSMutableData *d = [NSMutableData dataWithLength:t.width * t.height * px];
-            [t getBytes:d.mutableBytes bytesPerRow:t.width * px fromRegion:MTLRegionMake2D(0, 0, t.width, t.height) mipmapLevel:0];
+            MTLPixelFormat f = t.pixelFormat;
+            int target = [targets containsObject:t];
+            // bytes and lanes of a pixel
+            NSUInteger px = 16, lanes = 4;
+            switch (f) {
+                case MTLPixelFormatR32Float: case MTLPixelFormatR32Uint: case MTLPixelFormatR32Sint: px = 4; lanes = 1; break;
+                case MTLPixelFormatRG32Float: px = 8; lanes = 2; break;
+                case MTLPixelFormatRGBA16Float: px = 8; break;
+                case MTLPixelFormatRGBA8Unorm: case MTLPixelFormatRGBA8Snorm: px = 4; break;
+                default: break;
+            }
+            NSUInteger n = t.width * t.height;
+            NSMutableData *raw = [NSMutableData dataWithLength:n * px];
+            [t getBytes:raw.mutableBytes bytesPerRow:t.width * px fromRegion:MTLRegionMake2D(0, 0, t.width, t.height) mipmapLevel:0];
+            if (target || f == MTLPixelFormatRGBA32Float) {
+                [raw writeToFile:o[1] atomically:NO];
+                continue;
+            }
+            // as 4 floats per pixel, as the CPU keeps an image
+            NSMutableData *d = [NSMutableData dataWithLength:n * 16];
+            float *out = d.mutableBytes;
+            const unsigned char *b = raw.bytes;
+            for (NSUInteger i = 0; i < n; i++) {
+                for (NSUInteger l = 0; l < 4; l++) {
+                    float v = l == 3 ? 1 : 0;
+                    if (l < lanes) {
+                        const unsigned char *at = b + i * px;
+                        switch (f) {
+                            case MTLPixelFormatR32Uint: case MTLPixelFormatRGBA32Uint: v = ((const uint32_t *)at)[l]; break;
+                            case MTLPixelFormatR32Sint: case MTLPixelFormatRGBA32Sint: v = ((const int32_t *)at)[l]; break;
+                            case MTLPixelFormatRGBA16Float: v = ((const __fp16 *)at)[l]; break;
+                            case MTLPixelFormatRGBA8Unorm: v = at[l] / 255.0f; break;
+                            case MTLPixelFormatRGBA8Snorm: v = fmaxf(((const int8_t *)at)[l] / 127.0f, -1.0f); break;
+                            default: v = ((const float *)at)[l]; break;
+                        }
+                    }
+                    out[i * 4 + l] = v;
+                }
+            }
             [d writeToFile:o[1] atomically:NO];
         }
     }

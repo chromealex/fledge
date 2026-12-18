@@ -18,6 +18,10 @@ pub enum S {
     I,
     U,
     B,
+    /// i64 (long in GPU code): i128 on the CPU; scalars only
+    L,
+    /// u64: u64 on the CPU too; scalars only
+    Q,
 }
 
 /// Type as the shader part sees it.
@@ -33,8 +37,16 @@ pub enum G {
     Tex,
     /// a cube texture: six square faces, with mip levels
     Cube,
+    /// layers of 2D textures, and a 3D texture
+    TexArr,
+    Tex3,
+    /// depth textures, read with a comparison sampler
+    Depth,
+    DepthArr,
     Img,
     Smp,
+    /// a comparison sampler (less-equal)
+    SmpCmp,
     Void,
     /// not a GPU type, or not known
     Other,
@@ -52,6 +64,8 @@ impl S {
             S::I => "int",
             S::U => "u32",
             S::B => "bool",
+            S::L => "i64",
+            S::Q => "u64",
         }
     }
     fn prefix(self) -> &'static str {
@@ -60,7 +74,13 @@ impl S {
             S::I => "i",
             S::U => "u",
             S::B => "b",
+            S::L => "l",
+            S::Q => "q",
         }
+    }
+    /// 64 bits: i64 or u64
+    pub fn wide(self) -> bool {
+        matches!(self, S::L | S::Q)
     }
 }
 
@@ -75,8 +95,13 @@ impl G {
             G::Buf(t) => format!("[{}]", t.name()),
             G::Tex => "texture2d".into(),
             G::Cube => "texturecube".into(),
+            G::TexArr => "texture2d_array".into(),
+            G::Tex3 => "texture3d".into(),
+            G::Depth => "depth2d".into(),
+            G::DepthArr => "depth2d_array".into(),
             G::Img => "image2d".into(),
             G::Smp => "sampler".into(),
+            G::SmpCmp => "sampler_cmp".into(),
             G::Void => "nothing".into(),
             G::Other => "?".into(),
         }
@@ -88,10 +113,17 @@ impl G {
             "int" => I1,
             "u32" => U1,
             "bool" => B1,
+            "long" | "i64" => G::V(S::L, 1),
+            "u64" => G::V(S::Q, 1),
             "texture2d" => G::Tex,
             "texturecube" => G::Cube,
+            "texture2d_array" => G::TexArr,
+            "texture3d" => G::Tex3,
+            "depth2d" => G::Depth,
+            "depth2d_array" => G::DepthArr,
             "image2d" => G::Img,
             "sampler" => G::Smp,
+            "sampler_cmp" => G::SmpCmp,
             _ => {
                 let (s, rest) = match n.as_bytes().first()? {
                     b'v' => (S::F, n),
@@ -108,6 +140,14 @@ impl G {
                 G::V(s, k)
             }
         })
+    }
+    /// A texture that `sample`, `load` and `size` read.
+    pub fn is_tex(&self) -> bool {
+        matches!(self, G::Tex | G::Cube | G::TexArr | G::Tex3 | G::Depth | G::DepthArr)
+    }
+    /// A texture, image or sampler: a resource of an entry point.
+    pub fn is_res(&self) -> bool {
+        self.is_tex() || matches!(self, G::Img | G::Smp | G::SmpCmp)
     }
     pub fn lanes(&self) -> u8 {
         match self {
@@ -143,11 +183,19 @@ impl G {
 
 pub const VEC_NAMES: &[&str] = &[
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4", "mat2", "mat3", "mat4", "texture2d", "texturecube", "image2d", "sampler",
+    "texture2d_array", "texture3d", "depth2d", "depth2d_array", "sampler_cmp",
+];
+/// Structs of the prelude for the arguments of indirect dispatches and draws, in the layout that Metal, Vulkan,
+/// Direct3D 12 and WebGPU share.
+pub const INDIRECT: &[(&str, &[(&str, &str)])] = &[
+    ("dispatch_args", &[("x", "u32"), ("y", "u32"), ("z", "u32")]),
+    ("draw_args", &[("vertex_count", "u32"), ("instance_count", "u32"), ("first_vertex", "u32"), ("first_instance", "u32")]),
+    ("draw_indexed_args", &[("index_count", "u32"), ("instance_count", "u32"), ("first_index", "u32"), ("base_vertex", "int"), ("first_instance", "u32")]),
 ];
 
 /// A name of the prelude, which every file sees.
 pub fn everywhere(n: &str) -> bool {
-    n.starts_with("shader_") || VEC_NAMES.contains(&n)
+    n.starts_with("shader_") || VEC_NAMES.contains(&n) || INDIRECT.iter().any(|x| x.0 == n)
 }
 
 /// Does this program use shaders or vector types, so that it needs `lower::lower`? Looks at the types written
@@ -158,7 +206,7 @@ pub fn wanted(p: &Prog) -> bool {
     }
     fn ty(t: &TyEx) -> bool {
         match t {
-            TyEx::Name(n, _) => VEC_NAMES.contains(&n.as_str()),
+            TyEx::Name(n, _) => VEC_NAMES.contains(&n.as_str()) || INDIRECT.iter().any(|x| x.0 == n),
             TyEx::Arr(t) | TyEx::Opt(t, _) => ty(t),
             TyEx::Map(k, _, v) => ty(k) || ty(v),
             TyEx::Res(v, e, _) => v.as_deref().is_some_and(ty) || e.as_deref().is_some_and(ty),
@@ -190,6 +238,8 @@ pub enum Target {
     Wgsl,
     Spirv,
     Hlsl,
+    /// GLSL ES: 300 (WebGL2, GLES 3.0), 310 (GLES 3.1, with compute), or 0 for the lowest that works
+    Glsl(u16),
 }
 impl Target {
     pub fn parse(s: &str) -> Option<Target> {
@@ -198,14 +248,33 @@ impl Target {
             "wgsl" => Target::Wgsl,
             "spirv" | "spv" => Target::Spirv,
             "hlsl" => Target::Hlsl,
+            "glsl" | "gles" | "glsl-es" => Target::Glsl(0),
+            "webgl2" | "gles300" | "glsl300" => Target::Glsl(300),
+            "gles310" | "glsl310" => Target::Glsl(310),
             _ => return None,
         })
     }
 }
 
-/// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V.
-pub fn compile(p: &Prog, t: Target) -> Result<Vec<u8>, String> {
+/// Shader code of the checked program `p` for `t`: text, or the bytes of SPIR-V. `entry`: only this entry
+/// point (GLSL has one per text; without it, the texts of all follow each other).
+pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, String> {
     match t {
+        Target::Glsl(v) => {
+            let w = emit::emit(p, Target::Wgsl)?;
+            let structs = emit::struct_map(p, true);
+            let mut es = vec![];
+            for e in emit::entries(p, &structs, true).into_iter().flatten() {
+                let name = emit::out_name(p, e.func);
+                if entry.is_none_or(|n| n == p.funcs[e.func].name || n == name) {
+                    es.push((name, e.stage));
+                }
+            }
+            if es.is_empty() {
+                return Err(format!("there is no entry point `{}`", entry.unwrap_or("")));
+            }
+            naga_out::glsl(&w, &es, v).map(String::into_bytes)
+        }
         Target::Msl => Ok(emit::emit(p, Target::Msl)?.into_bytes()),
         Target::Wgsl => {
             let w = emit::emit(p, Target::Wgsl)?;

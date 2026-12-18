@@ -1,0 +1,55 @@
+// Texture arrays and 3D textures: sample, sample_level, load, size and layers. Each texture has one sampler,
+// as GLSL ES, which combines them, needs.
+@compute(16)
+fn look(@builtin(global_invocation_id) id: uvec3, arr: texture2d_array, vol: texture3d, smp: sampler, near: sampler, out: [vec4]) {
+	let i = int(id.x)
+	let a = float(i) * 0.37
+	let uv = vec2(fract(a * 0.71), fract(a * 0.29))
+	let l = i % 3
+	out[i * 6] = sample(arr, smp, uv, l)
+	out[i * 6 + 1] = sample_level(arr, smp, uv, l, 0.0)
+	out[i * 6 + 2] = load(arr, ivec2(i % 4, i / 4), 2 - l)
+	let p = vec3(uv, fract(a * 0.53))
+	out[i * 6 + 3] = sample(vol, near, p)
+	out[i * 6 + 4] = sample_level(vol, near, p, 0.0) + load(vol, ivec3(i % 4, (i / 4) % 4, i % 2))
+	let s = size(arr)
+	let t = size(vol)
+	out[i * 6 + 5] = vec4(float(s.x + s.y * 10), float(layers(arr)), float(t.x + t.y * 10 + t.z * 100), 0.0)
+}
+
+fn texel(i: int) -> float {
+	return float((i * 37 + 5) % 101) / 101.0
+}
+
+fn main() {
+	let ad: [float] = []
+	for i in 0..(4 * 4 * 3 * 4) {
+		push(ad, texel(i))
+	}
+	let vd: [float] = []
+	for i in 0..(4 * 4 * 2 * 4) {
+		push(vd, texel(i * 3 + 2))
+	}
+	let arr = texture2d_array(4, 4, 3, ad)
+	let vol = texture3d(4, 4, 2, vd)
+	let out: [vec4] = array(96, vec4(0.0))
+	for i in 0..16 {
+		look(uvec3(i, 0, 0), arr, vol, sampler(true), sampler(false), out)
+	}
+	for v in out {
+		print(v.x)
+		print(v.y)
+		print(v.z)
+		print(v.w)
+	}
+}
+
+test "layers and slices" {
+	let arr = texture2d_array(1, 1, 2, [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0])
+	assert load(arr, ivec2(0, 0), 1).y == 2.0
+	assert layers(arr) == 2
+	assert sample(arr, sampler(true), vec2(0.5, 0.5), 5).w == 4.0
+	let vol = texture3d(1, 1, 2, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	assert sample(vol, sampler(true), vec3(0.5, 0.5, 0.5)).x == 0.5
+	assert size(vol).z == 2
+}

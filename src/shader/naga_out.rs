@@ -3,7 +3,7 @@
 
 fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
     let m = naga::front::wgsl::parse_str(wgsl).map_err(|e| format!("internal error: the WGSL written is wrong:\n{}\n{wgsl}", e.emit_to_string(wgsl)))?;
-    let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP);
+    let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::SUBGROUP | naga::valid::Capabilities::SHADER_INT64);
     v.subgroup_stages(naga::valid::ShaderStages::COMPUTE | naga::valid::ShaderStages::FRAGMENT);
     v.subgroup_operations(naga::valid::SubgroupOperationSet::all());
     let info = v
@@ -12,7 +12,15 @@ fn module(wgsl: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String>
     Ok((m, info))
 }
 
+/// Does the WGSL use 64-bit integers, which WebGPU does not have (naga takes them for SPIR-V and HLSL)?
+pub fn wide(wgsl: &str) -> bool {
+    wgsl.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == "i64" || w == "u64" || ((w.ends_with("li") || w.ends_with("lu")) && w[..w.len() - 2].bytes().all(|b| b.is_ascii_digit()) && w.len() > 2))
+}
+
 pub fn validate(wgsl: &str) -> Result<(), String> {
+    if wide(wgsl) {
+        return Err("64-bit integers (long, u64) are not in WGSL; use --target msl, spirv or hlsl".into());
+    }
     module(wgsl).map(|_| ())
 }
 
@@ -42,4 +50,85 @@ pub fn hlsl(wgsl: &str) -> Result<String, String> {
     let mut s = String::new();
     naga::back::hlsl::Writer::new(&mut s, &opt, &pipe).write(&m, &info, None).map_err(|e| format!("HLSL: {e}"))?;
     Ok(s)
+}
+
+/// GLSL ES of each entry point (`name`, stage) of the WGSL, one text after the other, each with its own
+/// `#version` and a comment that names the entry point and binds the names to the bindings of the other
+/// targets. `version`: 300, 310, or 0 for 300 where the entry point fits in it, else 310.
+pub fn glsl(wgsl: &str, entries: &[(String, super::emit::Stage)], version: u16) -> Result<String, String> {
+    use naga::back::glsl;
+    use super::emit::Stage;
+    let (m, info) = module(wgsl)?;
+    let mut out = String::new();
+    for (name, stage) in entries {
+        let st = match stage {
+            Stage::Vertex => naga::ShaderStage::Vertex,
+            Stage::Fragment => naga::ShaderStage::Fragment,
+            Stage::Compute => naga::ShaderStage::Compute,
+        };
+        let tries: Vec<u16> = match (version, stage) {
+            (0, Stage::Compute) => vec![310],
+            (0, _) => vec![300, 310],
+            (v, _) => vec![v],
+        };
+        let mut last = String::new();
+        let mut done = None;
+        for v in tries {
+            let mut opt = glsl::Options { version: glsl::Version::Embedded { version: v, is_webgl: v == 300 }, ..Default::default() };
+            // as wgpu's GL backend: y of the position is flipped and z goes from 0..1 to GL's -1..1, so row 0 of a
+            // texture drawn into is the top of the image, and position and derivatives agree with the other targets
+            opt.writer_flags = glsl::WriterFlags::ADJUST_COORDINATE_SPACE;
+            opt.zero_initialize_workgroup_memory = false;
+            for (_, g) in m.global_variables.iter() {
+                if let Some(b) = &g.binding {
+                    opt.binding_map.insert(b.clone(), b.binding as u8);
+                }
+            }
+            let pipe = glsl::PipelineOptions { shader_stage: st, entry_point: name.clone(), multiview: None };
+            let mut s = String::new();
+            let policies = naga::proc::BoundsCheckPolicies::default();
+            match glsl::Writer::new(&mut s, &m, &info, &opt, &pipe, policies).and_then(|mut w| w.write()) {
+                Ok(r) => {
+                    done = Some((s, r, v));
+                    break;
+                }
+                Err(e) if e.to_string().contains("width") => last = format!("GLSL ES {v} has no 64-bit integers (long, u64): {e}"),
+                Err(e) => last = format!("GLSL ES {v}: {e}"),
+            }
+        }
+        let Some((s, r, v)) = done else {
+            return Err(format!("entry point `{name}` cannot be GLSL ES: {last}"));
+        };
+        let stage = match stage {
+            Stage::Vertex => "vertex",
+            Stage::Fragment => "fragment",
+            Stage::Compute => "compute",
+        };
+        // #version comes first in GLSL ES; the comments that name the entry and its bindings follow it
+        let (version, rest) = s.split_once('\n').unwrap_or((&s, ""));
+        out.push_str(version);
+        out.push('\n');
+        out.push_str(&format!("// fledge entry {name} {stage} {v} es\n"));
+        let mut lines = vec![];
+        let gname = |h: naga::Handle<naga::GlobalVariable>| {
+            let g = &m.global_variables[h];
+            let b = g.binding.as_ref().map_or(String::new(), |b| format!("binding {}", b.binding));
+            format!("{b} ({})", g.name.as_deref().unwrap_or("?"))
+        };
+        for (glname, t) in &r.texture_mapping {
+            let smp = t.sampler.map_or(String::new(), |s| format!(" + sampler {}", gname(s)));
+            lines.push(format!("// texture {}{smp}: {glname}", gname(t.texture)));
+        }
+        for (h, glname) in &r.uniforms {
+            lines.push(format!("// buffer {}: {glname}", gname(*h)));
+        }
+        lines.sort();
+        for l in lines {
+            out.push_str(&l);
+            out.push('\n');
+        }
+        out.push_str(rest);
+        out.push('\n');
+    }
+    Ok(out)
 }
