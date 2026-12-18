@@ -1816,6 +1816,10 @@ impl<'a> C<'a> {
                 return String::new();
             }
             B::FileExists => format!("tn_file_exists({}, {ln})", a[0]),
+            B::Snap => {
+                self.line(format!("tn_snap({}, {}, {}, {ln});", a[0], a[1], a[2]));
+                return String::new();
+            }
             B::IsInt | B::IsLong => format!("tn_is_int({}, {})", a[0], text_type(b)),
             B::IsFloat => format!("tn_is_float({}, {ln})", a[0]),
             B::Exit => {

@@ -1,0 +1,40 @@
+use std.fmt
+
+fn collatz_steps(start: u32) -> u32 {
+    var n: u64 = start as u64
+    var steps: u32 = 0
+    while n != 1 {
+        if n % 2 == 0 {
+            n = n / 2
+        } else {
+            n = n * 3 + 1
+        }
+        steps = steps + 1
+    }
+    return steps
+}
+
+pub fn main(world: World) -> Void raises {
+    var best_start: u32 = 1
+    var best_steps: u32 = 0
+    var i: u32 = 1
+    while i < 10000 {
+        let s: u32 = collatz_steps(i)
+        if s > best_steps {
+            best_steps = s
+            best_start = i
+        }
+        i = i + 1
+    }
+
+    var buf_a: [16]u8 = [0_u8; 16]
+    var buf_b: [16]u8 = [0_u8; 16]
+    let a: Maybe<Span<u8>> = std.fmt.u32(buf_a, best_start)
+    let b: Maybe<Span<u8>> = std.fmt.u32(buf_b, best_steps)
+    if a.has && b.has {
+        check world.out.write(a.value)
+        check world.out.write(" ")
+        check world.out.write(b.value)
+        check world.out.write("\n")
+    }
+}
