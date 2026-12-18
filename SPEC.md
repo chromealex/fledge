@@ -8,7 +8,6 @@ This file is the whole language: what is not described here does not exist.
 ```
 fledge check file.fdg    # JSON: every error, with a ready fix where one is obvious
 fledge fix file.fdg      # apply those fixes to the file
-fledge explain FDG0005  # what a code means, a wrong and a right example; also: fledge check f.fdg | fledge explain
 fledge fmt file.fdg      # indent with tabs, one per block level
 fledge test file.fdg     # JSON: counts and the failing tests; --all lists every test
 fledge run file.fdg a b  # run main; a and b go to the program
@@ -18,11 +17,12 @@ fledge watch file.fdg test  # run again whenever a file of the program changes
 fledge run --interpret file.fdg  # no machine code: an interpreter; also for test, eval, repl, watch
 fledge build file.fdg -o app     # a native program; --release: optimised through C (needs clang or gcc)
 fledge spec errors               # a page: a topic of this file, a module (json) or a code (FDG0005)
-fledge explain FDG0005           # what an error code means, an example and the fix
+fledge explain FDG0005           # a code: meaning, wrong and right example; `fledge check F | fledge explain`
 ```
 
 Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage or a command that failed (FDG0000), 101 runtime error.
 More in `fledge spec tools`; what stays the same in 1.x: `fledge spec stability`.
+Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 C programs run Fledge code with libfledge: spec/embedding.md.
 
 ## Program
