@@ -1540,6 +1540,8 @@ impl<'a> C<'a> {
                 }
                 self.with_fun(*b, &args[0], &args[1], &e.ty, ln)
             }
+            // the copy of a value struct (values::copies): C copies it anyway
+            EK::Call(_, _, args, Callee::Builtin(B::Copy)) if self.p.is_value(&e.ty) => self.expr(&args[0]),
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 if *b == B::Sum {
                     if let Some(v) = self.with_pure_fun(*b, &args[0], None, &e.ty, ln) {

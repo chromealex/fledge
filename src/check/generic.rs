@@ -301,12 +301,16 @@ impl<'a> Checker<'a> {
         let home = self.files.at(s.sp.s);
         let idx = self.structs.len();
         let shown: Vec<String> = args.iter().map(|t| self.name(t)).collect();
-        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![]));
+        self.structs.push((format!("{}[{}]", s.name, shown.join(", ")), vec![], s.by_value));
         self.homes.0.push(home);
         self.sinst.push(Inst { t, args: args.clone(), idx, ps: vec![], ret: Ty::Void, depth: 0 });
         self.sdepth += 1;
-        let fields = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
+        let fields: Vec<(String, Ty)> = self.within(home, Self::env(tps, &args), |c| s.fields.iter().map(|(n, _, te)| (n.clone(), c.stored(te))).collect());
         self.sdepth -= 1;
+        if s.by_value {
+            let name = self.structs[idx].0.clone();
+            self.value_fields(&name, &fields, &vec![sp; fields.len()]);
+        }
         self.structs[idx].1 = fields;
         Ty::Struct(idx)
     }
@@ -608,7 +612,7 @@ impl<'a> Checker<'a> {
             let s = &g.structs[si.t].1;
             let tys: Vec<Ty> = self.structs[i].1.iter().map(|f| f.1.clone()).collect();
             let at = Layout::new(&tys, 0);
-            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default() });
+            p.structs.push(Struct { name: format!("{}__{i}", s.name), sp: s.sp, fields: s.fields.clone(), tys, at, value: false, vat: Layout::default(), by_value: s.by_value });
         }
     }
 }

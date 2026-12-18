@@ -58,7 +58,8 @@ pub fn decide(p: &mut Prog) {
                 continue;
             }
             let s = &p.structs[i];
-            let vector = is_vector(&s.name);
+            // a `value struct` is copied where it is stored (copies() below), so it may change
+            let vector = is_vector(&s.name) || s.by_value;
             if !s.tys.is_empty() && (vector || !changed[i]) && s.tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
                 let l = Layout::sized(&sizes(p, &s.tys, &value, &[]), 0);
                 if vector || l.size <= MAX {
@@ -235,4 +236,280 @@ fn expr(e: &Expr, p: &Prog, changed: &mut [bool]) {
         }
     }
     parts(e, &mut |x| expr(x, p, changed));
+}
+
+/// Copies for `value struct`s (spec/values.md): wherever one is stored in a new place — a variable, item, field,
+/// map value, variant, capture, argument or result — and it is not new already, it becomes `copy(x)`. Compiled code
+/// keeps value structs in place, so there the copy costs nothing (the backends pass it through); the interpreter
+/// and the VM, which keep every struct on the heap, copy it, and so give the same results.
+/// Runs after `lift`, so that captures are expressions.
+pub fn copies(p: &mut Prog) {
+    let bv: Vec<bool> = p.structs.iter().map(|s| s.by_value).collect();
+    if !bv.contains(&true) {
+        return;
+    }
+    let c = Copies { bv: &bv };
+    for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
+        c.block(&mut f.body);
+    }
+}
+
+struct Copies<'a> {
+    bv: &'a [bool],
+}
+impl Copies<'_> {
+    fn is(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Struct(i) if self.bv[*i])
+    }
+    fn block(&self, b: &mut [Stmt]) {
+        for s in b {
+            self.stmt(s);
+        }
+    }
+    fn stmt(&self, s: &mut Stmt) {
+        match &mut s.k {
+            SK::Let(.., e, _) | SK::Return(Some(e)) => self.own(e),
+            SK::Assign(l, op, r) => {
+                self.expr(l);
+                if op.is_none() && self.is(&l.ty) { self.own(r) } else { self.expr(r) }
+            }
+            SK::Expr(e) | SK::Assert(e) => self.expr(e),
+            SK::If(c, a, b) => {
+                self.expr(c);
+                self.block(a);
+                self.block(b);
+            }
+            SK::While(c, b) | SK::Each(_, _, c, b, _) => {
+                self.expr(c);
+                self.block(b);
+            }
+            SK::For(_, _, a, b, body, _) => {
+                self.expr(a);
+                self.expr(b);
+                self.block(body);
+            }
+            SK::Match(m) => self.matching(m),
+            SK::Conc(c) => match &mut **c {
+                Conc::For { a, b, body, .. } => {
+                    self.expr(a);
+                    self.expr(b);
+                    self.block(body);
+                }
+                Conc::Block { lines, .. } => lines.iter_mut().for_each(|l| self.own(&mut l.e)),
+                Conc::Lock { m, body, .. } => {
+                    self.expr(m);
+                    self.block(body);
+                }
+            },
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+    }
+    fn matching(&self, m: &mut Match) {
+        self.expr(&mut m.on);
+        for a in &mut m.arms {
+            self.block(&mut a.body);
+            if let Some(v) = &mut a.value {
+                self.expr(v); // the match as a whole is copied where it is stored
+            }
+        }
+    }
+    /// `e` is stored in a place of its own.
+    fn own(&self, e: &mut Expr) {
+        self.expr(e);
+        let new = match &e.k {
+            EK::Struct(..) | EK::CallFn(..) => true,
+            EK::Call(_, _, _, Callee::User(_)) => true, // its `return` copies
+            EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Copy | B::Pop | B::Remove),
+            _ => false,
+        };
+        if self.is(&e.ty) && !new {
+            let x = std::mem::replace(e, Expr { k: EK::Known, sp: e.sp, ty: Ty::Void, paren: false, height: 1, rg: ANY });
+            *e = Expr { k: EK::Call("copy".into(), x.sp, vec![], Callee::Builtin(B::Copy)), sp: x.sp, ty: x.ty.clone(), paren: false, height: x.height + 1, rg: ANY };
+            if let EK::Call(_, _, a, _) = &mut e.k {
+                a.push(x);
+            }
+        }
+    }
+    fn expr(&self, e: &mut Expr) {
+        match &mut e.k {
+            EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
+            EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Cap(x, _) => self.expr(x),
+            EK::Fun(_, x) => self.own(x),
+            EK::Bin(_, l, r) | EK::Index(l, r) => {
+                self.expr(l);
+                self.expr(r);
+            }
+            EK::Call(_, _, a, Callee::Builtin(b)) => {
+                // the argument that the built-in keeps
+                let kept = match b {
+                    B::Push | B::Array => Some(1),
+                    B::Insert => Some(2),
+                    _ => None,
+                };
+                for (k, x) in a.iter_mut().enumerate() {
+                    if Some(k) == kept { self.own(x) } else { self.expr(x) }
+                }
+            }
+            EK::Call(_, _, a, _) | EK::Array(a) | EK::Variant(_, _, a) | EK::Closure(_, a) => a.iter_mut().for_each(|x| self.own(x)),
+            EK::Fmt(a) => a.iter_mut().for_each(|x| self.expr(x)),
+            EK::CallFn(g, a) => {
+                self.expr(g);
+                a.iter_mut().for_each(|x| self.own(x));
+            }
+            EK::Struct(_, v) => v.iter_mut().for_each(|i| self.own(&mut i.val)),
+            EK::Map(v) => v.iter_mut().for_each(|(k, x)| {
+                self.expr(k);
+                self.own(x);
+            }),
+            EK::Match(m) => self.matching(m),
+        }
+    }
+}
+
+/// Changes to a `var` that holds a value struct which nothing reads afterwards: as in `var e = items[i]` and
+/// `e.hp -= 1`, written for shared structs, where the change was meant for the item. `vars` tells which locals
+/// hold value structs. Gives the place changed, and the name and value of the `let`/`var`.
+pub fn lost(body: &[Stmt], vars: &[bool]) -> Vec<(crate::diag::Span, String, Option<crate::diag::Span>)> {
+    let mut w = Walk { vars, pos: 0, loops: vec![], decl: Default::default(), reads: vec![], writes: vec![] };
+    w.block(body);
+    let mut out = vec![];
+    for (v, at, sp, loops) in &w.writes {
+        let (d, name, init) = w.decl.get(v).cloned().unwrap_or((0, String::new(), None));
+        let later = |r: usize| r > *at || loops.iter().any(|(s, e)| *s > d && (*s..=*e).contains(&r));
+        if !w.reads.iter().any(|(x, r)| x == v && later(*r)) && !name.is_empty() {
+            out.push((*sp, name, init));
+        }
+    }
+    out
+}
+struct Walk<'a> {
+    vars: &'a [bool],
+    pos: usize,
+    /// loops around: where they start, and their end once known (usize::MAX until then)
+    loops: Vec<usize>,
+    decl: std::collections::HashMap<usize, (usize, String, Option<crate::diag::Span>)>,
+    reads: Vec<(usize, usize)>,
+    /// local, position, place, and the loops around it as (start, end)
+    writes: Vec<(usize, usize, crate::diag::Span, Vec<(usize, usize)>)>,
+}
+impl Walk<'_> {
+    fn tick(&mut self) -> usize {
+        self.pos += 1;
+        self.pos
+    }
+    fn block(&mut self, b: &[Stmt]) {
+        for s in b {
+            self.stmt(s);
+        }
+    }
+    fn looped(&mut self, f: &mut dyn FnMut(&mut Self)) {
+        let start = self.tick();
+        self.loops.push(start);
+        let first = self.writes.len();
+        f(self);
+        self.loops.pop();
+        let end = self.tick();
+        for w in &mut self.writes[first..] {
+            for l in &mut w.3 {
+                if l.0 == start {
+                    l.1 = end;
+                }
+            }
+        }
+    }
+    /// `x` is changed in place: returns the local it changes, when that holds a value struct.
+    fn root(&self, x: &Expr) -> Option<usize> {
+        let mut e = x;
+        while let EK::Field(b, ..) = &e.k {
+            e = b;
+        }
+        match e.k {
+            EK::Var(_, id) if !std::ptr::eq(e, x) && self.vars.get(id) == Some(&true) => Some(id),
+            _ => None,
+        }
+    }
+    fn write(&mut self, v: usize, sp: crate::diag::Span) {
+        let at = self.tick();
+        let loops = self.loops.iter().map(|s| (*s, usize::MAX)).collect();
+        self.writes.push((v, at, sp, loops));
+    }
+    fn stmt(&mut self, s: &Stmt) {
+        match &s.k {
+            SK::Let(n, _, _, _, _, e, id) => {
+                self.expr(e);
+                let at = self.tick();
+                if self.vars.get(*id) == Some(&true) {
+                    self.decl.insert(*id, (at, n.clone(), Some(e.sp).filter(|_| matches!(e.k, EK::Index(..) | EK::Field(..) | EK::Var(..)))));
+                }
+            }
+            SK::Assign(l, _, r) => {
+                self.expr(r);
+                match self.root(l) {
+                    Some(v) => self.write(v, l.sp),
+                    None if matches!(l.k, EK::Var(..)) => {}
+                    None => self.expr(l),
+                }
+            }
+            SK::Expr(e) => match &e.k {
+                EK::Call(n, _, a, _) if ["shader_assign_", "shader_set_", "shader_put_"].iter().any(|p| n.starts_with(p)) && self.root(&a[0]).is_some() => {
+                    a[1..].iter().for_each(|x| self.expr(x));
+                    let v = self.root(&a[0]).unwrap();
+                    self.write(v, e.sp);
+                }
+                _ => self.expr(e),
+            },
+            SK::Assert(e) | SK::Return(Some(e)) => self.expr(e),
+            SK::If(c, a, b) => {
+                self.expr(c);
+                self.block(a);
+                self.block(b);
+            }
+            SK::While(c, b) => self.looped(&mut |w| {
+                w.expr(c);
+                w.block(b);
+            }),
+            SK::For(_, _, a, b, body, _) => {
+                self.expr(a);
+                self.expr(b);
+                self.looped(&mut |w| w.block(body));
+            }
+            SK::Each(_, _, a, body, _) => {
+                self.expr(a);
+                self.looped(&mut |w| w.block(body));
+            }
+            SK::Match(m) => self.matching(m),
+            SK::Conc(c) => match &**c {
+                Conc::For { a, b, body, .. } => {
+                    self.expr(a);
+                    self.expr(b);
+                    self.looped(&mut |w| w.block(body));
+                }
+                Conc::Block { lines, .. } => lines.iter().for_each(|l| self.expr(&l.e)),
+                Conc::Lock { m, body, .. } => {
+                    self.expr(m);
+                    self.block(body);
+                }
+            },
+            SK::Return(None) | SK::Break | SK::Continue => {}
+        }
+    }
+    fn matching(&mut self, m: &Match) {
+        self.expr(&m.on);
+        for a in &m.arms {
+            self.block(&a.body);
+            if let Some(v) = &a.value {
+                self.expr(v);
+            }
+        }
+    }
+    fn expr(&mut self, e: &Expr) {
+        match &e.k {
+            EK::Var(_, id) => {
+                let at = self.tick();
+                self.reads.push((*id, at));
+            }
+            EK::Match(m) => self.matching(m),
+            _ => parts(e, &mut |x| self.expr(x)),
+        }
+    }
 }

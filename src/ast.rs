@@ -368,6 +368,8 @@ pub struct Struct {
     pub value: bool,
     /// where the fields are in compiled code, which stores value structs in place; else the same as `at`
     pub vat: Layout,
+    /// written `value struct`: a copy is made where it is stored, and only `var`s and items change (spec/values.md)
+    pub by_value: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Enum {

@@ -1799,7 +1799,7 @@ impl<'a> G<'_, 'a> {
     fn expr_opt(&mut self, e: &'a Expr) -> Option<Value> {
         // a value struct as one value is a box of its own (see `boxed`)
         if self.p.is_value(&e.ty) {
-            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(_))) {
+            if matches!(&e.k, EK::Index(a, _) if matches!(a.ty, Ty::Map(..))) || matches!(e.k, EK::Call(_, _, _, Callee::Builtin(b)) if b != B::Copy) {
                 return self.expr_raw(e);
             }
             let vs = self.vexpr(e);
@@ -1873,6 +1873,8 @@ impl<'a> G<'_, 'a> {
             }
             EK::Match(m) => self.matching(m, Some(&e.ty)),
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
+            // the copy of a value struct (values::copies): values are copies anyway
+            EK::Call(_, _, args, Callee::Builtin(B::Copy)) => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
                 let r = self.fref(self.env.ids[*f].unwrap());

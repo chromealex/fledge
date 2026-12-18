@@ -92,7 +92,7 @@ Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `f
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
 - Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
-  Small structs that are never changed are kept as values by the compilers (spec/values.md); results are the same.
+  A `value struct` of numbers is copied instead and changed in place, `ts[i].pos.x += 1.0` (spec/values.md).
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
 ## Statements
@@ -252,6 +252,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks, or a `ptr` or function value sent to another thread |
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
+| FDG0022 | a field of a `value struct` that is not a number, bool, plain enum, vector or value struct; FDG2004 warns of a change to a copy that nothing reads; see spec/values.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

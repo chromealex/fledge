@@ -287,6 +287,8 @@ impl Look<'_> {
             B::Split | B::Replace => (true, !full(&a[1]), Some(200)),
             B::Join => (true, false, Some(200)),
             // these take as long as their array; a loop over it counts like one in the source
+            // the copy of a value struct (values::copies) is free in compiled code
+            B::Copy if plain(&a[0].ty, self.values) => (true, false, Some(0)),
             B::Filter | B::Map | B::Any | B::All | B::Count | B::Keys | B::Unique | B::Copy => (true, false, None),
             B::Sum => (true, false, None),
             B::Min | B::Max | B::Array | B::Range => (true, true, None),
@@ -300,7 +302,8 @@ impl Look<'_> {
         };
         let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
-            && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
+            && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
+            && !(b == B::Copy && plain(&a[0].ty, self.values));
         // own.rs makes pushes into older arrays safe, not inserts
         Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
     }
@@ -396,9 +399,17 @@ fn divides(op: Op, r: &Expr) -> Info {
 
 impl Facts {
     pub fn new(p: &Prog) -> Facts {
+        Facts::build(p, false)
+    }
+    /// For the interpreter and the VM, which keep every struct on the heap (spec/values.md): no struct or enum
+    /// counts as a value there, so a function that returns a struct it made does not free it on return.
+    pub fn new_heap(p: &Prog) -> Facts {
+        Facts::build(p, true)
+    }
+    fn build(p: &Prog, heap: bool) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
-        let values = Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect());
+        let values = Vals(p.structs.iter().map(|s| s.value && !heap).collect(), p.enums.iter().map(|e| e.value && !heap).collect());
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         let stores: Vec<Vec<usize>> = p.funcs.iter().map(cap_stores).collect();
