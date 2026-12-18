@@ -72,6 +72,10 @@ void fledge_set_stack(fledge_program *p, uint64_t bytes);
  * Finite limits require explicit lengths for non-NULL strings. Not a heap limit. */
 void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
 
+/* Experimental bytecode dispatch budget on calling thread; UINT64_MAX disables.
+ * Does not bound tree interpreter, native functions, workers or wall time. */
+void fledge_set_vm_fuel(fledge_program *p, uint64_t fuel);
+
 /* Diagnostic count of retained function versions (including current code).
  * May grow on reload; NULL returns zero. Keep p alive during the call. */
 uint64_t fledge_retained_versions(fledge_program *p);
