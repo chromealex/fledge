@@ -155,8 +155,44 @@ pub fn plain(t: &Ty, values: &Vals) -> bool {
     scalar(t) || matches!(t, Ty::Struct(i) if values.0[*i]) || matches!(t, Ty::Enum(i, 0) if values.1[*i])
 }
 
+/// Conservative effect summary for a function, independent of arena lowering.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryEffects {
+    pub scalar_store: bool,
+    pub reference_store: bool,
+    pub unknown_call: bool,
+}
+impl MemoryEffects {
+    fn merge(&mut self, other: Self) {
+        self.scalar_store |= other.scalar_store;
+        self.reference_store |= other.reference_store;
+        self.unknown_call |= other.unknown_call;
+    }
+}
+fn memory_effects(body: &[Stmt], values: &Vals) -> MemoryEffects {
+    fn expression(e: &Expr, out: &mut MemoryEffects) {
+        match &e.k {
+            EK::Call(_, _, _, Callee::User(_)) => {},
+            EK::Call(..) | EK::CallFn(..) => out.unknown_call = true,
+            _ => {}
+        }
+        parts(e, &mut |x| expression(x, out));
+    }
+    let mut out = MemoryEffects::default();
+    for s in body {
+        if let SK::Assign(l, _, _) = &s.k {
+            if plain(&l.ty, values) { out.scalar_store = true; }
+            else { out.reference_store = true; }
+        }
+        for (e, _) in exprs(s) { expression(e, &mut out); }
+        for b in blocks(s) { out.merge(memory_effects(b, values)); }
+    }
+    out
+}
+
 pub struct Facts {
     funcs: Vec<Info>,
+    memory_effects: Vec<MemoryEffects>,
     /// of a function of parallel code (src/conc.rs): the captured values it stores into, by index
     stores: Vec<Vec<usize>>,
     /// functions that free what they made when they return
@@ -484,7 +520,24 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, stores, tidy, values }
+        let mut memory_effects: Vec<_> = p.funcs.iter().map(|f| {
+            let mut effects = memory_effects(&f.body, &values);
+            effects.unknown_call |= f.ext.is_some();
+            effects
+        }).collect();
+        let mut pending: Vec<usize> = (0..n).collect();
+        while let Some(f) = pending.pop() {
+            let effects = memory_effects[f];
+            for &caller in &callers[f] {
+                let old = memory_effects[caller];
+                memory_effects[caller].merge(effects);
+                if old != memory_effects[caller] { pending.push(caller); }
+            }
+        }
+        Facts { funcs, stores, tidy, values, memory_effects }
+    }
+    pub fn memory_effects(&self, i: usize) -> MemoryEffects {
+        self.memory_effects[i]
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
