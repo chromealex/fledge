@@ -6,6 +6,7 @@ extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
 extern fn _item(i: long) -> str = "fdg_fs_item"
 extern fn _error() -> str = "fdg_fs_error"
 extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
+extern fn _kind(path: str) -> int = "fdg_fs_kind"
 extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
 extern fn _unlink(path: str) -> int = "fdg_fs_unlink"
 extern fn _rmdir(path: str) -> int = "fdg_fs_rmdir"
@@ -105,13 +106,11 @@ fn info(path: str) -> Info! {
 
 // Whether there is a file or folder at path.
 fn exists(path: str) -> bool {
-	let v: [long] = array(5, 0)
-	return _stat(path, v)==0
+	return _kind(path)>0
 }
 
 fn is_dir(path: str) -> bool {
-	let v: [long] = array(5, 0)
-	return _stat(path, v)==0&&v[3]==2
+	return _kind(path)==2
 }
 
 // Makes a folder and those above it; one that is there already is fine.
