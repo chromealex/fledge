@@ -60,7 +60,15 @@ wide!(tn_div_i128_w, tn_div_u128_w, tn_i128_f_w, tn_u128_f_w, tn_i128_f32_w, tn_
 #[cfg(not(windows))]
 const WIDE_SYMS: &[(&str, unsafe extern "C" fn())] = &[];
 
-const HELP: &str = "Fledge 0.5
+/// `fledge --version`: the version of Cargo.toml, and the commit when built from git (build.rs).
+fn version() -> String {
+    match option_env!("FLEDGE_COMMIT").filter(|c| !c.is_empty()) {
+        Some(c) => format!("fledge {} ({c})", env!("CARGO_PKG_VERSION")),
+        None => format!("fledge {}", env!("CARGO_PKG_VERSION")),
+    }
+}
+
+const HELP: &str = concat!("Fledge ", env!("CARGO_PKG_VERSION"), "
 
   fledge check FILE               find errors, print JSON
   fledge fix FILE                 apply the suggested fixes to all files of the program
@@ -97,9 +105,10 @@ const HELP: &str = "Fledge 0.5
   fledge add|remove|update|fetch|vendor|hash|publish|yank|search   packages (EXPERIMENTAL): fledge add --help
   --allow LIST (check, fix, test, run, build)  grant capabilities: net,read:./data (spec/permissions.md);
                                   `fledge fix --allow none FILE` adds the `allow` line a program needs
+  fledge --version                print the version (also -V)
 
 FILE is the main file of a program; the files it uses are found from there.
-Add --time before FILE to see how long each step took (on stderr).";
+Add --time before FILE to see how long each step took (on stderr).");
 
 /// Capabilities of --allow, for every reading of the program.
 static ALLOW: std::sync::OnceLock<Option<Vec<fledge::caps::Item>>> = std::sync::OnceLock::new();
@@ -286,6 +295,10 @@ fn migrate_float(files: &[std::ffi::OsString]) {
 
 fn main() {
     let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
+        println!("{}", version());
+        return;
+    }
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }

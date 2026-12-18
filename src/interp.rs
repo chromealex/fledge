@@ -434,7 +434,8 @@ impl M {
         let fun = self.fun(f);
         self.depth += 1;
         let here = &f as *const usize as usize;
-        if self.depth > DEPTH || self.sp.wrapping_sub(here) > self.room {
+        // saturating: a first call may sit above the point `machine` measured from (fat LTO on Windows does that)
+        if self.depth > DEPTH || self.sp.saturating_sub(here) > self.room {
             fail(9, 0, 0, 0); // stack overflow, as for machine code
         }
         let base = self.stack.len();
