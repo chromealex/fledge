@@ -24,4 +24,3 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | `System.out.println(n)`, `Integer.parseInt(s)`, `m.put("b", 2)`, `xs.add(4)` | `print(n)`, `int(s)`, `m["b"] = 2`, `push(xs, 4)` | yes |
 | `let q = ok ? 1 : 2`, `let q = o ?: 0` | `match ok { true => 1, false => 2 }`, `o ?? 0` | yes |
 | `let q = xs.stream().map(v -> v * 2).toList()` | `let q = map(xs, v => v * 2)` | no |
-| `n++` | `n += 1` | no |

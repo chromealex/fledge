@@ -88,7 +88,7 @@ FLEDGE
 "$fledge" build --release --contracts=all p.fdg -o all >/dev/null || fail "build --release --contracts=all"
 "$fledge" build --release --no-contracts p.fdg -o off >/dev/null || fail "build --release --no-contracts"
 check() { # case, message, line, and for a requires the line of the clause
-    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1028\",\"message\":\"$2\",\"line\":$3${4:+,\"clause_line\":$4}}}"
+    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1028\",\"message\":\"$2\",\"at\":\"$3\"${4:+,\"clause_line\":$4}}}"
     # a release build checks only requires; with --contracts=all it checks everything
     local rel=all
     case $2 in requires*) rel="rel all" ;; *) [ "$(./rel "$1" 2>&1 | head -1)" = start ] && ./rel "$1" >/dev/null 2>&1 || fail "$1 rel: checked $(./rel "$1" 2>&1)" ;; esac
@@ -190,14 +190,14 @@ fix $'fn main() {\n\tlet x = 1\n\tassert x > 0, "x must be positive"\n}' \
 mkdir mf
 printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo <= hi\n}\n\nfn make(a: int, b: int) -> Range requires a <= b {\n\treturn Range { lo: a, hi: b }\n}\n' > mf/shapes.fdg
 printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(1, 2).hi)\n\tlet r = shapes.Range { lo: 9, hi: 1 }\n\tprint(r.lo)\n}\n' > mf/main.fdg
-want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"mf/shapes.fdg","line":4}}'
+want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"mf/shapes.fdg","at":"4"}}'
 for m in "" --interpret; do
     out=$("$fledge" run $m mf/main.fdg 2>&1)
     [ "$out" = "2"$'\n'"$want" ] || fail "two files $m: $out"
 done
 # a false requires in another file: the line of the call in this one, the clause in that one
 printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(3, 2).hi)\n}\n' > mf/main.fdg
-want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"requires a <= b of make failed: a = 3, b = 2","line":4,"clause_file":"mf/shapes.fdg","clause_line":7}}'
+want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"requires a <= b of make failed: a = 3, b = 2","at":"4","clause_file":"mf/shapes.fdg","clause_line":7}}'
 "$fledge" build --release mf/main.fdg -o mrel >/dev/null || fail "build two files"
 for m in run interpret tree rel; do
     case $m in
@@ -246,7 +246,7 @@ done
 # fmt indents clauses on lines of their own
 printf 'fn f(n: int) -> int\nrequires n > 0\n    ensures result > n {\nreturn n + 1\n}\n' > m.fdg
 "$fledge" fmt m.fdg >/dev/null
-[ "$(cat m.fdg)" = $'fn f(n: int) -> int\n\trequires n > 0\n\tensures result > n {\n\treturn n + 1\n}' ] || fail "fmt: $(cat m.fdg)"
+[ "$(cat m.fdg)" = $'fn f(n: int) -> int\n\trequires n>0\n\tensures result>n {\n\treturn n+1\n}' ] || fail "fmt: $(cat m.fdg)"
 
 [ $bad = 0 ] && echo "contracts: all passed"
 exit $bad

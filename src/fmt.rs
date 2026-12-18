@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn contracts() {
         let src = "fn f(n: int) -> int\nrequires n > 0\n        ensures result > n {\nreturn n + 1\n}\n";
-        let want = "fn f(n: int) -> int\n\trequires n > 0\n\tensures result > n {\n\treturn n + 1\n}\n";
+        let want = "fn f(n: int) -> int\n\trequires n>0\n\tensures result>n {\n\treturn n+1\n}\n";
         assert_eq!(format(src), want);
     }
 

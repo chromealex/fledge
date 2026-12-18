@@ -26,4 +26,3 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | `Console.WriteLine(n)`, `int.Parse(s)`, `s.ToUpper()`, `words.Add("c")`, `words.Count` | `print(n)`, `int(s)`, `upper(s)`, `push(words, "c")`, `len(words)` | yes |
 | `let q = ok ? 1 : 2` | `let q = match ok { true => 1, false => 2 }` | yes |
 | `let q = xs.Where(v => v > 1)` | `let q = filter(xs, v => v > 1)` | no |
-| `n++` | `n += 1` | no |

@@ -19,7 +19,7 @@ libs="-lm"
 case "$(uname -s)" in MINGW* | MSYS*) libs="$libs -lws2_32 -luserenv -lntdll -lbcrypt -lsynchronization -ladvapi32 -lshell32" ;; esac
 if cc -O2 -Wall -Wno-unused-parameter -I"$root/include" "$root/tests/hot/host.c" "$lib" $libs -o "$dir/host"; then
     out=$("$dir/host" 2>&1 | tr -d '\r')
-    want='bad: 1 {"ok":false,"file":"embedded.fdg","errors":[{"code":"FDG0002","message":"expected a value, found `}`","line":3,"col":1,"end_col":2,"source":"}"}]}
+    want='bad: 1 {"ok":false,"file":"embedded.fdg","errors":[{"code":"FDG0002","message":"expected a value, found `}`","at":"3:1-2","source":"}"}]}
 types: 2 {"ok":false,"restart":{"what":"struct","name":"P","why":"its fields, their types or how it is stored changed"}}
 header: 2 {"ok":false,"restart":{"what":"fn","name":"step","why":"its parameter or result types changed, or it is an extern fn that changed"}}
 keeps: 2 {"ok":false,"restart":{"what":"fn","name":"keep","why":"now stores into or grows data made before it was called; loops of running code free memory by that (spec/memory.md)"}}

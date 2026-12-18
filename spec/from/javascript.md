@@ -26,4 +26,4 @@ Static types; no classes, exceptions, `undefined` or globals.
 | `let q = parseInt(s)`, `s.toUpperCase()`, `Math.max(n, k)` | `int(s)`, `upper(s)`, `max(n, k)` | yes |
 | `words.forEach(w => print(w))` | `for w in words { print(w) }` | no |
 | `let f = v => v + 1` | `let f: fn(int) -> int = v => v + 1` | no |
-| `let q = n === 3`, `n++` | `let q = n == 3`, `n += 1` | no |
+| `let q = n === 3` | `let q = n == 3` | no |
