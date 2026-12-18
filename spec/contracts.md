@@ -41,6 +41,8 @@ struct Range {
 - `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
   literal is made, and when a function that assigns to a field of a parameter of that struct returns
   (`r.lo -= 1` inside `fn widen(r: Range)`). Other changes are not checked. Not in generic structs.
+  Structs that `json.read` and `config.read` make are literals too: a value that breaks the invariant stops there.
+- The `"line"` of FDG1028 is the line of the clause; for an invariant, of the struct's `invariant`.
 - The message shows the names in the clause, the sides of its comparisons and, for `ensures`, the
   arguments: numbers, bool, str and enums without values as they are, arrays and maps by their length.
 - Clauses may not change anything; they may run twice when they fail. Not on shader functions.

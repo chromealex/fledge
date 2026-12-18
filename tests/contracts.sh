@@ -175,6 +175,16 @@ fix $'fn f(x: int) -> int requires x > 0, "x must be positive" {\n\treturn x\n}'
 fix $'fn main() {\n\tlet x = 1\n\tassert x > 0, "x must be positive"\n}' \
     $'fn main() {\n\tlet x = 1\n\tassert x > 0 // x must be positive\n}'
 
+# a struct of another file: its literals are checked too, and the error names that file
+mkdir mf
+printf 'struct Range {\n\tlo: int\n\thi: int\n\tinvariant lo <= hi\n}\n\nfn make(a: int, b: int) -> Range requires a <= b {\n\treturn Range { lo: a, hi: b }\n}\n' > mf/shapes.fdg
+printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(1, 2).hi)\n\tlet r = shapes.Range { lo: 9, hi: 1 }\n\tprint(r.lo)\n}\n' > mf/main.fdg
+want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= hi of Range failed: lo = 9, hi = 1","file":"shapes.fdg","line":4}}'
+for m in "" --interpret; do
+    out=$("$fledge" run $m mf/main.fdg 2>&1)
+    [ "$out" = "2"$'\n'"$want" ] || fail "two files $m: $out"
+done
+
 # fmt indents clauses on lines of their own
 printf 'fn f(n: int) -> int\nrequires n > 0\n    ensures result > n {\nreturn n + 1\n}\n' > m.fdg
 "$fledge" fmt m.fdg >/dev/null
