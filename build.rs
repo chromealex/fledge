@@ -52,6 +52,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
     }
+    // Chained fixups (macOS 11+, which every arm64 Mac runs): dyld starts `fledge` about 0.1 ms sooner, which
+    // counts for short commands such as `fledge shader` or `fledge check`.
+    if std::env::var("TARGET").as_deref() == Ok("aarch64-apple-darwin") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-fixup_chains");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=shell32"); // CommandLineToArgvW
         println!("cargo:rustc-link-arg-bins=-Wl,--stack,8388608"); // 8 MB for `fledge run`, as on Linux and macOS
