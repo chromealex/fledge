@@ -1,4 +1,4 @@
-# Fledge 0.5 language reference
+# Fledge 1.0 language reference
 
 Fledge is a small, statically typed, compiled language meant to be written by AI agents.
 This file is the whole language: what is not described here does not exist.
@@ -261,7 +261,7 @@ FDG1015 text is not a number or out of range, FDG1016 `exit` in a test, FDG1017 
 FDG1018 error not handled in `main` or a test, FDG1019 `send` on or `close` of a closed channel, FDG1020 deadlock, FDG1021 no more threads for `spawn`.
 Warnings (in `"warnings"` of the JSON; the program still runs): FDG2001 a file of the program hides the standard module of its name; FDG2002 a plain string holds `{name}` of a variable (fix: `$"..."`); FDG2003 a literal has more digits than an f32 keeps.
 
-## Limits of version 0.5
+## Limits of version 1.0
 
 Memory is freed without a collector or pauses, by regions: a loop round frees what it made when the rest is only stored into older data (then moved there), and a function that returns a number frees what it made (spec/memory.md). Other memory, and values replaced in a long-lived array or map, stay until an outer region or the program ends. Arrays and strings hold at most 2147483647 items (FDG1010). Threads: `parallel`, `spawn`, channels, `mutex` and `atomic` (spec/concurrency.md); network through modules (`fledge spec http`). Tested on Linux x86-64 and macOS arm64.
 Endless recursion is FDG1009, except in release builds, where it may become an endless loop.

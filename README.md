@@ -29,6 +29,30 @@ test "total adds prices" {
 - **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
 - **Tests are part of the language.** A failed `assert` reports both values.
 
+## Install
+
+macOS (arm64, x64) and Linux (x64, arm64):
+
+```
+curl -fsSL https://raw.githubusercontent.com/chromealex/fledge/main/install.sh | sh
+```
+
+Windows x64 (PowerShell):
+
+```
+irm https://raw.githubusercontent.com/chromealex/fledge/main/install.ps1 | iex
+```
+
+Homebrew: packaging/homebrew/fledge.rb (a formula for a tap). Or download an archive from
+[GitHub releases](https://github.com/chromealex/fledge/releases) and put `fledge` on your PATH: it is one file that
+carries the runtime and the standard modules.
+
+The installers put `fledge` in `~/.fledge/bin` (`%USERPROFILE%\.fledge\bin`), check the SHA-256 of the download and
+say how to add it to PATH. `sh -s -- --prefix DIR --version 1.0.0` (or `FLEDGE_INSTALL`, `FLEDGE_VERSION`) picks
+another folder or release. Check with `fledge --version`. `fledge build` needs a C compiler: clang or gcc
+(`xcode-select --install` on macOS, `apt install clang` on Debian and Ubuntu), MinGW-w64 gcc on Windows (MSYS2 or
+winlibs). `check`, `fix`, `test` and `run` need nothing else. Changes: CHANGELOG.md.
+
 ## Use
 
 Building Fledge from source needs Rust and a C compiler. Running programs (`check`, `fix`, `test`, `run`) needs nothing else;
@@ -271,4 +295,4 @@ calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 
 ## Status
 
-Version 0.5, experimental. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
+Version 1.0. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
