@@ -131,12 +131,12 @@ Fledge passes the text to C in place and builds a `regex.Match` for each match. 
 use hand-written vector code (src/runtime.c "simd"; NEON here, SSE2/AVX2 on x86-64): a literal prefix
 (`status=5`) is found with a vector memmem, and a pattern whose first bytes are a small set (`(?i)timeout|refused`)
 skips to places where the first three bytes are in the sets of their places (shufti on three bytes).
-`fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`: captures 0.180 -> 0.109 s, ignorecase
-0.107 -> 0.044 s. What is left is not in such loops: Rust and PCRE2 find literals inside the pattern
-(`@example.com`) and take groups with a one-pass or backtracking matcher, where this engine runs a Pike VM over each
-match (half of captures). url and html have no benchmark: they work on short texts.
+`fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`: captures 0.126 -> 0.055 s, ignorecase
+0.104 -> 0.042 s. Like Rust and PCRE2, the engine finds a literal inside the pattern (`@example.com`) first and
+takes groups of short matches with a bounded backtracker (before December 2026: a Pike VM, captures 0.112 s and
+replace 0.216 s). url and html have no benchmark: they work on short texts.
 
-Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, best of 5 runs (`--min`); other agents were running (load 8).
+Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, best of 5 runs (`--min`); other agents were running (load 15).
 rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
 LuaJIT 2.1.
 
@@ -148,31 +148,31 @@ counts both words.
 
 ### Compiled: run time, seconds
 
-<!-- chart: regex-time unit=" s" title="regex: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.6; best of 5 runs" -->
+<!-- chart: regex-time unit=" s" title="regex: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
 ![regex: run time, compiled](../charts/regex-time.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| captures | 0.112 | 🔴 0.188 | 0.111 | 0.0515 | 🟢 **0.0346** |
-| ignorecase | 0.0473 | 🔴 0.114 | 0.0486 | 🟢 **0.0412** | 0.0725 |
-| ips | 0.12 | 🔴 0.142 | 0.124 | 🟢 **0.102** | 🔴 0.138 |
-| replace | 🔴 0.216 | 🔴 0.215 | 🔴 0.214 | 🟢 **0.0873** | 0.151 |
+| captures | 0.055 | 🔴 0.126 | 0.0564 | 0.0505 | 🟢 **0.0335** |
+| ignorecase | 0.0415 | 🔴 0.104 | 0.0442 | 🟢 **0.0373** | 0.0683 |
+| ips | 0.113 | 🔴 0.135 | 0.116 | 🟢 **0.0982** | 🔴 0.135 |
+| replace | 🟢 **0.0788** | 0.132 | 🟢 **0.0804** | 0.0829 | 🔴 0.149 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: regex-memory unit=" MB" title="regex: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.6; best of 5 runs" -->
+<!-- chart: regex-memory unit=" MB" title="regex: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
 ![regex: peak memory, compiled](../charts/regex-memory.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| captures | 🔴 130.1 | 🔴 130.2 | 🔴 130.2 | 🟢 **99.2** | 🟢 **98.0** |
-| ignorecase | 🔴 119.1 | 🔴 119.1 | 🔴 119.0 | 🟢 **99.0** | 🟢 **98.0** |
-| ips | 🔴 207.0 | 🔴 207.0 | 🔴 207.0 | 🟢 **99.5** | 🟢 **98.0** |
-| replace | 🔴 318.1 | 🔴 318.1 | 🔴 318.2 | 🟢 **189.6** | 🟢 **188.3** |
+| captures | 🔴 130.1 | 🔴 130.1 | 🔴 130.1 | 🟢 **99.1** | 🟢 **98.0** |
+| ignorecase | 🔴 119.0 | 🔴 119.0 | 🔴 119.0 | 🟢 **98.9** | 🟢 **98.0** |
+| ips | 🔴 206.9 | 🔴 206.9 | 🔴 206.9 | 🟢 **99.5** | 🟢 **98.0** |
+| replace | 🔴 318.1 | 🔴 318.0 | 🔴 318.0 | 🟢 **189.6** | 🟢 **188.3** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.6; best of 5 runs" -->
+<!-- chart: regex-size unit=" KB" title="regex: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
 ![regex: program size](../charts/regex-size.svg)
 
 | | fledge --release | fledge | rust | c |
@@ -184,27 +184,27 @@ counts both words.
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: regex-interp-time unit=" s" title="regex: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.6; best of 5 runs" -->
+<!-- chart: regex-interp-time unit=" s" title="regex: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
 ![regex: run time, interpreters](../charts/regex-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 0.127 | 0.114 | 0.146 | 0.0883 | 0.15 | 🟢 **0.0543** | 🔴 0.72 | 0.571 | 0.162 |
-| ignorecase | 0.0612 | 0.0529 | 🔴 1.54 | 0.119 | 0.173 | 🟢 **0.0496** | 1.36 | 1.1 | 0.411 |
-| ips | 0.165 | 🟢 **0.131** | 1.15 | 0.183 | 0.203 | 0.232 | 🔴 1.96 | 1.62 | 0.487 |
-| replace | 0.233 | 0.219 | 2.12 | 🟢 **0.185** | 0.68 | 0.274 | 🔴 3.41 | 🔴 3.41 | 2.85 |
+| captures | 0.0732 | 0.0607 | 0.143 | 0.0856 | 0.139 | 🟢 **0.0534** | 🔴 0.781 | 0.552 | 0.159 |
+| ignorecase | 0.057 | 0.0485 | 🔴 1.48 | 0.112 | 0.153 | 🟢 **0.0463** | 1.27 | 1.06 | 0.39 |
+| ips | 0.153 | 🟢 **0.121** | 1.12 | 0.177 | 0.187 | 0.22 | 🔴 1.89 | 1.52 | 0.462 |
+| replace | 0.0994 | 🟢 **0.0854** | 2.1 | 0.177 | 0.657 | 0.272 | 🔴 3.38 | 🔴 3.33 | 2.84 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: regex-interp-memory unit=" MB" title="regex: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 13.6; best of 5 runs" -->
+<!-- chart: regex-interp-memory unit=" MB" title="regex: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 14.9; best of 5 runs" -->
 ![regex: peak memory, interpreters](../charts/regex-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| captures | 134.0 | 140.5 | 205.2 | 139.7 | 🔴 363.3 | 154.5 | 🟢 **105.3** | 258.4 | 128.0 |
-| ignorecase | 122.9 | 128.8 | 213.5 | 🟢 **119.1** | 🔴 365.0 | 128.9 | 201.1 | 🔴 354.8 | 🟢 **120.2** |
-| ips | 210.8 | 216.9 | 256.2 | 119.2 | 🔴 409.0 | 154.7 | 🟢 **105.3** | 258.4 | 149.7 |
-| replace | 321.9 | 328.5 | 339.3 | 211.4 | 444.5 | 219.9 | 🟢 **195.1** | 🔴 529.4 | 202.1 |
+| captures | 134.2 | 141.0 | 204.4 | 139.5 | 🔴 362.0 | 154.6 | 🟢 **105.0** | 258.4 | 127.3 |
+| ignorecase | 123.1 | 129.7 | 213.0 | 🟢 **118.4** | 🔴 364.7 | 127.6 | 201.0 | 🔴 354.8 | 🟢 **118.3** |
+| ips | 211.1 | 217.5 | 255.4 | 118.5 | 🔴 409.0 | 155.2 | 🟢 **105.0** | 258.4 | 147.8 |
+| replace | 322.2 | 328.8 | 338.8 | 211.5 | 443.9 | 219.8 | 🟢 **191.3** | 🔴 532.8 | 200.6 |
 
 ### Size of the source: lines / tokens
 
@@ -1650,57 +1650,57 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 ### Compiled: run time, seconds
 
-<!-- chart: zip-time unit=" s" title="zip: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-time unit=" s" title="zip: Compiled: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Compiled: run time, seconds](../charts/zip-time.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| archive | 0.133 | 0.129 | 0.127 | 🔴 0.144 | 🟢 **0.121** |
-| compress | 0.344 | 🔴 0.346 | 🔴 0.346 | 🔴 0.355 | 🟢 **0.333** |
-| decompress | 🟢 **0.0358** | 0.0601 | 🟢 **0.0357** | 🔴 0.0635 | 0.0382 |
+| archive | 0.113 | 0.115 | 0.114 | 🔴 0.119 | 🟢 **0.107** |
+| compress | 🟢 **0.33** | 0.336 | 🟢 **0.335** | 🔴 0.351 | 🟢 **0.325** |
+| decompress | 0.034 | 0.0577 | 🟢 **0.0328** | 🔴 0.0606 | 0.0359 |
 
 ### Interpreters: run time, seconds
 
-<!-- chart: zip-interp-time unit=" s" title="zip: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-interp-time unit=" s" title="zip: Interpreters: run time, seconds" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Interpreters: run time, seconds](../charts/zip-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| archive | 🔴 0.286 | 🔴 0.281 | 🟢 **0.174** | 🟢 **0.176** | – | – |
-| compress | 🔴 0.49 | 🔴 0.489 | 🟢 **0.352** | 0.409 | 0.401 | 0.38 |
-| decompress | 🔴 0.181 | 🔴 0.181 | 🟢 **0.0606** | 0.0877 | 0.106 | 0.0964 |
+| archive | 🟢 **0.122** | 🟢 **0.122** | 0.151 | 🔴 0.156 | – | – |
+| compress | 🟢 **0.332** | 🟢 **0.339** | 0.351 | 0.396 | 0.385 | 🔴 0.496 |
+| decompress | 🟢 **0.0368** | 0.0394 | 0.064 | 0.0835 | 0.1 | 🔴 0.182 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: zip-memory unit=" MB" title="zip: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-memory unit=" MB" title="zip: Compiled: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Compiled: peak memory, MB](../charts/zip-memory.svg)
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| archive | 🔴 63.6 | 🔴 64.6 | 🔴 63.7 | 43.8 | 🟢 **15.4** |
+| archive | 🔴 60 | 🔴 60.1 | 🔴 60.4 | 38.2 | 🟢 **12.3** |
 | compress | 🔴 146 | 🔴 146 | 🔴 146 | 78.5 | 🟢 **69.5** |
 | decompress | 🔴 122 | 🔴 122 | 🔴 122 | 45.9 | 🟢 **37.3** |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: zip-interp-memory unit=" MB" title="zip: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-interp-memory unit=" MB" title="zip: Interpreters: peak memory, MB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Interpreters: peak memory, MB](../charts/zip-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | ruby |
 |---|---:|---:|---:|---:|---:|---:|
-| archive | 🔴 75.7 | 🔴 74.2 | 🟢 **55.2** | 🔴 76.2 | – | – |
-| compress | 150 | 🔴 155 | 🟢 **92.9** | 123 | 139 | 🟢 **94.8** |
-| decompress | 127 | 133 | 🟢 **56.8** | 90.1 | 🔴 138 | 63.9 |
+| archive | 🔴 72.7 | 🔴 71.2 | 🟢 **47.7** | 🔴 72.5 | – | – |
+| compress | 150 | 🔴 157 | 114 | 122 | 139 | 🟢 **103** |
+| decompress | 126 | 🔴 133 | 79.5 | 89.8 | 🔴 137 | 🟢 **63.4** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: zip-size unit=" KB" title="zip: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-size unit=" KB" title="zip: Compiled: size of the program, KB" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Compiled: size of the program, KB](../charts/zip-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
 | archive | 72 | 73 | 🔴 775 | 🟢 **34** |
-| compress | 71 | 73 | 🔴 535 | 🟢 **34** |
+| compress | 71 | 74 | 🔴 535 | 🟢 **34** |
 | decompress | 71 | 73 | 🔴 498 | 🟢 **33** |
 
 ### Compiled: source tokens
@@ -1716,7 +1716,7 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 ### Compiled: source lines
 
-<!-- chart: zip-compiled-lines unit="" title="zip: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-compiled-lines unit="" title="zip: Compiled: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Compiled: source lines](../charts/zip-compiled-lines.svg)
 
 | | fledge | rust | c |
@@ -1738,7 +1738,7 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 ### Interpreters: source lines
 
-<!-- chart: zip-interp-lines unit="" title="zip: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 18; best of 5 runs" -->
+<!-- chart: zip-interp-lines unit="" title="zip: Interpreters: source lines" caption="Apple M3 Ultra, macOS 15.6, 2026-12-18, load 16; best of 5 runs" -->
 ![zip: Interpreters: source lines](../charts/zip-interp-lines.svg)
 
 | | fledge | python | php | node | ruby |
