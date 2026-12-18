@@ -10,124 +10,124 @@ extern fn is_digit(code: int) -> bool = "fdg_unicode_is_digit"
 extern fn is_space(code: int) -> bool = "fdg_unicode_is_space"
 
 fn len(s: str) -> int {
-    return int(_len(s, _bytes(s)))
+	return int(_len(s, _bytes(s)))
 }
 fn width(s: str) -> int {
-    return int(_width(s, _bytes(s)))
+	return int(_width(s, _bytes(s)))
 }
 fn upper(s: str) -> str {
-    return _changed(_change(s, _bytes(s), 1))
+	return _changed(_change(s, _bytes(s), 1))
 }
 fn lower(s: str) -> str {
-    return _changed(_change(s, _bytes(s), 0))
+	return _changed(_change(s, _bytes(s), 0))
 }
 fn nfc(s: str) -> str {
-    return _changed(_change(s, _bytes(s), 2))
+	return _changed(_change(s, _bytes(s), 2))
 }
 
 fn chars(s: str) -> [str] {
-    let out: [str] = []
-    let n = _bytes(s)
-    var i = 0
-    while i < n {
-        let k = max(_size(s, i, n), 1)
-        push(out, slice(s, i, i + k))
-        i += k
-    }
-    return out
+	let out: [str] = []
+	let n = _bytes(s)
+	var i = 0
+	while i < n {
+		let k = max(_size(s, i, n), 1)
+		push(out, slice(s, i, i + k))
+		i += k
+	}
+	return out
 }
 
 fn codes(s: str) -> [int] {
-    let out: [int] = []
-    let n = _bytes(s)
-    var i = 0
-    while i < n {
-        let k = _size(s, i, n)
-        let c = s[i]
-        if k == 0 {
-            push(out, 0xFFFD)
-            i += 1
-        } else {
-            if k == 1 {
-                push(out, c)
-            } else if k == 2 {
-                push(out, (c & 0x1F) << 6 | s[i + 1] & 0x3F)
-            } else if k == 3 {
-                push(out, (c & 0x0F) << 12 | (s[i + 1] & 0x3F) << 6 | s[i + 2] & 0x3F)
-            } else {
-                push(out, (c & 0x07) << 18 | (s[i + 1] & 0x3F) << 12 | (s[i + 2] & 0x3F) << 6 | s[i + 3] & 0x3F)
-            }
-            i += k
-        }
-    }
-    return out
+	let out: [int] = []
+	let n = _bytes(s)
+	var i = 0
+	while i < n {
+		let k = _size(s, i, n)
+		let c = s[i]
+		if k == 0 {
+			push(out, 0xFFFD)
+			i += 1
+		} else {
+			if k == 1 {
+				push(out, c)
+			} else if k == 2 {
+				push(out, (c & 0x1F) << 6 | s[i + 1] & 0x3F)
+			} else if k == 3 {
+				push(out, (c & 0x0F) << 12 | (s[i + 1] & 0x3F) << 6 | s[i + 2] & 0x3F)
+			} else {
+				push(out, (c & 0x07) << 18 | (s[i + 1] & 0x3F) << 12 | (s[i + 2] & 0x3F) << 6 | s[i + 3] & 0x3F)
+			}
+			i += k
+		}
+	}
+	return out
 }
 
 fn char(code: int) -> str {
-    if code < 0x80 || code > 0x10FFFF || code >= 0xD800 && code <= 0xDFFF {
-        return chr(code) // FDG1007 for a code that is no character
-    }
-    if code < 0x800 {
-        return chr(0xC0 | code >> 6) + chr(0x80 | code & 0x3F)
-    }
-    if code < 0x10000 {
-        return chr(0xE0 | code >> 12) + chr(0x80 | code >> 6 & 0x3F) + chr(0x80 | code & 0x3F)
-    }
-    return chr(0xF0 | code >> 18) + chr(0x80 | code >> 12 & 0x3F) + chr(0x80 | code >> 6 & 0x3F) + chr(0x80 | code & 0x3F)
+	if code < 0x80 || code > 0x10FFFF || code >= 0xD800 && code <= 0xDFFF {
+		return chr(code) // FDG1007 for a code that is no character
+	}
+	if code < 0x800 {
+		return chr(0xC0 | code >> 6) + chr(0x80 | code & 0x3F)
+	}
+	if code < 0x10000 {
+		return chr(0xE0 | code >> 12) + chr(0x80 | code >> 6 & 0x3F) + chr(0x80 | code & 0x3F)
+	}
+	return chr(0xF0 | code >> 18) + chr(0x80 | code >> 12 & 0x3F) + chr(0x80 | code >> 6 & 0x3F) + chr(0x80 | code & 0x3F)
 }
 
 // the built-in len(s), which this file replaces with its own
 fn _bytes(s: str) -> int {
-    var n = 0
-    for c in s {
-        n += 1
-    }
-    return n
+	var n = 0
+	for c in s {
+		n += 1
+	}
+	return n
 }
 
 // the result of _change, from the C buffer
 fn _changed(n: long) -> str {
-    var out = ""
-    var at: long = 0
-    while at < n {
-        let part = _part(at) // up to the next zero byte
-        out += part
-        at += _bytes(part)
-        if at < n {
-            out += chr(0)
-            at += 1
-        }
-    }
-    return out
+	var out = ""
+	var at: long = 0
+	while at < n {
+		let part = _part(at) // up to the next zero byte
+		out += part
+		at += _bytes(part)
+		if at < n {
+			out += chr(0)
+			at += 1
+		}
+	}
+	return out
 }
 
 // length of the valid UTF-8 character at s[i], or 0; s has n bytes
 fn _size(s: str, i: int, n: int) -> int {
-    let c = s[i]
-    if c < 0x80 {
-        return 1
-    }
-    var k = 0
-    if c >= 0xC2 && c <= 0xDF {
-        k = 2
-    } else if c >= 0xE0 && c <= 0xEF {
-        k = 3
-    } else if c >= 0xF0 && c <= 0xF4 {
-        k = 4
-    } else {
-        return 0
-    }
-    if i + k > n {
-        return 0
-    }
-    for j in 1..k {
-        if s[i + j] & 0xC0 != 0x80 {
-            return 0
-        }
-    }
-    let d = s[i + 1]
-    if c == 0xE0 && d < 0xA0 || c == 0xED && d > 0x9F || c == 0xF0 && d < 0x90 || c == 0xF4 && d > 0x8F {
-        return 0
-    }
-    return k
+	let c = s[i]
+	if c < 0x80 {
+		return 1
+	}
+	var k = 0
+	if c >= 0xC2 && c <= 0xDF {
+		k = 2
+	} else if c >= 0xE0 && c <= 0xEF {
+		k = 3
+	} else if c >= 0xF0 && c <= 0xF4 {
+		k = 4
+	} else {
+		return 0
+	}
+	if i + k > n {
+		return 0
+	}
+	for j in 1..k {
+		if s[i + j] & 0xC0 != 0x80 {
+			return 0
+		}
+	}
+	let d = s[i + 1]
+	if c == 0xE0 && d < 0xA0 || c == 0xED && d > 0x9F || c == 0xF0 && d < 0x90 || c == 0xF4 && d > 0x8F {
+		return 0
+	}
+	return k
 }

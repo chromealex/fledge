@@ -2,7 +2,7 @@
 """A local stand-in for the Anthropic Messages API and OpenAI-compatible chat completions, for tests/llm.sh.
 It answers with responses of the documented shapes (JSON and server-sent events) and never calls a real service.
 What it does depends on the last user text:
-  echo           the text of the answer is the request body itself (tests read the body with llm.field)
+  echo           the text of the answer is the request body, with the anthropic-beta header as "_beta"
   rate limit     429 twice (retry-after: 0), then an answer; counted per request body
   overloaded     529 (Anthropic) / 503 (OpenAI) every time, retry-after: 0
   bad request    400 invalid_request_error
@@ -35,14 +35,14 @@ def last_user_text(msgs):
     return "", None
 
 
-def plan(body, raw, openai):
+def plan(body, raw, openai, beta=""):
     """(status, headers, kind, payload): kind is text, tool, json or error"""
     msgs = body.get("messages", [])
     text, result = last_user_text(msgs)
     if openai and msgs and msgs[-1].get("role") == "tool":
         result = {"content": msgs[-1].get("content", ""), "is_error": False}
     if text == "echo":
-        return 200, {}, "text", raw.decode()
+        return 200, {}, "text", json.dumps(dict(body, _beta=beta))
     if text == "rate limit":
         with lock:
             n = counts[raw] = counts.get(raw, 0) + 1
@@ -191,7 +191,7 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(raw)
         except ValueError:
             return self.reply(400, json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "There was an error parsing the body as JSON"}}))
-        status, headers, kind, payload = plan(body, raw, openai)
+        status, headers, kind, payload = plan(body, raw, openai, self.headers.get("anthropic-beta", ""))
         if kind == "error":
             t, m = payload
             e = {"error": {"message": m, "type": t, "code": None}} if openai else {"type": "error", "error": {"type": t, "message": m}, "request_id": "req_01"}

@@ -7,19 +7,19 @@ There are no exceptions and no null: the type says what can go wrong, and the ch
 
 ```
 fn find(xs: [int], x: int) -> int? {
-    for i in 0..len(xs) {
-        if xs[i] == x {
-            return i          // an int becomes an int? where one is expected
-        }
-    }
-    return none
+	for i in 0..len(xs) {
+		if xs[i] == x {
+			return i          // an int becomes an int? where one is expected
+		}
+	}
+	return none
 }
 
 let m: str? = none            // `none` needs a known type
 if let i = find(xs, 7) {      // i is an int here
-    print(i)
+	print(i)
 } else {
-    print("missing")
+	print("missing")
 }
 let i = find(xs, 7) ?? -1     // the value, or -1
 ```
@@ -33,15 +33,15 @@ let i = find(xs, 7) ?? -1     // the value, or -1
 
 ```
 fn half(n: int) -> int! {
-    if n % 2 != 0 {
-        fail("odd: " + str(n))    // returns the error
-    }
-    return n / 2                  // an int becomes the int! result
+	if n % 2 != 0 {
+		fail("odd: " + str(n))    // returns the error
+	}
+	return n / 2                  // an int becomes the int! result
 }
 
 fn quarter(n: int) -> int! {
-    let h = half(n)?              // the value, or return the error at once
-    return half(h)?
+	let h = half(n)?              // the value, or return the error at once
+	return half(h)?
 }
 ```
 
@@ -72,33 +72,33 @@ fn quarter(n: int) -> int! {
 enum ParseError { Empty, BadDigit(int) }
 
 fn parse(s: str) -> int!ParseError {
-    if len(s) == 0 {
-        fail(Empty)
-    }
-    var n = 0
-    for c in s {
-        if c < '0' || c > '9' {
-            fail(BadDigit(c))
-        }
-        n = n * 10 + c - '0'
-    }
-    return n
+	if len(s) == 0 {
+		fail(Empty)
+	}
+	var n = 0
+	for c in s {
+		if c < '0' || c > '9' {
+			fail(BadDigit(c))
+		}
+		n = n * 10 + c - '0'
+	}
+	return n
 }
 
 fn total(words: [str]) -> int! {
-    var sum = 0
-    for w in words {
-        sum += parse(w)?          // an error here is the text "Empty" or "BadDigit"
-    }
-    return sum
+	var sum = 0
+	for w in words {
+		sum += parse(w)?          // an error here is the text "Empty" or "BadDigit"
+	}
+	return sum
 }
 
 fn main() {
-    if let t = total(split(read_input(), " ")) {
-        print(t)
-    } else e {
-        print("not a number: " + e)
-    }
+	if let t = total(split(read_input(), " ")) {
+		print(t)
+	} else e {
+		print("not a number: " + e)
+	}
 }
 ```
 

@@ -22,18 +22,18 @@ Random numbers, choice and shuffle: `use random`. Not for passwords or keys: use
 use random
 
 test "same seed, same values" {
-    random.seed(7)
-    let a = random.int(1, 6)
-    random.seed(7)
-    assert random.int(1, 6) == a
+	random.seed(7)
+	let a = random.int(1, 6)
+	random.seed(7)
+	assert random.int(1, 6) == a
 }
 
 fn main() {
-    let names = ["ann", "bob", "eve"]
-    random.shuffle(names)
-    print(random.pick(names))
-    if random.float() < 0.1 {
-        print("rare")
-    }
+	let names = ["ann", "bob", "eve"]
+	random.shuffle(names)
+	print(random.pick(names))
+	if random.float() < 0.1 {
+		print("rare")
+	}
 }
 ```

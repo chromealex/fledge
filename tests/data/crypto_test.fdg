@@ -2,65 +2,65 @@
 use crypto
 
 test "SHA-2 and BLAKE2b of known inputs" {
-    assert crypto.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    assert crypto.sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    assert crypto.sha512("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
-    assert crypto.blake2b("abc") == "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
-    assert crypto.sha256("a" + chr(0) + "b") == "59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138"
+	assert crypto.sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	assert crypto.sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	assert crypto.sha512("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+	assert crypto.blake2b("abc") == "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
+	assert crypto.sha256("a" + chr(0) + "b") == "59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138"
 }
 
 test "HMAC as in RFC 4231 and the Wikipedia example" {
-    assert crypto.hmac_sha256("key", "The quick brown fox jumps over the lazy dog") == "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
-    assert crypto.hmac_sha256("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-    assert crypto.hmac_sha512("Jefe", "what do ya want for nothing?") == "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+	assert crypto.hmac_sha256("key", "The quick brown fox jumps over the lazy dog") == "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+	assert crypto.hmac_sha256("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+	assert crypto.hmac_sha512("Jefe", "what do ya want for nothing?") == "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
 }
 
 test "passwords" {
-    let h = crypto.hash_password("hunter2")?
-    assert starts_with(h, "$argon2id$v=19$")
-    assert crypto.verify_password(h, "hunter2")
-    assert !crypto.verify_password(h, "hunter3")
-    assert !crypto.verify_password("not a hash", "hunter2")
-    assert crypto.hash_password("hunter2")? != h
+	let h = crypto.hash_password("hunter2")?
+	assert starts_with(h, "$argon2id$v=19$")
+	assert crypto.verify_password(h, "hunter2")
+	assert !crypto.verify_password(h, "hunter3")
+	assert !crypto.verify_password("not a hash", "hunter2")
+	assert crypto.hash_password("hunter2")? != h
 }
 
 test "random bytes and tokens" {
-    assert len(crypto.random_bytes(40)) == 40
-    assert crypto.random_bytes(16) != crypto.random_bytes(16)
-    let t = crypto.token(32)
-    assert len(t) == 43
-    assert !contains(t, "=") && !contains(t, "+") && !contains(t, "/")
-    assert crypto.equal("abc", "abc")
-    assert !crypto.equal("abc", "abd")
-    assert !crypto.equal("abc", "ab")
+	assert len(crypto.random_bytes(40)) == 40
+	assert crypto.random_bytes(16) != crypto.random_bytes(16)
+	let t = crypto.token(32)
+	assert len(t) == 43
+	assert !contains(t, "=") && !contains(t, "+") && !contains(t, "/")
+	assert crypto.equal("abc", "abc")
+	assert !crypto.equal("abc", "abd")
+	assert !crypto.equal("abc", "ab")
 }
 
 test "signatures" {
-    let me = crypto.sign_keys()
-    assert len(me.public) == 32 && len(me.secret) == 64
-    let sig = crypto.sign(me.secret, "hello")?
-    assert len(sig) == 64
-    assert crypto.verify(me.public, "hello", sig)
-    assert !crypto.verify(me.public, "hellO", sig)
-    assert !crypto.verify(crypto.sign_keys().public, "hello", sig)
-    assert !crypto.verify(me.public, "hello", "short")
-    if let _ = crypto.sign("short", "x") { assert false } else e { assert contains(e, "64 bytes") }
+	let me = crypto.sign_keys()
+	assert len(me.public) == 32 && len(me.secret) == 64
+	let sig = crypto.sign(me.secret, "hello")?
+	assert len(sig) == 64
+	assert crypto.verify(me.public, "hello", sig)
+	assert !crypto.verify(me.public, "hellO", sig)
+	assert !crypto.verify(crypto.sign_keys().public, "hello", sig)
+	assert !crypto.verify(me.public, "hello", "short")
+	if let _ = crypto.sign("short", "x") { assert false } else e { assert contains(e, "64 bytes") }
 }
 
 test "encryption" {
-    let k = crypto.key()
-    assert len(k) == 32
-    let box = crypto.encrypt(k, "secret note")?
-    assert len(box) == 24 + 11 + 16
-    assert crypto.decrypt(k, box)? == "secret note"
-    assert crypto.decrypt(k, crypto.encrypt(k, "")?)? == ""
-    assert crypto.encrypt(k, "same")? != crypto.encrypt(k, "same")?
-    // a changed byte or another key is an error
-    let bad = slice(box, 0, 30) + chr((box[30] + 1) % 256) + slice(box, 31, len(box))
-    assert (crypto.decrypt(k, bad) ?? "failed") == "failed"
-    assert (crypto.decrypt(crypto.key(), box) ?? "failed") == "failed"
-    assert (crypto.decrypt(k, "tiny") ?? "failed") == "failed"
-    if let _ = crypto.encrypt("short key", "x") { assert false } else e { assert contains(e, "32 bytes") }
+	let k = crypto.key()
+	assert len(k) == 32
+	let box = crypto.encrypt(k, "secret note")?
+	assert len(box) == 24 + 11 + 16
+	assert crypto.decrypt(k, box)? == "secret note"
+	assert crypto.decrypt(k, crypto.encrypt(k, "")?)? == ""
+	assert crypto.encrypt(k, "same")? != crypto.encrypt(k, "same")?
+	// a changed byte or another key is an error
+	let bad = slice(box, 0, 30) + chr((box[30] + 1) % 256) + slice(box, 31, len(box))
+	assert (crypto.decrypt(k, bad) ?? "failed") == "failed"
+	assert (crypto.decrypt(crypto.key(), box) ?? "failed") == "failed"
+	assert (crypto.decrypt(k, "tiny") ?? "failed") == "failed"
+	if let _ = crypto.encrypt("short key", "x") { assert false } else e { assert contains(e, "32 bytes") }
 }
 
 fn main() {

@@ -2,6 +2,8 @@
 # The llm module against a local mock of the Anthropic and OpenAI APIs (tests/llm/mock.py), in all modes.
 # No real provider is called: the base URLs and the key point at the mock. Usage: tests/llm.sh [path to fledge]
 here=$(realpath "$(dirname "$0")")
+# the http client is not ported to Windows yet (std/http.c), and llm needs it
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/llm.sh: http is not available on Windows yet"; exit 0 ;; esac
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 dir=$(mktemp -d)
 pid=

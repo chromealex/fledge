@@ -23,18 +23,18 @@ An empty text has no rows; empty lines are skipped.
 use csv
 
 struct Sale {
-    city: str
-    amount: float
+	city: str
+	amount: float
 }
 
 fn main() {
-    let text = "city,amount,note\nOslo,12.5,\"cash, card\"\nRiga,3,\n"
-    let sales = csv.read(Sale, text)?
-    print(sales[0].city)                              // Oslo
-    print(csv.write([["a", "b,c"], ["1", "say \"hi\""]]))
-    let r = csv.open("big.csv")?
-    while true {
-        if let row = csv.next(r) { print(row[0]) } else { break }
-    }
+	let text = "city,amount,note\nOslo,12.5,\"cash, card\"\nRiga,3,\n"
+	let sales = csv.read(Sale, text)?
+	print(sales[0].city)                              // Oslo
+	print(csv.write([["a", "b,c"], ["1", "say \"hi\""]]))
+	let r = csv.open("big.csv")?
+	while true {
+		if let row = csv.next(r) { print(row[0]) } else { break }
+	}
 }
 ```

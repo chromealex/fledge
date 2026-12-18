@@ -1,52 +1,52 @@
 // Particles in a storage buffer of structs: one step of a simple simulation.
 struct Particle {
-    pos: vec3
-    life: float
-    vel: vec3
-    _pad0: float
+	pos: vec3
+	life: float
+	vel: vec3
+	_pad0: float
 }
 
 struct Sim {
-    dt: float
-    gravity: float
-    n: int
+	dt: float
+	gravity: float
+	n: int
 }
 
 @compute(64)
 fn update(@builtin(global_invocation_id) id: uvec3, s: Sim, ps: [Particle]) {
-    let i = int(id.x)
-    if i >= s.n {
-        return
-    }
-    var p = ps[i]
-    p.vel.y -= s.gravity * s.dt
-    p.pos += p.vel * s.dt
-    if p.pos.y < 0.0 {
-        p.pos.y = -p.pos.y
-        p.vel.y = -p.vel.y * 0.8
-    }
-    p.life -= s.dt
-    ps[i] = p
+	let i = int(id.x)
+	if i >= s.n {
+		return
+	}
+	var p = ps[i]
+	p.vel.y -= s.gravity * s.dt
+	p.pos += p.vel * s.dt
+	if p.pos.y < 0.0 {
+		p.pos.y = -p.pos.y
+		p.vel.y = -p.vel.y * 0.8
+	}
+	p.life -= s.dt
+	ps[i] = p
 }
 
 fn main() {
-    let s = Sim { dt: 0.05, gravity: 9.8, n: 200 }
-    let ps: [Particle] = []
-    for i in 0..256 {
-        let f = float(i)
-        push(ps, Particle { pos: vec3(f * 0.1, 0.02 * float(i % 7), -f), life: 1.0, vel: vec3(1.0, f * 0.01 - 1.0, 0.5), _pad0: 0.0 })
-    }
-    for i in 0..256 {
-        update(uvec3(i, 0, 0), s, ps)
-    }
-    for p in ps {
-        print(p.pos.x)
-        print(p.pos.y)
-        print(p.pos.z)
-        print(p.life)
-        print(p.vel.x)
-        print(p.vel.y)
-        print(p.vel.z)
-        print(p._pad0)
-    }
+	let s = Sim { dt: 0.05, gravity: 9.8, n: 200 }
+	let ps: [Particle] = []
+	for i in 0..256 {
+		let f = float(i)
+		push(ps, Particle { pos: vec3(f * 0.1, 0.02 * float(i % 7), -f), life: 1.0, vel: vec3(1.0, f * 0.01 - 1.0, 0.5), _pad0: 0.0 })
+	}
+	for i in 0..256 {
+		update(uvec3(i, 0, 0), s, ps)
+	}
+	for p in ps {
+		print(p.pos.x)
+		print(p.pos.y)
+		print(p.pos.z)
+		print(p.life)
+		print(p.vel.x)
+		print(p.vel.y)
+		print(p.vel.z)
+		print(p._pad0)
+	}
 }

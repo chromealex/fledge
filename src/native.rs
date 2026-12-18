@@ -74,8 +74,26 @@ mod sys {
         let n = unsafe { GetModuleFileNameW(m, buf.as_mut_ptr(), buf.len() as u32) } as usize;
         (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
     }
+    // <math.h> as gcc links it into built programs (libmingwex first, then the C runtime DLL): the same functions
+    // for fledge run, the interpreter and fledge build, so that they give the same last bits
+    macro_rules! libm {
+        ($($n:ident),*) => {
+            #[allow(clashing_extern_declarations)]
+            extern "C" { $(fn $n();)* }
+            const LIBM: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
+        };
+    }
+    libm!(sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh, exp, exp2, expm1, log, log2,
+        log10, log1p, pow, sqrt, cbrt, hypot, fabs, fmod, fmin, fmax, ceil, floor, trunc, round, rint, nearbyint,
+        copysign, erf, erfc, tgamma, lgamma, sinf, cosf, tanf, asinf, acosf, atanf, atan2f, sinhf, coshf, tanhf,
+        asinhf, acoshf, atanhf, expf, exp2f, expm1f, logf, log2f, log10f, log1pf, powf, sqrtf, cbrtf, hypotf, fabsf,
+        fmodf, fminf, fmaxf, ceilf, floorf, truncf, roundf, rintf, nearbyintf, copysignf, erff, erfcf, tgammaf,
+        lgammaf, ldexp, ldexpf, frexp, modf);
     /// The address of a C function in this program or any DLL it has loaded (the C runtime, and those of `link`).
     pub fn lookup(name: &str) -> Option<*const u8> {
+        if let Some((_, f)) = LIBM.iter().find(|(n, _)| *n == name) {
+            return Some(*f as *const u8);
+        }
         let c = CString::new(name).ok()?;
         let mut mods: Vec<Module> = vec![std::ptr::null_mut(); 1024];
         let mut need = 0u32;

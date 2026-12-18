@@ -1,21 +1,21 @@
 // Standard module `websocket`: live two-way connections (RFC 6455, ws://). Page: fledge spec websocket
 
 struct Socket {
-    _id: long
+	_id: long
 }
 
 struct Server {
-    _id: long
-    port: int
+	_id: long
+	port: int
 }
 
 struct _Msg {
-    data: str
-    error: str
+	data: str
+	error: str
 }
 struct _Conn {
-    _id: long
-    error: str
+	_id: long
+	error: str
 }
 
 extern fn _receive(id: long) -> _Msg = "fdg_websocket_receive"
@@ -30,52 +30,52 @@ extern fn _stop(id: long) = "fdg_websocket_stop"
 
 // Runs `fn handler(ws: Socket)` for each connection, on a thread of its own, until the program ends.
 fn serve(port: int, handler: fn(Socket)) -> ! {
-    let e = _serve(port, handler)
-    if e != "" { fail(e) }
+	let e = _serve(port, handler)
+	if e != "" { fail(e) }
 }
 
 // The same, but returns at once; port 0 takes a free port.
 fn start(port: int, handler: fn(Socket)) -> Server! {
-    let id = _start(port, handler)
-    if id == 0 { fail("cannot serve on port " + str(port)) }
-    return Server { _id: id, port: _port(id) }
+	let id = _start(port, handler)
+	if id == 0 { fail("cannot serve on port " + str(port)) }
+	return Server { _id: id, port: _port(id) }
 }
 
 fn stop(s: Server) {
-    _stop(s._id)
+	_stop(s._id)
 }
 
 // a client connection to ws://host:port/path
 fn connect(url: str) -> Socket! {
-    let c = _connect(url, 30000)
-    if c._id == 0 { fail(c.error) }
-    return Socket { _id: c._id }
+	let c = _connect(url, 30000)
+	if c._id == 0 { fail(c.error) }
+	return Socket { _id: c._id }
 }
 
 // the next message; the error "closed" when the other side has closed the connection
 fn receive(ws: Socket) -> str! {
-    let m = _receive(ws._id)
-    if m.error != "" { fail(m.error) }
-    return m.data
+	let m = _receive(ws._id)
+	if m.error != "" { fail(m.error) }
+	return m.data
 }
 
 // sends a text message
 fn send(ws: Socket, text: str) -> ! {
-    let e = _send(ws._id, text, len(text), false)
-    if e != "" { fail(e) }
+	let e = _send(ws._id, text, len(text), false)
+	if e != "" { fail(e) }
 }
 
 // sends a binary message
 fn send_bytes(ws: Socket, data: str) -> ! {
-    let e = _send(ws._id, data, len(data), true)
-    if e != "" { fail(e) }
+	let e = _send(ws._id, data, len(data), true)
+	if e != "" { fail(e) }
 }
 
 fn is_open(ws: Socket) -> bool {
-    return _is_open(ws._id)
+	return _is_open(ws._id)
 }
 
 // closes a connection that this program opened with connect; a server's handler closes by returning
 fn close(ws: Socket) {
-    _close(ws._id)
+	_close(ws._id)
 }

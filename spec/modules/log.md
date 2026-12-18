@@ -32,17 +32,17 @@ and nothing is lost when the program stops. Where messages go and the level hold
 use log
 
 fn main() {
-    log.set_level(log.Debug)
-    log.to_file("app.log")?
-    log.json_lines(true)
-    log.info("started")
-    for f in ["a.txt", "b.txt"] {
-        if !file_exists(f) {
-            log.with(log.Warn, "missing file", {"name": f})
-            continue
-        }
-        log.debug("reading " + f)
-    }
-    log.error("done with errors")
+	log.set_level(log.Debug)
+	log.to_file("app.log")?
+	log.json_lines(true)
+	log.info("started")
+	for f in ["a.txt", "b.txt"] {
+		if !file_exists(f) {
+			log.with(log.Warn, "missing file", {"name": f})
+			continue
+		}
+		log.debug("reading " + f)
+	}
+	log.error("done with errors")
 }
 ```

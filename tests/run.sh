@@ -12,7 +12,7 @@ for f in tests/ok/*.fdg; do
     [ -n "$win" ] && [ -f "tests/ok_windows/${f##*/}" ] && f=tests/ok_windows/${f##*/}
     if [ -n "$win" ] && grep -q '"/tmp/' "$f"; then # Windows has no /tmp: the same tests with a folder that exists
         mkdir -p "$tmp/w"
-        sed "s#\"/tmp/#\"$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"
+        sed "s#/tmp/#$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"
         f=$tmp/w/${f##*/}
     fi
     out=$("$fledge" test "$f") || fail "test $f: $out"

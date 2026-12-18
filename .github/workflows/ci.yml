@@ -1,4 +1,4 @@
-# Builds the compiler and runs tests/run.sh on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
+# Builds the compiler and runs the whole suite (tests/run.sh: tests/ok and every tests/*.sh) on Linux (x86-64, arm64), macOS (arm64) and Windows (x64).
 name: ci
 on:
   push:
@@ -12,7 +12,7 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -40,7 +40,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get install -y --no-install-recommends zlib1g-dev clang ;;
+            Linux) sudo apt-get install -y zlib1g-dev clang ;; # clang with its ASan/UBSan runtime: tests/memory.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac

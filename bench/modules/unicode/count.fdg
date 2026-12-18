@@ -2,8 +2,8 @@
 use unicode
 
 fn main() {
-    let text = read_file(args()[0] + "/text.txt")
-    print(unicode.len(text))
-    print(unicode.width(text))
-    print(count(unicode.codes(text), c => unicode.is_letter(c)))
+	let text = read_file(args()[0] + "/text.txt")
+	print(unicode.len(text))
+	print(unicode.width(text))
+	print(count(unicode.codes(text), c => unicode.is_letter(c)))
 }

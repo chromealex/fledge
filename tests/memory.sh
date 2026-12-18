@@ -1,0 +1,81 @@
+#!/bin/bash
+# Memory safety and memory use of release builds (spec/memory.md):
+# 1. every tests/ok file, every tests/memory program and every benchmark is built with `--release --emit-c`, the C
+#    is compiled with -fsanitize=address,undefined (the runtime poisons what a release frees) and must print the
+#    same as `fledge run`;
+# 2. leak check of the plain release builds: `leaks --atExit` on macOS, LeakSanitizer in the ASan build on Linux;
+# 3. the programs in tests/memory loop millions of times making garbage: their peak memory must stay below a bound.
+# Usage: tests/memory.sh [path to fledge] [--quick]   (--quick: skip the benchmarks)
+cd "$(dirname "$0")/.." || exit 1
+fledge=${1:-target/release/fledge}
+quick=0; [ "$2" = --quick ] && quick=1
+# MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+bad=0
+fail() { echo "FAIL $*"; bad=1; }
+cc=${CC:-clang}
+command -v "$cc" >/dev/null || cc=gcc
+san="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+# gcc on Linux and clang everywhere support these; macOS has no LeakSanitizer on arm64
+leak_opt=detect_leaks=0
+[ "$(uname)" = Linux ] && leak_opt=detect_leaks=1
+
+# vendored libraries of standard modules, as in the runtime library (build.rs)
+libs=()
+for c in std/lib/*.c; do
+    [ -f "$c" ] || continue
+    $cc -O1 -Ivendor -w -c "$c" -o "$tmp/lib_$(basename "$c" .c).o" || fail "cc $c"
+    libs+=("$tmp/lib_$(basename "$c" .c).o")
+done
+[ "$(uname)" = Linux ] && libs+=(-ldl)
+
+files=()
+for f in tests/ok/*.fdg; do
+    grep -q '^link \|extern fn' "$f" && continue # needs C files of its own; tests/ffi.sh covers it
+    python3 tools/tests_to_main.py "$f" "$tmp/$(basename "$f")"
+    files+=("$tmp/$(basename "$f")")
+done
+files+=(tests/memory/*.fdg)
+# the benchmark programs that take no arguments: bench/NAME/NAME.fdg
+if [ $quick = 0 ]; then
+    for f in bench/*/*.fdg; do
+        [ "$(basename "$(dirname "$f")")" = "$(basename "$f" .fdg)" ] && files+=("$f")
+    done
+fi
+
+for f in "${files[@]}"; do
+    n=$(basename "$f" .fdg)
+    "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; continue; }
+    "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/log")"; continue; }
+    $cc -O1 -g $san -fwrapv -fno-math-errno -w "$tmp/$n.c" -o "$tmp/$n.asan" "${libs[@]}" -lm -pthread 2>"$tmp/log" || { fail "cc $f: $(head -c 300 "$tmp/log")"; continue; }
+    ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
+        { fail "asan $f: $(head -c 1500 "$tmp/$n.err")"; continue; }
+    cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
+    if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
+        leaks --atExit -- "$tmp/$n" >"$tmp/leaks" 2>&1
+        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || fail "leaks $f: $(grep -E 'leaks for|LEAK' "$tmp/leaks" | head -5)"
+    fi
+done
+
+# peak memory in MB of a program
+peak() {
+    python3 - "$@" <<'EOF'
+import os, resource, subprocess, sys
+p = subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL)
+_, _, r = os.wait4(p.pid, 0)
+print(int(r.ru_maxrss / (1 << 20 if sys.platform == "darwin" else 1 << 10)))
+EOF
+}
+# programs that make hundreds of MB of garbage (1.3 GB for big_arrays) and keep little: the bound is 100 MB (the system allocator keeps some freed blocks)
+for f in tests/memory/*.fdg; do
+    n=$(basename "$f" .fdg)
+    for mode in --release ""; do
+        "$fledge" build $mode "$f" -o "$tmp/$n.flat" >/dev/null 2>&1 || { fail "build $mode $f"; continue; }
+        mb=$(peak "$tmp/$n.flat")
+        echo "$n ${mode:-fast}: $mb MB"
+        [ "$mb" -le 100 ] || fail "$f ${mode:-fast}: peak memory $mb MB, more than 100 MB"
+    done
+done
+[ $bad = 0 ] && echo "memory tests passed"
+exit $bad

@@ -3,23 +3,23 @@
 use image
 
 fn main() {
-    let dir = args()[0]
-    let w = 4000
-    let h = 3000
-    let img = image.new(w, h, 0x000000FF)
-    let p = img.pixels
-    var seed: long = 12345
-    for y in 0..h {
-        for x in 0..w {
-            seed = seed * 6364136223846793005 + 1442695040888963407
-            let n = int(seed >> 59) - 16
-            let i = (y * w + x) * 4
-            let wave = int(40.0 * float((x * 7 + y * 3) % 360 - 180) / 180.0)
-            p[i] = max(0, min(255, x * 255 / w + n + wave))
-            p[i + 1] = max(0, min(255, y * 255 / h + n))
-            p[i + 2] = max(0, min(255, ((x / 50 + y / 50) % 2) * 120 + 60 + n - wave))
-        }
-    }
-    image.write(dir + "/big.png", img)?
-    image.write(dir + "/big.jpg", img)?
+	let dir = args()[0]
+	let w = 4000
+	let h = 3000
+	let img = image.new(w, h, 0x000000FF)
+	let p = img.pixels
+	var seed: long = 12345
+	for y in 0..h {
+		for x in 0..w {
+			seed = seed * 6364136223846793005 + 1442695040888963407
+			let n = int(seed >> 59) - 16
+			let i = (y * w + x) * 4
+			let wave = int(40.0 * float((x * 7 + y * 3) % 360 - 180) / 180.0)
+			p[i] = max(0, min(255, x * 255 / w + n + wave))
+			p[i + 1] = max(0, min(255, y * 255 / h + n))
+			p[i + 2] = max(0, min(255, ((x / 50 + y / 50) % 2) * 120 + 60 + n - wave))
+		}
+	}
+	image.write(dir + "/big.png", img)?
+	image.write(dir + "/big.jpg", img)?
 }

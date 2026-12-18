@@ -24,9 +24,9 @@ for f in "$here"/*.fdg; do
     out=$("$fledge" test "$f") || fail "test $n: $out"
     "$fledge" run "$f" >"$dir/$n.run" 2>&1 || fail "run $n: $(head -c 400 "$dir/$n.run")"
     "$fledge" run --interpret "$f" >"$dir/$n.int" 2>&1 || fail "run --interpret $n: $(head -c 400 "$dir/$n.int")"
-    cmp -s "$dir/$n.run" "$dir/$n.int" || fail "run --interpret $n: output differs from run"
+    cmp -s "$dir/$n.run" "$dir/$n.int" || fail "run --interpret $n: output differs from run: $(diff "$dir/$n.run" "$dir/$n.int" | head -4)"
     if "$fledge" build "$f" -o "$dir/$n.bin" >"$dir/log" 2>&1; then
-        "$dir/$n.bin" >"$dir/$n.out" 2>&1 && cmp -s "$dir/$n.run" "$dir/$n.out" || fail "build $n: output differs from run"
+        "$dir/$n.bin" >"$dir/$n.out" 2>&1 && cmp -s "$dir/$n.run" "$dir/$n.out" || fail "build $n: output differs from run: $(diff "$dir/$n.run" "$dir/$n.out" | head -4)"
     else
         fail "build $n: $(head -c 400 "$dir/log")"
     fi

@@ -1,0 +1,16 @@
+// Each round makes arrays far larger than a chunk of the bump allocator and keeps only a number.
+fn main() {
+	var total = 0.0
+	let peaks: [float] = []
+	for r in 0..400 {
+		let wave = array(200000, 0.0)
+		for i in 0..len(wave) {
+			wave[i] = float((i * r) % 1000) / 1000.0
+		}
+		let loud = map(wave, x => x * 2.0)
+		total += loud[r * 7]
+		push(peaks, max(loud))
+	}
+	print(total)
+	print(len(peaks))
+}
