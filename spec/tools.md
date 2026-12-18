@@ -46,7 +46,8 @@ compiles and runs every example.
 `fledge fmt FILE...` indents each line with one tab per open block or bracket level (brackets opened on one
 line count once, a line after an operator gets one more), removes blanks at line ends and empty lines at the
 end, and ends the file with one newline. Nothing else changes: lines are not joined or split, and the text of
-strings, also of @"..." strings over several lines, stays as it is. Running it twice changes nothing.
+strings, also of @"..." strings over several lines, stays as it is. A file whose first line ends with \r\n gets \r\n at every line end; any other file gets \n.
+Running it twice changes nothing.
 `fledge fmt --check FILE...` changes no file; it prints `{"ok":false,"unformatted":[...]}` and exits with 1
 if some file would change. Tabs are blanks everywhere, and error columns count a tab as one character.
 `.editorconfig` sets tabs for editors.

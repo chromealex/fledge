@@ -27,7 +27,7 @@ macro_rules! runtime {
     ($($n:ident),* $(,)?) => {
         #[link(name = "fledgert", kind = "static")]
         #[allow(clashing_extern_declarations)] // interp.rs declares them with their types
-        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); }
+        extern "C" { $(fn $n();)* fn tn_init(); fn tn_flush(); fn tn_set_traps(t: *const u8); fn tn_add_traps(t: *const u8) -> i64; fn tn_set_args(argc: std::ffi::c_int, argv: *const *const std::ffi::c_char); fn tn_try(f: extern "C" fn()) -> *const std::ffi::c_char; fn tn_snap_stats(out: *mut i64); fn tn_snap_set_mode(m: i64); }
         const SYMS: &[(&str, unsafe extern "C" fn())] = &[$((stringify!($n), $n)),*];
     };
 }
@@ -301,6 +301,7 @@ fn main() {
     if update || ci {
         // before any thread starts
         std::env::set_var("FLEDGE_SNAP", if update { "update" } else { "ci" });
+        unsafe { tn_snap_set_mode(if update { 1 } else { 2 }) };
     }
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());

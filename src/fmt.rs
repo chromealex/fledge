@@ -9,8 +9,16 @@ enum At {
     Verbatim(bool),
 }
 
-/// `src`, formatted.
+/// `src`, formatted. A file keeps its own line ends: when its first line ends with \r\n, every line does
+/// (also in verbatim strings, as the file had them); otherwise every line ends with \n.
 pub fn format(src: &str) -> String {
+    if src.find('\n').is_some_and(|i| i > 0 && src.as_bytes()[i - 1] == b'\r') {
+        return format_lf(&src.replace("\r\n", "\n")).replace('\n', "\r\n");
+    }
+    format_lf(src)
+}
+
+fn format_lf(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     // the line and the sign of each open bracket
     let mut open: Vec<(usize, u8)> = vec![];
@@ -199,5 +207,12 @@ mod tests {
         let want = "fn main() {\n\tlet s = @\"a {\n  b  \n\"\n\tif x {\n\t\tprint(s)\n\t}\n}\n";
         assert_eq!(format(src), want);
         assert_eq!(format(want), want);
+    }
+
+    #[test]
+    fn line_ends() {
+        let crlf = "fn main() {\r\n    let s = @\"a\r\nb\"   \r\n}\r\n\r\n";
+        assert_eq!(format(crlf), "fn main() {\r\n\tlet s = @\"a\r\nb\"\r\n}\r\n");
+        assert_eq!(format("fn main() {\n  f()\r\n}\n"), "fn main() {\n\tf()\n}\n");
     }
 }
