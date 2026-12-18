@@ -587,9 +587,15 @@ impl Files {
     }
     /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
     pub fn calls(&self, name: &str) -> Result<String, String> {
+        let (p, used) = self.analyse();
+        crate::outline::calls(self, &p, &used, name)
+    }
+    /// The program as checked, also when it has errors, and where functions, types and constants are used:
+    /// for `fledge outline --calls` and `fledge lsp`.
+    pub fn analyse(&self) -> (Prog, Vec<(Span, usize, String)>) {
         let mut used = vec![];
         let (p, _, _) = self.join(Some(&mut used));
-        crate::outline::calls(self, &p, &used, name)
+        (p, used)
     }
     /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
     #[allow(clippy::type_complexity)]
