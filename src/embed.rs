@@ -314,6 +314,16 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
 /// function or the values do not fit its parameters; 101 for a runtime error. Errors are JSON in `*error`.
 #[no_mangle]
 pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
+    call_impl(p, name, args, n, result, error_out, false)
+}
+
+/// Like fledge_call, but a returned string belongs to the caller.
+#[no_mangle]
+pub extern "C" fn fledge_call_owned(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
+    call_impl(p, name, args, n, result, error_out, true)
+}
+
+fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char, owned: bool) -> i32 {
     let Some(p) = (unsafe { p.as_ref() }) else {
         give(error_out, error("FDG0000", "no program"));
         return 1;
@@ -366,8 +376,26 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     let code = match r {
         Ok(v) => {
             if !result.is_null() {
-                let r = from_fledge(v, &ret, &mut p.last.lock().unwrap_or_else(|e| e.into_inner()));
-                unsafe { *result = r };
+                if owned && ret == Ty::Str {
+                    let bytes = unsafe { interp::bytes(v) };
+                    let mut r = FledgeValue::none();
+                    r.kind = FLEDGE_STR;
+                    r.s = bytes.as_ptr().cast();
+                    r.len = bytes.len() as i64;
+                    let copy = unsafe { fledge_copy_string(&r) };
+                    if copy.is_null() {
+                        give(error_out, error("FDG0000", "could not allocate owned string result"));
+                        unsafe { *result = FledgeValue::none() };
+                        interp::release(mark);
+                        INSIDE.set(false);
+                        return 1;
+                    }
+                    r.s = copy;
+                    unsafe { *result = r };
+                } else {
+                    let r = from_fledge(v, &ret, &mut p.last.lock().unwrap_or_else(|e| e.into_inner()));
+                    unsafe { *result = r };
+                }
             }
             0
         }
