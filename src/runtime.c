@@ -870,6 +870,14 @@ TN void tn_release(char *m) {
 }
 // Cumulative arena allocation requests, not live heap or process RSS.
 static __thread uint64_t tn_alloc_budget = UINT64_MAX;
+static __thread int tn_profile_on;
+static __thread uint64_t tn_profile_alloc, tn_profile_print;
+TN void tn_profile_begin(int enabled) { tn_profile_on = enabled; tn_profile_alloc = tn_profile_print = 0; }
+TN void tn_profile_end(uint64_t *alloc, uint64_t *printed) { *alloc = tn_profile_alloc; *printed = tn_profile_print; tn_profile_on = 0; }
+static inline void tn_profile_add(uint64_t *counter, uint64_t n) {
+    if (tn_profile_on) *counter = n > UINT64_MAX - *counter ? UINT64_MAX : *counter + n;
+}
+
 TN uint64_t tn_swap_alloc_budget(uint64_t bytes) {
     uint64_t old = tn_alloc_budget;
     tn_alloc_budget = bytes;
@@ -880,6 +888,7 @@ static inline void tn_charge_alloc(uint64_t n) {
         if (n > tn_alloc_budget) tn_panic(220, 0, 0, 0);
         tn_alloc_budget -= n;
     }
+    tn_profile_add(&tn_profile_alloc, n);
 }
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
     if (n < 0 || n > INT64_MAX - 7) tn_panic(10, 0, 0, 0);
@@ -1350,6 +1359,7 @@ static inline void tn_charge_print(uint64_t bytes) {
         if (bytes > tn_print_budget) tn_panic(223, 0, 0, 0);
         tn_print_budget -= bytes;
     }
+    tn_profile_add(&tn_profile_print, bytes);
 }
 TN void tn_print(tn_str *s) {
     tn_charge_print((uint64_t)s->len + 1);
