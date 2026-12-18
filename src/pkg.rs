@@ -1399,15 +1399,18 @@ impl Packages {
         for l in &lock.pkgs {
             let vend = root.join("deps").join(&l.id);
             let dir = if vend.is_dir() { vend } else { cache_dir(&l.hash) };
-            if !dir.is_dir() {
+            let verified = valid_hash(&l.hash) && dir_files(&dir).is_ok_and(|files| tree_hash(&files) == l.hash);
+            if !verified {
                 for (k, _, id) in &lock.root {
                     if *id == l.id {
                         p.root.remove(k);
-                        p.missing.insert(k.clone(), format!("{} is not in the cache; run `fledge fetch`", l.name));
+                        p.missing.insert(k.clone(), format!("{} is missing or failed integrity verification; run `fledge fetch`", l.name));
                     }
                 }
             }
-            p.pkgs.insert(l.id.clone(), (dir, l.name.clone(), l.deps.iter().cloned().collect()));
+            if verified {
+                p.pkgs.insert(l.id.clone(), (dir, l.name.clone(), l.deps.iter().cloned().collect()));
+            }
         }
         Some(p)
     }
@@ -1447,9 +1450,12 @@ fn old_lock(root: &Path) -> Option<Lock> {
 /// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
 fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], reuse: bool) -> R<(Lock, Vec<String>)> {
     let old = old_lock(&p.root);
+    if ctx.offline && !old.as_ref().is_some_and(|l| deps.len() == l.root.len() && deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()))) {
+        return Err("offline: a valid matching fledge.lock is required".into());
+    }
     let fits = |l: &Lock| deps.len() == l.root.len() && deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()));
     let mut lock = match old {
-        Some(l) if reuse && fits(&l) => l,
+        Some(l) if (reuse || ctx.offline) && fits(&l) => l,
         _ => {
             let mut r = Resolver::new(ctx, p.index.clone());
             let mut new = r.resolve(deps, old.as_ref())?;
