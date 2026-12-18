@@ -350,20 +350,33 @@ def main():
         print(f"real shaders: {len(gpu)} agree with their originals")
         shutil.rmtree(TMP, ignore_errors=True)
         return
+    # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
+    store = os.path.join(HERE, "results.json")
+    old = json.load(open(store)) if os.path.exists(store) else {}
+    for key, rows in [("gpu", gpu), ("comp", comp), ("toks", toks), ("lines", nlines)]:
+        d = dict(old.get(key, []))
+        if key == "gpu":
+            names = {n.rsplit(" ", 1)[0] for n, _ in rows}
+            d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
+        d.update(dict(rows))
+        order = [x["name"] for x in SHADERS]
+        old[key] = sorted(d.items(), key=lambda kv: (order.index(kv[0].split(" ")[0]), kv[0]))
+    old.setdefault("loads", [])
+    old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
+    json.dump(old, open(store, "w"), indent=0)
+    loads = old["loads"]
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
     cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
     src_cols = ["fledge", "original", "hlsl"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
-    if gpu:
-        md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", gpu, COLS, "{:.3g}", cap))
-    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", comp, COLS, "{:.1f}", cap))
-    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", toks, src_cols, "{:.0f}", cap))
-    md.append(table("source, lines", "real-shaders-lines", "", nlines, src_cols, "{:.0f}", cap))
+    md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap))
+    md.append(table("compile time, ms", "real-shaders-compile-time", " ms", old["comp"], COLS, "{:.1f}", cap))
+    md.append(table("source, tokens (o200k_base)", "real-shaders-tokens", "", old["toks"], src_cols, "{:.0f}", cap))
+    md.append(table("source, lines", "real-shaders-lines", "", old["lines"], src_cols, "{:.0f}", cap))
     out = os.path.join(HERE, "results.md")
     open(out, "w").write("\n".join(md))
     print("\n".join(md))
     shutil.rmtree(TMP, ignore_errors=True)
-
 
 if __name__ == "__main__":
     main()
