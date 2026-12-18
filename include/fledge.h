@@ -68,6 +68,10 @@ int32_t fledge_reload(fledge_program *p, const char *source, char **error);
  * May run concurrently with calls; each call snapshots its stack budget. */
 void fledge_set_stack(fledge_program *p, uint64_t bytes);
 
+/* Aggregate string argument bytes per call; UINT64_MAX disables (default).
+ * Finite limits require explicit lengths for non-NULL strings. Not a heap limit. */
+void fledge_set_input_limit(fledge_program *p, uint64_t bytes);
+
 /* Diagnostic count of retained function versions (including current code).
  * May grow on reload; NULL returns zero. Keep p alive during the call. */
 uint64_t fledge_retained_versions(fledge_program *p);
