@@ -7,6 +7,7 @@ v0.11.0 of github.com/Rust-GPU/rust-gpu) with the nightly it pins, nightly-2026-
 compiles one shader crate (rust-gpu/shaders/NAME, source src/NAME.rs).
 """
 import os
+import shutil
 import subprocess
 import sys
 
@@ -49,3 +50,71 @@ def rustgpu_build(name, out, crates=None):
     if r.returncode:
         sys.exit(f"rust-gpu {name}: {r.stdout}{r.stderr}")
     return out
+
+
+# Slang lays out a ConstantBuffer for Metal by Metal's rules (a float3 takes 16 bytes), where SPIR-V and the inputs of
+# the benchmarks use std140/std430 (a float after a float3 fills its last 4 bytes). A Slang host fills its buffers by
+# Slang's reflection; so do the benchmarks: they move each field from its SPIR-V offset to its Metal offset.
+
+def _leaves(t, base, out):
+    k = t["kind"]
+    if k == "struct":
+        for f in t["fields"]:
+            _leaves(f["type"], base + f["binding"]["offset"], out)
+    elif k == "array":
+        stride = t["uniformStride"]
+        for i in range(t["elementCount"]):
+            _leaves(t["elementType"], base + i * stride, out)
+    elif k == "vector":
+        out.append((base, 4 * t["elementCount"]))
+    elif k == "matrix":
+        out.append((base, t["sizes"][0]["value"] if "sizes" in t else 4 * t["rowCount"] * t["columnCount"]))
+    else:
+        out.append((base, 4))
+    return out
+
+
+def _size(t):
+    return next((s["value"] for s in t.get("sizes", []) if s["kind"] == "uniform"), None)
+
+
+def slang_layouts(src, target, extra=()):
+    """{parameter name: (binding index, element stride or None, [(offset, bytes)])} of the buffers of a Slang file."""
+    import json
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    out = os.path.join(tmp, "r.json")
+    r = subprocess.run([SLANGC, src, "-target", target, "-o", os.path.join(tmp, "x"), "-reflection-json", out, *extra],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"slangc reflection of {src}: {r.stderr}")
+    d = json.load(open(out))
+    shutil.rmtree(tmp, ignore_errors=True)
+    res = {}
+    for p in d["parameters"]:
+        t = p["type"]
+        if t["kind"] == "constantBuffer":
+            res[p["name"]] = (p["binding"].get("index"), None, _leaves(t["elementType"], 0, []))
+        elif t["kind"] == "resource" and t.get("baseShape") == "structuredBuffer":
+            e = t["resultType"]
+            res[p["name"]] = (p["binding"].get("index"), _size(e), _leaves(e, 0, []))
+    return res
+
+
+def slang_repack(data, src, dst):
+    """The bytes of a buffer laid out by `src` (SPIR-V's layout) moved to `dst` (Metal's), both from slang_layouts."""
+    (_, s_stride, s_leaves), (_, d_stride, d_leaves) = src, dst
+    if s_leaves == d_leaves and s_stride == d_stride:
+        return data
+    n = len(data) // s_stride if s_stride else 1
+    d_size = d_stride or max(o + b for o, b in d_leaves)
+    out = bytearray(n * d_size)
+    for i in range(n):
+        for (so, b), (do, _) in zip(s_leaves, d_leaves):
+            a = i * (s_stride or 0) + so
+            out[i * d_size + do:i * d_size + do + b] = data[a:a + b]
+    if not s_stride:
+        # what lies after the struct (arrays sized by the input) keeps its place
+        end = max(o + b for o, b in s_leaves)
+        out += data[end:]
+    return bytes(out)

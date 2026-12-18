@@ -3,7 +3,11 @@ use spirv_builder::SpirvBuilder;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mut b = SpirvBuilder::new(&args[1], "spirv-unknown-vulkan1.2").release(true);
+    // the codegen backend that cargo built next to this program
+    let backend = std::env::current_exe().unwrap().with_file_name("librustc_codegen_spirv.dylib");
+    let mut b = SpirvBuilder::new(&args[1], "spirv-unknown-vulkan1.2")
+        .release(true)
+        .rustc_codegen_spirv_location(backend);
     b.build_script.defaults = false;
     if let Some(dir) = args.get(3) {
         b = b.target_dir_path(dir);

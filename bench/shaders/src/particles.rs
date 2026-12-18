@@ -12,6 +12,7 @@ pub struct Particle {
     pad: f32,
 }
 
+#[repr(C)]
 pub struct Sim {
     dt: f32,
     gravity: f32,

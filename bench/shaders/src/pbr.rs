@@ -6,6 +6,7 @@ use spirv_std::glam::{Vec2, Vec3, Vec4};
 use spirv_std::num_traits::Float;
 use spirv_std::spirv;
 
+#[repr(C)]
 pub struct Light {
     dir: Vec3,
     roughness: f32,

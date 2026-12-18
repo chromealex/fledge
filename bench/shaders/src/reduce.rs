@@ -3,6 +3,7 @@
 use spirv_std::glam::UVec3;
 use spirv_std::spirv;
 
+#[repr(C)]
 pub struct Params {
     n: i32,
     m: i32,

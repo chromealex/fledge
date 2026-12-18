@@ -13,12 +13,12 @@ and HLSL, slangc for "slang via SPIR-V", rust-gpu for Rust) and SPIRV-Cross to M
 "fledge via SPIR-V" takes the SPIR-V road too. GPU time is the median of `repeat`
 dispatches by Metal's GPU timestamps; the outputs of all versions are compared with the hand-written MSL.
 """
-import json, os, re, shutil, statistics, struct, subprocess, sys, tempfile, time, array
+import functools, json, os, re, shutil, statistics, struct, subprocess, sys, tempfile, time, array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "modules"))
 from common import FLEDGE, RUNS, table, lines, machine
-from tools import SLANGC, rustgpu_build, rustgpu_cmd
+from tools import SLANGC, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack
 
 SRC = os.path.join(HERE, "src")
 TMP = tempfile.mkdtemp()
@@ -98,7 +98,7 @@ def versions(name):
     # Slang: its own MSL, and SPIR-V through SPIRV-Cross; all entry points of the file in one module
     sh([SLANGC, f"{SRC}/{name}.slang", "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"])
     out["slang"] = {st: (w + ".slang.metal", e) for st, e in entries.items()}
-    sh([SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-o", w + ".slang.spv"])
+    sh([SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-fvk-use-entrypoint-name", "-o", w + ".slang.spv"])
     out["slang via SPIR-V"] = {st: (spirv_cross(w + ".slang.spv", e, f"{w}.slangspv.{st}.metal"), e) for st, e in entries.items()}
     spv_size["slang"] = os.path.getsize(w + ".slang.spv")
     # rust-gpu: SPIR-V (spirv-builder, release) through SPIRV-Cross, like "fledge via SPIR-V"
@@ -115,15 +115,27 @@ def versions(name):
     return out, spv_size
 
 
-def run(name, files, repeat):
+@functools.cache
+def slang_buffers(name):
+    """Per buffer of the shader, in order: (SPIR-V layout, Metal layout) of its Slang parameter."""
+    src = f"{SRC}/{name}.slang"
+    m, v = slang_layouts(src, "metal"), slang_layouts(src, "spirv")
+    return [(v[p], m[p]) for p in sorted(m, key=lambda p: m[p][0])]
+
+
+def run(name, files, repeat, col=None):
     """Runs one version on Metal; returns the median GPU ms and the output bytes."""
     kind, entries, tg, grid, res = SHADERS[name][:5]
     w = os.path.join(TMP, f"{name}.run")
     os.makedirs(w, exist_ok=True)
     args, outs = [], []
+    layouts = iter(slang_buffers(name)) if col == "slang" else None
     for i, (k, data) in enumerate(res):
         p = os.path.join(w, f"r{i}")
         if k == "buf":
+            if layouts:
+                # Slang's MSL wants its buffers in Metal's layout, as its reflection gives it
+                data = slang_repack(data, *next(layouts))
             open(p, "wb").write(data)
             args.append("buf:" + p)
             outs.append(p + ".out")
@@ -139,6 +151,8 @@ def run(name, files, repeat):
         path, e = files["comp"]
         # metalrun takes the threadgroup size from a comment above the kernel
         src = open(path).read()
+        # Slang writes the attribute [[kernel]], the same as the keyword kernel that metalrun looks for
+        src = re.sub(rf"^\[\[kernel\]\] void {e}\(", f"kernel void {e}(", src, flags=re.M)
         src = re.sub(rf"^(kernel void {e}\()", f"// workgroup size {tg[0]} {tg[1]} {tg[2]}\n\\1", src, count=1, flags=re.M)
         msl = os.path.join(w, "k.metal")
         open(msl, "w").write(src)
@@ -201,7 +215,7 @@ for name in SHADERS:
     ms, ref = {col: [] for col in order}, None
     for r in range(RUNS):
         for col in order:
-            t, outs = run(name, vs[col], REPEAT)
+            t, outs = run(name, vs[col], REPEAT, col)
             ms[col].append(t)
             if r:
                 continue
@@ -223,7 +237,7 @@ for name in SHADERS:
             "glsl": [["glslangValidator", "-V", f"{SRC}/{name}.{s}", "-o", w + ".y.spv"] for s in st],
             "hlsl": [["glslangValidator", "-D", "-V", "-S", s, "-e", e, f"{SRC}/{name}.hlsl", "-o", w + ".y.spv"] for s, e in st.items()],
             "slang": [[SLANGC, f"{SRC}/{name}.slang", "-target", "metal", "-line-directive-mode", "none", "-o", w + ".z.metal"]],
-            "slang via SPIR-V": [[SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-o", w + ".z.spv"]],
+            "slang via SPIR-V": [[SLANGC, f"{SRC}/{name}.slang", "-target", "spirv", "-fvk-use-entrypoint-name", "-o", w + ".z.spv"]],
             "rust-gpu": [["touch", f"{SRC}/{name}.rs"], rustgpu_cmd(name, w + ".z.spv")]}
     c = wall(cmds, 10)
     compile_ms.append((name, c))
