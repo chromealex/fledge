@@ -238,6 +238,13 @@ int64_t fdg_fs_item_len(int64_t i) { return i >= 0 && (size_t)i < fs_count ? (in
 const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
 // out: size, modified (seconds), modified (nanoseconds), kind (1 file, 2 folder, 3 other), mode bits
+int32_t fdg_fs_kind(const char *path) {
+    tn_cap_path(path, 0);
+    struct stat st;
+    if (stat(path, &st)) return (int32_t)fs_fail();
+    return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+}
+
 int32_t fdg_fs_stat(const char *path, int64_t *out) {
     tn_cap_path(path, 0);
     struct stat st;
