@@ -12,6 +12,8 @@ Bytes as text and numbers as bytes: `use encoding`. Bytes are kept in a `str`, w
 | `encoding.is_utf8(s)` | whether s is valid UTF-8 |
 | `encoding.u32_le(n)` | 4 bytes of n, lowest first |
 | `encoding.from_u32_le(data, at)` | the number in bytes at to at+3 |
+| `encoding.put_le(buf, at, x, size)`, `put_be` | writes `size` (1 to 8) bytes of u64 x into the `[u8]` buf at at |
+| `encoding.f64_bits(x)`, `encoding.f32_bits(x)` | the bits of a float as u64, for `put_le` |
 
 Numbers come in these types; each has `_le` (little endian, lowest byte first) and `_be` (big endian) functions:
 
@@ -23,6 +25,7 @@ Numbers come in these types; each has `_le` (little endian, lowest byte first) a
 | `f32`, `f64` | 4, 8 | float |
 
 So `encoding.f64_be(x)`, `encoding.from_i16_le(data, at)`. A single byte is `data[at]` and `chr(n)`.
+Many numbers: `put_le` into one `array(n, 0)` of type `[u8]`, then `str(buf)`; that makes no str per number.
 
 - The `from_` functions for text give an error with the position of the first bad character.
 - `from_..._le(data, at)` past the end of data stops the program with FDG1001, like an index.
@@ -32,13 +35,13 @@ So `encoding.f64_be(x)`, `encoding.from_i16_le(data, at)`. A single byte is `dat
 use encoding
 
 fn header(width: int, height: int) -> str {
-    return "IMG1" + encoding.u32_le(long(width)) + encoding.u32_le(long(height))
+	return "IMG1" + encoding.u32_le(long(width)) + encoding.u32_le(long(height))
 }
 
 test "round trip" {
-    let h = header(640, 480)
-    assert encoding.from_u32_le(h, 8) == 480
-    assert encoding.hex("hi") == "6869"
-    assert encoding.base64("hi") == "aGk="
+	let h = header(640, 480)
+	assert encoding.from_u32_le(h, 8) == 480
+	assert encoding.hex("hi") == "6869"
+	assert encoding.base64("hi") == "aGk="
 }
 ```

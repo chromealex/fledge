@@ -2,13 +2,13 @@
 use websocket
 
 fn echo(ws: websocket.Socket) {
-    while websocket.is_open(ws) {
-        if let m = websocket.receive(ws) {
-            if let _ = websocket.send(ws, upper(m)) {} else { return }
-        }
-    }
+	while websocket.is_open(ws) {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, upper(m)) {} else { return }
+		}
+	}
 }
 
 fn main() {
-    websocket.serve(int(args()[0]), echo)?
+	websocket.serve(int(args()[0]), echo)?
 }

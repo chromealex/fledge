@@ -1,0 +1,18 @@
+[package]
+name = "bench-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+
+[[bin]]
+name = "parse"
+path = "../parse.rs"
+
+[profile.release]
+codegen-units = 1
+
+[[bin]]
+name = "help"
+path = "../help.rs"

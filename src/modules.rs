@@ -47,6 +47,8 @@ pub struct Files {
     /// contents that replace those on disk
     changed: HashMap<String, String>,
     by_path: HashMap<String, usize>,
+    /// the file that derive.rs made, if any
+    pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
 }
@@ -227,7 +229,7 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![] };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
         let path = path.map(|p| f.key(&p, false));
         let head = f.head(&text, false);
         if let Some(p) = &path {
@@ -497,9 +499,27 @@ impl Files {
 
     /// Parse and check everything.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
-        let (p, errs) = self.join(None);
-        let (mut prog, errs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs) };
-        let errs = if errs.is_empty() { self.native(&mut prog) } else { errs };
+        let (p, errs, needs) = self.join(None);
+        let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
+        // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
+        // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
+        let mut all = vec![];
+        for _ in 0..8 {
+            if needs.is_empty() {
+                break;
+            }
+            all.extend(needs);
+            (prog, errs, needs) = self.derive(&prog, &all)?;
+        }
+        // warnings of the checker, once each, and not in the standard modules
+        let mut warns: Vec<Diag> = errs.extract_if(.., |d| d.code.starts_with("FDG2")).filter(|d| !self.all[self.at(d.span.s)].std).collect();
+        warns.dedup_by_key(|d| (d.span.s, d.code));
+        self.warns.retain(|w| !w.code.starts_with("FDG2") || w.code == "FDG2001");
+        self.warns.extend(warns);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        let errs = self.native(&mut prog);
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -553,18 +573,46 @@ impl Files {
     /// Where the function, type or constant `name` is used, as JSON. The program may have errors.
     pub fn calls(&self, name: &str) -> Result<String, String> {
         let mut used = vec![];
-        let (p, _) = self.join(Some(&mut used));
+        let (p, _, _) = self.join(Some(&mut used));
         crate::outline::calls(self, &p, &used, name)
     }
+    /// Make the readers and writers of `needs` (see derive.rs) as a file of the program, and check it again.
+    #[allow(clippy::type_complexity)]
+    fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<(Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<Diag>> {
+        let file = |path: &str| self.all.iter().position(|f| f.std && f.path == path);
+        let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
+        let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
+        let gen = crate::derive::Gen::new(p, homes, json, file("config"));
+        let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
+        let (text, files) = gen.source(needs, &paths)?;
+        if let Some(d) = self.derived {
+            // made before, by an earlier `front`: drop it
+            let f = &self.all[d];
+            self.src.truncate(f.base.saturating_sub(1));
+            self.all.truncate(d);
+        }
+        let head = self.head(&text, true);
+        self.derived = Some(self.all.len());
+        self.add(crate::derive::PATH.into(), "<std>/json, made for this program".into(), text, head);
+        let f = self.all.last_mut().unwrap();
+        for u in &mut f.uses {
+            u.file = files.iter().find(|x| x.0 == u.name).map(|x| x.1);
+        }
+        Ok(self.join(None))
+    }
+
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
-    fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>) {
+    fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
         let mut prog = Prog { files: self.table(), ..Prog::default() };
-        let (mut errs, mut good) = (vec![], vec![]);
+        let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            prog.gfuncs.extend(gfuncs);
+            prog.gstructs.extend(gstructs);
+            prog.attrs.extend(attrs);
             prog.links.extend(links);
             prog.consts.extend(consts);
             prog.funcs.extend(funcs);
@@ -573,9 +621,14 @@ impl Files {
             errs.extend(e);
             good.push(ok);
         }
+        // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
+        if crate::shader::wanted(&prog) {
+            errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s)));
+        }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
-            let found = crate::check::check(self, &mut prog, uses);
+            let (found, n) = crate::check::check(self, &mut prog, uses);
+            needs = n;
             errs.extend(found.into_iter().filter_map(|d| {
                 let f = &self.all[self.at(d.span.s)];
                 let sound = good[self.at(d.span.s)] && f.uses.iter().all(|u| u.file.is_none_or(|i| good[i]));
@@ -583,7 +636,7 @@ impl Files {
             }));
         }
         errs.sort_by_key(|e| e.span.s);
-        (prog, errs)
+        (prog, errs, needs)
     }
 
     /// Improve an error about an unknown name of another file.

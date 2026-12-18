@@ -1,99 +1,99 @@
 use csv
 
 fn cells(rows: [[str]]) -> str {
-    var lines: [str] = []
-    for r in rows {
-        push(lines, join(r, "|"))
-    }
-    return join(lines, "/")
+	var lines: [str] = []
+	for r in rows {
+		push(lines, join(r, "|"))
+	}
+	return join(lines, "/")
 }
 
 test "parse plain rows" {
-    assert cells(csv.parse("a,b,c\n1,2,3\n")?) == "a|b|c/1|2|3"
-    assert cells(csv.parse("a,b\r\n1,2")?) == "a|b/1|2"
-    assert cells(csv.parse("a,,c,\n,\n")?) == "a||c|/|"
-    assert len(csv.parse("")?) == 0
-    assert len(csv.parse("\n\r\n\n")?) == 0
-    assert cells(csv.parse("a\n\nb\n")?) == "a/b"
-    assert cells(csv.parse("x,")?) == "x|"
+	assert cells(csv.parse("a,b,c\n1,2,3\n")?) == "a|b|c/1|2|3"
+	assert cells(csv.parse("a,b\r\n1,2")?) == "a|b/1|2"
+	assert cells(csv.parse("a,,c,\n,\n")?) == "a||c|/|"
+	assert len(csv.parse("")?) == 0
+	assert len(csv.parse("\n\r\n\n")?) == 0
+	assert cells(csv.parse("a\n\nb\n")?) == "a/b"
+	assert cells(csv.parse("x,")?) == "x|"
 }
 
 test "parse quoted fields" {
-    let rows = csv.parse("name,note\n\"Smith, J\",\"say \"\"hi\"\"\"\n\"two\nlines\",\"\"\r\n")?
-    assert len(rows) == 3
-    assert rows[1][0] == "Smith, J"
-    assert rows[1][1] == "say \"hi\""
-    assert rows[2][0] == "two\nlines"
-    assert rows[2][1] == ""
-    assert len(rows[2]) == 2
-    assert cells(csv.parse("\"a\"")?) == "a"
-    assert cells(csv.parse("\"a\"\r")?) == "a"
-    assert cells(csv.parse("a\"b,c")?) == "a\"b|c"
+	let rows = csv.parse("name,note\n\"Smith, J\",\"say \"\"hi\"\"\"\n\"two\nlines\",\"\"\r\n")?
+	assert len(rows) == 3
+	assert rows[1][0] == "Smith, J"
+	assert rows[1][1] == "say \"hi\""
+	assert rows[2][0] == "two\nlines"
+	assert rows[2][1] == ""
+	assert len(rows[2]) == 2
+	assert cells(csv.parse("\"a\"")?) == "a"
+	assert cells(csv.parse("\"a\"\r")?) == "a"
+	assert cells(csv.parse("a\"b,c")?) == "a\"b|c"
 }
 
 test "write quotes only when needed" {
-    assert csv.write([["a", "b,c"], ["1", "say \"hi\""]]) == "a,\"b,c\"\n1,\"say \"\"hi\"\"\"\n"
-    assert csv.write([[""]]) == "\"\"\n"
-    assert csv.write([]) == ""
+	assert csv.write([["a", "b,c"], ["1", "say \"hi\""]]) == "a,\"b,c\"\n1,\"say \"\"hi\"\"\"\n"
+	assert csv.write([[""]]) == "\"\"\n"
+	assert csv.write([]) == ""
 }
 
 test "write and parse give the same rows back" {
-    let rows = [["", "plain", "comma,", "quote\"", "line\nbreak", "cr\r\n", " space "], ["é", "\"\"", ",", "\n"], [""]]
-    let back = csv.parse(csv.write(rows))?
-    assert len(back) == len(rows)
-    for i in 0..len(rows) {
-        assert join(back[i], "|") == join(rows[i], "|")
-    }
+	let rows = [["", "plain", "comma,", "quote\"", "line\nbreak", "cr\r\n", " space "], ["é", "\"\"", ",", "\n"], [""]]
+	let back = csv.parse(csv.write(rows))?
+	assert len(back) == len(rows)
+	for i in 0..len(rows) {
+		assert join(back[i], "|") == join(rows[i], "|")
+	}
 }
 
 test "reader goes row by row" {
-    let r = csv.reader("a,b\n1,2\n")
-    assert join(csv.row(r), "|") == "a|b"
-    assert join(csv.row(r), "|") == "1|2"
-    assert len(csv.row(r)) == 0
-    assert r.err == ""
+	let r = csv.reader("a,b\n1,2\n")
+	assert join(csv.row(r), "|") == "a|b"
+	assert join(csv.row(r), "|") == "1|2"
+	assert len(csv.row(r)) == 0
+	assert r.err == ""
 }
 
 test "open reads a file row by row, also rows across pieces of 1 MB" {
-    var parts: [str] = ["id,note\n"]
-    for i in 0..60000 {
-        push(parts, str(i) + ",\"x, " + str(i) + "\nline\"\r\n")
-    }
-    push(parts, "last,end")
-    let text = join(parts, "")
-    assert len(text) > 1_100_000
-    let path = "/tmp/fledge_csv_test_open.csv"
-    write_file(path, text)
-    let r = csv.open(path)?
-    let head = csv.next(r) ?? []
-    assert join(head, "|") == "id|note"
-    var rows = 0
-    var last: [str] = []
-    while true {
-        if let f = csv.next(r) {
-            if rows < 60000 {
-                assert f[0] == str(rows)
-                assert f[1] == "x, " + str(rows) + "\nline"
-            }
-            last = f
-            rows += 1
-        } else {
-            break
-        }
-    }
-    assert rows == 60001
-    assert join(last, "|") == "last|end"
-    assert r.err == ""
-    let all = csv.parse(text)?
-    assert len(all) == 60002
+	var parts: [str] = ["id,note\n"]
+	for i in 0..60000 {
+		push(parts, str(i) + ",\"x, " + str(i) + "\nline\"\r\n")
+	}
+	push(parts, "last,end")
+	let text = join(parts, "")
+	assert len(text) > 1_100_000
+	let path = "/tmp/fledge_csv_test_open.csv"
+	write_file(path, text)
+	let r = csv.open(path)?
+	let head = csv.next(r) ?? []
+	assert join(head, "|") == "id|note"
+	var rows = 0
+	var last: [str] = []
+	while true {
+		if let f = csv.next(r) {
+			if rows < 60000 {
+				assert f[0] == str(rows)
+				assert f[1] == "x, " + str(rows) + "\nline"
+			}
+			last = f
+			rows += 1
+		} else {
+			break
+		}
+	}
+	assert rows == 60001
+	assert join(last, "|") == "last|end"
+	assert r.err == ""
+	let all = csv.parse(text)?
+	assert len(all) == 60002
 }
 
 test "open of a missing file is an error" {
-    if let r = csv.open("no/such/file.csv") {
-        assert false
-    } else e {
-        assert contains(e, "cannot open no/such/file.csv")
-    }
+	if let r = csv.open("no/such/file.csv") {
+		assert false
+	} else e {
+		assert contains(e, "cannot open no/such/file.csv")
+	}
 }
 
 fn main() {

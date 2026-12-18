@@ -24,17 +24,17 @@ struct File { name: str, data: str }                    // name with / between f
 use zip
 
 fn main() {
-    let text = read_file("access.log")
-    write_file("access.log.gz", zip.compress(text)?)
-    assert zip.decompress(read_file("access.log.gz"))? == text
+	let text = read_file("access.log")
+	write_file("access.log.gz", zip.compress(text)?)
+	assert zip.decompress(read_file("access.log.gz"))? == text
 
-    zip.write("site.zip", [zip.File { name: "index.html", data: "<h1>hi</h1>" },
-                           zip.File { name: "css/main.css", data: "h1 { color: red }" }])?
-    for e in zip.list("site.zip")? {
-        print(e.name + " " + str(e.size))
-    }
-    print(zip.read("site.zip", "css/main.css")?)
-    print(zip.extract("site.zip", "out")?)   // 2
+	zip.write("site.zip", [zip.File { name: "index.html", data: "<h1>hi</h1>" },
+		zip.File { name: "css/main.css", data: "h1 { color: red }" }])?
+	for e in zip.list("site.zip")? {
+		print(e.name + " " + str(e.size))
+	}
+	print(zip.read("site.zip", "css/main.css")?)
+	print(zip.extract("site.zip", "out")?)   // 2
 }
 ```
 

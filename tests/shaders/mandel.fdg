@@ -1,0 +1,33 @@
+// Mandelbrot set: iterations per pixel, one invocation per pixel.
+struct Params {
+	width: int
+	height: int
+	iters: int
+}
+
+@compute(64)
+fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
+	let i = int(id.x)
+	if i >= p.width * p.height {
+		return
+	}
+	let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
+	var z = vec2(0.0, 0.0)
+	var n = 0
+	while n < p.iters && dot(z, z) < 4.0 {
+		z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
+		n += 1
+	}
+	out[i] = float(n)
+}
+
+fn main() {
+	let p = Params { width: 64, height: 48, iters: 100 }
+	let out = array(p.width * p.height, 0.0)
+	for i in 0..p.width * p.height {
+		mandel(uvec3(i, 0, 0), p, out)
+	}
+	for x in out {
+		print(x)
+	}
+}

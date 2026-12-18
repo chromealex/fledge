@@ -2,37 +2,41 @@
 use math
 
 fn near(a: float, b: float) -> bool {
-    return abs(a - b) < 1e-12
+	return abs(a - b) < 1e-12
 }
 
 test "constants" {
-    assert near(math.PI, 3.141592653589793)
-    assert near(math.E, 2.718281828459045)
-    assert math.INF > 1e308 && -math.INF < -1e308
-    assert math.is_nan(math.NAN) && !math.is_nan(1.0) && !math.is_nan(math.INF)
+	assert near(math.PI, 3.141592653589793)
+	assert near(math.E, 2.718281828459045)
+	assert math.INF > 1e308 && -math.INF < -1e308
+	assert math.is_nan(math.NAN) && !math.is_nan(1.0) && !math.is_nan(math.INF)
 }
 test "trigonometry" {
-    assert math.sin(0.0) == 0.0 && math.cos(0.0) == 1.0
-    assert near(math.sin(math.PI / 2.0), 1.0) && near(math.tan(math.PI / 4.0), 1.0)
-    assert near(math.asin(1.0), math.PI / 2.0) && near(math.acos(1.0), 0.0) && near(math.atan(1.0), math.PI / 4.0)
-    assert near(math.atan2(1.0, -1.0), 3.0 * math.PI / 4.0) && near(math.atan2(-1.0, 0.0), -math.PI / 2.0)
-    assert math.is_nan(math.asin(2.0))
+	assert math.sin(0.0) == 0.0 && math.cos(0.0) == 1.0
+	assert near(math.sin(math.PI / 2.0), 1.0) && near(math.tan(math.PI / 4.0), 1.0)
+	assert near(math.asin(1.0), math.PI / 2.0) && near(math.acos(1.0), 0.0) && near(math.atan(1.0), math.PI / 4.0)
+	assert near(math.atan2(1.0, -1.0), 3.0 * math.PI / 4.0) && near(math.atan2(-1.0, 0.0), -math.PI / 2.0)
+	assert math.is_nan(math.asin(2.0))
 }
 test "powers and logarithms" {
-    assert math.pow(2.0, 10.0) == 1024.0 && near(math.pow(9.0, 0.5), 3.0) && math.pow(0.0, 0.0) == 1.0
-    assert near(math.exp(1.0), math.E) && near(math.log(math.E), 1.0)
-    assert math.log2(8.0) == 3.0 && math.log10(1000.0) == 3.0
-    assert math.log(0.0) == -math.INF && math.is_nan(math.log(-1.0))
-    assert math.hypot(3.0, 4.0) == 5.0 && math.hypot(1e300, 1e300) < math.INF
+	assert math.pow(2.0, 10.0) == 1024.0 && near(math.pow(9.0, 0.5), 3.0) && math.pow(0.0, 0.0) == 1.0
+	assert near(math.exp(1.0), math.E) && near(math.log(math.E), 1.0)
+	assert math.log2(8.0) == 3.0 && math.log10(1000.0) == 3.0
+	assert math.log(0.0) == -math.INF && math.is_nan(math.log(-1.0))
+	assert math.hypot(3.0, 4.0) == 5.0 && math.hypot(1e300, 1e300) < math.INF
 }
 test "rounding" {
-    assert math.round(2.5) == 3.0 && math.round(-2.5) == -3.0 && math.round(2.4) == 2.0
-    assert math.ceil(1.1) == 2.0 && math.ceil(-1.1) == -1.0
-    assert math.trunc(1.9) == 1.0 && math.trunc(-1.9) == -1.0
-    assert int(math.round(7.6)) == 8
+	assert math.round(2.5) == 3.0 && math.round(-2.5) == -3.0 && math.round(2.4) == 2.0
+	assert math.ceil(1.1) == 2.0 && math.ceil(-1.1) == -1.0
+	assert math.trunc(1.9) == 1.0 && math.trunc(-1.9) == -1.0
+	assert int(math.round(7.6)) == 8
 }
 test "clamp" {
-    assert math.clamp(5.0, 0.0, 1.0) == 1.0 && math.clamp(-5.0, 0.0, 1.0) == 0.0 && math.clamp(0.5, 0.0, 1.0) == 0.5
+	assert math.clamp(5.0, 0.0, 1.0) == 1.0 && math.clamp(-5.0, 0.0, 1.0) == 0.0 && math.clamp(0.5, 0.0, 1.0) == 0.5
+	assert math.clamp(15, 0, 10) == 10 && math.clamp(-3, 0, 10) == 0 && math.clamp("m", "a", "k") == "k"
+	let big: long = 5000000000
+	assert math.clamp(big, 0, 10) == 10
+	assert math.is_nan(math.clamp(math.NAN, 0.0, 1.0))
 }
 
 fn main() {

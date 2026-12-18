@@ -38,7 +38,7 @@ impl Info {
 /// Calls `f` for every direct part of an expression.
 pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     match &e.k {
-        EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known => {}
+        EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) | EK::Func(_) | EK::Known | EK::Generic(..) => {}
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Widen(x) | EK::Field(x, ..) | EK::Fun(_, x) => f(x),
         EK::Bin(_, l, r) | EK::Index(l, r) => {
             f(l);
@@ -63,7 +63,7 @@ pub fn parts<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     }
 }
 /// The match in a statement; as an expression it is always the whole value.
-fn match_of(s: &Stmt) -> Option<&Match> {
+pub(crate) fn match_of(s: &Stmt) -> Option<&Match> {
     match &s.k {
         SK::Match(m) => Some(m),
         SK::Let(.., e, _) | SK::Return(Some(e)) | SK::Assign(_, _, e) => if let EK::Match(m) = &e.k { Some(m) } else { None },
@@ -71,7 +71,7 @@ fn match_of(s: &Stmt) -> Option<&Match> {
     }
 }
 /// The blocks directly inside a statement
-fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
+pub(crate) fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
     match &s.k {
         SK::If(_, x, y) => vec![x, y],
         SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => vec![x],
@@ -79,7 +79,7 @@ fn blocks(s: &Stmt) -> Vec<&[Stmt]> {
     }
 }
 /// The variables that a statement declares, not those in its blocks
-fn declares(s: &Stmt) -> Vec<usize> {
+pub(crate) fn declares(s: &Stmt) -> Vec<usize> {
     let mut v: Vec<usize> = match_of(s).map_or(vec![], |m| m.arms.iter().flat_map(|a| a.binds.iter().map(|b| b.1)).collect());
     if let SK::Let(.., id) | SK::For(.., id) | SK::Each(.., id) = &s.k {
         v.push(*id);
@@ -87,7 +87,7 @@ fn declares(s: &Stmt) -> Vec<usize> {
     v
 }
 /// The expressions of a statement, not those in its blocks, and whether they are always computed
-fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
+pub(crate) fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
     let mut v = match &s.k {
         SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, _) | SK::Each(_, _, e, ..) => vec![e],
         SK::Assign(l, _, r) => vec![l, r],
@@ -104,7 +104,7 @@ fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
 }
 
 /// An array, map or struct that was just made, so that nothing else knows it.
-fn fresh(e: &Expr) -> bool {
+pub(crate) fn fresh(e: &Expr) -> bool {
     match &e.k {
         EK::Array(_) | EK::Map(_) | EK::Struct(..) => true,
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_none_or(fresh)),
@@ -112,12 +112,12 @@ fn fresh(e: &Expr) -> bool {
         _ => false,
     }
 }
-fn var(e: &Expr) -> Option<usize> {
+pub(crate) fn var(e: &Expr) -> Option<usize> {
     if let EK::Var(_, id) = e.k { Some(id) } else { None }
 }
 
 /// Variables whose every value was made by this run of the function.
-fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
+pub(crate) fn own_data(b: &[Stmt], good: &mut HashSet<usize>, bad: &mut HashSet<usize>) {
     for s in b {
         bad.extend(declares(s));
         match &s.k {
@@ -146,6 +146,8 @@ struct Look<'a> {
     calls: Vec<usize>,
     /// infos of functions that are already known, else None
     known: &'a dyn Fn(usize) -> Info,
+    /// stores into older data do not count as keeping (src/own.rs makes them safe)
+    free: bool,
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -168,7 +170,7 @@ impl Look<'_> {
                 };
                 let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
                 let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
-                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && (grows || !scalar(&l.ty)), ..i }
+                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !scalar(&l.ty)), ..i }
             }
             SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
             SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
@@ -266,7 +268,8 @@ impl Look<'_> {
         let makes = !matches!(b, B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
-        Info { pure, fails, cost, makes, keeps: matches!(b, B::Push | B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
+        // own.rs makes pushes into older arrays safe, not inserts
+        Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
     }
 }
 fn made(n: i64) -> Info {
@@ -294,12 +297,12 @@ impl Facts {
             let (mut own, mut bad) = (HashSet::new(), HashSet::new());
             own_data(&f.body, &mut own, &mut bad);
             own.retain(|v| !bad.contains(v));
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
                 Some(x) => {
-                    let texts = x.ret == Ty::Str || x.params.contains(&Ty::Str);
+                    let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
                     Info { pure: false, fails, cost: None, makes: texts, keeps: false, resizes: false }
                 }
@@ -378,17 +381,27 @@ impl Facts {
         if sets_outer(body, &mut HashSet::new()) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f] };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
+    }
+    /// What `cleans` asks, except that stores into older data are allowed: (makes, keeps otherwise).
+    pub fn cleans_but_stores(&self, cond: Option<&Expr>, body: &[Stmt]) -> (bool, bool) {
+        let (mut own, mut bad) = (HashSet::new(), HashSet::new());
+        own_data(body, &mut own, &mut bad);
+        own.retain(|v| !bad.contains(v));
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true };
+        let i = l.block(body);
+        let i = cond.map_or(i, |c| i.and(l.expr(c)));
+        (i.makes, i.keeps)
     }
     /// What a loop body leaves alone, or None when it may change the length of some array from outside.
     pub fn steady(&self, body: &[Stmt]) -> Option<Steady> {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f] };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false };
         if l.block(body).resizes {
             return None;
         }
@@ -398,7 +411,7 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f] }.expr(e)
+        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false }.expr(e)
     }
 }
 
@@ -654,7 +667,7 @@ pub type Sure = std::collections::HashMap<*const Expr, String>;
 
 /// True when `b` gives a text, array, map or struct to a variable from outside. `inside`: the other variables,
 /// as far as they are already known.
-fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>) -> bool {
+pub(crate) fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>) -> bool {
     b.iter().any(|s| {
         inside.extend(declares(s));
         matches!(&s.k, SK::Assign(l, ..) if !scalar(&l.ty) && var(l).is_some_and(|v| !inside.contains(&v)))

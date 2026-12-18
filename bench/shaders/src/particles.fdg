@@ -1,0 +1,30 @@
+// Particles: one step of motion under gravity, with a bounce on the ground.
+struct Particle {
+	pos: vec3
+	life: float
+	vel: vec3
+	_pad0: float
+}
+
+struct Sim {
+	dt: float
+	gravity: float
+	n: int
+}
+
+@compute(64)
+fn update(@builtin(global_invocation_id) id: uvec3, s: Sim, ps: [Particle]) {
+	let i = int(id.x)
+	if i >= s.n {
+		return
+	}
+	var p = ps[i]
+	p.vel.y -= s.gravity * s.dt
+	p.pos += p.vel * s.dt
+	if p.pos.y < 0.0 {
+		p.pos.y = -p.pos.y
+		p.vel.y = -p.vel.y * 0.8
+	}
+	p.life -= s.dt
+	ps[i] = p
+}

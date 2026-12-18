@@ -1,33 +1,33 @@
 // Values are read left to right, even when a later call changes them.
 struct Box {
-    v: int
+	v: int
 }
 fn bump(b: Box, a: [int]) -> int {
-    b.v += 1
-    a[0] += 1
-    return 0
+	b.v += 1
+	a[0] += 1
+	return 0
 }
 test "reads happen before a later call" {
-    let b = Box { v: 1 }
-    let a = [1]
-    assert b.v + bump(b, a) == 1
-    assert a[0] + bump(b, a) == 2
-    assert bump(b, a) + b.v == 4
-    let i = 0
-    assert a[i + 0] * 10 + bump(b, a) * 0 + a[0] == 45
-    a[0] = a[0] + bump(b, a)
-    assert a[0] == 5
-    b.v = b.v + bump(b, a) + b.v
-    assert b.v == 13
+	let b = Box { v: 1 }
+	let a = [1]
+	assert b.v + bump(b, a) == 1
+	assert a[0] + bump(b, a) == 2
+	assert bump(b, a) + b.v == 4
+	let i = 0
+	assert a[i + 0] * 10 + bump(b, a) * 0 + a[0] == 45
+	a[0] = a[0] + bump(b, a)
+	assert a[0] == 5
+	b.v = b.v + bump(b, a) + b.v
+	assert b.v == 13
 }
 test "long expressions" {
-    let x = 1
-    assert x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x == 40
-    assert -(-x) == 1
-    assert - -x == 1
-    assert 10 - (3 - 2) - -1 == 10
-    assert -9223372036854775807 - 1 < 0
+	let x = 1
+	assert x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x + x == 40
+	assert -(-x) == 1
+	assert - -x == 1
+	assert 10 - (3 - 2) - -1 == 10
+	assert -9223372036854775807 - 1 < 0
 }
 fn main() {
-    print("ok")
+	print("ok")
 }

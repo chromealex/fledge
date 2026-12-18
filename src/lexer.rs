@@ -8,10 +8,9 @@ pub enum T {
     Id(String),
     Kw(&'static str),
     P(&'static str),
-    /// A part of a string with values in it, which a `{` ends: the text, the source between the braces, and
-    /// whether a `$` stood before the `{`, and whether this is the first part. The tokens of the value follow.
-    /// The span is the text in the source.
-    Fmt(String, String, bool, bool),
+    /// A part of a $"..." string, which a `{` ends: the text, the source between the braces, and where the
+    /// string starts. The tokens of the value follow. The span is the text in the source.
+    Fmt(String, String, usize),
     /// the text after the last value, and the closing quote
     FmtEnd(String),
     Eof,
@@ -31,7 +30,7 @@ impl Tok {
             T::Id(s) => T::Id(std::mem::take(s)),
             T::Str(s) => T::Str(std::mem::take(s)),
             T::FmtEnd(s) => T::FmtEnd(std::mem::take(s)),
-            T::Fmt(s, x, d, f) => T::Fmt(std::mem::take(s), std::mem::take(x), *d, *f),
+            T::Fmt(s, x, at) => T::Fmt(std::mem::take(s), std::mem::take(x), *at),
             t => t.clone(),
         };
         Tok { t, ..*self }
@@ -45,7 +44,7 @@ pub const KEYWORDS: &[&str] = &[
 const PUNCT: &[&str] = &[
     "<<=", ">>=", "&=", "|=", "^=", "<<", ">>", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->", "=>", "..", "::", "??", "?", "+",
     "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "(", ")", "{", "}", "[", "]", ",", ":",
-    ".", ";", "~",
+    ".", ";", "~", "@",
 ];
 
 /// Reads `src` from the offset `i` on, which is in this line.
@@ -77,6 +76,11 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                 i += 1;
             }
             let w = &src[s..i];
+            if matches!(w, "r" | "R") && b.get(i) == Some(&b'"') {
+                // Python's r"..." and Rust's r"..."
+                let d = Diag::new("FDG0003", Span { s, e: i, line }, "text without escapes is written @\"...\"; \"\" in it is a quote");
+                return Err(d.fix(s, i, "@"));
+            }
             match KEYWORDS.iter().find(|k| **k == w) {
                 Some(k) => T::Kw(k),
                 None => T::Id(w.to_string()),
@@ -133,47 +137,50 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
             } else {
                 T::Int(txt.parse().map_err(|_| Diag::new("FDG0001", sp, "this number is too large for every type"))?)
             }
-        } else if c == b'"' {
-            i += 1;
+        } else if let Some((n, dollar, at)) = prefix(b, i) {
+            let q = i + n; // the opening quote
+            i = q + 1;
             let mut v = String::new();
             // start of the text since the last value, and whether one came before
             let (mut from, mut parts) = (i, false);
-            let mut escaped = 0; // end of the last escape, so that \${ is no `$` habit
             loop {
-                if i >= b.len() || b[i] == b'\n' {
-                    return Err(Diag::new("FDG0001", Span { s, e: i, line }, "string is not closed on this line; use \\n for a line break"));
-                }
-                match b[i] {
+                let Some(&ch) = b.get(i) else {
+                    return Err(Diag::new("FDG0001", Span { s, e: i, line }, "string is not closed; a @\"...\" string ends at a single `\"`, and \"\" in it is a quote"));
+                };
+                match ch {
+                    b'\n' if !at => {
+                        return Err(Diag::new("FDG0001", Span { s, e: i, line }, "string is not closed on this line; use \\n for a line break, or @\"...\" for text over several lines"));
+                    }
+                    b'\n' => {
+                        v.push('\n');
+                        line += 1;
+                        i += 1;
+                    }
+                    b'"' if at && b.get(i + 1) == Some(&b'"') => {
+                        v.push('"');
+                        i += 2;
+                    }
                     b'"' => {
                         i += 1;
                         break;
                     }
-                    b'{' | b'}' if b.get(i + 1) == Some(&b[i]) => {
-                        v.push(b[i] as char);
+                    b'{' | b'}' if dollar && b.get(i + 1) == Some(&ch) => {
+                        v.push(ch as char);
                         i += 2;
                     }
-                    b'}' => {
-                        let m = "a `}` in a string is written `}}`; `{` and `}` put a value into text: \"n = {n}\"";
+                    b'}' if dollar => {
+                        let m = "a `}` in a $\"...\" string is written `}}`; `{` and `}` put a value into it: $\"n = {n}\"";
                         return Err(Diag::new("FDG0001", Span { s: i, e: i + 1, line }, m).fix(i, i + 1, "}}"));
                     }
-                    b'{' => {
+                    b'{' if dollar => {
                         let Some(z) = closing(b, i) else {
-                            let m = "`{` in a string starts a value, as in \"n = {n}\", but it is not closed; write `{{` for a brace";
+                            let m = "`{` in a $\"...\" string starts a value, as in $\"n = {n}\", but it is not closed; write `{{` for a brace";
                             return Err(Diag::new("FDG0001", Span { s: i, e: i + 1, line }, m).fix(i, i + 1, "{{"));
                         };
                         let inner = &src[i + 1..z];
-                        let dollar = b[i - 1] == b'$' && escaped != i;
-                        if dollar {
-                            v.pop();
-                        }
-                        out.push(Tok { t: T::Fmt(std::mem::take(&mut v), inner.to_string(), dollar, !parts), sp: Span { s: from, e: i, line }, nl });
+                        out.push(Tok { t: T::Fmt(std::mem::take(&mut v), inner.to_string(), s), sp: Span { s: from, e: i, line }, nl });
                         nl = false;
                         // `{}` and `{:?}` of other languages stay empty; the parser reports them
-                        if inner.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
-                            // a count in a regex, such as \\d{4}, is not meant as the number 4
-                            let m = format!("a value in a string cannot start with a digit; for the text {{{inner}}}, as in a regex, write {{{{{inner}}}}}");
-                            return Err(Diag::new("FDG0001", Span { s: i, e: z + 1, line }, m).fix(i, z + 1, format!("{{{{{inner}}}}}")));
-                        }
                         if inner.trim_start().starts_with('"') {
                             // "{" + x + "}" was meant, or text in a value that could be written directly
                             return Err(braces(i, z, inner, line));
@@ -187,7 +194,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                         i = z + 1;
                         (from, parts) = (i, true);
                     }
-                    b'\\' => {
+                    b'\\' if !at => {
                         let r = match b.get(i + 1) {
                             Some(b'n') => '\n',
                             Some(b't') => '\t',
@@ -195,18 +202,26 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             Some(b'0') => '\0',
                             Some(b'"') => '"',
                             Some(b'\\') => '\\',
-                            Some(b'$') => '$',
                             Some(b'(') if src[i..].find(')').is_some_and(|z| !src[i..i + z].contains(['\n', '"'])) => {
                                 // Swift's "\(x)"
                                 let z = i + src[i..].find(')').unwrap();
-                                let d = Diag::new("FDG0003", Span { s: i, e: z + 1, line }, "a value goes into a string as {x}");
-                                return Err(d.fix(i, z + 1, format!("{{{}}}", &src[i + 2..z])));
+                                let d = Diag::new("FDG0003", Span { s: i, e: z + 1, line }, "a value goes into a string as $\"n = {n}\"");
+                                return Err(match end(b, q) {
+                                    Some(e) => d.fix(s, e, swift(&src[s..e], q - s, dollar)),
+                                    None => d,
+                                });
                             }
-                            _ => return Err(Diag::new("FDG0001", Span { s: i, e: i + 1, line }, "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\ \\$, and {{ }} for braces")),
+                            _ => {
+                                let m = "unknown escape; allowed: \\n \\t \\r \\0 \\\" \\\\. A @\"...\" string, as for a regex or a path, has no escapes";
+                                let d = Diag::new("FDG0001", Span { s: i, e: i + 2, line }, m);
+                                return Err(match end(b, q).and_then(|e| verbatim(&src[s..e], q - s, dollar).map(|t| (e, t))) {
+                                    Some((e, t)) => d.fix(s, e, t),
+                                    None => d.fix(i, i, "\\"),
+                                });
+                            }
                         };
                         v.push(r);
                         i += 2;
-                        escaped = i;
                     }
                     _ => {
                         let ch = src[i..].chars().next().unwrap();
@@ -220,10 +235,11 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                 continue;
             }
             T::Str(v)
-        } else if c == b'$' && b.get(i + 1) == Some(&b'"') {
-            // C#'s $"..."
-            let d = Diag::new("FDG0003", Span { s: i, e: i + 1, line }, "a string takes values as \"n = {n}\" without `$`");
-            return Err(d.fix(i, i + 1, ""));
+        } else if c == b'`' && src[i + 1..].contains('`') {
+            // a template literal of JavaScript
+            let e = i + 1 + src[i + 1..].find('`').unwrap();
+            let d = Diag::new("FDG0003", Span { s, e: e + 1, line }, "text is written in double quotes, and values go in as $\"n = {n}\"");
+            return Err(d.fix(s, e + 1, template(&src[i + 1..e])));
         } else if c == b'\'' {
             let (v, n) = char_lit(&src[i..]).map_err(|(m, n, fix)| {
                 let d = Diag::new("FDG0001", Span { s, e: s + n, line }, m);
@@ -246,6 +262,118 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
     }
     out.push(Tok { t: T::Eof, sp: Span { s: b.len(), e: b.len(), line }, nl: true });
     Ok(out)
+}
+
+/// The prefixes of a string, as in C#: `$` puts values in braces into the text, `@` takes the text as it stands
+/// (no escapes, `""` is a quote, it may span lines). Both may stand together, in any order.
+const PREFIXES: [u8; 2] = [b'$', b'@'];
+
+/// A string literal at `i`: the length of its prefix, and whether it has `$` and `@`.
+fn prefix(b: &[u8], i: usize) -> Option<(usize, bool, bool)> {
+    let mut n = 0;
+    while n < 2 && b.get(i + n).is_some_and(|c| PREFIXES.contains(c)) && (n == 0 || b[i + n] != b[i]) {
+        n += 1;
+    }
+    if b.get(i + n) != Some(&b'"') {
+        return None;
+    }
+    let has = |c: u8| b[i..i + n].contains(&c);
+    Some((n, has(PREFIXES[0]), has(PREFIXES[1])))
+}
+
+/// The end, after its closing quote, of the string with escapes whose opening quote is at `q`; None if not on this line.
+fn end(b: &[u8], q: usize) -> Option<usize> {
+    let mut k = q + 1;
+    while k < b.len() && b[k] != b'\n' {
+        match b[k] {
+            b'"' => return Some(k + 1),
+            b'\\' => k += 2,
+            _ => k += 1,
+        }
+    }
+    None
+}
+
+/// `lit`, a string with escapes and its quote at `q`, with Swift's `\(x)` written as `{x}` in a $"..." string.
+fn swift(lit: &str, q: usize, dollar: bool) -> String {
+    let body = &lit[q + 1..lit.len() - 1];
+    let mut out = if dollar { lit[..=q].to_string() } else { format!("{}\"", PREFIXES[0] as char) };
+    let mut k = 0;
+    while k < body.len() {
+        let r = &body[k..];
+        let c = r.chars().next().unwrap();
+        if let Some(z) = r.strip_prefix("\\(").and_then(|x| x.find(')')) {
+            out += &format!("{{{}}}", &r[2..2 + z]);
+            k += z + 3;
+            continue;
+        }
+        if c == '\\' {
+            out += &r[..2];
+            k += 2;
+            continue;
+        }
+        if !dollar && (c == '{' || c == '}') {
+            out.push(c);
+        }
+        out.push(c);
+        k += c.len_utf8();
+    }
+    out + "\""
+}
+
+/// `lit`, a string with escapes and its quote at `q`, as a @"..." string: for one with unknown escapes, such as
+/// "\d+". None if it has escapes that only work with backslashes, such as \n.
+fn verbatim(lit: &str, q: usize, dollar: bool) -> Option<String> {
+    let body = &lit[q + 1..lit.len() - 1];
+    let mut out = if dollar { "$@\"".to_string() } else { "@\"".to_string() };
+    let mut k = 0;
+    while k < body.len() {
+        let r = &body[k..];
+        let c = r.chars().next().unwrap();
+        k += c.len_utf8();
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match r.as_bytes().get(1) {
+            Some(b'n' | b't' | b'r' | b'0' | b'(') => return None,
+            Some(b'"') => out += "\"\"",
+            Some(b'\\') => out.push('\\'),
+            _ => {
+                out.push('\\');
+                continue;
+            }
+        }
+        k += 1;
+    }
+    Some(out + "\"")
+}
+
+/// The body of a template literal of JavaScript, `a ${x} b`, as a Fledge string: $"a {x} b".
+fn template(body: &str) -> String {
+    let dollar = body.contains("${");
+    let mut out = String::new();
+    let mut k = 0;
+    while k < body.len() {
+        let r = &body[k..];
+        let c = r.chars().next().unwrap();
+        k += c.len_utf8();
+        match c {
+            '$' if r[1..].starts_with('{') => {
+                let z = r.find('}').unwrap_or(r.len() - 1);
+                out += &format!("{{{}}}", r[2..z].trim());
+                k += z;
+            }
+            '{' | '}' if dollar => {
+                out.push(c);
+                out.push(c);
+            }
+            '"' => out += "\\\"",
+            '\n' => out += "\\n",
+            _ => out.push(c),
+        }
+    }
+    format!("{}\"{out}\"", if dollar { "$" } else { "" })
 }
 
 /// The `}` that closes the `{` at `i` in a string, skipping strings and characters inside. None at the end of the line.
@@ -274,7 +402,7 @@ fn closing(b: &[u8], i: usize) -> Option<usize> {
 }
 /// For `{` at `i` and `}` at `z` around text that is no value
 pub fn braces(i: usize, z: usize, inner: &str, line: usize) -> Diag {
-    let m = format!("`{{` in a string starts a value, as in \"n = {{n}}\", and `{inner}` is not one; write `{{{{` and `}}}}` for braces");
+    let m = format!("`{{` in a $\"...\" string starts a value, as in $\"n = {{n}}\", and `{inner}` is not one; write `{{{{` and `}}}}` for braces");
     let d = Diag::new("FDG0001", Span { s: i, e: z + 1, line }, m);
     let t = inner.trim_start();
     // only for what is surely text, such as JSON
@@ -313,7 +441,7 @@ fn char_lit(s: &str) -> Result<(u8, usize), (String, usize, Option<String>)> {
         _ => {
             // 'it's' is no text in single quotes
             let odd = t.contains(['"', '\\']) || line[n..].starts_with(|c: char| c.is_alphanumeric());
-            let fix = if odd { None } else { Some(format!("\"{}\"", t.replace('{', "{{").replace('}', "}}"))) };
+            let fix = if odd { None } else { Some(format!("\"{t}\"")) };
             ("a character literal holds one ASCII character; text needs double quotes".into(), n, fix)
         }
     })

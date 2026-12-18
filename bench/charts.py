@@ -16,6 +16,7 @@ import html, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = "#f76707"
 COLOURS = [  # name pattern (lower case) -> colour; first match wins
+    ("fledge release, hand-written", "#d9480f"), ("fledge fast, hand-written", "#e8590c"), ("fledge, hand-written", "#d9480f"),
     ("fledge --release, 1 thread", "#ffa94d"), ("1 thread", "#ffa94d"),
     ("fledge fast", "#ffc078"), ("fledge interp", "#ffd8a8"), ("fledge", FLEDGE),
     ("rust", "#9c7b6b"), ("c++", "#5f9e8f"), ("asm arm opt", "#9a8ac9"), ("asm arm", "#b8aee0"),

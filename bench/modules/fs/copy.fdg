@@ -1,0 +1,9 @@
+// Copies a tree of 20,000 files, counts the copies, and removes them.
+use fs
+
+fn main() {
+	let to = args()[0] + "/copy"
+	fs.copy(args()[0] + "/tree", to)?
+	print(len(fs.walk(to)?))
+	fs.remove(to)?
+}
