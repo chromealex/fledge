@@ -109,7 +109,7 @@ fn check_path(p: &str) -> R<()> {
             c.is_empty() || c == "." || c == ".." || c.ends_with('.') || c.ends_with(' ')
                 || c.eq_ignore_ascii_case(".git")
                 || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-                || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(prefix).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
+                || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(*prefix).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
         });
     if bad {
         return Err(format!("unsafe file name in package: {p:?}"));
@@ -213,6 +213,9 @@ fn jvalue(b: &[u8], i: &mut usize, depth: usize) -> R<J> {
                     return Err(err(*i));
                 }
                 *i += 1;
+                if o.iter().any(|(key, _)| key == &k) {
+                    return Err(format!("json: duplicate key {k:?}"));
+                }
                 o.push((k, jvalue(b, i, depth + 1)?));
                 jws(b, i);
                 match b.get(*i) {
@@ -1784,6 +1787,11 @@ mod tests {
 #[cfg(test)]
 mod rev2_package_safety_tests {
     use super::*;
+    #[test]
+    fn rejects_duplicate_json_keys() {
+        assert!(J::parse(r#"{"name":"a","name":"b"}"#).is_err());
+        assert!(J::parse(r#"{"name":"a","nested":{"name":"b"}}"#).is_ok());
+    }
     #[test]
     fn rejects_nonportable_paths() {
         for p in ["../x", "/x", "C:/x", "x:stream", "a/CON.txt", "a/LPT1", "a/COM¹", "a/.git/config", "a/trailing.", "a/trailing ", "a//b", "a\\b", "a\rb"] {
