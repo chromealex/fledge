@@ -48,6 +48,10 @@ jobs:
         run: cargo build --release
       - name: tests
         run: bash tests/run.sh
+      # the output of tests/vk.sh, which run.sh keeps quiet: a triangle and a compute shader on lavapipe
+      - name: vk on lavapipe (Linux)
+        if: runner.os == 'Linux' && always()
+        run: bash tests/vk.sh
       - name: details of failed shell tests
         if: failure() && runner.os == 'Windows'
         run: |

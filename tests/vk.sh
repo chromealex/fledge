@@ -25,10 +25,10 @@ fi
 
 out=$("$fledge" check "$here/triangle.fdg") || fail "check triangle: $out"
 out=$("$fledge" test "$here/shaders.fdg") || fail "test shaders: $out"
-"$fledge" shader "$here/shaders.fdg" --target spirv -o "$dir/shaders.spv" || fail "shader to SPIR-V"
+"$fledge" shader "$here/shaders.fdg" --target spirv -o "$dir/shaders.spv" >/dev/null || fail "shader to SPIR-V"
 if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "spirv-val"; fi
 "$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1
-grep -q "^vk ok$\|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
+grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then
     echo "$(grep SKIP "$dir/run") (vk triangle)"
 else
@@ -37,5 +37,5 @@ else
     "$dir/tri" "$dir/shaders.spv" >"$dir/rel" 2>&1
     cmp -s "$dir/run" "$dir/rel" || fail "release differs from run: $(diff "$dir/run" "$dir/rel" | head -6)"
 fi
-[ $bad = 0 ] && echo "vk: ok ($(grep -c . "$dir/run") lines: $(grep -E 'device|triangle ok|compute ok' "$dir/run" | tr '\n' ' '))"
+[ $bad = 0 ] && echo "vk: ok ($(grep -c . "$dir/run") lines: $(grep -E "device|triangle ok|compute ok" "$dir/run" | tr '\n' ' '))"
 exit $bad
