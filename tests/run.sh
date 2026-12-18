@@ -6,7 +6,15 @@ fledge=${1:-target/release/fledge}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
+win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 for f in tests/ok/*.fdg; do
+    # Windows: a file of tests/ok_windows takes the place of the one of the same name (POSIX-only tests)
+    [ -n "$win" ] && [ -f "tests/ok_windows/${f##*/}" ] && f=tests/ok_windows/${f##*/}
+    if [ -n "$win" ] && grep -q '"/tmp/' "$f"; then # Windows has no /tmp: the same tests with a folder that exists
+        mkdir -p "$tmp/w"
+        sed "s#/tmp/#$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"
+        f=$tmp/w/${f##*/}
+    fi
     out=$("$fledge" test "$f") || fail "test $f: $out"
     python3 tools/tests_to_main.py "$f" "$tmp/all.fdg"
     "$fledge" run "$tmp/all.fdg" >"$tmp/run" 2>&1 || fail "run $f: $(cat "$tmp/run")"
@@ -25,7 +33,7 @@ for f in tests/ok/*.fdg; do
     done
 done
 for s in tests/*.sh; do
-    [ "$s" = tests/run.sh ] || bash "$s" "$fledge" >"$tmp/log" 2>&1 || fail "$s: $(tail -5 "$tmp/log")"
+    [ "$s" = tests/run.sh ] || bash "$s" "$fledge" >"$tmp/log" 2>&1 || fail "$s: $(grep -m 12 FAIL "$tmp/log" || tail -5 "$tmp/log")"
 done
 [ $bad = 0 ] && echo "all tests passed"
 exit $bad

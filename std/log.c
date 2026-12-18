@@ -21,7 +21,11 @@ const char *fdg_log_why(void) { return log_why; }
 int32_t fdg_log_to(const char *path) {
     int fd = 2;
     if (*path) {
+#ifdef O_BINARY
+        fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_BINARY, 0644); // Windows: no \r before \n
+#else
         fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+#endif
         if (fd < 0) {
             snprintf(log_why, sizeof log_why, "%s", strerror(errno));
             return -1;
@@ -39,7 +43,11 @@ const char *fdg_log_time(void) {
     gettimeofday(&tv, 0);
     time_t s = tv.tv_sec;
     struct tm t;
+#ifdef _WIN32
+    gmtime_s(&t, &s);
+#else
     gmtime_r(&s, &t);
+#endif
     snprintf(log_now, sizeof log_now, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
              t.tm_hour, t.tm_min, t.tm_sec, (int)(tv.tv_usec / 1000));
     return log_now;

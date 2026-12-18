@@ -77,7 +77,8 @@ Encryption and TLS always come from established C libraries, never from new code
 ## System libraries
 
 Modules for C libraries link those of the system. Fledge finds them through pkg-config, Homebrew (macOS) and
-the usual folders (Linux); no headers are needed, only the library.
+the usual folders (Linux); no headers are needed, only the library. Windows (MinGW-w64): `fledge run` loads NAME.dll,
+libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: `pacman -S mingw-w64-x86_64-zlib`).
 
 | Library | macOS | Debian, Ubuntu |
 |---|---|---|

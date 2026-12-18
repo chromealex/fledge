@@ -6,6 +6,15 @@
 #ifndef _WIN32
 #include <dlfcn.h>
 #include <time.h>
+#else
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#define NOUSER // CreateWindow and the like are macros there
+#define NOGDI
+#include <windows.h>
+#define dlopen(name, mode) ((void *)LoadLibraryA(name))
+#define dlsym(lib, name) ((void *)GetProcAddress((HMODULE)(lib), name))
 #endif
 
 // ---- drawing; colours are 0xRRGGBB, opaque ----
@@ -119,9 +128,16 @@ static _Thread_local char fdg_window_err[300];
 const char *fdg_window_error(void) { return fdg_window_err; }
 
 static double fdg_window_now(void) {
+#ifdef _WIN32
+    LARGE_INTEGER f, c;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (double)c.QuadPart / (double)f.QuadPart;
+#else
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec + t.tv_nsec * 1e-9;
+#endif
 }
 
 static int fdg_window_load(void) {
@@ -132,6 +148,8 @@ static int fdg_window_load(void) {
 #ifdef __APPLE__
         "libSDL2-2.0.0.dylib", "/opt/homebrew/lib/libSDL2-2.0.0.dylib", "/usr/local/lib/libSDL2-2.0.0.dylib",
         "/opt/homebrew/lib/libSDL2.dylib", "/usr/local/lib/libSDL2.dylib",
+#elif defined(_WIN32)
+        "SDL2.dll",
 #else
         "libSDL2-2.0.so.0", "libSDL2.so",
 #endif
@@ -140,7 +158,7 @@ static int fdg_window_load(void) {
     for (size_t i = 0; i < sizeof names / sizeof *names && !lib; i++)
         if (names[i] && *names[i]) lib = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
-        strcpy(fdg_window_err, "SDL2 was not found; install it (macOS: brew install sdl2; Linux: apt install libsdl2-2.0-0) or set FLEDGE_SDL2 to its path");
+        strcpy(fdg_window_err, "SDL2 was not found; install it (macOS: brew install sdl2; Linux: apt install libsdl2-2.0-0; Windows: SDL2.dll on PATH) or set FLEDGE_SDL2 to its path");
         done = -1;
         return 0;
     }

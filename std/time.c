@@ -8,7 +8,30 @@
 #include <string.h>
 #include <time.h>
 #include <errno.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
+int64_t fdg_time_now(void) {
+    FILETIME f;
+    GetSystemTimePreciseAsFileTime(&f); // 100 ns since 1601
+    return (int64_t)((((uint64_t)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000ULL) / 10000);
+}
+
+int64_t fdg_time_monotonic(void) {
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (int64_t)(c.QuadPart / f.QuadPart * 1000000000 + c.QuadPart % f.QuadPart * 1000000000 / f.QuadPart);
+}
+
+void fdg_time_sleep(int64_t ms) {
+    if (ms > 0) Sleep(ms > 0x7fffffff ? 0x7fffffff : (DWORD)ms);
+}
+#else
 int64_t fdg_time_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
@@ -26,6 +49,7 @@ void fdg_time_sleep(int64_t ms) {
     struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
     while (nanosleep(&t, &t) && errno == EINTR) {}
 }
+#endif
 
 static int64_t tm_fdiv(int64_t a, int64_t b) { return a / b - (a % b < 0); }
 
@@ -43,8 +67,13 @@ typedef struct { int64_t year, month, day, hour, minute, second, ms, weekday, ye
 int64_t fdg_time_offset(int64_t t) {
     time_t s = (time_t)tm_fdiv(t, 1000);
     struct tm x;
+#ifdef _WIN32
+    if (localtime_s(&x, &s)) return 0;
+    return (int64_t)(_mkgmtime(&x) - s) / 60; // the local date read as UTC, minus the time
+#else
     if (!localtime_r(&s, &x)) return 0;
     return (int64_t)x.tm_gmtoff / 60;
+#endif
 }
 
 /* The date of time t seen at offset minutes east of UTC. */

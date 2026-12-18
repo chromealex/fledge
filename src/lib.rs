@@ -46,6 +46,11 @@ pub fn set_files(p: &ast::Prog) {
     }
 }
 
+/// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
+pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+/// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
+pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608"] } else { &[] };
+
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
     for c in cmds {

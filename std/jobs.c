@@ -1,8 +1,26 @@
 // C side of the standard module `jobs` (std/jobs.fdg): one scheduler thread runs `fn task()` later or regularly.
 // Each run has its own memory and its own guard against runtime errors; see spec/concurrency.md.
+#include <stdint.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#ifndef pthread_mutex_lock // as in src/runtime.c, which defines them when it comes before
+#define pthread_mutex_t SRWLOCK
+#define pthread_cond_t CONDITION_VARIABLE
+#define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
+#define PTHREAD_COND_INITIALIZER CONDITION_VARIABLE_INIT
+#define pthread_mutex_lock AcquireSRWLockExclusive
+#define pthread_mutex_unlock ReleaseSRWLockExclusive
+#define pthread_cond_wait(c, m) SleepConditionVariableSRW((c), (m), INFINITE, 0)
+#define pthread_cond_signal WakeConditionVariable
+#define pthread_cond_broadcast WakeAllConditionVariable
+#endif
+#else
 #include <pthread.h>
 #include <signal.h>
-#include <stdint.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -23,7 +41,17 @@ static struct {
     int started;
 } j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
+#ifdef _WIN32
+static int64_t j_now(void) {
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
+}
+#else
 static int64_t j_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
+#endif
 static int j_before(const j_job *a, const j_job *b) { return a->due < b->due || (a->due == b->due && a->id < b->id); }
 static void j_up(int64_t i) {
     while (i > 0) {
@@ -66,22 +94,28 @@ static void j_call(void *u) { ((void (*)(void *)) * (void **)u)(u); }
 static void *j_loop(void *u) {
     (void)u;
     tn_thread_init();
+#ifndef _WIN32
     sigset_t all;
     sigfillset(&all);
     sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
     pthread_sigmask(SIG_BLOCK, &all, 0);
+#endif
     pthread_mutex_lock(&j.lock);
     for (;;) {
         if (!j.n) { pthread_cond_wait(&j.changed, &j.lock); continue; }
         int64_t now = j_now();
         j_job *x = j.heap[0];
         if (x->due > now) {
+#ifdef _WIN32
+            SleepConditionVariableSRW(&j.changed, &j.lock, (DWORD)((x->due - now) / 1000000 + 1), 0);
+#else
             // wait on the realtime clock of the condition, for the time that is left
             struct timespec t;
             clock_gettime(CLOCK_REALTIME, &t);
             int64_t at = t.tv_sec * 1000000000LL + t.tv_nsec + (x->due - now);
             t.tv_sec = at / 1000000000LL; t.tv_nsec = at % 1000000000LL;
             pthread_cond_timedwait(&j.changed, &j.lock, &t);
+#endif
             continue;
         }
         j_take(0);
@@ -105,6 +139,9 @@ static void *j_loop(void *u) {
     }
     return 0;
 }
+#ifdef _WIN32
+static DWORD WINAPI j_loop_win(void *u) { j_loop(u); return 0; }
+#endif
 // Adds a job: first after `after` seconds, then every `every` seconds if that is above 0. Gives its number, or 0.
 int64_t fdg_jobs_add(double after, double every, void *task) {
     j_job *x = calloc(1, sizeof *x);
@@ -115,6 +152,11 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
     x->due = j_now() + (after > 0 ? (int64_t)(after * 1e9) : 0);
     pthread_mutex_lock(&j.lock);
     if (!j.started) {
+#ifdef _WIN32
+        HANDLE t = CreateThread(0, (size_t)8 << 20, j_loop_win, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
+        if (!t) { pthread_mutex_unlock(&j.lock); free(x); return 0; }
+        CloseHandle(t);
+#else
         pthread_t t;
         pthread_attr_t at;
         pthread_attr_init(&at);
@@ -122,6 +164,7 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
         if (pthread_create(&t, &at, j_loop, 0) != 0) { pthread_mutex_unlock(&j.lock); free(x); return 0; }
         pthread_attr_destroy(&at);
+#endif
         j.started = 1;
     }
     x->id = j.next_id++;

@@ -9,6 +9,8 @@
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
 quick=0; [ "$2" = --quick ] && quick=1
+# MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }

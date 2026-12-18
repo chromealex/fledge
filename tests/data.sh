@@ -27,7 +27,13 @@ else
     echo "SKIP tests/data/postgres_test.fdg: no PostgreSQL server programs (initdb, pg_ctl) found, or running as root"
 fi
 fail() { echo "FAIL $*"; bad=1; }
+win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 for f in tests/data/*_test.fdg; do
+    if [ -n "$win" ] && grep -q '"/tmp/' "$f"; then # Windows has no /tmp: the same tests with a folder that exists
+        mkdir -p "$tmp/w"
+        sed "s#\"/tmp/#\"$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"
+        f=$tmp/w/${f##*/}
+    fi
     out=$("$fledge" test "$f" 2>&1)
     if grep -q 'FDG0009\|was not found' <<<"$out"; then
         echo "SKIP $f: $(grep -o 'C library `[a-z0-9_]*`[^;]*' <<<"$out" | head -1)"

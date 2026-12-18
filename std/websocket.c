@@ -2,6 +2,30 @@
 // TLS is OpenSSL, through the h_tls_* functions of std/http.c (std/websocket.fdg uses http, so both are there).
 // The server gives each connection a thread of its own, which runs the handler of the program for the whole life
 // of the connection, so that it can wait in receive. See spec/concurrency.md.
+#ifdef _WIN32
+// Windows: not ported yet (sockets and threads); every call fails with this message.
+#include <stdint.h>
+#include <string.h>
+void *tn_module_text(const char *s, int64_t n);
+void *tn_module_struct(int64_t n);
+static const char w_no[] = "the websocket module is not available on Windows yet";
+// struct _Msg { data: str, error: str } and struct _Conn { _id: long, error: str }
+static void *w_pair(void *a, const char *error) {
+    void *m = tn_module_struct(16), *e = tn_module_text(error, (int64_t)strlen(error));
+    memcpy(m, &a, 8);
+    memcpy((char *)m + 8, &e, 8);
+    return m;
+}
+void *fdg_websocket_receive(int64_t id) { (void)id; return w_pair(tn_module_text("", 0), "closed"); }
+const char *fdg_websocket_send(int64_t id, const unsigned char *p, int32_t n, _Bool binary) { (void)id; (void)p; (void)n; (void)binary; return w_no; }
+void fdg_websocket_close(int64_t id) { (void)id; }
+_Bool fdg_websocket_is_open(int64_t id) { (void)id; return 0; }
+int64_t fdg_websocket_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
+int32_t fdg_websocket_port(int64_t id) { (void)id; return 0; }
+void fdg_websocket_stop(int64_t id) { (void)id; }
+const char *fdg_websocket_serve(int32_t port, void *handler) { (void)port; (void)handler; return w_no; }
+void *fdg_websocket_connect(const char *url, int32_t timeout_ms) { (void)url; (void)timeout_ms; return w_pair(0, w_no); }
+#else
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -674,3 +698,4 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
     }
     return w_conn_result(id, "");
 }
+#endif // _WIN32

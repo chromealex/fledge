@@ -246,7 +246,9 @@ impl Files {
         }
     }
     fn local(&self, path: &str) -> String {
-        self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned()
+        let p = self.folder.join(format!("{}.fdg", path.trim_start_matches("./"))).to_string_lossy().into_owned();
+        // names as on other systems: data/store.fdg, ../shapes.fdg (Windows takes / too)
+        if cfg!(windows) { p.replace('\\', "/") } else { p }
     }
     /// The standard module for this path. A file of the program with the name of one has the path `./NAME`.
     fn standard(&self, path: &str) -> Option<&'static crate::stdlib::Module> {
@@ -550,6 +552,8 @@ impl Files {
                 match std::fs::canonicalize(&full) {
                     Ok(full) if full.is_file() => {
                         let full = full.to_string_lossy().into_owned();
+                        // Windows: \\?\C:\... is a path that C compilers do not take
+                        let full = full.strip_prefix(r"\\?\").map(String::from).unwrap_or(full);
                         if !p.native.cfiles.contains(&full) {
                             p.native.cfiles.push(full);
                         }

@@ -7,6 +7,9 @@
 #define _XOPEN_SOURCE 700 // for ucontext_t
 #define _DARWIN_C_SOURCE  // and still everything else (MAP_ANONYMOUS, memmem, sigaltstack)
 #endif
+#if defined(_WIN32) && !defined(__USE_MINGW_ANSI_STDIO)
+#define __USE_MINGW_ANSI_STDIO 1 // printf as C99 says, not as msvcrt does
+#endif
 #include <setjmp.h>
 #include <signal.h>
 #include <stdint.h>
@@ -19,17 +22,70 @@
 #endif
 #include <unistd.h>
 #include <float.h>
-#include <pthread.h>
-#include <sched.h>
 #include <time.h>
-#include <sys/mman.h>
-#include <sys/resource.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+// Windows (MinGW-w64 gcc): the Win32 API instead of signals, mmap and pthreads; see the shims below.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#define NOGDI
+#define NOUSER
+#define NOMINMAX
+#define NOSERVICE
+#define NOMCX
+#define NOIME
+#include <windows.h>
+#include <io.h>
+#include <shellapi.h>
+#undef far // macros of old Windows that clash with names in C code
+#undef near
+#else
+#include <pthread.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 #include <ucontext.h>
+#endif
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#endif
+#ifdef _WIN32
+// setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
+// exception handler.
+#undef setjmp
+#define setjmp(b) _setjmp((b), NULL)
+#define sigjmp_buf jmp_buf
+#define sigsetjmp(b, mask) setjmp(b)
+#define siglongjmp longjmp
+// the few pthread functions the runtime uses, as slim reader/writer locks and condition variables
+#define pthread_mutex_t SRWLOCK
+#define pthread_cond_t CONDITION_VARIABLE
+#define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
+#define PTHREAD_COND_INITIALIZER CONDITION_VARIABLE_INIT
+#define pthread_mutex_lock AcquireSRWLockExclusive
+#define pthread_mutex_unlock ReleaseSRWLockExclusive
+#define pthread_cond_wait(c, m) SleepConditionVariableSRW((c), (m), INFINITE, 0)
+#define pthread_cond_signal WakeConditionVariable
+#define pthread_cond_broadcast WakeAllConditionVariable
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
+#endif
+#define putc_unlocked _putc_nolock
+static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
+    const char *a = h, *end = a + hn, *b = n;
+    if (!nn) return (void *)a;
+    while ((size_t)(end - a) >= nn) {
+        a = memchr(a, b[0], (size_t)(end - a) - nn + 1);
+        if (!a) return 0;
+        if (memcmp(a, b, nn) == 0) return (void *)a;
+        a++;
+    }
+    return 0;
+}
+#define memmem tn_memmem
 #endif
 
 // How the runtime is compiled. TN marks functions that generated code and the compiler call, TN_VAR state
@@ -204,7 +260,10 @@ static void tn_segv(int s) {
     if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
-#ifdef __APPLE__
+#ifdef _WIN32
+    fflush(stdout); // stdout cannot be read from outside on Windows; a deadlock is possible but unlikely
+    size_t n = 0, k = 0;
+#elif defined(__APPLE__)
     size_t n = stdout->_bf._base == (unsigned char *)tn_buf ? (size_t)(stdout->_p - stdout->_bf._base) : 0, k = 0;
 #else
     size_t n = __fpending(stdout), k = 0;
@@ -220,6 +279,40 @@ static void tn_bytes_init(void);
 typedef struct { char *start; uint32_t n, first; } tn_fn;
 TN_VAR const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
+// Panics if pc is one of the places in the table; returns if not.
+static void tn_trap_at(char *pc) {
+    int64_t n = 0;
+    if (tn_traps) memcpy(&n, tn_traps, 8);
+    const tn_fn *f = (const tn_fn *)(tn_traps + 8);
+    const uint32_t *t = (const uint32_t *)(f + n);
+    for (; n--; f++)
+        for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
+            const uint32_t *x = t + 2 * (f->first + k);
+            if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+        }
+}
+#ifdef _WIN32
+// The first handler of every exception: illegal instructions of the trap table, and stack overflows.
+static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
+    DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip);
+    else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+TN void tn_init(void) {
+    tn_bytes_init();
+    // bytes as they are: no \r before \n, and UTF-8 in the console
+    _setmode(0, _O_BINARY);
+    _setmode(1, _O_BINARY);
+    _setmode(2, _O_BINARY);
+    SetConsoleOutputCP(CP_UTF8);
+    setvbuf(stdout, tn_buf, _IOFBF, sizeof tn_buf);
+    ULONG g = 65536; // stack that is left for the handler after an overflow
+    SetThreadStackGuarantee(&g);
+    static int added;
+    if (!added) added = AddVectoredExceptionHandler(1, tn_exception) != 0;
+}
+#else
 static void tn_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
@@ -232,15 +325,7 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    int64_t n = 0;
-    if (tn_traps) memcpy(&n, tn_traps, 8);
-    const tn_fn *f = (const tn_fn *)(tn_traps + 8);
-    const uint32_t *t = (const uint32_t *)(f + n);
-    for (; n--; f++)
-        for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
-            const uint32_t *x = t + 2 * (f->first + k);
-            if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
-        }
+    tn_trap_at(pc);
     (void)i;
     signal(s, SIG_DFL); // not ours: happens again and kills the program
 }
@@ -258,6 +343,7 @@ TN void tn_init(void) {
     sa.sa_sigaction = tn_ill; sa.sa_flags |= SA_SIGINFO;
     sigaction(SIGILL, &sa, 0);
 }
+#endif
 
 TN const char *tn_try(void (*f)(void)) {
     tn_out = stderr; // keep stdout clean for the JSON report
@@ -265,6 +351,9 @@ TN const char *tn_try(void (*f)(void)) {
     const char *volatile r = 0;
     if (setjmp(tn_jmp) == 0) f(); else r = tn_err;
     tn_catching = 0;
+#ifdef _WIN32
+    if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
+#endif
     fflush(stderr);
     return r;
 }
@@ -288,19 +377,6 @@ TN const char *tn_catch(void (*f)(void)) {
 #define TN_BIG ((size_t)1 << 21) // blocks from this size on come from mmap, in huge pages where the OS allows them
 #define TN_SMALL 4096            // array data up to this size comes from the bump allocator
 static size_t tn_round(size_t n) { return (n + TN_BIG - 1) & ~(TN_BIG - 1); }
-// zeroed memory, or null
-__attribute__((malloc)) static void *tn_big(size_t n) {
-    n = tn_round(n);
-    char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == MAP_FAILED) return 0;
-    size_t skip = tn_round((size_t)p) - (size_t)p;
-    if (skip) munmap(p, skip);
-    if (skip < TN_BIG) munmap(p + skip + n, TN_BIG - skip);
-#ifdef MADV_HUGEPAGE
-    madvise(p + skip, n, MADV_HUGEPAGE);
-#endif
-    return p + skip;
-}
 // With -fsanitize=address, memory that a release gave back is poisoned, so a later use of it is reported
 // (tests/memory.sh). Without it these do nothing.
 #if defined(__has_feature)
@@ -316,9 +392,38 @@ void __asan_poison_memory_region(void const volatile *addr, size_t size);
 void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
 #define TN_POISON(p, n) __asan_poison_memory_region((p), (size_t)(n))
 #define TN_UNPOISON(p, n) __asan_unpoison_memory_region((p), (size_t)(n))
+// LeakSanitizer does not look into mmap'ed memory by itself: the blocks of the bump allocator hold the only
+// pointers to array data from malloc, so they are roots for it while they are mapped
+void __lsan_register_root_region(const void *p, size_t size);
+void __lsan_unregister_root_region(const void *p, size_t size);
+#define TN_ROOT(p, n) __lsan_register_root_region((p), (n))
+#define TN_UNROOT(p, n) __lsan_unregister_root_region((p), (n))
 #else
+#define TN_ROOT(p, n) ((void)0)
+#define TN_UNROOT(p, n) ((void)0)
 #define TN_POISON(p, n) ((void)0)
 #define TN_UNPOISON(p, n) ((void)0)
+#endif
+// zeroed memory, or null
+#ifdef _WIN32
+// VirtualAlloc gives zeroed pages; a block is always freed whole, so tn_unmap does not need its size
+__attribute__((malloc)) static void *tn_big(size_t n) { return VirtualAlloc(0, tn_round(n), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+static void tn_unmap(void *p, size_t n) { (void)n; VirtualFree(p, 0, MEM_RELEASE); }
+#else
+static void tn_unmap(void *p, size_t n) { TN_UNROOT(p, n); munmap(p, n); }
+__attribute__((malloc)) static void *tn_big(size_t n) {
+    n = tn_round(n);
+    char *p = mmap(0, n + TN_BIG, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return 0;
+    size_t skip = tn_round((size_t)p) - (size_t)p;
+    if (skip) munmap(p, skip);
+    if (skip < TN_BIG) munmap(p + skip + n, TN_BIG - skip);
+#ifdef MADV_HUGEPAGE
+    madvise(p + skip, n, MADV_HUGEPAGE);
+#endif
+    TN_ROOT(p + skip, n);
+    return p + skip;
+}
 #endif
 typedef struct tn_chunk { struct tn_chunk *before; char *end; } tn_chunk;
 TN_VAR __thread char *tn_cur, *tn_end;
@@ -476,12 +581,14 @@ static void *tn_resize(void *p, size_t old, size_t n) {
         if (tn_round(old) == tn_round(n)) return p;
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
+        if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
         if (q) q = mremap(p, tn_round(old), tn_round(n), MREMAP_MAYMOVE | MREMAP_FIXED, q);
+        if (q && q != MAP_FAILED) TN_ROOT(q, tn_round(n));
         if (!q || q == MAP_FAILED) tn_panic(10, 0, 0, 0);
 #else // no mremap: copy the pages
         if (!q) tn_panic(10, 0, 0, 0);
         memcpy(q, p, old < n ? old : n);
-        munmap(p, tn_round(old));
+        tn_unmap(p, tn_round(old));
 #endif
         return q;
     }
@@ -492,7 +599,7 @@ static void *tn_resize(void *p, size_t old, size_t n) {
     }
     q = tn_data(n, 0);
     memcpy(q, p, old < n ? old : n);
-    if (old > TN_SMALL) { if (old < TN_BIG) free(p); else munmap(p, tn_round(old)); }
+    if (old > TN_SMALL) { if (old < TN_BIG) free(p); else tn_unmap(p, tn_round(old)); }
     return q;
 }
 // memory for a while
@@ -501,7 +608,7 @@ static void *tn_tmp(size_t n) {
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
 }
-static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else munmap(p, tn_round(n)); }
+static void tn_tmp_free(void *p, size_t n) { if (n < TN_BIG) free(p); else tn_unmap(p, tn_round(n)); }
 
 // memcpy and equality that are quick for a few bytes
 static inline void tn_cp(char *to, const char *s, int64_t n) {
@@ -708,7 +815,11 @@ static uint64_t tn_shortest(double x, int *ex) {
             *ex = -k;
             return n;
         }
-#if LDBL_MANT_DIG >= 64
+// Windows: threads start with the x87 unit at 53 bits of precision, so long double is no wider than double there
+#if LDBL_MANT_DIG >= 64 && !defined(_WIN32)
+#define TN_LONG_DIGITS 1
+#endif
+#ifdef TN_LONG_DIGITS
         // 16 digits if they are closer to x than half the gap to the next double, else 17
         for (int d = 16; f != 0.5 && d <= 17; d++) {
             k = d - 1 - e;
@@ -731,7 +842,7 @@ static uint64_t tn_shortest(double x, int *ex) {
         }
 #endif
     }
-#if LDBL_MANT_DIG >= 64
+#ifdef TN_LONG_DIGITS
 slow:
 #endif
     for (int p = x < DBL_MIN ? 0 : 14;; p++) {
@@ -912,7 +1023,24 @@ __attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_
 
 TN_VAR int tn_argc;
 TN_VAR char **tn_argv;
-TN void tn_set_args(int argc, char **argv) { if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; } }
+TN void tn_set_args(int argc, char **argv) {
+#ifdef _WIN32
+    // a built program: the arguments of main are in the code page of the system, so take them again as UTF-8
+    int same = argv == __argv || argc == __argc;
+    for (int i = 0; same && argv != __argv && i < argc; i++) same = !strcmp(argv[i], __argv[i]); // MinGW copies them
+    if (same) {
+        wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &argc);
+        char **u = w ? malloc(sizeof *u * ((size_t)argc + 1)) : 0;
+        for (int i = 0; u && i < argc; i++) {
+            int n = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, 0, 0, 0, 0);
+            if (!(u[i] = malloc(n > 0 ? (size_t)n : 1))) { u = 0; break; }
+            if (n <= 0) u[i][0] = 0; else WideCharToMultiByte(CP_UTF8, 0, w[i], -1, u[i], n, 0, 0);
+        }
+        if (u) { u[argc] = 0; argv = u; }
+    }
+#endif
+    if (argc > 0) { tn_argc = argc - 1; tn_argv = argv + 1; }
+}
 TN tn_arr *tn_args(void) {
     tn_arr *a = tn_arr_new(tn_argc, 8, 0);
     for (int i = 0; i < tn_argc; i++) ((tn_str **)a->p)[i] = tn_mk(tn_argv[i], (int64_t)strlen(tn_argv[i]));
@@ -968,6 +1096,40 @@ static char *tn_path(tn_str *p, const char *what, int64_t line) {
     memcpy(s, p->d, (size_t)p->len); s[p->len] = 0;
     return s;
 }
+#ifdef _WIN32
+// Paths are UTF-8 in Fledge; Windows takes them as UTF-16. Returns 0 with errno set when the path is not UTF-8.
+static wchar_t *tn_wide(const char *s) {
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, 0, 0);
+    wchar_t *w = n > 0 ? malloc((size_t)n * sizeof *w) : 0;
+    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    else errno = n > 0 ? ENOMEM : EINVAL;
+    return w;
+}
+// The errors of Linux: a directory is EISDIR, not EACCES; no file has a name that is not UTF-8.
+// /dev/null is NUL, so that programs that use it work on every system.
+static int tn_open(const char *s, int flags, int mode) {
+    wchar_t *w = tn_wide(strcmp(s, "/dev/null") ? s : "NUL");
+    int fd = w ? _wopen(w, flags | _O_BINARY, mode) : -1;
+    if (!w || (errno == EINVAL && !(flags & (O_WRONLY | O_RDWR)))) errno = ENOENT; // no file has such a name
+    if (fd < 0 && errno == EACCES) {
+        DWORD a = GetFileAttributesW(w);
+        if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY) errno = EISDIR;
+    }
+    free(w);
+    return fd;
+}
+static int tn_is_file(const char *s) {
+    if (!strcmp(s, "/dev/null")) return 1;
+    wchar_t *w = tn_wide(s);
+    struct _stat64 st;
+    int r = w ? _wstat64(w, &st) : -1;
+    free(w);
+    return r == 0 && !(st.st_mode & _S_IFDIR);
+}
+#else
+#define tn_open open
+static int tn_is_file(const char *s) { struct stat st; return stat(s, &st) == 0 && !S_ISDIR(st.st_mode); }
+#endif
 __attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *what, tn_str *p, int64_t line) {
     char why[128];
     snprintf(why, sizeof why, ": %s", strerror(errno));
@@ -975,7 +1137,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_io_fail(const char *wha
 }
 TN tn_str *tn_read_file(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot read ", line);
-    int fd = open(s, O_RDONLY | O_CLOEXEC);
+    int fd = tn_open(s, O_RDONLY | O_CLOEXEC, 0);
     free(s);
     tn_str *r = fd < 0 ? 0 : tn_slurp(fd, line);
     if (r) tn_own_big(r, -1); // freed with its region, with free()
@@ -984,7 +1146,7 @@ TN tn_str *tn_read_file(tn_str *p, int64_t line) {
 }
 TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
     char *s = tn_path(p, "cannot write ", line);
-    int fd = open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+    int fd = tn_open(s, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     free(s);
     if (fd < 0) tn_io_fail("cannot write ", p, line);
     for (int64_t n = 0; n < t->len;) {
@@ -996,10 +1158,9 @@ TN void tn_write_file(tn_str *p, tn_str *t, int64_t line) {
 }
 TN int64_t tn_file_exists(tn_str *p, int64_t line) {
     char *s = tn_path(p, "cannot check ", line);
-    struct stat st;
-    int r = stat(s, &st);
+    int r = tn_is_file(s);
     free(s);
-    return r == 0 && !S_ISDIR(st.st_mode);
+    return r;
 }
 
 static inline double tn_f(int64_t bits) { double x; memcpy(&x, &bits, 8); return x; }
@@ -1221,6 +1382,10 @@ static int tn_threads(void) {
         int p = 0; size_t sz = sizeof p;
         if (sysctlbyname("hw.perflevel0.logicalcpu", &p, &sz, 0, 0) != 0 || p < 1) p = (int)sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : p > 0 ? p : 1;
+#elif defined(_WIN32)
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        int n = e ? atoi(e) : (int)si.dwNumberOfProcessors;
 #else
         long c = sysconf(_SC_NPROCESSORS_ONLN);
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
@@ -1252,9 +1417,14 @@ static void tn_part_loop(void) {
 }
 static void *tn_helper(void *alt) {
     int spare = *(int *)alt; // runs only instead of the main thread
+#ifdef _WIN32
+    ULONG g = 65536;
+    SetThreadStackGuarantee(&g);
+#else
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_sp = alt; ss.ss_size = 65536;
     sigaltstack(&ss, 0);
+#endif
     uint64_t seen = 0;
     pthread_mutex_lock(&tn_pool.lock);
     for (;;) {
@@ -1270,9 +1440,25 @@ static void *tn_helper(void *alt) {
     }
     return 0;
 }
+#ifdef _WIN32
+static DWORD WINAPI tn_helper_win(void *alt) { tn_helper(alt); return 0; }
+#endif
 // Prepares a job. Returns 0 when it cannot run in parallel. Then lo[] and parts are set, and tn_par_go runs it.
 static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
     if (tn_part || tn_guard || tn_threads() < 2 || size > sizeof tn_pool.ctx) return 0;
+#ifdef _WIN32
+    if (!tn_pool.helpers) {
+        for (int i = 0; i < tn_pool.threads; i++) {
+            int *alt = malloc(sizeof(int));
+            if (alt) *alt = i == 0;
+            HANDLE t = alt ? CreateThread(0, (size_t)8 << 20, tn_helper_win, alt, STACK_SIZE_PARAM_IS_A_RESERVATION, 0) : 0;
+            if (!t) { free(alt); break; }
+            CloseHandle(t);
+            tn_pool.helpers++;
+        }
+        if (!tn_pool.helpers) { tn_pool.threads = 1; return 0; }
+    }
+#else
     if (!tn_pool.helpers) {
         pthread_attr_t at;
         struct rlimit r;
@@ -1290,6 +1476,7 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
         pthread_attr_destroy(&at);
         if (!tn_pool.helpers) { tn_pool.threads = 1; return 0; }
     }
+#endif
     pthread_mutex_lock(&tn_pool.lock);
     while (tn_pool.busy) {
         // After an error (caught by a test) helpers may still be in an endless loop.
@@ -1320,7 +1507,17 @@ static int64_t tn_par_go(void) {
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
 }
+#ifdef _WIN32
+static int64_t tn_now(void) {
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
+}
+#else
 static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
+#endif
 // Runs n items in parallel if that pays. `cost` is about the time of one item in quarters of a nanosecond, or 0
 // when it is not known; then the first items are timed. After 1, tn_pool.acc[] holds the results of the parts.
 __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
@@ -2147,10 +2344,15 @@ TN int64_t tn_sorter_next(tn_sorter *q, int64_t yes) {
 // Prepares a thread that the module made for calls of Fledge code: a stack for the signal handler, so that
 // endless recursion there is FDG1009 and not a crash.
 TN void tn_thread_init(void) {
+#ifdef _WIN32
+    ULONG g = 65536;
+    SetThreadStackGuarantee(&g);
+#else
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_size = 65536;
     ss.ss_sp = malloc(ss.ss_size);
     if (ss.ss_sp) sigaltstack(&ss, 0);
+#endif
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
 // JSON (valid until the next error on this thread); else the result is null. Parallel loops in it run on this
@@ -2188,3 +2390,23 @@ TN int64_t tn_module_map_entry(void *mp, int64_t i, void **k, void **v) {
     }
     return 0;
 }
+
+#ifdef _WIN32
+// For code from Cranelift on Windows, where C passes an i128 by reference and returns it in xmm0: the same
+// functions with each i128 as two halves, and an i128 result written to *r.
+#define TN_W(x) ((tn_u128)x##1 << 64 | x##0)
+TN void tn_div_i128_w(tn_i128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_i128((tn_i128)TN_W(a), (tn_i128)TN_W(b), op, line); }
+TN void tn_div_u128_w(tn_u128 *r, uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1, int64_t op, int64_t line) { *r = tn_div_u128(TN_W(a), TN_W(b), op, line); }
+TN double tn_i128_f_w(uint64_t x0, uint64_t x1) { return tn_i128_f((tn_i128)TN_W(x)); }
+TN double tn_u128_f_w(uint64_t x0, uint64_t x1) { return tn_u128_f(TN_W(x)); }
+TN float tn_i128_f32_w(uint64_t x0, uint64_t x1) { return tn_i128_f32((tn_i128)TN_W(x)); }
+TN float tn_u128_f32_w(uint64_t x0, uint64_t x1) { return tn_u128_f32(TN_W(x)); }
+TN tn_str *tn_str_i128_w(uint64_t x0, uint64_t x1) { return tn_str_i128((tn_i128)TN_W(x)); }
+TN tn_str *tn_str_u128_w(uint64_t x0, uint64_t x1) { return tn_str_u128(TN_W(x)); }
+__attribute__((noreturn)) TN void tn_no_fit_w(uint64_t x0, uint64_t x1, int64_t neg, int64_t kind, int64_t line) { tn_no_fit(TN_W(x), neg, kind, line); }
+TN tn_i128 *tn_box_w(uint64_t x0, uint64_t x1) { return tn_box((tn_i128)TN_W(x)); }
+TN void tn_fold_i128_w(tn_i128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_i128(a, op, line); }
+TN void tn_fold_u128_w(tn_u128 *r, tn_arr *a, int64_t op, int64_t line) { *r = tn_fold_u128(a, op, line); }
+TN int64_t tn_index_i128_w(tn_arr *a, uint64_t x0, uint64_t x1) { return tn_index_i128(a, (tn_i128)TN_W(x)); }
+#undef TN_W
+#endif

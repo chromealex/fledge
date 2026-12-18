@@ -9,6 +9,8 @@
 #define MA_NO_RESOURCE_MANAGER
 #define MA_NO_GENERATION
 #include "miniaudio/miniaudio.h"
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

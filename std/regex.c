@@ -23,6 +23,20 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(_WIN32) && !defined(memmem) // no memmem on Windows (the runtime has one when pasted before)
+static void *fdg_re_memmem(const void *h, size_t hn, const void *n, size_t nn) {
+    const char *a = h, *end = a + hn, *b = n;
+    if (!nn) return (void *)a;
+    while ((size_t)(end - a) >= nn) {
+        a = memchr(a, b[0], (size_t)(end - a) - nn + 1);
+        if (!a) return 0;
+        if (memcmp(a, b, nn) == 0) return (void *)a;
+        a++;
+    }
+    return 0;
+}
+#define memmem fdg_re_memmem
+#endif
 
 
 enum { RX_OP_BYTE, RX_OP_SET, RX_OP_SPLIT, RX_OP_JMP, RX_OP_SAVE, RX_OP_ASSERT, RX_OP_MATCH };
