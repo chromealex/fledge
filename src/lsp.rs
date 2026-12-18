@@ -604,9 +604,7 @@ impl Analysis {
                 if let Some(k) = u.file {
                     for (sp, kind) in self.items().into_iter().filter(|i| self.files.at(i.0.s) == k) {
                         let name = &self.files.src[sp.s..sp.e];
-                        if !name.starts_with('_') {
-                            out.push(item(name, kind_of(kind), line_of(sp)));
-                        }
+                                                out.push(item(name, kind_of(kind), line_of(sp)));
                     }
                 }
                 return;
@@ -622,9 +620,7 @@ impl Analysis {
             if let Some(Ty::Struct(i)) = decl.map(|p| &p.ty) {
                 let st = &self.prog.structs[*i];
                 for (k, f) in st.fields.iter().enumerate() {
-                    if !f.0.starts_with('_') || self.files.at(st.sp.s) == 0 {
-                        out.push(item(&f.0, 5, self.name(&st.tys.get(k).cloned().unwrap_or_default())));
-                    }
+                                        out.push(item(&f.0, 5, self.name(&st.tys.get(k).cloned().unwrap_or_default())));
                 }
             }
             return;
