@@ -1,0 +1,45 @@
+// pipe: a producer, THREADS workers (spawn) and the collector in main over channels of 1024 values.
+use process
+
+const M32: u64 = 0xFFFFFFFF
+
+fn mix(x: int) -> u64 {
+	var h = u64(x)
+	for k in 0..100 {
+		h = (h * 1664525 + 1013904223) & M32
+	}
+	return h
+}
+
+fn produce(c: chan[int], n: int) {
+	for i in 0..n {
+		send(c, i)
+	}
+	close(c)
+}
+
+fn work(input: chan[int], out: chan[u64]) {
+	for x in input {
+		send(out, mix(x))
+	}
+}
+
+fn main() {
+	let a = args()
+	var n = 2_000_000
+	if len(a) > 0 {
+		n = int(a[0])
+	}
+	let threads = int(process.env("THREADS") ?? "28")
+	let input: chan[int] = channel(1024)
+	let out: chan[u64] = channel(1024)
+	spawn produce(input, n)
+	for k in 0..threads {
+		spawn work(input, out)
+	}
+	var total: u64 = 0
+	for i in 0..n {
+		total += receive(out) ?? 0
+	}
+	print(total)
+}

@@ -11,7 +11,7 @@ parallelism, timed at 1, 4, 8, 16 and 28 threads. See README.md for the workload
 Languages (--lang): the column names of COMPILED and SCRIPTING, or their short keys (fledge, c, cpp, rust, go,
 java, kotlin, csharp, swift, zig, node, bun, python, php, lua). Build output goes to target/parallel/.
 """
-import importlib.util, json, os, platform, re, shutil, subprocess, sys, tempfile, time
+import importlib.util, json, os, platform, re, shutil, signal, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -32,7 +32,7 @@ OWN = {
     "ptree": dict(full=20, small=16, check=4, what="10 binary trees of depth n, fork-join build and count"),
     "psort": dict(full=50_000_000, small=5_000_000, check=1000, what="parallel sort of n 31-bit numbers"),
     "wcount": dict(full=50_000_000, small=5_000_000, check=1000, what="word count of a file of n words"),
-    "utree": dict(full=22, small=15, check=8, what="irregular task tree of depth n (work stealing)"),
+    "utree": dict(full=22, small=15, check=12, what="irregular task tree of depth n (work stealing)"),
 }
 CLBG = {  # Benchmarks Game tasks with multi-core programs; sizes of bench/public/clbg
     "mandelbrot": dict(full=16000, small=1000),
@@ -137,7 +137,7 @@ def recipe(col, w, t=None):
                  f"-L{BREW}/tbb/lib", "-ltbb", f"-Wl,-rpath,{BREW}/tbb/lib", "-lpthread"]], [exe]
     if col == "Rust":
         d = os.path.join(HERE, "rust")
-        return [["cargo", "build", "--release", "-q", "--bin", w, "--target-dir", os.path.join(OUT, "cargo")]], \
+        return [["cargo", "build", "--release", "-q", "--manifest-path", os.path.join(d, "Cargo.toml"), "--bin", w, "--target-dir", os.path.join(OUT, "cargo")]], \
             [os.path.join(OUT, "cargo", "release", w)]
     if col == "Go":
         return [["go", "build", "-o", exe, src]], [exe]
@@ -169,7 +169,9 @@ def recipe(col, w, t=None):
     if col == "Python":
         return [], [PYTHON, src]
     if col == "PHP":
-        return [], ["php", "-dopcache.enable_cli=1", "-dopcache.jit=tracing", "-dopcache.jit_buffer_size=64M", src]
+        # function JIT compiles the whole script when it is loaded, before the fork; the tracing JIT compiles and links
+        # traces in the forked children at the same time in the shared JIT buffer and kills some with SIGILL here
+        return [], ["php", "-dopcache.enable_cli=1", "-dopcache.jit=function", "-dopcache.jit_buffer_size=64M", src]
     if col == "Lua":
         return [], ["lua", src]
     return None
@@ -245,14 +247,26 @@ def own_args(w, size):
 
 # ---------------------------------------------------------------- running
 
-def once(cmd, env, stdin=None, timeout=1200):
+def killpg(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def once(cmd, env, stdin=None, timeout=300):
     """seconds, peak memory (MB, the largest process: wait4 of the started one; see README) and output"""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, \
             (open(stdin, "rb") if stdin else open(os.devnull, "rb")) as inp:
         t = time.perf_counter()
-        p = subprocess.Popen(cmd, stdin=inp, stdout=out, stderr=err, env=env)
+        # own process group: a timeout or a finished run kills every worker process it left behind
+        p = subprocess.Popen(cmd, stdin=inp, stdout=out, stderr=err, env=env, start_new_session=True)
+        timer = threading.Timer(timeout, lambda: killpg(p.pid))
+        timer.start()
         _, status, ru = os.wait4(p.pid, 0)
         s = time.perf_counter() - t
+        timer.cancel()
+        killpg(p.pid)
         code = os.waitstatus_to_exitcode(status)
         out.seek(0)
         err.seek(0)

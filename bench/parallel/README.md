@@ -66,7 +66,7 @@ bench/public/clbg/fdg): mandelbrot 16000, spectral-norm 5500, binary-trees 21, f
 where the language has one; a program that has no knob is measured at 28 threads only (named in the tables).
 
 Check sizes (`bench.py check`, compared with `ref.py`): psum 1000, pmap 1000, pipe 1000, ptree 4, psort 1000,
-wcount 1000 words, utree 8.
+wcount 1000 words, utree 12 (deep enough to fork).
 
 ## Measuring
 

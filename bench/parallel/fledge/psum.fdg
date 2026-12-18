@@ -1,0 +1,27 @@
+// psum: sum of the Collatz steps of 1..n with a parallel for and a long sum.
+fn steps(n: long) -> long {
+	var x = n
+	var s: long = 0
+	while x != 1 {
+		if x % 2 == 0 {
+			x = x / 2
+		} else {
+			x = 3 * x + 1
+		}
+		s += 1
+	}
+	return s
+}
+
+fn main() {
+	let a = args()
+	var n = 20_000_000
+	if len(a) > 0 {
+		n = int(a[0])
+	}
+	var total: long = 0
+	parallel for i in 1..n + 1 {
+		total += steps(long(i))
+	}
+	print(total)
+}
