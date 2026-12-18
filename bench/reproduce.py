@@ -191,6 +191,8 @@ def merge(tree, files):
         lines = open(doc, encoding="utf-8").read().split("\n")
         changed = 0
         for chart, h, cols, rows in tables(lines):
+            if not chart:
+                continue
             src = next((g for g in gen if g == chart or (doc.endswith("/README.md") and os.path.dirname(doc) == tree
                                                            and README_CHART.get(g) == chart)), None)
             if not src:

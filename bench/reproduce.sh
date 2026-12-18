@@ -76,7 +76,6 @@ for e in "$root"/* ; do
     [ -e "$tree/$n" ] || ln -s "$e" "$tree/$n"
 done
 [ -d "$root/bench/flagship/data" ] && ln -s "$root/bench/flagship/data" "$tree/bench/flagship/data"
-touch "$out/.start"
 
 # 3. the harnesses, one table file per group; default repetitions as in the committed tables
 { echo; echo "## Harnesses"; echo; echo "| group | command | minutes | result |"; echo "|---|---|---:|---|"; } >> "$summary"
@@ -144,8 +143,10 @@ while IFS= read -r -d '' f; do
     mkdir -p "$out/readme/$(dirname "$rel")"
     cp "$f" "$out/readme/$rel"
 done < <(find "$tree/README.md" "$tree/bench" -maxdepth 2 -name README.md -print0)
-find "$tree/bench/charts" -name '*.svg' -newer "$out/.start" -exec cp {} "$out/charts/" \;
-(cd "$out" && for r in "${changed[@]+"${changed[@]}"}"; do git diff --no-index -- "$root/$r" "readme/$r"; done) > "$out/readme.diff"
+for f in "$tree"/bench/charts/*.svg; do   # the charts that changed
+    cmp -s "$f" "$root/bench/charts/$(basename "$f")" || cp "$f" "$out/charts/"
+done
+(cd "$out" && for r in "${changed[@]+"${changed[@]}"}"; do git -c core.autocrlf=false diff --no-index -- "$root/$r" "readme/$r"; done) > "$out/readme.diff"
 
 # 5. --write: into the repository
 if [ -n "$write" ]; then
