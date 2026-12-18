@@ -595,8 +595,13 @@ impl Files {
     fn derive(&mut self, p: &Prog, needs: &[crate::derive::Need]) -> Result<(Prog, Vec<Diag>, Vec<crate::derive::Need>), Vec<Diag>> {
         let file = |path: &str| self.all.iter().position(|f| f.std && f.path == path);
         let homes = (p.structs.iter().map(|s| self.at(s.sp.s)).collect(), p.enums.iter().map(|e| self.at(e.sp.s)).collect());
-        let json = file("json").ok_or_else(|| vec![Diag::new("FDG0005", needs[0].sp, "config.read needs `use json` in config.fdg")])?;
-        let gen = crate::derive::Gen::new(p, homes, json, file("config"));
+        let json = file("json");
+        if json.is_none() {
+            if let Some(n) = needs.iter().find(|n| n.kind != crate::derive::Kind::Any) {
+                return Err(vec![Diag::new("FDG0005", n.sp, "config.read needs `use json` in config.fdg")]);
+            }
+        }
+        let gen = crate::derive::Gen::new(p, homes, json, file("config"), file("prop"));
         let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
         let (text, files) = gen.source(needs, &paths)?;
         if let Some(d) = self.derived {

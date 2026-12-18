@@ -553,8 +553,20 @@ TN void tn_init(void) {
 #endif
 
 static void tn_unlock_to(int n);
+// Set while `fledge test` runs the many cases of a property test (src/prop.rs): their output goes nowhere.
+TN_VAR int tn_quiet_on;
+TN_VAR FILE *tn_null;
+TN void tn_quiet(int on) { tn_quiet_on = on; }
 TN const char *tn_try(void (*f)(void)) {
     tn_out = stderr; // keep stdout clean for the JSON report
+    if (tn_quiet_on) {
+#ifdef _WIN32
+        if (!tn_null) tn_null = fopen("NUL", "w");
+#else
+        if (!tn_null) tn_null = fopen("/dev/null", "w");
+#endif
+        if (tn_null) tn_out = tn_null;
+    }
     tn_catching = 1;
     const char *volatile r = 0;
     if (setjmp(tn_jmp) == 0) f(); else { r = tn_err; tn_unlock_to(0); }

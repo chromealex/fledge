@@ -13,7 +13,6 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use diag::esc;
 use modules::Files;
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::process::exit;
 use std::time::Instant;
 
@@ -64,6 +63,7 @@ const HELP: &str = "Fledge 0.5
   fledge fix FILE                 apply the suggested fixes to all files of the program
   fledge fmt [--check] FILE...    indent with one tab per block level; --check only lists the files
   fledge test FILE                run the tests, print JSON
+  fledge test --seed N --cases N FILE  property tests (`use prop`) from seed N, N cases each
   fledge run FILE [ARGS]          compile in memory and run; ARGS go to the program
   fledge run --interpret FILE     run without making machine code (also test, eval, repl, watch)
   fledge FILE [ARGS]              the same; so `#!/usr/bin/env fledge` can start a file
@@ -274,6 +274,19 @@ fn main() {
     let out = value("-o");
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
+    // property tests (src/prop.rs): `fledge test --seed N --cases N`
+    let mut number = |n: &str| -> Option<u64> {
+        let i = args.iter().position(|a| a == n)?;
+        match args.get(i + 1).and_then(|v| v.parse::<u64>().ok()) {
+            Some(v) if is_test && (n == "--seed" || v > 0) => {
+                args.drain(i..i + 2);
+                Some(v)
+            }
+            _ if !is_test => die(format!("{n} works only with test")),
+            _ => die(format!("{n} needs a number: fledge test {n} 42 FILE")),
+        }
+    };
+    let popts = fledge::prop::Opts { seed: Some(number("--seed").unwrap_or_else(fledge::prop::new_seed)), cases: number("--cases").map(|n| n.min(i64::MAX as u64) as i64) };
     if native && !release {
         die("--native works only with --release".into());
     }
@@ -419,16 +432,20 @@ fn main() {
                     // the file of a test is named when it is not the main file
                     let k = files.at(f.sp.s);
                     let from = if k > 0 { format!(",\"file\":{}", esc(&files.all[k].shown)) } else { String::new() };
-                    let r = run(i);
-                    if r.is_null() {
-                        pass += 1;
-                        if list_all {
-                            items.push(format!("{{\"name\":{}{from},\"ok\":true}}", esc(&f.name)));
+                    // a test that draws values with `prop` runs many times (src/prop.rs)
+                    let r = fledge::prop::test(&mut || run(i), popts, list_all);
+                    let extra = r.extra;
+                    match r.err {
+                        None => {
+                            pass += 1;
+                            if list_all {
+                                items.push(format!("{{\"name\":{}{from},\"ok\":true{extra}}}", esc(&f.name)));
+                            }
                         }
-                    } else {
-                        fail += 1;
-                        let e = unsafe { CStr::from_ptr(r) }.to_string_lossy();
-                        items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}}}", esc(&f.name)));
+                        Some(e) => {
+                            fail += 1;
+                            items.push(format!("{{\"name\":{}{from},\"ok\":false,\"error\":{e}{extra}}}", esc(&f.name)));
+                        }
                     }
                 }
                 // only the tests that fail are listed, unless --all

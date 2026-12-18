@@ -37,6 +37,7 @@ pub const MODULES: &[Module] = &[
     module!("math"),
     module!("postgres"),
     module!("process"),
+    module!("prop"),
     module!("random"),
     module!("regex"),
     module!("sqlite"),

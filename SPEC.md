@@ -62,6 +62,7 @@ A `const` is a literal or an expression of literals, operators and earlier const
 Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
 Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
+Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a `test`, which then runs 100 times and shrinks a failing case: `fledge spec prop`.
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.

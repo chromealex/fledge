@@ -13,6 +13,9 @@ where one is obvious, a `fix` with its own place and `replace_with`. `file` is t
 main file, `end_line` only when the place ends in another line. An error without a fix that repeats one before it
 is not shown again; its line goes into `more_lines` of the first. Runtime errors name the file the same way.
 `fledge test` lists only the failing tests; `fledge test --all` lists the passing ones too.
+A test that draws values with `prop` (EXPERIMENTAL, `fledge spec prop`) runs 100 times; when it fails, its entry
+also has `"seed"`, `"case"` (which run failed), `"shrinks"` and `"input"` (the shrunk values as Fledge writes
+them). `fledge test --seed N` repeats those runs, `--cases N` changes 100; with `--all` a passing one shows `"cases"`.
 
 ## fmt
 
