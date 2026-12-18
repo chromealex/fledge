@@ -1092,7 +1092,7 @@ class Gen:
             return self.decl(STR)
         v = self.pick(vs)["n"]
         e = self.flush(lambda: self.expr(STR, 1))
-        if self.loops and v in e:
+        if self.loops:
             self.emit(f"{v} = g_cut({v} + {e})")
         else:
             self.emit(f"{v} += {e}")

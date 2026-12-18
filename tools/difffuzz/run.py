@@ -14,6 +14,7 @@ Statistics go to OUT/stats.jsonl, one line per worker and minute.
 import argparse
 import hashlib
 import json
+import random
 import os
 import re
 import shutil
@@ -142,7 +143,7 @@ class Runner:
             os.makedirs(d, exist_ok=True)
             mp = write_files(meta(src), d)
             o = outcome(*sh([self.f, "run", mp]))
-            if len(o) == 4 and isinstance(o[3], int):
+            if len(o) == 4 and isinstance(o[3], int) and o[3] > 0:
                 # meta() added a line at the top of the main file and one at the start of main
                 mline = src.split("//// FILE ")[0].split("\n").index("fn main() {") + 1
                 o = o[:3] + (o[3] - 1 if o[3] - 1 <= mline else o[3] - 2,)
@@ -263,17 +264,70 @@ def show(res):
     return "\n".join(lines)
 
 
-def worker(k, args, deadline, seeds):
+def load_seeds(pattern):
+    """Programs of the repository to mutate: tests become functions called from main, as tests/run.sh does."""
+    import glob
+    out = []
+    files = [f for p in pattern.split(",") if p for f in glob.glob(os.path.join(ROOT, p), recursive=True)]
+    for f in sorted(files):
+        src = open(f, encoding="utf-8").read()
+        d = os.path.dirname(f)
+        # programs that use files next to them, read input or files, or touch the network or the clock are left out
+        if re.search(r"^use (?!json|csv|regex|url|html|encoding|unicode|math|collections|vector|random\b)", src, re.M) \
+                or re.search(r"read_input|read_file|write_file|args\(\)|time\.|random\.(?!seed)|process\.|fs\.", src):
+            continue
+        if "random." in src and "random.seed" not in src:
+            continue
+        n = [0]
+
+        def t(m):
+            n[0] += 1
+            return f"fn t{n[0]}() -> ! {{"
+        src = re.sub(r'^test ".*" \{', t, src, flags=re.M)
+        # asserts become prints, so that a changed number does not end the program at the first one
+        src = re.sub(r"^(\s*)assert (.*)$", r"\1print(\2)", src, flags=re.M)
+        if "fn main() {" not in src:
+            src += "\nfn main() {\n}\n"
+        src = src.replace("fn main() {\n", "fn main() {\n" + "".join(f"\tt{i}()?\n" for i in range(1, n[0] + 1)), 1)
+        out.append(src)
+    return out
+
+
+def mutate_seed(r, seeds):
+    """A program of the repository with a few integer literals changed (not in strings or comments)."""
+    src = r.choice(seeds)
+    spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
+    lines_with_str = set()
+    for _ in range(r.randint(1, 4)):
+        if not spans:
+            break
+        a, b = r.choice(spans)
+        line = src[src.rfind("\n", 0, a) + 1:src.find("\n", a)]
+        if '"' in line or "//" in line:
+            continue
+        v = int(src[a:b]) if src[a:b].isdigit() else 0
+        new = str(r.choice([0, 1, 2, v + 1, max(v - 1, 0), v * 2, v // 2, 7, 31, 255, 256, 65536]))
+        src = src[:a] + new + src[b:]
+        spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
+    return src
+
+
+def worker(k, args, deadline, seeds_start):
     os.nice(10)
     work = tempfile.mkdtemp(prefix=f"dfz{k}-")
     r = Runner(args.fledge, work)
     stats = {"worker": k, "programs": 0, "rejected": 0, "findings": 0, "asan": 0, "start": time.time()}
     last = time.time()
-    seed = seeds
+    seed = seeds_start
+    seeds = load_seeds(args.seed_files) if args.seed_files else []
+    random.seed(k)
     try:
         while time.time() < deadline:
             seed += args.jobs
-            src = gen.Gen(seed, not args.no_modules).make()
+            if seeds and seed % 4 == 1:
+                src = mutate_seed(random.Random(seed), seeds)
+            else:
+                src = gen.Gen(seed, not args.no_modules).make()
             asan = args.asan_every > 0 and (seed // args.jobs) % args.asan_every == 0
             res, rej = r.run(src, MODES, asan)
             if res is None:
@@ -337,6 +391,8 @@ def main():
     ap.add_argument("--asan-every", type=int, default=4)
     ap.add_argument("--no-reduce", action="store_true")
     ap.add_argument("--no-modules", action="store_true")
+    ap.add_argument("--seed-files", default="tests/ok/*.fdg",
+                    help="globs, comma-separated, from the repository root: programs that every 4th run mutates; empty for none")
     ap.add_argument("--one")
     args = ap.parse_args()
     args.fledge = os.path.abspath(args.fledge)
