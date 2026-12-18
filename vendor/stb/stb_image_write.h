@@ -1220,6 +1220,31 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
    }
 }
 
+// Sum absolute signed-byte residuals, including abs(-128) == 128.
+static unsigned long long fdg_png_score(const signed char *line, int count)
+{
+   unsigned long long sum = 0;
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t mag = vreinterpretq_u8_s8(vabsq_s8(vld1q_s8(line+i)));
+      uint64x2_t totals = vpaddlq_u32(vpaddlq_u16(vpaddlq_u8(mag)));
+      sum += vgetq_lane_u64(totals,0) + vgetq_lane_u64(totals,1);
+   }
+#elif defined(__SSE2__)
+   __m128i total = _mm_setzero_si128(), zero = _mm_setzero_si128();
+   for (; i <= count - 16; i += 16) {
+      __m128i v = _mm_loadu_si128((const __m128i *)(const void *)(line+i));
+      __m128i sign = _mm_cmpgt_epi8(zero,v);
+      __m128i mag = _mm_sub_epi8(_mm_xor_si128(v,sign),sign);
+      total = _mm_add_epi64(total,_mm_sad_epu8(mag,zero));
+   }
+   { unsigned long long lanes[2]; _mm_storeu_si128((__m128i *)(void *)lanes,total); sum = lanes[0]+lanes[1]; }
+#endif
+   for (; i < count; ++i) sum += abs((int)line[i]);
+   return sum;
+}
+
 STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len)
 {
    int force_filter = stbi_write_force_png_filter;
@@ -1244,15 +1269,13 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int s
          filter_type = force_filter;
          stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, line_buffer);
       } else { // Estimate the best filter by running through all of them:
-         int best_filter = 0, best_filter_val = 0x7fffffff, est, i;
+         int best_filter = 0;
+         unsigned long long best_filter_val = ~0ULL, est;
          for (filter_type = 0; filter_type < 5; filter_type++) {
             stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, filter_type, line_buffer);
 
             // Estimate the entropy of the line using this filter; the less, the better.
-            est = 0;
-            for (i = 0; i < x*n; ++i) {
-               est += abs((signed char) line_buffer[i]);
-            }
+            est = fdg_png_score(line_buffer, x*n);
             if (est < best_filter_val) {
                best_filter_val = est;
                best_filter = filter_type;
