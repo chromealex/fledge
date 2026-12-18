@@ -1,6 +1,8 @@
 # Concurrency: parallel, spawn, channels
 
-**Status: built.** The tests are in tests/ok (e.g. channels.fdg) and tests/threads.sh.
+**Status: built.** The tests are in tests/ok (e.g. channels.fdg) and tests/threads.sh. EXPERIMENTAL, on
+branch claude/ecs-concurrency for the owner's decision: `freeze`, rings, job graphs and slots into shared
+arrays (tests/ok/shared_data.fdg, tests/ok/job_graphs.fdg, bench/jobs).
 This page joins two designs into one: the language part (`parallel`, `spawn`, channels, locks; branch
 claude/threads) and the threads of modules (`http.serve`, `jobs`; branch claude/modules-net, last section).
 Both rest on the same rule.
@@ -340,7 +342,15 @@ The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`
   and its line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this
   function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to), and
   `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
-  sums are not read otherwise. `break`, `return` and `?` are FDG0012.
+  sums are not read otherwise, but for `out[i]` itself. `break`, `return` and `?` are FDG0012.
+- EXPERIMENTAL (owner decision): `out[i] = v` also into an array that is not fresh (a parameter, a capture of a
+  job) when its items are plain (numbers, bool, value structs of these) and the body reads no other data that
+  could hold `out` (an array of arrays, a struct, a map, a function value). Other names of out's type may be
+  `out` itself: before the loop src/conc.rs compares them (op SAME), and the loop runs on one thread when two
+  are the same array. This is what systems of an ECS do: `pos[i] = pos[i] + vel[i] * dt`.
+- A function value whose type is that of an inline function that changes what it captures or gets (or of a
+  named function that changes a parameter) may not be called in parallel code, nor a function that calls such
+  a value (FDG0011); a job that calls one counts as changing everything it holds.
 - A `ptr` or a function value (its closure shares the captured values) does not cross threads: FDG0012 for
   arguments and results of `spawn`, `send` and `mutex`.
 - Habits of other languages are found on the tokens before parsing (src/conc/habits.rs); their lines give

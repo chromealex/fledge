@@ -105,5 +105,25 @@ test "parallel for writes slots of arrays it gets" {
 	assert w[0] == 3.0 && w[99999] == 3.0
 }
 
+// were tests/threads/check/race_alias.fdg and race_slot_param.fdg (FDG0011) before slots into shared arrays
+fn fill(out: [int]) {
+	parallel for i in 0..len(out) {
+		out[i] = i
+	}
+}
+
+test "slots of a parameter, and of an array with two names" {
+	let xs = array(10, 0)
+	fill(xs)
+	assert xs[9] == 9
+	let out = array(100, 0)
+	let view = out
+	parallel for i in 0..100 {
+		out[i] = view[0] + i
+	}
+	// one thread, in order: view[0] is 0 when item 0 is written first
+	assert out[0] == 0 && out[99] == 99
+}
+
 fn main() {
 }
