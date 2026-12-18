@@ -221,7 +221,7 @@ Peak memory in MB:
 
 `fledge run` is the fastest on every program, and starts in 3.6 ms, close to Lua, although it checks and compiles
 first. The interpreter is faster than CPython, PHP without its JIT and Lua 5.4 on every program; on programs that
-spend their time in the runtime (sort, text, trees) it stays close to the JIT and ahead of the others, while on
+spend their time in the runtime (sort, text) it stays close to the JIT and ahead of the others, while on
 calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 
 ## Status
