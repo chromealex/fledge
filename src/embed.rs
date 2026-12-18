@@ -423,6 +423,26 @@ mod ffi_safety_tests {
     }
 
     #[test]
+    fn stack_budget_updates_from_multiple_threads() {
+        let source = CString::new("fn answer() -> int { return 42 }").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        let addr = p as usize;
+        std::thread::scope(|scope| {
+            for i in 0..4 {
+                scope.spawn(move || {
+                    for _ in 0..1000 {
+                        fledge_set_stack(addr as *mut Program, (1 << 20) + i);
+                    }
+                });
+            }
+        });
+        let budget = unsafe { &*p }.room.load(Ordering::Relaxed);
+        assert!(((1 << 20)..=(1 << 20) + 3).contains(&budget));
+        fledge_free(p);
+    }
+
+    #[test]
     fn rejects_null_callback() {
         let header = CString::new("fn missing() -> int").unwrap();
         assert_eq!(fledge_host(header.as_ptr(), None, std::ptr::null_mut()), 1);
