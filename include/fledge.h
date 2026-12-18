@@ -160,6 +160,9 @@ size_t fledge_profile_worker_events(fledge_program *p, fledge_worker_event *out,
 /* Discard completed worker event buffers for last session; returns task count.
  * Running tasks and already exported snapshots are unaffected. */
 size_t fledge_profile_clear_worker_events(fledge_program *p);
+/* Idle program only. out points to three uint64_t: completed calls,
+ * inclusive ns, exclusive ns for structured helper functions. */
+int32_t fledge_profile_group_totals(fledge_program *p, uint64_t *out);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
