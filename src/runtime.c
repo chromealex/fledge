@@ -1227,7 +1227,8 @@ TN char *tn_cstr(tn_str *s) {
     } else {
         p = tn_alloc((int64_t)s->len + 1);
     }
-    memcpy(p, s->d, (size_t)s->len);
+    if (s->len == 1) p[0] = s->d[0];
+    else if (s->len != 0) memcpy(p, s->d, (size_t)s->len);
     p[s->len] = 0;
     return p;
 }
@@ -1235,6 +1236,7 @@ TN char *tn_cstr(tn_str *s) {
 TN char *tn_cstr_in(tn_str *s, char *b) {
     if (s->len >= 64) return tn_cstr(s);
     if (s->len == 0) { b[0] = 0; return b; }
+    if (s->len == 1) { b[0] = s->d[0]; b[1] = 0; return b; }
     memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
 }
 TN tn_str *tn_from_cstr(const char *p) {
