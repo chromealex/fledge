@@ -81,7 +81,10 @@ const HELP: &str = "Fledge 0.5
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge lsp                      language server for editors, over standard input and output
   fledge spec                     print the language reference (give it to your agent)
-  fledge spec NAME                print the page of the standard module NAME (`use NAME`)
+  fledge spec NAME                print the page of a topic (codes, errors, generics, ...) or of the
+                                  standard module NAME (`use NAME`)
+  fledge explain FDG0005          what an error code means, a wrong and a fixed example; also 0005 or 5,
+                                  or the JSON of a command on standard input: fledge check F | fledge explain
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -192,7 +195,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "lsp"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain", "lsp"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -248,6 +251,10 @@ fn main() {
     if let Some(cmd @ ("eval" | "repl" | "watch")) = args.first().and_then(|a| a.to_str()) {
         return tools(cmd, &args[1..]);
     }
+    if args.first().is_some_and(|a| a == "explain") {
+        let codes: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        exit(fledge::explain::run(&codes));
+    }
     if args.len() == 1 && args[0] == "lsp" {
         exit(fledge::lsp::serve());
     }
@@ -299,12 +306,12 @@ fn main() {
     if args[0] == "spec" {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
-            Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
-            Some(n) => match stdlib::get(n) {
-                Some(m) => print!("{}", m.spec),
+            Some(n) => match stdlib::page(n) {
+                Some(p) => print!("{p}"),
                 None => {
+                    let topics: Vec<&str> = stdlib::TOPICS.iter().map(|t| t.0).collect();
                     let all: Vec<&str> = stdlib::MODULES.iter().map(|m| m.name).collect();
-                    die(format!("there is no standard module `{n}`; there are: {}", all.join(", ")))
+                    die(format!("there is no page `{n}`; topics: {}; modules: {}; or an error code such as FDG0005", topics.join(", "), all.join(", ")))
                 }
             },
         }

@@ -23,6 +23,7 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.serve(port, handler)` | `!`; answers with `fn handler(r: Request) -> Response` until the program ends |
 | `http.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
 | `http.start_tls(port, cert, key, handler)`, `http.serve_tls(...)` | HTTPS; cert and key are PEM files |
+| `http.response(status, body, content_type)` | a Response of any type |
 | `http.options()` | `Options`: change fields, then `http.start_with(port, o, handler)` or `http.serve_with` |
 | `http.stop(server)` | ends it |
 | `http.text`, `http.json`, `http.html` `(status, body)` | a Response with that content type |
