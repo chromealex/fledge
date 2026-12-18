@@ -246,3 +246,51 @@ const char *fdg_terminal_key(int32_t ms) {
     fdg_terminal_name[k] = 0;
     return fdg_terminal_name;
 }
+
+// The text of terminal.progress: "[====      ]  40%", the bar `width` cells wide.
+const char *fdg_terminal_progress(int64_t done, int64_t total, int32_t width) {
+    static _Thread_local char *buf;
+    static _Thread_local size_t cap;
+    double part = 0;
+    if (total > 0) {
+        part = (double)done / (double)total;
+        part = part < 0 ? 0 : part > 1 ? 1 : part;
+    }
+    int full = (int)(part * width), w = width > 0 ? width : 0;
+    if ((size_t)w + 16 > cap) {
+        char *b = realloc(buf, (size_t)w + 16);
+        if (!b) return "";
+        buf = b; cap = (size_t)w + 16;
+    }
+    buf[0] = '[';
+    for (int i = 0; i < w; i++) buf[1 + i] = i < full ? '=' : ' ';
+    char *o = buf + 1 + w;
+    int pct = (int)(part * 100.0);
+    *o++ = ']'; *o++ = ' ';
+    *o++ = pct >= 100 ? '0' + pct / 100 : ' ';
+    *o++ = pct >= 10 ? '0' + pct / 10 % 10 : ' ';
+    *o++ = '0' + pct % 10;
+    *o++ = '%'; *o = 0;
+    return buf;
+}
+
+// s[0..n) without escape codes (ESC [ ... final byte), for terminal.strip; s has no zero byte.
+const char *fdg_terminal_strip(const char *s, int64_t n) {
+    static _Thread_local char *buf;
+    static _Thread_local size_t cap;
+    if ((size_t)n + 1 > cap) {
+        char *b = realloc(buf, (size_t)n + 1);
+        if (!b) return 0;
+        buf = b; cap = (size_t)n + 1;
+    }
+    char *o = buf;
+    for (int64_t i = 0; i < n;) {
+        if (s[i] == 27 && i + 1 < n && s[i + 1] == '[') {
+            i += 2;
+            while (i < n && ((unsigned char)s[i] < 64 || (unsigned char)s[i] > 126)) i++;
+            i++;
+        } else *o++ = s[i++];
+    }
+    *o = 0;
+    return buf;
+}
