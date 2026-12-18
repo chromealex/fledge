@@ -1,0 +1,125 @@
+// Quest log: a small game state machine with an inventory, crafting recipes and quests.
+
+struct Quest {
+	name: str
+	needs: [str]
+	reward: int
+}
+
+struct Player {
+	name: str
+	gold: int
+	bag: {str: int}
+	log: [str]
+}
+
+fn make_recipes() -> {str: {str: int}} {
+	return {
+		"sword": {"iron": 2, "wood": 1},
+		"shield": {"wood": 3, "iron": 1},
+		"potion": {"herb": 2, "water": 1}
+	}
+}
+
+fn new_player(name: str) -> Player {
+	return Player { name: name, gold: 10, bag: {}, log: [] }
+}
+
+fn add(p: Player, item: str, n: int) {
+	p.bag[item] = get(p.bag, item, 0) + n
+}
+
+fn has_item(p: Player, item: str, n: int) -> bool {
+	return get(p.bag, item, 0) >= n
+}
+
+fn take(p: Player, item: str, n: int) -> ! {
+	if !has_item(p, item, n) {
+		fail($"{p.name} lacks {n} {item}")
+	}
+	p.bag[item] = p.bag[item] - n
+	if p.bag[item] == 0 {
+		remove(p.bag, item)
+	}
+}
+
+fn craft(p: Player, recipes: {str: {str: int}}, item: str) -> ! {
+	if !has(recipes, item) {
+		fail("no recipe for " + item)
+	}
+	let recipe = recipes[item]
+	let names = keys(recipe)
+	sort(names)
+	for k in names {
+		if !has_item(p, k, recipe[k]) {
+			fail("missing " + k + " for " + item)
+		}
+	}
+	for k in names {
+		take(p, k, recipe[k])?
+	}
+	add(p, item, 1)
+	push(p.log, "crafted " + item)
+}
+
+fn finish(p: Player, q: Quest) -> ! {
+	let count: {str: int} = {}
+	for item in q.needs {
+		count[item] = get(count, item, 0) + 1
+	}
+	for item in keys(count) {
+		if !has_item(p, item, count[item]) {
+			fail($"needs {count[item]} {item}")
+		}
+	}
+	for item in keys(count) {
+		take(p, item, count[item])?
+	}
+	p.gold += q.reward
+	push(p.log, "finished " + q.name)
+}
+
+fn main() {
+	let recipes = make_recipes()
+	let quests = [
+		Quest { name: "Arm yourself", needs: ["sword"], reward: 50 },
+		Quest { name: "Brew", needs: ["potion", "potion"], reward: 30 },
+		Quest { name: "Fortress", needs: ["shield", "sword"], reward: 120 }
+	]
+	let p = new_player("Rin")
+	add(p, "iron", 3)
+	add(p, "wood", 4)
+	add(p, "herb", 3)
+	add(p, "water", 2)
+
+	for item in ["sword", "potion", "potion", "shield", "bow", "sword"] {
+		if let _ = craft(p, recipes, item) {
+		} else e {
+			print("cannot craft: " + e)
+		}
+	}
+
+	for i in 0..len(quests) {
+		let q = quests[i]
+		if let _ = finish(p, q) {
+			print($"quest {i + 1} \"{q.name}\" done, gold {p.gold}")
+		} else e {
+			print($"quest {i + 1} \"{q.name}\" failed: {e}")
+		}
+	}
+
+	var items: [str] = []
+	for k in keys(p.bag) {
+		push(items, k + "=" + str(p.bag[k]))
+	}
+	sort(items)
+	print("bag: " + join(items, ", "))
+	print($"log: {len(p.log)} entries")
+	for i in 0..len(p.log) {
+		var num = str(i + 1)
+		while len(num) < 2 {
+			num = " " + num
+		}
+		print(num + " " + p.log[i])
+	}
+}

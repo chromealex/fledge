@@ -38,6 +38,9 @@ fn coll_type(n: &str, args: usize) -> Option<&'static str> {
 /// Names of collection types whose `X::new()` the checker turns into a function of collections.
 pub const COLL_NAMES: &[&str] = &["HashSet", "BTreeSet", "VecDeque", "BinaryHeap", "BTreeMap", "HashMap"];
 
+/// Types of `x as T` that become a conversion `T(x)`.
+const AS_TYPES: &[&str] = &["int", "long", "u64", "f64", "f32", "i32", "i64", "usize", "isize", "float", "double", "Int", "Double", "Float"];
+
 fn show(t: &T) -> String {
     match t {
         T::Int(v) => format!("`{v}`"),
@@ -772,6 +775,16 @@ impl Parser {
             return Ok(TyEx::Map(Box::new(k), sp, Box::new(v)));
         }
         if self.eat("[") {
+            if self.at("]") {
+                // Go's []int
+                let close = self.bump().sp;
+                let t = self.ty()?;
+                let end = self.prev().e;
+                let msg = "an array is written [int]";
+                self.errs.push(Diag::new("FDG0003", close, msg).fix(close.s, close.e, ""));
+                self.errs.push(Diag::new("FDG0003", close, msg).fix(end, end, "]"));
+                return Ok(TyEx::Arr(Box::new(t)));
+            }
             self.deeper()?;
             let t = self.ty()?;
             self.nest -= 1;
@@ -876,7 +889,16 @@ impl Parser {
             }
             self.bump();
             let (mut args, end) = self.type_list("]")?;
-            let sp = s.to(end);
+            let mut sp = s.to(end);
+            if n == "map" && args.len() == 1 && !self.cur().nl && matches!(self.cur().t, T::Id(_) | T::P("[")) {
+                // Go's map[string]int
+                let v = self.ty()?;
+                sp = s.to(self.prev());
+                let t = TyEx::Map(Box::new(args.pop().unwrap()), sp, Box::new(v));
+                let text = show_ty(&t);
+                self.errs.push(Diag::new("FDG0003", sp, format!("this type is written {text}")).fix(sp.s, sp.e, text));
+                return Ok(t);
+            }
             // Python's list[int], dict[str, int], Optional[int]
             let t = match (n.as_str(), args.len()) {
                 (_, k) if self.coll.is_some() && matches!(n.as_str(), "set" | "deque" | "frozenset") && coll_type(&n, k).is_some() => {
@@ -1249,7 +1271,7 @@ impl Parser {
 
     /// C's `switch x {` or `switch (x) {`; `switch` is an ordinary name otherwise
     fn at_switch(&self) -> bool {
-        if !matches!(&self.cur().t, T::Id(s) if s == "switch") {
+        if !matches!(&self.cur().t, T::Id(s) if s == "switch" || s == "when") {
             return false;
         }
         let (mut k, mut open) = (self.i + 1, 0);
@@ -1530,6 +1552,20 @@ impl Parser {
                     e = ex(EK::Call(n, e.sp, if keep { v } else { vec![] }, Callee::Unresolved), sp);
                     continue;
                 }
+                if n.starts_with(|c: char| c.is_ascii_uppercase()) && matches!(next(1), Some(T::Id(f)) if f == "new") && next(2) == Some(&T::P("(")) {
+                    // Rust's Point::new(1.0, 2.0): the checker gives the struct literal
+                    let n = n.clone();
+                    let cut = self.cur().sp.s;
+                    self.bump();
+                    let to = self.bump().sp.e;
+                    self.errs.push(Diag::new("FDG0003", e.sp, "there is no `::new`; a struct is made as Point { x: 1.0 }").fix(cut, to, ""));
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    let sp = e.sp.to(end);
+                    e = ex(EK::Call(n, e.sp, v, Callee::Unresolved), sp);
+                    continue;
+                }
                 self.paths.push((n.clone(), self.cur().sp));
                 self.t[self.i].t = T::P(".");
             }
@@ -1581,6 +1617,21 @@ impl Parser {
                 }
                 let sp = e.sp.to(s);
                 e = ex(EK::Field(Box::new(e), n, s, 0), sp);
+            } else if matches!(&self.cur().t, T::Id(a) if a == "as") && !self.cur().nl && matches!(&self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(t)) if AS_TYPES.contains(&t.as_str())) {
+                // Rust's and Swift's `x as f64`: a conversion is a call, f64(x)
+                let a = self.bump().sp;
+                let (t, tsp) = self.ident("a type")?;
+                let t = match t.as_str() {
+                    "i32" | "Int" => "int".to_string(),
+                    "i64" | "usize" | "isize" => "long".to_string(),
+                    "Double" | "double" => "f64".to_string(),
+                    "Float" | "float" => "f32".to_string(),
+                    _ => t,
+                };
+                self.errs.push(Diag::new("FDG0003", a, format!("a conversion is written {t}(x)")).fix(e.sp.s, e.sp.s, format!("{t}(")));
+                self.errs.push(Diag::new("FDG0003", a, format!("a conversion is written {t}(x)")).fix(e.sp.e, tsp.e, ")"));
+                let sp = e.sp.to(tsp);
+                e = ex(EK::Call(t, tsp, vec![e], Callee::Unresolved), sp);
             } else {
                 break;
             }
