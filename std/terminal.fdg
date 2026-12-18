@@ -96,11 +96,12 @@ fn underline(s: str) -> str {
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-	if find(s, chr(27)+"[")<0 {
+	let first = find(s, chr(27)+"[")
+	if first<0 {
 		return s
 	}
 	var out: [str] = []
-	var i = 0
+	var i = first
 	var start = 0
 	while i<len(s) {
 		if s[i]==27&&i+1<len(s)&&s[i+1]=='[' {
@@ -150,10 +151,7 @@ fn progress(done: long, total: long, width: int) -> str {
 	}
 	let full = int(part*f64(width))
 	let pct = str(int(part*100.0))
-	var pad = ""
-	for i in len(pct)..3 {
-		pad = pad+" "
-	}
+	let pad = slice("  ", 0, max(0, 3-len(pct)))
 	// Build homogeneous runs by doubling, avoiding one array entry per cell.
 	let filled = max(0, min(full, width))
 	let empty = max(0, width)-filled
