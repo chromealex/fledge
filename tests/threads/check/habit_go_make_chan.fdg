@@ -1,0 +1,5 @@
+// expect FDG0003 fix
+// after: let c: chan[int] = channel(10)
+fn main() {
+	c := make(chan int, 10)
+}

@@ -1,0 +1,9 @@
+// expect FDG0011 "fresh"
+fn fill(out: [int]) {
+	parallel for i in 0..len(out) {
+		out[i] = i
+	}
+}
+fn main() {
+	fill(array(10, 0))
+}

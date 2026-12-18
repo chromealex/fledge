@@ -98,26 +98,27 @@ typedef struct {
     void *mark;
 } frame;
 
-// The callers of the bytecode functions that run. One program runs at a time (embed.rs keeps it so), and a
-// thread-local would cost a call on every call on macOS.
-static frame *frames;
-static size_t nframes_cap, top;
+// The callers of the bytecode functions that run, per thread: threads of `parallel` and `spawn` run bytecode
+// at the same time.
+typedef struct { frame *frames; size_t cap, top; } vm_frames;
+static __thread vm_frames vm_fr;
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
 
 // Run code c with registers from `base` on; gives its value.
 V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
+    vm_frames *VF = &vm_fr; // read once: a thread-local costs a call on macOS
 #define L(n) &&L_##n,
     static void *const lab[] = {FVM_OPS(L)};
 #undef L
     const fvm_ins *ip = c->ops;
     V *r = e->st + base;
     void *mark = c->tidy ? tn_mark() : 0;
-    if (e->depth <= 1) top = 0; // the first call of a program or test: frames left by a runtime error are gone
-    size_t first = top; // frames from here on are calls inside this call of fvm_exec
+    if (e->depth <= 1) VF->top = 0; // the first call of a program or test: frames left by a runtime error are gone
+    size_t first = VF->top; // frames from here on are calls inside this call of fvm_exec
     int64_t depth0 = e->depth;
     size_t limit = first + (size_t)(DEPTH - depth0); // calls may go this deep
-#define DEPTH_NOW() (e->depth = depth0 + (int64_t)(top - first))
+#define DEPTH_NOW() (e->depth = depth0 + (int64_t)(VF->top - first))
 #define LINE() ((int64_t)c->lines[ip - c->ops])
 // Every instruction has its own jump to the next one: the empty asm with a number of its own (%=) keeps the
 // compiler from merging them into one shared jump, which predicts badly.
@@ -273,12 +274,12 @@ L_CALL: {
         r[ip->a] = v;
         STEP();
     }
-    if (top >= limit) fail(9, 0, 0, 0);
-    if (top == nframes_cap) {
-        nframes_cap = nframes_cap ? nframes_cap * 2 : 1024;
-        frames = realloc(frames, nframes_cap * sizeof(frame));
+    if (VF->top >= limit) fail(9, 0, 0, 0);
+    if (VF->top == VF->cap) {
+        VF->cap = VF->cap ? VF->cap * 2 : 1024;
+        VF->frames = realloc(VF->frames, VF->cap * sizeof(frame));
     }
-    frames[top++] = (frame){c, ip, base, mark};
+    VF->frames[VF->top++] = (frame){c, ip, base, mark};
     base += ip->b;
     if (base + callee->frame > e->len) e->grow(e, base + callee->frame);
     RELOAD();
@@ -291,8 +292,8 @@ L_RET0:
 L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
     if (c->tidy) tn_release(mark);
-    if (top == first) return v;
-    frame f = frames[--top];
+    if (VF->top == first) return v;
+    frame f = VF->frames[--VF->top];
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
     RELOAD();
     r[ip->a] = v;
@@ -316,8 +317,8 @@ L_ST: {
     default: {                                                            // return, with the value in m.ret
         V v = e->ret;
         if (c->tidy) tn_release(mark);
-        if (top == first) return v;
-        frame fr = frames[--top];
+        if (VF->top == first) return v;
+        frame fr = VF->frames[--VF->top];
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
         RELOAD();
         r[ip->a] = v;

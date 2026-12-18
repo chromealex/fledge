@@ -49,6 +49,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_side_enter", &[I], None), ("tn_side_exit", &[I], None), ("tn_use", &[I], None), ("tn_unuse", &[I], None),
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
+    ("tn_conc", &[I, I, I, I, I], Some(I)),
 ];
 
 /// A runtime function that takes or returns an i128.
@@ -289,6 +290,7 @@ impl Scan {
     /// False when something in `b` may resize an array, as far as Cranelift can tell.
     fn block(&mut self, b: &[Stmt]) -> bool {
         b.iter().all(|s| match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
                 self.changed.push(*id);
                 self.expr(e)
@@ -1221,6 +1223,7 @@ impl<'a> G<'_, 'a> {
     }
     fn stmt(&mut self, s: &'a Stmt) {
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.ev(e);
                 self.def_local(*id, v);
@@ -2709,6 +2712,19 @@ impl<'a> G<'_, 'a> {
                 let l = self.int(ln as i64);
                 let c = self.wide(a[0]);
                 return self.rt("tn_exit", &[c, l]);
+            }
+            B::Conc => {
+                // spec/concurrency.md: the operation, then up to four ints and addresses
+                let mut v: Vec<Value> = a.iter().map(|x| self.wide(*x)).collect();
+                while v.len() < 5 {
+                    v.push(self.int(0));
+                }
+                let r = self.rt("tn_conc", &v).unwrap();
+                match ty {
+                    Ty::Void => return None,
+                    Ty::Bool => self.b.ins().icmp_imm_s(IntCC::NotEqual, r, 0),
+                    _ => r,
+                }
             }
             B::Unhandled => {
                 let l = self.int(ln as i64);

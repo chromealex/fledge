@@ -1,0 +1,7 @@
+// expect FDG0011 "seen"
+fn main() {
+	let seen: {int: bool} = {}
+	parallel for i in 0..10 {
+		seen[i] = true
+	}
+}

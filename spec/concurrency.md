@@ -1,16 +1,286 @@
-# Concurrency: many connections, work later
+# Concurrency: parallel, spawn, channels
 
-Fledge has no threads, locks or shared variables in the language. Programs that serve many clients or run work
-on a timer use modules: `http.serve`, `websocket.serve` and `jobs.every` call a plain function of the program on
-threads of their own. This page says how, so that such programs stay as simple as the rest of Fledge.
+**Status: design. Not built yet; the tests in tests/pending/ are written against it.**
+This page joins two designs into one: the language part (`parallel`, `spawn`, channels, locks; branch
+claude/threads) and the threads of modules (`http.serve`, `jobs`; branch claude/modules-net, last section).
+Both rest on the same rule.
 
 ## The rule
 
+Two threads never change the same data, and one thread never sees data that another changes.
+The compiler makes sure of it; there is nothing to remember:
+
+- **Values that go to another thread are copied**: arguments of `spawn`, the result of `wait`, values sent on a
+  channel, values put into or taken out of a lock. Slots and sums of `parallel` are not copied: parts write
+  them in place. (Moving a value that nothing uses afterwards, instead of copying it, is left for later.)
+- **Parallel code only reads what was there before it.** Inside `parallel` nothing may change a variable, array,
+  map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
+- **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
+  safe operations only.
+
+So there are no data races, and `parallel` gives the same results as the same code without it.
+There are no global variables and no closures in Fledge, which is what makes this cheap to check.
+`parallel`, `spawn` and `lock` are keywords; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+replaced by functions of yours, as other built-ins can.
+
+## parallel for: the same work on many items
+
+```
+fn main() {
+    let xs = range(0, 1_000_000)
+    let out = array(len(xs), 0.0)
+    var total: long = 0
+    parallel for i in 0..len(xs) {
+        let v = sqrt(f64(xs[i]))
+        out[i] = v * 2.0          // own slot: allowed
+        total += long(xs[i] % 7)  // sum: allowed
+    }
+    print(total)
+}
+```
+
+- `parallel for i in a..b` and `parallel for x in items`. Items are spread over all cores; small loops stay
+  on one thread. Release builds already run long loops of `map`, `filter`, `sum` and the like this way.
+- The body may read every visible name. It may change only its own `let`/`var` names and what it makes itself.
+- `out[i] = v`: `i` must be the loop variable of a range, and `out` an array made in this function (by
+  `array`, `[]`, a literal, `map` or `copy`) that was not given to anything before the loop: no `let b = out`,
+  no call `f(out)`, not stored in a field. In the body only `out[i]` may touch it. After the loop it is a
+  normal array.
+- `total += e`: `total` is a `var` from outside of type `long` or `u64`. Parts are added at the end. For an
+  `int` or `f64` total, write slots and `sum` them after the loop.
+- Calls are fine, also of your functions, as long as they do not change data from outside: a function that
+  pushes to or assigns into a parameter may only get values made in the body.
+- No `break` or `return`; `continue` ends one item.
+- A runtime error in an item stops the loop; the error of the first failing item (in order) is reported,
+  the same as without `parallel`. `print` writes whole lines; their order may differ from run to run.
+
+## parallel { }: a few things at once
+
+```
+fn build(depth: int) -> Tree {
+    if depth == 0 {
+        return Tree { kids: [] }
+    }
+    parallel {
+        let left = build(depth - 1)
+        let right = build(depth - 1)
+    }
+    return Tree { kids: [left, right] }
+}
+```
+
+- Each line is `let name = expr` or a call, and they run at the same time. The names are visible after the block.
+- A line may not use a name made by another line of the block. Writing rules as for `parallel for`.
+- Nesting is fine: idle cores take waiting lines (work stealing). Deep recursion like the tree above only
+  splits while cores are free, so it is not slower than the plain version on one core.
+- The error of the first failing line (in order) is reported.
+
+## spawn and wait: work that runs on its own
+
+```
+fn fetch(url: str) -> str! {
+    ...
+}
+
+fn main() {
+    let a = spawn fetch("https://a.example")   // a: task[str!]
+    let b = spawn fetch("https://b.example")
+    print(wait(a)?)                            // waits for the result
+    print(wait(b)?)
+}
+```
+
+- `spawn f(x, y)` starts a call of a named function on a thread of its own and gives a `task[T]`, where T is
+  the result type of f; `task` for a function that returns nothing. The arguments are computed first, here.
+- `wait(t)` waits for the end and gives the result. Waiting again gives the same value.
+  Many tasks: `let rs = map(ts, t => wait(t))`.
+- A task may wait for a channel, a lock or another task, so every task has its own thread. Use `spawn` for
+  tens to thousands of jobs that wait or run long, and `parallel` for splitting work over cores.
+- A runtime error in a task ends only the task; `wait` reports it in the waiting thread, with the line of the
+  `spawn`. A `T!` result is a normal value of `wait`: `wait(t)?`.
+- When `main` or a test ends, it waits for its tasks that are still running; errors of tasks nobody waited for
+  are reported then. `exit(code)` in a task ends the program.
+- `spawn f(x)` alone as a statement is fine for a function that returns nothing; otherwise keep the task.
+
+## Channels
+
+```
+fn produce(c: chan[int], n: int) {
+    for i in 0..n {
+        send(c, i)
+    }
+    close(c)
+}
+
+fn main() {
+    let c: chan[int] = channel(100)   // up to 100 values wait in it
+    spawn produce(c, 1000)
+    var total: long = 0
+    for x in c {                      // until c is closed and empty
+        total += x
+    }
+    print(total)
+}
+```
+
+| Call | Result |
+|---|---|
+| `channel(n)` | new `chan[T]` holding up to n values (n ≥ 1); needs a known type, as `[]` does |
+| `send(c, x)` | puts a copy of x in; waits while c is full |
+| `receive(c)` | the next value as `T?`; waits while c is empty; `none` once c is closed and empty |
+| `close(c)` | no more sends; receivers get what is left, then `none` |
+| `for x in c` | receives until `none` |
+
+- Many tasks may send to and receive from one channel; each value goes to one receiver, in the order sent by
+  each sender.
+- A channel, task, mutex or atomic is passed as itself, not copied: give the same channel to many tasks.
+
+## Shared state: atomic and mutex
+
+```
+struct Stats {
+    hits: long
+    pages: [str]
+}
+
+fn visit(m: mutex[Stats], hits: atomic, page: str) {
+    atomic_add(hits, 1)
+    lock m as s {          // s is the value in m, only inside the block
+        s.hits += 1
+        push(s.pages, page)
+    }
+}
+```
+
+| Call | Result |
+|---|---|
+| `atomic(x)` | new counter of type `atomic`, a long |
+| `atomic_add(a, x)` | adds x and gives the new value |
+| `atomic_get(a)`, `atomic_set(a, x)` | read, write |
+| `atomic_cas(a, old, new)` | sets new if the value is old; true if it did |
+| `mutex(x)` | new `mutex[T]` holding a copy of x |
+| `lock m as s { ... }` | waits until no other thread holds m, runs the block with s as the value |
+
+- Inside `lock`, `s` can be changed and assigned, like a `var`. Values that go from outside into s, or from s
+  to outside (assignment, `push`, `return`, `send`), are copied, so nothing in m is seen without the lock.
+- `return`, `break`, `continue` and runtime errors leave the block and give m free.
+- Locking m again inside its own block, or two tasks taking two mutexes in opposite order, is a deadlock
+  (FDG1020 below). Parallel code inside `lock m` that locks m waits forever for now: the thread that holds m
+  waits for the parts, and is not counted as waiting.
+
+## Errors
+
+| Code | Meaning |
+|---|---|
+| FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that is not fresh, or `+=` on an int or f64 total. Fix: write a slot, use a `long` total, or `copy` the data first |
+| FDG0012 | misuse of `spawn`, `parallel`, channels or locks: `spawn` without a call, `break`/`return` in `parallel for`, a line of `parallel { }` that is not `let` or a call or uses another line's name, a `ptr` sent to another thread, `==` or `print` of a task, channel, mutex or atomic |
+| FDG1019 | `send` on a closed channel, or `close` of a closed one |
+| FDG1020 | deadlock: every task waits (for a channel, a task or a lock) and none can go on. Lists what each waits for |
+| FDG1021 | the system gives no more threads for `spawn` |
+
+Habits from other languages are FDG0003, with a fix where one is clear:
+
+| Written | Fledge |
+|---|---|
+| `go f(x)`, `thread::spawn(\|\| f(x))`, `std::thread::spawn`, `tokio::spawn(f(x))`, `new Thread(...)` | `spawn f(x)` |
+| `async fn f`, `await t`, `t.await`, `t.join()`, `t.join().unwrap()`, `Promise.all(ts)` | `fn f`, `wait(t)`, `map(ts, t => wait(t))` |
+| `make(chan int, 10)`, `mpsc::channel()`, `sync_channel(10)` | `let c: chan[int] = channel(10)` |
+| `c <- x`, `<-c`, `tx.send(x)`, `rx.recv()` | `send(c, x)`, `receive(c)` |
+| `chan int`, `Sender<int>`, `JoinHandle<int>`, `Promise<int>` (types) | `chan[int]`, `task[int]` |
+| `Mutex::new(x)`, `sync.Mutex`, `m.lock()`, `m.Lock()` | `mutex(x)`, `lock m as s { ... }` |
+| `AtomicI64::new(0)`, `fetch_add`, `atomic.AddInt64` | `atomic(0)`, `atomic_add(a, 1)` |
+| `.par_iter()`, `#pragma omp parallel for`, `sync.WaitGroup` | `parallel for`, `wait` on each task |
+| `select {` | no select: one channel per receiver, or one channel of an enum |
+
+## Limits of the design
+
+- No `select`, no timeouts on `receive`, no cancelling of a task. A channel of an enum serves several kinds of
+  message; a task ends when it returns.
+- `extern fn` (C code) is outside the rule: C code that keeps pointers across threads is its own business.
+- `parallel` inside an `http` handler or a job runs on the pool too; the handler thread helps while it waits.
+
+## How it is built (for compiler and runtime work)
+
+`parallel`, `spawn` and `lock` are contextual words (only at the start of a statement, or `spawn` before a
+call), so programs that use them as names keep working.
+
+**Checker** (src/check/conc.rs). Types `task[T]`, `chan[T]`, `mutex[T]` and `atomic` are `Ty::Handle(kind, T)`.
+The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`). Statements `SK::Conc`:
+`Conc::For`, `Conc::Block` (lines), `Conc::Lock`. After all functions have types, `races` checks the rule:
+- Effects: which parameters each function changes (assigns an item or field, `push`, `pop`, `sort`, `sort_by`,
+  `reverse`, `remove`, `insert`, or passes on to a parameter that changes), a fixed point over all functions.
+  A name made from a place (`let y = p.items`, `for x in p.items`) counts as that place.
+- In a parallel body every name from outside is read-only, deeply (FDG0011 at the first write, with the name
+  and its line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this
+  function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to), and
+  `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
+  sums are not read otherwise. `break`, `return` and `?` are FDG0012.
+- A `ptr` or a function value (its closure shares the captured values) does not cross threads: FDG0012 for
+  arguments and results of `spawn`, `send` and `mutex`.
+- Habits of other languages are found on the tokens before parsing (src/conc/habits.rs); their lines give
+  no other syntax errors.
+
+**Lowering** (src/conc.rs, after `lift`, so the backends see only functions, closures and calls of
+`tn_conc(op, a, b, c, d)`). A `parallel for` body becomes a function `(closure, lo, hi, acc)` that runs items
+lo..hi-1 and stores its sums in `acc`; outside names are captured in the closure, as `lift` does for inline
+functions. Each line of `parallel { }` becomes a closure that writes its value into a one-item slot array.
+`spawn f(x)` becomes a closure holding f's arguments and a function that pushes the result into an array.
+`lock` becomes LOCK (a copy out), the body, and UNLOCK (a copy back) before every way out. `for x in c` is a
+loop around RECV_ARR. `main` and tests end with JOIN_ALL when the program spawns. Then every handle is a `Ptr`.
+Values cross threads by descriptors (`r`, `a`, `m`, `e`, `s`, `n`, `h`, see tn_cp_val in src/runtime.c)
+made from their types at compile time, after values::decide (spec/values.md): a value struct or enum holds no
+pointers, so it is `n Z`, its bytes, in place in arrays, structs and slots (in a box of its own when larger
+than the 16 bytes of a slot of a channel or mutex). The interpreter keeps every struct on the heap and gets a
+second descriptor ("compiled#interpreter"). Only the `T?` that RECV makes stays on the heap in compiled code.
+
+**Runtime** (src/runtime.c, the end; Linux, macOS and Windows, where SRW locks, condition variables and
+CreateThread stand in for pthreads):
+- *Pool*: one worker per performance core but one (FLEDGE_THREADS) and one queue of groups under a spin lock;
+  idle workers and waiting owners spin a while before they sleep, so most forks wake no thread. A `parallel for`
+  is cut into at most 8 parts per thread, which threads claim with an atomic counter; the caller works on its
+  own group and on others while it waits, so nesting needs no extra threads. A nested loop runs inline when no
+  worker is idle. `parallel { }` forks its lines only to idle workers and only in the top log2(threads)+3
+  levels of nesting; below that its lines run one after the other, and from level 16 on as plain code (op
+  DEEP: the same on every machine, so errors read the same), which costs nothing in deep recursion. The first
+  failing part (in order) is the error reported.
+- *Tasks*: a thread each, from a cache of idle threads (1 s), with the stack size of main (the interpreter:
+  256 MB) and its own alternate signal stack. The arguments are copied into the task's arena; the result is copied out at `wait`, and the task's
+  memory is freed then. Errors are re-raised in the waiting thread with the line of `spawn`.
+- *Channels*: a ring of n slots, one mutex (first-fit on macOS), waiters that spin a little before they sleep. *Mutex*: a value and a pthread mutex.
+  *Atomics*: a long with `__atomic` builtins.
+- *Deadlock*: an atomic count of threads that can go on (main, tasks, and module threads, which never count as
+  waiting). Blocking in `wait`, `receive`, `send`, `lock` and JOIN_ALL lowers it; the thread that wakes
+  another raises it for that one first. The thread that takes it to 0 writes the list of what each waits for
+  and wakes `main`, which raises FDG1020. Locking a mutex the thread already holds is FDG1020 at once.
+- *Errors*: every part and task runs under `tn_run_guarded`; error state is per thread; `print` writes whole
+  lines under a lock once a second thread exists (`tn_mt`).
+- *Interpreter*: `tn_set_conc_hook` lets the runtime call closures of src/interp.rs on any thread, each with a
+  machine of its own; bytecode frames of src/vm.c are per thread.
+
+**Memory** (with spec/memory.md). Every thread has its own bump arena, so making values needs no lock.
+- A part that keeps nothing (`keeps` is 0 when no slot or line value holds memory) frees what it made with
+  mark/release. A part that keeps values runs in a loan arena: the arena is attached
+  to the owner thread's arena (`TN_LOAN`), so its chunks live as long as the owner's region that made the
+  slot array, and own.rs regions of the owner free them together. Loan arenas grow in chunks of 1 MB, which
+  are kept for the next parallel code. src/fast.rs counts what a part stores into its slots as stored by the
+  function that made the slot array, so a loop around parallel code still frees each round.
+- Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
+  handles are shared. There are no reference counts: a copy is the price of the rule.
+- Tasks and channels are not freed (they are small); their memory is the arena of the task, freed after `wait`.
+
+**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1 and 8 threads,
+tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--release --emit-c`).
+**Benchmarks**: bench/threads/.
+
+## Threads of modules (from claude/modules-net)
+
+Servers and jobs follow the rule above without any new syntax.
+
 A function that a module calls gets its own fresh values (a request, a socket), works on them, and returns.
 There are no global variables in Fledge and no closures, so such a function reaches nothing that another
-thread can change: its arguments, constants, and what it makes itself. Threads therefore never share Fledge
+thread can change: its arguments, constants, and what it makes itself. Threads therefore share no Fledge
 data, and a program has no data races without any locks. State that lives longer (users, counters, sessions)
-goes into a file or a database (`sqlite`, `postgres`), which handle many writers themselves.
+goes into a `mutex` or channel given to the server, or into a file or database (`sqlite`, `postgres`).
 
 ```
 use http
@@ -31,7 +301,7 @@ The handler is a function value (spec/functions.md) of type `fn(http.Request) ->
 by name, as `handle` above, or an inline one, `r => http.text(200, greeting)`. Its captured values are read by
 all threads of the server at once; arrays and maps among them are shared, so a handler must not change them.
 
-## Threads of the HTTP server
+### Threads of the HTTP server
 
 - `http.serve(port, handler)` starts one thread per core (performance cores on Apple chips; `FLEDGE_HTTP_THREADS`
   sets the number). Each thread has its own event loop (kqueue on macOS, epoll on Linux), takes new connections
@@ -46,7 +316,7 @@ all threads of the server at once; arrays and maps among them are shared, so a h
 - `websocket.serve` gives each connection a thread of its own for its whole life, so that a handler can wait in
   `websocket.receive`. It suits up to some thousands of open sockets.
 
-## Memory
+### Memory of a request
 
 Every thread has its own bump allocator (src/runtime.c), so allocation needs no lock. Before a call of the
 handler the thread notes the place in its memory (`tn_mark`); after the answer is written it goes back there
@@ -58,16 +328,16 @@ them after each answer (`tn_module_map_free`). Known limit: maps that a handler 
 data above 4 KB, come from malloc and are not freed this way (as in loops, see SPEC.md, Limits). A handler that
 builds such values on every request makes the server grow.
 
-## Errors
+### Errors in handlers and jobs
 
 - A runtime error in a handler (index out of range, failed assert, int overflow, endless recursion) ends only
   that call. The server answers 500, writes the error as JSON to stderr with the request line, and goes on.
   The same for a job: the error is written, and an `every` job runs again at its next time.
 - `exit(code)` in a handler ends the whole program.
 - Calls over the network can fail and return `T!` (spec/errors.md): `let r = http.get(url)?`.
-- Parallel loops of release builds run on the calling thread when they are inside a handler or a job.
+- `parallel` inside a handler or a job uses the shared pool; the handler thread works on its own loop while it waits.
 
-## jobs
+### jobs
 
 `jobs.every(seconds, task)` and `jobs.after(seconds, task)` run `fn task()` on one scheduler thread, one task
 after the other, each with its own memory. A slow task delays the next ones; a run of `every` that was missed
@@ -75,7 +345,7 @@ is skipped, not made up. `jobs.wait()` blocks until no job is left. The program 
 with jobs waiting, so a program of only jobs ends with `jobs.wait()`; one with a server keeps running in
 `http.serve`.
 
-## How a module does it (std/*.c)
+### How a module does it (std/*.c)
 
 C code of a module uses these functions of the runtime (end of src/runtime.c):
 
@@ -89,7 +359,7 @@ C code of a module uses these functions of the runtime (end of src/runtime.c):
 Fields of a struct are placed as `Layout::new` in src/ast.rs says: fields of 8 bytes in the order written,
 then the smaller ones. Modules keep their structs simple so that the C side can rely on it, and test it.
 
-## Choices
+### Choices
 
 - **Own server, not a library.** Embeddable C servers are GPL (mongoose), large (civetweb, MIT, about 20000 lines),
   LGPL (libmicrohttpd) or big frameworks (h2o). A small HTTP/1.1 server (std/http.c, about 600 lines) with an

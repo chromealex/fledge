@@ -1,0 +1,5 @@
+// expect FDG0003 fix
+// after: let a = atomic(0)
+fn main() {
+	let a = AtomicI64::new(0)
+}

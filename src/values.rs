@@ -42,7 +42,10 @@ pub fn decide(p: &mut Prog) {
                     changed[i] |= s;
                 }
             }
-            None => block(&f.body, p, &mut changed),
+            None => {
+                block(&f.body, p, &mut changed);
+                threads(&f.body, p, &mut seen_enums);
+            }
         }
     }
     let scalar = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::Bool | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32) || t.is_plain_enum();
@@ -141,6 +144,7 @@ fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
             reach(p, v, seen, enums);
         }
         Ty::Fn(a, r) => a.iter().chain([&**r]).for_each(|x| reach(p, x, seen, enums)),
+        Ty::Handle(_, x) => reach(p, x, seen, enums),
         Ty::Struct(i) if !seen[*i] => {
             seen[*i] = true;
             for x in &p.structs[*i].tys {
@@ -156,6 +160,32 @@ fn reach(p: &Prog, t: &Ty, seen: &mut Vec<bool>, enums: &mut Vec<bool>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Marks the enums that `receive` gives (op RECV of src/conc.rs): the runtime makes them, on the heap. All other
+/// values go to other threads in place, see Desc in src/conc.rs.
+fn threads(b: &[Stmt], p: &Prog, enums: &mut Vec<bool>) {
+    fn expr(e: &Expr, p: &Prog, enums: &mut Vec<bool>) {
+        if let (EK::Call(_, _, a, Callee::Builtin(B::Conc)), Ty::Enum(i, 0)) = (&e.k, &e.ty) {
+            if matches!(a[0].k, EK::Int(o) if o == op::RECV) {
+                enums[*i] = true;
+            }
+        }
+        if let EK::Match(m) = &e.k {
+            for a in &m.arms {
+                threads(&a.body, p, enums);
+            }
+        }
+        parts(e, &mut |x| expr(x, p, enums));
+    }
+    for s in b {
+        for (e, _) in exprs(s) {
+            expr(e, p, enums);
+        }
+        for b in blocks(s) {
+            threads(b, p, enums);
+        }
     }
 }
 

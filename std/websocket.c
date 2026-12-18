@@ -21,6 +21,7 @@ const char *fdg_websocket_send(int64_t id, const unsigned char *p, int32_t n, _B
 void fdg_websocket_close(int64_t id) { (void)id; }
 _Bool fdg_websocket_is_open(int64_t id) { (void)id; return 0; }
 int64_t fdg_websocket_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
+const char *fdg_websocket_start_error(void) { return w_no; }
 int32_t fdg_websocket_port(int64_t id) { (void)id; return 0; }
 void fdg_websocket_stop(int64_t id) { (void)id; }
 const char *fdg_websocket_serve(int32_t port, void *handler) { (void)port; (void)handler; return w_no; }

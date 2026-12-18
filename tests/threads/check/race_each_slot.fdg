@@ -1,0 +1,8 @@
+// expect FDG0011 "loop variable"
+fn main() {
+	let xs = [1, 2, 3]
+	let out = array(3, 0)
+	parallel for x in xs {
+		out[x] = x
+	}
+}

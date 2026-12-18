@@ -5,6 +5,7 @@ Every program computes the same answer; the script stops if any output differs.
 Usage: bench/run.py [runs] [--native] [--build-time] [--min]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
+       bench/run.py --threads [runs]             parallel, spawn and channels, see bench/threads/README.md
 C is built with both clang and gcc; the tables show the faster one. With --native every compiler may use
 all instructions of this machine. --build-time: only the build times of bench/big. --min: the best run
 instead of the median, for a busy machine.
@@ -14,6 +15,10 @@ import os, platform, shutil, statistics, subprocess, sys, tempfile, time
 if "--modules" in sys.argv:  # benchmarks of standard modules: bench/run.py --modules [NAME...] [runs]
     sys.exit(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules", "run.py"),
                              *[a for a in sys.argv[1:] if a != "--modules"]]).returncode)
+
+if "--threads" in sys.argv:  # bench/run.py --threads [runs] [--rust-only]
+    sys.exit(subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "threads", "bench.py"),
+                             *[a for a in sys.argv[1:] if a != "--threads"]]).returncode)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLEDGE = os.path.join(HERE, "..", "target", "release", "fledge")

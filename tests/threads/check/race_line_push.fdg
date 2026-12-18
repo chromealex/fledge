@@ -1,0 +1,8 @@
+// expect FDG0011 "push"
+fn main() {
+	let xs: [int] = []
+	parallel {
+		let a = len(xs)
+		push(xs, 1)
+	}
+}

@@ -1,0 +1,10 @@
+// expect FDG0011 "one type"
+fn main() {
+	var a: long = 0
+	var b: u64 = 0
+	parallel for i in 0..100 {
+		a += long(i)
+		b += u64(i)
+	}
+	print(a)
+}
