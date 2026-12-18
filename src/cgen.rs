@@ -63,6 +63,9 @@ pub struct C<'a> {
 /// With `one`, a single unit that holds everything, for `--emit-c`.
 pub struct Units {
     pub units: Vec<String>,
+    /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
+    /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
+    pub head: usize,
 }
 
 /// Marks where a function definition begins; becomes `static ` when no other unit calls it.
@@ -107,6 +110,9 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     };
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
+    // the part before the program's own types (see `front`)
+    const SHARED_END: &str = "typedef int8_t tn_i8;\n#endif\n";
+    let shared_head = if one { 0 } else { head.find(SHARED_END).map_or(0, |k| k + SHARED_END.len()) };
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
     let sizes: Vec<usize> = fs
@@ -215,7 +221,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units }
+    Units { units, head: shared_head }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when
@@ -325,16 +331,12 @@ fn c_ty(t: &Ty) -> &'static str {
 fn c_call(x: &Ext, line: usize) -> String {
     let mut o = String::new();
     let mut a = vec![];
-    let first_str = (0..x.params.len()).position(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
     for (k, t) in x.params.iter().enumerate() {
         a.push(match t {
             Ty::Str if crate::inline::in_place(x, k) => format!("(const char *)v{k}->d"),
             Ty::Str => {
-                if Some(k) == first_str {
-                    o.push_str("tn_cstr_reset(); "); // the buffers of large texts are free again (see tn_cstr)
-                }
-                // in order, so that each large text gets its own buffer
-                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_in(v{k}, b{k}); ");
+                // a large text goes to buffer k (see tn_cstr_at)
+                let _ = write!(o, "char b{k}[64]; char *s{k} = tn_cstr_at(v{k}, b{k}, {k}); ");
                 format!("s{k}")
             }
             Ty::Arr(_) => format!("v{k}->p"),
@@ -476,7 +478,8 @@ impl<'a> C<'a> {
             } else if syms.insert(&x.sym) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
-                let _ = writeln!(o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);
+                let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
+                let _ = writeln!(o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};", c_ty(&x.ret), x.sym, x.sym);
             }
         }
         o

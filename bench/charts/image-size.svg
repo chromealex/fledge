@@ -7,15 +7,16 @@
 <rect x="350" y="50" width="12" height="12" rx="2" fill="#6c86c4"/><text x="368" y="60">c stb</text>
 <rect x="525" y="50" width="12" height="12" rx="2" fill="#9c7b6b"/><text x="543" y="60">rust image</text>
 <line class="ax" x1="170.0" y1="64" x2="170.0" y2="154"/><text class="m" x="170.0" y="168" text-anchor="middle">0x</text>
-<line class="ax" x1="243.7" y1="64" x2="243.7" y2="154"/><text class="m" x="243.7" y="168" text-anchor="middle">1x</text>
-<line class="ax" x1="317.4" y1="64" x2="317.4" y2="154"/><text class="m" x="317.4" y="168" text-anchor="middle">2x</text>
-<line class="ax" x1="391.1" y1="64" x2="391.1" y2="154"/><text class="m" x="391.1" y="168" text-anchor="middle">3x</text>
-<line class="ax" x1="464.8" y1="64" x2="464.8" y2="154"/><text class="m" x="464.8" y="168" text-anchor="middle">4x</text>
-<line class="ax" x1="538.4" y1="64" x2="538.4" y2="154"/><text class="m" x="538.4" y="168" text-anchor="middle">5x</text>
+<line class="ax" x1="237.7" y1="64" x2="237.7" y2="154"/><text class="m" x="237.7" y="168" text-anchor="middle">1x</text>
+<line class="ax" x1="305.3" y1="64" x2="305.3" y2="154"/><text class="m" x="305.3" y="168" text-anchor="middle">2x</text>
+<line class="ax" x1="373.0" y1="64" x2="373.0" y2="154"/><text class="m" x="373.0" y="168" text-anchor="middle">3x</text>
+<line class="ax" x1="440.7" y1="64" x2="440.7" y2="154"/><text class="m" x="440.7" y="168" text-anchor="middle">4x</text>
+<line class="ax" x1="508.3" y1="64" x2="508.3" y2="154"/><text class="m" x="508.3" y="168" text-anchor="middle">5x</text>
+<line class="ax" x1="576.0" y1="64" x2="576.0" y2="154"/><text class="m" x="576.0" y="168" text-anchor="middle">6x</text>
 <text x="160" y="105.0" text-anchor="end" font-weight="600">img</text>
-<rect x="170" y="68" width="120.5" height="13" rx="2" fill="#f76707"/><text x="295.5" y="79">340 KB</text>
-<rect x="170" y="84" width="114.8" height="13" rx="2" fill="#f76707"/><text x="289.8" y="95">324 KB</text>
-<rect x="170" y="100" width="73.7" height="13" rx="2" fill="#6c86c4"/><text x="248.7" y="111" font-weight="600">208 KB</text>
+<rect x="170" y="68" width="67.7" height="13" rx="2" fill="#f76707"/><text x="242.7" y="79" font-weight="600">191 KB</text>
+<rect x="170" y="84" width="68.0" height="13" rx="2" fill="#f76707"/><text x="243.0" y="95" font-weight="600">192 KB</text>
+<rect x="170" y="100" width="73.7" height="13" rx="2" fill="#6c86c4"/><text x="248.7" y="111">208 KB</text>
 <rect x="170" y="116" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="127">1242 KB</text>
 <text class="m" x="700" y="190" text-anchor="end" font-size="10">Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.2</text>
 </svg>
