@@ -465,19 +465,23 @@ fn quote(s: str) -> str {
 	let n = len(s)
 	for i in 0..n {
 		let c = s[i]
-		if c<32||c=='"'||c=='\\' { return _escape(s) }
+		if c<32||c=='"'||c=='\\' { return _escape_from(s, i) }
 	}
 	return "\""+s+"\""
 }
 
 fn _escape(s: str) -> str {
+	return _escape_from(s, 0)
+}
+
+fn _escape_from(s: str, first: int) -> str {
 	let parts: [str] = ["\""]
 	var from = 0
 	let n = len(s)
-	for i in 0..n {
+	for i in first..n {
 		let c = s[i]
 		if c<32||c=='"'||c=='\\' {
-			push(parts, slice(s, from, i))
+			if from<i { push(parts, slice(s, from, i)) }
 			from = i+1
 			if c=='"' {
 				push(parts, "\\\"")
@@ -494,7 +498,7 @@ fn _escape(s: str) -> str {
 			}
 		}
 	}
-	push(parts, slice(s, from, n))
+	if from<n { push(parts, slice(s, from, n)) }
 	push(parts, "\"")
 	return join(parts, "")
 }
