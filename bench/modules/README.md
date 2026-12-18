@@ -313,8 +313,9 @@ not installed. Node, Bun and Python (asyncio) have one thread; PHP is one proces
 thread per connection. Lua has no sockets in its standard library, and `fledge run --interpret` cannot give a
 Fledge function to C, so these are n/a. Memory: resident size after the load (OpenSSL adds about 7 MB).
 Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
-command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge keeps every body it
-read until the program ends (loops do not free data above 4 KB), hence the peak memory.
+command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge reads each body straight
+into the text it returns when the server sends its length, and the loop frees it at the end of the round (the
+Fledge memory row measured again on claude/memory-footprint, was 140 / 139); C counts the bytes as they come.
 
 Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 17 (other agents). Servers: 1 thread(s) where they have threads; load from 4 wrk processes at once, 2 threads each, 64 connections in all, 5 s per run, best of 5. Downloads: 10 x 64 MB from a local Node server, best of 5.
 
@@ -446,7 +447,7 @@ Apple M3 Ultra, macOS 15.6, 2026-12-18, load about 17 (other agents). Servers: 1
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| peak memory, MB | 140 | 139 | 🔴 355 | 🟢 **5** |
+| peak memory, MB | 80 | 78 | 🔴 355 | 🟢 **5** |
 
 ### Client, interpreters: download throughput, MB/s
 

@@ -33,6 +33,9 @@ void *tn_module_text(const char *s, int64_t n) {
     if (n) memcpy(p + 4, s, (size_t)n);
     return p;
 }
+// for the client only, which the fuzzer does not reach
+char *tn_module_room_quiet(int64_t n) { (void)n; abort(); }
+void tn_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 void *tn_module_struct(int64_t n) { return keep(calloc(1, (size_t)n)); }
 typedef struct { void *k[256], *v[256]; int n; } fmap;
 void *tn_module_map(void) { return keep(calloc(1, sizeof(fmap))); }

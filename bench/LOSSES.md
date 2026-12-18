@@ -128,8 +128,8 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 1 | 78.59x | bench/modules/README.md: postgres: Compiled: peak memory, MB | lookup | 323 | 4.11 | rust | 12 |
 | 2 | 30.65x | bench/modules/README.md: csv: Compiled: peak memory, MB | stream | 52.1 | 1.7 | rust | 14.5 |
 | 3 | 29.13x | bench/modules/README.md: csv: Interpreters: peak memory, MB | stream | 317.5 (fledge run) | 10.9 | python | 14.5 |
-| 4 | 28.00x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | peak memory, MB | 140 | 5 | c | 15 |
-| 5 | 19.31x | bench/modules/README.md: time: Compiled: peak memory, MB | parse | 25.1 | 1.3 | c | 14.6 |
+| 4 | 19.31x | bench/modules/README.md: time: Compiled: peak memory, MB | parse | 25.1 | 1.3 | c | 14.6 |
+| 5 | 16.00x | bench/modules/README.md: http: Client, compiled: download throughput, MB/s | peak memory, MB | 80 | 5 | c | 15 |
 | 6 | 9.86x | bench/modules/README.md: sqlite: Interpreters: peak memory, MB | query | 144 (fledge interp) | 14.6 | python | 14 |
 | 7 | 8.27x | bench/modules/README.md: llm: Compiled: peak memory, MB | stream, 200,000 pieces | 105.9 | 12.8 | rust | 15 |
 | 8 | 7.78x | bench/modules/README.md: sqlite: Compiled: peak memory, MB | query | 33.2 | 4.27 | c | 14 |
