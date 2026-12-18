@@ -154,13 +154,21 @@ fn progress(done: long, total: long, width: int) -> str {
 	for i in len(pct)..3 {
 		pad = pad+" "
 	}
-	var bar: [str] = []
-	for i in 0..width {
-		if i<full {
-			push(bar, "=")
-		} else {
-			push(bar, " ")
-		}
+	// Build homogeneous runs by doubling, avoiding one array entry per cell.
+	let filled = max(0, min(full, width))
+	let empty = max(0, width)-filled
+	return "["+_run("=", filled)+_run(" ", empty)+"] "+pad+pct+"%"
+}
+
+// Repeated text in logarithmically many concatenations.
+fn _run(cell: str, count: int) -> str {
+	var n = count
+	var block = cell
+	var out = ""
+	while n>0 {
+		if n%2==1 { out = out+block }
+		n = n/2
+		if n>0 { block = block+block }
 	}
-	return "["+join(bar, "")+"] "+pad+pct+"%"
+	return out
 }
