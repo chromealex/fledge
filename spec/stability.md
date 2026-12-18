@@ -64,6 +64,7 @@ What may change in 1.x even when stable:
 | `math` | stable | |
 | `postgres` | experimental | |
 | `process` | stable | `process.shell` needs `/bin/sh` |
+| `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
 | `random` | stable | the sequence of a seed may change |
 | `reflect` | experimental | type ids, field lists, binary encode and decode (claude/lang-infra) |
 | `regex` | stable | |

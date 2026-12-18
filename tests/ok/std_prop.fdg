@@ -1,0 +1,170 @@
+// The standard module prop: every generator, properties that hold for all values. `fledge test` runs each test
+// 100 times or more; the programs that tests/run.sh makes of these tests draw once, the same in every mode.
+// Failing cases, shrinking and prop.assume (which stops a program outside `fledge test`): tests/prop.sh.
+use prop
+
+struct Item {
+	name: str
+	qty: u8
+	price: f64
+	tags: [str]
+	note: str?
+}
+
+struct Node {
+	val: i8
+	next: Node?
+	marks: {str: u16}
+}
+
+enum Tree {
+	Leaf(int)
+	Pair(Tree, Tree)
+	Many([Tree])
+}
+
+enum Dir {
+	North
+	East
+	South
+}
+
+struct Wide {
+	a: i128
+	b: u128
+	c: f32
+	d: u32
+	e: u64
+	f: long
+	g: i16
+	h: bool
+	k: {Dir: [f64]}
+	m: {long: int}
+	n: {u64: bool}
+}
+
+fn size(t: Tree) -> int {
+	match t {
+		Leaf(_) => return 1
+		Pair(a, b) => return size(a) + size(b)
+		Many(xs) => return 1 + int(sum(map(xs, x => size(x))))
+	}
+}
+
+fn depth(n: Node) -> int {
+	if let x = n.next {
+		return 1 + depth(x)
+	}
+	return 1
+}
+
+fn even() -> int {
+	return prop.int(0, 50) * 2
+}
+
+fn word() -> str {
+	return prop.pick(["ann", "bob", "eve"]) + prop.text("xyz", 3)
+}
+
+fn my_sort(xs: [int]) -> [int] {
+	let a = copy(xs)
+	for i in 1..len(a) {
+		var j = i
+		while j > 0 && a[j - 1] > a[j] {
+			let t = a[j]
+			a[j] = a[j - 1]
+			a[j - 1] = t
+			j -= 1
+		}
+	}
+	return a
+}
+
+test "sort agrees with the built-in" {
+	let xs = prop.any([int])
+	let a = my_sort(xs)
+	let b = copy(xs)
+	sort(b)
+	assert len(a) == len(xs)
+	for i in 0..len(a) {
+		assert a[i] == b[i]
+	}
+}
+
+test "numbers in their ranges" {
+	let i = prop.int(-5, 5)
+	assert i >= -5 && i <= 5
+	let l = prop.long(10, 20)
+	assert l >= 10 && l <= 20
+	let f = prop.f64(-1.5, 2.5)
+	assert f >= -1.5 && f <= 2.5
+	let big = prop.long(-9223372036854775807 - 1, 9223372036854775807)
+	assert big == big
+	let x = prop.any(f64)
+	assert x == x && x - x == 0.0
+	let y = prop.any(f32)
+	assert y == y
+	let s = prop.any(int)
+	assert s >= -2147483647 - 1
+}
+
+test "structs with every kind of field" {
+	let it = prop.any(Item)
+	assert it.qty >= 0 && it.qty <= 255
+	assert len(it.tags) <= 60
+	let w = prop.any(Wide)
+	assert w.d >= 0 && w.d <= 4294967295
+	assert w.g >= -32768 && w.g <= 32767
+	assert len(w.k) <= 3
+	let n = prop.any(Node)
+	assert n.val >= -128 && n.val <= 127 && depth(n) <= 6
+}
+
+test "recursive enums stay finite" {
+	let t = prop.any(Tree)
+	assert size(t) >= 1
+	let d = prop.any(Dir)
+	assert str(d) == "North" || str(d) == "East" || str(d) == "South"
+	let ds = prop.any([Dir])
+	assert len(ds) >= 0
+}
+
+test "maps and nested arrays" {
+	let m = prop.any({str: [int]})
+	for k in keys(m) {
+		assert has(m, k)
+	}
+	let g = prop.any([[bool]])
+	assert len(g) >= 0
+	let o = prop.any(str)
+	assert len(o) <= 60 * 4
+}
+
+test "own generators" {
+	prop.cases(300)
+	let xs = prop.list(10, even)
+	assert len(xs) <= 10 && all(xs, x => x % 2 == 0 && x >= 0 && x <= 100)
+	let w = word()
+	assert len(w) >= 3 && len(w) <= 6
+	let t = prop.text("ab", 4)
+	assert len(t) <= 4 && len(replace(replace(t, "a", ""), "b", "")) == 0
+	prop.note("checked " + w)
+}
+
+test "a plain test beside them" {
+	assert len(prop.gen_quote("a\"b")) == 6
+}
+
+// outside `fledge test` the values come from the seed 0: the same in every mode
+fn main() {
+	let xs = prop.any([int])
+	print(len(xs))
+	print(sum(xs))
+	print(prop.any(str))
+	print(prop.any(f64))
+	print(prop.int(-1000, 1000))
+	let it = prop.any(Item)
+	print(it.name + " " + str(it.qty) + " " + str(it.price))
+	print(size(prop.any(Tree)))
+	print(str(prop.any(Wide).a))
+}

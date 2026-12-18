@@ -707,7 +707,7 @@ impl Files {
                 return Err(vec![Diag::new("FDG0005", n.sp, "config.read needs `use json` in config.fdg")]);
             }
         }
-        let gen = crate::derive::Gen::new(p, homes, json, file("config"), file("reflect"));
+        let gen = crate::derive::Gen::new(p, homes, json, file("config"), file("reflect"), file("prop"));
         let paths: Vec<String> = self.all.iter().map(|f| f.path.clone()).collect();
         let (text, files) = gen.source(needs, &paths)?;
         if let Some(d) = self.derived {

@@ -30,6 +30,7 @@ pub mod outline;
 pub mod own;
 pub mod parser;
 pub mod pkg;
+pub mod prop;
 pub mod shader;
 pub mod stdlib;
 pub mod values;

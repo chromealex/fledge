@@ -23,6 +23,7 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
 | `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
 | `process` | running programs, environment | `process.run(command, args)`, `process.shell(line)`, `process.env(name)` |
+| `prop` | property tests (EXPERIMENTAL) | `prop.any([int])`, `prop.int(a, b)`, `prop.cases(n)` |
 | `log` | messages with level and time, text or JSON lines | `log.info(text)`, `log.with(level, text, fields)` |
 | `cli` | options and help for command-line programs | `cli.options(name, about)`, `cli.flag(...)`, `cli.parse(o)` |
 

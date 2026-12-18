@@ -76,6 +76,7 @@ Packages from git (EXPERIMENTAL): `fledge add URL`, then `use NAME`; `fledge spe
 `allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.
 Sets, deques, heaps, sorted maps, counters and LRU caches: `use collections`, `fledge spec collections`; built-ins such as `len(s)` and `push(d, x)` work on them.
+Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a `test`, which then runs 100 times and shrinks a failing case: `fledge spec prop`.
 
 - Names beginning with `_`, also fields, are private to their file.
 - Commands take the main file; `fix` and `test` then cover all files.

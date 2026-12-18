@@ -823,10 +823,12 @@ impl<'a> Checker<'a> {
             ("config", "read") => Kind::Config,
             ("reflect", "encode") => Kind::Encode,
             ("reflect", "decode") => Kind::Decode,
+            ("prop", "any") => Kind::Any,
             _ => return None,
         };
+        // the first argument is a value, not a type
         let one = matches!(kind, Kind::Write | Kind::Encode);
-        let want = if one { 1 } else { 2 };
+        let want = if one || kind == Kind::Any { 1 } else { 2 };
         if args.len() != want {
             for a in args.iter_mut() {
                 self.expr(a, None);
@@ -836,6 +838,7 @@ impl<'a> Checker<'a> {
                 Kind::Read => format!("{n}(Type, text)"),
                 Kind::Decode => format!("{n}(Type, bytes)"),
                 Kind::Config => format!("{n}(Type, path)"),
+                Kind::Any => format!("{n}(Type)"),
                 Kind::Snap => unreachable!("not a module function"),
             };
             self.err("FDG0006", sp, format!("`{n}` takes {want} argument(s), got {}: {how}", args.len()));
@@ -858,12 +861,13 @@ impl<'a> Checker<'a> {
                 Some(t) => self.ty(&t),
                 None => {
                     self.expr(&mut args[0], None);
-                    let what = match kind {
-                        Kind::Read => "text",
-                        Kind::Decode => "bytes",
-                        _ => "path",
+                    let rest = match kind {
+                        Kind::Read => ", text",
+                        Kind::Decode => ", bytes",
+                        Kind::Any => "",
+                        _ => ", path",
                     };
-                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {what})"));
+                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User{rest})"));
                     Ty::Err
                 }
             }
@@ -877,7 +881,7 @@ impl<'a> Checker<'a> {
             }
         }
         let Some((i, ps, ret)) = made else {
-            if !one {
+            if !one && kind != Kind::Any {
                 let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
                 self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
             }
@@ -889,6 +893,9 @@ impl<'a> Checker<'a> {
             }
             if kind == Kind::Encode {
                 return Some(Ty::Arr(Box::new(Ty::U8)));
+            }
+            if kind == Kind::Any {
+                return Some(ty);
             }
             // T! exists only once the made file names it; until then the call has no type
             let w = Wrap { val: ty, err: Some(Ty::Str) };
@@ -4529,6 +4536,11 @@ impl<'a> Checker<'a> {
 fn type_of(e: &Expr) -> Option<TyEx> {
     match &e.k {
         EK::Var(n, _) => Some(TyEx::Name(n.clone(), e.sp)),
+        // a type of another file: shapes.Circle
+        EK::Field(x, n, _, _) if matches!(&x.k, EK::Var(..)) => {
+            let EK::Var(m, _) = &x.k else { return None };
+            Some(TyEx::Name(format!("{m}.{n}"), e.sp))
+        }
         EK::Array(a) if a.len() == 1 => Some(TyEx::Arr(Box::new(type_of(&a[0])?))),
         EK::Map(m) if m.len() == 1 => Some(TyEx::Map(Box::new(type_of(&m[0].0)?), m[0].0.sp, Box::new(type_of(&m[0].1)?))),
         _ => None,
