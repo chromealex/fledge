@@ -371,6 +371,25 @@ fn main() {}
 
 fledge fix: yes
 
+## FDG0017 not for wasm32
+
+A `--target wasm32-*` build uses what WebAssembly lacks: http, websocket, process, sqlite, window, `link` of a C library.
+
+```wrong
+use http
+fn main() {
+	print(http.get("https://x.org")?.status)
+}
+```
+
+```right
+fn main() {
+	print("ok")
+}
+```
+
+fledge fix: no
+
 ## FDG1001 index out of range
 
 At run time an index was below 0 or not below `len(x)`. Check `i < len(xs)` first.
@@ -822,6 +841,26 @@ fn main() {
 	parallel for i in 0..100000 {
 		w(i)
 	}
+}
+```
+
+fledge fix: no
+
+## FDG1022 snapshot differs
+
+`snap(name, x)`: x is not what `__snapshots__/` holds for name. Check the `"diff"`; if the new text is right, `fledge test --update`.
+
+```wrong
+fn main() {
+	snap("n", 1)
+	snap("n", 2)
+}
+```
+
+```right
+fn main() {
+	snap("a", 1)
+	snap("b", 2)
 }
 ```
 

@@ -29,6 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_TOKENS, MAX_BYTES = 120, 560
 # wrong examples that are only compiled: running them would harm the machine
 NOT_RUN = {"FDG1021": "would start threads until the system has no more"}
+# codes that only a build for another target gives: the command that shows them
+BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"]}
 
 bad = False
 
@@ -114,6 +116,9 @@ def gives(code, main, cwd):
     """The codes of the example in main, run the way that shows `code`."""
     src = open(main, encoding="utf-8").read()
     has_test = re.search(r"^test ", src, re.M)
+    if code in BUILD:
+        rc, out = fledge(*BUILD[code], main, cwd=cwd)
+        return codes_of(out), out
     if code.startswith(("FDG0", "FDG2")) and code not in ("FDG0000", "FDG0009"):
         rc, out = fledge("check", main, cwd=cwd)
         return codes_of(out), out
