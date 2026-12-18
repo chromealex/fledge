@@ -1,0 +1,47 @@
+// hanabi1224/Programming-Language-Benchmarks lru: an LRU cache of `size` entries fed by two linear congruential
+// generators; counts hits and misses. Like the Go program (algorithm/lru/1.go, which uses an ordered-map
+// library), it uses the library's LRU: collections.lru.
+use collections
+
+const A: u64 = 1103515245
+const C: u64 = 12345
+const M: u64 = 2147483648
+
+struct Lcg {
+	r: u64
+}
+
+// as uint32 arithmetic: the product wraps at 2^32
+fn next(g: Lcg) -> u64 {
+	g.r = ((A * g.r + C) & 0xffffffff) % M
+	return g.r
+}
+
+fn main() {
+	var size = 100
+	var n = 10000
+	if len(args()) > 0 {
+		size = int(args()[0])
+	}
+	if len(args()) > 1 {
+		n = int(args()[1])
+	}
+	let mod = u64(size) * 10
+	let rng0 = Lcg { r: 0 }
+	let rng1 = Lcg { r: 1 }
+	let cache = collections.lru[u64, u64](size)
+	var hit = 0
+	var missed = 0
+	for i in 0..n {
+		let n0 = next(rng0) % mod
+		put(cache, n0, n0)
+		let n1 = next(rng1) % mod
+		if let v = get(cache, n1) {
+			hit += 1
+		} else {
+			missed += 1
+		}
+	}
+	print(hit)
+	print(missed)
+}

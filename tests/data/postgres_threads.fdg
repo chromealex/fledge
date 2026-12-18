@@ -1,0 +1,59 @@
+// http handlers run on many threads and share the Db they capture: each call must get a connection of its own
+// (once all handlers used connection 0, with prepared-statement names kept in request memory). The interpreter
+// cannot give a handler to C, so tests/data.sh runs this with `fledge run` and both builds; argument: the url file.
+use postgres
+use http
+
+fn answer(db: postgres.Db, r: http.Request) -> http.Response {
+	let k = long(http.query(r, "k"))
+	// two statements, so that connections prepare them in different orders
+	var sql = "select v * 2 from nums where k = $1"
+	if k % 2 == 0 {
+		sql = "select v + v from nums where k = $1"
+	}
+	if let rs = postgres.rows(db, sql, [postgres.Int(k)]) {
+		return http.text(200, str(postgres.as_int(rs[0][0])))
+	} else e {
+		return http.text(500, e)
+	}
+}
+
+fn client(port: int, from: int) -> long {
+	var total: long = 0
+	for i in 0..25 {
+		let k = (from + i) % 50
+		if let a = http.get($"http://127.0.0.1:{port}/?k={k}") {
+			if a.status == 200 {
+				total += long(a.body)
+			} else {
+				print(a.body)
+				total -= 1000000
+			}
+		}
+	}
+	return total
+}
+
+fn main() {
+	let db = postgres.open(trim(read_file(args()[0])))?
+	postgres.run(db, "drop table if exists nums; create table nums(k int primary key, v int)", [])?
+	for k in 0..50 {
+		postgres.run(db, "insert into nums values($1, $2)", [postgres.Int(long(k)), postgres.Int(long(k))])?
+	}
+	let s = http.start(0, r => answer(db, r))?
+	let tasks: [task[long]] = []
+	for t in 0..16 {
+		push(tasks, spawn client(s.port, t * 25))
+	}
+	var total: long = 0
+	var want: long = 0
+	for t in 0..16 {
+		total += wait(tasks[t])
+		for i in 0..25 {
+			want += 2 * long((t * 25 + i) % 50)
+		}
+	}
+	http.stop(s)
+	postgres.close(db)
+	print(total == want)
+}

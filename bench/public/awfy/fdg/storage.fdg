@@ -1,0 +1,73 @@
+// Are We Fast Yet: Storage (benchmarks/Python/storage.py, Java/src/Storage.java): a tree of arrays, 4 wide and
+// 7 deep, with leaves of 1 to 10 empty slots. Run: storage.fdg [iterations [inner-iterations]]; prints
+// "Storage: ok" when every result was right.
+use som
+
+// Object[] of the originals: an array whose items are trees or, in a leaf, nothing (as the C++ port's
+// ArrayTree)
+struct ArrayTree {
+	children: [ArrayTree?]
+}
+
+// the benchmark object and its fields
+struct Storage {
+	count: int
+	leaf_sum: int
+}
+
+fn benchmark(s: Storage) -> int {
+	let random = som.random()
+	s.count = 0
+	s.leaf_sum = 0
+	build_tree_depth(s, 7, random)
+	return s.leaf_sum
+}
+
+fn build_tree_depth(s: Storage, depth: int, random: som.Random) -> ArrayTree {
+	s.count += 1
+	if depth == 1 {
+		let leaf = ArrayTree { children: array(som.next(random) % 10 + 1, none) }
+		s.leaf_sum += len(leaf.children)
+		return leaf
+	}
+	let arr = ArrayTree { children: array(4, none) }
+	for i in 0..4 {
+		arr.children[i] = build_tree_depth(s, depth - 1, random)
+	}
+	return arr
+}
+
+fn verify_result(s: Storage, result: int) -> bool {
+	return result == 22420 && s.count == 5461
+}
+
+fn inner_benchmark_loop(s: Storage, inner_iterations: int) -> bool {
+	for i in 0..inner_iterations {
+		if !verify_result(s, benchmark(s)) {
+			return false
+		}
+	}
+	return true
+}
+
+// the suite's harness (run.py): `iterations` runs of `inner_benchmark_loop(inner)`, each must verify
+fn main() {
+	let a = args()
+	let iterations = if_arg(a, 0, 1)
+	let inner = if_arg(a, 1, 1)
+	let s = Storage { count: 0, leaf_sum: 0 }
+	for i in 0..iterations {
+		if !inner_benchmark_loop(s, inner) {
+			print("Storage: Benchmark failed with incorrect result")
+			exit(1)
+		}
+	}
+	print("Storage: ok")
+}
+
+fn if_arg(a: [str], i: int, default: int) -> int {
+	if len(a) > i {
+		return int(a[i])
+	}
+	return default
+}

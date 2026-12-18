@@ -56,7 +56,7 @@ Operators and some built-ins need one of these; join several with `+`: `[K: key 
 | Constraint | Allows | Types |
 |---|---|---|
 | `eq` | `==`, `!=`, `contains`, `find`, `print`, `str`, `"{x}"` | numbers, bool, str, enums without values |
-| `ord` | also `< <= > >=`, `min`, `max`, `sort` | numbers, str |
+| `ord` | also `< <= > >=`, `sort`; `min`, `max` of numbers | numbers, str |
 | `num` | also `+ - * /`, unary `-`, `abs`, `int(x)`, `f64(x)` | int, long, u64, i128, u128, f32, f64 |
 | `key` | map key `{K: V}`, `unique`, `hash`, and `eq` | int, long, u64, str, enums without values |
 

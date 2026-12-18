@@ -622,11 +622,13 @@
    "run": "/opt/src/jdk-23/bin/java  -cp . fasta 25000000"
   },
   "node": {
-   "id": "5",
-   "file": "fasta.node-5.node",
-   "published_s": 2.556,
-   "skipped": [],
-   "make": "cp -L fasta.node-5.node fasta.js",
+   "id": "8",
+   "file": "fasta.node-8.node",
+   "published_s": 18.98,
+   "skipped": [
+    "#5: output at n=2500000 differs from C and from run to run (its worker threads)"
+   ],
+   "make": "cp -L fasta.node-8.node fasta.js",
    "run": "/opt/src/node-v23.8.0/bin/node fasta.js 25000000"
   },
   "python3": {

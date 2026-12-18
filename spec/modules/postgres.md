@@ -20,6 +20,9 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 - Parameters are `$1`, `$2`, ... Never build SQL with `+`.
 - Columns of int types are `Int`, float4/float8 `Float`, bool `Int` 1 or 0, bytea `Blob`; everything else
   (numeric, dates, json, uuid) is `Text` as the server writes it. Give such values as `Text("2026-12-18")`.
+- Threads may share one Db, for example an http handler that captured it: each call takes a free connection of
+  the pool for itself and waits while all 8 are in use. A transaction (`begin` to `commit`) holds one connection
+  and is meant for a Db that only one thread uses.
 - Each SQL text is prepared once per connection. A broken connection is opened again on the next call.
 - There is no last_id: write `INSERT ... RETURNING id` and use `rows`.
 - Errors carry the server's message and the SQL.

@@ -1,0 +1,98 @@
+// Are We Fast Yet: Bounce (benchmarks/Python/bounce.py, Java/src/Bounce.java): 100 balls in a 500x500 box,
+// moved 50 times, counting the bounces off the walls. Run: bounce.fdg [iterations [inner-iterations]];
+// prints "Bounce: ok" when every result was right.
+use som
+
+struct Ball {
+	x: int
+	y: int
+	x_vel: int
+	y_vel: int
+}
+
+fn ball(random: som.Random) -> Ball {
+	let x = som.next(random) % 500
+	let y = som.next(random) % 500
+	let x_vel = (som.next(random) % 300) - 150
+	let y_vel = (som.next(random) % 300) - 150
+	return Ball { x: x, y: y, x_vel: x_vel, y_vel: y_vel }
+}
+
+fn bounce(b: Ball) -> bool {
+	let x_limit = 500
+	let y_limit = 500
+	var bounced = false
+	b.x += b.x_vel
+	b.y += b.y_vel
+	if b.x > x_limit {
+		b.x = x_limit
+		b.x_vel = -abs(b.x_vel)
+		bounced = true
+	}
+	if b.x < 0 {
+		b.x = 0
+		b.x_vel = abs(b.x_vel)
+		bounced = true
+	}
+	if b.y > y_limit {
+		b.y = y_limit
+		b.y_vel = -abs(b.y_vel)
+		bounced = true
+	}
+	if b.y < 0 {
+		b.y = 0
+		b.y_vel = abs(b.y_vel)
+		bounced = true
+	}
+	return bounced
+}
+
+fn benchmark() -> int {
+	let random = som.random()
+	let ball_count = 100
+	var bounces = 0
+	// Java: Arrays.setAll(balls, v -> new Ball(random)); Crystal: Array.new(ball_count) { Ball.new(random) }
+	let balls: [Ball] = map(range(0, ball_count), i => ball(random))
+	for i in 0..50 {
+		for b in balls {
+			if bounce(b) {
+				bounces += 1
+			}
+		}
+	}
+	return bounces
+}
+
+fn verify_result(result: int) -> bool {
+	return result == 1331
+}
+
+fn inner_benchmark_loop(inner_iterations: int) -> bool {
+	for i in 0..inner_iterations {
+		if !verify_result(benchmark()) {
+			return false
+		}
+	}
+	return true
+}
+
+// the suite's harness (run.py): `iterations` runs of `inner_benchmark_loop(inner)`, each must verify
+fn main() {
+	let a = args()
+	let iterations = if_arg(a, 0, 1)
+	let inner = if_arg(a, 1, 1)
+	for i in 0..iterations {
+		if !inner_benchmark_loop(inner) {
+			print("Bounce: Benchmark failed with incorrect result")
+			exit(1)
+		}
+	}
+	print("Bounce: ok")
+}
+
+fn if_arg(a: [str], i: int, default: int) -> int {
+	if len(a) > i {
+		return int(a[i])
+	}
+	return default
+}

@@ -15,6 +15,7 @@ fn find(xs: [int], x: int) -> int? {
 	return none
 }
 
+let xs = [3, 7]
 let m: str? = none            // `none` needs a known type
 if let i = find(xs, 7) {      // i is an int here
 	print(i)
@@ -61,7 +62,8 @@ fn quarter(n: int) -> int! {
 | `r == none`, `r != none` | whether a `T?` is none |
 | `match r { ok(x) => ..., err(e) => ... }` | both cases; `some(x)` and `none` for a `T?` |
 
-- `?` works anywhere in an expression, but not in an inline function. Its function must return a `T?` for a `T?`,
+- `?` works anywhere in an expression; in an inline function only when that is a value of a fn type that returns
+  a `T?` or `T!`, not in an argument of `map`, `filter` and the like. Its function must return a `T?` for a `T?`,
   and a `T!` with the same error for a `T!E`. Any `T!E` goes into a `T!`: the error becomes the name of its variant.
 - In `main` and in tests, `?` on an error and `fail(x)` stop with runtime error FDG1018 and the message:
   the str, the variant name of an enum, or `none`.
