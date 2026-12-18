@@ -470,6 +470,31 @@ mod ffi_safety_tests {
     use super::*;
 
     #[test]
+    fn owned_call_survives_later_call_and_program_free() {
+        let source = CString::new("fn echo(s: str) -> str { return s }").unwrap();
+        let name = CString::new("echo").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        let bytes = b"a\0b";
+        let mut arg = FledgeValue::none();
+        arg.kind = FLEDGE_STR;
+        arg.s = bytes.as_ptr().cast();
+        arg.len = 3;
+        let mut first = FledgeValue::none();
+        let mut second = FledgeValue::none();
+        assert_eq!(fledge_call_owned(p, name.as_ptr(), &arg, 1, &mut first, std::ptr::null_mut()), 0);
+        arg.s = b"xyz".as_ptr().cast();
+        assert_eq!(fledge_call(p, name.as_ptr(), &arg, 1, &mut second, std::ptr::null_mut()), 0);
+        fledge_free(p);
+        unsafe {
+            assert_eq!(first.kind, FLEDGE_STR);
+            assert_eq!(first.len, 3);
+            assert_eq!(std::slice::from_raw_parts(first.s.cast::<u8>(), 4), b"a\0b\0");
+            fledge_free_string(first.s as *mut c_char, first.len);
+        }
+    }
+
+    #[test]
     fn owned_string_preserves_binary_bytes() {
         let mut source = vec![b'a', 0, b'b'];
         let mut v = FledgeValue::none();
