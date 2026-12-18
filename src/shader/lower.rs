@@ -1111,12 +1111,13 @@ impl Lower<'_> {
                     }
                     G::St(s) => {
                         let s = s.clone();
+                        // the same for a u32 field outside GPU code
                         let f = self.field_ty(&s, name);
                         if self.gpu && f == G::V(S::L, 1) {
                             let x = take(e);
                             *e = self.call("shader_rd_i64".into(), sp, vec![x]);
                         }
-                        f
+                        Some(f).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)
                     }
                     _ => G::Other,
                 }

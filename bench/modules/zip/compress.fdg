@@ -2,8 +2,8 @@
 use zip
 
 fn main() {
-	let text = read_file(args()[0] + "/log.txt")
+	let text = read_file(args()[0]+"/log.txt")
 	let back = zip.decompress(zip.compress(text)?)?
 	print(len(back))
-	print(back == text)
+	print(back==text)
 }

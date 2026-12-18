@@ -1,6 +1,6 @@
 use regex
 
 fn main() {
-	let text = read_file(args()[0] + "/log.txt")
+	let text = read_file(args()[0]+"/log.txt")
 	print(len(regex.replace("\\w+@example\\.com", text, "<email>")))
 }

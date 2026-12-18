@@ -8,11 +8,12 @@ fledge=$(realpath "${1:-target/release/fledge}")
 tmp=$(mktemp -d)
 bad=0
 # A PostgreSQL server of our own, without root: initdb into a temporary folder, a Unix socket there, a free port.
-url_file=/tmp/fledge-postgres-url
-rm -f "$url_file"
+# How to reach it goes to a file of this run (tests/data/postgres_test.fdg reads /tmp/fledge-postgres-url, which is
+# changed to it below): with one shared file, two runs at once would both use the server of the last one to start.
 pgbin=$(dirname "$(command -v pg_ctl 2>/dev/null || ls /opt/homebrew/opt/postgresql@*/bin/pg_ctl /usr/local/opt/postgresql@*/bin/pg_ctl /usr/lib/postgresql/*/bin/pg_ctl 2>/dev/null | tail -1)" 2>/dev/null)
 pgdir=$(mktemp -d /tmp/fdgpg.XXXXXX)
-stop_pg() { [ -f "$pgdir/data/postmaster.pid" ] && LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -m immediate stop >/dev/null 2>&1; rm -rf "$pgdir" "$url_file"; }
+url_file=$pgdir/url
+stop_pg() { [ -f "$pgdir/data/postmaster.pid" ] && LC_ALL=C "$pgbin/pg_ctl" -D "$pgdir/data" -m immediate stop >/dev/null 2>&1; rm -rf "$pgdir"; }
 trap 'stop_pg; rm -rf "$tmp"' EXIT
 if [ -x "$pgbin/initdb" ] && [ "$(id -u)" != 0 ]; then
     port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -29,6 +30,11 @@ fi
 fail() { echo "FAIL $*"; bad=1; }
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 for f in tests/data/*_test.fdg; do
+    if grep -q '"/tmp/fledge-postgres-url"' "$f"; then # the server of this run
+        mkdir -p "$tmp/pg"
+        sed "s#\"/tmp/fledge-postgres-url\"#\"$(cygpath -m "$url_file" 2>/dev/null || echo "$url_file")\"#" "$f" > "$tmp/pg/${f##*/}"
+        f=$tmp/pg/${f##*/}
+    fi
     if [ -n "$win" ] && grep -q '"/tmp/' "$f"; then # Windows has no /tmp: the same tests with a folder that exists
         mkdir -p "$tmp/w"
         sed "s#\"/tmp/#\"$(cygpath -m "$tmp/w")/#g" "$f" > "$tmp/w/${f##*/}"

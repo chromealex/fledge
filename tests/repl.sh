@@ -13,6 +13,7 @@ same() { [ "$2" = "$3" ] || { echo "FAIL $1: got"; echo "$2"; echo "wanted"; ech
 same "int" "$("$fledge" eval '1 + 2 * 3')" 7
 same "float" "$("$fledge" eval 'sqrt(2.0)')" 1.4142135623730951
 same "str" "$("$fledge" eval '"a" + "b"')" ab
+same "value before an item" "$("$fledge" eval $'let x = 2\nx + 1\nfn f() -> int {\n\treturn 1\n}')" 3
 same "statements" "$("$fledge" eval "$(printf 'var x = 2\nx *= 5\n// the value\nx + 1')")" 11
 same "print" "$("$fledge" eval 'print("hi")')" hi
 same "no value" "$("$fledge" eval 'let x = 1')" ""
@@ -30,14 +31,14 @@ printf 'fn twice(x: int) -> int {\n    return x * 2\n}\n' > lib.fdg
 same "use" "$("$fledge" eval "$(printf 'use lib\nlib.twice(4)')")" 8
 # errors are JSON, with lines and columns of the input
 same "compile error" "$("$fledge" eval "$(printf 'let x = 2\n\nx * y')")" \
-    '{"ok":false,"file":"eval","errors":[{"code":"FDG0005","message":"unknown name `y`","line":3,"col":5,"end_col":6,"source":"x * y"}]}'
+    '{"ok":false,"file":"eval","errors":[{"code":"FDG0005","message":"unknown name `y`","at":"3:5-6","source":"x * y"}]}'
 same "fix" "$("$fledge" eval '1 + "a"')" \
-    '{"ok":false,"file":"eval","errors":[{"code":"FDG0006","message":"both sides must have the same type, found int and str","line":1,"col":1,"end_col":8,"source":"1 + \"a\"","fix":{"line":1,"col":1,"end_col":2,"replace_with":"str(1)"}}]}'
+    '{"ok":false,"file":"eval","errors":[{"code":"FDG0006","message":"both sides must have the same type, found int and str","at":"1:1-8","source":"1 + \"a\"","fix":{"at":"1:1-2","replace_with":"str(1)"}}]}'
 same "syntax error" "$("$fledge" eval 'x +* 2')" \
-    '{"ok":false,"file":"eval","errors":[{"code":"FDG0002","message":"expected a value, found `*`","line":1,"col":4,"end_col":5,"source":"x +* 2"}]}'
+    '{"ok":false,"file":"eval","errors":[{"code":"FDG0002","message":"expected a value, found `*`","at":"1:4-5","source":"x +* 2"}]}'
 "$fledge" eval 'x' > /dev/null; same "exit code of an error" $? 1
 same "runtime error" "$("$fledge" eval "$(printf 'let a = [1]\nprint(0)\na[5]')" 2>&1)" \
-    "$(printf '0\n{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 1","line":3}}')"
+    "$(printf '0\n{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 1","at":"3"}}')"
 "$fledge" eval '[1][2]' 2> /dev/null; same "exit code of a runtime error" $? 101
 "$fledge" eval 'exit(3)'; same "exit" $? 3
 
@@ -73,8 +74,8 @@ same "repl" "$("$fledge" repl < in 2>&1)" "$(cat <<'OUT'
 [1, 2, 3]
 9
 once
-{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 9 is out of range for length 3","line":1}}
-{"ok":false,"file":"repl","errors":[{"code":"FDG0005","message":"unknown name `b`","line":1,"col":1,"end_col":2,"source":"b"}]}
+{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 9 is out of range for length 3","at":"1"}}
+{"ok":false,"file":"repl","errors":[{"code":"FDG0005","message":"unknown name `b`","at":"1:1-2","source":"b"}]}
 2
 3
 [1, 2]
@@ -87,7 +88,7 @@ OUT
 
 # the same through the interpreter
 same "eval --interpret" "$("$fledge" eval --interpret "$(printf 'let a = [1]\nprint(0)\na[5]')" 2>&1)" \
-    "$(printf '0\n{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 1","line":3}}')"
+    "$(printf '0\n{"ok":false,"runtime_error":{"code":"FDG1001","message":"index 5 is out of range for length 1","at":"3"}}')"
 same "repl --interpret" "$("$fledge" repl --interpret < in 2>&1)" "$("$fledge" repl < in 2>&1)"
 
 # watch: runs again when the main file or a file it uses changes, also when the program has not ended

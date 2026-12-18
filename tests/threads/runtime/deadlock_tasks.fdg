@@ -1,6 +1,6 @@
 // expect FDG1020 "wait"
 fn take(a: chan[int], b: chan[int]) -> int {
-	let x = receive(a) ?? 0
+	let x = receive(a)??0
 	send(b, x)
 	return x
 }
@@ -9,5 +9,5 @@ fn main() {
 	let b: chan[int] = channel(1)
 	let t1 = spawn take(a, b)
 	let t2 = spawn take(b, a)
-	print(wait(t1) + wait(t2))
+	print(wait(t1)+wait(t2))
 }

@@ -5,12 +5,12 @@ struct Tree {
 }
 
 fn build(depth: int) -> Tree {
-	if depth == 0 {
+	if depth==0 {
 		return Tree { kids: [] }
 	}
 	parallel {
-		let left = build(depth - 1)
-		let right = build(depth - 1)
+		let left = build(depth-1)
+		let right = build(depth-1)
 	}
 	return Tree { kids: [left, right] }
 }

@@ -41,6 +41,8 @@ struct Host {
     f: HostFn,
     user: usize,
 }
+/// What programs compiled from now on may do (spec/permissions.md): nothing until fledge_allow.
+static GRANT: Mutex<Vec<crate::caps::Item>> = Mutex::new(vec![]);
 /// Functions of the host, for all programs compiled after they were added.
 static HOSTS: Mutex<Vec<Host>> = Mutex::new(vec![]);
 /// The runtime keeps one error at a time, so one call runs at a time.
@@ -50,11 +52,11 @@ thread_local! {
 }
 
 pub struct Program {
-    prog: Prog,
+    /// the checked program and its functions by name, which fledge_reload replaces
+    shape: Mutex<(Prog, HashMap<String, usize>)>,
     code: interp::Program,
-    names: HashMap<String, usize>,
     /// the text of the last value, until the next call
-    last: CString,
+    last: Mutex<CString>,
     /// bytes of stack a call may use
     room: usize,
 }
@@ -122,6 +124,23 @@ fn from_fledge(v: V, t: &Ty, keep: &mut CString) -> FledgeValue {
     r
 }
 
+/// Grant capabilities to programs compiled from now on (EXPERIMENTAL, spec/permissions.md): a list such as
+/// `net:api.example.com,read:./data`, `all`, or `none` (the start). Replaces the earlier grant. Gives 0, or 1 and
+/// the reason as JSON in `*error` when the list is not one.
+#[no_mangle]
+pub extern "C" fn fledge_allow(caps: *const c_char, error: *mut *mut c_char) -> i32 {
+    match crate::caps::parse(unsafe { text(caps) }, true) {
+        Ok(v) => {
+            *GRANT.lock().unwrap_or_else(|e| e.into_inner()) = v;
+            0
+        }
+        Err((m, _, _)) => {
+            give(error, self::error("FDG0002", &m));
+            1
+        }
+    }
+}
+
 /// Add a function of the host, for programs compiled from now on. `header` is its Fledge header, such as
 /// `fn clamp(x: int, lo: int, hi: int) -> int`. Gives 0, or 1 when the header is not one.
 #[no_mangle]
@@ -151,7 +170,8 @@ pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char)
     }
 }
 
-fn compile(src: &str) -> Result<Program, String> {
+/// The program of `src` with the functions of the host added, checked, and the host functions.
+fn front(src: &str) -> Result<(Prog, Vec<Host>), String> {
     let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // each host function stands in the program with a body that the interpreter replaces
     let mut all = src.to_string();
@@ -169,13 +189,31 @@ fn compile(src: &str) -> Result<Program, String> {
     }
     let name = "embedded.fdg";
     let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
+    // the host decides what the program may do; `allow` lines of the program grant nothing here
+    let grant = GRANT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if grant.iter().any(|i| i.name == "all") {
+        files.caps.declared = None;
+    } else {
+        files.caps.host = Some(grant);
+    }
     let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
+    Ok((prog, hosts))
+}
+
+/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays).
+fn names_of(prog: &Prog, gone: &[String]) -> HashMap<String, usize> {
     let mut names = HashMap::new();
-    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test) {
+    for (i, f) in prog.funcs.iter().enumerate().filter(|f| !f.1.is_test && !gone.contains(&f.1.name)) {
         names.entry(f.name.clone()).or_insert(i);
     }
-    let mut code = interp::Program::new(&prog, false);
+    names
+}
+
+/// The code of each host function: its index in `prog`, how many values it takes, and what it does.
+type Native = (usize, usize, Box<dyn Fn(&[V]) -> V>);
+fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Result<Vec<Native>, String> {
+    let mut out: Vec<Native> = vec![];
     for h in hosts {
         let i = names[&h.name];
         let f = &prog.funcs[i];
@@ -184,9 +222,10 @@ fn compile(src: &str) -> Result<Program, String> {
         if !tys.iter().chain([&ret]).all(plain) {
             return Err(error("FDG0006", &format!("host function `{}`: host functions take and give int, long, f64, bool and str", h.name)));
         }
-        code.set_native(
+        let n = tys.len();
+        out.push((
             i,
-            tys.len(),
+            n,
             Box::new(move |args| {
                 let mut keep: Vec<CString> = (0..args.len()).map(|_| CString::default()).collect();
                 let vals: Vec<FledgeValue> = args.iter().zip(&tys).zip(&mut keep).map(|((v, t), k)| from_fledge(*v, t, k)).collect();
@@ -200,16 +239,77 @@ fn compile(src: &str) -> Result<Program, String> {
                     Err(_) => interp::unhandled(format!("host function `{}` gave a value of the wrong kind", h.name).as_bytes()),
                 }
             }),
-        );
+        ));
     }
-    Ok(Program { prog, code, names, last: CString::default(), room: 1 << 20 })
+    Ok(out)
+}
+
+/// Room for functions that fledge_reload adds.
+const ROOM: usize = 1024;
+
+fn compile(src: &str) -> Result<Program, String> {
+    let (prog, hosts) = front(src)?;
+    let names = names_of(&prog, &[]);
+    let mut code = interp::Program::with_room(&prog, false, prog.funcs.len() + ROOM);
+    for (i, n, body) in natives(&prog, &names, hosts)? {
+        code.set_native(i, n, body);
+    }
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(CString::default()), room: 1 << 20 })
+}
+
+/// Only one fledge_reload at a time.
+static RELOAD: Mutex<()> = Mutex::new(());
+
+/// EXPERIMENTAL (spec/hot.md): replace the functions of `p` with those of `source`, also while a call runs (for
+/// example from a host function); running calls finish with the old code, later calls of each function take the
+/// new one. Gives 0; 1 with JSON in `*error` when `source` has errors; 2 when the change needs a new program
+/// (types or headers changed), with the reason as JSON. On 1 and 2, `p` stays as it was.
+#[no_mangle]
+pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_out: *mut *mut c_char) -> i32 {
+    let Some(p) = (unsafe { p.as_ref() }) else {
+        give(error_out, error("FDG0000", "no program"));
+        return 1;
+    };
+    let _one = RELOAD.lock().unwrap_or_else(|e| e.into_inner());
+    let (new, hosts) = match front(unsafe { text(source) }) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    let old = p.shape.lock().unwrap_or_else(|e| e.into_inner()).0.clone();
+    let mut plan = match crate::hot::plan(&old, new, p.code.room(), false) {
+        Ok(plan) => plan,
+        Err(why) => {
+            give(error_out, format!("{{\"ok\":false,\"restart\":{why}}}"));
+            return 2;
+        }
+    };
+    let names = names_of(&plan.prog, &plan.removed);
+    let natives = match natives(&plan.prog, &names, hosts) {
+        Ok(x) => x,
+        Err(e) => {
+            give(error_out, e);
+            return 1;
+        }
+    };
+    plan.install.retain(|i| !natives.iter().any(|n| n.0 == *i));
+    unsafe {
+        p.code.install(&plan.prog, &plan.install);
+        for (i, n, body) in natives {
+            p.code.set_native_shared(i, n, body);
+        }
+    }
+    *p.shape.lock().unwrap_or_else(|e| e.into_inner()) = (plan.prog, names);
+    0
 }
 
 /// Call function `name` of `p` with `n` values. Gives 0 and the value in `*result`; 1 when there is no such
 /// function or the values do not fit its parameters; 101 for a runtime error. Errors are JSON in `*error`.
 #[no_mangle]
 pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: i32, result: *mut FledgeValue, error_out: *mut *mut c_char) -> i32 {
-    let Some(p) = (unsafe { p.as_mut() }) else {
+    let Some(p) = (unsafe { p.as_ref() }) else {
         give(error_out, error("FDG0000", "no program"));
         return 1;
     };
@@ -219,16 +319,19 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
     }
     let name = unsafe { text(name) };
     let args: &[FledgeValue] = if n <= 0 || args.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
-    let Some(&i) = p.names.get(name) else {
+    let shape = p.shape.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(&i) = shape.1.get(name) else {
         give(error_out, error("FDG0005", &format!("there is no function `{name}`")));
         return 1;
     };
-    let f = &p.prog.funcs[i];
+    let f = &shape.0.funcs[i];
     if args.len() != f.nparams {
         give(error_out, error("FDG0006", &format!("`{name}` takes {} values, not {}", f.nparams, args.len())));
         return 1;
     }
     let (tys, ret) = (f.locals[..f.nparams].to_vec(), f.ret_ty.clone());
+    let caps = shape.0.caps.clone();
+    drop(shape);
     if !tys.iter().chain([&ret]).all(plain) {
         give(error_out, error("FDG0006", &format!("`{name}` takes or gives a type other than int, long, f64, bool or str")));
         return 1;
@@ -248,18 +351,20 @@ pub extern "C" fn fledge_call(p: *mut Program, name: *const c_char, args: *const
             }
         }
     }
+    crate::set_caps(caps.as_deref());
     let r = p.code.call(i, &vals, p.room);
+    crate::set_caps(None);
     let code = match r {
         Ok(v) => {
             if !result.is_null() {
-                let r = from_fledge(v, &ret, &mut p.last);
+                let r = from_fledge(v, &ret, &mut p.last.lock().unwrap_or_else(|e| e.into_inner()));
                 unsafe { *result = r };
             }
             0
         }
         Err(e) => {
             // a host function has no line
-            let e = e.replace(",\"line\":0}", "}");
+            let e = e.replace(",\"at\":\"0\"}", "}").replace(",\"line\":0}", "}");
             give(error_out, format!("{{\"ok\":false,\"runtime_error\":{e}}}"));
             101
         }

@@ -125,11 +125,23 @@ impl Op {
 pub enum B {
     Print, Str, Len, Push, Pop, Array, Int, Long, U64, I128, U128, Float, F32, Sqrt, Floor, Slice, Chr,
     Args, ReadInput, ReadFile, WriteFile, FileExists, IsInt, IsLong, IsFloat, Exit,
+    /// `snap(name, x)`; the checker makes it (name, text of x, place of the snapshot file), see tn_snap
+    Snap,
     Abs, Min, Max, Sort, SortBy, Split, Join, Find, Has, Get, Remove, Keys,
     Filter, Map, Any, All, Count, Sum, Range, Reverse, Unique, Contains, Replace, Trim, Upper, Lower,
     StartsWith, EndsWith, Copy, Insert, Hash,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
+    /// the address of the module-level variables (a struct, see `Prog::globals`), which the runtime allocates once
+    /// with zeros (`tn_globals`); made by the checker for each use of a global, never written by the program
+    Globals,
+    /// a `requires`, `ensures` or `invariant` clause is false (FDG1028); made by src/contracts.rs with the
+    /// name `?contract`, which the checker turns into one str argument: the message
+    Contract,
+    /// `?line(n, x)`: x, after telling the runtime that a call of a function with `requires` starts at line n;
+    /// `?call_line()`: that line, taken at the start of such a function (0 if unknown). See src/contracts.rs.
+    Line,
+    CallLine,
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,
@@ -141,6 +153,7 @@ pub const BUILTINS: &[(&str, B, usize)] = &[
     ("sqrt", B::Sqrt, 1), ("floor", B::Floor, 1), ("slice", B::Slice, 3), ("chr", B::Chr, 1),
     ("args", B::Args, 0), ("read_input", B::ReadInput, 0), ("read_file", B::ReadFile, 1), ("write_file", B::WriteFile, 2),
     ("file_exists", B::FileExists, 1), ("is_int", B::IsInt, 1), ("is_f64", B::IsFloat, 1), ("exit", B::Exit, 1),
+    ("snap", B::Snap, 2),
     ("abs", B::Abs, 1), ("min", B::Min, 2), ("max", B::Max, 2), ("sort", B::Sort, 1),
     ("sort_by", B::SortBy, 2), ("split", B::Split, 2), ("join", B::Join, 2), ("find", B::Find, 2),
     ("has", B::Has, 2), ("get", B::Get, 3), ("remove", B::Remove, 2), ("keys", B::Keys, 1),
@@ -448,6 +461,15 @@ pub struct Const {
     pub ty: Option<TyEx>,
     pub val: Expr,
 }
+/// A module-level variable: `var hits = 0` or `let table = make()` outside functions (spec/globals.md).
+#[derive(Clone, Debug)]
+pub struct Global {
+    pub name: String,
+    pub sp: Span,
+    pub ty: Option<TyEx>,
+    pub val: Expr,
+    pub mutable: bool,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Prog {
     /// the checker replaces every use by the value, so backends ignore these
@@ -467,7 +489,28 @@ pub struct Prog {
     pub gstructs: Vec<(Vec<TParam>, Struct)>,
     /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
     pub attrs: Vec<Attr>,
+    /// what the program may do (src/caps.rs), for `tn_caps_set`; None: everything
+    pub caps: Option<String>,
+    /// module-level variables; the checker makes them the fields of one struct (`GLOBALS`) and their
+    /// initialisers the body of a function that `main` and each test call first
+    pub globals: Vec<Global>,
+    /// `requires`, `ensures` and struct `invariant` clauses; src/contracts.rs turns them into code before checking
+    pub contracts: Vec<Clause>,
 }
+pub const REQUIRES: u8 = 0;
+pub const ENSURES: u8 = 1;
+pub const INVARIANT: u8 = 2;
+/// A contract clause (spec/contracts.md): REQUIRES, ENSURES or INVARIANT, the condition, the place of the
+/// whole clause, and the name span of its function or struct.
+#[derive(Clone, Debug)]
+pub struct Clause {
+    pub kind: u8,
+    pub e: Expr,
+    pub sp: Span,
+    pub on: Span,
+}
+/// The name of the struct of module-level variables; a digit at the start keeps it apart from user names.
+pub const GLOBALS: &str = "0globals";
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]
 pub struct Attr {
@@ -475,6 +518,15 @@ pub struct Attr {
     pub args: Vec<String>,
     pub sp: Span,
     pub on: Span,
+}
+
+/// Pointers of 4 bytes: set once, before the program is read, by builds for wasm32 (see src/wasm.rs).
+static PTR32: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_ptr32() {
+    PTR32.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn ptr32() -> bool {
+    PTR32.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Ty {
@@ -489,8 +541,13 @@ impl Ty {
             Ty::I16 | Ty::U16 | Ty::Enum(_, 2) => 2,
             Ty::Int | Ty::U32 | Ty::F32 | Ty::Enum(_, 4) => 4,
             Ty::I128 | Ty::U128 => 16,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 8,
         }
+    }
+    /// Held in memory as a pointer: texts, arrays, maps, structs, enums with values, functions, C pointers.
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Ty::Str | Ty::Ptr | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Fn(..) | Ty::Enum(_, 0) | Ty::Handle(..))
     }
     /// How the runtime reads this in memory: the TN_ constants in runtime.c.
     pub fn kind(&self) -> i64 {
@@ -507,6 +564,7 @@ impl Ty {
             Ty::Str => 10,
             Ty::I128 => 11,
             Ty::U128 => 12,
+            t if t.is_pointer() && ptr32() => 4,
             _ => 6,
         }
     }

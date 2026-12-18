@@ -12,16 +12,16 @@ fn main() {
 	o.provider = "anthropic"
 	o.base_url = a[0]
 	o.key = "bench"
-	if a[1] == "calls" {
+	if a[1]=="calls" {
 		var total: long = 0
 		for i in 0..int(a[2]) {
 			let r = llm.chat([llm.user("Say hello.")], o)?
-			total += len(r.text) + r.usage.output_tokens
+			total += len(r.text)+r.usage.output_tokens
 		}
 		print(total)
 	} else {
 		let c: [long] = [0]
 		let r = llm.stream([llm.user("Write a long text.")], o, t => count(c, t))?
-		print(c[0] + len(r.text) + r.usage.output_tokens)
+		print(c[0]+len(r.text)+r.usage.output_tokens)
 	}
 }

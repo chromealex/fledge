@@ -2,7 +2,7 @@
 use mail
 
 fn main() {
-	let url = "smtp://127.0.0.1:" + args()[0]
+	let url = "smtp://127.0.0.1:"+args()[0]
 	let s = mail.Server { url: url, user: "", password: "" }
 	let m = mail.Message { from: "me@example.com", to: ["you@example.com", "them@example.com"], subject: "Grüße", body: "line one\nline two\n.dot line\n" }
 	mail.send(s, m)?

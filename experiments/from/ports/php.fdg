@@ -1,0 +1,152 @@
+// Shopping cart: catalog, cart lines, coupons, tax and a receipt; invalid actions are reported.
+
+struct Product {
+	sku: str
+	name: str
+	price: int
+	stock: int
+}
+
+struct Cart {
+	catalog: {str: Product}
+	lines: {str: int}
+	coupon: str?
+}
+
+struct Action {
+	what: str
+	arg: str
+	n: int
+}
+
+fn add(c: Cart, sku: str, qty: int) -> ! {
+	if !has(c.catalog, sku) {
+		fail($"unknown product {sku}")
+	}
+	let p = c.catalog[sku]
+	let have = get(c.lines, sku, 0)
+	if have+qty>p.stock {
+		fail($"only {p.stock} of {p.name} left")
+	}
+	c.lines[sku] = have+qty
+}
+
+fn remove_line(c: Cart, sku: str) -> ! {
+	if !has(c.lines, sku) {
+		fail($"{sku} is not in the cart")
+	}
+	remove(c.lines, sku)
+}
+
+fn use_coupon(c: Cart, code: str) -> ! {
+	let valid = {"SAVE10": 10, "HALF": 50}
+	if !has(valid, code) {
+		fail($"coupon {code} is not valid")
+	}
+	c.coupon = code
+}
+
+fn subtotal(c: Cart) -> int {
+	var sum = 0
+	for sku in keys(c.lines) {
+		sum += c.catalog[sku].price*c.lines[sku]
+	}
+	return sum
+}
+
+fn pad_right(s: str, w: int) -> str {
+	var r = s
+	while len(r)<w {
+		r += " "
+	}
+	return r
+}
+
+fn pad_left(s: str, w: int) -> str {
+	var r = s
+	while len(r)<w {
+		r = " "+r
+	}
+	return r
+}
+
+fn money(cents: int) -> str {
+	let frac = cents%100
+	var f = str(frac)
+	if frac<10 {
+		f = "0"+f
+	}
+	return str(cents/100)+"."+f
+}
+
+fn receipt(c: Cart) -> [str] {
+	let rows: [str] = []
+	for sku in keys(c.lines) {
+		let p = c.catalog[sku]
+		let qty = c.lines[sku]
+		push(rows, pad_right(p.name, 8)+" x"+str(qty)+" "+pad_left(money(p.price*qty), 8))
+	}
+	sort(rows)
+	let sub = subtotal(c)
+	let code = c.coupon??""
+	var off = 0
+	if code=="SAVE10" {
+		off = sub/10
+	} else if code=="HALF"&&sub>5000 {
+		off = sub/2
+	}
+	let tax = (sub-off)*8/100
+	push(rows, "subtotal "+money(sub))
+	if off>0 {
+		push(rows, "discount -"+money(off))
+	}
+	push(rows, "tax      "+money(tax))
+	push(rows, "total    "+money(sub-off+tax))
+	return rows
+}
+
+fn apply(c: Cart, a: Action) -> ! {
+	return match a.what {
+		"add" => add(c, a.arg, a.n)
+		"remove" => remove_line(c, a.arg)
+		_ => use_coupon(c, a.arg)
+	}
+}
+
+fn main() {
+	let catalog: {str: Product} = {}
+	let items = [
+		Product { sku: "A1", name: "pen", price: 150, stock: 10 },
+		Product { sku: "B2", name: "notebook", price: 499, stock: 3 },
+		Product { sku: "C3", name: "lamp", price: 2599, stock: 1 },
+		Product { sku: "D4", name: "chair", price: 8900, stock: 2 }
+	]
+	for p in items {
+		catalog[p.sku] = p
+	}
+	let lines: {str: int} = {}
+	let cart = Cart { catalog: catalog, lines: lines, coupon: none }
+	let actions = [
+		Action { what: "add", arg: "A1", n: 4 },
+		Action { what: "add", arg: "B2", n: 2 },
+		Action { what: "add", arg: "C3", n: 2 },
+		Action { what: "add", arg: "Z9", n: 1 },
+		Action { what: "add", arg: "B2", n: 1 },
+		Action { what: "remove", arg: "C3", n: 0 },
+		Action { what: "add", arg: "D4", n: 1 },
+		Action { what: "coupon", arg: "FREE", n: 0 },
+		Action { what: "coupon", arg: "SAVE10", n: 0 }
+	]
+	var failed = 0
+	for a in actions {
+		if let _ = apply(cart, a) {
+		} else e {
+			failed += 1
+			print("error: "+e)
+		}
+	}
+	print(join(receipt(cart), "\n"))
+	let cheap = filter(map(keys(catalog), k => catalog[k]), p => p.price<1000)
+	let names = map(cheap, p => upper(p.name))
+	print("cheap: "+join(names, ", ")+"; failed actions: "+str(failed))
+}

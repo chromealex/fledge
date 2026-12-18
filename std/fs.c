@@ -29,6 +29,10 @@ static int fs_rename(const char *from, const char *to) {
 #define O_BINARY 0
 #endif
 
+// the runtime's check of capabilities (spec/permissions.md): stops the program unless it may read (0) or write (1)
+// path; +2: the name itself, not what a link of that name leads to
+void tn_cap_path(const char *path, int32_t how);
+
 static _Thread_local char fs_err[256];
 static _Thread_local char *fs_buf;
 static _Thread_local size_t fs_len, fs_cap;
@@ -58,6 +62,7 @@ static int fs_cmp(const void *a, const void *b) { return strcmp(*(char *const *)
 
 // The names in dir, sorted, without . and ..; fdg_fs_text() gives them with '/' in between (no name has one).
 int64_t fdg_fs_list(const char *dir) {
+    tn_cap_path(dir, 0);
     DIR *d = opendir(dir);
     if (!d) return fs_fail();
     char **names = 0;
@@ -144,6 +149,7 @@ static int fs_walk(const char *dir, int top) {
 }
 
 int64_t fdg_fs_walk(const char *dir) {
+    tn_cap_path(dir, 0);
     for (size_t i = 0; i < fs_count; i++) free(fs_items[i]);
     fs_count = 0;
     if (fs_walk(dir, 1) < 0) return fs_fail();
@@ -155,6 +161,7 @@ const char *fdg_fs_text(void) { return fs_buf ? fs_buf : ""; }
 
 // out: size, modified (seconds), modified (nanoseconds), kind (1 file, 2 folder, 3 other), mode bits
 int32_t fdg_fs_stat(const char *path, int64_t *out) {
+    tn_cap_path(path, 0);
     struct stat st;
     if (stat(path, &st)) return (int32_t)fs_fail();
     out[0] = (int64_t)st.st_size;
@@ -175,6 +182,7 @@ int32_t fdg_fs_stat(const char *path, int64_t *out) {
 
 // Like mkdir -p: also the folders above; a folder that is already there is fine.
 int32_t fdg_fs_mkdir(const char *path) {
+    tn_cap_path(path, 1);
     size_t n = strlen(path);
     char *p = malloc(n + 1);
     if (!p) return (int32_t)fs_fail();
@@ -196,16 +204,37 @@ int32_t fdg_fs_mkdir(const char *path) {
     return 0;
 }
 
-int32_t fdg_fs_unlink(const char *path) { return unlink(path) ? (int32_t)fs_fail() : 0; }
-int32_t fdg_fs_rmdir(const char *path) { return rmdir(path) ? (int32_t)fs_fail() : 0; }
-int32_t fdg_fs_rename(const char *from, const char *to) { return rename(from, to) ? (int32_t)fs_fail() : 0; }
+int32_t fdg_fs_unlink(const char *path) { tn_cap_path(path, 3); return unlink(path) ? (int32_t)fs_fail() : 0; }
+int32_t fdg_fs_rmdir(const char *path) { tn_cap_path(path, 3); return rmdir(path) ? (int32_t)fs_fail() : 0; }
+// Writes n bytes of text to path, replacing the file (append 0) or adding to its end (append 1); creates it.
+int32_t fdg_fs_write(const char *path, const char *text, int64_t n, int32_t append) {
+    tn_cap_path(path, 1);
+    int f = open(path, O_WRONLY | O_CREAT | O_BINARY | (append ? O_APPEND : O_TRUNC), 0666);
+    if (f < 0) return (int32_t)fs_fail();
+    for (int64_t w = 0; w < n;) {
+        ssize_t x = write(f, text + w, (size_t)(n - w));
+        if (x < 0) {
+            if (errno == EINTR) continue;
+            fs_fail();
+            close(f);
+            return -1;
+        }
+        w += x;
+    }
+    if (close(f) != 0) return (int32_t)fs_fail();
+    return 0;
+}
+int32_t fdg_fs_rename(const char *from, const char *to) { tn_cap_path(from, 3); tn_cap_path(to, 3); return rename(from, to) ? (int32_t)fs_fail() : 0; }
 // Is path a symbolic link? Folders are removed and copied without following links.
 int32_t fdg_fs_is_link(const char *path) {
+    tn_cap_path(path, 2);
     struct stat st;
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
 }
 
 int32_t fdg_fs_copy(const char *from, const char *to) {
+    tn_cap_path(from, 0);
+    tn_cap_path(to, 1);
     int a = open(from, O_RDONLY | O_BINARY);
     if (a < 0) return (int32_t)fs_fail();
     struct stat st;
@@ -253,6 +282,7 @@ int32_t fdg_fs_temp(int32_t folder) {
 #else
     if (!dir || !*dir) dir = "/tmp";
 #endif
+    tn_cap_path(dir, 1);
     size_t n = strlen(dir);
     while (n > 1 && dir[n - 1] == '/') n--;
     fs_len = 0;
@@ -264,6 +294,18 @@ int32_t fdg_fs_temp(int32_t folder) {
     for (int i = 0;; i++) {
         snprintf(x, 7, "%06x", (unsigned)((GetTickCount() * 2654435761u + (unsigned)i * 40503u + GetCurrentProcessId()) & 0xffffff));
         int r = folder ? _mkdir(fs_buf) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
+        if (r >= 0) {
+            if (!folder) close(r);
+            return 0;
+        }
+        if (errno != EEXIST || i > 1000) return (int32_t)fs_fail();
+    }
+#elif defined(__wasi__)
+    // WASI has no mkdtemp: random names until one is free
+    char *x = fs_buf + fs_len - 6;
+    for (int i = 0;; i++) {
+        snprintf(x, 7, "%06x", (unsigned)(arc4random() & 0xffffff));
+        int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL, 0600);
         if (r >= 0) {
             if (!folder) close(r);
             return 0;

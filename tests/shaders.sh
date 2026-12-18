@@ -78,7 +78,8 @@ for f in "$here"/*.fdg; do
         done >"$dir/glsl.log"
         [ -s "$dir/glsl.log" ] && fail "$(cat "$dir/glsl.log")"
     fi
-    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ]; then
+    # FLEDGE_TEST_NO_GPU=1: no GPU runs (Intel macOS runners have only a virtual GPU, whose float results differ)
+    if [ $metal = 1 ] && [ -f "$here/$n.gpu" ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
         python3 "$here/gpu.py" "$fledge" "$dir/metalrun" "$f" "$dir" || fail "gpu $n"
     fi
     # render samples also draw with WebGL2 in a headless Chromium, if there is one

@@ -19,7 +19,7 @@ Floating-point functions and constants: `use math`. All take and give `f64`, as 
 
 Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowest f64.
 
-- Results outside the domain give NaN (`math.sqrt(-1.0)`, `math.log(-1.0)`), never an error.
+- Results outside the domain give NaN (`sqrt(-1.0)`, `math.log(-1.0)`), never an error.
 - To get an int, convert the rounded f64: `int(math.round(x))`.
 - Results are those of the C library of the system, so the last bit may differ between Linux and macOS.
 
@@ -27,12 +27,12 @@ Constants: `math.PI`, `math.E`, `math.INF`, `math.NAN`. `-math.INF` is the lowes
 use math
 
 fn distance(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
-	return math.hypot(bx - ax, by - ay)
+	return math.hypot(bx-ax, by-ay)
 }
 
 fn main() {
 	let angle = math.atan2(1.0, 1.0)
-	print(angle * 180.0 / math.PI)            // 45.0
+	print(angle*180.0/math.PI)                // 45.0
 	print(math.round(distance(0.0, 0.0, 3.0, 4.0)))  // 5.0
 }
 ```

@@ -8,41 +8,41 @@ struct Point {
 }
 
 fn moved(p: Point, dt: f64) -> Point {
-	return Point { x: p.x + dt * p.y, y: p.y - dt * p.x, z: p.z * 0.999 + dt, mass: p.mass }
+	return Point { x: p.x+dt*p.y, y: p.y-dt*p.x, z: p.z*0.999+dt, mass: p.mass }
 }
 
 fn weighted(p: Point) -> Point {
-	return Point { x: p.x * p.mass, y: p.y * p.mass, z: p.z * p.mass, mass: p.mass }
+	return Point { x: p.x*p.mass, y: p.y*p.mass, z: p.z*p.mass, mass: p.mass }
 }
 
 fn add(a: Point, b: Point) -> Point {
-	return Point { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, mass: a.mass + b.mass }
+	return Point { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z, mass: a.mass+b.mass }
 }
 
 fn dist2(a: Point, b: Point) -> f64 {
-	let dx = a.x - b.x
-	let dy = a.y - b.y
-	let dz = a.z - b.z
-	return dx * dx + dy * dy + dz * dz
+	let dx = a.x-b.x
+	let dy = a.y-b.y
+	let dz = a.z-b.z
+	return dx*dx+dy*dy+dz*dz
 }
 
 fn main() {
 	let a = args()
 	var n = 1000000
 	var k = 50
-	if len(a) > 1 {
+	if len(a)>1 {
 		n = int(a[0])
 		k = int(a[1])
 	}
 	let pts: [Point] = []
 	var s: long = 42
 	for i in 0..n {
-		s = (s * 1103515245 + 12345) % 2147483648
-		let x = f64(s % 20000) / 100.0 - 100.0
-		s = (s * 1103515245 + 12345) % 2147483648
-		let y = f64(s % 20000) / 100.0 - 100.0
-		s = (s * 1103515245 + 12345) % 2147483648
-		push(pts, Point { x: x, y: y, z: f64(s % 1000) / 100.0, mass: 1.0 + f64(i % 7) })
+		s = (s*1103515245+12345)%2147483648
+		let x = f64(s%20000)/100.0-100.0
+		s = (s*1103515245+12345)%2147483648
+		let y = f64(s%20000)/100.0-100.0
+		s = (s*1103515245+12345)%2147483648
+		push(pts, Point { x: x, y: y, z: f64(s%1000)/100.0, mass: 1.0+f64(i%7) })
 	}
 	var near = 0
 	var sum = Point { x: 0.0, y: 0.0, z: 0.0, mass: 0.0 }
@@ -53,12 +53,12 @@ fn main() {
 			pts[i] = p
 			sum = add(sum, weighted(p))
 		}
-		let c = Point { x: sum.x / sum.mass, y: sum.y / sum.mass, z: sum.z / sum.mass, mass: sum.mass }
+		let c = Point { x: sum.x/sum.mass, y: sum.y/sum.mass, z: sum.z/sum.mass, mass: sum.mass }
 		for p in pts {
-			if dist2(p, c) < 2500.0 {
+			if dist2(p, c)<2500.0 {
 				near += 1
 			}
 		}
 	}
-	print(str(near) + " " + str(int(sum.x / sum.mass * 1000000.0)) + " " + str(int(sum.z / sum.mass * 1000000.0)))
+	print(str(near)+" "+str(int(sum.x/sum.mass*1000000.0))+" "+str(int(sum.z/sum.mass*1000000.0)))
 }

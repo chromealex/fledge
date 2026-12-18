@@ -31,7 +31,7 @@ extern fn stop() = "fdg_audio_stop"
 extern fn _sleep(us: u32) -> int = "fdg_audio_sleep"
 
 fn _count(seconds: f64) -> int {
-	return max(int(seconds * f64(RATE) + 0.5), 0)
+	return max(int(seconds*f64(RATE)+0.5), 0)
 }
 
 // mono silence of this length
@@ -62,17 +62,17 @@ fn noise(seconds: f64, seed: long) -> Sound {
 
 // frames: samples of one channel
 fn frames(s: Sound) -> int {
-	return len(s.samples) / max(s.channels, 1)
+	return len(s.samples)/max(s.channels, 1)
 }
 
 fn seconds(s: Sound) -> f64 {
-	return f64(frames(s)) / f64(s.rate)
+	return f64(frames(s))/f64(s.rate)
 }
 
 // adds src times gain into s, starting at `at` seconds; what passes the end of s is left out.
 // Mono goes into every channel; both should have the same rate.
 fn mix(s: Sound, src: Sound, at: f64, gain: f64) {
-	let start = long(floor(at * f64(s.rate) + 0.5))
+	let start = long(floor(at*f64(s.rate)+0.5))
 	_mix(s.samples, long(frames(s)), s.channels, src.samples, long(frames(src)), src.channels, start, gain)
 }
 
@@ -83,7 +83,7 @@ fn gain(s: Sound, g: f64) {
 
 // a new sound: a, then b; they should have the same rate and channels
 fn concat(a: Sound, b: Sound) -> Sound {
-	let s: [f32] = array(len(a.samples) + len(b.samples), 0.0)
+	let s: [f32] = array(len(a.samples)+len(b.samples), 0.0)
 	let out = Sound { rate: a.rate, channels: a.channels, samples: s }
 	mix(out, a, 0.0, 1.0)
 	mix(out, b, seconds(a), 1.0)
@@ -99,7 +99,7 @@ fn play(s: Sound) -> ! {
 
 // waits until no sound plays
 fn wait() {
-	while playing() > 0 {
+	while playing()>0 {
 		_sleep(5000)
 	}
 }
@@ -108,7 +108,7 @@ fn wait() {
 fn record(seconds: f64) -> Sound! {
 	let s = silence(seconds)
 	let n = _record(s.samples, long(len(s.samples)), 1, RATE)
-	if n < 0 {
+	if n<0 {
 		fail(_error())
 	}
 	return s
@@ -121,7 +121,7 @@ fn read(path: str) -> Sound! {
 		fail(_error())
 	}
 	let ch = _channels(x)
-	let s: [f32] = array(int(_frames(x)) * ch, 0.0)
+	let s: [f32] = array(int(_frames(x))*ch, 0.0)
 	let rate = _rate(x)
 	_take(x, s)
 	return Sound { rate: rate, channels: ch, samples: s }

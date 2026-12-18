@@ -14,14 +14,14 @@ struct Params {
 @compute(64)
 fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 	let i = int(id.x)
-	if i >= p.width * p.height {
+	if i>=p.width*p.height {
 		return
 	}
-	let c = vec2(float(i % p.width) / float(p.width) * 3.0 - 2.0, float(i / p.width) / float(p.height) * 2.4 - 1.2)
+	let c = vec2(float(i%p.width)/float(p.width)*3.0-2.0, float(i/p.width)/float(p.height)*2.4-1.2)
 	var z = vec2(0.0, 0.0)
 	var n = 0
-	while n < p.iters && dot(z, z) < 4.0 {
-		z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c
+	while n<p.iters&&dot(z, z)<4.0 {
+		z = vec2(z.x*z.x-z.y*z.y, 2.0*z.x*z.y)+c
 		n += 1
 	}
 	out[i] = float(n)
@@ -30,7 +30,7 @@ fn mandel(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
 test "the center is in the set" {
 	let out: [float] = array(8, 0.0)
 	mandel(uvec3(6, 0, 0), Params { width: 4, height: 2, iters: 50 }, out)
-	assert out[6] == 50.0
+	assert out[6]==50.0
 }
 ```
 
@@ -55,6 +55,7 @@ test "the center is in the set" {
   `m * v`, `v * m`, `m * m` are matrix products. `==` and `<` compare scalars only.
 - Vectors and matrices are values everywhere: `let b = a` copies. In GPU code structs are values too.
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
+  For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
 - There is no 16-bit float type yet: an f16 needs a CPU type of its own, since a float literal is an f64 there.
   `rgba16float` images and `@format` cover f16 storage.
 
@@ -152,8 +153,8 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
-	let uv = vec2(float((i << 1) & 2), float(i & 2))
-	return VOut { pos: vec4(uv * 2.0 - 1.0, 0.0, 1.0), uv: uv }
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return VOut { pos: vec4(uv*2.0-1.0, 0.0, 1.0), uv: uv }
 }
 
 @fragment

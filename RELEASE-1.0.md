@@ -7,7 +7,7 @@
 
 - [ ] **CI green** on all four platforms (Linux x64, Linux arm64, macOS arm64, Windows x64) on the release commit,
       including the net, data, llm, threads and memory suites.
-- [ ] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
+- [x] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
       claude/windows-net).
 - [ ] **No known miscompiles**: the differential fuzzer (JIT, release C build, bytecode VM, closure interpreter
       give the same output) runs at least 24 hours in total over all modules with nothing new; every finding is
@@ -27,8 +27,39 @@
 - [ ] **CHANGELOG** for 1.0.
 - [ ] **No benchmark regressions** against the clean full run (claude/bench-full).
 
+## Also in 1.0 (owner, 18 Dec)
+
+- [ ] **Value structs** (`value struct`, copy on assignment, flat fields; claude/mutable-value-structs).
+- [ ] **Interfaces and operators** (`interface`/`impl`, closed-set dispatch, operator functions, bounds; claude/interfaces).
+- [ ] **C API** `@export` + `--lib`, with debug checks for stale results, `--prefix`, `@c` (claude/c-export).
+- [ ] **Debugger**: `build -g`, `--trace`, `fledge dap`, lldb formatters (claude/debugger).
+- [ ] **Script embedding** replacing Lua, with limits and hot reload (claude/script-embedding, claude/embed-limits).
+- [ ] **ECS concurrency**: freeze, atomics, ring, job graph (claude/ecs-concurrency).
+- [ ] **Targets**: iOS, Android, Web (claude/mobile-web, claude/wasm, claude/js-interop).
+- [ ] **Graphics**: Vulkan in a window, Metal via objc, D3D12 via COM, WebGL2/WebGPU, GLES shaders
+      (claude/vk-window, claude/objc-interop, claude/com-interop, claude/js-interop, claude/shaders-gles).
+- [ ] **Scale**: 100k and 1M-line projects (claude/compiler-scale).
+- [ ] **Memory**: the memory-footprint work that is measured and passing tonight (claude/memory-footprint).
+- [ ] **Benchmarks**: multithreaded tables for all languages, C#/Java/Kotlin/Go/Swift/Zig columns, Slang and
+      rust-gpu in the shader tables (claude/bench-parallel, claude/bench-langs, claude/shaders-slang).
+- [ ] **Final tuning** that is measured and passing tonight (claude/final-tuning).
+
+- [ ] **Website on GitHub Pages**: std docs with search, generated from the code (/docs), and a playground that runs
+      Fledge in the browser with no server (/play) (claude/site).
+- [ ] **COMPATIBILITY.md**: what 1.0 promises not to break (language, std, CLI, FDG codes), what is experimental,
+      editions, deprecation (claude/release-extras).
+- [ ] **Reproducible benchmarks**: `bench/reproduce.sh` regenerates the tables and charts on any machine (claude/release-extras).
+- [ ] **Signed and notarized macOS binaries** (Developer ID, hardened runtime). Windows stays unsigned (the owner, 18 Dec).
+
 ## Explicitly after 1.0
 
+- **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
+  implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
+  interface values opaque, so 1.1 adds vtables without breaking source code.
+- **After 1.0: porting AIVERSE** to Fledge (the owner, 18 Dec). Estimates are in experiments/aiverse/README.md.
+- **1.1 and later: every table.** Fledge first in every benchmark row (bench/LOSSES.md lists the rows it still
+  loses), and peak memory below C and Rust everywhere, which needs streaming APIs (a sqlite row iterator, a regex
+  find iterator, zero-copy string views). The owner chose to release 1.0 without them (18 Dec).
 - Benchmark rows Fledge still loses (bench/LOSSES.md, final-tuning list in fledge-wt/QUEUE.md); the final-tuning,
   memory-footprint and public-benchmark work continues in 1.x.
 - Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
@@ -36,7 +67,7 @@
 - Peak memory below C and Rust in every table (claude/memory-footprint) beyond what lands before the release.
 - Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
 - Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
-- Signed and notarised macOS binaries and Windows code signing (need the owner's certificates).
+- Windows code signing (no certificate).
 
 ## Release itself
 

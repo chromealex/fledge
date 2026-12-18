@@ -33,7 +33,7 @@ fn _make(title: str, width: int, height: int, real: bool) -> Window! {
 	if _null(h) {
 		fail(_error())
 	}
-	let px: [u8] = array(width * height * 4, 0)
+	let px: [u8] = array(width*height*4, 0)
 	_clear(px, width, height, 0)
 	return Window { width: width, height: height, pixels: px, _h: h }
 }
@@ -59,7 +59,7 @@ fn close(w: Window) {
 
 // a colour from red, green and blue, 0 to 255 each
 fn rgb(r: int, g: int, b: int) -> int {
-	return (r & 255) << 16 | (g & 255) << 8 | (b & 255)
+	return (r&255)<<16|(g&255)<<8|(b&255)
 }
 
 fn clear(w: Window, color: int) {

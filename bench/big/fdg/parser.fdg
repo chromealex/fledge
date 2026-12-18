@@ -16,23 +16,23 @@ struct Parsed {
 }
 
 fn _peek(p: Parser) -> lexer.Token {
-	if p.err != "" {
-		return p.toks[len(p.toks) - 1]
+	if p.err!="" {
+		return p.toks[len(p.toks)-1]
 	}
 	return p.toks[p.pos]
 }
 
 // records "unexpected TOKEN at N" for the current token, unless there is an error already
 fn _fail(p: Parser) {
-	if p.err == "" {
+	if p.err=="" {
 		let t = p.toks[p.pos]
-		p.err = "unexpected " + t.text + " at " + str(t.pos)
+		p.err = "unexpected "+t.text+" at "+str(t.pos)
 	}
 }
 
 fn _advance(p: Parser) -> lexer.Token {
 	let t = _peek(p)
-	if p.err == "" && t.kind != lexer.TEnd {
+	if p.err==""&&t.kind!=lexer.TEnd {
 		p.pos += 1
 	}
 	return t
@@ -40,20 +40,20 @@ fn _advance(p: Parser) -> lexer.Token {
 
 // end of the last token taken
 fn _last_end(p: Parser) -> int {
-	if p.pos == 0 {
+	if p.pos==0 {
 		return 0
 	}
-	return p.toks[p.pos - 1].end
+	return p.toks[p.pos-1].end
 }
 
 fn _is_kw(p: Parser, w: str) -> bool {
 	let t = _peek(p)
-	return t.kind == lexer.TKeyword && t.word == w
+	return t.kind==lexer.TKeyword&&t.word==w
 }
 
 fn _is_sym(p: Parser, s: str) -> bool {
 	let t = _peek(p)
-	return t.kind == lexer.TSym && t.text == s
+	return t.kind==lexer.TSym&&t.text==s
 }
 
 fn _accept_kw(p: Parser, w: str) -> bool {
@@ -86,7 +86,7 @@ fn _expect_sym(p: Parser, s: str) {
 
 fn _expect_ident(p: Parser) -> str {
 	let t = _peek(p)
-	if t.kind == lexer.TIdent {
+	if t.kind==lexer.TIdent {
 		_advance(p)
 		return t.text
 	}
@@ -96,7 +96,7 @@ fn _expect_ident(p: Parser) -> str {
 
 fn _expect_int(p: Parser) -> long {
 	let t = _peek(p)
-	if t.kind == lexer.TNum {
+	if t.kind==lexer.TNum {
 		_advance(p)
 		return t.num
 	}
@@ -139,16 +139,16 @@ fn _not(p: Parser) -> ast.Node {
 // the comparison operator at the current token, or 0
 fn _cmp_op(p: Parser) -> int {
 	let t = _peek(p)
-	if t.kind == lexer.TKeyword {
-		if t.word == "CONTAINS" {
+	if t.kind==lexer.TKeyword {
+		if t.word=="CONTAINS" {
 			return ast.OP_CONTAINS
 		}
-		if t.word == "STARTS" {
+		if t.word=="STARTS" {
 			return ast.OP_STARTS
 		}
 		return 0
 	}
-	if t.kind != lexer.TSym {
+	if t.kind!=lexer.TSym {
 		return 0
 	}
 	return match t.text {
@@ -166,7 +166,7 @@ fn _cmp_op(p: Parser) -> int {
 fn _cmp(p: Parser) -> ast.Node {
 	let left = _sum(p)
 	let op = _cmp_op(p)
-	if op == 0 {
+	if op==0 {
 		return left
 	}
 	_advance(p)
@@ -249,22 +249,22 @@ fn _colref(p: Parser) -> ast.Node {
 // atom := int | 'text' | colref | agg ( expr ) | COUNT ( * ) | ( expr )
 fn _atom(p: Parser) -> ast.Node {
 	let t = _peek(p)
-	if t.kind == lexer.TNum {
+	if t.kind==lexer.TNum {
 		_advance(p)
 		return ast.node(ast.Num(t.num), t.pos, t.end)
 	}
-	if t.kind == lexer.TStr {
+	if t.kind==lexer.TStr {
 		_advance(p)
 		return ast.node(ast.Str(t.word), t.pos, t.end)
 	}
-	if t.kind == lexer.TIdent {
+	if t.kind==lexer.TIdent {
 		return _colref(p)
 	}
-	if t.kind == lexer.TKeyword && _agg_func(t.word) != 0 {
+	if t.kind==lexer.TKeyword&&_agg_func(t.word)!=0 {
 		let f = _agg_func(t.word)
 		_advance(p)
 		_expect_sym(p, "(")
-		if f == ast.AGG_COUNT && _accept_sym(p, "*") {
+		if f==ast.AGG_COUNT&&_accept_sym(p, "*") {
 			_expect_sym(p, ")")
 			return ast.node(ast.CountStar, t.pos, _last_end(p))
 		}
@@ -297,12 +297,12 @@ fn _item(p: Parser) -> ast.Item {
 // oitem := (ident | ident.ident | int) [ASC | DESC]
 fn _order_item(p: Parser) -> ast.OrderItem {
 	let o = ast.OrderItem { name: "", position: 0, desc: false }
-	if _peek(p).kind == lexer.TNum {
+	if _peek(p).kind==lexer.TNum {
 		o.position = _expect_int(p)
 	} else {
 		o.name = _expect_ident(p)
 		if _accept_sym(p, ".") {
-			o.name = o.name + "." + _expect_ident(p)
+			o.name = o.name+"."+_expect_ident(p)
 		}
 	}
 	if _accept_kw(p, "DESC") {
@@ -363,7 +363,7 @@ fn _select(p: Parser) -> ast.Select {
 // literal := int | -int | 'text'
 fn _literal(p: Parser) -> ast.Node {
 	let t = _peek(p)
-	if t.kind == lexer.TStr {
+	if t.kind==lexer.TStr {
 		_advance(p)
 		return ast.node(ast.Str(t.word), t.pos, t.end)
 	}
@@ -457,7 +457,7 @@ fn parse(src: str) -> Parsed {
 		_fail(p)
 	}
 	_accept_sym(p, ";")
-	if _peek(p).kind != lexer.TEnd {
+	if _peek(p).kind!=lexer.TEnd {
 		_fail(p)
 	}
 	return Parsed { stmt: stmt, err: p.err }
@@ -466,7 +466,7 @@ fn parse(src: str) -> Parsed {
 // the WHERE of a SELECT as a fully parenthesised text, or the error
 fn _where_of(src: str) -> str {
 	let r = parse(src)
-	if r.err != "" {
+	if r.err!="" {
 		return r.err
 	}
 	match r.stmt {
@@ -478,41 +478,41 @@ fn _where_of(src: str) -> str {
 test "precedence" {
 	assert _where_of("SELECT a FROM t WHERE a + 2 * b > 3 AND NOT c OR d = 'x'") ==
 		"((((a + (2 * b)) > 3) AND (NOT c)) OR (d = 'x'))"
-	assert _where_of("select a from t where a+2*b>3") == "((a + (2 * b)) > 3)"
-	assert _where_of("select a from t where - a - -b % 4") == "((- a) - ((- b) % 4))"
-	assert _where_of("select a from t where not a and b or c") == "(((NOT a) AND b) OR c)"
+	assert _where_of("select a from t where a+2*b>3")=="((a + (2 * b)) > 3)"
+	assert _where_of("select a from t where - a - -b % 4")=="((- a) - ((- b) % 4))"
+	assert _where_of("select a from t where not a and b or c")=="(((NOT a) AND b) OR c)"
 	assert _where_of("select a from t where name contains 'ka' and t.x starts 'K'") ==
 		"((name CONTAINS 'ka') AND (t.x STARTS 'K'))"
-	assert _where_of("select a from t where SUM(x) * 2 = (y)") == "((SUM(x) * 2) = y)"
+	assert _where_of("select a from t where SUM(x) * 2 = (y)")=="((SUM(x) * 2) = y)"
 }
 
 test "syntax errors" {
-	assert _where_of("SELECT a FROM t WHERE") == "unexpected end at 21"
-	assert _where_of("SELECT a, FROM t") == "unexpected FROM at 10"
-	assert _where_of("SELECT a FROM t LIMIT 3 4") == "unexpected 4 at 24"
-	assert _where_of("SELECT a FROM t WHERE a < > 3") == "unexpected > at 26"
-	assert _where_of("SELECT a FROM t WHERE x ! 3") == "unexpected ! at 24"
-	assert parse("DROP TABLE t").err == "unexpected DROP at 0"
-	assert parse("drop table t").err == "unexpected drop at 0"
-	assert parse("SELECT * FROM t;").err == ""
+	assert _where_of("SELECT a FROM t WHERE")=="unexpected end at 21"
+	assert _where_of("SELECT a, FROM t")=="unexpected FROM at 10"
+	assert _where_of("SELECT a FROM t LIMIT 3 4")=="unexpected 4 at 24"
+	assert _where_of("SELECT a FROM t WHERE a < > 3")=="unexpected > at 26"
+	assert _where_of("SELECT a FROM t WHERE x ! 3")=="unexpected ! at 24"
+	assert parse("DROP TABLE t").err=="unexpected DROP at 0"
+	assert parse("drop table t").err=="unexpected drop at 0"
+	assert parse("SELECT * FROM t;").err==""
 }
 
 test "items and statements" {
 	let r = parse("SELECT  price * 2  AS dbl, COUNT(*) FROM products GROUP BY category ORDER BY 2 DESC, dbl LIMIT 5")
-	assert r.err == ""
+	assert r.err==""
 	match r.stmt {
 		SelectStmt(s) => {
-			assert len(s.items) == 2
-			assert s.items[0].text == "price * 2" && s.items[0].alias == "dbl"
-			assert s.items[1].text == "COUNT(*)"
-			assert len(s.group) == 1 && s.order[0].position == 2 && s.order[0].desc
-			assert s.order[1].name == "dbl" && !s.order[1].desc
-			assert s.has_limit && s.limit == 5
+			assert len(s.items)==2
+			assert s.items[0].text=="price * 2"&&s.items[0].alias=="dbl"
+			assert s.items[1].text=="COUNT(*)"
+			assert len(s.group)==1&&s.order[0].position==2&&s.order[0].desc
+			assert s.order[1].name=="dbl"&&!s.order[1].desc
+			assert s.has_limit&&s.limit==5
 		}
 		_ => assert false
 	}
-	assert parse("INSERT INTO cities VALUES (41, 'Nowhere', 'north', -5)").err == ""
-	assert parse("UPDATE orders SET qty = qty + 1, day = 0 WHERE id = 3").err == ""
-	assert parse("CREATE INDEX ON orders (day)").err == ""
-	assert parse("CREATE INDEX ON orders day").err == "unexpected day at 23"
+	assert parse("INSERT INTO cities VALUES (41, 'Nowhere', 'north', -5)").err==""
+	assert parse("UPDATE orders SET qty = qty + 1, day = 0 WHERE id = 3").err==""
+	assert parse("CREATE INDEX ON orders (day)").err==""
+	assert parse("CREATE INDEX ON orders day").err=="unexpected day at 23"
 }

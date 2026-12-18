@@ -23,8 +23,8 @@ struct Fleet {
 }
 
 fn main() {
-	let f = config.read(Fleet, args()[0] + "/servers.toml")?
+	let f = config.read(Fleet, args()[0]+"/servers.toml")?
 	let ports = sum(f.servers, s => s.port)
 	let cpus = sum(f.servers, s => s.limits.cpu)
-	print(str(len(f.servers)) + " " + str(ports) + " " + str(cpus))
+	print(str(len(f.servers))+" "+str(ports)+" "+str(cpus))
 }

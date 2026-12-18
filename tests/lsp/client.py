@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drives `fledge lsp` over stdio with JSON-RPC and checks its answers. Usage: client.py FLEDGE DIR
 DIR is an empty folder for the test files. Prints FAIL lines and exits 1 on a failure."""
-import json, os, subprocess, sys, threading, queue
+import json, os, pathlib, subprocess, sys, threading, queue
 
 fledge, d = os.path.abspath(sys.argv[1]), sys.argv[2]
 bad = 0
@@ -14,7 +14,8 @@ def fail(msg):
 
 
 def uri(p):
-    return "file://" + p
+    # file:///C:/a/b on Windows (MSYS gives C:/... with backslashes from os.path.join), file:///a/b elsewhere
+    return pathlib.Path(p).as_uri()
 
 
 main_src = """use shapes
@@ -229,7 +230,7 @@ if len(ds) != 1 or ds[0]["code"] != "FDG0005" or ds[0]["severity"] != 1 or ds[0]
 with open(os.path.join(d, "bad.fdg"), "w") as f:
     f.write(bad_src)
 chk = json.loads(subprocess.run([fledge, "check", os.path.join(d, "bad.fdg")], capture_output=True, text=True, cwd=d).stdout)
-if ds and (chk["errors"][0]["message"] != ds[0]["message"] or chk["errors"][0]["line"] != ds[0]["range"]["start"]["line"] + 1):
+if ds and (chk["errors"][0]["message"] != ds[0]["message"] or int(chk["errors"][0]["at"].split(":")[0]) != ds[0]["range"]["start"]["line"] + 1):
     fail(f"lsp {ds} differs from check {chk}")
 acts = request("textDocument/codeAction", {**doc(uri(main)), "range": ds[0]["range"] if ds else {}, "context": {"diagnostics": ds}})
 quick = [a for a in acts if a["kind"] == "quickfix"]

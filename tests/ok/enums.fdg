@@ -26,14 +26,14 @@ struct P {
 
 const START = Green
 const NONE = Shape.Empty
-const SAME = START == Color.Green && Blue != START
+const SAME = START==Color.Green&&Blue!=START
 const PLUS = '+'
 const WORD = "word"
 
 fn area(s: Shape) -> f64 {
 	match s {
-		Circle(r) => return 3.0 * r * r
-		Rect(w, h) => return w * h
+		Circle(r) => return 3.0*r*r
+		Rect(w, h) => return w*h
 		Empty => return 0.0
 	}
 }
@@ -41,12 +41,12 @@ fn area(s: Shape) -> f64 {
 fn eval(e: Expr) -> long {
 	return match e {
 		Num(n) => n
-		Add(a, b) => eval(a) + eval(b)
-		Mul(a, b) => eval(a) * eval(b)
+		Add(a, b) => eval(a)+eval(b)
+		Mul(a, b) => eval(a)*eval(b)
 		Neg(a) => -eval(a)
 		Call(_, args) => sum(args, eval)
 		Env(m, on, p) => {
-			if on && p.color == Blue {
+			if on&&p.color==Blue {
 				return eval(m["x"])
 			}
 			exit(3)
@@ -57,8 +57,8 @@ fn eval(e: Expr) -> long {
 fn show(e: Expr) -> str {
 	match e {
 		Num(n) => { return str(n) }
-		Add(a, b) => { return "(" + show(a) + " + " + show(b) + ")" }, Mul(a, b) => return show(a) + " * " + show(b)
-		Call(f, args) => return f + "(" + join(map(args, show), ", ") + ")"
+		Add(a, b) => { return "("+show(a)+" + "+show(b)+")" }, Mul(a, b) => return show(a)+" * "+show(b)
+		Call(f, args) => return f+"("+join(map(args, show), ", ")+")"
 		_ => {}
 	}
 	return "?"
@@ -70,7 +70,7 @@ fn run(code: [Op], limit: int) -> [int] {
 	var steps = 0
 	while true {
 		steps += 1
-		if steps > limit {
+		if steps>limit {
 			break
 		}
 		let op = code[pc]
@@ -79,23 +79,23 @@ fn run(code: [Op], limit: int) -> [int] {
 			Push(n) => push(stack, n)
 			Plus => {
 				let b = pop(stack)
-				stack[len(stack) - 1] += b
+				stack[len(stack)-1] += b
 			}
 			Times => {
 				let b = pop(stack)
-				stack[len(stack) - 1] *= b
+				stack[len(stack)-1] *= b
 			}
-			Dup => push(stack, stack[len(stack) - 1])
+			Dup => push(stack, stack[len(stack)-1])
 			Jump(to) => pc = to
 			JumpIf(to) => {
-				if pop(stack) != 0 {
+				if pop(stack)!=0 {
 					pc = to
 					continue
 				}
 			}
 			Less(n) => {
 				let top = pop(stack)
-				push(stack, int(f64(n)) - top)
+				push(stack, int(f64(n))-top)
 			}
 			Halt => break
 		}
@@ -105,9 +105,9 @@ fn run(code: [Op], limit: int) -> [int] {
 
 fn kind(c: long) -> str {
 	return match c {
-		' ' | '\t' | '\n' => "space"
-		PLUS | '-' | '*' | '/' => "op"
-		'0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' => "digit"
+		' '|'\t'|'\n' => "space"
+		PLUS|'-'|'*'|'/' => "op"
+		'0'|'1'|'2'|'3'|'4'|'5'|'6'|'7'|'8'|'9' => "digit"
 		-1 => "end"
 		-9223372036854775808 => "min"
 		9223372036854775807 => "max"
@@ -118,7 +118,7 @@ fn kind(c: long) -> str {
 fn forever(n: int) -> int {
 	var i = 0
 	while true {
-		match i == n {
+		match i==n {
 			true => return i
 			false => i += 1
 		}
@@ -134,29 +134,29 @@ fn leaves(n: int) -> int {
 		}
 		i += x
 	}
-	return i + n
+	return i+n
 }
 
 test "values" {
-	assert area(Circle(2.0)) == 12.0
-	assert area(Shape.Rect(2.0, 1.5)) == 3.0
-	assert area(Empty) + area(Shape.Empty) + area(NONE) == 0.0
+	assert area(Circle(2.0))==12.0
+	assert area(Shape.Rect(2.0, 1.5))==3.0
+	assert area(Empty)+area(Shape.Empty)+area(NONE)==0.0
 	let e = Add(Num(2), Mul(Num(3), Neg(Num(-4))))
-	assert eval(e) == 14
-	assert show(Add(Num(1), Call("f", [Num(2), Neg(Num(3))]))) == "(1 + f(2, ?))"
-	assert eval(Env({"x": Num(5)}, true, P { color: Blue, shape: Empty, tags: [] })) == 5
+	assert eval(e)==14
+	assert show(Add(Num(1), Call("f", [Num(2), Neg(Num(3))])))=="(1 + f(2, ?))"
+	assert eval(Env({"x": Num(5)}, true, P { color: Blue, shape: Empty, tags: [] }))==5
 	let o = Other.Red(Red)
 	let got = match o {
 		Red(c) => str(c)
 		len(n) => str(n)
 		Empty => ""
 	}
-	assert got == "Red" && len("abc") == 3
+	assert got=="Red"&&len("abc")==3
 	let xs: [Other] = [Empty, Other.len(4), Red(Blue)]
-	assert len(filter(xs, is_empty)) == 1
+	assert len(filter(xs, is_empty))==1
 	let shapes = array(3, Circle(1.0))
 	shapes[1] = Empty
-	assert sum(shapes, area) == 6.0
+	assert sum(shapes, area)==6.0
 }
 
 fn is_empty(o: Other) -> bool {
@@ -165,57 +165,57 @@ fn is_empty(o: Other) -> bool {
 
 test "enums without values" {
 	var c: Color = Red
-	assert c == Red && c != Blue
+	assert c==Red&&c!=Blue
 	c = Blue
-	assert str(c) + str(Color.Green) == "BlueGreen"
+	assert str(c)+str(Color.Green)=="BlueGreen"
 	assert SAME
 	let n: {Color: int} = {Red: 1}
 	n[START] = 5
 	n[Red] += 2
-	assert n[Red] == 3 && has(n, Green) && !has(n, Blue) && get(n, c, 9) == 9
+	assert n[Red]==3&&has(n, Green)&&!has(n, Blue)&&get(n, c, 9)==9
 	let ks = keys(n)
-	assert len(ks) == 2 && ks[1] == Green
+	assert len(ks)==2&&ks[1]==Green
 	let p = P { color: c, shape: Rect(1.0, 2.0), tags: [Red, Blue, Red] }
-	assert contains(p.tags, c) && !contains(p.tags, Green) && len(unique(p.tags)) == 2
+	assert contains(p.tags, c)&&!contains(p.tags, Green)&&len(unique(p.tags))==2
 	p.color = START
 	let i = match p.color { Red => 1, Green => 2, Blue => 3 }
-	assert i == 2
-	assert str(Only) == "Only"
+	assert i==2
+	assert str(Only)=="Only"
 	match Only { Only => c = Green }
-	assert c == Green
+	assert c==Green
 	let names = map(p.tags, t => str(t))
-	assert join(names, " ") == "Red Blue Red"
+	assert join(names, " ")=="Red Blue Red"
 }
 
 test "a machine" {
 	// 1 * 2 ten times, then a jump over a push
 	let s = run([Push(1), Push(2), Times, Dup, Less(1024), JumpIf(1), Jump(8), Push(5), Halt], 1000)
-	assert len(s) == 1 && s[0] == 1024
-	assert len(run([Push(1), Jump(0)], 9)) == 5
+	assert len(s)==1&&s[0]==1024
+	assert len(run([Push(1), Jump(0)], 9))==5
 }
 
 test "numbers, text and bool" {
-	assert kind(' ') + kind('+') + kind('/') + kind('7') + kind('.') == "spaceopopdigitother"
-	assert kind(-1) + kind(1 << 63) + kind(-1 ^ (1 << 63)) + kind(0) == "endminmaxother"
+	assert kind(' ')+kind('+')+kind('/')+kind('7')+kind('.')=="spaceopopdigitother"
+	assert kind(-1)+kind(1<<63)+kind(-1^(1<<63))+kind(0)=="endminmaxother"
 	var hits = 0
 	for w in split("if word else x if", " ") {
 		match w {
-			"if" | "while" => hits += 1
+			"if"|"while" => hits += 1
 			WORD => hits += 10
 			"" => hits += 100
 			_ => { continue }
 		}
 		hits += 1000
 	}
-	assert hits == 3012
-	assert forever(5) == 5 && leaves(1) == 8
+	assert hits==3012
+	assert forever(5)==5&&leaves(1)==8
 }
 
 test "break and continue act on the loop" {
 	var log = ""
 	for i in 0..10 {
 		match i {
-			0 | 1 => {
+			0|1 => {
 				for j in 0..5 {
 					match j {
 						3 => break
@@ -230,14 +230,14 @@ test "break and continue act on the loop" {
 			_ => {}
 		}
 		log += "|"
-		let x = match i % 3 {
+		let x = match i%3 {
 			0 => "a"
-			1 => { if i > 3 { break } else { continue } }
+			1 => { if i>3 { break } else { continue } }
 			_ => "c"
 		}
 		log += x
 	}
-	assert log == "0.2.|a0.2.||c|a|c|a|"
+	assert log=="0.2.|a0.2.||c|a|c|a|"
 }
 
 test "a match as a value" {
@@ -245,36 +245,36 @@ test "a match as a value" {
 	let a = [0, 0, 0]
 	// left to right: the index, then the value that is matched
 	a[note(log, 1)] = match note(log, 2) {
-		2 => note(log, 3) * 10
+		2 => note(log, 3)*10
 		_ => 0
 	}
-	assert a[1] == 30 && len(log) == 3 && log[0] == 1 && log[2] == 3
+	assert a[1]==30&&len(log)==3&&log[0]==1&&log[2]==3
 	var total = 1
 	total += match a[1] { 30 => 4, _ => 5 }
-	assert total == 5
+	assert total==5
 	let m: {str: int} = match total {
 		5 => {"a": 1, "b": 2}
 		_ => {}
 	}
-	assert len(m) == 2
+	assert len(m)==2
 	let p = match Circle(2.0) {
-		Circle(r) => P { color: Red, shape: Circle(r + 1.0), tags: [] }
+		Circle(r) => P { color: Red, shape: Circle(r+1.0), tags: [] }
 		_ => {
 			print("no")
 			return
 		}
 	}
-	assert area(p.shape) == 27.0
+	assert area(p.shape)==27.0
 	// the arm may replace what is matched
 	var s = Rect(3.0, 4.0)
 	match s {
 		Rect(w, h) => {
 			s = Circle(w)
-			s = Rect(h, w + 1.0)
+			s = Rect(h, w+1.0)
 		}
 		_ => {}
 	}
-	assert area(s) == 16.0
+	assert area(s)==16.0
 }
 
 fn note(log: [int], n: int) -> int {
@@ -289,7 +289,7 @@ fn total(shapes: [Shape], rows: [[int]]) -> f64 {
 			Circle(r) => {
 				let row = rows[i]
 				for k in 0..len(row) {
-					t += r * f64(row[k])
+					t += r*f64(row[k])
 				}
 			}
 			Rect(_, h) => t += h
@@ -300,7 +300,7 @@ fn total(shapes: [Shape], rows: [[int]]) -> f64 {
 }
 
 test "arrays in loops with match" {
-	assert total([Circle(2.0), Rect(1.0, 3.0), Empty, Circle(1.0)], [[1, 2, 3], [], [], [4, 5]]) == 124.0
+	assert total([Circle(2.0), Rect(1.0, 3.0), Empty, Circle(1.0)], [[1, 2, 3], [], [], [4, 5]])==124.0
 	let es = [Call("f", [Num(1)]), Num(1), Call("g", [Num(1), Num(2), Num(3)])]
 	var n = 0
 	for e in es {
@@ -313,7 +313,7 @@ test "arrays in loops with match" {
 			_ => n *= 2
 		}
 	}
-	assert n == 8
+	assert n==8
 }
 
 fn main() {
