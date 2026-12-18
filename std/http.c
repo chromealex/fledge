@@ -34,6 +34,7 @@ int64_t fdg_http_start(int32_t port, void *handler) { (void)port; (void)handler;
 int32_t fdg_http_port(int64_t id) { (void)id; return 0; }
 void fdg_http_stop(int64_t id) { (void)id; }
 const char *fdg_http_serve(int32_t port, void *handler) { (void)port; (void)handler; return h_no; }
+const char *fdg_http_start_error(void) { return h_no; }
 const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     (void)server; (void)user; (void)password; (void)from; (void)to; (void)subject; (void)body; (void)timeout_ms;
@@ -1260,6 +1261,7 @@ static int h_flush(h_worker *w, h_conn *c) {
     c->out.n = c->out_at = 0;
     if (c->out.cap > (1 << 20)) { free(c->out.p); c->out.p = 0; c->out.cap = 0; }
     c->want_write = 0;
+    c->paused = 0; // all answers are out: read again (else a big answer sent at once left reading off for good)
     if (c->closing && !c->eof && !c->lingering && c->fd >= 0) {
         // the answer is out: stop sending, but read on for a moment, since closing with unread bytes would send
         // a reset, which can make the client lose the answer (RFC 9112 9.6)
