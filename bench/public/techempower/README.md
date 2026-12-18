@@ -1,0 +1,47 @@
+# TechEmpower Framework Benchmarks, test types run locally
+
+The six test types of the [TechEmpower Framework Benchmarks](https://github.com/TechEmpower/FrameworkBenchmarks)
+(TFB): **json** (serialize `{"message":"Hello, World!"}`), **plaintext** (`Hello, World!` with 16 pipelined requests
+per connection), **db** (one random row of `World`), **queries** (20 rows), **fortunes** (all rows of `Fortune` plus
+one, sorted, HTML-escaped into a page), **updates** (20 rows read, changed and written back).
+
+Nothing here was submitted to TechEmpower, and the numbers are not comparable with their rounds: one Mac runs the
+database, the server and the load generator together, with one concurrency level per test.
+
+## Source
+
+- https://github.com/TechEmpower/FrameworkBenchmarks, commit `57d92fbec6f8fd7431bc77326dd0484e60c96e20`
+  (2026-03-23), sparse checkout in `upstream/` (not in git): the test rules (`toolset/test_types`), wrk scripts
+  (`toolset/wrk`), database setup (`toolset/databases/postgres`) and the entries below.
+- Licence: BSD-3-Clause, Copyright (c) 2021 TechEmpower, Inc. (`LICENSE`); each entry is under its authors'
+  terms (may-minihttp: MIT/Apache-2.0 crates).
+
+## Servers
+
+- **Fledge**: `fdg/server.fdg`, the http, postgres and html modules; `build --release --native` and `build`.
+  Queries use prepared statements, updates one `UPDATE ... CASE` statement (as may-minihttp does).
+- **may-minihttp** (Rust, stackful coroutines; among the fastest entries in recent rounds):
+  `programs/may-minihttp`, unchanged. At build time its database host (`tfb-database`) and listening address
+  (`0.0.0.0:8080`) are replaced by the local ones; nothing else.
+- Not run: the C entries (h2o needs Linux io_uring, BPF and libnuma; lwan builds only partly on macOS), other
+  Rust entries (axum's crate set adds MongoDB drivers; left out for disk space), and entries in interpreted
+  languages (they need framework installs through pip/npm/composer). Fledge's interpreter cannot run a server
+  (the http module calls a Fledge function from C threads), so there is no interpreter table.
+
+## Setup
+
+- `tools/pg.sh start`: a private PostgreSQL 17 (Homebrew) in `target/public-techempower/pg`, port 54330, with the
+  suite's `postgresql.conf` settings that apply to version 17 and the suite's `create-postgres.sql` (without the
+  pg_stat_statements extension). `tools/pg.sh stop` stops it.
+- `bench.py verify`: builds the servers and checks each test's answer (status, content type, JSON shape and counts,
+  `queries` bounds 1..500, fortunes escaping, sort order and the added row, Date and Server headers).
+- `bench.py measure [RUNS]`: wrk with the suite's headers, 8 threads, 10 s per run, a primer run first, best of
+  RUNS; 256 connections (plaintext 1024 with 16 pipelined requests). Servers use all cores.
+
+## Results
+
+<!-- results -->
+
+Not measured yet.
+
+<!-- /results -->

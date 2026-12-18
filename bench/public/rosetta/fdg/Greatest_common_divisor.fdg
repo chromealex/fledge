@@ -1,0 +1,14 @@
+fn gcd(a: long, b: long) -> long {
+	var x = abs(a)
+	var y = abs(b)
+	while y != 0 {
+		let t = x % y
+		x = y
+		y = t
+	}
+	return x
+}
+
+fn main() {
+	print(gcd(1071, 1029))
+}

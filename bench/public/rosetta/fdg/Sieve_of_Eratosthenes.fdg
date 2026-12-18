@@ -1,0 +1,19 @@
+fn primes(limit: int) -> [int] {
+	let composite = array(limit + 1, false)
+	var out: [int] = []
+	for i in 2..limit + 1 {
+		if !composite[i] {
+			push(out, i)
+			var j = i * i
+			while j <= limit {
+				composite[j] = true
+				j += i
+			}
+		}
+	}
+	return out
+}
+
+fn main() {
+	print(join(map(primes(100), p => str(p)), " "))
+}

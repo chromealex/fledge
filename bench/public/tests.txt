@@ -39,3 +39,15 @@ awfy/fdg/queens.fdg | 1 3 | - | awfy/expected/queens.out
 awfy/fdg/sieve.fdg | 1 3 | - | awfy/expected/sieve.out
 awfy/fdg/storage.fdg | 1 3 | - | awfy/expected/storage.out
 awfy/fdg/towers.fdg | 1 3 | - | awfy/expected/towers.out
+rosetta/fdg/100_doors.fdg | | - | rosetta/expected/100_doors.out
+rosetta/fdg/Ackermann_function.fdg | | - | rosetta/expected/Ackermann_function.out
+rosetta/fdg/Binary_search.fdg | | - | rosetta/expected/Binary_search.out
+rosetta/fdg/Caesar_cipher.fdg | | - | rosetta/expected/Caesar_cipher.out
+rosetta/fdg/FizzBuzz.fdg | | - | rosetta/expected/FizzBuzz.out
+rosetta/fdg/Greatest_common_divisor.fdg | | - | rosetta/expected/Greatest_common_divisor.out
+rosetta/fdg/Levenshtein_distance.fdg | | - | rosetta/expected/Levenshtein_distance.out
+rosetta/fdg/N-queens_problem.fdg | | - | rosetta/expected/N-queens_problem.out
+rosetta/fdg/Roman_numerals_Encode.fdg | | - | rosetta/expected/Roman_numerals_Encode.out
+rosetta/fdg/Sieve_of_Eratosthenes.fdg | | - | rosetta/expected/Sieve_of_Eratosthenes.out
+rosetta/fdg/Sorting_algorithms_Quicksort.fdg | | - | rosetta/expected/Sorting_algorithms_Quicksort.out
+rosetta/fdg/Towers_of_Hanoi.fdg | | - | rosetta/expected/Towers_of_Hanoi.out

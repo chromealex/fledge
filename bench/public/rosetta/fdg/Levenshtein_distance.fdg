@@ -1,0 +1,20 @@
+fn levenshtein(a: str, b: str) -> int {
+	var prev = range(0, len(b) + 1)
+	for i in 1..len(a) + 1 {
+		let cur = array(len(b) + 1, i)
+		for j in 1..len(b) + 1 {
+			var cost = 1
+			if a[i - 1] == b[j - 1] {
+				cost = 0
+			}
+			cur[j] = min(min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+fn main() {
+	print(levenshtein("kitten", "sitting"))
+	print(levenshtein("rosettacode", "raisethysword"))
+}
