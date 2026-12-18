@@ -304,3 +304,30 @@ shader(
                         "sampler:4": "nearest", "sampler:5": "linear"}},
     out="target0", tol=1e-3, frac=0.001,
 )
+
+
+# ------------------------------------------------------------------------------------------------------------- compute
+
+def nbody_res(n):
+    rng = np.random.default_rng(3)
+    # 6 attractors with particles around them, as in the sample
+    centers = np.array([[5, 0, 0], [-5, 0, 0], [0, 0, 5], [0, 0, -5], [0, 4, 0], [0, -8, 0]], np.float32) * 1.5
+    c = centers[np.arange(n) % 6]
+    pos = c + rng.normal(size=(n, 3)).astype(np.float32) * 0.75
+    mass = np.where(np.arange(n) < 6, 90000.0, rng.uniform(0.25, 1.0, n) * 75.0).astype(np.float32)
+    vel = np.cross(pos - c, [0, 1, 0]).astype(np.float32) * 0.1
+    parts = np.concatenate([pos, mass[:, None], vel, (np.arange(n) % 6 / 6.0)[:, None].astype(np.float32)], 1).astype(np.float32)
+    params = f32(0.002) + i32(n) + f32(0.002, 0.75, 0.05, 0, 0, 0)
+    return {"particles": ("buf", parts.tobytes()), "p": ("buf", params)}
+
+
+shader(
+    name="nbody", group="compute", what="N-body gravity with a shared-memory tile per workgroup of 256",
+    up=[SASCHA + (["shaders/glsl/computenbody/particle_calculate.comp", "shaders/hlsl/computenbody/particle_calculate.comp"],)],
+    entry="nbody", stage="comp", kind="compute", tg=(256, 1, 1), sizes=[("16K", 16384), ("64K", 65536)], res=nbody_res,
+    grid=lambda n: (n, 1, 1),
+    original={"lang": "glsl", "file": f"{UP}/sascha-computenbody/particle_calculate.comp.glsl"},
+    hlsl={"lang": "hlsl", "file": f"{UP}/sascha-computenbody/particle_calculate.comp.hlsl", "entry": "main"},
+    alias={"original": {"buffer:0": "particles", "buffer:1": "p"}, "hlsl": {"particles_1": "particles", "buffer:1": "p"}},
+    out="particles", tol=1e-3, frac=0.001,
+)

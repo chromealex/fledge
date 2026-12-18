@@ -1054,6 +1054,8 @@ impl E<'_> {
                 let j = args.join(", ");
                 match (f, m) {
                     ("inversesqrt", true) => format!("rsqrt({j})"),
+                    // pow of a negative base is undefined in WGSL, GLSL and HLSL; Metal's powr is that pow, and faster
+                    ("pow", true) => format!("powr({j})"),
                     ("radians", _) => format!("({} * {})", a[0], self.lit_f(std::f64::consts::PI / 180.0)),
                     ("degrees", _) => format!("({} * {})", a[0], self.lit_f(180.0 / std::f64::consts::PI)),
                     ("length", _) if tys[0].is_scalar() => format!("abs({j})"),

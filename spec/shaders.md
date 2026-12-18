@@ -59,6 +59,7 @@ inversesqrt floor ceil fract round trunc radians degrees saturate step mix smoot
 Also for int and u32: `abs sign min max clamp`. A scalar argument is spread over the lanes: `clamp(v, 0.0, 1.0)`,
 `mix(a, b, 0.5)`, `step(0.5, v)`. Geometry: `dot length distance normalize cross reflect refract faceforward`.
 Matrices: `transpose determinant`. `select(if_false, if_true, cond)`. Conversions: `int(x)`, `float(x)`, `u32(x)`.
+On the GPU `pow(x, y)` with x below 0 is undefined, as in WGSL (MSL uses `powr`).
 
 Textures: `sample(t, s, uv)` (level 0, uv from 0 to 1), `load(t, ivec2)` (a pixel; outside is undefined on the GPU,
 the edge pixel on the CPU), `store(img, ivec2, vec4)`, `size(t)` as an ivec2. `sample_level(t, s, uv, level)` reads a
