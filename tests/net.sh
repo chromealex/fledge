@@ -52,7 +52,7 @@ if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "fu
 fi
 # HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
 ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
-if "$ossl" version 2>/dev/null | grep -q '^OpenSSL 3' && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -qv 'not found'; then
+if "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]' && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -qv 'not found'; then
     MSYS_NO_PATHCONV=1 "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
     "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
@@ -79,7 +79,7 @@ if "$ossl" version 2>/dev/null | grep -q '^OpenSSL 3' && "$fledge" run "$here/ne
     "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 else
-    echo "skip tls: no OpenSSL 3"
+    echo "skip tls: no OpenSSL 3 or 4"
 fi
 # mail to a local SMTP server
 p=$(port)

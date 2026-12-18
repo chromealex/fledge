@@ -757,6 +757,7 @@ static void h_tls_open(void) {
         { "C:\\Program Files\\Git\\mingw64\\bin\\libssl-3-x64.dll", "C:\\Program Files\\Git\\mingw64\\bin\\libcrypto-3-x64.dll" },
         { "C:\\Program Files\\OpenSSL-Win64\\bin\\libssl-3-x64.dll", "C:\\Program Files\\OpenSSL-Win64\\bin\\libcrypto-3-x64.dll" },
         { "C:\\Program Files\\OpenSSL\\bin\\libssl-3-x64.dll", "C:\\Program Files\\OpenSSL\\bin\\libcrypto-3-x64.dll" },
+        { "libssl-4-x64.dll", "libcrypto-4-x64.dll" }, // OpenSSL 4, when there is no 3
 #else
         { "libssl.so.3", "libcrypto.so.3" },
 #endif
@@ -1550,8 +1551,8 @@ static void *h_work(void *u) {
     int64_t swept = w->now;
     while (!s->stop) {
 #ifdef _WIN32
-        void **got = w->who;
         int n = h_wsapoll(w);
+        void **got = w->who; // after h_wsapoll, which may move it
 #else
         void *got[64];
         int n;
