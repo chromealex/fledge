@@ -1448,6 +1448,27 @@ fn project(create: bool) -> R<Project> {
     Ok(Project { root, text, m, index })
 }
 
+/// Write a lock through a sibling temporary file. Never unlink the old lock
+/// on failure; platforms that cannot replace it must report an error.
+fn publish_lock(path: &Path, text: &str) -> R<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = path.parent().ok_or("lock has no parent")?;
+    let (tmp, mut file) = loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = parent.join(format!(".fledge-lock-{}-{n}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let written = file.write_all(text.as_bytes()).and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| std::fs::rename(&tmp, path));
+    let _ = std::fs::remove_file(&tmp);
+    result.map_err(|e| format!("cannot publish {}: {e}", path.display()))
+}
+
 fn old_lock(root: &Path) -> Option<Lock> {
     parse_lock(&std::fs::read_to_string(root.join("fledge.lock")).ok()?).ok()
 }
@@ -1488,7 +1509,7 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], reuse: bool) -> R<(L
         }
         lock.pkgs[i] = pk;
     }
-    std::fs::write(p.root.join("fledge.lock"), write_lock(&lock)).map_err(|e| e.to_string())?;
+    publish_lock(&p.root.join("fledge.lock"), &write_lock(&lock))?;
     Ok((lock, fetched))
 }
 
