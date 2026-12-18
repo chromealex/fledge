@@ -565,6 +565,14 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     extern "C" { fn tn_install_vm_event_hook(hook: unsafe extern "C" fn(Option<extern "C" fn(*mut c_void, usize, i32)>, *mut c_void)); }
     static INSTALL_VM_EVENTS: std::sync::Once = std::sync::Once::new();
     INSTALL_VM_EVENTS.call_once(|| unsafe { tn_install_vm_event_hook(fvm_function_events); });
+    type Event = extern "C" fn(*mut c_void, usize, i32);
+    extern "C" {
+        fn fvm_get_function_events(event: *mut Option<Event>, ctx: *mut *mut c_void);
+        fn tn_install_vm_get_events_hook(hook: unsafe extern "C" fn(*mut Option<Event>, *mut *mut c_void));
+    }
+    static INSTALL_VM_GET_EVENTS: std::sync::Once = std::sync::Once::new();
+    INSTALL_VM_GET_EVENTS.call_once(|| unsafe { tn_install_vm_get_events_hook(fvm_get_function_events); });
+
     extern "C" { fn tn_profile_clock_ns() -> u64; }
     let mut timing = FunctionTiming { trace: if profiling && p.trace_enabled.load(Ordering::Relaxed) { Some(Vec::new()) } else { None }, origin: std::time::Instant::now(), clock_origin: unsafe { tn_profile_clock_ns() }, paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
@@ -1013,6 +1021,18 @@ pub extern "C" fn fledge_profile_clear_worker_events(p: *mut Program) -> usize {
     if session == 0 { return 0; }
     extern "C" { fn tn_task_clear_events(session: u64) -> usize; }
     unsafe { tn_task_clear_events(session) }
+}
+
+/// Read structured helper totals. Host must keep program idle during query.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_group_totals(p: *mut Program, out: *mut u64) -> i32 {
+    let Some(p) = p.as_ref() else { return 1 };
+    if out.is_null() { return 1; }
+    let ctx = p.profile_context.load(Ordering::Acquire) as *mut c_void;
+    if ctx.is_null() { return 1; }
+    extern "C" { fn tn_profile_group_totals(ctx: *mut c_void, out: *mut u64); }
+    tn_profile_group_totals(ctx, out);
+    0
 }
 
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
