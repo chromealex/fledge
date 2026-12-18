@@ -130,6 +130,9 @@ pub enum B {
     StartsWith, EndsWith, Copy, Insert, Hash,
     /// stops with an unhandled error and its message; not a name the program can call
     Unhandled,
+    /// a `requires`, `ensures` or `invariant` clause is false (FDG1028); made by src/contracts.rs with the
+    /// name `?contract`, which the checker turns into one str argument: the message
+    Contract,
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,
@@ -467,6 +470,20 @@ pub struct Prog {
     pub gstructs: Vec<(Vec<TParam>, Struct)>,
     /// `@vertex`, `@location(0)` and others of shaders: spec/shaders.md
     pub attrs: Vec<Attr>,
+    /// `requires`, `ensures` and struct `invariant` clauses; src/contracts.rs turns them into code before checking
+    pub contracts: Vec<Clause>,
+}
+pub const REQUIRES: u8 = 0;
+pub const ENSURES: u8 = 1;
+pub const INVARIANT: u8 = 2;
+/// A contract clause (spec/contracts.md): REQUIRES, ENSURES or INVARIANT, the condition, the place of the
+/// whole clause, and the name span of its function or struct.
+#[derive(Clone, Debug)]
+pub struct Clause {
+    pub kind: u8,
+    pub e: Expr,
+    pub sp: Span,
+    pub on: Span,
 }
 /// `@name` or `@name(a, b)` before a function, a parameter or a field. `on`: the span of that name.
 #[derive(Clone, Debug)]

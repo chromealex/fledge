@@ -51,6 +51,8 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
+    /// check `requires`, `ensures` and `invariant` (spec/contracts.md); off for `build --release --no-contracts`
+    pub contracts: bool,
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -229,7 +231,7 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, contracts: true };
         let path = path.map(|p| f.key(&p, false));
         let head = f.head(&text, false);
         if let Some(p) = &path {
@@ -623,7 +625,8 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, contracts } = p;
+            prog.contracts.extend(contracts);
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
@@ -635,6 +638,8 @@ impl Files {
             errs.extend(e);
             good.push(ok);
         }
+        // requires, ensures and invariants become ordinary code: src/contracts.rs
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s)));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);

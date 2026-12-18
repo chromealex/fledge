@@ -29,7 +29,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
-    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None),
+    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None), ("tn_contract", &[I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
@@ -2726,9 +2726,9 @@ impl<'a> G<'_, 'a> {
                     _ => r,
                 }
             }
-            B::Unhandled => {
+            B::Unhandled | B::Contract => {
                 let l = self.int(ln as i64);
-                return self.rt("tn_unhandled", &[a[0], l]);
+                return self.rt(if b == B::Unhandled { "tn_unhandled" } else { "tn_contract" }, &[a[0], l]);
             }
             B::Abs if ty.is_float() => self.b.ins().fabs(a[0]),
             B::Abs if *ty == Ty::I128 => {

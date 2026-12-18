@@ -365,7 +365,7 @@ fn stops(b: &[Stmt], jumps: bool) -> bool {
         SK::Return(_) => true,
         SK::Break | SK::Continue => jumps,
         SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
-        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled))), // never comes back
+        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled | B::Contract))), // never comes back
         SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
@@ -2698,6 +2698,12 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                if n == "?contract" {
+                    *callee = Callee::Builtin(B::Contract);
+                    let m = self.contract_text(std::mem::take(args), sp);
+                    *args = vec![m];
+                    return Ty::Void;
+                }
                 if matches!(callee, Callee::Unresolved) {
                     match self.coll_habit(n, args, sp) {
                         Some(Some(to)) => *n = to,
@@ -3175,6 +3181,46 @@ impl<'a> Checker<'a> {
         self.errs.push(Diag::new("FDG2002", Span { s: at, e: at + z - a, ..sp }, m).fix(sp.s, sp.e, out));
     }
 
+    /// The message of a false contract clause (src/contracts.rs): the text in `args[0]`, then `label = value` for
+    /// each label and value after it that a string can show; an array or map shows its length.
+    fn contract_text(&mut self, args: Vec<Expr>, sp: Span) -> Expr {
+        let mut it = args.into_iter();
+        let mut parts = vec![it.next().unwrap()];
+        let mut first = true;
+        let mut shown = HashSet::new();
+        while let (Some(label), Some(v)) = (it.next(), it.next()) {
+            let EK::Str(mut label) = label.k else { unreachable!() };
+            let mut probe = v.clone();
+            let errs = self.errs.len();
+            self.expr(&mut probe, None);
+            self.errs.truncate(errs);
+            // `v` is checked again inside the string
+            let v = match probe.ty {
+                Ty::Arr(_) | Ty::Map(..) => {
+                    label = format!("len({label})");
+                    let vsp = v.sp;
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                }
+                Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
+                Ty::Enum(_, k) if k > 0 => v,
+                _ => continue,
+            };
+            if !shown.insert(label.clone()) {
+                continue;
+            }
+            let quote = if probe.ty == Ty::Str { "\"" } else { "" };
+            let lead = if first { ": " } else { ", " };
+            first = false;
+            parts.push(made(EK::Str(format!("{lead}{label} = {quote}")), sp, Ty::Str));
+            parts.push(v);
+            if !quote.is_empty() {
+                parts.push(made(EK::Str(quote.into()), sp, Ty::Str));
+            }
+        }
+        let mut e = made(EK::Str(String::new()), sp, Ty::Str);
+        self.interpolate(&mut e, parts);
+        e
+    }
     /// A checked `$"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
@@ -3622,7 +3668,7 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract => unreachable!("made by the checker"),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);

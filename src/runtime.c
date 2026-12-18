@@ -1272,6 +1272,18 @@ __attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_
     tn_fail(18, line, "unhandled error: ", m, "");
 }
 
+// A `requires`, `ensures` or `invariant` clause is false (spec/contracts.md); `m` names it and the values.
+__attribute__((noreturn, noinline, cold)) TN void tn_contract(tn_str *m, int64_t line) {
+    TN_IN_PART();
+    char js[3200];
+    int64_t n = m->len;
+    if (n > 700) for (n = 700; n > 696 && (m->d[n] & 0xc0) == 0x80;) n--;
+    tn_json_str(js, sizeof js - 4, m->d, n);
+    if (n < m->len) strcat(js, "...");
+    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld}", js, (long long)line);
+    tn_raise();
+}
+
 TN_VAR int tn_argc;
 TN_VAR char **tn_argv;
 TN void tn_set_args(int argc, char **argv) {

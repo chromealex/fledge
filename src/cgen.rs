@@ -1835,8 +1835,9 @@ impl<'a> C<'a> {
                     t => self.tmp(ty, format!("(({})(intptr_t){call})", self.ty(t))),
                 };
             }
-            B::Unhandled => {
-                self.line(format!("tn_unhandled({}, {ln});", a[0]));
+            B::Unhandled | B::Contract => {
+                let f = if b == B::Unhandled { "tn_unhandled" } else { "tn_contract" };
+                self.line(format!("{f}({}, {ln});", a[0]));
                 return String::new();
             }
             B::Abs => {
