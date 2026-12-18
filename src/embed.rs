@@ -80,6 +80,7 @@ pub struct Program {
     function_edges: Mutex<Vec<FledgeCallEdge>>,
     profile_names: Mutex<Vec<String>>,
     folded_profile: Mutex<String>,
+    profile_session: std::sync::atomic::AtomicU64,
     speedscope_profile: Mutex<String>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
@@ -369,7 +370,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), speedscope_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), profile_session: std::sync::atomic::AtomicU64::new(0), speedscope_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -548,10 +549,18 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
     let mut timing = FunctionTiming { paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
+    extern "C" { fn tn_profile_swap_session(id: u64) -> u64; }
+    static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let session = if profiling {
+        NEXT_SESSION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).unwrap_or(0)
+    } else { 0 };
+    let old_session = unsafe { tn_profile_swap_session(session) };
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
+    unsafe { tn_profile_swap_session(old_session); }
+    p.profile_session.store(session, Ordering::Release);
     unsafe { fvm_function_events(None, std::ptr::null_mut()); }
     // Runtime errors may bypass exits through longjmp; do not publish partial timing.
     if runtime_failed || !timing.valid || !timing.frames.is_empty() { timing.slots.clear(); }
@@ -827,6 +836,25 @@ pub unsafe extern "C" fn fledge_profile_function_name(p: *mut Program, slot: usi
         *out.add(name.len()) = 0;
     }
     needed
+}
+
+#[repr(C)]
+pub struct FledgeTaskProfile {
+    pub id: u64,
+    pub parent: u64,
+    pub state: u64,
+    pub elapsed_ns: u64,
+    pub alloc_bytes: u64,
+    pub print_bytes: u64,
+}
+/// Query tasks belonging to the last profiled execution, including running tasks.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_tasks(p: *mut Program, out: *mut FledgeTaskProfile, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let session = p.profile_session.load(Ordering::Acquire);
+    if session == 0 { return 0; }
+    extern "C" { fn tn_task_profiles(session: u64, out: *mut FledgeTaskProfile, capacity: usize) -> usize; }
+    tn_task_profiles(session, out, capacity)
 }
 
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
