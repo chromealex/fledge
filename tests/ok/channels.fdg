@@ -128,3 +128,6 @@ test "channel of channels" {
 	send(r, 42)
 	assert (receive(reply) ?? 0) == 42
 }
+
+fn main() {
+}

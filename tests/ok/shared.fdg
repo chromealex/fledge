@@ -101,3 +101,6 @@ test "values enter a lock as copies" {
 		assert len(s.pages) == 1
 	}
 }
+
+fn main() {
+}

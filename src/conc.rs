@@ -8,6 +8,9 @@ use crate::ast::*;
 use crate::diag::Span;
 use std::collections::HashMap;
 
+mod habits;
+pub use habits::habits;
+
 pub fn lower(p: &mut Prog) {
     let mut spawns = false;
     for f in &p.funcs {
@@ -488,7 +491,20 @@ impl Low<'_> {
         }
     }
 
+    /// `parallel { }`: deep in recursion the lines as they are, else closures for the runtime
     fn par_lines(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
+        let plain: Vec<Stmt> = lines
+            .iter()
+            .map(|l| match &l.name {
+                Some((n, nsp)) => stmt(SK::Let(n.clone(), *nsp, l.sp, false, None, l.e.clone(), l.id), l.sp),
+                None => stmt(SK::Expr(l.e.clone()), l.sp),
+            })
+            .collect();
+        let mut par = vec![];
+        self.par_lines_conc(lines, sp, &mut par);
+        out.push(stmt(SK::If(conc(op::DEEP, vec![], sp, Ty::Bool), plain, par), sp));
+    }
+    fn par_lines_conc(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
         let mut cls = vec![];
         let mut keeps = false;
         let mut named = vec![];

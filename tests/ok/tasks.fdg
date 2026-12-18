@@ -108,3 +108,6 @@ fn sum_slots(n: int) -> long {
 	}
 	return sum(out)
 }
+
+fn main() {
+}

@@ -1,8 +1,9 @@
 #!/bin/bash
-# Tests of spec/concurrency.md. Pending: not run by tests/run.sh until the compiler has `parallel` and `spawn`.
-# Then ok/*.fdg move to tests/ok, and this file to tests/threads.sh with the paths below adjusted.
-# Usage: tests/pending/threads.sh [path to fledge] [--tsan]
-fledge=$(realpath "${1:-$(dirname "$0")/../../target/release/fledge}")
+# Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1 and 8 threads and again
+# and again (an order of threads that fails shows up sooner or later), the errors of tests/threads/check and
+# tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# Usage: tests/threads.sh [path to fledge] [--tsan]
+fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
 tsan=0; [ "$2" = --tsan ] && tsan=1
 dir=$(mktemp -d)
@@ -12,27 +13,28 @@ fail() { echo "FAIL $*"; bad=1; }
 # runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
 limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
 
-# ok/: every test passes in run, build and build --release, with 1 and with 8 threads for `parallel`
-for f in "$here"/ok/*.fdg; do
+for f in "$here"/ok/{parallel,tasks,channels,shared}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 8; do
-        out=$(FLEDGE_THREADS=$n "$fledge" test "$f") || fail "test $f ($n threads): $out"
+        for mode in "" --interpret; do
+            out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
+        done
     done
-    python3 "$here/../../tools/tests_to_main.py" "$f" "$dir/all.fdg"
+    python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     for mode in "" --release; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
-        for i in 1 2 3; do "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
+        for i in 1 2 3 4 5; do limit 60 "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
     done
     if [ $tsan = 1 ]; then
         # ThreadSanitizer on the generated C: no report may appear
         "$fledge" build --release --emit-c "$dir/all.c" "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
         clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 ||
             { fail "tsan build $f: $(head -c 600 "$dir/log")"; continue; }
-        TSAN_OPTIONS=halt_on_error=1 "$dir/tsan" >"$dir/out" 2>&1 || fail "tsan $f: $(grep -m3 -A8 WARNING "$dir/out")"
+        TSAN_OPTIONS=halt_on_error=1 limit 300 "$dir/tsan" >"$dir/out" 2>&1 || fail "tsan $f: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"
     fi
 done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
-for f in "$here"/check/*.fdg; do
+for f in "$here"/threads/check/*.fdg; do
     head=$(head -1 "$f")
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
@@ -48,18 +50,21 @@ for f in "$here"/check/*.fdg; do
     fi
 done
 
-# runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code
-for f in "$here"/runtime/*.fdg; do
+# runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
+# `line N` is also found as the line of the error, "line":N.
+for f in "$here"/threads/runtime/*.fdg; do
     head=$(head -1 "$f")
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
-    for mode in run build; do
-        if [ $mode = run ]; then
-            limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$?
-        else
-            "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
-            limit 20 "$dir/p" >"$dir/out" 2>&1; st=$?
-        fi
+    alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"line":\1}/p')
+    for mode in run interpret build; do
+        case $mode in
+            run) limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
+            interpret) limit 20 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
+            build)
+                "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
+                limit 20 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
+        esac
         if [ "$code" = exit ]; then
             want=$(echo "$head" | awk '{print $4}')
             [ $st = "$want" ] || fail "$mode $f: exit $st, want $want"
@@ -67,7 +72,8 @@ for f in "$here"/runtime/*.fdg; do
         fi
         [ $st = 101 ] || { fail "$mode $f: exit $st, want 101 (124 is a hang): $(head -c 300 "$dir/out")"; continue; }
         grep -q "$code" "$dir/out" || fail "$mode $f: want $code: $(head -c 300 "$dir/out")"
-        [ -z "$text" ] || grep -qF -- "$text" "$dir/out" || fail "$mode $f: without \"$text\": $(head -c 300 "$dir/out")"
+        [ -z "$text" ] || grep -qF -- "$text" "$dir/out" || { [ -n "$alt" ] && grep -qF -- "$alt" "$dir/out"; } ||
+            fail "$mode $f: without \"$text\": $(head -c 300 "$dir/out")"
     done
 done
 [ $bad = 0 ] && echo "threads: all passed"

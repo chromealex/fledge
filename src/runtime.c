@@ -333,15 +333,19 @@ TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
 // -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
 typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } tn_bigrec;
 TN_VAR __thread tn_bigrec *tn_bigs;
+// running a part of `parallel` in a loan arena: its chunks stay at 1 MB, which malloc keeps for reuse; one of 32 MB
+// would be mapped and zeroed by the system for every part that makes a lot
+TN_VAR __thread int tn_loaning;
 // Chunks of 1 MB that arenas of other threads gave back (see tn_arena_free), for the first chunk of a new arena.
 TN_VAR pthread_mutex_t tn_gspare_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
 TN_VAR tn_chunk *tn_gspare;
 TN_VAR int tn_gspare_n;
+TN_VAR int tn_all_threads; // see tn_cores
 static tn_chunk *tn_gspare_take(void) {
     if (!__atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED)) return 0;
     pthread_mutex_lock(&tn_gspare_mu);
     tn_chunk *c = tn_gspare;
-    if (c) { tn_gspare = c->before; tn_gspare_n--; }
+    if (c) { tn_gspare = c->before; __atomic_sub_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); } // read without the lock
     pthread_mutex_unlock(&tn_gspare_mu);
     return c;
 }
@@ -354,12 +358,12 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
         tn_own_big(p, -n);
         return p;
     }
-    tn_chunk *c = tn_spare;
+    tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
     if (c) tn_spare = c->before;
-    else if (!tn_now_chunk && (c = tn_gspare_take())) {}
+    else if ((!tn_now_chunk || tn_loaning) && (c = tn_gspare_take())) {}
     else {
         // the second chunk is large; after a small first one (of a message, see tn_arena_small) 1 MB
-        int large = tn_now_chunk && tn_now_chunk->end - (char *)tn_now_chunk >= (1 << 20);
+        int large = !tn_loaning && tn_now_chunk && tn_now_chunk->end - (char *)tn_now_chunk >= (1 << 20);
         size_t size = large ? (size_t)32 << 20 : (size_t)1 << 20;
         c = large ? tn_big(size) : malloc(size);
         if (!c) c = malloc(size = (size_t)1 << 17);
@@ -1257,8 +1261,14 @@ static int tn_threads(void) {
         int n = e ? atoi(e) : c > 0 ? (int)c : 1;
 #endif
         tn_pool.threads = n < 1 ? 1 : n > 16 ? 16 : n;
+        tn_all_threads = n < 1 ? 1 : n > 256 ? 256 : n;
     }
     return tn_pool.threads;
+}
+// threads for `parallel`, which has no limit of 16 parts
+static int tn_cores(void) {
+    tn_threads();
+    return tn_all_threads;
 }
 static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
@@ -2244,8 +2254,8 @@ static void tn_chunk_free(tn_chunk *c) {
     TN_UNPOISON(c, n);
     if (n == (size_t)1 << 20) {
         pthread_mutex_lock(&tn_gspare_mu);
-        int keep = tn_gspare_n < 64;
-        if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_store_n(&tn_gspare_n, tn_gspare_n + 1, __ATOMIC_RELAXED); }
+        int keep = __atomic_load_n(&tn_gspare_n, __ATOMIC_RELAXED) < 64 + 16 * tn_all_threads; // the loans of the next parallel code
+        if (keep) { c->before = tn_gspare; tn_gspare = c; __atomic_add_fetch(&tn_gspare_n, 1, __ATOMIC_RELAXED); }
         pthread_mutex_unlock(&tn_gspare_mu);
         if (keep) return;
     }
@@ -2257,20 +2267,20 @@ static void tn_arena_free(tn_arena *a) {
     memset(a, 0, sizeof *a);
 }
 // an empty arena for a message: its first chunk is small
-static void tn_arena_small(tn_arena *a) {
-    size_t size = 1024;
+static void tn_arena_sized(tn_arena *a, size_t size) {
     tn_chunk *c = malloc(size);
     if (!c) tn_panic(10, 0, 0, 0);
     c->before = 0; c->end = (char *)c + size;
     a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0;
 }
+static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
 
-typedef struct { int n; int **ent; int *buf; } tn_desc;
+typedef struct { int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
 static void tn_desc_of(tn_desc *d, const tn_str *s) {
     int cnt = 1;
     for (int i = 0; i < s->len; i++) cnt += s->d[i] == '|';
-    d->ent = malloc(sizeof(int *) * (size_t)cnt);
-    d->buf = malloc(sizeof(int) * (size_t)(s->len + 2));
+    d->ent = cnt <= 8 ? d->ent0 : malloc(sizeof(int *) * (size_t)cnt);
+    d->buf = s->len + 2 <= 48 ? d->buf0 : malloc(sizeof(int) * (size_t)(s->len + 2));
     if (!d->ent || !d->buf) tn_panic(10, 0, 0, 0);
     int k = 0, j = 0;
     const char *p = s->d, *e = s->d + s->len;
@@ -2283,7 +2293,10 @@ static void tn_desc_of(tn_desc *d, const tn_str *s) {
     }
     d->n = k;
 }
-static void tn_desc_done(tn_desc *d) { free(d->ent); free(d->buf); }
+static void tn_desc_done(tn_desc *d) {
+    if (d->ent != d->ent0) free(d->ent);
+    if (d->buf != d->buf0) free(d->buf);
+}
 static int tn_plain(const tn_desc *d, int t) { return d->ent[t][0] == 'n' || d->ent[t][0] == 'h'; }
 static int tn_desc_size(const tn_desc *d, int t) { return d->ent[t][0] == 'n' ? d->ent[t][1] : 8; }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v);
@@ -2374,6 +2387,19 @@ static void tn_call_cl(void *cl, int n, int64_t a, int64_t b, int64_t c) {
 // What threads wait for, and finding deadlocks. tn_awake counts the threads that can go on: main, tasks that
 // do not wait, and threads of modules. A thread that sleeps takes one away, a thread that wakes another adds
 // one for it first. Who takes it to 0 found a deadlock: the main thread gets the error.
+// Channels, mutexes and atomics live until the program ends (they are small, and any thread may still use
+// one): all are in this list.
+TN_VAR pthread_mutex_t tn_handles_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR void *tn_handles;
+static void *tn_handle(size_t n) {
+    void **h = calloc(1, 16 + n);
+    if (!h) tn_panic(10, 0, 0, 0);
+    pthread_mutex_lock(&tn_handles_mu);
+    *h = tn_handles;
+    tn_handles = h;
+    pthread_mutex_unlock(&tn_handles_mu);
+    return (char *)h + 16;
+}
 typedef struct tn_waiter {
     struct tn_waiter *next, *all;
     pthread_cond_t cv;
@@ -2511,8 +2537,30 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     return 0;
 }
 
+// a hint to the core that this thread waits for another
+static inline void tn_pause(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("pause");
+#endif
+}
+// A mutex that goes to the first thread that asks: the default of macOS is fair, which costs a call of the
+// system on each contended lock.
+static void tn_mutex_init(pthread_mutex_t *mu) {
+    pthread_mutexattr_t at;
+    pthread_mutexattr_init(&at);
+#if defined(__APPLE__) && defined(PTHREAD_MUTEX_POLICY_FIRSTFIT_NP)
+    pthread_mutexattr_setpolicy_np(&at, PTHREAD_MUTEX_POLICY_FIRSTFIT_NP);
+#endif
+    pthread_mutex_init(mu, &at);
+    pthread_mutexattr_destroy(&at);
+}
 // The pool of `parallel`: one worker per core but one, which take parts of the groups in a queue. The thread
 // that starts a group works on it too, and helps with other groups while it waits for the last parts.
+// The queue and the users of groups are under a spin lock, held for a few instructions; the mutex tn_q.mu is
+// only for sleeping: workers without work (tn_q.work) and owners that wait for the last parts (tn_q.done).
+// Both spin a while first, since waking a thread costs more than most parts of deep recursion.
 typedef struct tn_group {
     struct tn_group *next;
     void *cl, *owner;
@@ -2521,23 +2569,55 @@ typedef struct tn_group {
     tn_arr *accs;    // the sums of each part, as an array of nred items
     void **each;     // closures of the lines
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
-    int users;       // threads that may still take parts
-    char *err;       // the error of part `stop`
-    tn_arena *loans; int nloans;
+    int users;       // atomic: threads that may still take parts
+    int nest;        // of `parallel { }` blocks around the lines
+    char *err;       // the error of part `stop`, under the spin lock
+    tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
 TN_VAR struct {
     pthread_mutex_t mu;
     pthread_cond_t work, done;
-    tn_group *q;
-    int started, idle;
+    tn_group *q;          // under the spin lock
+    int spin;             // the spin lock
+    int started, idle;    // idle: workers without a group (spinning or asleep), read as a hint
+    int asleep, spinning, waiting; // atomic; waiting: owners asleep in tn_q.done
+    int64_t posted;       // atomic: groups put in the queue so far
 } tn_q TN_INIT({ .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER });
+static void tn_q_lock(void) {
+    while (__atomic_exchange_n(&tn_q.spin, 1, __ATOMIC_ACQUIRE))
+        for (int k = 0; __atomic_load_n(&tn_q.spin, __ATOMIC_RELAXED); k++) {
+            tn_pause();
+            if (k > 256) { sched_yield(); k = 0; }
+        }
+}
+static void tn_q_unlock(void) { __atomic_store_n(&tn_q.spin, 0, __ATOMIC_RELEASE); }
+// tells the owners that wait that some group may be done; the caller changed the group with a SEQ_CST atomic
+static void tn_q_wake_owners(void) {
+    if (!__atomic_load_n(&tn_q.waiting, __ATOMIC_SEQ_CST)) return;
+    pthread_mutex_lock(&tn_q.mu);
+    pthread_cond_broadcast(&tn_q.done);
+    pthread_mutex_unlock(&tn_q.mu);
+}
+// `parallel { }` blocks around the running code; deeper ones run their lines one after the other, so that deep
+// recursion splits into pieces of some size, not at every call
+TN_VAR __thread int tn_nest;
+// from this depth on, the lines run as plain code (src/conc.rs asks with op 19): the same on every machine, so
+// that errors read the same; 2^16 pieces are enough for 256 cores
+#define TN_DEEP 16
 static char *tn_part_guarded(tn_group *g, int64_t p) {
-    if (g->lines) return tn_run_guarded(g->each[p], 0, 0, 0, 0);
+    if (g->lines) {
+        int before = tn_nest;
+        tn_nest = g->nest + 1;
+        char *e = tn_run_guarded(g->each[p], 0, 0, 0, 0);
+        tn_nest = before;
+        return e;
+    }
     int64_t n = g->hi - g->lo, a = g->lo + (int64_t)((__int128)n * p / g->parts), b = g->lo + (int64_t)((__int128)n * (p + 1) / g->parts);
     return tn_run_guarded(g->cl, 3, a, b, g->nred ? (int64_t)&g->accs[p] : 0);
 }
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
-// in a loan arena; parts that keep nothing give their memory back at once.
+// in a loan arena; parts that keep nothing give their memory back at once. A thread other than the owner is a
+// user of g meanwhile, so g stays.
 static void tn_work_on(tn_group *g) {
     int own = g->owner == (void *)&tn_held_n;
     tn_arena loan, mine;
@@ -2550,9 +2630,13 @@ static void tn_work_on(tn_group *g) {
         char *err = 0;
         if (p < __atomic_load_n(&g->stop, __ATOMIC_RELAXED)) {
             if (g->keeps && !own) {
+                // small at first: many parts of deep recursion keep little, and malloc keeps small blocks for reuse
+                if (!loan.chunk) tn_arena_sized(&loan, 64 << 10);
                 tn_arena_get(&mine);
                 tn_arena_set(&loan);
+                tn_loaning++;
                 err = tn_part_guarded(g, p);
+                tn_loaning--;
                 tn_arena_get(&loan);
                 tn_arena_set(&mine);
                 loaned = 1;
@@ -2563,87 +2647,116 @@ static void tn_work_on(tn_group *g) {
             } else err = tn_part_guarded(g, p);
         }
         if (err) {
-            pthread_mutex_lock(&tn_q.mu);
+            tn_q_lock();
             if (p < g->stop) { free(g->err); g->err = err; __atomic_store_n(&g->stop, p, __ATOMIC_RELAXED); }
             else free(err);
-            pthread_mutex_unlock(&tn_q.mu);
+            tn_q_unlock();
         }
-        if (__atomic_add_fetch(&g->done, 1, __ATOMIC_ACQ_REL) == g->parts) {
-            pthread_mutex_lock(&tn_q.mu);
-            pthread_cond_broadcast(&tn_q.done);
-            pthread_mutex_unlock(&tn_q.mu);
-        }
+        if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
     if (loaned && loan.chunk) {
-        pthread_mutex_lock(&tn_q.mu);
+        tn_q_lock();
         tn_arena *l = realloc(g->loans, sizeof(tn_arena) * (size_t)(g->nloans + 1));
         if (l) { g->loans = l; l[g->nloans++] = loan; }
-        pthread_mutex_unlock(&tn_q.mu);
+        tn_q_unlock();
         if (!l) tn_arena_free(&loan);
     }
 }
-// a group with parts left, other than `not`; the caller holds tn_q.mu
+// a group with parts left, other than `not`, as a user; the caller holds the spin lock
 static tn_group *tn_take(tn_group *not) {
     for (tn_group **p = &tn_q.q; *p;) {
         tn_group *g = *p;
         if (__atomic_load_n(&g->take, __ATOMIC_RELAXED) >= g->parts) { *p = g->next; continue; }
-        if (g != not) return g;
+        if (g != not) { __atomic_add_fetch(&g->users, 1, __ATOMIC_ACQ_REL); return g; }
         p = &g->next;
     }
     return 0;
+}
+// the end of a user of g; g may be gone right after it, so the last user wakes the owners in any case
+static void tn_unuse_group(tn_group *g) {
+    if (__atomic_sub_fetch(&g->users, 1, __ATOMIC_SEQ_CST) == 0) tn_q_wake_owners();
 }
 static void *tn_worker(void *x) {
     (void)x;
     tn_own_thread();
     tn_role = 2;
-    pthread_mutex_lock(&tn_q.mu);
     for (;;) {
+        tn_q_lock();
         tn_group *g = tn_take(0);
-        if (!g) {
-            tn_q.idle++;
-            pthread_cond_wait(&tn_q.work, &tn_q.mu);
-            tn_q.idle--;
+        tn_q_unlock();
+        if (g) {
+            tn_work_on(g);
+            tn_unuse_group(g);
             continue;
         }
-        g->users++;
-        pthread_mutex_unlock(&tn_q.mu);
-        tn_work_on(g);
-        pthread_mutex_lock(&tn_q.mu);
-        g->users--;
-        pthread_cond_broadcast(&tn_q.done);
+        __atomic_add_fetch(&tn_q.idle, 1, __ATOMIC_RELAXED);
+        int64_t seen = __atomic_load_n(&tn_q.posted, __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&tn_q.spinning, 1, __ATOMIC_SEQ_CST);
+        for (int k = 0; k < 4000 && __atomic_load_n(&tn_q.posted, __ATOMIC_ACQUIRE) == seen; k++) tn_pause();
+        __atomic_sub_fetch(&tn_q.spinning, 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&tn_q.posted, __ATOMIC_SEQ_CST) == seen) {
+            pthread_mutex_lock(&tn_q.mu);
+            __atomic_add_fetch(&tn_q.asleep, 1, __ATOMIC_SEQ_CST);
+            // a group posted after this test signals under tn_q.mu, so after this thread waits
+            if (__atomic_load_n(&tn_q.posted, __ATOMIC_SEQ_CST) == seen) pthread_cond_wait(&tn_q.work, &tn_q.mu);
+            __atomic_sub_fetch(&tn_q.asleep, 1, __ATOMIC_SEQ_CST);
+            pthread_mutex_unlock(&tn_q.mu);
+        }
+        __atomic_sub_fetch(&tn_q.idle, 1, __ATOMIC_RELAXED);
     }
     return 0;
 }
 // Runs all parts of g with the pool. Raises the error of the first part that failed, after keeping what the
 // others made.
+TN_VAR pthread_once_t tn_q_once TN_INIT(PTHREAD_ONCE_INIT);
+static void tn_q_init(void) {
+    tn_mutex_init(&tn_q.mu);
+    __atomic_store_n(&tn_q.started, 1, __ATOMIC_RELAXED);
+    for (int i = 1; i < tn_cores(); i++) tn_thread(tn_worker, 0);
+}
+static int tn_group_ended(tn_group *g) {
+    return __atomic_load_n(&g->done, __ATOMIC_SEQ_CST) == g->parts && __atomic_load_n(&g->users, __ATOMIC_SEQ_CST) == 0;
+}
 static void tn_group_run(tn_group *g) {
+    pthread_once(&tn_q_once, tn_q_init);
     g->owner = &tn_held_n;
     g->stop = g->parts;
-    pthread_mutex_lock(&tn_q.mu);
-    if (!tn_q.started) {
-        tn_q.started = 1;
-        for (int i = 1; i < tn_threads(); i++) tn_thread(tn_worker, 0);
-    }
+    tn_q_lock();
     tn_group **p = &tn_q.q;
     while (*p) p = &(*p)->next;
     *p = g;
-    pthread_cond_broadcast(&tn_q.work);
-    pthread_mutex_unlock(&tn_q.mu);
-    tn_work_on(g);
-    pthread_mutex_lock(&tn_q.mu);
-    for (tn_group **q = &tn_q.q; *q; q = &(*q)->next) if (*q == g) { *q = g->next; break; }
-    while (__atomic_load_n(&g->done, __ATOMIC_ACQUIRE) < g->parts || g->users) {
-        tn_group *h = tn_take(g);
-        if (!h) { pthread_cond_wait(&tn_q.done, &tn_q.mu); continue; }
-        h->users++;
-        pthread_mutex_unlock(&tn_q.mu);
-        tn_work_on(h);
+    tn_q_unlock();
+    __atomic_add_fetch(&tn_q.posted, 1, __ATOMIC_SEQ_CST);
+    // wake sleeping workers for the parts that spinning ones do not take, not all
+    int64_t want = g->parts - 1 - __atomic_load_n(&tn_q.spinning, __ATOMIC_SEQ_CST);
+    if (want > 0 && __atomic_load_n(&tn_q.asleep, __ATOMIC_SEQ_CST) > 0) {
         pthread_mutex_lock(&tn_q.mu);
-        h->users--;
-        pthread_cond_broadcast(&tn_q.done);
+        for (int64_t i = 0; i < want && i < __atomic_load_n(&tn_q.asleep, __ATOMIC_RELAXED); i++) pthread_cond_signal(&tn_q.work);
+        pthread_mutex_unlock(&tn_q.mu);
     }
-    pthread_mutex_unlock(&tn_q.mu);
+    tn_work_on(g);
+    // the last parts are often nearly done: a while before sleeping
+    for (int k = 0; k < 4000 && !tn_group_ended(g); k++) tn_pause();
+    tn_q_lock();
+    for (tn_group **q = &tn_q.q; *q; q = &(*q)->next) if (*q == g) { *q = g->next; break; }
+    tn_q_unlock();
+    while (!tn_group_ended(g)) {
+        tn_q_lock();
+        tn_group *h = tn_take(g);
+        tn_q_unlock();
+        if (h) {
+            tn_work_on(h);
+            tn_unuse_group(h);
+            continue;
+        }
+        pthread_mutex_lock(&tn_q.mu);
+        // the last user and the last part change g, then see `waiting` and wake owners under tn_q.mu
+        __atomic_add_fetch(&tn_q.waiting, 1, __ATOMIC_SEQ_CST);
+        if (!tn_group_ended(g)) pthread_cond_wait(&tn_q.done, &tn_q.mu);
+        __atomic_sub_fetch(&tn_q.waiting, 1, __ATOMIC_SEQ_CST);
+        pthread_mutex_unlock(&tn_q.mu);
+    }
     for (int i = 0; i < g->nloans; i++) {
         tn_arena *l = malloc(sizeof *l);
         if (!l) tn_panic(10, 0, 0, 0);
@@ -2655,7 +2768,7 @@ static void tn_group_run(tn_group *g) {
 }
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
-    int64_t n = hi - lo, threads = tn_threads();
+    int64_t n = hi - lo, threads = tn_cores();
     if (n <= 0) return nred ? tn_arr_new(nred, 8, 0) : 0;
     if (threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
         tn_arr *acc = nred ? tn_arr_new(nred, 8, 0) : 0;
@@ -2693,12 +2806,16 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     char *err = 0;
     int64_t bad = -1, n = lines->len;
     void **each = lines->p;
-    if (tn_threads() < 2 || n < 2 || (tn_q.started && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+    int threads = tn_cores(), split = 3;
+    for (int t = threads - 1; t > 0; t >>= 1) split++; // log2(threads) + 3 levels give work to idle threads
+    if (threads < 2 || n < 2 || tn_nest >= split || (__atomic_load_n(&tn_q.started, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED))) {
+        tn_nest++;
         for (int64_t p = 0; p < n && !err; p++) if ((err = tn_run_guarded(each[p], 0, 0, 0, 0))) bad = p;
+        tn_nest--;
     } else {
         tn_group g;
         memset(&g, 0, sizeof g);
-        g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n;
+        g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         tn_guard = &j;
         if (sigsetjmp(j, 0) == 0) tn_group_run(&g);
@@ -2860,6 +2977,13 @@ static void tn_join_all(int64_t line) {
     if (bad) tn_task_error(bad);
 }
 
+// Lets other threads take mu for a moment: a channel that is full or empty often is not for long, and sleeping
+// costs two calls of the system.
+static void tn_spin(pthread_mutex_t *mu) {
+    pthread_mutex_unlock(mu);
+    for (int i = 0; i < 32; i++) tn_pause();
+    pthread_mutex_lock(mu);
+}
 // Channels: a ring of n values, each with the arena of its copy (none for plain values).
 typedef struct { int64_t v[2]; tn_arena *a; } tn_slot;
 typedef struct {
@@ -2875,10 +2999,10 @@ static tn_chan *tn_chan_new(int64_t n, int64_t line) {
         snprintf(m, sizeof m, "a channel holds 1 or more values, got %lld", (long long)n);
         tn_conc_fail("FDG1005", m, line);
     }
-    tn_chan *c = calloc(1, sizeof *c);
-    if (c) c->ring = calloc((size_t)n, sizeof(tn_slot));
-    if (!c || !c->ring) tn_panic(10, line, 0, 0);
-    pthread_mutex_init(&c->mu, 0);
+    tn_chan *c = tn_handle(sizeof *c);
+    c->ring = calloc((size_t)n, sizeof(tn_slot));
+    if (!c->ring) tn_panic(10, line, 0, 0);
+    tn_mutex_init(&c->mu);
     c->cap = n;
     return c;
 }
@@ -2904,6 +3028,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line) {
     tn_slot s = tn_slot_of(&d, x->p);
     tn_desc_done(&d);
     pthread_mutex_lock(&c->mu);
+    for (int k = 0; k < 200 && !c->closed && c->n == c->cap; k++) tn_spin(&c->mu);
     while (!c->closed && c->n == c->cap) {
         if (tn_sleep(&c->send, &c->mu, "send", line)) { pthread_mutex_unlock(&c->mu); tn_slot_drop(&s); tn_dl_raise(line); }
     }
@@ -2920,6 +3045,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line) {
 // the next value, copied to `to` as type t of d; 0 when c is closed and empty
 static int tn_receive(tn_chan *c, const tn_desc *d, int t, char *to, int64_t line) {
     pthread_mutex_lock(&c->mu);
+    for (int k = 0; k < 200 && !c->n && !c->closed; k++) tn_spin(&c->mu);
     while (!c->n && !c->closed) {
         if (tn_sleep(&c->recv, &c->mu, "receive", line)) { pthread_mutex_unlock(&c->mu); tn_dl_raise(line); }
     }
@@ -2944,9 +3070,8 @@ static void tn_close(tn_chan *c, int64_t line) {
 
 // Mutexes hold a copy of their value; `lock` gives a copy to the block, the end of the block puts a copy back.
 static tn_mx *tn_mutex(tn_arr *x, const tn_str *desc) {
-    tn_mx *m = calloc(1, sizeof *m);
-    if (!m) tn_panic(10, 0, 0, 0);
-    pthread_mutex_init(&m->mu, 0);
+    tn_mx *m = tn_handle(sizeof *m);
+    tn_mutex_init(&m->mu);
     tn_desc d;
     tn_desc_of(&d, desc);
     tn_slot s = tn_slot_of(&d, x->p);
@@ -3022,7 +3147,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         return r;
     }
     case 10: tn_close((tn_chan *)a, b); return 0;
-    case 11: { int64_t *p = malloc(8); if (!p) tn_panic(10, 0, 0, 0); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
+    case 11: { int64_t *p = tn_handle(8); __atomic_store_n(p, a, __ATOMIC_SEQ_CST); return (int64_t)p; }
     case 12: return (int64_t)((uint64_t)__atomic_add_fetch((int64_t *)a, b, __ATOMIC_SEQ_CST));
     case 13: return __atomic_load_n((int64_t *)a, __ATOMIC_SEQ_CST);
     case 14: __atomic_store_n((int64_t *)a, b, __ATOMIC_SEQ_CST); return 0;
@@ -3030,6 +3155,7 @@ TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     case 16: return (int64_t)tn_mutex((tn_arr *)a, (tn_str *)b);
     case 17: return (int64_t)tn_lock((tn_mx *)a, (tn_str *)b, c);
     case 18: tn_unlock((tn_mx *)a, (tn_arr *)b, (tn_str *)c); return 0;
+    case 19: return tn_nest >= TN_DEEP;
     default: return 0;
     }
 }

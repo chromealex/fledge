@@ -11,8 +11,8 @@ Two threads never change the same data, and one thread never sees data that anot
 The compiler makes sure of it; there is nothing to remember:
 
 - **Values that go to another thread are copied**: arguments of `spawn`, the result of `wait`, values sent on a
-  channel, values put into or taken out of a lock. When nothing uses a value afterwards, the compiler moves it
-  instead, which costs nothing. Text is never copied: a `str` cannot change.
+  channel, values put into or taken out of a lock. Slots and sums of `parallel` are not copied: parts write
+  them in place. (Moving a value that nothing uses afterwards, instead of copying it, is left for later.)
 - **Parallel code only reads what was there before it.** Inside `parallel` nothing may change a variable, array,
   map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
@@ -31,7 +31,7 @@ fn main() {
     let out = array(len(xs), 0.0)
     var total: long = 0
     parallel for i in 0..len(xs) {
-        let v = sqrt(float(xs[i]))
+        let v = sqrt(f64(xs[i]))
         out[i] = v * 2.0          // own slot: allowed
         total += long(xs[i] % 7)  // sum: allowed
     }
@@ -47,7 +47,7 @@ fn main() {
   no call `f(out)`, not stored in a field. In the body only `out[i]` may touch it. After the loop it is a
   normal array.
 - `total += e`: `total` is a `var` from outside of type `long` or `u64`. Parts are added at the end. For an
-  `int` or `float` total, write slots and `sum` them after the loop.
+  `int` or `f64` total, write slots and `sum` them after the loop.
 - Calls are fine, also of your functions, as long as they do not change data from outside: a function that
   pushes to or assigns into a parameter may only get values made in the body.
 - No `break` or `return`; `continue` ends one item.
@@ -171,7 +171,7 @@ fn visit(m: mutex[Stats], hits: atomic, page: str) {
 
 | Code | Meaning |
 |---|---|
-| FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that is not fresh, or `+=` on an int or float total. Fix: write a slot, use a `long` total, or `copy` the data first |
+| FDG0011 | `parallel` code changes data another thread may read: an outside variable, an item or field of outside data, a call that changes an outside argument, `out[k]` with k not the loop variable, a slot array that is not fresh, or `+=` on an int or f64 total. Fix: write a slot, use a `long` total, or `copy` the data first |
 | FDG0012 | misuse of `spawn`, `parallel`, channels or locks: `spawn` without a call, `break`/`return` in `parallel for`, a line of `parallel { }` that is not `let` or a call or uses another line's name, a `ptr` sent to another thread, `==` or `print` of a task, channel, mutex or atomic |
 | FDG1019 | `send` on a closed channel, or `close` of a closed one |
 | FDG1020 | deadlock: every task waits (for a channel, a task or a lock) and none can go on. Lists what each waits for |
@@ -200,64 +200,72 @@ Habits from other languages are FDG0003, with a fix where one is clear:
 
 ## How it is built (for compiler and runtime work)
 
-This part depends on claude/memory (reference counts), which is not merged yet. Revise it when it lands.
+`parallel`, `spawn` and `lock` are contextual words (only at the start of a statement, or `spawn` before a
+call), so programs that use them as names keep working.
 
-**Checker** (src/check.rs). New statements `ParFor`, `ParBlock`, `Lock`; expression `Spawn`; types `Task(T)`,
-`Chan(T)`, `Mutex(T)`, `Atomic`; built-ins `wait channel send receive close atomic atomic_* mutex`.
-- Effect per function, found once for all functions (a fixed point over the call graph, as the `Info` of
-  src/fast.rs does today): which parameters it may change (assign an item or field, `push`, `pop`, `sort`,
-  `reverse`, `remove`, `m[k] =`, or pass to a parameter that changes). A name made from a parameter (`let y =
-  p.items`) counts as the parameter.
-- In a parallel body every outside name is read-only, deeply. FDG0011 at the first write, with the name, the
-  line where it was made, and a fix. A slot array is checked by a scan of the function from its `let` to the
-  loop: only `a[k]`, `a[k] = v`, `len(a)` and `push(a, v)` allowed.
-- Crossing types: everything except `ptr` (FDG0012). Handles (`task chan mutex atomic`) cross as themselves.
+**Checker** (src/check/conc.rs). Types `task[T]`, `chan[T]`, `mutex[T]` and `atomic` are `Ty::Handle(kind, T)`.
+The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`). Statements `SK::Conc`:
+`Conc::For`, `Conc::Block` (lines), `Conc::Lock`. After all functions have types, `races` checks the rule:
+- Effects: which parameters each function changes (assigns an item or field, `push`, `pop`, `sort`, `sort_by`,
+  `reverse`, `remove`, `insert`, or passes on to a parameter that changes), a fixed point over all functions.
+  A name made from a place (`let y = p.items`, `for x in p.items`) counts as that place.
+- In a parallel body every name from outside is read-only, deeply (FDG0011 at the first write, with the name
+  and its line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this
+  function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to), and
+  `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
+  sums are not read otherwise. `break`, `return` and `?` are FDG0012.
+- A `ptr` or a function value (its closure shares the captured values) does not cross threads: FDG0012 for
+  arguments and results of `spawn`, `send` and `mutex`.
+- Habits of other languages are found on the tokens before parsing (src/conc/habits.rs); their lines give
+  no other syntax errors.
 
-**Code** (src/clif.rs, src/cgen.rs and the interpreter src/interp.rs). A parallel body and each line of a
-`parallel { }` become an outlined function `fn(ctx *, lo, hi, acc *)`; outside names go into a ctx struct,
-as `tn_par` loops of src/fast.rs do today in C. `spawn f(a, b)` becomes a wrapper `fn(args *) -> result`
-plus `tn_spawn(wrapper, args, size)`; the arguments are handed over first (below). Built-ins are runtime
-calls. `for x in c` is `while let`-style around `tn_chan_receive`.
+**Lowering** (src/conc.rs, after `lift`, so the backends see only functions, closures and calls of
+`tn_conc(op, a, b, c, d)`). A `parallel for` body becomes a function `(closure, lo, hi, acc)` that runs items
+lo..hi-1 and stores its sums in `acc`; outside names are captured in the closure, as `lift` does for inline
+functions. Each line of `parallel { }` becomes a closure that writes its value into a one-item slot array.
+`spawn f(x)` becomes a closure holding f's arguments and a function that pushes the result into an array.
+`lock` becomes LOCK (a copy out), the body, and UNLOCK (a copy back) before every way out. `for x in c` is a
+loop around RECV_ARR. `main` and tests end with JOIN_ALL when the program spawns. Then every handle is a `Ptr`.
+Values cross threads by descriptors (`r`, `a`, `m`, `e`, `s`, `n`, `h`, see tn_cp_val in src/runtime.c)
+made from their types at compile time.
 
-**Runtime** (src/runtime.c, `#ifdef` for Linux and macOS):
-- *Pool for `parallel`*: one worker per performance core (FLEDGE_THREADS as today), each with a Chase-Lev
-  deque; idle workers steal. It replaces the single global job of `tn_pool`, which cannot nest or run two
-  loops at once. A loop is split in halves on demand (lazy binary splitting, as rayon does): a half is pushed
-  only while some worker is idle or the own deque is short, so deep recursion costs a counter check, not a
-  push. A thread that is not a worker (main, a task, an http handler) puts its job into a shared inbox and
-  works on it itself while it waits. The timing of first items in `tn_par` stays the cut-off for small loops.
-- *Tasks*: one OS thread per task, from a cache of idle threads (a finished thread waits 1 s for new work).
-  Stack as for main. A task block holds state, result, error JSON, mutex and condition. ~2 µs from the cache,
-  ~15 µs for a new thread.
-- *Channels*: ring buffer of n slots, one mutex, two conditions. Lock-free only if the benchmarks ask for it.
-- *Deadlock*: a global count of tasks that can run. Blocking in `wait`, `receive`, `send` or `lock`
-  decrements it; the thread that wakes another increments it for that one before the signal. When a thread
-  takes it to 0, it reports FDG1020 with the wait list. Pool workers and module threads (http) never count as
-  waiting.
-- *Errors*: `tn_guarded` (from modules-net) around each task and each part; output of print under a lock per line.
-  `tn_err`, `tn_jmp` and `tn_catching` become thread-local: today the runtime keeps one error for the whole
-  process, and the interpreter (src/interp.rs) says it is not for two threads at once. The interpreter runs
-  parallel bodies and tasks on threads of its own with the same pool and handing over.
+**Runtime** (src/runtime.c, the end; Linux and macOS):
+- *Pool*: one worker per performance core but one (FLEDGE_THREADS) and one queue of groups under a spin lock;
+  idle workers and waiting owners spin a while before they sleep, so most forks wake no thread. A `parallel for`
+  is cut into at most 8 parts per thread, which threads claim with an atomic counter; the caller works on its
+  own group and on others while it waits, so nesting needs no extra threads. A nested loop runs inline when no
+  worker is idle. `parallel { }` forks its lines only to idle workers and only in the top log2(threads)+3
+  levels of nesting; below that its lines run one after the other, and from level 16 on as plain code (op
+  DEEP: the same on every machine, so errors read the same), which costs nothing in deep recursion. The first
+  failing part (in order) is the error reported.
+- *Tasks*: a thread each, from a cache of idle threads (1 s), with the stack size of main (the interpreter:
+  256 MB) and its own alternate signal stack. The arguments are copied into the task's arena; the result is copied out at `wait`, and the task's
+  memory is freed then. Errors are re-raised in the waiting thread with the line of `spawn`.
+- *Channels*: a ring of n slots, one mutex (first-fit on macOS), waiters that spin a little before they sleep. *Mutex*: a value and a pthread mutex.
+  *Atomics*: a long with `__atomic` builtins.
+- *Deadlock*: an atomic count of threads that can go on (main, tasks, and module threads, which never count as
+  waiting). Blocking in `wait`, `receive`, `send`, `lock` and JOIN_ALL lowers it; the thread that wakes
+  another raises it for that one first. The thread that takes it to 0 writes the list of what each waits for
+  and wakes `main`, which raises FDG1020. Locking a mutex the thread already holds is FDG1020 at once.
+- *Errors*: every part and task runs under `tn_run_guarded`; error state is per thread; `print` writes whole
+  lines under a lock once a second thread exists (`tn_mt`).
+- *Interpreter*: `tn_set_conc_hook` lets the runtime call closures of src/interp.rs on any thread, each with a
+  machine of its own; bytecode frames of src/vm.c are per thread.
 
-**Memory.** Every thread keeps its own bump allocator (`__thread tn_cur`), so making values needs no lock.
-- *Handing over* (`tn_hand(v, type)`): copies a value deeply, except `str` and handles. With reference counts,
-  a node whose count is 1 is moved, not copied: the compiler gives up its own reference on the last use (so a
-  value still used later has count 2 and is copied). The walk changes no count of other threads' data.
-- *Counts*: plain (not atomic) by default. A thread-local flag `tn_mt` is set while a thread runs parallel code
-  (a worker in a part, a waiting thread that helps); then counts change with atomic operations, because a
-  parallel body reads outside data that other parts read too. A `str` that crossed threads is marked shared
-  (count < 0 means atomic) for the rest of its life. Handles always count atomically. Nothing else crosses
-  threads, so the single-thread speed stays as it is.
-- *Freeing elsewhere*: memory made by thread A can be freed by thread B (a slot value of a parallel loop, a
-  moved value, a task result). The block's chunk names its thread; B pushes the block on A's remote list with
-  one atomic exchange, and A takes the list back at its next slow allocation. A thread that ends gives its
-  chunks to the next thread that starts.
-- *Marks*: today's `tn_mark`/`tn_release` stay per thread. A task releases its whole memory when it ends,
-  after its result was handed over; a parallel part releases at its end what it made and did not keep (slots,
-  sums and line results are handed over first).
+**Memory** (with spec/memory.md). Every thread has its own bump arena, so making values needs no lock.
+- A part that keeps nothing (`keeps` is 0 when no slot or line value holds memory) frees what it made with
+  mark/release. A part that keeps values runs in a loan arena: the arena is attached
+  to the owner thread's arena (`TN_LOAN`), so its chunks live as long as the owner's region that made the
+  slot array, and own.rs regions of the owner free them together. Loan arenas grow in chunks of 1 MB, which
+  are kept for the next parallel code. src/fast.rs counts what a part stores into its slots as stored by the
+  function that made the slot array, so a loop around parallel code still frees each round.
+- Values that cross threads are deep copies, strings too (the arena that made one may be freed first);
+  handles are shared. There are no reference counts: a copy is the price of the rule.
+- Tasks and channels are not freed (they are small); their memory is the arena of the task, freed after `wait`.
 
-**Tests**: tests/pending/ (moves to tests/ok and tests/*.sh when built), every test also under
-ThreadSanitizer (`clang -fsanitize=thread` on the C of `--release --emit-c`). **Benchmarks**: bench/threads/.
+**Tests**: tests/ok/{parallel,tasks,channels,shared}.fdg in every mode, tests/threads.sh (1 and 8 threads,
+tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--release --emit-c`).
+**Benchmarks**: bench/threads/.
 
 ## Threads of modules (from claude/modules-net)
 

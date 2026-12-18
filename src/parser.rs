@@ -1102,7 +1102,9 @@ impl Parser {
         }
         let open = self.cur().sp;
         let mut lines = vec![];
-        for s in self.block()? {
+        let all = self.block()?;
+        let empty = all.is_empty();
+        for s in all {
             let (name, ty, e) = match s.k {
                 SK::Let(n, nsp, kw, mutable, t, e, _) => {
                     if mutable {
@@ -1111,6 +1113,11 @@ impl Parser {
                     (Some((n, nsp)), t, e)
                 }
                 SK::Expr(e) if matches!(e.k, EK::Call(..)) => (None, None, e),
+                SK::Assign(Expr { k: EK::Var(n, _), .. }, ..) => {
+                    let m = format!("`{n}` is from outside of `parallel {{ }}`, whose lines run at the same time and may not change it; make a new name: let {n}2 = ...");
+                    self.errs.push(Diag::new("FDG0011", s.sp, m));
+                    continue;
+                }
                 _ => {
                     self.errs.push(Diag::new("FDG0012", s.sp, "a line of `parallel { }` is a `let` or a call: let a = f(x)"));
                     continue;
@@ -1118,7 +1125,7 @@ impl Parser {
             };
             lines.push(Line { name, ty, e, sp: s.sp, id: 0, start: 0, end: 0 });
         }
-        if lines.is_empty() {
+        if empty {
             self.errs.push(Diag::new("FDG0012", open, "`parallel { }` needs lines: let a = f(x)"));
         }
         Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: false })))

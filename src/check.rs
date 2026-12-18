@@ -579,6 +579,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
     }
     c.generics(p, nstructs);
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
     // the enums of all `T?` and `T!E`
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
@@ -1688,6 +1692,9 @@ impl<'a> Checker<'a> {
                 if !matches!(e.k, EK::Call(..) | EK::CallFn(..)) {
                     let m = if matches!(e.k, EK::Bin(Op::Eq, ..)) { "this comparison is unused; use `=` to assign" } else { "this value is unused; only calls can stand alone" };
                     self.err("FDG0008", e.sp, m);
+                } else if matches!(&e.ty, Ty::Handle(TASK, r) if **r != Ty::Void) {
+                    let d = Diag::new("FDG0008", e.sp, "the result of this task is unused; keep the task and `wait` for it");
+                    self.errs.push(d.fix(e.sp.s, e.sp.s, "let t = "));
                 } else if let Some((_, Wrap { err: Some(err), .. })) = self.wrap_of(&e.ty) {
                     let mut d = Diag::new("FDG0008", e.sp, "this call can fail, and its error is not handled; write `f()?` to pass it on, or handle it with `if let x = f() { ... } else e { ... }`");
                     if self.in_main || self.wrap_of(&self.ret).is_some_and(|(_, w)| w.err.as_ref() == Some(&err)) {

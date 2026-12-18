@@ -62,6 +62,8 @@ pub mod op {
     pub const MUTEX_NEW: i128 = 16;
     pub const LOCK: i128 = 17;
     pub const UNLOCK: i128 = 18;
+    /// whether `parallel { }` runs as plain code here, being nested deeper than the runtime splits
+    pub const DEEP: i128 = 19;
     /// built-ins of the program, by name, and how many arguments they take
     pub const NAMES: &[(&str, i128, usize)] = &[
         ("wait", WAIT, 1), ("channel", CHAN_NEW, 1), ("send", SEND, 2), ("receive", RECV, 1), ("close", CLOSE, 1),

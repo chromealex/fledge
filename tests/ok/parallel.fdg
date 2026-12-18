@@ -184,3 +184,6 @@ test "parallel block" {
 test "parallel tree" {
 	assert size(build(18)) == 524_287
 }
+
+fn main() {
+}
