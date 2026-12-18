@@ -292,8 +292,10 @@ fn number_text(r: Reader) -> str {
 
 // The text of a number; for config also one in a string.
 fn _num(r: Reader) -> str {
-	space(r)
-	if r.from!=""&&r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
+	if r.from!="" {
+		space(r)
+		if r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
+	}
 	return number_text(r)
 }
 
