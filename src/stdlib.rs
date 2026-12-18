@@ -99,7 +99,7 @@ pub fn code_entry(code: &str) -> Option<String> {
     if code.len() != 7 || !code.starts_with("FDG") || !code[3..].bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let codes = TOPICS[0].1;
+    let codes = TOPICS.iter().find(|t| t.0 == "codes")?.1;
     let head = format!("\n## {code}");
     let at = codes.find(&head)? + 1;
     let rest = &codes[at..];
