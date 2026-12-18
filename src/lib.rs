@@ -14,6 +14,7 @@ pub mod inline;
 pub mod interp;
 pub mod lexer;
 pub mod lift;
+pub mod lsp;
 pub mod modules;
 pub mod names;
 pub mod native;
