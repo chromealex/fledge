@@ -152,6 +152,11 @@ typedef struct fledge_task_vm_profile {
     uint64_t id, checkpoints;
 } fledge_task_vm_profile;
 size_t fledge_profile_task_vm(fledge_program *p, fledge_task_vm_profile *out, size_t capacity);
+/* Completed function intervals from spawn workers, by runtime slot. */
+typedef struct fledge_worker_event {
+    uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns;
+} fledge_worker_event;
+size_t fledge_profile_worker_events(fledge_program *p, fledge_worker_event *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
