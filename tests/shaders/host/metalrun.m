@@ -58,7 +58,9 @@ int main(int argc, char **argv) {
         int r0 = render ? a + 7 : a + 6;
         NSMutableArray *bufs = [NSMutableArray array], *texs = [NSMutableArray array], *smps = [NSMutableArray array];
         NSMutableArray *bufOut = [NSMutableArray array], *imgOut = [NSMutableArray array];
-        NSMutableDictionary *at = [NSMutableDictionary dictionary];  // object -> explicit index
+        // the explicit index of each resource of each kind, by its place in its list (-1: none). Not by object:
+        // Metal gives the same sampler state for the same descriptor.
+        NSMutableArray *bidx = [NSMutableArray array], *tidx = [NSMutableArray array], *sidx = [NSMutableArray array];
         for (int i = r0; i < argc; i++) {
             char rb[4200];
             snprintf(rb, sizeof rb, "%s", argv[i]);
@@ -113,15 +115,14 @@ int main(int argc, char **argv) {
                 sd.sAddressMode = sd.tAddressMode = sd.rAddressMode = strstr(r, ":repeat") ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
                 [smps addObject:[dev newSamplerStateWithDescriptor:sd]];
             } else { fprintf(stderr, "metalrun: unknown resource %s\n", r); return 2; }
-            if (idx >= 0 && bufs.count + texs.count + smps.count > before) {
-                id obj = r[0] == 'b' ? bufs.lastObject : r[0] == 's' ? smps.lastObject : texs.lastObject;
-                at[[NSValue valueWithPointer:(__bridge void *)obj]] = @(idx);
-            }
+            if (bufs.count + texs.count + smps.count > before)
+                [(r[0] == 'b' ? bidx : r[0] == 's' ? sidx : tidx) addObject:@(idx)];
         }
         // the index of each resource: given, or its place among those of its kind
         NSUInteger (^place)(NSArray *, NSUInteger) = ^NSUInteger(NSArray *list, NSUInteger i) {
-            NSNumber *n = at[[NSValue valueWithPointer:(__bridge void *)list[i]]];
-            return n ? n.unsignedIntegerValue : i;
+            NSArray *ix = list == bufs ? bidx : list == smps ? sidx : tidx;
+            long n = i < ix.count ? [ix[i] longValue] : -1;
+            return n >= 0 ? (NSUInteger)n : i;
         };
         id<MTLCommandQueue> q = [dev newCommandQueue];
         double *times = calloc(repeat, sizeof(double));

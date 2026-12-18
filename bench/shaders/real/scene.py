@@ -216,7 +216,7 @@ def environment(size=128, levels=8):
     def sky(d):
         up = np.clip(d[..., 1], -1, 1)
         sun = np.clip(d @ LIGHT_DIR, 0, 1) ** 400 * 80
-        sky_c = np.array([0.35, 0.55, 0.95]) * (0.4 + 0.8 * np.clip(up, 0, 1)) + np.array([1.0, 0.9, 0.8]) * sun[..., None]
+        sky_c = np.array([0.35, 0.55, 0.95]) * (0.4 + 0.8 * np.clip(up, 0, 1))[..., None] + np.array([1.0, 0.9, 0.8]) * sun[..., None]
         ground = np.array([0.3, 0.26, 0.22]) * (0.3 + 0.2 * np.clip(-up, 0, 1))[..., None]
         return np.where(up[..., None] > 0, sky_c, ground)
 

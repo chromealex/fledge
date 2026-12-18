@@ -133,3 +133,37 @@ shader(
                         "ubo": "light"}},
     out="target0", tol=1e-3, frac=0.002,
 )
+
+
+def gltf_res(size):
+    g = scene.render(*size)
+    spec, diff = scene.environment(128, 8)
+    d = scene.LIGHT_DIR
+
+    def light(direction, rng, color, intensity, pos, inner, outer, kind):
+        return f32(*direction, rng) + f32(*color, intensity) + f32(*pos, inner) + f32(outer) + i32(kind, 0, 0)
+
+    lights = b"".join([
+        light(-d, 0.0, (1.0, 0.95, 0.85), 2.5, (0, 0, 0), 0.0, 0.0, 0),
+        light((0, -1, 0), 8.0, (1.0, 0.6, 0.3), 12.0, (-2.0, 2.5, 1.0), 0.0, 0.0, 1),
+        light((0.2, -1.0, -0.3), 0.0, (0.5, 0.7, 1.0), 30.0, (1.5, 3.5, 1.5), 0.95, 0.8, 2),
+        light((0, -1, 0), 6.0, (0.6, 1.0, 0.6), 6.0, (2.5, 1.0, -1.0), 0.0, 0.0, 1),
+    ])
+    params = f32(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0) + f32(*scene.EYE, 1.0) + f32(0.5, 0.5, 0.5) + i32(0) + f32(0, 0, 0) + i32(8)
+    return {"lights": ("buf", lights + bytes(64)), "p": ("buf", params), "lambertian": ("cube", (32, 1, diff)), "ggx": ("cube", (128, 8, spec)),
+            "lut": ("tex", scene.brdf_lut(128)), "positions": ("tex", g["position"]), "normals": ("tex", g["normal"]),
+            "base_colors": ("tex", g["albedo"]), "metal_rough": ("tex", g["material"]), "smp": ("smp", "linear")}
+
+
+shader(
+    name="gltf_pbr", group="lighting", what="glTF metallic-roughness PBR: image-based light (2 cubes, a lookup table) and 4 punctual lights",
+    up=[KHRONOS + (["source/Renderer/shaders/pbr.frag", "brdf.glsl", "ibl.glsl", "punctual.glsl", "functions.glsl"],)],
+    entry="gltf_pbr", stage="frag", kind="render", sizes=SCREENS, target=lambda s: s, res=gltf_res,
+    # the branches of pbr.frag for this material, with the functions it calls, in one file (orig/gltf_pbr.frag)
+    original={"lang": "glsl", "file": f"{ORIG}/gltf_pbr.frag"},
+    alias={"original": {"Lights": "lights", "_Params": "p", "u_LambertianEnvSampler": "lambertian", "u_GGXEnvSampler": "ggx", "u_GGXLUT": "lut",
+                        "u_Position": "positions", "u_Normal": "normals", "u_BaseColor": "base_colors", "u_MetallicRoughness": "metal_rough",
+                        **{f"{t}Smplr": "smp" for t in ["u_LambertianEnvSampler", "u_GGXEnvSampler", "u_GGXLUT", "u_Position", "u_Normal",
+                                                        "u_BaseColor", "u_MetallicRoughness"]}, "buffer:0": "lights", "buffer:1": "p"}},
+    out="target0", tol=2e-3, frac=0.002,
+)

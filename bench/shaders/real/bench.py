@@ -318,6 +318,11 @@ def main():
                 else:
                     bad = compare(s, out, ref)
                     if bad:
+                        if os.environ.get("KEEP"):
+                            shutil.copyfile(out, os.path.join(os.environ["KEEP"], f"{s['name']}.{col.replace(' ', '_')}.out"))
+                            shutil.copyfile(ref, os.path.join(os.environ["KEEP"], f"{s['name']}.ref.out"))
+                            print(f"{s['name']} {label}, {col}: {bad}", file=sys.stderr)
+                            continue
                         sys.exit(f"{s['name']} {label}, {col}: the output differs from the original's: {bad}")
                 times[col] = best
             gpu.append((f"{s['name']} {label}", times))

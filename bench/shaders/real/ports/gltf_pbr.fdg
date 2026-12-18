@@ -1,0 +1,165 @@
+// The glTF reference PBR shading of a metallic-roughness material: image-based light (a diffuse cube, a
+// prefiltered specular cube and the split-sum lookup table) and punctual lights (directional, point, spot),
+// from the Khronos glTF Sample Renderer (pbr.frag, brdf.glsl, ibl.glsl, punctual.glsl; Apache-2.0),
+// as a deferred pass over a G-buffer.
+struct Light {
+	direction: vec3
+	range: float
+	color: vec3
+	intensity: float
+	position: vec3
+	inner_cone_cos: float
+	outer_cone_cos: float
+	kind: int
+	_pad0: int
+	_pad1: int
+}
+
+struct Params {
+	env_rotation: mat3
+	camera: vec3
+	env_intensity: float
+	uniform_env_color: vec3
+	use_uniform_env: int
+	emissive: vec3
+	mip_count: int
+}
+
+const DIRECTIONAL = 0
+const SPOT = 2
+const LIGHT_COUNT = 4
+const PI = 3.141592653589793
+
+fn clamped_dot(x: vec3, y: vec3) -> float {
+	return clamp(dot(x, y), 0.0, 1.0)
+}
+
+fn f_schlick(f0: vec3, f90: vec3, v_dot_h: float) -> vec3 {
+	return f0 + (f90 - f0) * pow(clamp(1.0 - v_dot_h, 0.0, 1.0), 5.0)
+}
+
+// the visibility term of the GGX (Smith height-correlated) and the GGX distribution
+fn v_ggx(n_dot_l: float, n_dot_v: float, alpha: float) -> float {
+	let a2 = alpha * alpha
+	let ggxv = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2)
+	let ggxl = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2)
+	let ggx = ggxv + ggxl
+	if ggx > 0.0 {
+		return 0.5 / ggx
+	}
+	return 0.0
+}
+
+fn d_ggx(n_dot_h: float, alpha: float) -> float {
+	let a2 = alpha * alpha
+	let f = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0
+	return a2 / (PI * f * f)
+}
+
+fn diffuse_light(p: Params, env: texturecube, smp: sampler, n: vec3) -> vec3 {
+	if p.use_uniform_env == 1 {
+		return p.uniform_env_color * p.env_intensity
+	}
+	return sample(env, smp, p.env_rotation * n).rgb * p.env_intensity
+}
+
+fn ibl_radiance_ggx(p: Params, ggx: texturecube, smp: sampler, n: vec3, v: vec3, roughness: float) -> vec3 {
+	let lod = roughness * float(p.mip_count - 1)
+	let r = normalize(reflect(-v, n))
+	if p.use_uniform_env == 1 {
+		return p.uniform_env_color * p.env_intensity
+	}
+	return sample_level(ggx, smp, p.env_rotation * r, lod).rgb * p.env_intensity
+}
+
+// roughness-dependent Fresnel with multiple scattering (Fdez-Aguera)
+fn ibl_ggx_fresnel(lut: texture2d, smp: sampler, n: vec3, v: vec3, roughness: float, f0: vec3, specular_weight: float) -> vec3 {
+	let n_dot_v = clamped_dot(n, v)
+	let f_ab = sample(lut, smp, clamp(vec2(n_dot_v, roughness), vec2(0.0), vec2(1.0))).rg
+	let fr = max(vec3(1.0 - roughness), f0) - f0
+	let k_s = f0 + fr * pow(1.0 - n_dot_v, 5.0)
+	let fss_ess = specular_weight * (k_s * f_ab.x + f_ab.y)
+	let ems = 1.0 - (f_ab.x + f_ab.y)
+	let f_avg = specular_weight * (f0 + (1.0 - f0) / 21.0)
+	let fms_ems = ems * fss_ess * f_avg / (1.0 - f_avg * ems)
+	return fss_ess + fms_ems
+}
+
+fn range_attenuation(range: float, distance: float) -> float {
+	if range <= 0.0 {
+		return 1.0 / pow(distance, 2.0)
+	}
+	return max(min(1.0 - pow(distance / range, 4.0), 1.0), 0.0) / pow(distance, 2.0)
+}
+
+fn spot_attenuation(to_light: vec3, dir: vec3, outer: float, inner: float) -> float {
+	let actual = dot(normalize(dir), normalize(-to_light))
+	if actual > outer {
+		if actual < inner {
+			let a = (actual - outer) / (inner - outer)
+			return a * a
+		}
+		return 1.0
+	}
+	return 0.0
+}
+
+fn light_intensity(light: Light, to_light: vec3) -> vec3 {
+	var range = 1.0
+	var spot = 1.0
+	if light.kind != DIRECTIONAL {
+		range = range_attenuation(light.range, length(to_light))
+	}
+	if light.kind == SPOT {
+		spot = spot_attenuation(to_light, light.direction, light.outer_cone_cos, light.inner_cone_cos)
+	}
+	return range * spot * light.intensity * light.color
+}
+
+@fragment
+fn gltf_pbr(@location(0) uv: vec2, lights: [Light], p: Params, lambertian: texturecube, ggx: texturecube, lut: texture2d, positions: texture2d, normals: texture2d, base_colors: texture2d, metal_rough: texture2d, smp: sampler) -> vec4 {
+	let position = sample(positions, smp, uv).xyz
+	let base = sample(base_colors, smp, uv).rgb
+	let mr = sample(metal_rough, smp, uv)
+	let roughness = clamp(mr.r, 0.0, 1.0)
+	let metallic = clamp(mr.g, 0.0, 1.0)
+	let alpha = roughness * roughness
+	let f0 = vec3(0.04)
+	let f90 = vec3(1.0)
+	let v = normalize(p.camera - position)
+	let n = normalize(sample(normals, smp, uv).xyz)
+	let n_dot_v = clamped_dot(n, v)
+
+	// image-based light
+	let f_diffuse = diffuse_light(p, lambertian, smp, n) * base
+	let f_specular = ibl_radiance_ggx(p, ggx, smp, n, v, roughness)
+	let metal_ibl = ibl_ggx_fresnel(lut, smp, n, v, roughness, base, 1.0) * f_specular
+	let dielectric_ibl = mix(f_diffuse, f_specular, ibl_ggx_fresnel(lut, smp, n, v, roughness, f0, 1.0))
+	var color = mix(dielectric_ibl, metal_ibl, metallic)
+
+	// punctual lights
+	for i in 0..LIGHT_COUNT {
+		let light = lights[i]
+		var to_light = -light.direction
+		if light.kind != DIRECTIONAL {
+			to_light = light.position - position
+		}
+		let l = normalize(to_light)
+		var h = n
+		let h_len = length(l + v)
+		if h_len > 1e-5 {
+			h = (l + v) / h_len
+		}
+		let n_dot_l = clamped_dot(n, l)
+		let n_dot_h = clamped_dot(n, h)
+		let v_dot_h = clamped_dot(v, h)
+		let dielectric_fresnel = f_schlick(f0, f90, v_dot_h)
+		let metal_fresnel = f_schlick(base, vec3(1.0), v_dot_h)
+		let intensity = light_intensity(light, to_light)
+		let l_diffuse = intensity * n_dot_l * (base / PI)
+		let l_specular = intensity * n_dot_l * vec3(v_ggx(n_dot_l, n_dot_v, alpha) * d_ggx(n_dot_h, alpha))
+		let l_dielectric = mix(l_diffuse, l_specular, dielectric_fresnel)
+		color += mix(l_dielectric, metal_fresnel * l_specular, metallic)
+	}
+	return vec4(p.emissive + color, 1.0)
+}
