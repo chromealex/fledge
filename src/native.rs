@@ -27,6 +27,16 @@ mod sys {
         let c = CString::new(path).unwrap();
         !unsafe { dlopen(c.as_ptr(), RTLD_NOW | RTLD_GLOBAL) }.is_null()
     }
+    /// Whether the library could be loaded, without loading it (macOS: libraries of the system are in the dyld
+    /// cache, not on disk).
+    #[cfg(target_os = "macos")]
+    pub fn loadable(path: &str) -> bool {
+        extern "C" {
+            fn dlopen_preflight(path: *const c_char) -> bool;
+        }
+        let c = CString::new(path).unwrap();
+        unsafe { dlopen_preflight(c.as_ptr()) }
+    }
     pub fn last_error() -> String {
         let e = unsafe { dlerror() };
         if e.is_null() { String::new() } else { unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned() }
@@ -115,6 +125,24 @@ const EXT: &str = if MAC { "dylib" } else if WIN { "dll" } else { "so" };
 /// Folders with library `name` that the system does not search by itself: from pkg-config, and Homebrew on macOS.
 fn dirs(name: &str) -> Vec<String> {
     let mut v: Vec<String> = vec![];
+    // pkg-config takes tens of milliseconds a run, which `fledge run` would pay before every program: ask it only
+    // when the library is in none of the usual places (Homebrew on macOS, the system folders on Linux)
+    let found = if MAC {
+        let brew = brew_dirs(name);
+        if !brew.is_empty() {
+            return brew;
+        }
+        #[cfg(target_os = "macos")]
+        let system = sys::loadable(&format!("/usr/lib/lib{name}.dylib")); // zlib, sqlite3, curl, iconv
+        #[cfg(not(target_os = "macos"))]
+        let system = false;
+        system
+    } else {
+        !WIN && LINUX_DIRS.iter().any(|d| (0..10).map(|k| format!("lib{name}.so.{k}")).chain([format!("lib{name}.so")]).any(|f| Path::new(d).join(f).exists()))
+    };
+    if found {
+        return v;
+    }
     for n in [name.to_string(), format!("lib{name}")] {
         if let Ok(o) = Command::new("pkg-config").args(["--libs-only-L", &n]).output() {
             if o.status.success() {
@@ -124,17 +152,7 @@ fn dirs(name: &str) -> Vec<String> {
         }
     }
     if MAC {
-        // Homebrew for this processor; the other one may be there too, for Rosetta
-        for brew in [if cfg!(target_arch = "aarch64") { "/opt/homebrew" } else { "/usr/local" }] {
-            // keg-only formulas such as sqlite and zlib are not linked into lib/
-            for e in std::fs::read_dir(format!("{brew}/opt")).into_iter().flatten().flatten() {
-                let d = e.path().join("lib");
-                if d.join(format!("lib{name}.dylib")).exists() {
-                    v.push(d.to_string_lossy().into_owned());
-                }
-            }
-            v.push(format!("{brew}/lib"));
-        }
+        v.extend(brew_dirs(name));
     }
     let mut seen = std::collections::HashSet::new();
     if WIN {
@@ -146,6 +164,25 @@ fn dirs(name: &str) -> Vec<String> {
     v
 }
 
+
+/// Homebrew folders with libNAME.dylib.
+fn brew_dirs(name: &str) -> Vec<String> {
+    let mut v = vec![];
+    // Homebrew for this processor; the other one may be there too, for Rosetta
+    for brew in [if cfg!(target_arch = "aarch64") { "/opt/homebrew" } else { "/usr/local" }] {
+        // keg-only formulas such as sqlite and zlib are not linked into lib/
+        for e in std::fs::read_dir(format!("{brew}/opt")).into_iter().flatten().flatten() {
+            let d = e.path().join("lib");
+            if d.join(format!("lib{name}.dylib")).exists() {
+                v.push(d.to_string_lossy().into_owned());
+            }
+        }
+        v.push(format!("{brew}/lib"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|d| Path::new(d).join(format!("lib{name}.{EXT}")).exists() && seen.insert(d.clone()));
+    v
+}
 
 /// Load library `name` into this process, so that its functions can be found by name.
 /// Returns the file that was loaded, as the system found it.
