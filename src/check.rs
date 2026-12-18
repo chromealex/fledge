@@ -12,6 +12,7 @@ mod conc;
 mod generic;
 pub mod global;
 mod reflect;
+mod cfg;
 use conc::{visit, visit_expr, Node};
 use generic::{Generics, Inst};
 
@@ -377,6 +378,8 @@ fn stops(b: &[Stmt], jumps: bool) -> bool {
         SK::Break | SK::Continue => jumps,
         SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
         SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled))), // never comes back
+        SK::If(Expr { k: EK::Bool(true), .. }, a, _) => stops(a, jumps),
+        SK::If(Expr { k: EK::Bool(false), .. }, _, b) => stops(b, jumps),
         SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
@@ -1771,7 +1774,15 @@ impl<'a> Checker<'a> {
                 }
             }
             SK::If(c, a, b) => {
+                let fixed = self.fixed(c);
                 self.want(c, &Ty::Bool, "a condition");
+                // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
+                if fixed && c.ty == Ty::Bool {
+                    if let Ok(EK::Bool(v)) = fold(c) {
+                        c.k = EK::Bool(v);
+                        if v { b.clear() } else { a.clear() }
+                    }
+                }
                 // `if n < 2 { return n }`: n is at least 2 in the else branch and after the if
                 let (mut yes, mut no) = (vec![], vec![]);
                 self.facts(c, true, &mut yes);
@@ -2391,6 +2402,9 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(t) = self.reflected(e) {
+            return t;
+        }
+        if let Some(t) = self.configured(e) {
             return t;
         }
         if let EK::Var(n, _) = &e.k {
@@ -4194,7 +4208,8 @@ fn not_const(e: &Expr) -> Option<Span> {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
         EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
-        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty
+        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty, target.os
+        _ if crate::cfg::feature_call(e).is_some() => None,
         _ => Some(e.sp),
     }
 }

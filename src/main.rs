@@ -71,6 +71,8 @@ const HELP: &str = "Fledge 0.5
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
+  --feature NAME                  (run, test, check, build) feature(\"NAME\") is true; --target-os, --target-arch
+                                  set target.os and target.arch (spec/conditional.md)
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
   fledge outline --calls NAME FILE  where a function, type or constant is used, as JSON
@@ -138,7 +140,7 @@ fn fail(code: &str, m: String) -> ! {
 fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString> {
     let (mut i, mut words) = (0, 0);
     while i < args.len() && words < 2 {
-        if args[i] == "-o" || args[i] == "--emit-c" {
+        if ["-o", "--emit-c", "--feature", "--target-os", "--target-arch"].iter().any(|f| args[i] == *f) {
             i += 1;
         } else if !["--release", "--native", "--time", "--help", "--interpret"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
@@ -272,6 +274,13 @@ fn main() {
         Some(args.remove(i))
     };
     let out = value("-o");
+    // conditional compilation (spec/conditional.md): features, and a target other than this machine for `check`
+    let mut features = vec![];
+    while let Some(f) = value("--feature") {
+        features.extend(f.split(',').map(String::from));
+    }
+    let (os, arch) = (value("--target-os"), value("--target-arch"));
+    fledge::cfg::set(features, os, arch);
     let target = value("--target");
     let emit_c = value("--emit-c").or_else(|| std::env::var("FLEDGE_EMIT_C").ok());
     if native && !release {

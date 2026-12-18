@@ -55,6 +55,7 @@ Spaces around operators are optional; leaving them out saves tokens: `x=a+b*2`.
 
 A `const` is a literal or an expression of literals, operators and earlier constants.
 Module-level `var x = 0` and `let t = make()` are globals, set once before `main` and each test: spec/globals.md (EXPERIMENTAL).
+`target.os`, `feature("gpu")` and a top-level `if` on them: spec/conditional.md (EXPERIMENTAL).
 
 ## Several files
 
@@ -254,6 +255,7 @@ Codes: FDG0xxx compile errors, FDG1xxx runtime errors, FDG2xxx warnings. Source 
 | FDG0013 | code that cannot run on the GPU in a shader function; FDG0014 a buffer struct whose layout differs between GPU targets; FDG0015 a wrong shader attribute or entry point |
 | FDG0016 | a type argument of a generic that lacks a constraint, or that cannot be inferred; see spec/generics.md |
 | FDG0020 | a global read before it is set; see spec/globals.md |
+| FDG0021 | an unknown `target.` name, or a top-level `if` on other names; see spec/conditional.md |
 
 Runtime errors stop the program, or fail the current test:
 FDG1001 index out of range, FDG1002 division by zero, FDG1003 division overflow, FDG1004 pop from empty array,

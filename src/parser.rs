@@ -350,6 +350,8 @@ impl Parser {
             }
             let d = Diag::new("FDG0002", sp.to(self.prev()), "write `use shapes` for shapes.fdg, at the top of the file, above everything else");
             self.errs.push(d);
+        } else if self.at("if") {
+            self.top_if(p, false)?;
         } else if self.at("let") || self.at("var") {
             let mutable = self.at("var");
             self.bump();
@@ -364,6 +366,41 @@ impl Parser {
         } else {
             return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `fn`, `struct`, `enum`, `const`, `test`, `extern fn` or `link` at the top level, found {}", show(&self.cur().t))));
         }
+        Ok(())
+    }
+
+    /// A top-level `if target.os == "ios" { items } else { items }` (spec/conditional.md): the items of the branch
+    /// that holds go to `p`; the others are only parsed. `done`: an earlier branch of the chain was taken.
+    fn top_if(&mut self, p: &mut Prog, done: bool) -> R<()> {
+        self.bump();
+        let c = self.header()?;
+        let take = !done
+            && match crate::cfg::eval(&c) {
+                Ok(b) => b,
+                Err((sp, m)) => {
+                    self.errs.push(Diag::new("FDG0021", sp, m));
+                    false
+                }
+            };
+        self.branch(p, take)?;
+        if self.eat("else") {
+            if self.at("if") {
+                return self.top_if(p, done || take);
+            }
+            self.branch(p, !done && !take)?;
+        }
+        Ok(())
+    }
+    fn branch(&mut self, p: &mut Prog, take: bool) -> R<()> {
+        self.expect("{", "after the condition: if target.os == \"macos\" { fn ... }")?;
+        let (mut skip, attrs) = (Prog::default(), self.done_attrs.len());
+        while !self.at("}") && self.cur().t != T::Eof {
+            if take { self.item(p)? } else { self.item(&mut skip)? }
+        }
+        if !take {
+            self.done_attrs.truncate(attrs);
+        }
+        self.expect("}", "at the end of the items")?;
         Ok(())
     }
 
