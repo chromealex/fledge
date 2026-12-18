@@ -430,12 +430,12 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
     fn root(e: &Expr) -> Option<&str> {
         match &e.k {
             EK::Var(n, _) => Some(n),
-            EK::Field(x, ..) => root(x),
+            EK::Field(x, ..) | EK::Index(x, _) => root(x),
             _ => None,
         }
     }
     b.iter().any(|s| match &s.k {
-        SK::Assign(l, ..) => matches!(l.k, EK::Field(..)) && root(l) == Some(n),
+        SK::Assign(l, ..) => matches!(l.k, EK::Field(..) | EK::Index(..)) && root(l) == Some(n),
         SK::If(_, x, y) => assigns(x, n) || assigns(y, n),
         SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => assigns(x, n),
         SK::Match(m) => m.arms.iter().any(|a| assigns(&a.body, n)),
