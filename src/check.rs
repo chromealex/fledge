@@ -387,6 +387,11 @@ const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+    for f in &mut p.funcs {
+        if let Some(x) = &mut f.ext {
+            x.std = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
+        }
+    }
     let links = links(files);
     let mut c = Checker {
         src: &files.src,
