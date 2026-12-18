@@ -11,7 +11,7 @@ import os
 import re
 import sys
 
-ITEM = re.compile(r"^(fn |struct |enum |const |test |use |link |extern |@)", re.M)
+ITEM = re.compile(r"^(fn |struct |enum |const |test |use |link |extern |interface |impl |@)", re.M)
 
 
 def blocks(text):

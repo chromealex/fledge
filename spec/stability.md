@@ -33,6 +33,7 @@ What may change in 1.x even when stable:
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
+| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; on branch claude/interfaces for the owner's decision |
 
 ## Standard modules
 

@@ -31,6 +31,10 @@ fn <(a: Fixed, b: Fixed) -> bool {    // gives > <= >= too
 	return a.raw < b.raw
 }
 
+struct Grid {
+	cells: [f64]
+}
+
 fn [](g: Grid, i: int) -> f64 {       // g[i]
 	return g.cells[i]
 }
@@ -57,9 +61,27 @@ interface Shape {
 	}
 }
 
+struct Circle {
+	r: f64
+}
+
+struct Rect {
+	w: f64
+	h: f64
+}
+
 impl Shape for Circle {
 	fn area(c: Circle) -> f64 {        // or c: Self
 		return 3.14 * c.r * c.r
+	}
+}
+
+impl Shape for Rect {
+	fn area(r: Rect) -> f64 {
+		return r.w * r.h
+	}
+	fn name(r: Rect) -> str {
+		return "rect"
 	}
 }
 
@@ -91,8 +113,26 @@ fn main() {
 ```
 interface Real {
 	fn +(a: Self, b: Self) -> Self
+	fn -(a: Self, b: Self) -> Self
 	fn *(a: Self, b: Self) -> Self
 }
+
+struct Fixed {
+	raw: long
+}
+
+fn +(a: Fixed, b: Fixed) -> Fixed {
+	return Fixed { raw: a.raw + b.raw }
+}
+
+fn -(a: Fixed, b: Fixed) -> Fixed {
+	return Fixed { raw: a.raw - b.raw }
+}
+
+fn *(a: Fixed, b: Fixed) -> Fixed {
+	return Fixed { raw: a.raw * b.raw >> 16 }
+}
+
 impl Real for f64 {}
 impl Real for Fixed {}
 
