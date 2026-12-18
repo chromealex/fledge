@@ -876,6 +876,24 @@ impl Parser {
             self.errs.push(Diag::new("FDG0003", st, "write `match`").fix(st.s, st.e, "match"));
             self.t[self.i].t = T::Kw("match");
         }
+        // spec/concurrency.md; `parallel` and `lock` are no keywords elsewhere
+        let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+        if self.at_any_word(&["parallel"]) && !next.nl && matches!(next.t, T::Kw("for") | T::P("{")) {
+            let k = self.parallel()?;
+            return Ok(Stmt { k, sp: st.to(self.prev()) });
+        }
+        if self.at_any_word(&["lock"]) && !next.nl && matches!(next.t, T::Id(_)) {
+            self.bump();
+            let m = self.header()?;
+            if !self.at_any_word(&["as"]) {
+                return Err(Diag::new("FDG0002", self.cur().sp, format!("expected `as` and a name: lock m as s {{ ... }}, found {}", show(&self.cur().t))));
+            }
+            self.bump();
+            let (name, nsp) = self.ident("a name for the value in the mutex")?;
+            let body = self.block()?;
+            let k = SK::Conc(Box::new(Conc::Lock { m, name, nsp, body, id: 0 }));
+            return Ok(Stmt { k, sp: st.to(self.prev()) });
+        }
         let head = match &self.cur().t {
             T::Kw(k) => T::Kw(k),
             T::P(p) => T::P(p),
@@ -1064,6 +1082,53 @@ impl Parser {
         };
         let ok = arm("?ok", Some(vec![(n, nsp)]), nsp, body);
         Ok(SK::Match(Match { on, arms: vec![ok, arm("?else", other.0, other.1, other.2)] }))
+    }
+
+    /// `parallel for ... { }` or `parallel { lines }`
+    fn parallel(&mut self) -> R<SK> {
+        self.bump();
+        if self.eat("for") {
+            let (name, nsp) = self.ident("a loop variable")?;
+            self.expect("in", "after the loop variable")?;
+            let a = self.header()?;
+            let (a, b, each) = if self.eat("..") {
+                let b = self.header()?;
+                (a, b, false)
+            } else {
+                (ex(EK::Int(0), a.sp), a, true)
+            };
+            let body = self.block()?;
+            return Ok(SK::Conc(Box::new(Conc::For { name, nsp, a, b, each, body, id: 0, end: 0, sums: vec![], keeps: false })));
+        }
+        let open = self.cur().sp;
+        let mut lines = vec![];
+        let all = self.block()?;
+        let empty = all.is_empty();
+        for s in all {
+            let (name, ty, e) = match s.k {
+                SK::Let(n, nsp, kw, mutable, t, e, _) => {
+                    if mutable {
+                        self.errs.push(Diag::new("FDG0012", kw, "a line of `parallel { }` is a `let` or a call; its name cannot change").fix(kw.s, kw.e, "let"));
+                    }
+                    (Some((n, nsp)), t, e)
+                }
+                SK::Expr(e) if matches!(e.k, EK::Call(..)) => (None, None, e),
+                SK::Assign(Expr { k: EK::Var(n, _), .. }, ..) => {
+                    let m = format!("`{n}` is from outside of `parallel {{ }}`, whose lines run at the same time and may not change it; make a new name: let {n}2 = ...");
+                    self.errs.push(Diag::new("FDG0011", s.sp, m));
+                    continue;
+                }
+                _ => {
+                    self.errs.push(Diag::new("FDG0012", s.sp, "a line of `parallel { }` is a `let` or a call: let a = f(x)"));
+                    continue;
+                }
+            };
+            lines.push(Line { name, ty, e, sp: s.sp, id: 0, start: 0, end: 0 });
+        }
+        if empty {
+            self.errs.push(Diag::new("FDG0012", open, "`parallel { }` needs lines: let a = f(x)"));
+        }
+        Ok(SK::Conc(Box::new(Conc::Block { lines, keeps: false })))
     }
 
     /// One of these names, which are no keywords.
@@ -1327,6 +1392,16 @@ impl Parser {
                 _ if inv => ex(EK::Inv(Box::new(e)), sp),
                 _ => ex(EK::Not(Box::new(e)), sp),
             });
+        }
+        // `spawn f(x)`: spec/concurrency.md; `spawn` is no keyword elsewhere
+        let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+        if matches!(&self.cur().t, T::Id(s) if s == "spawn") && !next.nl && matches!(next.t, T::Id(_) | T::P("(")) {
+            let kw = self.bump().sp;
+            self.deeper()?;
+            let call = self.unary()?;
+            self.nest -= 1;
+            let sp = kw.to(call.sp);
+            return Ok(ex(EK::Call("spawn ".into(), kw, vec![call], Callee::Unresolved), sp));
         }
         let mut e = self.primary()?;
         loop {

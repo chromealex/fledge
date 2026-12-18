@@ -66,6 +66,8 @@ extern "C" {
     fn tn_write_file(p: P, t: P, line: i64);
     fn tn_file_exists(p: P, line: i64) -> i64;
     fn tn_exit(code: i64, line: i64);
+    fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
+    fn tn_set_conc_hook(f: extern "C" fn(*mut u8, i64, i64, i64, i64), stack: i64);
     fn tn_unhandled(m: P, line: i64);
     fn tn_parse_int(s: P, t: i64, line: i64) -> i64;
     fn tn_parse_float(s: P, line: i64) -> f64;
@@ -1007,6 +1009,7 @@ impl<'a> C<'a> {
 
     fn stmt(&mut self, s: &Stmt) -> S {
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(_, _, _, _, _, e, id) if self.own.contains_key(id) => {
                 self.top = e;
                 let (x, id, own) = (self.expr(e), *id, self.own[id]);
@@ -1893,6 +1896,19 @@ impl<'a> C<'a> {
         }
         let p = |x: P| x as usize as V;
         let names = self.names(&t0);
+        if b == B::Conc {
+            // spec/concurrency.md: the operation, then up to four ints and addresses
+            let fs: Vec<E> = (0..args.len()).map(|_| next()).collect();
+            let truth = ty == Ty::Bool;
+            return Box::new(move |m: &mut M| {
+                let mut v = [0i64; 5];
+                for (k, f) in fs.iter().enumerate() {
+                    v[k] = f(m) as i64;
+                }
+                let r = unsafe { tn_conc(v[0], v[1], v[2], v[3], v[4]) };
+                if truth { (r != 0) as V } else { r as V }
+            });
+        }
         match b {
             B::Print => match t0 {
                 Ty::Int | Ty::Long => one!(|x| {
@@ -2077,6 +2093,7 @@ impl<'a> C<'a> {
                 tn_exit(c as i64, ln);
                 0
             }),
+            B::Conc => unreachable!(),
             B::Unhandled => one!(|x| {
                 tn_unhandled(ptr(x), ln);
                 0
@@ -2215,6 +2232,33 @@ extern "C" fn compare(a: i64, b: i64) -> u8 {
     let m = unsafe { &mut *m };
     (m.call(f, &[v(a), v(b)]) != 0) as u8
 }
+/// The program that runs, for the threads of spec/concurrency.md
+static RUNNING: std::sync::atomic::AtomicPtr<Program> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+/// stack of the threads that the runtime starts for `spawn` and `parallel`
+const THREAD_STACK: usize = 256 << 20;
+thread_local! {
+    /// the lowest address of the stack of this thread that calls may use
+    static BOTTOM: Cell<usize> = const { Cell::new(0) };
+}
+/// Calls a closure made by src/conc.rs with `n` values, for the runtime: on another thread, or on this one.
+extern "C" fn conc_call(cl: *mut u8, n: i64, a: i64, b: i64, c: i64) {
+    let prog = unsafe { &*RUNNING.load(std::sync::atomic::Ordering::Acquire) };
+    let here = &n as *const i64 as usize;
+    if BOTTOM.get() == 0 {
+        BOTTOM.set(here - (THREAD_STACK - (1 << 20)));
+    }
+    let mut m = prog.machine(here.saturating_sub(BOTTOM.get()));
+    // not a first call: bytecode of this thread may be running below (see `top` in src/vm.c)
+    m.depth = 2;
+    let f = unsafe { *(cl as *const u64) } as usize;
+    let args = [cl as usize as V, a as V, b as V, c as V];
+    m.call(f, &args[..n as usize + 1]);
+}
+/// Lets the runtime call closures of this program on its threads.
+fn start_threads(prog: &Program) {
+    RUNNING.store(prog as *const Program as *mut Program, std::sync::atomic::Ordering::Release);
+    unsafe { tn_set_conc_hook(conc_call, THREAD_STACK as i64) };
+}
 extern "C" fn one_call() {
     let (m, f, a, n, out) = CALL.get().unwrap();
     unsafe { *out = (*m).call(f, std::slice::from_raw_parts(a, n)) };
@@ -2242,6 +2286,9 @@ impl Program {
     /// A machine for this program; `room`: bytes of stack below this point that it may use.
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
+        if BOTTOM.get() == 0 {
+            BOTTOM.set(sp - room);
+        }
         M { stack: Vec::with_capacity(1 << 10), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: &*self.funcs, codes: self.codes.as_ptr(), sp, room }
     }
     /// Make function `f`, which takes `n` values, do `body` instead: a function of the host program.
@@ -2298,6 +2345,7 @@ pub fn run(p: &Prog, prog_args: &[CString], time: bool) {
         argv.push(std::ptr::null());
         let t = std::time::Instant::now();
         let mut m = prog.machine(STACK - (1 << 20));
+        start_threads(&prog);
         unsafe {
             tn_init();
             crate::set_files(p);
@@ -2317,6 +2365,7 @@ pub fn test(p: &Prog, each: &mut (dyn FnMut(&mut dyn FnMut(usize) -> *const c_ch
     on_big_stack(|| {
         let prog = Program::new(p, true);
         let mut m = prog.machine(STACK - (1 << 20));
+        start_threads(&prog);
         unsafe { tn_init() };
         crate::set_files(p);
         each(&mut |f| {

@@ -1,0 +1,9 @@
+// expect FDG1001 "spawn"
+fn get(xs: [int], i: int) -> int {
+	return xs[i]
+}
+fn main() {
+	let t = spawn get([1, 2], 5)
+	print("before")
+	print(wait(t))
+}

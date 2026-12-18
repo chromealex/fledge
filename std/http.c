@@ -31,10 +31,10 @@ void *fdg_http_read(int64_t id) { (void)id; void *o = tn_module_struct(8); h_set
 const char *fdg_http_stream_error(int64_t id) { (void)id; return h_no; }
 void fdg_http_close(int64_t id) { (void)id; }
 int64_t fdg_http_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
+const char *fdg_http_start_error(void) { return h_no; }
 int32_t fdg_http_port(int64_t id) { (void)id; return 0; }
 void fdg_http_stop(int64_t id) { (void)id; }
 const char *fdg_http_serve(int32_t port, void *handler) { (void)port; (void)handler; return h_no; }
-const char *fdg_http_start_error(void) { return h_no; }
 const char *fdg_http_mail_send(const char *server, const char *user, const char *password, const char *from,
                                const char *to, const char *subject, const char *body, int32_t timeout_ms) {
     (void)server; (void)user; (void)password; (void)from; (void)to; (void)subject; (void)body; (void)timeout_ms;

@@ -1,0 +1,7 @@
+// expect FDG0011 "out"
+fn main() {
+	let out = array(100, 0)
+	parallel for i in 1..100 {
+		out[i] = out[i - 1] + 1
+	}
+}

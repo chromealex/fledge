@@ -1,0 +1,11 @@
+// expect FDG0003 fix
+// after: let t = spawn f(2)
+fn f(x: int) -> int {
+	return x * 2
+}
+fn g(x: int) {
+}
+fn main() {
+	let t = std::thread::spawn(move || f(2))
+	print(wait(t))
+}

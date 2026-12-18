@@ -1,0 +1,7 @@
+// expect FDG0011 "xs"
+fn main() {
+	let xs: [int] = []
+	parallel for i in 0..100 {
+		push(xs, i)
+	}
+}

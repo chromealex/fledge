@@ -1,0 +1,113 @@
+// spawn and wait, see spec/concurrency.md
+struct Job {
+	id: int
+	data: [int]
+}
+
+fn work(n: int) -> long {
+	var s: long = 0
+	for i in 0..n {
+		s += i
+	}
+	return s
+}
+
+fn half(n: int) -> int! {
+	if n % 2 != 0 {
+		fail("odd: " + str(n))
+	}
+	return n / 2
+}
+
+fn grow(j: Job) -> Job {
+	push(j.data, j.id)
+	j.id += 100
+	return j
+}
+
+fn nothing(n: int) {
+	var x = n
+	x += 1
+}
+
+fn many(n: int) -> int {
+	let ts: [task[int]] = []
+	for i in 0..n {
+		push(ts, spawn half_or(i))
+	}
+	var s = 0
+	for t in ts {
+		s += wait(t)
+	}
+	return s
+}
+
+fn half_or(n: int) -> int {
+	return half(n * 2) ?? -1
+}
+
+test "wait gives the result" {
+	let t = spawn work(1000)
+	assert wait(t) == 499_500
+	assert wait(t) == 499_500
+}
+
+test "many tasks" {
+	let ts: [task[long]] = []
+	for i in 0..200 {
+		push(ts, spawn work(i))
+	}
+	let rs = map(ts, t => wait(t))
+	assert rs[10] == 45
+	assert len(rs) == 200
+}
+
+test "errors are values of wait" {
+	let a = spawn half(4)
+	let b = spawn half(5)
+	assert (wait(a) ?? 0) == 2
+	if let v = wait(b) {
+		assert false
+	} else e {
+		assert e == "odd: 5"
+	}
+}
+
+test "arguments are copies" {
+	let j = Job { id: 1, data: [1, 2] }
+	let t = spawn grow(j)
+	let r = wait(t)
+	assert len(r.data) == 3
+	assert r.id == 101
+	assert len(j.data) == 2
+	assert j.id == 1
+	push(r.data, 9)
+	assert len(j.data) == 2
+}
+
+test "a task that returns nothing" {
+	let t = spawn nothing(3)
+	wait(t)
+	spawn nothing(4)
+}
+
+test "tasks start tasks" {
+	let t = spawn many(20)
+	assert wait(t) == 190
+}
+
+test "parallel inside a task" {
+	let t = spawn sum_slots(10_000)
+	assert wait(t) == 49_995_000
+}
+
+fn sum_slots(n: int) -> long {
+	let out = array(n, 0)
+	parallel for i in 0..n {
+		out[i] = i
+	}
+	return sum(out)
+}
+
+fn main() {
+}

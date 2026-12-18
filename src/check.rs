@@ -8,6 +8,7 @@ use crate::names::{links, Names, Variants};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+mod conc;
 mod generic;
 use generic::{Generics, Inst};
 
@@ -140,6 +141,10 @@ fn let_types<'t>(b: &'t [Stmt], out: &mut Vec<&'t TyEx>) {
             }
             SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => let_types(x, out),
             SK::Match(m) => arms(m, out),
+            SK::Conc(c) => match &**c {
+                Conc::For { body, .. } | Conc::Lock { body, .. } => let_types(body, out),
+                Conc::Block { lines, .. } => out.extend(lines.iter().filter_map(|l| l.ty.as_ref())),
+            },
             _ => {}
         }
     }
@@ -574,6 +579,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
     }
     c.generics(p, nstructs);
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
     // the enums of all `T?` and `T!E`
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
@@ -1015,6 +1024,9 @@ impl<'a> Checker<'a> {
                 format!("fn({}){r}", ps.join(", "))
             }
             Ty::Param(i, _) => self.tps.get(*i).map_or("T".into(), |p| p.name.clone()),
+            Ty::Handle(ATOMIC, _) => "atomic".into(),
+            Ty::Handle(TASK, t) if **t == Ty::Void => "task".into(),
+            Ty::Handle(k, t) => format!("{}[{}]", ["task", "chan", "mutex"][*k as usize], self.name(t)),
             Ty::Err => "unknown".into(),
         }
     }
@@ -1029,7 +1041,14 @@ impl<'a> Checker<'a> {
     fn make_wraps(&mut self, t: &TyEx) {
         let w = match t {
             TyEx::Name(..) => return,
-            TyEx::Gen(_, _, a) => return a.iter().for_each(|x| self.make_wraps(x)),
+            TyEx::Gen(n, sp, a) => {
+                a.iter().for_each(|x| self.make_wraps(x));
+                if n == "chan" && a.len() == 1 {
+                    // receive(c) gives a T?
+                    self.make_wraps(&TyEx::Opt(Box::new(a[0].clone()), *sp));
+                }
+                return;
+            }
             TyEx::Arr(x) => return self.make_wraps(x),
             TyEx::Fn(ps, r) => {
                 ps.iter().chain(r.iter().map(|r| &**r)).for_each(|x| self.make_wraps(x));
@@ -1217,6 +1236,9 @@ impl<'a> Checker<'a> {
             }
             TyEx::Gen(n, sp, args) => self.generic_type(n, *sp, args),
             TyEx::Name(n, _) if self.tenv.iter().any(|x| x.0 == *n) => self.tenv.iter().rev().find(|x| x.0 == *n).unwrap().1.clone(),
+            TyEx::Name(n, _) if matches!(n.as_str(), "atomic" | "task") && !self.snames.contains_key(n) && !self.enames.contains_key(n) => {
+                Ty::Handle(if n == "atomic" { ATOMIC } else { TASK }, Box::new(Ty::Void))
+            }
             TyEx::Name(n, sp) => match type_named(n) {
                 Some(t) => t,
                 None => {
@@ -1591,6 +1613,7 @@ impl<'a> Checker<'a> {
             }
         }
         match &mut s.k {
+            SK::Conc(c) => self.conc_stmt(c, s.sp),
             SK::Let(n, nsp, kw, mutable, t, e, id) => {
                 self.top = true;
                 let ty = match t {
@@ -1669,6 +1692,9 @@ impl<'a> Checker<'a> {
                 if !matches!(e.k, EK::Call(..) | EK::CallFn(..)) {
                     let m = if matches!(e.k, EK::Bin(Op::Eq, ..)) { "this comparison is unused; use `=` to assign" } else { "this value is unused; only calls can stand alone" };
                     self.err("FDG0008", e.sp, m);
+                } else if matches!(&e.ty, Ty::Handle(TASK, r) if **r != Ty::Void) {
+                    let d = Diag::new("FDG0008", e.sp, "the result of this task is unused; keep the task and `wait` for it");
+                    self.errs.push(d.fix(e.sp.s, e.sp.s, "let t = "));
                 } else if let Some((_, Wrap { err: Some(err), .. })) = self.wrap_of(&e.ty) {
                     let mut d = Diag::new("FDG0008", e.sp, "this call can fail, and its error is not handled; write `f()?` to pass it on, or handle it with `if let x = f() { ... } else e { ... }`");
                     if self.in_main || self.wrap_of(&self.ret).is_some_and(|(_, w)| w.err.as_ref() == Some(&err)) {
@@ -1737,6 +1763,7 @@ impl<'a> Checker<'a> {
                 self.expr(a, None);
                 let t = match &a.ty {
                     Ty::Arr(t) => (**t).clone(),
+                    Ty::Handle(CHAN, t) => (**t).clone(),
                     Ty::Str => Ty::Int,
                     Ty::Err => Ty::Err,
                     t => {
@@ -1816,7 +1843,7 @@ impl<'a> Checker<'a> {
     /// Is this a call that does not give `ret`?
     fn no_result(&self, e: &Expr, ret: &Ty) -> bool {
         let EK::Call(n, ..) = &e.k else { return false };
-        let void = matches!(n.as_str(), "print" | "push" | "insert" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?");
+        let void = matches!(n.as_str(), "print" | "push" | "insert" | "write_file" | "exit" | "sort" | "sort_by" | "reverse" | "remove" | "fail" | "?" | "spawn ");
         self.funcs.get(n).map_or(void, |x| x.2 != *ret)
     }
     /// Is the body of this arm in { }?
@@ -2718,6 +2745,9 @@ impl<'a> Checker<'a> {
                     return ret;
                 }
                 let argc = args.len();
+                if let Some(t) = self.conc_call(n, args, callee, e.sp, hint) {
+                    return t;
+                }
                 if let Some(&(_, b, cnt)) = BUILTINS.iter().find(|b| b.0 == n) {
                     *callee = Callee::Builtin(b);
                     let other = match b {
@@ -3552,6 +3582,11 @@ impl<'a> Checker<'a> {
             Op::Eq | Op::Ne => matches!(l.ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Bool | Ty::Enum(_, 1..)),
             _ => false,
         };
+        if !ok && matches!(l.ty, Ty::Handle(..)) {
+            let m = format!("`{}` does not work on {}: tasks, channels, mutexes and atomics are not compared", ["==", "!="][(op == Op::Ne) as usize], self.name(&l.ty));
+            self.err(if op.is_cmp() { "FDG0012" } else { "FDG0006" }, sp, m);
+            return if op.is_cmp() { Ty::Bool } else { Ty::Err };
+        }
         if !ok {
             let mut m = format!("this operator does not work on {}", self.name(&l.ty));
             if self.wrap_of(&l.ty).is_some() {
@@ -3569,10 +3604,16 @@ impl<'a> Checker<'a> {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
             B::Unhandled => unreachable!("made by the checker"),
+            B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
                 if let Ty::Param(..) = a[0].ty {
                     self.need(&a[0].ty.clone(), "eq", &format!("`{n}`"), a[0].sp);
+                }
+                if let Ty::Handle(..) = a[0].ty {
+                    let m = format!("`{n}` does not work on {}: tasks, channels, mutexes and atomics have no text", self.name(&a[0].ty));
+                    self.err("FDG0012", a[0].sp, m);
+                    return if b == B::Print { Ty::Void } else { Ty::Str };
                 }
                 let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
                 if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Fn(..)) {
@@ -4039,12 +4080,23 @@ fn is_call(e: &Expr, n: &str) -> bool {
     matches!(&e.k, EK::Call(m, _, _, Callee::Unresolved) if m == n)
 }
 
+/// The kind of handle a generic type name stands for: task[T], chan[T], mutex[T] (spec/concurrency.md).
+pub(crate) fn handle_kind(n: &str) -> Option<u8> {
+    match n {
+        "task" => Some(TASK),
+        "chan" => Some(CHAN),
+        "mutex" => Some(MUTEX),
+        "atomic" => Some(ATOMIC),
+        _ => None,
+    }
+}
 fn has_err(t: &Ty) -> bool {
     match t {
         Ty::Err => true,
         Ty::Arr(t) => has_err(t),
         Ty::Fn(ps, r) => ps.iter().any(has_err) || has_err(r),
         Ty::Map(k, v) => has_err(k) || has_err(v),
+        Ty::Handle(_, t) => has_err(t),
         _ => false,
     }
 }
