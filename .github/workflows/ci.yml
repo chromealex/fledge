@@ -54,3 +54,63 @@ jobs:
           set +e +o pipefail
           for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
+
+  # Phones and the web (experimental, spec/mobile.md, spec/wasm.md): builds for each target, and runs them where a
+  # runner can: an iOS simulator on macOS, an Android emulator (x86_64, KVM) on Linux, wasm in wasmtime and node.
+  mobile:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ios-simulator, os: macos-latest }
+          - { name: android-emulator, os: ubuntu-latest }
+          - { name: wasm, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build --release
+      - name: iOS simulator
+        if: matrix.name == 'ios-simulator'
+        run: |
+          rt=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"]]; print(r[-1]["identifier"])')
+          dt=$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print([d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if "iPhone" in d["name"]][-1])')
+          udid=$(xcrun simctl create fledge-ci "$dt" "$rt")
+          xcrun simctl boot "$udid"
+          FLEDGE_SIM=$udid bash tests/mobile.sh
+          FLEDGE_SIM=$udid bash tests/mobile_lib.sh
+      - name: Android emulator
+        if: matrix.name == 'android-emulator'
+        run: |
+          # KVM for the emulator; the NDK of the runner is in ANDROID_NDK_LATEST_HOME
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - name: Android tests in the emulator
+        if: matrix.name == 'android-emulator'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash tests/mobile.sh && bash tests/mobile_lib.sh
+      - name: wasm
+        if: matrix.name == 'wasm'
+        run: |
+          curl -sSfL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz | tar xz -C "$HOME"
+          echo "WASI_SDK_PATH=$HOME/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
+          curl -sSf https://wasmtime.dev/install.sh | bash
+          echo "$HOME/.wasmtime/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        if: matrix.name == 'wasm'
+        with:
+          node-version: 22
+      - name: wasm tests
+        if: matrix.name == 'wasm'
+        run: bash tests/wasm.sh && bash tests/mobile_lib.sh
