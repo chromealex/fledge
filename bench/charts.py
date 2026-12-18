@@ -21,6 +21,8 @@ COLOURS = [  # name pattern (lower case) -> colour; first match wins
     ("fledge fast", "#ffc078"), ("fledge interp", "#ffd8a8"), ("fledge", FLEDGE),
     ("rust", "#9c7b6b"), ("c++", "#5f9e8f"), ("asm arm opt", "#9a8ac9"), ("asm arm", "#b8aee0"),
     ("asm x86", "#a0a4ab"), ("asm", "#a0a4ab"), ("python", "#c9b458"), ("node", "#7fa36b"), ("go", "#6aa6c0"),
+    ("pypy", "#e3d38f"), ("bun", "#d1a3b5"), ("deno", "#55707d"), ("php jit", "#b3b9dd"), ("php", "#7d86b8"),
+    ("ruby", "#b5656b"), ("luajit", "#93a3c8"), ("lua", "#4b5d8f"),
     ("c", "#6c86c4"),
 ]
 SPARE = ["#8e9aaf", "#b5838d", "#6d9886", "#a68a64", "#7b8cde"]

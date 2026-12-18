@@ -164,6 +164,85 @@ Size of the source code in tokens, without comments, Fledge indented with tabs b
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
+## Fledge as a scripting language
+
+`fledge run file.fdg` checks the program, makes machine code in memory with Cranelift and runs it: there is no
+build step, as with `node file.js` or `python3 file.py`. `fledge run --interpret file.fdg` runs it without making
+machine code. Here both run the ten programs above from source, next to the usual scripting runtimes; the times
+include start-up and, for Fledge, checking and compiling. These runtimes are not in the tables above, which are
+for compiled programs.
+
+The programs are the same ten, written as usual in each language with its standard library (bench/NAME/NAME.js,
+.php, .py, .rb, .lua); every version prints the same. One .js runs on Node.js, Bun and Deno, one .py on CPython
+and PyPy, one .lua on Lua 5.4 and LuaJIT. `python3 bench/run.py --scripting` measures them; runtimes that are not
+installed are left out.
+
+Where the comparison is not like for like:
+
+- LuaJIT has no integers, only 64-bit floats, and no bit operators or `//`. So the .lua files halve with `/`
+  in collatz and split the multiplier of the random numbers in two (words, sort, text), which is exact in both.
+- JavaScript numbers are floats too: words, sort and text compute the random numbers with `Math.imul`, and
+  collatz uses `%` and `/`, which is slow in Node.js once the numbers pass 2^31.
+- Ruby's `sort_by` and Lua's `table.sort` are not stable, so sort keeps equal keys in order with their position.
+- PHP runs with opcache on and `memory_limit=-1`; "PHP JIT" adds `opcache.jit=tracing`.
+- Fledge checks int overflow; the others do not (Python, Ruby and PHP switch to big or float numbers).
+
+Apple M3 Ultra, macOS 15.6, 18 December 2026, `python3 bench/run.py --scripting` (median of 5 runs, start-up
+median of 20). Other agents were running, with a load of 12-24; words to pipeline and start-up were measured
+again when the load had fallen from 60 back to 15-20. Node.js 22.23, Bun 1.4.5, Deno 2.9.9, PHP 8.6.1,
+CPython 3.15.2, PyPy 8.1.1 (Python 3.12), Ruby 4.0.10 (arm64, Homebrew) with YJIT, Lua 5.4.9, LuaJIT 2.1.
+Fledge interp is the bytecode interpreter. Run time in seconds:
+
+<!-- chart: scripting-run-time unit=" s" title="Run time from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
+![Run time from source](bench/charts/scripting-run-time.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib | 🟢 **1.02** | 4.7 | 1.75 | 1.18 | 1.93 | 8.29 | 5.53 | 🔴 16.6 | 5.78 | 3.23 | 13.5 | 1.31 |
+| sieve | 🟢 **0.203** | 0.66 | 0.278 | 0.23 | 0.253 | 1.88 | 1.11 | 🔴 8.54 | 0.318 | 4.33 | 2.53 | 0.498 |
+| matmul | 🟢 **0.303** | 3.6 | 0.582 | 0.399 | 0.51 | 6.33 | 5.37 | 🔴 63.6 | 0.871 | 12.8 | 17.5 | 0.686 |
+| nbody | 🟢 **0.223** | 2.25 | 0.353 | 0.334 | 0.354 | 7.15 | 3.15 | 🔴 13.2 | 1.66 | 11.4 | 11.5 | 0.457 |
+| collatz | 🟢 **0.943** | 4.77 | 10.9 | 2.22 | 3.01 | 5.75 | 3.54 | 🔴 85.4 | 1.87 | 3.77 | 29.5 | 3.59 |
+| words | 🟢 **0.237** | 0.435 | 0.848 | 0.568 | 0.84 | 0.691 | 0.455 | 1.86 | 0.729 | 🔴 3.75 | 1.83 | 0.805 |
+| trees | 🟢 **0.0734** | 0.231 | 0.163 | 0.185 | 0.16 | 0.85 | 0.688 | 2.35 | 0.536 | 0.903 | 🔴 2.6 | 0.677 |
+| sort | 🟢 **0.0857** | 0.143 | 2.08 | 1.78 | 1.96 | 4.33 | 3.8 | 3.95 | 2.7 | 🔴 7.1 | 5.9 | 3.33 |
+| text | 🟢 **0.151** | 0.232 | 0.649 | 0.541 | 0.61 | 0.356 | 0.292 | 0.803 | 0.318 | 1.03 | 🔴 2.53 | 2.05 |
+| pipeline | 🟢 **0.128** | 0.627 | 3.74 | 0.617 | 2.16 | 🔴 5.53 | 5.27 | 2.65 | 0.377 | 4.26 | 2.19 | 0.213 |
+
+Start-up, a program that prints hello, in milliseconds:
+
+<!-- chart: scripting-startup unit=" ms" title="Start-up: hello world" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
+![Start-up: hello world](bench/charts/scripting-startup.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| hello world | 3.58 | 3.42 | 39.8 | 7.8 | 14.3 | 🔴 52.9 | 🔴 53 | 16.3 | 34.9 | 39.7 | 2.69 | 🟢 **2.51** |
+
+Peak memory in MB:
+
+<!-- chart: scripting-memory unit=" MB" title="Peak memory, run from source" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 15-20" -->
+![Peak memory, run from source](bench/charts/scripting-memory.svg)
+
+| | Fledge run | Fledge interp | Node.js | Bun | Deno | PHP | PHP JIT | Python | PyPy | Ruby YJIT | Lua 5.4 | LuaJIT |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib | 4.7 | 3.17 | 38.6 | 22.9 | 36.2 | 25.7 | 26.9 | 10.4 | 🔴 82.3 | 16.5 | 🟢 **1.5** | 1.67 |
+| sieve | 52.6 | 🟢 **50.9** | 88.4 | 72.6 | 86.7 | 73.6 | 74.3 | 58.5 | 85.9 | 398 | 🔴 1.61e+03 | 514 |
+| matmul | 19.8 | 🟢 **17.9** | 58.5 | 54.2 | 56.7 | 57.7 | 58.7 | 🔴 84 | 53.3 | 31.3 | 77.8 | 26 |
+| nbody | 5.31 | 3.48 | 🔴 43.2 | 26.9 | 41.8 | 26.2 | 27.4 | 11.3 | 40.7 | 17.1 | 🟢 **1.47** | 1.7 |
+| collatz | 5 | 3.2 | 🔴 39.9 | 24.6 | 37.8 | 25.7 | 27 | 10.6 | 38 | 16.9 | 🟢 **1.52** | 1.62 |
+| words | 183 | 181 | 395 | 🔴 622 | 367 | 360 | 339 | 361 | 470 | 356 | 109 | 🟢 **68.4** |
+| trees | 13.1 | 🟢 **11.5** | 🔴 245 | 151 | 148 | 71 | 72 | 40.7 | 194 | 40.5 | 101 | 176 |
+| sort | 🟢 **102** | 🟢 **101** | 228 | 219 | 238 | 242 | 243 | 283 | 🔴 332 | 200 | 232 | 213 |
+| text | 259 | 258 | 🔴 454 | 403 | 438 | 178 | 🟢 **172** | 262 | 334 | 237 | 275 | 267 |
+| pipeline | 265 | 263 | 665 | 585 | 🔴 689 | 526 | 526 | 210 | 76.8 | 186 | 186 | 🟢 **65.7** |
+| hello world | 4.42 | 3.11 | 🔴 35.9 | 17.4 | 30 | 25.7 | 26.4 | 10.4 | 🔴 35.4 | 16.3 | 🟢 **1.39** | 🟢 **1.39** |
+
+
+`fledge run` is the fastest on every program, and starts in 3.6 ms, close to Lua, although it checks and compiles
+first. The interpreter is faster than CPython, PHP without its JIT and Lua 5.4 on every program; on programs that
+spend their time in the runtime (sort, text) it stays close to the JIT and ahead of the others, while on
+calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
+
 ## Status
 
 Version 0.5, experimental. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
