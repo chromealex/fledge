@@ -137,6 +137,12 @@ typedef struct fledge_task_profile {
     uint64_t id, parent, state, elapsed_ns, alloc_bytes, print_bytes;
 } fledge_task_profile;
 size_t fledge_profile_tasks(fledge_program *p, fledge_task_profile *out, size_t capacity);
+/* Monotonic runtime clock, not wall time. Zero end for unfinished tasks.
+ * Thread is a runtime-assigned worker identity, not an OS thread handle. */
+typedef struct fledge_task_timeline {
+    uint64_t id, parent, thread, state, start_ns, end_ns;
+} fledge_task_timeline;
+size_t fledge_profile_task_timeline(fledge_program *p, fledge_task_timeline *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
