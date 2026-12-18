@@ -29,7 +29,9 @@ RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
 ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
 SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
 GPU = "--no-gpu" not in ARGS
-REPEAT = 30
+# --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
+TEST = "--test" in ARGS
+REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
 COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl"]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
@@ -209,7 +211,7 @@ def compare(s, got, want):
         a, b = a.reshape(-1, 4)[:, s["lanes"]], b.reshape(-1, 4)[:, s["lanes"]]
     if a.shape != b.shape:
         return f"{a.size} values, not {b.size}"
-    if s.get("as") == "u32":
+    if s.get("as_") == "u32":
         a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
     bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
     n = int(bad.sum())
@@ -305,7 +307,7 @@ def main():
             continue
         msl, cc = build(s)
         cols = [c for c in COLS if c in msl]
-        for label, size in s["sizes"]:
+        for label, size in [("test", s.get("test", (192, 108)))] if TEST else s["sizes"]:
             if not GPU or (SIZES and label not in SIZES):
                 continue
             args = write_inputs(s, size)
@@ -313,7 +315,7 @@ def main():
             loads.append(os.getloadavg()[0])
             for col in ["original"] + [c for c in cols if c != "original"]:
                 best = None
-                for _ in range(RUNS):
+                for _ in range(1 if TEST else RUNS):
                     ms, files = run(s, col, msl, size, args, REPEAT)
                     best = ms if best is None else min(best, ms)
                 out = files[s["out"]]
@@ -334,6 +336,8 @@ def main():
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
+        if TEST:
+            continue
         comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
         files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
         for col in ("original", "hlsl"):
@@ -342,6 +346,10 @@ def main():
         counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
         toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
+    if TEST:
+        print(f"real shaders: {len(gpu)} agree with their originals")
+        shutil.rmtree(TMP, ignore_errors=True)
+        return
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
     cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
     src_cols = ["fledge", "original", "hlsl"]
