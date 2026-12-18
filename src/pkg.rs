@@ -926,6 +926,7 @@ pub struct Lock {
 pub fn parse_lock(text: &str) -> R<Lock> {
     let t = Toml::parse(text, "fledge.lock")?;
     let mut l = Lock::default();
+    if t.get("", "version") != Some("1") { return Err("fledge.lock: unsupported version".into()); }
     for (name, arr, items) in &t.sections {
         let g = |k: &str| items.iter().find(|x| x.0 == k).and_then(|x| if let Val::S(s) = &x.1 { Some(s.clone()) } else { None });
         let tbl = |k: &str| items.iter().find(|x| x.0 == k).map(|x| if let Val::T(t) = &x.1 { t.clone() } else { vec![] }).unwrap_or_default();
@@ -950,10 +951,24 @@ pub fn parse_lock(text: &str) -> R<Lock> {
                 rev: g("rev"),
                 tag: g("tag"),
                 dl: g("dl"),
-                hash: need("hash")?,
+                hash: { let h = need("hash")?; if !valid_hash(&h) { return Err("fledge.lock: invalid SHA-256".into()); } h },
                 caps: g("capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default(),
                 deps: tbl("deps"),
             });
+        }
+    }
+    let mut ids = HashSet::new();
+    for p in &l.pkgs {
+        if !ids.insert(p.id.as_str()) { return Err(format!("fledge.lock: duplicate package id {}", p.id)); }
+    }
+    let mut roots = HashSet::new();
+    for (name, _, id) in &l.root {
+        if !roots.insert(name) || !ids.contains(id.as_str()) { return Err(format!("fledge.lock: invalid root dependency {name}")); }
+    }
+    for p in &l.pkgs {
+        let mut deps = HashSet::new();
+        for (name, id) in &p.deps {
+            if !deps.insert(name) || !ids.contains(id.as_str()) { return Err(format!("fledge.lock: invalid dependency {name} in {}", p.id)); }
         }
     }
     Ok(l)
@@ -1206,8 +1221,12 @@ fn source_of(src: &Src, index: &str) -> String {
 
 // ---------------------------------------------------------------- the files of locked packages
 
-pub fn cache_dir(hash: &str) -> PathBuf {
-    home().join("pkg").join(hash.trim_start_matches("sha256-").get(..32).unwrap_or("bad"))
+pub fn valid_hash(hash: &str) -> bool {
+    hash.strip_prefix("sha256-").is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+fn cache_dir(hash: &str) -> PathBuf {
+    home().join("pkg").join(if valid_hash(hash) { &hash[7..39] } else { "bad" })
 }
 
 /// Files of a folder as a package has them: all files, without `.git` folders and the `deps` folder at the top.
@@ -1281,6 +1300,7 @@ impl Ctx {
     /// Make sure the files of `p` are in the cache (or vendored in `deps`) and have the locked hash.
     /// Returns the folder and whether it had to be fetched.
     pub fn ensure(&mut self, p: &mut Locked, root: &Path) -> R<(PathBuf, bool)> {
+        if !p.hash.is_empty() && !valid_hash(&p.hash) { return Err("invalid package SHA-256".into()); }
         let vend = root.join("deps").join(&p.id);
         if vend.is_dir() {
             let h = tree_hash(&dir_files(&vend)?);
@@ -1827,6 +1847,13 @@ mod rev2_package_safety_tests {
     fn rejects_duplicate_json_keys() {
         assert!(J::parse(r#"{"name":"a","name":"b"}"#).is_err());
         assert!(J::parse(r#"{"name":"a","nested":{"name":"b"}}"#).is_ok());
+    }
+    #[test]
+    fn rejects_invalid_hashes() {
+        assert!(valid_hash(&format!("sha256-{}", "a".repeat(64))));
+        for h in ["", "sha256-../../outside", "sha256-abc", "sha256-AAAAAAAA"] {
+            assert!(!valid_hash(h));
+        }
     }
     #[test]
     fn rejects_tree_collisions() {
