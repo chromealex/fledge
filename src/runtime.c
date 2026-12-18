@@ -1037,7 +1037,7 @@ TN char *tn_cstr_in(tn_str *s, char *b) {
 // A text that C of a standard module writes for Fledge in place: tn_module_room(n) gives room for n bytes and a
 // zero byte in the current arena, tn_module_room_end(p, k) sets the length to k <= n. When the extern fn returns p,
 // Fledge gets that text itself instead of a copy (tn_from_cstr), also with zero bytes in it.
-static __thread tn_str *tn_ctext;
+TN_VAR __thread tn_str *tn_ctext; // shared by the units of a release build
 TN char *tn_module_room(int64_t n) {
     tn_str *r = tn_text(n + 1);
     r->len = (tn_len)n;
