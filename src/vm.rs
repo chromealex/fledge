@@ -1505,8 +1505,7 @@ extern "C" fn cb_stmt(e: &mut Env, c: *const CCode, idx: u32, base: usize) -> i3
 extern "C" fn cb_call(e: &mut Env, f: u32, args: usize) -> V {
     let m = unsafe { &mut *e.m };
     m.depth = e.depth as usize;
-    let funcs: &Vec<Fun> = unsafe { &*m.funcs };
-    let n = funcs[f as usize].nparams;
+    let n = m.fun(f as usize).nparams;
     let a: Vec<V> = m.stack[args..args + n].to_vec();
     let v = m.call(f as usize, &a);
     sync(e);

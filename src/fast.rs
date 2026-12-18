@@ -297,10 +297,10 @@ impl Look<'_> {
             B::Pop => (mine, true, Some(4)),
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
-            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
+            B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Snap | B::Exit | B::Unhandled => (false, true, None),
             B::Conc => return self.conc(a),
         };
-        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
+        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists | B::Snap)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse)
             && !(b == B::Copy && plain(&a[0].ty, self.values));
@@ -487,6 +487,10 @@ impl Facts {
             funcs[i].makes &= !tidy[i];
         }
         Facts { funcs, stores, tidy, values }
+    }
+    /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
+    pub fn info(&self, i: usize) -> (Info, bool) {
+        (self.funcs[i], self.tidy[i])
     }
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
@@ -882,7 +886,7 @@ pub fn appended<'a>(v: usize, op: Option<Op>, r: &'a Expr) -> Option<Vec<&'a Exp
 pub fn only_reads(b: B, i: usize, args: &[Expr]) -> bool {
     match b {
         B::Print | B::Len | B::Slice | B::IsInt | B::IsLong | B::IsFloat | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Split | B::Find | B::Contains | B::Upper | B::Lower => true,
-        B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Join => true,
+        B::StartsWith | B::EndsWith | B::WriteFile | B::ReadFile | B::FileExists | B::Snap | B::Join => true,
         B::Has | B::Remove | B::Replace => i > 0,
         B::Get => i == 1,
         B::Str => args[i].ty != Ty::Str,

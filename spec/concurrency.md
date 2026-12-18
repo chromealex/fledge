@@ -1,6 +1,6 @@
 # Concurrency: parallel, spawn, channels
 
-**Status: built.** The tests are in tests/ok (e.g. channels.fdg) and tests/threads.sh.
+**Status: experimental (`fledge spec stability`). Built in every mode; tests in tests/ok/{parallel,tasks,channels,shared}.fdg.**
 This page joins two designs into one: the language part (`parallel`, `spawn`, channels, locks; branch
 claude/threads) and the threads of modules (`http.serve`, `jobs`; branch claude/modules-net, last section).
 Both rest on the same rule.
@@ -19,8 +19,8 @@ The compiler makes sure of it; there is nothing to remember:
   safe operations only.
 
 So there are no data races, and `parallel` gives the same results as the same code without it.
-There are no global variables and no closures in Fledge, which is what makes this cheap to check.
-`parallel`, `spawn` and `lock` are keywords; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+There are no global variables, and inline functions copy what they capture (spec/functions.md), which is what
+makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
@@ -57,6 +57,10 @@ fn main() {
 ## parallel { }: a few things at once
 
 ```
+struct Tree {
+    kids: [Tree]
+}
+
 fn build(depth: int) -> Tree {
     if depth == 0 {
         return Tree { kids: [] }
@@ -90,7 +94,7 @@ fn main() {
 }
 ```
 
-- `spawn f(x, y)` starts a call of a named function on a thread of its own and gives a `task[T]`, where T is
+- `spawn f(x, y)` starts a call of a function (by name, or a variable of a fn type) on a thread of its own and gives a `task[T]`, where T is
   the result type of f; `task` for a function that returns nothing. The arguments are computed first, here.
 - `wait(t)` waits for the end and gives the result. Waiting again gives the same value.
   Many tasks: `let rs = map(ts, t => wait(t))`.
@@ -277,7 +281,7 @@ tests/threads/check and runtime, `--tsan` for ThreadSanitizer on the C of `--rel
 Servers and jobs follow the rule above without any new syntax.
 
 A function that a module calls gets its own fresh values (a request, a socket), works on them, and returns.
-There are no global variables in Fledge and no closures, so such a function reaches nothing that another
+There are no global variables in Fledge, and captured values are copies, so such a function reaches nothing that another
 thread can change: its arguments, constants, and what it makes itself. Threads therefore share no Fledge
 data, and a program has no data races without any locks. State that lives longer (users, counters, sessions)
 goes into a `mutex` or channel given to the server, or into a file or database (`sqlite`, `postgres`).
@@ -308,7 +312,7 @@ all threads of the server at once; arrays and maps among them are shared, so a h
   from the shared listening socket, reads requests and calls the handler itself. No request moves between
   threads, so there is no queue and no lock on the way of a request.
 - HTTP/1.1 with keep-alive and pipelining, `Content-Length` and chunked request bodies, `Expect: 100-continue`.
-  Limits: 64 KB of headers (431), 64 MB of body (413), 60 s of silence in the middle of a request (closed).
+  Limits: 64 KB of headers (431), 64 MB of body (413), 10 s for the headers, 30 s for the body, 60 s idle on a kept connection (then closed).
 - A handler that waits (a call of `http.get`, a database, `time.sleep`) holds up the other connections of its
   thread. For such servers raise `FLEDGE_HTTP_THREADS`, for example to 4 times the cores.
 - `http.start(port, handler)` does the same but returns at once, with the port (0 takes a free one);
@@ -324,9 +328,8 @@ handler the thread notes the place in its memory (`tn_mark`); after the answer i
 holds for each run of a job.
 
 The header maps of the request and of the answer keep their index outside the bump memory; the server frees
-them after each answer (`tn_module_map_free`). Known limit: maps that a handler makes for itself, and array
-data above 4 KB, come from malloc and are not freed this way (as in loops, see SPEC.md, Limits). A handler that
-builds such values on every request makes the server grow.
+them after each answer (`tn_module_map_free`). Arrays, maps and texts above 4 KB come from malloc but are
+listed in the request's memory and freed with it (spec/memory.md).
 
 ### Errors in handlers and jobs
 
@@ -362,10 +365,10 @@ then the smaller ones. Modules keep their structs simple so that the C side can 
 ### Choices
 
 - **Own server, not a library.** Embeddable C servers are GPL (mongoose), large (civetweb, MIT, about 20000 lines),
-  LGPL (libmicrohttpd) or big frameworks (h2o). A small HTTP/1.1 server (std/http.c, about 600 lines) with an
+  LGPL (libmicrohttpd) or big frameworks (h2o). A small HTTP/1.1 server (std/http.c) with an
   event loop per thread is enough for Fledge, has no dependency, and is tested by tests/net/ok/http_test.fdg and
-  tests/net.sh (malformed requests, pipelining, slow clients). TLS belongs in front of it (a proxy such as
-  Caddy or nginx), as for most application servers.
+  tests/net.sh (malformed requests, pipelining, slow clients). TLS comes from a vetted library (`http.serve_tls`;
+  `fledge spec http`), or from a proxy in front such as Caddy or nginx.
 - **Client on libcurl.** HTTP/1.1, HTTP/2, TLS, proxies, redirects and gzip come from the system: libcurl is part
   of macOS; on Linux `apt install libcurl4`. It is opened with dlopen on the first request, so programs that do
   not use the client need nothing. Mail (SMTP) goes through libcurl as well.

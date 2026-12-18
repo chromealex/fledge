@@ -1,7 +1,7 @@
 # Strings
 
 A `str` is immutable bytes, normally UTF-8. `len(s)` counts bytes, `s[i]` is a byte as int, `s[a..b]` is a new str
-of bytes a to b-1 (`s[a..]` to the end, `s[..b]` from 0). Bytes outside 0 to `len(s)` stop the program (FDG1006).
+of bytes a to b-1 (`s[a..]` to the end, `s[..b]` from 0). An index outside the str stops the program (FDG1001), a slice outside it too (FDG1006).
 
 ## Literals, as in C#
 
@@ -15,6 +15,9 @@ of bytes a to b-1 (`s[a..]` to the end, `s[..b]` from 0). Bytes outside 0 to `le
 ```
 let name = "Ann"
 let n = 3
+let prices = [1.5, 2.0]
+let xs = [1]
+let title = "News"
 print($"{name} has {n} items, {n * 2} after doubling")   // Ann has 3 items, 6 after doubling
 print($"total: {sum(prices)}, ok: {len(xs) > 0}")
 print("{braces} and ${dollars}")                          // {braces} and ${dollars}
@@ -26,8 +29,8 @@ let page = $@"<h1>{title}</h1>
 - Between `{` and `}` of a `$` string stands any expression. Its value is put in as `str(value)` would give it:
   int, long, u64, i128, u128, f64, bool, str, or an enum without values. Arrays, maps, structs and functions
   are an error (FDG0006); for a `[str]` write `{join(items, ", ")}`.
-- In a `$` string a lone `{` or `}` is an error (FDG0001) with a fix that doubles it, and so is text in braces
-  that is no value, such as JSON: `$"{\"a\": 1}"` gets the fix `$"{{\"a\": 1}}"`. `{}` alone is an error too.
+- In a `$` string a lone `{` or `}` is an error (FDG0001), and so is text in braces that is no value, such as
+  JSON: `fledge fix` makes `$"{\"a\": 1}"` into `$"{{\"a\": 1}}"`. `{}` alone is an error too.
 - A value stays on one line and may hold strings of its own: `$"<{upper($"n{n}")}>"`.
 - The string is built once, like `a + str(x) + b`; `s += $"{i},"` in a loop grows `s` in place.
 - A `$` string with values is not a constant and not a `match` pattern.
@@ -37,7 +40,7 @@ let page = $@"<h1>{title}</h1>
 
 ## Habits from other languages
 
-`fledge fix` rewrites these (FDG0003):
+`fledge fix` rewrites these (FDG0003; an unknown escape is FDG0001):
 
 | Written | Becomes |
 |---|---|
