@@ -119,6 +119,12 @@ typedef struct fledge_function_time {
     uint64_t completed_calls, inclusive_ns, exclusive_ns;
 } fledge_function_time;
 size_t fledge_function_times(fledge_program *p, fledge_function_time *out, size_t capacity);
+typedef struct fledge_call_edge {
+    uint64_t caller, callee, calls, inclusive_ns;
+} fledge_call_edge;
+size_t fledge_call_edges(fledge_program *p, fledge_call_edge *out, size_t capacity);
+/* Required bytes including NUL; copies only if capacity is sufficient. */
+size_t fledge_profile_function_name(fledge_program *p, size_t slot, char *out, size_t capacity);
 fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
     const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
