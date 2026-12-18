@@ -25,6 +25,7 @@ and decoders, `nice -n 10`); `tools/difffuzz/report.py OUT` prints the table bel
 | 4 | parsefuzz | panic in diag.rs: the span of an unknown escape (`"\é"`) ended inside a character | lexer span covers the whole character; `pos()` rounds down to a boundary (82843a6) | tests/fuzz/front/escape_utf8.in |
 | 5 | parsefuzz | panic in shader/layout.rs: two buffer structs of one name (FDG0004) checked against each other's fields | skip the field when the entry has fewer (ec5c4f8) | tests/fuzz/front/layout_twice.in |
 | 6 | parsefuzz | panic in shader/emit.rs `field_span` for the same reason, at an entry point parameter | `fields.get(k)` (8c6365e) | tests/fuzz/front/entry_twice.in |
+| 7 | public.py (fannkuch-redux port, checksum in `--interpret`), then run.py (generated program) | the interpreter and the VM lost a struct or a value enum (`T?`, enum with data) that a call returned after making an array: since value structs (main, 2026-12-18) such a call counts as tidy and frees all it made on return; compiled code returns the struct by value, the interpreters keep it on the heap, so it was freed and the next call wrote over it (every slot showed the last result) | `Facts::heap` for the interpreters: no struct or enum counts as a value there (8c31b34) | tests/ok/fuzz.fdg (two tests) |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Not findings (generator or harness, fixed there): output of spawned functions that print (order), endless
@@ -40,3 +41,6 @@ interpreters slower than 20 s on mutated seeds (retried with 120 s).
 | 2026-12-18 | decoders | 0.04 | 5 200 | #3 |
 | 2026-12-18 | programs (camp1, camp2) | 2.16 | 1 112 (278 with ASan) | none new (meta: line 0 of FDG1010; slow interpreters) |
 | 2026-12-18 | front end (camp1, camp2) | 0.86 | 253 000 | #4, #5, #6 |
+| 2026-12-18 | programs (camp3; tests/ok seeds added) | 1.61 | 1 183 (292 with ASan) | #7 |
+| 2026-12-18 | front end, decoders (camp3) | 0.53 | 156 000 + 179 000 | none |
+| 2026-12-18 | public ports (trial, bench-public branch) | 0.08 | 64 | #7 |
