@@ -30,14 +30,15 @@ def main():
             rs = runs(os.path.join(root, "stats.jsonl"))
             if not rs:
                 continue
-            kind = "diff" if "programs" in rs[0] else ("dec" if "batches" in rs[0] else "front")
+            kind = "public" if rs[0].get("worker") == "public" else "diff" if "programs" in rs[0] else ("dec" if "batches" in rs[0] else "front")
             t = tot.setdefault(kind, {"hours": 0.0, "count": 0, "findings": 0, "asan": 0})
             for s in rs:
                 t["hours"] += s["seconds"] / 3600
                 t["count"] += s.get("programs", s.get("inputs", 0))
                 t["findings"] += s.get("findings", 0)
                 t["asan"] += s.get("asan", 0)
-    names = {"diff": "differential programs (7 modes)", "front": "front end (check/fmt/outline)", "dec": "module decoders (7 modes)"}
+    names = {"diff": "differential programs (7 modes)", "front": "front end (check/fmt/outline)", "dec": "module decoders (7 modes)",
+             "public": "public benchmark ports, changed sizes and inputs (6 modes)"}
     print("| target | core-hours | programs / inputs | findings |")
     print("|---|---|---|---|")
     for k, t in tot.items():

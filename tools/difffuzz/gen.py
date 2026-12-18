@@ -1363,7 +1363,12 @@ class Gen:
         self.declare(i, INT, False)
         self.loops += 1
         tmp = self.name("t")
-        self.emit(f"let {tmp} = {self.flush(lambda: self.expr(t, 1))}")
+        fs = self.callable(t)
+        if fs and self.chance(0.6):
+            g = self.pick(fs)
+            self.emit(f"let {tmp} = {g['name']}({self.flush(lambda: self.args(g, 1))})")
+        else:
+            self.emit(f"let {tmp} = {self.flush(lambda: self.expr(t, 1))}")
         self.declare(tmp, t, False)
         for _ in range(self.r.randint(0, 2)):
             self.stmt(depth + 2)
@@ -1780,6 +1785,13 @@ class Gen:
                     n = self.name("u")
                     self.emit(f"let {n} = {g['name']}({self.flush(lambda: self.args(g, 1))})?")
                     self.declare(n, rt[1], False)
+            if isinstance(rt, tuple) and rt[0] == "struct" and self.chance(0.6):
+                # memory the call makes and frees on return, next to a struct it gives back (interpreters keep it
+                # on the heap)
+                n = self.name("own")
+                self.emit(f"let {n} = array({self.r.randint(1, 5)}, {self.flush(lambda: self.expr(INT, 1))})")
+                self.declare(n, arr(INT), False)
+                self.declare(n + "[0]", INT, False)
             want = rt[1] if isinstance(rt, tuple) and rt[0] in ("res",) else rt
             self.emit(f"return {self.flush(lambda: self.expr(want, 0))}")
         head = ", ".join(f"{n}: {tn(t)}" for n, t in f["params"])
