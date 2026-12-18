@@ -1388,7 +1388,12 @@ static int rx_keep(const long *caps, int k) {
         if (!o) return 0;
         rx_out = o; rx_outcap = cap;
     }
-    for (int i = 0; i < k; i++) rx_out[rx_outn++] = caps[i];
+    if (sizeof(long) == sizeof(int64_t)) {
+        memcpy(rx_out + rx_outn, caps, (size_t)k * sizeof(int64_t));
+        rx_outn += (size_t)k;
+    } else {
+        for (int i = 0; i < k; i++) rx_out[rx_outn++] = caps[i];
+    }
     return 1;
 }
 
@@ -1427,6 +1432,7 @@ int64_t fdg_regex_run(const char *p, int64_t plen, const char *s, int64_t n, int
     long pos = 0, last = -1;
     int64_t found = 0;
     while (rx_next(re, (const uint8_t *)s, (long)n, &pos, &last, groups, re->caps)) {
+        if (mode == 1) return 1; // boolean search does not consume positions
         if (!rx_keep(re->caps, k)) return -2;
         found++;
         if (mode < 2) break;
