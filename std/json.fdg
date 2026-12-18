@@ -81,7 +81,9 @@ fn take(r: Reader, c: int) -> bool {
 // Whether the next value is `null`; takes it if so.
 fn null(r: Reader) -> bool {
 	space(r)
-	if r.i+4<=r.n&&r.s[r.i]=='n'&&slice(r.s, r.i, r.i+4)=="null" {
+	let s = r.s
+	let i = r.i
+	if i+4<=r.n&&s[i]=='n'&&s[i+1]=='u'&&s[i+2]=='l'&&s[i+3]=='l' {
 		r.i += 4
 		return true
 	}
@@ -396,11 +398,13 @@ fn bool_of(r: Reader) -> bool {
 		_fail(r, "`"+t+"` is not true or false")
 		return false
 	}
-	if r.i+4<=r.n&&slice(r.s, r.i, r.i+4)=="true" {
+	let s = r.s
+	let i = r.i
+	if i+4<=r.n&&s[i]=='t'&&s[i+1]=='r'&&s[i+2]=='u'&&s[i+3]=='e' {
 		r.i += 4
 		return true
 	}
-	if r.i+5<=r.n&&slice(r.s, r.i, r.i+5)=="false" {
+	if i+5<=r.n&&s[i]=='f'&&s[i+1]=='a'&&s[i+2]=='l'&&s[i+3]=='s'&&s[i+4]=='e' {
 		r.i += 5
 		return false
 	}
