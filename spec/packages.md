@@ -34,7 +34,7 @@ run `fledge fetch`.
 
 A small part of TOML: sections, `key = "text"`, and `key = { k = "v", ... }` on one line; `#` comments.
 
-```
+```toml
 [package]
 name = "app"              # lower-case letters, digits, _; starts with a letter; not a keyword
 version = "0.1.0"
@@ -68,7 +68,7 @@ version still builds where a lock or a minimum names it, with a warning.
 
 Written by add, remove, update and fetch; commit it. It is the same small TOML:
 
-```
+```toml
 version = "1"
 
 [root]
@@ -120,7 +120,7 @@ Files of an index:
   a registry server that takes publish and yank; without it the index is changed by pull requests.
 - `packages/NAME.json`, one per package:
 
-```
+```json
 {"name": "geom", "description": "2D shapes", "repository": "https://github.com/ann/geom",
  "versions": [
   {"version": "1.2.0", "git": "https://github.com/ann/geom.git", "tag": "v1.2.0",
