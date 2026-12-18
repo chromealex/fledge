@@ -1,0 +1,77 @@
+// A game loop: every frame replaces entries of long-lived arrays, maps, struct fields and variables with new
+// texts, arrays, structs and maps. The replaced values are freed (spec/memory.md, "Replaced values"), so memory
+// stays flat however many frames run. Frames: the first argument, else 2000000.
+struct Ent {
+	name: str
+	hp: int
+	tags: [str]
+}
+
+struct World {
+	title: str
+	ents: [Ent]
+	labels: [str]
+	scores: {str: int}
+	notes: {int: str}
+	focus: Ent
+	trail: [str]
+	groups: {str: {int: str}}
+}
+
+enum Event {
+	Hit(str, int)
+	Spawn(Ent)
+	Idle
+}
+
+fn main() {
+	let a = args()
+	var frames = 2000000
+	if len(a) > 0 {
+		frames = int(a[0])
+	}
+	let w = World { title: "", ents: [], labels: [], scores: {}, notes: {}, focus: Ent { name: "", hp: 0, tags: [] }, trail: [], groups: {} }
+	for i in 0..64 {
+		push(w.ents, Ent { name: "e" + str(i), hp: i, tags: [] })
+		push(w.labels, "l" + str(i))
+	}
+	let events: [Event] = [Idle, Idle, Idle, Idle]
+	var status = ""
+	var cur = Ent { name: "", hp: 0, tags: [] }
+	for f in 0..frames {
+		let i = f % 64
+		w.labels[i] = "label " + str(f)
+		w.ents[i] = Ent { name: "ent " + str(f), hp: f, tags: ["a" + str(f), "b"] }
+		w.ents[(i + 7) % 64].name = "n" + str(f)
+		w.scores["k" + str(f % 100)] = f
+		w.notes[f % 50] = "note " + str(f)
+		w.title = w.labels[(i + 1) % 64]
+		w.focus = Ent { name: "f" + str(f), hp: f, tags: [] }
+		w.trail = []
+		for j in 0..(f % 9) {
+			push(w.trail, "t" + str(j))
+		}
+		w.groups["g" + str(f % 3)] = {}
+		w.groups["g" + str(f % 3)][f % 7] = "x" + str(f)
+		if f % 3 == 0 {
+			events[f % 4] = Hit("h" + str(f), f)
+		} else {
+			events[f % 4] = Spawn(Ent { name: "s" + str(f), hp: 1, tags: ["z"] })
+		}
+		cur = Ent { name: "c" + str(f), hp: f, tags: [] }
+		status = "s" + str(f)
+		w.notes[99] = status
+	}
+	print(w.labels[3])
+	print(w.ents[5].name + " " + w.ents[5].tags[0])
+	print(len(w.scores))
+	print(w.notes[7] + " " + w.title + " " + w.focus.name + " " + status + " " + cur.name)
+	print(len(w.trail))
+	print(w.notes[99])
+	print(len(w.groups["g1"]))
+	match events[1] {
+		Hit(s, n) => print(s + " " + str(n))
+		Spawn(e) => print(e.name)
+		Idle => print("idle")
+	}
+}

@@ -407,6 +407,8 @@ impl<'a> C<'a> {
                 let _ = write!(o, "{t} f{i}; ");
             }
             o.push_str(if s.tys.is_empty() { "int64_t pad; };\n" } else { "};\n" });
+            // own::shape frees structs by these sizes
+            let _ = writeln!(o, "_Static_assert((sizeof(struct S_{}) + 7) / 8 == {}, \"layout\");", s.name, (s.vat.size.max(8) + 7) / 8);
             if s.value {
                 let _ = writeln!(o, "static inline S_{0} *B_S_{0}(S_{0} v) {{ S_{0} *p = tn_alloc(sizeof(S_{0})); *p = v; return p; }}", s.name);
                 let _ = writeln!(o, "static inline S_{0} *BI_S_{0}(S_{0} v, tn_side *s) {{ S_{0} *p = tn_alloc_in(s, sizeof(S_{0})); *p = v; return p; }}", s.name);
@@ -426,6 +428,7 @@ impl<'a> C<'a> {
                     let _ = write!(o, "{t} f{j}; ");
                 }
                 let _ = writeln!(o, "}} V{i}_{k};");
+                let _ = writeln!(o, "_Static_assert((sizeof(V{i}_{k}) + 7) / 8 == {}, \"layout\");", (v.vat.size + 7) / 8);
             }
         }
         if most > 0 {
@@ -495,7 +498,7 @@ impl<'a> C<'a> {
             self.locals = &f.locals;
             self.grow.clear();
             growing(&f.body, false, &mut self.grow);
-            self.keep = own::plan(&self.facts, f);
+            self.keep = own::plan(self.p, &self.facts, f);
             self.grow.extend(self.keep.texts.iter().copied());
             let mut own: Vec<_> = self.grow.iter().copied().collect();
             own.sort();
@@ -782,13 +785,17 @@ impl<'a> C<'a> {
         let n = self.n;
         let exit = match side {
             Some(k) => {
-                self.line(format!("tn_side sv{k}; tn_side_enter(&sv{k});"));
+                let f = if self.keep.reuse.contains(&k) { "_f" } else { "" };
+                self.line(format!("tn_side sv{k}; tn_side_enter{f}(&sv{k});"));
                 format!("tn_side_exit(&sv{k});")
             }
             None => String::new(),
         };
         self.line(format!("char *m{n} = tn_mark();"));
-        (format!("tn_release(m{n});"), exit)
+        match side {
+            Some(k) if self.keep.reuse.contains(&k) => (format!("tn_release(m{n}); tn_side_round(&sv{k});"), exit),
+            _ => (format!("tn_release(m{n});"), exit),
+        }
     }
     /// The value of a store, kept when the store goes into older data
     fn value(&mut self, e: &Expr, ty: &Ty, keep: Option<usize>) -> String {
@@ -799,8 +806,30 @@ impl<'a> C<'a> {
     }
     fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
         match keep {
-            Some(t) if *ty == Ty::Str => self.tmp(&Ty::Str, format!("tn_keep_str({v}, &sv{t})")),
+            Some(t) if *ty == Ty::Str => {
+                let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };
+                self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
+            }
             _ => v,
+        }
+    }
+    /// Before a store that frees what it replaces (own.rs): frees `old`
+    fn drop_old(&mut self, s: &Stmt, keep: Option<usize>, old: &str) {
+        if let (Some(t), Some(d)) = (keep, self.keep.of_drop(s)) {
+            let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+            self.line(format!("{{ static const int32_t D[] = {{ {} }}; tn_drop_in(&sv{t}, (void *)({old}), D); }}", d.join(", ")));
+        }
+    }
+    /// The shape of what a map store frees, as C, or 0
+    fn drop_shape(&mut self, s: &Stmt) -> String {
+        match self.keep.of_drop(s) {
+            Some(d) => {
+                self.n += 1;
+                let d: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+                self.line(format!("static const int32_t D{}[] = {{ {} }};", self.n, d.join(", ")));
+                format!("D{}", self.n)
+            }
+            None => "0".into(),
         }
     }
     /// A value stored into data of the arena below keep loop `t`
@@ -810,7 +839,12 @@ impl<'a> C<'a> {
         }
         let v = self.stored(e, ty);
         self.keep_to = None;
-        if e.ty == Ty::Str { self.tmp(&Ty::Str, format!("tn_keep_str({v}, &sv{t})")) } else { v }
+        if e.ty != Ty::Str {
+            return v;
+        }
+        // in a loop that frees, a kept text is a copy of its own unless it is a literal
+        let f = if self.keep.frees(t) && !matches!(e.k, EK::Str(_)) { "tn_keep_new" } else { "tn_keep_str" };
+        self.tmp(&Ty::Str, format!("{f}({v}, &sv{t})"))
     }
 
     fn stmt(&mut self, s: &Stmt) {
@@ -872,6 +906,12 @@ impl<'a> C<'a> {
                                 self.line(format!("if ({p}) *{p} = {rv}; else"));
                             }
                             match keep {
+                                Some(t) if self.keep.frees(t) => {
+                                    let ty = self.map_ty(pt);
+                                    let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
+                                    let d = self.drop_shape(s);
+                                    self.line(format!("*({ty} *)tn_map_put_drop({m}, {key}, &sv{t}, {d}) = {rv};"));
+                                }
                                 Some(t) => {
                                     let ty = self.map_ty(pt);
                                     let rv = if self.boxed(pt) { self.boxit(pt, &rv, Some(t)) } else { rv };
@@ -893,6 +933,7 @@ impl<'a> C<'a> {
                             self.line(format!("{p} = tn_map_at({m}, {key}, {ln});"));
                         }
                         let v = if self.boxed(pt) { self.boxit(pt, &v, keep) } else { v };
+                        self.drop_old(s, keep, &format!("*(void **){p}"));
                         self.line(format!("*{p} = {v};"));
                         return;
                     }
@@ -908,6 +949,7 @@ impl<'a> C<'a> {
                             } else {
                                 self.value(r, pt, keep)
                             };
+                            self.drop_old(s, keep, &p);
                             self.line(format!("{p} = {v};"));
                             return;
                         }
@@ -919,10 +961,12 @@ impl<'a> C<'a> {
                             let v = self.update(*op, pt, &old, r, ln);
                             let v = self.keep_str(v, pt, keep);
                             let p = if r.is_simple() { p } else { self.item_at(&av, &iv, pt, ln) };
+                            self.drop_old(s, keep, &p);
                             self.line(format!("{p} = {v};"));
                         } else {
                             let rv = self.value(r, pt, keep);
                             let p = self.item_at(&av, &iv, pt, ln);
+                            self.drop_old(s, keep, &p);
                             self.line(format!("{p} = {rv};"));
                         }
                         return;
@@ -939,6 +983,7 @@ impl<'a> C<'a> {
                             let v: Vec<String> = std::iter::once(old).chain(v.iter().map(|x| self.piece(x))).collect();
                             let v = self.concat(&v);
                             let v = self.keep_str(v, pt, keep);
+                            self.drop_old(s, keep, &place);
                             self.line(format!("{place} = {v};"));
                             return;
                         }
@@ -946,6 +991,7 @@ impl<'a> C<'a> {
                     }
                     None => self.value(r, pt, keep),
                 };
+                self.drop_old(s, keep, &place);
                 self.line(format!("{place} = {v};"));
             }
             SK::Expr(e) => {
@@ -1366,10 +1412,11 @@ impl<'a> C<'a> {
                 let Ty::Map(kt, vt) = &e.ty else { unreachable!() };
                 let vs: Vec<(String, String)> = v.iter().map(|(k, x)| (self.expr(k), self.stored(x, vt))).collect();
                 let m = match to {
+                    Some(t) if vs.is_empty() => self.tmp(&e.ty, format!("tn_map_new_in(&sv{t})")),
                     Some(t) => self.tmp(&e.ty, format!("(tn_use(&sv{t}), tn_map_new({}))", vs.len())),
                     None => self.tmp(&e.ty, format!("tn_map_new({})", vs.len())),
                 };
-                if let Some(t) = to {
+                if let Some(t) = to.filter(|_| !vs.is_empty()) {
                     self.line(format!("tn_unuse(&sv{t});"));
                 }
                 for (k, x) in vs {
@@ -1442,7 +1489,8 @@ impl<'a> C<'a> {
                 let Ty::Arr(t) = &e.ty else { unreachable!() };
                 // Struct literals as items share one block: fewer allocations, and clang sees that they do not overlap.
                 let block = match &**t {
-                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value => {
+                    // not in a loop that frees them one by one
+                    Ty::Struct(si) if v.len() > 1 && v.iter().all(|x| matches!(x.k, EK::Struct(..))) && !self.p.structs[*si].value && !to.is_some_and(|k| self.keep.frees(k)) => {
                         let n = &self.p.structs[*si].name;
                         Some(self.tmp(t, format!("{alloc}{} * sizeof(S_{n}))", v.len())))
                     }
