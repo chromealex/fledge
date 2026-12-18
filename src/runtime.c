@@ -1216,10 +1216,12 @@ TN char *tn_cstr(tn_str *s) {
     if (s->len >= TN_CSTR_BIG && tn_cstr_next < TN_CSTR_SLOTS) {
         unsigned k = tn_cstr_next++;
         if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
+            size_t cap = (size_t)s->len + 1;
+            char *next = malloc(cap);
+            if (!next) tn_panic(10, 0, 0, 0);
             free(tn_cstr_ring[k].p);
-            tn_cstr_ring[k].cap = (size_t)s->len + 1;
-            tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
-            if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
+            tn_cstr_ring[k].p = next;
+            tn_cstr_ring[k].cap = cap;
         }
         p = tn_cstr_ring[k].p;
     } else {
@@ -1232,6 +1234,7 @@ TN char *tn_cstr(tn_str *s) {
 // The same into b, which has room for 64 bytes, when the text fits: no memory to free.
 TN char *tn_cstr_in(tn_str *s, char *b) {
     if (s->len >= 64) return tn_cstr(s);
+    if (s->len == 0) { b[0] = 0; return b; }
     memcpy(b, s->d, (size_t)s->len); b[s->len] = 0; return b;
 }
 TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
