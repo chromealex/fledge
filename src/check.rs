@@ -74,6 +74,10 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// functions with `requires` (src/contracts.rs), and generic ones by their index in `gen`: their calls tell
+    /// the runtime the line of the call
+    takes: HashSet<usize>,
+    gtakes: HashSet<usize>,
     /// the extern functions of the standard module math
     libm: Vec<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
@@ -115,6 +119,21 @@ pub struct Wrap {
 }
 
 /// An expression made by the checker.
+/// Whether a function starts with `let at'line = ?call_line()` (src/contracts.rs).
+fn takes_line(f: &Func) -> bool {
+    matches!(f.body.first(), Some(Stmt { k: SK::Let(n, ..), .. }) if n == "at'line")
+}
+/// The last argument of a call that can carry the line of the call (`?line(n, x)`, see B::Line): a number, bool,
+/// str, array or map, so that every backend passes it as one value.
+fn line_arg(args: &mut [Expr], sp: Span) {
+    let ok = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str | Ty::Arr(_) | Ty::Map(..));
+    if let Some(a) = args.iter_mut().rev().find(|a| ok(&a.ty)) {
+        let (ty, rg, asp) = (a.ty.clone(), a.rg, a.sp);
+        let x = std::mem::replace(a, made(EK::Bool(false), asp, Ty::Bool));
+        let n = made(EK::Int(sp.line as i128), sp, Ty::Long);
+        *a = Expr { rg, ..made(EK::Call("?line".into(), sp, vec![n, x], Callee::Builtin(B::Line)), asp, ty) };
+    }
+}
 fn made(k: EK, sp: Span, ty: Ty) -> Expr {
     Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 }
 }
@@ -450,7 +469,7 @@ fn stops(b: &[Stmt], jumps: bool) -> bool {
         SK::Return(_) => true,
         SK::Break | SK::Continue => jumps,
         SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
-        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled))), // never comes back
+        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled | B::Contract))), // never comes back
         SK::If(Expr { k: EK::Bool(true), .. }, a, _) => stops(a, jumps),
         SK::If(Expr { k: EK::Bool(false), .. }, _, b) => stops(b, jumps),
         SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
@@ -512,6 +531,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             file.std && file.path == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
+        takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),
+        gtakes: p.gfuncs.iter().enumerate().filter(|(_, f)| takes_line(&f.1)).map(|(i, _)| i).collect(),
         gen: Arc::new(Generics { funcs: std::mem::take(&mut p.gfuncs), structs: std::mem::take(&mut p.gstructs) }),
         gfuncs: Names::new(&links),
         gstructs: Names::new(&links),
@@ -2902,6 +2923,28 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                // made by src/contracts.rs
+                if n == "?contract" {
+                    *callee = Callee::Builtin(B::Contract);
+                    let mut a = std::mem::take(args);
+                    let mut at = a.remove(1);
+                    self.want(&mut at, &Ty::Long, "the line");
+                    let m = self.contract_text(a, sp);
+                    *args = vec![m, at];
+                    return Ty::Void;
+                }
+                if n == "?contract_msg" {
+                    // the message alone, for the readers of json and config
+                    *callee = Callee::Builtin(B::Str);
+                    *n = "str".into();
+                    let m = self.contract_text(std::mem::take(args), sp);
+                    *args = vec![m];
+                    return Ty::Str;
+                }
+                if n == "?call_line" {
+                    *callee = Callee::Builtin(B::CallLine);
+                    return Ty::Long;
+                }
                 if matches!(callee, Callee::Unresolved) {
                     match self.coll_habit(n, args, sp) {
                         Some(Some(to)) => *n = to,
@@ -2933,6 +2976,9 @@ impl<'a> Checker<'a> {
                     if let Some(i) = i {
                         *callee = Callee::User(i);
                     }
+                    if self.gtakes.contains(&t) {
+                        line_arg(args, sp);
+                    }
                     return ty;
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
@@ -2957,6 +3003,9 @@ impl<'a> Checker<'a> {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
+                    }
+                    if self.takes.contains(&i) {
+                        line_arg(args, sp);
                     }
                     if self.regex.contains(&i) {
                         if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
@@ -3413,6 +3462,46 @@ impl<'a> Checker<'a> {
         self.errs.push(Diag::new("FDG2002", Span { s: at, e: at + z - a, ..sp }, m).fix(sp.s, sp.e, out));
     }
 
+    /// The message of a false contract clause (src/contracts.rs): the text in `args[0]`, then `label = value` for
+    /// each label and value after it that a string can show; an array or map shows its length.
+    fn contract_text(&mut self, args: Vec<Expr>, sp: Span) -> Expr {
+        let mut it = args.into_iter();
+        let mut parts = vec![it.next().unwrap()];
+        let mut first = true;
+        let mut shown = HashSet::new();
+        while let (Some(label), Some(v)) = (it.next(), it.next()) {
+            let EK::Str(mut label) = label.k else { unreachable!() };
+            let mut probe = v.clone();
+            let errs = self.errs.len();
+            self.expr(&mut probe, None);
+            self.errs.truncate(errs);
+            // `v` is checked again inside the string
+            let v = match probe.ty {
+                Ty::Arr(_) | Ty::Map(..) => {
+                    label = format!("len({label})");
+                    let vsp = v.sp;
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                }
+                Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
+                Ty::Enum(_, k) if k > 0 => v,
+                _ => continue,
+            };
+            if !shown.insert(label.clone()) {
+                continue;
+            }
+            let quote = if probe.ty == Ty::Str { "\"" } else { "" };
+            let lead = if first { ": " } else { ", " };
+            first = false;
+            parts.push(made(EK::Str(format!("{lead}{label} = {quote}")), sp, Ty::Str));
+            parts.push(v);
+            if !quote.is_empty() {
+                parts.push(made(EK::Str(quote.into()), sp, Ty::Str));
+            }
+        }
+        let mut e = made(EK::Str(String::new()), sp, Ty::Str);
+        self.interpolate(&mut e, parts);
+        e
+    }
     /// A checked `$"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
@@ -3977,7 +4066,7 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
             B::Snap => unreachable!("see snap"),
             B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),

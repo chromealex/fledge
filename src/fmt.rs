@@ -54,6 +54,10 @@ pub fn format(src: &str) -> String {
         if more && closers == 0 && open.last().is_none_or(|o| o.1 == b'{') {
             level += 1;
         }
+        // `requires` and `ensures` on lines of their own below a signature (spec/contracts.md)
+        if open.is_empty() && ["requires ", "ensures "].iter().any(|w| code.starts_with(w)) {
+            level = 1;
+        }
         let (_, after) = scan(code, 0, At::Code, &mut open, n);
         at = after;
         for _ in 0..level {
@@ -199,5 +203,12 @@ mod tests {
         let want = "fn main() {\n\tlet s = @\"a {\n  b  \n\"\n\tif x {\n\t\tprint(s)\n\t}\n}\n";
         assert_eq!(format(src), want);
         assert_eq!(format(want), want);
+    }
+
+    #[test]
+    fn contracts() {
+        let src = "fn f(n: int) -> int\nrequires n > 0\n        ensures result > n {\nreturn n + 1\n}\n";
+        let want = "fn f(n: int) -> int\n\trequires n > 0\n\tensures result > n {\n\treturn n + 1\n}\n";
+        assert_eq!(format(src), want);
     }
 }

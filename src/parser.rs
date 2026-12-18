@@ -74,7 +74,7 @@ fn binop(p: &str) -> Option<(u8, Op)> {
     })
 }
 
-fn ex(k: EK, sp: Span) -> Expr {
+pub(crate) fn ex(k: EK, sp: Span) -> Expr {
     let height = match &k {
         EK::Bin(_, a, b) | EK::Index(a, b) => 1 + a.height.max(b.height),
         EK::Neg(a) | EK::Not(a) | EK::Inv(a) | EK::Field(a, ..) | EK::Fun(_, a) | EK::Generic(_, a) => 1 + a.height,
@@ -294,6 +294,7 @@ impl Parser {
             let (params, ret) = self.signature()?;
             self.where_clause(&mut tps);
             self.canonical(&tps);
+            self.clauses(sp, &mut p.contracts)?;
             let body = self.block()?;
             let f = Func { name, sp, params, ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() };
             match tps {
@@ -308,6 +309,16 @@ impl Parser {
             self.expect("{", "after the struct name")?;
             let mut fields = vec![];
             while !self.at("}") {
+                // `invariant lo <= hi` among the fields (spec/contracts.md); a field may still be named invariant
+                if matches!(&self.cur().t, T::Id(w) if w == "invariant") && !matches!(self.t[self.i + 1].t, T::P(":")) {
+                    let at = self.bump().sp;
+                    let e = self.header()?;
+                    p.contracts.push(Clause { kind: INVARIANT, sp: at.to(e.sp), e, on: sp });
+                    if !self.semicolons(",") && !self.eat(",") && !self.at("}") && !self.cur().nl {
+                        return Err(Diag::new("FDG0002", self.cur().sp, "an invariant ends at the end of its line"));
+                    }
+                    continue;
+                }
                 self.attributes()?;
                 let (n, s) = self.ident("a field name")?;
                 self.attach(s);
@@ -410,6 +421,109 @@ impl Parser {
         }
         self.expect("}", "at the end of the items")?;
         Ok(())
+    }
+
+    /// `requires x > 0` and `ensures result > x` after the signature of the function named at `on`, on its line or
+    /// the lines below (spec/contracts.md); contracts of other languages are FDG0003 with a fix.
+    fn clauses(&mut self, on: Span, out: &mut Vec<Clause>) -> R<()> {
+        loop {
+            let t = (self.cur().t.clone(), self.cur().sp);
+            let next = &self.t[(self.i + 1).min(self.t.len() - 1)];
+            // these words cannot stand after a signature otherwise
+            let (paren, open) = (matches!(next.t, T::P("(")) && !next.nl, next.sp.s);
+            let word = |w: &str| matches!(&t.0, T::Id(x) if x == w);
+            let sp = t.1;
+            let kind = if word("requires") || word("ensures") {
+                self.bump();
+                if word("requires") { REQUIRES } else { ENSURES }
+            } else if word("require") || word("ensure") {
+                // Eiffel
+                let to = if word("require") { "requires" } else { "ensures" };
+                self.errs.push(Diag::new("FDG0003", sp, format!("write `{to}`")).fix(sp.s, sp.e, to));
+                self.bump();
+                if word("require") { REQUIRES } else { ENSURES }
+            } else if (word("pre") || t.0 == T::Kw("in")) && paren {
+                // C++26 pre(x > 0), D in(x > 0)
+                self.errs.push(Diag::new("FDG0003", sp, "a precondition is written `requires x > 0` after the signature").fix(sp.s, open, "requires "));
+                self.bump();
+                REQUIRES
+            } else if (word("post") || word("out")) && paren {
+                // C++26 post(r: r > 0), D out(r; r > 0): the result is called `result`
+                self.bump();
+                self.bump();
+                let mut name = None;
+                if let T::Id(n) = &self.cur().t {
+                    let sep = if word("post") { ":" } else { ";" };
+                    if matches!(self.t[self.i + 1].t, T::P(p) if p == sep) {
+                        name = Some(n.clone());
+                        self.bump();
+                    }
+                }
+                if self.at(";") || self.at(":") {
+                    self.bump();
+                }
+                let start = self.cur().sp.s;
+                // the uses of the name, up to the closing bracket; parsing takes the text out of the tokens
+                let (mut k, mut open) = (self.i, 1);
+                while open > 0 && self.t[k].t != T::Eof {
+                    match &self.t[k].t {
+                        T::P("(") => open += 1,
+                        T::P(")") => open -= 1,
+                        T::Id(x) if Some(x) == name.as_ref() => {
+                            let s = self.t[k].sp;
+                            self.errs.push(Diag::new("FDG0003", s, "the result is called `result`").fix(s.s, s.e, "result"));
+                        }
+                        _ => {}
+                    }
+                    k += 1;
+                }
+                let e = self.inside(|p| p.expr())?;
+                self.expect(")", "to close the bracket")?;
+                self.errs.push(Diag::new("FDG0003", sp, "a postcondition is written `ensures result > 0` after the signature").fix(sp.s, start, "ensures ("));
+                out.push(Clause { kind: ENSURES, sp: sp.to(self.prev()), e, on });
+                continue;
+            } else if word("with") && matches!(&self.t[self.i + 1].t, T::Id(x) if x == "Pre" || x == "Post") {
+                // Ada: with Pre => x > 0, Post => F'Result > 0
+                let mut from = self.bump().sp.s;
+                loop {
+                    let k = self.cur().sp;
+                    let pre = matches!(&self.cur().t, T::Id(x) if x == "Pre");
+                    self.bump();
+                    let arrow = self.expect("=>", "after Pre or Post")?;
+                    let to = if pre { "requires" } else { "ensures" };
+                    let lead = if from == sp.s { "" } else { " " };
+                    let d = Diag::new("FDG0003", k, format!("write `{to} x > 0` after the signature, without `with`, `,` and `=>`"));
+                    self.errs.push(d.fix(from, arrow.e, format!("{lead}{to}")));
+                    let e = self.header()?;
+                    out.push(Clause { kind: if pre { REQUIRES } else { ENSURES }, sp: k.to(e.sp), e, on });
+                    if !(self.at(",") && matches!(&self.t[self.i + 1].t, T::Id(x) if x == "Pre" || x == "Post")) {
+                        break;
+                    }
+                    from = self.bump().sp.s;
+                }
+                continue;
+            } else {
+                return Ok(());
+            };
+            let e = self.header()?;
+            self.message("a contract has no message; FDG1028 shows the clause and its values");
+            out.push(Clause { kind, sp: sp.to(e.sp), e, on });
+        }
+    }
+
+    /// Python's `assert x > 0, "message"`: the message becomes a comment, or goes if code follows on the line.
+    fn message(&mut self, m: &str) {
+        if !self.at(",") || self.cur().nl {
+            return;
+        }
+        let next = &self.t[self.i + 1];
+        let T::Str(text) = &next.t else { return };
+        let (comma, s) = (self.cur().sp, next.sp);
+        let after = &self.t[(self.i + 2).min(self.t.len() - 1)];
+        let text = if after.nl || after.t == T::Eof { format!(" // {}", text.replace(['\n', '\r'], " ")) } else { String::new() };
+        self.errs.push(Diag::new("FDG0003", comma.to(s), m).fix(comma.s, s.e, text));
+        self.bump();
+        self.bump();
     }
 
     /// `(a: int, b: str) -> T` of a function
@@ -699,7 +813,8 @@ impl Parser {
     }
     /// The error type after `!`, if a name follows on this line.
     fn error_ty(&mut self) -> R<Option<Box<TyEx>>> {
-        if matches!(self.cur().t, T::Id(_)) && !self.cur().nl {
+        // `-> int! ensures ...`: a contract, not the error type
+        if matches!(&self.cur().t, T::Id(x) if x != "requires" && x != "ensures") && !self.cur().nl {
             return Ok(Some(Box::new(self.base_ty()?)));
         }
         Ok(None)
@@ -1053,7 +1168,9 @@ impl Parser {
                     self.errs.push(Diag::new("FDG0003", not, "Fledge has no macros; write `assert x`, or `assert !x` with a space for the opposite").fix(not.s, not.e, ""));
                     self.bump();
                 }
-                SK::Assert(self.expr()?)
+                let e = self.expr()?;
+                self.message("`assert` has no message; a false comparison shows both values");
+                SK::Assert(e)
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
             _ if self.at_any_word(&["try"]) && self.t[self.i + 1].t == T::P("{") => {

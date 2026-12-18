@@ -946,6 +946,30 @@ fn main() {
 
 fledge fix: no
 
+## FDG1028 contract broken
+
+A `requires`, `ensures` or `invariant` is false. For `requires`, "line" is the call to fix.
+
+```wrong
+fn f(n: int) -> int requires n > 0 {
+	return n
+}
+fn main() {
+	print(f(0))
+}
+```
+
+```right
+fn f(n: int) -> int requires n > 0 {
+	return n
+}
+fn main() {
+	print(f(1))
+}
+```
+
+fledge fix: no
+
 ## FDG2001 a file hides a standard module
 
 A file of the program has the name of a standard module, so `use NAME` loads the file. Rename it if you meant the module.

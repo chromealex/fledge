@@ -7,6 +7,7 @@ pub mod cfg;
 pub mod cgen;
 pub mod check;
 pub mod conc;
+pub mod contracts;
 pub mod derive;
 pub mod diag;
 pub mod embed;

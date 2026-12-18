@@ -37,6 +37,7 @@ What may change in 1.x even when stable:
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
 | `globals` | experimental | module-level `var` and `let`, set before `main` and each test |
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
+| `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
 
 ## Standard modules
 

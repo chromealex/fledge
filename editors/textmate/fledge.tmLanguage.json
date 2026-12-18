@@ -210,7 +210,7 @@
       "patterns": [
         {
           "name": "keyword.control.fledge",
-          "match": "\\b(if|else|while|for|in|return|break|continue|match|parallel|lock|as|fail|exit|assert)\\b"
+          "match": "\\b(if|else|while|for|in|return|break|continue|match|parallel|lock|as|fail|exit|assert|requires|ensures|invariant)\\b"
         },
         {
           "name": "keyword.other.fledge",

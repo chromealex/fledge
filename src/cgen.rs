@@ -999,6 +999,8 @@ impl<'a> C<'a> {
             }
             SK::If(c, a, b) => {
                 let c = self.expr(c);
+                // a false contract (src/contracts.rs) is rare: its message goes out of the way
+                let c = if crate::fast::stops(a) { format!("__builtin_expect(!!({c}), 0)") } else { c };
                 self.line(format!("if ({c}) {{"));
                 self.block(a);
                 if !b.is_empty() {
@@ -1891,6 +1893,15 @@ impl<'a> C<'a> {
                     Ty::Long => self.tmp(ty, call),
                     t => self.tmp(ty, format!("(({})(intptr_t){call})", self.ty(t))),
                 };
+            }
+            B::CallLine => return self.tmp(ty, "tn_call_take()".into()),
+            B::Line => {
+                self.line(format!("tn_call_at({});", a[0]));
+                return a[1].clone();
+            }
+            B::Contract => {
+                self.line(format!("tn_contract({}, {ln}, {});", a[0], a[1]));
+                return String::new();
             }
             B::Unhandled => {
                 self.line(format!("tn_unhandled({}, {ln});", a[0]));

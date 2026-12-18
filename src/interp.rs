@@ -72,6 +72,9 @@ extern "C" {
     fn tn_conc(op: i64, a: i64, b: i64, c: i64, d: i64) -> i64;
     fn tn_set_conc_hook(f: extern "C" fn(*mut u8, i64, i64, i64, i64), stack: i64);
     fn tn_unhandled(m: P, line: i64);
+    fn tn_contract(m: P, line: i64, at: i64);
+    fn tn_call_at(line: i64);
+    fn tn_call_take() -> i64;
     fn tn_parse_int(s: P, t: i64, line: i64) -> i64;
     fn tn_parse_float(s: P, line: i64) -> f64;
     fn tn_is_int(s: P, t: i64) -> i64;
@@ -2114,6 +2117,15 @@ impl<'a> C<'a> {
             B::Unhandled => one!(|x| {
                 tn_unhandled(ptr(x), ln);
                 0
+            }),
+            B::Contract => two!(|x, at| {
+                tn_contract(ptr(x), ln, at as i64);
+                0
+            }),
+            B::CallLine => Box::new(|_| unsafe { tn_call_take() } as V),
+            B::Line => two!(|l, x| {
+                tn_call_at(l as i64);
+                x
             }),
             B::Abs if ty.is_float() => one!(|x| fv(fl(x).abs())),
             B::Abs if ty == Ty::Int => one!(|x| match (x as i32).checked_abs() {

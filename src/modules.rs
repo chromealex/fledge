@@ -57,6 +57,9 @@ pub struct Files {
     pkgs: Option<crate::pkg::Packages>,
     /// capabilities: the `allow` lines of the main file, and what --allow or the host adds (src/caps.rs)
     pub caps: crate::caps::Policy,
+    /// which contracts are checked (spec/contracts.md): 0 none (`--no-contracts`), 1 only `requires` (release
+    /// builds), 2 all
+    pub contracts: u8,
 }
 
 /// The package a path belongs to: `@geom/shapes` is in `geom`.
@@ -248,7 +251,7 @@ impl Files {
         };
         let pkgs = crate::pkg::Packages::find(Path::new(main).parent().unwrap_or(Path::new("")));
         let (folder, path) = home(main, &text, pkgs.as_ref());
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default() };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, pkgs, caps: Default::default(), contracts: 2 };
         let path = path.map(|p| f.key(&p, false, None));
         let head = f.head(&text, false, None);
         if let Some(p) = &path {
@@ -731,8 +734,9 @@ impl Files {
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _ } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts } = p;
             prog.globals.extend(globals);
+            prog.contracts.extend(contracts);
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
@@ -744,6 +748,8 @@ impl Files {
             errs.extend(e);
             good.push(ok);
         }
+        // requires, ensures and invariants become ordinary code: src/contracts.rs
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);

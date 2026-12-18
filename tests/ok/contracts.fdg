@@ -1,0 +1,164 @@
+// requires, ensures and invariant that hold (spec/contracts.md); tests/contracts.sh has the ones that fail
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+
+struct Account {
+	owner: str
+	cents: long
+	invariant cents >= 0
+	invariant len(owner) > 0
+}
+
+fn isqrt(n: int) -> int requires n >= 0 ensures result*result <= n && (result+1)*(result+1) > n {
+	var r = 0
+	while (r+1)*(r+1) <= n {
+		r += 1
+	}
+	return r
+}
+
+fn add(xs: [int], x: int)
+	requires x > 0
+	ensures len(xs) == old(len(xs)) + 1
+	ensures xs[len(xs)-1] == x {
+	push(xs, x)
+}
+
+fn half(n: int) -> int! ensures result*2 == n {
+	if n % 2 != 0 {
+		fail("odd")
+	}
+	return n / 2
+}
+
+fn index(xs: [str], s: str) -> int? ensures result >= 0 && result < len(xs) {
+	for i in 0..len(xs) {
+		if xs[i] == s {
+			return i
+		}
+	}
+	return none
+}
+
+fn save(path: str) -> ! requires starts_with(path, "/") {
+	if path == "/full" {
+		fail("disk full")
+	}
+}
+
+fn first[T: eq](a: [T]) -> T requires len(a) > 0 ensures result == a[0] {
+	return a[0]
+}
+
+fn fact(n: int) -> long requires n >= 0 ensures result >= 1 {
+	if n == 0 {
+		return 1
+	}
+	return n * fact(n - 1)
+}
+
+fn widen(r: Range, by: int) requires by >= 0 {
+	r.lo -= by
+	r.hi += by
+}
+
+fn deposit(a: Account, c: long) requires c > 0 ensures a.cents == old(a.cents) + c {
+	a.cents += c
+}
+
+// the body has a `result` of its own, hides a parameter, and returns from loops and match arms
+fn pick(n: int, xs: [int]) -> int requires n >= 0 ensures result >= n {
+	var result = n
+	for x in xs {
+		let n = x * 2
+		if n > 100 {
+			return result + 1000
+		}
+		result = max(result, n)
+	}
+	let k = match len(xs) {
+		0 => return n
+		_ => 1
+	}
+	return result + k
+}
+
+fn count(xs: [int]) ensures len(xs) <= 3 {
+	if len(xs) > 2 {
+		return
+	}
+	push(xs, 0)
+}
+
+fn twice(f: fn(int) -> int, x: int) -> int {
+	return f(f(x))
+}
+
+test "requires and ensures that hold" {
+	assert isqrt(0) == 0
+	assert isqrt(17) == 4
+	assert isqrt(1000000) == 1000
+	let xs = [1]
+	add(xs, 5)
+	add(xs, 7)
+	assert len(xs) == 3
+	assert fact(10) == 3628800
+}
+
+test "results with none and errors" {
+	assert (half(8) ?? -1) == 4
+	assert (half(3) ?? -1) == -1
+	assert (index(["a", "b"], "b") ?? -1) == 1
+	assert (index(["a"], "z") ?? -1) == -1
+	var msg = ""
+	if let _ = save("/full") {
+		msg = "saved"
+	} else e {
+		msg = e
+	}
+	assert msg == "disk full"
+	if let _ = save("/ok") {
+		msg = "saved"
+	}
+	assert msg == "saved"
+}
+
+test "returns everywhere" {
+	assert pick(5, []) == 5
+	assert pick(1, [3, 9]) == 19
+	assert pick(1, [3, 90]) == 1006
+	let xs = [1]
+	count(xs)
+	count(xs)
+	count(xs)
+	assert len(xs) == 3
+}
+
+test "generic and function values" {
+	assert first(["x", "y"]) == "x"
+	assert first([3, 4]) == 3
+	assert twice(isqrt, 256) == 4
+	let f: fn(int) -> int = isqrt
+	assert f(99) == 9
+}
+
+test "invariants" {
+	let r = Range { lo: 1, hi: 3 }
+	widen(r, 2)
+	assert r.lo == -1 && r.hi == 5
+	let a = Account { owner: "ann", cents: 0 }
+	deposit(a, 250)
+	assert a.cents == 250
+	let rs = [Range { lo: 0, hi: 0 }, Range { lo: -5, hi: 5 }]
+	assert rs[1].hi == 5
+}
+
+fn main() {
+	print(isqrt(99))
+	let r = Range { lo: 0, hi: 1 }
+	widen(r, 1)
+	print(r.hi)
+}
