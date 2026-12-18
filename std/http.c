@@ -1261,6 +1261,7 @@ static int h_flush(h_worker *w, h_conn *c) {
     c->out.n = c->out_at = 0;
     if (c->out.cap > (1 << 20)) { free(c->out.p); c->out.p = 0; c->out.cap = 0; }
     c->want_write = 0;
+    c->paused = 0; // all answers are out: read again (else a big answer sent at once left reading off for good)
     if (c->closing && !c->eof && !c->lingering && c->fd >= 0) {
         // the answer is out: stop sending, but read on for a moment, since closing with unread bytes would send
         // a reset, which can make the client lose the answer (RFC 9112 9.6)

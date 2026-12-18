@@ -2,6 +2,8 @@
 # Fuzzes the request parser of the http server (tests/fuzz/http_server.c) under ASan and UBSan.
 # Usage: tests/fuzz.sh [fledge, unused]; FUZZ_SECONDS=600 FUZZ_JOBS=4 for a long run (default 10 s, 1 job).
 here=$(realpath "$(dirname "$0")")
+# the fuzzer needs AddressSanitizer and the POSIX server of std/http.c; neither is there with MinGW
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/fuzz.sh: no ASan and no http server on Windows yet"; exit 0 ;; esac
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 cc=$(command -v clang || command -v cc)
 cov=-fsanitize-coverage=trace-pc-guard # clang only; without it the mutator still runs, but blind
