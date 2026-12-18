@@ -2388,6 +2388,7 @@ static int64_t tn_now(void) {
 #else
 static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 #endif
+TN uint64_t tn_profile_clock_ns(void) { int64_t n = tn_now(); return n >= 0 ? (uint64_t)n : 0; }
 // Runs n items in parallel if that pays. `cost` is about the time of one item in quarters of a nanosecond, or 0
 // when it is not known; then the first items are timed. After 1, tn_pool.acc[] holds the results of the parts.
 __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
