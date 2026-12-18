@@ -480,7 +480,6 @@ impl Ty {
 }
 
 impl Prog {
-    /// How the variable, array item, field or map value `e` is stored.
     /// The struct of `t` when it is a value struct (spec/values.md).
     pub fn value(&self, t: &Ty) -> Option<usize> {
         match t {
@@ -488,6 +487,7 @@ impl Prog {
             _ => None,
         }
     }
+    /// How the variable, array item, field or map value `e` is stored.
     pub fn place<'a>(&'a self, e: &'a Expr) -> &'a Ty {
         match &e.k {
             EK::Index(a, _) => match &a.ty {

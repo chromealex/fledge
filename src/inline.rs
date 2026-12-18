@@ -70,13 +70,14 @@ pub fn copied(p: &Prog, starts: &[usize], i: usize, size: usize) -> bool {
     (file.is_some_and(|l| l.contains(" \"<std>/")) || f.name.starts_with("shader_")) && size < 2000 && f.name != "main" && !f.is_test
 }
 
-/// Is function `i` a small function of a standard module without loops, which calls only C (`extern fn`)?
+/// Is function `i` a small function of a standard module or the shader prelude without loops, which calls only C
+/// (`extern fn`) and the prelude?
 pub fn leaf(p: &Prog, i: usize) -> bool {
     let f = &p.funcs[i];
     let starts: Vec<usize> = p.files.lines().filter_map(|l| l.split(' ').next()?.parse().ok()).collect();
     let file = starts.iter().rposition(|s| *s < f.sp.line).and_then(|k| p.files.lines().nth(k));
     let mut size = 0;
-    f.ext.is_none() && !f.is_test && file.is_some_and(|l| l.contains(" \"<std>/")) && stmts(p, &f.body, &mut size) && size <= 40
+    f.ext.is_none() && !f.is_test && (file.is_some_and(|l| l.contains(" \"<std>/")) || f.name.starts_with("shader_")) && stmts(p, &f.body, &mut size) && size <= 200
 }
 fn stmts(p: &Prog, b: &[Stmt], size: &mut usize) -> bool {
     b.iter().all(|s| {
@@ -93,7 +94,8 @@ fn stmts(p: &Prog, b: &[Stmt], size: &mut usize) -> bool {
 fn expr(p: &Prog, e: &Expr, size: &mut usize) -> bool {
     *size += 1;
     let ok = match &e.k {
-        EK::Call(_, _, _, Callee::User(f)) => p.funcs[*f].ext.is_some(),
+        // the vector operators of the shader prelude call each other, never in a circle
+        EK::Call(_, _, _, Callee::User(f)) => p.funcs[*f].ext.is_some() || p.funcs[*f].name.starts_with("shader_"),
         EK::Call(_, _, _, Callee::Builtin(_)) | EK::Func(_) | EK::Match(_) | EK::Fun(..) | EK::Str(_) => false,
         _ => true,
     };

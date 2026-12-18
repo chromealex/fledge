@@ -90,6 +90,7 @@ GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge s
 - `'a'` is the byte of an ASCII character, as int: `'a' == 97`. Escapes: `\n \t \r \0 \\ \' \"`; in strings the same without `\'`.
 - Strings as in C#: `"{x}"` is plain text; `$"n = {n}, next {f(n) + 1}"` puts values in (`{{` `}}` are braces there); `@"C:\dir\d+"` has no escapes, `""` is a quote, it may span lines; `$@"..."` is both. See spec/strings.md.
 - Arrays, maps, structs and enums are shared: `let b = a` makes a second name for the same data.
+  Small structs that are never changed are kept as values by the compilers (spec/values.md); results are the same.
 - An empty array or map needs a type: `let xs: [int] = []`, `let m: {str: int} = {}`.
 
 ## Statements

@@ -135,10 +135,17 @@ pub fn scalar(t: &Ty) -> bool {
     t.is_integer() || t.small() || t.is_plain_enum() || matches!(t, Ty::Float | Ty::Bool | Ty::Ptr | Ty::Void)
 }
 
+/// A scalar, or a value struct (spec/values.md): nothing in it points into memory that a region frees.
+pub fn plain(t: &Ty, values: &[bool]) -> bool {
+    scalar(t) || matches!(t, Ty::Struct(i) if values[*i])
+}
+
 pub struct Facts {
     funcs: Vec<Info>,
     /// functions that free what they made when they return
     pub tidy: Vec<bool>,
+    /// which structs are values (spec/values.md)
+    values: Vec<bool>,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -148,6 +155,8 @@ struct Look<'a> {
     known: &'a dyn Fn(usize) -> Info,
     /// stores into older data do not count as keeping (src/own.rs makes them safe)
     free: bool,
+    /// the value structs (spec/values.md), which hold no pointers and need no memory of the arena
+    values: &'a [bool],
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -170,7 +179,7 @@ impl Look<'_> {
                 };
                 let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
                 let makes = i.makes || grows || l.ty == Ty::Str && op.is_some();
-                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !scalar(&l.ty)), ..i }
+                Info { pure: i.pure && mine, makes, keeps: i.keeps || !mine && !self.free && (grows || !plain(&l.ty, self.values)), ..i }
             }
             SK::If(c, x, y) => self.expr(c).and(self.block(x)).and(self.block(y)),
             SK::While(c, x) => looped(self.expr(c).and(self.block(x))),
@@ -206,6 +215,7 @@ impl Look<'_> {
             EK::Field(..) => cost(2),
             EK::Variant(_, _, a) if a.is_empty() => NOTHING,
             // storing in less than an int may fail
+            EK::Struct(..) if plain(&e.ty, self.values) => Info { fails: true, ..cost(4) },
             EK::Array(_) | EK::Struct(..) | EK::Variant(..) => Info { fails: true, ..made(20) },
             EK::Map(_) => Info { fails: true, ..made(400) },
             EK::Call(_, _, _, Callee::User(f)) => {
@@ -291,13 +301,14 @@ impl Facts {
     pub fn new(p: &Prog) -> Facts {
         // every function by itself, then what the functions it calls add
         let n = p.funcs.len();
+        let values: Vec<bool> = p.structs.iter().map(|s| s.value).collect();
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
         for (i, f) in p.funcs.iter().enumerate() {
             let (mut own, mut bad) = (HashSet::new(), HashSet::new());
             own_data(&f.body, &mut own, &mut bad);
             own.retain(|v| !bad.contains(v));
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, values: &values };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -337,7 +348,7 @@ impl Facts {
         for what in 0..5 {
             if what == 3 {
                 for (i, f) in p.funcs.iter().enumerate() {
-                    tidy[i] = scalar(&f.ret_ty) && !funcs[i].keeps && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
+                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
@@ -366,7 +377,7 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, tidy }
+        Facts { funcs, tidy, values }
     }
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
@@ -378,10 +389,10 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        if sets_outer(body, &mut HashSet::new()) {
+        if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
@@ -391,7 +402,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         (i.makes, i.keeps)
@@ -401,7 +412,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values };
         if l.block(body).resizes {
             return None;
         }
@@ -411,7 +422,7 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false }.expr(e)
+        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values }.expr(e)
     }
 }
 
@@ -667,11 +678,11 @@ pub type Sure = std::collections::HashMap<*const Expr, String>;
 
 /// True when `b` gives a text, array, map or struct to a variable from outside. `inside`: the other variables,
 /// as far as they are already known.
-pub(crate) fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>) -> bool {
+pub(crate) fn sets_outer(b: &[Stmt], inside: &mut HashSet<usize>, values: &[bool]) -> bool {
     b.iter().any(|s| {
         inside.extend(declares(s));
-        matches!(&s.k, SK::Assign(l, ..) if !scalar(&l.ty) && var(l).is_some_and(|v| !inside.contains(&v)))
-            || blocks(s).into_iter().any(|b| sets_outer(b, inside))
+        matches!(&s.k, SK::Assign(l, ..) if !plain(&l.ty, values) && var(l).is_some_and(|v| !inside.contains(&v)))
+            || blocks(s).into_iter().any(|b| sets_outer(b, inside, values))
     })
 }
 /// A `return f(x)` is a jump in release builds, if nothing is left to do after the call.
