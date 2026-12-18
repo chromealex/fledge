@@ -1,6 +1,6 @@
 # Concurrency: parallel, spawn, channels
 
-**Status: design. Not built yet; the tests in tests/pending/ are written against it.**
+**Status: built.** The tests are in tests/ok (e.g. channels.fdg) and tests/threads.sh.
 This page joins two designs into one: the language part (`parallel`, `spawn`, channels, locks; branch
 claude/threads) and the threads of modules (`http.serve`, `jobs`; branch claude/modules-net, last section).
 Both rest on the same rule.
