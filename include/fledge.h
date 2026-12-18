@@ -131,6 +131,10 @@ size_t fledge_profile_folded(fledge_program *p, char *out, size_t capacity);
 /* Sampled Speedscope JSON with exclusive nanosecond weights, not chronological.
  * Returns required bytes including NUL, or zero when unavailable. */
 size_t fledge_profile_speedscope(fledge_program *p, char *out, size_t capacity);
+/* Requires profiling enabled as well. Completed function intervals on the
+ * calling thread, Chrome Trace JSON; timestamps in fractional microseconds. */
+void fledge_set_trace_profiling(fledge_program *p, int32_t enabled);
+size_t fledge_profile_chrome_trace(fledge_program *p, char *out, size_t capacity);
 /* Tasks of the last profiled execution. State: 0 running, 1 done, 2 failed.
  * Running tasks have zero counters. Returns required record count. */
 typedef struct fledge_task_profile {
