@@ -23,8 +23,21 @@ Memory is given back by regions, never one value at a time:
 - **Large data.** Items of arrays and tables of maps of more than 4 KB come from `malloc` or `mmap`. They are
   listed in their region and freed with it.
 
+- **Calls that store into their arguments.** A function whose only stores into data it did not make are of such
+  values (texts, numbers, literals) is called from a keep loop like a store: the loop gives it the arena of the
+  oldest data it passes (`tn_ks`), and the function puts what it stores into that data there. So
+  `for line in lines { add(totals, parse(line)) }` frees each parsed line.
+- **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
+  one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
+  read into pages of their own, which go back to the system when they are freed.
+- **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
+  plain value or a text (copied below them first); with an array or struct made in a round they stay, as part
+  of the caller's region.
+- **Results of standard C.** `encoding` writes its results in place in a Fledge text, and the libsodium
+  functions of `crypto` read their texts in place: no copies of large data.
+
 A loop that stores anything else into older data (a young array held in a variable, a call to a function that
-keeps what it gets) frees nothing per round, as before. What it made stays until an enclosing region ends, or
+keeps what it gets in other ways) frees nothing per round, as before. What it made stays until an enclosing region ends, or
 until the program ends.
 
 ## Why no reference counts
@@ -44,13 +57,15 @@ that made it, or with the arena that a keep loop stored it into. No type needs a
 
 - A value stored into a long-lived container stays as long as the container, also when a later store replaces
   it (`m[k] = v` a million times with new texts keeps a million texts). Only str variables reuse their buffer.
-- Texts of more than 64 KB come from `malloc` and are freed only at exit.
+- Texts of more than 64 KB come from `malloc` or `mmap`, listed in their region like large arrays.
 - The interpreter (`--interpret`) frees loop rounds and functions, but has no keep loops yet: it asks
   `Facts::cleans` only. Its hook is `own::plan`, as in the backends.
 
 ## For the compiler
 
-`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at three places:
+`src/own.rs` finds the keep loops and the target arena of each store. The backends ask `Keep` at four places:
 the loop (`tn_side_enter`, a release per round, `tn_side_exit`), each store into older data (`tn_keep_str`,
-`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals) and each push (`tn_grow_in`).
+`tn_set_in`, `tn_append_in`, `tn_map_put_in`, `*_in` allocations of literals), each push (`tn_grow_in`), and each
+call of a function of `Facts::pkeep` (`tn_ks = side` before it; the function takes it first, and
+`own::Target::Outer` stands for it).
 Threads that share data will need counts or a shared arena only at these points.

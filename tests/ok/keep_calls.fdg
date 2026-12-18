@@ -1,0 +1,127 @@
+// Loops that call functions which store into the data of their parameters (Facts::pkeep, spec/memory.md):
+// each round frees what it made, and the stored values go to the arena of the data they are stored into.
+struct Item {
+	name: str
+	tags: [str]
+}
+
+struct Acc {
+	n: long
+	names: {str: int}
+	last: str
+	items: [str]
+	recs: [Item]
+	by: {str: Item}
+}
+
+struct Reader {
+	s: str
+	i: int
+}
+
+fn new_acc() -> Acc {
+	return Acc { n: 0, names: {}, last: "", items: [], recs: [], by: {} }
+}
+
+fn add(a: Acc, word: str, k: int) {
+	a.n += 1
+	a.names[word] = get(a.names, word, 0) + 1
+	a.last = word + "!"
+	if k % 100 == 0 {
+		push(a.items, word)
+		push(a.recs, Item { name: word, tags: [word, upper(word)] })
+		a.by[word] = Item { name: "by " + word, tags: [] }
+	}
+}
+
+// through another call and a loop of its own
+fn add_line(a: Acc, line: str, k: int) {
+	for w in split(line, " ") {
+		add(a, w, k)
+	}
+}
+
+fn fill(r: Reader, k: int) {
+	r.s = "piece " + str(k) + " " + lower("ABC")
+	r.i = k
+}
+
+// a parameter that the function replaces with its own data first
+fn fresh(a: Acc, w: str) -> int {
+	let b = new_acc()
+	add(b, w, 0)
+	add(a, w + "?", 1)
+	return len(b.names)
+}
+
+fn count(n: int) -> Acc {
+	let a = new_acc()
+	for i in 0..n {
+		let line = "w" + str(i % 7) + " v" + str(i % 3) + " z" + str(i)
+		add_line(a, line, i)
+	}
+	return a
+}
+
+fn deep(r: Reader, n: int) {
+	if n == 0 {
+		return
+	}
+	fill(r, n)
+	deep(r, n - 1)
+}
+
+test "stores of a called function outlive the round" {
+	let a = count(1000)
+	assert a.n == 3000
+	assert a.names["w3"] == 143
+	assert a.last == "z999!"
+	assert len(a.items) == 30
+	assert a.items[5] == "z100"
+	assert a.recs[29].name == "z900" && a.recs[29].tags[1] == "Z900"
+	assert a.by["w0"].name == "by w0"
+}
+
+test "a reader filled in a loop" {
+	let r = Reader { s: "", i: 0 }
+	var total = 0
+	for k in 0..500 {
+		let junk = split("a b c " + str(k), " ")
+		fill(r, k + len(junk))
+		total += len(r.s)
+	}
+	assert r.s == "piece 503 abc"
+	assert total == 6398
+	deep(r, 50)
+	assert r.s == "piece 1 abc" && r.i == 1
+}
+
+test "a called function that is no keeper of its own data" {
+	let a = new_acc()
+	var s = 0
+	for k in 0..200 {
+		s += fresh(a, "x" + str(k % 10))
+	}
+	assert s == 200
+	assert len(a.names) == 10
+	assert a.names["x3?"] == 20
+	assert a.last == "x9?!"
+}
+
+test "nested loops of the caller" {
+	let outer: [Acc] = []
+	for i in 0..20 {
+		let a = new_acc()
+		for j in 0..50 {
+			add(a, "k" + str(j % 5), j)
+		}
+		push(outer, a)
+	}
+	assert len(outer) == 20
+	assert outer[19].names["k4"] == 10
+	assert outer[7].recs[0].tags[1] == "K0"
+}
+
+fn main() {
+	print("keep calls")
+}

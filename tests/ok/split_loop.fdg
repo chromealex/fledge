@@ -1,0 +1,83 @@
+// `for x in split(s, sep)` takes the pieces one by one, without the array (tn_split_next, spec/memory.md):
+// each must behave as the loop over the whole array did.
+fn first_long(s: str) -> str {
+	for w in split(s, " ") {
+		if len(w) > 3 {
+			return w
+		}
+	}
+	return ""
+}
+
+fn text(n: int) -> str {
+	var s = ""
+	for i in 0..n {
+		s += "w" + str(i) + ","
+	}
+	return s
+}
+
+test "pieces, empty ones and the last one" {
+	var got: [str] = []
+	for p in split("a,,b,", ",") {
+		push(got, p)
+	}
+	assert len(got) == 4
+	assert got[0] == "a" && got[1] == "" && got[2] == "b" && got[3] == ""
+	var n = 0
+	for p in split("", ",") {
+		n += 1
+		assert p == ""
+	}
+	assert n == 1
+	for p in split("abc", "--") {
+		assert p == "abc"
+	}
+}
+
+test "break, continue and return" {
+	var sum = 0
+	for p in split("1 2 x 3 4 5", " ") {
+		if p == "x" {
+			continue
+		}
+		if p == "5" {
+			break
+		}
+		sum += int(p)
+	}
+	assert sum == 10
+	assert first_long("a bb cccc ddddd") == "cccc"
+	assert first_long("a b") == ""
+}
+
+test "pieces kept after the round, and rounds that free" {
+	let s = text(5000)
+	var kept: {str: int} = {}
+	var total = 0
+	for p in split(s, ",") {
+		total += len(p)
+		if len(p) == 5 && p[4] == '7' {
+			kept[p] = len(kept)
+		}
+	}
+	assert total == 23890
+	assert len(kept) == 400
+	assert kept["w1007"] == 0
+	var last = ""
+	for line in split(trim(text(300) + "\n"), ",") {
+		last = line
+	}
+	assert last == ""
+	var nested = 0
+	for a in split("x;y;z", ";") {
+		for b in split(a + "1:" + a + "2", ":") {
+			nested += len(b)
+		}
+	}
+	assert nested == 12
+}
+
+fn main() {
+	print("split loops")
+}
