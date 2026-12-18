@@ -20,21 +20,27 @@ const server = createServer(async (req, res) => {
 	}
 });
 await new Promise(r => server.listen(0, "127.0.0.1", r));
-const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--use-angle=metal"] });
+// generous times: the test machine may be busy with many builds at once
+const T = 180000;
+const launch = () => chromium.launch({ executablePath: chrome, headless: true, timeout: T, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--use-angle=metal"] });
+const browser = await launch().catch(launch);
 let code = 0;
 try {
 	const page = await browser.newPage();
 	const logs = [];
 	page.on("console", m => logs.push(`console: ${m.text()}`));
 	page.on("pageerror", e => logs.push(`page error: ${e.message}`));
-	await page.goto(`http://127.0.0.1:${server.address().port}/index.html?p=${prog}`);
+	await page.goto(`http://127.0.0.1:${server.address().port}/index.html?p=${prog}`, { timeout: T });
 	try {
-		await page.waitForFunction(() => /^(done|no WebGPU|error|shader|link)/m.test(document.getElementById("out").textContent), null, { timeout: 30000 });
+		await page.waitForFunction(() => /^(done|no WebGPU|error|shader|link)/m.test(document.getElementById("out").textContent), null, { timeout: T });
 	} catch {
 		code = 1;
 	}
 	process.stdout.write(await page.evaluate(() => document.getElementById("out").textContent));
 	if (code || logs.length) process.stdout.write(logs.join("\n") + "\n");
+} catch (e) {
+	console.log(`browser.mjs: ${e.message.split("\n")[0]}`);
+	code = 1;
 } finally {
 	await browser.close();
 	server.close();
