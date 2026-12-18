@@ -486,17 +486,33 @@ static void tn_bytes_init(void);
 typedef struct { char *start; uint32_t n, first; } tn_fn;
 TN_VAR const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
-// Panics if pc is one of the places in the table; returns if not.
-static void tn_trap_at(char *pc) {
+// `fledge run --hot` (src/hot.rs): the tables of the code that each reload made
+#define TN_MORE_TRAPS 256
+static const char *tn_more_traps[TN_MORE_TRAPS];
+static int tn_n_more_traps;
+// Adds a table; gives 0 when there is no room for it.
+TN int64_t tn_add_traps(const char *t) {
+    int n = __atomic_load_n(&tn_n_more_traps, __ATOMIC_RELAXED);
+    if (n == TN_MORE_TRAPS) return 0;
+    tn_more_traps[n] = t;
+    __atomic_store_n(&tn_n_more_traps, n + 1, __ATOMIC_RELEASE);
+    return 1;
+}
+// Panics if pc is one of the places in table `tab`; returns if not.
+static void tn_trap_in(const char *tab, char *pc) {
     int64_t n = 0;
-    if (tn_traps) memcpy(&n, tn_traps, 8);
-    const tn_fn *f = (const tn_fn *)(tn_traps + 8);
+    if (tab) memcpy(&n, tab, 8);
+    const tn_fn *f = (const tn_fn *)(tab + 8);
     const uint32_t *t = (const uint32_t *)(f + n);
     for (; n--; f++)
         for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
             const uint32_t *x = t + 2 * (f->first + k);
             if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
         }
+}
+static void tn_trap_at(char *pc) {
+    tn_trap_in(tn_traps, pc);
+    for (int i = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE); i--;) tn_trap_in(tn_more_traps[i], pc);
 }
 #ifdef _WIN32
 // The first handler of every exception: illegal instructions of the trap table, and stack overflows.

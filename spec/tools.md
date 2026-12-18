@@ -53,6 +53,8 @@ about 2 ms. On a terminal it shows `> `, and `. ` while an input goes on.
 `fledge watch FILE [run|test|check] [ARGS]` runs the command (default `run`) and again whenever the main file
 or a file it uses changes; a run that has not ended is stopped first. It looks at the files every 100 ms.
 After each run it writes `{"watch":"run","exit":0,"files":2}` to standard error. Stop it with Ctrl-C.
+`fledge watch --hot FILE [ARGS]` (EXPERIMENTAL) instead puts changed functions into the program while it runs,
+keeping its data: spec/hot.md.
 
 ## The interpreter
 

@@ -92,6 +92,9 @@ struct Env<'a> {
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
     rnd: Option<(DataId, FuncId, FuncId)>,
+    /// `fledge run --hot` (src/hot.rs): the address of a table with the code of each function, through which
+    /// calls go, so that a reload can replace functions. None: direct calls.
+    hot: Option<usize>,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -121,8 +124,8 @@ const OVERFLOW: u8 = 217;
 /// Below this many functions, starting threads costs more than it saves.
 const MIN_PARALLEL: usize = 16;
 
-/// Compile everything into `m`. Tests are included only when `tests` is set.
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
+/// Compile everything into `m`. Tests are included only when `tests` is set. `hot`: see `Env::hot`.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -166,7 +169,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
         let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, hot };
     env.inl = bodies(p, &env);
     let codes = generate(p, &env);
 
@@ -847,6 +850,16 @@ impl<'a> G<'_, 'a> {
         let r = self.declare(id);
         self.refs.insert(id, r);
         r
+    }
+    /// A call of function `f` of the program: direct, or with `--hot` through the table of `Env::hot`.
+    fn call_user(&mut self, f: usize, a: &[Value]) -> cranelift::codegen::ir::Inst {
+        let r = self.fref(self.env.ids[f].unwrap());
+        // small functions of standard modules, which do not change, stay direct calls that Cranelift inlines
+        let Some(table) = self.env.hot.filter(|_| self.env.inl.get(f).is_none_or(|x| x.is_none())) else { return self.b.ins().call(r, a) };
+        let sig = self.b.func.dfg.ext_funcs[r].signature;
+        let at = self.b.ins().iconst(I, (table + 8 * f) as i64);
+        let code = self.b.ins().load(I, MemFlagsData::trusted(), at, 0);
+        self.b.ins().call_indirect(sig, code, a)
     }
     /// Same as `Module::declare_func_in_func`, which needs the module itself.
     fn declare(&mut self, id: FuncId) -> FuncRef {
@@ -1875,8 +1888,7 @@ impl<'a> G<'_, 'a> {
             EK::Call(_, _, args, Callee::User(f)) if self.p.funcs[*f].name.starts_with("shader_copy_") => self.vexpr(&args[0]),
             EK::Call(_, _, args, Callee::User(f)) => {
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 self.b.inst_results(c).to_vec()
             }
             EK::CallFn(..) => self.call_fn(e),
@@ -2249,8 +2261,7 @@ impl<'a> G<'_, 'a> {
                     return None;
                 }
                 let a: Vec<Value> = args.iter().flat_map(|x| self.ev(x)).collect();
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 return self.b.inst_results(c).first().copied();
             }
             EK::Call(_, _, args, Callee::Builtin(b)) if matches!(args.get(1), Some(Expr { k: EK::Fun(..), .. })) => {
@@ -2312,8 +2323,7 @@ impl<'a> G<'_, 'a> {
         }
         let r = match (&args[1].k, g) {
             (EK::Func(f), _) => {
-                let r = self.fref(self.env.ids[*f].unwrap());
-                let c = self.b.ins().call(r, &a);
+                let c = self.call_user(*f, &a);
                 self.b.inst_results(c)[0]
             }
             (_, Some(g)) => {

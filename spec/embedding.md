@@ -54,6 +54,8 @@ A host function gives `fledge_error(message)` to stop the call with FDG1018, as 
 A text that a host function gives is copied at once.
 A host function must not call `fledge_call`.
 
+`fledge_reload(p, source, &err)` (EXPERIMENTAL) replaces the functions of a program, also during a call: spec/hot.md.
+
 ## Limits
 
 Programs run in the interpreter (`fledge run --interpret`), not as machine code.
