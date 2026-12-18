@@ -22,19 +22,22 @@ fn lane(e: &str, g: &G, i: usize) -> String {
         format!("{e}.{}", L[i])
     }
 }
-fn lit(g: &G) -> String {
-    let n = g.lanes() as usize;
-    match g {
-        G::M(_) => format!("mat{n} {{ {} }}", (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-        _ => format!("{} {{ {} }}", g.name(), (0..n).map(|i| format!("{}: {{{i}}}", L[i])).collect::<Vec<_>>().join(", ")),
-    }
-}
 /// A struct literal of `g` with these lanes or columns.
 fn build(g: &G, parts: &[String]) -> String {
-    let mut s = lit(g);
-    for (i, p) in parts.iter().enumerate() {
-        s = s.replace(&format!("{{{i}}}"), p);
+    let mut s = g.name();
+    s.push_str(" { ");
+    for i in 0..g.lanes() as usize {
+        if i > 0 {
+            s.push_str(", ");
+        }
+        s.push_str(L[i]);
+        s.push_str(": ");
+        match parts.get(i) {
+            Some(p) => s.push_str(p),
+            None => s.push_str(&format!("{{{i}}}")),
+        }
     }
+    s.push_str(" }");
     s
 }
 /// `e`, a scalar of kind `from`, as kind `to`.
