@@ -298,9 +298,11 @@ impl Look<'_> {
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled | B::Contract => (false, true, None),
+            // a thread-local line for the message of a false `requires`: no effect a program can see
+            B::Line | B::CallLine => (false, false, Some(1)),
             B::Conc => return self.conc(a),
         };
-        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::WriteFile | B::FileExists)
+        let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::Contract | B::Line | B::CallLine | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
             && !matches!(b, B::Min | B::Max | B::Sum | B::Any | B::All | B::Count | B::Sort | B::Reverse);
         // own.rs makes pushes into older arrays safe, not inserts

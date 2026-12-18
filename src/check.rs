@@ -69,6 +69,10 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// functions with `requires` (src/contracts.rs), and generic ones by their index in `gen`: their calls tell
+    /// the runtime the line of the call
+    takes: HashSet<usize>,
+    gtakes: HashSet<usize>,
     /// the extern functions of the standard module math
     libm: Vec<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
@@ -102,6 +106,21 @@ pub struct Wrap {
 }
 
 /// An expression made by the checker.
+/// Whether a function starts with `let at'line = ?call_line()` (src/contracts.rs).
+fn takes_line(f: &Func) -> bool {
+    matches!(f.body.first(), Some(Stmt { k: SK::Let(n, ..), .. }) if n == "at'line")
+}
+/// The last argument of a call that can carry the line of the call (`?line(n, x)`, see B::Line): a number, bool,
+/// str, array or map, so that every backend passes it as one value.
+fn line_arg(args: &mut [Expr], sp: Span) {
+    let ok = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str | Ty::Arr(_) | Ty::Map(..));
+    if let Some(a) = args.iter_mut().rev().find(|a| ok(&a.ty)) {
+        let (ty, rg, asp) = (a.ty.clone(), a.rg, a.sp);
+        let x = std::mem::replace(a, made(EK::Bool(false), asp, Ty::Bool));
+        let n = made(EK::Int(sp.line as i128), sp, Ty::Long);
+        *a = Expr { rg, ..made(EK::Call("?line".into(), sp, vec![n, x], Callee::Builtin(B::Line)), asp, ty) };
+    }
+}
 fn made(k: EK, sp: Span, ty: Ty) -> Expr {
     Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 }
 }
@@ -425,6 +444,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             file.std && file.path == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
+        takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),
+        gtakes: p.gfuncs.iter().enumerate().filter(|(_, f)| takes_line(&f.1)).map(|(i, _)| i).collect(),
         gen: Arc::new(Generics { funcs: std::mem::take(&mut p.gfuncs), structs: std::mem::take(&mut p.gstructs) }),
         gfuncs: Names::new(&links),
         gstructs: Names::new(&links),
@@ -2698,11 +2719,27 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                // made by src/contracts.rs
                 if n == "?contract" {
                     *callee = Callee::Builtin(B::Contract);
+                    let mut a = std::mem::take(args);
+                    let mut at = a.remove(1);
+                    self.want(&mut at, &Ty::Long, "the line");
+                    let m = self.contract_text(a, sp);
+                    *args = vec![m, at];
+                    return Ty::Void;
+                }
+                if n == "?contract_msg" {
+                    // the message alone, for the readers of json and config
+                    *callee = Callee::Builtin(B::Str);
+                    *n = "str".into();
                     let m = self.contract_text(std::mem::take(args), sp);
                     *args = vec![m];
-                    return Ty::Void;
+                    return Ty::Str;
+                }
+                if n == "?call_line" {
+                    *callee = Callee::Builtin(B::CallLine);
+                    return Ty::Long;
                 }
                 if matches!(callee, Callee::Unresolved) {
                     match self.coll_habit(n, args, sp) {
@@ -2735,6 +2772,9 @@ impl<'a> Checker<'a> {
                     if let Some(i) = i {
                         *callee = Callee::User(i);
                     }
+                    if self.gtakes.contains(&t) {
+                        line_arg(args, sp);
+                    }
                     return ty;
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
@@ -2759,6 +2799,9 @@ impl<'a> Checker<'a> {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
+                    }
+                    if self.takes.contains(&i) {
+                        line_arg(args, sp);
                     }
                     if self.regex.contains(&i) {
                         if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
@@ -3668,7 +3711,7 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled | B::Contract => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);

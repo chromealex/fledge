@@ -274,7 +274,8 @@ impl<'a> Gen<'a> {
                     let _ = writeln!(b, "    if !s{k} {{ json.missing(r, \"{n}\", \"{sname}\") }}");
                 }
                 let inits: Vec<String> = fields.iter().enumerate().map(|(k, (n, _))| format!("{n}: f{k}")).collect();
-                let _ = writeln!(b, "    return {tn} {{ {} }}", inits.join(", "));
+                // a broken invariant (spec/contracts.md) is an error of the reader; src/contracts.rs fills in `_invariant`
+                let _ = writeln!(b, "    let v = {tn} {{ {} }}\n    json.invalid(r, _invariant(v, \"{tn}\"))\n    return v", inits.join(", "));
             }
             _ => return, // a type that did not check: its error is reported elsewhere
         }

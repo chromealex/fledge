@@ -1,7 +1,8 @@
 #!/bin/bash
 # Contracts (spec/contracts.md): a false requires, ensures or invariant stops with FDG1028 and the same message in
-# every mode; --no-contracts leaves them out of release builds; misuse is a compile error; `fledge fix` rewrites
-# contracts of other languages; `fledge fmt` indents clauses on lines of their own.
+# every mode; a false requires names the line of the call; release builds keep only requires unless
+# --contracts=all; --no-contracts leaves all out in every mode; json.read gives a broken invariant as its error;
+# misuse is a compile error; `fledge fix` rewrites contracts of other languages; `fledge fmt` indents clauses.
 # Usage: tests/contracts.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 dir=$(mktemp -d)
@@ -84,28 +85,33 @@ FLEDGE
 
 "$fledge" build p.fdg -o fast >/dev/null || fail "build"
 "$fledge" build --release p.fdg -o rel >/dev/null || fail "build --release"
+"$fledge" build --release --contracts=all p.fdg -o all >/dev/null || fail "build --release --contracts=all"
 "$fledge" build --release --no-contracts p.fdg -o off >/dev/null || fail "build --release --no-contracts"
-check() { # case, message
-    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1028\",\"message\":\"$2\",\"line\":$3}}"
-    for mode in run interpret tree fast rel; do
+check() { # case, message, line, and for a requires the line of the clause
+    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1028\",\"message\":\"$2\",\"line\":$3${4:+,\"clause_line\":$4}}}"
+    # a release build checks only requires; with --contracts=all it checks everything
+    local rel=all
+    case $2 in requires*) rel="rel all" ;; *) [ "$(./rel "$1" 2>&1 | head -1)" = start ] && ./rel "$1" >/dev/null 2>&1 || fail "$1 rel: checked $(./rel "$1" 2>&1)" ;; esac
+    for mode in run interpret tree fast $rel; do
         case $mode in
             run) out=$("$fledge" run p.fdg "$1" 2>&1) ;;
             interpret) out=$("$fledge" run --interpret p.fdg "$1" 2>&1) ;;
             tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret p.fdg "$1" 2>&1) ;;
             fast) out=$(./fast "$1" 2>&1) ;;
             rel) out=$(./rel "$1" 2>&1) ;;
+            all) out=$(./all "$1" 2>&1) ;;
         esac
         code=$?
         [ "$code" = 101 ] || fail "$1 $mode: exit code $code"
         printf '%s\n' "$out" | grep -qxF "$want" || fail "$1 $mode: got $out, want $want"
     done
 }
-check requires 'requires n >= 0 of isqrt failed: n = -4' 7
+check requires 'requires n >= 0 of isqrt failed: n = -4' 54 7
 check ensures 'ensures result >= 0 of bad_abs failed: result = -5, x = -5' 15
 check old 'ensures len(xs) == old(len(xs)) + 2 of grow failed: len(xs) = 3, old(len(xs)) = 2, old(len(xs)) + 2 = 4' 20
 check optional 'ensures result < len(xs) of find failed: result = 2, len(xs) = 2, s = \"b\"' 24
 check error 'ensures result != 13 of parse failed: result = 13, s = \"13\"' 33
-check str 'requires starts_with(name, \"A\") of greet failed: name = \"bob\"' 41
+check str 'requires starts_with(name, \"A\") of greet failed: name = \"bob\"' 59 41
 check literal 'invariant lo <= hi of Range failed: lo = 5, hi = 1' 4
 check hidden 'ensures result > n of hidden failed: result = 5, n = 10' 45
 check changed 'invariant lo <= hi of Range failed after shrink changed r: r.lo = 3, r.hi = 2' 4
@@ -113,7 +119,10 @@ check changed 'invariant lo <= hi of Range failed after shrink changed r: r.lo =
 # --no-contracts: the same program runs on
 [ "$(./off requires | tail -1)" = 0 ] || fail "--no-contracts: $(./off requires)"
 [ "$(./off ensures | tail -1)" = -5 ] || fail "--no-contracts ensures"
-"$fledge" run --no-contracts p.fdg x >/dev/null 2>&1 && fail "--no-contracts must need --release"
+for m in "" --interpret; do
+    [ "$("$fledge" run $m --no-contracts p.fdg requires | tail -1)" = 0 ] || fail "run $m --no-contracts"
+    [ "$("$fledge" run $m --no-contracts p.fdg literal | tail -1)" = 5 ] || fail "run $m --no-contracts literal"
+done
 
 # a test that breaks a contract fails with FDG1028
 cat > t.fdg <<'FLEDGE'
@@ -132,6 +141,8 @@ FLEDGE
 for m in "" --interpret; do
     out=$("$fledge" test $m t.fdg)
     case $out in *'"passed":1'*'"failed":1'*FDG1028*'requires x > 0 of pos failed: x = -1'*) ;; *) fail "test $m: $out" ;; esac
+    out=$("$fledge" test $m --no-contracts t.fdg)
+    case $out in *'"passed":2'*'"failed":0'*) ;; *) fail "test $m --no-contracts: $out" ;; esac
 done
 
 # misuse is a compile error
@@ -183,6 +194,53 @@ want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"invariant lo <= h
 for m in "" --interpret; do
     out=$("$fledge" run $m mf/main.fdg 2>&1)
     [ "$out" = "2"$'\n'"$want" ] || fail "two files $m: $out"
+done
+# a false requires in another file: the line of the call in this one, the clause in that one
+printf 'use shapes\n\nfn main() {\n\tprint(shapes.make(3, 2).hi)\n}\n' > mf/main.fdg
+want='{"ok":false,"runtime_error":{"code":"FDG1028","message":"requires a <= b of make failed: a = 3, b = 2","line":4,"clause_file":"mf/shapes.fdg","clause_line":7}}'
+"$fledge" build --release mf/main.fdg -o mrel >/dev/null || fail "build two files"
+for m in run interpret tree rel; do
+    case $m in
+        run) out=$("$fledge" run mf/main.fdg 2>&1) ;;
+        interpret) out=$("$fledge" run --interpret mf/main.fdg 2>&1) ;;
+        tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret mf/main.fdg 2>&1) ;;
+        rel) out=$(./mrel 2>&1) ;;
+    esac
+    [ "$out" = "$want" ] || fail "two files requires $m: $out"
+done
+
+# json.read and config.read: data that breaks an invariant is their error, not a stop
+cat > j.fdg <<'FLEDGE'
+use json
+
+struct Range {
+	lo: int
+	hi: int
+	invariant lo <= hi
+}
+
+fn main() {
+	if let r = json.read(Range, "{\"lo\": 9, \"hi\": 5}") {
+		print(r.lo)
+	} else e {
+		print(e)
+	}
+	print((json.read(Range, "{\"lo\": 1, \"hi\": 5}") ?? Range { lo: 0, hi: 0 }).hi)
+}
+FLEDGE
+want='json: invariant lo <= hi of Range failed: lo = 9, hi = 5 at line 1, column 19
+5'
+"$fledge" build j.fdg -o jfast >/dev/null || fail "build j"
+"$fledge" build --release --contracts=all j.fdg -o jall >/dev/null || fail "build j all"
+for m in run interpret tree fast all; do
+    case $m in
+        run) out=$("$fledge" run j.fdg 2>&1) ;;
+        interpret) out=$("$fledge" run --interpret j.fdg 2>&1) ;;
+        tree) out=$(FLEDGE_TREE=1 "$fledge" run --interpret j.fdg 2>&1) ;;
+        fast) out=$(./jfast 2>&1) ;;
+        all) out=$(./jall 2>&1) ;;
+    esac
+    [ "$out" = "$want" ] || fail "json.read $m: $out"
 done
 
 # fmt indents clauses on lines of their own

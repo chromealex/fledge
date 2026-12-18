@@ -90,12 +90,24 @@ struct Inv {
 struct Lower<'a> {
     src: &'a str,
     errs: Vec<Diag>,
+    /// the function being lowered starts with `let at'line = ?call_line()`
+    at_line: bool,
 }
 
 impl Lower<'_> {
     /// `if !(cond) { ?contract(...) }` for clause `c` of `owner`. `cond` is the clause as it runs here; `names`
     /// are the names worth showing: as `cond` or the clause writes them, the label, and the value here.
     fn check(&self, c: &Clause, cond: Expr, owner: &str, names: &[(String, String, Expr)]) -> Stmt {
+        let (cond, mut args) = self.parts(c, cond, owner, names);
+        let sp = c.sp;
+        // a false `requires` is the caller's mistake: the error shows the line of the call
+        let at = if c.kind == REQUIRES && self.at_line { var("at'line", sp) } else { ex(EK::Int(0), sp) };
+        args.insert(1, at);
+        let fail = st(SK::Expr(call("?contract", sp, args)), sp);
+        st(SK::If(ex(EK::Not(Box::new(cond)), sp), vec![fail], vec![]), sp)
+    }
+    /// The condition to test, and the arguments of `?contract` and `?contract_msg`: the message, then labels and values.
+    fn parts(&self, c: &Clause, cond: Expr, owner: &str, names: &[(String, String, Expr)]) -> (Expr, Vec<Expr>) {
         let sp = c.sp;
         let mut labels: Vec<(String, Expr)> = vec![];
         let mut add = |l: String, v: Expr| {
@@ -158,8 +170,7 @@ impl Lower<'_> {
             args.push(ex(EK::Str(l), sp));
             args.push(v);
         }
-        let fail = st(SK::Expr(call("?contract", sp, args)), sp);
-        st(SK::If(ex(EK::Not(Box::new(cond)), sp), vec![fail], vec![]), sp)
+        (cond, args)
     }
 
     /// Contracts of function `f` (generic with `tps`). Gives the new function that checks them, if one is needed.
@@ -220,13 +231,16 @@ impl Lower<'_> {
         }
         let names: Vec<(String, String, Expr)> = f.params.iter().map(|p| (p.0.clone(), p.0.clone(), var(&p.0, p.1))).collect();
         let owner = f.name.clone();
+        // the line of the call, which callers give by their last argument (check.rs `line_arg`)
+        self.at_line = !req.is_empty() && !f.params.is_empty();
+        let take = self.at_line.then(|| st(SK::Let("at'line".into(), f.sp, f.sp, false, None, call("?call_line", f.sp, vec![]), 0), f.sp));
         if ens.is_empty() && keep.is_empty() {
-            let checks: Vec<Stmt> = req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names)).collect();
+            let checks: Vec<Stmt> = take.into_iter().chain(req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names))).collect();
             f.body.splice(0..0, checks);
             return;
         }
         let sp = f.sp;
-        let mut pre: Vec<Stmt> = req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names)).collect();
+        let mut pre: Vec<Stmt> = take.into_iter().chain(req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names))).collect();
         // a parameter that the body hides with a name of its own: the checks at a return read a copy
         let mut copies: Vec<(String, String)> = vec![];
         for (n, psp, _) in &f.params {
@@ -433,18 +447,17 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
     })
 }
 
-/// Turns the contracts of `p` into code; with `on` false (`build --release --no-contracts`) drops them.
-/// `at` gives the file of a place in the source.
-pub fn lower(p: &mut Prog, src: &str, on: bool, at: &dyn Fn(usize) -> usize) -> Vec<Diag> {
+/// Turns the contracts of `p` into code. `level`: 0 none (`--no-contracts`), 1 only `requires` (release builds),
+/// 2 all. `at` gives the file of a place in the source; `derived` is the file of json and config readers.
+pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, derived: Option<usize>) -> Vec<Diag> {
     let mut all = std::mem::take(&mut p.contracts);
-    if !on {
-        return vec![];
+    match level {
+        0 => all.clear(),
+        1 => all.retain(|c| c.kind == REQUIRES),
+        _ => {}
     }
-    let mut l = Lower { src, errs: vec![] };
+    let mut l = Lower { src, errs: vec![], at_line: false };
     l.preconditions(p, &mut all);
-    if all.is_empty() {
-        return l.errs;
-    }
     // invariants: file and name of the struct -> its check
     let mut invs: HashMap<(usize, String), Inv> = HashMap::new();
     let mut made = vec![];
@@ -467,6 +480,19 @@ pub fn lower(p: &mut Prog, src: &str, on: bool, at: &dyn Fn(usize) -> usize) -> 
         let name = format!("{}'inv", s.name);
         let ty = TyEx::Name(s.name.clone(), sp);
         made.push(Func { name: name.clone(), sp, params: vec![(IT.into(), sp, ty.clone())], ret: Some(ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        // for the readers of json and config: the message, or "" when it holds
+        let mut body = vec![];
+        for c in &cs {
+            let mut cond = c.e.clone();
+            rename(&mut cond, &to);
+            let (cond, args) = l.parts(c, cond, &s.name, &names);
+            let give = st(SK::Return(Some(call("?contract_msg", c.sp, args))), c.sp);
+            body.push(st(SK::If(ex(EK::Not(Box::new(cond)), c.sp), vec![give], vec![]), c.sp));
+        }
+        body.push(st(SK::Return(Some(ex(EK::Str(String::new()), sp))), sp));
+        let ty = TyEx::Name(s.name.clone(), sp);
+        let str_ty = TyEx::Name("str".into(), sp);
+        made.push(Func { name: format!("{}'broken", s.name), sp, params: vec![(IT.into(), sp, ty)], ret: Some(str_ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
         let clauses = cs.into_iter().cloned().collect();
         invs.insert((at(sp.s), s.name.clone()), Inv { name: s.name.clone(), check: name, fields, clauses });
     }
@@ -500,11 +526,31 @@ pub fn lower(p: &mut Prog, src: &str, on: bool, at: &dyn Fn(usize) -> usize) -> 
         l.func(f, &cs, &invs, file, shaders[k - 1]);
     }
     p.funcs.extend(made);
-    // every literal of a struct with an invariant goes through its check
+    // the readers of json and config (src/derive.rs) ask `_invariant(v, "shapes.Range")`: the message of a
+    // broken invariant, which they turn into their error, or "" (also when there is no invariant to check)
+    let has = |n: &str, file: usize| match n.split_once('.') {
+        None => invs.contains_key(&(file, n.to_string())),
+        Some((_, x)) => invs.keys().any(|k| k.1 == x && k.0 != file),
+    };
+    for f in p.funcs.iter_mut().filter(|f| Some(at(f.sp.s)) == derived) {
+        walk(&mut f.body, &mut |e| {
+            let EK::Call(n, sp, a, Callee::Unresolved) = &mut e.k else { return };
+            if n != "_invariant" || a.len() != 2 {
+                return;
+            }
+            let EK::Str(t) = &a[1].k else { return };
+            let (t, sp) = (t.clone(), *sp);
+            *e = if has(&t, at(sp.s)) { call(&format!("{t}'broken"), sp, vec![a.remove(0)]) } else { ex(EK::Str(String::new()), sp) };
+        }, &mut |_| {});
+    }
+    // every literal of a struct with an invariant goes through its check, except in the readers
     if !invs.is_empty() {
         let wrap = |b: &mut Vec<Stmt>| {
             walk(b, &mut |e| {
                 let EK::Struct(n, _) = &e.k else { return };
+                if Some(at(e.sp.s)) == derived {
+                    return;
+                }
                 let check = match n.split_once('.') {
                     None => invs.get(&(at(e.sp.s), n.clone())).map(|i| i.check.clone()),
                     // a struct of another file: `shapes.Range` is checked by `shapes.Range'inv`

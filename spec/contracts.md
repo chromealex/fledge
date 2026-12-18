@@ -2,9 +2,10 @@
 
 Experimental: the syntax and messages may change before they are declared stable.
 
-A function can say what it needs and what it promises. `run`, `test`, `build` and `--interpret` always check
-it; `build --release` too, unless `--no-contracts` is given. A false clause stops the program, or fails the
-current test, with FDG1028 and a message that names the clause and the values in it.
+A function can say what it needs and what it promises. `run`, `test`, `build` and `--interpret` check every
+clause; `build --release` checks only `requires`, or all with `--contracts=all`. `--no-contracts` checks none,
+in any of them. A false clause stops the program, or fails the current test, with FDG1028 and a message that
+names the clause and the values in it.
 
 ```
 fn isqrt(n: int) -> int requires n >= 0 ensures result*result <= n && (result+1)*(result+1) > n {
@@ -28,7 +29,8 @@ struct Range {
 }
 ```
 
-`isqrt(-4)` stops with `{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","line":1}`.
+`print(isqrt(-4))` on line 9 stops with
+`{"code":"FDG1028","message":"requires n >= 0 of isqrt failed: n = -4","line":9,"clause_line":1}`.
 
 - `requires COND` and `ensures COND` come after the signature, before `{`, on the same line or on lines of
   their own, any number of each. COND is a bool expression of the parameters.
@@ -41,8 +43,12 @@ struct Range {
 - `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
   literal is made, and when a function that assigns to a field of a parameter of that struct returns
   (`r.lo -= 1` inside `fn widen(r: Range)`). Other changes are not checked. Not in generic structs.
-  Structs that `json.read` and `config.read` make are literals too: a value that breaks the invariant stops there.
-- The `"line"` of FDG1028 is the line of the clause; for an invariant, of the struct's `invariant`.
+  `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
+  message of FDG1028 (not in release builds without `--contracts=all`).
+- The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
+  `"clause_file"` in another file). It is the clause's own line when the call is not known: a call through a
+  function value, or of a function whose parameters are all structs or enums. For `ensures` and an invariant,
+  `"line"` is the clause.
 - The message shows the names in the clause, the sides of its comparisons and, for `ensures`, the
   arguments: numbers, bool, str and enums without values as they are, arrays and maps by their length.
 - Clauses may not change anything; they may run twice when they fail. Not on shader functions.
@@ -52,17 +58,18 @@ struct Range {
 
 The checks are plain code in the function: `requires` at its start, `ensures` and invariants of changed
 parameters before each `return`. A false clause jumps to cold code, so a check that holds costs its own
-comparisons and nothing more. Programs in bench/contracts, best of 9 runs, Apple M3 Ultra, load ~24,
-2026-12-18 (seconds):
+comparisons and nothing more; a call of a function with `requires` also stores its line. Programs in
+bench/contracts, best of 9 runs, Apple M3 Ultra, load ~35, 2026-12-18 (seconds):
 
-| program | what is checked | release | `--no-contracts` | run (JIT) | JIT without clauses |
-|---|---|---|---|---|---|
-| step | requires and ensures of a 3-instruction function, called for every Collatz step | 0.59 | 0.37 | 0.90 | 0.83 |
-| trees | requires, ensures, invariant on every node, recursive | 0.035 | 0.029 | 0.089 | 0.079 |
-| sort | invariant on 1M struct literals, requires and ensures once | 0.057 | 0.058 | 0.091 | 0.089 |
+| program | what is checked | release | `--contracts=all` | `--no-contracts` | run (JIT) | run `--no-contracts` |
+|---|---|---|---|---|---|---|
+| step | requires and ensures of a 3-instruction function, called for every Collatz step | 0.38 | 0.59 | 0.38 | 0.97 | 0.83 |
+| trees | requires, ensures, invariant on every node, recursive | 0.033 | 0.035 | 0.030 | 0.093 | 0.076 |
+| sort | invariant on 1M struct literals, requires and ensures once | 0.061 | 0.056 | 0.059 | 0.092 | 0.092 |
 
-A clause as costly as the work of its function (step) is paid in full; elsewhere the cost is a few percent.
-So release builds check by default; `--no-contracts` is for hot code whose callers are trusted.
+A clause as costly as the work of its function (step) is paid in full. `requires` guards against callers, the
+one mistake a tested function cannot rule out, and costs little; `ensures` and invariants find mistakes of
+the function itself, which tests find too. So release builds keep `requires` only.
 
 ## Habits from other languages
 

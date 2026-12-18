@@ -133,6 +133,10 @@ pub enum B {
     /// a `requires`, `ensures` or `invariant` clause is false (FDG1028); made by src/contracts.rs with the
     /// name `?contract`, which the checker turns into one str argument: the message
     Contract,
+    /// `?line(n, x)`: x, after telling the runtime that a call of a function with `requires` starts at line n;
+    /// `?call_line()`: that line, taken at the start of such a function (0 if unknown). See src/contracts.rs.
+    Line,
+    CallLine,
     /// threads (spec/concurrency.md): the first argument is the operation (an int literal, see src/conc.rs), the
     /// others are ints and addresses. Calls tn_conc of the runtime; its result is a long or an address.
     Conc,

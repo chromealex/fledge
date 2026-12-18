@@ -29,7 +29,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_print", &[I], None), ("tn_print_int", &[I], None), ("tn_print_float", &[F], None), ("tn_print_bool", &[I], None),
     ("tn_arr_new", &[I, I, I], Some(I)), ("tn_arr_fill", &[I, I, I, I], Some(I)), ("tn_grow", &[I, I], None),
     ("tn_args", &[], Some(I)), ("tn_read_input", &[I], Some(I)), ("tn_read_file", &[I, I], Some(I)),
-    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None), ("tn_contract", &[I, I], None),
+    ("tn_write_file", &[I, I, I], None), ("tn_file_exists", &[I, I], Some(I)), ("tn_exit", &[I, I], None), ("tn_unhandled", &[I, I], None), ("tn_contract", &[I, I, I], None),
     ("tn_parse_int", &[I, I, I], Some(I)), ("tn_parse_float", &[I, I], Some(F)), ("tn_is_int", &[I, I], Some(I)), ("tn_is_float", &[I, I], Some(I)),
     ("tn_strcmp", &[I, I], Some(I)), ("tn_find", &[I, I], Some(I)), ("tn_split", &[I, I, I], Some(I)), ("tn_join", &[I, I], Some(I)),
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
@@ -92,6 +92,8 @@ struct Env<'a> {
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
     rnd: Option<(DataId, FuncId, FuncId)>,
+    /// tn_call_line of src/runtime.c: the line of a call of a function with `requires` (src/contracts.rs)
+    call_line: DataId,
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -166,7 +168,8 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool) -> Compiled {
         let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
+    let call_line = m.declare_data("tn_call_line", Linkage::Import, true, false).unwrap();
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, call_line };
     env.inl = bodies(p, &env);
     let codes = generate(p, &env);
 
@@ -2729,9 +2732,27 @@ impl<'a> G<'_, 'a> {
                     _ => r,
                 }
             }
-            B::Unhandled | B::Contract => {
+            B::Unhandled => {
                 let l = self.int(ln as i64);
-                return self.rt(if b == B::Unhandled { "tn_unhandled" } else { "tn_contract" }, &[a[0], l]);
+                return self.rt("tn_unhandled", &[a[0], l]);
+            }
+            B::Contract => {
+                let l = self.int(ln as i64);
+                return self.rt("tn_contract", &[a[0], l, a[1]]);
+            }
+            // a load and two stores instead of calls: functions with `requires` stay as fast as without
+            B::CallLine | B::Line => {
+                let fl = MemFlagsData::trusted();
+                let gv = self.data_gv(self.env.call_line);
+                let at = self.b.ins().symbol_value(I, gv);
+                if b == B::Line {
+                    self.b.ins().store(fl, a[0], at, 0);
+                    return Some(a[1]);
+                }
+                let v = self.b.ins().load(I, fl, at, 0);
+                let zero = self.int(0);
+                self.b.ins().store(fl, zero, at, 0);
+                v
             }
             B::Abs if ty.is_float() => self.b.ins().fabs(a[0]),
             B::Abs if *ty == Ty::I128 => {

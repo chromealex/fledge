@@ -51,8 +51,9 @@ pub struct Files {
     pub derived: Option<usize>,
     /// FDG2xxx: things that work but may not be what was meant
     pub warns: Vec<Diag>,
-    /// check `requires`, `ensures` and `invariant` (spec/contracts.md); off for `build --release --no-contracts`
-    pub contracts: bool,
+    /// which contracts are checked (spec/contracts.md): 0 none (`--no-contracts`), 1 only `requires` (release
+    /// builds), 2 all
+    pub contracts: u8,
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
@@ -231,7 +232,7 @@ impl Files {
             None => std::fs::read_to_string(main).map_err(|e| format!("cannot read {main}: {e}"))?,
         };
         let (folder, path) = home(main, &text);
-        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, contracts: true };
+        let mut f = Files { all: vec![], src: String::new(), folder, changed, by_path: HashMap::new(), warns: vec![], derived: None, contracts: 2 };
         let path = path.map(|p| f.key(&p, false));
         let head = f.head(&text, false);
         if let Some(p) = &path {
@@ -645,7 +646,7 @@ impl Files {
             good.push(ok);
         }
         // requires, ensures and invariants become ordinary code: src/contracts.rs
-        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s)));
+        errs.extend(crate::contracts::lower(&mut prog, &self.src, self.contracts, &|s| self.at(s), self.derived));
         // vector types and shaders become ordinary structs and calls: src/shader/lower.rs
         if crate::shader::wanted(&prog) {
             let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);

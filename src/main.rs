@@ -33,7 +33,7 @@ macro_rules! runtime {
 runtime!(
     tn_panic, tn_assert_cmp, tn_alloc, tn_concat, tn_concat_n, tn_append, tn_mark, tn_release, tn_streq, tn_slice, tn_chr, tn_str_int, tn_str_u64, tn_str_float,
     tn_str_bool, tn_str_bytes, tn_name, tn_str_f32, tn_print_f32, tn_parse_f32, tn_i128_f32, tn_u128_f32, tn_print, tn_print_int, tn_print_u64, tn_print_float, tn_print_bool, tn_arr_new, tn_arr_fill, tn_grow,
-    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled, tn_contract,
+    tn_args, tn_read_input, tn_read_file, tn_write_file, tn_file_exists, tn_exit, tn_unhandled, tn_contract, tn_call_at, tn_call_take,
     tn_parse_int, tn_parse_float, tn_is_int, tn_is_float,
     tn_strcmp, tn_find, tn_split, tn_join, tn_sort, tn_sort_by,
     tn_map_new, tn_map_find, tn_map_at, tn_map_put, tn_map_del, tn_map_keys,
@@ -70,7 +70,8 @@ const HELP: &str = "Fledge 0.5
   fledge build FILE [-o OUT]      fast native build
   fledge build --release FILE     optimised native build (needs clang or gcc)
   fledge build --release --native FILE   the same for the processor of this machine only
-  fledge build --release --no-contracts FILE  leave out requires, ensures and invariant checks
+  fledge build --release --contracts=all FILE  also check ensures and invariant (release keeps requires)
+  --no-contracts                  (run, test, build) check no requires, ensures or invariant
   fledge build --release --emit-c C FILE  also keep the generated C in the file C
   fledge outline [--all] FILE...  print constants, types and function headers, without bodies;
                                   --all: also of the files that FILE uses
@@ -120,8 +121,10 @@ fn jit(p: &ast::Prog, tests: bool) -> (JITModule, clif::Compiled) {
     // the state of std/random.c, which code from clif.rs reads and changes
     extern "C" {
         static fdg_random_s: u64;
+        static tn_call_line: i64;
     }
     b.symbol("fdg_random_s", std::ptr::addr_of!(fdg_random_s) as *const u8);
+    b.symbol("tn_call_line", std::ptr::addr_of!(tn_call_line) as *const u8);
     native::load(p).unwrap_or_else(|e| fail("FDG0009", e));
     let mut m = JITModule::new(b);
     let c = clif::compile(&mut m, p, tests);
@@ -142,7 +145,7 @@ fn split_prog_args(args: &mut Vec<std::ffi::OsString>) -> Vec<std::ffi::CString>
     while i < args.len() && words < 2 {
         if args[i] == "-o" || args[i] == "--emit-c" {
             i += 1;
-        } else if !["--release", "--native", "--time", "--help", "--interpret", "--no-contracts"].iter().any(|f| args[i] == *f) {
+        } else if !["--release", "--native", "--time", "--help", "--interpret", "--no-contracts", "--contracts=all"].iter().any(|f| args[i] == *f) {
             if words == 0 && args[i] != "run" {
                 if !is_script(&args[i]) {
                     return vec![];
@@ -265,6 +268,7 @@ fn main() {
     let native = flag("--native");
     let interpret = flag("--interpret");
     let no_contracts = flag("--no-contracts");
+    let all_contracts = flag("--contracts=all");
     let list_all = is_test && flag("--all");
     if interpret && !["run", "test"].contains(&args.first().map_or("", |a| a.as_str())) {
         die("--interpret works only with run, test, eval, repl and watch".into());
@@ -286,8 +290,8 @@ fn main() {
     if emit_c.is_some() && !release {
         die("--emit-c works only with --release".into());
     }
-    if no_contracts && !release {
-        die("--no-contracts works only with build --release; run, test and build always check contracts".into());
+    if no_contracts && all_contracts {
+        die("--no-contracts and --contracts=all do not go together".into());
     }
     if help || args.is_empty() {
         println!("{HELP}");
@@ -387,7 +391,8 @@ fn main() {
     }
 
     let mut files = read(file, &HashMap::new());
-    files.contracts = !no_contracts;
+    // spec/contracts.md: a release build keeps only `requires` unless asked for all
+    files.contracts = if no_contracts { 0 } else if release && !all_contracts { 1 } else { 2 };
     let prog = files.front().unwrap_or_else(|e| {
         println!("{}", diag::report(&files, &e));
         exit(1)

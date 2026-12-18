@@ -385,10 +385,14 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // line, and its file is looked up here when there is an error.
 TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
-static void tn_place(void) {
-    char *at = strstr(tn_err, "\"line\":"), *end; // quotes inside of texts have a backslash
+// `key` ("line" or "clause_line") becomes the line in its file, after `fkey` with the name of a file but the main one
+static void tn_place_key(const char *key, const char *fkey) {
+    char pat[24];
+    snprintf(pat, sizeof pat, "\"%s\":", key);
+    char *at = strstr(tn_err, pat), *end; // quotes inside of texts have a backslash
     if (!tn_files || !at) return;
-    long long line = strtoll(at + 7, &end, 10), first = 0;
+    size_t kl = strlen(pat);
+    long long line = strtoll(at + kl, &end, 10), first = 0;
     // release builds give file k as (k + 1) << 24 plus the line in that file, see `ln` in cgen.rs
     long long file = line >> 24, i = 0, at_file = -1;
     const char *name = 0;
@@ -404,9 +408,13 @@ static void tn_place(void) {
     strcpy(rest, end);
     if (!name) return;
     // the main file (the first one) is not named: errors name only the other files of the program
-    int k = at_file == 0 ? snprintf(new, sizeof new, "\"line\":%lld%s", line - first, rest)
-                         : snprintf(new, sizeof new, "\"file\":%.*s,\"line\":%lld%s", (int)(strchr(name, '\n') - name), name, line - first, rest);
+    int k = at_file == 0 ? snprintf(new, sizeof new, "%s%lld%s", pat, line - first, rest)
+                         : snprintf(new, sizeof new, "\"%s\":%.*s,%s%lld%s", fkey, (int)(strchr(name, '\n') - name), name, pat, line - first, rest);
     if (k < (int)(sizeof tn_err - (size_t)(at - tn_err))) memcpy(at, new, (size_t)k + 1);
+}
+static void tn_place(void) {
+    tn_place_key("clause_line", "clause_file");
+    tn_place_key("line", "file");
 }
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
@@ -1272,15 +1280,30 @@ __attribute__((noreturn, noinline, cold)) TN void tn_unhandled(tn_str *m, int64_
     tn_fail(18, line, "unhandled error: ", m, "");
 }
 
+// The line of the last call of a function with `requires` (spec/contracts.md): the caller sets it right before
+// the call, the function takes it at its start, so a stale line is never reported. Code of clif.rs stores and
+// loads it directly. Not per thread: two threads at once may report each other's line, nothing worse.
+#if defined(TN_UNIT) || defined(TN_ONE) || defined(TN_UNIT_RT)
+TN_VAR int64_t tn_call_line;
+#else
+int64_t tn_call_line;
+#endif
+TN void tn_call_at(int64_t line) { tn_call_line = line; }
+TN int64_t tn_call_take(void) { int64_t l = tn_call_line; tn_call_line = 0; return l; }
+
 // A `requires`, `ensures` or `invariant` clause is false (spec/contracts.md); `m` names it and the values.
-__attribute__((noreturn, noinline, cold)) TN void tn_contract(tn_str *m, int64_t line) {
+// `at`: for `requires`, the line of the call (0 if not known); then `line` is that of the clause.
+__attribute__((noreturn, noinline, cold)) TN void tn_contract(tn_str *m, int64_t line, int64_t at) {
     TN_IN_PART();
     char js[3200];
     int64_t n = m->len;
     if (n > 700) for (n = 700; n > 696 && (m->d[n] & 0xc0) == 0x80;) n--;
     tn_json_str(js, sizeof js - 4, m->d, n);
     if (n < m->len) strcat(js, "...");
-    snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld}", js, (long long)line);
+    if (at > 0)
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld,\"clause_line\":%lld}", js, (long long)at, (long long)line);
+    else
+        snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1028\",\"message\":\"%s\",\"line\":%lld}", js, (long long)line);
     tn_raise();
 }
 
