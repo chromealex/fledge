@@ -442,6 +442,42 @@ mod ffi_safety_tests {
     use super::*;
 
     #[test]
+    fn owned_string_preserves_binary_bytes() {
+        let mut source = vec![b'a', 0, b'b'];
+        let mut v = FledgeValue::none();
+        v.kind = FLEDGE_STR;
+        v.s = source.as_ptr().cast();
+        v.len = source.len() as i64;
+        unsafe {
+            let copy = fledge_copy_string(&v);
+            assert!(!copy.is_null());
+            source.fill(0);
+            drop(source);
+            assert_eq!(std::slice::from_raw_parts(copy.cast::<u8>(), 4), b"a\0b\0");
+            fledge_free_string(copy, v.len);
+        }
+    }
+
+    #[test]
+    fn owned_string_rejects_bad_metadata() {
+        let mut v = FledgeValue::none();
+        unsafe {
+            assert!(fledge_copy_string(std::ptr::null()).is_null());
+            assert!(fledge_copy_string(&v).is_null());
+            v.kind = FLEDGE_STR;
+            v.len = 1;
+            assert!(fledge_copy_string(&v).is_null());
+            v.len = -1;
+            assert!(fledge_copy_string(&v).is_null());
+            v.len = 0;
+            let copy = fledge_copy_string(&v);
+            assert!(!copy.is_null());
+            assert_eq!(*copy, 0);
+            fledge_free_string(copy, 0);
+        }
+    }
+
+    #[test]
     fn rejects_invalid_string_metadata() {
         let mut v = FledgeValue::none();
         v.kind = FLEDGE_STR;
