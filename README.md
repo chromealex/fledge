@@ -205,15 +205,43 @@ Every table, with its own README:
 
 `fledge shader` turns Fledge into Metal Shading Language or SPIR-V. Five classic shaders were written in Fledge and by hand in MSL, WGSL, GLSL and HLSL, and run on Metal on the same inputs (Apple M3 Ultra). Every result matches the hand-written MSL. Full tables, method and the remaining charts: [bench/shaders](bench/shaders/README.md).
 
+### GPU time, ms
+
 ![shaders: GPU time, ms](bench/charts/shaders-gpu-time.svg)
 
-| | Fledge | MSL by hand | WGSL | GLSL | HLSL |
-|---|---:|---:|---:|---:|---:|
-| GPU time, ms: blur / mandel / pbr / reduce / particles | 🟢 0.342 / 0.331 / 0.043 / 0.118 / 0.378 | 0.343 / 0.331 / 0.044 / 0.124 / 0.378 | 🔴 0.661 / 0.489 / 0.044 / 0.133 / 0.373 | 0.341 / 0.339 / 0.043 / 0.127 / 0.375 | 0.344 / 0.342 / 0.043 / 0.139 / 0.379 |
-| compile, ms (pbr) | 🟢 5.6 | 36.1 | 6.4 | 🔴 148.3 | 51.9 |
-| tokens, all five | 🟢 1450 | 1590 | 🔴 1730 | 1532 | 🟢 1455 |
+| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
+|---|---:|---:|---:|---:|---:|---:|
+| blur | 🟢 **0.342** | 🔴 0.655 | 🟢 **0.343** | 🔴 0.661 | 🟢 **0.341** | 🟢 **0.344** |
+| mandel | 🟢 **0.331** | 🔴 0.485 | 🟢 **0.331** | 🔴 0.489 | 🟢 **0.339** | 0.342 |
+| pbr | 🟢 **0.0432** | 🔴 0.0558 | 🟢 **0.0437** | 🟢 **0.0437** | 🟢 **0.0434** | 🟢 **0.0431** |
+| reduce | 🟢 **0.118** | 0.128 | 0.124 | 0.133 | 0.127 | 🔴 0.139 |
+| particles | 0.378 | 0.374 | 0.378 | 0.373 | 0.375 | 0.379 |
 
-Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader; WGSL loses in blur and mandel because naga adds a loop counter that survives SPIR-V to MSL. Slang and rust-gpu are not measured yet.
+### compile time, ms
+
+![shaders: compile time, ms](bench/charts/shaders-compile-time.svg)
+
+| | fledge | fledge via SPIR-V | msl | wgsl | glsl | hlsl |
+|---|---:|---:|---:|---:|---:|---:|
+| blur | 🟢 **5.1** | 5.4 | 🔴 108.9 | 5.8 | 72.0 | 22.5 |
+| mandel | 6.5 | 🟢 **6.0** | 32.4 | 6.4 | 🔴 70.6 | 22.8 |
+| pbr | 🟢 **5.6** | 6.1 | 36.1 | 6.4 | 🔴 148.3 | 51.9 |
+| reduce | 8.5 | 🟢 **7.6** | 41.9 | 8.7 | 🔴 81.2 | 26.4 |
+| particles | 🟢 **6.6** | 8.4 | 41.4 | 8.2 | 🔴 83.6 | 29.7 |
+
+### source, tokens (o200k_base)
+
+![shaders: source, tokens (o200k_base)](bench/charts/shaders-tokens.svg)
+
+| | fledge | msl | wgsl | glsl | hlsl |
+|---|---:|---:|---:|---:|---:|
+| blur | 🟢 **219** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **221** | 237 | 🔴 277 | 244 | 🟢 **219** |
+| pbr | 719 | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
+| reduce | 🟢 **113** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **178** | 204 | 🔴 227 | 191 | 🟢 **180** |
+
+Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader; WGSL loses in blur and mandel because naga adds a loop counter that survives SPIR-V to MSL. Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge loses on tokens only in `pbr`, where HLSL's `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
 
 ## Fledge as a scripting language
 
