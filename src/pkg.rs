@@ -365,7 +365,9 @@ impl Toml {
                 continue;
             }
             if let Some(name) = l.strip_prefix('[').and_then(|r| r.split_once(']')).map(|x| x.0) {
-                t.sections.push((name.trim().to_string(), false, vec![]));
+                let name = name.trim();
+                if t.sections.iter().any(|s| s.0 == name && !s.1) { return Err(err("duplicate section")); }
+                t.sections.push((name.to_string(), false, vec![]));
                 continue;
             }
             let b = l.as_bytes();
@@ -393,6 +395,7 @@ impl Toml {
                     }
                     i += 1;
                     tws(b, &mut i);
+                    if items.iter().any(|(key, _)| key == &k) { return Err(err("duplicate inline table key")); }
                     items.push((k, tscalar(b, &mut i).ok_or_else(|| err("expected a value"))?));
                     tws(b, &mut i);
                     match b.get(i) {
@@ -409,7 +412,9 @@ impl Toml {
             if i < b.len() && b[i] != b'#' {
                 return Err(err("unexpected text after the value"));
             }
-            t.sections.last_mut().unwrap().2.push((key, v));
+            let items = &mut t.sections.last_mut().unwrap().2;
+            if items.iter().any(|(k, _)| k == &key) { return Err(err("duplicate key")); }
+            items.push((key, v));
         }
         Ok(t)
     }
@@ -1893,6 +1898,13 @@ mod rev2_package_safety_tests {
         assert!(write_files(&dir, &second).is_err());
         assert_eq!(dir_files(&dir).unwrap(), first);
         std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn rejects_duplicate_toml_metadata() {
+        for input in ["x = 1\nx = 2", "[root]\n[root]", "x = { a = 1, a = 2 }"] {
+            assert!(Toml::parse(input, "test").is_err(), "{input}");
+        }
+        assert!(Toml::parse("[[package]]\nid = 1\n[[package]]\nid = 2", "test").is_ok());
     }
     #[test]
     fn rejects_invalid_hashes() {
