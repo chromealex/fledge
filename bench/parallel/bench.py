@@ -26,13 +26,13 @@ from marks import mark_row  # noqa: E402
 
 # full: the compiled table; small: the scripting table; check: quick correctness size (ref.py computes it)
 OWN = {
-    "psum": dict(full=20_000_000, small=300_000, check=1000, what="sum of the Collatz steps of 1..n"),
+    "psum": dict(full=20_000_000, small=1_000_000, check=1000, what="sum of the Collatz steps of 1..n"),
     "pmap": dict(full=100_000_000, small=10_000_000, check=1000, what="n slots of floor(sqrt(i)), then their sum"),
     "pipe": dict(full=2_000_000, small=200_000, check=1000, what="producer -> THREADS workers -> collector over channels"),
     "ptree": dict(full=20, small=16, check=4, what="10 binary trees of depth n, fork-join build and count"),
     "psort": dict(full=50_000_000, small=5_000_000, check=1000, what="parallel sort of n 31-bit numbers"),
     "wcount": dict(full=50_000_000, small=5_000_000, check=1000, what="word count of a file of n words"),
-    "utree": dict(full=22, small=15, check=12, what="irregular task tree of depth n (work stealing)"),
+    "utree": dict(full=22, small=16, check=12, what="irregular task tree of depth n (work stealing)"),
 }
 CLBG = {  # Benchmarks Game tasks with multi-core programs; sizes of bench/public/clbg
     "mandelbrot": dict(full=16000, small=1000),
@@ -189,7 +189,12 @@ def clbg_module():
 CLBG_LANG = {"C": "gcc", "C++": "gpp", "Rust": "rust", "Go": "go", "Java": "javavm", "C#": "csharpcore", "Swift": "swift",
              "Node.js": "node", "Bun": "node", "Python": "python3", "PHP": "php", "Lua": "lua"}
 # programs whose number of threads cannot be set from outside (they ask the OS for the cores): measured at 28 only
-FIXED = set()
+# (each was read for how it picks its threads: Swift's Dispatch and cooperative pool, PHP's /proc/cpuinfo that
+# macOS lacks, a thread per tree depth, std::thread::hardware_concurrency, tokio_threadpool, or no threads at all)
+FIXED = {(t, "swift") for t in CLBG} | {(t, "php") for t in CLBG} | {(t, "lua") for t in CLBG} | {
+    ("binarytrees", "gcc"), ("binarytrees", "gpp"), ("binarytrees", "node"), ("regexredux", "gpp"),
+    ("regexredux", "node"), ("knucleotide", "rust"), ("knucleotide", "csharpcore"), ("knucleotide", "python3"),
+    ("knucleotide", "node")}
 
 
 def clbg_recipe(col, task, t=None):

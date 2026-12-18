@@ -40,8 +40,8 @@ in plain serial Python and prints the expected output at any size.
 
 ## Workloads
 
-All hashes are `fmix32` (the finaliser of MurmurHash3) on 32-bit unsigned numbers, so that JavaScript and PHP need
-no 64-bit tricks:
+All hashes are `fmix32` (the finaliser of MurmurHash3) on 32-bit unsigned numbers, so that JavaScript needs no
+BigInt (PHP still multiplies in 16-bit halves, as its 64-bit integers are signed):
 
 ```
 fmix32(x): x ^= x >> 16; x = x * 0x85EBCA6B mod 2^32; x ^= x >> 13; x = x * 0xC2B2AE35 mod 2^32; x ^= x >> 16
@@ -49,13 +49,13 @@ fmix32(x): x ^= x >> 16; x = x * 0x85EBCA6B mod 2^32; x ^= x >> 13; x = x * 0xC2
 
 | workload | compiled / scripting size | what | output |
 |---|---|---|---|
-| psum | 20,000,000 / 300,000 | sum of the Collatz steps of 1..n (`x = x/2` or `3x+1` until 1); a parallel loop with a sum, items of very different cost | the sum |
+| psum | 20,000,000 / 1,000,000 | sum of the Collatz steps of 1..n (`x = x/2` or `3x+1` until 1); a parallel loop with a sum, items of very different cost | the sum |
 | pmap | 100,000,000 / 10,000,000 | an array of n slots `out[i] = floor(sqrt(i))` filled in parallel, then its sum (may be parallel too); bound by memory | the sum |
 | pipe | 2,000,000 / 200,000 | a producer sends 0..n-1 into a channel of 1024; THREADS workers take values and send `mix(x)` into a second channel of 1024; the main thread (collector) sums n results. `mix`: `h = x`, 100 times `h = h * 1664525 + 1013904223 mod 2^32` | the sum |
 | ptree | 20 / 16 | 10 times: build a binary tree of depth n (a node has 0 or 2 children) with fork-join, then count its nodes with fork-join | the total count |
 | psort | 50,000,000 / 5,000,000 | `a[i] = fmix32(i) >> 1` for i < n (31-bit, stored as 32-bit ints), sorted ascending in parallel | `sum a[0] a[n/4] a[n/2] a[3n/4] a[n-1]` |
 | wcount | 50,000,000 / 5,000,000 words | count the words of a file (bytes split on ASCII whitespace) with per-thread maps merged at the end | `words W distinct D`, then the 10 most frequent as `word count` (count down, then word up by bytes) |
-| utree | 22 / 15 | an irregular tree: a node with id `i` at depth `k` has `h = fmix32(i)`, does 100 rounds `w = fmix32(w + r)` (r = 0..99) starting from `w = h`, and has `h % 5` children (none at depth n) with ids `(h + c + 1) mod 2^32`, c = 0..; root id 1 at depth 0. Fork a task per child while `k < n - 8`, plain recursion below (same cut in every language) | `nodes N sum S` (S: the sum of the final w) |
+| utree | 22 / 16 | an irregular tree: a node with id `i` at depth `k` has `h = fmix32(i)`, does 100 rounds `w = fmix32(w + r)` (r = 0..99) starting from `w = h`, and has `h % 5` children (none at depth n) with ids `(h + c + 1) mod 2^32`, c = 0..; root id 1 at depth 0. Fork a task per child while `k < n - 8`, plain recursion below (same cut in every language) | `nodes N sum S` (S: the sum of the final w) |
 | http | – | a server with THREADS worker threads answering `GET /` with `Hello, World!` (text/plain, keep-alive), loaded by wrk | requests per second |
 
 Benchmarks Game tasks with official multi-core programs (bench/public/clbg: the fastest published program per
