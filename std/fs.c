@@ -96,6 +96,33 @@ int64_t fdg_fs_list(const char *dir) {
 // fdg_fs_item(i) after this. The number of paths, or -1 if dir cannot be read.
 static _Thread_local char **fs_items;
 static _Thread_local size_t fs_count, fs_room;
+/* Paths remain stable until the next walk; blocks never move. */
+struct fs_path_block { struct fs_path_block *next; size_t used, cap; char data[]; };
+static _Thread_local struct fs_path_block *fs_blocks;
+static void fs_paths_clear(void) {
+    while (fs_blocks) {
+        struct fs_path_block *b = fs_blocks;
+        fs_blocks = b->next;
+        free(b);
+    }
+}
+static char *fs_path_alloc(size_t n) {
+    struct fs_path_block *b = fs_blocks;
+    if (!b || n > b->cap - b->used) {
+        size_t cap = n > 16384 ? n : 16384;
+        if (cap > SIZE_MAX - sizeof *b) { errno = ENOMEM; return NULL; }
+        b = malloc(sizeof *b + cap);
+        if (!b) return NULL;
+        b->next = fs_blocks;
+        b->used = 0;
+        b->cap = cap;
+        fs_blocks = b;
+    }
+    char *p = b->data + b->used;
+    b->used += n;
+    return p;
+}
+
 
 struct fs_entry { char *name; int folder; };
 static int fs_entry_cmp(const void *a, const void *b) {
@@ -122,7 +149,8 @@ static int fs_walk(const char *dir, int top) {
             cap = next;
         }
         size_t nl = strlen(e->d_name);
-        char *p = malloc(prefix + nl + 1);
+        if (nl >= SIZE_MAX - prefix) break;
+        char *p = fs_path_alloc(prefix + nl + 1);
         if (!p) break;
         memcpy(p, dir, dl);
         if (prefix != dl) p[dl] = '/';
@@ -144,14 +172,15 @@ static int fs_walk(const char *dir, int top) {
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             fs_walk(es[i].name, 0);
-            free(es[i].name);
             continue;
         }
         if (fs_count == fs_room) {
-            fs_room = fs_room ? fs_room * 2 : 1024;
-            char **x = realloc(fs_items, fs_room * sizeof *fs_items);
-            if (!x) { free(es[i].name); continue; }
+            if (fs_room > SIZE_MAX / 2 / sizeof *fs_items) continue;
+            size_t next = fs_room ? fs_room * 2 : 1024;
+            char **x = realloc(fs_items, next * sizeof *fs_items);
+            if (!x) continue;
             fs_items = x;
+            fs_room = next;
         }
         fs_items[fs_count++] = es[i].name;
     }
@@ -161,7 +190,7 @@ static int fs_walk(const char *dir, int top) {
 
 int64_t fdg_fs_walk(const char *dir) {
     tn_cap_path(dir, 0);
-    for (size_t i = 0; i < fs_count; i++) free(fs_items[i]);
+    fs_paths_clear();
     fs_count = 0;
     if (fs_walk(dir, 1) < 0) return fs_fail();
     return (int64_t)fs_count;
