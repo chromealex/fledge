@@ -4419,6 +4419,7 @@ typedef struct tn_task {
     uint64_t profile_checkpoints;
     tn_worker_interval *profile_events;
     size_t profile_event_count;
+    int profile_retired;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4485,6 +4486,7 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&own);
     tn_arena_free(&task);
     pthread_mutex_lock(&tn_tk_mu);
+    if (t->profile_retired) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
@@ -4537,6 +4539,12 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     if (t->profile_enabled && tn_task_profile_next != UINT64_MAX) {
         t->profile_id = ++tn_task_profile_next;
         t->profile_parent = tn_task_profile_current;
+    }
+    /* A child of a retired task must not retain new trace buffers. */
+    if (t->profile_parent) {
+        for (tn_task *parent = tn_tasks; parent; parent = parent->all) {
+            if (parent->profile_id == t->profile_parent) { t->profile_retired = parent->profile_retired; break; }
+        }
     }
     t->all = tn_tasks;
     tn_tasks = t;
@@ -4614,6 +4622,16 @@ TN size_t tn_task_vm_profiles(uint64_t session, tn_task_vm_record *out, size_t c
 typedef struct { uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns; } tn_worker_event_record;
 /* Explicitly discard completed worker event buffers for a session.
  * Running tasks are untouched and may publish later. */
+TN void tn_task_retire_session(uint64_t session) {
+    if (!session) return;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (t->profile_session != session) continue;
+        t->profile_retired = 1;
+        if (t->state) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+}
 TN size_t tn_task_clear_events(uint64_t session) {
     size_t n = 0;
     pthread_mutex_lock(&tn_tk_mu);
