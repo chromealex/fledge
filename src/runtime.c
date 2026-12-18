@@ -871,6 +871,15 @@ TN void tn_release(char *m) {
 // Cumulative arena allocation requests, not live heap or process RSS.
 static __thread uint64_t tn_alloc_budget = UINT64_MAX;
 static __thread int tn_profile_on;
+/* Optional VM hooks: standalone native runtime has no VM dependency.
+ * Install before execution; publish once, never unload while tasks run. */
+static void (*tn_vm_profile_begin_hook)(int);
+static uint64_t (*tn_vm_profile_end_hook)(void);
+TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
+    __atomic_store_n(&tn_vm_profile_end_hook, end, __ATOMIC_RELEASE);
+    __atomic_store_n(&tn_vm_profile_begin_hook, begin, __ATOMIC_RELEASE);
+}
+
 static __thread uint64_t tn_profile_session;
 TN uint64_t tn_profile_swap_session(uint64_t id) { uint64_t old = tn_profile_session; tn_profile_session = id; return old; }
 static __thread uint64_t tn_profile_alloc, tn_profile_print;
@@ -4391,9 +4400,9 @@ static void tn_task_body(tn_task *t) {
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
     tn_task_profile_current = t->profile_id;
     uint64_t old_session = tn_profile_swap_session(t->profile_session);
-    extern void fvm_profile_begin(int enabled);
-    extern uint64_t fvm_profile_end(void);
-    fvm_profile_begin(t->profile_enabled);
+    void (*vm_begin)(int) = __atomic_load_n(&tn_vm_profile_begin_hook, __ATOMIC_ACQUIRE);
+    uint64_t (*vm_end)(void) = __atomic_load_n(&tn_vm_profile_end_hook, __ATOMIC_ACQUIRE);
+    if (vm_begin && vm_end) vm_begin(t->profile_enabled);
     tn_profile_begin(t->profile_enabled);
     int64_t profile_start = t->profile_enabled ? tn_now() : 0;
     if (t->profile_enabled) {
@@ -4405,7 +4414,7 @@ static void tn_task_body(tn_task *t) {
     }
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
     if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; t->profile_end_ns = end >= 0 ? (uint64_t)end : 0; }
-    t->profile_checkpoints = fvm_profile_end();
+    t->profile_checkpoints = vm_begin && vm_end ? vm_end() : 0;
     tn_profile_end(&t->profile_alloc, &t->profile_print);
     tn_task_profile_current = 0;
     tn_profile_swap_session(old_session);
