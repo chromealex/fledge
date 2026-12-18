@@ -20,5 +20,5 @@
 <rect x="170" y="192" width="150.5" height="13" rx="2" fill="#f76707"/><text x="325.5" y="203" font-weight="600">17</text>
 <rect x="170" y="208" width="168.2" height="13" rx="2" fill="#9c7b6b"/><text x="343.2" y="219">19</text>
 <rect x="170" y="224" width="265.6" height="13" rx="2" fill="#6c86c4"/><text x="440.6" y="235">30</text>
-<text class="m" x="700" y="298" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 20; median of 5 runs</text>
+<text class="m" x="700" y="298" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 12; best of 5 runs</text>
 </svg>
