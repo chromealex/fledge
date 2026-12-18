@@ -179,7 +179,19 @@ static int fs_walk(const char *dir, size_t dl, int top) {
     }
     closedir(d);
     d = NULL;
-    if (n) qsort(es, n, sizeof *es, fs_entry_cmp);
+    if (n <= 16) {
+        for (size_t i = 1; i < n; ++i) {
+            struct fs_entry entry = es[i];
+            size_t j = i;
+            while (j && strcmp(es[j - 1].name, entry.name) > 0) {
+                es[j] = es[j - 1];
+                --j;
+            }
+            if (j != i) es[j] = entry;
+        }
+    } else {
+        qsort(es, n, sizeof *es, fs_entry_cmp);
+    }
     for (size_t i = 0; i < n; i++) {
         if (es[i].folder) {
             if (fs_walk(es[i].name, es[i].len, 0) < 0) goto oom;
