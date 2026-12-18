@@ -6,7 +6,8 @@
 //! illegal instructions of failed checks are turned into errors by a handler that leaves other ones to the host.
 //! Limits of steps and time and fledge_interrupt need the interpreter: machine code does not count steps.
 use crate::ast::{Prog, B};
-use crate::embed::{error, of_raw, raw, Native, Sh, Sig};
+use crate::embed::{error, of_raw, raw, Native, Sh, Sig, Stop};
+use std::sync::atomic::Ordering::Relaxed;
 use crate::interp::{Deny, V};
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -80,7 +81,8 @@ impl Jit {
     /// Machine code for `prog`. `natives`: the host functions that take fledge_values, by function.
     /// `deny`: what the program may not call; those C functions and runtime functions become ones that stop the
     /// call with FDG1027, as in the interpreter.
-    pub(crate) fn new(prog: &Prog, natives: &[(usize, Box<Native>)], sigs: &[Option<Sig>], names: &HashMap<String, usize>, deny: &Deny) -> Result<Jit, String> {
+    pub(crate) fn new(prog: &Prog, natives: &[(usize, Box<Native>)], sigs: &[Option<Sig>], names: &HashMap<String, usize>, deny: &Deny, stop: usize) -> Result<Jit, String> {
+        // `stop`: the address of the program's Stop, which loops check
         if !AVAILABLE {
             return Err(error("FDG0000", "this system cannot make machine code for embedded programs"));
         }
@@ -111,7 +113,7 @@ impl Jit {
         b.symbol_lookup_fn(Box::new(crate::native::lookup));
         let mut m = JITModule::new(b);
         let outside: Vec<usize> = natives.iter().map(|n| n.0).collect();
-        let c = crate::clif::compile(&mut m, prog, false, &outside);
+        let c = crate::clif::compile(&mut m, prog, false, &outside, (stop, fledge_jit_stopped as *const () as usize));
         let mut ctx = m.make_context();
         let mut fbc = FunctionBuilderContext::new();
         let fc = m.isa().frontend_config();
@@ -262,4 +264,56 @@ extern "C" fn fledge_jit_host(n: *const Native, words: *const u64) -> u64 {
         vals[j] = of_raw(unsafe { *words.add(j) }, t);
     }
     raw((n.body)(&vals[..k]), &n.sig.ret)
+}
+
+/// Loops of machine code call this when the host interrupted the call or its time is up.
+extern "C" fn fledge_jit_stopped(s: *const Stop, line: i64) {
+    let s = unsafe { &*s };
+    if s.stop.load(Relaxed) {
+        unsafe { tn_panic(26, line, 0, 0) }
+    }
+    unsafe { tn_panic(25, line, s.micros.load(Relaxed) as i64, 0) }
+}
+
+/// Calls of machine code with a time limit: when each must end, its flags, and a number to take it off again.
+struct Watch {
+    list: Vec<(std::time::Instant, usize, u64)>,
+    next: u64,
+    started: bool,
+}
+static WATCH: std::sync::Mutex<Watch> = std::sync::Mutex::new(Watch { list: vec![], next: 0, started: false });
+static WAKE: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Set `s.late` in `micros` microseconds, unless `unwatch` comes first. One thread watches all calls.
+pub(crate) fn watch(micros: u64, s: &Stop) -> u64 {
+    let mut w = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+    if !w.started {
+        w.started = true;
+        std::thread::spawn(watchdog);
+    }
+    w.next += 1;
+    let id = w.next;
+    w.list.push((std::time::Instant::now() + std::time::Duration::from_micros(micros), s as *const Stop as usize, id));
+    WAKE.notify_one();
+    id
+}
+pub(crate) fn unwatch(id: u64) {
+    WATCH.lock().unwrap_or_else(|e| e.into_inner()).list.retain(|x| x.2 != id);
+}
+fn watchdog() {
+    let mut w = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        let now = std::time::Instant::now();
+        // the Stop of a watched call lives while the call runs, and the call takes itself off before it ends
+        w.list.retain(|&(end, s, _)| {
+            if end <= now {
+                unsafe { &*(s as *const Stop) }.late.store(true, Relaxed);
+            }
+            end > now
+        });
+        w = match w.list.iter().map(|x| x.0).min() {
+            Some(end) => WAKE.wait_timeout(w, end - now).unwrap_or_else(|e| e.into_inner()).0,
+            None => WAKE.wait(w).unwrap_or_else(|e| e.into_inner()),
+        };
+    }
 }

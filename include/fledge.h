@@ -112,7 +112,8 @@ void fledge_handle_free(fledge_value v);
  * as "fn set_pos(id: int, x: f64, z: f64)"; a host struct is passed as its address. Gives 0, or 1 for a bad header. */
 int32_t fledge_extern(fledge_context *c, const char *header, const void *f);
 /* Programs compiled in c from now on run as machine code (1) or in the interpreter (0, at first). Machine code
- * ignores the limits of steps and time and fledge_interrupt, and deep recursion is not caught. Gives 0, or 1 when
+ * keeps the limits of memory and time, fledge_interrupt and capabilities, but not the limit of steps, and deep
+ * recursion is not caught. Gives 0, or 1 when
  * this system cannot make machine code. FLEDGE_EMBED_JIT=1 in the environment turns it on for new contexts. */
 int32_t fledge_context_jit(fledge_context *c, int32_t on);
 /* 1 when p runs as machine code. */

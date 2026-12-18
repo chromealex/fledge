@@ -175,3 +175,20 @@ fn ping(n: int) -> int {
 	wait(1)
 	return n+1
 }
+
+// limits: a loop without end, and one that holds memory
+fn spin() -> int {
+	var i = 0
+	while i >= 0 {
+		i = (i+1)%1000
+	}
+	return i
+}
+
+fn hog(n: int) -> int {
+	var xs: [int] = []
+	for i in 0..n {
+		push(xs, i)
+	}
+	return len(xs)
+}

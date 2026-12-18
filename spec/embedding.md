@@ -105,5 +105,7 @@ Each coroutine has a stack (the program's stack room and 256 KB) and memory of i
 one that waits, with a runtime error from its `fledge_yield`. Time limits do not apply to coroutines; the others do.
 
 Machine code. `fledge_context_jit(c, 1)` compiles later programs with the Cranelift backend of `fledge run`
-(`FLEDGE_EMBED_JIT=1` turns it on for new contexts). Calls then cost what a C call costs, but limits of steps and
-time, `fledge_interrupt` and the check of deep recursion need the interpreter: use it for code you do not trust.
+(`FLEDGE_EMBED_JIT=1` turns it on for new contexts). Calls then cost what a C call costs. Limits of memory and
+time, `fledge_interrupt` and capabilities hold as in the interpreter (each round of a loop checks a flag; a watchdog
+thread sets it when the time is up). Limits of steps and the check of deep recursion need the interpreter, and
+errors of capabilities have no line: use the interpreter for code you do not trust.

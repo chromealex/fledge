@@ -2,10 +2,12 @@
  * that call back into Fledge, handles with destructors, C functions of the host, coroutines that wait for frames
  * and events. tests/embed_script.sh builds it and runs it in the interpreter and as machine code.
  * Usage: script DIR JIT (DIR has script.fdg; JIT 1 for machine code). */
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "fledge.h"
 
 typedef struct { float x, z; int32_t hp; uint8_t team; bool alive; } Unit;
@@ -91,6 +93,14 @@ static const char *code_of(int r, const char *err) {
     memcpy(c, p + 8, 7);
     c[7] = 0;
     return c;
+}
+/* interrupts the call that runs, again and again until it has ended (one before the call starts does nothing) */
+static volatile int stopped;
+static void *stopper(void *x) {
+    (void)x;
+    struct timespec d = {0, 5 * 1000 * 1000};
+    while (!stopped) { nanosleep(&d, 0); fledge_interrupt(prog); }
+    return 0;
 }
 static fledge_value call(const char *f, const fledge_value *args, int n, const char *label) {
     fledge_value v = fledge_none();
@@ -250,6 +260,22 @@ int main(int argc, char **argv) {
         }
     printf("many: %lld\n", ends);
     for (int i = 0; i < N; i++) fledge_co_free(many[i]);
+
+    /* limits, also in machine code: time, interrupt from another thread, memory */
+    fledge_set_time(prog, 20000);
+    call("spin", a, 0, "time");
+    fledge_set_time(prog, 0);
+    pthread_t th;
+    pthread_create(&th, 0, stopper, 0);
+    call("spin", a, 0, "interrupt");
+    stopped = 1;
+    pthread_join(th, 0);
+    fledge_set_memory(prog, 1 << 20);
+    a[0] = fledge_int(1 << 22);
+    call("hog", a, 1, "memory");
+    fledge_set_memory(prog, 0);
+    a[0] = fledge_int(100);
+    printf("after limits: %lld\n", (long long)call("hog", a, 1, "hog").i);
     fledge_free(prog);
     return 0;
 }

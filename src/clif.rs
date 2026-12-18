@@ -92,6 +92,9 @@ struct Env<'a> {
     by_id: HashMap<u32, usize>,
     /// for `random`: the state of the generator, fdg_random_start and fdg_random_again (see `random`)
     rnd: Option<(DataId, FuncId, FuncId)>,
+    /// embedded programs: the address of two flags (interrupted, out of time) that loops check, and of the
+    /// function that stops the call; (0, 0) for others
+    poll: (usize, usize),
 }
 
 /// Machine code of one function, ready to be placed in a module.
@@ -123,7 +126,8 @@ const MIN_PARALLEL: usize = 16;
 
 /// Compile everything into `m`. Tests are included only when `tests` is set. The functions in `outside` are
 /// declared but not defined: the caller defines them (host functions of an embedded program, embed_jit.rs).
-pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize]) -> Compiled {
+/// `poll`: see Env.
+pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize], poll: (usize, usize)) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -167,7 +171,7 @@ pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, outside: &[usize]) -
         let start = m.declare_function("fdg_random_start", Linkage::Import, &m.make_signature()).unwrap();
         (s, start, m.declare_function("fdg_random_again", Linkage::Import, &sig).unwrap())
     });
-    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd };
+    let mut env = Env { isa: m.isa(), decls: m.declarations(), rt, win, ids: &ids, ext: &ext, facts: &facts, inl: vec![], by_id, rnd, poll };
     env.inl = bodies(p, &env);
     let mut codes = generate(p, &env);
     codes.retain(|c| !outside.contains(&c.0));
@@ -1105,6 +1109,29 @@ impl<'a> G<'_, 'a> {
         self.b.set_srcloc(SourceLoc::new(line as u32));
         self.b.ins().trapnz(bad, TrapCode::unwrap_user(code));
     }
+    /// Each round of a loop of an embedded program: when the host stopped the call (fledge_interrupt) or its time
+    /// is up, call the function at `poll.1` with the flags and the line; it does not return (embed_jit.rs).
+    fn poll(&mut self, line: usize) {
+        let (flags, stopped) = self.env.poll;
+        if flags == 0 {
+            return;
+        }
+        let at = self.int(flags as i64);
+        let set = self.b.ins().load(types::I16, MemFlagsData::trusted(), at, 0);
+        let (fail, ok) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(fail);
+        self.b.ins().brif(set, fail, &[], ok, &[]);
+        self.b.switch_to_block(fail);
+        self.b.seal_block(fail);
+        let (f, l) = (self.int(stopped as i64), self.int(line as i64));
+        let mut sig = Signature::new(self.env.isa.default_call_conv());
+        sig.params.extend([AbiParam::new(I), AbiParam::new(I)]);
+        let sig = self.b.import_signature(sig);
+        self.b.ins().call_indirect(sig, f, &[at, l]);
+        self.b.ins().trap(TrapCode::unwrap_user(1));
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+    }
     /// The same with values for the message.
     fn guard(&mut self, bad: Value, code: i64, line: usize, a: Option<Value>, b: Option<Value>) {
         let (fail, ok) = (self.b.create_block(), self.b.create_block());
@@ -1375,6 +1402,7 @@ impl<'a> G<'_, 'a> {
                 if !twice {
                     self.b.ins().jump(next, &[]);
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                 }
                 let v = self.expr(c);
                 self.b.ins().brif(v, inner, &[], end, &[]);
@@ -1390,6 +1418,7 @@ impl<'a> G<'_, 'a> {
                 self.b.seal_block(next);
                 if twice {
                     self.b.switch_to_block(next);
+                    self.poll(s.sp.line);
                     let v = self.expr(c);
                     self.b.ins().brif(v, inner, &[], end, &[]);
                     self.b.seal_block(inner);
@@ -1418,6 +1447,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let i = self.b.use_var(var);
                 let i = self.b.ins().iadd_imm_s(i, 1);
                 self.b.def_var(var, i);
@@ -1463,6 +1493,7 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().jump(next, &[]);
                 self.b.switch_to_block(next);
                 self.b.seal_block(next);
+                self.poll(s.sp.line);
                 let iv = self.b.use_var(i);
                 let iv = self.b.ins().iadd_imm_s(iv, 1);
                 self.b.def_var(i, iv);

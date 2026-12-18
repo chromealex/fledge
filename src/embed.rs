@@ -115,6 +115,15 @@ pub(crate) struct Sig {
     pub ret: Sh,
 }
 
+/// What stops a call from outside: fledge_interrupt, and for machine code the watchdog of time limits. Loops of
+/// machine code read both flags as one 16-bit word.
+#[repr(C)]
+pub(crate) struct Stop {
+    pub(crate) stop: AtomicBool,
+    pub(crate) late: AtomicBool,
+    pub(crate) micros: AtomicU64,
+}
+
 /// Calls take `&Program`: fledge_interrupt may come from another thread while one runs.
 pub struct Program {
     pub(crate) prog: Prog,
@@ -133,7 +142,8 @@ pub struct Program {
     pub(crate) steps: AtomicU64,
     pub(crate) micros: AtomicU64,
     /// set by fledge_interrupt; cleared when a call starts
-    pub(crate) stop: AtomicBool,
+    /// boxed: machine code reads it at a fixed address (clif.rs `poll`)
+    pub(crate) stop: Box<Stop>,
     /// steps that the last call took
     pub(crate) used: AtomicU64,
     /// host functions called from machine code, at fixed addresses
@@ -831,7 +841,8 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         code.set_native(i, sig.params.len(), native(h.name, f, user, sig.clone()));
         natives.push((i, Box::new(Native { sig, body })));
     }
-    let jit = if jit { Some(crate::embed_jit::Jit::new(&prog, &natives, &sigs, &names, &deny)?) } else { None };
+    let stop = Box::new(Stop { stop: AtomicBool::new(false), late: AtomicBool::new(false), micros: AtomicU64::new(0) });
+    let jit = if jit { Some(crate::embed_jit::Jit::new(&prog, &natives, &sigs, &names, &deny, &*stop as *const Stop as usize)?) } else { None };
     let zero = || AtomicU64::new(0);
     Ok(Program {
         prog,
@@ -844,7 +855,7 @@ fn compile(cx: &Context, src: &str) -> Result<Program, String> {
         memory: zero(),
         steps: zero(),
         micros: zero(),
-        stop: AtomicBool::new(false),
+        stop,
         used: zero(),
         natives: natives.into_iter().map(|n| n.1).collect(),
     })
@@ -909,9 +920,19 @@ pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const
 /// Run function `i` of `p` with `vals` on this thread, in the interpreter or as machine code, with the limits of
 /// `p`. Must be inside a call (`enter`). `co`: in a coroutine, whose time stops while it waits, so no time limit.
 pub(crate) fn run(p: &Program, i: usize, vals: &[V], ret: &Sh, co: bool) -> Result<V, String> {
-    let mut gauge = Gauge::new(p.steps.load(Relaxed), if co { 0 } else { p.micros.load(Relaxed) }, &p.stop);
+    let micros = if co { 0 } else { p.micros.load(Relaxed) };
+    let mut gauge = Gauge::new(p.steps.load(Relaxed), micros, &p.stop.stop);
     let r = match &p.jit {
-        Some(j) => j.call(i, vals, &p.sigs[i].as_ref().unwrap().params, ret),
+        Some(j) => {
+            // machine code counts no time: a watchdog thread sets `late`, which its loops check
+            p.stop.micros.store(micros, Relaxed);
+            let w = (micros > 0).then(|| crate::embed_jit::watch(micros, &p.stop));
+            let r = j.call(i, vals, &p.sigs[i].as_ref().unwrap().params, ret);
+            if let Some(w) = w {
+                crate::embed_jit::unwatch(w);
+            }
+            r
+        }
         None => p.code.call(i, vals, p.room.load(Relaxed) as usize, Some(&mut gauge)),
     };
     p.used.store(if p.jit.is_some() { 0 } else { gauge.used() }, Relaxed);
@@ -931,7 +952,8 @@ pub(crate) fn enter(p: &Program) -> Enter {
     DEPTH.set(DEPTH.get() + 1);
     let temps = outer.then(temps_mark);
     if outer {
-        p.stop.store(false, Relaxed);
+        p.stop.stop.store(false, Relaxed);
+        p.stop.late.store(false, Relaxed);
         interp::limit_memory(p.memory.load(Relaxed).min(i64::MAX as u64) as i64);
     }
     Enter { one, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
@@ -1042,7 +1064,7 @@ pub extern "C" fn fledge_set_time(p: *mut Program, micros: u64) {
 #[no_mangle]
 pub extern "C" fn fledge_interrupt(p: *mut Program) {
     if let Some(p) = unsafe { p.as_ref() } {
-        p.stop.store(true, Relaxed);
+        p.stop.stop.store(true, Relaxed);
     }
 }
 /// Steps that the last call of `p` took.
