@@ -23,7 +23,8 @@ int main() {
     std::printf("greet: %s\n", text(greet(fl_str{ name.data(), (int64_t)name.size() })).c_str());
     int total = 0;
     std::function<int(int)> f = [&](int x) { total += x; return x + 1; };
-    std::printf("apply: %d total %d\n", apply(wrap(f), 10), total);
+    int r = apply(wrap(f), 10); // C++ leaves the order of arguments open: one call per statement
+    std::printf("apply: %d total %d\n", r, total);
     fl_fn_int__int a = adder(100);
     std::printf("adder: %d\n", a.fn(a.ctx, 1));
     Body b = {};
@@ -35,7 +36,8 @@ int main() {
     int32_t out = 0;
     int32_t st = parse_pos(fl_cstr("oops"), &out);
     std::printf("parse_pos: %d %s\n", st, geo_error());
-    std::printf("item: %d %s\n", item(fl_arr_int{ nullptr, 0 }, 0), geo_error());
+    r = item(fl_arr_int{ nullptr, 0 }, 0);
+    std::printf("item: %d %s\n", r, geo_error());
 
     std::atomic<int> bad{ 0 };
     std::vector<std::thread> ts;
