@@ -252,7 +252,8 @@ are worth more than all syntax proposals together.
   outputs.py → outputs_before.json (`--fledge` with the 3a139f9 compiler), outputs_after.json.
 - eval/: tasks.py and golden.txt from experiments/indent, compact.py, spec_compact.md, run.py
   (`prepare`, `check`), record.py, summary.py → results.json; results_exp_indent.json is the braces run.
-  runs/*/compact-1 keep the answers (out/) and results; `run.py prepare` makes in/ again.
+  runs/*/compact-1 keep the answers (out/NAME.fdg.txt) and results; corpus/ is minidb as NAME.fdg.txt
+  (tests/fmt.sh checks every tracked .fdg); `run.py prepare` makes in/ again.
 
 Known problem, not from this branch: tests/modules.sh "test of all files" fails on 3a139f9 too
 (tests/ok/sizes.fdg "arithmetic is done in full" fails when tests/ok/values.fdg is in the same program:
