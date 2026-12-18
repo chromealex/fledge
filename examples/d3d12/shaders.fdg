@@ -1,0 +1,47 @@
+// The shaders of the Direct3D 12 example (triangle.fdg): `fledge shader shaders.fdg --target hlsl` writes HLSL.
+
+struct VOut {
+	@builtin(position) pos: vec4
+	@location(0) color: vec4
+}
+
+// a triangle over the middle of the target: red, green and blue corners
+@vertex
+fn vs(@builtin(vertex_index) i: int) -> VOut {
+	var p = vec2(0.0, 0.75)
+	var c = vec4(1.0, 0.0, 0.0, 1.0)
+	if i == 1 {
+		p = vec2(0.75, -0.75)
+		c = vec4(0.0, 1.0, 0.0, 1.0)
+	} else if i == 2 {
+		p = vec2(-0.75, -0.75)
+		c = vec4(0.0, 0.0, 1.0, 1.0)
+	}
+	return VOut { pos: vec4(p, 0.0, 1.0), color: c }
+}
+
+@fragment
+fn ps(v: VOut) -> vec4 {
+	return v.color
+}
+
+// squares of the first n numbers
+@compute(64)
+fn squares(@builtin(global_invocation_id) id: uvec3, out: [float]) {
+	let i = int(id.x)
+	if i < 256 {
+		out[i] = float(i * i)
+	}
+}
+
+test "the first corner is red" {
+	let v = vs(0)
+	assert v.color.x == 1.0
+	assert v.pos.y == 0.75
+}
+
+test "squares" {
+	let out: [float] = array(256, 0.0)
+	squares(uvec3(5, 0, 0), out)
+	assert out[5] == 25.0
+}

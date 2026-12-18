@@ -21,6 +21,7 @@ pub const MODULES: &[Module] = &[
     module!("c"),
     module!("cli"),
     module!("collections"),
+    module!("com"),
     module!("config"),
     module!("crypto"),
     module!("csv"),
