@@ -4357,6 +4357,7 @@ typedef struct tn_task {
     int waited, told;
     int profile_enabled;
     uint64_t profile_alloc, profile_print;
+    uint64_t profile_id, profile_parent, profile_elapsed_ns;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4365,6 +4366,8 @@ TN_VAR pthread_mutex_t tn_tk_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER); // of all ta
 TN_VAR pthread_cond_t tn_tk_cv TN_INIT(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
+static uint64_t tn_task_profile_next;
+static __thread uint64_t tn_task_profile_current;
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -4375,9 +4378,13 @@ static void tn_task_body(tn_task *t) {
     int has = t->res_desc->len > 0;
     if (has) tn_desc_of(&d, t->res_desc);
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
+    tn_task_profile_current = t->profile_id;
     tn_profile_begin(t->profile_enabled);
+    int64_t profile_start = t->profile_enabled ? tn_now() : 0;
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
+    if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; }
     tn_profile_end(&t->profile_alloc, &t->profile_print);
+    tn_task_profile_current = 0;
     tn_arena_get(&task);
     if (!err && has && out->len) {
         tn_arena r;
@@ -4440,6 +4447,10 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_desc_done(&d);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_lock(&tn_tk_mu);
+    if (t->profile_enabled && tn_task_profile_next != UINT64_MAX) {
+        t->profile_id = ++tn_task_profile_next;
+        t->profile_parent = tn_task_profile_current;
+    }
     t->all = tn_tasks;
     tn_tasks = t;
     int ok = 1;
@@ -4465,6 +4476,25 @@ static void tn_task_error(tn_task *t) {
     char *e = strdup(t->err);
     if (!e) tn_panic(10, 0, 0, 0);
     tn_reraise(e, note);
+}
+typedef struct {
+    uint64_t id, parent, state, elapsed_ns, alloc_bytes, print_bytes;
+} tn_task_profile_record;
+/* Runtime-wide registry, not scoped to an embedding program. Completed
+ * counters are read only after publication under tn_tk_mu. */
+TN size_t tn_task_profiles(tn_task_profile_record *out, size_t capacity) {
+    size_t n = 0;
+    pthread_mutex_lock(&tn_tk_mu);
+    for (tn_task *t = tn_tasks; t; t = t->all) {
+        if (!t->profile_id) continue;
+        if (out && n < capacity) {
+            out[n] = (tn_task_profile_record){t->profile_id, t->profile_parent, (uint64_t)t->state,
+                t->state ? t->profile_elapsed_ns : 0, t->state ? t->profile_alloc : 0, t->state ? t->profile_print : 0};
+        }
+        ++n;
+    }
+    pthread_mutex_unlock(&tn_tk_mu);
+    return n;
 }
 /* Task-owned counters remain valid after the spawning execution ends.
  * Read only completed tasks under the existing task mutex. */
