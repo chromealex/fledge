@@ -109,58 +109,76 @@ Fledge cuts its C into units of about 20 KB, compiles them at the same time and 
 "optimised build" starts with an empty cache, "nothing changed" builds again with a full one, and "a change in one file"
 adds a function to one file (rustc with `-Cincremental` in the last two rows).
 Before this, Fledge compiled one C file and needed 1,120 ms for the optimised build.
-Apple M3 Ultra, macOS 15.6, median of 7 runs, other jobs running (load 10 to 20), 18 December 2026; rustc 1.99.1, Apple clang 17. Milliseconds:
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5 --min`; build times always take the median), other jobs running (load about 10), 18 December 2026; rustc 1.99.1, Apple clang 17. Milliseconds:
 
-<!-- chart: build-time-m3 unit=" ms" title="Build time of bench/big (minidb, 3,000 lines)" caption="M3 Ultra, macOS 15.6, December 2026" -->
+<!-- chart: build-time-m3 unit=" ms" title="Build time of bench/big (minidb, 3,000 lines)" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, median of 5" -->
 ![Build time of bench/big (minidb, 3,000 lines)](bench/charts/build-time-m3.svg)
 
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 🟢 **7.09** | 118 | 51.7 | 🔴 373 |
-| debug build | 🟢 **51.4** | 271 | 98.1 | 🔴 527 |
-| optimised build | 321 | 686 | 🟢 **171** | 🔴 953 |
-| optimised build again, nothing changed | 🟢 **78.9** | 🔴 169 | – | – |
-| optimised build after a change in one file | 277 | 179 | 🟢 **113** | 🔴 582 |
-| run time of the optimised program | 🟢 **360** | 🔴 923 | 555 | 630 |
+| check only | 🟢 **10** | 111 | 62.5 | 🔴 404 |
+| debug build | 🟢 **59.3** | 255 | 98.9 | 🔴 493 |
+| optimised build | 400 | 638 | 🟢 **166** | 🔴 881 |
+| optimised build again, nothing changed | 🟢 **81.2** | 🔴 170 | – | – |
+| optimised build after a change in one file | 344 | 162 | 🟢 **101** | 🔴 524 |
+| run time of the optimised program | 🟢 **329** | 🔴 813 | 515 | 580 |
 
 The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
-Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min`, other jobs running, load about 10), 18 December 2026; rustc 1.99, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min`, other jobs running, load 10-11), 18 December 2026, all branches merged; rustc 1.99.1, Apple clang 17. Run time in seconds:
 
-<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
+<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
 
 | | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.4** | 🟢 **0.401** | 🔴 0.986 | 0.74 | 0.699 | 0.7 | 0.937 | 0.548 |
-| sieve, 50M | 0.15 | 0.149 | 🔴 0.179 | 0.162 | 0.157 | 0.156 | 0.158 | 🟢 **0.105** |
-| matrix multiply, 800x800 | 0.077 | 0.0771 | 🔴 0.293 | 0.0773 | 0.0759 | 0.0768 | 0.152 | 🟢 **0.0324** |
-| n-body, 5M steps | 0.123 | 0.122 | 🔴 0.206 | 0.129 | 0.125 | 0.125 | 🔴 0.202 | 🟢 **0.118** |
-| collatz, 5M | 0.639 | 0.641 | 🔴 0.873 | 0.639 | 0.639 | 0.64 | 🔴 0.86 | 🟢 **0.417** |
-| words | 0.158 | 0.157 | 0.21 | 🔴 0.237 | 🟢 **0.0832** | 0.184 | – | – |
-| trees | 🟢 **0.0281** | 🟢 **0.0286** | 0.067 | 0.183 | 🔴 0.336 | 🔴 0.326 | – | – |
-| sort | 🟢 **0.0585** | 0.0752 | 0.0755 | 0.282 | 🔴 0.355 | 0.237 | – | – |
-| text | 🟢 **0.078** | 🟢 **0.0773** | 0.13 | 0.156 | 0.134 | 🔴 0.231 | – | – |
-| pipeline | 🟢 **0.0124** | 0.0588 | 🔴 0.118 | 0.0474 | 0.0461 | 0.0672 | – | – |
+| fib(42) | 🟢 **0.388** | 🟢 **0.384** | 🔴 0.978 | 0.73 | 0.689 | 0.693 | 0.916 | 0.545 |
+| sieve, 50M | 0.148 | 0.146 | 🔴 0.175 | 0.16 | 0.154 | 0.152 | 0.156 | 🟢 **0.103** |
+| matrix multiply, 800x800 | 0.0763 | 0.0756 | 🔴 0.292 | 0.0771 | 0.076 | 0.0765 | 0.152 | 🟢 **0.0326** |
+| n-body, 5M steps | 0.121 | 0.121 | 🔴 0.203 | 0.13 | 0.124 | 0.124 | 🔴 0.198 | 🟢 **0.117** |
+| collatz, 5M | 0.634 | 0.633 | 🔴 0.862 | 0.631 | 0.625 | 0.633 | 🔴 0.851 | 🟢 **0.411** |
+| words | 0.156 | 0.156 | 0.21 | 🔴 0.248 | 🟢 **0.0819** | 0.183 | – | – |
+| trees | 🟢 **0.0284** | 🟢 **0.0276** | 0.0671 | 0.183 | 🔴 0.336 | 🔴 0.329 | – | – |
+| sort | 🟢 **0.0577** | 0.0758 | 0.0782 | 0.288 | 🔴 0.351 | 0.237 | – | – |
+| text | 🟢 **0.0841** | 🟢 **0.0837** | 0.13 | 0.155 | 0.133 | 🔴 0.228 | – | – |
+| pipeline | 🟢 **0.0133** | 0.0578 | 🔴 0.119 | 0.047 | 0.0465 | 0.067 | – | – |
 
-Peak memory in MB, same runs. "before regions" is Fledge release just before loops that store into older data
-got their own arena for each round (spec/memory.md): words and text now free each round's words and cells.
+Peak memory in MB, same runs. Before loops that store into older data got their own arena for each round
+(spec/memory.md), Fledge release needed 179 MB for words and 202 MB for text; now each round's words and cells are freed.
 
-<!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
+<!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
 ![Peak memory, Apple M3 Ultra](bench/charts/memory-m3.svg)
 
-| | Fledge release | Fledge release, before regions | Fledge fast | Rust | C | C++ |
-|---|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **1.19** | 🟢 **1.16** | 🟢 **1.17** | 🔴 1.38 | 🟢 **1.16** | 🟢 **1.17** |
-| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 |
-| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 |
-| n-body, 5M steps | 1.23 | 1.2 | 1.23 | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** |
-| collatz, 5M | 🟢 **1.19** | 🟢 **1.16** | 🟢 **1.17** | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** |
-| words | 110 | 🔴 179 | 110 | 🔴 180 | 🟢 **25** | 🔴 181 |
-| trees | 🟢 **9.23** | 🟢 **9.2** | 🟢 **9.22** | 11.5 | 13.8 | 🔴 16 |
-| sort | 83.3 | 83.4 | 🔴 98.6 | 71.8 | 🟢 **24.1** | 94.3 |
-| text | 105 | 🔴 202 | 157 | 81.1 | 🟢 **44** | 112 |
-| pipeline | 21.2 | 21.2 | 🔴 57.7 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** |
+| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 1.19 | 1.19 | 1.19 | 🔴 1.39 | 🟢 **1.12** | 1.17 | 1.16 | 1.16 |
+| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 | 48.9 | 48.9 |
+| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 | 15.9 | 15.8 |
+| n-body, 5M steps | 1.23 | 1.23 | 1.25 | 🔴 1.41 | 🟢 **1.12** | 1.17 | 1.17 | 🟢 **1.14** |
+| collatz, 5M | 🟢 **1.19** | 🟢 **1.19** | 🟢 **1.19** | 🔴 1.34 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.16** | 🟢 **1.16** |
+| words | 110 | 109 | 110 | 🔴 179 | 🟢 **24.9** | 🔴 180 | – | – |
+| trees | 🔴 9.23 | 🔴 9.23 | 🔴 9.23 | 7.75 | 🟢 **7.16** | 🔴 9.09 | – | – |
+| sort | 83.4 | 82.5 | 🔴 98.5 | 71.7 | 🟢 **24.1** | 94.3 | – | – |
+| text | 104 | 103 | 🔴 156 | 80 | 🟢 **39** | 108 | – | – |
+| pipeline | 21.1 | 🟢 **20.3** | 🔴 57.8 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** | – | – |
+
+Size of the built program in KB, same builds:
+
+<!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
+![Size of the built program, Apple M3 Ultra](bench/charts/size-m3.svg)
+
+| | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** |
+| sieve, 50M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** |
+| matrix multiply, 800x800 | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** |
+| n-body, 5M steps | 180 | 164 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 |
+| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** |
+| words | 181 | 164 | 🔴 479 | 🟢 **33** | 39 | – | – |
+| trees | 184 | 164 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – |
+| sort | 197 | 164 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – |
+| text | 181 | 164 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – |
+| pipeline | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
@@ -178,15 +196,15 @@ Size of the source code in tokens, without comments, Fledge indented with tabs b
 |---|---:|---:|---:|---:|---:|
 | collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 |
 | fib | 🟢 **47** | 55 | 66 | 67 | 🔴 225 |
-| matmul | 🟢 **177** | 207 | 243 | 217 | 🔴 869 |
-| nbody | 🟢 **901** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
+| matmul | 🟢 **179** | 207 | 243 | 217 | 🔴 869 |
+| nbody | 🟢 **910** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
 | pipeline | 🟢 **89** | 127 | 🔴 187 | 160 | – |
 | sieve | 🟢 **95** | 128 | 139 | 134 | 🔴 254 |
 | sort | 🟢 **190** | 222 | 🔴 441 | 283 | – |
 | text | 🟢 **196** | 238 | 🔴 542 | 489 | – |
 | trees | 🟢 **207** | 221 | 🔴 317 | 267 | – |
 | words | 🟢 **254** | 303 | 🔴 889 | 410 | – |
-| **total** | 🟢 **2279** | 2549 | 🔴 3875 | 3072 | – |
+| **total** | 🟢 **2290** | 2549 | 🔴 3875 | 3072 | – |
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
