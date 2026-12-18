@@ -16,7 +16,7 @@ same "run" "$("$fledge" run hello b)" "$(printf '2\nb')"
 cp hello hello.fdg
 same ".fdg" "$("$fledge" hello.fdg)" "0"
 same "check" "$("$fledge" check hello)" '{"ok":true}'
-same "test" "$("$fledge" test lib.fdg)" '{"ok":true,"passed":1,"failed":0,"tests":[{"name":"twice","ok":true}]}'
+same "test" "$("$fledge" test --all lib.fdg)" '{"ok":true,"passed":1,"failed":0,"tests":[{"name":"twice","ok":true}]}'
 same "outline" "$("$fledge" outline hello)" "$(printf '#!/usr/bin/env fledge\nuse lib\n// prints its arguments\nfn main()')"
 mkdir bin && ln -s "$fledge" bin/fledge
 same "#! line" "$(PATH="$PWD/bin:$PATH" ./hello q)" "$(printf '2\nq')"

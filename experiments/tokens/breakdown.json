@@ -1,0 +1,5843 @@
+{
+ "files": {
+  "bench/big/fdg/ast.fdg": {
+   "cl100k": 964,
+   "cl100k_with_comments": 1074,
+   "lines": 155,
+   "o200k": 965,
+   "o200k_with_comments": 1071
+  },
+  "bench/big/fdg/data.fdg": {
+   "cl100k": 1569,
+   "cl100k_with_comments": 1730,
+   "lines": 176,
+   "o200k": 1568,
+   "o200k_with_comments": 1719
+  },
+  "bench/big/fdg/exec.fdg": {
+   "cl100k": 3709,
+   "cl100k_with_comments": 3977,
+   "lines": 486,
+   "o200k": 3743,
+   "o200k_with_comments": 3998
+  },
+  "bench/big/fdg/lexer.fdg": {
+   "cl100k": 1339,
+   "cl100k_with_comments": 1478,
+   "lines": 139,
+   "o200k": 1325,
+   "o200k_with_comments": 1460
+  },
+  "bench/big/fdg/main.fdg": {
+   "cl100k": 2157,
+   "cl100k_with_comments": 2768,
+   "lines": 125,
+   "o200k": 2166,
+   "o200k_with_comments": 2762
+  },
+  "bench/big/fdg/parser.fdg": {
+   "cl100k": 3736,
+   "cl100k_with_comments": 3982,
+   "lines": 457,
+   "o200k": 3756,
+   "o200k_with_comments": 3983
+  },
+  "bench/big/fdg/plan.fdg": {
+   "cl100k": 4305,
+   "cl100k_with_comments": 4673,
+   "lines": 581,
+   "o200k": 4324,
+   "o200k_with_comments": 4681
+  },
+  "bench/big/fdg/report.fdg": {
+   "cl100k": 1382,
+   "cl100k_with_comments": 1489,
+   "lines": 165,
+   "o200k": 1391,
+   "o200k_with_comments": 1494
+  },
+  "bench/big/fdg/table.fdg": {
+   "cl100k": 1973,
+   "cl100k_with_comments": 2231,
+   "lines": 270,
+   "o200k": 1979,
+   "o200k_with_comments": 2222
+  },
+  "bench/big/rs/ast.rs": {
+   "cl100k": 1134,
+   "cl100k_with_comments": 1243,
+   "lines": 156,
+   "o200k": 1135,
+   "o200k_with_comments": 1239
+  },
+  "bench/big/rs/data.rs": {
+   "cl100k": 1779,
+   "cl100k_with_comments": 1945,
+   "lines": 186,
+   "o200k": 1781,
+   "o200k_with_comments": 1941
+  },
+  "bench/big/rs/exec.rs": {
+   "cl100k": 3870,
+   "cl100k_with_comments": 4164,
+   "lines": 439,
+   "o200k": 3916,
+   "o200k_with_comments": 4197
+  },
+  "bench/big/rs/lexer.rs": {
+   "cl100k": 1418,
+   "cl100k_with_comments": 1565,
+   "lines": 146,
+   "o200k": 1404,
+   "o200k_with_comments": 1548
+  },
+  "bench/big/rs/main.rs": {
+   "cl100k": 2192,
+   "cl100k_with_comments": 2292,
+   "lines": 131,
+   "o200k": 2203,
+   "o200k_with_comments": 2300
+  },
+  "bench/big/rs/parser.rs": {
+   "cl100k": 3955,
+   "cl100k_with_comments": 4218,
+   "lines": 470,
+   "o200k": 3971,
+   "o200k_with_comments": 4232
+  },
+  "bench/big/rs/plan.rs": {
+   "cl100k": 4556,
+   "cl100k_with_comments": 4936,
+   "lines": 535,
+   "o200k": 4573,
+   "o200k_with_comments": 4944
+  },
+  "bench/big/rs/report.rs": {
+   "cl100k": 1492,
+   "cl100k_with_comments": 1599,
+   "lines": 154,
+   "o200k": 1511,
+   "o200k_with_comments": 1614
+  },
+  "bench/big/rs/table.rs": {
+   "cl100k": 1993,
+   "cl100k_with_comments": 2230,
+   "lines": 238,
+   "o200k": 2007,
+   "o200k_with_comments": 2229
+  },
+  "bench/collatz/collatz.fdg": {
+   "cl100k": 123,
+   "cl100k_with_comments": 123,
+   "lines": 21,
+   "o200k": 123,
+   "o200k_with_comments": 123
+  },
+  "bench/collatz/collatz.py": {
+   "cl100k": 98,
+   "cl100k_with_comments": 98,
+   "lines": 15,
+   "o200k": 98,
+   "o200k_with_comments": 98
+  },
+  "bench/collatz/collatz.rs": {
+   "cl100k": 144,
+   "cl100k_with_comments": 144,
+   "lines": 16,
+   "o200k": 144,
+   "o200k_with_comments": 144
+  },
+  "bench/fib/fib.fdg": {
+   "cl100k": 47,
+   "cl100k_with_comments": 47,
+   "lines": 9,
+   "o200k": 47,
+   "o200k_with_comments": 47
+  },
+  "bench/fib/fib.py": {
+   "cl100k": 36,
+   "cl100k_with_comments": 36,
+   "lines": 5,
+   "o200k": 36,
+   "o200k_with_comments": 36
+  },
+  "bench/fib/fib.rs": {
+   "cl100k": 55,
+   "cl100k_with_comments": 55,
+   "lines": 6,
+   "o200k": 55,
+   "o200k_with_comments": 55
+  },
+  "bench/flagship/fdg/logscope.fdg": {
+   "cl100k": 5824,
+   "cl100k_with_comments": 6090,
+   "lines": 695,
+   "o200k": 5855,
+   "o200k_with_comments": 6115
+  },
+  "bench/flagship/rs/src/main.rs": {
+   "cl100k": 6088,
+   "cl100k_with_comments": 6338,
+   "lines": 740,
+   "o200k": 6119,
+   "o200k_with_comments": 6368
+  },
+  "bench/matmul/matmul.fdg": {
+   "cl100k": 179,
+   "cl100k_with_comments": 179,
+   "lines": 23,
+   "o200k": 179,
+   "o200k_with_comments": 179
+  },
+  "bench/matmul/matmul.py": {
+   "cl100k": 105,
+   "cl100k_with_comments": 105,
+   "lines": 10,
+   "o200k": 105,
+   "o200k_with_comments": 105
+  },
+  "bench/matmul/matmul.rs": {
+   "cl100k": 207,
+   "cl100k_with_comments": 207,
+   "lines": 16,
+   "o200k": 207,
+   "o200k_with_comments": 207
+  },
+  "bench/modules/audio/snd.fdg": {
+   "cl100k": 305,
+   "cl100k_with_comments": 358,
+   "lines": 31,
+   "o200k": 305,
+   "o200k_with_comments": 356
+  },
+  "bench/modules/audio/snd.py": {
+   "cl100k": 375,
+   "cl100k_with_comments": 402,
+   "lines": 24,
+   "o200k": 376,
+   "o200k_with_comments": 402
+  },
+  "bench/modules/c/calls.fdg": {
+   "cl100k": 124,
+   "cl100k_with_comments": 142,
+   "lines": 19,
+   "o200k": 124,
+   "o200k_with_comments": 142
+  },
+  "bench/modules/c/calls.py": {
+   "cl100k": 135,
+   "cl100k_with_comments": 159,
+   "lines": 13,
+   "o200k": 135,
+   "o200k_with_comments": 159
+  },
+  "bench/modules/cli/help.fdg": {
+   "cl100k": 187,
+   "cl100k_with_comments": 214,
+   "lines": 17,
+   "o200k": 195,
+   "o200k_with_comments": 222
+  },
+  "bench/modules/cli/help.py": {
+   "cl100k": 198,
+   "cl100k_with_comments": 228,
+   "lines": 14,
+   "o200k": 200,
+   "o200k_with_comments": 230
+  },
+  "bench/modules/cli/help.rs": {
+   "cl100k": 191,
+   "cl100k_with_comments": 272,
+   "lines": 29,
+   "o200k": 191,
+   "o200k_with_comments": 272
+  },
+  "bench/modules/cli/parse.fdg": {
+   "cl100k": 320,
+   "cl100k_with_comments": 341,
+   "lines": 27,
+   "o200k": 328,
+   "o200k_with_comments": 349
+  },
+  "bench/modules/cli/parse.py": {
+   "cl100k": 277,
+   "cl100k_with_comments": 301,
+   "lines": 18,
+   "o200k": 280,
+   "o200k_with_comments": 304
+  },
+  "bench/modules/cli/parse.rs": {
+   "cl100k": 306,
+   "cl100k_with_comments": 381,
+   "lines": 31,
+   "o200k": 306,
+   "o200k_with_comments": 380
+  },
+  "bench/modules/collections/counter.fdg": {
+   "cl100k": 99,
+   "cl100k_with_comments": 119,
+   "lines": 14,
+   "o200k": 99,
+   "o200k_with_comments": 118
+  },
+  "bench/modules/collections/counter.py": {
+   "cl100k": 79,
+   "cl100k_with_comments": 79,
+   "lines": 7,
+   "o200k": 80,
+   "o200k_with_comments": 80
+  },
+  "bench/modules/collections/counter.rs": {
+   "cl100k": 166,
+   "cl100k_with_comments": 166,
+   "lines": 16,
+   "o200k": 169,
+   "o200k_with_comments": 169
+  },
+  "bench/modules/collections/deque.fdg": {
+   "cl100k": 125,
+   "cl100k_with_comments": 161,
+   "lines": 18,
+   "o200k": 125,
+   "o200k_with_comments": 161
+  },
+  "bench/modules/collections/deque.py": {
+   "cl100k": 97,
+   "cl100k_with_comments": 97,
+   "lines": 12,
+   "o200k": 97,
+   "o200k_with_comments": 97
+  },
+  "bench/modules/collections/deque.rs": {
+   "cl100k": 145,
+   "cl100k_with_comments": 145,
+   "lines": 18,
+   "o200k": 145,
+   "o200k_with_comments": 145
+  },
+  "bench/modules/collections/heap.fdg": {
+   "cl100k": 167,
+   "cl100k_with_comments": 193,
+   "lines": 24,
+   "o200k": 167,
+   "o200k_with_comments": 193
+  },
+  "bench/modules/collections/heap.py": {
+   "cl100k": 133,
+   "cl100k_with_comments": 133,
+   "lines": 18,
+   "o200k": 137,
+   "o200k_with_comments": 137
+  },
+  "bench/modules/collections/heap.rs": {
+   "cl100k": 210,
+   "cl100k_with_comments": 210,
+   "lines": 24,
+   "o200k": 210,
+   "o200k_with_comments": 210
+  },
+  "bench/modules/collections/lru.fdg": {
+   "cl100k": 127,
+   "cl100k_with_comments": 155,
+   "lines": 16,
+   "o200k": 127,
+   "o200k_with_comments": 155
+  },
+  "bench/modules/collections/lru.py": {
+   "cl100k": 112,
+   "cl100k_with_comments": 112,
+   "lines": 16,
+   "o200k": 114,
+   "o200k_with_comments": 114
+  },
+  "bench/modules/collections/lru.rs": {
+   "cl100k": 629,
+   "cl100k_with_comments": 658,
+   "lines": 75,
+   "o200k": 639,
+   "o200k_with_comments": 670
+  },
+  "bench/modules/collections/set.fdg": {
+   "cl100k": 181,
+   "cl100k_with_comments": 213,
+   "lines": 21,
+   "o200k": 181,
+   "o200k_with_comments": 213
+  },
+  "bench/modules/collections/set.py": {
+   "cl100k": 143,
+   "cl100k_with_comments": 143,
+   "lines": 15,
+   "o200k": 143,
+   "o200k_with_comments": 143
+  },
+  "bench/modules/collections/set.rs": {
+   "cl100k": 206,
+   "cl100k_with_comments": 218,
+   "lines": 21,
+   "o200k": 209,
+   "o200k_with_comments": 222
+  },
+  "bench/modules/collections/sorted_map.fdg": {
+   "cl100k": 321,
+   "cl100k_with_comments": 355,
+   "lines": 35,
+   "o200k": 321,
+   "o200k_with_comments": 355
+  },
+  "bench/modules/collections/sorted_map.rs": {
+   "cl100k": 366,
+   "cl100k_with_comments": 366,
+   "lines": 33,
+   "o200k": 366,
+   "o200k_with_comments": 366
+  },
+  "bench/modules/config/env.fdg": {
+   "cl100k": 58,
+   "cl100k_with_comments": 82,
+   "lines": 7,
+   "o200k": 58,
+   "o200k_with_comments": 82
+  },
+  "bench/modules/config/env.py": {
+   "cl100k": 141,
+   "cl100k_with_comments": 174,
+   "lines": 15,
+   "o200k": 141,
+   "o200k_with_comments": 174
+  },
+  "bench/modules/config/env.rs": {
+   "cl100k": 89,
+   "cl100k_with_comments": 116,
+   "lines": 11,
+   "o200k": 89,
+   "o200k_with_comments": 116
+  },
+  "bench/modules/config/toml.fdg": {
+   "cl100k": 143,
+   "cl100k_with_comments": 173,
+   "lines": 25,
+   "o200k": 147,
+   "o200k_with_comments": 177
+  },
+  "bench/modules/config/toml.py": {
+   "cl100k": 66,
+   "cl100k_with_comments": 103,
+   "lines": 5,
+   "o200k": 66,
+   "o200k_with_comments": 103
+  },
+  "bench/modules/config/toml.rs": {
+   "cl100k": 237,
+   "cl100k_with_comments": 272,
+   "lines": 33,
+   "o200k": 240,
+   "o200k_with_comments": 275
+  },
+  "bench/modules/crypto/encrypt.fdg": {
+   "cl100k": 107,
+   "cl100k_with_comments": 137,
+   "lines": 16,
+   "o200k": 107,
+   "o200k_with_comments": 137
+  },
+  "bench/modules/crypto/encrypt.rs": {
+   "cl100k": 223,
+   "cl100k_with_comments": 253,
+   "lines": 19,
+   "o200k": 223,
+   "o200k_with_comments": 253
+  },
+  "bench/modules/crypto/hash.fdg": {
+   "cl100k": 64,
+   "cl100k_with_comments": 85,
+   "lines": 12,
+   "o200k": 64,
+   "o200k_with_comments": 86
+  },
+  "bench/modules/crypto/hash.py": {
+   "cl100k": 63,
+   "cl100k_with_comments": 84,
+   "lines": 7,
+   "o200k": 65,
+   "o200k_with_comments": 87
+  },
+  "bench/modules/crypto/hash.rs": {
+   "cl100k": 161,
+   "cl100k_with_comments": 182,
+   "lines": 15,
+   "o200k": 163,
+   "o200k_with_comments": 185
+  },
+  "bench/modules/crypto/password.fdg": {
+   "cl100k": 81,
+   "cl100k_with_comments": 111,
+   "lines": 12,
+   "o200k": 81,
+   "o200k_with_comments": 111
+  },
+  "bench/modules/crypto/password.rs": {
+   "cl100k": 215,
+   "cl100k_with_comments": 245,
+   "lines": 16,
+   "o200k": 213,
+   "o200k_with_comments": 243
+  },
+  "bench/modules/crypto/sign.fdg": {
+   "cl100k": 92,
+   "cl100k_with_comments": 114,
+   "lines": 13,
+   "o200k": 92,
+   "o200k_with_comments": 114
+  },
+  "bench/modules/crypto/sign.rs": {
+   "cl100k": 133,
+   "cl100k_with_comments": 155,
+   "lines": 14,
+   "o200k": 131,
+   "o200k_with_comments": 153
+  },
+  "bench/modules/csv/parse.fdg": {
+   "cl100k": 47,
+   "cl100k_with_comments": 47,
+   "lines": 5,
+   "o200k": 47,
+   "o200k_with_comments": 47
+  },
+  "bench/modules/csv/parse.py": {
+   "cl100k": 49,
+   "cl100k_with_comments": 49,
+   "lines": 4,
+   "o200k": 50,
+   "o200k_with_comments": 50
+  },
+  "bench/modules/csv/parse.rs": {
+   "cl100k": 119,
+   "cl100k_with_comments": 119,
+   "lines": 8,
+   "o200k": 119,
+   "o200k_with_comments": 119
+  },
+  "bench/modules/csv/stream.fdg": {
+   "cl100k": 97,
+   "cl100k_with_comments": 97,
+   "lines": 16,
+   "o200k": 97,
+   "o200k_with_comments": 97
+  },
+  "bench/modules/csv/stream.py": {
+   "cl100k": 66,
+   "cl100k_with_comments": 66,
+   "lines": 9,
+   "o200k": 66,
+   "o200k_with_comments": 66
+  },
+  "bench/modules/csv/stream.rs": {
+   "cl100k": 105,
+   "cl100k_with_comments": 105,
+   "lines": 11,
+   "o200k": 105,
+   "o200k_with_comments": 105
+  },
+  "bench/modules/csv/write.fdg": {
+   "cl100k": 125,
+   "cl100k_with_comments": 125,
+   "lines": 10,
+   "o200k": 125,
+   "o200k_with_comments": 125
+  },
+  "bench/modules/csv/write.py": {
+   "cl100k": 134,
+   "cl100k_with_comments": 134,
+   "lines": 9,
+   "o200k": 135,
+   "o200k_with_comments": 135
+  },
+  "bench/modules/csv/write.rs": {
+   "cl100k": 171,
+   "cl100k_with_comments": 171,
+   "lines": 13,
+   "o200k": 170,
+   "o200k_with_comments": 170
+  },
+  "bench/modules/encoding/base64.fdg": {
+   "cl100k": 50,
+   "cl100k_with_comments": 73,
+   "lines": 8,
+   "o200k": 50,
+   "o200k_with_comments": 73
+  },
+  "bench/modules/encoding/base64.py": {
+   "cl100k": 58,
+   "cl100k_with_comments": 81,
+   "lines": 6,
+   "o200k": 58,
+   "o200k_with_comments": 81
+  },
+  "bench/modules/encoding/base64.rs": {
+   "cl100k": 91,
+   "cl100k_with_comments": 114,
+   "lines": 10,
+   "o200k": 90,
+   "o200k_with_comments": 113
+  },
+  "bench/modules/encoding/hex.fdg": {
+   "cl100k": 48,
+   "cl100k_with_comments": 70,
+   "lines": 8,
+   "o200k": 48,
+   "o200k_with_comments": 70
+  },
+  "bench/modules/encoding/hex.py": {
+   "cl100k": 49,
+   "cl100k_with_comments": 71,
+   "lines": 6,
+   "o200k": 49,
+   "o200k_with_comments": 71
+  },
+  "bench/modules/encoding/hex.rs": {
+   "cl100k": 74,
+   "cl100k_with_comments": 96,
+   "lines": 8,
+   "o200k": 74,
+   "o200k_with_comments": 96
+  },
+  "bench/modules/encoding/numbers.fdg": {
+   "cl100k": 193,
+   "cl100k_with_comments": 220,
+   "lines": 21,
+   "o200k": 196,
+   "o200k_with_comments": 223
+  },
+  "bench/modules/encoding/numbers.py": {
+   "cl100k": 137,
+   "cl100k_with_comments": 164,
+   "lines": 16,
+   "o200k": 139,
+   "o200k_with_comments": 166
+  },
+  "bench/modules/encoding/numbers.rs": {
+   "cl100k": 198,
+   "cl100k_with_comments": 225,
+   "lines": 18,
+   "o200k": 201,
+   "o200k_with_comments": 228
+  },
+  "bench/modules/fs/copy.fdg": {
+   "cl100k": 42,
+   "cl100k_with_comments": 61,
+   "lines": 7,
+   "o200k": 42,
+   "o200k_with_comments": 61
+  },
+  "bench/modules/fs/copy.py": {
+   "cl100k": 52,
+   "cl100k_with_comments": 71,
+   "lines": 5,
+   "o200k": 53,
+   "o200k_with_comments": 72
+  },
+  "bench/modules/fs/copy.rs": {
+   "cl100k": 190,
+   "cl100k_with_comments": 216,
+   "lines": 17,
+   "o200k": 190,
+   "o200k_with_comments": 216
+  },
+  "bench/modules/fs/walk.fdg": {
+   "cl100k": 58,
+   "cl100k_with_comments": 77,
+   "lines": 9,
+   "o200k": 58,
+   "o200k_with_comments": 77
+  },
+  "bench/modules/fs/walk.py": {
+   "cl100k": 60,
+   "cl100k_with_comments": 79,
+   "lines": 7,
+   "o200k": 60,
+   "o200k_with_comments": 79
+  },
+  "bench/modules/fs/walk.rs": {
+   "cl100k": 103,
+   "cl100k_with_comments": 125,
+   "lines": 12,
+   "o200k": 103,
+   "o200k_with_comments": 125
+  },
+  "bench/modules/http/download.fdg": {
+   "cl100k": 51,
+   "cl100k_with_comments": 71,
+   "lines": 9,
+   "o200k": 51,
+   "o200k_with_comments": 71
+  },
+  "bench/modules/http/download.py": {
+   "cl100k": 44,
+   "cl100k_with_comments": 64,
+   "lines": 6,
+   "o200k": 44,
+   "o200k_with_comments": 64
+  },
+  "bench/modules/http/rust/src/download.rs": {
+   "cl100k": 108,
+   "cl100k_with_comments": 127,
+   "lines": 12,
+   "o200k": 108,
+   "o200k_with_comments": 127
+  },
+  "bench/modules/http/rust/src/server.rs": {
+   "cl100k": 317,
+   "cl100k_with_comments": 337,
+   "lines": 27,
+   "o200k": 319,
+   "o200k_with_comments": 339
+  },
+  "bench/modules/http/server.fdg": {
+   "cl100k": 233,
+   "cl100k_with_comments": 258,
+   "lines": 31,
+   "o200k": 234,
+   "o200k_with_comments": 259
+  },
+  "bench/modules/http/server.py": {
+   "cl100k": 298,
+   "cl100k_with_comments": 326,
+   "lines": 23,
+   "o200k": 301,
+   "o200k_with_comments": 329
+  },
+  "bench/modules/image/gen.fdg": {
+   "cl100k": 283,
+   "cl100k_with_comments": 329,
+   "lines": 22,
+   "o200k": 283,
+   "o200k_with_comments": 328
+  },
+  "bench/modules/image/img.fdg": {
+   "cl100k": 234,
+   "cl100k_with_comments": 306,
+   "lines": 22,
+   "o200k": 234,
+   "o200k_with_comments": 305
+  },
+  "bench/modules/image/img.py": {
+   "cl100k": 212,
+   "cl100k_with_comments": 232,
+   "lines": 18,
+   "o200k": 214,
+   "o200k_with_comments": 234
+  },
+  "bench/modules/jobs/rust/src/timers.rs": {
+   "cl100k": 135,
+   "cl100k_with_comments": 163,
+   "lines": 15,
+   "o200k": 135,
+   "o200k_with_comments": 163
+  },
+  "bench/modules/jobs/timers.fdg": {
+   "cl100k": 58,
+   "cl100k_with_comments": 85,
+   "lines": 11,
+   "o200k": 58,
+   "o200k_with_comments": 85
+  },
+  "bench/modules/jobs/timers.py": {
+   "cl100k": 99,
+   "cl100k_with_comments": 130,
+   "lines": 13,
+   "o200k": 99,
+   "o200k_with_comments": 130
+  },
+  "bench/modules/json/parse.fdg": {
+   "cl100k": 154,
+   "cl100k_with_comments": 181,
+   "lines": 22,
+   "o200k": 152,
+   "o200k_with_comments": 179
+  },
+  "bench/modules/json/parse.py": {
+   "cl100k": 58,
+   "cl100k_with_comments": 85,
+   "lines": 4,
+   "o200k": 58,
+   "o200k_with_comments": 85
+  },
+  "bench/modules/json/parse.rs": {
+   "cl100k": 138,
+   "cl100k_with_comments": 165,
+   "lines": 10,
+   "o200k": 138,
+   "o200k_with_comments": 165
+  },
+  "bench/modules/json/read.fdg": {
+   "cl100k": 135,
+   "cl100k_with_comments": 163,
+   "lines": 23,
+   "o200k": 135,
+   "o200k_with_comments": 163
+  },
+  "bench/modules/json/read.py": {
+   "cl100k": 167,
+   "cl100k_with_comments": 195,
+   "lines": 24,
+   "o200k": 165,
+   "o200k_with_comments": 193
+  },
+  "bench/modules/json/read.rs": {
+   "cl100k": 211,
+   "cl100k_with_comments": 239,
+   "lines": 29,
+   "o200k": 211,
+   "o200k_with_comments": 239
+  },
+  "bench/modules/json/write.fdg": {
+   "cl100k": 98,
+   "cl100k_with_comments": 121,
+   "lines": 21,
+   "o200k": 98,
+   "o200k_with_comments": 121
+  },
+  "bench/modules/json/write.py": {
+   "cl100k": 176,
+   "cl100k_with_comments": 200,
+   "lines": 25,
+   "o200k": 174,
+   "o200k_with_comments": 198
+  },
+  "bench/modules/json/write.rs": {
+   "cl100k": 168,
+   "cl100k_with_comments": 191,
+   "lines": 25,
+   "o200k": 168,
+   "o200k_with_comments": 191
+  },
+  "bench/modules/llm/client.fdg": {
+   "cl100k": 195,
+   "cl100k_with_comments": 240,
+   "lines": 23,
+   "o200k": 197,
+   "o200k_with_comments": 242
+  },
+  "bench/modules/llm/client.py": {
+   "cl100k": 416,
+   "cl100k_with_comments": 461,
+   "lines": 38,
+   "o200k": 419,
+   "o200k_with_comments": 464
+  },
+  "bench/modules/llm/rust/src/client.rs": {
+   "cl100k": 624,
+   "cl100k_with_comments": 671,
+   "lines": 60,
+   "o200k": 625,
+   "o200k_with_comments": 671
+  },
+  "bench/modules/log/jsonl.fdg": {
+   "cl100k": 77,
+   "cl100k_with_comments": 100,
+   "lines": 11,
+   "o200k": 77,
+   "o200k_with_comments": 100
+  },
+  "bench/modules/log/jsonl.py": {
+   "cl100k": 128,
+   "cl100k_with_comments": 158,
+   "lines": 14,
+   "o200k": 133,
+   "o200k_with_comments": 163
+  },
+  "bench/modules/log/jsonl.rs": {
+   "cl100k": 287,
+   "cl100k_with_comments": 321,
+   "lines": 25,
+   "o200k": 290,
+   "o200k_with_comments": 324
+  },
+  "bench/modules/log/text.fdg": {
+   "cl100k": 100,
+   "cl100k_with_comments": 128,
+   "lines": 14,
+   "o200k": 100,
+   "o200k_with_comments": 128
+  },
+  "bench/modules/log/text.py": {
+   "cl100k": 107,
+   "cl100k_with_comments": 137,
+   "lines": 11,
+   "o200k": 112,
+   "o200k_with_comments": 142
+  },
+  "bench/modules/log/text.rs": {
+   "cl100k": 145,
+   "cl100k_with_comments": 178,
+   "lines": 15,
+   "o200k": 145,
+   "o200k_with_comments": 178
+  },
+  "bench/modules/mail/rust/src/send.rs": {
+   "cl100k": 180,
+   "cl100k_with_comments": 207,
+   "lines": 17,
+   "o200k": 180,
+   "o200k_with_comments": 207
+  },
+  "bench/modules/mail/send.fdg": {
+   "cl100k": 100,
+   "cl100k_with_comments": 126,
+   "lines": 10,
+   "o200k": 100,
+   "o200k_with_comments": 126
+  },
+  "bench/modules/mail/send.py": {
+   "cl100k": 119,
+   "cl100k_with_comments": 145,
+   "lines": 11,
+   "o200k": 123,
+   "o200k_with_comments": 150
+  },
+  "bench/modules/math/explog.fdg": {
+   "cl100k": 121,
+   "cl100k_with_comments": 134,
+   "lines": 9,
+   "o200k": 121,
+   "o200k_with_comments": 134
+  },
+  "bench/modules/math/explog.py": {
+   "cl100k": 143,
+   "cl100k_with_comments": 156,
+   "lines": 8,
+   "o200k": 143,
+   "o200k_with_comments": 156
+  },
+  "bench/modules/math/explog.rs": {
+   "cl100k": 129,
+   "cl100k_with_comments": 142,
+   "lines": 8,
+   "o200k": 129,
+   "o200k_with_comments": 142
+  },
+  "bench/modules/math/trig.fdg": {
+   "cl100k": 111,
+   "cl100k_with_comments": 121,
+   "lines": 9,
+   "o200k": 111,
+   "o200k_with_comments": 121
+  },
+  "bench/modules/math/trig.py": {
+   "cl100k": 98,
+   "cl100k_with_comments": 108,
+   "lines": 6,
+   "o200k": 98,
+   "o200k_with_comments": 108
+  },
+  "bench/modules/math/trig.rs": {
+   "cl100k": 110,
+   "cl100k_with_comments": 120,
+   "lines": 8,
+   "o200k": 110,
+   "o200k_with_comments": 120
+  },
+  "bench/modules/postgres/insert.fdg": {
+   "cl100k": 181,
+   "cl100k_with_comments": 197,
+   "lines": 13,
+   "o200k": 181,
+   "o200k_with_comments": 197
+  },
+  "bench/modules/postgres/insert.rs": {
+   "cl100k": 237,
+   "cl100k_with_comments": 253,
+   "lines": 15,
+   "o200k": 235,
+   "o200k_with_comments": 251
+  },
+  "bench/modules/postgres/lookup.fdg": {
+   "cl100k": 105,
+   "cl100k_with_comments": 127,
+   "lines": 11,
+   "o200k": 105,
+   "o200k_with_comments": 127
+  },
+  "bench/modules/postgres/lookup.rs": {
+   "cl100k": 163,
+   "cl100k_with_comments": 185,
+   "lines": 14,
+   "o200k": 161,
+   "o200k_with_comments": 183
+  },
+  "bench/modules/postgres/query.fdg": {
+   "cl100k": 130,
+   "cl100k_with_comments": 157,
+   "lines": 17,
+   "o200k": 130,
+   "o200k_with_comments": 157
+  },
+  "bench/modules/postgres/query.rs": {
+   "cl100k": 214,
+   "cl100k_with_comments": 241,
+   "lines": 19,
+   "o200k": 212,
+   "o200k_with_comments": 239
+  },
+  "bench/modules/process/capture.fdg": {
+   "cl100k": 49,
+   "cl100k_with_comments": 73,
+   "lines": 8,
+   "o200k": 49,
+   "o200k_with_comments": 73
+  },
+  "bench/modules/process/capture.py": {
+   "cl100k": 37,
+   "cl100k_with_comments": 64,
+   "lines": 2,
+   "o200k": 37,
+   "o200k_with_comments": 64
+  },
+  "bench/modules/process/capture.rs": {
+   "cl100k": 78,
+   "cl100k_with_comments": 106,
+   "lines": 9,
+   "o200k": 78,
+   "o200k_with_comments": 106
+  },
+  "bench/modules/process/spawn.fdg": {
+   "cl100k": 46,
+   "cl100k_with_comments": 67,
+   "lines": 8,
+   "o200k": 46,
+   "o200k_with_comments": 67
+  },
+  "bench/modules/process/spawn.py": {
+   "cl100k": 32,
+   "cl100k_with_comments": 56,
+   "lines": 2,
+   "o200k": 32,
+   "o200k_with_comments": 56
+  },
+  "bench/modules/process/spawn.rs": {
+   "cl100k": 63,
+   "cl100k_with_comments": 88,
+   "lines": 8,
+   "o200k": 63,
+   "o200k_with_comments": 88
+  },
+  "bench/modules/random/floats.fdg": {
+   "cl100k": 67,
+   "cl100k_with_comments": 86,
+   "lines": 10,
+   "o200k": 67,
+   "o200k_with_comments": 86
+  },
+  "bench/modules/random/floats.py": {
+   "cl100k": 52,
+   "cl100k_with_comments": 71,
+   "lines": 7,
+   "o200k": 52,
+   "o200k_with_comments": 71
+  },
+  "bench/modules/random/floats.rs": {
+   "cl100k": 110,
+   "cl100k_with_comments": 129,
+   "lines": 11,
+   "o200k": 110,
+   "o200k_with_comments": 129
+  },
+  "bench/modules/random/ints.fdg": {
+   "cl100k": 67,
+   "cl100k_with_comments": 89,
+   "lines": 10,
+   "o200k": 67,
+   "o200k_with_comments": 89
+  },
+  "bench/modules/random/ints.py": {
+   "cl100k": 54,
+   "cl100k_with_comments": 76,
+   "lines": 7,
+   "o200k": 54,
+   "o200k_with_comments": 76
+  },
+  "bench/modules/random/ints.rs": {
+   "cl100k": 113,
+   "cl100k_with_comments": 135,
+   "lines": 11,
+   "o200k": 113,
+   "o200k_with_comments": 135
+  },
+  "bench/modules/random/shuffle.fdg": {
+   "cl100k": 83,
+   "cl100k_with_comments": 106,
+   "lines": 14,
+   "o200k": 83,
+   "o200k_with_comments": 106
+  },
+  "bench/modules/random/shuffle.py": {
+   "cl100k": 71,
+   "cl100k_with_comments": 94,
+   "lines": 10,
+   "o200k": 71,
+   "o200k_with_comments": 94
+  },
+  "bench/modules/random/shuffle.rs": {
+   "cl100k": 160,
+   "cl100k_with_comments": 183,
+   "lines": 16,
+   "o200k": 160,
+   "o200k_with_comments": 183
+  },
+  "bench/modules/regex/captures.fdg": {
+   "cl100k": 81,
+   "cl100k_with_comments": 81,
+   "lines": 10,
+   "o200k": 81,
+   "o200k_with_comments": 81
+  },
+  "bench/modules/regex/captures.py": {
+   "cl100k": 69,
+   "cl100k_with_comments": 69,
+   "lines": 7,
+   "o200k": 69,
+   "o200k_with_comments": 69
+  },
+  "bench/modules/regex/captures.rs": {
+   "cl100k": 131,
+   "cl100k_with_comments": 131,
+   "lines": 12,
+   "o200k": 131,
+   "o200k_with_comments": 131
+  },
+  "bench/modules/regex/ignorecase.fdg": {
+   "cl100k": 38,
+   "cl100k_with_comments": 38,
+   "lines": 5,
+   "o200k": 38,
+   "o200k_with_comments": 38
+  },
+  "bench/modules/regex/ignorecase.py": {
+   "cl100k": 36,
+   "cl100k_with_comments": 36,
+   "lines": 3,
+   "o200k": 36,
+   "o200k_with_comments": 36
+  },
+  "bench/modules/regex/ignorecase.rs": {
+   "cl100k": 76,
+   "cl100k_with_comments": 76,
+   "lines": 7,
+   "o200k": 76,
+   "o200k_with_comments": 76
+  },
+  "bench/modules/regex/ips.fdg": {
+   "cl100k": 64,
+   "cl100k_with_comments": 64,
+   "lines": 5,
+   "o200k": 64,
+   "o200k_with_comments": 64
+  },
+  "bench/modules/regex/ips.py": {
+   "cl100k": 58,
+   "cl100k_with_comments": 58,
+   "lines": 3,
+   "o200k": 58,
+   "o200k_with_comments": 58
+  },
+  "bench/modules/regex/ips.rs": {
+   "cl100k": 98,
+   "cl100k_with_comments": 98,
+   "lines": 7,
+   "o200k": 98,
+   "o200k_with_comments": 98
+  },
+  "bench/modules/regex/replace.fdg": {
+   "cl100k": 40,
+   "cl100k_with_comments": 40,
+   "lines": 5,
+   "o200k": 40,
+   "o200k_with_comments": 40
+  },
+  "bench/modules/regex/replace.py": {
+   "cl100k": 38,
+   "cl100k_with_comments": 38,
+   "lines": 3,
+   "o200k": 38,
+   "o200k_with_comments": 38
+  },
+  "bench/modules/regex/replace.rs": {
+   "cl100k": 78,
+   "cl100k_with_comments": 78,
+   "lines": 7,
+   "o200k": 78,
+   "o200k_with_comments": 78
+  },
+  "bench/modules/sqlite/insert.fdg": {
+   "cl100k": 176,
+   "cl100k_with_comments": 197,
+   "lines": 15,
+   "o200k": 176,
+   "o200k_with_comments": 197
+  },
+  "bench/modules/sqlite/insert.py": {
+   "cl100k": 137,
+   "cl100k_with_comments": 158,
+   "lines": 10,
+   "o200k": 137,
+   "o200k_with_comments": 158
+  },
+  "bench/modules/sqlite/insert.rs": {
+   "cl100k": 227,
+   "cl100k_with_comments": 248,
+   "lines": 18,
+   "o200k": 227,
+   "o200k_with_comments": 248
+  },
+  "bench/modules/sqlite/lookup.fdg": {
+   "cl100k": 100,
+   "cl100k_with_comments": 122,
+   "lines": 11,
+   "o200k": 100,
+   "o200k_with_comments": 122
+  },
+  "bench/modules/sqlite/lookup.py": {
+   "cl100k": 71,
+   "cl100k_with_comments": 93,
+   "lines": 6,
+   "o200k": 71,
+   "o200k_with_comments": 93
+  },
+  "bench/modules/sqlite/lookup.rs": {
+   "cl100k": 132,
+   "cl100k_with_comments": 154,
+   "lines": 12,
+   "o200k": 132,
+   "o200k_with_comments": 154
+  },
+  "bench/modules/sqlite/query.fdg": {
+   "cl100k": 127,
+   "cl100k_with_comments": 154,
+   "lines": 17,
+   "o200k": 127,
+   "o200k_with_comments": 154
+  },
+  "bench/modules/sqlite/query.py": {
+   "cl100k": 94,
+   "cl100k_with_comments": 121,
+   "lines": 12,
+   "o200k": 94,
+   "o200k_with_comments": 121
+  },
+  "bench/modules/sqlite/query.rs": {
+   "cl100k": 213,
+   "cl100k_with_comments": 240,
+   "lines": 17,
+   "o200k": 213,
+   "o200k_with_comments": 240
+  },
+  "bench/modules/terminal/term.fdg": {
+   "cl100k": 121,
+   "cl100k_with_comments": 171,
+   "lines": 16,
+   "o200k": 121,
+   "o200k_with_comments": 170
+  },
+  "bench/modules/terminal/term.py": {
+   "cl100k": 190,
+   "cl100k_with_comments": 207,
+   "lines": 13,
+   "o200k": 190,
+   "o200k_with_comments": 206
+  },
+  "bench/modules/time/format.fdg": {
+   "cl100k": 95,
+   "cl100k_with_comments": 112,
+   "lines": 12,
+   "o200k": 97,
+   "o200k_with_comments": 114
+  },
+  "bench/modules/time/format.py": {
+   "cl100k": 95,
+   "cl100k_with_comments": 112,
+   "lines": 9,
+   "o200k": 98,
+   "o200k_with_comments": 115
+  },
+  "bench/modules/time/format.rs": {
+   "cl100k": 119,
+   "cl100k_with_comments": 136,
+   "lines": 12,
+   "o200k": 123,
+   "o200k_with_comments": 140
+  },
+  "bench/modules/time/now.fdg": {
+   "cl100k": 105,
+   "cl100k_with_comments": 121,
+   "lines": 18,
+   "o200k": 105,
+   "o200k_with_comments": 121
+  },
+  "bench/modules/time/now.py": {
+   "cl100k": 93,
+   "cl100k_with_comments": 109,
+   "lines": 13,
+   "o200k": 93,
+   "o200k_with_comments": 109
+  },
+  "bench/modules/time/now.rs": {
+   "cl100k": 136,
+   "cl100k_with_comments": 152,
+   "lines": 18,
+   "o200k": 137,
+   "o200k_with_comments": 153
+  },
+  "bench/modules/time/parse.fdg": {
+   "cl100k": 68,
+   "cl100k_with_comments": 83,
+   "lines": 8,
+   "o200k": 70,
+   "o200k_with_comments": 85
+  },
+  "bench/modules/time/parse.py": {
+   "cl100k": 57,
+   "cl100k_with_comments": 72,
+   "lines": 5,
+   "o200k": 59,
+   "o200k_with_comments": 74
+  },
+  "bench/modules/time/parse.rs": {
+   "cl100k": 100,
+   "cl100k_with_comments": 115,
+   "lines": 10,
+   "o200k": 104,
+   "o200k_with_comments": 119
+  },
+  "bench/modules/unicode/case.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 65,
+   "lines": 8,
+   "o200k": 44,
+   "o200k_with_comments": 65
+  },
+  "bench/modules/unicode/case.py": {
+   "cl100k": 44,
+   "cl100k_with_comments": 65,
+   "lines": 6,
+   "o200k": 44,
+   "o200k_with_comments": 65
+  },
+  "bench/modules/unicode/case.rs": {
+   "cl100k": 70,
+   "cl100k_with_comments": 91,
+   "lines": 8,
+   "o200k": 71,
+   "o200k_with_comments": 92
+  },
+  "bench/modules/unicode/count.fdg": {
+   "cl100k": 48,
+   "cl100k_with_comments": 66,
+   "lines": 7,
+   "o200k": 48,
+   "o200k_with_comments": 66
+  },
+  "bench/modules/unicode/count.py": {
+   "cl100k": 70,
+   "cl100k_with_comments": 88,
+   "lines": 5,
+   "o200k": 70,
+   "o200k_with_comments": 88
+  },
+  "bench/modules/unicode/count.rs": {
+   "cl100k": 81,
+   "cl100k_with_comments": 99,
+   "lines": 8,
+   "o200k": 83,
+   "o200k_with_comments": 101
+  },
+  "bench/modules/unicode/nfc.fdg": {
+   "cl100k": 26,
+   "cl100k_with_comments": 43,
+   "lines": 4,
+   "o200k": 27,
+   "o200k_with_comments": 44
+  },
+  "bench/modules/unicode/nfc.py": {
+   "cl100k": 44,
+   "cl100k_with_comments": 61,
+   "lines": 3,
+   "o200k": 44,
+   "o200k_with_comments": 61
+  },
+  "bench/modules/unicode/nfc.rs": {
+   "cl100k": 70,
+   "cl100k_with_comments": 87,
+   "lines": 7,
+   "o200k": 70,
+   "o200k_with_comments": 87
+  },
+  "bench/modules/vector/vec.fdg": {
+   "cl100k": 734,
+   "cl100k_with_comments": 819,
+   "lines": 64,
+   "o200k": 735,
+   "o200k_with_comments": 816
+  },
+  "bench/modules/vector/vec.py": {
+   "cl100k": 1517,
+   "cl100k_with_comments": 1543,
+   "lines": 65,
+   "o200k": 1517,
+   "o200k_with_comments": 1542
+  },
+  "bench/modules/websocket/echo.fdg": {
+   "cl100k": 156,
+   "cl100k_with_comments": 181,
+   "lines": 21,
+   "o200k": 156,
+   "o200k_with_comments": 181
+  },
+  "bench/modules/websocket/rust/src/echo.rs": {
+   "cl100k": 312,
+   "cl100k_with_comments": 349,
+   "lines": 35,
+   "o200k": 309,
+   "o200k_with_comments": 346
+  },
+  "bench/modules/window/draw.fdg": {
+   "cl100k": 468,
+   "cl100k_with_comments": 541,
+   "lines": 36,
+   "o200k": 471,
+   "o200k_with_comments": 542
+  },
+  "bench/modules/window/draw.py": {
+   "cl100k": 508,
+   "cl100k_with_comments": 550,
+   "lines": 25,
+   "o200k": 512,
+   "o200k_with_comments": 554
+  },
+  "bench/modules/zip/archive.fdg": {
+   "cl100k": 140,
+   "cl100k_with_comments": 171,
+   "lines": 17,
+   "o200k": 141,
+   "o200k_with_comments": 172
+  },
+  "bench/modules/zip/archive.py": {
+   "cl100k": 130,
+   "cl100k_with_comments": 161,
+   "lines": 13,
+   "o200k": 136,
+   "o200k_with_comments": 167
+  },
+  "bench/modules/zip/archive.rs": {
+   "cl100k": 263,
+   "cl100k_with_comments": 294,
+   "lines": 23,
+   "o200k": 264,
+   "o200k_with_comments": 295
+  },
+  "bench/modules/zip/compress.fdg": {
+   "cl100k": 43,
+   "cl100k_with_comments": 64,
+   "lines": 7,
+   "o200k": 43,
+   "o200k_with_comments": 64
+  },
+  "bench/modules/zip/compress.py": {
+   "cl100k": 52,
+   "cl100k_with_comments": 73,
+   "lines": 5,
+   "o200k": 52,
+   "o200k_with_comments": 73
+  },
+  "bench/modules/zip/compress.rs": {
+   "cl100k": 146,
+   "cl100k_with_comments": 167,
+   "lines": 12,
+   "o200k": 146,
+   "o200k_with_comments": 167
+  },
+  "bench/modules/zip/decompress.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 64,
+   "lines": 6,
+   "o200k": 44,
+   "o200k_with_comments": 64
+  },
+  "bench/modules/zip/decompress.py": {
+   "cl100k": 39,
+   "cl100k_with_comments": 59,
+   "lines": 4,
+   "o200k": 39,
+   "o200k_with_comments": 59
+  },
+  "bench/modules/zip/decompress.rs": {
+   "cl100k": 103,
+   "cl100k_with_comments": 123,
+   "lines": 9,
+   "o200k": 103,
+   "o200k_with_comments": 123
+  },
+  "bench/nbody/nbody.fdg": {
+   "cl100k": 905,
+   "cl100k_with_comments": 905,
+   "lines": 64,
+   "o200k": 910,
+   "o200k_with_comments": 910
+  },
+  "bench/nbody/nbody.py": {
+   "cl100k": 755,
+   "cl100k_with_comments": 755,
+   "lines": 46,
+   "o200k": 763,
+   "o200k_with_comments": 763
+  },
+  "bench/nbody/nbody.rs": {
+   "cl100k": 898,
+   "cl100k_with_comments": 898,
+   "lines": 48,
+   "o200k": 904,
+   "o200k_with_comments": 904
+  },
+  "bench/pipeline/pipeline.fdg": {
+   "cl100k": 89,
+   "cl100k_with_comments": 107,
+   "lines": 9,
+   "o200k": 89,
+   "o200k_with_comments": 107
+  },
+  "bench/pipeline/pipeline.py": {
+   "cl100k": 69,
+   "cl100k_with_comments": 87,
+   "lines": 6,
+   "o200k": 69,
+   "o200k_with_comments": 87
+  },
+  "bench/pipeline/pipeline.rs": {
+   "cl100k": 127,
+   "cl100k_with_comments": 127,
+   "lines": 9,
+   "o200k": 127,
+   "o200k_with_comments": 127
+  },
+  "bench/points/points.fdg": {
+   "cl100k": 699,
+   "cl100k_with_comments": 766,
+   "lines": 57,
+   "o200k": 701,
+   "o200k_with_comments": 770
+  },
+  "bench/points/points.py": {
+   "cl100k": 574,
+   "cl100k_with_comments": 599,
+   "lines": 43,
+   "o200k": 574,
+   "o200k_with_comments": 599
+  },
+  "bench/points/points.rs": {
+   "cl100k": 724,
+   "cl100k_with_comments": 750,
+   "lines": 39,
+   "o200k": 725,
+   "o200k_with_comments": 751
+  },
+  "bench/sieve/sieve.fdg": {
+   "cl100k": 94,
+   "cl100k_with_comments": 94,
+   "lines": 16,
+   "o200k": 95,
+   "o200k_with_comments": 95
+  },
+  "bench/sieve/sieve.py": {
+   "cl100k": 71,
+   "cl100k_with_comments": 71,
+   "lines": 9,
+   "o200k": 73,
+   "o200k_with_comments": 73
+  },
+  "bench/sieve/sieve.rs": {
+   "cl100k": 127,
+   "cl100k_with_comments": 127,
+   "lines": 16,
+   "o200k": 128,
+   "o200k_with_comments": 128
+  },
+  "bench/sort/sort.fdg": {
+   "cl100k": 190,
+   "cl100k_with_comments": 203,
+   "lines": 24,
+   "o200k": 190,
+   "o200k_with_comments": 203
+  },
+  "bench/sort/sort.py": {
+   "cl100k": 182,
+   "cl100k_with_comments": 195,
+   "lines": 18,
+   "o200k": 182,
+   "o200k_with_comments": 195
+  },
+  "bench/sort/sort.rs": {
+   "cl100k": 222,
+   "cl100k_with_comments": 222,
+   "lines": 21,
+   "o200k": 222,
+   "o200k_with_comments": 222
+  },
+  "bench/text/text.fdg": {
+   "cl100k": 194,
+   "cl100k_with_comments": 213,
+   "lines": 23,
+   "o200k": 196,
+   "o200k_with_comments": 215
+  },
+  "bench/text/text.py": {
+   "cl100k": 155,
+   "cl100k_with_comments": 174,
+   "lines": 19,
+   "o200k": 158,
+   "o200k_with_comments": 177
+  },
+  "bench/text/text.rs": {
+   "cl100k": 236,
+   "cl100k_with_comments": 236,
+   "lines": 24,
+   "o200k": 238,
+   "o200k_with_comments": 238
+  },
+  "bench/trees/trees.fdg": {
+   "cl100k": 207,
+   "cl100k_with_comments": 222,
+   "lines": 30,
+   "o200k": 207,
+   "o200k_with_comments": 222
+  },
+  "bench/trees/trees.py": {
+   "cl100k": 180,
+   "cl100k_with_comments": 196,
+   "lines": 23,
+   "o200k": 180,
+   "o200k_with_comments": 196
+  },
+  "bench/trees/trees.rs": {
+   "cl100k": 221,
+   "cl100k_with_comments": 221,
+   "lines": 27,
+   "o200k": 221,
+   "o200k_with_comments": 221
+  },
+  "bench/words/words.fdg": {
+   "cl100k": 254,
+   "cl100k_with_comments": 269,
+   "lines": 30,
+   "o200k": 254,
+   "o200k_with_comments": 269
+  },
+  "bench/words/words.py": {
+   "cl100k": 165,
+   "cl100k_with_comments": 180,
+   "lines": 20,
+   "o200k": 166,
+   "o200k_with_comments": 181
+  },
+  "bench/words/words.rs": {
+   "cl100k": 300,
+   "cl100k_with_comments": 300,
+   "lines": 30,
+   "o200k": 303,
+   "o200k_with_comments": 303
+  },
+  "std/audio.fdg": {
+   "cl100k": 1093,
+   "cl100k_with_comments": 1350,
+   "lines": 100,
+   "o200k": 1100,
+   "o200k_with_comments": 1342
+  },
+  "std/c.fdg": {
+   "cl100k": 250,
+   "cl100k_with_comments": 367,
+   "lines": 18,
+   "o200k": 250,
+   "o200k_with_comments": 360
+  },
+  "std/cli.fdg": {
+   "cl100k": 2042,
+   "cl100k_with_comments": 2320,
+   "lines": 252,
+   "o200k": 2039,
+   "o200k_with_comments": 2309
+  },
+  "std/collections.fdg": {
+   "cl100k": 7506,
+   "cl100k_with_comments": 8134,
+   "lines": 978,
+   "o200k": 7505,
+   "o200k_with_comments": 8098
+  },
+  "std/config.fdg": {
+   "cl100k": 4709,
+   "cl100k_with_comments": 5086,
+   "lines": 498,
+   "o200k": 4708,
+   "o200k_with_comments": 5074
+  },
+  "std/crypto.fdg": {
+   "cl100k": 2004,
+   "cl100k_with_comments": 2364,
+   "lines": 154,
+   "o200k": 2006,
+   "o200k_with_comments": 2354
+  },
+  "std/csv.fdg": {
+   "cl100k": 1381,
+   "cl100k_with_comments": 1542,
+   "lines": 167,
+   "o200k": 1382,
+   "o200k_with_comments": 1539
+  },
+  "std/encoding.fdg": {
+   "cl100k": 2037,
+   "cl100k_with_comments": 2171,
+   "lines": 200,
+   "o200k": 2043,
+   "o200k_with_comments": 2174
+  },
+  "std/fs.fdg": {
+   "cl100k": 1253,
+   "cl100k_with_comments": 1552,
+   "lines": 139,
+   "o200k": 1252,
+   "o200k_with_comments": 1537
+  },
+  "std/html.fdg": {
+   "cl100k": 1035,
+   "cl100k_with_comments": 1101,
+   "lines": 110,
+   "o200k": 1040,
+   "o200k_with_comments": 1104
+  },
+  "std/http.fdg": {
+   "cl100k": 1484,
+   "cl100k_with_comments": 1974,
+   "lines": 173,
+   "o200k": 1484,
+   "o200k_with_comments": 1959
+  },
+  "std/image.fdg": {
+   "cl100k": 1413,
+   "cl100k_with_comments": 1671,
+   "lines": 114,
+   "o200k": 1412,
+   "o200k_with_comments": 1660
+  },
+  "std/jobs.fdg": {
+   "cl100k": 157,
+   "cl100k_with_comments": 224,
+   "lines": 16,
+   "o200k": 157,
+   "o200k_with_comments": 221
+  },
+  "std/json.fdg": {
+   "cl100k": 4314,
+   "cl100k_with_comments": 4819,
+   "lines": 531,
+   "o200k": 4327,
+   "o200k_with_comments": 4805
+  },
+  "std/llm.fdg": {
+   "cl100k": 6828,
+   "cl100k_with_comments": 7542,
+   "lines": 653,
+   "o200k": 6834,
+   "o200k_with_comments": 7531
+  },
+  "std/log.fdg": {
+   "cl100k": 649,
+   "cl100k_with_comments": 764,
+   "lines": 74,
+   "o200k": 651,
+   "o200k_with_comments": 761
+  },
+  "std/mail.fdg": {
+   "cl100k": 147,
+   "cl100k_with_comments": 212,
+   "lines": 19,
+   "o200k": 147,
+   "o200k_with_comments": 213
+  },
+  "std/math.fdg": {
+   "cl100k": 553,
+   "cl100k_with_comments": 616,
+   "lines": 48,
+   "o200k": 550,
+   "o200k_with_comments": 613
+  },
+  "std/postgres.fdg": {
+   "cl100k": 2323,
+   "cl100k_with_comments": 2648,
+   "lines": 252,
+   "o200k": 2328,
+   "o200k_with_comments": 2641
+  },
+  "std/process.fdg": {
+   "cl100k": 532,
+   "cl100k_with_comments": 708,
+   "lines": 55,
+   "o200k": 534,
+   "o200k_with_comments": 702
+  },
+  "std/random.fdg": {
+   "cl100k": 151,
+   "cl100k_with_comments": 223,
+   "lines": 15,
+   "o200k": 151,
+   "o200k_with_comments": 221
+  },
+  "std/regex.fdg": {
+   "cl100k": 1776,
+   "cl100k_with_comments": 1896,
+   "lines": 200,
+   "o200k": 1790,
+   "o200k_with_comments": 1906
+  },
+  "std/sqlite.fdg": {
+   "cl100k": 2366,
+   "cl100k_with_comments": 2658,
+   "lines": 241,
+   "o200k": 2368,
+   "o200k_with_comments": 2646
+  },
+  "std/terminal.fdg": {
+   "cl100k": 1057,
+   "cl100k_with_comments": 1344,
+   "lines": 132,
+   "o200k": 1058,
+   "o200k_with_comments": 1332
+  },
+  "std/time.fdg": {
+   "cl100k": 728,
+   "cl100k_with_comments": 784,
+   "lines": 64,
+   "o200k": 729,
+   "o200k_with_comments": 785
+  },
+  "std/unicode.fdg": {
+   "cl100k": 1173,
+   "cl100k_with_comments": 1293,
+   "lines": 120,
+   "o200k": 1191,
+   "o200k_with_comments": 1308
+  },
+  "std/url.fdg": {
+   "cl100k": 2863,
+   "cl100k_with_comments": 3034,
+   "lines": 337,
+   "o200k": 2859,
+   "o200k_with_comments": 3024
+  },
+  "std/vector.fdg": {
+   "cl100k": 2168,
+   "cl100k_with_comments": 2479,
+   "lines": 125,
+   "o200k": 2166,
+   "o200k_with_comments": 2468
+  },
+  "std/websocket.fdg": {
+   "cl100k": 655,
+   "cl100k_with_comments": 839,
+   "lines": 69,
+   "o200k": 655,
+   "o200k_with_comments": 832
+  },
+  "std/window.fdg": {
+   "cl100k": 1350,
+   "cl100k_with_comments": 1693,
+   "lines": 99,
+   "o200k": 1350,
+   "o200k_with_comments": 1677
+  },
+  "std/zip.fdg": {
+   "cl100k": 2528,
+   "cl100k_with_comments": 2813,
+   "lines": 251,
+   "o200k": 2548,
+   "o200k_with_comments": 2826
+  },
+  "tests/data/crypto_test.fdg": {
+   "cl100k": 1032,
+   "cl100k_with_comments": 1064,
+   "lines": 58,
+   "o200k": 1036,
+   "o200k_with_comments": 1068
+  },
+  "tests/data/postgres_test.fdg": {
+   "cl100k": 1159,
+   "cl100k_with_comments": 1224,
+   "lines": 87,
+   "o200k": 1159,
+   "o200k_with_comments": 1225
+  },
+  "tests/data/sqlite_test.fdg": {
+   "cl100k": 1007,
+   "cl100k_with_comments": 1024,
+   "lines": 71,
+   "o200k": 1002,
+   "o200k_with_comments": 1019
+  },
+  "tests/data/zip_test.fdg": {
+   "cl100k": 765,
+   "cl100k_with_comments": 794,
+   "lines": 54,
+   "o200k": 765,
+   "o200k_with_comments": 795
+  },
+  "tests/ffi/callback/main.fdg": {
+   "cl100k": 219,
+   "cl100k_with_comments": 219,
+   "lines": 22,
+   "o200k": 219,
+   "o200k_with_comments": 219
+  },
+  "tests/ffi/main.fdg": {
+   "cl100k": 387,
+   "cl100k_with_comments": 387,
+   "lines": 43,
+   "o200k": 388,
+   "o200k_with_comments": 388
+  },
+  "tests/ffi/shadow/c.fdg": {
+   "cl100k": 11,
+   "cl100k_with_comments": 27,
+   "lines": 3,
+   "o200k": 11,
+   "o200k_with_comments": 27
+  },
+  "tests/ffi/shadow/main.fdg": {
+   "cl100k": 12,
+   "cl100k_with_comments": 12,
+   "lines": 4,
+   "o200k": 12,
+   "o200k_with_comments": 12
+  },
+  "tests/llm/llm_test.fdg": {
+   "cl100k": 2602,
+   "cl100k_with_comments": 2653,
+   "lines": 226,
+   "o200k": 2606,
+   "o200k_with_comments": 2657
+  },
+  "tests/media/keys.fdg": {
+   "cl100k": 99,
+   "cl100k_with_comments": 99,
+   "lines": 18,
+   "o200k": 100,
+   "o200k_with_comments": 100
+  },
+  "tests/media/play.fdg": {
+   "cl100k": 111,
+   "cl100k_with_comments": 111,
+   "lines": 15,
+   "o200k": 111,
+   "o200k_with_comments": 111
+  },
+  "tests/memory/big_arrays.fdg": {
+   "cl100k": 129,
+   "cl100k_with_comments": 149,
+   "lines": 15,
+   "o200k": 129,
+   "o200k_with_comments": 149
+  },
+  "tests/memory/nested.fdg": {
+   "cl100k": 92,
+   "cl100k_with_comments": 116,
+   "lines": 12,
+   "o200k": 92,
+   "o200k_with_comments": 116
+  },
+  "tests/memory/parallel_rounds.fdg": {
+   "cl100k": 230,
+   "cl100k_with_comments": 275,
+   "lines": 41,
+   "o200k": 230,
+   "o200k_with_comments": 276
+  },
+  "tests/memory/records.fdg": {
+   "cl100k": 245,
+   "cl100k_with_comments": 268,
+   "lines": 25,
+   "o200k": 245,
+   "o200k_with_comments": 268
+  },
+  "tests/memory/split_loop.fdg": {
+   "cl100k": 106,
+   "cl100k_with_comments": 130,
+   "lines": 14,
+   "o200k": 109,
+   "o200k_with_comments": 133
+  },
+  "tests/modules/crash/deep/inner.fdg": {
+   "cl100k": 79,
+   "cl100k_with_comments": 79,
+   "lines": 13,
+   "o200k": 79,
+   "o200k_with_comments": 79
+  },
+  "tests/modules/crash/main.fdg": {
+   "cl100k": 190,
+   "cl100k_with_comments": 190,
+   "lines": 20,
+   "o200k": 190,
+   "o200k_with_comments": 190
+  },
+  "tests/modules/crash/other.fdg": {
+   "cl100k": 88,
+   "cl100k_with_comments": 93,
+   "lines": 15,
+   "o200k": 88,
+   "o200k_with_comments": 93
+  },
+  "tests/modules/shop/data/money.fdg": {
+   "cl100k": 63,
+   "cl100k_with_comments": 79,
+   "lines": 11,
+   "o200k": 63,
+   "o200k_with_comments": 78
+  },
+  "tests/modules/shop/data/store.fdg": {
+   "cl100k": 153,
+   "cl100k_with_comments": 158,
+   "lines": 26,
+   "o200k": 153,
+   "o200k_with_comments": 157
+  },
+  "tests/modules/shop/main.fdg": {
+   "cl100k": 450,
+   "cl100k_with_comments": 467,
+   "lines": 56,
+   "o200k": 454,
+   "o200k_with_comments": 471
+  },
+  "tests/modules/shop/shapes.fdg": {
+   "cl100k": 178,
+   "cl100k_with_comments": 218,
+   "lines": 26,
+   "o200k": 178,
+   "o200k_with_comments": 216
+  },
+  "tests/net/ok/http_test.fdg": {
+   "cl100k": 1804,
+   "cl100k_with_comments": 1867,
+   "lines": 186,
+   "o200k": 1802,
+   "o200k_with_comments": 1865
+  },
+  "tests/net/ok/jobs_test.fdg": {
+   "cl100k": 354,
+   "cl100k_with_comments": 375,
+   "lines": 60,
+   "o200k": 354,
+   "o200k_with_comments": 375
+  },
+  "tests/net/ok/websocket_test.fdg": {
+   "cl100k": 828,
+   "cl100k_with_comments": 864,
+   "lines": 92,
+   "o200k": 835,
+   "o200k_with_comments": 871
+  },
+  "tests/net/send_mail.fdg": {
+   "cl100k": 270,
+   "cl100k_with_comments": 294,
+   "lines": 15,
+   "o200k": 270,
+   "o200k_with_comments": 294
+  },
+  "tests/net/server.fdg": {
+   "cl100k": 290,
+   "cl100k_with_comments": 328,
+   "lines": 32,
+   "o200k": 291,
+   "o200k_with_comments": 330
+  },
+  "tests/net/tls.fdg": {
+   "cl100k": 346,
+   "cl100k_with_comments": 410,
+   "lines": 35,
+   "o200k": 346,
+   "o200k_with_comments": 410
+  },
+  "tests/net/ws_server.fdg": {
+   "cl100k": 67,
+   "cl100k_with_comments": 93,
+   "lines": 11,
+   "o200k": 67,
+   "o200k_with_comments": 93
+  },
+  "tests/ok/arrays.fdg": {
+   "cl100k": 1219,
+   "cl100k_with_comments": 1259,
+   "lines": 104,
+   "o200k": 1218,
+   "o200k_with_comments": 1258
+  },
+  "tests/ok/basics.fdg": {
+   "cl100k": 1822,
+   "cl100k_with_comments": 1886,
+   "lines": 212,
+   "o200k": 1825,
+   "o200k_with_comments": 1888
+  },
+  "tests/ok/branches.fdg": {
+   "cl100k": 534,
+   "cl100k_with_comments": 549,
+   "lines": 73,
+   "o200k": 534,
+   "o200k_with_comments": 549
+  },
+  "tests/ok/channels.fdg": {
+   "cl100k": 799,
+   "cl100k_with_comments": 808,
+   "lines": 119,
+   "o200k": 798,
+   "o200k_with_comments": 807
+  },
+  "tests/ok/csv_test.fdg": {
+   "cl100k": 904,
+   "cl100k_with_comments": 904,
+   "lines": 91,
+   "o200k": 906,
+   "o200k_with_comments": 906
+  },
+  "tests/ok/enum_sizes.fdg": {
+   "cl100k": 1985,
+   "cl100k_with_comments": 2009,
+   "lines": 75,
+   "o200k": 1985,
+   "o200k_with_comments": 2010
+  },
+  "tests/ok/enums.fdg": {
+   "cl100k": 2562,
+   "cl100k_with_comments": 2630,
+   "lines": 297,
+   "o200k": 2562,
+   "o200k_with_comments": 2630
+  },
+  "tests/ok/errors.fdg": {
+   "cl100k": 1658,
+   "cl100k_with_comments": 1715,
+   "lines": 242,
+   "o200k": 1662,
+   "o200k_with_comments": 1718
+  },
+  "tests/ok/f32.fdg": {
+   "cl100k": 2153,
+   "cl100k_with_comments": 2213,
+   "lines": 175,
+   "o200k": 2153,
+   "o200k_with_comments": 2213
+  },
+  "tests/ok/ffi.fdg": {
+   "cl100k": 1529,
+   "cl100k_with_comments": 1561,
+   "lines": 138,
+   "o200k": 1533,
+   "o200k_with_comments": 1566
+  },
+  "tests/ok/generics.fdg": {
+   "cl100k": 1991,
+   "cl100k_with_comments": 2010,
+   "lines": 222,
+   "o200k": 1993,
+   "o200k_with_comments": 2012
+  },
+  "tests/ok/html_test.fdg": {
+   "cl100k": 496,
+   "cl100k_with_comments": 496,
+   "lines": 33,
+   "o200k": 499,
+   "o200k_with_comments": 499
+  },
+  "tests/ok/inline.fdg": {
+   "cl100k": 3219,
+   "cl100k_with_comments": 3268,
+   "lines": 282,
+   "o200k": 3219,
+   "o200k_with_comments": 3268
+  },
+  "tests/ok/io.fdg": {
+   "cl100k": 1425,
+   "cl100k_with_comments": 1450,
+   "lines": 124,
+   "o200k": 1428,
+   "o200k_with_comments": 1453
+  },
+  "tests/ok/lambdas.fdg": {
+   "cl100k": 1483,
+   "cl100k_with_comments": 1552,
+   "lines": 149,
+   "o200k": 1482,
+   "o200k_with_comments": 1551
+  },
+  "tests/ok/language.fdg": {
+   "cl100k": 1604,
+   "cl100k_with_comments": 1623,
+   "lines": 199,
+   "o200k": 1602,
+   "o200k_with_comments": 1622
+  },
+  "tests/ok/large.fdg": {
+   "cl100k": 2831,
+   "cl100k_with_comments": 2858,
+   "lines": 250,
+   "o200k": 2836,
+   "o200k_with_comments": 2863
+  },
+  "tests/ok/maps.fdg": {
+   "cl100k": 1939,
+   "cl100k_with_comments": 1995,
+   "lines": 202,
+   "o200k": 1940,
+   "o200k_with_comments": 1995
+  },
+  "tests/ok/memory.fdg": {
+   "cl100k": 1599,
+   "cl100k_with_comments": 1617,
+   "lines": 199,
+   "o200k": 1602,
+   "o200k_with_comments": 1621
+  },
+  "tests/ok/optional.fdg": {
+   "cl100k": 1532,
+   "cl100k_with_comments": 1576,
+   "lines": 190,
+   "o200k": 1535,
+   "o200k_with_comments": 1578
+  },
+  "tests/ok/order.fdg": {
+   "cl100k": 345,
+   "cl100k_with_comments": 361,
+   "lines": 32,
+   "o200k": 345,
+   "o200k_with_comments": 361
+  },
+  "tests/ok/parallel.fdg": {
+   "cl100k": 1227,
+   "cl100k_with_comments": 1266,
+   "lines": 168,
+   "o200k": 1227,
+   "o200k_with_comments": 1264
+  },
+  "tests/ok/regex_test.fdg": {
+   "cl100k": 1139,
+   "cl100k_with_comments": 1149,
+   "lines": 102,
+   "o200k": 1136,
+   "o200k_with_comments": 1146
+  },
+  "tests/ok/regressions.fdg": {
+   "cl100k": 1142,
+   "cl100k_with_comments": 1214,
+   "lines": 127,
+   "o200k": 1145,
+   "o200k_with_comments": 1217
+  },
+  "tests/ok/shared.fdg": {
+   "cl100k": 623,
+   "cl100k_with_comments": 634,
+   "lines": 96,
+   "o200k": 626,
+   "o200k_with_comments": 637
+  },
+  "tests/ok/sizes.fdg": {
+   "cl100k": 5094,
+   "cl100k_with_comments": 5153,
+   "lines": 320,
+   "o200k": 5098,
+   "o200k_with_comments": 5156
+  },
+  "tests/ok/sort.fdg": {
+   "cl100k": 1337,
+   "cl100k_with_comments": 1378,
+   "lines": 147,
+   "o200k": 1337,
+   "o200k_with_comments": 1378
+  },
+  "tests/ok/std_audio.fdg": {
+   "cl100k": 955,
+   "cl100k_with_comments": 977,
+   "lines": 58,
+   "o200k": 955,
+   "o200k_with_comments": 977
+  },
+  "tests/ok/std_cli.fdg": {
+   "cl100k": 712,
+   "cl100k_with_comments": 712,
+   "lines": 64,
+   "o200k": 720,
+   "o200k_with_comments": 720
+  },
+  "tests/ok/std_collections.fdg": {
+   "cl100k": 3177,
+   "cl100k_with_comments": 3276,
+   "lines": 317,
+   "o200k": 3178,
+   "o200k_with_comments": 3276
+  },
+  "tests/ok/std_config.fdg": {
+   "cl100k": 1320,
+   "cl100k_with_comments": 1320,
+   "lines": 108,
+   "o200k": 1327,
+   "o200k_with_comments": 1327
+  },
+  "tests/ok/std_encoding.fdg": {
+   "cl100k": 1402,
+   "cl100k_with_comments": 1424,
+   "lines": 97,
+   "o200k": 1412,
+   "o200k_with_comments": 1434
+  },
+  "tests/ok/std_fs.fdg": {
+   "cl100k": 632,
+   "cl100k_with_comments": 632,
+   "lines": 50,
+   "o200k": 636,
+   "o200k_with_comments": 636
+  },
+  "tests/ok/std_image.fdg": {
+   "cl100k": 1311,
+   "cl100k_with_comments": 1336,
+   "lines": 96,
+   "o200k": 1324,
+   "o200k_with_comments": 1349
+  },
+  "tests/ok/std_json.fdg": {
+   "cl100k": 1708,
+   "cl100k_with_comments": 1708,
+   "lines": 130,
+   "o200k": 1719,
+   "o200k_with_comments": 1719
+  },
+  "tests/ok/std_llm.fdg": {
+   "cl100k": 817,
+   "cl100k_with_comments": 845,
+   "lines": 67,
+   "o200k": 820,
+   "o200k_with_comments": 848
+  },
+  "tests/ok/std_log.fdg": {
+   "cl100k": 419,
+   "cl100k_with_comments": 434,
+   "lines": 47,
+   "o200k": 424,
+   "o200k_with_comments": 439
+  },
+  "tests/ok/std_math.fdg": {
+   "cl100k": 778,
+   "cl100k_with_comments": 784,
+   "lines": 39,
+   "o200k": 779,
+   "o200k_with_comments": 785
+  },
+  "tests/ok/std_process.fdg": {
+   "cl100k": 481,
+   "cl100k_with_comments": 481,
+   "lines": 49,
+   "o200k": 484,
+   "o200k_with_comments": 484
+  },
+  "tests/ok/std_random.fdg": {
+   "cl100k": 470,
+   "cl100k_with_comments": 476,
+   "lines": 65,
+   "o200k": 470,
+   "o200k_with_comments": 476
+  },
+  "tests/ok/std_terminal.fdg": {
+   "cl100k": 434,
+   "cl100k_with_comments": 455,
+   "lines": 34,
+   "o200k": 434,
+   "o200k_with_comments": 455
+  },
+  "tests/ok/std_time.fdg": {
+   "cl100k": 1242,
+   "cl100k_with_comments": 1248,
+   "lines": 73,
+   "o200k": 1244,
+   "o200k_with_comments": 1250
+  },
+  "tests/ok/std_unicode.fdg": {
+   "cl100k": 684,
+   "cl100k_with_comments": 690,
+   "lines": 37,
+   "o200k": 647,
+   "o200k_with_comments": 653
+  },
+  "tests/ok/std_vector.fdg": {
+   "cl100k": 2294,
+   "cl100k_with_comments": 2339,
+   "lines": 131,
+   "o200k": 2298,
+   "o200k_with_comments": 2343
+  },
+  "tests/ok/std_window.fdg": {
+   "cl100k": 1218,
+   "cl100k_with_comments": 1233,
+   "lines": 81,
+   "o200k": 1231,
+   "o200k_with_comments": 1246
+  },
+  "tests/ok/strings.fdg": {
+   "cl100k": 837,
+   "cl100k_with_comments": 848,
+   "lines": 85,
+   "o200k": 844,
+   "o200k_with_comments": 855
+  },
+  "tests/ok/tasks.fdg": {
+   "cl100k": 601,
+   "cl100k_with_comments": 612,
+   "lines": 97,
+   "o200k": 601,
+   "o200k_with_comments": 612
+  },
+  "tests/ok/thread_values.fdg": {
+   "cl100k": 1751,
+   "cl100k_with_comments": 1821,
+   "lines": 175,
+   "o200k": 1754,
+   "o200k_with_comments": 1823
+  },
+  "tests/ok/url_test.fdg": {
+   "cl100k": 1223,
+   "cl100k_with_comments": 1223,
+   "lines": 71,
+   "o200k": 1228,
+   "o200k_with_comments": 1228
+  },
+  "tests/ok/values.fdg": {
+   "cl100k": 4499,
+   "cl100k_with_comments": 4612,
+   "lines": 407,
+   "o200k": 4499,
+   "o200k_with_comments": 4607
+  },
+  "tests/ok/wide.fdg": {
+   "cl100k": 2050,
+   "cl100k_with_comments": 2068,
+   "lines": 113,
+   "o200k": 2050,
+   "o200k_with_comments": 2067
+  },
+  "tests/ok/words.fdg": {
+   "cl100k": 1558,
+   "cl100k_with_comments": 1571,
+   "lines": 133,
+   "o200k": 1559,
+   "o200k_with_comments": 1572
+  },
+  "tests/ok_windows/std_process.fdg": {
+   "cl100k": 530,
+   "cl100k_with_comments": 584,
+   "lines": 51,
+   "o200k": 533,
+   "o200k_with_comments": 586
+  },
+  "tests/shaders/blur.fdg": {
+   "cl100k": 457,
+   "cl100k_with_comments": 474,
+   "lines": 48,
+   "o200k": 458,
+   "o200k_with_comments": 475
+  },
+  "tests/shaders/mandel.fdg": {
+   "cl100k": 293,
+   "cl100k_with_comments": 309,
+   "lines": 30,
+   "o200k": 293,
+   "o200k_with_comments": 307
+  },
+  "tests/shaders/particles.fdg": {
+   "cl100k": 375,
+   "cl100k_with_comments": 392,
+   "lines": 48,
+   "o200k": 376,
+   "o200k_with_comments": 393
+  },
+  "tests/shaders/pbr.fdg": {
+   "cl100k": 927,
+   "cl100k_with_comments": 982,
+   "lines": 69,
+   "o200k": 927,
+   "o200k_with_comments": 981
+  },
+  "tests/shaders/spec_example.fdg": {
+   "cl100k": 282,
+   "cl100k_with_comments": 296,
+   "lines": 27,
+   "o200k": 282,
+   "o200k_with_comments": 296
+  },
+  "tests/shaders/twofiles/main.fdg": {
+   "cl100k": 283,
+   "cl100k_with_comments": 312,
+   "lines": 30,
+   "o200k": 283,
+   "o200k_with_comments": 312
+  },
+  "tests/shaders/twofiles/other.fdg": {
+   "cl100k": 148,
+   "cl100k_with_comments": 163,
+   "lines": 17,
+   "o200k": 148,
+   "o200k_with_comments": 163
+  },
+  "tests/shaders/vecops.fdg": {
+   "cl100k": 719,
+   "cl100k_with_comments": 740,
+   "lines": 50,
+   "o200k": 718,
+   "o200k_with_comments": 739
+  },
+  "tests/threads/check/atomic_float.fdg": {
+   "cl100k": 14,
+   "cl100k_with_comments": 23,
+   "lines": 3,
+   "o200k": 14,
+   "o200k_with_comments": 23
+  },
+  "tests/threads/check/block_assign.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 31,
+   "lines": 6,
+   "o200k": 22,
+   "o200k_with_comments": 31
+  },
+  "tests/threads/check/block_sibling.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 53,
+   "lines": 10,
+   "o200k": 44,
+   "o200k_with_comments": 53
+  },
+  "tests/threads/check/block_var.fdg": {
+   "cl100k": 17,
+   "cl100k_with_comments": 26,
+   "lines": 5,
+   "o200k": 17,
+   "o200k_with_comments": 26
+  },
+  "tests/threads/check/chan_untyped.fdg": {
+   "cl100k": 12,
+   "cl100k_with_comments": 21,
+   "lines": 3,
+   "o200k": 12,
+   "o200k_with_comments": 21
+  },
+  "tests/threads/check/chan_wrong_value.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 29,
+   "lines": 4,
+   "o200k": 22,
+   "o200k_with_comments": 29
+  },
+  "tests/threads/check/habit_async_fn.fdg": {
+   "cl100k": 24,
+   "cl100k_with_comments": 44,
+   "lines": 6,
+   "o200k": 24,
+   "o200k_with_comments": 44
+  },
+  "tests/threads/check/habit_atomic_new.fdg": {
+   "cl100k": 16,
+   "cl100k_with_comments": 34,
+   "lines": 3,
+   "o200k": 16,
+   "o200k_with_comments": 34
+  },
+  "tests/threads/check/habit_await.fdg": {
+   "cl100k": 41,
+   "cl100k_with_comments": 56,
+   "lines": 9,
+   "o200k": 41,
+   "o200k_with_comments": 56
+  },
+  "tests/threads/check/habit_chan_type.fdg": {
+   "cl100k": 14,
+   "cl100k_with_comments": 33,
+   "lines": 4,
+   "o200k": 14,
+   "o200k_with_comments": 33
+  },
+  "tests/threads/check/habit_dot_await.fdg": {
+   "cl100k": 41,
+   "cl100k_with_comments": 56,
+   "lines": 9,
+   "o200k": 41,
+   "o200k_with_comments": 56
+  },
+  "tests/threads/check/habit_fetch_add.fdg": {
+   "cl100k": 24,
+   "cl100k_with_comments": 42,
+   "lines": 4,
+   "o200k": 24,
+   "o200k_with_comments": 42
+  },
+  "tests/threads/check/habit_go.fdg": {
+   "cl100k": 34,
+   "cl100k_with_comments": 50,
+   "lines": 8,
+   "o200k": 34,
+   "o200k_with_comments": 50
+  },
+  "tests/threads/check/habit_go_make_chan.fdg": {
+   "cl100k": 14,
+   "cl100k_with_comments": 36,
+   "lines": 3,
+   "o200k": 14,
+   "o200k_with_comments": 36
+  },
+  "tests/threads/check/habit_go_receive.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 39,
+   "lines": 4,
+   "o200k": 22,
+   "o200k_with_comments": 39
+  },
+  "tests/threads/check/habit_go_send.fdg": {
+   "cl100k": 21,
+   "cl100k_with_comments": 38,
+   "lines": 4,
+   "o200k": 21,
+   "o200k_with_comments": 38
+  },
+  "tests/threads/check/habit_join.fdg": {
+   "cl100k": 43,
+   "cl100k_with_comments": 58,
+   "lines": 9,
+   "o200k": 43,
+   "o200k_with_comments": 58
+  },
+  "tests/threads/check/habit_join_handle.fdg": {
+   "cl100k": 21,
+   "cl100k_with_comments": 42,
+   "lines": 5,
+   "o200k": 21,
+   "o200k_with_comments": 42
+  },
+  "tests/threads/check/habit_lock_call.fdg": {
+   "cl100k": 20,
+   "cl100k_with_comments": 31,
+   "lines": 4,
+   "o200k": 20,
+   "o200k_with_comments": 31
+  },
+  "tests/threads/check/habit_mpsc.fdg": {
+   "cl100k": 17,
+   "cl100k_with_comments": 26,
+   "lines": 3,
+   "o200k": 17,
+   "o200k_with_comments": 26
+  },
+  "tests/threads/check/habit_mutex_new.fdg": {
+   "cl100k": 14,
+   "cl100k_with_comments": 32,
+   "lines": 3,
+   "o200k": 14,
+   "o200k_with_comments": 32
+  },
+  "tests/threads/check/habit_par_iter.fdg": {
+   "cl100k": 25,
+   "cl100k_with_comments": 35,
+   "lines": 4,
+   "o200k": 25,
+   "o200k_with_comments": 35
+  },
+  "tests/threads/check/habit_promise_all.fdg": {
+   "cl100k": 54,
+   "cl100k_with_comments": 76,
+   "lines": 10,
+   "o200k": 54,
+   "o200k_with_comments": 76
+  },
+  "tests/threads/check/habit_rust_spawn.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 63,
+   "lines": 9,
+   "o200k": 44,
+   "o200k_with_comments": 63
+  },
+  "tests/threads/check/habit_rx_recv.fdg": {
+   "cl100k": 24,
+   "cl100k_with_comments": 41,
+   "lines": 4,
+   "o200k": 24,
+   "o200k_with_comments": 41
+  },
+  "tests/threads/check/habit_select.fdg": {
+   "cl100k": 20,
+   "cl100k_with_comments": 29,
+   "lines": 5,
+   "o200k": 20,
+   "o200k_with_comments": 29
+  },
+  "tests/threads/check/habit_std_spawn.fdg": {
+   "cl100k": 47,
+   "cl100k_with_comments": 66,
+   "lines": 9,
+   "o200k": 47,
+   "o200k_with_comments": 66
+  },
+  "tests/threads/check/habit_tokio.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 63,
+   "lines": 9,
+   "o200k": 44,
+   "o200k_with_comments": 63
+  },
+  "tests/threads/check/habit_tx_send.fdg": {
+   "cl100k": 23,
+   "cl100k_with_comments": 40,
+   "lines": 4,
+   "o200k": 23,
+   "o200k_with_comments": 40
+  },
+  "tests/threads/check/habit_waitgroup.fdg": {
+   "cl100k": 11,
+   "cl100k_with_comments": 20,
+   "lines": 3,
+   "o200k": 11,
+   "o200k_with_comments": 20
+  },
+  "tests/threads/check/handle_eq.fdg": {
+   "cl100k": 24,
+   "cl100k_with_comments": 32,
+   "lines": 5,
+   "o200k": 24,
+   "o200k_with_comments": 33
+  },
+  "tests/threads/check/handle_print.fdg": {
+   "cl100k": 19,
+   "cl100k_with_comments": 28,
+   "lines": 4,
+   "o200k": 19,
+   "o200k_with_comments": 28
+  },
+  "tests/threads/check/lock_name_outside.fdg": {
+   "cl100k": 26,
+   "cl100k_with_comments": 35,
+   "lines": 7,
+   "o200k": 26,
+   "o200k_with_comments": 35
+  },
+  "tests/threads/check/lock_not_mutex.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 31,
+   "lines": 6,
+   "o200k": 22,
+   "o200k_with_comments": 31
+  },
+  "tests/threads/check/parfor_break.fdg": {
+   "cl100k": 30,
+   "cl100k_with_comments": 39,
+   "lines": 7,
+   "o200k": 30,
+   "o200k_with_comments": 39
+  },
+  "tests/threads/check/parfor_question.fdg": {
+   "cl100k": 102,
+   "cl100k_with_comments": 111,
+   "lines": 18,
+   "o200k": 102,
+   "o200k_with_comments": 111
+  },
+  "tests/threads/check/parfor_return.fdg": {
+   "cl100k": 58,
+   "cl100k_with_comments": 67,
+   "lines": 11,
+   "o200k": 58,
+   "o200k_with_comments": 67
+  },
+  "tests/threads/check/race_alias.fdg": {
+   "cl100k": 44,
+   "cl100k_with_comments": 53,
+   "lines": 7,
+   "o200k": 44,
+   "o200k_with_comments": 53
+  },
+  "tests/threads/check/race_call_changes.fdg": {
+   "cl100k": 46,
+   "cl100k_with_comments": 56,
+   "lines": 9,
+   "o200k": 46,
+   "o200k_with_comments": 56
+  },
+  "tests/threads/check/race_call_changes_deep.fdg": {
+   "cl100k": 61,
+   "cl100k_with_comments": 70,
+   "lines": 14,
+   "o200k": 61,
+   "o200k_with_comments": 70
+  },
+  "tests/threads/check/race_each_slot.fdg": {
+   "cl100k": 43,
+   "cl100k_with_comments": 53,
+   "lines": 7,
+   "o200k": 43,
+   "o200k_with_comments": 53
+  },
+  "tests/threads/check/race_field.fdg": {
+   "cl100k": 47,
+   "cl100k_with_comments": 56,
+   "lines": 9,
+   "o200k": 47,
+   "o200k_with_comments": 56
+  },
+  "tests/threads/check/race_float_total.fdg": {
+   "cl100k": 35,
+   "cl100k_with_comments": 45,
+   "lines": 7,
+   "o200k": 35,
+   "o200k_with_comments": 45
+  },
+  "tests/threads/check/race_int_total.fdg": {
+   "cl100k": 31,
+   "cl100k_with_comments": 53,
+   "lines": 7,
+   "o200k": 31,
+   "o200k_with_comments": 53
+  },
+  "tests/threads/check/race_line_push.fdg": {
+   "cl100k": 32,
+   "cl100k_with_comments": 41,
+   "lines": 7,
+   "o200k": 32,
+   "o200k_with_comments": 41
+  },
+  "tests/threads/check/race_map_set.fdg": {
+   "cl100k": 35,
+   "cl100k_with_comments": 44,
+   "lines": 6,
+   "o200k": 35,
+   "o200k_with_comments": 44
+  },
+  "tests/threads/check/race_mixed_totals.fdg": {
+   "cl100k": 50,
+   "cl100k_with_comments": 60,
+   "lines": 9,
+   "o200k": 50,
+   "o200k_with_comments": 60
+  },
+  "tests/threads/check/race_other_slot.fdg": {
+   "cl100k": 37,
+   "cl100k_with_comments": 47,
+   "lines": 6,
+   "o200k": 37,
+   "o200k_with_comments": 47
+  },
+  "tests/threads/check/race_outer_var.fdg": {
+   "cl100k": 37,
+   "cl100k_with_comments": 46,
+   "lines": 7,
+   "o200k": 37,
+   "o200k_with_comments": 46
+  },
+  "tests/threads/check/race_push.fdg": {
+   "cl100k": 31,
+   "cl100k_with_comments": 40,
+   "lines": 6,
+   "o200k": 31,
+   "o200k_with_comments": 40
+  },
+  "tests/threads/check/race_read_neighbour.fdg": {
+   "cl100k": 42,
+   "cl100k_with_comments": 51,
+   "lines": 6,
+   "o200k": 42,
+   "o200k_with_comments": 51
+  },
+  "tests/threads/check/race_read_total.fdg": {
+   "cl100k": 49,
+   "cl100k_with_comments": 59,
+   "lines": 8,
+   "o200k": 49,
+   "o200k_with_comments": 59
+  },
+  "tests/threads/check/race_slot_param.fdg": {
+   "cl100k": 43,
+   "cl100k_with_comments": 52,
+   "lines": 8,
+   "o200k": 43,
+   "o200k_with_comments": 52
+  },
+  "tests/threads/check/send_fn_value.fdg": {
+   "cl100k": 43,
+   "cl100k_with_comments": 53,
+   "lines": 7,
+   "o200k": 43,
+   "o200k_with_comments": 53
+  },
+  "tests/threads/check/spawn_fn_value.fdg": {
+   "cl100k": 51,
+   "cl100k_with_comments": 61,
+   "lines": 8,
+   "o200k": 51,
+   "o200k_with_comments": 61
+  },
+  "tests/threads/check/spawn_lambda.fdg": {
+   "cl100k": 17,
+   "cl100k_with_comments": 26,
+   "lines": 3,
+   "o200k": 17,
+   "o200k_with_comments": 26
+  },
+  "tests/threads/check/spawn_not_call.fdg": {
+   "cl100k": 26,
+   "cl100k_with_comments": 35,
+   "lines": 7,
+   "o200k": 26,
+   "o200k_with_comments": 35
+  },
+  "tests/threads/check/spawn_ptr.fdg": {
+   "cl100k": 40,
+   "cl100k_with_comments": 49,
+   "lines": 8,
+   "o200k": 40,
+   "o200k_with_comments": 49
+  },
+  "tests/threads/check/spawn_unused.fdg": {
+   "cl100k": 20,
+   "cl100k_with_comments": 37,
+   "lines": 6,
+   "o200k": 20,
+   "o200k_with_comments": 37
+  },
+  "tests/threads/check/wait_type.fdg": {
+   "cl100k": 10,
+   "cl100k_with_comments": 19,
+   "lines": 3,
+   "o200k": 10,
+   "o200k_with_comments": 19
+  },
+  "tests/threads/runtime/block_first_error.fdg": {
+   "cl100k": 53,
+   "cl100k_with_comments": 64,
+   "lines": 11,
+   "o200k": 53,
+   "o200k_with_comments": 64
+  },
+  "tests/threads/runtime/channel_bad_size.fdg": {
+   "cl100k": 16,
+   "cl100k_with_comments": 23,
+   "lines": 3,
+   "o200k": 16,
+   "o200k_with_comments": 23
+  },
+  "tests/threads/runtime/close_twice.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 29,
+   "lines": 5,
+   "o200k": 22,
+   "o200k_with_comments": 29
+  },
+  "tests/threads/runtime/deadlock_full.fdg": {
+   "cl100k": 28,
+   "cl100k_with_comments": 37,
+   "lines": 5,
+   "o200k": 28,
+   "o200k_with_comments": 37
+  },
+  "tests/threads/runtime/deadlock_lock_twice.fdg": {
+   "cl100k": 34,
+   "cl100k_with_comments": 43,
+   "lines": 8,
+   "o200k": 34,
+   "o200k_with_comments": 43
+  },
+  "tests/threads/runtime/deadlock_no_close.fdg": {
+   "cl100k": 63,
+   "cl100k_with_comments": 91,
+   "lines": 12,
+   "o200k": 63,
+   "o200k_with_comments": 91
+  },
+  "tests/threads/runtime/deadlock_receive.fdg": {
+   "cl100k": 22,
+   "cl100k_with_comments": 31,
+   "lines": 4,
+   "o200k": 22,
+   "o200k_with_comments": 31
+  },
+  "tests/threads/runtime/deadlock_tasks.fdg": {
+   "cl100k": 91,
+   "cl100k_with_comments": 100,
+   "lines": 12,
+   "o200k": 91,
+   "o200k_with_comments": 100
+  },
+  "tests/threads/runtime/exit_in_task.fdg": {
+   "cl100k": 27,
+   "cl100k_with_comments": 33,
+   "lines": 8,
+   "o200k": 27,
+   "o200k_with_comments": 33
+  },
+  "tests/threads/runtime/parallel_first_error.fdg": {
+   "cl100k": 51,
+   "cl100k_with_comments": 62,
+   "lines": 7,
+   "o200k": 51,
+   "o200k_with_comments": 62
+  },
+  "tests/threads/runtime/send_closed.fdg": {
+   "cl100k": 25,
+   "cl100k_with_comments": 32,
+   "lines": 5,
+   "o200k": 25,
+   "o200k_with_comments": 32
+  },
+  "tests/threads/runtime/task_error_at_wait.fdg": {
+   "cl100k": 46,
+   "cl100k_with_comments": 55,
+   "lines": 8,
+   "o200k": 46,
+   "o200k_with_comments": 55
+  },
+  "tests/threads/runtime/task_error_not_waited.fdg": {
+   "cl100k": 31,
+   "cl100k_with_comments": 38,
+   "lines": 6,
+   "o200k": 31,
+   "o200k_with_comments": 38
+  }
+ },
+ "groups": {
+  "benches": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 6,
+      "braces": 165,
+      "brackets": 67,
+      "call": 92,
+      "colon": 68,
+      "comma": 80,
+      "dot": 79,
+      "field": 24,
+      "identifier": 473,
+      "keyword": 179,
+      "layout": 422,
+      "number": 555,
+      "operator": 336,
+      "parens": 228,
+      "string": 39,
+      "type": 168
+     },
+     "kind": {
+      "assignment": 565,
+      "binding": 691,
+      "call statement": 293,
+      "closing": 119,
+      "fn header": 168,
+      "if / else": 81,
+      "loop header": 271,
+      "match": 75,
+      "other": 420,
+      "return": 73,
+      "struct literal": 136,
+      "type decl": 89
+     },
+     "kw": {
+      "else": 1,
+      "false": 1,
+      "fn": 22,
+      "for": 26,
+      "if": 10,
+      "in": 26,
+      "let": 45,
+      "return": 13,
+      "struct": 4,
+      "true": 2,
+      "var": 25,
+      "while": 4
+     },
+     "total": 2981
+    },
+    "kind_lines": {
+     "assignment": 43,
+     "binding": 70,
+     "call statement": 22,
+     "closing": 63,
+     "fn header": 22,
+     "if / else": 10,
+     "loop header": 30,
+     "match": 4,
+     "other": 5,
+     "return": 9,
+     "struct literal": 9,
+     "type decl": 19
+    },
+    "lines": 306,
+    "o200k": {
+     "cat": {
+      "arrow": 6,
+      "braces": 165,
+      "brackets": 67,
+      "call": 92,
+      "colon": 68,
+      "comma": 80,
+      "dot": 79,
+      "field": 29,
+      "identifier": 476,
+      "keyword": 179,
+      "layout": 424,
+      "number": 555,
+      "operator": 336,
+      "parens": 228,
+      "string": 39,
+      "type": 168
+     },
+     "kind": {
+      "assignment": 570,
+      "binding": 693,
+      "call statement": 295,
+      "closing": 119,
+      "fn header": 168,
+      "if / else": 82,
+      "loop header": 271,
+      "match": 75,
+      "other": 420,
+      "return": 73,
+      "struct literal": 136,
+      "type decl": 89
+     },
+     "kw": {
+      "else": 1,
+      "false": 1,
+      "fn": 22,
+      "for": 26,
+      "if": 10,
+      "in": 26,
+      "let": 45,
+      "return": 13,
+      "struct": 4,
+      "true": 2,
+      "var": 25,
+      "while": 4
+     },
+     "total": 2991
+    }
+   },
+   "py": {
+    "cl100k": {
+     "cat": {
+      "brackets": 50,
+      "call": 114,
+      "colon": 28,
+      "comma": 98,
+      "dot": 104,
+      "field": 16,
+      "identifier": 408,
+      "keyword": 116,
+      "layout": 350,
+      "number": 517,
+      "operator": 283,
+      "parens": 249,
+      "string": 57
+     },
+     "kind": {
+      "assignment": 1106,
+      "call statement": 621,
+      "closing": 1,
+      "fn header": 102,
+      "if / else": 75,
+      "import": 20,
+      "loop header": 226,
+      "other": 44,
+      "return": 173,
+      "type decl": 22
+     },
+     "kw": {
+      "True": 1,
+      "class": 4,
+      "def": 15,
+      "else": 3,
+      "for": 28,
+      "from": 3,
+      "if": 12,
+      "import": 4,
+      "in": 28,
+      "not": 2,
+      "return": 13,
+      "while": 3
+     },
+     "total": 2390
+    },
+    "kind_lines": {
+     "assignment": 102,
+     "call statement": 31,
+     "closing": 1,
+     "fn header": 15,
+     "if / else": 10,
+     "import": 4,
+     "loop header": 27,
+     "other": 6,
+     "return": 13,
+     "type decl": 5
+    },
+    "lines": 214,
+    "o200k": {
+     "cat": {
+      "brackets": 52,
+      "call": 114,
+      "colon": 28,
+      "comma": 98,
+      "dot": 104,
+      "field": 22,
+      "identifier": 412,
+      "keyword": 116,
+      "layout": 350,
+      "number": 517,
+      "operator": 284,
+      "parens": 249,
+      "string": 58
+     },
+     "kind": {
+      "assignment": 1118,
+      "call statement": 622,
+      "closing": 1,
+      "fn header": 102,
+      "if / else": 75,
+      "import": 20,
+      "loop header": 228,
+      "other": 44,
+      "return": 173,
+      "type decl": 21
+     },
+     "kw": {
+      "True": 1,
+      "class": 4,
+      "def": 15,
+      "else": 3,
+      "for": 28,
+      "from": 3,
+      "if": 12,
+      "import": 4,
+      "in": 28,
+      "not": 2,
+      "return": 13,
+      "while": 3
+     },
+     "total": 2404
+    }
+   },
+   "rs": {
+    "cl100k": {
+     "cat": {
+      "arrow": 2,
+      "braces": 156,
+      "brackets": 28,
+      "call": 142,
+      "colon": 74,
+      "comma": 104,
+      "dot": 116,
+      "field": 27,
+      "identifier": 511,
+      "keyword": 209,
+      "layout": 344,
+      "number": 557,
+      "operator": 323,
+      "parens": 280,
+      "rust-sigil": 98,
+      "string": 47,
+      "type": 243
+     },
+     "kind": {
+      "assignment": 454,
+      "binding": 949,
+      "call statement": 457,
+      "closing": 85,
+      "fn header": 291,
+      "if / else": 76,
+      "import": 21,
+      "loop header": 291,
+      "match": 34,
+      "other": 446,
+      "return": 12,
+      "struct literal": 44,
+      "type decl": 101
+     },
+     "kw": {
+      "None": 2,
+      "Some": 2,
+      "as": 26,
+      "else": 2,
+      "false": 1,
+      "fn": 22,
+      "for": 22,
+      "if": 8,
+      "in": 22,
+      "let": 57,
+      "loop": 1,
+      "match": 1,
+      "mut": 30,
+      "return": 2,
+      "struct": 4,
+      "true": 1,
+      "use": 3,
+      "while": 3
+     },
+     "total": 3261
+    },
+    "kind_lines": {
+     "assignment": 32,
+     "binding": 56,
+     "call statement": 28,
+     "closing": 52,
+     "fn header": 22,
+     "if / else": 6,
+     "import": 3,
+     "loop header": 25,
+     "match": 3,
+     "other": 8,
+     "return": 2,
+     "struct literal": 6,
+     "type decl": 9
+    },
+    "lines": 252,
+    "o200k": {
+     "cat": {
+      "arrow": 2,
+      "braces": 156,
+      "brackets": 28,
+      "call": 144,
+      "colon": 74,
+      "comma": 103,
+      "dot": 116,
+      "field": 32,
+      "identifier": 513,
+      "keyword": 209,
+      "layout": 344,
+      "number": 557,
+      "operator": 323,
+      "parens": 280,
+      "rust-sigil": 98,
+      "string": 47,
+      "type": 248
+     },
+     "kind": {
+      "assignment": 459,
+      "binding": 952,
+      "call statement": 459,
+      "closing": 85,
+      "fn header": 291,
+      "if / else": 77,
+      "import": 22,
+      "loop header": 292,
+      "match": 34,
+      "other": 446,
+      "return": 12,
+      "struct literal": 44,
+      "type decl": 101
+     },
+     "kw": {
+      "None": 2,
+      "Some": 2,
+      "as": 26,
+      "else": 2,
+      "false": 1,
+      "fn": 22,
+      "for": 22,
+      "if": 8,
+      "in": 22,
+      "let": 57,
+      "loop": 1,
+      "match": 1,
+      "mut": 30,
+      "return": 2,
+      "struct": 4,
+      "true": 1,
+      "use": 3,
+      "while": 3
+     },
+     "total": 3274
+    }
+   }
+  },
+  "logscope": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 12,
+      "braces": 333,
+      "brackets": 248,
+      "call": 296,
+      "colon": 119,
+      "comma": 184,
+      "dot": 278,
+      "field": 104,
+      "identifier": 1151,
+      "keyword": 333,
+      "layout": 716,
+      "number": 208,
+      "operator": 363,
+      "parens": 461,
+      "string": 388,
+      "type": 630
+     },
+     "kind": {
+      "assignment": 775,
+      "binding": 1087,
+      "call statement": 365,
+      "closing": 213,
+      "error handling": 118,
+      "fn header": 458,
+      "if / else": 409,
+      "import": 15,
+      "loop header": 230,
+      "match": 238,
+      "other": 47,
+      "return": 158,
+      "struct literal": 716,
+      "test / assert": 274,
+      "type decl": 721
+     },
+     "kw": {
+      "assert": 11,
+      "const": 7,
+      "continue": 5,
+      "else": 9,
+      "fn": 30,
+      "for": 31,
+      "if": 41,
+      "in": 31,
+      "let": 95,
+      "none": 1,
+      "parallel": 4,
+      "return": 29,
+      "struct": 23,
+      "test": 3,
+      "true": 2,
+      "use": 5,
+      "var": 6
+     },
+     "total": 5824
+    },
+    "kind_lines": {
+     "assignment": 72,
+     "binding": 94,
+     "call statement": 32,
+     "closing": 117,
+     "error handling": 10,
+     "fn header": 30,
+     "if / else": 42,
+     "import": 5,
+     "loop header": 26,
+     "match": 8,
+     "other": 6,
+     "return": 20,
+     "struct literal": 80,
+     "test / assert": 14,
+     "type decl": 139
+    },
+    "lines": 695,
+    "o200k": {
+     "cat": {
+      "arrow": 12,
+      "braces": 333,
+      "brackets": 249,
+      "call": 296,
+      "colon": 119,
+      "comma": 184,
+      "dot": 278,
+      "field": 112,
+      "identifier": 1156,
+      "keyword": 333,
+      "layout": 727,
+      "number": 208,
+      "operator": 362,
+      "parens": 461,
+      "string": 389,
+      "type": 636
+     },
+     "kind": {
+      "assignment": 780,
+      "binding": 1090,
+      "call statement": 371,
+      "closing": 213,
+      "error handling": 118,
+      "fn header": 463,
+      "if / else": 410,
+      "import": 15,
+      "loop header": 232,
+      "match": 239,
+      "other": 48,
+      "return": 158,
+      "struct literal": 722,
+      "test / assert": 274,
+      "type decl": 722
+     },
+     "kw": {
+      "assert": 11,
+      "const": 7,
+      "continue": 5,
+      "else": 9,
+      "fn": 30,
+      "for": 31,
+      "if": 41,
+      "in": 31,
+      "let": 95,
+      "none": 1,
+      "parallel": 4,
+      "return": 29,
+      "struct": 23,
+      "test": 3,
+      "true": 2,
+      "use": 5,
+      "var": 6
+     },
+     "total": 5855
+    }
+   },
+   "rs": {
+    "cl100k": {
+     "cat": {
+      "arrow": 13,
+      "braces": 252,
+      "brackets": 49,
+      "call": 438,
+      "colon": 72,
+      "comma": 235,
+      "dot": 380,
+      "field": 62,
+      "identifier": 996,
+      "keyword": 291,
+      "layout": 741,
+      "number": 160,
+      "operator": 287,
+      "parens": 592,
+      "rust-sigil": 250,
+      "string": 406,
+      "type": 864
+     },
+     "kind": {
+      "assignment": 310,
+      "binding": 1104,
+      "call statement": 845,
+      "closing": 153,
+      "error handling": 88,
+      "fn header": 465,
+      "if / else": 145,
+      "import": 54,
+      "loop header": 45,
+      "match": 160,
+      "other": 348,
+      "return": 100,
+      "struct literal": 1024,
+      "test / assert": 238,
+      "type decl": 1009
+     },
+     "kw": {
+      "Err": 5,
+      "Ok": 11,
+      "Some": 4,
+      "as": 9,
+      "const": 3,
+      "continue": 5,
+      "else": 4,
+      "false": 1,
+      "fn": 30,
+      "for": 13,
+      "if": 20,
+      "impl": 2,
+      "in": 13,
+      "let": 75,
+      "match": 2,
+      "mod": 1,
+      "mut": 26,
+      "return": 5,
+      "self": 23,
+      "static": 5,
+      "struct": 23,
+      "super": 1,
+      "true": 1,
+      "type": 1,
+      "use": 7,
+      "while": 1
+     },
+     "total": 6088
+    },
+    "kind_lines": {
+     "assignment": 40,
+     "binding": 71,
+     "call statement": 82,
+     "closing": 100,
+     "error handling": 5,
+     "fn header": 30,
+     "if / else": 13,
+     "import": 8,
+     "loop header": 4,
+     "match": 13,
+     "other": 52,
+     "return": 11,
+     "struct literal": 131,
+     "test / assert": 11,
+     "type decl": 169
+    },
+    "lines": 740,
+    "o200k": {
+     "cat": {
+      "arrow": 13,
+      "braces": 252,
+      "brackets": 49,
+      "call": 432,
+      "colon": 72,
+      "comma": 233,
+      "dot": 380,
+      "field": 64,
+      "identifier": 1002,
+      "keyword": 292,
+      "layout": 741,
+      "number": 160,
+      "operator": 289,
+      "parens": 593,
+      "rust-sigil": 250,
+      "string": 414,
+      "type": 883
+     },
+     "kind": {
+      "assignment": 310,
+      "binding": 1111,
+      "call statement": 846,
+      "closing": 153,
+      "error handling": 88,
+      "fn header": 472,
+      "if / else": 144,
+      "import": 55,
+      "loop header": 45,
+      "match": 161,
+      "other": 352,
+      "return": 102,
+      "struct literal": 1026,
+      "test / assert": 234,
+      "type decl": 1020
+     },
+     "kw": {
+      "Err": 5,
+      "Ok": 11,
+      "Some": 4,
+      "as": 9,
+      "const": 3,
+      "continue": 5,
+      "dyn": 1,
+      "else": 4,
+      "false": 1,
+      "fn": 30,
+      "for": 13,
+      "if": 20,
+      "impl": 2,
+      "in": 13,
+      "let": 75,
+      "match": 2,
+      "mod": 1,
+      "mut": 26,
+      "return": 5,
+      "self": 23,
+      "static": 5,
+      "struct": 23,
+      "super": 1,
+      "true": 1,
+      "type": 1,
+      "use": 7,
+      "while": 1
+     },
+     "total": 6119
+    }
+   }
+  },
+  "minidb": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 116,
+      "braces": 1301,
+      "brackets": 527,
+      "call": 1800,
+      "colon": 181,
+      "comma": 815,
+      "dot": 793,
+      "field": 384,
+      "identifier": 2888,
+      "keyword": 1497,
+      "layout": 2623,
+      "number": 447,
+      "operator": 1236,
+      "parens": 1927,
+      "string": 2966,
+      "type": 1633
+     },
+     "kind": {
+      "assignment": 1519,
+      "binding": 2594,
+      "call statement": 1688,
+      "closing": 929,
+      "fn header": 2111,
+      "if / else": 1513,
+      "import": 45,
+      "loop header": 685,
+      "match": 1466,
+      "other": 1603,
+      "return": 1308,
+      "struct literal": 3505,
+      "test / assert": 1220,
+      "type decl": 948
+     },
+     "kw": {
+      "assert": 69,
+      "break": 5,
+      "const": 29,
+      "continue": 3,
+      "else": 49,
+      "enum": 4,
+      "false": 51,
+      "fn": 155,
+      "for": 73,
+      "if": 223,
+      "in": 73,
+      "let": 299,
+      "match": 23,
+      "none": 10,
+      "return": 264,
+      "struct": 30,
+      "test": 13,
+      "true": 35,
+      "use": 15,
+      "var": 56,
+      "while": 18
+     },
+     "total": 21134
+    },
+    "kind_lines": {
+     "assignment": 163,
+     "binding": 266,
+     "call statement": 148,
+     "closing": 471,
+     "fn header": 155,
+     "if / else": 182,
+     "import": 15,
+     "loop header": 71,
+     "match": 126,
+     "other": 68,
+     "return": 184,
+     "struct literal": 428,
+     "test / assert": 80,
+     "type decl": 197
+    },
+    "lines": 2554,
+    "o200k": {
+     "cat": {
+      "arrow": 116,
+      "braces": 1301,
+      "brackets": 527,
+      "call": 1803,
+      "colon": 181,
+      "comma": 815,
+      "dot": 793,
+      "field": 413,
+      "identifier": 2907,
+      "keyword": 1497,
+      "layout": 2642,
+      "number": 447,
+      "operator": 1236,
+      "parens": 1927,
+      "string": 2982,
+      "type": 1630
+     },
+     "kind": {
+      "assignment": 1539,
+      "binding": 2603,
+      "call statement": 1707,
+      "closing": 929,
+      "fn header": 2114,
+      "if / else": 1516,
+      "import": 45,
+      "loop header": 687,
+      "match": 1480,
+      "other": 1612,
+      "return": 1310,
+      "struct literal": 3530,
+      "test / assert": 1208,
+      "type decl": 937
+     },
+     "kw": {
+      "assert": 69,
+      "break": 5,
+      "const": 29,
+      "continue": 3,
+      "else": 49,
+      "enum": 4,
+      "false": 51,
+      "fn": 155,
+      "for": 73,
+      "if": 223,
+      "in": 73,
+      "let": 299,
+      "match": 23,
+      "none": 10,
+      "return": 264,
+      "struct": 30,
+      "test": 13,
+      "true": 35,
+      "use": 15,
+      "var": 56,
+      "while": 18
+     },
+     "total": 21217
+    }
+   },
+   "rs": {
+    "cl100k": {
+     "cat": {
+      "arrow": 138,
+      "braces": 1259,
+      "brackets": 404,
+      "call": 1574,
+      "colon": 150,
+      "comma": 781,
+      "dot": 1053,
+      "field": 277,
+      "identifier": 3229,
+      "keyword": 1947,
+      "layout": 2514,
+      "number": 351,
+      "operator": 1115,
+      "parens": 2078,
+      "rust-sigil": 863,
+      "string": 2750,
+      "type": 1906
+     },
+     "kind": {
+      "assignment": 1111,
+      "binding": 2946,
+      "call statement": 1871,
+      "closing": 762,
+      "error handling": 251,
+      "fn header": 2440,
+      "if / else": 1178,
+      "import": 202,
+      "loop header": 591,
+      "match": 1673,
+      "other": 2148,
+      "return": 575,
+      "struct literal": 3940,
+      "test / assert": 1291,
+      "type decl": 1410
+     },
+     "kw": {
+      "None": 25,
+      "Some": 41,
+      "as": 11,
+      "break": 4,
+      "const": 29,
+      "continue": 3,
+      "crate": 11,
+      "else": 50,
+      "enum": 4,
+      "false": 42,
+      "fn": 165,
+      "for": 63,
+      "if": 199,
+      "impl": 3,
+      "in": 63,
+      "let": 333,
+      "loop": 2,
+      "match": 37,
+      "mod": 13,
+      "mut": 208,
+      "pub": 203,
+      "return": 97,
+      "self": 249,
+      "struct": 30,
+      "super": 5,
+      "true": 22,
+      "use": 21,
+      "while": 14
+     },
+     "total": 22389
+    },
+    "kind_lines": {
+     "assignment": 111,
+     "binding": 244,
+     "call statement": 167,
+     "closing": 434,
+     "error handling": 16,
+     "fn header": 165,
+     "if / else": 137,
+     "import": 34,
+     "loop header": 53,
+     "match": 156,
+     "other": 127,
+     "return": 73,
+     "struct literal": 444,
+     "test / assert": 67,
+     "type decl": 227
+    },
+    "lines": 2455,
+    "o200k": {
+     "cat": {
+      "arrow": 138,
+      "braces": 1259,
+      "brackets": 405,
+      "call": 1577,
+      "colon": 150,
+      "comma": 781,
+      "dot": 1053,
+      "field": 299,
+      "identifier": 3261,
+      "keyword": 1947,
+      "layout": 2514,
+      "number": 351,
+      "operator": 1115,
+      "parens": 2078,
+      "rust-sigil": 864,
+      "string": 2770,
+      "type": 1939
+     },
+     "kind": {
+      "assignment": 1129,
+      "binding": 2964,
+      "call statement": 1872,
+      "closing": 762,
+      "error handling": 252,
+      "fn header": 2449,
+      "if / else": 1182,
+      "import": 206,
+      "loop header": 603,
+      "match": 1680,
+      "other": 2161,
+      "return": 573,
+      "struct literal": 3970,
+      "test / assert": 1284,
+      "type decl": 1414
+     },
+     "kw": {
+      "None": 25,
+      "Some": 41,
+      "as": 11,
+      "break": 4,
+      "const": 29,
+      "continue": 3,
+      "crate": 11,
+      "else": 50,
+      "enum": 4,
+      "false": 42,
+      "fn": 165,
+      "for": 63,
+      "if": 199,
+      "impl": 3,
+      "in": 63,
+      "let": 333,
+      "loop": 2,
+      "match": 37,
+      "mod": 13,
+      "mut": 208,
+      "pub": 203,
+      "return": 97,
+      "self": 249,
+      "struct": 30,
+      "super": 5,
+      "true": 22,
+      "use": 21,
+      "while": 14
+     },
+     "total": 22501
+    }
+   }
+  },
+  "module benches": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 13,
+      "braces": 441,
+      "brackets": 200,
+      "call": 408,
+      "colon": 12,
+      "comma": 186,
+      "dot": 274,
+      "field": 36,
+      "identifier": 1006,
+      "keyword": 602,
+      "layout": 1062,
+      "number": 985,
+      "operator": 848,
+      "parens": 1120,
+      "string": 1003,
+      "type": 361
+     },
+     "kind": {
+      "assignment": 1205,
+      "binding": 2555,
+      "call statement": 2176,
+      "closing": 350,
+      "error handling": 55,
+      "fn header": 375,
+      "if / else": 424,
+      "import": 199,
+      "loop header": 770,
+      "match": 110,
+      "other": 88,
+      "return": 42,
+      "struct literal": 20,
+      "type decl": 188
+     },
+     "kw": {
+      "break": 1,
+      "else": 12,
+      "extern": 2,
+      "false": 1,
+      "fn": 77,
+      "for": 78,
+      "if": 37,
+      "in": 78,
+      "let": 148,
+      "link": 1,
+      "match": 3,
+      "return": 9,
+      "struct": 7,
+      "true": 2,
+      "use": 66,
+      "var": 76,
+      "while": 4
+     },
+     "total": 8557
+    },
+    "kind_lines": {
+     "assignment": 88,
+     "binding": 220,
+     "call statement": 169,
+     "closing": 196,
+     "error handling": 4,
+     "fn header": 77,
+     "if / else": 41,
+     "import": 66,
+     "loop header": 82,
+     "match": 11,
+     "other": 4,
+     "return": 7,
+     "struct literal": 3,
+     "type decl": 43
+    },
+    "lines": 1011,
+    "o200k": {
+     "cat": {
+      "arrow": 13,
+      "braces": 441,
+      "brackets": 201,
+      "call": 406,
+      "colon": 12,
+      "comma": 186,
+      "dot": 274,
+      "field": 41,
+      "identifier": 1011,
+      "keyword": 602,
+      "layout": 1077,
+      "number": 988,
+      "operator": 848,
+      "parens": 1121,
+      "string": 1009,
+      "type": 361
+     },
+     "kind": {
+      "assignment": 1212,
+      "binding": 2558,
+      "call statement": 2200,
+      "closing": 350,
+      "error handling": 55,
+      "fn header": 375,
+      "if / else": 425,
+      "import": 199,
+      "loop header": 770,
+      "match": 108,
+      "other": 88,
+      "return": 42,
+      "struct literal": 20,
+      "type decl": 189
+     },
+     "kw": {
+      "break": 1,
+      "else": 12,
+      "extern": 2,
+      "false": 1,
+      "fn": 77,
+      "for": 78,
+      "if": 37,
+      "in": 78,
+      "let": 148,
+      "link": 1,
+      "match": 3,
+      "return": 9,
+      "struct": 7,
+      "true": 2,
+      "use": 66,
+      "var": 76,
+      "while": 4
+     },
+     "total": 8591
+    }
+   },
+   "py": {
+    "cl100k": {
+     "cat": {
+      "braces": 6,
+      "brackets": 259,
+      "call": 464,
+      "colon": 83,
+      "comma": 282,
+      "dot": 405,
+      "field": 37,
+      "identifier": 1401,
+      "keyword": 422,
+      "layout": 841,
+      "number": 891,
+      "operator": 774,
+      "parens": 1004,
+      "string": 1208
+     },
+     "kind": {
+      "assignment": 3712,
+      "call statement": 1963,
+      "error handling": 212,
+      "fn header": 258,
+      "if / else": 381,
+      "import": 335,
+      "loop header": 510,
+      "other": 237,
+      "return": 432,
+      "type decl": 37
+     },
+     "kw": {
+      "False": 2,
+      "None": 3,
+      "True": 4,
+      "and": 4,
+      "as": 14,
+      "class": 6,
+      "continue": 2,
+      "def": 23,
+      "elif": 4,
+      "else": 23,
+      "except": 1,
+      "for": 84,
+      "from": 10,
+      "if": 50,
+      "import": 65,
+      "in": 89,
+      "not": 3,
+      "or": 1,
+      "return": 19,
+      "try": 1,
+      "while": 2,
+      "with": 12
+     },
+     "total": 8077
+    },
+    "kind_lines": {
+     "assignment": 257,
+     "call statement": 145,
+     "error handling": 14,
+     "fn header": 20,
+     "if / else": 47,
+     "import": 65,
+     "loop header": 57,
+     "other": 36,
+     "return": 14,
+     "type decl": 10
+    },
+    "lines": 665,
+    "o200k": {
+     "cat": {
+      "braces": 8,
+      "brackets": 259,
+      "call": 483,
+      "colon": 83,
+      "comma": 282,
+      "dot": 405,
+      "field": 41,
+      "identifier": 1418,
+      "keyword": 422,
+      "layout": 841,
+      "number": 892,
+      "operator": 774,
+      "parens": 1004,
+      "string": 1218
+     },
+     "kind": {
+      "assignment": 3737,
+      "call statement": 1978,
+      "error handling": 216,
+      "fn header": 258,
+      "if / else": 383,
+      "import": 342,
+      "loop header": 513,
+      "other": 238,
+      "return": 431,
+      "type decl": 34
+     },
+     "kw": {
+      "False": 2,
+      "None": 3,
+      "True": 4,
+      "and": 4,
+      "as": 14,
+      "class": 6,
+      "continue": 2,
+      "def": 23,
+      "elif": 4,
+      "else": 23,
+      "except": 1,
+      "for": 84,
+      "from": 10,
+      "if": 50,
+      "import": 65,
+      "in": 89,
+      "not": 3,
+      "or": 1,
+      "return": 19,
+      "try": 1,
+      "while": 2,
+      "with": 12
+     },
+     "total": 8130
+    }
+   },
+   "rs": {
+    "cl100k": {
+     "cat": {
+      "arrow": 4,
+      "braces": 416,
+      "brackets": 100,
+      "call": 984,
+      "colon": 12,
+      "comma": 177,
+      "dot": 288,
+      "field": 26,
+      "identifier": 1697,
+      "keyword": 826,
+      "layout": 1002,
+      "number": 646,
+      "operator": 713,
+      "parens": 1202,
+      "rust-sigil": 765,
+      "string": 877,
+      "type": 638
+     },
+     "kind": {
+      "assignment": 1014,
+      "binding": 4262,
+      "call statement": 1631,
+      "closing": 282,
+      "error handling": 79,
+      "fn header": 400,
+      "if / else": 422,
+      "import": 637,
+      "loop header": 692,
+      "match": 74,
+      "other": 121,
+      "return": 13,
+      "struct literal": 106,
+      "type decl": 640
+     },
+     "kw": {
+      "None": 1,
+      "Ok": 2,
+      "Some": 5,
+      "as": 58,
+      "async": 2,
+      "await": 3,
+      "break": 1,
+      "continue": 1,
+      "else": 7,
+      "false": 2,
+      "fn": 70,
+      "for": 60,
+      "if": 34,
+      "impl": 2,
+      "in": 59,
+      "let": 267,
+      "match": 1,
+      "move": 2,
+      "mut": 114,
+      "return": 2,
+      "self": 48,
+      "struct": 12,
+      "true": 3,
+      "use": 68,
+      "while": 2
+     },
+     "total": 10373
+    },
+    "kind_lines": {
+     "assignment": 76,
+     "binding": 259,
+     "call statement": 140,
+     "closing": 178,
+     "error handling": 4,
+     "fn header": 70,
+     "if / else": 32,
+     "import": 68,
+     "loop header": 61,
+     "match": 5,
+     "other": 10,
+     "return": 3,
+     "struct literal": 14,
+     "type decl": 108
+    },
+    "lines": 1028,
+    "o200k": {
+     "cat": {
+      "arrow": 4,
+      "braces": 417,
+      "brackets": 100,
+      "call": 989,
+      "colon": 12,
+      "comma": 174,
+      "dot": 288,
+      "field": 29,
+      "identifier": 1695,
+      "keyword": 826,
+      "layout": 1002,
+      "number": 646,
+      "operator": 716,
+      "parens": 1202,
+      "rust-sigil": 765,
+      "string": 881,
+      "type": 655
+     },
+     "kind": {
+      "assignment": 1024,
+      "binding": 4268,
+      "call statement": 1637,
+      "closing": 282,
+      "error handling": 78,
+      "fn header": 401,
+      "if / else": 426,
+      "import": 636,
+      "loop header": 692,
+      "match": 74,
+      "other": 121,
+      "return": 13,
+      "struct literal": 106,
+      "type decl": 643
+     },
+     "kw": {
+      "None": 1,
+      "Ok": 2,
+      "Some": 5,
+      "as": 58,
+      "async": 2,
+      "await": 3,
+      "break": 1,
+      "continue": 1,
+      "else": 7,
+      "false": 2,
+      "fn": 70,
+      "for": 60,
+      "if": 34,
+      "impl": 2,
+      "in": 59,
+      "let": 267,
+      "match": 1,
+      "move": 2,
+      "mut": 114,
+      "return": 2,
+      "self": 48,
+      "struct": 12,
+      "true": 3,
+      "use": 68,
+      "while": 2
+     },
+     "total": 10401
+    }
+   }
+  },
+  "std": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 116,
+      "braces": 3644,
+      "brackets": 1447,
+      "call": 5203,
+      "colon": 400,
+      "comma": 2334,
+      "dot": 1533,
+      "field": 439,
+      "identifier": 7475,
+      "keyword": 4366,
+      "layout": 5781,
+      "number": 2058,
+      "operator": 4428,
+      "parens": 5979,
+      "string": 5693,
+      "type": 7629
+     },
+     "kind": {
+      "assignment": 4127,
+      "binding": 8527,
+      "call statement": 5651,
+      "closing": 2124,
+      "error handling": 1080,
+      "fn header": 14672,
+      "if / else": 10512,
+      "import": 27,
+      "loop header": 2263,
+      "match": 1149,
+      "other": 258,
+      "return": 5052,
+      "struct literal": 1579,
+      "test / assert": 125,
+      "type decl": 1379
+     },
+     "kw": {
+      "as": 2,
+      "assert": 12,
+      "break": 36,
+      "const": 22,
+      "continue": 13,
+      "else": 156,
+      "enum": 4,
+      "extern": 326,
+      "false": 68,
+      "fn": 895,
+      "for": 113,
+      "if": 774,
+      "in": 113,
+      "let": 625,
+      "link": 5,
+      "match": 24,
+      "none": 21,
+      "return": 700,
+      "struct": 54,
+      "true": 75,
+      "use": 7,
+      "var": 228,
+      "while": 93
+     },
+     "total": 58525
+    },
+    "kind_lines": {
+     "assignment": 475,
+     "binding": 831,
+     "call statement": 500,
+     "closing": 1221,
+     "error handling": 81,
+     "fn header": 895,
+     "if / else": 817,
+     "import": 7,
+     "loop header": 202,
+     "match": 117,
+     "other": 46,
+     "return": 550,
+     "struct literal": 170,
+     "test / assert": 12,
+     "type decl": 280
+    },
+    "lines": 6204,
+    "o200k": {
+     "cat": {
+      "arrow": 116,
+      "braces": 3644,
+      "brackets": 1447,
+      "call": 5202,
+      "colon": 400,
+      "comma": 2334,
+      "dot": 1533,
+      "field": 435,
+      "identifier": 7495,
+      "keyword": 4366,
+      "layout": 5811,
+      "number": 2085,
+      "operator": 4426,
+      "parens": 5978,
+      "string": 5725,
+      "type": 7617
+     },
+     "kind": {
+      "assignment": 4132,
+      "binding": 8540,
+      "call statement": 5668,
+      "closing": 2124,
+      "error handling": 1084,
+      "fn header": 14675,
+      "if / else": 10560,
+      "import": 27,
+      "loop header": 2262,
+      "match": 1148,
+      "other": 258,
+      "return": 5051,
+      "struct literal": 1581,
+      "test / assert": 125,
+      "type decl": 1379
+     },
+     "kw": {
+      "as": 2,
+      "assert": 12,
+      "break": 36,
+      "const": 22,
+      "continue": 13,
+      "else": 156,
+      "enum": 4,
+      "extern": 326,
+      "false": 68,
+      "fn": 895,
+      "for": 113,
+      "if": 774,
+      "in": 113,
+      "let": 625,
+      "link": 5,
+      "match": 24,
+      "none": 21,
+      "return": 700,
+      "struct": 54,
+      "true": 75,
+      "use": 7,
+      "var": 228,
+      "while": 93
+     },
+     "total": 58614
+    }
+   }
+  },
+  "tests": {
+   "fdg": {
+    "cl100k": {
+     "cat": {
+      "arrow": 509,
+      "braces": 4078,
+      "brackets": 2839,
+      "call": 4993,
+      "colon": 478,
+      "comma": 3338,
+      "dot": 2455,
+      "field": 394,
+      "identifier": 10021,
+      "keyword": 6726,
+      "layout": 9252,
+      "number": 11242,
+      "operator": 8544,
+      "parens": 10092,
+      "string": 16787,
+      "type": 4845
+     },
+     "kind": {
+      "assignment": 4705,
+      "binding": 19962,
+      "call statement": 6190,
+      "closing": 2358,
+      "error handling": 2401,
+      "fn header": 4986,
+      "if / else": 1208,
+      "import": 177,
+      "loop header": 2841,
+      "match": 6142,
+      "other": 1114,
+      "return": 1774,
+      "struct literal": 1133,
+      "test / assert": 38874,
+      "type decl": 2728
+     },
+     "kw": {
+      "as": 18,
+      "assert": 2220,
+      "break": 20,
+      "const": 38,
+      "continue": 10,
+      "else": 105,
+      "enum": 32,
+      "extern": 39,
+      "false": 120,
+      "fn": 512,
+      "for": 293,
+      "if": 262,
+      "in": 294,
+      "let": 1347,
+      "link": 3,
+      "match": 67,
+      "none": 49,
+      "parallel": 44,
+      "return": 344,
+      "spawn": 48,
+      "struct": 75,
+      "test": 410,
+      "true": 58,
+      "use": 55,
+      "var": 232,
+      "while": 31
+     },
+     "total": 96593
+    },
+    "kind_lines": {
+     "assignment": 483,
+     "binding": 1488,
+     "call statement": 705,
+     "closing": 1569,
+     "error handling": 168,
+     "fn header": 512,
+     "if / else": 141,
+     "import": 55,
+     "loop header": 327,
+     "match": 423,
+     "other": 115,
+     "return": 265,
+     "struct literal": 142,
+     "test / assert": 2434,
+     "type decl": 324
+    },
+    "lines": 9151,
+    "o200k": {
+     "cat": {
+      "arrow": 509,
+      "braces": 4079,
+      "brackets": 2839,
+      "call": 5005,
+      "colon": 478,
+      "comma": 3335,
+      "dot": 2455,
+      "field": 404,
+      "identifier": 10071,
+      "keyword": 6726,
+      "layout": 9218,
+      "number": 11276,
+      "operator": 8547,
+      "parens": 10097,
+      "string": 16824,
+      "type": 4851
+     },
+     "kind": {
+      "assignment": 4702,
+      "binding": 19994,
+      "call statement": 6214,
+      "closing": 2358,
+      "error handling": 2406,
+      "fn header": 4987,
+      "if / else": 1209,
+      "import": 177,
+      "loop header": 2842,
+      "match": 6143,
+      "other": 1119,
+      "return": 1778,
+      "struct literal": 1137,
+      "test / assert": 38916,
+      "type decl": 2732
+     },
+     "kw": {
+      "as": 18,
+      "assert": 2220,
+      "break": 20,
+      "const": 38,
+      "continue": 10,
+      "else": 105,
+      "enum": 32,
+      "extern": 39,
+      "false": 120,
+      "fn": 512,
+      "for": 293,
+      "if": 262,
+      "in": 294,
+      "let": 1347,
+      "link": 3,
+      "match": 67,
+      "none": 49,
+      "parallel": 44,
+      "return": 344,
+      "spawn": 48,
+      "struct": 75,
+      "test": 410,
+      "true": 58,
+      "use": 55,
+      "var": 232,
+      "while": 31
+     },
+     "total": 96714
+    }
+   }
+  }
+ },
+ "pairs": {
+  "cli/help": {
+   "fdg": {
+    "cl100k": 187,
+    "lines": 17,
+    "o200k": 195
+   },
+   "py": {
+    "cl100k": 198,
+    "lines": 14,
+    "o200k": 200
+   },
+   "rs": {
+    "cl100k": 191,
+    "lines": 29,
+    "o200k": 191
+   }
+  },
+  "cli/parse": {
+   "fdg": {
+    "cl100k": 320,
+    "lines": 27,
+    "o200k": 328
+   },
+   "py": {
+    "cl100k": 277,
+    "lines": 18,
+    "o200k": 280
+   },
+   "rs": {
+    "cl100k": 306,
+    "lines": 31,
+    "o200k": 306
+   }
+  },
+  "collatz": {
+   "fdg": {
+    "cl100k": 123,
+    "lines": 21,
+    "o200k": 123
+   },
+   "py": {
+    "cl100k": 98,
+    "lines": 15,
+    "o200k": 98
+   },
+   "rs": {
+    "cl100k": 144,
+    "lines": 16,
+    "o200k": 144
+   }
+  },
+  "collections/counter": {
+   "fdg": {
+    "cl100k": 99,
+    "lines": 14,
+    "o200k": 99
+   },
+   "py": {
+    "cl100k": 79,
+    "lines": 7,
+    "o200k": 80
+   },
+   "rs": {
+    "cl100k": 166,
+    "lines": 16,
+    "o200k": 169
+   }
+  },
+  "collections/deque": {
+   "fdg": {
+    "cl100k": 125,
+    "lines": 18,
+    "o200k": 125
+   },
+   "py": {
+    "cl100k": 97,
+    "lines": 12,
+    "o200k": 97
+   },
+   "rs": {
+    "cl100k": 145,
+    "lines": 18,
+    "o200k": 145
+   }
+  },
+  "collections/heap": {
+   "fdg": {
+    "cl100k": 167,
+    "lines": 24,
+    "o200k": 167
+   },
+   "py": {
+    "cl100k": 133,
+    "lines": 18,
+    "o200k": 137
+   },
+   "rs": {
+    "cl100k": 210,
+    "lines": 24,
+    "o200k": 210
+   }
+  },
+  "collections/lru": {
+   "fdg": {
+    "cl100k": 127,
+    "lines": 16,
+    "o200k": 127
+   },
+   "py": {
+    "cl100k": 112,
+    "lines": 16,
+    "o200k": 114
+   },
+   "rs": {
+    "cl100k": 629,
+    "lines": 75,
+    "o200k": 639
+   }
+  },
+  "collections/set": {
+   "fdg": {
+    "cl100k": 181,
+    "lines": 21,
+    "o200k": 181
+   },
+   "py": {
+    "cl100k": 143,
+    "lines": 15,
+    "o200k": 143
+   },
+   "rs": {
+    "cl100k": 206,
+    "lines": 21,
+    "o200k": 209
+   }
+  },
+  "collections/sorted_map": {
+   "fdg": {
+    "cl100k": 321,
+    "lines": 35,
+    "o200k": 321
+   },
+   "rs": {
+    "cl100k": 366,
+    "lines": 33,
+    "o200k": 366
+   }
+  },
+  "config/env": {
+   "fdg": {
+    "cl100k": 58,
+    "lines": 7,
+    "o200k": 58
+   },
+   "py": {
+    "cl100k": 141,
+    "lines": 15,
+    "o200k": 141
+   },
+   "rs": {
+    "cl100k": 89,
+    "lines": 11,
+    "o200k": 89
+   }
+  },
+  "config/toml": {
+   "fdg": {
+    "cl100k": 143,
+    "lines": 25,
+    "o200k": 147
+   },
+   "py": {
+    "cl100k": 66,
+    "lines": 5,
+    "o200k": 66
+   },
+   "rs": {
+    "cl100k": 237,
+    "lines": 33,
+    "o200k": 240
+   }
+  },
+  "crypto/encrypt": {
+   "fdg": {
+    "cl100k": 107,
+    "lines": 16,
+    "o200k": 107
+   },
+   "rs": {
+    "cl100k": 223,
+    "lines": 19,
+    "o200k": 223
+   }
+  },
+  "crypto/hash": {
+   "fdg": {
+    "cl100k": 64,
+    "lines": 12,
+    "o200k": 64
+   },
+   "py": {
+    "cl100k": 63,
+    "lines": 7,
+    "o200k": 65
+   },
+   "rs": {
+    "cl100k": 161,
+    "lines": 15,
+    "o200k": 163
+   }
+  },
+  "crypto/password": {
+   "fdg": {
+    "cl100k": 81,
+    "lines": 12,
+    "o200k": 81
+   },
+   "rs": {
+    "cl100k": 215,
+    "lines": 16,
+    "o200k": 213
+   }
+  },
+  "crypto/sign": {
+   "fdg": {
+    "cl100k": 92,
+    "lines": 13,
+    "o200k": 92
+   },
+   "rs": {
+    "cl100k": 133,
+    "lines": 14,
+    "o200k": 131
+   }
+  },
+  "csv/parse": {
+   "fdg": {
+    "cl100k": 47,
+    "lines": 5,
+    "o200k": 47
+   },
+   "py": {
+    "cl100k": 49,
+    "lines": 4,
+    "o200k": 50
+   },
+   "rs": {
+    "cl100k": 119,
+    "lines": 8,
+    "o200k": 119
+   }
+  },
+  "csv/stream": {
+   "fdg": {
+    "cl100k": 97,
+    "lines": 16,
+    "o200k": 97
+   },
+   "py": {
+    "cl100k": 66,
+    "lines": 9,
+    "o200k": 66
+   },
+   "rs": {
+    "cl100k": 105,
+    "lines": 11,
+    "o200k": 105
+   }
+  },
+  "csv/write": {
+   "fdg": {
+    "cl100k": 125,
+    "lines": 10,
+    "o200k": 125
+   },
+   "py": {
+    "cl100k": 134,
+    "lines": 9,
+    "o200k": 135
+   },
+   "rs": {
+    "cl100k": 171,
+    "lines": 13,
+    "o200k": 170
+   }
+  },
+  "encoding/base64": {
+   "fdg": {
+    "cl100k": 50,
+    "lines": 8,
+    "o200k": 50
+   },
+   "py": {
+    "cl100k": 58,
+    "lines": 6,
+    "o200k": 58
+   },
+   "rs": {
+    "cl100k": 91,
+    "lines": 10,
+    "o200k": 90
+   }
+  },
+  "encoding/hex": {
+   "fdg": {
+    "cl100k": 48,
+    "lines": 8,
+    "o200k": 48
+   },
+   "py": {
+    "cl100k": 49,
+    "lines": 6,
+    "o200k": 49
+   },
+   "rs": {
+    "cl100k": 74,
+    "lines": 8,
+    "o200k": 74
+   }
+  },
+  "encoding/numbers": {
+   "fdg": {
+    "cl100k": 193,
+    "lines": 21,
+    "o200k": 196
+   },
+   "py": {
+    "cl100k": 137,
+    "lines": 16,
+    "o200k": 139
+   },
+   "rs": {
+    "cl100k": 198,
+    "lines": 18,
+    "o200k": 201
+   }
+  },
+  "fib": {
+   "fdg": {
+    "cl100k": 47,
+    "lines": 9,
+    "o200k": 47
+   },
+   "py": {
+    "cl100k": 36,
+    "lines": 5,
+    "o200k": 36
+   },
+   "rs": {
+    "cl100k": 55,
+    "lines": 6,
+    "o200k": 55
+   }
+  },
+  "fs/copy": {
+   "fdg": {
+    "cl100k": 42,
+    "lines": 7,
+    "o200k": 42
+   },
+   "py": {
+    "cl100k": 52,
+    "lines": 5,
+    "o200k": 53
+   },
+   "rs": {
+    "cl100k": 190,
+    "lines": 17,
+    "o200k": 190
+   }
+  },
+  "fs/walk": {
+   "fdg": {
+    "cl100k": 58,
+    "lines": 9,
+    "o200k": 58
+   },
+   "py": {
+    "cl100k": 60,
+    "lines": 7,
+    "o200k": 60
+   },
+   "rs": {
+    "cl100k": 103,
+    "lines": 12,
+    "o200k": 103
+   }
+  },
+  "http/download": {
+   "fdg": {
+    "cl100k": 51,
+    "lines": 9,
+    "o200k": 51
+   },
+   "py": {
+    "cl100k": 44,
+    "lines": 6,
+    "o200k": 44
+   },
+   "rs": {
+    "cl100k": 108,
+    "lines": 12,
+    "o200k": 108
+   }
+  },
+  "http/server": {
+   "fdg": {
+    "cl100k": 233,
+    "lines": 31,
+    "o200k": 234
+   },
+   "py": {
+    "cl100k": 298,
+    "lines": 23,
+    "o200k": 301
+   },
+   "rs": {
+    "cl100k": 317,
+    "lines": 27,
+    "o200k": 319
+   }
+  },
+  "jobs/timers": {
+   "fdg": {
+    "cl100k": 58,
+    "lines": 11,
+    "o200k": 58
+   },
+   "py": {
+    "cl100k": 99,
+    "lines": 13,
+    "o200k": 99
+   },
+   "rs": {
+    "cl100k": 135,
+    "lines": 15,
+    "o200k": 135
+   }
+  },
+  "json/parse": {
+   "fdg": {
+    "cl100k": 154,
+    "lines": 22,
+    "o200k": 152
+   },
+   "py": {
+    "cl100k": 58,
+    "lines": 4,
+    "o200k": 58
+   },
+   "rs": {
+    "cl100k": 138,
+    "lines": 10,
+    "o200k": 138
+   }
+  },
+  "json/read": {
+   "fdg": {
+    "cl100k": 135,
+    "lines": 23,
+    "o200k": 135
+   },
+   "py": {
+    "cl100k": 167,
+    "lines": 24,
+    "o200k": 165
+   },
+   "rs": {
+    "cl100k": 211,
+    "lines": 29,
+    "o200k": 211
+   }
+  },
+  "json/write": {
+   "fdg": {
+    "cl100k": 98,
+    "lines": 21,
+    "o200k": 98
+   },
+   "py": {
+    "cl100k": 176,
+    "lines": 25,
+    "o200k": 174
+   },
+   "rs": {
+    "cl100k": 168,
+    "lines": 25,
+    "o200k": 168
+   }
+  },
+  "llm/client": {
+   "fdg": {
+    "cl100k": 195,
+    "lines": 23,
+    "o200k": 197
+   },
+   "py": {
+    "cl100k": 416,
+    "lines": 38,
+    "o200k": 419
+   },
+   "rs": {
+    "cl100k": 624,
+    "lines": 60,
+    "o200k": 625
+   }
+  },
+  "log/jsonl": {
+   "fdg": {
+    "cl100k": 77,
+    "lines": 11,
+    "o200k": 77
+   },
+   "py": {
+    "cl100k": 128,
+    "lines": 14,
+    "o200k": 133
+   },
+   "rs": {
+    "cl100k": 287,
+    "lines": 25,
+    "o200k": 290
+   }
+  },
+  "log/text": {
+   "fdg": {
+    "cl100k": 100,
+    "lines": 14,
+    "o200k": 100
+   },
+   "py": {
+    "cl100k": 107,
+    "lines": 11,
+    "o200k": 112
+   },
+   "rs": {
+    "cl100k": 145,
+    "lines": 15,
+    "o200k": 145
+   }
+  },
+  "logscope": {
+   "fdg": {
+    "cl100k": 5824,
+    "lines": 695,
+    "o200k": 5855
+   },
+   "rs": {
+    "cl100k": 6088,
+    "lines": 740,
+    "o200k": 6119
+   }
+  },
+  "mail/send": {
+   "fdg": {
+    "cl100k": 100,
+    "lines": 10,
+    "o200k": 100
+   },
+   "py": {
+    "cl100k": 119,
+    "lines": 11,
+    "o200k": 123
+   },
+   "rs": {
+    "cl100k": 180,
+    "lines": 17,
+    "o200k": 180
+   }
+  },
+  "math/explog": {
+   "fdg": {
+    "cl100k": 121,
+    "lines": 9,
+    "o200k": 121
+   },
+   "py": {
+    "cl100k": 143,
+    "lines": 8,
+    "o200k": 143
+   },
+   "rs": {
+    "cl100k": 129,
+    "lines": 8,
+    "o200k": 129
+   }
+  },
+  "math/trig": {
+   "fdg": {
+    "cl100k": 111,
+    "lines": 9,
+    "o200k": 111
+   },
+   "py": {
+    "cl100k": 98,
+    "lines": 6,
+    "o200k": 98
+   },
+   "rs": {
+    "cl100k": 110,
+    "lines": 8,
+    "o200k": 110
+   }
+  },
+  "matmul": {
+   "fdg": {
+    "cl100k": 179,
+    "lines": 23,
+    "o200k": 179
+   },
+   "py": {
+    "cl100k": 105,
+    "lines": 10,
+    "o200k": 105
+   },
+   "rs": {
+    "cl100k": 207,
+    "lines": 16,
+    "o200k": 207
+   }
+  },
+  "minidb": {
+   "fdg": {
+    "cl100k": 21134,
+    "lines": 2554,
+    "o200k": 21217
+   },
+   "rs": {
+    "cl100k": 22389,
+    "lines": 2455,
+    "o200k": 22501
+   }
+  },
+  "nbody": {
+   "fdg": {
+    "cl100k": 905,
+    "lines": 64,
+    "o200k": 910
+   },
+   "py": {
+    "cl100k": 755,
+    "lines": 46,
+    "o200k": 763
+   },
+   "rs": {
+    "cl100k": 898,
+    "lines": 48,
+    "o200k": 904
+   }
+  },
+  "pipeline": {
+   "fdg": {
+    "cl100k": 89,
+    "lines": 9,
+    "o200k": 89
+   },
+   "py": {
+    "cl100k": 69,
+    "lines": 6,
+    "o200k": 69
+   },
+   "rs": {
+    "cl100k": 127,
+    "lines": 9,
+    "o200k": 127
+   }
+  },
+  "points": {
+   "fdg": {
+    "cl100k": 699,
+    "lines": 57,
+    "o200k": 701
+   },
+   "py": {
+    "cl100k": 574,
+    "lines": 43,
+    "o200k": 574
+   },
+   "rs": {
+    "cl100k": 724,
+    "lines": 39,
+    "o200k": 725
+   }
+  },
+  "postgres/insert": {
+   "fdg": {
+    "cl100k": 181,
+    "lines": 13,
+    "o200k": 181
+   },
+   "rs": {
+    "cl100k": 237,
+    "lines": 15,
+    "o200k": 235
+   }
+  },
+  "postgres/lookup": {
+   "fdg": {
+    "cl100k": 105,
+    "lines": 11,
+    "o200k": 105
+   },
+   "rs": {
+    "cl100k": 163,
+    "lines": 14,
+    "o200k": 161
+   }
+  },
+  "postgres/query": {
+   "fdg": {
+    "cl100k": 130,
+    "lines": 17,
+    "o200k": 130
+   },
+   "rs": {
+    "cl100k": 214,
+    "lines": 19,
+    "o200k": 212
+   }
+  },
+  "process/capture": {
+   "fdg": {
+    "cl100k": 49,
+    "lines": 8,
+    "o200k": 49
+   },
+   "py": {
+    "cl100k": 37,
+    "lines": 2,
+    "o200k": 37
+   },
+   "rs": {
+    "cl100k": 78,
+    "lines": 9,
+    "o200k": 78
+   }
+  },
+  "process/spawn": {
+   "fdg": {
+    "cl100k": 46,
+    "lines": 8,
+    "o200k": 46
+   },
+   "py": {
+    "cl100k": 32,
+    "lines": 2,
+    "o200k": 32
+   },
+   "rs": {
+    "cl100k": 63,
+    "lines": 8,
+    "o200k": 63
+   }
+  },
+  "random/floats": {
+   "fdg": {
+    "cl100k": 67,
+    "lines": 10,
+    "o200k": 67
+   },
+   "py": {
+    "cl100k": 52,
+    "lines": 7,
+    "o200k": 52
+   },
+   "rs": {
+    "cl100k": 110,
+    "lines": 11,
+    "o200k": 110
+   }
+  },
+  "random/ints": {
+   "fdg": {
+    "cl100k": 67,
+    "lines": 10,
+    "o200k": 67
+   },
+   "py": {
+    "cl100k": 54,
+    "lines": 7,
+    "o200k": 54
+   },
+   "rs": {
+    "cl100k": 113,
+    "lines": 11,
+    "o200k": 113
+   }
+  },
+  "random/shuffle": {
+   "fdg": {
+    "cl100k": 83,
+    "lines": 14,
+    "o200k": 83
+   },
+   "py": {
+    "cl100k": 71,
+    "lines": 10,
+    "o200k": 71
+   },
+   "rs": {
+    "cl100k": 160,
+    "lines": 16,
+    "o200k": 160
+   }
+  },
+  "regex/captures": {
+   "fdg": {
+    "cl100k": 81,
+    "lines": 10,
+    "o200k": 81
+   },
+   "py": {
+    "cl100k": 69,
+    "lines": 7,
+    "o200k": 69
+   },
+   "rs": {
+    "cl100k": 131,
+    "lines": 12,
+    "o200k": 131
+   }
+  },
+  "regex/ignorecase": {
+   "fdg": {
+    "cl100k": 38,
+    "lines": 5,
+    "o200k": 38
+   },
+   "py": {
+    "cl100k": 36,
+    "lines": 3,
+    "o200k": 36
+   },
+   "rs": {
+    "cl100k": 76,
+    "lines": 7,
+    "o200k": 76
+   }
+  },
+  "regex/ips": {
+   "fdg": {
+    "cl100k": 64,
+    "lines": 5,
+    "o200k": 64
+   },
+   "py": {
+    "cl100k": 58,
+    "lines": 3,
+    "o200k": 58
+   },
+   "rs": {
+    "cl100k": 98,
+    "lines": 7,
+    "o200k": 98
+   }
+  },
+  "regex/replace": {
+   "fdg": {
+    "cl100k": 40,
+    "lines": 5,
+    "o200k": 40
+   },
+   "py": {
+    "cl100k": 38,
+    "lines": 3,
+    "o200k": 38
+   },
+   "rs": {
+    "cl100k": 78,
+    "lines": 7,
+    "o200k": 78
+   }
+  },
+  "sieve": {
+   "fdg": {
+    "cl100k": 94,
+    "lines": 16,
+    "o200k": 95
+   },
+   "py": {
+    "cl100k": 71,
+    "lines": 9,
+    "o200k": 73
+   },
+   "rs": {
+    "cl100k": 127,
+    "lines": 16,
+    "o200k": 128
+   }
+  },
+  "sort": {
+   "fdg": {
+    "cl100k": 190,
+    "lines": 24,
+    "o200k": 190
+   },
+   "py": {
+    "cl100k": 182,
+    "lines": 18,
+    "o200k": 182
+   },
+   "rs": {
+    "cl100k": 222,
+    "lines": 21,
+    "o200k": 222
+   }
+  },
+  "sqlite/insert": {
+   "fdg": {
+    "cl100k": 176,
+    "lines": 15,
+    "o200k": 176
+   },
+   "py": {
+    "cl100k": 137,
+    "lines": 10,
+    "o200k": 137
+   },
+   "rs": {
+    "cl100k": 227,
+    "lines": 18,
+    "o200k": 227
+   }
+  },
+  "sqlite/lookup": {
+   "fdg": {
+    "cl100k": 100,
+    "lines": 11,
+    "o200k": 100
+   },
+   "py": {
+    "cl100k": 71,
+    "lines": 6,
+    "o200k": 71
+   },
+   "rs": {
+    "cl100k": 132,
+    "lines": 12,
+    "o200k": 132
+   }
+  },
+  "sqlite/query": {
+   "fdg": {
+    "cl100k": 127,
+    "lines": 17,
+    "o200k": 127
+   },
+   "py": {
+    "cl100k": 94,
+    "lines": 12,
+    "o200k": 94
+   },
+   "rs": {
+    "cl100k": 213,
+    "lines": 17,
+    "o200k": 213
+   }
+  },
+  "text": {
+   "fdg": {
+    "cl100k": 194,
+    "lines": 23,
+    "o200k": 196
+   },
+   "py": {
+    "cl100k": 155,
+    "lines": 19,
+    "o200k": 158
+   },
+   "rs": {
+    "cl100k": 236,
+    "lines": 24,
+    "o200k": 238
+   }
+  },
+  "time/format": {
+   "fdg": {
+    "cl100k": 95,
+    "lines": 12,
+    "o200k": 97
+   },
+   "py": {
+    "cl100k": 95,
+    "lines": 9,
+    "o200k": 98
+   },
+   "rs": {
+    "cl100k": 119,
+    "lines": 12,
+    "o200k": 123
+   }
+  },
+  "time/now": {
+   "fdg": {
+    "cl100k": 105,
+    "lines": 18,
+    "o200k": 105
+   },
+   "py": {
+    "cl100k": 93,
+    "lines": 13,
+    "o200k": 93
+   },
+   "rs": {
+    "cl100k": 136,
+    "lines": 18,
+    "o200k": 137
+   }
+  },
+  "time/parse": {
+   "fdg": {
+    "cl100k": 68,
+    "lines": 8,
+    "o200k": 70
+   },
+   "py": {
+    "cl100k": 57,
+    "lines": 5,
+    "o200k": 59
+   },
+   "rs": {
+    "cl100k": 100,
+    "lines": 10,
+    "o200k": 104
+   }
+  },
+  "trees": {
+   "fdg": {
+    "cl100k": 207,
+    "lines": 30,
+    "o200k": 207
+   },
+   "py": {
+    "cl100k": 180,
+    "lines": 23,
+    "o200k": 180
+   },
+   "rs": {
+    "cl100k": 221,
+    "lines": 27,
+    "o200k": 221
+   }
+  },
+  "unicode/case": {
+   "fdg": {
+    "cl100k": 44,
+    "lines": 8,
+    "o200k": 44
+   },
+   "py": {
+    "cl100k": 44,
+    "lines": 6,
+    "o200k": 44
+   },
+   "rs": {
+    "cl100k": 70,
+    "lines": 8,
+    "o200k": 71
+   }
+  },
+  "unicode/count": {
+   "fdg": {
+    "cl100k": 48,
+    "lines": 7,
+    "o200k": 48
+   },
+   "py": {
+    "cl100k": 70,
+    "lines": 5,
+    "o200k": 70
+   },
+   "rs": {
+    "cl100k": 81,
+    "lines": 8,
+    "o200k": 83
+   }
+  },
+  "unicode/nfc": {
+   "fdg": {
+    "cl100k": 26,
+    "lines": 4,
+    "o200k": 27
+   },
+   "py": {
+    "cl100k": 44,
+    "lines": 3,
+    "o200k": 44
+   },
+   "rs": {
+    "cl100k": 70,
+    "lines": 7,
+    "o200k": 70
+   }
+  },
+  "websocket/echo": {
+   "fdg": {
+    "cl100k": 156,
+    "lines": 21,
+    "o200k": 156
+   },
+   "rs": {
+    "cl100k": 312,
+    "lines": 35,
+    "o200k": 309
+   }
+  },
+  "words": {
+   "fdg": {
+    "cl100k": 254,
+    "lines": 30,
+    "o200k": 254
+   },
+   "py": {
+    "cl100k": 165,
+    "lines": 20,
+    "o200k": 166
+   },
+   "rs": {
+    "cl100k": 300,
+    "lines": 30,
+    "o200k": 303
+   }
+  },
+  "zip/archive": {
+   "fdg": {
+    "cl100k": 140,
+    "lines": 17,
+    "o200k": 141
+   },
+   "py": {
+    "cl100k": 130,
+    "lines": 13,
+    "o200k": 136
+   },
+   "rs": {
+    "cl100k": 263,
+    "lines": 23,
+    "o200k": 264
+   }
+  },
+  "zip/compress": {
+   "fdg": {
+    "cl100k": 43,
+    "lines": 7,
+    "o200k": 43
+   },
+   "py": {
+    "cl100k": 52,
+    "lines": 5,
+    "o200k": 52
+   },
+   "rs": {
+    "cl100k": 146,
+    "lines": 12,
+    "o200k": 146
+   }
+  },
+  "zip/decompress": {
+   "fdg": {
+    "cl100k": 44,
+    "lines": 6,
+    "o200k": 44
+   },
+   "py": {
+    "cl100k": 39,
+    "lines": 4,
+    "o200k": 39
+   },
+   "rs": {
+    "cl100k": 103,
+    "lines": 9,
+    "o200k": 103
+   }
+  }
+ }
+}
