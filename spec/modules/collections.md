@@ -24,16 +24,16 @@ Arrays: `collections.binary_search(a, x)` (index or -1), `lower_bound`, `upper_b
 use collections
 
 fn main() {
-    let todo = collections.deque_of([1])
-    let seen = collections.set[int]()
-    while len(todo) > 0 {
-        let x = pop_front(todo) ?? 0
-        if x < 50 && !has(seen, x) {
-            add(seen, x)
-            push_back(todo, x * 2)
-        }
-    }
-    let h = collections.max_heap_of(items(seen))
-    print(pop(h) ?? 0)  // 32
+	let todo = collections.deque_of([1])
+	let seen = collections.set[int]()
+	while len(todo) > 0 {
+		let x = pop_front(todo) ?? 0
+		if x < 50 && !has(seen, x) {
+			add(seen, x)
+			push_back(todo, x * 2)
+		}
+	}
+	let h = collections.max_heap_of(items(seen))
+	print(pop(h) ?? 0)  // 32
 }
 ```
