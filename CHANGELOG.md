@@ -30,6 +30,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Built-in `vec2`..`vec4` and `mat2`..`mat4` with operators, the same on the CPU and in shaders.
 - Threads: `parallel`, `spawn`, channels, `mutex` and `atomic`, in every mode (spec/concurrency.md).
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
+- Shorter code: `x++` and `x--`, grouped names `a, b: long`, field shorthand `P { x, y }`; `fledge fmt` writes
+  binary operators without blanks (`x=a+b*2`).
+- FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
+- Experimental (spec/stability.md): module-level `var` and `let` (spec/globals.md); conditional compilation with
+  `target.os`, `target.arch`, `feature("x")` and a top-level `if` (spec/conditional.md); contracts `requires`,
+  `ensures` and `invariant` with FDG1028 (spec/contracts.md); capabilities: `allow net:HOST, read:./data` lines,
+  `--allow` and `fledge_allow`, FDG0018 and FDG1027 (spec/permissions.md).
 
 ### Standard modules
 
@@ -39,6 +46,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Text and data: json (read into and write any struct), csv (files of any size), regex (linear time), url, html,
   config (TOML and .env), log, cli (options and generated `--help`).
 - System: fs, process, terminal, c (call C libraries with `extern fn` and `link`).
+- `fs.write` and `fs.append` return a failed write as an error value (`write_file` still stops the program).
+- Experimental: reflect (type ids, field lists, binary encode and decode), prop (property tests with `prop.any(T)`,
+  shrinking, `fledge test --seed` and `--cases`), Vulkan 1.0-1.3 bindings generated from vk.xml.
 - Data stores and archives: sqlite, postgres, zip, crypto.
 - Network: http client and server (strict parser, timeouts, TLS), websocket, mail, jobs.
 - llm: Anthropic Messages API and OpenAI-compatible chat, with tools, streaming and JSON output.
@@ -60,6 +70,10 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
+- Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
+  `search`; fledge.toml and fledge.lock (spec/packages.md).
+- Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
+  the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
 ### Speed and memory
 
@@ -67,12 +81,15 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Small functions of standard modules are inlined in all backends.
 - Loops that store into older data free what they do not keep, in both backends; long texts and file buffers are
   freed with their region (spec/memory.md).
+- A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
 - Vector code (NEON, SSE2, AVX2) for text search, base64, hex and regex prefilters; `FLEDGE_NO_ASM=1` turns it off.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
 
 - Windows x64 with MinGW-w64: runtime, JIT, fast and release builds, the test suite in CI.
+- http, websocket, mail and llm on Windows (Winsock 2 and WSAPoll, libcurl and OpenSSL DLLs); `fledge lsp` with
+  Windows paths.
 - Linux arm64 and macOS arm64 next to Linux x86-64; CI runs the whole suite on all four on every push.
 
 ### Fixes
