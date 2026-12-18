@@ -508,6 +508,7 @@ const MIN_PARALLEL: usize = 300;
 
 /// `uses`: gets all places where functions, types and constants are used, as in `Checker::used`.
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
+    let mut t = std::time::Instant::now();
     let links = links(files);
     iface::resolve_cons(files, p);
     let mut c = Checker {
@@ -709,23 +710,62 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     c.global_types(p);
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
-    let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
-    c.grow = !many;
+    crate::modules::phase("declarations", &mut t);
+    let many = p.funcs.len() >= MIN_PARALLEL;
     if many {
+        // Each function is checked on all cores, on a copy of the checker as it is now. One that needs something
+        // new (an instance of a generic, the enum of a `T?` in it) is checked again below, in order, on this
+        // checker: so instances get the same numbers as when all are checked one after the other. The results
+        // are joined in source order.
         let start = c.clone();
+        let size = |c: &Checker| (c.structs.len(), c.homes.0.len(), c.homes.1.len(), c.enums.len(), c.wraps.len(), c.finst.len(), c.sinst.len());
+        let base = size(&start);
         let copy = || Checker { errs: vec![], warns: vec![], needs: vec![], used: start.used.as_ref().map(|_| vec![]), ..start.clone() };
-        let parts = parallel_with(p.funcs.chunks_mut(100).collect(), many, copy, |c, part| {
-            for f in part.iter_mut().filter(|f| f.ext.is_none()) {
+        // a function is changed while it is checked, so the worker keeps a copy to put back if it is checked again
+        let parts = parallel_with(p.funcs.chunks_mut(50).enumerate().collect(), many, copy, |c, (k, part)| {
+            let mut done = vec![];
+            for (j, f) in part.iter_mut().enumerate().filter(|f| f.1.ext.is_none()) {
+                let old = f.clone();
                 c.enter(f.sp);
                 c.func(f);
+                if size(c) != base {
+                    *f = old;
+                    c.structs.truncate(base.0);
+                    c.homes.0.truncate(base.1);
+                    c.homes.1.truncate(base.2);
+                    c.enums.truncate(base.3);
+                    c.wraps.truncate(base.4);
+                    c.finst.truncate(base.5);
+                    c.sinst.truncate(base.6);
+                    c.errs.clear();
+                    c.warns.clear();
+                    c.needs.clear();
+                    c.used.iter_mut().for_each(|u| u.clear());
+                    done.push((k * 50 + j, None));
+                } else {
+                    done.push((k * 50 + j, Some((std::mem::take(&mut c.errs), std::mem::take(&mut c.warns), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs)))));
+                }
             }
-            c.errs.append(&mut c.warns);
-            (std::mem::take(&mut c.errs), c.used.as_mut().map(std::mem::take), std::mem::take(&mut c.needs))
+            done
         });
-        for (errs, used, needs) in parts {
-            c.errs.extend(errs);
-            c.needs.extend(needs);
-            c.used.iter_mut().for_each(|u| u.extend(used.iter().flatten().cloned()));
+        let parts: Vec<_> = parts.into_iter().flatten().collect();
+        if crate::modules::TIME.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("  functions checked again in order: {} of {}", parts.iter().filter(|x| x.1.is_none()).count(), parts.len());
+        }
+        for (i, r) in parts {
+            match r {
+                Some((errs, warns, used, needs)) => {
+                    c.errs.extend(errs);
+                    c.warns.extend(warns);
+                    c.needs.extend(needs);
+                    c.used.iter_mut().for_each(|u| u.extend(used.iter().flatten().cloned()));
+                }
+                None => {
+                    let f = &mut p.funcs[i];
+                    c.enter(f.sp);
+                    c.func(f);
+                }
+            }
         }
     } else {
         for f in p.funcs.iter_mut().filter(|f| f.ext.is_none()) {
@@ -733,7 +773,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.func(f);
         }
     }
+    crate::modules::phase("functions", &mut t);
     c.generics(p, nstructs + c.gstruct.is_some() as usize);
+    crate::modules::phase("generics", &mut t);
     if c.errs.is_empty() && c.gstruct.is_some() {
         let e = global::order(p);
         c.errs.extend(e);
@@ -742,6 +784,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
     }
+    crate::modules::phase("races", &mut t);
     // the enums of all `T?` and `T!E`
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();

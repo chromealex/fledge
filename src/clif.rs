@@ -397,9 +397,10 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
 /// cannot trap, whose line would be lost, and use no literals or alias regions, which are the caller's own.
 fn bodies(p: &Prog, env: &Env) -> Vec<Option<cranelift::codegen::ir::Function>> {
     let (mut ctx, mut fb) = (Context::new(), FunctionBuilderContext::new());
+    let std = fledge::inline::in_std(p);
     (0..p.funcs.len())
         .map(|i| {
-            if env.ids[i].is_none() || !fledge::inline::leaf(p, i) {
+            if env.ids[i].is_none() || !fledge::inline::leaf(p, &std, i) {
                 return None;
             }
             ctx.clear();

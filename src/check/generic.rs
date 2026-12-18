@@ -555,44 +555,73 @@ impl<'a> Checker<'a> {
 
     /// After the functions of the program: check each generic for itself, then the instances, which may make
     /// more of them; add them to the program.
+    /// Runs `f` and then undoes what it made: instances, enums of `T?`, warnings, needs and the state of the
+    /// function being checked. Gives the errors it found. The same as running `f` on a clone of the checker,
+    /// without copying all of it (which made checking a program with many generics quadratic).
+    fn aside(&mut self, f: impl FnOnce(&mut Self)) -> Vec<Diag> {
+        use std::mem::take;
+        let lens = (self.structs.len(), self.homes.0.len(), self.homes.1.len(), self.enums.len(), self.wraps.len(), self.finst.len(), self.sinst.len(), self.needs.len(), self.warns.len());
+        let errs = take(&mut self.errs);
+        let at = self.at;
+        let state = (take(&mut self.locals), take(&mut self.unwrapped), take(&mut self.ranges), take(&mut self.narrowed), take(&mut self.scopes), take(&mut self.tenv), take(&mut self.tps), self.ret.clone());
+        let flags = (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at);
+        f(self);
+        let new = std::mem::replace(&mut self.errs, errs);
+        self.structs.truncate(lens.0);
+        self.homes.0.truncate(lens.1);
+        self.homes.1.truncate(lens.2);
+        self.enums.truncate(lens.3);
+        self.wraps.truncate(lens.4);
+        self.finst.truncate(lens.5);
+        self.sinst.truncate(lens.6);
+        self.needs.truncate(lens.7);
+        self.warns.truncate(lens.8);
+        (self.locals, self.unwrapped, self.ranges, self.narrowed, self.scopes, self.tenv, self.tps, self.ret) = state;
+        (self.loops, self.in_main, self.top, self.funs, self.fence, self.depth, self.sdepth, self.grow, self.f32_at) = flags;
+        self.enter_file(at);
+        new
+    }
+
     pub(super) fn generics(&mut self, p: &mut Prog, nstructs: usize) {
         let g = self.gen.clone();
         // each generic function, with its type parameters as types of their own (Ty::Param)
         let mut bad = HashSet::new();
         for (t, (tps, f)) in g.funcs.iter().enumerate() {
-            let mut c = self.clone();
-            c.errs = vec![];
-            c.enter(f.sp);
-            c.tps = tps.clone();
-            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
-            let mut f = f.clone();
-            let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
-            f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r));
-            f.nparams = ps.len();
-            f.locals = ps;
-            c.func(&mut f);
-            if !c.errs.is_empty() {
+            let mut errs = self.aside(|c| {
+                c.enter(f.sp);
+                c.tps = tps.clone();
+                c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+                let mut f = f.clone();
+                let ps: Vec<Ty> = f.params.iter().map(|x| c.ty(&x.2)).collect();
+                f.ret_ty = f.ret.as_ref().map_or(Ty::Void, |r| c.ty(r));
+                f.nparams = ps.len();
+                f.locals = ps;
+                c.func(&mut f);
+            });
+            if !errs.is_empty() {
                 bad.insert(t);
             }
-            self.errs.append(&mut c.errs);
-            if let (Some(u), Some(mine)) = (&mut self.used, c.used) {
-                u.extend(mine.into_iter().skip(u.len()));
-            }
+            self.errs.append(&mut errs);
         }
         for (tps, s) in g.structs.iter() {
-            let mut c = self.clone();
-            c.errs = vec![];
-            c.enter(s.sp);
-            c.tps = tps.clone();
-            c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
-            let mut seen = HashSet::new();
-            for (n, sp, te) in &s.fields {
-                c.stored(te);
-                if !seen.insert(n) {
-                    c.err("FDG0004", *sp, format!("field `{n}` is already defined"));
+            // uses of names in the fields count in the instances only
+            let used = self.used.as_ref().map(|u| u.len());
+            let mut errs = self.aside(|c| {
+                c.enter(s.sp);
+                c.tps = tps.clone();
+                c.tenv = tps.iter().enumerate().map(|(i, p)| (p.name.clone(), Ty::Param(i, bits(p)))).collect();
+                let mut seen = HashSet::new();
+                for (n, sp, te) in &s.fields {
+                    c.stored(te);
+                    if !seen.insert(n) {
+                        c.err("FDG0004", *sp, format!("field `{n}` is already defined"));
+                    }
                 }
+            });
+            if let (Some(u), Some(n)) = (&mut self.used, used) {
+                u.truncate(n);
             }
-            self.errs.append(&mut c.errs);
+            self.errs.append(&mut errs);
         }
         // the instances of generic functions, which may need more instances
         let mut k = 0;
