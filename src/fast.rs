@@ -283,7 +283,13 @@ fn parameter_effects(f: &Func, values: &Vals) -> Vec<ParamEffects> {
             for child in blocks(s) { walk(child, values, aliases, out); }
         }
     }
-    let mut out = vec![ParamEffects { may_escape: true, ..ParamEffects::default() }; f.nparams];
+    // Plain values contain no arena references. Raw pointers are excluded:
+    // they may encode addresses not represented by the language type system.
+    let mut out: Vec<_> = (0..f.nparams).map(|i| {
+        let no_reference = f.locals.get(i).is_some_and(|t|
+            plain(t, values) && *t != Ty::Ptr);
+        ParamEffects { may_escape: !no_reference, ..ParamEffects::default() }
+    }).collect();
     let aliases = parameter_aliases(f);
     walk(&f.body, values, &aliases, &mut out);
     out
