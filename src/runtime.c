@@ -2735,6 +2735,9 @@ static void *tn_own_thread(void) {
 }
 static void tn_own_thread_end(void *alt) { (void)alt; }
 #else
+// the stack of the signal handler of this thread: workers of the pool keep it until the program ends, so it is
+// held here, where LeakSanitizer sees it
+static __thread void *tn_alt_stack;
 static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_t at;
     pthread_t t;
@@ -2751,12 +2754,14 @@ static void *tn_own_thread(void) {
     ss.ss_size = 65536;
     ss.ss_sp = malloc(ss.ss_size);
     if (ss.ss_sp) sigaltstack(&ss, 0);
+    tn_alt_stack = ss.ss_sp;
     return ss.ss_sp;
 }
 static void tn_own_thread_end(void *alt) {
     stack_t ss; memset(&ss, 0, sizeof ss);
     ss.ss_flags = SS_DISABLE;
     sigaltstack(&ss, 0);
+    tn_alt_stack = 0;
     free(alt);
 }
 #endif
