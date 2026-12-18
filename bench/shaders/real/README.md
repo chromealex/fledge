@@ -86,6 +86,12 @@ exist upstream for any of these shaders. No HLSL column for:
 
 ## What the numbers say
 
+The tables below hold the 11 render shaders. The compute shaders (`nbody`, `cloth`, `scan`) pass `--test` but
+are not in the tables yet: the shared bench queue did not reach them. To add their rows, run
+`job --bench python3 real/bench.py 3 --only nbody,cloth,scan` from bench/shaders, then `python3 real/readme.py`,
+`bench/marks.py` and `bench/charts.py` on both READMEs. Earlier unqueued runs showed all of their versions
+tied, apart from `scan` at 4M, where Fledge took 0.050 ms against 0.070.
+
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
   The rows that differ:
