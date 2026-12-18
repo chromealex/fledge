@@ -113,6 +113,9 @@ static __thread void *vm_function_event_ctx;
 void fvm_function_events(void (*event)(void *, size_t, int), void *ctx) {
     vm_function_event = event; vm_function_event_ctx = ctx;
 }
+void fvm_get_function_events(void (**event)(void *, size_t, int), void **ctx) {
+    *event = vm_function_event; *ctx = vm_function_event_ctx;
+}
 void fvm_function_leave(void) {
     if (vm_function_event) vm_function_event(vm_function_event_ctx, 0, 0);
 }
