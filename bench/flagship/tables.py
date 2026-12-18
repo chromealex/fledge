@@ -6,7 +6,7 @@ import json, os, statistics
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-PORTS = ["C#", "C# AOT", "Java", "Kotlin", "Go"]
+PORTS = ["C#", "C# AOT", "Java", "Kotlin", "Go", "Swift", "Zig"]
 
 
 def row(name, vals, fmt):
@@ -43,7 +43,7 @@ def perf():
     for k in ("as built", "stripped"):
         row(k, [s[c].get(k) for c in scols], lambda x: f"{x / 1024:.0f}")
     src = r["source"]
-    lcols = [c for c in ["Fledge", "Rust", "C#", "Java", "Kotlin", "Go"] if c in src]
+    lcols = [c for c in ["Fledge", "Rust", "C#", "Java", "Kotlin", "Go", "Swift", "Zig"] if c in src]
     print("\nSource:\n\n| | " + " | ".join(lcols) + " |\n|---|" + "---:|" * len(lcols))
     row("lines", [src[c]["lines_raw"] for c in lcols], str)
     row("lines without comments and blank lines", [src[c]["lines"] for c in lcols], str)

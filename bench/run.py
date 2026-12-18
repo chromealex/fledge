@@ -143,7 +143,7 @@ def table(title, rows, cols, unit, spread=None, chart=None, unit_name=""):
         print(f"![{title}](bench/charts/{chart}.svg)\n")
     print("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
     for name, vals in rows:
-        tol = max([TOL] + [x for x in (spread or {}).get(name, {}).values()])
+        tol = max([TOL] + [x for c, x in (spread or {}).get(name, {}).items() if c in cols])
         print(f"| {name} | " + " | ".join(mark_row([f"{vals[c] * unit:.3g}" if c in vals else "–" for c in cols], tol=tol)) + " |")
 
 def scripting():

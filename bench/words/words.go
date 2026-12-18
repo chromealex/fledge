@@ -2,9 +2,10 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -40,11 +41,8 @@ func main() {
 	for w, n := range counts {
 		top = append(top, entry{w, n})
 	}
-	sort.Slice(top, func(i, j int) bool {
-		if top[i].n != top[j].n {
-			return top[i].n > top[j].n
-		}
-		return top[i].w < top[j].w
+	slices.SortFunc(top, func(a, b entry) int {
+		return cmp.Or(cmp.Compare(b.n, a.n), cmp.Compare(a.w, b.w))
 	})
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()

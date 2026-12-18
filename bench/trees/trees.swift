@@ -17,14 +17,19 @@ func size(_ t: Tree) -> Int32 {
     return 1 + size(left) + size(right)
 }
 
-let top: Int32 = 16
-let longLived = build(top)
-for depth in stride(from: Int32(4), through: top, by: 4) {
-    let rounds: Int32 = 1 << (top - depth + 4)
-    var total: Int32 = 0
-    for _ in 0..<rounds {
-        total += size(build(depth))
+// in a function: top-level variables of main.swift are globals, which Swift checks on every access
+func main() {
+    let top: Int32 = 16
+    let longLived = build(top)
+    for depth in stride(from: Int32(4), through: top, by: 4) {
+        let rounds: Int32 = 1 << (top - depth + 4)
+        var total: Int32 = 0
+        for _ in 0..<rounds {
+            total += size(build(depth))
+        }
+        print("\(rounds) trees of depth \(depth): \(total)")
     }
-    print("\(rounds) trees of depth \(depth): \(total)")
+    print(size(longLived))
 }
-print(size(longLived))
+
+main()

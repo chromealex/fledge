@@ -28,12 +28,15 @@ ENV = dict(os.environ, PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.enviro
 for k in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
     ENV.pop(k, None)
 # the ports: column -> source folder (bench/langs.py builds them)
-PORTS = {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go"}
+PORTS = {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}
+# extra options of langs.build: Zig links SQLite and PCRE2 (Zig has no regex module; macOS regexec is not thread-safe)
+BUILD = {"Zig": dict(zig_libs=("c", "sqlite3", "pcre2-8"), zig_flags=("-L/opt/homebrew/opt/pcre2/lib",))}
 # how each port runs on one thread: environment, extra JVM flags
 ONE = {"C#": ({"DOTNET_PROCESSOR_COUNT": "1"}, []), "C# AOT": ({"DOTNET_PROCESSOR_COUNT": "1"}, []),
-       "Java": ({}, ["-XX:ActiveProcessorCount=1"]), "Kotlin": ({}, ["-XX:ActiveProcessorCount=1"]), "Go": ({"GOMAXPROCS": "1"}, [])}
+       "Java": ({}, ["-XX:ActiveProcessorCount=1"]), "Kotlin": ({}, ["-XX:ActiveProcessorCount=1"]), "Go": ({"GOMAXPROCS": "1"}, []),
+       "Swift": ({"LOGSCOPE_THREADS": "1"}, []), "Zig": ({"LOGSCOPE_THREADS": "1"}, [])}
 SOURCES = {"C#": ["cs/Program.cs", "cs/logscope.csproj"], "Java": ["java/Main.java"], "Kotlin": ["kt/Main.kt"],
-           "Go": ["go/main.go", "go/main_test.go", "go/go.mod"]}
+           "Go": ["go/main.go", "go/main_test.go", "go/go.mod"], "Swift": ["swift/main.swift"], "Zig": ["zig/main.zig"]}
 
 
 def sh(cmd, cwd=None, env=None, check=True):
@@ -87,7 +90,7 @@ def port_builds():
         return {}
     out = {}
     for col in langs.available(list(PORTS)):
-        out[col] = langs.build(col, os.path.join(HERE, PORTS[col]), os.path.join(TMP, "port-" + col.replace(" ", "").replace("#", "s")))
+        out[col] = langs.build(col, os.path.join(HERE, PORTS[col]), os.path.join(TMP, "port-" + col.replace(" ", "").replace("#", "s")), **BUILD.get(col, {}))
     return out
 
 
@@ -124,6 +127,9 @@ def run_times(fr, ff, rb, ports):
 def edit(path, n):
     """change one function: the text of the error in parse_ts"""
     s = open(path).read()
+    if "bad time" not in s:  # Zig returns error.BadTime; it compiles the whole program again anyway
+        open(path, "a").write(f"\n// edit {n}\n")
+        return
     i = s.index("bad time")
     j = s.index(":", i)
     open(path, "w").write(s[:i] + f"bad time {n}" + s[j:])
@@ -220,8 +226,8 @@ def port_build_times(add, loads):
                 add("release build, clean, dependencies already built", col, timed(gob, cwd=src, env=env))
                 edit(main, n + 200)
                 add("release build after a change of one function", col, timed(gob, cwd=src, env=env))
-            else:  # Java, Kotlin: one kind of build, of all files
-                b = lambda: langs.build(col, src, out).seconds
+            else:  # Java, Kotlin, Swift (-O, whole module), Zig (ReleaseSafe): one kind of build, of all files
+                b = lambda: langs.build(col, src, out, **BUILD.get(col, {})).seconds
                 add("release build, clean", col, b())
                 add("release build, clean, dependencies already built", col, b())
                 edit(main, n + 200)
@@ -236,7 +242,7 @@ def sizes(fr, ff, rb, ports):
     libraries; Kotlin with its runtime); C# AOT also needs libe_sqlite3.dylib next to it, which is not counted"""
     out = {}
     native = [("Fledge release", fr), ("Fledge fast", ff), ("Rust", rb)]
-    native += [(c, b.cmd[0]) for c, b in ports.items() if c in ("C# AOT", "Go")]
+    native += [(c, b.cmd[0]) for c, b in ports.items() if c in ("C# AOT", "Go", "Swift", "Zig")]
     for name, p in native:
         s = os.path.join(TMP, "stripped")
         shutil.copy(p, s)

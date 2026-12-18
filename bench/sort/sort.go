@@ -1,8 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 )
 
 type Person struct {
@@ -25,8 +26,8 @@ func main() {
 		x = (x*1103515245 + 12345) % 2147483648
 		people = append(people, Person{id, int32(x / 1024 % 100000), fmt.Sprintf("user%d", x%900000)})
 	}
-	sort.SliceStable(people, func(i, j int) bool { return people[i].score > people[j].score })
+	slices.SortStableFunc(people, func(a, b Person) int { return cmp.Compare(b.score, a.score) })
 	fmt.Println(check(people))
-	sort.SliceStable(people, func(i, j int) bool { return people[i].name < people[j].name })
+	slices.SortStableFunc(people, func(a, b Person) int { return cmp.Compare(a.name, b.name) })
 	fmt.Println(check(people))
 }
