@@ -53,6 +53,8 @@ thread_local! {
 }
 
 pub struct Program {
+    grant: Vec<crate::caps::Item>,
+    hosts: Vec<Host>,
     /// the checked program and its functions by name, which fledge_reload replaces
     shape: Mutex<(Prog, HashMap<String, usize>)>,
     code: interp::Program,
@@ -184,9 +186,22 @@ pub extern "C" fn fledge_compile(source: *const c_char, error: *mut *mut c_char)
     }
 }
 
+/// Compile with explicit capabilities and no registered host callbacks.
+#[no_mangle]
+pub unsafe extern "C" fn fledge_compile_isolated(source: *const c_char, caps: *const c_char, error_out: *mut *mut c_char) -> *mut Program {
+    let grant = match crate::caps::parse(text(caps), true) {
+        Ok(v) => v,
+        Err((m, _, _)) => { give(error_out, error("FDG0002", &m)); return std::ptr::null_mut(); }
+    };
+    match compile_with(text(source), grant, vec![]) {
+        Ok(p) => Box::into_raw(Box::new(p)),
+        Err(e) => { give(error_out, e); std::ptr::null_mut() }
+    }
+}
+
 /// The program of `src` with the functions of the host added, checked, and the host functions.
-fn front(src: &str) -> Result<(Prog, Vec<Host>), String> {
-    let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+fn front(src: &str, grant: &[crate::caps::Item], hosts: &[Host]) -> Result<(Prog, Vec<Host>), String> {
+    let hosts = hosts.to_vec();
     // each host function stands in the program with a body that the interpreter replaces
     let mut all = src.to_string();
     for h in &hosts {
@@ -204,11 +219,10 @@ fn front(src: &str) -> Result<(Prog, Vec<Host>), String> {
     let name = "embedded.fdg";
     let mut files = Files::read(name, HashMap::from([(name.to_string(), all)])).map_err(|e| error("FDG0000", &e))?;
     // the host decides what the program may do; `allow` lines of the program grant nothing here
-    let grant = GRANT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if grant.iter().any(|i| i.name == "all") {
         files.caps.declared = None;
     } else {
-        files.caps.host = Some(grant);
+        files.caps.host = Some(grant.to_vec());
     }
     let prog = files.front().map_err(|e| crate::diag::report(&files, &e))?;
     interp::prepare(&prog).map_err(|e| error("FDG0009", &e))?;
@@ -264,13 +278,19 @@ fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Res
 const ROOM: usize = 1024;
 
 fn compile(src: &str) -> Result<Program, String> {
-    let (prog, hosts) = front(src)?;
+    let grant = GRANT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    compile_with(src, grant, hosts)
+}
+
+fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>) -> Result<Program, String> {
+    let (prog, hosts) = front(src, &grant, &registered)?;
     let names = names_of(&prog, &[]);
     let mut code = interp::Program::with_room(&prog, false, prog.funcs.len() + ROOM);
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -287,7 +307,7 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
         return 1;
     };
     let _one = RELOAD.lock().unwrap_or_else(|e| e.into_inner());
-    let (new, hosts) = match front(unsafe { text(source) }) {
+    let (new, hosts) = match front(unsafe { text(source) }, &p.grant, &p.hosts) {
         Ok(x) => x,
         Err(e) => {
             give(error_out, e);
