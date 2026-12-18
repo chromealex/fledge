@@ -734,6 +734,20 @@ impl<'a> C<'a> {
         let v = if self.boxed(t) { self.boxit(t, v, None) } else { v.into() };
         self.line(format!("*({ty} *)tn_map_put({m}, {key}) = {v};"));
     }
+    /// A value struct where it is stored, as a C path (`((S_T *)d3)[i].f0`), so that reading a field of it reads
+    /// only that field: clang then sees which fields a store can change. None when it is not stored in a place.
+    fn vpath(&mut self, e: &Expr) -> Option<String> {
+        match &e.k {
+            EK::Var(_, id) => Some(format!("v{id}")),
+            EK::Index(a, _) if matches!(a.ty, Ty::Arr(_)) => Some(self.lval(e)),
+            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => self.vpath(x).map(|p| format!("{p}.f{i}")),
+            EK::Field(x, _, _, i) => {
+                let x = self.expr(x);
+                Some(format!("{x}->f{i}"))
+            }
+            _ => None,
+        }
+    }
     /// A place that C can assign to: a variable, a field, an item. Bounds checks come first.
     fn lval(&mut self, e: &Expr) -> String {
         let ln = self.ln(e.sp.line);
@@ -757,6 +771,13 @@ impl<'a> C<'a> {
                 let p = format!("p{}", self.n);
                 self.line(format!("{ty} *{p} = tn_map_at({m}, {key}, {ln});"));
                 format!("({star}*{p})")
+            }
+            // in the loop for which `in_range` showed that all items are there: `ts[i].pos.x = ...`
+            EK::Index(_, i) if self.sure.contains_key(&(e as *const Expr)) => {
+                let d = self.sure[&(e as *const Expr)].clone();
+                let iv = self.plain(i);
+                let iv = self.atom(&Ty::Long, &iv);
+                format!("(({} *){d})[{iv}]", self.item_ty(self.p.place(e)))
             }
             EK::Index(a, i) if a.ty != Ty::Str => self.item(a, i, self.p.place(e), ln),
             _ => {
@@ -1427,6 +1448,11 @@ impl<'a> C<'a> {
             EK::Field(x, _, _, i) => {
                 if let Some(c) = self.cached_field(x, *i) {
                     return self.tmp(&e.ty, c);
+                }
+                if self.p.value(&x.ty).is_some() {
+                    if let Some(p) = self.vpath(x) {
+                        return self.tmp(&e.ty, format!("{p}.f{i}"));
+                    }
                 }
                 let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };
                 let x = self.expr(x);
