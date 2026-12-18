@@ -68,6 +68,7 @@ test "scope and counts" {
 	assert com.is_null(com.own(s, com.null()))
 	assert com.release_all(s) == 1 && com.release_all(s) == 0
 	assert com.live() == 0
+	assert !com.has("no-such-library.dll", "f")
 }
 
 fn main() {
