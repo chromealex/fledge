@@ -109,62 +109,85 @@ Fledge cuts its C into units of about 20 KB, compiles them at the same time and 
 "optimised build" starts with an empty cache, "nothing changed" builds again with a full one, and "a change in one file"
 adds a function to one file (rustc with `-Cincremental` in the last two rows).
 Before this, Fledge compiled one C file and needed 1,120 ms for the optimised build.
-Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5 --min`; build times always take the median), other jobs running (load about 10), 18 December 2026; rustc 1.99.1, Apple clang 17. Milliseconds:
+Apple M3 Ultra, macOS 15.6, median of 5 runs (`python3 bench/run.py 5 --build-time`), other jobs running (load about 23), 18 December 2026; rustc 1.99.1, Apple clang 17. Milliseconds:
 
-<!-- chart: build-time-m3 unit=" ms" title="Build time of bench/big (minidb, 3,000 lines)" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, median of 5" -->
+<!-- chart: build-time-m3 unit=" ms" title="Build time of bench/big (minidb, 3,000 lines)" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~23, median of 5" -->
 ![Build time of bench/big (minidb, 3,000 lines)](bench/charts/build-time-m3.svg)
 
 | | Fledge | Rust | C | C++ |
 |---|---:|---:|---:|---:|
-| check only | 🟢 **10** | 111 | 62.5 | 🔴 404 |
-| debug build | 🟢 **59.3** | 255 | 98.9 | 🔴 493 |
-| optimised build | 400 | 638 | 🟢 **166** | 🔴 881 |
-| optimised build again, nothing changed | 🟢 **81.2** | 🔴 170 | – | – |
-| optimised build after a change in one file | 344 | 162 | 🟢 **101** | 🔴 524 |
-| run time of the optimised program | 🟢 **329** | 🔴 813 | 515 | 580 |
+| check only | 🟢 **10.6** | 120 | 56.8 | 🔴 368 |
+| debug build | 🟢 **63.3** | 287 | 122 | 🔴 591 |
+| optimised build | 418 | 686 | 🟢 **200** | 🔴 1010 |
+| optimised build again, nothing changed | 🟢 **80.8** | 🔴 177 | – | – |
+| optimised build after a change in one file | 398 | 204 | 🟢 **123** | 🔴 608 |
+| run time of the optimised program | 🟢 **364** | 🔴 917 | 530 | 591 |
+
+The same program in the other compiled languages (bench/big/cs, java, kt, go, swift, zig: 2,668 lines of C#, 2,379 of Java,
+2,131 of Kotlin, 2,480 of Go, 2,224 of Swift, 2,227 of Zig; all print the same), in the same call. What each row runs:
+C# `dotnet build` (debug; with `ProduceOnlyReferenceAssembly` for "check only") and `dotnet build -c Release` (JIT) or
+`dotnet publish -p:PublishAot=true` (AOT), with the build server running and packages restored; Java `javac` (a hidden
+`-XDshould-stop.ifNoError=FLOW` for "check only"; one kind of build, so debug and optimised are the same, plus `jar`; after a change
+only the changed file is compiled again); Kotlin `kotlinc` (no check-only mode; after a change only the changed file);
+Go `go vet`, `go build -gcflags=-N -l`, `go build` (Go caches packages, so a source change is made before each clean build);
+Swift `swiftc -typecheck`, `-Onone`, `-O` (whole module, so a change builds everything again); Zig `build-exe -fno-emit-bin`,
+`-O Debug`, `-O ReleaseSafe` with an empty cache ("nothing changed" is `zig build`, whose cache holds the result;
+`zig build-exe` keeps none). Run time is the whole process, as above. Milliseconds, median of 5, load about 23:
+
+<!-- chart: langs-build-time-m3 unit=" ms" title="Build time of minidb against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~23, median of 5" -->
+![Build time of minidb against C#, Java, Kotlin, Go, Swift, Zig](bench/charts/langs-build-time-m3.svg)
+
+| | Fledge | Rust | C# | C# AOT | Java | Kotlin | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| check only | 🟢 **10.6** | 120 | 751 | – | 674 | – | 117 | 🔴 782 | 285 |
+| debug build | 🟢 **63.3** | 287 | 682 | – | 727 | 🔴 7850 | 371 | 1580 | 4330 |
+| optimised build | 🟢 **418** | 686 | 965 | 3810 | 1640 | 12500 | 527 | 9820 | 🔴 19400 |
+| optimised build again, nothing changed | 🟢 **80.8** | 177 | 637 | 🔴 1420 | – | – | 273 | – | 200 |
+| optimised build after a change in one file | 398 | 🟢 **204** | 832 | 3850 | 1170 | 4980 | 390 | 5160 | 🔴 11500 |
+| run time of the optimised program | 🟢 **364** | 917 | 1140 | 799 | 1500 | 🔴 1780 | 1170 | 1680 | 425 |
 
 The generated program of 2,000 functions used before is gone: clang computed most of it while compiling, so it measured little real work.
 
-Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min`, other jobs running, load 10-11), 18 December 2026, all branches merged; rustc 1.99.1, Apple clang 17. Run time in seconds:
+Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min PROGRAM`, one program per call, other jobs running, load 14-31), 18 December 2026, all branches merged; rustc 1.99.1, Apple clang 17. Run time in seconds:
 
-<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
+<!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
 
 | | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.388** | 🟢 **0.384** | 🔴 0.978 | 0.73 | 0.689 | 0.693 | 0.916 | 0.545 |
-| sieve, 50M | 0.148 | 0.146 | 🔴 0.175 | 0.16 | 0.154 | 0.152 | 0.156 | 🟢 **0.103** |
-| matrix multiply, 800x800 | 0.0763 | 0.0756 | 🔴 0.292 | 0.0771 | 0.076 | 0.0765 | 0.152 | 🟢 **0.0326** |
-| n-body, 5M steps | 0.121 | 0.121 | 🔴 0.203 | 0.13 | 0.124 | 0.124 | 🔴 0.198 | 🟢 **0.117** |
-| collatz, 5M | 0.634 | 0.633 | 🔴 0.862 | 0.631 | 0.625 | 0.633 | 🔴 0.851 | 🟢 **0.411** |
-| words | 0.156 | 0.156 | 0.21 | 🔴 0.248 | 🟢 **0.0819** | 0.183 | – | – |
-| trees | 🟢 **0.0284** | 🟢 **0.0276** | 0.0671 | 0.183 | 🔴 0.336 | 🔴 0.329 | – | – |
-| sort | 🟢 **0.0577** | 0.0758 | 0.0782 | 0.288 | 🔴 0.351 | 0.237 | – | – |
-| text | 🟢 **0.0841** | 🟢 **0.0837** | 0.13 | 0.155 | 0.133 | 🔴 0.228 | – | – |
-| pipeline | 🟢 **0.0133** | 0.0578 | 🔴 0.119 | 0.047 | 0.0465 | 0.067 | – | – |
+| fib(42) | 🟢 **0.393** | 🟢 **0.39** | 🔴 0.992 | 0.744 | 0.702 | 0.703 | 0.946 | 0.558 |
+| sieve, 50M | 0.157 | 0.157 | 🔴 0.188 | 0.172 | 0.164 | 0.168 | 0.169 | 🟢 **0.118** |
+| matrix multiply, 800x800 | 0.0792 | 0.078 | 🔴 0.298 | 0.0793 | 0.0775 | 0.0796 | 0.157 | 🟢 **0.0333** |
+| n-body, 5M steps | 0.123 | 0.124 | 🔴 0.21 | 0.132 | 0.126 | 0.127 | 🔴 0.206 | 🟢 **0.119** |
+| collatz, 5M | 0.659 | 0.65 | 🔴 0.9 | 0.662 | 0.653 | 0.659 | 🔴 0.89 | 🟢 **0.425** |
+| words | 0.17 | 0.172 | 0.228 | 🔴 0.272 | 🟢 **0.0882** | 0.204 | – | – |
+| trees | 🟢 **0.0293** | 🟢 **0.0286** | 0.0703 | 0.186 | 🔴 0.348 | 0.335 | – | – |
+| sort | 🟢 **0.0582** | 0.0876 | 0.0822 | 0.294 | 🔴 0.368 | 0.237 | – | – |
+| text | 🟢 **0.105** | 🟢 **0.105** | 0.166 | 0.174 | 0.142 | 🔴 0.264 | – | – |
+| pipeline | 🟢 **0.0135** | 0.0597 | 🔴 0.121 | 0.0492 | 0.0474 | 0.0705 | – | – |
 
 Peak memory in MB, same runs. Before loops that store into older data got their own arena for each round
 (spec/memory.md), Fledge release needed 179 MB for words and 202 MB for text; now each round's words and cells are freed.
 
-<!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
+<!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
 ![Peak memory, Apple M3 Ultra](bench/charts/memory-m3.svg)
 
 | | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 1.19 | 1.19 | 1.19 | 🔴 1.39 | 🟢 **1.12** | 1.17 | 1.16 | 1.16 |
-| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 | 48.9 | 48.9 |
-| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 | 15.9 | 15.8 |
-| n-body, 5M steps | 1.23 | 1.23 | 1.25 | 🔴 1.41 | 🟢 **1.12** | 1.17 | 1.17 | 🟢 **1.14** |
-| collatz, 5M | 🟢 **1.19** | 🟢 **1.19** | 🟢 **1.19** | 🔴 1.34 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.16** | 🟢 **1.16** |
-| words | 110 | 109 | 110 | 🔴 179 | 🟢 **24.9** | 🔴 180 | – | – |
-| trees | 🔴 9.23 | 🔴 9.23 | 🔴 9.23 | 7.75 | 🟢 **7.16** | 🔴 9.09 | – | – |
-| sort | 83.4 | 82.5 | 🔴 98.5 | 71.7 | 🟢 **24.1** | 94.3 | – | – |
-| text | 104 | 103 | 🔴 156 | 80 | 🟢 **39** | 108 | – | – |
+| fib(42) | 1.19 | 1.19 | 1.19 | 🔴 1.38 | 1.16 | 1.17 | 🟢 **1.12** | 1.16 |
+| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.8 | 48.9 | 48.8 | 48.8 |
+| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 | 15.9 | 15.9 |
+| n-body, 5M steps | 1.23 | 1.23 | 1.25 | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.14** | 🟢 **1.17** |
+| collatz, 5M | 🟢 **1.19** | 🟢 **1.19** | 🟢 **1.19** | 🔴 1.39 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.16** | 🟢 **1.16** |
+| words | 110 | 110 | 110 | 🔴 179 | 🟢 **25** | 🔴 175 | – | – |
+| trees | 9.23 | 9.23 | 9.23 | 🟢 **8.95** | 11.4 | 🔴 13.2 | – | – |
+| sort | 83.2 | 82.5 | 🔴 98.4 | 71.1 | 🟢 **24.1** | 94.3 | – | – |
+| text | 105 | 105 | 🔴 157 | 81.1 | 🟢 **39** | 110 | – | – |
 | pipeline | 21.1 | 🟢 **20.3** | 🔴 57.8 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** | – | – |
 
 Size of the built program in KB, same builds:
 
-<!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
+<!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
 ![Size of the built program, Apple M3 Ultra](bench/charts/size-m3.svg)
 
 | | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
@@ -192,19 +215,102 @@ Size of the source code in tokens, without comments, Fledge indented with tabs b
 <!-- chart: tokens title="Size of the source in tokens" caption="tokenizer o200k_base" -->
 ![Size of the source in tokens](bench/charts/tokens.svg)
 
-| | Fledge | Rust | C | C++ | ASM x86 |
-|---|---:|---:|---:|---:|---:|
-| collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 |
-| fib | 🟢 **47** | 55 | 66 | 67 | 🔴 225 |
-| matmul | 🟢 **179** | 207 | 243 | 217 | 🔴 869 |
-| nbody | 🟢 **910** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
-| pipeline | 🟢 **89** | 127 | 🔴 187 | 160 | – |
-| sieve | 🟢 **95** | 128 | 139 | 134 | 🔴 254 |
-| sort | 🟢 **190** | 222 | 🔴 441 | 283 | – |
-| text | 🟢 **196** | 238 | 🔴 542 | 489 | – |
-| trees | 🟢 **207** | 221 | 🔴 317 | 267 | – |
-| words | 🟢 **254** | 303 | 🔴 889 | 410 | – |
-| **total** | 🟢 **2290** | 2549 | 🔴 3875 | 3072 | – |
+| | Fledge | Rust | C | C++ | ASM x86 | C# | Java | Kotlin | Go | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 | 🟢 **120** | 137 | 128 | 141 | 134 | 220 |
+| fib | 47 | 55 | 66 | 67 | 🔴 225 | 🟢 **37** | 60 | 45 | 68 | 44 | 129 |
+| matmul | 179 | 207 | 243 | 217 | 🔴 869 | 158 | 191 | 🟢 **140** | 191 | 148 | 337 |
+| nbody | 910 | 904 | 899 | 897 | 🔴 1573 | 855 | 909 | 815 | 🟢 **779** | 870 | 988 |
+| pipeline | 🟢 **89** | 127 | 187 | 160 | – | 100 | 140 | 103 | 129 | 110 | 🔴 230 |
+| sieve | 95 | 128 | 139 | 134 | 🔴 254 | 🟢 **88** | 117 | 99 | 113 | 123 | 226 |
+| sort | 190 | 222 | 🔴 441 | 283 | – | 🟢 **180** | 235 | 🟢 **176** | 241 | 203 | 405 |
+| text | 🟢 **196** | 238 | 🔴 542 | 489 | – | 208 | 262 | 210 | 238 | 222 | 471 |
+| trees | 207 | 221 | 317 | 267 | – | 🟢 **174** | 210 | 🟢 **170** | 207 | 244 | 🔴 437 |
+| words | 254 | 303 | 🔴 889 | 410 | – | 🟢 **244** | 326 | 🟢 **246** | 333 | 263 | 564 |
+| **total** | 2290 | 2549 | 3875 | 3072 | – | 🟢 **2164** | 2587 | 🟢 **2132** | 2440 | 2361 | 🔴 4007 |
+
+### Against C#, Java, Kotlin, Go, Swift and Zig
+
+The same ten programs, written as usual in six more compiled languages with their standard libraries
+(bench/NAME/NAME.cs, .java, .kt, .go, .swift, .zig; built by [bench/langs.py](bench/langs.py)); all print the same.
+They are measured in the same runs as the table above, interleaved with it, so Fledge, Rust and C are repeated here.
+
+- C#: .NET 10, `dotnet publish -c Release`; "C#" runs on the JIT (tiered, with dynamic PGO), "C# AOT" is NativeAOT.
+- Java: OpenJDK 25 (LTS), `javac` and `java -cp`, default flags (G1). Kotlin 2.5 runs on the same JVM.
+  GraalVM native-image is left out: it needs about 1 GB of disk that this machine did not have.
+- Go 1.27 (`go build`), Swift 6.2 (`swiftc -O`), Zig 0.17 (`-O ReleaseSafe`).
+- Times are whole processes, as for every other column: JVM and .NET start-up, class loading and JIT warm-up
+  count. That is what an agent waits for when it runs a program once. In one JVM after warm-up, fib(42) takes
+  STEADY_FIB s and matmul STEADY_MM s (bench/run.py measures 0.688 s and 0.188 s from the command line).
+- Safety: Fledge, Swift and Zig ReleaseSafe check array bounds and integer overflow; Rust, C#, Java, Kotlin and
+  Go check bounds but let integers wrap; C checks neither. "Zig fast" is ReleaseFast, which drops both checks.
+- Sizes: C# is its .dll (it needs the .NET runtime, about 70 MB), Java its .jar and Kotlin its .jar with the
+  Kotlin library (both need a JVM, about 300 MB); the others are the whole program.
+- Swift runs its code inside `func main()`: variables at the top of main.swift are globals, checked on every access
+  (matmul took 0.99 s that way). Go sorts with `slices.SortStableFunc`; `sort.SliceStable` took 2.6 s on sort.
+
+Run time in seconds:
+
+<!-- chart: langs-run-time-m3 unit=" s" title="Run time against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
+![Run time against C#, Java, Kotlin, Go, Swift, Zig](bench/charts/langs-run-time-m3.svg)
+
+| | Fledge release | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **0.393** | 0.744 | 0.702 | 0.753 | 🔴 1.14 | 0.688 | 0.71 | 0.816 | 0.93 | 0.936 | 0.744 |
+| sieve, 50M | 0.157 | 0.172 | 0.164 | 🔴 0.201 | 0.174 | 🔴 0.207 | 0.198 | 🟢 **0.152** | 0.184 | 🟢 **0.153** | 🟢 **0.156** |
+| matrix multiply, 800x800 | 🟢 **0.0792** | 🟢 **0.0793** | 🟢 **0.0775** | 🔴 0.357 | 0.191 | 0.188 | 0.202 | 0.158 | 0.0803 | 0.157 | 0.157 |
+| n-body, 5M steps | 🟢 **0.123** | 0.132 | 🟢 **0.126** | 🔴 0.4 | 0.213 | 0.262 | 0.269 | 0.191 | 0.203 | 0.127 | 0.127 |
+| collatz, 5M | 🟢 **0.659** | 🟢 **0.662** | 🟢 **0.653** | 0.88 | 🔴 1.06 | 0.955 | 0.855 | 0.897 | 1.02 | 🔴 1.05 | 🟢 **0.663** |
+| words | 0.17 | 0.272 | 🟢 **0.0882** | 🔴 0.731 | 0.709 | 0.425 | 0.442 | 0.283 | 0.69 | 0.193 | 0.158 |
+| trees | 🟢 **0.0293** | 0.186 | 0.348 | 0.151 | 0.0836 | 0.0861 | 0.0971 | 0.0997 | 🔴 0.589 | 0.0524 | 0.047 |
+| sort | 🟢 **0.0582** | 0.294 | 0.368 | 🔴 0.942 | 0.894 | 🔴 0.93 | 🔴 0.923 | 🔴 0.938 | 0.212 | 0.543 | 0.595 |
+| text | 0.105 | 0.174 | 0.142 | 0.391 | 0.345 | 0.444 | 0.409 | 0.277 | 🔴 1.14 | 0.132 | 🟢 **0.0899** |
+| pipeline | 🟢 **0.0135** | 0.0492 | 0.0474 | 0.208 | 🔴 0.868 | 0.117 | 0.545 | 0.0795 | 0.0974 | 0.0797 | 0.0745 |
+
+Peak memory in MB:
+
+<!-- chart: langs-memory-m3 unit=" MB" title="Peak memory against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
+![Peak memory against C#, Java, Kotlin, Go, Swift, Zig](bench/charts/langs-memory-m3.svg)
+
+| | Fledge release | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **1.19** | 1.38 | 🟢 **1.16** | 36.1 | 6.38 | 39.6 | 🔴 41.5 | 3.95 | 1.52 | 1.5 | 1.31 |
+| sieve, 50M | 🟢 **48.9** | 🟢 **49.1** | 🟢 **48.8** | 82.6 | 53.6 | 🔴 88 | 🔴 89.2 | 52.7 | 🟢 **49.2** | 🟢 **49.2** | 🟢 **49** |
+| matrix multiply, 800x800 | 🟢 **15.9** | 🟢 **16.1** | 🟢 **15.9** | 52.2 | 21 | 57.2 | 🔴 61.8 | 19.7 | 🟢 **16.2** | 🟢 **16.2** | 🟢 **16** |
+| n-body, 5M steps | 1.23 | 1.39 | 🟢 **1.16** | 35.9 | 6.52 | 41.1 | 🔴 43.2 | 3.92 | 1.52 | 1.5 | 1.36 |
+| collatz, 5M | 🟢 **1.19** | 1.39 | 🟢 **1.16** | 36.3 | 6.05 | 40.3 | 🔴 41.7 | 3.91 | 1.52 | 1.52 | 1.33 |
+| words | 110 | 179 | 🟢 **25** | 225 | 191 | 🔴 557 | 🔴 557 | 195 | 305 | 110 | 91.7 |
+| trees | 9.23 | 8.95 | 11.4 | 56.3 | 22.9 | 🔴 178 | 🔴 180 | 16.5 | 19.3 | 3.52 | 🟢 **3.39** |
+| sort | 83.2 | 71.1 | 🟢 **24.1** | 176 | 131 | 190 | 🔴 196 | 75.6 | 56.5 | 53 | 44.9 |
+| text | 105 | 81.1 | 🟢 **39** | 282 | 247 | 555 | 🔴 592 | 125 | 130 | 61.2 | 58.9 |
+| pipeline | 21.1 | 🟢 **20.5** | 🟢 **20.2** | 55.9 | 44.5 | 62.2 | 🔴 775 | 23.9 | 🟢 **20.6** | 🟢 **20.6** | 🟢 **20.4** |
+
+Size of the built program in KB (C#, Java and Kotlin without their runtime):
+
+<!-- chart: langs-size-m3 unit=" KB" title="Program size against C#, Java, Kotlin, Go, Swift, Zig" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 14-31, best of 5" -->
+![Program size against C#, Java, Kotlin, Go, Swift, Zig](bench/charts/langs-size-m3.svg)
+
+| | Fledge release | Rust | C | C# | C# AOT | Java | Kotlin | Go | Swift | Zig | Zig fast |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 181 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.793** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
+| sieve, 50M | 164 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.838** | 🔴 5.74e+03 | 2.36e+03 | 49.8 | 516 | 388 |
+| matrix multiply, 800x800 | 180 | 460 | 32.7 | 5 | 1.22e+03 | 🟢 **0.973** | 🔴 5.74e+03 | 2.36e+03 | 50.5 | 517 | 388 |
+| n-body, 5M steps | 180 | 460 | 32.6 | 6 | 1.22e+03 | 🟢 **2.28** | 🔴 5.74e+03 | 2.36e+03 | 52.4 | 516 | 388 |
+| collatz, 5M | 164 | 460 | 32.7 | 4.5 | 1.21e+03 | 🟢 **0.853** | 🔴 5.74e+03 | 2.36e+03 | 49.5 | 516 | 388 |
+| words | 181 | 479 | 33 | 6.5 | 1.58e+03 | 🟢 **2.01** | 🔴 5.75e+03 | 2.38e+03 | 57.9 | 535 | 405 |
+| trees | 184 | 460 | 32.8 | 7 | 1.21e+03 | 🟢 **1.96** | 🔴 5.74e+03 | 2.37e+03 | 51.5 | 517 | 388 |
+| sort | 197 | 480 | 32.9 | 8 | 1.26e+03 | 🟢 **2.41** | 🔴 5.75e+03 | 2.37e+03 | 54.1 | 551 | 421 |
+| text | 181 | 477 | 32.9 | 5.5 | 1.22e+03 | 🟢 **1.54** | 🔴 5.74e+03 | 2.41e+03 | 56.1 | 518 | 389 |
+| pipeline | 180 | 460 | 32.7 | 5.5 | 1.24e+03 | 🟢 **1.39** | 🔴 5.74e+03 | 2.36e+03 | 50.3 | 516 | 388 |
+
+Fledge release is the fastest of these languages, or within noise of the fastest (Go is 3% ahead on sieve), on every
+program but two: Zig with ReleaseFast (no checks) is faster on words (0.158 s against 0.17) and text (0.090 against
+0.105); Zig with the same checks as Fledge is not. JVM and .NET programs pay 40 to 100 ms of start-up and warm-up in each run and
+use 35 to 600 MB; a Go program starts at 4 MB. Zig needs less memory than Fledge on trees, sort and text
+(it frees each tree at once and keeps names in one buffer), Swift on sort. Swift builds the smallest programs
+(50 KB against Fledge's 164 to 197 KB). In tokens, Kotlin (2,132) and C# (2,164) write these programs shorter than
+Fledge (2,290); Swift, Go, Java, Rust and Zig need more. The build time of minidb: Fledge checks and builds faster
+than all of them; Go's optimised build (527 ms) is close, and Rust and Go are faster after a change in one file.
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 

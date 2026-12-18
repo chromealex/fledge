@@ -282,7 +282,10 @@ def main():
         res["run"] = run_times(fr, ff, rb, ports)
     if "--skip-build-time" not in sys.argv:
         res["build"] = build_times(rs)
-    json.dump(res, open(os.path.join(HERE, "results.json"), "w"), indent=1)
+    old = os.path.join(HERE, "results.json")  # --skip-run / --skip-build-time keep the old rows of that part
+    if os.path.exists(old):
+        res = {**{k: v for k, v in json.load(open(old)).items() if k in ("run", "build")}, **res}
+    json.dump(res, open(old, "w"), indent=1)
     print(json.dumps({k: v for k, v in res.items() if k not in ("run",)}, indent=1))
     if "run" in res:
         r = res["run"]

@@ -2,7 +2,7 @@
 """Compare Fledge with Rust, C, C++ and hand-written assembly: run time, peak memory, binary size, build time.
 
 Every program computes the same answer; the script stops if any output differs.
-Usage: bench/run.py [runs] [--native] [--build-time] [--min] [--no-langs]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
+Usage: bench/run.py [runs] [PROGRAM...] [--native] [--build-time] [--min] [--no-langs]      (needs rustc, clang, clang++, gcc; nasm for the x86-64 assembly)
        bench/run.py [runs] --scripting [NAME...]   Fledge as a scripting language, against Node.js, PHP, Python, Ruby, Lua...
        bench/run.py --modules [NAME...] [runs]   benchmarks of standard modules, see bench/modules/README.md
        bench/run.py --threads [runs]             parallel, spawn and channels, see bench/threads/README.md
@@ -197,7 +197,8 @@ if SCRIPTING:
     sys.exit()
 
 times, memory, sizes, spreads = [], [], [], {}
-for b in [] if BUILD_ONLY else BENCH:
+PICK = [a for a in ARGS if a in BENCH]  # bench/run.py 5 sort text: only these programs (and no build times)
+for b in [] if BUILD_ONLY else PICK or BENCH:
     src, exe, out, t, kb = os.path.join(HERE, b, b), {}, {}, {}, {}
     for lang in cmds("", ""):
         x = os.path.join(TMP, b + lang.replace(" ", ""))
@@ -408,6 +409,7 @@ def big_langs(ref_rows):
             "Zig": (lambda: (go(zb("ReleaseSafe", out("Zig", "cache"))), edit("Zig")), lambda: go(zb("ReleaseSafe", out("Zig", "cache")))),
         },
     }
+    lines = {l: sum(open(f).read().count("\n") for f in srcs(l, e)) for l, e in {"C#": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}.items() if L(l)}
     go(["dotnet", "restore", D["C#"], "-p:PublishAot=true"]) if L("C#") or L("C# AOT") else None
     rows = []
     for m, ls in modes.items():
@@ -434,13 +436,12 @@ def big_langs(ref_rows):
             sys.exit(f"big program: {l} prints something else")
         vals[l] = STAT([run(b.cmd)[0] for _ in range(RUNS)])
     rows.append(("run time of the optimised program", vals))
-    lines = {l: sum(open(f).read().count("\n") for f in srcs(l, e)) for l, e in {"C#": "cs", "Java": "java", "Kotlin": "kt", "Go": "go", "Swift": "swift", "Zig": "zig"}.items() if L(l)}
     ref = {name: v for name, v in ref_rows}
     rows = [(m, {**{k: ref.get(m, {}).get(k) for k in ("fledge", "rust") if ref.get(m, {}).get(k) is not None}, **v}) for m, v in rows]
     note = ", ".join(f"{n} lines of {l}" for l, n in lines.items())
     table(f"Other languages: build time of bench/big, milliseconds ({note}; median of {RUNS})", rows, ["fledge", "rust", *[l for l in LANGS if l != "Zig fast"]], 1000, chart="langs-build-time", unit_name=" ms")
 
-ref_rows = big_bench()
-if LANGS:
+ref_rows = [] if PICK else big_bench()
+if LANGS and not PICK:
     big_langs(ref_rows)
 shutil.rmtree(TMP, ignore_errors=True)

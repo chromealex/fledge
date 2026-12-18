@@ -16,32 +16,32 @@
 <line class="ax" x1="555.0" y1="64" x2="555.0" y2="544"/><text class="m" x="555.0" y="558" text-anchor="middle">7x</text>
 <line class="ax" x1="610.0" y1="64" x2="610.0" y2="544"/><text class="m" x="610.0" y="558" text-anchor="middle">8x</text>
 <text x="160" y="105.0" text-anchor="end" font-weight="600">check only</text>
-<rect x="170" y="68" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="79" font-weight="600">18 ms</text>
-<rect x="170" y="84" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="95">172 ms</text>
-<rect x="170" y="100" width="355.0" height="13" rx="2" fill="#6c86c4"/><text x="530.0" y="111">116 ms</text>
-<rect x="170" y="116" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="127">471 ms</text>
+<rect x="170" y="68" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="79" font-weight="600">10 ms</text>
+<rect x="170" y="84" width="440.0" height="13" rx="2" fill="#9c7b6b"/><text x="615.0" y="95">111 ms</text>
+<rect x="170" y="100" width="343.6" height="13" rx="2" fill="#6c86c4"/><text x="518.6" y="111">62.5 ms</text>
+<rect x="170" y="116" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="127">404 ms</text>
 <text x="160" y="183.0" text-anchor="end" font-weight="600">debug build</text>
-<rect x="170" y="146" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="157" font-weight="600">76.4 ms</text>
-<rect x="170" y="162" width="202.2" height="13" rx="2" fill="#9c7b6b"/><text x="377.2" y="173">281 ms</text>
-<rect x="170" y="178" width="98.3" height="13" rx="2" fill="#6c86c4"/><text x="273.3" y="189">136 ms</text>
-<rect x="170" y="194" width="399.8" height="13" rx="2" fill="#5f9e8f"/><text x="574.8" y="205">555 ms</text>
+<rect x="170" y="146" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="157" font-weight="600">59.3 ms</text>
+<rect x="170" y="162" width="236.1" height="13" rx="2" fill="#9c7b6b"/><text x="411.1" y="173">255 ms</text>
+<rect x="170" y="178" width="91.7" height="13" rx="2" fill="#6c86c4"/><text x="266.7" y="189">98.9 ms</text>
+<rect x="170" y="194" width="440.0" height="13" rx="2" fill="#5f9e8f"/><text x="615.0" y="205">493 ms</text>
 <text x="160" y="261.0" text-anchor="end" font-weight="600">optimised build</text>
-<rect x="170" y="224" width="137.4" height="13" rx="2" fill="#f76707"/><text x="312.4" y="235">441 ms</text>
-<rect x="170" y="240" width="222.9" height="13" rx="2" fill="#9c7b6b"/><text x="397.9" y="251">716 ms</text>
-<rect x="170" y="256" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="267" font-weight="600">177 ms</text>
-<rect x="170" y="272" width="292.4" height="13" rx="2" fill="#5f9e8f"/><text x="467.4" y="283">939 ms</text>
+<rect x="170" y="224" width="132.5" height="13" rx="2" fill="#f76707"/><text x="307.5" y="235">400 ms</text>
+<rect x="170" y="240" width="211.2" height="13" rx="2" fill="#9c7b6b"/><text x="386.2" y="251">638 ms</text>
+<rect x="170" y="256" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="267" font-weight="600">166 ms</text>
+<rect x="170" y="272" width="292.0" height="13" rx="2" fill="#5f9e8f"/><text x="467.0" y="283">881 ms</text>
 <text x="160" y="339.0" text-anchor="end" font-weight="600">run time of the optimised program</text>
-<rect x="170" y="302" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="313" font-weight="600">339 ms</text>
-<rect x="170" y="318" width="138.8" height="13" rx="2" fill="#9c7b6b"/><text x="313.8" y="329">855 ms</text>
-<rect x="170" y="334" width="91.8" height="13" rx="2" fill="#6c86c4"/><text x="266.8" y="345">565 ms</text>
-<rect x="170" y="350" width="106.4" height="13" rx="2" fill="#5f9e8f"/><text x="281.4" y="361">656 ms</text>
+<rect x="170" y="302" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="313" font-weight="600">329 ms</text>
+<rect x="170" y="318" width="136.0" height="13" rx="2" fill="#9c7b6b"/><text x="311.0" y="329">813 ms</text>
+<rect x="170" y="334" width="86.2" height="13" rx="2" fill="#6c86c4"/><text x="261.2" y="345">515 ms</text>
+<rect x="170" y="350" width="97.0" height="13" rx="2" fill="#5f9e8f"/><text x="272.0" y="361">580 ms</text>
 <text x="160" y="417.0" text-anchor="end" font-weight="600">optimised build again, nothing changed</text>
-<rect x="170" y="380" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="391" font-weight="600">87 ms</text>
-<rect x="170" y="396" width="120.4" height="13" rx="2" fill="#9c7b6b"/><text x="295.4" y="407">190 ms</text>
+<rect x="170" y="380" width="55.0" height="13" rx="2" fill="#f76707"/><text x="230.0" y="391" font-weight="600">81.2 ms</text>
+<rect x="170" y="396" width="114.8" height="13" rx="2" fill="#9c7b6b"/><text x="289.8" y="407">170 ms</text>
 <text x="160" y="495.0" text-anchor="end" font-weight="600">optimised build after a change in one file</text>
-<rect x="170" y="458" width="196.7" height="13" rx="2" fill="#f76707"/><text x="371.7" y="469">381 ms</text>
-<rect x="170" y="474" width="92.1" height="13" rx="2" fill="#9c7b6b"/><text x="267.1" y="485">178 ms</text>
-<rect x="170" y="490" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="501" font-weight="600">106 ms</text>
-<rect x="170" y="506" width="287.1" height="13" rx="2" fill="#5f9e8f"/><text x="462.1" y="517">556 ms</text>
+<rect x="170" y="458" width="187.9" height="13" rx="2" fill="#f76707"/><text x="362.9" y="469">344 ms</text>
+<rect x="170" y="474" width="88.4" height="13" rx="2" fill="#9c7b6b"/><text x="263.4" y="485">162 ms</text>
+<rect x="170" y="490" width="55.0" height="13" rx="2" fill="#6c86c4"/><text x="230.0" y="501" font-weight="600">101 ms</text>
+<rect x="170" y="506" width="285.8" height="13" rx="2" fill="#5f9e8f"/><text x="460.8" y="517">524 ms</text>
 <text class="m" x="700" y="580" text-anchor="end" font-size="10">arm64 Darwin, 2026-12-18</text>
 </svg>
