@@ -57,6 +57,10 @@ fn main() {
 ## parallel { }: a few things at once
 
 ```
+struct Tree {
+    kids: [Tree]
+}
+
 fn build(depth: int) -> Tree {
     if depth == 0 {
         return Tree { kids: [] }

@@ -79,7 +79,9 @@ const HELP: &str = "Fledge 0.5
   fledge watch FILE [run|test|check] [ARGS]  run again whenever a file of the program changes
   fledge shader FILE --target T [-o OUT]  GPU code of the shaders in FILE; T: msl, wgsl, spirv, hlsl
   fledge spec                     print the language reference (give it to your agent)
-  fledge spec NAME                print the page of the standard module NAME (`use NAME`)
+  fledge spec NAME                print the page of a topic (codes, errors, generics, ...) or of the
+                                  standard module NAME (`use NAME`)
+  fledge explain FDG0005          what an error code means, an example and the fix
 
 FILE is the main file of a program; the files it uses are found from there.
 Add --time before FILE to see how long each step took (on stderr).";
@@ -190,7 +192,7 @@ fn fmt(args: &[String]) {
 }
 
 /// Commands of `fledge`; any other first word that names a file runs it.
-const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec"];
+const COMMANDS: &[&str] = &["check", "fix", "fmt", "test", "run", "build", "outline", "spec", "explain"];
 
 fn is_script(a: &std::ffi::OsStr) -> bool {
     let s = a.to_string_lossy();
@@ -285,14 +287,21 @@ fn main() {
     if args[0] == "spec" {
         match args.get(1) {
             None => print!("{}", include_str!("../SPEC.md")),
-            Some(n) if n == "shaders" => print!("{}", include_str!("../spec/shaders.md")),
-            Some(n) => match stdlib::get(n) {
-                Some(m) => print!("{}", m.spec),
+            Some(n) => match stdlib::page(n) {
+                Some(p) => print!("{p}"),
                 None => {
+                    let topics: Vec<&str> = stdlib::TOPICS.iter().map(|t| t.0).collect();
                     let all: Vec<&str> = stdlib::MODULES.iter().map(|m| m.name).collect();
-                    die(format!("there is no standard module `{n}`; there are: {}", all.join(", ")))
+                    die(format!("there is no page `{n}`; topics: {}; modules: {}; or an error code such as FDG0005", topics.join(", "), all.join(", ")))
                 }
             },
+        }
+        return;
+    }
+    if args[0] == "explain" && args.len() == 2 {
+        match stdlib::code_entry(&args[1]) {
+            Some(p) => print!("{p}"),
+            None => die(format!("there is no error code `{}`; `fledge spec codes` lists them all", args[1])),
         }
         return;
     }

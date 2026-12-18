@@ -128,12 +128,14 @@ let n = f()? + (g() ?? 0)  // ?: else return its none or error; ??: else the rig
 
 ```
 enum Expr { Num(int), Add(Expr, Expr), Nil }  // or one per line, without commas
+const STAR = '*'
 let e = Add(Num(1), Nil)
 match e {
 	Num(n) => print(n)     // one statement or a block
-	Add(a, _) => { work(a) }
+	Add(a, _) => { print("add") }
 	Nil => {}
 }
+let c = read_input()[0]
 let kind = match c {       // a value only after `=` or `return`; each arm is an expression
 	'+' | '-' | STAR => 1  // literals and constants of an integer, str or bool
 	0 => return            // or leaves with return, break, continue or exit, also in { }
