@@ -230,6 +230,24 @@ fn alias(n: &str) -> Option<&'static str> {
         "index_of" | "indexOf" | "index" => "find",
         "substring" => "slice",
         "isize" | "usize" => "long",
+        // other languages: spec/from/*.md
+        "parseInt" | "intval" | "atoi" => "int",
+        "parseFloat" | "floatval" | "tonumber" | "Number" | "atof" => "f64",
+        "file_get_contents" => "read_file",
+        "file_put_contents" => "write_file",
+        "ToUpper" | "ToUpperInvariant" | "uppercase" | "uppercased" | "upcase" => "upper",
+        "ToLower" | "ToLowerInvariant" | "lowercase" | "lowercased" | "downcase" => "lower",
+        "Trim" => "trim",
+        "Contains" => "contains",
+        "StartsWith" | "hasPrefix" => "starts_with",
+        "EndsWith" | "hasSuffix" => "ends_with",
+        "Replace" => "replace",
+        "IndexOf" => "find",
+        "Split" => "split",
+        "ContainsKey" => "has",
+        "add" | "Add" | "push_back" | "add_last" | "addLast" => "push",
+        "ToString" => "str",
+        "clone" | "Clone" => "copy",
         _ => return None,
     })
 }
@@ -2815,6 +2833,17 @@ impl<'a> Checker<'a> {
                         x
                     }
                 };
+                if let Some(&si) = self.snames.get(n.as_str()) {
+                    // Point(1.0, 2.0) or new Point(1.0, 2.0): a constructor of another language
+                    let fs: Vec<String> = self.structs[si].1.iter().map(|f| f.0.clone()).collect();
+                    let mut d = Diag::new("FDG0003", sp, format!("a struct is made as {n} {{ {} }}", fs.iter().map(|f| format!("{f}: ...")).collect::<Vec<_>>().join(", ")));
+                    if fs.len() == argc && argc > 0 {
+                        let vals: Vec<String> = fs.iter().zip(args.iter()).map(|(f, a)| format!("{f}: {}", self.text(a.sp))).collect();
+                        d = d.fix(sp.s, sp.e, format!("{n} {{ {} }}", vals.join(", ")));
+                    }
+                    self.errs.push(d);
+                    return Ty::Struct(si);
+                }
                 let mut d = Diag::new("FDG0005", *nsp, format!("unknown function `{n}`"));
                 if n == "Err" {
                     d.msg = "an error is returned with `fail(...)`".into();
@@ -3271,6 +3300,79 @@ impl<'a> Checker<'a> {
         if m == "format" { Ty::Str } else { Ty::Void }
     }
 
+    /// `console.log(x)`, `Integer.parseInt(s)`, `Math.max(a, b)`, `strings.Split(s, ",")`: a call of a library of
+    /// another language, whose receiver is no name of the program. FDG0003 with the built-in to call.
+    fn foreign_call(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Option<Ty> {
+        let rt = self.text(args[0].sp).to_string();
+        let first = rt.split('.').next().unwrap_or("");
+        if !first.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || self.is_local(first) || self.consts.contains_key(first) || self.files.all[self.at].uses.iter().any(|u| u.name == first) {
+            return None;
+        }
+        let argc = args.len() - 1;
+        let (to, swap) = match (rt.as_str(), n) {
+            ("console", "log") | ("System.out", "println") | ("Console", "WriteLine") | ("fmt", "Println") => ("print", false),
+            ("Integer", "parseInt" | "valueOf") | ("Int32" | "int", "Parse") | ("strconv", "Atoi") | ("Number", "parseInt") | ("Convert", "ToInt32") => ("int", false),
+            ("Long", "parseLong") | ("Int64" | "long", "Parse") | ("Convert", "ToInt64") => ("long", false),
+            ("Double", "parseDouble") | ("Double" | "double", "Parse") | ("Number", "parseFloat") | ("Convert", "ToDouble") => ("f64", false),
+            ("Float", "parseFloat") | ("Single" | "float", "Parse") => ("f32", false),
+            ("String", "valueOf") | ("Integer" | "Long" | "Double", "toString") | ("strconv", "Itoa") | ("Convert", "ToString") => ("str", false),
+            ("Math" | "math", "max" | "Max" | "min" | "Min" | "abs" | "Abs" | "sqrt" | "Sqrt" | "floor" | "Floor") => ("", false),
+            ("strings", "Split" | "Join" | "Contains" | "HasPrefix" | "HasSuffix" | "ToUpper" | "ToLower" | "TrimSpace" | "ReplaceAll" | "Index") => ("", false),
+            ("string" | "String" | "str", "Join" | "join") => ("join", true),
+            ("Object", "keys") => ("keys", false),
+            ("System" | "os" | "process" | "sys" | "Environment", "exit" | "Exit") => ("exit", false),
+            ("File", "ReadAllText" | "read") | ("fs", "readFileSync") | ("Files", "readString") => ("read_file", false),
+            ("File", "WriteAllText" | "write") | ("fs", "writeFileSync") | ("Files", "writeString") => ("write_file", false),
+            _ => return None,
+        };
+        let to = match (to, n) {
+            ("", "HasPrefix") => "starts_with",
+            ("", "HasSuffix") => "ends_with",
+            ("", "TrimSpace") => "trim",
+            ("", "ReplaceAll") => "replace",
+            ("", "Index") => "find",
+            ("", _) => match n {
+                "ToUpper" => "upper",
+                "ToLower" => "lower",
+                _ => return Some(self.foreign_to(&n.to_ascii_lowercase(), nsp, args, sp, hint, false)),
+            },
+            (t, _) => t,
+        };
+        let keep = match to {
+            "read_file" if argc >= 1 => 1, // fs.readFileSync(p, "utf8")
+            "write_file" if argc >= 2 => 2,
+            _ => argc,
+        };
+        args.truncate(keep + 1);
+        Some(self.foreign_to(to, nsp, args, sp, hint, swap))
+    }
+    fn foreign_to(&mut self, to: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>, swap: bool) -> Ty {
+        let r = args[0].sp;
+        self.errs.retain(|e| !(e.span.s >= r.s && e.span.e <= r.e));
+        let mut rest: Vec<Expr> = args.drain(1..).collect();
+        if swap && rest.len() == 2 {
+            rest.swap(0, 1);
+        }
+        let list: Vec<String> = rest.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let fix = match (to, list.len()) {
+            ("print", 0) => "print(\"\")".to_string(),
+            ("print", 1) => format!("print({})", list[0]),
+            ("print", _) => format!("print($\"{}\")", list.iter().map(|a| format!("{{{a}}}")).collect::<Vec<_>>().join(" ")),
+            _ => format!("{to}({})", list.join(", ")),
+        };
+        let msg = format!("this is the built-in {to}(...); see `fledge spec` for the others");
+        self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+        if to == "print" && rest.len() != 1 {
+            rest.iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
+        }
+        let mut call = Expr { k: EK::Call(to.to_string(), nsp, rest, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
+        let at = self.errs.len();
+        self.expr(&mut call, hint);
+        self.errs.truncate(at);
+        call.ty
+    }
+
     /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
     fn method(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Ty {
         if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
@@ -3284,7 +3386,20 @@ impl<'a> Checker<'a> {
             self.err("FDG0003", sp, "language models are called through the module llm: `use llm`, then llm.ask(prompt) or llm.chat(msgs, llm.options()); `fledge spec llm` shows it all");
             return Ty::Err;
         }
+        if let Some(t) = self.foreign_call(n, nsp, args, sp, hint) {
+            return t;
+        }
         let (recv, argc) = (args[0].ty.clone(), args.len());
+        // s.isEmpty(), xs.is_empty(); Rust's s.clone() and s.to_owned() of a str
+        let empty = matches!(n, "isEmpty" | "is_empty" | "IsEmpty" | "empty") && argc == 1;
+        let same = matches!(n, "clone" | "to_owned" | "Clone") && argc == 1 && !matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Err);
+        if (empty && matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Str)) || same {
+            let r = self.text(args[0].sp).to_string();
+            let fix = if same { r } else if self.top { format!("len({r}) == 0") } else { format!("(len({r}) == 0)") };
+            let msg = if same { "values are shared or immutable: write the value alone; copy(xs) copies an array or map" } else { "there are no methods: len(x) == 0" };
+            self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+            return if same { recv } else { Ty::Bool };
+        }
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
         let elsewhere = nearest(n, self.funcs.keys().map(|s| s.as_str()).filter(|x| x.contains('.'))).unwrap_or_default();

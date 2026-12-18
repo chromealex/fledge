@@ -1419,6 +1419,20 @@ impl Parser {
                     e = ex(EK::Call(n, e.sp, if keep { v } else { vec![] }, Callee::Unresolved), sp);
                     continue;
                 }
+                if n.starts_with(|c: char| c.is_ascii_uppercase()) && matches!(next(1), Some(T::Id(f)) if f == "new") && next(2) == Some(&T::P("(")) {
+                    // Rust's Point::new(1.0, 2.0): the checker gives the struct literal
+                    let n = n.clone();
+                    let cut = self.cur().sp.s;
+                    self.bump();
+                    let to = self.bump().sp.e;
+                    self.errs.push(Diag::new("FDG0003", e.sp, "there is no `::new`; a struct is made as Point { x: 1.0 }").fix(cut, to, ""));
+                    self.bump();
+                    let v = self.list(")")?;
+                    let end = self.expect(")", "after the arguments")?;
+                    let sp = e.sp.to(end);
+                    e = ex(EK::Call(n, e.sp, v, Callee::Unresolved), sp);
+                    continue;
+                }
                 self.paths.push((n.clone(), self.cur().sp));
                 self.t[self.i].t = T::P(".");
             }
