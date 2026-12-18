@@ -50,7 +50,7 @@ gles=1
 	"$fledge" shader "$tmp/web/tri_shader.fdg" --target webgl2 --entry fs -o "$tmp/web/tri.frag" >>"$tmp/out" 2>&1 || gles=0
 progs="webgpu_triangle"
 [ $gles = 1 ] && progs="webgl_triangle $progs" || echo "SKIP webgl triangle: this fledge has no \`shader --target webgl2\` (claude/shaders-gles)"
-for p in $progs; do
+for p in webgl_triangle webgpu_triangle; do
 	"$fledge" build --target wasm32-browser "$tmp/web/$p.fdg" -o "$tmp/web/$p.wasm" >"$tmp/out" 2>&1 || fail "build $p: $(head -c 2000 "$tmp/out")"
 done
 
