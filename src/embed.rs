@@ -597,6 +597,22 @@ mod ffi_safety_tests {
     use super::*;
 
     #[test]
+    fn output_limit_rejects_string_and_recovers() {
+        let source = CString::new("fn answer() -> str { return \"hello\" }").unwrap();
+        let name = CString::new("answer").unwrap();
+        let p = fledge_compile(source.as_ptr(), std::ptr::null_mut());
+        assert!(!p.is_null());
+        let mut result = FledgeValue::none();
+        fledge_set_output_limit(p, 4);
+        assert_ne!(fledge_call(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+        assert_ne!(fledge_call_owned(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+        fledge_set_output_limit(p, 5);
+        assert_eq!(fledge_call(p, name.as_ptr(), std::ptr::null(), 0, &mut result, std::ptr::null_mut()), 0);
+        assert_eq!(result.len, 5);
+        fledge_free(p);
+    }
+
+    #[test]
     fn fuel_exhaustion_and_recovery() {
         let source = CString::new("fn answer() -> int { return 42 }").unwrap();
         let name = CString::new("answer").unwrap();
