@@ -444,7 +444,8 @@ impl<'a> C<'a> {
             } else if syms.insert(&x.sym) {
                 let ps: Vec<&str> = x.params.iter().map(c_ty).collect();
                 let ps = if ps.is_empty() { "void".into() } else { ps.join(", ") };
-                let _ = writeln!(o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\");", c_ty(&x.ret), x.sym, x.sym);
+                let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
+                let _ = writeln!(o, "extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};", c_ty(&x.ret), x.sym, x.sym);
             }
         }
         o
