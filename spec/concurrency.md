@@ -304,9 +304,9 @@ all threads of the server at once; arrays and maps among them are shared, so a h
 ### Threads of the HTTP server
 
 - `http.serve(port, handler)` starts one thread per core (performance cores on Apple chips; `FLEDGE_HTTP_THREADS`
-  sets the number). Each thread has its own event loop (kqueue on macOS, epoll on Linux), takes new connections
-  from the shared listening socket, reads requests and calls the handler itself. No request moves between
-  threads, so there is no queue and no lock on the way of a request.
+  sets the number). Each thread has its own event loop (kqueue on macOS, epoll on Linux, WSAPoll on Windows),
+  takes new connections from the shared listening socket, reads requests and calls the handler itself. No request
+  moves between threads, so there is no queue and no lock on the way of a request.
 - HTTP/1.1 with keep-alive and pipelining, `Content-Length` and chunked request bodies, `Expect: 100-continue`.
   Limits: 64 KB of headers (431), 64 MB of body (413), 60 s of silence in the middle of a request (closed).
 - A handler that waits (a call of `http.get`, a database, `time.sleep`) holds up the other connections of its
