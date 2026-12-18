@@ -1665,6 +1665,10 @@ TN int64_t tn_file_exists(tn_str *p, int64_t line) {
 // changes, writes it again, so no state is kept but the counts for `fledge test`.
 TN_VAR int64_t tn_snap_n[2]; // written new, rewritten by --update
 TN void tn_snap_stats(int64_t *out) { out[0] = tn_snap_n[0]; out[1] = tn_snap_n[1]; }
+// `fledge test --update` (1) and `--ci` (2) set the mode here: on Windows a variable the compiler sets with
+// SetEnvironmentVariable is not seen by getenv of the C runtime, so FLEDGE_SNAP alone would not reach tn_snap
+TN_VAR int64_t tn_snap_forced;
+TN void tn_snap_set_mode(int64_t m) { tn_snap_forced = m; }
 typedef struct { char *d; size_t n, cap; } tn_sb;
 static char *tn_strndup(const char *s, size_t n) {
     char *r = malloc(n + 1);
@@ -1902,7 +1906,7 @@ TN void tn_snap(tn_str *name, tn_str *text, tn_str *at, int64_t line) {
     char *nm = tn_strndup(name->d, (size_t)name->len);
     for (char *p = nm; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
     const char *m = getenv("FLEDGE_SNAP"), *ci = getenv("CI");
-    int mode = m && !strcmp(m, "update") ? 1 : (m && !strcmp(m, "ci")) || (!m && ci && *ci && strcmp(ci, "0") && strcmp(ci, "false")) ? 2 : 0;
+    int mode = tn_snap_forced ? (int)tn_snap_forced : m && !strcmp(m, "update") ? 1 : (m && !strcmp(m, "ci")) || (!m && ci && *ci && strcmp(ci, "0") && strcmp(ci, "false")) ? 2 : 0;
     tn_snap_e *es;
     int n = tn_snap_read(path, &es), k = 0;
     while (k < n && strcmp(es[k].name, nm)) k++;

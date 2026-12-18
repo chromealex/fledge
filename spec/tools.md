@@ -57,7 +57,8 @@ stay around `=`, `+=` and the other assignments, `=>`, `->`, after `,` and where
 (`a- -b`). On all .fdg files of the repository this saves 4.3% of the tokens (o200k_base, without comments);
 no blanks around `=` would save about 1.3% more, but `x=a+b` hides where the assignment is. Nothing else changes:
 lines are not joined or split, and the text of strings and comments, also of @"..." strings over several lines,
-stays as it is. Running it twice changes nothing.
+stays as it is. A file whose first line ends with \r\n gets \r\n at every line end; any other file gets \n.
+Running it twice changes nothing.
 `fledge fmt --check FILE...` changes no file; it prints `{"ok":false,"unformatted":[...]}` and exits with 1
 if some file would change. Tabs are blanks everywhere, and error columns count a tab as one character.
 `.editorconfig` sets tabs for editors.
