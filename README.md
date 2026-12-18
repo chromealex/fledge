@@ -190,6 +190,31 @@ Size of the source code in tokens, without comments, Fledge indented with tabs b
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
+## Benchmark index
+
+Every table, with its own README:
+
+- [bench/modules](bench/modules/README.md): every standard module against C, Rust and others, and the interpreters table
+- [bench/shaders](bench/shaders/README.md): GPU shaders in Fledge against MSL, WGSL, GLSL and HLSL
+- [bench/flagship](bench/flagship/README.md): logscope, a full program in Fledge and Rust
+- [bench/threads](bench/threads/README.md): parallel loops, spawn, channels
+- [bench/generics](bench/generics/README.md): generic code against hand-written code
+- [bench/f32](bench/f32/README.md): f32 against f64
+
+## Shaders
+
+`fledge shader` turns Fledge into Metal Shading Language or SPIR-V. Five classic shaders were written in Fledge and by hand in MSL, WGSL, GLSL and HLSL, and run on Metal on the same inputs (Apple M3 Ultra). Every result matches the hand-written MSL. Full tables, method and the remaining charts: [bench/shaders](bench/shaders/README.md).
+
+![shaders: GPU time, ms](bench/charts/shaders-gpu-time.svg)
+
+| | Fledge | MSL by hand | WGSL | GLSL | HLSL |
+|---|---:|---:|---:|---:|---:|
+| GPU time, ms: blur / mandel / pbr / reduce / particles | 🟢 0.342 / 0.331 / 0.043 / 0.118 / 0.378 | 0.343 / 0.331 / 0.044 / 0.124 / 0.378 | 🔴 0.661 / 0.489 / 0.044 / 0.133 / 0.373 | 0.341 / 0.339 / 0.043 / 0.127 / 0.375 | 0.344 / 0.342 / 0.043 / 0.139 / 0.379 |
+| compile, ms (pbr) | 🟢 5.6 | 36.1 | 6.4 | 🔴 148.3 | 51.9 |
+| tokens, all five | 🟢 1450 | 1590 | 🔴 1730 | 1532 | 🟢 1455 |
+
+Fledge generates the MSL a person would write, so it runs as fast as the hand-written shader; WGSL loses in blur and mandel because naga adds a loop counter that survives SPIR-V to MSL. Slang and rust-gpu are not measured yet.
+
 ## Fledge as a scripting language
 
 `fledge run file.fdg` checks the program, makes machine code in memory with Cranelift and runs it: there is no
