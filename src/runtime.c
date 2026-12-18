@@ -2512,7 +2512,7 @@ TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int3
         if (d) tn_drop_v(a, *(void **)p, d, 1, 0);
         return p;
     }
-    if (s == 1) k = (int64_t)tn_keep_str_slow((tn_str *)k, a);
+    if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
     tn_ent *e = m->e;
     int64_t b = m->cap * (int64_t)sizeof(tn_ent);
     tn_use(a);
