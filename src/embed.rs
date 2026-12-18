@@ -62,6 +62,7 @@ pub struct Program {
     room: AtomicUsize,
     max_input_bytes: AtomicUsize,
     max_output_bytes: AtomicUsize,
+    print_budget: std::sync::atomic::AtomicU64,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -269,7 +270,7 @@ fn compile(src: &str) -> Result<Program, String> {
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -426,7 +427,10 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let old_alloc = unsafe { tn_swap_alloc_budget(budget) };
     extern "C" { fn tn_swap_deny_workers(deny: i32) -> i32; }
     let old_workers = unsafe { tn_swap_deny_workers(p.deny_workers.load(Ordering::Relaxed) as i32) };
+    extern "C" { fn tn_swap_print_budget(bytes: u64) -> u64; }
+    let old_print = unsafe { tn_swap_print_budget(p.print_budget.load(Ordering::Relaxed)) };
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
+    unsafe { tn_swap_print_budget(old_print); }
     unsafe { tn_swap_deny_workers(old_workers); }
     let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
     p.last_alloc_bytes.store(if budget == u64::MAX { 0 } else { budget.saturating_sub(remaining) }, Ordering::Relaxed);
@@ -514,6 +518,12 @@ pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *con
     fledge_set_alloc_budget(p, q.alloc_bytes);
     fledge_set_deny_workers(p, q.deny_workers as i32);
     0
+}
+
+/// Limit language print bytes per execution, including newlines.
+#[no_mangle]
+pub extern "C" fn fledge_set_print_budget(p: *mut Program, bytes: u64) {
+    if let Some(p) = unsafe { p.as_ref() } { p.print_budget.store(bytes, Ordering::Relaxed); }
 }
 
 /// Limit returned string bytes before copying into host storage.
