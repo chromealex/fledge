@@ -934,6 +934,20 @@ pub unsafe extern "C" fn fledge_profile_chrome_trace(p: *mut Program, out: *mut 
     needed
 }
 
+#[repr(C)]
+pub struct FledgeTaskVmProfile {
+    pub id: u64,
+    pub checkpoints: u64,
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_task_vm(p: *mut Program, out: *mut FledgeTaskVmProfile, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let session = p.profile_session.load(Ordering::Acquire);
+    if session == 0 { return 0; }
+    extern "C" { fn tn_task_vm_profiles(session: u64, out: *mut FledgeTaskVmProfile, capacity: usize) -> usize; }
+    tn_task_vm_profiles(session, out, capacity)
+}
+
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
 #[no_mangle]
 pub unsafe extern "C" fn fledge_profile_speedscope(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
