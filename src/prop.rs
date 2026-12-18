@@ -50,7 +50,7 @@ pub fn new_seed() -> u64 {
 /// The code and place of an error: shrinking keeps only cases that fail the same way.
 fn kind(e: &str) -> String {
     let field = |k: &str| e.find(k).map(|i| e[i..].split([',', '}']).next().unwrap_or("").to_string()).unwrap_or_default();
-    format!("{}{}{}", field("\"code\":"), field("\"file\":"), field("\"line\":"))
+    format!("{}{}{}", field("\"code\":"), field("\"file\":"), field("\"at\":"))
 }
 
 struct Runner<'a> {

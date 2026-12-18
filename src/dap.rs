@@ -61,7 +61,7 @@ fn build(file: &str, release: bool, dir: &std::path::Path) -> Result<String, Str
         // the first error message of the JSON report, with its line
         let msg = parse(text.trim()).ok().and_then(|j| {
             let e = j.get("errors").arr().first()?.clone();
-            let line = e.get("line").num().map_or(String::new(), |l| format!(", line {l}"));
+            let line = e.get("at").str().and_then(crate::diag::parse_at).map_or(String::new(), |a| format!(", line {}", a.line));
             let f = e.get("file").str().map_or(String::new(), |f| format!(" in {f}"));
             Some(format!("{}{f}{line}: {}", e.get("code").str().unwrap_or(""), e.get("message").str().unwrap_or("")))
         });
