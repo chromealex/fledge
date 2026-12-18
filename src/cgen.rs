@@ -1043,9 +1043,10 @@ impl<'a> C<'a> {
                 self.line(exit);
                 self.heads.truncate(heads);
             }
-            SK::Each(_, _, a, body, id) if self.keep.of_loop(s).is_none() && matches!(a.k, EK::Call(_, _, _, Callee::Builtin(B::Split))) => {
+            SK::Each(_, _, a, body, id) if crate::own::lazy_split(a) => {
                 // the pieces one by one, without the array (see tn_split_next): the loop cannot name the array, and
-                // a loop that frees per round stores nothing it made (Facts::cleans), so a piece dies with its round
+                // a loop that frees per round stores nothing it made (Facts::cleans), and a keep loop keeps a piece it
+                // stores (own.rs takes it as made in the round)
                 let EK::Call(_, _, args, _) = &a.k else { unreachable!() };
                 let ln = self.ln(a.sp.line);
                 let x = self.expr(&args[0]);

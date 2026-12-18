@@ -1478,7 +1478,7 @@ impl<'a> G<'_, 'a> {
                 self.release(mark);
                 self.exit(sv);
             }
-            SK::Each(_, _, a, body, id) if self.keep.of_loop(s).is_none() && matches!(a.k, EK::Call(_, _, _, Callee::Builtin(B::Split))) => {
+            SK::Each(_, _, a, body, id) if crate::own::lazy_split(a) => {
                 // the pieces one by one, without the array (see the same in cgen.rs)
                 let EK::Call(_, _, args, _) = &a.k else { unreachable!() };
                 let x = self.expr(&args[0]);

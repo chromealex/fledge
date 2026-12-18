@@ -30,6 +30,8 @@ Memory is given back by regions, never one value at a time:
 - **Long temporaries.** A text read by `read_file` (or trimmed, replaced, upper- or lower-cased from one) that only
   one `split`, `trim`, `replace`, `upper` or `lower` sees is freed right after that call. Files of 2 MB and more are
   read into pages of their own, which go back to the system when they are freed.
+- **Split loops.** `for x in split(s, sep)` makes each piece in its round, without the array of all pieces; a
+  piece that the round stores into older data is kept like any value made in the round.
 - **Returns from keep loops.** A `return` inside keep loops ends their arenas when the value is a number, a
   plain value or a text (copied below them first); with an array or struct made in a round they stay, as part
   of the caller's region.

@@ -236,6 +236,12 @@ impl<'a> Walk<'a> {
         for v in declares(s) {
             self.decl.insert(v, around.clone());
         }
+        // `for x in split(..)` makes each x in its round (tn_split_next): x is young there, like a `let` in the body
+        if let SK::Each(_, _, a, _, id) = &s.k {
+            if lazy_split(a) {
+                self.decl.insert(*id, [around.as_slice(), &[s as *const Stmt]].concat());
+            }
+        }
         if let SK::Return(v) = &s.k {
             self.returns.push((s, around.clone(), v.as_ref()));
         }
@@ -396,4 +402,9 @@ impl<'a> Walk<'a> {
 /// `str(x)` of a number
 fn number_text(e: &Expr) -> bool {
     matches!(&e.k, EK::Call(_, _, a, Callee::Builtin(B::Str)) if a.len() == 1 && scalar(&a[0].ty))
+}
+
+/// `for x in split(s, sep)`: the backends take the pieces one by one (tn_split_next), each made in its round
+pub fn lazy_split(a: &Expr) -> bool {
+    matches!(a.k, EK::Call(_, _, _, Callee::Builtin(B::Split)))
 }
