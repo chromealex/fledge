@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Measures logscope (bench/flagship) in Fledge and Rust: run time, peak memory, binary size, build times, source size.
+Also the ports to C# (JIT and NativeAOT), Java, Kotlin and Go (cs/, java/, kt/, go/), built by bench/langs.py.
 
-  python3 bench/flagship/bench.py [runs] [--skip-build-time] [--skip-run]
+  python3 bench/flagship/bench.py [runs] [--skip-build-time] [--skip-run] [--no-langs]
+
+--no-langs leaves the ports out. Java and Kotlin need the jars of bench/langs_jars.sh; columns whose toolchain is
+missing are left out.
 
 Makes bench/flagship/data/full with gen.py if it is missing (about 380 MB, not in git). Every run is checked to
 print the same report as the Rust version. Runs of the different versions alternate, so a busy moment of the
@@ -9,6 +13,9 @@ machine hits all of them; the tables take the best of `runs` (default 5) for tim
 Writes bench/flagship/results.json and prints the tables as Markdown.
 """
 import json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import langs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -20,6 +27,13 @@ TMP = tempfile.mkdtemp(prefix="flagship-")
 ENV = dict(os.environ, PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
 for k in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
     ENV.pop(k, None)
+# the ports: column -> source folder (bench/langs.py builds them)
+PORTS = {"C#": "cs", "C# AOT": "cs", "Java": "java", "Kotlin": "kt", "Go": "go"}
+# how each port runs on one thread: environment, extra JVM flags
+ONE = {"C#": ({"DOTNET_PROCESSOR_COUNT": "1"}, []), "C# AOT": ({"DOTNET_PROCESSOR_COUNT": "1"}, []),
+       "Java": ({}, ["-XX:ActiveProcessorCount=1"]), "Kotlin": ({}, ["-XX:ActiveProcessorCount=1"]), "Go": ({"GOMAXPROCS": "1"}, [])}
+SOURCES = {"C#": ["cs/Program.cs", "cs/logscope.csproj"], "Java": ["java/Main.java"], "Kotlin": ["kt/Main.kt"],
+           "Go": ["go/main.go", "go/main_test.go", "go/go.mod"]}
 
 
 def sh(cmd, cwd=None, env=None, check=True):
@@ -62,7 +76,22 @@ def builds():
     return fr, ff, os.path.join(rs, "target", "release", "logscope"), rs
 
 
-def run_times(fr, ff, rb):
+def jvm(cmd, flags=()):
+    """a JVM command with flags after `java`; sqlite-jdbc loads its native library, which needs native access"""
+    return [cmd[0], "--enable-native-access=ALL-UNNAMED", *flags, *cmd[1:]] if cmd[0] == langs.JAVA else cmd
+
+
+def port_builds():
+    """the ports, built in TMP: column -> langs.Built (with the time of a clean build)"""
+    if "--no-langs" in sys.argv:
+        return {}
+    out = {}
+    for col in langs.available(list(PORTS)):
+        out[col] = langs.build(col, os.path.join(HERE, PORTS[col]), os.path.join(TMP, "port-" + col.replace(" ", "").replace("#", "s")))
+    return out
+
+
+def run_times(fr, ff, rb, ports):
     one = {"FLEDGE_THREADS": "1", "RAYON_NUM_THREADS": "1"}
     src = os.path.join(HERE, "fdg", "logscope.fdg")
     cfgs = {
@@ -74,6 +103,10 @@ def run_times(fr, ff, rb):
         "Fledge run (JIT)": ([FLEDGE, "run", src, DATA, *ARGS], {}),
         "Fledge interp": ([FLEDGE, "run", "--interpret", src, DATA, *ARGS], {}),
     }
+    for col, b in ports.items():
+        cfgs[col] = (jvm(b.cmd) + [DATA, *ARGS], {})
+        env, flags = ONE[col]
+        cfgs[col + ", 1 thread"] = (jvm(b.cmd, flags) + [DATA, *ARGS], env)
     ref = run([rb, DATA, *ARGS])[2]
     t, m, loads = {}, {}, []
     for _ in range(RUNS):
@@ -139,22 +172,86 @@ def build_times(rs):
         add("release build after a change of one function", "Fledge", timed([FLEDGE, "build", "--release", fsrc, "-o", out], env=env))
         add("release build after a change of one function", "Rust", timed([*cargo, "--release"], cwd=rs))
         shutil.rmtree(cache, ignore_errors=True)
+    port_build_times(add, loads)
     return {"build_s": {r: {c: min(v) for c, v in cols.items()} for r, cols in rows.items()}, "load": [min(loads), max(loads)]}
 
 
-def sizes(fr, ff, rb):
+def port_build_times(add, loads):
+    """Build times of the ports, in copies of their folders. Rows as for Fledge and Rust where the language has them:
+    C# release = `dotnet publish -c Release` (C# AOT with NativeAOT), debug = `dotnet build`; NuGet packages come
+    built, so "dependencies already built" is the clean build again. Java and Kotlin have one kind of build (javac /
+    kotlinc of all files, then a .jar; libraries are .jar files). Go has one kind of build; "clean" starts with an
+    empty build cache (go-sqlite3 compiles SQLite with cgo), the next row with a full one. The change of one function
+    edits the text of the error in parse_ts, as for Fledge and Rust."""
+    if "--no-langs" in sys.argv:
+        return
+    avail = langs.available(list(PORTS))
+    for col in avail:
+        src = os.path.join(TMP, "bt-" + PORTS[col] + ("-aot" if col == "C# AOT" else ""))
+        shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(os.path.join(HERE, PORTS[col]), src)
+        main = os.path.join(src, SOURCES["C#" if col == "C# AOT" else col][0].split("/")[1])
+        out = os.path.join(TMP, "bt-out-" + col.replace(" ", "").replace("#", "s"))
+        cache = os.path.join(TMP, "bt-gocache")
+        for n in range(RUNS):
+            loads.append(load())
+            if col in ("C#", "C# AOT"):
+                aot = "-p:PublishAot=" + ("true" if col == "C# AOT" else "false")
+                pub = ["dotnet", "publish", src, "-c", "Release", "-o", out, aot, "--nologo", "-v", "q"]
+                if col == "C#":
+                    for d in ("obj", "bin"):
+                        shutil.rmtree(os.path.join(src, d), ignore_errors=True)
+                    add("fast / debug build, clean", col, timed(["dotnet", "build", src, "--nologo", "-v", "q"], env=langs.ENV))
+                    edit(main, n + 100)
+                    add("fast / debug build after a change of one function", col, timed(["dotnet", "build", src, "--nologo", "-v", "q"], env=langs.ENV))
+                for d in ("obj", "bin"):
+                    shutil.rmtree(os.path.join(src, d), ignore_errors=True)
+                t = timed(pub, env=langs.ENV)
+                add("release build, clean", col, t)
+                add("release build, clean, dependencies already built", col, t)
+                edit(main, n + 200)
+                add("release build after a change of one function", col, timed(pub, env=langs.ENV))
+            elif col == "Go":
+                env = dict(langs.ENV, GOCACHE=cache, GOFLAGS="-mod=mod")
+                gob = ["go", "build", "-trimpath", "-o", os.path.join(out, "logscope"), "."]
+                shutil.rmtree(cache, ignore_errors=True)
+                add("release build, clean", col, timed(gob, cwd=src, env=env))
+                edit(main, n + 100)
+                add("release build, clean, dependencies already built", col, timed(gob, cwd=src, env=env))
+                edit(main, n + 200)
+                add("release build after a change of one function", col, timed(gob, cwd=src, env=env))
+            else:  # Java, Kotlin: one kind of build, of all files
+                b = lambda: langs.build(col, src, out).seconds
+                add("release build, clean", col, b())
+                add("release build, clean, dependencies already built", col, b())
+                edit(main, n + 200)
+                add("release build after a change of one function", col, b())
+        sh(["chmod", "-R", "u+w", cache], check=False)
+        shutil.rmtree(cache, ignore_errors=True)
+        langs.clean_dotnet(src, out)
+
+
+def sizes(fr, ff, rb, ports):
+    """bytes of the program; C# is its .dll files (without .NET), Java and Kotlin their .jar (without the JVM and the
+    libraries; Kotlin with its runtime); C# AOT also needs libe_sqlite3.dylib next to it, which is not counted"""
     out = {}
-    for name, p in (("Fledge release", fr), ("Fledge fast", ff), ("Rust", rb)):
+    native = [("Fledge release", fr), ("Fledge fast", ff), ("Rust", rb)]
+    native += [(c, b.cmd[0]) for c, b in ports.items() if c in ("C# AOT", "Go")]
+    for name, p in native:
         s = os.path.join(TMP, "stripped")
         shutil.copy(p, s)
         sh(["strip", s])
         out[name] = {"as built": os.path.getsize(p), "stripped": os.path.getsize(s)}
+    for c, b in ports.items():
+        out.setdefault(c, {"as built": b.size})
     return out
 
 
 def source():
     files = {"Fledge": [os.path.join(HERE, "fdg", "logscope.fdg")],
              "Rust": [os.path.join(HERE, "rs", "src", "main.rs"), os.path.join(HERE, "rs", "Cargo.toml")]}
+    if "--no-langs" not in sys.argv:
+        files.update({lang: [os.path.join(HERE, f) for f in fs] for lang, fs in SOURCES.items()})
     out = {}
     for lang, fs in files.items():
         r = sh(["node", os.path.join(ROOT, "bench", "tokens.cjs"), *fs])
@@ -170,10 +267,13 @@ def main():
     res = {"machine": f"{platform.machine()} {platform.system()} {platform.mac_ver()[0]}", "date": time.strftime("%Y-%m-%d"),
            "runs": RUNS, "rustc": sh(["rustc", "--version"]).stdout.strip()}
     fr, ff, rb, rs = builds()
+    ports = port_builds()
+    if ports:
+        res["langs"] = langs.versions()
     res["source"] = source()
-    res["size"] = sizes(fr, ff, rb)
+    res["size"] = sizes(fr, ff, rb, ports)
     if "--skip-run" not in sys.argv:
-        res["run"] = run_times(fr, ff, rb)
+        res["run"] = run_times(fr, ff, rb, ports)
     if "--skip-build-time" not in sys.argv:
         res["build"] = build_times(rs)
     json.dump(res, open(os.path.join(HERE, "results.json"), "w"), indent=1)

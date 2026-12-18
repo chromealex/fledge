@@ -20,5 +20,10 @@ done <<'LIST'
 com/fasterxml/jackson/core jackson-core 2.20.1
 com/fasterxml/jackson/core jackson-databind 2.20.1
 com/fasterxml/jackson/core jackson-annotations 2.20
+com/fasterxml/jackson/module jackson-module-kotlin 2.20.1
+org/jetbrains/kotlin kotlin-reflect 2.5.0
 org/xerial sqlite-jdbc 3.51.1.0
+org/apache/commons commons-csv 1.14.1
+commons-io commons-io 2.22.0
+commons-codec commons-codec 1.23.0
 LIST

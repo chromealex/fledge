@@ -75,7 +75,7 @@ def files(src, ext):
     return sorted(glob.glob(os.path.join(src, "*." + ext))) if os.path.isdir(src) else [src]
 
 
-def build(lang, src, out, zig_libs=(), swift_flags=()):
+def build(lang, src, out, zig_libs=(), swift_flags=(), zig_flags=(), zig_c=()):
     """build src (a file or a folder) for lang into the folder out; returns Built"""
     os.makedirs(out, exist_ok=True)
     name = os.path.splitext(os.path.basename(src.rstrip("/")))[0]
@@ -104,7 +104,7 @@ def build(lang, src, out, zig_libs=(), swift_flags=()):
         jar = os.path.join(out, name + ".jar")
         sh([os.path.join(JAVA_HOME, "bin", "jar"), "--create", "--file", jar, "-C", cls, "."])
         shutil.rmtree(cls)
-        cmd = [JAVA, "-cp", ":".join([jar, *cp]), "Main"]
+        cmd = [JAVA, "--enable-native-access=ALL-UNNAMED", "-cp", ":".join([jar, *cp]), "Main"]
         size = os.path.getsize(jar)
     elif lang == "Kotlin":
         cp = deps(src)
@@ -112,7 +112,7 @@ def build(lang, src, out, zig_libs=(), swift_flags=()):
         sh(["kotlinc", *files(src, "kt"), "-include-runtime", "-jvm-target", "25", "-nowarn",
             *(["-cp", ":".join(cp)] if cp else []), "-d", jar])
         main = "MainKt" if os.path.isdir(src) else name[:1].upper() + name[1:] + "Kt"
-        cmd = [JAVA, "-cp", ":".join([jar, *cp]), main]
+        cmd = [JAVA, "--enable-native-access=ALL-UNNAMED", "-cp", ":".join([jar, *cp]), main]
         size = os.path.getsize(jar)
     elif lang == "Go":
         exe = os.path.join(out, name)
@@ -121,7 +121,8 @@ def build(lang, src, out, zig_libs=(), swift_flags=()):
             subprocess.run(["go", "build", "-trimpath", "-o", exe, "."], cwd=src, check=True, capture_output=True,
                            env={**ENV, "GOFLAGS": "-mod=mod"})
         else:
-            sh(["go", "build", "-trimpath", "-o", exe, src])
+            # in the file's folder, so that a go.mod there (third-party packages) is used
+            sh(["go", "build", "-trimpath", "-o", exe, os.path.abspath(src)], cwd=os.path.dirname(os.path.abspath(src)))
         cmd, size = [exe], os.path.getsize(exe)
     elif lang == "Swift":
         exe = os.path.join(out, name)
@@ -139,8 +140,17 @@ def build(lang, src, out, zig_libs=(), swift_flags=()):
         exe = os.path.join(out, name)
         root = os.path.join(src, "main.zig") if os.path.isdir(src) else src
         cache = os.path.join(out, "zig-cache")
-        sh(["zig", "build-exe", "-O", "ReleaseSafe" if lang == "Zig" else "ReleaseFast", root, f"-femit-bin={exe}",
-            "--cache-dir", cache, *[x for l in zig_libs for x in (["-lc"] if l == "c" else ["-l" + l])], "--name", name])
+        if zig_c:  # C headers: Zig 0.16+ has no @cImport; translate-c makes a module `c` (what build.zig's addTranslateC does)
+            hdr, cz = os.path.join(out, "c.h"), os.path.join(out, "c.zig")
+            open(hdr, "w").write("".join(f"#include <{h}>\n" for h in zig_c))
+            with open(cz, "w") as f:  # into a file: zig 0.17 translate-c spins when its output is a pipe
+                subprocess.run(["zig", "translate-c", *[x for x in zig_flags if x.startswith("-I")], "-lc", hdr],
+                               stdout=f, stdin=subprocess.DEVNULL, env=ENV, check=True)
+            root_args = ["--dep", "c", f"-Mroot={root}", f"-Mc={cz}"]
+        else:
+            root_args = [root]
+        sh(["zig", "build-exe", "-O", "ReleaseSafe" if lang == "Zig" else "ReleaseFast", *root_args, f"-femit-bin={exe}",
+            "--cache-dir", cache, *zig_flags, *[x for l in zig_libs for x in (["-lc"] if l == "c" else ["-l" + l])], "--name", name])
         shutil.rmtree(cache, ignore_errors=True)
         cmd, size = [exe], os.path.getsize(exe)
     else:

@@ -301,6 +301,14 @@ over HTTPS (TLS 1.3, ECDSA P-256 certificate, keep-alive), for the Fledge engine
 not installed. Node, Bun and Python (asyncio) have one thread; PHP is one process with `stream_select`; Ruby has a
 thread per connection. Lua has no sockets in its standard library, and `fledge run --interpret` cannot give a
 Fledge function to C, so these are n/a. Memory: resident size after the load (OpenSSL adds about 7 MB).
+C# is ASP.NET Core minimal API on Kestrel with the slim builder of the AOT template (JIT and NativeAOT; logging off,
+System.Text.Json with source generation), Java and Kotlin the JDK's `com.sun.net.httpserver` with a virtual thread per
+request and Jackson 2.20, Go `net/http` and `encoding/json`, Zig `std.http.Server` with a task of `std.Io.Threaded` per
+connection and `std.json`. .NET and the JVM see THREADS processors (`DOTNET_PROCESSOR_COUNT`, `-XX:ActiveProcessorCount`),
+Go gets `GOMAXPROCS`; Zig has a thread per connection, so it is not held to one thread. Swift has no HTTP server
+without packages (SwiftNIO, Vapor, Hummingbird), which were left out for disk space; it is only a client.
+Their clients: C# `HttpClient`, Java and Kotlin `java.net.http.HttpClient`, Go `net/http`, Swift `URLSession`, Zig
+`std.http.Client`, each reading the whole body into memory, as Rust's ureq does.
 Client: 10 downloads of 64 MB from a local Node server; `c` is the curl
 command, Python urllib, Ruby Net::HTTP, PHP the curl extension, Node and Bun `fetch`. Fledge keeps every body it
 read until the program ends (loops do not free data above 4 KB), hence the peak memory.
@@ -1738,7 +1746,7 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 ## sqlite
 
-Workloads: insert: 200,000 inserts with parameters in one transaction into a new file; query: all 200,000 rows of a table read five times; lookup: 100,000 rows read by primary key. Fledge, C and Rust (rusqlite) use SQLite 3.54 of Homebrew; Python, PHP and Node (node:sqlite) the SQLite built into them. Lua and Ruby have no SQLite without packages. Fledge's `sqlite.rows` gives all rows of a query at once, as `[[sqlite.Value]]`, so query keeps 200,000 rows in memory (140 MB) where C and Rust read one row at a time.
+Workloads: insert: 200,000 inserts with parameters in one transaction into a new file; query: all 200,000 rows of a table read five times; lookup: 100,000 rows read by primary key. Fledge, C and Rust (rusqlite) use SQLite 3.54 of Homebrew; Python, PHP and Node (node:sqlite) the SQLite built into them. Lua and Ruby have no SQLite without packages. Fledge's `sqlite.rows` gives all rows of a query at once, as `[[sqlite.Value]]`, so query keeps 200,000 rows in memory (140 MB) where C and Rust read one row at a time. C# uses Microsoft.Data.Sqlite 10.0 with its bundled SQLite (e_sqlite3; the 1.5 MB library is not in the size, as the system SQLite of C and Rust is not); Java and Kotlin JDBC with xerial sqlite-jdbc 3.51 (its own SQLite, the jar not in the size; Kotlin's jar holds the Kotlin library); Go database/sql with mattn/go-sqlite3 1.14 (cgo, SQLite compiled in); Swift the SQLite3 C API of the macOS SDK (the system SQLite); Zig the C API of Homebrew's SQLite (`zig translate-c`), binding the name with SQLITE_STATIC because translate-c cannot express SQLITE_TRANSIENT.
 
 🟢 best in row, 🔴 worst in row; values within 3% (or within run-to-run noise) of each other count as a tie.
 
