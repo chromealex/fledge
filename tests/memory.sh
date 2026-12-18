@@ -53,8 +53,12 @@ for f in "${files[@]}"; do
         { fail "asan $f: $(head -c 1500 "$tmp/$n.err")"; continue; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
     if [ "$(uname)" = Darwin ] && command -v leaks >/dev/null; then
-        leaks --atExit -- "$tmp/$n" >"$tmp/leaks" 2>&1
-        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || fail "leaks $f: $(grep -E 'leaks for|LEAK' "$tmp/leaks" | head -5)"
+        # leaks itself sometimes fails under load and gives no verdict: then once more (a real leak always has one)
+        for _ in 1 2; do
+            leaks --atExit -- "$tmp/$n" >"$tmp/leaks" 2>&1
+            grep -q "leaks for" "$tmp/leaks" && break
+        done
+        grep -q " 0 leaks for 0 total leaked bytes" "$tmp/leaks" || fail "leaks $f: $( (grep -E 'leaks for|LEAK' "$tmp/leaks" || tail -3 "$tmp/leaks") | head -5)"
     fi
 done
 
