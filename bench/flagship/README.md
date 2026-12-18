@@ -55,8 +55,11 @@ Peak memory in MB:
 
 | | Fledge release | Fledge fast | Rust |
 |---|---:|---:|---:|
-| all cores | 🔴 2000 | 🔴 1999 | 🟢 **797** |
-| 1 thread | 🔴 1983 | – | 🟢 **713** |
+| all cores | 806 | 806 | 797 |
+| 1 thread | 🔴 790 | – | 🟢 **713** |
+
+Fledge rows measured again on claude/memory-footprint (median of 3, same data; Rust from the run above): was
+2000 / 1999 / 1983 MB before loops freed json.read results per round and split stopped holding the file twice.
 
 Without machine code (no Python or other scripting version was written, so this table has Fledge only):
 

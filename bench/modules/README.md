@@ -165,10 +165,10 @@ counts both words.
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| captures | 🔴 130.1 | 🔴 130.2 | 🔴 130.2 | 🟢 **99.2** | 🟢 **98.0** |
-| ignorecase | 🔴 119.1 | 🔴 119.1 | 🔴 119.0 | 🟢 **99.0** | 🟢 **98.0** |
-| ips | 🔴 207.0 | 🔴 207.0 | 🔴 207.0 | 🟢 **99.5** | 🟢 **98.0** |
-| replace | 🔴 318.1 | 🔴 318.1 | 🔴 318.2 | 🟢 **189.6** | 🟢 **188.3** |
+| captures | 🔴 129.7 | 🔴 130.2 | 🔴 129.7 | 🟢 **99.2** | 🟢 **98.0** |
+| ignorecase | 🔴 118.6 | 🔴 119.1 | 🔴 118.5 | 🟢 **99.0** | 🟢 **98.0** |
+| ips | 🔴 206.5 | 🔴 207.0 | 🔴 206.5 | 🟢 **99.5** | 🟢 **98.0** |
+| replace | 🔴 317.7 | 🔴 318.1 | 🔴 317.7 | 🟢 **189.6** | 🟢 **188.3** |
 
 ### Compiled: size of the program, KB
 
@@ -219,8 +219,9 @@ counts both words.
 ## csv
 
 csv.read into structs needs `csv.read(Row, text)`, which waits for the code that json.read makes
-(claude/modules-io); until then it has no Fledge column. stream: Fledge keeps the memory of every row, because
-the reader is changed in the loop and the compiler does not free what it may still hold.
+(claude/modules-io); until then it has no Fledge column. stream: each round frees its row
+(claude/memory-footprint: calls that store into their arguments get the arena of that data); what stays is
+the file itself and the 1 MB pieces the reader keeps, so Fledge still holds about 50 MB where Rust streams.
 
 Apple M3 Ultra, macOS 15.6 (Darwin 24.6.0), 2026-12-18, median of 5 runs; other agents were running (load 14-19).
 rustc 1.99.1, Apple clang 17.0.0; Python 3.15.2, PHP 8.6.1, Node.js 22.23, Bun 1.4.5, Ruby 4.0.10, Lua 5.5.1,
@@ -249,10 +250,10 @@ PHP fgetcsv/fputcsv, Ruby's csv gem. JavaScript and Lua have no CSV reader in th
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 🟢 **251.4** | 🟢 **250.5** | 🔴 259.6 |
+| parse | 🟢 **251.7** | 🟢 **251.1** | 🔴 259.6 |
 | read | – | – | 240.4 |
-| stream | 🔴 307.5 | 🔴 307.5 | 🟢 **1.7** |
-| write | 158.8 | 🔴 172.4 | 🟢 **31.0** |
+| stream | 🔴 52.1 | 🔴 52.1 | 🟢 **1.7** |
+| write | 158.7 | 🔴 173.4 | 🟢 **31.0** |
 
 ### Compiled: size of the program, KB
 
@@ -914,8 +915,8 @@ ASM: base64 and hex have hand-written vector code both ways (std/encoding.c): NE
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| base64 | 🔴 182.7 | 🔴 182.7 | 🔴 182.6 | 🟢 **108.1** | 🟢 **107.9** |
-| hex | 🔴 225.3 | 🔴 225.3 | 🔴 225.3 | 137.6 | 🟢 **129.2** |
+| base64 | 🟢 **108.0** | 🔴 182.7 | 🟢 **108.0** | 🟢 **108.1** | 🟢 **107.9** |
+| hex | 🟢 **129.4** | 🔴 225.3 | 🟢 **129.3** | 137.6 | 🟢 **129.2** |
 | numbers | 🔴 92.8 | 🔴 92.8 | 🔴 92.8 | 55.3 | 🟢 **46.9** |
 
 ### Compiled: size of the program, KB
@@ -981,9 +982,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. A millio
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| format | 🟢 **1.2** | 1.3 | 🔴 2.0 | 1.4 |
+| format | 🟢 **1.3** | 🟢 **1.3** | 🔴 2.0 | 1.4 |
 | now | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
-| parse | 🔴 88.2 | 🔴 88.2 | 25.3 | 🟢 **1.3** |
+| parse | 🔴 25.1 | 🔴 25.1 | 🔴 25.3 | 🟢 **1.3** |
 
 ### Compiled: size of the program, KB
 
@@ -1048,9 +1049,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.4; median of 3 runs. Upper an
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| case | 🔴 81.5 | 🔴 81.4 | 🟢 **49.5** |
-| count | 🔴 82.4 | 🔴 82.4 | 🟢 **17.5** |
-| nfc | 🔴 67.8 | 🔴 67.8 | 🟢 **36.0** |
+| case | 49.4 | 49.4 | 49.5 |
+| count | 🔴 82.0 | 🔴 81.9 | 🟢 **17.5** |
+| nfc | 35.8 | 35.8 | 36.0 |
 
 ### Compiled: size of the program, KB
 
@@ -1286,8 +1287,7 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 Rust. Interpreters: 100 tones and 1200 sounds; Python uses numpy, Node.js and Bun Float32Array, PHP, Lua and Ruby
 plain arrays of doubles (so their totals round differently and are not compared).
 
-The Fledge program is large because miniaudio comes with the module. `tones` keeps 189 MB: the runtime does not
-free big arrays at the end of a loop round, so all 1000 tones stay until the end.
+The Fledge program is large because miniaudio comes with the module. Each round of `tones` frees its tone.
 
 Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10 (numpy), PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 19-31 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
 
@@ -1562,10 +1562,10 @@ Workloads: hash: SHA-256 and BLAKE2b of 64 MB, four times; password: Argon2id (t
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| encrypt | 🔴 166 | 🔴 165 | 97.8 | 🟢 **67.4** |
-| hash | 🔴 129 | 🔴 129 | 🟢 **65.6** | 🟢 **65.3** |
-| password | 67.8 | 67.6 | 65.8 | 67.5 |
-| sign | 1.47 | 1.45 | 🔴 2.12 | 🟢 **1.38** |
+| encrypt | 72.6 | 72.6 | 🔴 97.8 | 🟢 **67.4** |
+| hash | 65.4 | 65.4 | 65.6 | 65.3 |
+| password | 67.4 | 67.5 | 65.8 | 67.5 |
+| sign | 1.5 | 1.5 | 🔴 2.12 | 🟢 **1.38** |
 
 ### Interpreters: peak memory, MB
 
@@ -1676,9 +1676,9 @@ ASM: `fledge --release no-asm` is the same program with `FLEDGE_NO_ASM=1`, so wi
 
 | | fledge --release | fledge --release no-asm | fledge | rust | c |
 |---|---:|---:|---:|---:|---:|
-| archive | 🔴 63.6 | 🔴 64.6 | 🔴 63.7 | 43.8 | 🟢 **15.4** |
-| compress | 🔴 146 | 🔴 146 | 🔴 146 | 78.5 | 🟢 **69.5** |
-| decompress | 🔴 122 | 🔴 122 | 🔴 122 | 45.9 | 🟢 **37.3** |
+| archive | 61.4 | 🔴 64.6 | 61.1 | 43.8 | 🟢 **15.4** |
+| compress | 🔴 146.0 | 🔴 146 | 🔴 146.0 | 78.5 | 🟢 **69.5** |
+| decompress | 🔴 138.0 | 122 | 🔴 138.1 | 45.9 | 🟢 **37.3** |
 
 ### Interpreters: peak memory, MB
 
@@ -1781,9 +1781,9 @@ Workloads: insert: 200,000 inserts with parameters in one transaction into a new
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| insert | 30.7 | 🔴 33.6 | 5.17 | 🟢 **4.7** |
-| lookup | 🔴 21.9 | 🔴 21.9 | 4.55 | 🟢 **4.28** |
-| query | 🔴 138 | 🔴 139 | 4.95 | 🟢 **4.27** |
+| insert | 4.9 | 4.9 | 🔴 5.17 | 🟢 **4.7** |
+| lookup | 🟢 **4.3** | 🟢 **4.4** | 🔴 4.55 | 🟢 **4.28** |
+| query | 🔴 33.2 | 🔴 33.2 | 4.95 | 🟢 **4.27** |
 
 ### Interpreters: peak memory, MB
 
@@ -1986,9 +1986,9 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.7; median of 3 runs. 10.5 MB,
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| parse | 68.3 | 68.3 | 67.8 |
-| read | 🔴 33.4 | 🔴 33.4 | 🟢 **26.0** |
-| write | 🔴 77.5 | 🔴 77.5 | 🟢 **34.1** |
+| parse | 68.5 | 68.5 | 67.8 |
+| read | 🔴 30.9 | 🔴 30.9 | 🟢 **26.0** |
+| write | 🔴 65.6 | 🔴 65.6 | 🟢 **34.1** |
 
 ### Compiled: size of the program, KB
 
@@ -2052,8 +2052,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.9; median of 3 runs. toml: 2.
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| env | 🔴 653.2 | 🔴 653.3 | 🟢 **36.2** |
-| toml | 🟢 **64.1** | 🟢 **64.1** | 🔴 136.8 |
+| env | 🟢 **28.9** | 29.8 | 🔴 36.2 |
+| toml | 🟢 **61.5** | 🟢 **61.4** | 🔴 136.8 |
 
 ### Compiled: size of the program, KB
 
@@ -2174,8 +2174,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 15.8; median of 3 runs. spawn: r
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| capture | 🟢 **57.0** | 🟢 **57.1** | 🔴 65.8 |
-| spawn | 🟢 **2.6** | 🔴 2.7 | 🟢 **2.6** |
+| capture | 65.0 | 65.1 | 65.8 |
+| spawn | 🔴 2.7 | 🔴 2.7 | 🟢 **2.6** |
 
 ### Compiled: size of the program, KB
 
@@ -2235,8 +2235,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.3; median of 3 runs. text: 20
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| jsonl | 🔴 39.9 | 🔴 40.0 | 🟢 **15.7** |
-| text | 🔴 20.0 | 🔴 20.0 | 🟢 **7.6** |
+| jsonl | 🔴 39.1 | 🔴 39.2 | 🟢 **15.7** |
+| text | 🔴 19.1 | 🔴 19.1 | 🟢 **7.6** |
 
 ### Compiled: size of the program, KB
 
@@ -2296,8 +2296,8 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 19.1; median of 3 runs. parse: 1
 
 | | fledge --release | fledge | rust |
 |---|---:|---:|---:|
-| help | 🔴 55.9 | 🔴 55.9 | 🟢 **3.2** |
-| parse | 🔴 89.6 | 🔴 89.9 | 🟢 **3.5** |
+| help | 🔴 7.4 | 🔴 7.5 | 🟢 **3.2** |
+| parse | 🔴 3.7 | 🔴 3.8 | 🟢 **3.5** |
 
 ### Compiled: size of the program, KB
 
@@ -2363,11 +2363,11 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.8; median of 3 runs. One work
 | | fledge --release | fledge | rust | c++ |
 |---|---:|---:|---:|---:|
 | counter | 🔴 7.8 | 🔴 7.8 | 🟢 **4.2** | 7.1 |
-| deque | 🔴 65.2 | 🔴 65.2 | 38.4 | 🟢 **25.6** |
-| heap | 6.3 | 6.3 | 🟢 **5.3** | 🔴 9.1 |
+| deque | 🔴 65.2 | 🔴 65.3 | 38.4 | 🟢 **25.6** |
+| heap | 5.8 | 5.8 | 🟢 **5.3** | 🔴 9.1 |
 | lru | 🟢 **6.2** | 🟢 **6.2** | 7.0 | 🔴 21.2 |
 | set | 17.2 | 17.3 | 🟢 **11.6** | 🔴 53.8 |
-| sorted_map | 🔴 21.8 | 🔴 21.8 | 🟢 **8.6** | 🔴 22.2 |
+| sorted_map | 21.3 | 21.4 | 🟢 **8.6** | 🔴 22.2 |
 
 ### Compiled: size of the program, KB
 
