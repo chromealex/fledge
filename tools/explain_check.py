@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Checks the entries of `fledge explain`: the `## FDGxxxx` sections of spec/codes.md.
+
+Usage: explain_check.py [--fmt] FLEDGE [CODE...]
+--fmt: first rewrite the examples in spec/codes.md as `fledge fmt` writes them.
+Prints `FAIL ...` lines and exits 1 if any check fails:
+- every code that src/, std/ or include/ can give has an entry, and no entry is of a code that nothing gives;
+- an entry is `## FDGxxxx title`, text, a ```wrong block, a ```right block and `fledge fix: yes` or `no`;
+- the wrong example gives exactly its code (compile codes and warnings from `fledge check`, FDG0000 and FDG0009
+  from `fledge run`, runtime codes from `fledge run`, or `fledge test` when it has tests);
+- both examples are as `fledge fmt` writes them;
+- the right example gives no code at all: `fledge check` is clean and `fledge run` (or `test`) succeeds;
+- `fledge fix: yes`: `fledge fix` turns the wrong example into the right one (after `fledge fmt`);
+  `no`: the code is still there after `fledge fix`;
+- an entry is at most 120 tokens (o200k_base, via gpt-tokenizer in Node, if installed: npm install --no-save
+  gpt-tokenizer, or NODE_PATH) and always at most 560 bytes.
+In an example, a line `// file: NAME.fdg` starts another file of the program; the first file is main.fdg.
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAX_TOKENS, MAX_BYTES = 120, 560
+# wrong examples that are only compiled: running them would harm the machine
+NOT_RUN = {"FDG1021": "would start threads until the system has no more"}
+# codes that only a build for another target gives: the command that shows them
+BUILD = {"FDG0017": ["build", "--target", "wasm32-wasi"]}
+
+bad = False
+
+
+def fail(msg):
+    global bad
+    bad = True
+    print("FAIL " + msg)
+
+
+def used_codes():
+    """The codes the compiler, runtime and standard modules can give."""
+    out = set()
+    for d in ("src", "std", "include"):
+        for path in glob.glob(os.path.join(ROOT, d, "**", "*"), recursive=True):
+            if os.path.isfile(path) and not path.endswith(".md"):
+                out |= set(re.findall(r"FDG\d{4}", open(path, encoding="utf-8", errors="replace").read()))
+    # runtime errors made from a number: tn_panic(N, ...), tn_fail(N, ...) and `case N:` in tn_panic; FDG1(N % 100)
+    cs = [os.path.join(ROOT, "src", "runtime.c")] + glob.glob(os.path.join(ROOT, "std", "*.c"))
+    for path in cs:
+        text = open(path, encoding="utf-8", errors="replace").read()
+        for n in re.findall(r"\btn_(?:fail|panic)\((\d+)", text):
+            out.add("FDG1%03d" % (int(n) % 100))
+        m = re.search(r"void tn_panic\(.*?\n}\n", text, re.S)
+        if m:
+            for n in re.findall(r"case (\d+):", m.group(0)):
+                out.add("FDG1%03d" % (int(n) % 100))
+    return out
+
+
+def parse(code, text):
+    """(title, wrong, right, fix) of an entry, or None after reporting what is wrong."""
+    lines = text.split("\n")
+    if not re.match(r"## %s \S" % code, lines[0]):
+        fail(f"{code}: the first line should be `## {code} title`: {lines[0]!r}")
+        return None
+    blocks = dict(re.findall(r"^```(wrong|right)\n(.*?)^```$", text, re.M | re.S))
+    if set(blocks) != {"wrong", "right"} or len(re.findall(r"^```\w", text, re.M)) != 2:
+        fail(f"{code}: needs exactly one ```wrong and one ```right block")
+        return None
+    fix = re.findall(r"^fledge fix: (yes|no)$", text, re.M)
+    if len(fix) != 1 or not text.rstrip("\n").endswith(f"fledge fix: {fix[0]}"):
+        fail(f"{code}: the last line should be `fledge fix: yes` or `fledge fix: no`")
+        return None
+    return lines[0], blocks["wrong"], blocks["right"], fix[0] == "yes"
+
+
+def write(dirname, example):
+    """Writes the files of an example; returns the path of the main file."""
+    shutil.rmtree(dirname, ignore_errors=True)
+    os.makedirs(dirname)
+    name, files = "main.fdg", {}
+    for line in example.split("\n"):
+        m = re.match(r"// file: (\S+\.fdg)$", line)
+        if m:
+            name = m.group(1)
+            files.setdefault(name, "")
+            continue
+        files[name] = files.get(name, "") + line + "\n"
+    for n, src in files.items():
+        with open(os.path.join(dirname, n), "w", encoding="utf-8") as f:
+            f.write(src.rstrip("\n") + "\n")
+    return os.path.join(dirname, "main.fdg")
+
+
+def fledge(*args, cwd):
+    env = dict(os.environ)
+    env.pop("ANTHROPIC_BASE_URL", None)
+    env.pop("OPENAI_BASE_URL", None)
+    try:
+        r = subprocess.run([FLEDGE, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=120,
+                           stdin=subprocess.DEVNULL)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return -1, "timed out"
+
+
+def codes_of(out):
+    return set(re.findall(r'"code":"(FDG\d{4})"', out))
+
+
+def gives(code, main, cwd):
+    """The codes of the example in main, run the way that shows `code`."""
+    src = open(main, encoding="utf-8").read()
+    has_test = re.search(r"^test ", src, re.M)
+    if code in BUILD:
+        rc, out = fledge(*BUILD[code], main, cwd=cwd)
+        return codes_of(out), out
+    if code.startswith(("FDG0", "FDG2")) and code not in ("FDG0000", "FDG0009"):
+        rc, out = fledge("check", main, cwd=cwd)
+        return codes_of(out), out
+    rc, out = fledge("test" if has_test else "run", main, cwd=cwd)
+    return codes_of(out), out
+
+
+def formatted(example, d):
+    """The example as `fledge fmt` writes it."""
+    write(d, example)
+    files = sorted(glob.glob(os.path.join(d, "*.fdg")), key=lambda f: (not f.endswith("/main.fdg"), f))
+    fledge("fmt", *files, cwd=d)
+    parts = []
+    for f in files:
+        src = open(f, encoding="utf-8").read().rstrip("\n")
+        parts.append(src if f.endswith("/main.fdg") else f"// file: {os.path.basename(f)}\n{src}")
+    return "\n".join(parts)
+
+
+def fmt_page(path, tmp):
+    text = open(path, encoding="utf-8").read()
+    new = re.sub(r"^```(wrong|right)\n(.*?)^```$", lambda m: f"```{m.group(1)}\n{formatted(m.group(2), os.path.join(tmp, 'fmt'))}\n```",
+                 text, flags=re.M | re.S)
+    if new != text:
+        open(path, "w", encoding="utf-8").write(new)
+        print(f"formatted {path}")
+
+
+def check_entry(code, text, tmp):
+    if len(text.encode()) > MAX_BYTES:
+        fail(f"{code}: {len(text.encode())} bytes, at most {MAX_BYTES}")
+    p = parse(code, text)
+    if not p:
+        return
+    _, wrong, right, fixable = p
+    d = os.path.join(tmp, code)
+    for kind, ex in (("wrong", wrong), ("right", right)):
+        if ex.rstrip("\n") != formatted(ex, d + "m"):
+            fail(f"{code}: the {kind} example is not as `fledge fmt` writes it (tools/explain_check.py --fmt FLEDGE {code})")
+    # the wrong example gives exactly its code
+    main = write(d + "w", wrong)
+    if code in NOT_RUN:
+        rc, out = fledge("check", main, cwd=d + "w")
+        if rc != 0 or codes_of(out):
+            fail(f"{code}: wrong example (not run: {NOT_RUN[code]}) should compile: {out[:300]}")
+    else:
+        got, out = gives(code, main, d + "w")
+        if got != {code}:
+            fail(f"{code}: wrong example gives {sorted(got) or 'no code'}, not exactly {code}: {out[:300]}")
+    # the right example is clean and runs
+    main = write(d + "r", right)
+    rc, out = fledge("check", main, cwd=d + "r")
+    if rc != 0 or codes_of(out):
+        fail(f"{code}: right example: fledge check: {out[:300]}")
+    else:
+        has_test = re.search(r"^test ", right, re.M)
+        has_main = re.search(r"^fn main\(", right, re.M)
+        for cmd in (["test"] if has_test else []) + (["run"] if has_main else []):
+            rc, out = fledge(cmd, main, cwd=d + "r")
+            if rc != 0 or codes_of(out):
+                fail(f"{code}: right example: fledge {cmd}: {out[:300]}")
+    # fledge fix: yes means it turns wrong into right; no means the code stays
+    main = write(d + "f", wrong)
+    fledge("fix", main, cwd=d + "f")
+    fledge("fmt", *glob.glob(os.path.join(d + "f", "*.fdg")), cwd=d + "f")
+    fixed = open(main, encoding="utf-8").read()
+    want = open(write(d + "r", right), encoding="utf-8").read()
+    if fixable and fixed != want:
+        fail(f"{code}: `fledge fix: yes`, but fix gives\n{fixed}instead of\n{want}")
+    if not fixable:
+        if code in NOT_RUN:
+            return
+        got, out = gives(code, main, d + "f")
+        if code not in got:
+            fail(f"{code}: `fledge fix: no`, but fix repairs the wrong example; change it to `yes`")
+
+
+def tokens(texts):
+    """{code: o200k tokens}, or None when gpt-tokenizer is not installed."""
+    js = ("const e=require('gpt-tokenizer/encoding/o200k_base');const t=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "const o={};for(const k in t)o[k]=e.encode(t[k]).length;console.log(JSON.stringify(o))")
+    env = dict(os.environ)
+    paths = [env.get("NODE_PATH", ""), os.path.join(ROOT, "node_modules")]
+    env["NODE_PATH"] = os.pathsep.join(p for p in paths if p)
+    try:
+        r = subprocess.run(["node", "-e", js], input=json.dumps(texts), capture_output=True, text=True, env=env)
+    except FileNotFoundError:
+        return None
+    return json.loads(r.stdout) if r.returncode == 0 else None
+
+
+def main():
+    global FLEDGE
+    args = sys.argv[1:]
+    do_fmt = "--fmt" in args
+    args = [a for a in args if a != "--fmt"]
+    FLEDGE = os.path.realpath(args[0])
+    only = set(args[1:])
+    os.chdir(ROOT)
+    page = "spec/codes.md"
+    used = used_codes()
+    tmp = tempfile.mkdtemp()
+    try:
+        if do_fmt:
+            fmt_page(page, tmp)
+        sections = re.split(r"\n(?=## FDG)", open(page, encoding="utf-8").read())[1:]
+        entries = {t[3:10]: t.rstrip("\n") + "\n" for t in sections}
+        if len(entries) != len(sections):
+            fail(f"{page}: a code has two entries")
+        for c in sorted(used - set(entries)):
+            fail(f"{c} can be given but has no entry in {page}")
+        for c in sorted(set(entries) - used):
+            fail(f"{page}: nothing gives {c}")
+        for c in sorted(entries):
+            if not only or c in only:
+                check_entry(c, entries[c], tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    n = tokens(entries)
+    if n is None:
+        print("SKIP token count: no node with gpt-tokenizer (npm install --no-save gpt-tokenizer)")
+    else:
+        for c in sorted(n):
+            if n[c] > MAX_TOKENS:
+                fail(f"{c}: {n[c]} tokens, at most {MAX_TOKENS}")
+        v = sorted(n.values())
+        print(f"entries: {len(v)}, tokens: median {v[len(v) // 2]}, max {v[-1]}, total {sum(v)}")
+    print(f"codes: {len(used & set(entries))} of {len(used)} have an entry")
+    sys.exit(1 if bad else 0)
+
+
+main()

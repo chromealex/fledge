@@ -1,0 +1,115 @@
+// Text statistics: counts words per document in spawned tasks, merges the counts, and reports.
+
+struct Doc {
+	name: str
+	text: str
+}
+
+struct Stats {
+	name: str
+	words: int
+	longest: str
+	counts: {str: int}
+}
+
+struct Pair {
+	word: str
+	count: int
+}
+
+fn is_stop(w: str) -> bool {
+	return contains(["the", "a", "and", "of", "to", "is"], w)
+}
+
+fn is_cut(c: int) -> bool {
+	return contains(".,;:!?\"'()", chr(c))
+}
+
+fn clean(raw: str) -> str {
+	let w = lower(raw)
+	var a = 0
+	var b = len(w)
+	while a < b && is_cut(w[a]) {
+		a += 1
+	}
+	while b > a && is_cut(w[b - 1]) {
+		b -= 1
+	}
+	return w[a..b]
+}
+
+fn fields(s: str) -> [str] {
+	let t = replace(replace(replace(s, "\t", " "), "\n", " "), "\r", " ")
+	return filter(split(t, " "), x => x != "")
+}
+
+fn analyze(d: Doc) -> Stats! {
+	if trim(d.text) == "" {
+		fail("empty document " + d.name)
+	}
+	let counts: {str: int} = {}
+	let s = Stats { name: d.name, words: 0, longest: "", counts: counts }
+	for raw in fields(d.text) {
+		let w = clean(raw)
+		if w == "" {
+			continue
+		}
+		s.words += 1
+		if len(w) > len(s.longest) || (len(w) == len(s.longest) && w < s.longest) {
+			s.longest = w
+		}
+		if !is_stop(w) {
+			s.counts[w] = get(s.counts, w, 0) + 1
+		}
+	}
+	return s
+}
+
+fn top(counts: {str: int}, n: int) -> [Pair] {
+	let ps: [Pair] = []
+	for w in keys(counts) {
+		push(ps, Pair { word: w, count: counts[w] })
+	}
+	sort_by(ps, (p, q) => p.count > q.count || (p.count == q.count && p.word < q.word))
+	if len(ps) > n {
+		return ps[..n]
+	}
+	return ps
+}
+
+fn main() {
+	let docs = [
+		Doc { name: "intro", text: "The quick brown fox jumps over the lazy dog. The dog sleeps." },
+		Doc { name: "empty", text: "   " },
+		Doc { name: "poem", text: "A fox, a dog, and a cat: the fox is quick; the cat is quicker!" },
+		Doc { name: "notes", text: "Remember to feed the cat. Remember the dog. Remember, remember." }
+	]
+	let tasks = map(docs, d => spawn analyze(d))
+
+	let total: {str: int} = {}
+	var words = 0
+	for t in tasks {
+		if let s = wait(t) {
+			words += s.words
+			print($"{s.name}: {s.words} words, longest \"{s.longest}\", distinct {len(s.counts)}")
+			for w in keys(s.counts) {
+				total[w] = get(total, w, 0) + s.counts[w]
+			}
+		} else e {
+			print("skip: " + e)
+		}
+	}
+	print($"all: {words} words, {len(total)} distinct")
+	let best = top(total, 5)
+	for i in 0..len(best) {
+		print($"{i + 1}. {best[i].word} {best[i].count}")
+	}
+	var once: [str] = []
+	for w in keys(total) {
+		if total[w] == 1 && starts_with(w, "q") {
+			push(once, w)
+		}
+	}
+	sort(once)
+	print("rare q-words: " + join(once, ", "))
+}
