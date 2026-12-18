@@ -73,6 +73,8 @@ pub struct Program {
     host_cost_budget: std::sync::atomic::AtomicU64,
     last_host_cost: std::sync::atomic::AtomicU64,
     last_execution: Mutex<FledgeExecutionStats>,
+    profiling: std::sync::atomic::AtomicBool,
+    last_profile: Mutex<FledgeProfileStats>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -361,7 +363,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -523,10 +525,24 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let old_print = unsafe { tn_swap_print_budget(p.print_budget.load(Ordering::Relaxed)) };
     let old_host_cost = HOST_COST.with(|s| s.replace((p.host_cost_budget.load(Ordering::Relaxed), 0)));
     let old_host_calls = HOST_CALLS.with(|s| s.replace((p.host_budget.load(Ordering::Relaxed), 0)));
+    extern "C" {
+        fn fvm_profile_begin(enabled: i32);
+        fn fvm_profile_end() -> u64;
+        fn tn_profile_begin(enabled: i32);
+        fn tn_profile_end(alloc: *mut u64, printed: *mut u64);
+    }
+    let profiling = p.profiling.load(Ordering::Relaxed);
+    unsafe { fvm_profile_begin(profiling as i32); tn_profile_begin(profiling as i32); }
     let execution_start = std::time::Instant::now();
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let elapsed_ns = execution_start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
     let runtime_failed = r.is_err();
+    let (mut alloc, mut printed) = (0, 0);
+    let checkpoints = unsafe { fvm_profile_end() };
+    unsafe { tn_profile_end(&mut alloc, &mut printed); }
+    *p.last_profile.lock().unwrap_or_else(|e| e.into_inner()) = FledgeProfileStats {
+        version: if profiling { 1 } else { 0 }, checkpoints, alloc_bytes: alloc, print_bytes: printed,
+    };
     let (_, used) = HOST_CALLS.with(|s| s.replace(old_host_calls));
     p.last_host_calls.store(used, Ordering::Relaxed);
     let (_, spent) = HOST_COST.with(|s| s.replace(old_host_cost));
@@ -627,6 +643,28 @@ pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *con
     fledge_set_timeout(p, q.timeout_ms);
     fledge_set_alloc_budget(p, q.alloc_bytes);
     fledge_set_deny_workers(p, q.deny_workers as i32);
+    0
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FledgeProfileStats {
+    pub version: u64,
+    pub checkpoints: u64,
+    pub alloc_bytes: u64,
+    pub print_bytes: u64,
+}
+#[no_mangle]
+pub extern "C" fn fledge_set_profiling(p: *mut Program, enabled: i32) {
+    if let Some(p) = unsafe { p.as_ref() } { p.profiling.store(enabled != 0, Ordering::Relaxed); }
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_stats(p: *mut Program, out: *mut FledgeProfileStats) -> i32 {
+    let Some(p) = p.as_ref() else { return 1 };
+    if out.is_null() { return 1; }
+    let stats = *p.last_profile.lock().unwrap_or_else(|e| e.into_inner());
+    if stats.version == 0 { return 1; }
+    out.write(stats);
     0
 }
 
