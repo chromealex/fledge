@@ -117,7 +117,8 @@ pub fn plan(body: &[Stmt], locals: &[Ty], structs: &[Struct]) -> Option<Plan> {
     if s.bad {
         return None;
     }
-    let of = |v: usize| if let Ty::Struct(t) = locals[v] { Some(t) } else { None };
+    // a value struct (spec/values.md) is in C locals already
+    let of = |v: usize| if let Ty::Struct(t) = locals[v] { (!structs[t].value).then_some(t) } else { None };
     let (a, t) = s.reach.iter().find(|r| r.2 && !s.set.contains_key(&r.0)).map(|r| (r.0, of(r.0)))?;
     let t = t?;
     let mut fields: Vec<usize> = s.reach.iter().filter(|r| r.0 == a && r.2 && scalar(&structs[t].tys[r.1])).map(|r| r.1).collect();

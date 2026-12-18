@@ -93,6 +93,7 @@ fn isa(pic: bool, native: bool) -> cranelift::codegen::isa::OwnedTargetIsa {
     f.set("opt_level", "speed").unwrap();
     f.set("is_pic", if pic { "true" } else { "false" }).unwrap();
     f.set("enable_llvm_abi_extensions", "true").unwrap(); // passes an i128 in registers, like C
+    f.set("enable_multi_ret_implicit_sret", "true").unwrap(); // a value struct comes back as many values (spec/values.md)
     f.set("use_colocated_libcalls", "false").unwrap();
     f.set("unwind_info", "false").unwrap(); // nothing unwinds through Fledge code
     if cfg!(windows) {

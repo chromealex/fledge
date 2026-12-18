@@ -58,6 +58,7 @@ fn quarter(n: int) -> int! {
 | `if let _ = save() { ... }` | for a `!` without a value |
 | `r ?? d` | the value, or `d` when r is none or an error; `d` is computed only then |
 | `r?` | the value, or return the none or error from the function at once |
+| `r == none`, `r != none` | whether a `T?` is none |
 | `match r { ok(x) => ..., err(e) => ... }` | both cases; `some(x)` and `none` for a `T?` |
 
 - `?` works anywhere in an expression, but not in an inline function. Its function must return a `T?` for a `T?`,
