@@ -1,3 +1,5 @@
 # Commits that change only whitespace; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes git blame skip them.
 # fledge fmt: tabs in every .fdg file
 fa1a1164cc9c7a95b197288c3ef386222578791f
+# fledge fmt: no blanks around binary operators
+bac1b05a137fd4d77d4789029eade860b52c0da2

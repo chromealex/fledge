@@ -96,7 +96,7 @@ Flagship: `bench/flagship` is logscope, one realistic program of about 750 lines
 and in Rust (serde, regex, csv, rusqlite, rayon). It reads 290 MB of JSON-lines access logs, 77 MB of CSV
 application logs and a SQLite table of users, and prints a JSON report (routes with latency percentiles, hours,
 sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
-byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 6% fewer tokens of source,
+byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 8% fewer tokens of source,
 but it needs 2.5x the memory of Rust (2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent
 mistakes put into both, one `fledge fix` repairs 17, one `cargo fix` 9, and the best of four Rust fix tools 17;
 Fledge's messages are 30% smaller. Apple M3 Ultra, macOS 15.6, best of 5 under load ~26, 18 December 2026,
@@ -200,24 +200,24 @@ ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a
 So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.
 ASM ARM opt (`bench/*/*.arm64.opt.s`) does these things by hand and more (a 4x8 register block in matmul, all trailing halvings at once in collatz, counting the last primes 16 bytes at a time), and is then the fastest.
 
-Size of the source code in tokens, without comments, Fledge indented with tabs by `fledge fmt` (`node bench/tokens.cjs`, tokenizer o200k_base):
+Size of the source code in tokens, without comments, Fledge as `fledge fmt` writes it (tabs, no blanks around binary operators) (`node bench/tokens.cjs`, tokenizer o200k_base):
 
 <!-- chart: tokens title="Size of the source in tokens" caption="tokenizer o200k_base" -->
 ![Size of the source in tokens](bench/charts/tokens.svg)
 
 | | Fledge | Rust | C | C++ | ASM x86 |
 |---|---:|---:|---:|---:|---:|
-| collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 |
-| fib | 🟢 **47** | 55 | 66 | 67 | 🔴 225 |
-| matmul | 🟢 **179** | 207 | 243 | 217 | 🔴 869 |
-| nbody | 🟢 **910** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
-| pipeline | 🟢 **89** | 127 | 🔴 187 | 160 | – |
-| sieve | 🟢 **95** | 128 | 139 | 134 | 🔴 254 |
-| sort | 🟢 **190** | 222 | 🔴 441 | 283 | – |
-| text | 🟢 **196** | 238 | 🔴 542 | 489 | – |
-| trees | 🟢 **207** | 221 | 🔴 317 | 267 | – |
-| words | 🟢 **254** | 303 | 🔴 889 | 410 | – |
-| **total** | 🟢 **2290** | 2549 | 🔴 3875 | 3072 | – |
+| collatz | 🟢 **117** | 144 | 152 | 148 | 🔴 279 |
+| fib | 🟢 **43** | 55 | 66 | 67 | 🔴 225 |
+| matmul | 🟢 **165** | 207 | 243 | 217 | 🔴 869 |
+| nbody | 🟢 **888** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
+| pipeline | 🟢 **83** | 127 | 🔴 187 | 160 | – |
+| sieve | 🟢 **92** | 128 | 139 | 134 | 🔴 254 |
+| sort | 🟢 **178** | 222 | 🔴 441 | 283 | – |
+| text | 🟢 **182** | 238 | 🔴 542 | 489 | – |
+| trees | 🟢 **193** | 221 | 🔴 317 | 267 | – |
+| words | 🟢 **233** | 303 | 🔴 889 | 410 | – |
+| **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – |
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 
@@ -266,13 +266,13 @@ Every table, with its own README:
 
 | | fledge | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|
-| blur | 🟢 **211** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **210** | 237 | 🔴 277 | 244 | 219 |
-| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
-| reduce | 🟢 **105** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **167** | 204 | 🔴 227 | 191 | 180 |
+| blur | 🟢 **204** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **191** | 237 | 🔴 277 | 244 | 219 |
+| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 |
+| reduce | 🟢 **104** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **163** | 204 | 🔴 227 | 191 | 180 |
 
-Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; in `pbr` it ties HLSL, whose `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
+Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; HLSL comes closest in `pbr`, because its `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
 
 ## Fledge as a scripting language
 
