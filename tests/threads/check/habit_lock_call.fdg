@@ -1,0 +1,5 @@
+// expect FDG0003 "lock m as"
+fn main() {
+	let m = mutex(0)
+	let g = m.lock().unwrap()
+}

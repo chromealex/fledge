@@ -89,6 +89,7 @@ pub(crate) fn declares(s: &Stmt) -> Vec<usize> {
 /// The expressions of a statement, not those in its blocks, and whether they are always computed
 pub(crate) fn exprs(s: &Stmt) -> Vec<(&Expr, bool)> {
     let mut v = match &s.k {
+        SK::Conc(_) => unreachable!("lowered by conc.rs"),
         SK::Let(.., e, _) | SK::Expr(e) | SK::Assert(e) | SK::Return(Some(e)) | SK::If(e, ..) | SK::While(e, _) | SK::Each(_, _, e, ..) => vec![e],
         SK::Assign(l, _, r) => vec![l, r],
         SK::For(_, _, a, b, ..) => vec![a, b],
@@ -108,6 +109,8 @@ pub(crate) fn fresh(e: &Expr) -> bool {
     match &e.k {
         EK::Array(_) | EK::Map(_) | EK::Struct(..) => true,
         EK::Match(m) => m.arms.iter().all(|a| a.value.as_ref().is_none_or(fresh)),
+        // threads: arrays that tn_conc makes in this thread's memory (slots, received values, sums)
+        EK::Call(_, _, a, Callee::Builtin(B::Conc)) => matches!(a[0].k, EK::Int(op::NEW_SLOT | op::RECV_ARR | op::PAR_FOR)),
         EK::Call(_, _, _, Callee::Builtin(b)) => matches!(b, B::Array | B::Split | B::Range | B::Keys | B::Unique | B::Copy | B::Map | B::Filter),
         _ => false,
     }
@@ -145,6 +148,8 @@ pub fn plain(t: &Ty, values: &Vals) -> bool {
 
 pub struct Facts {
     funcs: Vec<Info>,
+    /// of a function of parallel code (src/conc.rs): the captured values it stores into, by index
+    stores: Vec<Vec<usize>>,
     /// functions that free what they made when they return
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
@@ -160,6 +165,9 @@ struct Look<'a> {
     free: bool,
     /// the value structs (spec/values.md), which hold no pointers and need no memory of the arena
     values: &'a Vals,
+    /// a function of parallel code: its stores into captured values are slots of its caller, which B::Conc counts
+    caps_mine: bool,
+    stores: &'a [Vec<usize>],
 }
 impl Look<'_> {
     fn block(&mut self, b: &[Stmt]) -> Info {
@@ -168,6 +176,7 @@ impl Look<'_> {
     fn stmt(&mut self, s: &Stmt) -> Info {
         let looped = |i: Info| Info { cost: None, ..i };
         match &s.k {
+            SK::Conc(_) => unreachable!("lowered by conc.rs"),
             SK::Let(.., e, _) | SK::Expr(e) => self.expr(e),
             SK::Assign(l, op, r) => {
                 let i = self.expr(l).and(self.expr(r));
@@ -177,7 +186,7 @@ impl Look<'_> {
                 let i = Info { fails: i.fails || risky, ..i };
                 let mine = match &l.k {
                     EK::Var(..) => true,
-                    EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)),
+                    EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)) || self.caps_mine && matches!(x.k, EK::Cap(..)),
                     _ => false,
                 };
                 let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
@@ -278,6 +287,7 @@ impl Look<'_> {
             B::Remove if matches!(a[0].ty, Ty::Arr(_)) => (mine, true, None),
             B::Sort | B::SortBy | B::Reverse | B::Remove => (mine, false, None),
             B::Print | B::Args | B::ReadInput | B::ReadFile | B::WriteFile | B::FileExists | B::Exit | B::Unhandled => (false, true, None),
+            B::Conc => return self.conc(a),
         };
         let makes = !matches!(b, B::Hash | B::Len | B::Abs | B::Sqrt | B::Floor | B::Int | B::Long | B::U64 | B::I128 | B::U128 | B::Float | B::Chr | B::Print | B::Exit | B::Unhandled | B::WriteFile | B::FileExists)
             && !matches!(b, B::Find | B::Contains | B::StartsWith | B::EndsWith | B::IsInt | B::IsLong | B::IsFloat | B::Has | B::Get | B::Pop | B::Remove)
@@ -285,6 +295,80 @@ impl Look<'_> {
         // own.rs makes pushes into older arrays safe, not inserts
         Info { pure, fails, cost, makes, keeps: (b == B::Push && !self.free || b == B::Insert) && !mine, resizes: matches!(b, B::Push | B::Pop | B::Insert | B::Remove) && !mine }
     }
+}
+impl Look<'_> {
+    /// tn_conc of src/runtime.c. Parallel code runs functions of closures; what they store into captured values
+    /// is stored into those values here. Other operations copy into memory of their own, except the results that
+    /// they give.
+    fn conc(&mut self, a: &[Expr]) -> Info {
+        let EK::Int(o) = a[0].k else { unreachable!() };
+        let mut i = Info { pure: false, fails: true, cost: None, makes: false, keeps: false, resizes: false };
+        match o {
+            op::PAR_FOR | op::PAR_LINES => {
+                let mut cls = vec![];
+                for x in a {
+                    match &x.k {
+                        EK::Closure(f, caps) => cls.push((*f, caps)),
+                        EK::Array(v) => v.iter().for_each(|c| {
+                            if let EK::Closure(f, caps) = &c.k {
+                                cls.push((*f, caps))
+                            }
+                        }),
+                        _ => {}
+                    }
+                }
+                for (f, caps) in cls {
+                    self.calls.push(f);
+                    i = i.and((self.known)(f));
+                    let older = |k: &usize| caps.get(*k).and_then(var).is_none_or(|v| !self.own.contains(&v));
+                    i.keeps |= !self.free && self.stores.get(f).is_some_and(|s| s.iter().any(older));
+                }
+                // parts on other threads leave their memory to this one
+                i.makes = true;
+                i.pure = false;
+            }
+            op::WAIT | op::RECV | op::RECV_ARR | op::LOCK | op::NEW_SLOT => i.makes = true,
+            op::ATOMIC_ADD | op::ATOMIC_GET | op::ATOMIC_SET | op::ATOMIC_CAS | op::DEEP => i.fails = false,
+            _ => {}
+        }
+        i
+    }
+}
+/// The captured values that the function of parallel code f stores into, by their index in the closure.
+fn cap_stores(f: &Func) -> Vec<usize> {
+    if !f.name.ends_with(" parallel for") && !f.name.ends_with(" parallel line") {
+        return vec![];
+    }
+    let mut v = vec![];
+    fn root(e: &Expr) -> Option<i32> {
+        match &e.k {
+            EK::Cap(_, off) => Some(*off),
+            EK::Index(x, _) | EK::Field(x, ..) => root(x),
+            _ => None,
+        }
+    }
+    fn walk(b: &[Stmt], f: &Func, v: &mut Vec<usize>) {
+        for s in b {
+            match &s.k {
+                SK::Assign(l, _, _) => {
+                    if let Some(off) = root(l).filter(|_| !scalar(&l.ty) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
+                        if let Some(k) = f.env.off.iter().position(|o| *o == off) {
+                            v.push(k);
+                        }
+                    }
+                }
+                SK::If(_, x, y) => {
+                    walk(x, f, v);
+                    walk(y, f, v);
+                }
+                SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => walk(x, f, v),
+                SK::Match(m) => m.arms.iter().for_each(|a| walk(&a.body, f, v)),
+                _ => {}
+            }
+        }
+    }
+    walk(&f.body, f, &mut v);
+    v
 }
 fn made(n: i64) -> Info {
     Info { makes: true, ..cost(n) }
@@ -308,11 +392,12 @@ impl Facts {
         let values = Vals(p.structs.iter().map(|s| s.value).collect(), p.enums.iter().map(|e| e.value).collect());
         let mut calls = vec![vec![]; n];
         let mut funcs: Vec<Info> = vec![];
+        let stores: Vec<Vec<usize>> = p.funcs.iter().map(cap_stores).collect();
         for (i, f) in p.funcs.iter().enumerate() {
             let (mut own, mut bad) = (HashSet::new(), HashSet::new());
             own_data(&f.body, &mut own, &mut bad);
             own.retain(|v| !bad.contains(v));
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, values: &values };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, caps_mine: !stores[i].is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line"), stores: &stores, values: &values };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -352,7 +437,7 @@ impl Facts {
         for what in 0..5 {
             if what == 3 {
                 for (i, f) in p.funcs.iter().enumerate() {
-                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
+                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
@@ -381,7 +466,7 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, tidy, values }
+        Facts { funcs, stores, tidy, values }
     }
     /// Does the function make texts, arrays and so on itself or in functions that leave them behind?
     pub fn makes(&self, i: usize) -> bool {
@@ -396,7 +481,7 @@ impl Facts {
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
@@ -406,7 +491,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, caps_mine: false, stores: &self.stores, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         (i.makes, i.keeps)
@@ -416,7 +501,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
         if l.block(body).resizes {
             return None;
         }
@@ -426,7 +511,7 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, values: &self.values }.expr(e)
+        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values }.expr(e)
     }
 }
 

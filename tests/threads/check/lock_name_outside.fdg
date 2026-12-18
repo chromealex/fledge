@@ -1,0 +1,8 @@
+// expect FDG0005 "s"
+fn main() {
+	let m = mutex(1)
+	lock m as s {
+		print(s)
+	}
+	print(s)
+}

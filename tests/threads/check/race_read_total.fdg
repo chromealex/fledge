@@ -1,0 +1,9 @@
+// expect FDG0011 "only add"
+fn main() {
+	var total: long = 0
+	let out = array(10, 0)
+	parallel for i in 0..10 {
+		total += long(i)
+		out[i] = int(total)
+	}
+}

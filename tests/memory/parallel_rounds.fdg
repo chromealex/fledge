@@ -1,0 +1,47 @@
+// Rounds of parallel code that make much and keep little: what a round made in other threads (trees of
+// `parallel { }`, slots of `parallel for`, results of tasks) is freed with the round.
+struct Tree {
+	kids: [Tree]
+}
+
+fn build(depth: int) -> Tree {
+	if depth == 0 {
+		return Tree { kids: [] }
+	}
+	parallel {
+		let left = build(depth - 1)
+		let right = build(depth - 1)
+	}
+	return Tree { kids: [left, right] }
+}
+
+fn size(t: Tree) -> long {
+	var n: long = 1
+	for k in t.kids {
+		n += size(k)
+	}
+	return n
+}
+
+fn words(n: int) -> int {
+	let out = array(n, "")
+	parallel for i in 0..n {
+		out[i] = $"word {i}"
+	}
+	var total = 0
+	for w in out {
+		total += len(w)
+	}
+	return total
+}
+
+fn main() {
+	var all: long = 0
+	for r in 0..200 {
+		all += size(build(14))
+		all += long(words(20_000))
+		let t = spawn words(1000)
+		all += long(wait(t))
+	}
+	print(all)
+}

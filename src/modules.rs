@@ -488,12 +488,16 @@ impl Files {
         if !f.uses.is_empty() {
             t = join_names(t, &f.uses, &mut errs);
         }
+        // threads as other languages write them; these lines give no other errors
+        let habits = crate::conc::habits(&t, &self.src);
         let mut p = Parser::new(t);
         p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
         let prog = p.program();
         // a `use` below the top has its own message
         p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));
         let ok = p.errs.iter().all(|e| e.code == "FDG0003");
+        p.errs.retain(|e| !habits.iter().any(|h| h.span.line == e.span.line));
+        p.errs.extend(habits);
         errs.extend(p.errs);
         (prog, errs, ok)
     }
@@ -531,6 +535,7 @@ impl Files {
             }
         }
         crate::lift::lift(&mut prog);
+        crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {

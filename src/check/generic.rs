@@ -188,6 +188,13 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            TyEx::Gen(n, _, args) if handle_kind(n).is_some() && !self.gstructs.contains_key(n) => {
+                if let (Ty::Handle(k, x), [a]) = (ty, &args[..]) {
+                    if Some(*k) == handle_kind(n) {
+                        self.unify_in(a, x, tps, b);
+                    }
+                }
+            }
             TyEx::Gen(n, _, args) => {
                 if let Ty::Struct(i) = ty {
                     if let Some(si) = self.sinst.iter().find(|x| x.idx == *i) {
@@ -307,6 +314,21 @@ impl<'a> Checker<'a> {
     /// The type `Pair[int, str]`.
     pub(super) fn generic_type(&mut self, n: &str, sp: Span, args: &[TyEx]) -> Ty {
         let tys: Vec<Ty> = args.iter().map(|t| self.stored(t)).collect();
+        if let Some(k) = handle_kind(n).filter(|_| !self.gstructs.contains_key(n)) {
+            // task[T], chan[T], mutex[T]: spec/concurrency.md
+            if tys.len() != 1 || k == ATOMIC {
+                self.err("FDG0016", sp, format!("`{n}` takes one type: {n}[int]"));
+                return Ty::Err;
+            }
+            if tys.iter().any(has_err) {
+                return Ty::Err;
+            }
+            if tys[0] == Ty::Ptr {
+                self.err("FDG0012", sp, "a ptr cannot go to another thread");
+                return Ty::Err;
+            }
+            return Ty::Handle(k, Box::new(tys[0].val()));
+        }
         let Some(&t) = self.gstructs.get(n) else {
             let mut d = Diag::new("FDG0005", sp, format!("unknown generic struct `{n}`"));
             let other = self.files.all[self.at].uses.iter().map(|u| format!("{}.{n}", u.name)).find(|m| self.gstructs.contains_key(m));

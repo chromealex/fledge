@@ -44,6 +44,18 @@ pub fn walk_stmt(s: &Stmt, fe: &mut dyn FnMut(&Expr), ft: &mut dyn FnMut(&TyEx))
             }
         }
         SK::Return(None) | SK::Break | SK::Continue => {}
+        SK::Conc(c) => match &**c {
+            Conc::For { a, b, body, .. } => {
+                walk_expr(a, fe);
+                walk_expr(b, fe);
+                block(body, fe, ft);
+            }
+            Conc::Block { lines, .. } => lines.iter().for_each(|l| walk_expr(&l.e, fe)),
+            Conc::Lock { m, body, .. } => {
+                walk_expr(m, fe);
+                block(body, fe, ft);
+            }
+        },
     }
 }
 pub fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
@@ -611,6 +623,27 @@ impl Lower {
             SK::Match(m) => {
                 self.no_gpu(s.sp, "`match` and `if let`");
                 self.matching(m);
+            }
+            SK::Conc(c) => {
+                self.no_gpu(s.sp, "`parallel` and `lock`");
+                match &mut **c {
+                    Conc::For { name, a, b, body, .. } => {
+                        self.ex(a);
+                        self.ex(b);
+                        self.scopes.push(HashMap::from([(name.clone(), G::Other)]));
+                        self.block(body);
+                        self.scopes.pop();
+                    }
+                    Conc::Block { lines, .. } => lines.iter_mut().for_each(|l| {
+                        self.ex(&mut l.e);
+                    }),
+                    Conc::Lock { m, name, body, .. } => {
+                        self.ex(m);
+                        self.scopes.push(HashMap::from([(name.clone(), G::Other)]));
+                        self.block(body);
+                        self.scopes.pop();
+                    }
+                }
             }
         }
     }

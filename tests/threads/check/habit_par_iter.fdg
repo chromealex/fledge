@@ -1,0 +1,5 @@
+// expect FDG0003 "parallel for"
+fn main() {
+	let xs = [1, 2]
+	let s: int = xs.par_iter().sum()
+}
