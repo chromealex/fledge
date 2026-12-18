@@ -508,7 +508,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         snames: Names::new(&links),
         enums: vec![],
         enames: Names::new(&links),
-        variants: Variants::new(&links, p.enums.iter().map(|e| !e.name.starts_with('_')).collect()),
+        variants: Variants::new(&links, p.enums.iter().map(|_| true).collect()),
         funcs: Names::new(&links),
         consts: Names::new(&links),
         locals: vec![],
@@ -2730,17 +2730,12 @@ impl<'a> Checker<'a> {
                 self.expr(x, None);
                 match x.ty.clone() {
                     Ty::Struct(s) => {
-                        let home = self.homes.0[s];
-                        let hidden = |f: &str| f.starts_with('_') && home != self.at;
                         if let Some(i) = self.structs[s].1.iter().position(|f| f.0 == *n) {
                             *idx = i;
                             let ty = self.structs[s].1[i].1.val();
-                            if hidden(n) {
-                                self.err("FDG0005", *nsp, format!("the field `{n}` is private to {}, because its name begins with `_`", self.files.all[home].shown));
-                            }
                             return ty;
                         }
-                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).filter(|f| !hidden(f)).collect();
+                        let fs: Vec<&str> = self.structs[s].1.iter().map(|f| f.0.as_str()).collect();
                         let mut d = Diag::new("FDG0005", *nsp, format!("{} has no field `{n}`; fields: {}", self.name(&x.ty), fs.join(", ")));
                         if let Some(x) = nearest(n, fs.into_iter()).filter(|x| misspelt(n, x)) {
                             d = d.fix(nsp.s, nsp.e, x);
@@ -2896,14 +2891,6 @@ impl<'a> Checker<'a> {
                 };
                 self.used(n, sp);
                 let fields = self.structs[si].1.clone();
-                let home = self.homes.0[si];
-                if home != self.at && fields.iter().any(|f| f.0.starts_with('_')) {
-                    self.err("FDG0005", sp, format!("{n} has private fields; only functions of {} can create it", self.files.all[home].shown));
-                    for i in inits.iter_mut() {
-                        self.expr(&mut i.val, None);
-                    }
-                    return Ty::Struct(si);
-                }
                 let mut seen = vec![false; fields.len()];
                 let mut typo = false;
                 for (x, i) in inits.iter_mut().enumerate() {
@@ -3343,9 +3330,6 @@ impl<'a> Checker<'a> {
                 self.expr(&mut args[0], None);
                 let Ty::Struct(s) = args[0].ty else { return None };
                 let k = self.structs[s].1.iter().position(|f| f.0 == *n && matches!(f.1, Ty::Fn(..)))?;
-                if n.starts_with('_') && self.homes.0[s] != self.at {
-                    return None;
-                }
                 let x = args.remove(0);
                 let (sp, ty) = (x.sp.to(*nsp), self.structs[s].1[k].1.clone());
                 Expr { k: EK::Field(Box::new(x), n.clone(), *nsp, k), sp, ty, paren: false, height: 1, rg: ANY }
