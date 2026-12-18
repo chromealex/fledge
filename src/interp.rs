@@ -2275,7 +2275,7 @@ pub struct Program {
 }
 impl Program {
     pub fn new(p: &Prog, tests: bool) -> Program {
-        let mut c = C { p, facts: Facts::new(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
+        let mut c = C { p, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0 };
         let funcs = (0..p.funcs.len())
             .map(|i| if p.funcs[i].is_test && !tests { Fun { nlocals: 0, body: Box::new(|_| Flow::Next), nparams: 0, code: None } } else { c.compiled(i) })
             .collect();
