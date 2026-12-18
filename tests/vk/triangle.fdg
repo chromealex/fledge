@@ -1,0 +1,513 @@
+// Vulkan from Fledge: an offscreen triangle and a compute shader, checked pixel by pixel and number by number.
+// fledge run triangle.fdg shaders.spv   (shaders.spv: fledge shader shaders.fdg --target spirv)
+// Prints "SKIP: ..." and exits 0 when there is no Vulkan loader or device.
+use vk
+
+const W = 64
+const H = 64
+const N = 256
+
+struct Gpu {
+	m: ptr
+	inst: ptr
+	phys: ptr
+	dev: ptr
+	queue: ptr
+	family: long
+	pool: ptr
+}
+
+// a handle or count that a command writes
+fn out(m: ptr) -> ptr {
+	return vk.alloc(m, 8)
+}
+
+fn has_ext(props: ptr, n: long, name: str) -> bool {
+	for i in 0..int(n) {
+		if vk.text(vk.ExtensionProperties_extensionName(vk.at_ExtensionProperties(props, i))) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// keeps the warnings and errors of the debug messenger
+fn note(msgs: [str], severity: int, data: ptr) -> bool {
+	if severity >= vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT {
+		push(msgs, vk.text(vk.get_DebugUtilsMessengerCallbackDataEXT_pMessage(data)))
+	}
+	return false
+}
+
+// the instance and its debug messenger (null without VK_EXT_debug_utils)
+fn instance(m: ptr, msgs: [str], cb: fn(int, long, ptr) -> bool) -> [ptr]! {
+	let count = out(m)
+	vk.check(vk.EnumerateInstanceExtensionProperties(vk.null(), count, vk.null()))?
+	let n = vk.u32_at(count, 0)
+	let props = vk.array_ExtensionProperties(m, int(n))
+	vk.check(vk.EnumerateInstanceExtensionProperties(vk.null(), count, props))?
+	let exts: [str] = []
+	let ci = vk.new_InstanceCreateInfo(m)
+	if has_ext(props, n, vk.KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) {
+		// MoltenVK is a portability driver: the loader lists it only when asked
+		push(exts, vk.KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
+		vk.InstanceCreateInfo_flags(ci, vk.INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
+	}
+	let debug = has_ext(props, n, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
+	if debug {
+		push(exts, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
+	}
+	let app = vk.new_ApplicationInfo(m)
+	vk.ApplicationInfo_pApplicationName(app, vk.cstr(m, "fledge-vk-test"))
+	vk.ApplicationInfo_apiVersion(app, vk.API_VERSION_1_1)
+	vk.InstanceCreateInfo_pApplicationInfo(ci, app)
+	vk.InstanceCreateInfo_enabledExtensionCount(ci, long(len(exts)))
+	vk.InstanceCreateInfo_ppEnabledExtensionNames(ci, vk.cstrs(m, exts))
+	// the messenger also reports vkCreateInstance itself, through pNext
+	let dbg = vk.new_DebugUtilsMessengerCreateInfoEXT(m)
+	vk.DebugUtilsMessengerCreateInfoEXT_messageSeverity(dbg, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+	vk.DebugUtilsMessengerCreateInfoEXT_messageType(dbg, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | vk.DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
+	vk.set_debug_callback(dbg, cb)
+	if debug {
+		vk.InstanceCreateInfo_pNext(ci, dbg)
+	}
+	let h = out(m)
+	vk.check(vk.CreateInstance(ci, vk.null(), h))?
+	let inst = vk.ptr_at(h, 0)
+	vk.load_instance(inst)
+	if !debug {
+		return [inst, vk.null()]
+	}
+	vk.check(vk.CreateDebugUtilsMessengerEXT(inst, dbg, vk.null(), h))?
+	// the callback, through the loader: a message of our own
+	let data = vk.new_DebugUtilsMessengerCallbackDataEXT(m)
+	vk.DebugUtilsMessengerCallbackDataEXT_pMessage(data, vk.cstr(m, "hello from Fledge"))
+	vk.SubmitDebugUtilsMessageEXT(inst, vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT, data)
+	assert len(msgs) == 1 && msgs[0] == "hello from Fledge"
+	pop(msgs)
+	print("debug messenger ok")
+	return [inst, vk.ptr_at(h, 0)]
+}
+
+fn device(m: ptr, inst: ptr) -> Gpu! {
+	let count = out(m)
+	vk.check(vk.EnumeratePhysicalDevices(inst, count, vk.null()))?
+	if vk.u32_at(count, 0) == 0 {
+		fail("no Vulkan device")
+	}
+	let devs = vk.alloc(m, vk.u32_at(count, 0) * 8)
+	vk.check(vk.EnumeratePhysicalDevices(inst, count, devs))?
+	let phys = vk.ptr_at(devs, 0)
+	let props = vk.new_PhysicalDeviceProperties(m)
+	vk.GetPhysicalDeviceProperties(phys, props)
+	print("device: " + vk.text(vk.PhysicalDeviceProperties_deviceName(props)))
+	// a queue family for graphics and compute
+	vk.GetPhysicalDeviceQueueFamilyProperties(phys, count, vk.null())
+	let nq = int(vk.u32_at(count, 0))
+	let qs = vk.array_QueueFamilyProperties(m, nq)
+	vk.GetPhysicalDeviceQueueFamilyProperties(phys, count, qs)
+	var family: long = -1
+	for i in 0..nq {
+		let flags = vk.get_QueueFamilyProperties_queueFlags(vk.at_QueueFamilyProperties(qs, i))
+		if family < 0 && (flags & (vk.QUEUE_GRAPHICS_BIT | vk.QUEUE_COMPUTE_BIT)) == (vk.QUEUE_GRAPHICS_BIT | vk.QUEUE_COMPUTE_BIT) {
+			family = long(i)
+		}
+	}
+	if family < 0 {
+		fail("no graphics and compute queue")
+	}
+	let qci = vk.new_DeviceQueueCreateInfo(m)
+	vk.DeviceQueueCreateInfo_queueFamilyIndex(qci, family)
+	vk.DeviceQueueCreateInfo_queueCount(qci, 1)
+	vk.DeviceQueueCreateInfo_pQueuePriorities(qci, vk.f32s(m, [f32(1.0)]))
+	let dci = vk.new_DeviceCreateInfo(m)
+	vk.DeviceCreateInfo_queueCreateInfoCount(dci, 1)
+	vk.DeviceCreateInfo_pQueueCreateInfos(dci, qci)
+	// a portability driver must get VK_KHR_portability_subset
+	vk.check(vk.EnumerateDeviceExtensionProperties(phys, vk.null(), count, vk.null()))?
+	let n = vk.u32_at(count, 0)
+	let exts = vk.array_ExtensionProperties(m, int(n))
+	vk.check(vk.EnumerateDeviceExtensionProperties(phys, vk.null(), count, exts))?
+	if has_ext(exts, n, vk.KHR_PORTABILITY_SUBSET_EXTENSION_NAME) {
+		vk.DeviceCreateInfo_enabledExtensionCount(dci, 1)
+		vk.DeviceCreateInfo_ppEnabledExtensionNames(dci, vk.cstrs(m, [vk.KHR_PORTABILITY_SUBSET_EXTENSION_NAME]))
+	}
+	let h = out(m)
+	vk.check(vk.CreateDevice(phys, dci, vk.null(), h))?
+	let dev = vk.ptr_at(h, 0)
+	vk.load_device(dev)
+	vk.GetDeviceQueue(dev, family, 0, h)
+	let queue = vk.ptr_at(h, 0)
+	let pci = vk.new_CommandPoolCreateInfo(m)
+	vk.CommandPoolCreateInfo_queueFamilyIndex(pci, family)
+	vk.check(vk.CreateCommandPool(dev, pci, vk.null(), h))?
+	return Gpu { m: m, inst: inst, phys: phys, dev: dev, queue: queue, family: family, pool: vk.ptr_at(h, 0) }
+}
+
+// the first memory type that the requirements allow and that has these properties
+fn memory_type(g: Gpu, bits: long, want: long) -> long! {
+	let mp = vk.new_PhysicalDeviceMemoryProperties(g.m)
+	vk.GetPhysicalDeviceMemoryProperties(g.phys, mp)
+	for i in 0..int(vk.get_PhysicalDeviceMemoryProperties_memoryTypeCount(mp)) {
+		let t = vk.at_MemoryType(vk.PhysicalDeviceMemoryProperties_memoryTypes(mp), i)
+		if (bits >> i) & 1 == 1 && (vk.get_MemoryType_propertyFlags(t) & want) == want {
+			return long(i)
+		}
+	}
+	fail("no memory type")
+}
+
+fn memory(g: Gpu, req: ptr, want: long) -> ptr! {
+	let ai = vk.new_MemoryAllocateInfo(g.m)
+	vk.MemoryAllocateInfo_allocationSize(ai, vk.get_MemoryRequirements_size(req))
+	vk.MemoryAllocateInfo_memoryTypeIndex(ai, memory_type(g, vk.get_MemoryRequirements_memoryTypeBits(req), want)?)
+	let h = out(g.m)
+	vk.check(vk.AllocateMemory(g.dev, ai, vk.null(), h))?
+	return vk.ptr_at(h, 0)
+}
+
+// a host-visible buffer, bound and mapped: (buffer, memory, mapped address)
+fn host_buffer(g: Gpu, size: long, usage: long) -> [ptr]! {
+	let bi = vk.new_BufferCreateInfo(g.m)
+	vk.BufferCreateInfo_size(bi, size)
+	vk.BufferCreateInfo_usage(bi, usage)
+	let h = out(g.m)
+	vk.check(vk.CreateBuffer(g.dev, bi, vk.null(), h))?
+	let buf = vk.ptr_at(h, 0)
+	let req = vk.new_MemoryRequirements(g.m)
+	vk.GetBufferMemoryRequirements(g.dev, buf, req)
+	let mem = memory(g, req, vk.MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk.MEMORY_PROPERTY_HOST_COHERENT_BIT)?
+	vk.check(vk.BindBufferMemory(g.dev, buf, mem, 0))?
+	vk.check(vk.MapMemory(g.dev, mem, 0, vk.WHOLE_SIZE, 0, h))?
+	return [buf, mem, vk.ptr_at(h, 0)]
+}
+
+fn shader(g: Gpu, code: str) -> ptr! {
+	let ci = vk.new_ShaderModuleCreateInfo(g.m)
+	vk.ShaderModuleCreateInfo_codeSize(ci, long(len(code)))
+	vk.ShaderModuleCreateInfo_pCode(ci, vk.cstr(g.m, code))
+	let h = out(g.m)
+	vk.check(vk.CreateShaderModule(g.dev, ci, vk.null(), h))?
+	return vk.ptr_at(h, 0)
+}
+
+fn begin(g: Gpu) -> ptr! {
+	let ai = vk.new_CommandBufferAllocateInfo(g.m)
+	vk.CommandBufferAllocateInfo_commandPool(ai, g.pool)
+	vk.CommandBufferAllocateInfo_level(ai, vk.COMMAND_BUFFER_LEVEL_PRIMARY)
+	vk.CommandBufferAllocateInfo_commandBufferCount(ai, 1)
+	let h = out(g.m)
+	vk.check(vk.AllocateCommandBuffers(g.dev, ai, h))?
+	let cb = vk.ptr_at(h, 0)
+	let bi = vk.new_CommandBufferBeginInfo(g.m)
+	vk.CommandBufferBeginInfo_flags(bi, vk.COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+	vk.check(vk.BeginCommandBuffer(cb, bi))?
+	return cb
+}
+
+// ends cb, runs it and waits
+fn finish(g: Gpu, cb: ptr) -> ! {
+	vk.check(vk.EndCommandBuffer(cb))?
+	let h = out(g.m)
+	vk.check(vk.CreateFence(g.dev, vk.new_FenceCreateInfo(g.m), vk.null(), h))?
+	let fence = vk.ptr_at(h, 0)
+	let si = vk.new_SubmitInfo(g.m)
+	vk.SubmitInfo_commandBufferCount(si, 1)
+	vk.SubmitInfo_pCommandBuffers(si, vk.ptrs(g.m, [cb]))
+	vk.check(vk.QueueSubmit(g.queue, 1, si, fence))?
+	vk.check(vk.WaitForFences(g.dev, 1, vk.ptrs(g.m, [fence]), true, -1))?
+	vk.DestroyFence(g.dev, fence, vk.null())
+}
+
+fn stage(m: ptr, flag: long, module: ptr, name: str) -> ptr {
+	let s = vk.new_PipelineShaderStageCreateInfo(m)
+	vk.PipelineShaderStageCreateInfo_stage(s, flag)
+	vk.PipelineShaderStageCreateInfo_module(s, module)
+	vk.PipelineShaderStageCreateInfo_pName(s, vk.cstr(m, name))
+	return s
+}
+
+// draws the triangle into a W x H image and returns its pixels, RGBA row by row
+fn triangle(g: Gpu, module: ptr) -> [u8]! {
+	let m = g.m
+	let h = out(m)
+	let ii = vk.new_ImageCreateInfo(m)
+	vk.ImageCreateInfo_imageType(ii, vk.IMAGE_TYPE_2D)
+	vk.ImageCreateInfo_format(ii, vk.FORMAT_R8G8B8A8_UNORM)
+	let ext = vk.ImageCreateInfo_extent(ii)
+	vk.Extent3D_width(ext, W)
+	vk.Extent3D_height(ext, H)
+	vk.Extent3D_depth(ext, 1)
+	vk.ImageCreateInfo_mipLevels(ii, 1)
+	vk.ImageCreateInfo_arrayLayers(ii, 1)
+	vk.ImageCreateInfo_samples(ii, vk.SAMPLE_COUNT_1_BIT)
+	vk.ImageCreateInfo_tiling(ii, vk.IMAGE_TILING_OPTIMAL)
+	vk.ImageCreateInfo_usage(ii, vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT | vk.IMAGE_USAGE_TRANSFER_SRC_BIT)
+	vk.check(vk.CreateImage(g.dev, ii, vk.null(), h))?
+	let image = vk.ptr_at(h, 0)
+	let req = vk.new_MemoryRequirements(m)
+	vk.GetImageMemoryRequirements(g.dev, image, req)
+	let mem = memory(g, req, 0)?
+	vk.check(vk.BindImageMemory(g.dev, image, mem, 0))?
+	let vi = vk.new_ImageViewCreateInfo(m)
+	vk.ImageViewCreateInfo_image(vi, image)
+	vk.ImageViewCreateInfo_viewType(vi, vk.IMAGE_VIEW_TYPE_2D)
+	vk.ImageViewCreateInfo_format(vi, vk.FORMAT_R8G8B8A8_UNORM)
+	let range = vk.ImageViewCreateInfo_subresourceRange(vi)
+	vk.ImageSubresourceRange_aspectMask(range, vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceRange_levelCount(range, 1)
+	vk.ImageSubresourceRange_layerCount(range, 1)
+	vk.check(vk.CreateImageView(g.dev, vi, vk.null(), h))?
+	let view = vk.ptr_at(h, 0)
+	// render pass: clear, draw, keep for the copy
+	let att = vk.new_AttachmentDescription(m)
+	vk.AttachmentDescription_format(att, vk.FORMAT_R8G8B8A8_UNORM)
+	vk.AttachmentDescription_samples(att, vk.SAMPLE_COUNT_1_BIT)
+	vk.AttachmentDescription_loadOp(att, vk.ATTACHMENT_LOAD_OP_CLEAR)
+	vk.AttachmentDescription_storeOp(att, vk.ATTACHMENT_STORE_OP_STORE)
+	vk.AttachmentDescription_stencilLoadOp(att, vk.ATTACHMENT_LOAD_OP_DONT_CARE)
+	vk.AttachmentDescription_stencilStoreOp(att, vk.ATTACHMENT_STORE_OP_DONT_CARE)
+	vk.AttachmentDescription_initialLayout(att, vk.IMAGE_LAYOUT_UNDEFINED)
+	vk.AttachmentDescription_finalLayout(att, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+	let ref = vk.new_AttachmentReference(m)
+	vk.AttachmentReference_layout(ref, vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+	let sub = vk.new_SubpassDescription(m)
+	vk.SubpassDescription_pipelineBindPoint(sub, vk.PIPELINE_BIND_POINT_GRAPHICS)
+	vk.SubpassDescription_colorAttachmentCount(sub, 1)
+	vk.SubpassDescription_pColorAttachments(sub, ref)
+	let rpi = vk.new_RenderPassCreateInfo(m)
+	vk.RenderPassCreateInfo_attachmentCount(rpi, 1)
+	vk.RenderPassCreateInfo_pAttachments(rpi, att)
+	vk.RenderPassCreateInfo_subpassCount(rpi, 1)
+	vk.RenderPassCreateInfo_pSubpasses(rpi, sub)
+	vk.check(vk.CreateRenderPass(g.dev, rpi, vk.null(), h))?
+	let pass = vk.ptr_at(h, 0)
+	let fi = vk.new_FramebufferCreateInfo(m)
+	vk.FramebufferCreateInfo_renderPass(fi, pass)
+	vk.FramebufferCreateInfo_attachmentCount(fi, 1)
+	vk.FramebufferCreateInfo_pAttachments(fi, vk.ptrs(m, [view]))
+	vk.FramebufferCreateInfo_width(fi, W)
+	vk.FramebufferCreateInfo_height(fi, H)
+	vk.FramebufferCreateInfo_layers(fi, 1)
+	vk.check(vk.CreateFramebuffer(g.dev, fi, vk.null(), h))?
+	let fb = vk.ptr_at(h, 0)
+	// pipeline
+	vk.check(vk.CreatePipelineLayout(g.dev, vk.new_PipelineLayoutCreateInfo(m), vk.null(), h))?
+	let layout = vk.ptr_at(h, 0)
+	let stages = vk.array_PipelineShaderStageCreateInfo(m, 2)
+	vk.copy_mem(vk.at_PipelineShaderStageCreateInfo(stages, 0), stage(m, vk.SHADER_STAGE_VERTEX_BIT, module, "vs"), vk.SIZE_PipelineShaderStageCreateInfo)
+	vk.copy_mem(vk.at_PipelineShaderStageCreateInfo(stages, 1), stage(m, vk.SHADER_STAGE_FRAGMENT_BIT, module, "fs"), vk.SIZE_PipelineShaderStageCreateInfo)
+	let ia = vk.new_PipelineInputAssemblyStateCreateInfo(m)
+	vk.PipelineInputAssemblyStateCreateInfo_topology(ia, vk.PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+	let viewport = vk.new_Viewport(m)
+	vk.Viewport_width(viewport, f32(W))
+	vk.Viewport_height(viewport, f32(H))
+	vk.Viewport_maxDepth(viewport, 1.0)
+	let scissor = vk.new_Rect2D(m)
+	vk.Extent2D_width(vk.Rect2D_extent(scissor), W)
+	vk.Extent2D_height(vk.Rect2D_extent(scissor), H)
+	let vp = vk.new_PipelineViewportStateCreateInfo(m)
+	vk.PipelineViewportStateCreateInfo_viewportCount(vp, 1)
+	vk.PipelineViewportStateCreateInfo_pViewports(vp, viewport)
+	vk.PipelineViewportStateCreateInfo_scissorCount(vp, 1)
+	vk.PipelineViewportStateCreateInfo_pScissors(vp, scissor)
+	let rs = vk.new_PipelineRasterizationStateCreateInfo(m)
+	vk.PipelineRasterizationStateCreateInfo_polygonMode(rs, vk.POLYGON_MODE_FILL)
+	vk.PipelineRasterizationStateCreateInfo_cullMode(rs, vk.CULL_MODE_NONE)
+	vk.PipelineRasterizationStateCreateInfo_lineWidth(rs, 1.0)
+	let ms = vk.new_PipelineMultisampleStateCreateInfo(m)
+	vk.PipelineMultisampleStateCreateInfo_rasterizationSamples(ms, vk.SAMPLE_COUNT_1_BIT)
+	let blend = vk.new_PipelineColorBlendAttachmentState(m)
+	vk.PipelineColorBlendAttachmentState_colorWriteMask(blend, vk.COLOR_COMPONENT_R_BIT | vk.COLOR_COMPONENT_G_BIT | vk.COLOR_COMPONENT_B_BIT | vk.COLOR_COMPONENT_A_BIT)
+	let cbs = vk.new_PipelineColorBlendStateCreateInfo(m)
+	vk.PipelineColorBlendStateCreateInfo_attachmentCount(cbs, 1)
+	vk.PipelineColorBlendStateCreateInfo_pAttachments(cbs, blend)
+	let gp = vk.new_GraphicsPipelineCreateInfo(m)
+	vk.GraphicsPipelineCreateInfo_stageCount(gp, 2)
+	vk.GraphicsPipelineCreateInfo_pStages(gp, stages)
+	vk.GraphicsPipelineCreateInfo_pVertexInputState(gp, vk.new_PipelineVertexInputStateCreateInfo(m))
+	vk.GraphicsPipelineCreateInfo_pInputAssemblyState(gp, ia)
+	vk.GraphicsPipelineCreateInfo_pViewportState(gp, vp)
+	vk.GraphicsPipelineCreateInfo_pRasterizationState(gp, rs)
+	vk.GraphicsPipelineCreateInfo_pMultisampleState(gp, ms)
+	vk.GraphicsPipelineCreateInfo_pColorBlendState(gp, cbs)
+	vk.GraphicsPipelineCreateInfo_layout(gp, layout)
+	vk.GraphicsPipelineCreateInfo_renderPass(gp, pass)
+	vk.check(vk.CreateGraphicsPipelines(g.dev, vk.null(), 1, gp, vk.null(), h))?
+	let pipeline = vk.ptr_at(h, 0)
+	// record: clear to black, draw, copy to a buffer
+	let readback = host_buffer(g, W * H * 4, vk.BUFFER_USAGE_TRANSFER_DST_BIT)?
+	let cb = begin(g)?
+	let clear = vk.new_ClearValue(m)
+	vk.set_f32_at(vk.ClearColorValue_float32(vk.ClearValue_color(clear)), 3, 1.0)
+	let rb = vk.new_RenderPassBeginInfo(m)
+	vk.RenderPassBeginInfo_renderPass(rb, pass)
+	vk.RenderPassBeginInfo_framebuffer(rb, fb)
+	vk.Extent2D_width(vk.Rect2D_extent(vk.RenderPassBeginInfo_renderArea(rb)), W)
+	vk.Extent2D_height(vk.Rect2D_extent(vk.RenderPassBeginInfo_renderArea(rb)), H)
+	vk.RenderPassBeginInfo_clearValueCount(rb, 1)
+	vk.RenderPassBeginInfo_pClearValues(rb, clear)
+	vk.CmdBeginRenderPass(cb, rb, vk.SUBPASS_CONTENTS_INLINE)
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_GRAPHICS, pipeline)
+	vk.CmdDraw(cb, 3, 1, 0, 0)
+	vk.CmdEndRenderPass(cb)
+	let region = vk.new_BufferImageCopy(m)
+	let layers = vk.BufferImageCopy_imageSubresource(region)
+	vk.ImageSubresourceLayers_aspectMask(layers, vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceLayers_layerCount(layers, 1)
+	vk.Extent3D_width(vk.BufferImageCopy_imageExtent(region), W)
+	vk.Extent3D_height(vk.BufferImageCopy_imageExtent(region), H)
+	vk.Extent3D_depth(vk.BufferImageCopy_imageExtent(region), 1)
+	vk.CmdCopyImageToBuffer(cb, image, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback[0], 1, region)
+	finish(g, cb)?
+	let pixels = vk.read(readback[2], 0, W * H * 4)
+	vk.DestroyPipeline(g.dev, pipeline, vk.null())
+	vk.DestroyPipelineLayout(g.dev, layout, vk.null())
+	vk.DestroyFramebuffer(g.dev, fb, vk.null())
+	vk.DestroyRenderPass(g.dev, pass, vk.null())
+	vk.DestroyImageView(g.dev, view, vk.null())
+	vk.DestroyImage(g.dev, image, vk.null())
+	vk.FreeMemory(g.dev, mem, vk.null())
+	vk.DestroyBuffer(g.dev, readback[0], vk.null())
+	vk.FreeMemory(g.dev, readback[1], vk.null())
+	return pixels
+}
+
+// runs `twice` over N floats 0, 1, 2, ... and returns them
+fn compute(g: Gpu, module: ptr) -> [f32]! {
+	let m = g.m
+	let h = out(m)
+	let buf = host_buffer(g, N * 4, vk.BUFFER_USAGE_STORAGE_BUFFER_BIT)?
+	for i in 0..N {
+		vk.set_f32_at(buf[2], i, f32(i))
+	}
+	let binding = vk.new_DescriptorSetLayoutBinding(m)
+	vk.DescriptorSetLayoutBinding_descriptorType(binding, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+	vk.DescriptorSetLayoutBinding_descriptorCount(binding, 1)
+	vk.DescriptorSetLayoutBinding_stageFlags(binding, vk.SHADER_STAGE_COMPUTE_BIT)
+	let dl = vk.new_DescriptorSetLayoutCreateInfo(m)
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(dl, 1)
+	vk.DescriptorSetLayoutCreateInfo_pBindings(dl, binding)
+	vk.check(vk.CreateDescriptorSetLayout(g.dev, dl, vk.null(), h))?
+	let set_layout = vk.ptr_at(h, 0)
+	let size = vk.new_DescriptorPoolSize(m)
+	vk.DescriptorPoolSize_type(size, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+	vk.DescriptorPoolSize_descriptorCount(size, 1)
+	let dp = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_maxSets(dp, 1)
+	vk.DescriptorPoolCreateInfo_poolSizeCount(dp, 1)
+	vk.DescriptorPoolCreateInfo_pPoolSizes(dp, size)
+	vk.check(vk.CreateDescriptorPool(g.dev, dp, vk.null(), h))?
+	let pool = vk.ptr_at(h, 0)
+	let da = vk.new_DescriptorSetAllocateInfo(m)
+	vk.DescriptorSetAllocateInfo_descriptorPool(da, pool)
+	vk.DescriptorSetAllocateInfo_descriptorSetCount(da, 1)
+	vk.DescriptorSetAllocateInfo_pSetLayouts(da, vk.ptrs(m, [set_layout]))
+	vk.check(vk.AllocateDescriptorSets(g.dev, da, h))?
+	let set = vk.ptr_at(h, 0)
+	let bi = vk.new_DescriptorBufferInfo(m)
+	vk.DescriptorBufferInfo_buffer(bi, buf[0])
+	vk.DescriptorBufferInfo_range(bi, vk.WHOLE_SIZE)
+	let w = vk.new_WriteDescriptorSet(m)
+	vk.WriteDescriptorSet_dstSet(w, set)
+	vk.WriteDescriptorSet_descriptorCount(w, 1)
+	vk.WriteDescriptorSet_descriptorType(w, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+	vk.WriteDescriptorSet_pBufferInfo(w, bi)
+	vk.UpdateDescriptorSets(g.dev, 1, w, 0, vk.null())
+	let pl = vk.new_PipelineLayoutCreateInfo(m)
+	vk.PipelineLayoutCreateInfo_setLayoutCount(pl, 1)
+	vk.PipelineLayoutCreateInfo_pSetLayouts(pl, vk.ptrs(m, [set_layout]))
+	vk.check(vk.CreatePipelineLayout(g.dev, pl, vk.null(), h))?
+	let layout = vk.ptr_at(h, 0)
+	let cp = vk.new_ComputePipelineCreateInfo(m)
+	vk.copy_mem(vk.ComputePipelineCreateInfo_stage(cp), stage(m, vk.SHADER_STAGE_COMPUTE_BIT, module, "twice"), vk.SIZE_PipelineShaderStageCreateInfo)
+	vk.ComputePipelineCreateInfo_layout(cp, layout)
+	vk.check(vk.CreateComputePipelines(g.dev, vk.null(), 1, cp, vk.null(), h))?
+	let pipeline = vk.ptr_at(h, 0)
+	let cb = begin(g)?
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_COMPUTE, pipeline)
+	vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, vk.ptrs(m, [set]), 0, vk.null())
+	vk.CmdDispatch(cb, N / 64, 1, 1)
+	finish(g, cb)?
+	let r: [f32] = []
+	for i in 0..N {
+		push(r, vk.f32_at(buf[2], i))
+	}
+	vk.DestroyPipeline(g.dev, pipeline, vk.null())
+	vk.DestroyPipelineLayout(g.dev, layout, vk.null())
+	vk.DestroyDescriptorPool(g.dev, pool, vk.null())
+	vk.DestroyDescriptorSetLayout(g.dev, set_layout, vk.null())
+	vk.DestroyBuffer(g.dev, buf[0], vk.null())
+	vk.FreeMemory(g.dev, buf[1], vk.null())
+	return r
+}
+
+fn pixel(p: [u8], x: int, y: int) -> str {
+	let i = (y * W + x) * 4
+	return $"{p[i]},{p[i + 1]},{p[i + 2]},{p[i + 3]}"
+}
+
+fn run(spirv: str) -> ! {
+	let m = vk.arena()
+	let msgs: [str] = []
+	// the callback lives as long as the messenger: made here, in the outermost function
+	let cb: fn(int, long, ptr) -> bool = (s, t, d) => note(msgs, s, d)
+	let im = instance(m, msgs, cb)?
+	let inst = im[0]
+	let g = device(m, inst)?
+	let module = shader(g, spirv)?
+	let p = triangle(g, module)?
+	// row 0 is the top. Corners stay the clear color; the middle is inside; near each corner of the triangle
+	// its color wins: red top left, green top right, blue at the bottom
+	assert pixel(p, 0, 0) == "0,0,0,255"
+	assert pixel(p, 0, 63) == "0,0,0,255"
+	assert pixel(p, 63, 63) == "0,0,0,255"
+	let c = (32 * W + 32) * 4
+	assert p[c] + p[c + 1] + p[c + 2] >= 250 && p[c] + p[c + 1] + p[c + 2] <= 260 && p[c + 3] == 255
+	let left = (8 * W + 8) * 4
+	assert p[left] > 200 && p[left + 1] < 40 && p[left + 2] < 40
+	let right = (8 * W + 55) * 4
+	assert p[right + 1] > 200 && p[right] < 40
+	let bottom = (56 * W + 32) * 4
+	assert p[bottom + 2] > 200 && p[bottom] < 40
+	var inside = 0
+	for i in 0..W * H {
+		if p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2] > 0 {
+			inside += 1
+		}
+	}
+	print($"triangle ok: {inside} of {W * H} pixels, middle {pixel(p, 32, 32)}")
+	let r = compute(g, module)?
+	for i in 0..N {
+		assert r[i] == f32(i) * 2.0 + 1.0
+	}
+	print($"compute ok: {N} floats, r[255] = {r[255]}")
+	vk.DestroyShaderModule(g.dev, module, vk.null())
+	vk.DestroyCommandPool(g.dev, g.pool, vk.null())
+	vk.DestroyDevice(g.dev, vk.null())
+	for s in msgs {
+		print("validation: " + s)
+	}
+	if !vk.is_null(im[1]) {
+		vk.DestroyDebugUtilsMessengerEXT(inst, im[1], vk.null())
+	}
+	vk.DestroyInstance(inst, vk.null())
+	vk.drop(m)
+}
+
+fn main() {
+	if !vk.open() {
+		print("SKIP: no Vulkan loader")
+		return
+	}
+	if let _ = run(read_file(args()[0])) {
+		print("vk ok")
+	} else e {
+		if e == "no Vulkan device" || e == "ERROR_INCOMPATIBLE_DRIVER" || e == "ERROR_INITIALIZATION_FAILED" {
+			print("SKIP: " + e)
+			return
+		}
+		print("vk error: " + e)
+		exit(1)
+	}
+}
