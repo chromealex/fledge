@@ -41,6 +41,7 @@ struct Host {
     name: String,
     f: HostFn,
     user: usize,
+    cost: u64,
 }
 /// What programs compiled from now on may do (spec/permissions.md): nothing until fledge_allow.
 static GRANT: Mutex<Vec<crate::caps::Item>> = Mutex::new(vec![]);
@@ -51,6 +52,7 @@ static ONE: Mutex<()> = Mutex::new(());
 thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
     static HOST_CALLS: Cell<(u64, u64)> = const { Cell::new((u64::MAX, 0)) };
+    static HOST_COST: Cell<(u64, u64)> = const { Cell::new((u64::MAX, 0)) };
 }
 
 pub struct Program {
@@ -68,6 +70,8 @@ pub struct Program {
     print_budget: std::sync::atomic::AtomicU64,
     host_budget: std::sync::atomic::AtomicU64,
     last_host_calls: std::sync::atomic::AtomicU64,
+    host_cost_budget: std::sync::atomic::AtomicU64,
+    last_host_cost: std::sync::atomic::AtomicU64,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -172,7 +176,7 @@ pub extern "C" fn fledge_host(header: *const c_char, f: Option<HostFn>, user: *m
     }
     let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
     hosts.retain(|h| h.name != name);
-    hosts.push(Host { header, name, f, user: user as usize });
+    hosts.push(Host { header, name, f, user: user as usize, cost: 1 });
     0
 }
 
@@ -218,7 +222,7 @@ pub unsafe extern "C" fn fledge_compile_with_hosts(source: *const c_char, caps: 
             if name.is_empty() || !header.contains('(') || header.contains(['{', '}', '\n', '\r', ';']) || !names.insert(name.clone()) {
                 return Err(error("FDG0006", "invalid or duplicate host binding"));
             }
-            hosts.push(Host { header, name, f, user: entry.user as usize });
+            hosts.push(Host { header, name, f, user: entry.user as usize, cost: 1 });
         }
         compile_with(text(source), grant, hosts)
     };
@@ -302,6 +306,13 @@ fn natives(prog: &Prog, names: &HashMap<String, usize>, hosts: Vec<Host>) -> Res
                 let allowed = HOST_CALLS.with(|state| {
                     let (limit, used) = state.get();
                     if used >= limit { return false; }
+                    let cost_ok = HOST_COST.with(|cost| {
+                        let (cap, spent) = cost.get();
+                        if cap != u64::MAX && h.cost > cap.saturating_sub(spent) { return false; }
+                        cost.set((cap, spent.saturating_add(h.cost)));
+                        true
+                    });
+                    if !cost_ok { return false; }
                     state.set((limit, used.saturating_add(1)));
                     true
                 });
@@ -339,7 +350,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -498,10 +509,13 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let old_workers = unsafe { tn_swap_deny_workers(p.deny_workers.load(Ordering::Relaxed) as i32) };
     extern "C" { fn tn_swap_print_budget(bytes: u64) -> u64; }
     let old_print = unsafe { tn_swap_print_budget(p.print_budget.load(Ordering::Relaxed)) };
+    let old_host_cost = HOST_COST.with(|s| s.replace((p.host_cost_budget.load(Ordering::Relaxed), 0)));
     let old_host_calls = HOST_CALLS.with(|s| s.replace((p.host_budget.load(Ordering::Relaxed), 0)));
     let r = p.code.call(i, &vals, p.room.load(Ordering::Relaxed));
     let (_, used) = HOST_CALLS.with(|s| s.replace(old_host_calls));
     p.last_host_calls.store(used, Ordering::Relaxed);
+    let (_, spent) = HOST_COST.with(|s| s.replace(old_host_cost));
+    p.last_host_cost.store(spent, Ordering::Relaxed);
     unsafe { tn_swap_print_budget(old_print); }
     unsafe { tn_swap_deny_workers(old_workers); }
     let remaining = unsafe { tn_swap_alloc_budget(old_alloc) };
@@ -590,6 +604,16 @@ pub unsafe extern "C" fn fledge_set_sandbox_policy(p: *mut Program, policy: *con
     fledge_set_alloc_budget(p, q.alloc_bytes);
     fledge_set_deny_workers(p, q.deny_workers as i32);
     0
+}
+
+/// Optional weighted callback budget (currently unit cost per binding).
+#[no_mangle]
+pub extern "C" fn fledge_set_host_cost_budget(p: *mut Program, units: u64) {
+    if let Some(p) = unsafe { p.as_ref() } { p.host_cost_budget.store(units, Ordering::Relaxed); }
+}
+#[no_mangle]
+pub extern "C" fn fledge_last_host_cost(p: *mut Program) -> u64 {
+    unsafe { p.as_ref() }.map_or(0, |p| p.last_host_cost.load(Ordering::Relaxed))
 }
 
 /// Limit native callback attempts on the calling thread.
