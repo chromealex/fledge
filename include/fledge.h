@@ -90,6 +90,12 @@ void fledge_set_print_budget(fledge_program *p, uint64_t bytes);
 /* Native callback attempts per execution on calling thread. Zero denies. */
 void fledge_set_host_budget(fledge_program *p, uint64_t calls);
 uint64_t fledge_last_host_calls(fledge_program *p);
+/* Optional weighted budget; UINT64_MAX disables. Costs array has count entries,
+ * or NULL for unit costs. Costs are copied at compile time. */
+void fledge_set_host_cost_budget(fledge_program *p, uint64_t units);
+uint64_t fledge_last_host_cost(fledge_program *p);
+fledge_program *fledge_compile_with_host_costs(const char *source, const char *caps,
+    const fledge_host_binding *bindings, size_t count, const uint64_t *costs, char **error);
 
 /* Experimental bytecode dispatch budget on calling thread; UINT64_MAX disables.
  * Does not bound tree interpreter, native functions, workers or wall time. */
