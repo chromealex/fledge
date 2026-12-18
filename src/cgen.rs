@@ -13,7 +13,7 @@ pub struct C<'a> {
     pub n: usize,
     /// functions passed to `sort_by`
     less: Vec<usize>,
-    pub facts: Facts,
+    pub facts: &'a Facts,
     /// C functions made for inline functions; they stand before the others
     pub top: String,
     /// true while one of these is made
@@ -47,11 +47,11 @@ pub struct C<'a> {
     /// for the next struct, array or enum literal: the saved arena (`&sv{n}`) it is made in
     keep_to: Option<usize>,
     /// C names of the functions
-    names: Vec<String>,
+    names: &'a [String],
     /// of the current function: 1 + number of its file, and the line before that file; see `ln`
     base: (usize, usize),
     /// the first lines of the files, as in `Prog::files`
-    starts: Vec<usize>,
+    starts: &'a [usize],
 }
 
 /// The C of a release build: the program in several units that clang compiles in parallel, and that a
@@ -125,12 +125,14 @@ const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
-    let mut c = C {
+    let (facts, names, starts) = (Facts::new(p), names(p), starts(p));
+    // one for each thread: functions and units are made on all cores for a large program
+    let new_c = || C {
         p,
         o: String::new(),
         n: 0,
         less: vec![],
-        facts: Facts::new(p),
+        facts: &facts,
         top: String::new(),
         part: false,
         locals: &[],
@@ -148,23 +150,29 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
         caching: false,
         keep: Keep::default(),
         keep_to: None,
-        names: names(p),
+        names: &names,
         base: (0, 0),
-        starts: starts(p),
+        starts: &starts,
     };
+    let c = new_c();
     // the C of standard modules that units may inline, see inline.rs
     let head = if one { c.front("#define TN_ONE\n", &format!("{runtime}\n{}", crate::inline::private(std))) } else { c.front("#define TN_UNIT\n", &format!("{runtime}\n{}", crate::inline::copies(p))) };
     let needs = Needs::new(&head);
     let fs: Vec<usize> = (0..p.funcs.len()).filter(|i| !p.funcs[*i].is_test).collect();
     // what each function costs, measured in C, to cut the program into units of about the same size
-    let sizes: Vec<usize> = fs
-        .iter()
-        .map(|i| {
-            c.reset();
-            c.func(*i);
-            c.o.len() + c.top.len()
-        })
-        .collect();
+    let many = fs.len() >= 1000;
+    let sizes: Vec<usize> = crate::modules::parallel_with(fs.chunks(64).collect(), many, new_c, |c, part| {
+        part.iter()
+            .map(|i| {
+                c.reset();
+                c.func(*i);
+                c.o.len() + c.top.len()
+            })
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
     let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
     let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
@@ -179,9 +187,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
     fs.iter().enumerate().for_each(|(k, i)| at[*i] = k);
     let of_std = crate::inline::in_std(p);
     let small: Vec<bool> = (0..p.funcs.len()).map(|i| at[i] != usize::MAX && crate::inline::copied(p, &of_std, i, sizes[at[i]])).collect();
-    let mut copies: Vec<HashSet<usize>> = vec![];
-    let mut texts = vec![];
-    for (u, g) in groups.iter().enumerate() {
+    let made = crate::modules::parallel_with(groups.iter().enumerate().collect(), many, new_c, |c, (u, g)| {
         c.reset();
         for i in g {
             c.func(*i);
@@ -197,7 +203,6 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
                 }
             }
         }
-        copies.push(mine);
         if g.contains(&main) {
             let mut files = String::new();
             if !p.files.is_empty() {
@@ -215,21 +220,18 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
             let l = &p.funcs[*i].locals;
             let _ = writeln!(w, "static uint8_t less_{0}(int64_t a, int64_t b) {{ return {0}(({1})a, ({2})b); }}", c.names[*i], c.ty(&l[0]), c.ty(&l[1]));
         }
-        texts.push(w + &c.top + &c.o);
-    }
+        (w + &c.top + &c.o, mine)
+    });
+    let (texts, copies): (Vec<String>, Vec<HashSet<usize>>) = made.into_iter().unzip();
     // which units use each function
-    let used: Vec<Vec<usize>> = texts.iter().map(|t| idents(t).filter_map(|x| by_name.get(x).copied()).collect()).collect();
+    let used: Vec<Vec<usize>> = crate::modules::parallel(texts.iter().collect(), many, |t| idents(t).filter_map(|x| by_name.get(x).copied()).collect());
     let mut shared = vec![false; p.funcs.len()];
     for (u, l) in used.iter().enumerate() {
         for i in l {
             shared[*i] |= home[*i] != u && !copies[u].contains(i);
         }
     }
-    let mut units = texts
-        .into_iter()
-        .zip(used)
-        .zip(copies)
-        .map(|((t, mut l), mine)| {
+    let mut units = crate::modules::parallel_with(texts.into_iter().zip(used).zip(copies).collect(), many, new_c, |c, ((t, mut l), mine)| {
             l.sort();
             l.dedup();
             let mut u = String::new();
@@ -246,8 +248,7 @@ pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
                 u.push_str(rest);
             }
             if one { head.all() + &u } else { needs.head(&head, &u) + &u }
-        })
-        .collect::<Vec<_>>();
+        });
     if !p.files.is_empty() && !one {
         units.push(format!("const char tn_prog_files[] = {{ {}0 }};\n", c_str(&p.files)));
     }

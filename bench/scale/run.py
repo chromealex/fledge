@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Compile times of generated programs of 10k, 100k and 1M lines (bench/scale/gen.py).
 
-    bench/scale/run.py [SIZES...] [--fledge] [--others] [--runs N] [--lsp]
+    bench/scale/run.py [SIZES...] [--fledge] [--others] [--no-rust] [--runs N] [--lsp]
 
 Run it through the job wrapper: `job --bench python3 bench/scale/run.py 100k --fledge`.
 Prints one markdown row per size and command: wall seconds (best of N) and peak memory of the compiler.
 
 Fledge: check, run (JIT, whole program), build (Cranelift), build --release with an empty cache, the same again
 after changing one constant in one module (incremental: only that unit is compiled again), check after the
-change. With --lsp and a fledge that has `lsp`: the time from opening main.fdg to its diagnostics, and from a
-change in one module to new diagnostics.
+change. With --lsp and a fledge that has `lsp` (FLEDGE=path): the time from opening main.fdg to its diagnostics,
+from a change of it to new diagnostics, and of a hover.
 Others (--others): the plain program (the same modules, structs and call graph in every language) in C (clang
 -O0 and -O2, one process per file, all cores, then link), Rust (cargo build, cargo build --release, and again
 after one change) and Go (go build, and again after one change).
@@ -23,7 +23,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
+FLEDGE = os.environ.get("FLEDGE") or os.path.join(ROOT, "target", "release", "fledge")
 OUT = os.path.join(HERE, "out")
 TMP = os.path.join(OUT, "tmp")
 sys.path.insert(0, HERE)
@@ -131,12 +131,12 @@ def fledge(size, runs, lsp):
     shutil.rmtree(cache, ignore_errors=True)
     cells = [f"{size} ({lines} lines)", fmt(*check[:2]), fmt(*run[:2]), fmt(*fast[:2]), fmt(*rel[:2]), fmt(warm[0]), fmt(*incr[:2]), fmt(recheck[0])]
     if lsp:
-        cells += lsp_times(d, f, old, new)
+        cells += lsp_times(d)
     row(cells)
 
 
-def lsp_times(d, f, old, new):
-    """Seconds from didOpen of main.fdg to its diagnostics, and from a change of one file to new diagnostics."""
+def lsp_times(d):
+    """Seconds from didOpen of main.fdg to its diagnostics, and from a change of main.fdg to new diagnostics."""
     import json
     p = subprocess.Popen([FLEDGE, "lsp"], cwd=d, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
@@ -145,7 +145,7 @@ def lsp_times(d, f, old, new):
         p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(b) + b)
         p.stdin.flush()
 
-    def recv_until(method):
+    def recv_until(pred):
         while True:
             n = 0
             while True:
@@ -155,29 +155,34 @@ def lsp_times(d, f, old, new):
                 if line.lower().startswith(b"content-length:"):
                     n = int(line.split(b":")[1])
             m = json.loads(p.stdout.read(n))
-            if m.get("method") == method:
+            if pred(m):
                 return m
-    uri = "file://" + os.path.join(d, "main.fdg")
+    diags = lambda m: m.get("method") == "textDocument/publishDiagnostics"
+    main = os.path.join(d, "main.fdg")
+    uri = "file://" + main
+    text = open(main).read()
     send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"rootUri": "file://" + d, "capabilities": {}}})
+    recv_until(lambda m: m.get("id") == 1)
     send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
     t = time.perf_counter()
-    send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "fledge", "version": 1, "text": open(os.path.join(d, "main.fdg")).read()}}})
-    recv_until("textDocument/publishDiagnostics")
+    send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "fledge", "version": 1, "text": text}}})
+    recv_until(diags)
     opened = time.perf_counter() - t
-    furi = "file://" + f
-    send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": furi, "languageId": "fledge", "version": 1, "text": old}}})
-    recv_until("textDocument/publishDiagnostics")
     t = time.perf_counter()
-    send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": furi, "version": 2}, "contentChanges": [{"text": new}]}})
-    recv_until("textDocument/publishDiagnostics")
+    send({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": text + "// an edit\n"}]}})
+    recv_until(diags)
     changed = time.perf_counter() - t
-    send({"jsonrpc": "2.0", "id": 2, "method": "shutdown"})
+    t = time.perf_counter()
+    send({"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {"textDocument": {"uri": uri}, "position": {"line": len(text.splitlines()) - 3, "character": 12}}})
+    recv_until(lambda m: m.get("id") == 2)
+    hover = time.perf_counter() - t
+    send({"jsonrpc": "2.0", "id": 3, "method": "shutdown"})
     send({"jsonrpc": "2.0", "method": "exit"})
     p.wait(timeout=60)
-    return [fmt(opened), fmt(changed)]
+    return [fmt(opened), fmt(changed), fmt(hover)]
 
 
-def others(size, runs):
+def others(size, runs, rust=True):
     want = None
     # C: one clang per file on all cores, then one link
     d = source("c", size)
@@ -201,7 +206,7 @@ def others(size, runs):
     d = source("rs", size)
     lines = count_lines(os.path.join(d, "src"), ".rs")
     tgt = os.path.join(TMP, "rtarget")
-    for prof in ("debug", "release"):
+    for prof in ("debug", "release") if rust else ():
         shutil.rmtree(tgt, ignore_errors=True)
         args = ["cargo", "build", "-q"] + (["--release"] if prof == "release" else [])
         env = {"CARGO_TARGET_DIR": tgt, "CARGO_INCREMENTAL": "1"}
@@ -264,7 +269,7 @@ if __name__ == "__main__":
     if "--others" not in flags or "--fledge" in flags:
         head = ["program", "check", "run (JIT)", "build", "build --release (cold)", "release, nothing changed", "release, one change", "check after the change"]
         if "--lsp" in flags:
-            head += ["lsp: open", "lsp: one change"]
+            head += ["lsp: open", "lsp: change", "lsp: hover"]
         row(head)
         row(["---"] + ["---:"] * (len(head) - 1))
         for s in sizes:
@@ -273,4 +278,4 @@ if __name__ == "__main__":
         row(["program", "compiler", "full build, s (peak memory)", "after one change, s"])
         row(["---", "---", "---:", "---:"])
         for s in sizes:
-            others(s, runs)
+            others(s, runs, "--no-rust" not in flags)

@@ -706,15 +706,17 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     id.extend(flags.join(" ").bytes());
     let cache = cache_dir();
     let texts = &c.units;
-    let mut objs: Vec<std::path::PathBuf> = texts
-        .iter()
-        .enumerate()
-        .map(|(i, text)| match &cache {
-            Some(d) => d.join(format!("{:032x}.o", hash(&[&id, text.as_bytes()]))),
-            None => dir.join(format!("u{i}.o")),
-        })
-        .collect();
-    let todo: Vec<usize> = (0..texts.len()).filter(|i| cache.is_none() || !touch(&objs[*i])).collect();
+    // the name of each object and whether the cache has it, on all cores: a large program has thousands of units
+    let found = fledge::modules::parallel(texts.iter().enumerate().collect(), texts.len() >= 64, |(i, text)| match &cache {
+        Some(d) => {
+            let o = d.join(format!("{:032x}.o", hash(&[&id, text.as_bytes()])));
+            let have = touch(&o);
+            (o, have)
+        }
+        None => (dir.join(format!("u{i}.o")), false),
+    });
+    let todo: Vec<usize> = (0..texts.len()).filter(|i| !found[*i].1).collect();
+    let mut objs: Vec<std::path::PathBuf> = found.into_iter().map(|x| x.0).collect();
     // The runtime unit holds the state that all units share, and is the same for every program.
     let rt = match &cache {
         Some(d) => d.join(format!("{:032x}.o", hash(&[RUNTIME_O]))),
@@ -775,7 +777,7 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
         eprintln!("link: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
     }
     if let Some(d) = &cache {
-        prune(d);
+        prune(d, objs.len());
     }
     Ok(())
 }
@@ -805,15 +807,17 @@ fn touch(p: &std::path::Path) -> bool {
     std::fs::File::options().append(true).open(p).and_then(|f| f.set_modified(std::time::SystemTime::now())).is_ok()
 }
 
-/// Keeps the cache at most 2000 files: removes those used least recently.
-fn prune(d: &std::path::Path) {
+/// Keeps the cache at most 2000 files, or more for a program of many units: removes those used least recently,
+/// never those of the build that just ended (`live` files), which are the newest.
+fn prune(d: &std::path::Path, live: usize) {
+    let keep = 1500.max(live + 500);
     let Ok(rd) = std::fs::read_dir(d) else { return };
     let mut files: Vec<_> = rd.filter_map(|e| { let e = e.ok()?; Some((e.metadata().ok()?.modified().ok()?, e.path())) }).collect();
-    if files.len() <= 2000 {
+    if files.len() <= keep + 500 {
         return;
     }
     files.sort();
-    for (_, p) in &files[..files.len() - 1500] {
+    for (_, p) in &files[..files.len() - keep] {
         let _ = std::fs::remove_file(p);
     }
 }

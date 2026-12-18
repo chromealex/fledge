@@ -74,11 +74,19 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
         let mut s = state();
         return items.into_iter().map(|x| f(&mut s, x)).collect();
     }
-    let next = Mutex::new(items.into_iter().enumerate());
+    // each thread takes the next item by a counter: one lock for all items made the threads wait for each
+    // other when items are small, as the functions of a large program are
+    let n = items.len();
+    let slots: Vec<Mutex<Option<X>>> = items.into_iter().map(|x| Mutex::new(Some(x))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || {
         let (mut done, mut s) = (vec![], state());
         loop {
-            let Some((i, x)) = next.lock().unwrap().next() else { return done };
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n {
+                return done;
+            }
+            let x = slots[i].lock().unwrap().take().unwrap();
             done.push((i, f(&mut s, x)));
         }
     };
