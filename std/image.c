@@ -14,7 +14,7 @@ unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *
 const char *stbi_failure_reason(void);
 void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
-int stbi_write_png_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int stride);
+unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len);
 int stbi_write_jpg_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int quality);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 int stbi_write_tga_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
@@ -80,9 +80,17 @@ static void fdg_image_append(void *ctx, void *data, int size) {
 // format: 1 PNG, 2 JPEG, 3 BMP, 4 TGA. NULL when encoding fails.
 void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t format, int32_t quality) {
     fdg_image_buf *b = calloc(1, sizeof *b);
+    if (!b) { fdg_image_fail("encode", "out of memory"); return 0; }
     int ok = 0;
-    if (w > 0 && h > 0) {
-        if (format == 1) ok = stbi_write_png_to_func(fdg_image_append, b, w, h, 4, px, w * 4);
+    if (w > 0 && h > 0 && w <= INT32_MAX / 4) {
+        if (format == 1) {
+            int len = 0;
+            // stb already owns a complete PNG buffer. Transfer it directly
+            // instead of copying through the output callback and freeing it.
+            b->p = stbi_write_png_to_mem(px, w * 4, w, h, 4, &len);
+            ok = b->p != NULL && len > 0;
+            if (ok) b->len = b->cap = len;
+        }
         else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);
