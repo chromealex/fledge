@@ -82,6 +82,8 @@ pub struct Program {
     folded_profile: Mutex<String>,
     profile_session: std::sync::atomic::AtomicU64,
     speedscope_profile: Mutex<String>,
+    trace_enabled: std::sync::atomic::AtomicBool,
+    trace_profile: Mutex<String>,
     fuel: std::sync::atomic::AtomicU64,
     timeout_ms: std::sync::atomic::AtomicU64,
     alloc_budget: std::sync::atomic::AtomicU64,
@@ -370,7 +372,7 @@ fn compile_with(src: &str, grant: Vec<crate::caps::Item>, registered: Vec<Host>)
     for (i, n, body) in natives(&prog, &names, hosts)? {
         code.set_native(i, n, body);
     }
-    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), profile_session: std::sync::atomic::AtomicU64::new(0), speedscope_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
+    Ok(Program { grant, hosts: registered, shape: Mutex::new((prog, names)), code, last: Mutex::new(Vec::new()), room: AtomicUsize::new(1 << 20), max_input_bytes: AtomicUsize::new(usize::MAX), max_output_bytes: AtomicUsize::new(usize::MAX), print_budget: std::sync::atomic::AtomicU64::new(u64::MAX), host_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_calls: std::sync::atomic::AtomicU64::new(0), host_cost_budget: std::sync::atomic::AtomicU64::new(u64::MAX), last_host_cost: std::sync::atomic::AtomicU64::new(0), last_execution: Mutex::new(FledgeExecutionStats::default()), profiling: std::sync::atomic::AtomicBool::new(false), last_profile: Mutex::new(FledgeProfileStats::default()), function_counts: Mutex::new(Vec::new()), function_times: Mutex::new(Vec::new()), function_edges: Mutex::new(Vec::new()), profile_names: Mutex::new(Vec::new()), folded_profile: Mutex::new(String::new()), profile_session: std::sync::atomic::AtomicU64::new(0), speedscope_profile: Mutex::new(String::new()), trace_enabled: std::sync::atomic::AtomicBool::new(false), trace_profile: Mutex::new(String::new()), fuel: std::sync::atomic::AtomicU64::new(u64::MAX), timeout_ms: std::sync::atomic::AtomicU64::new(0), alloc_budget: std::sync::atomic::AtomicU64::new(u64::MAX), deny_workers: std::sync::atomic::AtomicBool::new(false), last_alloc_bytes: std::sync::atomic::AtomicU64::new(0), cancel_epoch: std::sync::atomic::AtomicU64::new(0) })
 }
 
 /// Only one fledge_reload at a time.
@@ -547,7 +549,7 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     let mut function_counts = if profiling { vec![0u64; p.code.room()] } else { Vec::new() };
     unsafe { fvm_function_profile(function_counts.as_mut_ptr(), function_counts.len()); }
     extern "C" { fn fvm_function_events(event: Option<extern "C" fn(*mut c_void, usize, i32)>, ctx: *mut c_void); }
-    let mut timing = FunctionTiming { paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
+    let mut timing = FunctionTiming { trace: if profiling && p.trace_enabled.load(Ordering::Relaxed) { Some(Vec::new()) } else { None }, origin: std::time::Instant::now(), paths: HashMap::new(), edges: HashMap::new(), frames: Vec::new(), slots: if profiling { vec![FledgeFunctionTime::default(); function_counts.len()] } else { Vec::new() }, valid: true };
     if profiling { unsafe { fvm_function_events(Some(function_event), (&mut timing as *mut FunctionTiming).cast()); } }
     extern "C" { fn tn_profile_swap_session(id: u64) -> u64; }
     static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -616,6 +618,21 @@ fn call_impl(p: *mut Program, name: *const c_char, args: *const FledgeValue, n: 
     }
     *p.folded_profile.lock().unwrap_or_else(|e| e.into_inner()) = folded;
     *p.speedscope_profile.lock().unwrap_or_else(|e| e.into_inner()) = speedscope;
+    let mut trace_json = String::new();
+    if profiling && !runtime_failed && timing.valid && timing.frames.is_empty() {
+        if let Some(mut events) = timing.trace {
+            use std::fmt::Write;
+            events.sort_by_key(|e| (e.1, std::cmp::Reverse(e.2)));
+            trace_json.push_str("{\"traceEvents\":[");
+            for (i, (slot, start, duration)) in events.into_iter().enumerate() {
+                if i != 0 { trace_json.push(','); }
+                let name = profile_names.get(slot).map(String::as_str).unwrap_or("slot");
+                let _ = write!(trace_json, "{{\"name\":{},\"cat\":\"fledge\",\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":{}.{:03},\"dur\":{}.{:03}}}", crate::diag::esc(&format!("{name}#{slot}")), start / 1000, start % 1000, duration / 1000, duration % 1000);
+            }
+            trace_json.push_str("],\"displayTimeUnit\":\"ns\"}");
+        }
+    }
+    *p.trace_profile.lock().unwrap_or_else(|e| e.into_inner()) = trace_json;
     *p.profile_names.lock().unwrap_or_else(|e| e.into_inner()) = profile_names;
     *p.function_times.lock().unwrap_or_else(|e| e.into_inner()) = timing.slots;
     unsafe { fvm_function_profile(std::ptr::null_mut(), 0); }
@@ -759,6 +776,8 @@ pub struct FledgeFunctionTime {
     pub exclusive_ns: u64,
 }
 struct FunctionTiming {
+    trace: Option<Vec<(usize, u64, u64)>>,
+    origin: std::time::Instant,
     paths: HashMap<Vec<usize>, u64>,
     edges: HashMap<(usize, usize), (u64, u64)>,
     frames: Vec<(usize, std::time::Instant, u64)>,
@@ -773,6 +792,11 @@ extern "C" fn function_event(ctx: *mut c_void, id: usize, enter: i32) {
         t.frames.push((id, std::time::Instant::now(), 0));
     } else if let Some((id, start, child)) = t.frames.pop() {
         let ns = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        if let Some(trace) = t.trace.as_mut() {
+            if trace.try_reserve(1).is_err() { t.trace = None; } else {
+                trace.push((id, start.saturating_duration_since(t.origin).as_nanos().min(u64::MAX as u128) as u64, ns));
+            }
+        }
         let mut path = Vec::new();
         if path.try_reserve_exact(t.frames.len() + 1).is_err() { t.valid = false; return; }
         path.extend(t.frames.iter().map(|f| f.0));
@@ -873,6 +897,24 @@ pub unsafe extern "C" fn fledge_profile_task_timeline(p: *mut Program, out: *mut
     if session == 0 { return 0; }
     extern "C" { fn tn_task_timeline(session: u64, out: *mut FledgeTaskTimeline, capacity: usize) -> usize; }
     tn_task_timeline(session, out, capacity)
+}
+
+/// Enable optional chronological function tracing in addition to profiling.
+#[no_mangle]
+pub extern "C" fn fledge_set_trace_profiling(p: *mut Program, enabled: i32) {
+    if let Some(p) = unsafe { p.as_ref() } { p.trace_enabled.store(enabled != 0, Ordering::Relaxed); }
+}
+#[no_mangle]
+pub unsafe extern "C" fn fledge_profile_chrome_trace(p: *mut Program, out: *mut c_char, capacity: usize) -> usize {
+    let Some(p) = p.as_ref() else { return 0 };
+    let trace = p.trace_profile.lock().unwrap_or_else(|e| e.into_inner());
+    if trace.is_empty() { return 0; }
+    let needed = trace.len() + 1;
+    if !out.is_null() && capacity >= needed {
+        std::ptr::copy_nonoverlapping(trace.as_ptr(), out.cast::<u8>(), trace.len());
+        *out.add(trace.len()) = 0;
+    }
+    needed
 }
 
 /// Export sampled Speedscope JSON, weighted by exclusive elapsed nanoseconds.
