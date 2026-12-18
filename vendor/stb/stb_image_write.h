@@ -1108,6 +1108,28 @@ static void fdg_png_subtract(signed char *dst, const unsigned char *a, const uns
    for (; i < count; ++i) dst[i] = (signed char)(a[i]-b[i]);
 }
 
+// Exact floor((left + above) / 2), followed by wrapping subtraction.
+static void fdg_png_average(signed char *dst, const unsigned char *src, const unsigned char *left, const unsigned char *above, int count)
+{
+   int i = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+   for (; i <= count - 16; i += 16) {
+      uint8x16_t avg = vhaddq_u8(vld1q_u8(left+i), vld1q_u8(above+i));
+      vst1q_u8((unsigned char *)dst+i, vsubq_u8(vld1q_u8(src+i), avg));
+   }
+#elif defined(__SSE2__)
+   const __m128i one = _mm_set1_epi8(1);
+   for (; i <= count - 16; i += 16) {
+      __m128i l = _mm_loadu_si128((const __m128i *)(const void *)(left+i));
+      __m128i a = _mm_loadu_si128((const __m128i *)(const void *)(above+i));
+      // pavgb rounds up; subtract the parity bit to round down.
+      __m128i avg = _mm_sub_epi8(_mm_avg_epu8(l,a), _mm_and_si128(_mm_xor_si128(l,a),one));
+      _mm_storeu_si128((__m128i *)(void *)(dst+i), _mm_sub_epi8(_mm_loadu_si128((const __m128i *)(const void *)(src+i)),avg));
+   }
+#endif
+   for (; i < count; ++i) dst[i] = (signed char)(src[i]-((left[i]+above[i])>>1));
+}
+
 static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer)
 {
    static int mapping[] = { 0,1,2,3,4 };
@@ -1137,7 +1159,7 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
    switch (type) {
       case 1: fdg_png_subtract(line_buffer+n, z+n, z, width*n-n); break;
       case 2: fdg_png_subtract(line_buffer+n, z+n, z+n-signed_stride, width*n-n); break;
-      case 3: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - ((z[i-n] + z[i-signed_stride])>>1); break;
+      case 3: fdg_png_average(line_buffer+n, z+n, z, z+n-signed_stride, width*n-n); break;
       case 4: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], z[i-signed_stride], z[i-signed_stride-n]); break;
       case 5: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - (z[i-n]>>1); break;
       case 6: for (i=n; i < width*n; ++i) line_buffer[i] = z[i] - stbiw__paeth(z[i-n], 0,0); break;
