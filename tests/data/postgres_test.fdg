@@ -1,5 +1,6 @@
 // The standard module postgres. tests/data.sh starts a server of its own in a temporary folder and writes how to
-// reach it to /tmp/fledge-postgres-url; without that file (no PostgreSQL installed) these tests do nothing.
+// reach it to a file of its run, the path of which it puts in place of /tmp/fledge-postgres-url below; without
+// that file (no PostgreSQL installed) these tests do nothing.
 use postgres
 
 const URL_FILE = "/tmp/fledge-postgres-url"
