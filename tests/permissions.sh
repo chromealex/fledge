@@ -80,7 +80,7 @@ want_codes "allow below the items" FDG0002 low.fdg
 printf 'use lib\nfn main() {\n\tlib.f()\n}\n' > two.fdg
 printf 'allow net\nfn f() {\n}\n' > lib.fdg
 want_codes "allow in another file" FDG0002 two.fdg
-printf 'allow ffi\nextern fn getpid() -> int\nfn main() {\n\tprint(getpid() > 0)\n}\n' > ffi.fdg
+printf 'allow ffi\nextern fn strlen(s: str) -> long\nfn main() {\n\tprint(strlen("abc") == 3)\n}\n' > ffi.fdg
 want_codes "ffi declared" ok ffi.fdg
 "$fledge" run ffi.fdg --allow none | grep -q true || fail "arguments after the file are the program's"
 

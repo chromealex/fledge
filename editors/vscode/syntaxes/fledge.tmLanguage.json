@@ -20,6 +20,9 @@
       "include": "#use"
     },
     {
+      "include": "#allow"
+    },
+    {
       "include": "#declaration"
     },
     {
@@ -50,6 +53,15 @@
         },
         "2": {
           "name": "entity.name.function.decorator.fledge"
+        }
+      }
+    },
+    "allow": {
+      "comment": "capabilities of the program, spec/permissions.md (EXPERIMENTAL)",
+      "match": "^\\s*(allow)\\s+(?=[a-z])",
+      "captures": {
+        "1": {
+          "name": "keyword.other.allow.fledge"
         }
       }
     },
