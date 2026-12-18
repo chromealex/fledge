@@ -83,22 +83,22 @@ Flagship: `bench/flagship` is logscope, one realistic program of about 750 lines
 and in Rust (serde, regex, csv, rusqlite, rayon). It reads 290 MB of JSON-lines access logs, 77 MB of CSV
 application logs and a SQLite table of users, and prints a JSON report (routes with latency percentiles, hours,
 sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
-byte for byte. Fledge runs faster and builds 4 to 12 times faster, with a binary 3.8x smaller and 6% fewer tokens of source,
+byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 6% fewer tokens of source,
 but it needs 2.5x the memory of Rust (2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent
 mistakes put into both, one `fledge fix` repairs 17, one `cargo fix` 9, and the best of four Rust fix tools 17;
-Fledge's messages are 30% smaller. Apple M3 Ultra, macOS 15.6, best of 5 under load ~50, 18 December 2026,
+Fledge's messages are 30% smaller. Apple M3 Ultra, macOS 15.6, best of 5 under load ~26, 18 December 2026,
 rustc 1.99.1 with `lto = "thin"`, `codegen-units = 1`. Seconds; details in [bench/flagship](bench/flagship/README.md):
 
-<!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~50, best of 5" -->
+<!-- chart: flagship-summary unit=" s" title="logscope (bench/flagship): Fledge and Rust" caption="M3 Ultra, macOS 15.6, 2026-12-18, load ~26, best of 5" -->
 ![logscope (bench/flagship): Fledge and Rust](bench/charts/flagship-summary.svg)
 
 | | Fledge | Rust |
 |---|---:|---:|
-| run, all cores | 🟢 **0.726** | 🔴 1.27 |
-| run, 1 thread | 🟢 **2.42** | 🔴 2.65 |
-| check | 🟢 **0.0259** | 🔴 0.218 |
-| release build, clean | 🟢 **0.921** | 🔴 10 |
-| release build after a change of one function | 🟢 **0.485** | 🔴 6.02 |
+| run, all cores | 🟢 **0.647** | 🔴 1.06 |
+| run, 1 thread | 🟢 **2.03** | 🔴 2.1 |
+| check | 🟢 **0.0161** | 🔴 0.176 |
+| release build, clean | 🟢 **0.916** | 🔴 9.95 |
+| release build after a change of one function | 🟢 **0.36** | 🔴 5.18 |
 
 Build time of a larger program: `bench/big` is minidb, a small in-memory database (tables of structs, CSV loading,
 hash indexes, a lexer and parser for a query language, joins, grouping, sorting, a text report) of about 3,000 lines
