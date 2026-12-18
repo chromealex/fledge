@@ -1,4 +1,6 @@
-// Standard module `websocket`: live two-way connections (RFC 6455, ws://). Page: fledge spec websocket
+// Standard module `websocket`: live two-way connections (RFC 6455, ws:// and wss://). Page: fledge spec websocket
+// TLS comes from std/http.c (OpenSSL), so this module uses http.
+use http as _http
 
 struct Socket {
 	_id: long
@@ -23,29 +25,40 @@ extern fn _send(id: long, data: str, n: int, binary: bool) -> str = "fdg_websock
 extern fn _close(id: long) = "fdg_websocket_close"
 extern fn _is_open(id: long) -> bool = "fdg_websocket_is_open"
 extern fn _connect(url: str, timeout_ms: int) -> _Conn = "fdg_websocket_connect"
-extern fn _serve(port: int, handler: fn(Socket)) -> str = "fdg_websocket_serve"
-extern fn _start(port: int, handler: fn(Socket)) -> long = "fdg_websocket_start"
+extern fn _serve(port: int, handler: fn(Socket), cert: str, key: str) -> str = "fdg_websocket_serve"
+extern fn _start(port: int, handler: fn(Socket), cert: str, key: str) -> long = "fdg_websocket_start"
+extern fn _start_error() -> str = "fdg_websocket_start_error"
 extern fn _port(id: long) -> int = "fdg_websocket_port"
 extern fn _stop(id: long) = "fdg_websocket_stop"
 
 // Runs `fn handler(ws: Socket)` for each connection, on a thread of its own, until the program ends.
 fn serve(port: int, handler: fn(Socket)) -> ! {
-	let e = _serve(port, handler)
+	let e = _serve(port, handler, "", "")
 	if e != "" { fail(e) }
 }
 
 // The same, but returns at once; port 0 takes a free port.
 fn start(port: int, handler: fn(Socket)) -> Server! {
-	let id = _start(port, handler)
-	if id == 0 { fail("cannot serve on port " + str(port)) }
+	return start_tls(port, "", "", handler)
+}
+
+// wss://: cert and key are PEM files (OpenSSL 3); "" for both is plain ws://.
+fn start_tls(port: int, cert: str, key: str, handler: fn(Socket)) -> Server! {
+	let id = _start(port, handler, cert, key)
+	if id == 0 { fail(_start_error()) }
 	return Server { _id: id, port: _port(id) }
+}
+
+fn serve_tls(port: int, cert: str, key: str, handler: fn(Socket)) -> ! {
+	let e = _serve(port, handler, cert, key)
+	if e != "" { fail(e) }
 }
 
 fn stop(s: Server) {
 	_stop(s._id)
 }
 
-// a client connection to ws://host:port/path
+// a client connection to ws://host:port/path or wss://host:port/path
 fn connect(url: str) -> Socket! {
 	let c = _connect(url, 30000)
 	if c._id == 0 { fail(c.error) }

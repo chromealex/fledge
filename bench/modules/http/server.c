@@ -7,7 +7,7 @@
 #include <string.h>
 
 // the handler is a Fledge function value: a closure whose first word is the code, which gets the closure first
-const char *fdg_http_serve(int32_t port, void *handler);
+const char *fdg_http_serve(int32_t port, void *handler, void *options); // options 0: the defaults
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
 void *tn_module_map(void);
@@ -51,6 +51,6 @@ static void *handle(void *closure, void *req) {
 int main(int argc, char **argv) {
     tn_init();
     static void *const closure = (void *)handle;
-    puts(fdg_http_serve(atoi(argv[1]), (void *)&closure));
+    puts(fdg_http_serve(atoi(argv[1]), (void *)&closure, 0));
     return 1;
 }

@@ -23,11 +23,13 @@ done
 "$fledge" build "$here/net/server.fdg" -o "$dir/debug" > /dev/null || { echo "FAIL build"; exit 1; }
 "$fledge" build --release "$here/net/server.fdg" -o "$dir/release" > /dev/null || { echo "FAIL build --release"; exit 1; }
 for mode in run debug release; do
-    p=$(port)
-    if [ $mode = run ]; then "$fledge" run "$here/net/server.fdg" $p 2> "$dir/err" & else "$dir/$mode" $p 2> "$dir/err" & fi
+    p=$(port); p2=$(port)
+    if [ $mode = run ]; then "$fledge" run "$here/net/server.fdg" $p $p2 2> "$dir/err" & else "$dir/$mode" $p $p2 2> "$dir/err" & fi
     pid=$!
     wait_port $p || { echo "FAIL $mode: server did not start"; bad=1; kill $pid; continue; }
     python3 "$here/net/check.py" $p || { echo "FAIL $mode"; bad=1; }
+    # RFC 9112 framing, request smuggling, limits and timeouts; once is enough, the C code is the same
+    [ $mode = release ] && { python3 "$here/net/conformance.py" $p $p2 || { echo "FAIL conformance"; bad=1; }; }
     grep -q '"code":"FDG1001".*"request":"GET /crash"' "$dir/err" || { echo "FAIL $mode: no error line for /crash: $(head -c 300 "$dir/err")"; bad=1; }
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
@@ -39,6 +41,37 @@ if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "fu
     pid=$!
     wait_port $p && [ "$(node "$here/net/ws_client.mjs" $p)" = ok ] || { echo "FAIL websocket with node: $(cat "$dir/err")"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
+fi
+# HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
+ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
+if "$ossl" version 2>/dev/null | grep -q '^OpenSSL 3' && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -qv 'not found'; then
+    "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
+        -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
+    "$fledge" build --release "$here/net/tls.fdg" -o "$dir/tls" > /dev/null || { echo "FAIL build tls"; bad=1; }
+    p=$(port); p2=$(port)
+    "$dir/tls" serve $p $p2 "$dir/cert.pem" "$dir/key.pem" 2> "$dir/err" &
+    pid=$!
+    wait_port $p && wait_port $p2 || { echo "FAIL tls server did not start: $(cat "$dir/err")"; bad=1; }
+    u=https://localhost:$p
+    [ "$(curl -s --cacert "$dir/cert.pem" "$u/x?y=1")" = "tls GET /x?y=1 0" ] || { echo "FAIL curl https"; bad=1; }
+    [ "$(curl -s --cacert "$dir/cert.pem" -d hello "$u/p")" = "tls POST /p 5" ] || { echo "FAIL curl https post"; bad=1; }
+    # keep-alive: three requests, one connection
+    [ "$(curl -s -v --cacert "$dir/cert.pem" "$u/1" "$u/2" "$u/3" 2>&1 | grep -c 'Re-using\|Reusing')" -ge 2 ] || { echo "FAIL https keep-alive"; bad=1; }
+    curl -s -o /dev/null --cacert "$dir/cert.pem" "$u/" 2> /dev/null; curl -s "$u/" > /dev/null 2>&1 && { echo "FAIL https without the CA"; bad=1; }
+    a=$("$ossl" s_client -connect 127.0.0.1:$p -alpn h2,http/1.1 < /dev/null 2>&1)
+    echo "$a" | grep -q 'ALPN protocol: http/1.1' || { echo "FAIL ALPN: $(echo "$a" | grep -i alpn)"; bad=1; }
+    echo "$a" | grep -q 'TLSv1.3' || { echo "FAIL not TLS 1.3"; bad=1; }
+    "$ossl" s_client -connect 127.0.0.1:$p -tls1_2 < /dev/null 2>&1 | grep -q 'ECDHE' || { echo "FAIL TLS 1.2 with ECDHE"; bad=1; }
+    "$ossl" s_client -connect 127.0.0.1:$p -tls1_1 < /dev/null > /dev/null 2>&1 && { echo "FAIL TLS 1.1 accepted"; bad=1; }
+    "$ossl" s_client -connect 127.0.0.1:$p -tls1_2 -cipher AES128-SHA256 < /dev/null > /dev/null 2>&1 && { echo "FAIL a cipher without forward secrecy accepted"; bad=1; }
+    # plain HTTP on the TLS port gets no answer, and the server goes on
+    printf 'GET / HTTP/1.1\r\nHost: x\r\n\r\n' | nc -w 2 127.0.0.1 $p | grep -q HTTP && { echo "FAIL plain HTTP on TLS"; bad=1; }
+    want=$'200 tls GET /a?b=1 0\ntls POST /p 1000000\nwss: hello\n1000005\nwss: by address'
+    [ "$(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)" = "$want" ] || { echo "FAIL tls client: $(SSL_CERT_FILE="$dir/cert.pem" "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1)"; bad=1; }
+    "$fledge" run "$here/net/tls.fdg" client $p $p2 2>&1 | grep -qi 'certificate' || { echo "FAIL an unknown certificate was trusted"; bad=1; }
+    kill $pid; wait $pid 2>/dev/null; pid=
+else
+    echo "skip tls: no OpenSSL 3"
 fi
 # mail to a local SMTP server
 p=$(port)

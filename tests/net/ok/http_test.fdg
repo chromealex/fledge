@@ -155,6 +155,19 @@ test "streams" {
 	http.stop(s)
 }
 
+test "options" {
+	let o = http.options()
+	assert o.header_timeout == 10.0 && o.idle_timeout == 60.0 && o.max_body == 64 << 20
+	o.max_body = 10
+	o.threads = 1
+	let s = http.start_with(0, o, handle)?
+	let a = http.post(base(s) + "/echo", "0123456789", "text/plain")?
+	assert a.status == 200
+	let b = http.post(base(s) + "/echo", "0123456789a", "text/plain")?
+	assert b.status == 413
+	http.stop(s)
+}
+
 test "errors" {
 	let s = http.start(0, handle)?
 	// the port is taken
@@ -163,6 +176,13 @@ test "errors" {
 		assert false
 	} else e {
 		assert starts_with(e, "cannot serve on port")
+	}
+	// TLS with files that are not there
+	if let t = http.start_tls(0, "/no/cert.pem", "/no/key.pem", handle) {
+		http.stop(t)
+		assert false
+	} else e {
+		assert starts_with(e, "cannot serve TLS on port 0")
 	}
 	http.stop(s)
 	// nobody listens there any more

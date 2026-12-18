@@ -1,6 +1,6 @@
 # websocket: live connections
 
-Two-way messages over one connection (RFC 6455, `ws://`), for chats, live updates and games. The server runs a
+Two-way messages over one connection (RFC 6455, `ws://` and `wss://`), for chats, live updates and games. The server runs a
 function of yours for each connection, on a thread of its own, as long as the connection lives
 (spec/concurrency.md). Clients connect with `websocket.connect`.
 
@@ -8,8 +8,9 @@ function of yours for each connection, on a thread of its own, as long as the co
 |---|---|
 | `websocket.serve(port, handler)` | `!`; runs `fn handler(ws: websocket.Socket)` per connection until the program ends |
 | `websocket.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
+| `websocket.start_tls(port, cert, key, handler)`, `serve_tls` | the same with TLS (`wss://`); cert and key are PEM files |
 | `websocket.stop(server)` | takes no new connections; open ones go on until their handlers return |
-| `websocket.connect(url)` | `Socket!` to `ws://host:port/path` |
+| `websocket.connect(url)` | `Socket!` to `ws://host:port/path` or `wss://...` |
 | `websocket.receive(ws)` | `str!`: the next message, text or binary; the error "closed" when the other side closed |
 | `websocket.send(ws, text)` | `!`: a text message (UTF-8) |
 | `websocket.send_bytes(ws, data)` | `!`: a binary message, any bytes |
@@ -20,7 +21,7 @@ function of yours for each connection, on a thread of its own, as long as the co
 - A runtime error in a handler closes its connection (code 1011) and is written to stderr; the server goes on.
 - Each connection is a thread: fine for some thousands of open sockets. Handlers share nothing, so a chat
   that passes messages between users needs a store such as `sqlite`, or one process per room.
-- `wss://` (TLS) is not there yet: put a proxy such as Caddy in front of the server.
+- TLS needs OpenSSL 3, as in `http`; `wss://` clients trust the system's CAs, or the PEM file in `SSL_CERT_FILE`.
 
 ```
 use websocket

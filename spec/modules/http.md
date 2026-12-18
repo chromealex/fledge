@@ -22,12 +22,20 @@ Header names are in lower case. `url` is the whole URL for the client and `/item
 | `http.close(stream)` | ends it |
 | `http.serve(port, handler)` | `!`; answers with `fn handler(r: Request) -> Response` until the program ends |
 | `http.start(port, handler)` | `Server!` and returns; port 0 takes a free one: `server.port` |
+| `http.start_tls(port, cert, key, handler)`, `http.serve_tls(...)` | HTTPS; cert and key are PEM files |
+| `http.options()` | `Options`: change fields, then `http.start_with(port, o, handler)` or `http.serve_with` |
 | `http.stop(server)` | ends it |
 | `http.text(status, body)`, `http.json(status, body)`, `http.html(status, body)` | a Response with that content type |
 | `http.query(r, name)` | decoded value of `name` in the query, or ""; `http.decode(s)` decodes `%XX` and `+` |
 
+`Options`: `header_timeout` (10 s for a whole head), `body_timeout` (30 s of silence in a body), `idle_timeout`
+(60 s between requests), `max_body` (64 MB, else 413), `threads` (0: one per core), `cert`, `key`.
+A late request gets 408 and is closed. TLS (1.2 and 1.3, ALPN http/1.1) needs OpenSSL 3: `brew install openssl@3`,
+`apt install libssl3`. The client trusts the system's CAs, or the PEM file in `SSL_CERT_FILE`.
+
 A runtime error in a handler gives a 500 answer and a line on stderr; the server goes on.
-It sets `Content-Length`, `Date` and `Connection` itself. For TLS put a proxy such as Caddy in front.
+It sets `Content-Length`, `Date` and `Connection` itself. It follows RFC 9112 strictly: unclear framing (bare LF,
+obs-fold, Content-Length with Transfer-Encoding, no Host in HTTP/1.1) gets 400 and a close. Repeated headers are joined with ", ".
 
 ```
 use http

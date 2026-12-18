@@ -86,7 +86,12 @@ test "many clients at once, and a crash in one handler" {
 }
 
 test "errors" {
-	if let c = websocket.connect("wss://example.com/") { assert false } else e { assert starts_with(e, "wss://") }
+	if let c = websocket.connect("wss://127.0.0.1:1/") { assert false } else e { assert starts_with(e, "cannot connect") }
+	// TLS to a server that speaks plain ws://: the handshake fails
+	let s = websocket.start(0, echo)?
+	if let c = websocket.connect("wss://127.0.0.1:" + str(s.port) + "/") { assert false } else e { assert starts_with(e, "TLS") }
+	websocket.stop(s)
+	if let x = websocket.start_tls(0, "/no/cert.pem", "/no/key.pem", echo) { assert false } else e { assert find(e, "cannot serve TLS") >= 0 }
 	if let c = websocket.connect("http://x/") { assert false } else e { assert starts_with(e, "a websocket URL") }
 	if let c = websocket.connect("ws://127.0.0.1:1/") { assert false } else e { assert starts_with(e, "cannot connect") }
 }

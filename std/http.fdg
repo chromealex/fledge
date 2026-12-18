@@ -25,6 +25,18 @@ struct Server {
 	port: int
 }
 
+// How a server runs: http.options() gives the defaults, change what you need, then http.start_with.
+// The 8-byte fields come first: std/http.c reads them at fixed places.
+struct Options {
+	header_timeout: f64   // seconds for the whole head of a request, from its first byte; 10
+	body_timeout: f64     // seconds of silence while a body comes; 30
+	idle_timeout: f64     // seconds a connection may wait for the next request, or for the client to read; 60
+	cert: str             // TLS: a PEM file with the certificate chain; "" for plain HTTP
+	key: str              // TLS: a PEM file with the private key ("": in the cert file)
+	threads: int          // 0: one per performance core, or FLEDGE_HTTP_THREADS
+	max_body: int         // bytes; larger bodies get 413; 64 MB
+}
+
 // An answer that comes in parts: http.open, http.read, http.close.
 struct Stream {
 	_id: long
@@ -54,22 +66,50 @@ extern fn _open(r: Request) -> _Opened = "fdg_http_open"
 extern fn _read(id: long) -> _Part = "fdg_http_read"
 extern fn _stream_error(id: long) -> str = "fdg_http_stream_error"
 extern fn _close(id: long) = "fdg_http_close"
-extern fn _serve(port: int, handler: fn(Request) -> Response) -> str = "fdg_http_serve"
-extern fn _start(port: int, handler: fn(Request) -> Response) -> long = "fdg_http_start"
+extern fn _serve(port: int, handler: fn(Request) -> Response, o: Options) -> str = "fdg_http_serve"
+extern fn _start(port: int, handler: fn(Request) -> Response, o: Options) -> long = "fdg_http_start"
+extern fn _start_error() -> str = "fdg_http_start_error"
 extern fn _port(server: long) -> int = "fdg_http_port"
 extern fn _stop(server: long) = "fdg_http_stop"
 
+fn options() -> Options {
+	return Options { header_timeout: 10.0, body_timeout: 30.0, idle_timeout: 60.0, cert: "", key: "", threads: 0, max_body: 64 << 20 }
+}
+
 // Answers requests on port with handler, on several threads, until the program ends.
 fn serve(port: int, handler: fn(Request) -> Response) -> ! {
-	let e = _serve(port, handler)
+	serve_with(port, options(), handler)?
+}
+
+fn serve_with(port: int, o: Options, handler: fn(Request) -> Response) -> ! {
+	let e = _serve(port, handler, o)
 	if e != "" { fail(e) }
 }
 
 // The same, but returns at once; port 0 takes a free port, see server.port.
 fn start(port: int, handler: fn(Request) -> Response) -> Server! {
-	let id = _start(port, handler)
-	if id == 0 { fail("cannot serve on port " + str(port)) }
+	return start_with(port, options(), handler)
+}
+
+fn start_with(port: int, o: Options, handler: fn(Request) -> Response) -> Server! {
+	let id = _start(port, handler, o)
+	if id == 0 { fail(_start_error()) }
 	return Server { _id: id, port: _port(id) }
+}
+
+// HTTPS: cert and key are PEM files (OpenSSL 3 is needed); TLS 1.2 and 1.3, ALPN http/1.1.
+fn start_tls(port: int, cert: str, key: str, handler: fn(Request) -> Response) -> Server! {
+	let o = options()
+	o.cert = cert
+	o.key = key
+	return start_with(port, o, handler)
+}
+
+fn serve_tls(port: int, cert: str, key: str, handler: fn(Request) -> Response) -> ! {
+	let o = options()
+	o.cert = cert
+	o.key = key
+	serve_with(port, o, handler)?
 }
 
 fn stop(s: Server) {

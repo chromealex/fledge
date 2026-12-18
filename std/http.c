@@ -99,7 +99,7 @@ enum {
     C_FOLLOWLOCATION = 52, C_MAXREDIRS = 68, C_HEADERFUNCTION = 20079, C_HTTPGET = 80, C_NOSIGNAL = 99,
     C_ACCEPT_ENCODING = 10102, C_INFILESIZE_LARGE = 30115, C_USE_SSL = 119, C_POSTFIELDSIZE_LARGE = 30120,
     C_TIMEOUT_MS = 155, C_CONNECTTIMEOUT_MS = 156, C_USERNAME = 10173, C_PASSWORD = 10174, C_MAIL_FROM = 10186,
-    C_MAIL_RCPT = 10187, C_BUFFERSIZE = 98,
+    C_MAIL_RCPT = 10187, C_BUFFERSIZE = 98, C_CAINFO = 10065,
     CI_RESPONSE_CODE = 0x200000 + 2,
     CM_DONE = 1,
 };
@@ -216,6 +216,8 @@ static int h_prepare(h_call *c, void *r, int stream) {
     curl.setopt(e, C_USERAGENT, "fledge-http/0.5");
     curl.setopt(e, C_BUFFERSIZE, 512L * 1024); // fewer calls of h_on_data for large bodies
     curl.setopt(e, C_ERRORBUFFER, c->err);
+    const char *ca = getenv("SSL_CERT_FILE"); // other CAs to trust, as OpenSSL reads them too
+    if (ca && *ca) curl.setopt(e, C_CAINFO, ca);
     curl.setopt(e, C_WRITEFUNCTION, h_on_data);
     curl.setopt(e, C_WRITEDATA, c);
     curl.setopt(e, C_HEADERFUNCTION, h_on_header);
@@ -522,18 +524,202 @@ const char *fdg_http_mail_send(const char *server, const char *user, const char 
     return err;
 }
 
+// ================================ TLS: OpenSSL 3, opened with dlopen ================================
+// Only the library does crypto; this is the glue. Also used by std/websocket.c (wss://), through the h_tls_*
+// functions, which is why std/websocket.fdg uses http.
+typedef struct ssl_st SSL;
+typedef struct ssl_ctx_st SSL_CTX;
+typedef struct ssl_method_st SSL_METHOD;
+enum { TLS_WANT_READ = 2, TLS_WANT_WRITE = 3, TLS_SYSCALL = 5, TLS_ZERO_RETURN = 6 };
+static struct {
+    pthread_once_t once;
+    char error[200];
+    const SSL_METHOD *(*server_method)(void);
+    const SSL_METHOD *(*client_method)(void);
+    SSL_CTX *(*ctx_new)(const SSL_METHOD *);
+    void (*ctx_free)(SSL_CTX *);
+    long (*ctx_ctrl)(SSL_CTX *, int, long, void *);
+    uint64_t (*ctx_set_options)(SSL_CTX *, uint64_t);
+    int (*ctx_cipher_list)(SSL_CTX *, const char *);
+    int (*ctx_cert_chain)(SSL_CTX *, const char *);
+    int (*ctx_key_file)(SSL_CTX *, const char *, int);
+    int (*ctx_check_key)(const SSL_CTX *);
+    void (*ctx_alpn_cb)(SSL_CTX *, int (*)(SSL *, const unsigned char **, unsigned char *, const unsigned char *, unsigned, void *), void *);
+    void (*ctx_set_verify)(SSL_CTX *, int, void *);
+    int (*ctx_default_paths)(SSL_CTX *);
+    int (*select_next_proto)(unsigned char **, unsigned char *, const unsigned char *, unsigned, const unsigned char *, unsigned);
+    SSL *(*new_)(SSL_CTX *);
+    void (*free_)(SSL *);
+    int (*set_fd)(SSL *, int);
+    void (*set_accept_state)(SSL *);
+    void (*set_connect_state)(SSL *);
+    int (*read)(SSL *, void *, int);
+    int (*write)(SSL *, const void *, int);
+    int (*get_error)(const SSL *, int);
+    int (*shutdown)(SSL *);
+    long (*ctrl)(SSL *, int, long, void *);
+    int (*set1_host)(SSL *, const char *);
+    void *(*get0_param)(SSL *);
+    int (*param_ip)(void *, const char *);
+    int (*set_alpn_protos)(SSL *, const unsigned char *, unsigned);
+    long (*verify_result)(const SSL *);
+    const char *(*verify_string)(long);
+    unsigned long (*err_get)(void);
+    void (*err_string)(unsigned long, char *, size_t);
+    void (*err_clear)(void);
+} tls = { .once = PTHREAD_ONCE_INIT };
+
+static void h_tls_open(void) {
+    static const char *const names[][2] = {
+#ifdef __APPLE__
+        // not /usr/lib/libssl.dylib: that one is LibreSSL, and stops programs that open it
+        { "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib", "/opt/homebrew/opt/openssl@3/lib/libcrypto.3.dylib" },
+        { "/usr/local/opt/openssl@3/lib/libssl.3.dylib", "/usr/local/opt/openssl@3/lib/libcrypto.3.dylib" },
+        { "libssl.3.dylib", "libcrypto.3.dylib" },
+#else
+        { "libssl.so.3", "libcrypto.so.3" },
+#endif
+    };
+    void *l = 0, *c = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names && !l; i++) {
+        c = dlopen(names[i][1], RTLD_NOW | RTLD_LOCAL);
+        l = c ? dlopen(names[i][0], RTLD_NOW | RTLD_LOCAL) : 0;
+    }
+    if (!l) {
+        snprintf(tls.error, sizeof tls.error, "OpenSSL 3 was not found: on macOS brew install openssl@3; on Linux apt install libssl3");
+        return;
+    }
+#define T_SYM(h, f, n) if (!(*(void **)&tls.f = dlsym(h, n))) { snprintf(tls.error, sizeof tls.error, "OpenSSL is too old: TLS needs 3.0 or newer (no %s)", n); return; }
+    T_SYM(l, server_method, "TLS_server_method") T_SYM(l, client_method, "TLS_client_method") T_SYM(l, ctx_new, "SSL_CTX_new")
+    T_SYM(l, ctx_free, "SSL_CTX_free") T_SYM(l, ctx_ctrl, "SSL_CTX_ctrl") T_SYM(l, ctx_set_options, "SSL_CTX_set_options")
+    T_SYM(l, ctx_cipher_list, "SSL_CTX_set_cipher_list") T_SYM(l, ctx_cert_chain, "SSL_CTX_use_certificate_chain_file")
+    T_SYM(l, ctx_key_file, "SSL_CTX_use_PrivateKey_file") T_SYM(l, ctx_check_key, "SSL_CTX_check_private_key")
+    T_SYM(l, ctx_alpn_cb, "SSL_CTX_set_alpn_select_cb") T_SYM(l, ctx_set_verify, "SSL_CTX_set_verify")
+    T_SYM(l, ctx_default_paths, "SSL_CTX_set_default_verify_paths") T_SYM(l, select_next_proto, "SSL_select_next_proto")
+    T_SYM(l, new_, "SSL_new") T_SYM(l, free_, "SSL_free") T_SYM(l, set_fd, "SSL_set_fd") T_SYM(l, set_accept_state, "SSL_set_accept_state")
+    T_SYM(l, set_connect_state, "SSL_set_connect_state") T_SYM(l, read, "SSL_read") T_SYM(l, write, "SSL_write")
+    T_SYM(l, get_error, "SSL_get_error") T_SYM(l, shutdown, "SSL_shutdown") T_SYM(l, ctrl, "SSL_ctrl") T_SYM(l, set1_host, "SSL_set1_host") T_SYM(l, get0_param, "SSL_get0_param")
+    T_SYM(c, param_ip, "X509_VERIFY_PARAM_set1_ip_asc")
+    T_SYM(l, set_alpn_protos, "SSL_set_alpn_protos") T_SYM(l, verify_result, "SSL_get_verify_result")
+    T_SYM(c, verify_string, "X509_verify_cert_error_string") T_SYM(c, err_get, "ERR_get_error") T_SYM(c, err_string, "ERR_error_string_n")
+    T_SYM(c, err_clear, "ERR_clear_error")
+#undef T_SYM
+#ifndef __APPLE__
+    // OpenSSL writes with write(), which raises SIGPIPE on a closed connection (macOS uses SO_NOSIGPIPE instead)
+    struct sigaction sa;
+    if (sigaction(SIGPIPE, 0, &sa) == 0 && sa.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
+#endif
+}
+// "" when OpenSSL is there, else why not
+const char *h_tls_error(void) {
+    pthread_once(&tls.once, h_tls_open);
+    return tls.error;
+}
+// the last error of OpenSSL, after `what`
+static void h_tls_why(char *err, size_t n, const char *what) {
+    unsigned long e = tls.err_get();
+    char s[160] = "";
+    if (e) tls.err_string(e, s, sizeof s);
+    snprintf(err, n, "%s%s%s", what, *s ? ": " : "", s);
+    tls.err_clear();
+}
+static const unsigned char h_alpn[] = "\x08http/1.1";
+static int h_alpn_select(SSL *s, const unsigned char **out, unsigned char *outn, const unsigned char *in, unsigned inn, void *u) {
+    (void)s; (void)u;
+    unsigned char *o;
+    if (tls.select_next_proto(&o, outn, h_alpn, sizeof h_alpn - 1, in, inn) != 1) return 3; // SSL_TLSEXT_ERR_NOACK: go on without ALPN
+    *out = o;
+    return 0;
+}
+// A context for one side: TLS 1.2 or newer, forward-secret AEAD ciphers only, no compression or renegotiation.
+// Server: certificate chain and key from PEM files. Client: checks the server against the system's CAs
+// (SSL_CERT_FILE and SSL_CERT_DIR choose others). 0 and *err when it cannot be made.
+void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn) {
+    const char *e = h_tls_error();
+    if (*e) { snprintf(err, errn, "%s", e); return 0; }
+    SSL_CTX *c = tls.ctx_new(server ? tls.server_method() : tls.client_method());
+    if (!c) { h_tls_why(err, errn, "cannot make a TLS context"); return 0; }
+    tls.ctx_ctrl(c, 123, 0x0303, 0); // SSL_CTX_set_min_proto_version(c, TLS1_2_VERSION)
+    // SSL_OP_NO_COMPRESSION, SSL_OP_CIPHER_SERVER_PREFERENCE, SSL_OP_NO_RENEGOTIATION
+    tls.ctx_set_options(c, (1ull << 17) | (1ull << 22) | (1ull << 30));
+    // SSL_CTX_set_mode: partial writes, a write buffer that may move, buffers given back while idle
+    tls.ctx_ctrl(c, 33, 1 | 2 | 0x10, 0);
+    if (!tls.ctx_cipher_list(c, "ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!SHA1")) { h_tls_why(err, errn, "cipher list"); tls.ctx_free(c); return 0; }
+    if (server) {
+        if (tls.ctx_cert_chain(c, cert) != 1) { char w[300]; snprintf(w, sizeof w, "cannot use the certificate %s", cert); h_tls_why(err, errn, w); tls.ctx_free(c); return 0; }
+        if (tls.ctx_key_file(c, key, 1) != 1) { char w[300]; snprintf(w, sizeof w, "cannot use the key %s", key); h_tls_why(err, errn, w); tls.ctx_free(c); return 0; }
+        if (tls.ctx_check_key(c) != 1) { h_tls_why(err, errn, "the key does not belong to the certificate"); tls.ctx_free(c); return 0; }
+        tls.ctx_alpn_cb(c, h_alpn_select, 0);
+    } else {
+        tls.ctx_set_verify(c, 1, 0); // SSL_VERIFY_PEER
+        tls.ctx_default_paths(c);
+    }
+    tls.err_clear();
+    return c;
+}
+void h_tls_context_free(void *c) { if (c) tls.ctx_free(c); }
+// A TLS connection on the socket fd. Client: host for SNI and the name check of the certificate.
+void *h_tls_new(void *ctx, int fd, const char *host) {
+    SSL *s = tls.new_(ctx);
+    if (!s) return 0;
+    tls.set_fd(s, fd);
+    if (host) {
+        unsigned char ip[16];
+        if (inet_pton(AF_INET, host, ip) == 1 || inet_pton(AF_INET6, host, ip) == 1) tls.param_ip(tls.get0_param(s), host); // no SNI for an address
+        else {
+            tls.ctrl(s, 55, 0, (void *)host); // SSL_set_tlsext_host_name
+            tls.set1_host(s, host);
+        }
+        tls.set_alpn_protos(s, h_alpn, sizeof h_alpn - 1);
+        tls.set_connect_state(s);
+    } else tls.set_accept_state(s);
+    return s;
+}
+// SSL_read and SSL_write: bytes moved; 0 at the end; -TLS_WANT_READ or -TLS_WANT_WRITE when the socket must
+// be ready first; -1 on an error.
+static int h_tls_result(SSL *s, int k) {
+    if (k > 0) return k;
+    int e = tls.get_error(s, k);
+    tls.err_clear();
+    if (e == TLS_WANT_READ || e == TLS_WANT_WRITE) return -e;
+    if (e == TLS_ZERO_RETURN) return 0;
+    return -1;
+}
+int h_tls_read(void *s, void *p, size_t n) { return h_tls_result(s, tls.read(s, p, n > (1u << 30) ? 1 << 30 : (int)n)); }
+int h_tls_write(void *s, const void *p, size_t n) { return h_tls_result(s, tls.write(s, p, n > (1u << 30) ? 1 << 30 : (int)n)); }
+// why the handshake of a client failed: the check of the certificate, or else OpenSSL's error
+void h_tls_failed(void *s, char *err, size_t n) {
+    long v = tls.verify_result(s);
+    if (v != 0) snprintf(err, n, "TLS: the certificate of the server is not trusted: %s", tls.verify_string(v));
+    else h_tls_why(err, n, "TLS handshake failed");
+}
+// a close_notify when `polite`, then frees it (the socket stays open)
+void h_tls_free(void *s, int polite) {
+    if (!s) return;
+    if (polite) tls.shutdown(s);
+    tls.free_(s);
+    tls.err_clear();
+}
+
 // ================================ server ================================
-#define H_MAX_HEAD (64 << 10)
-#define H_MAX_BODY (64 << 20)
-#define H_IDLE 60 // seconds a connection may wait in the middle of a request, or between requests
+#define H_MAX_HEAD (64 << 10)  // request line and headers
+#define H_MAX_HEADS 100        // header lines
+#define H_OUT_MAX (1 << 20)    // answers waiting to be sent: above this, no more requests are read
+#define H_SWEEP_MS 1000
 
 // A Fledge function value (spec/functions.md): a closure whose first word is the code, which takes the closure
 // and then the arguments. Here fn(Request) -> Response.
 typedef void *h_handler;
 #define H_CALL(f, r) ((void *(*)(void *, void *)) * (void **)(f))((f), (r))
+enum { HC_IDLE, HC_HEAD, HC_BODY }; // what a connection waits for
 typedef struct h_conn {
-    int fd, want_write, closing;
-    time_t seen;
+    int fd, closing, lingering, eof, paused, want_write, tls_write, watched_write, watched_read; // eof: no TLS close_notify
+    int phase, continued;   // phase: HC_*; continued: 100 Continue was sent for this request
+    int64_t since, seen;    // ms: when the phase began; when bytes last came or went
+    size_t scan;            // bytes of the request in c->in already searched for the end of the head
+    size_t need;            // bytes the request needs before it is worth parsing again (Content-Length)
+    size_t ck_r, ck_w;      // chunked body: bytes checked (at the start of a chunk line) and the length so far
+    SSL *ssl;
     h_buf in, out;
     size_t out_at;
     struct h_conn *prev, *next;
@@ -546,16 +732,31 @@ typedef struct {
     h_conn *conns;  // all open connections of this thread
     char date[64];  // Date header, made once a second
     time_t date_at;
+    int64_t now;    // ms, once per turn of the loop
 } h_worker;
 struct h_server {
     int fd, port, threads, wake[2];
     volatile int stop;
     h_handler handler;
     h_worker *w;
+    size_t max_body;
+    int64_t head_ms, body_ms, idle_ms;
+    SSL_CTX *tls;
 };
 #define H_SERVERS 64
 static h_server *h_servers[H_SERVERS];
 static pthread_mutex_t h_servers_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int64_t h_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static void h_server_defaults(h_server *s) {
+    s->max_body = 64 << 20;
+    s->head_ms = 10000; s->body_ms = 30000; s->idle_ms = 60000;
+}
+static void h_conn_init(h_conn *c) { c->fd = -1; c->watched_read = 1; }
 
 static const char *h_reason(int s) {
     switch (s) {
@@ -585,30 +786,57 @@ static void h_date(h_worker *w) {
 
 // What one parsed request needs for the handler.
 typedef struct {
-    const char *method, *target, *body;
-    size_t method_n, target_n, body_n;
-    const char *heads[100][2];
-    size_t head_n[100][2];
-    int nheads, close, http10;
+    const char *method, *target, *body, *host;
+    size_t method_n, target_n, body_n, host_n;
+    const char *heads[H_MAX_HEADS][2];
+    size_t head_n[H_MAX_HEADS][2];
+    int nheads, close, http10, absolute, slash; // slash: "/" goes before the target
     h_handler handler;
     void *answer;     // the Response
     void *heads_map;  // the headers of the Request, freed after the answer
 } h_req;
 
+static int h_ieq(const char *a, size_t n, const char *b) { return strlen(b) == n && strncasecmp(a, b, n) == 0; }
 static void h_call_handler(void *u) {
     h_req *q = u;
     void *r = tn_module_struct(RQ_SIZE);
     h_set(r, RQ_METHOD, h_text(q->method, q->method_n));
-    h_set(r, RQ_URL, h_text(q->target, q->target_n));
     const char *qm = memchr(q->target, '?', q->target_n);
-    h_set(r, RQ_PATH, h_text(q->target, qm ? (size_t)(qm - q->target) : q->target_n));
+    if (q->slash) {
+        h_buf u = {0};
+        h_put(&u, "/", 1);
+        h_put(&u, q->target, q->target_n);
+        h_set(r, RQ_URL, h_text(u.p, u.n));
+        h_set(r, RQ_PATH, h_text("/", 1));
+        free(u.p);
+    } else {
+        h_set(r, RQ_URL, h_text(q->target, q->target_n));
+        h_set(r, RQ_PATH, h_text(q->target, qm ? (size_t)(qm - q->target) : q->target_n));
+    }
     void *m = tn_module_map();
+    char done[H_MAX_HEADS] = {0};
+    int has_host = 0;
     for (int i = 0; i < q->nheads; i++) {
+        if (done[i]) continue;
         char low[256];
         size_t kn = q->head_n[i][0] < sizeof low ? q->head_n[i][0] : sizeof low - 1;
         for (size_t j = 0; j < kn; j++) low[j] = (char)tolower((unsigned char)q->heads[i][0][j]);
-        tn_module_map_set(m, h_text(low, kn), h_text(q->heads[i][1], q->head_n[i][1]));
+        const char *v = q->heads[i][1];
+        size_t vn = q->head_n[i][1];
+        if (q->absolute && h_ieq(low, kn, "host")) { v = q->host; vn = q->host_n; has_host = 1; } // RFC 9112 3.2.2: the URL's host wins
+        // a name that comes again: the values joined with ", " ("; " for cookie), as RFC 9110 5.3 allows
+        h_buf joined = {0};
+        for (int j = i + 1; j < q->nheads; j++) {
+            if (q->head_n[j][0] != q->head_n[i][0] || strncasecmp(q->heads[j][0], q->heads[i][0], q->head_n[i][0]) != 0) continue;
+            if (!joined.n) h_put(&joined, v, vn);
+            if (h_ieq(low, kn, "cookie")) h_put(&joined, "; ", 2); else h_put(&joined, ", ", 2);
+            h_put(&joined, q->heads[j][1], q->head_n[j][1]);
+            done[j] = 1;
+        }
+        tn_module_map_set(m, h_text(low, kn), joined.n ? h_text(joined.p, joined.n) : h_text(v, vn));
+        free(joined.p);
     }
+    if (q->absolute && !has_host) tn_module_map_set(m, h_text("host", 4), h_text(q->host, q->host_n));
     h_set(r, RQ_HEADERS, m);
     h_set(r, RQ_BODY, h_text(q->body, q->body_n));
     q->heads_map = m;
@@ -621,6 +849,52 @@ static void h_simple(h_conn *c, h_worker *w, int status, const char *msg, int cl
              status, h_reason(status), w->date, strlen(msg), close ? "Connection: close\r\n" : "");
     h_puts(&c->out, msg);
     if (close) c->closing = 1;
+}
+
+// tchar of RFC 9110 5.6.2: the characters of a header name or a method
+static const unsigned char h_tchar[256] = {
+    ['!'] = 1, ['#'] = 1, ['$'] = 1, ['%'] = 1, ['&'] = 1, ['\''] = 1, ['*'] = 1, ['+'] = 1, ['-'] = 1, ['.'] = 1, ['^'] = 1, ['_'] = 1,
+    ['`'] = 1, ['|'] = 1, ['~'] = 1,
+    ['0'] = 1, ['1'] = 1, ['2'] = 1, ['3'] = 1, ['4'] = 1, ['5'] = 1, ['6'] = 1, ['7'] = 1, ['8'] = 1, ['9'] = 1,
+    ['a'] = 1, ['b'] = 1, ['c'] = 1, ['d'] = 1, ['e'] = 1, ['f'] = 1, ['g'] = 1, ['h'] = 1, ['i'] = 1, ['j'] = 1, ['k'] = 1, ['l'] = 1, ['m'] = 1,
+    ['n'] = 1, ['o'] = 1, ['p'] = 1, ['q'] = 1, ['r'] = 1, ['s'] = 1, ['t'] = 1, ['u'] = 1, ['v'] = 1, ['w'] = 1, ['x'] = 1, ['y'] = 1, ['z'] = 1,
+    ['A'] = 1, ['B'] = 1, ['C'] = 1, ['D'] = 1, ['E'] = 1, ['F'] = 1, ['G'] = 1, ['H'] = 1, ['I'] = 1, ['J'] = 1, ['K'] = 1, ['L'] = 1, ['M'] = 1,
+    ['N'] = 1, ['O'] = 1, ['P'] = 1, ['Q'] = 1, ['R'] = 1, ['S'] = 1, ['T'] = 1, ['U'] = 1, ['V'] = 1, ['W'] = 1, ['X'] = 1, ['Y'] = 1, ['Z'] = 1,
+};
+static int h_token(const char *s, size_t n) {
+    if (!n) return 0;
+    for (size_t i = 0; i < n; i++) if (!h_tchar[(unsigned char)s[i]]) return 0;
+    return 1;
+}
+// a field value: no control characters but tab (so no CR, LF or NUL: RFC 9110 5.5)
+static int h_field_value(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if ((ch < 0x20 && ch != '\t') || ch == 0x7f) return 0;
+    }
+    return 1;
+}
+// the characters of a host and port (RFC 3986 reg-name, IP literals, port)
+static int h_host_ok(const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (!(isalnum(ch) || strchr("-._~!$&'()*+,;=:[]%", ch)) || !ch) return 0;
+    }
+    return 1;
+}
+
+// does the comma-separated value v have the token t
+static int h_has_token(const char *v, size_t n, const char *t) {
+    size_t tn = strlen(t);
+    for (size_t i = 0; i < n;) {
+        while (i < n && (v[i] == ' ' || v[i] == '\t' || v[i] == ',')) i++;
+        size_t s = i;
+        while (i < n && v[i] != ',') i++;
+        size_t e = i;
+        while (e > s && (v[e - 1] == ' ' || v[e - 1] == '\t')) e--;
+        if (e - s == tn && strncasecmp(v + s, t, tn) == 0) return 1;
+    }
+    return 0;
 }
 
 // Writes the answer of the handler for q to c->out.
@@ -647,13 +921,11 @@ static void h_answer(h_conn *c, h_worker *w, h_req *q) {
     for (int64_t i = 0; tn_module_map_entry(hm, i, &k, &v); i++) {
         size_t kn = (size_t)h_len(k);
         const char *kd = h_data(k);
-        if ((kn == 14 && strncasecmp(kd, "content-length", 14) == 0) || (kn == 17 && strncasecmp(kd, "transfer-encoding", 17) == 0) ||
-            (kn == 10 && strncasecmp(kd, "connection", 10) == 0) || (kn == 4 && strncasecmp(kd, "date", 4) == 0))
+        if (h_ieq(kd, kn, "content-length") || h_ieq(kd, kn, "transfer-encoding") || h_ieq(kd, kn, "connection") || h_ieq(kd, kn, "date"))
             continue; // the server sets these
-        if (kn == 12 && strncasecmp(kd, "content-type", 12) == 0) has_type = 1;
-        // no line breaks in a header: they would let a value start a header or an answer of its own
-        if (memchr(kd, '\n', kn) || memchr(kd, '\r', kn) || memchr(h_data(v), '\n', (size_t)h_len(v)) || memchr(h_data(v), '\r', (size_t)h_len(v)))
-            continue;
+        if (h_ieq(kd, kn, "content-type")) has_type = 1;
+        // a name of tchar and a value without CR, LF or NUL: else a value could start a header or an answer of its own
+        if (!h_token(kd, kn) || !h_field_value(h_data(v), (size_t)h_len(v))) continue;
         h_put(&c->out, kd, kn); h_put(&c->out, ": ", 2); h_put(&c->out, h_data(v), (size_t)h_len(v)); h_put(&c->out, "\r\n", 2);
     }
     int nobody = status < 200 || status == 204 || status == 304;
@@ -670,249 +942,392 @@ static void h_answer(h_conn *c, h_worker *w, h_req *q) {
     if (q->close) c->closing = 1;
 }
 
-static int h_ieq(const char *a, size_t n, const char *b) { return strlen(b) == n && strncasecmp(a, b, n) == 0; }
-// does the comma-separated value v have the token t
-static int h_has_token(const char *v, size_t n, const char *t) {
-    size_t tn = strlen(t);
-    for (size_t i = 0; i < n;) {
-        while (i < n && (v[i] == ' ' || v[i] == '\t' || v[i] == ',')) i++;
-        size_t s = i;
-        while (i < n && v[i] != ',') i++;
-        size_t e = i;
-        while (e > s && (v[e - 1] == ' ' || v[e - 1] == '\t')) e--;
-        if (e - s == tn && strncasecmp(v + s, t, tn) == 0) return 1;
-    }
-    return 0;
-}
-
-// Decodes a chunked body in place, from b[0..n), if `move`; else only checks it (nothing moves before it is complete). The length of the body, -1 when more is needed, -2 when it is wrong.
-// *used: bytes that the chunks took, with the trailer.
-static long h_unchunk(char *b, size_t n, size_t *used, int move) {
-    size_t r = 0, w = 0;
+// Checks a chunked body in b[0..n) from st->ck_r on, and keeps how far it got, so that each byte is looked at
+// once however the body comes. move: decodes it in place, from the start (only when all of it is there).
+// The length of the body; -1 when more is needed; -2 when it is wrong; -3 when it is too large.
+static long h_chunks(char *b, size_t n, size_t *ck_r, size_t *ck_w, size_t max, int move) {
+    size_t r = *ck_r, w = *ck_w;
     for (;;) {
+        // chunk-size [chunk-ext] CRLF; chunk-ext = *( BWS ";" ext ), any visible text, no CR, LF or NUL
         size_t s = r, size = 0;
-        int digits = 0;
         while (r < n && isxdigit((unsigned char)b[r])) {
-            if (size > H_MAX_BODY) return -2;
+            if (r - s >= 16) return -2;
             size = size * 16 + (size_t)(isdigit((unsigned char)b[r]) ? b[r] - '0' : (tolower((unsigned char)b[r]) - 'a' + 10));
-            r++; digits++;
+            r++;
         }
-        while (r < n && b[r] != '\n') r++; // chunk extensions
         if (r >= n) return -1;
-        if (!digits || (r - s > 1024)) return -2;
-        r++;
-        if (size == 0) { // trailer lines, then an empty line
-            for (;;) {
-                size_t e = r;
-                while (e < n && b[e] != '\n') e++;
-                if (e >= n) return -1;
-                int empty = e == r || (e == r + 1 && b[r] == '\r');
-                r = e + 1;
-                if (empty) { *used = r; return (long)w; }
+        if (r == s) return -2;
+        size_t e = r;
+        while (e < n && (b[e] == ' ' || b[e] == '\t')) e++;
+        if (e < n && b[e] == ';') {
+            while (e < n && b[e] != '\r') {
+                unsigned char ch = (unsigned char)b[e];
+                if ((ch < 0x20 && ch != '\t') || ch == 0x7f) return -2;
+                if (e - s > 4096) return -2;
+                e++;
             }
         }
-        if (w + size > H_MAX_BODY) return -2;
-        if (n - r < size + 1) return -1;
+        if (e + 1 >= n) return e - s > 4096 ? -2 : -1;
+        if (b[e] != '\r' || b[e + 1] != '\n') return -2;
+        r = e + 2;
+        if (size == 0) { // trailer fields, then an empty line; checked like headers, then dropped
+            for (size_t t0 = r;;) {
+                size_t le = r;
+                while (le < n && b[le] != '\n') le++;
+                if (le - t0 > H_MAX_HEAD) return -3;
+                if (le >= n) return -1;
+                if (le == r || b[le - 1] != '\r') return -2;
+                if (le == r + 1) { *ck_r = le + 1; *ck_w = w; return (long)w; }
+                const char *colon = memchr(b + r, ':', le - 1 - r);
+                if (!colon || !h_token(b + r, (size_t)(colon - (b + r))) || !h_field_value(colon + 1, (size_t)(b + le - 1 - colon - 1))) return -2;
+                r = le + 1;
+            }
+        }
+        if (size > max || w + size > max) return -3;
+        if (n - r < size + 2) return -1;
+        if (b[r + size] != '\r' || b[r + size + 1] != '\n') return -2;
         if (move) memmove(b + w, b + r, size);
-        w += size; r += size;
-        if (r < n && b[r] == '\r') r++;
-        if (r >= n) return -1;
-        if (b[r] != '\n') return -2;
-        r++;
+        w += size;
+        r += size + 2;
+        if (!move) { *ck_r = r; *ck_w = w; }
     }
 }
 
-// Handles the complete requests in c->in. 0 when the connection is to be closed at once.
+// Handles the complete requests in c->in; leaves the rest for later.
 static void h_requests(h_conn *c, h_worker *w) {
+    h_server *srv = w->srv;
     size_t at = 0;
     while (!c->closing && at < c->in.n) {
+        if (c->out.n - c->out_at > H_OUT_MAX) break; // the client does not read its answers: wait until it does
         char *p = c->in.p + at;
         size_t n = c->in.n - at;
-        while (n >= 2 && p[0] == '\r' && p[1] == '\n') { p += 2; n -= 2; at += 2; } // empty lines before a request are allowed
+        if (c->need > n) break; // a body still on its way
+        // empty lines before a request are allowed (RFC 9112 2.2)
+        size_t k = 0;
+        while (k + 1 < n && p[k] == '\r' && p[k + 1] == '\n') k += 2;
+        if (k) { at += k; c->scan = c->scan > k ? c->scan - k : 0; continue; }
+        // the end of the head: CRLF CRLF; a bare LF or CR is an error below
         char *end = 0;
-        for (size_t i = 3; i < n; i++) if (p[i] == '\n' && p[i - 1] == '\r' && p[i - 2] == '\n' && p[i - 3] == '\r') { end = p + i + 1; break; }
+        for (size_t i = c->scan > 4 ? c->scan - 4 : 0; i + 3 < n;) {
+            char *lf = memchr(p + i + 3, '\n', n - i - 3);
+            if (!lf) break;
+            i = (size_t)(lf - p) - 3;
+            if (p[i] == '\r' && p[i + 1] == '\n' && p[i + 2] == '\r') { end = lf + 1; break; }
+            i++;
+        }
         if (!end) {
+            c->scan = n;
             if (n > H_MAX_HEAD) h_simple(c, w, 431, "Request Header Fields Too Large\n", 1);
+            else if (c->phase != HC_HEAD) { c->phase = HC_HEAD; c->since = w->now; }
             break;
         }
-        if (end - p > H_MAX_HEAD) { h_simple(c, w, 431, "Request Header Fields Too Large\n", 1); break; }
-        h_req q = { .handler = w->srv->handler };
-        // request line: METHOD SP target SP HTTP/1.x
-        char *sp1 = memchr(p, ' ', (size_t)(end - p)), *eol = memchr(p, '\r', (size_t)(end - p));
+        size_t head = (size_t)(end - p);
+        if (head > H_MAX_HEAD) { h_simple(c, w, 431, "Request Header Fields Too Large\n", 1); break; }
+        h_req q = { .handler = srv->handler };
+        // request line: method SP request-target SP HTTP/1.x CRLF, nothing else (RFC 9112 3)
+        char *lf = memchr(p, '\n', head);
+        if (lf == p) { h_simple(c, w, 400, "Bad Request\n", 1); break; }
+        char *eol = lf - 1;
+        char *sp1 = memchr(p, ' ', (size_t)(eol - p));
         char *sp2 = sp1 ? memchr(sp1 + 1, ' ', (size_t)(eol - sp1 - 1)) : 0;
-        if (!sp1 || !sp2 || sp1 == p || sp2 == sp1 + 1 || eol - sp2 != 9 || memcmp(sp2 + 1, "HTTP/1.", 7) != 0) {
+        if (*eol != '\r' || !sp1 || !sp2 || !h_token(p, (size_t)(sp1 - p)) || sp2 == sp1 + 1 || eol - sp2 != 9 || memcmp(sp2 + 1, "HTTP/", 5) != 0 ||
+            !isdigit((unsigned char)sp2[6]) || sp2[7] != '.' || !isdigit((unsigned char)sp2[8])) {
             h_simple(c, w, 400, "Bad Request\n", 1);
             break;
         }
-        if (sp2[8] != '0' && sp2[8] != '1') { h_simple(c, w, 505, "HTTP Version Not Supported\n", 1); break; }
+        if (sp2[6] != '1') { h_simple(c, w, 505, "HTTP Version Not Supported\n", 1); break; }
         q.method = p; q.method_n = (size_t)(sp1 - p);
         q.target = sp1 + 1; q.target_n = (size_t)(sp2 - sp1 - 1);
-        q.http10 = sp2[8] == '0';
+        q.http10 = sp2[8] == '0'; // a higher minor version is 1.1 (RFC 9110 2.5)
         q.close = q.http10;
-        long length = 0;
-        int chunked = 0, expect = 0, bad = 0;
-        for (char *l = eol + 2; l < end - 2 && !bad;) {
-            char *le = memchr(l, '\r', (size_t)(end - l));
+        int bad = 0;
+        for (size_t i = 0; i < q.target_n; i++) if ((unsigned char)q.target[i] <= 0x20 || (unsigned char)q.target[i] >= 0x7f) bad = 1;
+        // the forms of the target (RFC 9112 3.2): /path, an absolute URL, * for OPTIONS
+        if (bad) {}
+        else if (q.target[0] == '/') {}
+        else if (q.target_n == 1 && q.target[0] == '*' && h_ieq(q.method, q.method_n, "OPTIONS")) {}
+        else if ((q.target_n > 7 && strncasecmp(q.target, "http://", 7) == 0) || (q.target_n > 8 && strncasecmp(q.target, "https://", 8) == 0)) {
+            const char *a = q.target + (q.target[4] == ':' ? 7 : 8), *te = q.target + q.target_n, *pe = a;
+            while (pe < te && *pe != '/' && *pe != '?') pe++;
+            if (pe == a || memchr(a, '@', (size_t)(pe - a)) || !h_host_ok(a, (size_t)(pe - a))) bad = 1;
+            q.absolute = 1; q.host = a; q.host_n = (size_t)(pe - a);
+            // the handler sees /path?query, as for any other request; "?q" alone becomes "/?q"
+            q.target = pe; q.target_n = (size_t)(te - pe);
+            q.slash = pe == te || *pe == '?';
+        } else if (h_ieq(q.method, q.method_n, "CONNECT")) {
+            h_simple(c, w, 501, "Not Implemented: CONNECT\n", 1);
+            break;
+        } else bad = 1;
+        if (bad) { h_simple(c, w, 400, "Bad Request: target\n", 1); break; }
+        size_t length = 0;
+        int has_length = 0, chunked = 0, te = 0, expect = 0, hosts = 0, status = 0;
+        for (char *l = eol + 2; l < end - 2 && !status;) {
+            char *le = memchr(l, '\n', (size_t)(end - l)) - 1;
+            if (*le != '\r') { status = 400; break; } // a bare LF
+            if (*l == ' ' || *l == '\t') { status = 400; break; } // obs-fold (RFC 9112 5.2)
             char *colon = memchr(l, ':', (size_t)(le - l));
-            if (!colon || colon == l || *l == ' ' || *l == '\t' || le[1] != '\n') { bad = 1; break; }
+            if (!colon || !h_token(l, (size_t)(colon - l))) { status = 400; break; } // no space before the colon either
             const char *v = colon + 1, *ve = le;
             while (v < ve && (*v == ' ' || *v == '\t')) v++;
             while (ve > v && (ve[-1] == ' ' || ve[-1] == '\t')) ve--;
             size_t kn = (size_t)(colon - l), vn = (size_t)(ve - v);
-            for (size_t i = 0; i < kn; i++) if (l[i] == ' ' || l[i] == '\t') bad = 1;
+            if (!h_field_value(v, vn)) { status = 400; break; }
             if (h_ieq(l, kn, "content-length")) {
-                char *e2;
-                errno = 0;
-                long x = vn ? strtol(v, &e2, 10) : -1;
-                if (x < 0 || errno || e2 != ve || (length && x != length)) bad = 1;
-                else length = x;
+                // 1*DIGIT; the same value again is allowed, another one is not (RFC 9112 6.3)
+                size_t x = 0;
+                if (!vn) status = 400;
+                for (size_t i = 0; i < vn && !status; i++) {
+                    if (!isdigit((unsigned char)v[i])) status = 400;
+                    else if (x > ((size_t)1 << 50)) status = 413;
+                    else x = x * 10 + (size_t)(v[i] - '0');
+                }
+                if (!status && has_length && x != length) status = 400;
+                length = x; has_length = 1;
             } else if (h_ieq(l, kn, "transfer-encoding")) {
-                if (h_has_token(v, vn, "chunked")) chunked = 1; else bad = 2;
+                // only "chunked", once, last (RFC 9112 6.1); another coding is 501
+                for (size_t i = 0; i < vn && !status;) {
+                    while (i < vn && (v[i] == ' ' || v[i] == '\t' || v[i] == ',')) i++;
+                    size_t s = i;
+                    while (i < vn && v[i] != ',') i++;
+                    size_t e = i;
+                    while (e > s && (v[e - 1] == ' ' || v[e - 1] == '\t')) e--;
+                    if (e == s) continue;
+                    te++;
+                    if (h_ieq(v + s, e - s, "chunked")) { if (chunked) status = 400; chunked = te; }
+                    else status = h_token(v + s, e - s) ? 501 : 400;
+                }
+                if (!status && !vn) status = 400;
+            } else if (h_ieq(l, kn, "host")) {
+                hosts++;
+                if (!h_host_ok(v, vn)) status = 400;
+                if (!q.absolute) { q.host = v; q.host_n = vn; }
             } else if (h_ieq(l, kn, "connection")) {
                 if (h_has_token(v, vn, "close")) q.close = 1;
                 else if (h_has_token(v, vn, "keep-alive")) q.close = 0;
             } else if (h_ieq(l, kn, "expect")) {
                 if (h_ieq(v, vn, "100-continue")) expect = 1;
             }
-            if (q.nheads < 100) {
-                q.heads[q.nheads][0] = l; q.head_n[q.nheads][0] = kn;
-                q.heads[q.nheads][1] = v; q.head_n[q.nheads][1] = vn;
-                q.nheads++;
-            } else bad = 3;
+            if (q.nheads == H_MAX_HEADS) { status = 431; break; }
+            q.heads[q.nheads][0] = l; q.head_n[q.nheads][0] = kn;
+            q.heads[q.nheads][1] = v; q.head_n[q.nheads][1] = vn;
+            q.nheads++;
             l = le + 2;
         }
-        if (bad || (chunked && length)) {
-            if (bad == 2) h_simple(c, w, 501, "Not Implemented: only chunked transfer encoding\n", 1);
-            else if (bad == 3) h_simple(c, w, 431, "Request Header Fields Too Large\n", 1);
-            else h_simple(c, w, 400, "Bad Request\n", 1);
+        // RFC 9112: one Host in HTTP/1.1 (3.2); chunked must be the last coding (6.1); Content-Length with
+        // Transfer-Encoding (6.1), or Transfer-Encoding in HTTP/1.0 (6.1), is framing that cannot be trusted
+        if (!status && (hosts > 1 || (hosts == 0 && !q.http10))) status = 400;
+        if (!status && te && (chunked != te || has_length || q.http10)) status = 400;
+        if (!status && length > srv->max_body) status = 413;
+        if (status) {
+            h_simple(c, w, status, status == 431 ? "Request Header Fields Too Large\n" : status == 413 ? "Content Too Large\n" :
+                     status == 501 ? "Not Implemented: only chunked transfer encoding\n" : "Bad Request\n", 1);
             break;
         }
-        if (length > H_MAX_BODY) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
-        size_t head = (size_t)(end - p);
+        if (c->phase != HC_BODY) { c->phase = HC_BODY; c->since = w->now; }
+        c->scan = head; // the head is whole; it is parsed again when more of the body comes, but not searched
+        int wait_continue = expect && !q.http10 && !c->continued;
+        size_t used;
         if (chunked) {
-            size_t used = 0;
-            long body = h_unchunk(end, n - head, &used, 0);
-            if (body >= 0) h_unchunk(end, n - head, &used, 1);
+            size_t r = c->ck_r, wn = c->ck_w;
+            long body = h_chunks(end, n - head, &r, &wn, srv->max_body, 0);
+            c->ck_r = r; c->ck_w = wn;
             if (body == -2) { h_simple(c, w, 400, "Bad Request: chunked body\n", 1); break; }
+            if (body == -3 || (body == -1 && n - head > srv->max_body * 2 + H_MAX_HEAD)) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
             if (body == -1) {
-                if (n - head > H_MAX_BODY + (H_MAX_BODY >> 4)) { h_simple(c, w, 413, "Content Too Large\n", 1); break; }
-                if (expect && n == head) h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n");
+                if (wait_continue && n == head) { h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n"); c->continued = 1; }
                 break;
             }
+            size_t r0 = 0, w0 = 0;
+            h_chunks(end, n - head, &r0, &w0, srv->max_body, 1);
+            used = head + c->ck_r;
             q.body = end; q.body_n = (size_t)body;
-            h_answer(c, w, &q);
-            // what the chunks took cannot be parsed again: drop it now
-            at += head + used;
-            continue;
+        } else {
+            if (n - head < length) {
+                if (wait_continue && n == head) { h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n"); c->continued = 1; }
+                c->need = head + length;
+                break;
+            }
+            used = head + length;
+            q.body = end; q.body_n = length;
         }
-        if (n - head < (size_t)length) {
-            if (expect && n == head) h_puts(&c->out, "HTTP/1.1 100 Continue\r\n\r\n");
-            break;
-        }
-        q.body = end; q.body_n = (size_t)length;
+        c->scan = c->need = c->ck_r = c->ck_w = 0;
+        c->continued = 0;
+        c->phase = HC_IDLE;
         h_answer(c, w, &q);
-        at += head + (size_t)length;
+        at += used;
     }
     if (at) {
         memmove(c->in.p, c->in.p + at, c->in.n - at);
         c->in.n -= at;
     }
+    if (at && c->in.n == 0 && c->phase != HC_IDLE) { c->phase = HC_IDLE; c->scan = c->need = c->ck_r = c->ck_w = 0; }
 }
 
+// The connection was closed by the client: what is complete was answered, the rest is dropped.
+static void h_eof(h_conn *c, h_worker *w) { (void)w; c->closing = 1; }
+
 static int h_nonblock(int fd) { int f = fcntl(fd, F_GETFL, 0); return f >= 0 && fcntl(fd, F_SETFL, f | O_NONBLOCK) == 0; }
-static void h_watch(h_worker *w, int fd, int write, void *u, int add) {
+// Tells kqueue or epoll what c waits for: reading unless paused, writing while answers wait.
+static void h_watch(h_worker *w, h_conn *c, int add) {
+    int rd = (!c->paused && !c->closing) || c->lingering, wr = c->want_write || c->tls_write;
+    if (!add && rd == c->watched_read && wr == c->watched_write) return;
 #ifdef __APPLE__
     struct kevent ev[2];
     int n = 0;
-    if (add) EV_SET(&ev[n++], fd, EVFILT_READ, EV_ADD, 0, 0, u);
-    EV_SET(&ev[n++], fd, EVFILT_WRITE, write ? EV_ADD | EV_ENABLE : (add ? EV_ADD | EV_DISABLE : EV_DISABLE), 0, 0, u);
+    if (add || rd != c->watched_read) EV_SET(&ev[n++], c->fd, EVFILT_READ, EV_ADD | (rd ? EV_ENABLE : EV_DISABLE), 0, 0, c);
+    if (add || wr != c->watched_write) EV_SET(&ev[n++], c->fd, EVFILT_WRITE, EV_ADD | (wr ? EV_ENABLE : EV_DISABLE), 0, 0, c);
     kevent(w->q, ev, n, 0, 0, 0);
 #else
-    struct epoll_event ev = { .events = EPOLLIN | EPOLLRDHUP | (write ? EPOLLOUT : 0), .data.ptr = u };
-    epoll_ctl(w->q, add ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, fd, &ev);
+    struct epoll_event ev = { .events = (rd ? EPOLLIN | EPOLLRDHUP : 0) | (wr ? EPOLLOUT : 0), .data.ptr = c };
+    epoll_ctl(w->q, add ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, c->fd, &ev);
 #endif
+    c->watched_read = rd; c->watched_write = wr;
 }
-static void h_close(h_worker *w, h_conn *c) {
-    close(c->fd); // also takes it out of kqueue and epoll
-    if (c->prev) c->prev->next = c->next; else w->conns = c->next;
-    if (c->next) c->next->prev = c->prev;
+static void h_conn_free(h_conn *c) {
+    h_tls_free(c->ssl, !c->eof);
+    if (c->fd >= 0) close(c->fd); // also takes it out of kqueue and epoll
     free(c->in.p);
     free(c->out.p);
     free(c);
 }
-// Writes what is waiting. 0 when the connection is gone.
+static void h_close(h_worker *w, h_conn *c) {
+    if (c->prev) c->prev->next = c->next; else w->conns = c->next;
+    if (c->next) c->next->prev = c->prev;
+    h_conn_free(c);
+}
+// Writes what is waiting. 0 when the connection is to be closed.
 static int h_flush(h_worker *w, h_conn *c) {
     while (c->out_at < c->out.n) {
+        ssize_t k;
+        if (c->ssl) {
+            k = h_tls_write(c->ssl, c->out.p + c->out_at, c->out.n - c->out_at);
+            if (k == -TLS_WANT_WRITE || k == -TLS_WANT_READ) { errno = EAGAIN; k = -1; }
+            else if (k <= 0) return 0;
+        } else {
 #ifdef MSG_NOSIGNAL
-        ssize_t k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, MSG_NOSIGNAL);
+            k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, MSG_NOSIGNAL);
 #else
-        ssize_t k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, 0);
+            k = send(c->fd, c->out.p + c->out_at, c->out.n - c->out_at, 0);
 #endif
-        if (k > 0) { c->out_at += (size_t)k; continue; }
+        }
+        if (k > 0) { c->out_at += (size_t)k; c->seen = w->now; continue; }
         if (k < 0 && errno == EINTR) continue;
         if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            if (!c->want_write) { c->want_write = 1; h_watch(w, c->fd, 1, c, 0); }
+            c->want_write = 1;
+            h_watch(w, c, 0);
             return 1;
         }
         return 0;
     }
     c->out.n = c->out_at = 0;
     if (c->out.cap > (1 << 20)) { free(c->out.p); c->out.p = 0; c->out.cap = 0; }
-    if (c->want_write) { c->want_write = 0; h_watch(w, c->fd, 0, c, 0); }
-    return !c->closing;
+    c->want_write = 0;
+    if (c->closing && !c->eof && !c->lingering && c->fd >= 0) {
+        // the answer is out: stop sending, but read on for a moment, since closing with unread bytes would send
+        // a reset, which can make the client lose the answer (RFC 9112 9.6)
+        if (c->ssl) tls.shutdown(c->ssl);
+        shutdown(c->fd, SHUT_WR);
+        c->lingering = 1;
+        c->since = w->now;
+        c->paused = 0;
+    }
+    h_watch(w, c, 0);
+    return !c->closing || c->lingering;
 }
-static void h_readable(h_worker *w, h_conn *c) {
-    for (;;) {
-        if (c->out.n > (4 << 20)) break; // the client does not read its answers: wait until it does
+// Reads what came, answers the complete requests, writes the answers. 0 when the connection is to be closed.
+static int h_serve_conn(h_worker *w, h_conn *c) {
+    h_server *s = w->srv;
+    int eof = 0;
+    c->tls_write = 0;
+    while (!c->closing) {
+        if (c->out.n - c->out_at > H_OUT_MAX) break; // answers pile up: read again once they are sent
         if (c->in.cap - c->in.n < 16384) {
             size_t cap = c->in.cap ? c->in.cap * 2 : 16384;
-            if (cap > (size_t)H_MAX_BODY * 2 + H_MAX_HEAD) { h_close(w, c); return; }
+            if (cap > s->max_body * 2 + H_MAX_HEAD * 4) return 0;
             char *p = realloc(c->in.p, cap);
-            if (!p) { h_close(w, c); return; }
+            if (!p) return 0;
             c->in.p = p; c->in.cap = cap;
         }
-        ssize_t k = recv(c->fd, c->in.p + c->in.n, c->in.cap - c->in.n, 0);
-        if (k > 0) {
-            c->in.n += (size_t)k;
-            c->seen = time(0);
-            if ((size_t)k < 16384) break;
-            continue;
+        ssize_t k;
+        if (c->ssl) {
+            k = h_tls_read(c->ssl, c->in.p + c->in.n, c->in.cap - c->in.n);
+            if (k == -TLS_WANT_READ) break;
+            if (k == -TLS_WANT_WRITE) { c->tls_write = 1; break; } // the handshake waits to send
+            if (k <= 0) { eof = 1; if (k < 0) c->eof = 1; break; }
+        } else {
+            k = recv(c->fd, c->in.p + c->in.n, c->in.cap - c->in.n, 0);
+            if (k < 0 && errno == EINTR) continue;
+            if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+            if (k <= 0) { eof = 1; break; } // closed by the client, or an error
         }
-        if (k < 0 && errno == EINTR) continue;
-        if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
-        h_close(w, c); // closed by the client, or an error
-        return;
+        c->in.n += (size_t)k;
+        c->seen = w->now;
+        if (!c->ssl && (size_t)k < 16384) break; // a short read: the socket is empty (TLS reads until WANT_READ)
+        if (c->in.n - c->scan > 4 * 16384) h_requests(c, w); // a long stream of requests: answer as it comes
     }
     h_requests(c, w);
-    if (!h_flush(w, c)) { h_close(w, c); return; }
+    if (eof) h_eof(c, w);
+    c->paused = c->out.n - c->out_at > H_OUT_MAX;
+    if (!h_flush(w, c)) return 0;
     if (c->in.n == 0 && c->in.cap > (1 << 20)) { free(c->in.p); c->in.p = 0; c->in.cap = 0; }
+    return 1;
+}
+// Something happened on c. 0 when it is to be closed.
+static int h_event(h_worker *w, h_conn *c) {
+    if (c->out_at < c->out.n) {
+        if (!h_flush(w, c)) return 0;
+        if (c->out_at < c->out.n && c->out.n - c->out_at > H_OUT_MAX) return 1; // still full: wait for the client
+    }
+    if (c->lingering) { // read and drop until the client closes, or the time is up (h_sweep)
+        char b[16384];
+        for (;;) {
+            ssize_t k = c->ssl ? h_tls_read(c->ssl, b, sizeof b) : recv(c->fd, b, sizeof b, 0);
+            if (k > 0) continue;
+            if (c->ssl ? (k == -TLS_WANT_READ) : (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) return 1;
+            c->eof = 1;
+            return 0;
+        }
+    }
+    if (c->closing) return c->out_at < c->out.n; // an error answer that is still being sent
+    c->paused = 0;
+    return h_serve_conn(w, c);
 }
 // Takes one new connection: the listening socket stays ready while more wait, so the other threads take theirs,
 // and connections spread over the threads.
 static void h_accept(h_worker *w) {
-    for (int once = 0; !once; once = 1) {
-        int fd = accept(w->srv->fd, 0, 0);
-        if (fd < 0) return; // EAGAIN: another thread took it, or there is none
-        h_conn *c = calloc(1, sizeof *c);
-        if (!c || !h_nonblock(fd)) { free(c); close(fd); continue; }
-        int one = 1;
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    int fd = accept(w->srv->fd, 0, 0);
+    if (fd < 0) return; // EAGAIN: another thread took it, or there is none
+    h_conn *c = calloc(1, sizeof *c);
+    if (!c || !h_nonblock(fd)) { free(c); close(fd); return; }
+    h_conn_init(c);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 #ifdef SO_NOSIGPIPE
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-        c->fd = fd;
-        c->seen = time(0);
-        c->next = w->conns;
-        if (w->conns) w->conns->prev = c;
-        w->conns = c;
-        h_watch(w, fd, 0, c, 1);
-    }
+    c->fd = fd;
+    if (w->srv->tls && !(c->ssl = h_tls_new(w->srv->tls, fd, 0))) { free(c); close(fd); return; }
+    c->seen = c->since = w->now;
+    c->phase = HC_HEAD; // the first request, and the TLS handshake, have the header timeout
+    c->next = w->conns;
+    if (w->conns) w->conns->prev = c;
+    w->conns = c;
+    h_watch(w, c, 1);
 }
+// Closes connections that wait too long: for the rest of a head (header timeout, from its first byte), for more of
+// a body (body timeout, of silence), for the next request or for the client to read (idle timeout).
 static void h_sweep(h_worker *w) {
-    time_t now = time(0);
+    h_server *s = w->srv;
     for (h_conn *c = w->conns, *n; c; c = n) {
         n = c->next;
-        if (now - c->seen > H_IDLE) h_close(w, c);
+        if (c->lingering) { if (w->now - c->since > 2000) { c->eof = 1; h_close(w, c); } continue; }
+        int late = c->phase == HC_HEAD ? w->now - c->since > s->head_ms : c->phase == HC_BODY ? w->now - c->seen > s->body_ms : 0;
+        if (late && c->in.n == 0 && c->phase == HC_HEAD) { c->eof = 1; h_close(w, c); continue; } // nothing came: no answer
+        if (late && !c->closing && c->out.n == c->out_at) {
+            h_simple(c, w, 408, "Request Timeout\n", 1);
+            if (!h_flush(w, c)) h_close(w, c);
+            else c->seen = w->now; // it gets the idle timeout to read the 408
+        } else if (w->now - c->seen > s->idle_ms) h_close(w, c);
     }
 }
 static void *h_work(void *u) {
@@ -923,47 +1338,33 @@ static void *h_work(void *u) {
     sigfillset(&all);
     sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
     pthread_sigmask(SIG_BLOCK, &all, 0); // signals such as Ctrl-C go to the main thread
-    time_t swept = time(0);
+    w->now = h_ms();
+    int64_t swept = w->now;
     while (!s->stop) {
+        void *got[64];
+        int n;
 #ifdef __APPLE__
         struct kevent ev[64];
-        struct timespec t = { 1, 0 };
-        int n = kevent(w->q, 0, 0, ev, 64, &t);
-        for (int i = 0; i < n && !s->stop; i++) {
-            void *u2 = ev[i].udata;
-            if (u2 == (void *)w) { h_accept(w); continue; }
-            if (u2 == (void *)s) continue; // woken to stop
-            h_conn *c = u2;
-            if (ev[i].filter == EVFILT_WRITE) { if (!h_flush(w, c)) { h_close(w, c); continue; } if (c->in.n) h_readable(w, c); }
-            else h_readable(w, c);
-            // a closed connection may come again in this batch: kqueue drops its events when it is closed, but
-            // the array was filled before; mark by checking that it is still listed
-            for (int j = i + 1; j < n; j++) if (ev[j].udata == u2) {
-                int alive = 0;
-                for (h_conn *x = w->conns; x && !alive; x = x->next) alive = x == c;
-                if (!alive) ev[j].udata = (void *)s;
-            }
-        }
+        struct timespec t = { 0, H_SWEEP_MS * 1000000L };
+        n = kevent(w->q, 0, 0, ev, 64, &t);
+        for (int i = 0; i < n; i++) got[i] = ev[i].udata;
 #else
         struct epoll_event ev[64];
-        int n = epoll_wait(w->q, ev, 64, 1000);
-        for (int i = 0; i < n && !s->stop; i++) {
-            void *u2 = ev[i].data.ptr;
-            if (u2 == (void *)w) { h_accept(w); continue; }
-            if (u2 == (void *)s) continue;
-            h_conn *c = u2;
-            int gone = 0;
-            if (ev[i].events & EPOLLOUT) { if (!h_flush(w, c)) { h_close(w, c); gone = 1; } }
-            if (!gone && (ev[i].events & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR))) h_readable(w, c);
-            else if (!gone && c->in.n && !c->want_write) h_readable(w, c);
-            if (!gone) {
-                int alive = 0;
-                for (h_conn *x = w->conns; x && !alive; x = x->next) alive = x == c;
-                if (!alive) for (int j = i + 1; j < n; j++) if (ev[j].data.ptr == u2) ev[j].data.ptr = (void *)s;
-            } else for (int j = i + 1; j < n; j++) if (ev[j].data.ptr == u2) ev[j].data.ptr = (void *)s;
-        }
+        n = epoll_wait(w->q, ev, 64, H_SWEEP_MS);
+        for (int i = 0; i < n; i++) got[i] = ev[i].data.ptr;
 #endif
-        if (time(0) - swept >= 5) { h_sweep(w); swept = time(0); }
+        w->now = h_ms();
+        for (int i = 0; i < n && !s->stop; i++) {
+            void *u2 = got[i];
+            if (u2 == (void *)w) { h_accept(w); continue; }
+            if (u2 == (void *)s || !u2) continue; // woken to stop, or a connection closed before in this batch
+            h_conn *c = u2;
+            if (!h_event(w, c)) {
+                h_close(w, c);
+                for (int j = i + 1; j < n; j++) if (got[j] == u2) got[j] = 0; // kqueue gives each filter apart
+            }
+        }
+        if (w->now - swept >= H_SWEEP_MS) { h_sweep(w); swept = w->now; }
     }
     while (w->conns) h_close(w, w->conns);
     return 0;
@@ -985,23 +1386,54 @@ static void h_free_server(h_server *s) {
     if (s->fd >= 0) close(s->fd);
     if (s->wake[0] >= 0) { close(s->wake[0]); close(s->wake[1]); }
     for (int i = 0; s->w && i < s->threads; i++) if (s->w[i].q >= 0) close(s->w[i].q);
+    h_tls_context_free(s->tls);
     free(s->w);
     free(s);
 }
-// Starts a server on port (0: a free one) with its threads. The server's number, or 0 when the port cannot be used.
-int64_t fdg_http_start(int32_t port, h_handler handler) {
+// why the last http.start of this thread failed
+static __thread char h_start_err[400];
+const char *fdg_http_start_error(void) { return h_start_err; }
+// struct Options { header_timeout: f64, body_timeout: f64, idle_timeout: f64, cert: str, key: str, threads: int, max_body: int }
+enum { OP_HEAD = 0, OP_BODY = 8, OP_IDLE = 16, OP_CERT = 24, OP_KEY = 32, OP_THREADS = 40, OP_MAX_BODY = 44 };
+static int64_t h_opt_ms(void *o, int off, int64_t dflt) {
+    double t;
+    memcpy(&t, (char *)o + off, 8);
+    return t > 0 ? (int64_t)(t * 1000 + 0.5) : dflt;
+}
+// Starts a server on port (0: a free one) with its threads. The server's number, or 0 and h_start_err.
+int64_t fdg_http_start(int32_t port, h_handler handler, void *o) {
+    snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
     h_server *s = calloc(1, sizeof *s);
     if (!s) return 0;
     s->fd = -1; s->wake[0] = s->wake[1] = -1;
     s->handler = handler;
-    s->threads = h_threads();
+    h_server_defaults(s);
+    int32_t threads = 0, max_body = 0;
+    if (o) {
+        s->head_ms = h_opt_ms(o, OP_HEAD, s->head_ms);
+        s->body_ms = h_opt_ms(o, OP_BODY, s->body_ms);
+        s->idle_ms = h_opt_ms(o, OP_IDLE, s->idle_ms);
+        memcpy(&threads, (char *)o + OP_THREADS, 4);
+        memcpy(&max_body, (char *)o + OP_MAX_BODY, 4);
+        if (max_body > 0) s->max_body = (size_t)max_body;
+        void *cert = h_get(o, OP_CERT), *key = h_get(o, OP_KEY);
+        if (h_len(cert) || h_len(key)) {
+            char *cs = h_dup(cert), *ks = h_dup(h_len(key) ? key : cert), err[300];
+            s->tls = cs && ks ? h_tls_context(1, cs, ks, err, sizeof err) : 0;
+            if (!s->tls) snprintf(h_start_err, sizeof h_start_err, "cannot serve TLS on port %d: %s", port, cs && ks ? err : "out of memory");
+            free(cs); free(ks);
+            if (!s->tls) { free(s); return 0; }
+        }
+    }
+    s->threads = threads > 0 ? (threads > 256 ? 256 : threads) : h_threads();
     s->fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     socklen_t al = sizeof a;
     if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
         listen(s->fd, 4096) != 0 || !h_nonblock(s->fd) || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || pipe(s->wake) != 0) {
+        snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: %s", port, strerror(errno));
         h_free_server(s);
         return 0;
     }
@@ -1013,7 +1445,7 @@ int64_t fdg_http_start(int32_t port, h_handler handler) {
     pthread_mutex_lock(&h_servers_lock);
     for (int64_t i = 1; i < H_SERVERS && !id; i++) if (!h_servers[i]) { h_servers[i] = s; id = i; }
     pthread_mutex_unlock(&h_servers_lock);
-    if (!id) { h_free_server(s); return 0; }
+    if (!id) { snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: %d servers run already", port, H_SERVERS - 1); h_free_server(s); return 0; }
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, (size_t)8 << 20); // like the main thread, for deep recursion in handlers
@@ -1037,6 +1469,7 @@ int64_t fdg_http_start(int32_t port, h_handler handler) {
     }
     pthread_attr_destroy(&at);
     if (started < s->threads) {
+        snprintf(h_start_err, sizeof h_start_err, "cannot serve on port %d: no threads", port);
         s->stop = 1;
         if (write(s->wake[1], "x", 1) < 0) {}
         for (int i = 0; i < started; i++) pthread_join(s->w[i].t, 0);
@@ -1046,6 +1479,7 @@ int64_t fdg_http_start(int32_t port, h_handler handler) {
         h_free_server(s);
         return 0;
     }
+    h_start_err[0] = 0;
     return id;
 }
 static h_server *h_find(int64_t id) {
@@ -1068,11 +1502,11 @@ void fdg_http_stop(int64_t id) {
     h_free_server(s);
 }
 // http.serve: runs until the program ends. Gives why it could not start.
-const char *fdg_http_serve(int32_t port, h_handler handler) {
-    static char err[160];
-    int64_t id = fdg_http_start(port, handler);
+const char *fdg_http_serve(int32_t port, h_handler handler, void *o) {
+    static char err[400];
+    int64_t id = fdg_http_start(port, handler, o);
     if (!id) {
-        snprintf(err, sizeof err, "cannot serve on port %d: %s", port, errno ? strerror(errno) : "no threads");
+        snprintf(err, sizeof err, "%s", h_start_err);
         return err;
     }
     h_server *s = h_find(id);

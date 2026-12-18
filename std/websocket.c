@@ -1,4 +1,5 @@
-// C side of the standard module `websocket` (std/websocket.fdg): RFC 6455 over plain TCP, server and client.
+// C side of the standard module `websocket` (std/websocket.fdg): RFC 6455 over TCP or TLS (wss://), server and client.
+// TLS is OpenSSL, through the h_tls_* functions of std/http.c (std/websocket.fdg uses http, so both are there).
 // The server gives each connection a thread of its own, which runs the handler of the program for the whole life
 // of the connection, so that it can wait in receive. See spec/concurrency.md.
 #include <arpa/inet.h>
@@ -7,6 +8,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -28,6 +30,16 @@ void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
 
 #define W_MAX_MESSAGE (16 << 20)
+
+// std/http.c
+const char *h_tls_error(void);
+void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn);
+void h_tls_context_free(void *c);
+void *h_tls_new(void *ctx, int fd, const char *host);
+int h_tls_read(void *s, void *p, size_t n);
+int h_tls_write(void *s, const void *p, size_t n);
+void h_tls_failed(void *s, char *err, size_t n);
+void h_tls_free(void *s, int polite);
 
 // ---- SHA-1 and base64, only for the handshake (Sec-WebSocket-Accept) ----
 static void w_sha1(const unsigned char *m, size_t n, unsigned char out[20]) {
@@ -86,8 +98,83 @@ static void w_random(unsigned char *p, size_t n) {
 }
 
 // ---- sockets ----
+// A connection: a socket, and its TLS state for wss://. With TLS the socket does not block, and `lock` keeps
+// receive and send on two threads from using the TLS state at the same time.
 typedef struct {
-    int fd, client, closed;  // client: frames we send are masked
+    int fd;
+    void *ssl;
+    pthread_mutex_t lock;
+} w_io;
+static int64_t w_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+// Waits until io can go on after TLS asked for it (-2 read, -3 write). 0 when the time (ms, -1 none) is up.
+static int w_wait(w_io *io, int want, int64_t deadline) {
+    int ms = 1000; // also wakes now and then, in case the other thread took what this one waits for
+    if (deadline >= 0) {
+        int64_t left = deadline - w_ms();
+        if (left <= 0) return 0;
+        if (left < ms) ms = (int)left;
+    }
+    struct pollfd p = { io->fd, (short)(want == -2 ? POLLIN : POLLOUT), 0 };
+    poll(&p, 1, ms);
+    return 1;
+}
+// Reads up to n bytes: how many; 0 when the connection ended; -1 on an error or when timeout_ms (-1: none) passed.
+static ssize_t w_recv(w_io *io, void *b, size_t n, int timeout_ms) {
+    if (!io->ssl) {
+        for (;;) {
+            ssize_t k = recv(io->fd, b, n, 0);
+            if (k < 0 && errno == EINTR) continue;
+            return k;
+        }
+    }
+    int64_t deadline = timeout_ms >= 0 ? w_ms() + timeout_ms : -1;
+    for (;;) {
+        pthread_mutex_lock(&io->lock);
+        int k = h_tls_read(io->ssl, b, n);
+        pthread_mutex_unlock(&io->lock);
+        if (k >= 0) return k;
+        if (k == -1 || !w_wait(io, k, deadline)) return -1;
+    }
+}
+static int w_write_all(w_io *io, const unsigned char *p, size_t n) {
+    while (n) {
+        ssize_t k;
+        if (io->ssl) {
+            pthread_mutex_lock(&io->lock);
+            k = h_tls_write(io->ssl, p, n);
+            pthread_mutex_unlock(&io->lock);
+            if (k == -2 || k == -3) { w_wait(io, (int)k, w_ms() + 30000); continue; }
+        } else {
+#ifdef MSG_NOSIGNAL
+            k = send(io->fd, p, n, MSG_NOSIGNAL);
+#else
+            k = send(io->fd, p, n, 0);
+#endif
+            if (k < 0 && errno == EINTR) continue;
+        }
+        if (k <= 0) return 0;
+        p += k; n -= (size_t)k;
+    }
+    return 1;
+}
+static void w_io_close(w_io *io, int polite) {
+    if (io->ssl) { pthread_mutex_lock(&io->lock); h_tls_free(io->ssl, polite); io->ssl = 0; pthread_mutex_unlock(&io->lock); }
+    close(io->fd);
+    pthread_mutex_destroy(&io->lock);
+}
+static void w_io_init(w_io *io, int fd, void *ssl) {
+    io->fd = fd; io->ssl = ssl;
+    pthread_mutex_init(&io->lock, 0);
+    if (ssl) { int f = fcntl(fd, F_GETFL, 0); fcntl(fd, F_SETFL, f | O_NONBLOCK); }
+}
+
+typedef struct {
+    w_io io;
+    int client, closed;      // client: frames we send are masked
     pthread_mutex_t send_lock;
     unsigned char *buf;      // bytes read but not used yet
     size_t n, cap;
@@ -97,10 +184,10 @@ static w_sock *w_socks[W_SOCKS];
 static int64_t w_next = 1;
 static pthread_mutex_t w_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int64_t w_add(int fd, int client) {
+static int64_t w_add(w_io *io, int client) {
     w_sock *s = calloc(1, sizeof *s);
     if (!s) return 0;
-    s->fd = fd; s->client = client;
+    s->io = *io; s->client = client;
     pthread_mutex_init(&s->send_lock, 0);
     int64_t id = 0;
     pthread_mutex_lock(&w_lock);
@@ -124,25 +211,12 @@ static void w_drop(int64_t id) {
     if (s) w_socks[id] = 0;
     pthread_mutex_unlock(&w_lock);
     if (!s) return;
-    close(s->fd);
+    w_io_close(&s->io, 1);
     pthread_mutex_destroy(&s->send_lock);
     free(s->buf);
     free(s);
 }
 
-static int w_write_all(int fd, const unsigned char *p, size_t n) {
-    while (n) {
-#ifdef MSG_NOSIGNAL
-        ssize_t k = send(fd, p, n, MSG_NOSIGNAL);
-#else
-        ssize_t k = send(fd, p, n, 0);
-#endif
-        if (k < 0 && errno == EINTR) continue;
-        if (k <= 0) return 0;
-        p += k; n -= (size_t)k;
-    }
-    return 1;
-}
 // Makes sure that s->buf holds n bytes. 0 when the connection ended first.
 static int w_fill(w_sock *s, size_t n) {
     while (s->n < n) {
@@ -153,8 +227,7 @@ static int w_fill(w_sock *s, size_t n) {
             if (!b) return 0;
             s->buf = b; s->cap = c;
         }
-        ssize_t k = recv(s->fd, s->buf + s->n, s->cap - s->n, 0);
-        if (k < 0 && errno == EINTR) continue;
+        ssize_t k = w_recv(&s->io, s->buf + s->n, s->cap - s->n, -1);
         if (k <= 0) return 0;
         s->n += (size_t)k;
     }
@@ -190,12 +263,21 @@ static int w_frame(w_sock *s, int op, const unsigned char *p, size_t n) {
     }
     pthread_mutex_lock(&s->send_lock);
     // header and payload in one call: one packet for small messages
-    struct iovec v[2] = { { h, k }, { (void *)p, n } };
     int ok = 1;
-    ssize_t w = writev(s->fd, v, 2);
-    if (w < 0) ok = 0;
-    else if ((size_t)w < k) ok = w_write_all(s->fd, h + w, k - (size_t)w) && w_write_all(s->fd, p, n);
-    else if ((size_t)w < k + n) ok = w_write_all(s->fd, p + (w - (ssize_t)k), k + n - (size_t)w);
+    if (s->io.ssl) {
+        if (n <= 16384) { // one TLS record
+            unsigned char one[14 + 16384];
+            memcpy(one, h, k);
+            memcpy(one + k, p, n);
+            ok = w_write_all(&s->io, one, k + n);
+        } else ok = w_write_all(&s->io, h, k) && w_write_all(&s->io, p, n);
+    } else {
+        struct iovec v[2] = { { h, k }, { (void *)p, n } };
+        ssize_t w = writev(s->io.fd, v, 2);
+        if (w < 0) ok = 0;
+        else if ((size_t)w < k) ok = w_write_all(&s->io, h + w, k - (size_t)w) && w_write_all(&s->io, p, n);
+        else if ((size_t)w < k + n) ok = w_write_all(&s->io, p + (w - (ssize_t)k), k + n - (size_t)w);
+    }
     pthread_mutex_unlock(&s->send_lock);
     free(masked);
     return ok;
@@ -277,26 +359,29 @@ void fdg_websocket_close(int64_t id) {
     if (s && s->client) {
         // wait a moment for the server's close, so that it does not see a reset
         struct timeval t = { 1, 0 };
-        setsockopt(s->fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
-        shutdown(s->fd, SHUT_WR);
+        setsockopt(s->io.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+        if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
         char b[256];
-        while (recv(s->fd, b, sizeof b, 0) > 0) {}
+        int64_t end = w_ms() + 1000;
+        while (w_ms() < end && w_recv(&s->io, b, sizeof b, 1000) > 0) {}
     }
     w_drop(id);
 }
 _Bool fdg_websocket_is_open(int64_t id) { w_sock *s = w_get(id); return s && !s->closed; }
 
 // Reads an HTTP head (up to the empty line) from fd into b. Its length, or 0.
-static size_t w_head(int fd, char *b, size_t cap, size_t *got) {
+static size_t w_head(w_io *io, char *b, size_t cap, size_t *got, int timeout_ms) {
     size_t n = 0;
+    int64_t end = w_ms() + timeout_ms;
     for (;;) {
         for (size_t i = 3; i < n; i++) if (memcmp(b + i - 3, "\r\n\r\n", 4) == 0) { *got = n; return i + 1; }
         if (n + 1 >= cap) return 0;
-        ssize_t k = recv(fd, b + n, cap - 1 - n, 0);
-        if (k < 0 && errno == EINTR) continue;
+        int64_t left = end - w_ms();
+        ssize_t k = left > 0 ? w_recv(io, b + n, cap - 1 - n, (int)left) : -1;
         if (k <= 0) return 0;
         n += (size_t)k;
         b[n] = 0;
+        if (!(b[0] >= 'A' && b[0] <= 'Z')) return 0; // not HTTP: such as TLS to a plain server
     }
 }
 // value of header `name` in the head h, copied to out
@@ -319,10 +404,10 @@ static int w_header(const char *h, size_t n, const char *name, char *out, size_t
 
 // ---- server ----
 typedef void *w_handler; // a Fledge function value fn(Socket): the code is the first word, and takes the closure
-typedef struct { int fd, port, stop, wake[2]; w_handler handler; pthread_t t; } w_server;
+typedef struct { int fd, port, stop, wake[2]; w_handler handler; pthread_t t; void *tls; } w_server;
 #define W_SERVERS 64
 static w_server *w_servers[W_SERVERS];
-typedef struct { w_handler handler; int fd; } w_conn;
+typedef struct { w_handler handler; int fd; void *tls; } w_conn;
 typedef struct { w_handler handler; int64_t id; } w_call;
 static void w_call_handler(void *u) {
     w_call *c = u;
@@ -341,28 +426,34 @@ static void *w_connection(void *u) {
     free(u);
     tn_thread_init();
     w_block_signals();
+    w_io io;
+    void *ssl = c.tls ? h_tls_new(c.tls, c.fd, 0) : 0;
+    if (c.tls && !ssl) { close(c.fd); return 0; }
+    w_io_init(&io, c.fd, ssl);
+    if (!ssl) { struct timeval t = { 10, 0 }; setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t); }
     char head[8192], key[128], up[64], ver[16];
-    size_t got = 0, n = w_head(c.fd, head, sizeof head, &got);
+    size_t got = 0, n = w_head(&io, head, sizeof head, &got, 10000); // the TLS handshake and the head: 10 s
     int ok = n && strncmp(head, "GET ", 4) == 0 && w_header(head, n, "sec-websocket-key", key, sizeof key) &&
              w_header(head, n, "upgrade", up, sizeof up) && strcasecmp(up, "websocket") == 0;
     if (!ok) {
         static const char bad[] = "HTTP/1.1 400 Bad Request\r\nContent-Length: 28\r\nConnection: close\r\n\r\nexpected a websocket request";
-        w_write_all(c.fd, (const unsigned char *)bad, sizeof bad - 1);
-        close(c.fd);
+        if (n) w_write_all(&io, (const unsigned char *)bad, sizeof bad - 1);
+        w_io_close(&io, n != 0);
         return 0;
     }
     if (!w_header(head, n, "sec-websocket-version", ver, sizeof ver) || strcmp(ver, "13") != 0) {
         static const char bad[] = "HTTP/1.1 426 Upgrade Required\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n";
-        w_write_all(c.fd, (const unsigned char *)bad, sizeof bad - 1);
-        close(c.fd);
+        w_write_all(&io, (const unsigned char *)bad, sizeof bad - 1);
+        w_io_close(&io, 1);
         return 0;
     }
+    if (!ssl) { struct timeval none = { 0, 0 }; setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none); }
     char acc[32], resp[256];
     w_accept_key(key, acc);
     int rn = snprintf(resp, sizeof resp, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", acc);
-    if (!w_write_all(c.fd, (const unsigned char *)resp, (size_t)rn)) { close(c.fd); return 0; }
-    int64_t id = w_add(c.fd, 0);
-    if (!id) { close(c.fd); return 0; }
+    if (!w_write_all(&io, (const unsigned char *)resp, (size_t)rn)) { w_io_close(&io, 0); return 0; }
+    int64_t id = w_add(&io, 0);
+    if (!id) { w_io_close(&io, 1); return 0; }
     w_sock *s = w_get(id);
     if (got > n) { // frames that came with the head
         s->buf = malloc(got - n);
@@ -374,11 +465,12 @@ static void *w_connection(void *u) {
     if (err) fprintf(stderr, "{\"ok\":false,\"runtime_error\":%s,\"websocket\":true}\n", err);
     tn_release(mark);
     if (!s->closed) { w_frame(s, 8, (const unsigned char *)(err ? "\x03\xf3" : "\x03\xe8"), 2); s->closed = 1; } // 1011 or 1000
-    shutdown(s->fd, SHUT_WR);
+    if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
     struct timeval t = { 1, 0 };
-    setsockopt(s->fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+    setsockopt(s->io.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
     char b[256];
-    while (recv(s->fd, b, sizeof b, 0) > 0) {}
+    int64_t end = w_ms() + 1000;
+    while (w_ms() < end && w_recv(&s->io, b, sizeof b, 1000) > 0) {}
     w_drop(id);
     return 0;
 }
@@ -406,24 +498,38 @@ static void *w_accepting(void *u) {
         w_conn *c = malloc(sizeof *c);
         pthread_t t;
         if (!c) { close(fd); continue; }
-        c->handler = s->handler; c->fd = fd;
+        c->handler = s->handler; c->fd = fd; c->tls = s->tls;
         if (pthread_create(&t, &at, w_connection, c) != 0) { free(c); close(fd); }
     }
     pthread_attr_destroy(&at);
     return 0;
 }
-int64_t fdg_websocket_start(int32_t port, w_handler handler) {
+static __thread char w_start_err[400];
+const char *fdg_websocket_start_error(void) { return w_start_err; }
+// Starts a server on port (0: a free one); TLS when cert is not "". Its number, or 0 and w_start_err.
+int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, const char *key) {
+    snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
     w_server *s = calloc(1, sizeof *s);
     if (!s) return 0;
     s->handler = handler;
+    if (cert && *cert) {
+        char err[300];
+        if (!(s->tls = h_tls_context(1, cert, key && *key ? key : cert, err, sizeof err))) {
+            snprintf(w_start_err, sizeof w_start_err, "cannot serve TLS on port %d: %s", port, err);
+            free(s);
+            return 0;
+        }
+    }
     s->fd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     socklen_t al = sizeof a;
     if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
         listen(s->fd, 1024) != 0 || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || pipe(s->wake) != 0) {
+        snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d: %s", port, strerror(errno));
         if (s->fd >= 0) close(s->fd);
+        h_tls_context_free(s->tls);
         free(s);
         return 0;
     }
@@ -434,9 +540,10 @@ int64_t fdg_websocket_start(int32_t port, w_handler handler) {
     pthread_mutex_unlock(&w_lock);
     if (!id || pthread_create(&s->t, 0, w_accepting, s) != 0) {
         if (id) { pthread_mutex_lock(&w_lock); w_servers[id] = 0; pthread_mutex_unlock(&w_lock); }
-        close(s->fd); close(s->wake[0]); close(s->wake[1]); free(s);
+        close(s->fd); close(s->wake[0]); close(s->wake[1]); h_tls_context_free(s->tls); free(s);
         return 0;
     }
+    w_start_err[0] = 0;
     return id;
 }
 int32_t fdg_websocket_port(int64_t id) {
@@ -456,12 +563,13 @@ void fdg_websocket_stop(int64_t id) {
     if (write(s->wake[1], "x", 1) < 0) {}
     pthread_join(s->t, 0);
     close(s->fd); close(s->wake[0]); close(s->wake[1]);
+    // the context stays: connections that are still open use it
     free(s);
 }
-const char *fdg_websocket_serve(int32_t port, w_handler handler) {
-    static char err[160];
-    int64_t id = fdg_websocket_start(port, handler);
-    if (!id) { snprintf(err, sizeof err, "cannot serve on port %d: %s", port, errno ? strerror(errno) : "no thread"); return err; }
+const char *fdg_websocket_serve(int32_t port, w_handler handler, const char *cert, const char *key) {
+    static char err[400];
+    int64_t id = fdg_websocket_start(port, handler, cert, key);
+    if (!id) { snprintf(err, sizeof err, "%s", w_start_err); return err; }
     pthread_mutex_lock(&w_lock);
     w_server *s = w_servers[id];
     pthread_mutex_unlock(&w_lock);
@@ -479,12 +587,18 @@ static void *w_conn_result(int64_t id, const char *error) {
     memcpy((char *)r + 8, &e, 8);
     return r;
 }
+// one TLS context for all wss:// clients: it checks the server's certificate against the system's CAs
+static void *w_tls_client;
+static char w_tls_client_err[300];
+static pthread_once_t w_tls_once = PTHREAD_ONCE_INIT;
+static void w_client_ctx(void) { w_tls_client = h_tls_context(0, 0, 0, w_tls_client_err, sizeof w_tls_client_err); }
 void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
     char host[256], path[2048] = "/", port[8] = "80";
     const char *p;
+    int tls = 0;
     if (strncmp(url, "ws://", 5) == 0) p = url + 5;
-    else if (strncmp(url, "wss://", 6) == 0) return w_conn_result(0, "wss:// (TLS) is not supported yet: use ws:// behind a proxy");
-    else return w_conn_result(0, "a websocket URL starts with ws://");
+    else if (strncmp(url, "wss://", 6) == 0) { p = url + 6; tls = 1; strcpy(port, "443"); }
+    else return w_conn_result(0, "a websocket URL starts with ws:// or wss://");
     size_t hn = strcspn(p, ":/?");
     if (!hn || hn >= sizeof host) return w_conn_result(0, "no host in the URL");
     memcpy(host, p, hn); host[hn] = 0;
@@ -519,26 +633,40 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+    w_io io;
+    void *ssl = 0;
+    if (tls) {
+        pthread_once(&w_tls_once, w_client_ctx);
+        if (!w_tls_client) { close(fd); return w_conn_result(0, w_tls_client_err); }
+        if (!(ssl = h_tls_new(w_tls_client, fd, host))) { close(fd); return w_conn_result(0, "cannot start TLS"); }
+    }
+    w_io_init(&io, fd, ssl);
+    int tmo = timeout_ms > 0 ? timeout_ms : 30000;
     unsigned char raw[16];
     char key[32], acc[32], req[2600], head[8192], got_acc[64];
     w_random(raw, 16);
     w_b64(raw, 16, key);
     w_accept_key(key, acc);
     int n = snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s:%s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", path, host, port, key);
-    size_t got = 0, hl;
-    if (!w_write_all(fd, (const unsigned char *)req, (size_t)n) || !(hl = w_head(fd, head, sizeof head, &got))) { close(fd); return w_conn_result(0, "no answer to the handshake"); }
+    size_t got = 0, hl = 0;
+    if (!w_write_all(&io, (const unsigned char *)req, (size_t)n) || !(hl = w_head(&io, head, sizeof head, &got, tmo))) {
+        char e[300] = "no answer to the handshake";
+        if (ssl && !got) h_tls_failed(ssl, e, sizeof e);
+        w_io_close(&io, 0);
+        return w_conn_result(0, e);
+    }
     if (strncmp(head, "HTTP/1.1 101", 12) != 0 || !w_header(head, hl, "sec-websocket-accept", got_acc, sizeof got_acc) || strcmp(got_acc, acc) != 0) {
         char e[120];
         snprintf(e, sizeof e, "the server refused the websocket: %.40s", head);
         char *cr = strchr(e, '\r');
         if (cr) *cr = 0;
-        close(fd);
+        w_io_close(&io, 1);
         return w_conn_result(0, e);
     }
     struct timeval none = { 0, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none); // receive waits as long as it takes
-    int64_t id = w_add(fd, 1);
-    if (!id) { close(fd); return w_conn_result(0, "too many sockets"); }
+    int64_t id = w_add(&io, 1);
+    if (!id) { w_io_close(&io, 1); return w_conn_result(0, "too many sockets"); }
     w_sock *s = w_get(id);
     if (got > hl) {
         s->buf = malloc(got - hl);
