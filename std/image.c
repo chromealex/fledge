@@ -1,5 +1,6 @@
 // C side of the standard module `image` (std/image.fdg). Pixels are RGBA, 4 bytes each, rows top to bottom.
-// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c); resizing is here.
+// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c), PNG files are written by
+// std/lib/png.c; resizing is here.
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -11,7 +12,8 @@ unsigned char *stbi_load_from_memory(const unsigned char *buffer, int len, int *
 const char *stbi_failure_reason(void);
 void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
-int stbi_write_png_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int stride);
+// std/lib/png.c
+unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *len);
 int stbi_write_jpg_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int quality);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 int stbi_write_tga_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
@@ -78,7 +80,7 @@ void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t fo
     fdg_image_buf *b = calloc(1, sizeof *b);
     int ok = 0;
     if (w > 0 && h > 0) {
-        if (format == 1) ok = stbi_write_png_to_func(fdg_image_append, b, w, h, 4, px, w * 4);
+        if (format == 1) { b->p = fdg_png_encode(px, w, h, &b->len); b->cap = b->len; ok = b->p != 0; }
         else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);

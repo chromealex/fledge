@@ -1187,8 +1187,10 @@ Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust)
 ## image
 
 A 4000 x 3000 picture with gradients, stripes and noise (gen.fdg), as PNG (30 MB) and JPEG (5 MB). `resize`,
-`png-write` and `jpeg-write` read the JPEG first. Fledge uses stb_image and stb_image_write, its own resize
-(triangle filter) and the system's zlib for PNG; `c stb` is stb as it comes; Rust is the image crate. Interpreters:
+`png-write` and `jpeg-write` read the JPEG first. Fledge uses stb_image (with the system's zlib to read PNG) and
+stb_image_write, its own resize (triangle filter) and its own PNG encoder (std/lib/png.c: 29.8 MB here, stb with
+zlib at level 2 27.8 MB); `c stb` is stb as it comes; Rust is the image crate (its default PNG compression,
+fdeflate). Interpreters:
 Python with Pillow 12.3, PHP with GD; Node.js, Lua and Ruby have no image library of their own and are left out.
 The interpreter rows show that the work is in the libraries: Fledge's interpreter calls the same C code.
 
