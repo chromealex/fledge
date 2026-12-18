@@ -75,7 +75,77 @@ fn result(t: &Ty, r: &str) -> Option<String> {
     })
 }
 
-pub fn glue(p: &Prog) -> Result<Glue, String> {
+/// The names of the functions a wasm module imports from the module "js" (its import section).
+pub fn imports(wasm: &[u8]) -> Vec<String> {
+    fn leb(b: &[u8], i: &mut usize) -> usize {
+        let (mut v, mut sh) = (0usize, 0);
+        while *i < b.len() {
+            let x = b[*i];
+            *i += 1;
+            v |= ((x & 0x7f) as usize) << sh;
+            sh += 7;
+            if x & 0x80 == 0 {
+                break;
+            }
+        }
+        v
+    }
+    let mut out = vec![];
+    let mut i = 8;
+    while i < wasm.len() {
+        let id = wasm[i];
+        i += 1;
+        let size = leb(wasm, &mut i);
+        let end = (i + size).min(wasm.len());
+        if id == 2 {
+            let n = leb(wasm, &mut i);
+            for _ in 0..n {
+                let mut name = || {
+                    let l = leb(wasm, &mut i);
+                    let s = String::from_utf8_lossy(&wasm[i.min(end)..(i + l).min(end)]).into_owned();
+                    i += l;
+                    s
+                };
+                let (m, f) = (name(), name());
+                let kind = wasm.get(i).copied().unwrap_or(0);
+                i += 1;
+                match kind {
+                    0 => {
+                        leb(wasm, &mut i);
+                    }
+                    1 => {
+                        i += 1;
+                        let flags = leb(wasm, &mut i);
+                        leb(wasm, &mut i);
+                        if flags & 1 != 0 {
+                            leb(wasm, &mut i);
+                        }
+                    }
+                    2 => {
+                        let flags = leb(wasm, &mut i);
+                        leb(wasm, &mut i);
+                        if flags & 1 != 0 {
+                            leb(wasm, &mut i);
+                        }
+                    }
+                    3 => i += 2,
+                    _ => {
+                        leb(wasm, &mut i);
+                        leb(wasm, &mut i);
+                    }
+                }
+                if m == "js" {
+                    out.push(f);
+                }
+            }
+        }
+        i = end;
+    }
+    out
+}
+
+/// `used`: the functions the module imports (see `imports`).
+pub fn glue(p: &Prog, used: &[String]) -> Result<Glue, String> {
     let mut imports = String::new();
     let mods: Vec<Vec<String>> = p.native.js.iter().map(|(_, t)| fledge::modules::js_exports(t)).collect();
     for (k, (n, _)) in p.native.js.iter().enumerate() {
@@ -85,7 +155,7 @@ pub fn glue(p: &Prog) -> Result<Glue, String> {
     let mut done = std::collections::HashSet::new();
     for f in &p.funcs {
         let Some(x) = &f.ext else { continue };
-        if !p.native.js_syms.contains(&x.sym) || !done.insert(x.sym.clone()) {
+        if !p.native.js_syms.contains(&x.sym) || !used.contains(&x.sym) || !done.insert(x.sym.clone()) {
             continue;
         }
         let bad = || format!("`extern fn {}` cannot be a JavaScript function: its types have no value in JavaScript", f.name);

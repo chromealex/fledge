@@ -89,7 +89,6 @@ pub fn build(p: &ast::Prog, dir: &Path, out: &str, kind: Kind, keep: Option<&str
     if kind == Kind::Wasi && (!p.native.js.is_empty() || p.attrs.iter().any(|a| a.name == "export")) {
         return Err("FDG0017: JavaScript (`link \"x.js\"`, `@export fn`) needs --target wasm32-browser".into());
     }
-    let glue_js = if interop { Some(crate::js::glue(p)?) } else { None };
     let with_js;
     let runtime = if interop {
         with_js = format!("#define TN_JS 1\n{runtime}");
@@ -133,6 +132,8 @@ pub fn build(p: &ast::Prog, dir: &Path, out: &str, kind: Kind, keep: Option<&str
         let glue = Path::new(out).with_extension("mjs");
         let name = Path::new(out).file_name().unwrap().to_string_lossy().into_owned();
         let mut text = GLUE.replace("PROGRAM.wasm", &name);
+        // glue only for the functions the module imports: clang drops the extern fns nobody calls
+        let glue_js = if interop { Some(crate::js::glue(p, &crate::js::imports(&std::fs::read(out).map_err(|e| e.to_string())?))?) } else { None };
         if let Some(g) = &glue_js {
             text = text.replace("/*FLEDGE_IMPORTS*/", &g.imports).replace("\t/*FLEDGE_JS*/\n", &g.setup).replace("/*FLEDGE_EXPORTS*/ {}", &g.exports);
             // the linked modules next to the glue, which imports them by these names
