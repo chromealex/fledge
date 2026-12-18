@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Checks the entries of `fledge explain`, spec/codes/FDGxxxx.md.
 
-Usage: explain_check.py FLEDGE [CODE...]
+Usage: explain_check.py [--fmt] FLEDGE [CODE...]
+--fmt: first rewrite the examples of the entries as `fledge fmt` writes them.
 Prints `FAIL ...` lines and exits 1 if any check fails:
 - every code that src/, std/ or include/ can give has an entry, listed in src/explain.rs, and no entry is of a
   code that nothing gives;
 - an entry is `# FDGxxxx title`, text, a ```wrong block, a ```right block and `fledge fix: yes` or `no`;
 - the wrong example gives exactly its code (compile codes and warnings from `fledge check`, FDG0000 and FDG0009
   from `fledge run`, runtime codes from `fledge run`, or `fledge test` when it has tests);
+- both examples are as `fledge fmt` writes them;
 - the right example gives no code at all: `fledge check` is clean and `fledge run` (or `test`) succeeds;
 - `fledge fix: yes`: `fledge fix` turns the wrong example into the right one (after `fledge fmt`);
   `no`: the code is still there after `fledge fix`;
@@ -120,6 +122,27 @@ def gives(code, main, cwd):
     return codes_of(out), out
 
 
+def formatted(example, d):
+    """The example as `fledge fmt` writes it."""
+    write(d, example)
+    files = sorted(glob.glob(os.path.join(d, "*.fdg")), key=lambda f: (not f.endswith("/main.fdg"), f))
+    fledge("fmt", *files, cwd=d)
+    parts = []
+    for f in files:
+        src = open(f, encoding="utf-8").read().rstrip("\n")
+        parts.append(src if f.endswith("/main.fdg") else f"// file: {os.path.basename(f)}\n{src}")
+    return "\n".join(parts)
+
+
+def fmt_entry(path, tmp):
+    text = open(path, encoding="utf-8").read()
+    new = re.sub(r"^```(wrong|right)\n(.*?)^```$", lambda m: f"```{m.group(1)}\n{formatted(m.group(2), os.path.join(tmp, 'fmt'))}\n```",
+                 text, flags=re.M | re.S)
+    if new != text:
+        open(path, "w", encoding="utf-8").write(new)
+        print(f"formatted {path}")
+
+
 def check_entry(code, path, tmp):
     text = open(path, encoding="utf-8").read()
     if len(text.encode()) > MAX_BYTES:
@@ -129,6 +152,9 @@ def check_entry(code, path, tmp):
         return
     _, wrong, right, fixable = p
     d = os.path.join(tmp, code)
+    for kind, ex in (("wrong", wrong), ("right", right)):
+        if ex.rstrip("\n") != formatted(ex, d + "m"):
+            fail(f"{code}: the {kind} example is not as `fledge fmt` writes it (tools/explain_check.py --fmt FLEDGE {code})")
     # the wrong example gives exactly its code
     main = write(d + "w", wrong)
     if code in NOT_RUN:
@@ -183,8 +209,11 @@ def tokens(texts):
 
 def main():
     global FLEDGE
-    FLEDGE = os.path.realpath(sys.argv[1])
-    only = set(sys.argv[2:])
+    args = sys.argv[1:]
+    do_fmt = "--fmt" in args
+    args = [a for a in args if a != "--fmt"]
+    FLEDGE = os.path.realpath(args[0])
+    only = set(args[1:])
     os.chdir(ROOT)
     files = {os.path.basename(p)[:-3]: p for p in glob.glob("spec/codes/FDG*.md")}
     listed = re.findall(r'"(FDG\d{4})"', open("src/explain.rs", encoding="utf-8").read().split("ENTRIES")[1].split(");")[0])
@@ -197,6 +226,10 @@ def main():
         fail(f"{c}: spec/codes/{c}.md and the list ENTRIES in src/explain.rs differ")
     tmp = tempfile.mkdtemp()
     try:
+        if do_fmt:
+            for c in sorted(files):
+                if not only or c in only:
+                    fmt_entry(files[c], tmp)
         for c in sorted(files):
             if not only or c in only:
                 check_entry(c, files[c], tmp)
