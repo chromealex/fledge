@@ -52,8 +52,9 @@ for f in "$here"/*.fdg; do
     if have spirv-val; then
         spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"
     fi
-    # glslang's HLSL front end has no int64_t, which 64-bit samples (`// not in WGSL`) use; DXC takes it
-    if have glslangValidator && [ $nowgsl = 0 ]; then
+    # glslang's HLSL front end has no int64_t, RayQuery or mesh shaders, which the samples `// not in WGSL` use; DXC takes them
+    # nor the Load<half> of a 16-bit buffer (tests/shaders/dxc.sh checks those on Windows)
+    if have glslangValidator && [ $nowgsl = 0 ] && ! grep -q 'Load<half' "$dir/$n.hlsl"; then
         # every entry point, with its stage
         awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case $s in @vertex) st=vert ;; @fragment) st=frag ;; *) st=comp ;; esac
@@ -65,7 +66,7 @@ for f in "$here"/*.fdg; do
     # `// not in GLSL ES: NAME ...` lists entry points that GLSL ES cannot have; they must fail.
     if have glslangValidator; then
         skip=$(sed -n 's|^// not in GLSL ES: ||p' "$f")
-        awk '/^@(vertex|fragment|compute)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
+        awk '/^@(vertex|fragment|compute|mesh)/ { s = $1; getline; sub(/\(.*/, "", $2); print s, $2 }' "$f" | while read -r s e; do
             case " $skip " in
                 *" $e "*)
                     "$fledge" shader "$f" --target glsl --entry "$e" >/dev/null 2>&1 && echo "FAIL glsl $n $e: GLSL ES should refuse it"
@@ -199,6 +200,43 @@ F
 out=$("$fledge" shader "$dir/l.fdg" --target wgsl 2>&1) && fail "wgsl of a long: $out"
 case $out in *"64-bit integers"*) ;; *) fail "wgsl of a long: $out" ;; esac
 "$fledge" shader "$dir/l.fdg" --target msl >/dev/null || fail "msl of a long"
+case $out in *'"FDG0023"'*) ;; *) fail "wgsl of a long: not FDG0023: $out" ;; esac
+# ray queries and mesh shaders: not in WGSL nor GLSL ES (FDG0023, naming the target)
+for t in wgsl:WGSL glsl:"GLSL ES"; do
+    out=$("$fledge" shader "$here/rayquery.fdg" --target "${t%%:*}" 2>&1)
+    case $out in *'"FDG0023"'*"${t#*:}"*"no ray queries"*) ;; *) fail "${t%%:*} of a ray query: $out" ;; esac
+    out=$("$fledge" shader "$here/mesh.fdg" --target "${t%%:*}" 2>&1)
+    case $out in *'"FDG0023"'*"${t#*:}"*"no mesh shaders"*) ;; *) fail "${t%%:*} of a mesh shader: $out" ;; esac
+done
+out=$("$fledge" shader "$here/half.fdg" --target glsl --entry shade 2>&1)
+case $out in *'"FDG0023"'*"f16"*) ;; *) fail "glsl of an f16 buffer: $out" ;; esac
+expect FDG0006 "f16" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [f16], xs: [float]) {
+    out[0] = out[1]+xs[0]
+}
+F
+expect FDG0013 "mesh" <<'F'
+struct V {
+    @builtin(position) pos: vec4
+}
+@mesh(1)
+fn m(rs: [vec4], @vertices(3) vs: [V], @triangles(1) ts: [uvec3]) {
+    mesh_counts(3, 1)
+    vs[0] = V { pos: rs[0] }
+    vs[1] = vs[0]
+}
+F
+expect FDG0013 "ray_query" <<'F'
+fn f(q: ray_query) -> bool {
+    return ray_proceed(q)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, s: acceleration_structure, out: [float]) {
+    var q = ray_query(s, vec3(0.0), vec3(0.0, 0.0, 1.0), 0.0, 1.0, 0, 255)
+    out[0] = select(0.0, 1.0, f(q))
+}
+F
 expect FDG0013 "fragment shader only" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {

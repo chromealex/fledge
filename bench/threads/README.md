@@ -49,14 +49,18 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 23-35 while measured (other agen
 | pipe | 🟢 **1.6** | 1.7 | 1.7 | – | – | – | 🟢 **1.6** | 🔴 1.8 | – |
 | ptree | 🔴 139.2 | 73.3 | 131.3 | 33.3 | 29.2 | 🟢 **28.3** | – | – | – |
 
-## Size of the source: tokens
+## Size of the source: tokens (o200k_base)
 
-<!-- chart: threads-tokens unit="" title="Size of the source: tokens" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 34.7" -->
-![Size of the source: tokens](../charts/threads-tokens.svg)
+Without comments and blank lines, counted by `python3 bench/threads/bench.py --tokens`.
+
+<!-- chart: threads-tokens unit="" title="Size of the source: tokens (o200k_base)" caption="tokenizer o200k_base" -->
+![Size of the source: tokens (o200k_base)](../charts/threads-tokens.svg)
 
 | | fledge --release | rust rayon | rust std::thread | rust std mpsc | rust crossbeam |
 |---|---:|---:|---:|---:|---:|
-| psum | 🟢 **126** | 153 | 🔴 323 | – | – |
-| pmap | 🟢 **76** | 131 | 🔴 298 | – | – |
-| pipe | 🟢 **220** | – | – | 🔴 337 | 275 |
-| ptree | 🟢 **190** | 247 | 🔴 378 | – | – |
+| psum | 🟢 **139** | 146 | 🔴 309 | – | – |
+| pmap | 🟢 **73** | 108 | 🔴 249 | – | – |
+| pipe | 🟢 **232** | – | – | 🔴 320 | 274 |
+| ptree | 🟢 **188** | 218 | 🔴 349 | – | – |
+
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for the two std columns would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
