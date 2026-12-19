@@ -511,6 +511,47 @@ pub fn check(files: &Files, p: &Prog, pol: &Policy) -> Vec<Diag> {
     errs
 }
 
+/// The names that give `bits`, the fewest: `fs` for read and write.
+fn names_of(bits: u8) -> Vec<&'static str> {
+    let mut left = bits;
+    let mut out = vec![];
+    for n in NAMES {
+        if n.1 & bits == n.1 && n.1 & left != 0 {
+            left &= !n.1;
+            out.push(n.0);
+        }
+    }
+    out
+}
+
+/// Uses in the files of packages of what their fledge.toml does not declare (FDG0028), the first of each package and
+/// capability. The package whose code has the use must declare it, not the one that calls it.
+pub fn undeclared(files: &Files, p: &Prog) -> Vec<Diag> {
+    let mut seen: Vec<(String, u8)> = vec![];
+    let mut errs = vec![];
+    for u in uses(files, p) {
+        let Some((id, name, list, have)) = files.package_of(u.file) else { continue };
+        let miss = u.bits & !have & !seen.iter().filter(|s| s.0 == id).fold(0, |a, s| a | s.1);
+        if miss == 0 {
+            continue;
+        }
+        errs.push(missing(&name, &list, miss, &u));
+        seen.push((id, miss));
+    }
+    errs
+}
+/// The same for the files of the project itself, before it is published as package `name`.
+pub fn undeclared_own(files: &Files, p: &Prog, name: &str, list: &[String], have: u8) -> Vec<Diag> {
+    let own = uses(files, p).into_iter().filter(|u| files.package_of(u.file).is_none() && u.bits & !have != 0);
+    own.map(|u| missing(name, list, u.bits & !have, &u)).collect()
+}
+fn missing(name: &str, list: &[String], miss: u8, u: &Use) -> Diag {
+    let add = names_of(miss);
+    let mut all: Vec<&str> = list.iter().map(|s| s.as_str()).chain(add.iter().copied()).collect();
+    all.sort();
+    Diag::new("FDG0028", u.sp, format!("package `{name}` uses {}, which needs `{}`, but its fledge.toml does not declare that; its author adds: capabilities = \"{}\"", u.what, add.join(", "), all.join(", ")))
+}
+
 /// Calls `f` for every expression in `s`, inner ones too, without changing anything.
 fn each_stmt_expr(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
     let block = |b: &[Stmt], f: &mut dyn FnMut(&Expr)| b.iter().for_each(|s| each_stmt_expr(s, f));
