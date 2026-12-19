@@ -66,6 +66,8 @@ One call runs at a time. Calls from other threads wait.
 Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
 A runtime error frees all memory of the call, as a return does.
+A bad memory access, in C code that Fledge calls or by a bug in Fledge, ends the host like any native crash: libfledge
+installs no handler for it, as that would collide with those of the host. For isolation, run Fledge in a process of its own.
 
 ## Limits (EXPERIMENTAL)
 

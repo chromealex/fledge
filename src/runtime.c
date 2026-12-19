@@ -703,6 +703,7 @@ __attribute__((noreturn)) static void tn_leave(int code) {
 #define TN_BAD_HEAD "{\"code\":\"FDG1033\",\"message\":\"bad memory access: a bug in Fledge or in C code the program calls\""
 // A bad access ends the process, also in tests, http handlers, jobs and tasks, where other errors end only the call:
 // no memory can be trusted any more. So nothing is freed, flushed or run here; only texts that were ready are written.
+// A pipe that is full and that nobody reads holds it up, as any program that writes to it.
 __attribute__((noreturn)) static void tn_bad(uintptr_t at, int known) {
     static int taken;
     static __thread int again;

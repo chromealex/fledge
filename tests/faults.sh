@@ -4,6 +4,7 @@
 # (main, parallel loops, `parallel`, `spawn`, http handlers, jobs). C code makes the bad accesses.
 # Usage: tests/faults.sh [path to fledge]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
+root=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
 pid=
 trap '[ -n "$pid" ] && kill $pid 2>/dev/null; rm -rf "$dir"' EXIT
@@ -34,18 +35,26 @@ fn forever(n: int) -> int {
 // the fault: an address for the numbers, else a stack that is too small
 fn hit(what: str) -> int {
 	if what=="null" {
-		return peek(0l)
+		return peek(0)
 	}
 	if what=="write" {
-		return poke(4096l)
+		return poke(4096)
 	}
 	if what=="high" {
-		return peek(81985529216486895l)
+		return peek(81985529216486895)
 	}
 	if what=="wide" {
 		return wide(0)
 	}
 	return forever(0)
+}
+
+// one item of a long loop has the fault
+fn item(x: int, what: str) -> int {
+	if x==2900000 {
+		return hit(what)
+	}
+	return x%7
 }
 
 fn main() {
@@ -56,7 +65,7 @@ fn main() {
 		print(hit(what))
 	}
 	if on=="loop" {
-		print(sum(map(range(0, 3000000), x => if x==2900000 { hit(what) } else { x%7 })))
+		print(sum(map(range(0, 3000000), x => item(x, what))))
 	}
 	if on=="parallel" {
 		parallel {
@@ -76,6 +85,7 @@ FLEDGE
 win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 text='"code":"FDG1033","message":"bad memory access: a bug in Fledge or in C code the program calls"'
 deep='"code":"FDG1009","message":"stack overflow: recursion is too deep"'
+over=${deep%\"} # `parallel` adds the line
 # mode, thread, fault, expected error; optional: the number of runs
 try() {
     local k code
@@ -88,7 +98,7 @@ try() {
         esac
         code=$?
         # Windows: what stdio has not written yet is lost with a bad access
-        [ $code = 101 ] && { [ "$(tr -d '\r' < out)" = before ] || [ -n "$win" ] && [ "$4" != "$deep}" ]; } &&
+        [ $code = 101 ] && { [ "$(tr -d '\r' < out)" = before ] || [ -n "$win" ] && [ "$4" != "$over" ]; } &&
             [ "$(grep -cF "{\"ok\":false,\"runtime_error\":{$4" err)" = 1 ] || { fail "$1, $2, $3: exit $code $(head -c 400 out err)"; return; }
     done
 }
@@ -96,21 +106,21 @@ for mode in run vm tree debug release; do
     for on in main loop parallel spawn; do
         try $mode $on null "$text,\"address\":\"0x0\"}" 2
         try $mode $on write "$text,\"address\":\"0x1000\"}"
-        try $mode $on deep "$deep}" 2
+        try $mode $on deep "$over" 2
     done
     # no pointer can have this address; x86-64 does not tell which one it was
     try $mode main high "$text"
-    try $mode main wide "$deep}"
+    try $mode main wide "$over"
 done
 # no limit of the stack: the main thread has no end then, others do
 if [ "$(uname)" = Linux ]; then
     for mode in run debug release; do
         for on in main parallel spawn; do (ulimit -s unlimited 2> /dev/null || exit 0; try $mode $on null "$text"; exit $bad) || bad=1; done
-        for on in parallel spawn; do (ulimit -s unlimited 2> /dev/null || exit 0; try $mode $on deep "$deep}"; exit $bad) || bad=1; done
+        for on in parallel spawn; do (ulimit -s unlimited 2> /dev/null || exit 0; try $mode $on deep "$over"; exit $bad) || bad=1; done
     done
 fi
 # where calls are kept: the function that runs, and the line of its last call
-line=$(grep -n 'return peek(0l)' p.fdg | cut -d: -f1)
+line=$(grep -n 'return peek(0)' p.fdg | cut -d: -f1)
 "$fledge" build -g p.fdg -o traced > log || fail "build -g: $(cat log)"
 for cmd in "$fledge run --trace p.fdg" "$fledge run --interpret --trace p.fdg" ./traced; do
     $cmd main null > out 2> err
@@ -124,7 +134,7 @@ done
 } > t.fdg
 {
     sed '/^fn main/,$d' p.fdg
-    printf 'test "loop" {\n\tassert sum(map(range(0, 3000000), x => if x==2900000 { hit("null") } else { x%%7 }))==1\n}\n'
+    printf 'test "loop" {\n\tassert sum(map(range(0, 3000000), x => item(x, "null")))==1\n}\n'
 } > l.fdg
 for mode in "" --interpret; do
     "$fledge" test $mode t.fdg > out 2> err; code=$?
@@ -147,7 +157,7 @@ fn forever(n: int) -> int {
 
 fn handle(r: http.Request) -> http.Response {
 	if r.path=="/bad" {
-		return http.text(200, str(peek(0l)))
+		return http.text(200, str(peek(0)))
 	}
 	if r.path=="/deep" {
 		return http.text(200, str(forever(0)))
@@ -189,7 +199,7 @@ fn deep() {
 }
 
 fn bad() {
-	print(peek(0l))
+	print(peek(0))
 }
 
 fn later() {
@@ -220,4 +230,98 @@ for mode in run debug release; do
     code=$?
     [ $code = 101 ] && [ "$(grep -cF "$text" err) $(grep -c FDG1009 err)" = "1 1" ] && ! grep -q 'went on' out || fail "jobs, $mode: exit $code $(head -c 600 out err)"
 done
+# Fledge inside another program never installs a handler for this: a fault stays with the host, whose handler ends it
+# with 42 here, also after http.start
+cat > lib.fdg <<'FLEDGE'
+use http
+
+link "bad.c"
+
+extern fn peek(at: long) -> int
+
+fn handle(r: http.Request) -> http.Response {
+	return http.text(200, "fine")
+}
+
+@export fn serve() -> bool {
+	if let s = http.start(0, handle) {
+		return true
+	}
+	return false
+}
+
+@export fn touch(at: long) -> int {
+	return peek(at)
+}
+FLEDGE
+cat > host.c <<'C'
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+static LONG WINAPI mine(EXCEPTION_POINTERS *e) { (void)e; TerminateProcess(GetCurrentProcess(), 42); return 0; }
+static void guard(void) { SetUnhandledExceptionFilter(mine); }
+static int kept(void) { return 1; }
+#else
+#include <unistd.h>
+static void mine(int s) { (void)s; _exit(42); }
+static void guard(void) { signal(SIGSEGV, mine); signal(SIGBUS, mine); }
+static int kept(void) {
+    struct sigaction a, b;
+    sigaction(SIGSEGV, 0, &a); sigaction(SIGBUS, 0, &b);
+    return a.sa_handler == mine && b.sa_handler == mine;
+}
+#endif
+#ifdef LIB
+#include "lib.h"
+int main(void) {
+    guard();
+    if (!serve() || !kept()) return 3;
+    return touch(0);
+}
+#else
+#include "fledge.h"
+int peek(int64_t at) { return *(volatile int *)(uintptr_t)at; }
+static const char *src = "use http\nfn handle(r: http.Request) -> http.Response {\n\treturn http.text(200, \"fine\")\n}\n"
+    "fn serve() -> bool {\n\tif let s = http.start(0, handle) {\n\t\treturn true\n\t}\n\treturn false\n}\n"
+    "fn forever(n: int) -> int {\n\treturn forever(n+1)+forever(n+2)\n}\nfn touch(at: long) -> int {\n\treturn peek(at)\n}\n";
+int main(int argc, char **argv) {
+    (void)argv;
+    int jit = argc > 1;
+    char *err = 0;
+    fledge_value v = fledge_none(), at = fledge_int(0);
+    guard();
+    fledge_context *c = fledge_context_new();
+    if (fledge_context_jit(c, jit) || fledge_allow(c, "all", 0) || fledge_extern(c, "fn peek(at: long) -> int", (const void *)peek)) return 4;
+    fledge_program *p = fledge_context_compile(c, src, &err);
+    if (!p) { puts(err); return 5; }
+    if (jit) { if (fledge_call(p, "serve", 0, 0, &v, &err) || !v.i) { puts(err ? err : "no server"); return 6; } }
+    else if (fledge_call(p, "forever", &at, 1, &v, &err) != 101) return 7; /* FDG1009, from the count of calls */
+    else puts(err);
+    fflush(stdout);
+    if (!kept()) return 3;
+    return fledge_call(p, "touch", &at, 1, &v, &err);
+}
+#endif
+C
+for mode in "" --release; do
+    "$fledge" build $mode --lib static lib.fdg -o liblib.a > log || { fail "build $mode --lib: $(cat log)"; continue; }
+    link=$(python3 -c 'import json, sys; print(*json.loads(sys.stdin.read().strip().splitlines()[-1])["link"])' < log | tr -d '\r')
+    cc -w -DLIB -I. host.c liblib.a $link -o hostlib 2> log || { fail "link $mode --lib: $(cat log)"; continue; }
+    ./hostlib > out 2>&1; code=$?
+    [ $code = 42 ] || fail "--lib $mode: exit $code $(head -c 400 out)"
+done
+embed=$(dirname "$fledge")/libfledge.a
+if [ -z "$win" ] && [ -f "$embed" ]; then
+    libs="-lm -lpthread"; [ "$(uname)" = Linux ] && libs="$libs -ldl"
+    if cc -w -I"$root/include" host.c "$embed" $libs -o hostc 2> log; then
+        ./hostc > out 2>&1; code=$?
+        [ $code = 42 ] && grep -q FDG1009 out || fail "C API: exit $code $(head -c 400 out)"
+        ./hostc jit > out 2>&1; code=$?
+        [ $code = 42 ] || fail "C API, machine code: exit $code $(head -c 400 out)"
+    else
+        fail "link with libfledge.a: $(cat log)"
+    fi
+fi
 exit $bad
