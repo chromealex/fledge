@@ -6,6 +6,6 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
-	let uv = vec2(float((i << 1) & 2), float(i & 2))
-	return VOut { pos: vec4(uv * 2.0 - 1.0, 0.0, 1.0), uv: uv }
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return VOut { pos: vec4(uv*2.0-1.0, 0.0, 1.0), uv: uv }
 }

@@ -1,0 +1,15 @@
+[package]
+name = "pbr"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["dylib"]
+path = "../../../src/pbr.rs"
+
+[dependencies]
+spirv-std.workspace = true
+
+[lints]
+workspace = true

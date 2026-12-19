@@ -15,17 +15,17 @@ const VEC_PART_SIZE = 1024
 @compute(256)
 fn scan(@builtin(local_invocation_id) tid: uvec3, @builtin(subgroup_invocation_id) laneid: u32, @builtin(subgroup_size) lane_count: u32, @builtin(workgroup_id) wgid: uvec3, info: Info, scan_in: [uvec4], scan_out: [uvec4], reduction: [u32], @workgroup(64) wg_reduce: [u32]) {
 	let threadid = tid.x
-	let sid = threadid / lane_count
+	let sid = threadid/lane_count
 	let block = wgid.x
-	let last = info.thread_blocks - u32(1)
-	let s_offset = laneid + sid * lane_count * u32(VEC4_SPT)
-	let dev_offset = block * u32(VEC_PART_SIZE)
+	let last = info.thread_blocks-u32(1)
+	let s_offset = laneid+sid*lane_count*u32(VEC4_SPT)
+	let dev_offset = block*u32(VEC_PART_SIZE)
 
 	// each invocation scans its 4 vec4s within the lanes
 	var t_scan = array(4, uvec4(u32(0)))
-	var i = s_offset + dev_offset
+	var i = s_offset+dev_offset
 	for k in 0..VEC4_SPT {
-		if block < last || i < info.vec_size {
+		if block<last||i<info.vec_size {
 			var t = scan_in[int(i)]
 			t.y += t.x
 			t.z += t.y
@@ -35,18 +35,18 @@ fn scan(@builtin(local_invocation_id) tid: uvec3, @builtin(subgroup_invocation_i
 		i += lane_count
 	}
 	var prev = u32(0)
-	let lane_mask = lane_count - u32(1)
-	let circular_shift = (laneid + lane_mask) & lane_mask
+	let lane_mask = lane_count-u32(1)
+	let circular_shift = (laneid+lane_mask)&lane_mask
 	for k in 0..VEC4_SPT {
 		let t = subgroup_shuffle(subgroup_inclusive_add(t_scan[k].w), circular_shift)
 		var add = prev
-		if laneid != u32(0) {
+		if laneid!=u32(0) {
 			add += t
 		}
-		t_scan[k] = t_scan[k] + uvec4(add)
+		t_scan[k] = t_scan[k]+uvec4(add)
 		prev += subgroup_broadcast(t, 0)
 	}
-	if laneid == u32(0) {
+	if laneid==u32(0) {
 		wg_reduce[int(sid)] = prev
 	}
 	barrier()
@@ -55,12 +55,12 @@ fn scan(@builtin(local_invocation_id) tid: uvec3, @builtin(subgroup_invocation_i
 	var offset0 = u32(0)
 	var offset1 = u32(0)
 	let lane_log = u32(count_trailing_zeros(lane_count))
-	let spine_size = u32(BLOCK_DIM) >> lane_log
-	let aligned_size = u32(1) << ((u32(count_trailing_zeros(spine_size)) + lane_log - u32(1)) / lane_log * lane_log)
+	let spine_size = u32(BLOCK_DIM)>>lane_log
+	let aligned_size = u32(1)<<((u32(count_trailing_zeros(spine_size))+lane_log-u32(1))/lane_log*lane_log)
 	var j = lane_count
-	while j <= aligned_size {
-		let i0 = ((threadid + offset0) << offset1) - offset0
-		let pred0 = i0 < spine_size
+	while j<=aligned_size {
+		let i0 = ((threadid+offset0)<<offset1)-offset0
+		let pred0 = i0<spine_size
 		var v0 = u32(0)
 		if pred0 {
 			v0 = wg_reduce[int(i0)]
@@ -70,35 +70,35 @@ fn scan(@builtin(local_invocation_id) tid: uvec3, @builtin(subgroup_invocation_i
 			wg_reduce[int(i0)] = t0
 		}
 		barrier()
-		if j != lane_count {
-			let rshift = j >> lane_log
-			let i1 = threadid + rshift
-			if (i1 & (j - u32(1))) >= rshift {
-				let pred1 = i1 < spine_size
-				if pred1 && ((i1 + u32(1)) & (rshift - u32(1))) != u32(0) {
-					wg_reduce[int(i1)] += wg_reduce[int(((i1 >> offset1) << offset1) - u32(1))]
+		if j!=lane_count {
+			let rshift = j>>lane_log
+			let i1 = threadid+rshift
+			if (i1&(j-u32(1)))>=rshift {
+				let pred1 = i1<spine_size
+				if pred1&&((i1+u32(1))&(rshift-u32(1)))!=u32(0) {
+					wg_reduce[int(i1)] += wg_reduce[int(((i1>>offset1)<<offset1)-u32(1))]
 				}
 			}
 		} else {
 			offset0 += u32(1)
 		}
 		offset1 += lane_log
-		j = j << lane_log
+		j = j<<lane_log
 	}
 	barrier()
 
 	// add the blocks before and the subgroups before
 	var before = u32(0)
-	if block != u32(0) {
-		before += reduction[int(block - u32(1))]
+	if block!=u32(0) {
+		before += reduction[int(block-u32(1))]
 	}
-	if sid != u32(0) {
-		before += wg_reduce[int(sid - u32(1))]
+	if sid!=u32(0) {
+		before += wg_reduce[int(sid-u32(1))]
 	}
-	i = s_offset + dev_offset
+	i = s_offset+dev_offset
 	for k in 0..VEC4_SPT {
-		if block < last || i < info.vec_size {
-			scan_out[int(i)] = t_scan[k] + uvec4(before)
+		if block<last||i<info.vec_size {
+			scan_out[int(i)] = t_scan[k]+uvec4(before)
 		}
 		i += lane_count
 	}

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
-Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu]
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources]
+
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
 Every version runs on Metal (tests/shaders/host/metalrun.m) on the same inputs (scene.py): the Fledge port as
@@ -22,6 +23,8 @@ sys.path.insert(0, HERE)
 from marks import mark_row  # noqa: E402
 import scene  # noqa: E402
 from shaders import SHADERS, PORTS, ORIG, UP  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "bench", "shaders"))
+from tools import SLANGC, buffer_sizes, rustgpu_build, rustgpu_cmd, slang_layouts, slang_repack  # noqa: E402
 
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 ARGS = sys.argv[1:]
@@ -29,11 +32,16 @@ RUNS = int(next((a for a in ARGS if a.isdigit()), 3))
 ONLY = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--only"), None)
 SIZES = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--sizes"), None)
 GPU = "--no-gpu" not in ARGS
+# --cols a,b: only these columns (and the original, the reference); nothing written
+ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--cols"), None)
 # --test: every version once at a small size (each shader's `test` size), outputs compared, nothing written
 TEST = "--test" in ARGS
+# --sources: only the tokens and lines of the sources (no GPU, no compile times), kept with the earlier rows
+SOURCES = "--sources" in ARGS
+GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
-COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl"]
+COLS = ["fledge", "fledge via SPIR-V", "original", "hlsl", "slang", "slang via SPIR-V", "rust-gpu"]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
 
 
@@ -45,8 +53,13 @@ def sh(cmd, **kw):
 
 
 def best_wall(cmd, n=10):
+    # ["touch", FILE] before a command (rust-gpu) is not timed: it makes cargo build the shader crate again
+    pre = cmd[0] if isinstance(cmd[0], list) else None
+    cmd = cmd[1] if pre else cmd
     ts = []
     for _ in range(n):
+        if pre:
+            os.utime(pre[1])
         t = time.perf_counter()
         sh(cmd)
         ts.append((time.perf_counter() - t) * 1000)
@@ -64,6 +77,7 @@ def spirv_cross(spv, entry, out, by_binding=False):
 
 
 BINDINGS = {}  # shader -> {binding: Fledge parameter}: names of the resources of `fledge via SPIR-V`
+SLANG = {}  # shader -> (SPIR-V layouts, Metal layouts) of the buffers of the Slang port
 
 
 def front(s, which):
@@ -106,6 +120,21 @@ def build(s):
         cc[col] = cmd
         entry = s[col].get("spv_entry", "main" if s[col]["lang"] == "glsl" else s[col].get("entry", "main"))
         out[col] = (spirv_cross(spv, entry, f"{w}.{col}.metal", True), None)
+    # Slang (slangc's own MSL; and SPIR-V through SPIRV-Cross) and rust-gpu ports, where they exist; their resources
+    # are declared in the order of the Fledge parameters, so they take the same binding numbers
+    slang = os.path.join(PORTS, f"{name}.slang")
+    if os.path.exists(slang) and (not ONLY_COLS or {"slang", "slang via SPIR-V"} & set(ONLY_COLS)):
+        cc["slang"] = [SLANGC, slang, "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"]
+        sh(cc["slang"])
+        out["slang"] = (w + ".slang.metal", s["entry"])
+        cc["slang via SPIR-V"] = [SLANGC, slang, "-target", "spirv", "-fvk-use-entrypoint-name", "-o", w + ".slang.spv"]
+        sh(cc["slang via SPIR-V"])
+        out["slang via SPIR-V"] = (spirv_cross(w + ".slang.spv", s["entry"], w + ".sspv.metal", True), None)
+        SLANG[name] = (slang_layouts(slang, "spirv"), slang_layouts(slang, "metal"))
+    if os.path.exists(os.path.join(PORTS, f"{name}.rs")) and (not ONLY_COLS or "rust-gpu" in ONLY_COLS):
+        rustgpu_build(name, w + ".rust.spv")
+        cc["rust-gpu"] = [["touch", os.path.join(PORTS, f"{name}.rs")], rustgpu_cmd(name, w + ".rust.spv")]
+        out["rust-gpu"] = (spirv_cross(w + ".rust.spv", s["entry"], w + ".rust.metal", True), None)
     for col, (path, e) in list(out.items()):
         if e is None:
             m = re.search(r"^(?:kernel|vertex|fragment) [^\n(]*?(\w+)\(", open(path).read(), re.M)
@@ -160,10 +189,18 @@ def write_inputs(s, size):
 def bind(s, col, path, entry, args, run_dir):
     """metalrun's resource arguments for this version, by the names in its MSL."""
     alias = s.get("alias", {}).get(col if col in ("original", "hlsl") else "fledge", {})
-    out, files = [], {}
+    out, files, sizes = [], {}, {}
     for kind, idx, name in signature(path, entry):
+        if name == "spvBufferSizeConstants":
+            continue
         # by name, or by kind and binding (alias "buffer:4") where SPIRV-Cross names a block _NN
-        n = BINDINGS[s["name"]].get(idx, name) if col == "fledge via SPIR-V" else alias.get(name, alias.get(f"{kind}:{idx}", name))
+        if col in ("fledge via SPIR-V", "slang via SPIR-V", "rust-gpu"):
+            n = BINDINGS[s["name"]].get(idx, name)
+        elif col == "slang":
+            # slangc names a global `x` x_N in the entry point
+            n = re.sub(r"_\d+$", "", name)
+        else:
+            n = alias.get(name, alias.get(f"{kind}:{idx}", name))
         if n not in args:
             sys.exit(f"{s['name']} {col}: no input for {kind} `{name}` of {path}; inputs: {list(args)}")
         k, v = args[n]
@@ -171,12 +208,18 @@ def bind(s, col, path, entry, args, run_dir):
             # every version gets its own copy: buffers are written back
             p = os.path.join(run_dir, n.replace(".", "_"))
             shutil.copyfile(v, p)
+            if col == "slang":
+                # Slang's MSL wants Metal's layout (a float3 takes 16 bytes), as its reflection gives it
+                spv, metal = SLANG[s["name"]]
+                open(p, "wb").write(slang_repack(open(v, "rb").read(), spv[n], metal[n]))
             v = p
             files[n] = p + ".out"
+            sizes[idx] = os.path.getsize(p)
         elif k == "img":
             files[n] = v.rsplit(":", 1)[1]
         out.append(f"{k}@{idx}:{v}")
-    return out, files
+    extra = buffer_sizes(open(path).read(), sizes, os.path.join(run_dir, "sizes"))
+    return out + [extra] * bool(extra), files
 
 
 def run(s, col, msl, size, args, repeat):
@@ -189,6 +232,8 @@ def run(s, col, msl, size, args, repeat):
     if s["kind"] == "compute":
         src = open(path).read()
         tg = s["tg"]
+        # Slang writes the attribute [[kernel]], the same as the keyword kernel that metalrun looks for
+        src = re.sub(rf"^\[\[kernel\]\] void {entry}\(", f"kernel void {entry}(", src, flags=re.M)
         src = re.sub(rf"^(kernel void {entry}\()", f"// workgroup size {tg[0]} {tg[1]} {tg[2]}\n\\1", src, count=1, flags=re.M)
         k = os.path.join(run_dir, "k.metal")
         open(k, "w").write(src)
@@ -198,7 +243,8 @@ def run(s, col, msl, size, args, repeat):
         targets = [os.path.join(run_dir, f"target{i}.out") for i in range(s.get("targets", 1))]
         for i, t in enumerate(targets):
             files[f"target{i}"] = t
-        vs = os.path.join(TMP, "fullscreen.metal")
+        # Slang's MSL names the varyings by semantic (user(TEXCOORD)): its passes take the Slang port of the vertex shader
+        vs = os.path.join(TMP, "fullscreen.slang.metal" if col == "slang" else "fullscreen.metal")
         cmd = [METALRUN, "--repeat", str(repeat)] + ["--r32"] * s.get("r32", False) + [path, "render", f"vs@{vs}", entry, str(w), str(h), ",".join(targets), *res]
     ms = float(sh(cmd).split()[0])
     return ms, files
@@ -213,6 +259,9 @@ def compare(s, got, want):
         return f"{a.size} values, not {b.size}"
     if s.get("as_") == "u32":
         a, b = a.view(np.uint32).astype(np.float64), b.view(np.uint32).astype(np.float64)
+    if s.get("tonemapped"):
+        a, b = (np.concatenate([c / (1.0 + c.max(1, keepdims=True)), x[:, 3:]], 1)
+                for x in (a.reshape(-1, 4), b.reshape(-1, 4)) for c in [x[:, :3]])
     bad = ~(np.abs(a - b) <= s.get("tol", 1e-4) * np.maximum(1.0, np.abs(b)))
     n = int(bad.sum())
     if n > s.get("frac", 0) * b.size:
@@ -300,13 +349,15 @@ def main():
     sh(["clang", "-fobjc-arc", "-O2", os.path.join(ROOT, "tests", "shaders", "host", "metalrun.m"), "-framework", "Metal",
         "-framework", "Foundation", "-o", METALRUN])
     sh([FLEDGE, "shader", os.path.join(PORTS, "fullscreen.fdg"), "--target", "msl", "-o", os.path.join(TMP, "fullscreen.metal")])
+    sh([SLANGC, os.path.join(PORTS, "fullscreen.slang"), "-target", "metal", "-line-directive-mode", "none", "-o",
+        os.path.join(TMP, "fullscreen.slang.metal")])
     gpu, comp, toks, nlines, notes = [], [], [], [], []
     loads = []
     for s in SHADERS:
         if ONLY and s["name"] not in ONLY:
             continue
-        msl, cc = build(s)
-        cols = [c for c in COLS if c in msl]
+        msl, cc = ({}, {}) if SOURCES else build(s)
+        cols = [c for c in COLS if c in msl and (not ONLY_COLS or c in ONLY_COLS or c == "original")]
         for label, size in [("test", s.get("test", (192, 108)))] if TEST else s["sizes"]:
             if not GPU or (SIZES and label not in SIZES):
                 continue
@@ -340,17 +391,21 @@ def main():
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
-        if TEST:
+        if TEST or ONLY_COLS:
             continue
-        comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
+        if not SOURCES:
+            comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
         files = {"fledge": os.path.join(PORTS, f"{s['name']}.fdg")}
+        for col, ext in (("slang", "slang"), ("rust-gpu", "rs")):
+            if os.path.exists(os.path.join(PORTS, f"{s['name']}.{ext}")):
+                files[col] = os.path.join(PORTS, f"{s['name']}.{ext}")
         for col in ("original", "hlsl"):
             if col in s:
                 files[col] = source_of(s, col)
         counts = json.loads(sh(["node", os.path.join(ROOT, "bench", "shaders", "tokens.cjs"), *files.values()]))
         toks.append((s["name"], {c: counts[f] for c, f in files.items()}))
         nlines.append((s["name"], {c: lines(f) for c, f in files.items()}))
-    if TEST:
+    if TEST or ONLY_COLS:
         print(f"real shaders: {len(gpu)} agree with their originals")
         shutil.rmtree(TMP, ignore_errors=True)
         return
@@ -363,15 +418,15 @@ def main():
             names = {n.rsplit(" ", 1)[0] for n, _ in rows}
             d = {k: v for k, v in d.items() if k.rsplit(" ", 1)[0] not in names}
         d.update(dict(rows))
-        order = [x["name"] for x in SHADERS]
-        old[key] = sorted(d.items(), key=lambda kv: (order.index(kv[0].split(" ")[0]), kv[0]))
+        order = [f"{x['name']} {label}" for x in SHADERS for label, _ in x["sizes"]] if key == "gpu" else [x["name"] for x in SHADERS]
+        old[key] = sorted(d.items(), key=lambda kv: order.index(kv[0]))
     old.setdefault("loads", [])
     old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
     json.dump(old, open(store, "w"), indent=0)
     loads = old["loads"]
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"
     cap = f"{machine()}, {time.strftime('%Y-%m-%d')}, {load}"
-    src_cols = ["fledge", "original", "hlsl"]
+    src_cols = ["fledge", "original", "hlsl", "slang", "rust-gpu"]
     md = [f"Measured on {cap}; GPU time: best of {RUNS} runs of the median of {REPEAT} dispatches or draws; compile time: best of 10.\n"]
     md.append(table("GPU time, ms", "real-shaders-gpu-time", " ms", old["gpu"], COLS, "{:.3g}", cap))
     md.append(table("compile time, ms", "real-shaders-compile-time", " ms", old["comp"], COLS, "{:.1f}", cap))
@@ -380,7 +435,6 @@ def main():
     out = os.path.join(HERE, "results.md")
     open(out, "w").write("\n".join(md))
     print("\n".join(md))
-    shutil.rmtree(TMP, ignore_errors=True)
 
 if __name__ == "__main__":
     main()
