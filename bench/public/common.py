@@ -267,7 +267,7 @@ def tables(suite, title):
     json.dump(summary, open(os.path.join(suite.HERE, "summary.json"), "w"), indent=1)
     loads_txt = "\n".join(f"| {t} | {res[t]['date']} | {res[t]['load_before']} | {res[t]['load_after']} |" for t in order)
     note = ("**Measured under load** (other jobs ran on the machine; load average in the last table): to be re-measured "
-            "on an idle machine.\n\n") if loaded else ""
+            "on an idle machine. Single runs can be wrong by 50 to 120 ms: [the clock of macOS](../../README.md#the-clock-of-macos).\n\n") if loaded else ""
     text = note + "\n".join(parts) + "\n### System load during the runs\n\n| task | started | load before | load after |\n|---|---|---:|---:|\n" + loads_txt + "\n"
     readme = os.path.join(suite.HERE, "README.md")
     r = open(readme).read()
