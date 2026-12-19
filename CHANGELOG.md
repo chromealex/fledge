@@ -135,6 +135,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 ### Fixes
 
 - Release builds call sin and cos by their own names, so results match `fledge run` on macOS.
+- `audio.mix` gave different last bits in `run` and `build --release` on ARM64: the C of the standard modules was built
+  with fused multiply-add in one and without it in the other. Now `a * b + c` has two roundings everywhere.
 - The http server no longer stalls on a large upload after a large answer.
 - Image decoding on Linux x86-64 read the size too early.
 - Many fixes found by the differential fuzzer (JIT, release C, bytecode interpreter must agree) and by the http and

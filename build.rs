@@ -39,6 +39,9 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=vendor");
     b.include("vendor").flag_if_supported("-w");
+    // a * b + c is never fused into one rounding (spec/numbers.md): release builds compile std/*.c so too, and
+    // without this the same program gives other bits with `run` and `build` on ARM64.
+    b.flag_if_supported("-ffp-contract=off");
     let (mut list, mut syms) = (String::new(), vec![]);
     for c in &cs {
         println!("cargo:rerun-if-changed={}", c.display());
