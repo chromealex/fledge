@@ -59,42 +59,35 @@
 <circle cx="164.1" cy="148.4" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="171.7" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="211.9" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,258.1 98.9,143.2 164.1,81.5 294.4,57.2 490.0,102.7" fill="none" stroke="#b5838d" stroke-width="1.6"/>
+<polyline points="50.0,258.1 98.9,138.1 164.1,88.1 294.4,90.1 490.0,143.5" fill="none" stroke="#b5838d" stroke-width="1.6"/>
 <circle cx="50.0" cy="258.1" r="2.5" fill="#b5838d"/>
-<circle cx="98.9" cy="143.2" r="2.5" fill="#b5838d"/>
-<circle cx="164.1" cy="81.5" r="2.5" fill="#b5838d"/>
-<circle cx="294.4" cy="57.2" r="2.5" fill="#b5838d"/>
-<circle cx="490.0" cy="102.7" r="2.5" fill="#b5838d"/>
-<polyline points="50.0,258.1 98.9,138.1 164.1,88.1 294.4,90.1 490.0,143.5" fill="none" stroke="#6d9886" stroke-width="1.6"/>
+<circle cx="98.9" cy="138.1" r="2.5" fill="#b5838d"/>
+<circle cx="164.1" cy="88.1" r="2.5" fill="#b5838d"/>
+<circle cx="294.4" cy="90.1" r="2.5" fill="#b5838d"/>
+<circle cx="490.0" cy="143.5" r="2.5" fill="#b5838d"/>
+<polyline points="50.0,258.1 98.9,150.1 164.1,101.8 294.4,116.3 490.0,164.3" fill="none" stroke="#6d9886" stroke-width="1.6"/>
 <circle cx="50.0" cy="258.1" r="2.5" fill="#6d9886"/>
-<circle cx="98.9" cy="138.1" r="2.5" fill="#6d9886"/>
-<circle cx="164.1" cy="88.1" r="2.5" fill="#6d9886"/>
-<circle cx="294.4" cy="90.1" r="2.5" fill="#6d9886"/>
-<circle cx="490.0" cy="143.5" r="2.5" fill="#6d9886"/>
-<polyline points="50.0,258.1 98.9,150.1 164.1,101.8 294.4,116.3 490.0,164.3" fill="none" stroke="#a68a64" stroke-width="1.6"/>
+<circle cx="98.9" cy="150.1" r="2.5" fill="#6d9886"/>
+<circle cx="164.1" cy="101.8" r="2.5" fill="#6d9886"/>
+<circle cx="294.4" cy="116.3" r="2.5" fill="#6d9886"/>
+<circle cx="490.0" cy="164.3" r="2.5" fill="#6d9886"/>
+<polyline points="50.0,258.1 98.9,145.5 164.1,77.4 294.4,40.0 490.0,64.5" fill="none" stroke="#a68a64" stroke-width="1.6"/>
 <circle cx="50.0" cy="258.1" r="2.5" fill="#a68a64"/>
-<circle cx="98.9" cy="150.1" r="2.5" fill="#a68a64"/>
-<circle cx="164.1" cy="101.8" r="2.5" fill="#a68a64"/>
-<circle cx="294.4" cy="116.3" r="2.5" fill="#a68a64"/>
-<circle cx="490.0" cy="164.3" r="2.5" fill="#a68a64"/>
-<polyline points="50.0,258.1 98.9,145.5 164.1,77.4 294.4,40.0 490.0,64.5" fill="none" stroke="#7b8cde" stroke-width="1.6"/>
+<circle cx="98.9" cy="145.5" r="2.5" fill="#a68a64"/>
+<circle cx="164.1" cy="77.4" r="2.5" fill="#a68a64"/>
+<circle cx="294.4" cy="40.0" r="2.5" fill="#a68a64"/>
+<circle cx="490.0" cy="64.5" r="2.5" fill="#a68a64"/>
+<polyline points="50.0,258.1 98.9,150.2 164.1,118.3 294.4,109.9 490.0,144.0" fill="none" stroke="#7b8cde" stroke-width="1.6"/>
 <circle cx="50.0" cy="258.1" r="2.5" fill="#7b8cde"/>
-<circle cx="98.9" cy="145.5" r="2.5" fill="#7b8cde"/>
-<circle cx="164.1" cy="77.4" r="2.5" fill="#7b8cde"/>
-<circle cx="294.4" cy="40.0" r="2.5" fill="#7b8cde"/>
-<circle cx="490.0" cy="64.5" r="2.5" fill="#7b8cde"/>
-<polyline points="50.0,258.1 98.9,150.2 164.1,118.3 294.4,109.9 490.0,144.0" fill="none" stroke="#8e9aaf" stroke-width="1.6"/>
-<circle cx="50.0" cy="258.1" r="2.5" fill="#8e9aaf"/>
-<circle cx="98.9" cy="150.2" r="2.5" fill="#8e9aaf"/>
-<circle cx="164.1" cy="118.3" r="2.5" fill="#8e9aaf"/>
-<circle cx="294.4" cy="109.9" r="2.5" fill="#8e9aaf"/>
-<circle cx="490.0" cy="144.0" r="2.5" fill="#8e9aaf"/>
-<text x="498" y="68.5" fill="#7b8cde" style="fill:#7b8cde">Swift 3.7x</text>
-<text x="498" y="106.7" fill="#b5838d" style="fill:#b5838d">Java 3.2x</text>
+<circle cx="98.9" cy="150.2" r="2.5" fill="#7b8cde"/>
+<circle cx="164.1" cy="118.3" r="2.5" fill="#7b8cde"/>
+<circle cx="294.4" cy="109.9" r="2.5" fill="#7b8cde"/>
+<circle cx="490.0" cy="144.0" r="2.5" fill="#7b8cde"/>
+<text x="498" y="68.5" fill="#a68a64" style="fill:#a68a64">Swift 3.7x</text>
 <text x="498" y="140.7" fill="#ffc078" style="fill:#ffc078">Fledge fast 2.7x</text>
-<text x="498" y="153.7" fill="#6d9886" style="fill:#6d9886">Kotlin 2.6x</text>
-<text x="498" y="166.7" fill="#8e9aaf" style="fill:#8e9aaf">Zig 2.6x</text>
-<text x="498" y="179.7" fill="#a68a64" style="fill:#a68a64">C# 2.3x</text>
+<text x="498" y="153.7" fill="#b5838d" style="fill:#b5838d">Kotlin 2.6x</text>
+<text x="498" y="166.7" fill="#7b8cde" style="fill:#7b8cde">Zig 2.6x</text>
+<text x="498" y="179.7" fill="#6d9886" style="fill:#6d9886">C# 2.3x</text>
 <text x="498" y="197.0" fill="#9c7b6b" style="fill:#9c7b6b">Rust 1.9x</text>
 <text x="498" y="210.0" fill="#6c86c4" style="fill:#6c86c4">C 1.8x</text>
 <text x="498" y="223.0" fill="#f76707" style="fill:#f76707">Fledge release 1.7x</text>

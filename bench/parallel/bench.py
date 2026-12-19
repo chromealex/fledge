@@ -470,6 +470,11 @@ def tables():
             for col, v in r.get(table, {}).items():
                 if fixed(w, col):
                     v["s"], v["mb"] = ({k: x for k, x in v[f].items() if k == "28"} for f in ("s", "mb"))
+                # the first runs of Java at 1 thread used two threads (see jvm_threads): left out until run again
+                if w in OWN and col == "Java" and not any(x.startswith("Java at 1:") for x in r["meta"][table].get("again", [])):
+                    v["s"].pop("1", None)
+                    v["mb"].pop("1", None)
+                    r["meta"][table]["no_java_1"] = True
     parts = []
     summary = {}
     for table, cols in (("compiled", COMPILED), ("scripting", SCRIPTING)):
@@ -517,6 +522,8 @@ def tables():
             if stuck:
                 note += (f" Ignores the thread limit (one thread or a number of its own), so only shown in the last row: "
                          f"{', '.join(stuck)}.")
+            if m.get("no_java_1"):
+                note += " Java at 1 thread is left out until it is measured again: its first run used two threads."
             failed = [c for c in cols if c in v and not v[c]["s"]]
             if failed:
                 note += f" Failed or timed out: {', '.join(failed)}."

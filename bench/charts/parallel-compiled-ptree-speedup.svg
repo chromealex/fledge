@@ -59,39 +59,32 @@
 <circle cx="164.1" cy="193.8" r="2.5" fill="#6aa6c0"/>
 <circle cx="294.4" cy="167.8" r="2.5" fill="#6aa6c0"/>
 <circle cx="490.0" cy="171.1" r="2.5" fill="#6aa6c0"/>
-<polyline points="50.0,295.1 98.9,265.4 164.1,260.7 294.4,265.7 490.0,270.5" fill="none" stroke="#b5838d" stroke-width="1.6"/>
+<polyline points="50.0,295.1 98.9,284.4 164.1,273.2 294.4,265.2 490.0,269.4" fill="none" stroke="#b5838d" stroke-width="1.6"/>
 <circle cx="50.0" cy="295.1" r="2.5" fill="#b5838d"/>
-<circle cx="98.9" cy="265.4" r="2.5" fill="#b5838d"/>
-<circle cx="164.1" cy="260.7" r="2.5" fill="#b5838d"/>
-<circle cx="294.4" cy="265.7" r="2.5" fill="#b5838d"/>
-<circle cx="490.0" cy="270.5" r="2.5" fill="#b5838d"/>
-<polyline points="50.0,295.1 98.9,284.4 164.1,273.2 294.4,265.2 490.0,269.4" fill="none" stroke="#6d9886" stroke-width="1.6"/>
+<circle cx="98.9" cy="284.4" r="2.5" fill="#b5838d"/>
+<circle cx="164.1" cy="273.2" r="2.5" fill="#b5838d"/>
+<circle cx="294.4" cy="265.2" r="2.5" fill="#b5838d"/>
+<circle cx="490.0" cy="269.4" r="2.5" fill="#b5838d"/>
+<polyline points="50.0,295.1 98.9,272.3 164.1,262.4 294.4,271.1 490.0,302.6" fill="none" stroke="#6d9886" stroke-width="1.6"/>
 <circle cx="50.0" cy="295.1" r="2.5" fill="#6d9886"/>
-<circle cx="98.9" cy="284.4" r="2.5" fill="#6d9886"/>
-<circle cx="164.1" cy="273.2" r="2.5" fill="#6d9886"/>
-<circle cx="294.4" cy="265.2" r="2.5" fill="#6d9886"/>
-<circle cx="490.0" cy="269.4" r="2.5" fill="#6d9886"/>
-<polyline points="50.0,295.1 98.9,272.3 164.1,262.4 294.4,271.1 490.0,302.6" fill="none" stroke="#a68a64" stroke-width="1.6"/>
+<circle cx="98.9" cy="272.3" r="2.5" fill="#6d9886"/>
+<circle cx="164.1" cy="262.4" r="2.5" fill="#6d9886"/>
+<circle cx="294.4" cy="271.1" r="2.5" fill="#6d9886"/>
+<circle cx="490.0" cy="302.6" r="2.5" fill="#6d9886"/>
+<polyline points="50.0,295.1 98.9,325.1 164.1,326.5 294.4,327.4 490.0,327.7" fill="none" stroke="#a68a64" stroke-width="1.6"/>
 <circle cx="50.0" cy="295.1" r="2.5" fill="#a68a64"/>
-<circle cx="98.9" cy="272.3" r="2.5" fill="#a68a64"/>
-<circle cx="164.1" cy="262.4" r="2.5" fill="#a68a64"/>
-<circle cx="294.4" cy="271.1" r="2.5" fill="#a68a64"/>
-<circle cx="490.0" cy="302.6" r="2.5" fill="#a68a64"/>
-<polyline points="50.0,295.1 98.9,325.1 164.1,326.5 294.4,327.4 490.0,327.7" fill="none" stroke="#7b8cde" stroke-width="1.6"/>
-<circle cx="50.0" cy="295.1" r="2.5" fill="#7b8cde"/>
-<circle cx="98.9" cy="325.1" r="2.5" fill="#7b8cde"/>
-<circle cx="164.1" cy="326.5" r="2.5" fill="#7b8cde"/>
-<circle cx="294.4" cy="327.4" r="2.5" fill="#7b8cde"/>
-<circle cx="490.0" cy="327.7" r="2.5" fill="#7b8cde"/>
+<circle cx="98.9" cy="325.1" r="2.5" fill="#a68a64"/>
+<circle cx="164.1" cy="326.5" r="2.5" fill="#a68a64"/>
+<circle cx="294.4" cy="327.4" r="2.5" fill="#a68a64"/>
+<circle cx="490.0" cy="327.7" r="2.5" fill="#a68a64"/>
 <text x="498" y="95.6" fill="#ffc078" style="fill:#ffc078">Fledge fast 6.8x</text>
 <text x="498" y="171.3" fill="#f76707" style="fill:#f76707">Fledge release 4.7x</text>
 <text x="498" y="184.3" fill="#6aa6c0" style="fill:#6aa6c0">Go 4.6x</text>
 <text x="498" y="269.4" fill="#9c7b6b" style="fill:#9c7b6b">Rust 1.9x</text>
-<text x="498" y="282.4" fill="#6d9886" style="fill:#6d9886">Kotlin 1.7x</text>
-<text x="498" y="295.4" fill="#b5838d" style="fill:#b5838d">Java 1.7x</text>
-<text x="498" y="308.4" fill="#5f9e8f" style="fill:#5f9e8f">C++ 1.6x</text>
-<text x="498" y="321.4" fill="#a68a64" style="fill:#a68a64">C# 0.8x</text>
-<text x="498" y="334.4" fill="#6c86c4" style="fill:#6c86c4">C 0.8x</text>
-<text x="498" y="347.4" fill="#7b8cde" style="fill:#7b8cde">Zig 0.1x</text>
+<text x="498" y="282.4" fill="#b5838d" style="fill:#b5838d">Kotlin 1.7x</text>
+<text x="498" y="295.4" fill="#5f9e8f" style="fill:#5f9e8f">C++ 1.6x</text>
+<text x="498" y="308.4" fill="#6d9886" style="fill:#6d9886">C# 0.8x</text>
+<text x="498" y="321.4" fill="#6c86c4" style="fill:#6c86c4">C 0.8x</text>
+<text x="498" y="334.4" fill="#a68a64" style="fill:#a68a64">Zig 0.1x</text>
 <text x="50" y="378" font-size="10">Apple M3 Ultra (20P+8E), macOS 15.6, 2026-12-18, load 38-50, best of 3</text>
 </svg>
