@@ -4274,6 +4274,9 @@ impl<'a> Checker<'a> {
                 _ if matches!(op, Op::Rem | Op::BitAnd | Op::BitOr | Op::BitXor | Op::Shl | Op::Shr) => d, // integers only
                 (Ty::Int | Ty::Long, Ty::Float | Ty::F32) => self.conv(d, l, &r.ty),
                 (Ty::Float | Ty::F32, Ty::Int | Ty::Long) => self.conv(d, r, &l.ty),
+                // the place wants an f32: f32(...) around the f64 side is all it takes, f64(...) would only move the error
+                (Ty::F32, Ty::Float) if f32_hint.is_some() => self.conv(d, r, &Ty::F32),
+                (Ty::Float, Ty::F32) if f32_hint.is_some() => self.conv(d, l, &Ty::F32),
                 // without loss: the f32 side as an f64
                 (Ty::F32, Ty::Float) => self.conv(d, l, &Ty::Float),
                 (Ty::Float, Ty::F32) => self.conv(d, r, &Ty::Float),

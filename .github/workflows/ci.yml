@@ -13,7 +13,7 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45 # Windows: about 5 for the build and 20 for the tests
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +51,7 @@ jobs:
         run: cargo test --lib
       - name: tests
         if: ${{ !cancelled() }}
-        run: bash tests/run.sh
+        run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
         if: runner.os == 'Windows' && !cancelled()
@@ -77,10 +77,12 @@ jobs:
         if: always() && runner.os == 'Windows'
         run: bash tests/com.sh target/release/fledge
       - name: details of failed shell tests
-        if: failure() && runner.os == 'Windows'
+        if: failure()
+        timeout-minutes: 10
         run: |
           set +e +o pipefail
-          for s in tests/*.sh; do [ $s = tests/run.sh ] || bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
+          # only the tests that failed: the whole suite again would take longer than the job has
+          for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
   # Install from scratch on clean runners (no Rust, no build): install.sh / install.ps1 with the archive the test job
