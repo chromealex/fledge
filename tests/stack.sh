@@ -47,8 +47,7 @@ for cmd in "$fledge run p.fdg" ./fast ./release; do
     done
 done
 # endless recursion inside `parallel { }`: every thread overflows its stack, several times; the program still ends
-# with FDG1009, never with SIGILL (on macOS a thread that left its overflow handler by a jump that kept the alternate
-# stack marked in use had no room for the next handler)
+# with FDG1009, never with SIGILL (macOS kept the signal stack of a thread that jumped out of the handler in use)
 cat > par.fdg <<'FLEDGE'
 struct Tree {
     kids: [Tree]
@@ -68,8 +67,8 @@ fn main() {
 }
 FLEDGE
 "$fledge" build par.fdg -o par_fast > /dev/null && "$fledge" build --release par.fdg -o par_release > /dev/null || fail "build par"
-for cmd in ./par_fast ./par_release; do
-    for k in 1 2 3 4 5 6; do
+for cmd in "$fledge run par.fdg" ./par_fast ./par_release; do
+    for k in 1 2 3 4 5 6 7 8 9 10 11 12; do
         $cmd > out 2> err; code=$?
         [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "$cmd, parallel recursion: exit $code $(head -c 200 err)"; break; }
     done

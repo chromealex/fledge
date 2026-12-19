@@ -70,14 +70,12 @@ static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
-// The guards of parallel code are left by siglongjmp from the handler of a stack overflow, which runs on the
-// alternate signal stack. On macOS only a jump that restores the signal mask (savemask 1, through longjmp) also tells
-// the kernel that the thread left that stack; otherwise the next overflow of the thread finds it "in use", cannot run
-// the handler and the kernel kills the program with SIGILL (endless recursion in `parallel { }`).
 #ifdef __APPLE__
-#define TN_ALT_MASK 1
-#else
-#define TN_ALT_MASK 0
+// without the signal mask: setjmp and longjmp of macOS save and set it with calls of the system, and for all threads
+#undef setjmp
+#undef longjmp
+#define setjmp _setjmp
+#define longjmp _longjmp
 #endif
 #ifdef _WIN32
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
@@ -379,7 +377,7 @@ TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 TN_VAR __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
-TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: restoring it on macOS blocked signals for all threads
+TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -586,6 +584,36 @@ static void tn_segv(int s) {
     _exit(101);
 }
 #endif
+#ifdef __APPLE__
+// macOS notes that a thread is on its alternate signal stack until the handler returns. After a jump out of the
+// handler the next overflow of the thread finds that stack in use, so it gets no handler, and the kernel kills the
+// program with SIGILL (seen in `parallel { }` and http handlers that recurse without end). So the handlers here always
+// return: to f(a, b), called with the stack that ends at sp.
+static void tn_return_to(void *u, void (*f)(void), int64_t a, int64_t b, uintptr_t sp) {
+    sp &= ~(uintptr_t)15;
+#if defined(__aarch64__)
+    __typeof__(((ucontext_t *)u)->uc_mcontext->__ss) *r = &((ucontext_t *)u)->uc_mcontext->__ss;
+    r->__x[0] = (uint64_t)a; r->__x[1] = (uint64_t)b;
+    __darwin_arm_thread_state64_set_sp(*r, sp);
+    __darwin_arm_thread_state64_set_lr_fptr(*r, f); // f does not return
+    __darwin_arm_thread_state64_set_pc_fptr(*r, f);
+#else
+    __typeof__(((ucontext_t *)u)->uc_mcontext->__ss) *r = &((ucontext_t *)u)->uc_mcontext->__ss;
+    r->__rdi = (uint64_t)a; r->__rsi = (uint64_t)b;
+    r->__rsp = sp - 8; // as after a call; what is there is not used
+    r->__rip = (uint64_t)f;
+#endif
+}
+static void tn_segv_return(int s, siginfo_t *i, void *u) {
+    (void)i;
+    jmp_buf *to = tn_part ? tn_part : tn_guard ? (jmp_buf *)tn_guard : tn_catching ? &tn_jmp : 0;
+    if (!to) tn_segv(s);
+    if (!tn_part) memcpy(tn_err, TN_R009, sizeof TN_R009);
+    // _longjmp needs no stack; the one of the thread is full
+    tn_return_to(u, (void (*)(void))_longjmp, (int64_t)to, 1, (uintptr_t)to);
+}
+static void tn_trap_panic(int64_t code, int64_t line) { tn_panic(code, line, 0, 0); }
+#endif
 static void tn_bytes_init(void);
 // Generated machine code stops with an illegal instruction when an int overflows and for other errors whose
 // message needs no values. The compiler gives a table of these places, see trap_table in clif.rs.
@@ -604,8 +632,8 @@ TN int64_t tn_add_traps(const char *t) {
     __atomic_store_n(&tn_n_more_traps, n + 1, __ATOMIC_RELEASE);
     return 1;
 }
-// Panics if pc is one of the places in table `tab`; returns if not.
-static void tn_trap_in(const char *tab, char *pc) {
+// Panics if pc is one of the places in table `tab` (on macOS once the handler returned, then it gives 1); gives 0 if not.
+static int tn_trap_in(const char *tab, char *pc, void *u) {
     int64_t n = 0;
     if (tab) memcpy(&n, tab, 8);
     const tn_fn *f = (const tn_fn *)(tab + 8);
@@ -613,18 +641,33 @@ static void tn_trap_in(const char *tab, char *pc) {
     for (; n--; f++)
         for (uint32_t k = 0; pc >= f->start && k < f->n; k++) {
             const uint32_t *x = t + 2 * (f->first + k);
-            if (pc == f->start + x[0]) tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+            if (pc != f->start + x[0]) continue;
+#ifdef __APPLE__
+#ifdef __aarch64__
+            uintptr_t sp = __darwin_arm_thread_state64_get_sp(((ucontext_t *)u)->uc_mcontext->__ss);
+#else
+            uintptr_t sp = ((ucontext_t *)u)->uc_mcontext->__ss.__rsp;
+#endif
+            // 128 bytes below sp may hold locals; no one needs them any more, but traces read the frames above
+            tn_return_to(u, (void (*)(void))tn_trap_panic, x[1] >> 24, x[1] & 0xFFFFFF, sp - 128);
+            return 1;
+#else
+            (void)u;
+            tn_panic(x[1] >> 24, x[1] & 0xFFFFFF, 0, 0);
+#endif
         }
+    return 0;
 }
-static void tn_trap_at(char *pc) {
-    tn_trap_in(tn_traps, pc);
-    for (int i = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE); i--;) tn_trap_in(tn_more_traps[i], pc);
+static int tn_trap_at(char *pc, void *u) {
+    if (tn_trap_in(tn_traps, pc, u)) return 1;
+    for (int i = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE); i--;) if (tn_trap_in(tn_more_traps[i], pc, u)) return 1;
+    return 0;
 }
 #ifdef _WIN32
 // The first handler of every exception: illegal instructions of the trap table, and stack overflows.
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
-    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip);
+    if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip, 0);
     else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -659,8 +702,8 @@ static void tn_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    tn_trap_at(pc);
     (void)i;
+    if (tn_trap_at(pc, u)) return;
     signal(s, SIG_DFL); // not ours: happens again and kills the program
 }
 TN void tn_init(void) {
@@ -671,7 +714,12 @@ TN void tn_init(void) {
     ss.ss_sp = alt; ss.ss_size = sizeof alt;
     sigaltstack(&ss, 0);
     struct sigaction sa; memset(&sa, 0, sizeof sa);
-    sa.sa_handler = tn_segv; sa.sa_flags = SA_ONSTACK | SA_NODEFER; // NODEFER: a test may overflow after another did
+    sa.sa_flags = SA_ONSTACK | SA_NODEFER; // NODEFER: a test may overflow after another did
+#ifdef __APPLE__
+    sa.sa_sigaction = tn_segv_return; sa.sa_flags |= SA_SIGINFO;
+#else
+    sa.sa_handler = tn_segv;
+#endif
     sigaction(SIGSEGV, &sa, 0);
     sigaction(SIGBUS, &sa, 0);
     sa.sa_sigaction = tn_ill; sa.sa_flags |= SA_SIGINFO;
@@ -2334,8 +2382,8 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
+            if (setjmp(j)) { tn_part = 0; return 0; }
         tn_part = &j;
-        if (setjmp(j)) { tn_part = 0; return 0; }
         do {
             int64_t to = n - at < step ? n : at + step;
             f(ctx, at, to, &acc, 0);
@@ -3339,8 +3387,8 @@ TN void tn_thread_init(void) {
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
-    tn_guard = &j;
     if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
+    tn_guard = &j;
     f(arg);
     tn_guard = before;
     return 0;
@@ -3942,14 +3990,16 @@ static void tn_unlock_to(int n) {
 static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     sigjmp_buf j, *volatile before = tn_guard;
     volatile int held = tn_held_n;
-    tn_guard = &j;
-    if (sigsetjmp(j, TN_ALT_MASK)) {
+    // tn_guard is set only once j is filled in: the stack may end inside sigsetjmp, and the handler of the overflow
+    // then has to use the guard before this one, not a jump buffer with what an earlier call left there
+    if (sigsetjmp(j, 0)) {
         tn_guard = before;
         tn_unlock_to(held);
         char *e = strdup(tn_err);
         if (!e) tn_panic(10, 0, 0, 0);
         return e;
     }
+    tn_guard = &j;
     tn_call_cl(cl, n, a, b, c);
     tn_guard = before;
     return 0;
@@ -4245,8 +4295,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         memset(&g, 0, sizeof g);
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
-        tn_guard = &j;
-        if (sigsetjmp(j, TN_ALT_MASK) == 0) tn_group_run(&g);
+        if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }
         else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
         tn_guard = before;
     }
