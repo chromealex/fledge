@@ -912,6 +912,7 @@ fn jumps<'a>(b: &'a [Stmt], depth: usize, errs: &mut Vec<Diag>) {
 /// The checks of one body of `parallel for` (`lp` is its loop variable, whether it loops over items, and the
 /// statement) or one line of `parallel { }`.
 fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, lp: Option<(usize, bool, Span)>, l: &Locals, ch: &[Vec<bool>], bv: &[bool], errs: &mut Vec<Diag>) {
+    let modes = crate::wrap::Modes::new(&p.modes);
     let f = l.f;
     let first = errs.len();
     // `ts[i].pos.x += 1.0` in `parallel for i in a..b`, for an array of value structs, which holds them inline: each
@@ -990,6 +991,11 @@ fn par_body(p: &Prog, fx: &FnFx, body: &[Stmt], inside: &dyn Fn(usize) -> bool, 
                             Ty::Long | Ty::U64 => {
                                 if let Some((w, _)) = sums.iter().find(|s| f.locals[s.0] != *t) {
                                     let m = format!("the sums of one `parallel for` have one type: {} is a {} and {name} a {}; make both long", l.name(*w), super::type_name(&f.locals[*w]), super::type_name(t));
+                                    bad(errs, Diag::new("FDG0011", *sp, m), *v);
+                                }
+                                if modes.at(*sp) == Some(true) {
+                                    // whether a part of the sum fits depends on how the rounds are split
+                                    let m = format!("{name} is a sum of `parallel for` inside `checked`: its parts are added in any order, so it would not always stop at the same sum; add outside of `checked` (a {} then wraps), or use a plain `for`", super::type_name(t));
                                     bad(errs, Diag::new("FDG0011", *sp, m), *v);
                                 }
                                 sums.push((*v, place.sp));

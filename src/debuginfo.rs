@@ -58,7 +58,7 @@ pub fn local_names(f: &Func) -> Vec<Option<String>> {
         }
     }
     fn set(names: &mut [Option<String>], id: usize, n: &str) {
-        if id < names.len() && names[id].is_none() && n != "_" {
+        if id < names.len() && names[id].is_none() && n != "_" && !n.starts_with('?') {
             names[id] = Some(n.to_string());
         }
     }

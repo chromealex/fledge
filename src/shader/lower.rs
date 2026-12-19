@@ -352,6 +352,8 @@ pub struct Lower<'a> {
     table_used: HashSet<(usize, usize)>,
     /// type of the index of the `a[i]` lowered last: an atomic's helper takes an int
     index_ty: G,
+    /// the places of `checked`, which a GPU does not have
+    checked: Vec<Span>,
     ret: G,
     /// goes before the statement being lowered, see `once`
     pre: Vec<Stmt>,
@@ -454,6 +456,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         table_seen: vec![],
         table_used: HashSet::new(),
         index_ty: G::Other,
+        checked: p.modes.iter().filter(|m| m.checked).map(|m| m.sp).collect(),
         ret: G::Void,
         pre: vec![],
         need: BTreeSet::new(),
@@ -812,6 +815,12 @@ impl Lower<'_> {
         };
         if gpu && self.ret == G::RayQ {
             self.err("FDG0013", f.sp, "a ray_query stays in the function that makes it; return its hit, ray_committed(q)");
+        }
+        if let (true, Some(a), Some(b)) = (gpu, f.body.first(), f.body.last()) {
+            let (s, e) = (a.sp.s, b.sp.e);
+            for sp in self.checked.clone().into_iter().filter(|c| s <= c.s && c.e <= e) {
+                self.no_gpu(Span { e: sp.s + "checked".len(), ..sp }, "`checked`");
+            }
         }
         let mut body = std::mem::take(&mut f.body);
         self.table_seen.clear();

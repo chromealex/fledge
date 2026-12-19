@@ -27,6 +27,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Slices `a[i..j]` of arrays and strings; `insert`, `remove(a, i)` and `find` on arrays.
 - Strings as in C#: plain `"..."` keeps braces as they are, `$"n = {n}"` puts values in, `@"..."` is verbatim,
   `$@"..."` both. FDG2002 warns about `{name}` in a plain string when `name` is in scope.
+- `unchecked { }` and `unchecked(x)`: ints wrap and conversions keep the low bits; `checked { }` and `checked(x)`: long,
+  u64, i128 and u128 stop on overflow, as int does everywhere. Indexes and divisions stay checked. Functions, types and
+  modules can no longer be called `checked` or `unchecked`.
 - `f32` is a full type next to `f64`; `float` means f32 and `double` f64. Short synonyms for integer types
   (`byte`, `short`, `uint`, `ulong`, `i32`, `i64`, ...).
 - Value structs and value enums: small structs, `T?`, `T!E` and enums of numbers are passed and stored without boxes.

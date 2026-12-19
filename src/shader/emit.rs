@@ -1252,6 +1252,10 @@ impl E<'_> {
     fn block(&mut self, b: &[Stmt], d: usize) {
         for s in b {
             self.stmt(s, d);
+            // what follows never runs, and some compilers refuse it
+            if always(s).is_some_and(|b| crate::check::stops(b, true)) {
+                break;
+            }
         }
     }
     fn stmt(&mut self, s: &Stmt, d: usize) {
@@ -1343,6 +1347,13 @@ impl E<'_> {
                 self.ind(d);
                 let discard = !m && matches!(&e.k, EK::Call(_, _, _, Callee::User(j)) if self.p.funcs[*j].ret_ty != Ty::Void);
                 let _ = writeln!(self.out, "{}{x};", if discard { "_ = " } else { "" });
+            }
+            _ if always(s).is_some() => {
+                self.ind(d);
+                self.out.push_str("{\n");
+                self.block(always(s).unwrap_or_default(), d + 1);
+                self.ind(d);
+                self.out.push_str("}\n");
             }
             SK::If(c, a, b) => {
                 let c = self.ex(c);
@@ -1980,5 +1991,17 @@ fn mark_written(s: &Stmt, out: &mut HashSet<String>) {
         }
         SK::While(_, b) | SK::For(_, _, _, _, b, _) | SK::Each(_, _, _, b, _) => b.iter().for_each(|s| mark_written(s, out)),
         _ => {}
+    }
+}
+
+/// The body of `if true { ... }`, which `unchecked { ... }` is too (src/wrap.rs). Written as a block alone, so that a
+/// `return` in it counts for the function. Not for `discard()`, which src/shader/lower.rs makes.
+fn always(s: &Stmt) -> Option<&[Stmt]> {
+    match &s.k {
+        SK::If(Expr { k: EK::Bool(true), .. }, a, b) if b.is_empty() => match a.first().map(|s| &s.k) {
+            Some(SK::Expr(Expr { k: EK::Call(n, ..), .. })) if n == "shader_x_discard" => None,
+            _ => Some(a),
+        },
+        _ => None,
     }
 }

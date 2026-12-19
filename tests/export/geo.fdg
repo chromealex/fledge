@@ -156,7 +156,7 @@ enum Problem { TooBig, Negative }
 	return n
 }
 
-@export fn checked(n: int) -> int!Problem {
+@export fn validated(n: int) -> int!Problem {
 	if n<0 {
 		fail(Negative)
 	}

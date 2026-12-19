@@ -7,6 +7,7 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 | `int`, `long long`, `double` | `int` (32-bit), `long`, `f64` |
 | `uint8_t`, `int16_t` in arrays | `[u8]`, `[i16]`; reading one gives an int |
 | `char*`, `std::string` | `str`, immutable bytes: `s[0]` is an int, `s[0..2]` a str |
+| unsigned arithmetic that wraps, `-fwrapv` | `unchecked(n*31+k)`, `unchecked { n += k }` (spec/numbers.md) |
 | `int a[n]`, `std::vector<int>` | `var a = array(n, 0)`; `push(xs, 4)` |
 | `std::vector<S> v(n)` (n default items; `v[j]` is set later, so not `push` in a loop) | `value struct V { x: f64 }`: `let vs = array(n, V { x: 0.0 })`; a plain struct: `let pts = map(range(0, n), i => Point { x: 0.0, y: 0.0 })`, as `array` would put one shared struct in every slot |
 | `std::map`, `unordered_map` | `{str: int}` (insertion order); sorted: `use collections` |

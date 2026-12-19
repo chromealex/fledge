@@ -17,8 +17,61 @@ system; CI still has to show it for Linux, Windows and x86-64. The exceptions ar
   signed number and puts zeros into an unsigned one.
 - Items and fields of type `i8 i16 u8 u16 u32` check the range when a value is stored, also by `+=` (FDG1017).
 - `int(x)` of a long, u64 that does not fit is FDG1017. `long(x)` of a u64 and `u64(x)` of a long keep the bits.
+- `unchecked` and `checked` change these rules for a piece of code, see below.
 - A `const` has the value that its expression has at run time. Where that would stop the program, it is a compile
   error.
+
+### checked and unchecked
+
+```fledge
+fn hash(s: str) -> int {
+	var h = 17
+	for c in s {
+		unchecked { h = h*31+c }
+	}
+	return h
+}
+fn area(w: long, h: long) -> long {
+	return checked(w*h)
+}
+fn main() {
+	print($"{hash("fledge")} {area(3, 4)}")
+}
+```
+
+`unchecked { ... }` and `checked { ... }` are statements, `unchecked(x)` and `checked(x)` are expressions with the value
+and type of `x`. They say what happens when a result does not fit:
+
+| | in `unchecked` | without either | in `checked` |
+|---|---|---|---|
+| int: `+ - *`, unary `-`, `abs`, `++`, `--`, `+=`, `-=`, `*=` | wraps | stops | stops |
+| long, u64, i128, u128: the same | wraps | wraps | stops |
+| `int(x)` of a larger type, `long(x)` of a 128-bit one | keeps the low bits | stops | stops |
+| `u64(x)`, `long(x)` of a u64, `i128(x)` of a u128, `u128(x)` of an i128 | keeps the bits | keeps the bits | stops |
+| a value stored as `i8 i16 u8 u16 u32` | keeps the low bits | stops | stops |
+
+- To wrap is two's complement: the low 32 bits for an int. To stop is FDG1017.
+- Only this changes. Division by zero, the smallest number divided by -1 (also `%`), array indexes, slices, sizes and the stack are
+  checked in both; shifts, floats and `int(x)` of a float, which is limited to the range, stay as they are.
+- What counts is the text: code of a called function has its own rules, and so have `sum` and other built-ins,
+  and operators of vectors (`ivec2`) and of your own types. The lanes as such, `v.x+1`, follow the text.
+  Function values and `{...}` of a text written inside are inside. With one in the other, the innermost wins.
+  For a store, the statement or literal that stores has to be inside: `b[0] = unchecked(x)` still checks the u8.
+- `requires`, `ensures` and `invariant` always follow the normal rules; `assert` follows the block it stands in.
+- `unchecked(x)` and `checked(x)` give what x is on its own. Without a word, ints are computed as longs where a long is
+  wanted, and everything as 128 bits where an i128 is, also in `<<` and inside `long(x)`, `u64(x)`, `i128(x)` and
+  `u128(x)`: `let n: long = a*b` and `long(a*b)` cannot overflow. But `let n: long = unchecked(a*b)` and
+  `long(unchecked(a*b))` wrap at 32 bits first, as in C#, and `checked(a*b)` stops there. A block has no such effect:
+  in `unchecked { let n: long = a*b }` and for `long(a*b)` in a block, the product is computed as a long, as outside.
+- A `const` that overflows in `checked` is a compile error; in `unchecked` it wraps.
+- A `+=` sum of `parallel for` cannot stand in `checked` (FDG0011): whether one of its parts fits would depend on how the
+  rounds are split. Add outside of `checked`, or use a plain `for`.
+- In code for the GPU ints wrap in any case: `unchecked` changes nothing there, `checked` is an error (FDG0013).
+- Where the compiler knows that nothing can overflow, they cost nothing and change nothing (`fledge lint`: FDG2111).
+- The two words are no keywords: variables and fields may have these names, functions, types and modules not.
+
+In other languages: C# has the same two words. `unchecked(a+b)` is Rust's `a.wrapping_add(b)`, Swift's `a &+ b`,
+Zig's `a +% b`, and `a+b` of ints in Java, Go and C with `-fwrapv`.
 
 ## Floating point: f64 and f32
 

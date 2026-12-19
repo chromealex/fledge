@@ -35,6 +35,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_sort", &[I, I], None), ("tn_sort_by", &[I, I, I], None),
     ("tn_map_new", &[I], Some(I)), ("tn_map_find", &[I, I, I], Some(I)), ("tn_map_at", &[I, I, I, I], Some(I)),
     ("tn_map_put", &[I, I, I], Some(I)), ("tn_map_del", &[I, I, I], None), ("tn_map_keys", &[I, I, I], Some(I)),
+    ("tn_over_i128", &[W, W, I, I], Some(W)), ("tn_over_u128", &[W, W, I, I], Some(W)),
     ("tn_div_i128", &[W, W, I, I], Some(W)), ("tn_div_u128", &[W, W, I, I], Some(W)), ("tn_i128_f", &[W], Some(F)), ("tn_u128_f", &[W], Some(F)),
     ("tn_str_i128", &[W], Some(I)), ("tn_str_u128", &[W], Some(I)), ("tn_no_fit", &[W, I, I, I], None), ("tn_box", &[W], Some(I)),
     ("tn_fold_i128", &[I, I, I], Some(W)), ("tn_fold_u128", &[I, I, I], Some(W)), ("tn_index_i128", &[I, W], Some(I)),
@@ -1960,6 +1961,120 @@ impl<'a> G<'_, 'a> {
         }
         x
     }
+    /// The low 32 bits of the long `e`, in 32-bit steps: only they count for + - *.
+    fn low(&mut self, e: &'a Expr) -> Value {
+        match &e.k {
+            EK::Int(v) => self.b.ins().iconst(types::I32, *v as i32 as i64),
+            EK::Widen(x) if x.ty == Ty::Int => self.expr(x),
+            EK::Bin(op @ (Op::Add | Op::Sub | Op::Mul), l, r) if e.ty == Ty::Long => {
+                let (a, b) = (self.low(l), self.low(r));
+                // as a u64, which has no check
+                self.arith(*op, &Ty::U64, a, b, ANY, ANY, 0)
+            }
+            _ => {
+                let v = self.expr(e);
+                self.b.ins().ireduce(types::I32, v)
+            }
+        }
+    }
+    /// B::Wrap: the low bits of `x` as a `t`
+    fn wrap(&mut self, x: &'a Expr, t: &Ty) -> Value {
+        if matches!(t, Ty::Long | Ty::U32) {
+            let v = self.expr(x);
+            let v = if x.ty.is_128() { self.b.ins().ireduce(I, v) } else { v };
+            return if *t == Ty::U32 { self.b.ins().band_imm_u(v, u32::MAX as i64) } else { v };
+        }
+        let v = match x.ty {
+            Ty::Int => self.expr(x),
+            Ty::Long => self.low(x),
+            _ => {
+                let v = self.expr(x);
+                self.b.ins().ireduce(types::I32, v)
+            }
+        };
+        match t {
+            Ty::I8 | Ty::I16 => {
+                let v = self.b.ins().ireduce(if *t == Ty::I8 { types::I8 } else { types::I16 }, v);
+                self.b.ins().sextend(types::I32, v)
+            }
+            Ty::U8 => self.b.ins().band_imm_u(v, 255),
+            Ty::U16 => self.b.ins().band_imm_u(v, 65535),
+            _ => v,
+        }
+    }
+    /// B::Checked: arithmetic that stops when the result does not fit in a `ty`.
+    fn checked(&mut self, args: &[Expr], a: &[Value], ty: &Ty, ln: usize) -> Value {
+        let EK::Int(op) = args[0].k else { unreachable!() };
+        let z = if ty.is_128() || args[1].ty.is_128() { self.zero_128() } else { self.int(0) };
+        let kind = self.int(ty.kind());
+        let x = a[1];
+        if op == CK_CONV {
+            let from = &args[1].ty;
+            if from.is_128() {
+                let (lo, hi) = self.b.ins().isplit(x);
+                let neg = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, hi, 0);
+                let bad = if *ty == Ty::U64 { self.b.ins().icmp_imm_s(IntCC::NotEqual, hi, 0) } else { neg };
+                let (fail, ok) = (self.b.create_block(), self.b.create_block());
+                self.b.set_cold_block(fail);
+                self.b.ins().brif(bad, fail, &[], ok, &[]);
+                self.b.switch_to_block(fail);
+                self.b.seal_block(fail);
+                let neg = if *from == Ty::U128 { self.int(0) } else { self.b.ins().uextend(I, neg) };
+                let l = self.int(ln as i64);
+                self.rt("tn_no_fit", &[x, neg, kind, l]);
+                self.b.ins().trap(TrapCode::unwrap_user(1));
+                self.b.switch_to_block(ok);
+                self.b.seal_block(ok);
+                return if *ty == Ty::U64 { lo } else { x };
+            }
+            // a long as a u64, or a u64 as a long: above the half
+            let x = self.wide(x);
+            let bad = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, x, 0);
+            self.guard(bad, if *from == Ty::U64 { 117 } else { 17 }, ln, Some(x), Some(kind));
+            return x;
+        }
+        if op == CK_ABS {
+            let neg = self.b.ins().icmp(IntCC::SignedLessThan, x, z);
+            let y = self.b.ins().isub(z, x);
+            let v = self.b.ins().select(neg, y, x);
+            let bad = self.b.ins().icmp(IntCC::SignedLessThan, v, z);
+            self.guard(bad, OVERFLOW as i64, ln, Some(kind), None);
+            return v;
+        }
+        let y = a[2];
+        if ty.is_128() {
+            let (o, l) = (self.int(op as i64), self.int(ln as i64));
+            return self.rt(if *ty == Ty::I128 { "tn_over_i128" } else { "tn_over_u128" }, &[x, y, o, l]).unwrap();
+        }
+        let i = self.b.ins();
+        let v = match op {
+            CK_ADD => i.iadd(x, y),
+            CK_SUB => i.isub(x, y),
+            _ => i.imul(x, y),
+        };
+        let bad = match (op, ty) {
+            (CK_ADD, Ty::U64) => self.b.ins().icmp(IntCC::UnsignedLessThan, v, x),
+            (CK_SUB, Ty::U64) => self.b.ins().icmp(IntCC::UnsignedLessThan, x, y),
+            (_, Ty::U64) => {
+                let hi = self.b.ins().umulhi(x, y);
+                self.b.ins().icmp_imm_s(IntCC::NotEqual, hi, 0)
+            }
+            (CK_ADD | CK_SUB, _) => {
+                // the sign of the result is wrong
+                let p = self.b.ins().bxor(x, v);
+                let q = if op == CK_ADD { self.b.ins().bxor(y, v) } else { self.b.ins().bxor(x, y) };
+                let p = self.b.ins().band(p, q);
+                self.b.ins().icmp_imm_s(IntCC::SignedLessThan, p, 0)
+            }
+            _ => {
+                let hi = self.b.ins().smulhi(x, y);
+                let sign = self.b.ins().sshr_imm_u(v, 63);
+                self.b.ins().icmp(IntCC::NotEqual, hi, sign)
+            }
+        };
+        self.guard(bad, OVERFLOW as i64, ln, Some(kind), None);
+        v
+    }
     fn arith(&mut self, op: Op, t: &Ty, a: Value, b: Value, ra: Rg, rb: Rg, ln: usize) -> Value {
         match t {
             Ty::Str => return self.rt("tn_concat", &[a, b]).unwrap(),
@@ -2565,6 +2680,7 @@ impl<'a> G<'_, 'a> {
                 self.sort_values(args);
                 return None;
             }
+            EK::Call(_, _, args, Callee::Builtin(B::Wrap)) => self.wrap(&args[0], &wrap_to(&args[1])),
             EK::Call(_, _, args, Callee::Builtin(b)) => {
                 let a: Vec<Value> = args.iter().enumerate().map(|(i, x)| if only_reads(*b, i, args) { self.peek(x) } else { self.expr(x) }).collect();
                 return self.builtin(*b, args, &a, &e.ty, ln);
@@ -3053,6 +3169,8 @@ impl<'a> G<'_, 'a> {
                 self.b.ins().store(fl, zero, at, 0);
                 v
             }
+            B::Wrap => unreachable!(), // in `expr`
+            B::Checked => self.checked(args, a, ty, ln),
             B::Abs if ty.is_float() => self.b.ins().fabs(a[0]),
             B::Abs if *ty == Ty::I128 => {
                 let z = self.zero_128();

@@ -121,7 +121,7 @@ fn length[T](n: Node[T]?) -> int {
 	return k
 }
 
-fn checked[T: ord](x: T, limit: T) -> T!Problem {
+fn validated[T: ord](x: T, limit: T) -> T!Problem {
 	if x>limit {
 		fail(TooBig(0))
 	}
@@ -225,9 +225,9 @@ test "function values" {
 }
 
 test "results and optionals" {
-	assert (checked(5, 10)??-1)==5
-	assert (checked(50, 10)??-1)==-1
-	if let v = checked("b", "a") {
+	assert (validated(5, 10)??-1)==5
+	assert (validated(50, 10)??-1)==-1
+	if let v = validated("b", "a") {
 		assert false
 	} else e {
 		let k = match e {

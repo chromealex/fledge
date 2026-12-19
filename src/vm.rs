@@ -684,6 +684,21 @@ impl<'c, 'a> Bc<'c, 'a> {
                 self.code.frame = self.code.frame.max(self.top);
                 d
             }
+            EK::Call(_, _, args, Callee::Builtin(B::Wrap)) if matches!(args[0].ty, Ty::Int | Ty::Long) && matches!(wrap_to(&args[1]), Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::Int) => {
+                let a = self.ex_as(&args[0], None, true);
+                let d = self.into(d);
+                match wrap_to(&args[1]) {
+                    Ty::U8 => self.emit(I::AndLK(d, a, 255)),
+                    Ty::U16 => self.emit(I::AndLK(d, a, 65535)),
+                    Ty::Int => self.emit(I::ShlK(d, a, 0, true)),
+                    t => {
+                        let k = if t == Ty::I8 { 24 } else { 16 };
+                        self.emit(I::ShlK(d, a, k, true));
+                        self.emit(I::ShrK(d, d, k, true))
+                    }
+                };
+                d
+            }
             EK::Call(_, _, args, Callee::Builtin(b)) if args.len() == 1 && self.native(*b, &args[0], &e.ty) => {
                 let a = self.ex_as(&args[0], None, true);
                 let d = self.into(d);
@@ -704,6 +719,10 @@ impl<'c, 'a> Bc<'c, 'a> {
                 };
                 let mut fake = vec![];
                 for (k, x) in args.iter().enumerate() {
+                    if matches!((b, &x.k), (Some(B::Wrap | B::Checked), EK::Int(_))) {
+                        fake.push(x.clone()); // the type or the operation
+                        continue;
+                    }
                     let peek = b.is_some_and(|b| only_reads(b, k, args));
                     let r = if self.var(x).is_some() && peek {
                         self.var(x).unwrap()

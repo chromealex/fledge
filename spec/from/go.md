@@ -5,6 +5,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods or `defer`; 
 | Go | Fledge |
 |---|---|
 | `int`, `int64`, `float64` | `int` (32-bit; overflow stops), `long`, `f64` |
+| `int32` arithmetic that wraps | `unchecked(n*31+k)`, `unchecked { n += k }` |
 | `nil` | `int?` and `return none` |
 | `v, err := f(); if err != nil { return err }` | `let v = parse(s)?` |
 | `fmt.Errorf("x %d", n)` | `fn f(k: int) -> int! { fail($"x {k}") }` |

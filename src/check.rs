@@ -5,6 +5,7 @@ use crate::derive::{self, Kind, Need};
 use crate::diag::{Diag, Span};
 use crate::modules::{parallel_with, Files};
 use crate::names::{links, Names, Variants};
+use crate::wrap::Modes;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -34,6 +35,8 @@ struct Local {
 #[derive(Clone)]
 pub struct Checker<'a> {
     src: &'a str,
+    /// `checked` and `unchecked` of the program
+    modes: Arc<Modes>,
     files: &'a Files,
     /// number of the current file
     at: usize,
@@ -416,42 +419,6 @@ fn is_literal(e: &Expr) -> bool {
         _ => false,
     }
 }
-/// Turn a checked `e` into a `to`. Arithmetic is then done as a `to` from the start, so `a * b` does not overflow.
-fn widen(e: &mut Expr, to: &Ty) {
-    if !e.ty.widens(to) {
-        return;
-    }
-    let whole = match &mut e.k {
-        EK::Int(_) => true,
-        EK::Bin(op, l, r) => {
-            widen(l, to);
-            if !matches!(op, Op::Shl | Op::Shr) {
-                widen(r, to);
-            }
-            true
-        }
-        EK::Neg(x) | EK::Inv(x) => {
-            widen(x, to);
-            true
-        }
-        EK::Call(_, _, a, Callee::Builtin(b)) if *b == B::Abs || matches!(b, B::Min | B::Max) && a.len() == 2 => {
-            a.iter_mut().for_each(|x| widen(x, to));
-            true
-        }
-        EK::Match(m) => {
-            m.arms.iter_mut().filter_map(|a| a.value.as_mut()).for_each(|x| widen(x, to));
-            true
-        }
-        _ => false,
-    };
-    if whole {
-        e.ty = to.clone();
-        e.rg = range(e);
-        return;
-    }
-    let x = std::mem::replace(e, Expr { k: EK::Known, sp: e.sp, ty: to.clone(), paren: e.paren, height: e.height, rg: e.rg });
-    e.k = EK::Widen(Box::new(x));
-}
 /// The values that `e` can have, from those of its parts.
 fn range(e: &Expr) -> Rg {
     let all = e.ty.rg();
@@ -482,7 +449,7 @@ fn returns(b: &[Stmt]) -> bool {
     stops(b, false)
 }
 /// Is the end of `b` never reached? With `jumps`, also because of `break` and `continue`.
-fn stops(b: &[Stmt], jumps: bool) -> bool {
+pub(crate) fn stops(b: &[Stmt], jumps: bool) -> bool {
     b.iter().any(|s| match &s.k {
         SK::Return(_) => true,
         SK::Break | SK::Continue => jumps,
@@ -524,6 +491,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     let links = links(files);
     iface::resolve_cons(files, p);
     let mut c = Checker {
+        modes: Arc::new(Modes::new(&p.modes)),
         src: &files.src,
         files,
         at: 0,
@@ -822,6 +790,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
     }
     if c.errs.is_empty() {
         c.errs.extend(shared::races(p));
+    }
+    // the last step: from here on no pass has to know about `checked` and `unchecked`. Not for the text of a shader:
+    // ints wrap on a GPU, and a struct is copied there, also one that is an item of a buffer
+    if c.errs.is_empty() && !p.modes.is_empty() && !files.gpu {
+        crate::wrap::lower(p, &c.modes);
     }
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
@@ -1735,7 +1708,7 @@ impl<'a> Checker<'a> {
         let mut v = Expr { k: EK::Int(0), sp: k.val.sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
         // a constant that uses a wrong one (FDG0005 there, type Err) is not folded again
         if self.errs.len() == n && !uses_err(&k.val) {
-            match fold(&k.val) {
+            match fold(&k.val, &self.modes) {
                 Ok(x) => v = Expr { k: x, sp: k.val.sp, ty: k.val.ty.clone(), paren: false, height: 0, rg: ANY },
                 Err(m) => self.err("FDG0002", k.val.sp, m),
             }
@@ -1790,7 +1763,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.block(&mut f.body);
-        sums::overflow(&f.body, &mut self.warns);
+        sums::overflow(&f.body, &self.modes, &mut self.warns);
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
@@ -1906,7 +1879,7 @@ impl<'a> Checker<'a> {
             return;
         }
         if e.ty.widens(&val) {
-            return widen(e, &val);
+            return self.widen(e, &val);
         }
         if e.ty == Ty::Long && want.small() && val == Ty::Int {
             return; // checked when it is stored, like an int
@@ -1918,7 +1891,7 @@ impl<'a> Checker<'a> {
         // a value becomes a `T?`, or the result of a `T!`
         if let Some((en, w)) = self.wrap_of(&val) {
             if w.val != Ty::Void && (e.ty == w.val || e.ty.widens(&w.val)) {
-                widen(e, &w.val);
+                self.widen(e, &w.val);
                 return wrap(e, en, &val);
             }
             if let Some((ie, v)) = self.iface_variant(&w.val, &e.ty) {
@@ -1951,12 +1924,51 @@ impl<'a> Checker<'a> {
         }
         self.errs.push(d);
     }
+    /// Turn a checked `e` into a `to`. Arithmetic is then done as a `to` from the start, so `a * b` does not overflow.
+    /// But `checked(x)` and `unchecked(x)` give what x is on its own.
+    fn widen(&self, e: &mut Expr, to: &Ty) {
+        if !e.ty.widens(to) {
+            return;
+        }
+        let alone = self.modes.bracket(e) && !is_literal(e);
+        let whole = match &mut e.k {
+            _ if alone => false,
+            EK::Int(_) => true,
+            EK::Bin(op, l, r) => {
+                self.widen(l, to);
+                if !matches!(op, Op::Shl | Op::Shr) {
+                    self.widen(r, to);
+                }
+                true
+            }
+            EK::Neg(x) | EK::Inv(x) => {
+                self.widen(x, to);
+                true
+            }
+            EK::Call(_, _, a, Callee::Builtin(b)) if *b == B::Abs || matches!(b, B::Min | B::Max) && a.len() == 2 => {
+                a.iter_mut().for_each(|x| self.widen(x, to));
+                true
+            }
+            EK::Match(m) => {
+                m.arms.iter_mut().filter_map(|a| a.value.as_mut()).for_each(|x| self.widen(x, to));
+                true
+            }
+            _ => false,
+        };
+        if whole {
+            e.ty = to.clone();
+            e.rg = range(e);
+            return;
+        }
+        let x = std::mem::replace(e, Expr { k: EK::Known, sp: e.sp, ty: to.clone(), paren: e.paren, height: e.height, rg: e.rg });
+        e.k = EK::Widen(Box::new(x));
+    }
     /// Give two values the same type if one of them can widen.
     fn join(&self, l: &mut Expr, r: &mut Expr) {
         if l.ty.widens(&r.ty) {
-            widen(l, &r.ty);
+            self.widen(l, &r.ty);
         } else if r.ty.widens(&l.ty) {
-            widen(r, &l.ty);
+            self.widen(r, &l.ty);
         }
     }
     /// Attach a fix from "a" to 'a'.
@@ -1975,7 +1987,7 @@ impl<'a> Checker<'a> {
     /// Attach a conversion fix when one exists.
     fn conv(&self, d: Diag, e: &Expr, want: &Ty) -> Diag {
         let t = self.text(e.sp);
-        let t = if e.paren { &t[1..t.len() - 1] } else { t };
+        let t = if e.paren && t.starts_with('(') { &t[1..t.len() - 1] } else { t };
         // `return(x)` must not become `returnf64(x)`
         let glued = self.src[..e.sp.s].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
         let sep = if glued { " " } else { "" };
@@ -2172,7 +2184,7 @@ impl<'a> Checker<'a> {
                 self.want(c, &Ty::Bool, "a condition");
                 // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
                 if fixed && c.ty == Ty::Bool && self.errs.len() == errs && !uses_err(c) {
-                    if let Ok(EK::Bool(v)) = fold(c) {
+                    if let Ok(EK::Bool(v)) = fold(c, &self.modes) {
                         c.k = EK::Bool(v);
                         if v { b.clear() } else { a.clear() }
                     }
@@ -2505,7 +2517,7 @@ impl<'a> Checker<'a> {
 
         for v in m.arms.iter_mut().filter_map(|a| a.value.as_mut()) {
             if let Some(t) = out.as_ref().filter(|t| v.ty.widens(t)) {
-                widen(v, t);
+                self.widen(v, t);
             }
         }
         match out {
@@ -2527,7 +2539,7 @@ impl<'a> Checker<'a> {
             PK::Lit(e) => {
                 self.expr(e, Some(on));
                 if e.ty.widens(on) {
-                    widen(e, on);
+                    self.widen(e, on);
                 }
                 if e.ty == *on {
                     return Some(match &e.k {
@@ -2729,11 +2741,14 @@ impl<'a> Checker<'a> {
             EK::Var(_, id) if e.ty != Ty::Err => self.ranges[*id],
             EK::Index(a, _) if a.ty == Ty::Str => Ty::U8.rg(),
             EK::Index(..) | EK::Field(..) if matches!(e.ty, Ty::Int | Ty::Long) => self.kept(e).rg(),
-            _ => range(e),
+            _ => crate::wrap::range_in(&self.modes, e, range(e)),
         };
     }
 
     fn infer(&mut self, e: &mut Expr, hint: Option<&Ty>) -> Ty {
+        // not computed in a wider type than without what is around it
+        let alone = matches!(hint, Some(Ty::Long | Ty::I128 | Ty::U128)) && self.modes.bracket(e) && !is_literal(e);
+        let hint = hint.filter(|_| !alone);
         let t = self.infer_inner(e, hint);
         // an operator of a user type: a call of its function
         if let Some((n, j)) = self.op_call.take() {
@@ -3095,7 +3110,7 @@ impl<'a> Checker<'a> {
                 }
                 for x in v.iter_mut() {
                     if let Some(t) = el.as_ref().filter(|t| x.ty.widens(t)) {
-                        widen(x, t);
+                        self.widen(x, t);
                     }
                 }
                 match el {
@@ -3136,7 +3151,7 @@ impl<'a> Checker<'a> {
                     if let Some((kt, vt)) = &kt {
                         for (x, t) in [(k, kt), (x, vt)] {
                             if x.ty.widens(t) {
-                                widen(x, t);
+                                self.widen(x, t);
                             }
                         }
                     }
@@ -3370,7 +3385,7 @@ impl<'a> Checker<'a> {
                             *args = std::mem::take(inner);
                             if let (Ty::Long, EK::Fun(_, body)) = (&ty, &mut args[1].k) {
                                 if body.ty == Ty::Int {
-                                    widen(body, &ty);
+                                    self.widen(body, &ty);
                                 }
                             }
                         }
@@ -4053,7 +4068,7 @@ impl<'a> Checker<'a> {
         };
         let text = |e: &Expr| {
             let t = self.text(e.sp);
-            if e.paren { t[1..t.len() - 1].trim() } else { t }
+            if e.paren && t.starts_with('(') { t[1..t.len() - 1].trim() } else { t }
         };
         let mut list: Vec<&str> = vec![text(&args[0])];
         if argc > 1 {
@@ -4170,7 +4185,7 @@ impl<'a> Checker<'a> {
             if want.iter().chain(ps).any(has_err) {
                 return Ty::Err;
             }
-            vars.iter_mut().zip(&want).for_each(|(v, t)| widen(v, t));
+            vars.iter_mut().zip(&want).for_each(|(v, t)| self.widen(v, t));
             let vals: Vec<Ty> = ps.iter().map(|t| t.val()).collect();
             if want.iter().zip(&vars).any(|(t, v)| *t != v.ty) || want.len() != ps.len() {
                 let show = |c: &Self, v: &[Ty]| v.iter().map(|t| c.name(t)).collect::<Vec<_>>().join(", ");
@@ -4391,7 +4406,7 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine | B::Wrap | B::Checked => unreachable!("made by the checker"),
             B::Snap => unreachable!("see snap"),
             B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
@@ -4466,7 +4481,7 @@ impl<'a> Checker<'a> {
                 self.expr(&mut a[0], Some(if number { &t } else { &Ty::I128 }));
                 // u128(x) of a negative number keeps the bits
                 let to = if a[0].ty == Ty::U64 { &t } else { &Ty::I128 };
-                widen(&mut a[0], to);
+                self.widen(&mut a[0], to);
                 if !a[0].ty.is_integer() && !has_err(&a[0].ty) {
                     self.err("FDG0006", a[0].sp, format!("`{n}` takes an integer, found {}", self.name(&a[0].ty)));
                 }
@@ -4491,7 +4506,7 @@ impl<'a> Checker<'a> {
                     };
                 }
                 if matches!(b, B::Long | B::U64) {
-                    widen(&mut a[0], &Ty::Long);
+                    self.widen(&mut a[0], &Ty::Long);
                 }
                 if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Bool | Ty::Err) {
                     self.err("FDG0006", a[0].sp, format!("`{n}` takes a number, bool or str, found {}", self.name(&a[0].ty)));
@@ -4694,7 +4709,7 @@ impl<'a> Checker<'a> {
                             r = body.ty.clone();
                         }
                         (B::Sum, _) if r == Ty::Int => {
-                            widen(body, &Ty::Long);
+                            self.widen(body, &Ty::Long);
                             r = Ty::Long;
                         }
                         _ => {}
@@ -4934,35 +4949,38 @@ fn uses_err(e: &Expr) -> bool {
 
 /// The value of a checked constant, computed exactly as at run time: an f32 is rounded after each operation. (f64 has
 /// more than twice the digits of f32, so rounding the f64 result gives the f32 result.)
-fn fold(e: &Expr) -> Result<EK, &'static str> {
-    Ok(match fold_wide(e)? {
+fn fold(e: &Expr, m: &Modes) -> Result<EK, &'static str> {
+    Ok(match fold_wide(e, m)? {
         EK::Float(v) if e.ty == Ty::F32 => EK::Float(v as f32 as f64),
         k => k,
     })
 }
-fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
+fn fold_wide(e: &Expr, m: &Modes) -> Result<EK, &'static str> {
     let (op, l, r) = match &e.k {
-        EK::Widen(x) => return fold(x),
+        EK::Widen(x) => return fold(x, m),
         EK::Inv(x) => {
-            let EK::Int(v) = fold(x)? else { unreachable!() };
+            let EK::Int(v) = fold(x, m)? else { unreachable!() };
             return Ok(EK::Int(fit(!v, &e.ty)?));
         }
         EK::Neg(x) => {
-            return Ok(match fold(x)? {
-                EK::Int(v) => EK::Int(fit(v.wrapping_neg(), &e.ty)?),
+            return Ok(match fold(x, m)? {
+                EK::Int(v) => EK::Int(match crate::wrap::constant(m, e, Op::Sub, 0, v)? {
+                    Some(v) => v,
+                    None => fit(v.wrapping_neg(), &e.ty)?,
+                }),
                 EK::Float(v) => EK::Float(-v),
                 k => k,
             })
         }
-        EK::Not(x) => return Ok(if let EK::Bool(v) = fold(x)? { EK::Bool(!v) } else { unreachable!() }),
+        EK::Not(x) => return Ok(if let EK::Bool(v) = fold(x, m)? { EK::Bool(!v) } else { unreachable!() }),
         EK::Bin(op, l, r) => (*op, l, r),
         k => return Ok(k.clone()),
     };
     let l0 = l;
-    let l = fold(l)?;
+    let l = fold(l, m)?;
     match (op, &l) {
         (Op::And, EK::Bool(false)) | (Op::Or, EK::Bool(true)) => return Ok(l),
-        (Op::And | Op::Or, _) => return fold(r),
+        (Op::And | Op::Or, _) => return fold(r, m),
         _ => {}
     }
     fn cmp<T: PartialOrd>(op: Op, a: T, b: T) -> EK {
@@ -4975,7 +4993,7 @@ fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
             _ => a >= b,
         })
     }
-    Ok(match (l, fold(r)?) {
+    Ok(match (l, fold(r, m)?) {
         (EK::Int(a), EK::Int(b)) if op.is_cmp() && l0.ty == Ty::U128 => cmp(op, a as u128, b as u128),
         (EK::Int(a), EK::Int(b)) if op.is_cmp() => cmp(op, a, b),
         (EK::Float(a), EK::Float(b)) if op.is_cmp() => cmp(op, a, b),
@@ -4993,6 +5011,9 @@ fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
             let bits = if e.ty == Ty::Int { 31 } else if e.ty.is_128() { 127 } else { 63 };
             let least = if e.ty == Ty::I128 { i128::MIN } else { e.ty.rg().0 as i128 };
             let big = e.ty == Ty::U128;
+            if let Some(v) = crate::wrap::constant(m, e, op, a, b)? {
+                return Ok(EK::Int(v));
+            }
             let v = match op {
                 Op::Add => a.wrapping_add(b),
                 Op::Sub => a.wrapping_sub(b),

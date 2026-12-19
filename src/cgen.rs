@@ -2140,6 +2140,43 @@ impl<'a> C<'a> {
         self.line(format!("(({} *){x}->p)[{x}->len++] = {v};", self.item_ty(t)));
     }
 
+    /// B::Checked: arithmetic that stops when the result does not fit in a `ty`.
+    fn checked(&mut self, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
+        let EK::Int(op) = args[0].k else { unreachable!() };
+        let (t, k) = (self.ty(ty), ty.kind());
+        if op == CK_CONV {
+            let from = &args[1].ty;
+            let v = self.atom(from, &a[1]);
+            let fail = if from.is_128() {
+                format!("tn_no_fit({v}, {}, {k}, {ln})", if *from == Ty::I128 { format!("{v} < 0") } else { "0".into() })
+            } else {
+                format!("tn_panic({}, {ln}, {v}, {k})", if *from == Ty::U64 { 117 } else { 17 })
+            };
+            let bad = match ty {
+                Ty::Long => format!("{v} > INT64_MAX"),
+                Ty::U64 if from.is_128() => format!("(tn_u128){v} > UINT64_MAX"),
+                Ty::I128 => format!("(tn_i128){v} < 0"),
+                _ => format!("{v} < 0"),
+            };
+            self.line(format!("if (__builtin_expect({bad}, 0)) {fail};"));
+            return format!("(({t}){v})");
+        }
+        if op == CK_ABS {
+            let x = self.atom(ty, &a[1]);
+            let least = if *ty == Ty::Long { "INT64_MIN" } else { "TN_I128_MIN" };
+            self.line(format!("if (__builtin_expect({x} == {least}, 0)) tn_panic(217, {ln}, {k}, 0);"));
+            return self.inline(ty, format!("{x} < 0 ? -{x} : {x}"));
+        }
+        if ty.is_128() {
+            let f = if *ty == Ty::I128 { "tn_over_i128" } else { "tn_over_u128" };
+            return self.tmp(ty, format!("{f}({}, {}, {op}, {ln})", a[1], a[2]));
+        }
+        self.n += 1;
+        let v = format!("t{}", self.n);
+        let f = ["add", "sub", "mul"][op as usize];
+        self.line(format!("{t} {v}; if (__builtin_expect(__builtin_{f}_overflow(({t}){}, ({t}){}, &{v}), 0)) tn_panic(217, {ln}, {k}, 0);", a[1], a[2]));
+        v
+    }
     fn builtin(&mut self, b: B, args: &[Expr], a: &[String], ty: &Ty, ln: usize) -> String {
         let v = match b {
             B::Print => {
@@ -2273,6 +2310,12 @@ impl<'a> C<'a> {
                 self.line(format!("tn_unhandled({}, {ln});", a[0]));
                 return String::new();
             }
+            B::Wrap => {
+                let t = wrap_to(&args[1]);
+                let (to, val) = (self.ty(&t), self.ty(ty));
+                return if to == val { format!("(({to})({}))", a[0]) } else { format!("(({val})({to})({}))", a[0]) };
+            }
+            B::Checked => return self.checked(args, a, ty, ln),
             B::Abs => {
                 let x = self.atom(ty, &a[0]);
                 if overflows(Op::Sub, ty, (0, 0), args[0].rg) {

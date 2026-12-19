@@ -27,6 +27,8 @@ pub struct Parser {
     pub coll: Option<String>,
     /// the interfaces this file declares: `[T: Real]` is then the interface, not another language's `num`
     ifaces: Vec<String>,
+    /// blocks and expressions of `checked` and `unchecked`
+    modes: Vec<Mode>,
 }
 
 /// The struct of the standard module collections for a type of another language with `n` type arguments.
@@ -148,7 +150,7 @@ impl Parser {
                 }
             }
         }
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], in_field: false, in_param: false, fixed: None, depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces, modes: vec![] }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -243,11 +245,43 @@ impl Parser {
             }
         }
         p.attrs = std::mem::take(&mut self.done_attrs);
+        p.modes = std::mem::take(&mut self.modes);
         for (n, sp) in std::mem::take(&mut self.paths) {
             let d = Diag::new("FDG0003", sp, format!("write `{n}.` before a variant"));
             self.errs.push(if p.enums.iter().any(|e| e.name == n) { d.fix(sp.s, sp.e, ".") } else { Diag::new("FDG0002", sp, "there is no `::`; a name of another file is written shapes.area, after `use shapes` at the top, and built-ins are called by their name") });
         }
         p
+    }
+
+    /// `checked` or `unchecked`, which are words only before `{` and `(`
+    fn mode(&self) -> Option<bool> {
+        match &self.cur().t {
+            T::Id(s) if s == "checked" => Some(true),
+            T::Id(s) if s == "unchecked" => Some(false),
+            _ => None,
+        }
+    }
+    /// Put the bracket `sp` around `e`. True when `e` is a whole `checked(x)` or `unchecked(x)`: that one then reaches
+    /// over the new bracket too, which has no operator of its own.
+    fn around(&mut self, e: &mut Expr, sp: Span) -> bool {
+        let m = self.modes.last_mut().filter(|m| e.paren && m.sp == e.sp);
+        let had = m.is_some();
+        if let Some(m) = m {
+            m.sp = sp;
+        }
+        e.sp = sp;
+        e.paren = true;
+        had
+    }
+    /// The name of a function or type, which cannot be `checked` or `unchecked`.
+    fn new_name(&mut self, what: &str) -> R<(String, Span)> {
+        if self.mode().is_some() {
+            let T::Id(n) = &self.cur().t else { unreachable!() };
+            let to = if n == "checked" { "validated" } else { "unvalidated" };
+            let d = Diag::new("FDG0002", self.cur().sp, format!("`{n}` is a word of the language, `{n} {{ ... }}` and `{n}(x)` (spec/numbers.md), so it cannot be {what}; pick another name, such as `{to}`"));
+            self.errs.push(d);
+        }
+        self.ident(what)
     }
 
     /// `extern` and `link` are no keywords: only at the start of an item
@@ -314,7 +348,7 @@ impl Parser {
             if !self.eat("fn") {
                 return Err(Diag::new("FDG0002", self.cur().sp, "expected `fn` after `extern`: extern fn strlen(s: str) -> long"));
             }
-            let (name, sp) = self.ident("a function name")?;
+            let (name, sp) = self.new_name("a function name")?;
             let (params, ret) = self.signature()?;
             let mut sym = name.clone();
             if self.eat("=") {
@@ -358,7 +392,7 @@ impl Parser {
                 self.bump();
                 self.bump();
             }
-            let (name, sp) = self.ident("a struct name")?;
+            let (name, sp) = self.new_name("a struct name")?;
             let c = self.attrs.iter().any(|a| a.name == "c");
             self.attach(sp);
             let mut tps = self.type_params()?;
@@ -607,7 +641,7 @@ impl Parser {
         let sp = self.cur().sp;
         let op = match &self.cur().t {
             T::P(q) => *q,
-            _ => return self.ident("a function name"),
+            _ => return self.new_name("a function name"),
         };
         if op == "[" {
             self.bump();
@@ -627,7 +661,7 @@ impl Parser {
             ">" | "<=" | ">=" => format!("`{op}` comes from `<`: define fn <(a: T, b: T) -> bool"),
             "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=" => format!("`{op}` comes from `{}`: define that one", &op[..op.len() - 1]),
             "&&" | "||" | "!" | "??" | "?" | ".." => format!("`{op}` cannot be defined"),
-            _ => return self.ident("a function name"),
+            _ => return self.new_name("a function name"),
         };
         Err(Diag::new("FDG0002", sp, m))
     }
@@ -654,7 +688,7 @@ impl Parser {
             p.impls.push(Impl { iface, isp, ty, sp: w.sp, funcs, fns: vec![], of: None, variant: 0 });
             return Ok(());
         }
-        let (name, sp) = self.ident("an interface name")?;
+        let (name, sp) = self.new_name("an interface name")?;
         if self.at("[") || self.at("<") {
             return Err(Diag::new("FDG0002", self.cur().sp, "an interface takes no type parameters; generic functions take the interface as a constraint: fn total[T: Shape](items: [T])"));
         }
@@ -939,7 +973,7 @@ impl Parser {
         matches!(&self.cur().t, T::Id(s) if s == "enum") && self.t.get(self.i + 1).is_some_and(|t| !t.nl && matches!(t.t, T::Id(_)))
     }
     fn enumeration(&mut self) -> R<Enum> {
-        let (name, sp) = self.ident("an enum name")?;
+        let (name, sp) = self.new_name("an enum name")?;
         self.expect("{", "after the enum name")?;
         let mut variants = vec![];
         while !self.at("}") {
@@ -1383,6 +1417,13 @@ impl Parser {
                 let e = self.expr()?;
                 self.message("`assert` has no message; a false comparison shows both values");
                 SK::Assert(e)
+            }
+            _ if self.mode().is_some() && self.next().t == T::P("{") && !self.next().nl => {
+                let checked = self.mode().unwrap();
+                self.bump();
+                let body = self.block()?;
+                self.modes.push(Mode { sp: st.to(self.prev()), checked, idle: false });
+                SK::If(ex(EK::Bool(true), st), body, vec![])
             }
             T::P("{") => return Err(Diag::new("FDG0002", st, "a block or map cannot stand alone here")),
             _ if self.at_any_word(&["try"]) && self.next().t == T::P("{") => {
@@ -2124,8 +2165,7 @@ impl Parser {
             T::P("(") => {
                 let mut e = self.inside(|p| p.expr())?;
                 let end = self.expect(")", "to close the bracket")?;
-                e.sp = sp.to(end);
-                e.paren = true;
+                self.around(&mut e, sp.to(end));
                 e
             }
             T::P("[") => {
@@ -2169,6 +2209,18 @@ impl Parser {
                     self.t.remove(self.i + 1);
                 }
                 return self.primary();
+            }
+            T::Id(n) if (n == "checked" || n == "unchecked") && self.at("(") && !self.cur().nl => {
+                self.bump();
+                let mut e = self.inside(|p| p.expr())?;
+                if self.at(",") {
+                    return Err(Diag::new("FDG0002", self.cur().sp, format!("`{n}(x)` takes one expression")));
+                }
+                let end = self.expect(")", "to close the bracket")?;
+                if !self.around(&mut e, sp.to(end)) {
+                    self.modes.push(Mode { sp: e.sp, checked: n == "checked", idle: false });
+                }
+                e
             }
             T::Id(n) => {
                 let quote = match self.cur().t {

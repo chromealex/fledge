@@ -1,0 +1,66 @@
+struct U {
+	n: u32
+	k: int
+	i: ivec2
+	v: uvec3
+	p: float
+}
+
+// every place that an int operation can store to, see unchecked.py
+fn idx(a: int) -> int {
+	unchecked {
+		return a*7+1
+	}
+}
+
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, out: [int], us: [U], b: [u32], cfg: U) {
+	let a = int(id.x)
+	var t = a*100000
+	t += a*a
+	t -= out[a]
+	t *= 31
+	out[a] += a*3
+	out[idx(a)] -= t*t
+	out[idx(a)+1] *= 5
+	b[a] += a
+	b[a] = b[a]+u32(a)
+	b[idx(a)] -= 6
+	b[a+1] *= b[a]
+	us[a].n += 5
+	us[idx(a)].n -= id.y
+	us[idx(a)].k += t-2147483647
+	us[a].i.x += a*9
+	us[idx(a)].i.y *= a+1
+	us[a].v.y += 7
+	let m = -t
+	let z = abs(t-5)
+	let w = min(t*3, a+t)
+	for i in 0..a*2 {
+		t += i*i
+		if t*2<-(a+2147483647) {
+			t <<= 1
+			continue
+		}
+	}
+	out[a+2] = t+m+z+w-2147483647-1
+	out[a+3] = int(b[a])+int(cfg.n)*a
+	out[a+4] = positive(a-5)
+}
+
+fn positive(x: int) -> int {
+	var y = x*x
+	y += x
+	if y<0 {
+		return 0
+	}
+	return y-(-2147483648)
+}
+
+fn main() {
+	let n = 64*9+8
+	let out = array(n, 3)
+	let us = array(n, U { n: u32(9), k: 1, i: ivec2(1, 2), v: uvec3(1, 2, 3), p: 0.5 })
+	let b: [u32] = array(n, u32(2000000000))
+	print(idx(len(out)+len(us)+len(b)))
+}

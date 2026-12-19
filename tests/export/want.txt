@@ -27,9 +27,9 @@ name_or none: nobody (6, zero after: 1)
 parse_pos 123: 0 123 error none
 parse_pos x1: 1 error not a number: x1 code -1
 parse_pos -5: 1 error negative: -5
-checked 21: 0 42
-checked -1: 1 error Negative code 1
-checked 5000: 1 error TooBig code 0
+validated 21: 0 42
+validated -1: 1 error Negative code 1
+validated 5000: 1 error TooBig code 0
 must_even: 0 1
 must_even error: odd
 first_neg: 0 -2.5

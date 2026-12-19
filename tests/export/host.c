@@ -122,12 +122,12 @@ int main(void) {
     printf("parse_pos x1: %d error %s code %d\n", st, geo_error(), geo_error_code());
     st = parse_pos(fl_cstr("-5"), &n);
     printf("parse_pos -5: %d error %s\n", st, geo_error());
-    st = checked(21, &n);
-    printf("checked 21: %d %d\n", st, n);
-    st = checked(-1, &n);
-    printf("checked -1: %d error %s code %d\n", st, geo_error(), geo_error_code());
-    st = checked(5000, &n);
-    printf("checked 5000: %d error %s code %d\n", st, geo_error(), geo_error_code());
+    st = validated(21, &n);
+    printf("validated 21: %d %d\n", st, n);
+    st = validated(-1, &n);
+    printf("validated -1: %d error %s code %d\n", st, geo_error(), geo_error_code());
+    st = validated(5000, &n);
+    printf("validated 5000: %d error %s code %d\n", st, geo_error(), geo_error_code());
     int32_t m4 = must_even(4), m3 = must_even(3); // C leaves the order of arguments open: one call per statement
     printf("must_even: %d %d\n", m4, m3);
     printf("must_even error: %s\n", geo_error());

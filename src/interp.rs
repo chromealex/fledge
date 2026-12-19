@@ -247,6 +247,60 @@ unsafe fn push(x: V, t: &Ty, v: V) {
     set(t, data(x).add(n as usize * size as usize), v);
     *a = n + 1;
 }
+/// The low bits of `v` as a `t`
+fn low_bits(t: &Ty, v: V) -> V {
+    match t {
+        Ty::I8 => v as i8 as V,
+        Ty::U8 => v as u8 as V,
+        Ty::I16 => v as i16 as V,
+        Ty::U16 => v as u16 as V,
+        Ty::Int => v as i32 as V,
+        Ty::U32 => v as u32 as V,
+        Ty::U64 => v as u64 as V,
+        _ => v as i64 as V,
+    }
+}
+/// B::Checked on values of type `from`, with a `to` as result.
+fn checked(op: i128, from: &Ty, to: &Ty, a: V, b: V, line: i64) -> V {
+    let fits = |v: V| match to {
+        Ty::Long => v == v as i64 as V,
+        Ty::U64 => v == v as u64 as V,
+        _ => true,
+    };
+    if op == CK_CONV {
+        let ok = match (from, to) {
+            (Ty::U128, Ty::U64) => a as u128 <= u64::MAX as u128,
+            (Ty::U128, _) => a >= 0,
+            (_, Ty::U128) => a >= 0,
+            _ => fits(a),
+        };
+        if !ok && from.is_128() {
+            unsafe { tn_no_fit(a as u128, (*from == Ty::I128 && a < 0) as i64, to.kind(), line) };
+        }
+        if !ok {
+            fail(if *from == Ty::U64 { 117 } else { 17 }, line, a as i64, to.kind());
+        }
+        return a;
+    }
+    let r = if *to == Ty::U128 {
+        let (a, b) = (a as u128, b as u128);
+        match op {
+            CK_ADD => a.checked_add(b),
+            CK_SUB => a.checked_sub(b),
+            _ => a.checked_mul(b),
+        }
+        .map(|v| v as V)
+    } else {
+        match op {
+            CK_ADD => a.checked_add(b),
+            CK_SUB => a.checked_sub(b),
+            CK_MUL => a.checked_mul(b),
+            _ => a.checked_abs(),
+        }
+        .filter(|v| fits(*v))
+    };
+    r.unwrap_or_else(|| fail(OVERFLOW, line, to.kind(), 0))
+}
 /// Stop when `v` does not fit in a `t`.
 #[inline]
 fn fit(t: &Ty, v: V, line: i64) {
@@ -2419,6 +2473,19 @@ impl<'a> C<'a> {
                 tn_call_at(l as i64);
                 x
             }),
+            B::Wrap => {
+                let t = wrap_to(&args[1]);
+                one!(|x| low_bits(&t, x))
+            }
+            B::Checked => {
+                let EK::Int(op) = args[0].k else { unreachable!() };
+                let from = args[1].ty.clone();
+                if args.len() == 3 {
+                    three!(|_o, x, y| checked(op, &from, &ty, x, y, ln))
+                } else {
+                    two!(|_o, x| checked(op, &from, &ty, x, 0, ln))
+                }
+            }
             B::Abs if ty.is_float() => one!(|x| fv(fl(x).abs())),
             B::Abs if ty == Ty::Int => one!(|x| match (x as i32).checked_abs() {
                 Some(v) => v as V,

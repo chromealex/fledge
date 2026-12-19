@@ -89,8 +89,8 @@ Property tests (EXPERIMENTAL): `use prop`, then `let xs = prop.any([int])` in a 
 
 | Type | Meaning |
 |---|---|
-| `int` | 32-bit signed integer; overflow of `+ - *` stops the program (FDG1017) |
-| `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow |
+| `int` | 32-bit signed integer; overflow of `+ - *` stops the program (FDG1017); it wraps in `unchecked(a*b)` and `unchecked { ... }` |
+| `long`, `u64` | 64-bit signed and unsigned integer; wrap on overflow, stop in `checked(a*b)` and `checked { ... }` |
 | `i128`, `u128` | 128-bit integers; wrap. Int, long and u64 become an i128 where one is expected, u64 also a u128; others need `i128(x)`, `u128(x)`. Not for map keys, ranges, `match`, `unique` or keys of `sort_by` |
 | `f64`, `f32` | 64-bit and 32-bit floating point; f32 with f32 gives f32, mixing with f64 needs a conversion. See spec/numbers.md |
 | `bool` | `true` or `false` |

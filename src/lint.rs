@@ -257,6 +257,10 @@ fn whole_line(src: &str, sp: Span) -> (usize, usize) {
 // ---- rules on the checked program: FDG2104 to FDG2108
 
 fn checked(files: &Files, p: &Prog, out: &mut Vec<Diag>) {
+    for m in p.modes.iter().filter(|m| m.idle && own(files, files.at(m.sp.s))) {
+        let (word, what) = if m.checked { ("checked", "stops: no long, u64, i128 or u128 in it can overflow") } else { ("unchecked", "wraps: no int in it can overflow, and a long always wraps") };
+        out.push(Diag::new("FDG2111", Span { e: m.sp.s + word.len(), ..m.sp }, format!("`{word}` changes nothing here, as nothing in it {what}; remove it")));
+    }
     let leaves = leaves(p);
     for f in p.funcs.iter().filter(|f| !f.name.contains('[') && own(files, files.at(f.sp.s))) {
         walk(&f.body, &mut |x| {
