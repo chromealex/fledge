@@ -9,6 +9,7 @@ Static types; no classes, exceptions, `undefined` or globals.
 | `null`, `undefined`, `??` | `int?`, `return none`, `lookup(s) ?? 0`, `if let v = lookup(s) { }` |
 | `throw`, `try`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |
 | `map`, `filter`, `reduce` | `filter(map(xs, v => v * 2), v => v > 2)`, `sum(xs)` |
+| `Array.from({ length: n }, () => Array(4).fill(0))` | `map(range(0, n), i => array(4, 0))` |
 | `xs.sort((a, b) => a.x - b.x)` | `sort_by(ps, q => q.x)` (in place) |
 | object, `Map` | a struct `Point { x: 1.0, y: 2.0 }`, or a map `m["b"] = 2` |
 | class with methods | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |

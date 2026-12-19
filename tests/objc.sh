@@ -15,8 +15,8 @@ bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
 # the runtime, blocks, classes and structs by value (basic), objects released by their regions (own), in long-lived data
-# and in callbacks (keep): JIT, then both builds, a build with ASan, and `leaks`
-for t in basic own keep; do
+# and in callbacks (keep), data of the program that callbacks grow (grow): JIT, then both builds, a build with ASan, and `leaks`
+for t in basic own keep grow; do
     out=$("$fledge" test "$here/objc/$t.fdg") || fail "test objc/$t: $out"
     python3 "$here/../tools/tests_to_main.py" "$here/objc/$t.fdg" "$dir/$t.fdg"
     "$fledge" run "$dir/$t.fdg" > "$dir/want" 2>&1 || fail "run objc/$t: $(cat "$dir/want")"
@@ -36,7 +36,52 @@ out=$("$fledge" test --interpret "$here/objc/own.fdg") || fail "test --interpret
 for mode in "" --release; do
     "$fledge" build $mode --lib static "$here/objc/lib.fdg" -o "$dir/lib.a" > "$dir/log" 2>&1 || { fail "build $mode --lib objc/lib: $(cat "$dir/log")"; continue; }
     xcrun clang -I"$dir" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/lib.c" "$dir/lib.a" -framework Foundation -lobjc -o "$dir/libhost" > "$dir/log" 2>&1 || { fail "host of objc/lib: $(head -20 "$dir/log")"; continue; }
-    out=$("$dir/libhost" 2>&1) && [ "$out" = 10890 ] || fail "host of objc/lib, ${mode:-debug}: $out"
+    out=$("$dir/libhost" 2> "$dir/err") && [ "$out" = 10890 ] || fail "host of objc/lib, ${mode:-debug}: $out $(head -c 800 "$dir/err")"
+    # 1000 errors, and 2000 calls that each grow 160 KB in callbacks; a debug library keeps up to 256 MB of old calls
+    peak=$(sed -n 's/^peak \([0-9]*\) MB$/\1/p' "$dir/err")
+    [ "${peak:-9999}" -lt $([ -n "$mode" ] && echo 150 || echo 330) ] || fail "host of objc/lib, ${mode:-debug}: peak ${peak:-unknown} MB"
+done
+# the same library with AddressSanitizer
+mkdir -p "$dir/asan"
+"$fledge" build --lib static --asan "$here/objc/lib.fdg" -o "$dir/asan/lib.a" > "$dir/log" 2>&1 || fail "build --lib --asan objc/lib: $(cat "$dir/log")"
+xcrun clang -fsanitize=address -I"$dir/asan" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/lib.c" "$dir/asan/lib.a" -framework Foundation -lobjc -o "$dir/asan/libhost" > "$dir/log" 2>&1 || fail "asan host of objc/lib: $(head -20 "$dir/log")"
+out=$("$dir/asan/libhost" 2> "$dir/err") && [ "$out" = 10890 ] || fail "asan host of objc/lib: $out $(grep -v '^{' "$dir/err" | head -c 1500)"
+# every way in which the runtime gives memory back ends the large data that callbacks made
+"$fledge" build --release "$here/objc/grow_memory.fdg" -o "$dir/prog" --emit-c "$dir/prog.c" > "$dir/log" 2>&1 || fail "build objc/grow_memory: $(cat "$dir/log")"
+xcrun clang -O1 -g -w -fsanitize=address "-DPROGRAM=\"$dir/prog.c\"" "$here/objc/ends.c" -framework Foundation -lobjc -o "$dir/ends" > "$dir/log" 2>&1 || fail "build objc/ends: $(head -20 "$dir/log")"
+out=$("$dir/ends" 2>&1) && [ "$out" = "ends ok" ] || fail "objc/ends: $(echo "$out" | head -c 1500)"
+# a memory limit of an embedded program, in machine code: blocks need it
+if [ -f "$(dirname "$fledge")/libfledge.a" ]; then
+    xcrun clang -I"$here/../include" $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$here/objc/embed.c" "$(dirname "$fledge")/libfledge.a" -framework Foundation -lobjc -lm -o "$dir/embed" > "$dir/log" 2>&1 || fail "host of objc/embed: $(head -20 "$dir/log")"
+    read -r ok peak <<< "$("$dir/embed" 2> "$dir/err" | tee "$dir/out")"
+    [ "$ok" = ok ] && [ "${peak:-9999}" -lt 120 ] || fail "objc/embed: $(head -c 800 "$dir/out" "$dir/err")"
+else
+    fail "no libfledge.a next to $fledge"
+fi
+# memory of arrays and maps that callbacks grow and a loop replaces, or a task owns: 80 and 200 KB in each of 4000 rounds,
+# 300 to 800 MB if they stayed
+for mode in "" --release; do
+    "$fledge" build $mode "$here/objc/grow_memory.fdg" -o "$dir/gm" > "$dir/log" 2>&1 || { fail "build $mode objc/grow_memory: $(cat "$dir/log")"; continue; }
+    for c in array map task; do
+        out=$( { /usr/bin/time -l "$dir/gm" $c; } 2>&1 | awk 'NR==1{n=$1} /maximum resident/{printf "%s %d", n, $1/1048576}')
+        read -r n peak <<< "$out"
+        [ "$n" = $([ $c = map ] && echo 20000000 || echo 80000000) ] && [ "${peak:-9999}" -lt 150 ] || fail "objc/grow_memory $mode $c: $out MB"
+    done
+done
+# frames that change long-lived data in the ways of spec/memory.md that keep memory flat: 200 MB and more if they did not
+for mode in "" --release; do
+    "$fledge" build $mode "$here/objc/frames.fdg" -o "$dir/frames" > "$dir/log" 2>&1 || { fail "build $mode objc/frames: $(cat "$dir/log")"; continue; }
+    while read -r c n want; do
+        out=$( { /usr/bin/time -l "$dir/frames" $c $n; } 2>&1 | awk 'NR==1{o=$0} /maximum resident/{printf "%d %s", $1/1048576, o}')
+        read -r peak got <<< "$out"
+        [ "$got" = "$want" ] && [ "${peak:-9999}" -lt 60 ] || fail "objc/frames $mode $c: wanted $want and less than 60 MB, got $out"
+    done <<'F'
+grow 60000 60000 60000 0
+pop_500 60000 60000 500 0
+pop_5000 60000 60000 5000 0
+title 60000 60000 0 11
+local 60000 300000000 0 0
+F
 done
 "$fledge" spec objc | grep -q '^# objc: Objective-C' || fail "spec objc"
 

@@ -1,0 +1,143 @@
+use json
+use reflect
+
+enum I { Z(K), W(int) }
+enum K { X(I), Y }
+struct H { k: K, o: K?, a: [K], m: {str: K} }
+struct O { v: K? }
+struct T0 { v: K }
+struct T1 { v: K? }
+struct T2 { v: [K] }
+struct T3 { v: {str: K} }
+struct T4 { v: [K?] }
+struct T5 { v: {str: [K]} }
+struct T6 { v: H }
+
+fn main() {
+	let x0 = T0 { v: K.X(I.Z(K.Y)) }
+	let j0 = json.write(x0)
+	if let y = json.read(T0, j0) {
+		print("j mutual K "+str(json.write(y)==j0))
+	} else e {
+		print("ERR mutual K "+e)
+	}
+	if let y = reflect.decode(T0, reflect.encode(x0)) {
+		print("r mutual K "+str(json.write(y)==j0))
+	} else e {
+		print("ERR mutual K "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T0, reflect.encode(x0))??x0))==len(reflect.encode(x0)))
+	if let y = json.read(T0, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x1 = T1 { v: K.X(I.Z(K.Y)) }
+	let j1 = json.write(x1)
+	if let y = json.read(T1, j1) {
+		print("j mutual K? "+str(json.write(y)==j1))
+	} else e {
+		print("ERR mutual K? "+e)
+	}
+	if let y = reflect.decode(T1, reflect.encode(x1)) {
+		print("r mutual K? "+str(json.write(y)==j1))
+	} else e {
+		print("ERR mutual K? "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T1, reflect.encode(x1))??x1))==len(reflect.encode(x1)))
+	if let y = json.read(T1, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x2 = T2 { v: [K.X(I.Z(K.Y)), K.X(I.Z(K.Y))] }
+	let j2 = json.write(x2)
+	if let y = json.read(T2, j2) {
+		print("j mutual [K] "+str(json.write(y)==j2))
+	} else e {
+		print("ERR mutual [K] "+e)
+	}
+	if let y = reflect.decode(T2, reflect.encode(x2)) {
+		print("r mutual [K] "+str(json.write(y)==j2))
+	} else e {
+		print("ERR mutual [K] "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T2, reflect.encode(x2))??x2))==len(reflect.encode(x2)))
+	if let y = json.read(T2, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x3 = T3 { v: {"k": K.X(I.Z(K.Y))} }
+	let j3 = json.write(x3)
+	if let y = json.read(T3, j3) {
+		print("j mutual {str: K} "+str(json.write(y)==j3))
+	} else e {
+		print("ERR mutual {str: K} "+e)
+	}
+	if let y = reflect.decode(T3, reflect.encode(x3)) {
+		print("r mutual {str: K} "+str(json.write(y)==j3))
+	} else e {
+		print("ERR mutual {str: K} "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T3, reflect.encode(x3))??x3))==len(reflect.encode(x3)))
+	if let y = json.read(T3, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x4 = T4 { v: [K.X(I.Z(K.Y)), none] }
+	let j4 = json.write(x4)
+	if let y = json.read(T4, j4) {
+		print("j mutual [K?] "+str(json.write(y)==j4))
+	} else e {
+		print("ERR mutual [K?] "+e)
+	}
+	if let y = reflect.decode(T4, reflect.encode(x4)) {
+		print("r mutual [K?] "+str(json.write(y)==j4))
+	} else e {
+		print("ERR mutual [K?] "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T4, reflect.encode(x4))??x4))==len(reflect.encode(x4)))
+	if let y = json.read(T4, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x5 = T5 { v: {"k": [K.X(I.Z(K.Y))]} }
+	let j5 = json.write(x5)
+	if let y = json.read(T5, j5) {
+		print("j mutual {str: [K]} "+str(json.write(y)==j5))
+	} else e {
+		print("ERR mutual {str: [K]} "+e)
+	}
+	if let y = reflect.decode(T5, reflect.encode(x5)) {
+		print("r mutual {str: [K]} "+str(json.write(y)==j5))
+	} else e {
+		print("ERR mutual {str: [K]} "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T5, reflect.encode(x5))??x5))==len(reflect.encode(x5)))
+	if let y = json.read(T5, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+	let x6 = T6 { v: H { k: K.X(I.Z(K.Y)), o: K.X(I.Z(K.Y)), a: [K.X(I.Z(K.Y))], m: {"q": K.X(I.Z(K.Y))} } }
+	let j6 = json.write(x6)
+	if let y = json.read(T6, j6) {
+		print("j mutual H "+str(json.write(y)==j6))
+	} else e {
+		print("ERR mutual H "+e)
+	}
+	if let y = reflect.decode(T6, reflect.encode(x6)) {
+		print("r mutual H "+str(json.write(y)==j6))
+	} else e {
+		print("ERR mutual H "+e)
+	}
+	print(len(reflect.encode(reflect.decode(T6, reflect.encode(x6))??x6))==len(reflect.encode(x6)))
+	if let y = json.read(T6, "{\"v\": \"zz\"}") {
+		print("BAD "+json.write(y))
+	} else e {
+		print(e)
+	}
+}
