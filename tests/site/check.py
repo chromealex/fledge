@@ -50,6 +50,16 @@ for rel, pg in pages.items():
         elif frag and target.endswith(".html") and frag not in pages[os.path.normpath(target)].ids:
             bad.append(f"{rel}: no id #{frag} in {target}")
 
+# numbers that were withdrawn must not come back through README.md or a spec page
+preview = re.search(r"^PREVIEW = True", open(os.path.join(root, "tools/site.py"), encoding="utf-8").read(), re.M)
+for rel in pages:
+    text = open(os.path.join(site, rel), encoding="utf-8").read()
+    for w in ("1040/1040", "older Fledge", "numbers below are older") + (("shaders-gpu-time", "shaders-compile-time") if preview else ()):
+        if w in text:
+            bad.append(f"{rel}: withdrawn numbers ({w})")
+    if preview and 'class="preview"' not in text:
+        bad.append(f"{rel}: not marked as a preview")
+
 index = json.load(open(os.path.join(site, "docs/search.json"), encoding="utf-8"))
 urls = {e["u"].split("#")[0] for e in index}
 titles = " ".join(e["t"] for e in index)

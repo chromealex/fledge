@@ -1,9 +1,9 @@
 # The website on GitHub Pages: docs, playground and benchmarks (tools/site.py), built from main on every push.
-# Pushes to claude/site build and test it without deploying.
+# It only deploys the site: no tags, no releases. A run by hand on another branch builds and tests without deploying.
 name: pages
 on:
   push:
-    branches: [main, "claude/site"]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ permissions:
   id-token: write
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false  # the newest push waits, so that a busy main still deploys
 env:
   WASI_SDK: wasi-sdk-35.0-x86_64-linux
 jobs:

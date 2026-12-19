@@ -22,6 +22,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "https://github.com/chromealex/fledge"
 SRC = REPO + "/blob/main/"
 SITE = os.path.join(ROOT, "tools", "site")
+# True until version 1.0.0 is released: a notice on every page, no working installers yet, and benchmark numbers that
+# are out of date or being measured again are left out (see current_numbers). The release sets it to False.
+PREVIEW = True
 
 
 # Install lines, read from README.md when it has them (## Install), else these.
@@ -301,13 +304,14 @@ class Site:
 <div id="results" class="results" role="listbox" hidden></div>
 </form>
 </header>
+{f'<p class="preview" role="note"><strong>Preview.</strong> Fledge 1.0 is not released yet: the language, the modules and the numbers here follow the <code>main</code> branch and can still change.</p>' if PREVIEW else ""}
 <div class="wrap{' with-side' if side else ''}">
 {side_html}
 <main id="main">
 {body}
 </main>
 </div>
-<footer><p>Fledge {esc(self.version)} · <a href="{REPO}">Source on GitHub</a> · MIT license · This site has no cookies and no tracking.</p></footer>
+<footer><p>Fledge {esc(self.version)}{" preview" if PREVIEW else ""} · <a href="{REPO}">Source on GitHub</a> · MIT license · This site has no cookies and no tracking.</p></footer>
 <script src="{up}assets/search.js" defer></script>
 {scripts}</body>
 </html>
@@ -434,11 +438,21 @@ class Site:
 
     # ---- benchmarks ----
 
+    def current_numbers(self, text):
+        """The benchmark sections without the numbers that don't hold for this version: the table of an older Fledge
+        and, until the release, the shader tables, which are being measured again."""
+        text = re.sub(r"\*\*The numbers below are older.*?(?=\nFlagship:)", "", text, flags=re.S)
+        if PREVIEW:
+            text = re.sub(r"<!-- real shaders -->.*?<!-- /real shaders -->\n*", "", text, flags=re.S)
+            text = re.sub(r"(\n## Shaders\n).*?(?=\n## |\Z)", r"\1\n`fledge shader` turns Fledge into Metal Shading Language or SPIR-V. "
+                          "The shader tables are being measured again and will be back here for 1.0.\n", text, flags=re.S)
+        return text
+
     def benchmarks(self):
         readme = read("README.md")
         start = readme.find("\n## Benchmarks")
         end = readme.find("\n## Status")
-        part = readme[start:end if end > 0 else len(readme)]
+        part = self.current_numbers(readme[start:end if end > 0 else len(readme)])
         url = "benchmarks/index.html"
         md = Md(self.linker(url, ""))
         body = md.render(part)
@@ -533,6 +547,11 @@ class Site:
         points = re.findall(r"^- \*\*(.+?)\*\* (.+)$", readme, re.M)[:7]
         pts = "".join(f"<li><strong>{esc(a)}</strong> {Md(self.linker('index.html', '')).inline(b)}</li>" for a, b in points)
         inst = "".join(f'<div class="install"><h3>{esc(t)}</h3><pre><code>{esc(c)}</code></pre></div>' for t, c in self.install())
+        early = f"""<p class="note"><strong>No version is released yet</strong>, so the installers below have nothing to download until 1.0 is out. Until then build Fledge from source (Rust and a C compiler):</p>
+<pre><code>git clone {REPO}
+cd fledge && cargo build --release    # target/release/fledge</code></pre>
+<p>From 1.0 on:</p>
+""" if PREVIEW else ""
         body = f"""<section class="hero">
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/fledge-logo-white.svg"><img src="assets/fledge-logo.svg" alt="Fledge" width="320" height="96" class="logo"></picture>
 <p class="lead">{esc(tagline)}</p>
@@ -544,7 +563,7 @@ class Site:
 </div>
 <section id="install">
 <h2>Install</h2>
-{inst}
+{early}{inst}
 <p>The installers put <code>fledge</code> in <code>~/.fledge/bin</code> (<code>%USERPROFILE%\\.fledge\\bin</code> on Windows) and check the SHA-256 of the download. Or take an archive from <a href="{REPO}/releases">GitHub releases</a>: <code>fledge</code> is one file. <code>check</code>, <code>fix</code>, <code>test</code> and <code>run</code> need nothing else; <code>fledge build</code> uses clang or gcc (MinGW-w64 gcc on Windows).</p>
 <pre><code>fledge run hello.fdg       # check, compile in memory, run
 fledge test hello.fdg      # the test blocks, as JSON

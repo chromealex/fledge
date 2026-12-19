@@ -170,3 +170,4 @@ button:disabled { opacity: .55; cursor: default; }
 .play .out { margin: 0; border: 0; border-radius: 0; min-height: 6rem; max-height: 28rem; white-space: pre-wrap; word-break: break-word; }
 .play .out .err { color: var(--wrong); }
 footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; text-align: center; padding: 1.2rem; }
+.preview { margin: 0; padding: .45rem 1rem; text-align: center; font-size: .9rem; background: var(--soft); border-bottom: 1px solid var(--line); }
