@@ -137,7 +137,8 @@ const OVERFLOW: i64 = 217;
 /// How deep calls may go. The interpreter needs more stack per call than machine code, so it runs on a thread
 /// with a stack of `STACK` bytes and stops at this depth, with the error that machine code gives.
 const DEPTH: usize = 200_000;
-const STACK: usize = 1 << 30;
+/// wasm32 (the playground): the 8 MB of stack that tools/play/build.sh links.
+const STACK: usize = if cfg!(target_family = "wasm") { 8 << 20 } else { 1 << 30 };
 
 fn fl(v: V) -> f64 {
     f64::from_bits(v as u64)

@@ -60,9 +60,12 @@ fn main() {
     // the loop of the bytecode interpreter, see vm.rs
     new().file("src/vm.c").opt_level(3).pic(true).flag("-ffp-contract=off").compile("fledgevm");
     if wasm {
+        // setjmp and longjmp of wasi-sdk; a copy, since its folder would also give its own libc to the linker,
+        // which must use the one of Rust
         let sdk = std::env::var("WASI_SDK_PATH").unwrap();
-        println!("cargo:rustc-link-search=native={sdk}/share/wasi-sysroot/lib/wasm32-wasip1");
-        println!("cargo:rustc-link-lib=static=setjmp");
+        let out = std::env::var("OUT_DIR").unwrap();
+        std::fs::copy(format!("{sdk}/share/wasi-sysroot/lib/wasm32-wasip1/libsetjmp.a"), format!("{out}/libfledgesetjmp.a")).unwrap();
+        println!("cargo:rustc-link-lib=static=fledgesetjmp");
     }
     // The runtime unit of release builds, ready made; flags as in build_release in main.rs.
     let mut b = new();

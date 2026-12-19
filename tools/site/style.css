@@ -38,6 +38,7 @@
 	}
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
 	margin: 0;
@@ -85,6 +86,7 @@ nav.side a { display: block; padding: .12rem .5rem; border-radius: 4px; color: v
 nav.side a:hover { background: var(--soft); }
 nav.side a[aria-current] { background: var(--soft); color: var(--accent); font-weight: 600; }
 @media (max-width: 860px) {
+	header.top { position: static; gap: .6rem 1.2rem; }
 	.wrap.with-side { display: block; }
 	nav.side { position: static; max-height: none; border-bottom: 1px solid var(--line); margin-bottom: 1rem; padding-bottom: 1rem; }
 	nav.side ul { display: flex; flex-wrap: wrap; gap: .1rem .3rem; }

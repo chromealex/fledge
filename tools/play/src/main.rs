@@ -86,7 +86,6 @@ fn main() {
                     }
                 }
                 println!("{{\"ok\":{},\"passed\":{pass},\"failed\":{fail},\"tests\":[{}]}}", fail == 0, items.join(","));
-                fail
             });
             let _ = std::io::stdout().flush();
             if fail > 0 {
