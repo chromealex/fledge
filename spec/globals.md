@@ -20,7 +20,9 @@ fn tick() {
   that the main file uses first, the main file last, each from top to bottom. A value may call functions; reading a
   global before it is set, also inside a called function, is FDG0020.
 - **Main thread only.** Code that runs on another thread (`parallel`, a `spawn`ed function and what it calls) cannot
-  use globals (FDG0012): copy the value into a local before `parallel`, or pass it to the task.
+  use globals (FDG0012): copy the value into a local before `parallel`, or pass it to the task. A function value that
+  goes to another thread (a handler of `http`, a job, `spawn f()` of a variable) may read a `let` that nothing in the
+  program changes.
 - A local of the same name hides the global. A `const` is still the way for values known before the program runs.
 
 ## Memory

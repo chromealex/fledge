@@ -77,3 +77,6 @@ test "on one thread the captured list stays shared" {
 	push(xs, 2)
 	assert f()==2
 }
+
+fn main() {
+}
