@@ -249,7 +249,8 @@ class Tool:
         self.folder(case)
         if case in ("next", "check") and self.lang in WARM:
             os.rmdir(self.cache)
-            subprocess.run(["cp", "-cRp", self.cache + ".warm", self.cache], check=True)
+            # Go never changes a file of its cache, so links do; its cache has thousands of files
+            subprocess.run(["cp", "-Rpl" if self.lang == "go" else "-cRp", self.cache + ".warm", self.cache], check=True)
         self.write(self.text())
 
 
