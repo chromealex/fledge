@@ -16,6 +16,7 @@ extern fn _out_copy(s: ptr, to: [u8]) = "fdg_zip_out_copy"
 extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
 extern fn _stream_free(s: ptr) = "fdg_zip_stream_free"
 extern fn _copy(data: str, n: long) -> ptr = "fdg_zip_copy"
+extern fn _drop() = "fdg_zip_drop"
 extern fn _is_null(p: ptr) -> bool = "fdg_zip_is_null"
 
 extern fn zip_open(path: str, flags: int, err: [int]) -> ptr
@@ -334,32 +335,39 @@ fn _extract(path: str, dir: str, max: long) -> int! {
 	return files
 }
 
+// Gives up the archive that is being written, and frees the copies of its data.
+fn _discard(z: ptr) {
+	zip_discard(z)
+	_drop()
+}
+
 // Makes the archive path (replacing it) from files, compressed with deflate.
 fn write(path: str, files: [File]) -> ! {
 	let z = _open(path, 1+8)?
 	for f in files {
 		if !_safe(f.name) {
-			zip_discard(z)
+			_discard(z)
 			fail("zip: unsafe name "+f.name)
 		}
 		let data = f.data
 		let n = len(data)
-		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 1)
+		let src = zip_source_buffer(z, _copy(data, long(n)), u64(n), 0)
 		if _is_null(src) {
 			let m = zip_strerror(z)
-			zip_discard(z)
+			_discard(z)
 			fail("zip: "+m)
 		}
 		if zip_file_add(z, f.name, src, 10240)<0 {
 			zip_source_free(src)
 			let m = zip_strerror(z)
-			zip_discard(z)
+			_discard(z)
 			fail("zip: "+f.name+": "+m)
 		}
 	}
 	if zip_close(z)!=0 {
 		let m = zip_strerror(z)
-		zip_discard(z)
+		_discard(z)
 		fail("zip: "+path+": "+m)
 	}
+	_drop()
 }
