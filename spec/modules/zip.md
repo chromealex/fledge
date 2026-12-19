@@ -22,7 +22,7 @@ struct File { name: str, data: str }                    // name with / between f
 - `extract` refuses archives with absolute names, `..` parts or names that go through a link inside the folder, before it writes anything;
   on Windows also names that no file has there: with `<>"|?*`, a dot or space at the end of a part, devices (`nul`, `com1`).
 - `extract_max` stops at the file that goes over max; files written before it stay, and the error says how many.
-- Damaged data is an error: checksums are always checked.
+- Damaged data is an error: checksums are always checked. So is a file over 2147483647 bytes, more than a `str` holds.
 
 ```
 use zip
