@@ -1114,7 +1114,7 @@ impl C<'_> {
                 w += &format!("{} v{v};\n", self.ty(&locals[*v]));
             }
             let body = std::mem::take(&mut self.o);
-            let heads = std::mem::take(&mut self.heads);
+            let (heads, walks) = (std::mem::take(&mut self.heads), std::mem::take(&mut self.walks));
             self.part = true;
             if clean {
                 self.line(format!("char *m{n} = tn_mark();"));
@@ -1139,7 +1139,7 @@ impl C<'_> {
                 _ => {}
             }
             self.part = false;
-            self.heads = heads;
+            (self.heads, self.walks) = (heads, walks);
             let work = std::mem::replace(&mut self.o, body);
             self.top += &format!("{c}}};\n{w}{work}}}\n");
 
@@ -1258,10 +1258,10 @@ impl C<'_> {
         }
         let before = std::mem::take(&mut self.o);
         let part = std::mem::replace(&mut self.part, true);
-        let heads = std::mem::take(&mut self.heads);
+        let (heads, walks) = (std::mem::take(&mut self.heads), std::mem::take(&mut self.walks));
         let r = self.expr(body);
         self.part = part;
-        self.heads = heads;
+        (self.heads, self.walks) = (heads, walks);
         let work = std::mem::replace(&mut self.o, before);
         let i = self.facts.expr(body);
         let (mark, free) = if i.makes { ("char *m = tn_mark();\n", "tn_release(m);\n") } else { ("", "") };
@@ -1294,4 +1294,33 @@ fn bound_vars(e: &Expr, out: &mut Vec<usize>) {
         out.extend(ps.iter().map(|p| p.2));
     }
     parts(e, &mut |x| bound_vars(x, out));
+}
+
+/// The map m of `keys(m)`, when it is a variable or a field of one.
+pub fn walk(e: &Expr) -> Option<&Expr> {
+    fn place(e: &Expr) -> bool {
+        match &e.k {
+            EK::Var(..) => true,
+            EK::Field(x, ..) => place(x),
+            _ => false,
+        }
+    }
+    match &e.k {
+        EK::Call(_, _, args, Callee::Builtin(B::Keys)) if place(&args[0]) => Some(&args[0]),
+        _ => None,
+    }
+}
+
+/// Position of the round, when k is the variable of a loop over the keys of the map `m`. Only a guess where the entry of
+/// k is: the body may have changed the map or put another one in its place, so tn_map_near compares the key there.
+pub fn walked<'a, T>(walks: &'a [(Expr, usize, T)], m: &Expr, k: &Expr) -> Option<&'a T> {
+    fn same(a: &Expr, b: &Expr) -> bool {
+        match (&a.k, &b.k) {
+            (EK::Var(_, a), EK::Var(_, b)) => a == b,
+            (EK::Field(a, _, _, i), EK::Field(b, _, _, j)) => i == j && same(a, b),
+            _ => false,
+        }
+    }
+    let EK::Var(_, id) = k.k else { return None };
+    walks.iter().rev().find(|w| w.1 == id && same(&w.0, m)).map(|w| &w.2)
 }

@@ -1,0 +1,166 @@
+// for k in keys(m): m[k] is looked for first at the entry of the round, so the body may do anything to the map
+
+struct Box {
+	m: {str: int}
+	n: {int: long}
+}
+
+fn fill(n: int) -> {str: int} {
+	let m: {str: int} = {}
+	for i in 0..n {
+		m[$"k{i}"] = i
+	}
+	return m
+}
+
+fn sum(m: {str: int}) -> int {
+	var s = 0
+	for k in keys(m) {
+		s += m[k]
+	}
+	return s
+}
+
+fn bump(m: {str: int}, k: str) {
+	m[k] += 100
+}
+
+fn main() {
+	// only read, and changed through the same key
+	let a = fill(1000)
+	for k in keys(a) {
+		a[k] += 1
+		a[k] = a[k]*2
+	}
+	print(sum(a))
+
+	// the key of the round is removed
+	let b = fill(20)
+	var s = 0
+	for k in keys(b) {
+		s += b[k]
+		if b[k]%3==0 {
+			remove(b, k)
+		}
+	}
+	print($"{s} {len(b)} {sum(b)}")
+	for k in keys(b) {
+		s += b[k]
+	}
+	print(s)
+
+	// removed and put back: it is now the last entry
+	let c = fill(6)
+	for k in keys(c) {
+		let v = c[k]
+		remove(c, k)
+		c[k] = v+10
+		s += c[k]
+	}
+	let order = join(keys(c), ",")
+	print($"{s} {order}")
+
+	// an earlier and a later key are removed, the gaps are closed when the table is full
+	let d = fill(64)
+	for k in keys(d) {
+		if has(d, k) {
+			s += d[k]
+			remove(d, $"k{d[k]+1}")
+			remove(d, $"k{d[k]/2}")
+			d[$"new{s}"] = s
+		}
+	}
+	print($"{s} {len(d)} {sum(d)}")
+
+	// the table grows
+	let e = fill(8)
+	for k in keys(e) {
+		for i in 0..50 {
+			e[$"{k}.{i}"] = i
+		}
+		s += e[k]
+		e[k] += 1
+	}
+	print($"{s} {len(e)} {sum(e)}")
+
+	// another map under the same name
+	var f = fill(5)
+	for k in keys(f) {
+		let g: {str: int} = {}
+		for i in 0..5 {
+			g[$"k{4-i}"] = i*1000
+		}
+		f[k] += 7
+		s += f[k]
+		f = g
+		s += f[k]
+	}
+	print($"{s} {sum(f)}")
+
+	// nested loops over the same map and over two maps
+	let h = fill(12)
+	let j = fill(12)
+	for k in keys(h) {
+		for l in keys(h) {
+			h[l] += h[k]%5
+			if k!=l {
+				s = (s+h[k]+h[l]+j[k])%1000003
+			}
+		}
+		for l in keys(j) {
+			s = (s+j[l]*h[k]+j[k]+h[l])%1000003
+		}
+	}
+	print(s)
+
+	// changed by a function, and read in functions made inside the loop
+	let items = [1, 2, 3]
+	for k in keys(h) {
+		bump(h, k)
+		let t = map(items, x => x+h[k])
+		s = (s+t[2]+h[k])%1000003
+	}
+	print(s)
+
+	// fields, int keys, and the value is replaced
+	let x = Box { m: fill(30), n: {} }
+	for i in 0..30 {
+		x.n[i*7919-100] = i
+	}
+	for k in keys(x.m) {
+		x.m[k] += 1
+		s += x.m[k]
+	}
+	for k in keys(x.n) {
+		x.n[k] += long(k)
+		if k%2==0 {
+			remove(x.n, k)
+		} else {
+			s += int(x.n[k])
+		}
+	}
+	print($"{s} {len(x.n)}")
+
+	// values that the loop makes are kept
+	let w: {str: [str]} = { "a": ["x"], "b": ["y"], "c": [] }
+	for k in keys(w) {
+		push(w[k], k+"!")
+		w[k] = map(w[k], y => y+k)
+		w[k+k] = [$"{len(w[k])}"]
+	}
+	for k in keys(w) {
+		let items = join(w[k], ",")
+		print($"{k} {items}")
+	}
+	print(tail(fill(3))??-1)
+}
+
+// removes every key while it walks
+fn tail(m: {str: int}) -> int? {
+	var s = 0
+	for k in keys(m) {
+		s += m[k]
+		remove(m, k)
+	}
+	return match len(m)==0 { true => s, false => none }
+}

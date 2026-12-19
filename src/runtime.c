@@ -3608,6 +3608,19 @@ TN void *tn_map_at(tn_map *m, int64_t k, int64_t s, int64_t line) {
     if (__builtin_expect(!p, 0)) tn_no_key(k, s, line);
     return p;
 }
+// the same in round i of a loop over the keys of m: while no key was removed, the entry of k is number i
+TN void *tn_map_near(tn_map *m, int64_t k, int64_t s, int64_t line, int64_t i) {
+    if (__builtin_expect(i < m->n && m->e[i].key == k && !m->dead, 1)) return &m->e[i].val;
+    return tn_map_at(m, k, s, line);
+}
+// adds key k with the hash h at ~i, where tn_probe found its place; there must be room
+static inline void *tn_map_add(tn_map *m, int64_t k, uint32_t h, int64_t i) {
+    tn_ent *e = &m->e[m->n++];
+    m->idx[~i] = (uint64_t)h << 32 | (uint64_t)m->n;
+    m->len++;
+    e->key = k;
+    return &e->val;
+}
 // like find, but adds a missing key; the caller stores the value at once
 static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int64_t k, int64_t s, tn_side *rs) {
     uint32_t h = tn_hash(k, s);
@@ -3620,21 +3633,17 @@ static inline __attribute__((always_inline)) void *tn_map_put_rs(tn_map *m, int6
         tn_map_grow_rs(m, m->cap ? m->cap * 2 : 8, rs);
         i = tn_probe(m, k, s, h);
     }
-    tn_ent *e = &m->e[m->n++];
-    m->idx[~i] = (uint64_t)h << 32 | (uint64_t)m->n;
-    m->len++;
-    e->key = k;
-    return &e->val;
+    return tn_map_add(m, k, h, i);
 }
 TN void *tn_map_put(tn_map *m, int64_t k, int64_t s) { return tn_map_put_rs(m, k, s, 0); }
 // the same for a map older than the loop round
 // A new str key is kept too, see tn_keep_str.
 TN void *tn_map_put_in(tn_map *m, int64_t k, int64_t s, tn_side *a) {
-    if (s == 1) {
-        void *p = tn_map_find(m, k, s);
-        if (p) return p;
-        k = (int64_t)tn_keep_str((tn_str *)k, a);
-    }
+    uint32_t h = tn_hash(k, s);
+    int64_t i = m->cap ? tn_probe(m, k, s, h) : -1;
+    if (i >= 0) return &m->e[(uint32_t)m->idx[i] - 1].val;
+    if (s == 1) k = (int64_t)tn_keep_str((tn_str *)k, a);
+    if (m->n < m->cap) return tn_map_add(m, k, h, i); // nothing is allocated for the map itself
     if (!m->cap) a = tn_home(m, a); // it gets its record now
     tn_use(a);
     void *p = tn_map_put(m, k, s);
@@ -3900,12 +3909,16 @@ TN tn_str *tn_keep_new(tn_str *x, tn_side *s) {
 // m[k] = ... for a map older than the round, in a loop that frees: the old value is freed (d its shape, or 0), a
 // new str key is a copy of its own, and data that the map outgrows is freed
 TN void *tn_map_put_drop(tn_map *m, int64_t k, int64_t s, tn_side *a, const int32_t *d) {
-    void *p = tn_map_find(m, k, s);
-    if (p) {
+    uint32_t h = tn_hash(k, s);
+    int64_t i = m->cap ? tn_probe(m, k, s, h) : -1;
+    void *p;
+    if (i >= 0) {
+        p = &m->e[(uint32_t)m->idx[i] - 1].val;
         if (d) tn_drop_in(a, *(void **)p, d);
         return p;
     }
     if (s == 1) k = (int64_t)tn_keep_new((tn_str *)k, a);
+    if (m->n < m->cap) return tn_map_add(m, k, h, i); // nothing is allocated for the map itself
     tn_ent *e = m->e;
     int64_t b = m->cap * (int64_t)sizeof(tn_ent);
     if (!m->cap) a = tn_home(m, a); // it gets its record now
