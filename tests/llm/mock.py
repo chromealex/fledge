@@ -13,7 +13,7 @@ With tools in the request and no tool result yet, it asks for the first tool wit
 result it answers "Result: <the result>". With a JSON schema it answers {"name": "Ann", "age": 31}.
 Usage: mock.py PORT
 """
-import json, sys, threading
+import json, socketserver, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = "test-key"
@@ -203,4 +203,10 @@ class H(BaseHTTPRequestHandler):
         self.reply(200, json.dumps(msg))
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self):  # HTTPServer's asks DNS for the name of this machine, which can take longer than the test waits
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+Server(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

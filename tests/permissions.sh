@@ -218,6 +218,7 @@ modes db.fdg -- "file:x.db?mode=rwc"; expect "a database outside, as a URI" "$de
 # net: a local server with a page and a redirect to another name of the same machine
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 cat > server.py <<EOF
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -226,7 +227,11 @@ class H(BaseHTTPRequestHandler):
         else:
             self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
     def log_message(self, *a): pass
-ThreadingHTTPServer(("127.0.0.1", $port), H).serve_forever()
+class Server(ThreadingHTTPServer):
+    def server_bind(self):  # HTTPServer's asks DNS for the name of this machine, which can take longer than the test waits
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+Server(("127.0.0.1", $port), H).serve_forever()
 EOF
 python3 server.py &
 pid=$!
