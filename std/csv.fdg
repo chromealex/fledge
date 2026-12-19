@@ -188,17 +188,19 @@ fn _quote(f: str) -> str {
 // One line of text for a row, with its line break.
 fn line(fields: [str]) -> str {
 	if len(fields)==1&&fields[0]=="" { return "\"\"\n" }
-	var parts: [str] = []
-	for f in fields {
-		push(parts, _quote(f))
+	let n = len(fields)
+	let parts: [str] = array(n, "")
+	for i in 0..n {
+		parts[i] = _quote(fields[i])
 	}
 	return join(parts, ",")+"\n"
 }
 
 fn write(rows: [[str]]) -> str {
-	var lines: [str] = []
-	for r in rows {
-		push(lines, line(r))
+	let n = len(rows)
+	let lines: [str] = array(n, "")
+	for i in 0..n {
+		lines[i] = line(rows[i])
 	}
 	return join(lines, "")
 }
