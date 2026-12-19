@@ -49,7 +49,7 @@ lldb prog
 (En2 *) found = 0x... some(1)
 ```
 
-editors/lldb/fledge.py shows a str as its text, arrays and maps by their items, enums and `T?` as their variant
+editors/lldb/fledge.py (from the repository: https://github.com/chromealex/fledge/tree/main/editors/lldb) shows a str as its text, arrays and maps by their items, enums and `T?` as their variant
 with its values, bools as true and false. gdb works too (lines, names, stepping), without these formatters.
 
 ## Editors: fledge dap

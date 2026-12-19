@@ -35,7 +35,17 @@ if [ -n "$embed" ]; then
         *linux*) libs="-lm -lpthread -ldl" out_exe=host note="Needs glibc 2.34 or newer." ;;
         *) libs="-lm" out_exe=host note="cc comes with the Xcode command line tools." ;;
     esac
-    strip -S "$stage/$name/$exe" # symbols stay: the linker needs them
+    # without debug data and the LLVM bitcode that rustc keeps beside the machine code (two thirds of a dist build);
+    # the symbols stay, the linker needs them
+    strip -S "$stage/$name/$exe"
+    case "$target" in
+        *apple*)
+            rust=$(rustc --print sysroot)
+            DYLD_FALLBACK_LIBRARY_PATH=$rust/lib "$rust/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/rust-objcopy" \
+                --remove-section __LLVM,__bitcode --remove-section __LLVM,__cmdline "$stage/$name/$exe" ||
+                echo "dist: no working rust-objcopy, so libfledge.a keeps its LLVM bitcode (it is larger, nothing else)" >&2 ;;
+        *) objcopy --remove-section .llvmbc --remove-section .llvmcmd "$stage/$name/$exe" ;;
+    esac
     chmod 644 "$stage/$name/$exe"
     cp "$root/include/fledge.h" "$root/examples/embed/host.c" "$root/tools/fledge_bind.py" "$stage/$name/"
     cat > "$stage/$name/EMBED.txt" <<EOF
