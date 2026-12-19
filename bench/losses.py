@@ -29,6 +29,8 @@ def fledge_cols(cols):
             return [low.index(want)]
     return [i for i, c in enumerate(low) if c in ("fledge", "fledge, hand-written")][:1]
 
+own = []  # rows won by another mode of Fledge than the one compared
+
 def scan(path):
     L = open(path).read().split("\n")
     out, h2, h3, chart, load_text, i = [], "", "", None, None, 0
@@ -65,7 +67,12 @@ def scan(path):
                         f = (max if higher else min)(fv)
                         b = (max if higher else min)(others)
                         bests = [c for v, c in others if v == b[0]]
-                        if b[0] and f[0]:
+                        if b[0] and f[0] and all(c.lower().startswith("fledge") for c in bests):
+                            own.append((os.path.relpath(path, ROOT), name, rname, f[0], b[0], bests[0]))
+                            counts = False
+                        else:
+                            counts = True
+                        if counts and b[0] and f[0]:
                             gap = b[0] / f[0] if higher else f[0] / b[0]
                             out.append((gap, os.path.relpath(path, ROOT), name, rname, f, b[0], bests, load, higher))
                 j += 1
@@ -105,4 +112,10 @@ for title, kinds in groups:
         fcol = f" ({fv[1]})" if "interp" in fv[1].lower() or "run" in fv[1].lower() else ""
         print(f"| {n} | {gap:.2f}x | {f}: {name} | {rname} | {fv[0]:g}{fcol} | {bv:g} | {', '.join(bests)} | {load} |")
     print()
+print(f"## Won by another Fledge mode ({len(own)} rows)\n")
+print("The best value is Fledge's, but of another mode than the one compared above: the fast build, or no asm code.\n")
+print("| table | row | compared | best | best is |\n|---|---|---:|---:|---|")
+for f, name, rname, fv, bv, c in own:
+    print(f"| {f}: {name} | {rname} | {fv:g} | {bv:g} | {c} |")
+print()
 print(open(os.path.join(HERE, "losses-notes.md")).read().rstrip())
