@@ -12,7 +12,7 @@ fail() { echo "FAIL $*"; bad=1; }
 
 # ---- texts that C reads ----
 # C of a module gets a text in place, without a zero byte at its end, when the next parameter is its length: a long
-# or u64 named n, m, len, pn or something_n (src/check.rs). Any other number after a text has to be listed here: the
+# or u64 named n, m, len, pn or something_n (src/check.rs; only in std, never in programs). Any other number after a text has to be listed here: the
 # C function then gets a copy with the zero byte.
 python3 - "$here"/../std/*.fdg <<'EOF' || bad=1
 import re, sys

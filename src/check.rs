@@ -511,7 +511,7 @@ const MIN_PARALLEL: usize = 300;
 pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Vec<Diag>, Vec<Need>) {
     for f in &mut p.funcs {
         if let Some(x) = &mut f.ext {
-            let module = x.sym.starts_with("fdg_") || files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
+            let module = files.all.get(files.at(f.sp.s)).is_some_and(|m| m.std);
             let length = |n: &str| matches!(n, "n" | "m" | "len" | "pn") || n.ends_with("_n");
             x.sized = (0..f.params.len()).map(|k| module && f.params.get(k + 1).is_some_and(|p| length(&p.0))).collect();
         }

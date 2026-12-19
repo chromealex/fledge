@@ -1,4 +1,4 @@
-// C functions that are named like those of the standard modules (see src/check.rs, `sized`)
+// C functions of a program, named like those of the standard modules
 #include <stdint.h>
 #include <string.h>
 // reads up to the zero byte
