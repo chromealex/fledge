@@ -36,6 +36,14 @@ if printf '#include <sqlite3.h>\nint main(void) { return 0; }\n' | cc -x c - -o 
 else
     echo "SKIP sqlite: no libsqlite3-dev"
 fi
+# crypto has instructions of the processor that an old compiler may not know
+if printf '#include <sodium.h>\nint main(void) { return sodium_init(); }\n' | cc -x c - -o "$dir/t" -lsodium 2> /dev/null; then
+    python3 tools/tests_to_main.py tests/data/crypto_test.fdg "$dir/crypto_test.fdg"
+    "$fledge" run "$dir/crypto_test.fdg" > "$dir/crypto_test.run" 2>&1 < /dev/null || { cc=run fail crypto; }
+    echo "$dir/crypto_test.fdg crypto_test 1" >> "$dir/list"
+else
+    echo "SKIP crypto: no libsodium-dev"
+fi
 [ "$(wc -l < "$dir/list")" -gt 60 ] || { cc=list fail "only $(wc -l < "$dir/list") programs"; }
 for cc in ${OLD_CC:-gcc-11 clang-14}; do
     real=$(command -v "$cc") || { echo "SKIP $cc: not installed"; continue; }
