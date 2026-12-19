@@ -63,7 +63,7 @@ void *fdg_zip_stream(const char *data, int64_t n, int64_t out_guess) {
     return s;
 }
 
-// Before each deflate or inflate: feed the next part of the input and make room in the output.
+// Before each deflate: feed the next part of the input and make room in the output.
 // Returns 0 if memory ran out.
 int32_t fdg_zip_room(zp_stream *s) {
     size_t used = (size_t)(s->z.next_out - s->out);

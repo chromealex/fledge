@@ -71,8 +71,8 @@ const TABLE: &[(&str, &str, u8)] = &[
     ("websocket", "start_tls serve_tls", NET | READ),
     ("window", "open open_gpu", DEVICE),
     ("window", "offscreen", 0),
-    ("zip", "list read read_all", READ),
-    ("zip", "extract", READ | WRITE),
+    ("zip", "list read read_all read_max read_all_max", READ),
+    ("zip", "extract extract_max", READ | WRITE),
     ("zip", "write", WRITE),
 ];
 
@@ -154,7 +154,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _text _error _native_kind _native_ptr _pixel_size _resized time", 0),
     ("zip", "zip_open _is_link", READ),
     ("zip", "mkdir", WRITE),
-    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd inflateInit2_ inflate inflateEnd _zsize _stream \
+    ("zip", "zlibVersion deflateInit2_ deflate deflateEnd _zsize _stream \
         _room _fed _out_len _out_copy _msg _stream_free _copy _is_null zip_close zip_discard \
         zip_strerror zip_error_init_with_code zip_error_strerror zip_error_fini zip_get_num_entries \
         zip_get_name zip_name_locate zip_stat_index zip_fopen_index zip_fread zip_fclose \
