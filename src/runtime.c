@@ -5448,9 +5448,10 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
-    // bits above the first: a slot array is also read under another name (src/conc.rs), so one thread runs it
-    int serial = keeps >> 1;
-    keeps &= 1;
+    // bit 0: a part keeps memory that it made; bit 1: it does in the interpreter, which has value structs on the heap;
+    // bits above: a slot array is also read under another name (src/conc.rs), so one thread runs it
+    int serial = keeps >> 2;
+    keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
     int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
     if (one) {
@@ -5499,7 +5500,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     } else {
         tn_group g;
         memset(&g, 0, sizeof g);
-        g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
+        g.lines = 1; g.keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         void *volatile sides = tn_sides_now();
         if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }

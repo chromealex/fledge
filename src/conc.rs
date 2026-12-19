@@ -135,13 +135,16 @@ pub fn lower(p: &mut Prog) {
         (spawns, any)
     });
     let spawns = found.iter().any(|x| x.0);
+    // before any function is lowered, as a body may call each of them
+    let mut stores: HashMap<usize, _> = (0..p.funcs.len()).filter(|i| found[*i].1).map(|i| (i, crate::check::all_part_stores(p, &p.funcs[i].body))).collect();
     for i in 0..p.funcs.len() {
         let f = &p.funcs[i];
         if f.ext.is_some() || !found[i].1 && !(spawns && (f.name == "main" || f.is_test)) {
             continue;
         }
+        let stores = stores.remove(&i).unwrap_or_default();
         let mut body = std::mem::take(&mut p.funcs[i].body);
-        let mut l = Low { p, f: i };
+        let mut l = Low { p, f: i, stores };
         l.block(&mut body);
         let f = &p.funcs[i];
         if spawns && (f.name == "main" || f.is_test) {
@@ -231,7 +234,7 @@ fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
     stmt(SK::Let(format!("v{id}"), sp, sp, mutable, None, e, id), sp)
 }
 /// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
-fn bits(t: &Ty) -> bool {
+pub(crate) fn bits(t: &Ty) -> bool {
     !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj)
 }
 
@@ -354,6 +357,8 @@ impl<'a> Desc<'a> {
 struct Low<'a> {
     p: &'a mut Prog,
     f: usize,
+    /// what parts store in items, of loops and of `parallel { }` (check::all_part_stores)
+    stores: (HashMap<usize, u8>, HashMap<usize, u8>),
 }
 impl Low<'_> {
     fn local(&mut self, t: Ty) -> usize {
@@ -792,12 +797,15 @@ impl Low<'_> {
                 }
             }
         });
+        // a slot of data keeps it in both; what goes into the item itself may be memory in the interpreter only
+        let stores = self.stores.0.get(&id).copied().unwrap_or(0);
+        let keeps = if keeps { 3 } else { stores };
         let mut flags = int(sums.len() as i128 | (keeps as i128) << 8, sp);
         for &o in &slot_arrs {
             let t = self.ty(o);
             for &u in used.iter().filter(|u| **u != o && self.ty(**u) == t) {
                 let same = conc(op::SAME, vec![var(o, &t, sp), var(u, &t, sp)], sp, Ty::Long);
-                let bit = ex(EK::Bin(Op::Mul, Box::new(same), Box::new(ex(EK::Int(512), sp, Ty::Long))), sp, Ty::Long);
+                let bit = ex(EK::Bin(Op::Mul, Box::new(same), Box::new(ex(EK::Int(1024), sp, Ty::Long))), sp, Ty::Long);
                 flags = ex(EK::Bin(Op::Add, Box::new(long(flags)), Box::new(bit)), sp, Ty::Long);
             }
         }
@@ -830,6 +838,7 @@ impl Low<'_> {
     }
     fn par_lines_conc(&mut self, lines: Vec<Line>, sp: Span, out: &mut Vec<Stmt>) {
         let mut cls = vec![];
+        let stores = lines.first().and_then(|l| self.stores.1.get(&l.sp.s)).copied().unwrap_or(0);
         let mut keeps = false;
         let mut named = vec![];
         let at: Vec<String> = lines.iter().map(|l| l.sp.line.to_string()).collect();
@@ -851,7 +860,7 @@ impl Low<'_> {
         }
         let ft = Ty::Fn(vec![], Box::new(Ty::Void));
         let arr = ex(EK::Array(cls), sp, Ty::Arr(Box::new(ft)));
-        out.push(stmt(SK::Expr(conc(op::PAR_LINES, vec![arr, int(keeps as i128, sp), text(at.join(" "), sp)], sp, Ty::Void)), sp));
+        out.push(stmt(SK::Expr(conc(op::PAR_LINES, vec![arr, int(if keeps { 3 } else { stores as i128 }, sp), text(at.join(" "), sp)], sp, Ty::Void)), sp));
         for ((n, nsp), id, slot, t, lsp) in named {
             let v = item(var(slot, &Ty::Arr(Box::new(t.clone())), lsp), &t);
             out.push(stmt(SK::Let(n, nsp, lsp, false, None, v, id), lsp));

@@ -57,6 +57,14 @@ fn main() {
   `int` or `f64` total, write slots and `sum` them after the loop.
 - Calls are fine, also of your functions, as long as they do not change data from outside: a function that
   pushes to or assigns into a parameter may only get values made in the body.
+- What a part makes and stores through the loop's own item (`e.name = "unit "+str(i)`), also in a nested loop, stays
+  until the region that the loop is in ends (spec/memory.md), also after another value has replaced it. So a loop of
+  frames that does this grows, with 200 new texts a frame by 10 to 25 KB a frame. Memory stays flat when the parts
+  write slots and a plain loop stores them: `parallel for i in 0..n { names[i] = ... }`, then `for i in 0..n {
+  es[i].name = names[i] }`, with `names` made in each frame. That is for compiled code (`run`, `build`, `build
+  --release`): with `--interpret` such loops grow too, also a plain loop that stores new texts in older items, by 6 to
+  18 KB a frame. Numbers, and value structs in compiled code, take nothing. Store through the loop's variable itself,
+  not through another value that holds the item.
 - No `break` or `return`; `continue` ends one item.
 - A runtime error in an item stops the loop; the error of the first failing item (in order) is reported,
   the same as without `parallel`. `print` writes whole lines; their order may differ from run to run.
