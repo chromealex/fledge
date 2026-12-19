@@ -137,7 +137,7 @@ def build(s):
         entry = s[col].get("spv_entry", "main" if s[col]["lang"] == "glsl" else s[col].get("entry", "main"))
         out[col] = (spirv_cross(spv, entry, f"{w}.{col}.metal", True), None)
     # Slang (slangc's own MSL; and SPIR-V through SPIRV-Cross) and rust-gpu ports, where they exist; their resources
-    # are declared in the order of the Fledge parameters, so they take the same binding numbers
+    # are declared in the order of the Fledge parameters, so they take the same binding numbers (or `port_bindings` has them)
     slang = os.path.join(PORTS, f"{name}.slang")
     if os.path.exists(slang) and (not ONLY_COLS or {"slang", "slang via SPIR-V"} & set(ONLY_COLS)):
         cc["slang"] = [SLANGC, slang, "-target", "metal", "-line-directive-mode", "none", "-o", w + ".slang.metal"]
@@ -211,7 +211,8 @@ def bind(s, col, path, entry, args, run_dir):
             continue
         # by name, or by kind and binding (alias "buffer:4") where SPIRV-Cross names a block _NN
         if col in ("fledge via SPIR-V", "slang via SPIR-V", "rust-gpu"):
-            n = BINDINGS[s["name"]].get(idx, name)
+            names = BINDINGS[s["name"]] if col == "fledge via SPIR-V" else {**BINDINGS[s["name"]], **s.get("port_bindings", {})}
+            n = names.get(idx, name)
         elif col == "slang":
             # slangc names a global `x` x_N in the entry point
             n = re.sub(r"_\d+$", "", name)
