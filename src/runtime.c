@@ -4939,7 +4939,8 @@ static int64_t *tn_atomics_at(tn_atomics *a, int64_t b) {
 
 // ---- rings: fixed queues of plain values that never allocate or lock (spec/concurrency.md) ----
 // A bounded queue for any number of threads (D. Vyukov's): each cell has a sequence number that says whether it
-// is free for the push of round `pos` or full for its pop. Items are `size` bytes in place (`n Z` descriptors);
+// is free for the push of round `pos` (2 * pos) or full for its pop (2 * pos + 1; two per round, so that a ring of
+// one cell can tell full from free for the next round). Items are `size` bytes in place (`n Z` descriptors);
 // the interpreter keeps structs on the heap (`r Z 0`), whose bytes are copied in and out of their boxes.
 typedef struct {
     int64_t cap, size, boxed;
@@ -4967,18 +4968,18 @@ static tn_ring *tn_ring_new(int64_t n, const tn_str *desc, int64_t line) {
     r->seq = malloc(sizeof(int64_t) * (size_t)n);
     r->data = calloc((size_t)n, (size_t)r->size);
     if (!r->seq || !r->data) tn_panic(10, line, 0, 0);
-    for (int64_t i = 0; i < n; i++) r->seq[i] = i;
+    for (int64_t i = 0; i < n; i++) r->seq[i] = 2 * i;
     return r;
 }
 // puts the item at p in; 0 when the ring is full
 static int tn_ring_put(tn_ring *r, const void *p) {
     int64_t pos = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
     for (;;) {
-        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - pos;
+        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - 2 * pos;
         if (dif == 0) {
             if (__atomic_compare_exchange_n(&r->tail, &pos, pos + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
                 memcpy(r->data + c * r->size, r->boxed ? *(void *const *)p : p, (size_t)r->size);
-                __atomic_store_n(&r->seq[c], pos + 1, __ATOMIC_RELEASE);
+                __atomic_store_n(&r->seq[c], 2 * pos + 1, __ATOMIC_RELEASE);
                 return 1;
             }
         } else if (dif < 0) return 0;
@@ -4989,7 +4990,7 @@ static int tn_ring_put(tn_ring *r, const void *p) {
 static int tn_ring_get(tn_ring *r, void *p) {
     int64_t pos = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
     for (;;) {
-        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - (pos + 1);
+        int64_t c = pos % r->cap, s = __atomic_load_n(&r->seq[c], __ATOMIC_ACQUIRE), dif = s - (2 * pos + 1);
         if (dif == 0) {
             if (__atomic_compare_exchange_n(&r->head, &pos, pos + 1, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
                 if (r->boxed) {
@@ -4997,7 +4998,7 @@ static int tn_ring_get(tn_ring *r, void *p) {
                     memcpy(b, r->data + c * r->size, (size_t)r->size);
                     *(void **)p = b;
                 } else memcpy(p, r->data + c * r->size, (size_t)r->size);
-                __atomic_store_n(&r->seq[c], pos + r->cap, __ATOMIC_RELEASE);
+                __atomic_store_n(&r->seq[c], 2 * (pos + r->cap), __ATOMIC_RELEASE);
                 return 1;
             }
         } else if (dif < 0) return 0;
