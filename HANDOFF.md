@@ -84,6 +84,7 @@ take out its row of what may change, the mark in spec/concurrency.md and "(*expe
 
 ## The owner's decisions of 19 Dec
 
+- AIVERSE shaders: for 1.0 a random sample of 60 ports is the proof, about ten of them compared with the originals.
 - `array(n, x)`: what is written new inside is made for each place; a name inside stays shared; a bare `array(2, row)` is a
   compile error that shows both ways.
 - `checked`/`unchecked`: all of it in 1.0. Memory in frames that the system calls: 1.1.
