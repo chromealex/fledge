@@ -114,7 +114,7 @@
       "fledge-spirv": {"ratio": 1.0, "tests": 5},
       "slang-spirv": {"ratio": 0.993, "tests": 5}
      },
-     "notes": ["The languages are shader languages here. Every version gives the same output."],
+     "notes": ["The languages are shader languages here. Every version gives the same output.", "Only the five small shaders: the ports of real shaders are to be measured again."],
      "source": ["bench/shaders/README.md", "bench/shaders/real/results.json"],
      "languages": [
       {"id": "fledge", "name": "Fledge", "mode": "straight to MSL", "usual": true, "readme": true},

@@ -117,6 +117,8 @@ Programs built with `fledge build --release`, against other compiled languages.
  </picture>
 </a>
 
+The languages are shader languages here. Every version gives the same output. Only the five small shaders: the ports of real shaders are to be measured again.
+
 </details>
 
 <details><summary><b>Memory</b>: peak memory</summary>

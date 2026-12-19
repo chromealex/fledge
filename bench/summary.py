@@ -197,7 +197,8 @@ def gpu():
     real = open(os.path.join(HERE, "shaders", "real", "results.md"), encoding="utf-8").read()
     m = metric(SHADERS, vals, order[0] + order[1], "ms", "GPU time of shaders", "time of one pass on the GPU",
                ["bench/shaders/README.md", "bench/shaders/real/results.json"],
-               ["The languages are shader languages here. Every version gives the same output."])
+               ["The languages are shader languages here. Every version gives the same output."]
+               + ([] if big else ["Only the five small shaders: the ports of real shaders are to be measured again."]))
     m["languages"] = [{"id": l[0], "name": l[1], "mode": l[3], "usual": l[4]} for l in SHADERS]
     m["suites"] = [{"id": "small", "name": "small shaders", "measured": cap(text[text.index("<!-- chart: shaders-gpu-time"):]), "tests": order[0]},
                    {"id": "real", "name": "shaders of open projects, 4K", "measured": cap(real) if big else "", "tests": order[1]}][:2 if big else 1]
@@ -530,7 +531,8 @@ def main_readme(data):
         for name in ("gpu", "memory", "tokens"):
             if name in g["metrics"]:
                 m = g["metrics"][name]
-                out.append(f"<details><summary><b>{LABEL[name]}</b>: {m['title']}</summary>\n\n{picture(g, name, m)}\n</details>\n")
+                notes = "\n" + " ".join(m["notes"]) + "\n" if name == "gpu" else ""
+                out.append(f"<details><summary><b>{LABEL[name]}</b>: {m['title']}</summary>\n\n{picture(g, name, m)}{notes}\n</details>\n")
         if g.get("no_gpu"):
             out.append(f"No GPU chart: {g['no_gpu'][0].lower()}{g['no_gpu'][1:]}\n")
     path = os.path.join(ROOT, "README.md")
