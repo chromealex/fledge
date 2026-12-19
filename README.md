@@ -161,7 +161,7 @@ language has fewer programs, the chart says how many, and the average counts onl
 
 <!-- summary -->
 
-**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running, and will be measured again before 1.0.
+**All numbers here are preliminary.** They were measured on 18 December 2026 on an Apple M3 Ultra while other programs were running; single runs can be wrong by about 0.1 s ([why](bench/README.md#the-clock-of-macos)), which reaches the averages too. All will be measured again before 1.0.
 
 ### Compilers
 
@@ -176,7 +176,7 @@ Programs built with `fledge build --release`, against other compiled languages.
  </picture>
 </a>
 
-On the same 10 tests Zig fast takes 0.87 of Zig's time. \* pipe was measured before the latest changes to channels; it is being measured again.
+On the same 10 tests Zig fast takes 0.87 of Zig's time. \* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again.
 
 <details><summary><b>Compile</b>: time to build</summary>
 
@@ -260,7 +260,7 @@ Programs run from source with `fledge run` (compiled in memory) and `fledge run 
  </picture>
 </a>
 
-On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time. \* pipe was measured before the latest changes to channels; it is being measured again.
+On the same 11 tests PyPy takes 0.17 of Python's time, PHP JIT takes 0.73 of PHP's time. \* Fledge was measured before the latest changes to channels and parallel loops; these programs are being measured again.
 
 <details><summary><b>Memory</b>: peak memory</summary>
 

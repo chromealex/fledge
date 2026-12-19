@@ -1,5 +1,9 @@
 # Multithreaded benchmarks
 
+> **Fledge's numbers in all tables below are stale.** They were measured on 18 December 2026, before changes to channels and parallel
+> loops, and are being measured again. For example, `pipe` took about 4.2 to 4.7 s on 19 December on a busy Mac; that is not a value
+> for the table. All numbers here are preliminary until the final run before 1.0.
+
 The same parallel workloads in Fledge and in other languages, each written with the language's own idiomatic
 parallelism, timed at 1, 4, 8, 16 and 28 threads on the 28 cores of this Mac (20 performance + 8 efficiency).
 Compiled and scripting languages are in separate tables, with the marks (🟢 best, 🔴 worst, 3% ties) and charts of

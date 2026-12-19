@@ -4,6 +4,9 @@ Typical game-script work through each engine's C API, one host (`host.c`) for al
 same, and every engine must give the same check value. Best of 5 runs, Apple M3, macOS, 2026-12-18; machine shared
 with other jobs (load 11-21). Run with `../job --bench python3 bench/embed/run.py 5`.
 
+**Preliminary.** Single runs can be wrong by 50 to 120 ms, because macOS corrected the time during the
+measurements ([why](../README.md#the-clock-of-macos)); the final run uses another clock.
+
 What it shows. Script → C calls and work over host data are where Fledge wins: `fledge_extern` calls a C function
 directly from machine code (8x LuaJIT), and entity updates and the diffusion field run 2-12x faster than LuaJIT and
 4-30x faster than Lua. Fledge loses on calls from the host into the script (about 80 ns per `fledge_call` against
