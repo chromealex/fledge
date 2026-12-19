@@ -158,6 +158,8 @@ int r = fledge_co_resume(co, fledge_none(), &out, &err);      // 2: waits, out i
 
 Each coroutine has a stack (the program's stack room and 256 KB) and memory of its own; `fledge_co_free` ends
 one that waits, with a runtime error from its `fledge_yield`. Time limits do not apply to coroutines; the others do.
+Each resume may come from another thread, also when the script waits inside nested calls, a `sort_by` or a
+transaction of `sqlite`. Waiting while a loop or function around it holds Objective-C objects is a runtime error.
 
 Machine code. `fledge_context_jit(c, 1)` compiles later programs with the Cranelift backend of `fledge run`
 (`FLEDGE_EMBED_JIT=1` turns it on for new contexts). Calls then cost what a C call costs. Limits of memory and

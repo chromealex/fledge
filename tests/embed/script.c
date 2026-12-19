@@ -302,6 +302,45 @@ int main(int argc, char **argv) {
     printf("texts: %lld\n", ends);
     for (int i = 0; i < 8; i++) fledge_co_free(many[i]);
 
+    /* calls inside of calls that wait, each at a depth of its own, begun in one order and ended in another, every other
+       one on a thread; and a call from the host while calls of the script are open */
+    ends = 0;
+    for (int i = 0; i < 8; i++) { a[0] = fledge_int(i + 1); a[1] = fledge_int(100 * i); many[i] = fledge_co_new(prog, "deep", a, 2, &err); }
+    for (int round = 0; round < 3; round++)
+        for (int k = 0; k < 8; k++) {
+            int i = (k * (2 * round + 1) + round) % 8;
+            struct step st = { many[i], 0 };
+            if ((round + k) % 2) { pthread_t t; pthread_create(&t, 0, one_step, &st); pthread_join(t, 0); }
+            else one_step(&st);
+            ends += st.got;
+        }
+    for (int i = 0; i < 8; i++) fledge_co_free(many[i]);
+    a[0] = fledge_int(4);
+    printf("calls in calls: %lld %lld\n", ends, (long long)call("down", a, 1, "down").i);
+
+    /* sorts that wait in the middle, until all have ended; every other step on a thread */
+    ends = 0;
+    for (int i = 0; i < 8; i++) { a[0] = fledge_int(20 + i); many[i] = fledge_co_new(prog, i % 2 ? "sorts_up" : "sorts_down", a, 1, &err); }
+    for (int n = 0, left = 8; left; n++)
+        for (int i = 0; i < 8; i++) {
+            if (!many[i]) continue;
+            struct step st = { many[i], 0 };
+            if ((n + i) % 2) { pthread_t t; pthread_create(&t, 0, one_step, &st); pthread_join(t, 0); }
+            else one_step(&st);
+            if (fledge_co_status(many[i]) == 3) { ends += st.got; fledge_co_free(many[i]); many[i] = 0; left--; }
+        }
+    printf("sorts: %lld\n", ends);
+
+    /* the first of two that run side by side ends, then the other one has a runtime error */
+    many[0] = fledge_co_new(prog, "crash_later", 0, 0, &err);
+    many[1] = fledge_co_new(prog, "crash_later", 0, 0, &err);
+    for (int i = 0; i < 4; i++) {
+        int r = fledge_co_resume(many[i % 2], fledge_none(), &o, &err);
+        if (r != 2) printf("crash %d: %d %s\n", i % 2, r, strstr(err, "FDG1001") ? "FDG1001" : err);
+    }
+    fledge_co_free(many[0]);
+    fledge_co_free(many[1]);
+
     /* limits, also in machine code: time, interrupt from another thread, memory */
     fledge_set_time(prog, 20000);
     call("spin", a, 0, "time");

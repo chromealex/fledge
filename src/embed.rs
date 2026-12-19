@@ -1104,6 +1104,7 @@ pub(crate) fn enter(p: &Program) -> Enter {
     Enter { one, caps, mark: interp::mark(), views: unsafe { tn_views_mark() }, temps }
 }
 /// The call ends: nothing that it made can be reached any more, as Fledge has no global variables.
+#[inline(never)] // as `after_call` in interp.rs
 pub(crate) fn leave(e: Enter) {
     interp::release(e.mark);
     unsafe { tn_views_release(e.views) };

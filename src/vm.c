@@ -38,6 +38,7 @@ struct fvm_env {
     // takes one. refuel gives more, or stops the call (limits of embedded programs, see embed.rs).
     int64_t *fuel;
     void (*refuel)(fvm_env *e, int64_t line);
+    struct vm_frames *fr;
 };
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
@@ -104,11 +105,12 @@ typedef struct {
     void *mark;
 } frame;
 
-// The callers of the bytecode functions that run, per thread: threads of `parallel` and `spawn` run bytecode
-// at the same time.
+// The callers of the bytecode functions that run: each thread has its own, as threads of `parallel` and `spawn` run
+// bytecode at the same time, and so has each call from outside (M in src/interp.rs): a coroutine of an embedded program
+// waits inside of its calls while others run on the same thread, and goes on on another one.
 // fuel: the step counter while counted bytecode runs (vm_loop.h), in memory: in a register it costs more
-typedef struct { frame *frames; size_t cap, top; int64_t fuel; } vm_frames;
-static __thread vm_frames vm_fr;
+typedef struct vm_frames { frame *frames; size_t cap, top; int64_t fuel; } vm_frames;
+void fvm_frames_free(vm_frames *f) { free(f->frames); }
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
 

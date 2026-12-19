@@ -435,6 +435,9 @@ struct Fun {
 /// The state of a running program: the variables of all active calls.
 pub struct M {
     stack: Vec<V>,
+    /// the callers of the bytecode functions that run: of this thread, or of one call from outside (`Program::call`),
+    /// which may be a coroutine that goes on on another thread
+    calls: *mut vm::Calls,
     base: usize,
     ret: V,
     depth: usize,
@@ -483,7 +486,7 @@ impl Gauge {
 
 impl M {
     fn blank() -> M {
-        M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0, fuel: i64::MAX, gauge: std::ptr::null_mut() }
+        M { stack: vec![], calls: CALLS.with(|c| c.get()), base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0, fuel: i64::MAX, gauge: std::ptr::null_mut() }
     }
     /// One step of a loop or a call.
     #[inline(always)]
@@ -2499,7 +2502,7 @@ impl<'a> C<'a> {
                     let a = x(m);
                     let old = COMPARE.replace(Some((m as *mut M, f, t.clone())));
                     unsafe { tn_sort_by(ptr(a), compare, size) };
-                    COMPARE.set(old);
+                    Comparing(old).put();
                     0
                 })
             }
@@ -2541,6 +2544,18 @@ thread_local! {
     static TEST: Cell<Option<(*mut M, usize)>> = const { Cell::new(None) };
     static CALL: Cell<Option<(*mut M, usize, *const V, usize, *mut V)>> = const { Cell::new(None) };
 }
+/// What `compare` needs, taken from this thread or given to it: each coroutine (embed_co.rs) has its own.
+#[derive(Default)]
+pub(crate) struct Comparing(Option<(*mut M, usize, Ty)>);
+impl Comparing {
+    pub(crate) fn swap(&mut self) {
+        self.0 = COMPARE.replace(self.0.take());
+    }
+    #[inline(never)] // as `after_call`
+    fn put(self) {
+        COMPARE.set(self.0);
+    }
+}
 extern "C" fn compare(a: i64, b: i64) -> u8 {
     let c = COMPARE.take();
     let (m, f, t) = c.clone().unwrap();
@@ -2580,6 +2595,8 @@ fn start_threads(prog: &Program) {
 thread_local! {
     /// The value stack of the last call on this thread, kept for the next: an embedded call is often short.
     static SPARE: std::cell::Cell<Vec<V>> = const { std::cell::Cell::new(Vec::new()) };
+    static SPARE_CALLS: std::cell::Cell<vm::Calls> = const { std::cell::Cell::new(vm::Calls::new()) };
+    static CALLS: std::cell::UnsafeCell<vm::Calls> = const { std::cell::UnsafeCell::new(vm::Calls::new()) };
 }
 /// The value stack of the last call on this thread, or a new one. Not inlined, so that `machine` stays small.
 #[inline(never)]
@@ -2589,6 +2606,18 @@ fn spare() -> Vec<V> {
         stack.reserve(1 << 10);
     }
     stack
+}
+/// Keeps what the next call on this thread can use. A function of its own: a coroutine (embed_co.rs) may end a call on
+/// another thread than it began, and the compiler may keep the address of a thread's value for a whole function.
+#[inline(never)]
+fn after_call(m: &mut M, mut calls: vm::Calls, bottom: usize) {
+    CALL.set(None);
+    BOTTOM.set(bottom);
+    let mut stack = std::mem::take(&mut m.stack);
+    stack.clear();
+    SPARE.set(stack);
+    calls.top = 0; // after a runtime error it has the calls of that moment
+    SPARE_CALLS.set(calls);
 }
 extern "C" fn one_call() {
     let (m, f, a, n, out) = CALL.get().unwrap();
@@ -2702,6 +2731,8 @@ impl Program {
         unsafe { tn_init_embedded() };
         let previous_bottom = BOTTOM.replace(0);
         let mut m = self.machine(room);
+        let mut calls = SPARE_CALLS.replace(vm::Calls::new());
+        m.calls = &mut calls;
         let g: *mut Gauge = match gauge {
             Some(g) => {
                 g.given = SLICE.min(g.steps);
@@ -2714,11 +2745,7 @@ impl Program {
         let mut out: V = 0;
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
-        CALL.set(None);
-        BOTTOM.set(previous_bottom);
-        let mut stack = std::mem::take(&mut m.stack);
-        stack.clear();
-        SPARE.set(stack);
+        after_call(&mut m, calls, previous_bottom);
         if let Some(g) = unsafe { g.as_mut() } {
             g.left = m.fuel;
         }

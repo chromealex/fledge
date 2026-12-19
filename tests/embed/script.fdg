@@ -176,6 +176,55 @@ fn ping(n: int) -> int {
 	return n+1
 }
 
+// waits twice inside of n calls
+fn deep(n: int, tag: int) -> int {
+	if n==0 {
+		wait(1)
+		wait(1)
+		return tag
+	}
+	let x = deep(n-1, tag)
+	return x+n
+}
+
+fn sum_to(n: int) -> int {
+	if n==0 { return 0 }
+	let x = sum_to(n-1)
+	return x+n
+}
+
+// the host calls sum_to while n calls of down are open
+fn down(n: int) -> int {
+	if n==0 { return int(each("sum_to", 5)) }
+	let x = down(n-1)
+	return x+n
+}
+
+// the function of a sort waits
+fn up(a: int, b: int) -> bool {
+	wait(1)
+	return a<b
+}
+
+fn down_to(a: int, b: int) -> bool {
+	wait(1)
+	return a>b
+}
+
+fn sorts_up(n: int) -> int {
+	var xs = map(range(0, n), i => i*7%29)
+	sort_by(xs, up)
+	for i in 1..n { if xs[i-1]>xs[i] { return 0 } }
+	return n
+}
+
+fn sorts_down(n: int) -> int {
+	var xs = map(range(0, n), i => i*7%29)
+	sort_by(xs, down_to)
+	for i in 1..n { if xs[i-1]<xs[i] { return 0 } }
+	return n
+}
+
 // limits: a loop without end, and one that holds memory
 fn spin() -> int {
 	var i = 0
