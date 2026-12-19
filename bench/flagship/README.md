@@ -109,9 +109,9 @@ Rust counts main.rs and Cargo.toml.
 [mutations.py](mutations.py) holds 46 mistakes that coding agents make, each written into both versions where the
 language has it: wrong types, misspelt names, missing imports, habits from Python, JavaScript, C, Java and Rust
 (`x++`, `and`, `!==`, `null`, `.append`, `let mut`, `;`), unhandled errors, a broken regex, off-by-one indexes,
-a missing map key, data changed from parallel code, and Rust's borrow and lifetime errors. Seven are mistakes in
-one language only: Rust's five ownership errors are correct code in Fledge (values are shared or copied), and
-Fledge rejects `.unwrap()` and a name defined twice in one block, which are fine in Rust.
+a missing map key, data changed from parallel code, and Rust's borrow and lifetime errors. Eight are mistakes in
+one language only: Rust's five ownership errors are correct code in Fledge (values are shared or copied), as is `x++`
+now, and Fledge rejects `.unwrap()` and a name defined twice in one block, which are fine in Rust.
 
 [repair.py](repair.py) injects one at a time into a copy of the program and records (results: [repair.json](repair.json)):
 
@@ -125,41 +125,42 @@ Fledge rejects `.unwrap()` and a name defined twice in one block, which are fine
 - the size of what the compiler prints, in tokens: Fledge's JSON from `fledge check logscope.fdg`, Rust's rendered
   messages as `cargo build` shows them (both with relative paths).
 
-The 39 mistakes that both versions have (higher is better):
+The 38 mistakes that both versions have (higher is better). With `x++`, which Fledge now accepts as valid, they were
+39, and the compilers found 34 each; the four fixers of Rust together repaired 17, as `fledge fix`:
 
-<!-- chart: flagship-repair unit="" title="Mistakes found and fixed (of 39)" caption="no LLM; one run of each fix tool" higher -->
-![Mistakes found and fixed (of 39)](../charts/flagship-repair.svg)
+<!-- chart: flagship-repair unit="" title="Mistakes found and fixed (of 38)" caption="no LLM; one run of each fix tool" higher -->
+![Mistakes found and fixed (of 38)](../charts/flagship-repair.svg)
 
 <!-- higher is better -->
 | | Fledge | Rust |
 |---|---:|---:|
-| found by the compiler | 35 | 34 |
-| found by the compiler or clippy | 35 | 35 |
-| first message points to the right line | 38 | 37 |
-| fixed by one `fledge fix` / `cargo fix` | 🟢 **17** | 🔴 9 |
-| fixed by one `fledge fix` / best of four Rust tools | 17 | 17 |
+| found by the compiler | 34 | 33 |
+| found by the compiler or clippy | 34 | 34 |
+| first message points to the right line | 37 | 36 |
+| fixed by one `fledge fix` / `cargo fix` | 🟢 **17** | 🔴 8 |
+| fixed by one `fledge fix` / best of four Rust tools | 🟢 **17** | 🔴 16 |
 
-Size of the compiler's messages in tokens, for the 33 mistakes that are compile errors in both:
+Size of the compiler's messages in tokens, for the 32 mistakes that are compile errors in both:
 
 <!-- chart: flagship-error-tokens unit="" title="Compiler messages per mistake, tokens" caption="o200k_base; Fledge JSON vs rendered rustc messages" -->
 ![Compiler messages per mistake, tokens](../charts/flagship-error-tokens.svg)
 
 | | Fledge | Rust |
 |---|---:|---:|
-| median | 🟢 **102** | 🔴 145 |
-| mean | 🟢 **137** | 🔴 257 |
+| median | 🟢 **75** | 🔴 146 |
+| mean | 🟢 **81** | 🔴 262 |
 
 All 46 mistakes, each in the versions where it is one:
 
 | | Fledge | Rust |
 |---|---:|---:|
-| found as compile error | 36 of 41 | 38 of 44 |
-| found as warning | 1 of 41 | 1 of 44 |
-| found as run-time error | 3 of 41 | 4 of 44 |
-| found as wrong report | 1 of 41 | 1 of 44 |
+| found as compile error | 35 of 40 | 38 of 44 |
+| found as warning | 1 of 40 | 1 of 44 |
+| found as run-time error | 3 of 40 | 4 of 44 |
+| found as wrong report | 1 of 40 | 1 of 44 |
 | clippy flags a mistake that compiles | – | 2 of 44 |
-| first message points to the right line | 40 of 41 | 42 of 44 |
-| fixed by one `fledge fix` | 18 of 41 | – |
+| first message points to the right line | 39 of 40 | 42 of 44 |
+| fixed by one `fledge fix` | 18 of 40 | – |
 | fixed by one cargo fix | – | 13 of 44 |
 | fixed by one clippy --fix | – | 13 of 44 |
 | fixed by MachineApplicable suggestions | – | 14 of 44 |
@@ -170,37 +171,37 @@ All 46 mistakes, each in the versions where it is one:
 
 | mistake | kind | Fledge | Rust |
 |---|---|---|---|
-| str_plus_int | types | compile error, 112 tok, line ✓, fixed | compile error, 82 tok, line ✓, not fixed |
-| float_times_int | types | compile error, 113 tok, line ✓, fixed | compile error, 235 tok, line ✓, fixed (any suggestion) |
-| narrow_sum | types | compile error, 86 tok, line ✓, not fixed | compile error, 800 tok, line ✓, not fixed |
-| optional_as_value | types | compile error, 121 tok, line ✓, not fixed | compile error, 146 tok, line ✓, not fixed |
-| swapped_args | types | compile error, 147 tok, line ✓, not fixed | compile error, 221 tok, line ✓, not fixed |
-| missing_arg | types | compile error, 77 tok, line ✓, not fixed | compile error, 155 tok, line ✓, not fixed |
-| no_return | types | compile error, 93 tok, line ✓, fixed | compile error, 122 tok, line ✗, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| missing_field | types | compile error, 77 tok, line ✓, not fixed | compile error, 71 tok, line ✓, not fixed |
-| char_vs_text | types | compile error, 118 tok, line ✓, fixed | compile error, 573 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| field_typo | names | compile error, 101 tok, line ✓, fixed | compile error, 93 tok, line ✓, fixed (any suggestion) |
-| fn_typo | names | compile error, 141 tok, line ✓, fixed | compile error, 147 tok, line ✓, fixed (any suggestion) |
-| missing_import | names | compile error, 118 tok, line ✓, fixed | compile error, 696 tok, line ✓, not fixed |
-| undefined_var | names | compile error, 66 tok, line ✓, not fixed | compile error, 67 tok, line ✓, not fixed |
-| method_call | habits | compile error, 107 tok, line ✓, fixed | compile error, 104 tok, line ✓, fixed (any suggestion) |
-| len_habit | habits | compile error, 102 tok, line ✓, fixed | compile error, 115 tok, line ✓, fixed (any suggestion) |
-| semicolons | habits | compile error, 99 tok, line ✓, fixed | compile error, 62 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| mutability | habits | compile error, 96 tok, line ✓, fixed | compile error, 116 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| null | habits | compile error, 89 tok, line ✓, fixed | compile error, 90 tok, line ✓, not fixed |
-| increment | habits | compile error, 65 tok, line ✓, not fixed | compile error, 68 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| python_bool_ops | habits | compile error, 83 tok, line ✓, not fixed | compile error, 233 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| js_strict_eq | habits | compile error, 69 tok, line ✓, not fixed | compile error, 75 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| closure_syntax | habits | compile error, 118 tok, line ✓, fixed | compile error, 124 tok, line ✓, not fixed |
-| missing_interpolation | habits | warning, 121 tok, line ✓, fixed | warning, 326 tok, line ✓, clippy ✓, fixed (machine-applicable, any suggestion) |
-| append | habits | compile error, 102 tok, line ✓, fixed | compile error, 183 tok, line ✓, fixed (any suggestion) |
-| unwrap | habits | compile error, 138 tok, line ✓, fixed | not a mistake here |
-| python_parallel | habits | compile error, 83 tok, line ✓, not fixed | compile error, 460 tok, line ✓, not fixed |
-| unhandled_error | errors | compile error, 1167 tok, line ✓, not fixed | compile error, 1796 tok, line ✓, not fixed |
-| unhandled_error2 | errors | compile error, 221 tok, line ✓, not fixed | compile error, 448 tok, line ✓, not fixed |
-| question_mark_misplaced | errors | compile error, 117 tok, line ✓, not fixed | compile error, 142 tok, line ✓, not fixed |
-| bad_regex | errors | compile error, 80 tok, line ✓, not fixed | run-time error, line ✓, clippy ✓, not fixed |
-| regex_escape | errors | compile error, 131 tok, line ✓, fixed | compile error, 142 tok, line ✓, fixed (any suggestion) |
+| str_plus_int | types | compile error, 84 tok, line ✓, fixed | compile error, 82 tok, line ✓, not fixed |
+| float_times_int | types | compile error, 84 tok, line ✓, fixed | compile error, 235 tok, line ✓, fixed (any suggestion) |
+| narrow_sum | types | compile error, 69 tok, line ✓, not fixed | compile error, 800 tok, line ✓, not fixed |
+| optional_as_value | types | compile error, 79 tok, line ✓, not fixed | compile error, 146 tok, line ✓, not fixed |
+| swapped_args | types | compile error, 113 tok, line ✓, not fixed | compile error, 221 tok, line ✓, not fixed |
+| missing_arg | types | compile error, 60 tok, line ✓, not fixed | compile error, 155 tok, line ✓, not fixed |
+| no_return | types | compile error, 64 tok, line ✓, fixed | compile error, 122 tok, line ✗, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| missing_field | types | compile error, 60 tok, line ✓, not fixed | compile error, 71 tok, line ✓, not fixed |
+| char_vs_text | types | compile error, 86 tok, line ✓, fixed | compile error, 573 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| field_typo | names | compile error, 74 tok, line ✓, fixed | compile error, 93 tok, line ✓, fixed (any suggestion) |
+| fn_typo | names | compile error, 105 tok, line ✓, fixed | compile error, 147 tok, line ✓, fixed (any suggestion) |
+| missing_import | names | compile error, 89 tok, line ✓, fixed | compile error, 696 tok, line ✓, not fixed |
+| undefined_var | names | compile error, 49 tok, line ✓, not fixed | compile error, 67 tok, line ✓, not fixed |
+| method_call | habits | compile error, 80 tok, line ✓, fixed | compile error, 104 tok, line ✓, fixed (any suggestion) |
+| len_habit | habits | compile error, 73 tok, line ✓, fixed | compile error, 115 tok, line ✓, fixed (any suggestion) |
+| semicolons | habits | compile error, 72 tok, line ✓, fixed | compile error, 62 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| mutability | habits | compile error, 69 tok, line ✓, fixed | compile error, 116 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| null | habits | compile error, 62 tok, line ✓, fixed | compile error, 90 tok, line ✓, not fixed |
+| increment | habits | not a mistake here | compile error, 68 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| python_bool_ops | habits | compile error, 66 tok, line ✓, not fixed | compile error, 233 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| js_strict_eq | habits | compile error, 52 tok, line ✓, not fixed | compile error, 75 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| closure_syntax | habits | compile error, 91 tok, line ✓, fixed | compile error, 124 tok, line ✓, not fixed |
+| missing_interpolation | habits | warning, 94 tok, line ✓, fixed | warning, 326 tok, line ✓, clippy ✓, fixed (machine-applicable, any suggestion) |
+| append | habits | compile error, 75 tok, line ✓, fixed | compile error, 183 tok, line ✓, fixed (any suggestion) |
+| unwrap | habits | compile error, 111 tok, line ✓, fixed | not a mistake here |
+| python_parallel | habits | compile error, 66 tok, line ✓, not fixed | compile error, 460 tok, line ✓, not fixed |
+| unhandled_error | errors | compile error, 93 tok, line ✓, not fixed | compile error, 1796 tok, line ✓, not fixed |
+| unhandled_error2 | errors | compile error, 178 tok, line ✓, not fixed | compile error, 448 tok, line ✓, not fixed |
+| question_mark_misplaced | errors | compile error, 100 tok, line ✓, not fixed | compile error, 142 tok, line ✓, not fixed |
+| bad_regex | errors | compile error, 63 tok, line ✓, not fixed | run-time error, line ✓, clippy ✓, not fixed |
+| regex_escape | errors | compile error, 104 tok, line ✓, fixed | compile error, 142 tok, line ✓, fixed (any suggestion) |
 | last_index | logic | run-time error, line ✓, not fixed | run-time error, line ✓, not fixed |
 | percentile_bound | logic | run-time error, line ✓, not fixed | run-time error, line ✓, not fixed |
 | missing_key | logic | run-time error, line ✓, not fixed | run-time error, line ✓, not fixed |
@@ -210,12 +211,12 @@ All 46 mistakes, each in the versions where it is one:
 | lifetime | ownership | not a mistake here | compile error, 191 tok, line ✓, fixed (any suggestion) |
 | string_vs_str | ownership | not a mistake here | compile error, 172 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
 | mut_self | ownership | not a mistake here | compile error, 493 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| sort_shared | threads | compile error, 92 tok, line ✓, not fixed | compile error, 149 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable) |
-| shared_merge | threads | compile error, 125 tok, line ✓, not fixed | compile error, 313 tok, line ✓, not fixed |
-| parallel_counter | threads | compile error, 128 tok, line ✓, fixed | compile error, 196 tok, line ✓, not fixed |
-| shadowing | fledge rules | compile error, 75 tok, line ✓, not fixed | not a mistake here |
-| assign_param | fledge rules | compile error, 83 tok, line ✓, not fixed | compile error, 99 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
-| untyped_empty | fledge rules | compile error, 73 tok, line ✓, not fixed | compile error, 145 tok, line ✓, not fixed |
+| sort_shared | threads | compile error, 75 tok, line ✓, not fixed | compile error, 149 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable) |
+| shared_merge | threads | compile error, 104 tok, line ✓, not fixed | compile error, 313 tok, line ✓, not fixed |
+| parallel_counter | threads | compile error, 99 tok, line ✓, fixed | compile error, 196 tok, line ✓, not fixed |
+| shadowing | fledge rules | compile error, 58 tok, line ✓, not fixed | not a mistake here |
+| assign_param | fledge rules | compile error, 66 tok, line ✓, not fixed | compile error, 99 tok, line ✓, fixed (cargo fix, clippy --fix, machine-applicable, any suggestion) |
+| untyped_empty | fledge rules | compile error, 56 tok, line ✓, not fixed | compile error, 145 tok, line ✓, not fixed |
 
 </details>
 
@@ -234,12 +235,12 @@ All 46 mistakes, each in the versions where it is one:
   3.8x smaller.
 - **Tokens.** Only 6% fewer tokens and 8% fewer lines. Fledge declares one struct field per line and has no
   `#[derive]` or `impl` noise, but it has no `entry().or_default()`, so maps of structs take `if !has(...)` blocks.
-- **Repair.** On the 39 shared mistakes both compilers find all but the run-time and logic ones, and point to the
+- **Repair.** On the 38 shared mistakes both compilers find all but the run-time and logic ones, and point to the
   right line almost always (rustc misses once: a stray `;` gets the return type marked). `fledge fix` alone
-  repairs 17, `cargo fix` alone 9; Rust's best of four tools also repairs 17. Rust wins on habits it knows
-  (`x++`, `and`/`not`, `!==` are fixed by rustc; Fledge only reports them) and on parameters assigned without
+  repairs 17, `cargo fix` alone 8; Rust's best of four tools repairs 16. Rust wins on habits it knows
+  (`and`/`not`, `!==` are fixed by rustc; Fledge only reports them) and on parameters assigned without
   `mut`. Fledge wins on a missing import (rustc offers no suggestion for a crate's type), `null`, closures from other languages, `str + int`, and the parallel counter.
-  Fledge's messages are 30% shorter at the median and half the size on average; rustc's longest ones (a missing
+  Fledge's messages are half as long at the median and a third on average; rustc's longest ones (a missing
   import, an i32 sum) list many candidates. Every Rust-only mistake (ownership, lifetimes) costs Rust a compile
   round, even though its fixes are good (4 of 5 fixed by cargo fix).
 - Neither catches an off-by-one index or a missing map key before running, and neither notices `>` for `>=`.

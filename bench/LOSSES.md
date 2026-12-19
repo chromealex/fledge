@@ -10,9 +10,9 @@ Baseline for 1.0: every table measured again on 18 December 2026 after all featu
 where the runner has --min, else median of 5 (scripting, generics, f32, shaders, jobs, llm, mail, websocket).
 Not measured again: the old 2-core Xeon table (left out here), source tokens of the module tables.
 
-452 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
+451 rows in all. Three lists: speed (run time, throughput, latency, build time), memory, size.
 
-## Speed: run time, throughput, latency, build time (191 rows)
+## Speed: run time, throughput, latency, build time (190 rows)
 
 | # | gap | table | row | Fledge | best | best is | load |
 |---:|---:|---|---|---:|---:|---|---:|
@@ -189,24 +189,23 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 | 171 | 1.05x | bench/modules/README.md: c, compiled: time per call, nanoseconds (the loop included) | text | 5.64 | 5.38 | c | 9.1 |
 | 172 | 1.05x | bench/modules/README.md: c, compiled: run time, seconds | text, 50M calls | 0.282 | 0.269 | c | 9.1 |
 | 173 | 1.05x | bench/parallel/README.md: Scripting languages: Speedup, 28 threads over 1 thread (higher is better) | psum 1_000_000 | 16.7 (Fledge interp) | 17.5 | Bun | 11 |
-| 174 | 1.05x | bench/README.md: Fledge vs Zero: 25 mistakes in both | found by the compiler | 21 | 22 | Zero | 24-34 |
-| 175 | 1.05x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | ignorecase | 0.0485 (fledge run) | 0.0463 | bun | 14.9 |
-| 176 | 1.05x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | fannkuchredux 12 | 19 | 19.9 | C# | 10 |
-| 177 | 1.05x | bench/README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | ? |
-| 178 | 1.05x | bench/shaders/README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | 10.7 |
-| 179 | 1.04x | bench/README.md: Ten programs: Against C#, Java, Kotlin, Go, Swift and Zig | pipeline | 21.1 | 20.2 | C | 14 |
-| 180 | 1.04x | bench/modules/README.md: sqlite: Compiled: run time, seconds | lookup | 0.433 | 0.415 | rust | 11 |
-| 181 | 1.04x | bench/modules/README.md: encoding: Compiled: run time, seconds | numbers | 0.0172 | 0.0165 | rust | 13.8 |
-| 182 | 1.04x | bench/modules/README.md: http: Server, interpreters: latency under load, ms | hello p50 | 0.5 (fledge run) | 0.48 | php | 11 |
-| 183 | 1.04x | bench/modules/README.md: audio: run time, seconds | tones, 1000 | 0.158 | 0.152 | rust | 20.6 |
-| 184 | 1.04x | bench/modules/README.md: crypto: Interpreters: run time, seconds | password | 1.34 (fledge interp) | 1.29 | php | 11 |
-| 185 | 1.04x | bench/README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | ? |
-| 186 | 1.04x | bench/shaders/README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | 10.7 |
-| 187 | 1.03x | bench/README.md: Run time, Apple M3 Ultra | n-body, 5M steps | 0.123 | 0.119 | ASM ARM opt | 14 |
-| 188 | 1.03x | bench/modules/README.md: http: Server, interpreters: requests per second | hello | 129855 (fledge run) | 134219 | php | 11 |
-| 189 | 1.03x | bench/modules/README.md: collections: Interpreters: run time, seconds (fledge run includes compiling to machine code) | set | 0.0873 (fledge run) | 0.0845 | luajit | 12.9 |
-| 190 | 1.03x | bench/README.md: Ten programs: Against C#, Java, Kotlin, Go, Swift and Zig | sieve, 50M | 0.157 | 0.152 | Go | 14 |
-| 191 | 1.03x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psum 20_000_000 | 18.5 | 19.1 | Swift | 10 |
+| 174 | 1.05x | bench/modules/README.md: regex: Interpreters: run time, seconds (fledge run includes compiling to machine code) | ignorecase | 0.0485 (fledge run) | 0.0463 | bun | 14.9 |
+| 175 | 1.05x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | fannkuchredux 12 | 19 | 19.9 | C# | 10 |
+| 176 | 1.05x | bench/README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | ? |
+| 177 | 1.05x | bench/shaders/README.md: GPU time, ms | reduce | 0.159 | 0.152 | glsl | 10.7 |
+| 178 | 1.04x | bench/README.md: Ten programs: Against C#, Java, Kotlin, Go, Swift and Zig | pipeline | 21.1 | 20.2 | C | 14 |
+| 179 | 1.04x | bench/modules/README.md: sqlite: Compiled: run time, seconds | lookup | 0.433 | 0.415 | rust | 11 |
+| 180 | 1.04x | bench/modules/README.md: encoding: Compiled: run time, seconds | numbers | 0.0172 | 0.0165 | rust | 13.8 |
+| 181 | 1.04x | bench/modules/README.md: http: Server, interpreters: latency under load, ms | hello p50 | 0.5 (fledge run) | 0.48 | php | 11 |
+| 182 | 1.04x | bench/modules/README.md: audio: run time, seconds | tones, 1000 | 0.158 | 0.152 | rust | 20.6 |
+| 183 | 1.04x | bench/modules/README.md: crypto: Interpreters: run time, seconds | password | 1.34 (fledge interp) | 1.29 | php | 11 |
+| 184 | 1.04x | bench/README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | ? |
+| 185 | 1.04x | bench/shaders/README.md: GPU time, ms | mandel | 0.343 | 0.331 | slang via SPIR-V | 10.7 |
+| 186 | 1.03x | bench/README.md: Run time, Apple M3 Ultra | n-body, 5M steps | 0.123 | 0.119 | ASM ARM opt | 14 |
+| 187 | 1.03x | bench/modules/README.md: http: Server, interpreters: requests per second | hello | 129855 (fledge run) | 134219 | php | 11 |
+| 188 | 1.03x | bench/modules/README.md: collections: Interpreters: run time, seconds (fledge run includes compiling to machine code) | set | 0.0873 (fledge run) | 0.0845 | luajit | 12.9 |
+| 189 | 1.03x | bench/README.md: Ten programs: Against C#, Java, Kotlin, Go, Swift and Zig | sieve, 50M | 0.157 | 0.152 | Go | 14 |
+| 190 | 1.03x | bench/parallel/README.md: Compiled languages: Speedup, 28 threads over 1 thread (higher is better) | psum 20_000_000 | 18.5 | 19.1 | Swift | 10 |
 
 ## Peak memory (150 rows)
 
