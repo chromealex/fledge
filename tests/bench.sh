@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 command -v python3 > /dev/null || { echo "SKIP bench.sh: no python3"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
-git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*' | grep -vE '^bench/(public|modules|zero|scale|flagship)/' |
+git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*' | grep -vE '^bench/(public|modules|zero)/' |
     tar cf - -T - | tar xf - -C "$tmp"
 bad=0
 (cd "$tmp" && python3 bench/charts.py) || { echo "FAIL bench/charts.py"; exit 1; }
