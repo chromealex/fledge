@@ -96,6 +96,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
 - Packages from git (experimental): `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`,
   `search`; fledge.toml and fledge.lock (spec/packages.md).
+  Their checks are much stricter than in earlier versions, with the codes FDG0025 to FDG0027: update before you use packages.
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 
