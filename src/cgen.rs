@@ -325,7 +325,7 @@ fn c_ty(t: &Ty) -> &'static str {
 /// the same C function other types (objc_msgSend of Objective-C, see spec/modules/objc.md).
 fn c_ident(x: &Ext) -> String {
     let mut n = format!("x_{}", x.sym);
-    if !(x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block") {
+    if !(x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block") {
         return n; // one signature (check.rs)
     }
     for t in x.params.iter().chain([&x.ret]) {

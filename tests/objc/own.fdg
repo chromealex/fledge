@@ -1,0 +1,144 @@
+// Objects in Fledge values (objc.id, spec/objc.md): the region of the value releases them. Run by tests/objc.sh
+// on macOS only: with `fledge test`, both builds, `run --interpret`, an ASan build and `leaks --atExit`.
+// A weak reference of the Objective-C runtime tells whether an object is still alive.
+use objc
+use c
+
+extern fn init_weak(slot: ptr, o: objc.id) -> ptr = "objc_initWeak"
+extern fn load_weak(slot: ptr) -> ptr = "objc_loadWeakRetained"
+extern fn msg_regs(o: objc.id, s: ptr, p2: long, p3: long, p4: long, p5: long, p6: long, out: [u64]) = "fdg_objc_msg_regs"
+extern fn msg_regs_x86(o: objc.id, s: ptr, p2: long, p3: long, p4: long, out: [u64]) = "fdg_objc_msg_regs"
+extern fn msg_stret(out: [u64], o: objc.id, s: ptr) = "fdg_objc_msg_stret"
+extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend"
+extern fn msg_size(o: objc.id, s: ptr, w: f64, h: f64) -> ptr = "objc_msgSend"
+
+struct Holder {
+	cur: objc.id
+	n: int
+}
+
+// a weak reference to o, in memory of C
+fn weak(o: objc.id) -> ptr {
+	let slot = c.alloc(8)
+	init_weak(slot, o)
+	return slot
+}
+// whether the object of a weak reference is alive
+fn alive(slot: ptr) -> bool {
+	return !objc.is_nil(objc.own(load_weak(slot)))
+}
+
+fn made_here(slot: ptr) -> int {
+	let a = objc.new("NSObject")
+	init_weak(slot, a)
+	return objc.retain_count(a)
+}
+fn autoreleased_here(slot: ptr) -> int {
+	let s = objc.send(objc.cls("NSMutableString"), "string")
+	init_weak(slot, s)
+	return 1
+}
+fn make() -> objc.id {
+	return objc.send(objc.cls("NSMutableArray"), "new")
+}
+
+test "a function releases the objects it made when it returns" {
+	let slot = c.alloc(8)
+	assert made_here(slot) == 1
+	assert !alive(slot)
+	assert autoreleased_here(slot) == 1
+	assert !alive(slot)
+}
+
+test "an object that a function returns lives on" {
+	let a = make()
+	let w = weak(a)
+	assert alive(w)
+	assert objc.retain_count(a) == 1
+	objc.send1(a, "addObject:", objc.nsstr("x"))
+	assert objc.describe(a) != ""
+}
+
+test "each loop round releases its objects" {
+	let first = c.alloc(8)
+	var n = 0
+	for i in 0..1000 {
+		let a = objc.new("NSObject")
+		let s = objc.nsstr("a text long enough to be no tagged pointer")
+		if i == 0 {
+			init_weak(first, a)
+		}
+		if i == 1 {
+			// the object of round 0 is gone, and this one has one reference: ours
+			assert !alive(first) && objc.retain_count(a) == 1
+		}
+		n += int(len(objc.text(s)))
+	}
+	assert !alive(first) && n > 0
+}
+
+test "a long-lived field releases the object it replaces" {
+	let h = Holder { cur: objc.nil(), n: 0 }
+	let first = c.alloc(8)
+	for i in 0..1000 {
+		h.cur = objc.new("NSMutableArray")
+		if i == 0 {
+			init_weak(first, h.cur)
+		}
+		h.n += 1
+	}
+	assert !alive(first)
+	assert objc.retain_count(h.cur) == 1 && h.n == 1000
+}
+
+test "objects pushed into an older array stay" {
+	let all: [objc.id] = []
+	for i in 0..100 {
+		push(all, objc.nsstr($"text number {i} of the array, not tagged"))
+	}
+	let w = weak(all[0])
+	assert alive(w) && objc.text(all[99]) == "text number 99 of the array, not tagged"
+}
+
+test "struct results come back in registers or memory" {
+	let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), 7, 42))
+	let v: [u64] = array(6, u64(0))
+	if target.arch == "x86_64" {
+		msg_regs_x86(r, objc.sel("rangeValue"), 0, 0, 0, v)
+	} else {
+		msg_regs(r, objc.sel("rangeValue"), 0, 0, 0, 0, 0, v)
+	}
+	assert v[0] == 7 && v[1] == 42
+	let z = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 3.5, 4.25))
+	let w: [u64] = array(6, u64(0))
+	if target.arch == "x86_64" {
+		msg_regs_x86(z, objc.sel("sizeValue"), 0, 0, 0, w)
+	} else {
+		msg_regs(z, objc.sel("sizeValue"), 0, 0, 0, 0, 0, w)
+	}
+	assert objc.f64_at(w, 2) == 3.5 && objc.f64_at(w, 3) == 4.25
+	// a rect: four doubles in registers (arm64) or in memory (x86-64)
+	let q = objc.take(msg_size(objc.cls("NSValue"), objc.sel("valueWithSize:"), 8.0, 9.0))
+	let f: [u64] = array(6, u64(0))
+	if target.arch == "x86_64" {
+		msg_stret(f, q, objc.sel("rectValue"))
+		assert objc.f64_at(f, 2) == 8.0 && objc.f64_at(f, 3) == 9.0
+	} else {
+		msg_regs(q, objc.sel("rectValue"), 0, 0, 0, 0, 0, f)
+		assert objc.f64_at(f, 4) == 8.0 && objc.f64_at(f, 5) == 9.0
+	}
+}
+
+test "method families give +1 or +0" {
+	let a = objc.send(objc.cls("NSMutableArray"), "new")
+	assert objc.retain_count(a) == 1
+	let b = objc.send(a, "mutableCopy")
+	assert objc.retain_count(b) == 1
+	let s = objc.send(objc.send(objc.cls("NSMutableString"), "alloc"), "init")
+	assert objc.retain_count(s) == 1
+	let t = objc.send(objc.cls("NSMutableString"), "string")
+	assert objc.retain_count(t) >= 1
+}
+
+fn main() {
+}

@@ -1381,7 +1381,7 @@ impl<'a> Checker<'a> {
         }
         // objc_msgSend and its kin have no signature of their own: each call casts them to the types of the
         // method (spec/modules/objc.md); fdg_objc_block takes any function value
-        let any = x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block";
+        let any = x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block";
         match seen.get(&x.sym) {
             Some((old, _)) if *old != sig && !any => {
                 let m = format!("C function `{}` is declared elsewhere with other types; C has one signature per function", x.sym);

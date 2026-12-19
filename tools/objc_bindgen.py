@@ -139,13 +139,23 @@ class Gen:
         """('scalar', c) | ('ptr',) | ('str',) | ('struct', name) | None for a clang type."""
         q = clean(ty.get("qualType", ""))
         d = clean(ty.get("desugaredQualType", q))
-        if "^" in d or "(*)" in d:
+        if "(*)" in d:
             return ("ptr",)
-        if q.endswith("*") or d.endswith("*"):
-            return ("str",) if d in ("const char*",) else ("ptr",)
+        if "^" in d:
+            return ("obj",)  # a block
         for t in (q, d):
-            if t.startswith("id<") or t in ("id", "Class", "SEL", "instancetype") or t.startswith("Class<"):
+            if t.startswith("id<") or t in ("id", "Class", "instancetype") or t.startswith("Class<"):
+                return ("obj",)
+            if t == "SEL":
                 return ("ptr",)
+        if q.endswith("*") or d.endswith("*"):
+            if d in ("const char*",):
+                return ("str",)
+            base = re.sub(r"<.*>", "", d[:-1]).replace("const ", "").strip()
+            # a pointer to an instance of an Objective-C class: NSString*, MTLRenderPassDescriptor*
+            if re.fullmatch(r"[A-Z]\w*", base) and not self.struct_name(base) and base not in self.typedefs:
+                return ("obj",)
+            return ("ptr",)
         if d.startswith("enum "):
             self.used_enums.add(d[5:])
             u = self.enums.get(d[5:])
@@ -408,187 +418,325 @@ class Out:
                 v.append((f"{base}.{n}", t))
         return v
 
-    def lower(self, s):
-        """How arm64 passes struct s: ('hfa', [leaf types]) | ('words', [(word, shift, mask)] per leaf, n) |
-        ('mem', leaf type) | None."""
+    # ---- the calling conventions of arm64 (Apple) and x86-64 (System V), for structs by value
+
+    def leaves_at(self, s):
+        """[(offset, leaf type)] of struct s by natural alignment, or None when that does not give its size."""
         if s not in self.layout or self.fields(s) is None:
             return None
         size, enc, leaves = self.layout[s]
-        floats = [l in ("f64", "f32") for l in leaves]
-        if all(floats) and len(set(leaves)) == 1 and len(leaves) <= 4:
-            return ("hfa", leaves)
-        if size > 16:
-            return ("mem", leaves[0]) if len(set(leaves)) == 1 else None
-        if any(floats):
-            return None  # floats mixed with integers
-        off, place = 0, []
+        off, v, al = 0, [], 1
         for l in leaves:
             n = SIZES[l]
             off = (off + n - 1) // n * n
-            place.append((off // 8, off % 8 * 8, (1 << n * 8) - 1))
+            v.append((off, l))
             off += n
-        return ("words", place, (size + 7) // 8)
+            al = max(al, n)
+        return v if (off + al - 1) // al * al == size else None
 
-    def pack(self, leaves, place, nwords):
-        """Fledge expressions of the integer registers that hold a small struct."""
-        words = []
-        for w in range(nwords):
-            parts = []
-            for (e, t), (k, shift, mask) in zip(leaves, place):
-                if k != w:
-                    continue
-                v = e if mask == (1 << 64) - 1 else f"(long({e}) & {mask})"
-                if t == "bool" and mask != (1 << 64) - 1:
-                    v = f"(if {e} {{ 1 }} else {{ 0 }})"
-                parts.append(v if shift == 0 else f"({v} << {shift})")
-            words.append(" | ".join(parts) if len(parts) > 1 else (f"long({parts[0]})" if not parts[0].startswith("(") else parts[0]))
-        return words
+    def words(self, s):
+        """The eightbytes of struct s: [(class 'int' or 'sse', [(leaf index, offset in the word, type)])]."""
+        la = self.leaves_at(s)
+        ws = [[] for _ in range((self.layout[s][0] + 7) // 8)]
+        for i, (o, t) in enumerate(la):
+            ws[o // 8].append((i, o % 8, t))
+        return [("sse" if w and all(t in ("f32", "f64") for _, _, t in w) else "int", w) for w in ws]
 
-    def unpack(self, s, words, place):
-        """A literal of struct s from the expressions of its integer registers."""
-        vals = []
-        for (k, shift, mask), (_, t) in zip(place, self.paths(s, "")):
-            v = words[k] if shift == 0 else f"({words[k]} >> {shift})"
-            if mask != (1 << 64) - 1:
-                v = f"({v} & {mask})"
-            vals.append(f"int({v})" if t == "int" else v)
-        return self.literal(s, iter(vals))
+    def int_word(self, w, exprs):
+        """A long expression of an integer eightbyte from the leaf expressions, or None (a float in it)."""
+        parts = []
+        for i, o, t in w:
+            if t in ("f32", "f64"):
+                return None
+            e = exprs[i]
+            n = SIZES[t]
+            if t == "bool":
+                v = f"(if {e} {{ 1 }} else {{ 0 }})"
+            elif t == "ptr":
+                return None  # Fledge has no number of a ptr
+            elif n == 8:
+                v = f"long({e})"
+            else:
+                v = f"(long({e}) & {(1 << n * 8) - 1})"
+            parts.append(v if o == 0 else f"({v} << {o * 8})")
+        if not parts:
+            return "long(0)"
+        return " | ".join(parts) if len(parts) > 1 else parts[0]
 
-    def ext(self, params, ret):
-        key = (tuple(params), ret)
+    def word_arg(self, cls, w, exprs):
+        """(C type, expression) of one eightbyte passed in a register or a stack slot, or None."""
+        if cls == "int":
+            e = self.int_word(w, exprs)
+            return None if e is None else ("long", e)
+        if len(w) == 1 and w[0][1] == 0:
+            return (w[0][2], exprs[w[0][0]])
+        return None  # two f32 in one register: not expressible
+
+    def arm64_struct(self, s, exprs):
+        """[(C type, expression)] of struct s as an argument on arm64, pre-statements, or None."""
+        size, enc, leaves = self.layout[s]
+        if all(l in ("f32", "f64") for l in leaves) and len(set(leaves)) == 1 and len(leaves) <= 4:
+            return [(l, e) for l, e in zip(leaves, exprs)], []
+        if size > 16:
+            if len(set(leaves)) != 1:
+                return None
+            item = {"f64": "f64", "f32": "f32", "u64": "u64", "long": "long", "int": "int", "u32": "u32", "ptr": "u64"}.get(leaves[0])
+            if item is None:
+                return None
+            return [(f"[{item}]", "ARRAY")], [item]
+        v = []
+        for cls, w in self.words(s):
+            e = self.int_word(w, exprs)
+            if e is None:
+                return None
+            v.append(("long", e))
+        return v, []
+
+    def lower_args(self, arch, items, ints):
+        """C parameters and arguments of a message on `arch`. items: (kind, type, Fledge expression) per argument;
+        ints: integer registers taken already (receiver, selector, a result address). Gives (params, args, pre,
+        ints used, floats used, stack used) or a reason to leave the method out."""
+        fps, reg, stack, pre = 0, [], [], []
+        if arch == "arm64":
+            wide = True
+            for kind, t, e in items:
+                if kind == "scalar":
+                    ct = "long" if t == "u64" else t
+                    fps += ct in ("f32", "f64")
+                    ints += ct not in ("f32", "f64")
+                    wide &= ct in ("long", "f64")
+                    reg.append((ct, e))
+                elif kind == "struct":
+                    exprs = [x for x, _ in self.paths(t, e)]
+                    lw = self.arm64_struct(t, exprs)
+                    if lw is None:
+                        return f"struct {t}"
+                    vals, arr = lw
+                    if arr:
+                        conv = (lambda x: f"u64({x})") if arr[0] == "u64" else (lambda x: x)
+                        tmp = f"_{e}"
+                        pre.append(f"\tlet {tmp}: [{arr[0]}] = [{', '.join(conv(x) for x in exprs)}]")
+                        vals = [(vals[0][0], tmp)]
+                    for ct, x in vals:
+                        fps += ct in ("f32", "f64")
+                        ints += ct not in ("f32", "f64")
+                        wide &= ct in ("long", "f64") or ct.startswith("[")
+                    reg += vals
+                else:
+                    ints += 1
+                    reg.append((t, e))
+            if fps > 8 or (ints > 8 and not wide):
+                return "arguments on the stack"
+            return [c for c, _ in reg], [x for _, x in reg], pre, ints, fps, ints > 8
+        # x86-64
+        for kind, t, e in items:
+            if kind == "scalar":
+                ct = "long" if t == "u64" else t
+                if ct in ("f32", "f64"):
+                    (reg if fps < 8 else stack).append((ct, e))
+                    fps += fps < 8
+                else:
+                    (reg if ints < 6 else stack).append((ct, e))
+                    ints += ints < 6
+            elif kind == "struct":
+                exprs = [x for x, _ in self.paths(t, e)]
+                if self.leaves_at(t) is None:
+                    return f"struct {t}"
+                ws = [self.word_arg(c, w, exprs) for c, w in self.words(t)]
+                if any(w is None for w in ws):
+                    return f"struct {t}"
+                ni = sum(1 for c, _ in ws if c == "long")
+                ns = len(ws) - ni
+                if self.layout[t][0] <= 16 and ints + ni <= 6 and fps + ns <= 8:
+                    reg += ws
+                    ints += ni
+                    fps += ns
+                else:
+                    stack += ws
+            else:
+                (reg if ints < 6 else stack).append((t, e))
+                ints += ints < 6
+        if stack:
+            # every register of both kinds taken, so the rest goes on the stack in order, a slot each
+            reg += [("long", "0")] * (6 - ints) + [("f64", "0.0")] * (8 - fps)
+        v = reg + stack
+        return [c for c, _ in v], [x for _, x in v], pre, ints, fps, bool(stack)
+
+    def read_leaf(self, t, slot, off, word=None):
+        """A field of a struct result: leaf type t at byte off of word `slot` of the array v (or the long `word`)."""
+        if t == "f64":
+            return f"objc.f64_at(v, {slot})"
+        if t == "f32":
+            return f"objc.f32_at(v, {slot}, {off // 4})"
+        w = word or f"long(v[{slot}])"
+        n = SIZES[t]
+        x = w if off == 0 else f"({w} >> {off * 8})"
+        if n < 8:
+            x = f"({x} & {(1 << n * 8) - 1})"
+        if t in ("i8", "i16", "int"):
+            b = 1 << (n * 8 - 1)
+            x = f"(({x} ^ {b}) - {b})"
+        if t == "bool":
+            return f"{x} != 0"
+        return f"int({x})" if FACE[t] == "int" else x
+
+    def ret_plan(self, arch, s):
+        """How struct s comes back on arch: (mode, [slot of each word]) with mode long, regs, mem or stret; or None."""
+        la = self.leaves_at(s)
+        if la is None or any(t == "ptr" for _, t in la):
+            return None
+        size, enc, leaves = self.layout[s]
+        ws = self.words(s)
+        if arch == "arm64":
+            if all(l in ("f32", "f64") for l in leaves) and len(set(leaves)) == 1 and len(leaves) <= 4:
+                return ("hfa", None)
+            if size <= 8 and all(c == "int" for c, _ in ws):
+                return ("long", [0])
+            if size <= 16:
+                return ("regs", [0, 1])
+            return ("mem", list(range(len(ws))))
+        if size <= 8 and all(c == "int" for c, _ in ws):
+            return ("long", [0])
+        if size <= 16:
+            slots, i, f = [], 0, 2
+            for c, w in ws:
+                if c == "int":
+                    slots.append(i)
+                    i += 1
+                else:
+                    slots.append(f)
+                    f += 1
+            return ("regs", slots)
+        return ("stret", list(range(len(ws))))
+
+    def body(self, arch, recv, sel_expr, items, ret):
+        """The lines of a wrapper on arch: ret is ('void',) | ('value', C type, wrap) | ('struct', s); or a reason."""
+        if ret[0] != "struct":
+            lw = self.lower_args(arch, items, 2)
+            if isinstance(lw, str):
+                return lw
+            cps, args, pre, *_ = lw
+            c_ret = "void" if ret[0] == "void" else ret[1]
+            call = f"{self.ext(['objc.id', 'ptr'] + cps, c_ret)}({', '.join([recv, sel_expr] + args)})"
+            if ret[0] == "void":
+                return pre + [f"\t{call}"]
+            return pre + [f"\treturn {ret[2].format(call)}"]
+        s = ret[1]
+        plan = self.ret_plan(arch, s)
+        if plan is None:
+            return f"returns struct {s}"
+        mode, slots = plan
+        lines = []
+        if mode == "long":
+            lw = self.lower_args(arch, items, 2)
+            if isinstance(lw, str):
+                return lw
+            cps, args, pre, *_ = lw
+            call = f"{self.ext(['objc.id', 'ptr'] + cps, 'long')}({', '.join([recv, sel_expr] + args)})"
+            lines = pre + [f"\tlet w = {call}"]
+            vals = [self.read_leaf(t, 0, o, "w") for o, t in self.leaves_at(s)]
+            return lines + [f"\treturn {self.literal(s, iter(vals))}"]
+        if mode == "stret":
+            lw = self.lower_args(arch, items, 3)
+            if isinstance(lw, str):
+                return lw
+            cps, args, pre, *_ = lw
+            n = len(self.words(s))
+            e = self.ext(["[u64]", "objc.id", "ptr"] + cps, "void", "fdg_objc_msg_stret")
+            lines = pre + [f"\tlet v: [u64] = array({n}, u64(0))", f"\t{e}({', '.join(['v', recv, sel_expr] + args)})"]
+        else:
+            lw = self.lower_args(arch, items, 2)
+            if isinstance(lw, str):
+                return lw
+            cps, args, pre, ints, fps, stack = lw
+            last = 7 if arch == "arm64" else 5  # the register of the array: x7 or r9
+            if stack or ints > last:
+                return f"returns struct {s}"
+            pad = last - ints
+            cps = cps + ["long"] * pad + ["[u64]"]
+            args = args + ["0"] * pad + ["v"]
+            n = 6 if mode in ("regs", "hfa") else len(self.words(s))
+            e = self.ext(["objc.id", "ptr"] + cps, "void", "fdg_objc_msg_mem" if mode == "mem" else "fdg_objc_msg_regs")
+            lines = pre + [f"\tlet v: [u64] = array({n}, u64(0))", f"\t{e}({', '.join([recv, sel_expr] + args)})"]
+        if mode == "hfa":
+            vals = [self.read_leaf(t, 2 + k, 0) for k, (o, t) in enumerate(self.leaves_at(s))]
+        else:
+            vals = [self.read_leaf(t, slots[o // 8], o % 8) for o, t in self.leaves_at(s)]
+        return lines + [f"\treturn {self.literal(s, iter(vals))}"]
+
+    def ext(self, params, ret, sym="objc_msgSend"):
+        key = (tuple(params), ret, sym)
         if key not in self.externs:
             n = f"_m{len(self.externs)}"
             ps = ", ".join(f"a{i}: {t}" for i, t in enumerate(params))
             r = "" if ret == "void" else f" -> {ret}"
-            self.externs[key] = (n, f'extern fn {n}({ps}){r} = "objc_msgSend"')
+            self.externs[key] = (n, f'extern fn {n}({ps}){r} = "{sym}"')
         return self.externs[key][0]
 
     def method(self, owner, proto, x, ps, kinds, r):
         sel = x["name"]
         inst = x.get("instance", False)
-        c_params = ["ptr", "ptr"]  # receiver, selector
-        f_params = []  # Fledge parameters of the wrapper
-        args = ["o" if inst else f'objc.cls("{owner}")', f'objc.sel("{sel}")']
-        pre = []
-        if inst:
-            f_params.append("o: ptr")
-        floats = 0
+        f_params = ["o: objc.id"] if inst else []  # Fledge parameters of the wrapper
+        items = []
         for p, k in zip(ps, kinds):
             n = pname(p["name"])
             if k[0] == "scalar":
                 ct = k[1]
-                face = FACE[ct]
-                c_params.append(ct if ct in ("bool", "f32", "f64", "int", "long", "u64") else
-                                {"i8": "i8", "u8": "u8", "i16": "i16", "u16": "u16", "u32": "u32"}[ct])
-                if ct == "u64":
-                    c_params[-1] = "long"  # the same register
-                f_params.append(f"{n}: {face}")
-                args.append(n)
-                floats += ct in ("f32", "f64")
-            elif k[0] in ("ptr", "str"):
-                c_params.append(k[0])
-                f_params.append(f"{n}: {k[0]}")
-                args.append(n)
-            else:
-                lw = self.lower(k[1])
-                if lw is None:
+                f_params.append(f"{n}: {FACE[ct]}")
+                items.append(("scalar", ct, n))
+            elif k[0] == "struct":
+                if self.fields(k[1]) is None or self.leaves_at(k[1]) is None:
                     self.g.skipped.append(f"{owner} {sel}: struct {k[1]}")
                     return
                 f_params.append(f"{n}: {k[1]}")
-                leaves = self.paths(k[1], n)
-                if lw[0] == "hfa":
-                    floats += len(lw[1])
-                    for (e, t), ct in zip(leaves, lw[1]):
-                        c_params.append(ct)
-                        args.append(e)
-                elif lw[0] == "words":
-                    for e in self.pack(leaves, lw[1], lw[2]):
-                        c_params.append("long")
-                        args.append(e)
-                else:
-                    item = {"f64": "f64", "f32": "f32", "u64": "u64", "long": "long", "int": "int", "u32": "u32",
-                            "ptr": "u64"}[lw[1]]
-                    c_params.append(f"[{item}]")
-                    conv = (lambda e: f"u64({e})") if item == "u64" else (lambda e: e)
-                    pre.append(f"\tlet _{n}: [{item}] = [{', '.join(conv(e) for e, _ in leaves)}]")
-                    args.append(f"_{n}")
-        wide = all(c in ("ptr", "long", "f64", "str") or c.startswith("[") for c in c_params)
-        if floats > 8 or (len(c_params) - floats > 8 and not wide):
-            self.g.skipped.append(f"{owner} {sel}: arguments on the stack")
-            return
-        ret_face, body_ret = None, None
-        if r[0] == "scalar":
+                items.append(("struct", k[1], n))
+            else:
+                t = {"obj": "objc.id", "ptr": "ptr", "str": "str"}[k[0]]
+                f_params.append(f"{n}: {t}")
+                items.append((k[0], t, n))
+        # ownership by the rules of ARC (spec/objc.md): the method family, or the attribute that overrides it
+        attrs = {a.get("kind") for a in x.get("inner", []) if isinstance(a, dict)}
+        family = re.match(r"_*(alloc|new|copy|mutableCopy|init)([A-Z_:]|$)", sel)
+        init = family is not None and family.group(1) == "init"
+        plus = (family is not None or "NSReturnsRetainedAttr" in attrs) and "NSReturnsNotRetainedAttr" not in attrs
+        recv = ("objc.borrow(objc.lend(o))" if init else "o") if inst else f'objc.cls("{owner}")'
+        sel_expr = f'objc.sel("{sel}")'
+        if r[0] == "scalar" and r[1] == "void":
+            ret, face = ("void",), None
+        elif r[0] == "scalar":
             ct = r[1]
-            c_ret = "void" if ct == "void" else ("long" if ct == "u64" else ct)
-            ret_face = None if ct == "void" else FACE[ct]
+            c_ret = "long" if ct == "u64" else ct
+            face = FACE[ct]
+            wrap = "{}" if face == c_ret or (face == "long" and c_ret == "long") else ("long({})" if face == "long" else "int({})")
+            ret = ("value", c_ret, wrap)
+        elif r[0] == "obj":
+            ret, face = ("value", "ptr", "objc.own({})" if plus else "objc.take({})"), "objc.id"
         elif r[0] in ("ptr", "str"):
-            c_ret = r[0]
-            ret_face = r[0]
+            ret, face = ("value", r[0], "{}"), r[0]
         else:
-            s = r[1]
-            if s not in self.layout or self.fields(s) is None:
-                self.g.skipped.append(f"{owner} {sel}: returns struct {s}")
+            if self.fields(r[1]) is None:
+                self.g.skipped.append(f"{owner} {sel}: returns struct {r[1]}")
                 return
-            size, enc, leaves = self.layout[s]
-            lw = self.lower(s)
-            shape = None
-            if all(l == "f64" for l in leaves) and len(leaves) in (2, 4):
-                shape = ("f64", len(leaves))
-            elif lw and lw[0] == "words":
-                shape = ("u64", lw[2], lw[1])
-            elif all(SIZES[l] == 8 and l != "f64" for l in leaves) and len(leaves) in (3, 4, 6):
-                shape = ("u64", len(leaves))
-            ints = all(c in ("ptr", "long", "int", "u64", "bool") for c in c_params[2:])
-            if shape is None or len(c_params) > 4 or not ints:
-                self.g.skipped.append(f"{owner} {sel}: returns struct {s}")
-                return
-            c_ret = None
-            ret_face = s
+            ret, face = ("struct", r[1]), r[1]
+        bodies = {a: self.body(a, recv, sel_expr, items, ret) for a in ("arm64", "x86_64")}
+        bad = [b for b in bodies.values() if isinstance(b, str)]
+        if bad:
+            self.g.skipped.append(f"{owner} {sel}: {bad[0]}")
+            return
         name = fname(sel) if inst else f"{owner}_{fname(sel)}"
-        family = re.match(r"(alloc|new|copy|mutableCopy|init)([A-Z_:]|$)", sel)
-        note = f"// {'-' if inst else '+'}[{owner} {sel}]" + (" +1: release it" if family and sel != "init" else "")
-        lines = [note]
-        if c_ret is not None:
-            e = self.ext(c_params, c_ret)
-            call = f"{e}({', '.join(args)})"
-            fp = ", ".join(f_params)
-            rt = f" -> {ret_face}" if ret_face else ""
-            lines.append(f"fn {name}({fp}){rt} {{")
-            lines += pre
-            if ret_face is None:
-                lines.append(f"\t{call}")
-            elif c_ret == "long" and ret_face == "long" and r[0] == "scalar" and r[1] == "u64":
-                lines.append(f"\treturn {call}")
-            elif ret_face != (c_ret if c_ret not in ("u32",) else "long") and ret_face == "long":
-                lines.append(f"\treturn long({call})")
-            elif ret_face == "int" and c_ret != "int":
-                lines.append(f"\treturn int({call})")
-            else:
-                lines.append(f"\treturn {call}")
-            lines.append("}")
-            key = (tuple(c_params), c_ret)
+        note = f"// {'-' if inst else '+'}[{owner} {sel}]"
+        rt = f" -> {face}" if face else ""
+        lines = [note, f"fn {name}({', '.join(f_params)}){rt} {{"]
+        if bodies["arm64"] == bodies["x86_64"]:
+            lines += bodies["arm64"]
         else:
-            kind, n = shape[0], shape[1]
-            fp = ", ".join(f_params)
-            lines.append(f"fn {name}({fp}) -> {s} {{")
-            lines += pre
-            if len(shape) == 3 and n == 1:
-                # in x0, as an integer result
-                e = self.ext(c_params, "long")
-                lines.append(f"\tlet w = {e}({', '.join(args)})")
-                lines.append(f"\treturn {self.unpack(s, ['w'], shape[2])}")
-            else:
-                conv = [f"u64(objc.key({a_}))" if cp == "ptr" else f"u64({a_})" for a_, cp in zip(args[2:], c_params[2:])]
-                conv += ["0"] * (2 - len(conv))
-                lines.append(f"\tlet v: [{kind}] = array({n}, {'0.0' if kind == 'f64' else 'u64(0)'})")
-                lines.append(f"\tobjc.struct_{kind}x{n}(v, {args[0]}, {args[1]}, {conv[0]}, {conv[1]})")
-                if len(shape) == 3:
-                    lines.append(f"\treturn {self.unpack(s, [f'long(v[{i}])' for i in range(n)], shape[2])}")
-                else:
-                    vals = [f"v[{i}]" if kind == "f64" else f"long(v[{i}])" for i in range(n)]
-                    lines.append(f"\treturn {self.literal(s, iter(vals))}")
-            lines.append("}")
-            key = (tuple(c_params), s)
+            lines.append('\tif target.arch == "x86_64" {')
+            lines += ["\t" + l for l in bodies["x86_64"]]
+            lines.append("\t} else {")
+            lines += ["\t" + l for l in bodies["arm64"]]
+            lines.append("\t}")
+        lines.append("}")
+        key = (tuple(f_params), face)
         text = "\n".join(lines)
         if proto and inst and (owner in self.a.implement.split(",") or owner.endswith(("Delegate", "DataSource"))):
             self.delegate(owner, sel, x, ps, kinds, r)
@@ -601,7 +749,9 @@ class Out:
         self.count += 1
 
     def function(self, n):
-        """A C function of the framework, with scalars, pointers and strings only: an `extern fn` of the same name."""
+        """A C function of the framework, with scalars, objects, pointers and strings: an `extern fn` of the same
+        name, wrapped when it gives an object (owned by the rules of ARC: +1 when it says so or its name has
+        Create or Copy)."""
         o = self.g.functions.get(n)
         if o is None:
             self.g.skipped.append(f"function {n}: not found")
@@ -612,10 +762,19 @@ class Out:
         if r is None or any(k is None or k[0] == "struct" for k in kinds + [r]):
             self.g.skipped.append(f"function {n}: types")
             return
-        ty = lambda k: k[1] if k[0] == "scalar" else k[0]
-        args = ", ".join(f"{pname(p['name'] or f'a{i}')}: {ty(k)}" for i, (p, k) in enumerate(zip(ps, kinds)))
-        ret = "" if r == ("scalar", "void") else f" -> {ty(r)}"
-        self.funcs[n] = (("function", n), f"// {o['type']['qualType']}\nextern fn {n}({args}){ret}")
+        ty = lambda k: k[1] if k[0] == "scalar" else {"obj": "objc.id"}.get(k[0], k[0])
+        names = [pname(p['name'] or f'a{i}') for i, p in enumerate(ps)]
+        args = ", ".join(f"{a}: {ty(k)}" for a, k in zip(names, kinds))
+        doc = f"// {o['type']['qualType']}"
+        if r[0] != "obj":
+            ret = "" if r == ("scalar", "void") else f" -> {ty(r)}"
+            self.funcs[n] = (("function", n), f"{doc}\nextern fn {n}({args}){ret}")
+        else:
+            attrs = {a.get("kind") for a in o.get("inner", []) if isinstance(a, dict)}
+            plus = "NSReturnsRetainedAttr" in attrs or "CFReturnsRetainedAttr" in attrs or re.search(r"Create|Copy", n)
+            wrap = "own" if plus else "take"
+            self.funcs[n] = (("function", n), f'{doc}\nextern fn _{n}({args}) -> ptr = "{n}"\n'
+                                              f"fn {n}({args}) -> objc.id {{\n\treturn objc.{wrap}(_{n}({', '.join(names)}))\n}}")
         self.count += 1
 
     def literal(self, s, it):
@@ -628,41 +787,52 @@ class Out:
         return f"{s} {{ {', '.join(parts)} }}"
 
     def delegate(self, owner, sel, x, ps, kinds, r):
-        """fn Proto_method(c: ptr, f: fn(self, args) -> R): adds a method to a class of your own."""
-        types, enc = [], ""
-        fl = []
-        for k in [r] + [("ptr",), ("ptr",)] + kinds:
-            pass
-        def leafs(k):
+        """fn Proto_method(c: objc.id, f: fn(self, args) -> R): adds a method to a class of your own. Only when
+        both calling conventions give the function the same parameters, and the result is no object."""
+        def leafs(k, arch):
             if k[0] == "scalar":
                 return [FACE[k[1]]] if k[1] != "void" else []
+            if k[0] == "obj":
+                return ["objc.id"]
             if k[0] in ("ptr", "str"):
                 return ["ptr"]
-            lw = self.lower(k[1])
-            if lw is None:
+            if self.leaves_at(k[1]) is None:
                 return None
-            if lw[0] == "hfa":
-                return list(lw[1])
-            if lw[0] == "words":
-                return ["long"] * lw[2]
-            return ["ptr"]
+            if arch == "arm64":
+                lw = self.arm64_struct(k[1], ["x"] * len(self.layout[k[1]][2]))
+                if lw is None or lw[1]:
+                    return None
+                return [{"long": "long"}.get(c, c) for c, _ in lw[0]]
+            if self.layout[k[1]][0] > 16:
+                return None
+            ws = [self.word_arg(c, w, ["x"] * 8) for c, w in self.words(k[1])]
+            return None if any(w is None for w in ws) else [c for c, _ in ws]
+
         def code(k):
             if k[0] == "scalar":
                 return SCALARS_ENC.get(k[1], "q")
             if k[0] == "str":
                 return "*"
-            if k[0] == "ptr":
+            if k[0] == "obj":
                 return "@"
+            if k[0] == "ptr":
+                return "^v"
             return self.layout[k[1]][1]
-        ft = ["ptr"]
-        for k in kinds:
-            l = leafs(k)
-            if l is None:
-                return
-            ft += l
-        if r[0] == "struct":
+
+        if r[0] in ("struct", "obj"):
             return
-        rt = leafs(r)
+        ft = None
+        for arch in ("arm64", "x86_64"):
+            f = ["objc.id"]
+            for k in kinds:
+                l = leafs(k, arch)
+                if l is None:
+                    return
+                f += l
+            if ft is not None and f != ft:
+                return
+            ft = f
+        rt = leafs(r, "arm64")
         if rt is None:
             return
         enc = code(r) + "@:" + "".join(code(k) for k in kinds)
@@ -672,11 +842,11 @@ class Out:
         b = self.blocks[sig]
         name = f"{owner}_{fname(sel)}"
         self.funcs[name] = (("delegate", name), f'// adds -[{owner} {sel}] to class c of objc.subclass; f gets self first\n'
-                                                f'fn {name}(c: ptr, f: {sig}) -> bool {{\n\treturn objc.method(c, "{sel}", "{enc}", {b}(f))\n}}')
+                                                f'fn {name}(c: objc.id, f: {sig}) -> bool {{\n\treturn objc.method(c, "{sel}", "{enc}", objc.borrow({b}(f)))\n}}')
         self.count += 1
 
     def render(self, values, names, a):
-        o = [f"// Generated by tools/objc_bindgen.py from {', '.join(a.framework)} ({a.sdk} SDK, arm64); do not edit.",
+        o = [f"// Generated by tools/objc_bindgen.py from {', '.join(a.framework)} ({a.sdk} SDK, arm64 and x86-64); do not edit.",
              "// Page: fledge spec objc", "use objc", ""]
         o += [f'link "{fw}.framework"' for fw in a.framework]
         o.append("")
