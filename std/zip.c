@@ -1,6 +1,6 @@
 // C side of the standard module `zip` (std/zip.fdg). zlib and libzip are called from Fledge with `extern fn`;
 // this file only keeps the buffers of a zlib stream, whose struct Fledge cannot reach. Only the C library here.
-#include <limits.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,65 +38,69 @@ typedef struct {
     unsigned long adler, reserved;
 } zp_zstream;
 
-// A stream with a copy of its input and a growing output; the z_stream comes first, so zlib can take it.
+// A compression stream: input goes through a small buffer, as C may not keep the address of a text between calls, and
+// the output into a list of blocks. The z_stream comes first, so zlib can take it.
+typedef struct zp_block {
+    struct zp_block *next;
+    unsigned char d[];
+} zp_block;
 typedef struct {
     zp_zstream z;
-    unsigned char *in, *out;
-    size_t in_n, cap, done; // done: input bytes given to zlib so far
+    zp_block *first, *last;
+    int64_t given, made; // input bytes given to zlib; output bytes in the blocks before the last one
+    unsigned char in[65536];
 } zp_stream;
+enum { ZP_BLOCK = 262144 };
 
 int32_t fdg_zip_zsize(void) { return (int32_t)sizeof(zp_zstream); }
 
-// A stream over a copy of data; out_guess: first size of the output buffer.
-void *fdg_zip_stream(const char *data, int64_t n, int64_t out_guess) {
-    if (n < 0 || (uint64_t)n > SIZE_MAX || (out_guess > 0 && (uint64_t)out_guess > SIZE_MAX)) return 0;
-    zp_stream *s = calloc(1, sizeof *s);
-    if (!s) return 0;
-    s->in = malloc(n > 0 ? (size_t)n : 1);
-    s->cap = out_guess > 64 ? (size_t)out_guess : 64;
-    s->out = malloc(s->cap);
-    if (!s->in || !s->out) { free(s->in); free(s->out); free(s); return 0; }
-    if (n > 0) memcpy(s->in, data, (size_t)n);
-    s->in_n = (size_t)n;
-    s->z.next_in = s->in;
-    s->z.next_out = s->out;
+void *fdg_zip_stream(void) {
+    zp_stream *s = malloc(sizeof *s);
+    if (s) memset(s, 0, offsetof(zp_stream, in));
     return s;
 }
 
-// Before each deflate: feed the next part of the input and make room in the output.
-// Returns 0 if memory ran out.
-int32_t fdg_zip_room(zp_stream *s) {
-    size_t used = (size_t)(s->z.next_out - s->out);
-    if (used == s->cap) {
-        if (s->cap > SIZE_MAX / 2) return 0;
-        size_t cap = s->cap * 2;
-        unsigned char *o = realloc(s->out, cap);
-        if (!o) return 0;
-        s->out = o;
-        s->cap = cap;
-        s->z.next_out = o + used;
-    }
-    size_t room = s->cap - used;
-    s->z.avail_out = room > UINT_MAX ? UINT_MAX : (unsigned)room;
-    if (s->z.avail_in == 0 && s->done < s->in_n) {
-        size_t part = s->in_n - s->done;
-        if (part > UINT_MAX) part = UINT_MAX;
-        s->z.next_in = s->in + s->done;
+// Before each call of deflate: the next part of data[0..n) if zlib has used the last one, and room for output.
+// Returns 0 if memory ran out, 2 once all input is given, else 1.
+int32_t fdg_zip_feed(zp_stream *s, const char *data, int64_t n) {
+    if (s->z.avail_in == 0 && s->given < n) {
+        size_t part = n - s->given < (int64_t)sizeof s->in ? (size_t)(n - s->given) : sizeof s->in;
+        memcpy(s->in, data + s->given, part);
+        s->z.next_in = s->in;
         s->z.avail_in = (unsigned)part;
-        s->done += part;
+        s->given += (int64_t)part;
     }
-    return 1;
+    if (s->z.avail_out == 0) {
+        zp_block *b = malloc(sizeof *b + ZP_BLOCK);
+        if (!b) return 0;
+        b->next = 0;
+        if (s->last) {
+            s->last->next = b;
+            s->made += ZP_BLOCK;
+        } else s->first = b;
+        s->last = b;
+        s->z.next_out = b->d;
+        s->z.avail_out = ZP_BLOCK;
+    }
+    return s->given < n ? 1 : 2;
 }
 
-// whether all input has gone to zlib
-_Bool fdg_zip_fed(zp_stream *s) { return s->done >= s->in_n && s->z.avail_in == 0; }
-int64_t fdg_zip_out_len(zp_stream *s) { return (int64_t)(s->z.next_out - s->out); }
-void fdg_zip_out_copy(zp_stream *s, uint8_t *to) { memcpy(to, s->out, (size_t)(s->z.next_out - s->out)); }
+int64_t fdg_zip_out_len(zp_stream *s) { return s->last ? s->made + (s->z.next_out - s->last->d) : 0; }
+void fdg_zip_out_copy(zp_stream *s, uint8_t *to) {
+    for (zp_block *b = s->first; b; b = b->next) {
+        size_t n = b == s->last ? (size_t)(s->z.next_out - b->d) : ZP_BLOCK;
+        memcpy(to, b->d, n);
+        to += n;
+    }
+}
 const char *fdg_zip_msg(zp_stream *s) { return s->z.msg ? s->z.msg : ""; }
 void fdg_zip_stream_free(zp_stream *s) {
     if (!s) return;
-    free(s->in);
-    free(s->out);
+    for (zp_block *b = s->first; b;) {
+        zp_block *next = b->next;
+        free(b);
+        b = next;
+    }
     free(s);
 }
 

@@ -9,9 +9,8 @@ extern fn deflateInit2_(s: ptr, level: int, method: int, bits: int, mem: int, st
 extern fn deflate(s: ptr, flush: int) -> int
 extern fn deflateEnd(s: ptr) -> int
 extern fn _zsize() -> int = "fdg_zip_zsize"
-extern fn _stream(data: str, n: long, guess: long) -> ptr = "fdg_zip_stream"
-extern fn _room(s: ptr) -> int = "fdg_zip_room"
-extern fn _fed(s: ptr) -> bool = "fdg_zip_fed"
+extern fn _stream() -> ptr = "fdg_zip_stream"
+extern fn _feed(s: ptr, data: str, n: long) -> int = "fdg_zip_feed"
 extern fn _out_len(s: ptr) -> long = "fdg_zip_out_len"
 extern fn _out_copy(s: ptr, to: [u8]) = "fdg_zip_out_copy"
 extern fn _msg(s: ptr) -> str = "fdg_zip_msg"
@@ -56,7 +55,7 @@ struct File {
 // data compressed as gzip (level 6), as the gzip program and HTTP `Content-Encoding: gzip` use it.
 fn compress(data: str) -> str! {
 	let n = long(len(data))
-	let s = _stream(data, n, n/3+1024)
+	let s = _stream()
 	if _is_null(s) { fail("zip: out of memory") }
 	if deflateInit2_(s, 6, 8, 31, 8, 0, zlibVersion(), _zsize())!=0 {
 		_stream_free(s)
@@ -64,21 +63,17 @@ fn compress(data: str) -> str! {
 	}
 	var err = ""
 	while err=="" {
-		if _room(s)==0 {
+		let fed = _feed(s, data, n)
+		if fed==0 {
 			err = "out of memory"
 			break
 		}
-		let r = deflate(s, _if_fed(s))
+		// 4 (Z_FINISH) once all input is in
+		let r = deflate(s, (fed-1)*4)
 		if r==1 { break }
 		if r!=0&&r!=-5 { err = "compress: "+_msg(s) }
 	}
 	return _finish(s, err)?
-}
-
-// 4 (Z_FINISH) once all input is in, else 0
-fn _if_fed(s: ptr) -> int {
-	if _fed(s) { return 4 }
-	return 0
 }
 
 // The output of the stream, which is then freed; err: what went wrong, if anything.
