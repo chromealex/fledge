@@ -495,7 +495,7 @@ impl Gen<'_> {
         let call = format!("(({irt} (*)(void *{ipt}))*(void **)ctx)(ctx{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         o.push_str("\ttn_lib_frame fr;\n");
         if *r != K::Void {
-            let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
+            let _ = writeln!(o, "\t{crt} r;");
         }
         o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if self.debug {
@@ -510,9 +510,9 @@ impl Gen<'_> {
         if *r == K::Void {
             let _ = writeln!(o, "\t\t{call};\n\t\ttn_lib_ok();");
         } else {
-            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};{GIVEN}", self.cout(r, "x"));
+            let _ = writeln!(o, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", self.cout(r, "x"));
         }
-        o.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
+        o.push_str(if *r == K::Void { LEAVE } else { LEAVE_ZERO });
         o.push_str(if *r == K::Void { "}\n" } else { "\treturn r;\n}\n" });
         self.code.push_str(&o);
         n
@@ -532,10 +532,12 @@ fn par_cty(g: &mut Gen, x: &Par) -> String {
     }
 }
 
-/// After the result of a wrapper is set: C code outside reads the memory it points to. `r` is volatile because of
-/// setjmp, and gcc 15 does not see that a pointer stored in a volatile struct leaves the function: it took the copy of a
-/// text into memory of tn_alloc, which is new, for one that nobody reads, and left it out.
-const GIVEN: &str = " __asm__ volatile(\"\" : : \"r\"(&r) : \"memory\");";
+/// The end of a wrapper: the call is over, or an error left it by longjmp.
+const LEAVE: &str = "\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n";
+/// The same with a result `r`, which is 0 after an error. `r` gets its value after the last place that can fail, and
+/// after an error it is set before it is read, so it need not be volatile. It must not be: gcc 15 forgets that memory
+/// leaves a function when its pointer is returned in a volatile struct, and left out the copy of a text (tn_lib_cstr).
+const LEAVE_ZERO: &str = "\t\ttn_lib_leave(&fr);\n\t} else {\n\t\ttn_lib_failed(&fr);\n\t\tmemset(&r, 0, sizeof r);\n\t}\n";
 
 /// The structs and enums that the exported functions reach through their parameters and results.
 fn reached(p: &Prog) -> (Vec<usize>, Vec<usize>) {
@@ -659,7 +661,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             _ => false,
         };
         if plain_res {
-            let _ = writeln!(w, "\tvolatile {rty} r;\n\tmemset((void *)&r, 0, sizeof r);");
+            let _ = writeln!(w, "\t{rty} r;");
         } else if !matches!(r, Ret::Plain(_)) {
             w.push_str("\tvolatile int32_t r = 101;\n");
         }
@@ -707,7 +709,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 let _ = writeln!(w, "\t\t{call};\n\t\ttn_lib_ok();");
             }
             Ret::Plain(k) => {
-                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};{GIVEN}", g.cout(k, "x"));
+                let _ = writeln!(w, "\t\t{irt} x = {call};\n\t\ttn_lib_ok();\n\t\tr = {};", g.cout(k, "x"));
             }
             Ret::Opt(k, e) | Ret::Res(k, e, _) => {
                 let value = p.enums[*e].value;
@@ -743,7 +745,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
                 }
             }
         }
-        w.push_str("\t\ttn_lib_leave(&fr);\n\t} else tn_lib_failed(&fr);\n");
+        w.push_str(if plain_res { LEAVE_ZERO } else { LEAVE });
         if matches!(r, Ret::Plain(K::Void)) {
             w.push_str("}\n");
         } else {

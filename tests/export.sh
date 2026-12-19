@@ -47,6 +47,18 @@ for kind in static shared; do
         fail "no C++ compiler"
     fi
 done
+# builds take clang when it is there: on Linux the same library once more with gcc, which analyses the wrappers differently
+if [ -z "$win$mac" ] && command -v gcc > /dev/null && command -v clang > /dev/null; then
+    mkdir -p "$dir/gcc" "$dir/only"
+    for t in gcc as ld ar objcopy; do ln -s "$(command -v $t)" "$dir/only/$t"; done
+    if PATH="$dir/only" "$fledge" build --release --lib static geo.fdg -o "$dir/gcc/libgeo.a" > "$dir/log" 2>&1; then
+        link="$dir/gcc/libgeo.a $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["link"]))' "$dir/log")"
+        $cc $flags -I"$dir/gcc" host.c $link -pthread -o "$dir/gcc/host" > "$dir/log" 2>&1 || fail "gcc: C host does not build: $(head -c 1500 "$dir/log")"
+        check "gcc C host" "$dir/gcc/host" want.txt
+    else
+        fail "build --lib static with gcc: $(head -c 800 "$dir/log")"
+    fi
+fi
 # a debug library: the same hosts give the same output (its runtime errors also go to stderr)
 dbg=$dir/debug
 mkdir -p "$dbg"
