@@ -123,6 +123,32 @@ pub fn items(src: &str) -> Result<(String, Vec<Item>), Diag> {
                 let pre = if start > 0 && id(start - 1) == "value" && !t[start].nl { "value " } else { "" };
                 text = Some(format!("{pre}{word} {} {}", tidy(src, &t[start + 1..body]), members(src, &t[body..k], word == "struct")));
             }
+            // spec/interfaces.md: the headers of its functions, and of an `impl` only its first line
+            "interface" if id(k + 1) != "" && p(k + 2, "{") => {
+                let end = close(k + 2);
+                let mut j = k + 3;
+                let mut fns = vec![];
+                while j + 1 < end {
+                    let from = j;
+                    j += 1;
+                    while j + 1 < end && !(p(j, "{") && !p(j - 1, "->")) && !(t[j].nl && p(j, "fn")) {
+                        j = if p(j, "(") || p(j, "[") || p(j, "{") { close(j) } else { j + 1 };
+                    }
+                    fns.push(format!("\t{}\n", tidy(src, &t[from..j])));
+                    if p(j, "{") {
+                        j = close(j);
+                    }
+                }
+                text = Some(format!("interface {} {{\n{}}}", id(k + 1), fns.concat()));
+                k = end;
+            }
+            "impl" if id(k + 1) != "" && !t[k + 1].nl => {
+                while t[k].t != T::Eof && !p(k, "{") {
+                    k += 1;
+                }
+                text = Some(tidy(src, &t[start..k]));
+                k = close(k);
+            }
             _ => k = if p(k, "(") || p(k, "[") || p(k, "{") { close(k) } else { k + 1 },
         }
         if let Some(text) = text.filter(|_| !private) {
