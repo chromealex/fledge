@@ -349,13 +349,30 @@ wrong 'let v = half(2)?' FDG0006 'so it must return a T! or T?, not int'
 wrong 'return o' FDG0006 'the returned value must be int, found int?; it may be none'
 eval "$plain"
 
-# runtime errors are the same in all modes; `any` hides a number, as an index that is always wrong does not compile
-panics() {
-    printf 'fn main() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\nfn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\nfn any(n: long) -> long {\n    return n\n}\n' "$1" > r.fdg
-    local want="{\"ok\":false,\"runtime_error\":{\"code\":\"$2\",\"message\":\"$3\",\"at\":\"8\"}}"
-    "$fledge" build r.fdg -o fast > /dev/null; "$fledge" build --release r.fdg -o release > /dev/null
-    for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
-        got=$($c 2>&1); [ $? = 101 ] && [ "$got" = "$want" ] || { echo "FAIL $c: $1: $got"; bad=1; }
+# runtime errors are the same in all modes. All cases are in one program, each in a function and on a line of its own,
+# and standard input says which one runs: macOS checks each new program at its first start, which takes seconds on a busy
+# machine. `any` hides a number, as an index that is always wrong does not compile. `n` stays as it is, also in what the
+# compiler knows of it: args() is empty, so the number of the case is no argument.
+cases=() codes=() texts=()
+panics() { cases+=("$1"); codes+=("$2"); texts+=("$3"); }
+run_panics() {
+    local i c got want
+    {
+        for i in "${!cases[@]}"; do
+            printf 'fn case%d() {\n    let e: [int] = []\n    let f: [f64] = []\n    let n = len(args()) + 2147483647\n    let m = -n - 1\n    let u: [u8] = [5]\n    let w = long(n) * 2\n    %s\n}\n' "$i" "${cases[i]}"
+        done
+        printf 'fn spin(n: int) -> int {\n    var k = n\n    while k > 0 || n > 30000 {\n        k -= 1\n    }\n    return 0\n}\nfn any(n: long) -> long {\n    return n\n}\nfn main() {\n    let k = int(trim(read_input()))\n'
+        for i in "${!cases[@]}"; do printf '    if k == %d { case%d() }\n' "$i" "$i"; done
+        printf '}\n'
+    } > r.fdg
+    rm -f fast release
+    "$fledge" build r.fdg -o fast > out || { echo "FAIL build: $(head -c 800 out)"; bad=1; return; }
+    "$fledge" build --release r.fdg -o release > out || { echo "FAIL build --release: $(head -c 800 out)"; bad=1; return; }
+    for i in "${!cases[@]}"; do
+        want="{\"ok\":false,\"runtime_error\":{\"code\":\"${codes[i]}\",\"message\":\"${texts[i]}\",\"at\":\"$((i * 9 + 8))\"}}"
+        for c in "$fledge run r.fdg" "$fledge run --interpret r.fdg" ./fast ./release; do
+            got=$($c 2>&1 <<<"$i"); [ $? = 101 ] && [ "$got" = "$want" ] || { echo "FAIL $c: ${cases[i]}: $got"; bad=1; }
+        done
     done
 }
 panics 'print(min(e))' FDG1013 'min or max of an empty array'
@@ -410,6 +427,7 @@ panics 'print(remove(e, n - n))' FDG1001 'index 0 is out of range for length 0'
 panics 'print(len(filter(range(0, 3000000), i => i * 1000 > 5)))' FDG1017 "$over"
 panics 'print(len(map(range(0, 3000000), i => (3000000 - i) * 800 - 1000 / (i - 2900000))))' FDG1017 "$over"
 panics 'let q: [u8] = map(filter(range(0, 3000000), i => i % 7 == 0), i => i / 11000)' FDG1017 '256 does not fit in u8'
+run_panics
 
 # generics: habits of Rust, TypeScript, Java and C#, and errors without a fix
 file 'fn f<T>(x: T) -> T {\n    return x\n}\nfn main() {\n    print(f<int>(1))\n}\n' 'fn f[T](x: T) -> T {\n    return x\n}\nfn main() {\n    print(f[int](1))\n}\n'
