@@ -470,6 +470,8 @@ static void tn_to_catch(const char *err) {
 // the same for callbacks from C (tn_cb_enter sets it): ends those that an error leaves
 TN_VAR void (*tn_cb_unwinder)(void);
 #define TN_CATCHES() __atomic_store_n(&tn_catcher, tn_to_catch, __ATOMIC_RELAXED)
+// reads a hook that another thread may be setting
+#define TN_HOOK(h) __atomic_load_n(&(h), __ATOMIC_RELAXED)
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
 
@@ -624,8 +626,10 @@ TN void tn_set_trace(const char *names) { tn_trace_names = names; tn_tracer = tn
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
 TN_STOP TN_FAR_S void tn_raise_placed(void) {
-    if (tn_cb_unwinder) tn_cb_unwinder();
-    if (tn_catcher) tn_catcher(0);
+    void (*unwind)(void) = TN_HOOK(tn_cb_unwinder);
+    void (*to)(const char *) = TN_HOOK(tn_catcher);
+    if (unwind) unwind();
+    if (to) to(0);
     fflush(tn_o());
 #if defined(__APPLE__) || defined(__linux__)
     // in one piece; stderr has no buffer
@@ -721,8 +725,10 @@ static void tn_segv(int s) {
     tn_over = 1;
 #endif
     TN_IN_PART();
-    if (tn_guard && tn_cb_unwinder) tn_cb_unwinder();
-    if (tn_catcher) tn_catcher(TN_R009);
+    void (*unwind)(void) = TN_HOOK(tn_cb_unwinder);
+    void (*to)(const char *) = TN_HOOK(tn_catcher);
+    if (tn_guard && unwind) unwind();
+    if (to) to(TN_R009);
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
     fflush(stdout); // stdout cannot be read from outside on Windows; a deadlock is possible but unlikely
@@ -3415,7 +3421,7 @@ TN_TINY TN_FAR_S void tn_drop(tn_bigrec *r) {
         return;
     }
 #endif
-    if (r->size == TN_OBJC || r->size == TN_POOL) { tn_objc_dropper(r); return; }
+    if (r->size == TN_OBJC || r->size == TN_POOL) { TN_HOOK(tn_objc_dropper)(r); return; }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
