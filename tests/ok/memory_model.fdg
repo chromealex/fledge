@@ -1,4 +1,4 @@
-// What one thread sees of another (spec/concurrency.md, "What a thread sees"): each case is a small race between
+// What one thread sees of another (spec/concurrency.md, "Order"): each case is a small race between
 // atomics, rings, channels and locks that a weaker order than the promised one would lose now and then.
 
 // Two threads each set their own flag and read the other's: one of them sees the other's.
@@ -133,22 +133,42 @@ fn late(rounds: int) -> int {
 	return bad
 }
 
-fn main() {
-	print(both_blind(20000))
+test "one of two threads sees the flag of the other" {
+	assert both_blind(20000)==0
+}
+
+test "what was written before a flag is there" {
 	let data = atomics(8)
 	let flag = atomic(0)
 	let w = spawn fill(data, flag, 20000)
-	print(old_items(data, flag, 20000))
+	let old = old_items(data, flag, 20000)
 	wait(w)
-	print(disagree(20000))
-	print(add_up(100000))
+	assert old==0
+}
+
+test "all threads see one order of atomics" {
+	assert disagree(20000)==0
+}
+
+test "atomic_add and atomic_cas are one step" {
+	assert add_up(100000)
+	let top = atomic(9223372036854775807)
+	assert atomic_add(top, 1)==-9223372036854775807-1 // wraps
+}
+
+test "a pop sees what came before the push" {
 	let r: ring[int] = ring(16)
 	let done = atomic(0)
 	let p = spawn push_all(r, done, 50000)
-	print(pop_all(r, done, 50000))
+	let bad = pop_all(r, done, 50000)
 	wait(p)
-	print(two_fields(20000))
-	print(late(300))
-	let top = atomic(9223372036854775807)
-	print(atomic_add(top, 1)) // wraps, as a long does
+	assert bad==0
+}
+
+test "a lock sees the whole block before it" {
+	assert two_fields(20000)==0
+}
+
+test "wait and receive see what the task did" {
+	assert late(300)==0
 }
