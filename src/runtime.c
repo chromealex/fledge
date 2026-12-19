@@ -105,9 +105,9 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 // field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
 #undef longjmp
 #ifdef __clang__
-#define TN_JMP_FN static __attribute__((naked, noinline, used))
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
 #else
-#define TN_JMP_FN static __attribute__((naked, noinline, noipa, used))
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
 #endif
 TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
     __asm__("xorl %edx, %edx\n\t"
