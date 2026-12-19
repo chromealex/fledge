@@ -6,9 +6,10 @@ OLD, NEW: directories with `fledge` and `libfledge.a` of each build (a copy of t
 
 Both builds run the same programs, those of this checkout, in alternating order: the ten programs in release, fast and
 interpreter mode, json too, regex, terminal, image, collections and C calls in release and fast, and the start-up of `run` and `shader`.
-For each it prints the best time and the lowest count of instructions. The count hardly depends on the load of the
-machine, so a row is reported (SLOWER, exit code 1) when the instructions grow by more than 3%, or when the time
-does in both of two rounds. The outputs must be the same, and every run must succeed. macOS only (/usr/bin/time -l).
+For each it prints the lowest CPU time, cycles and instructions. A row is reported (SLOWER, exit code 1) when the cycles grow
+by more than 3% in both of two rounds, and for short runs (start-up) when the instructions do: these hardly depend on the
+load of the machine, the cycles little. More instructions without more cycles are marked "more work", which is worth a look.
+The outputs must be the same, and every run must succeed. macOS only (/usr/bin/time -l).
 """
 import argparse, os, re, resource, subprocess, sys, tempfile
 
@@ -54,36 +55,39 @@ def measure(cmd):
     e = r.stderr.decode(errors="replace")
     if r.returncode: sys.exit(f"exit code {r.returncode}: {' '.join(cmd)}\n{e[:600]}")
     sec = u.ru_utime + u.ru_stime - before.ru_utime - before.ru_stime
-    return sec, int(re.search(r"(\d+)\s+instructions retired", e)[1]), r.stdout
+    count = lambda what: int(re.search(r"(\d+)\s+" + what, e)[1])
+    return (sec, count("cycles elapsed"), count("instructions retired")), r.stdout
 
-def compare(name, src, args, m, runs):
-    cmds = {v: command(v, src, args, m) for v in FLEDGE}
-    best, out = {v: (9e9, 9e18) for v in FLEDGE}, {}
+def compare(cmds, runs):
+    """the lowest numbers of each build, and whether the outputs are the same"""
+    best, out = {v: (9e18,) * 3 for v in FLEDGE}, {}
     for i in range(runs):
         for v in (("old", "new") if i % 2 else ("new", "old")):
-            t, n, out[v] = measure(cmds[v])
-            best[v] = (min(best[v][0], t), min(best[v][1], n))
+            n, out[v] = measure(cmds[v])
+            best[v] = tuple(map(min, best[v], n))
+        if best["old"][0] > 2 and i == 1: break  # two runs are enough for the long ones
     return best, out["old"] == out["new"]
 
 only, bad = [x for x in o.only.split(",") if x], []
-print(f"load {os.getloadavg()[0]:.0f}; CPU seconds, best of {o.runs}, and instructions in millions: old, new")
+print(f"load {os.getloadavg()[0]:.0f}; best of {o.runs}, old and new: CPU seconds, million cycles, million instructions")
 for name, src, args, modes in ROWS:
     if only and name not in only: continue
     for m in modes:
-        short = m in "js"
-        b, same = compare(name, src, args, m, o.runs * (4 if short else 1))
+        short = m == "s" or name.startswith("start")
+        cmds = {v: command(v, src, args, m) for v in FLEDGE}
+        b, same = compare(cmds, o.runs * (4 if short else 1))
+        same = same or m == "s"  # prints the name of the file it writes
         grow = lambda b, k: b["new"][k] / max(b["old"][k], 1e-9)
-        # the time of short runs varies too much: these are judged by their instructions alone
-        timed = not short and b["old"][0] >= 0.05
-        slow = grow(b, 1) > LIMIT
-        if not slow and timed and grow(b, 0) > LIMIT:
-            b2, _ = compare(name, src, args, m, o.runs * 2)
-            slow = grow(b2, 0) > LIMIT
-            b = {v: (min(b[v][0], b2[v][0]), min(b[v][1], b2[v][1])) for v in b}
-            slow = slow and grow(b, 0) > LIMIT
-        note = ("  SLOWER" if slow else "") + ("" if same else "  OUTPUT DIFFERS")
-        if note: bad.append(f"{name}, {MODES[m]}")
-        print(f"{name:18} {MODES[m]:12} {b['old'][0]:8.4f} {b['new'][0]:8.4f} {100*grow(b,0)-100:+6.1f}%   {b['old'][1]/1e6:10.1f} {b['new'][1]/1e6:10.1f} {100*grow(b,1)-100:+6.1f}%{note}", flush=True)
+        slow = grow(b, 2 if short else 1) > LIMIT
+        if slow and not short:
+            b2, _ = compare(cmds, o.runs * 2)
+            slow = grow(b2, 1) > LIMIT
+            b = {v: tuple(map(min, b[v], b2[v])) for v in b}
+            slow = slow and grow(b, 1) > LIMIT
+        note = ("  SLOWER" if slow else "  more work" if grow(b, 2) > LIMIT else "") + ("" if same else "  OUTPUT DIFFERS")
+        if slow or not same: bad.append(f"{name}, {MODES[m]}")
+        col = lambda k, f, d: f"{b['old'][k]/d:{f}} {b['new'][k]/d:{f}} {100*grow(b,k)-100:+6.1f}%"
+        print(f"{name:22} {MODES[m]:12}{col(0, '8.4f', 1)} {col(1, '9.1f', 1e6)} {col(2, '9.1f', 1e6)}{note}", flush=True)
 subprocess.run(["rm", "-rf", TMP])
 print("look at: " + "; ".join(bad) if bad else "no slowdown over 3%")
 sys.exit(1 if bad else 0)

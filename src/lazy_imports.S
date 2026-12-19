@@ -1,7 +1,7 @@
 // Lazy binding of libSystem functions for the `fledge` program on ARM64 Macs (build.rs links this file).
 //
 // dyld looks up every function a program imports before main starts, used or not: about 43,000 instructions each,
-// which for the 290 of `fledge` was 8 of the 25 million instructions of a hello and 0.2 to 0.4 ms of 3 ms. Each function listed below gets a definition of
+// which for the 290 of `fledge` was 8 of the 27 million instructions of a hello. Each function listed below gets a definition of
 // its own here, which the linker prefers to the library's: a jump through a slot. The first call finds the real
 // function with dlsym and puts it in the slot.
 //
