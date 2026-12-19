@@ -28,7 +28,7 @@ struct Info {
 ```
 
 Errors name the action, the path and the reason from the system: `fs: cannot list logs: No such file or directory`.
-Links to folders are not followed by `walk` and `remove`. Paths are text as the system takes it: `/` between folders.
+Links to folders (on Windows also junctions) are not followed by `walk` and `remove`; `copy` copies what they lead to. Paths are text as the system takes it: `/` between folders.
 
 ```
 use fs

@@ -4,7 +4,10 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -12,11 +15,11 @@
 void tn_cap_path(const char *path, int32_t how);
 // for zip_open and mkdir, which zip.fdg calls directly: may the program read (0) or write (1) path?
 void fdg_zip_allow(const char *path, int32_t how) { tn_cap_path(path, how); }
-// whether path is a symbolic link (never on Windows)
+// whether path is a link; on Windows every reparse point: symbolic links, junctions, mounted volumes, unknown kinds
 _Bool fdg_zip_is_link(const char *path) {
 #ifdef _WIN32
-    (void)path;
-    return 0;
+    DWORD a = GetFileAttributesA(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
 #else
     struct stat st;
     return lstat(path, &st) == 0 && S_ISLNK(st.st_mode);
