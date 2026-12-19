@@ -42,7 +42,7 @@ jobs:
       - name: C libraries for the tests
         run: |
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
+            Linux) sudo apt-get update -q && sudo apt-get install -y zlib1g-dev libsodium-dev clang nasm libvulkan-dev mesa-vulkan-drivers libsdl2-2.0-0 xvfb xauth gdb ;; # libsodium: tests/registry.sh and tests/data/crypto_test.fdg; clang with its ASan/UBSan runtime: tests/memory.sh; Vulkan loader, headers and lavapipe, SDL2 and Xvfb for the window: tests/vk.sh; nasm: tests/bench_asm.sh; gdb: tests/debug.sh
             macOS) echo "zlib comes with the macOS SDK" ;;
             Windows) echo "zlib is not installed on Windows: no test links it"; which gcc; gcc --version ;;
           esac
@@ -50,6 +50,11 @@ jobs:
         run: cargo build --release
       - name: unit tests
         run: cargo test --lib
+      # tests/lsp.sh also talks to `fledge lsp` with the JSON-RPC library of the VS Code extension, and fails without it here
+      - name: JSON-RPC library of the VS Code extension
+        if: matrix.name == 'linux-x86-64'
+        working-directory: editors/vscode
+        run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
       - name: tests
         if: ${{ !cancelled() }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh

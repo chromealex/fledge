@@ -35,6 +35,7 @@ if [ "$2" = --stress ]; then
 fi
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
+[ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
 cat >"$dir/fill.h" <<'END'
 #define _GNU_SOURCE
 #include <stdlib.h>
@@ -78,6 +79,21 @@ for i in range(400): print(f"\tpush(rs, Route {{ run: n => go(rs, {i+1}, n) }})"
 print("\tlet f: fn() -> int = () => go(rs, 0, 20)\n\tassert wait(spawn f())==go(rs, 0, 20)\n}")
 END
 limit 60 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other ($st): $(head -c 400 "$dir/out")"
+
+# the first search for a text in a program, by several threads at once: what the processor can is found out then
+if [ $tsan = 1 ]; then
+    cat >"$dir/search.fdg" <<'END'
+fn main() {
+	let found = array(64, 0)
+	let words = ["some text with a needle in it", "nothing here", "needle", "a longer text that has the needle at its end"]
+	parallel for i in 0..64 { found[i] = find(words[i%4], "needle") }
+	for i in 0..64 { assert found[i]==[17, -1, 0, 27][i%4] }
+}
+END
+    "$fledge" build --release --emit-c "$dir/all.c" "$dir/search.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+    clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of search: $(head -c 600 "$dir/log")"
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+fi
 
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"

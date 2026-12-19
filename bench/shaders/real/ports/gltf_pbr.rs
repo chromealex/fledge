@@ -95,7 +95,7 @@ impl Ibl<'_> {
     // roughness-dependent Fresnel with multiple scattering (Fdez-Aguera)
     fn ggx_fresnel(&self, n: Vec3, v: Vec3, roughness: f32, f0: Vec3, specular_weight: f32) -> Vec3 {
         let n_dot_v = clamped_dot(n, v);
-        let f_ab = self.lut.sample(self.smp, Vec2::new(n_dot_v, roughness).clamp(Vec2::ZERO, Vec2::ONE)).xy();
+        let f_ab = self.lut.sample(self.smp, Vec2::new(n_dot_v, roughness).saturate()).xy();
         let fr = Vec3::splat(1.0 - roughness).max(f0) - f0;
         let k_s = f0 + fr * (1.0 - n_dot_v).powf(5.0);
         let fss_ess = specular_weight * (k_s * f_ab.x + f_ab.y);
@@ -176,15 +176,17 @@ pub fn gltf_pbr(
         let light = &lights[i];
         let to_light = if light.kind != DIRECTIONAL { light.position - position } else { -light.direction };
         let l = to_light.normalize();
-        let h_len = (l + v).length();
-        let h = if h_len > 1e-5 { (l + v) / h_len } else { n };
+        let h = l + v;
+        let h_len = h.length();
+        let h = if h_len > 1e-5 { h / h_len } else { n };
         let n_dot_l = clamped_dot(n, l);
         let n_dot_h = clamped_dot(n, h);
         let v_dot_h = clamped_dot(v, h);
         let dielectric_fresnel = f_schlick(f0, f90, v_dot_h);
         let metal_fresnel = f_schlick(base, Vec3::ONE, v_dot_h);
+        let l_diffuse = light_intensity(light, to_light) * n_dot_l * (base / PI);
+        // computed again, as the renderer does
         let intensity = light_intensity(light, to_light);
-        let l_diffuse = intensity * n_dot_l * (base / PI);
         let l_specular = intensity * n_dot_l * (v_ggx(n_dot_l, n_dot_v, alpha) * d_ggx(n_dot_h, alpha));
         let l_dielectric = l_diffuse + (l_specular - l_diffuse) * dielectric_fresnel;
         color += l_dielectric.lerp(metal_fresnel * l_specular, metallic);

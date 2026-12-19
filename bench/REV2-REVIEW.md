@@ -120,7 +120,8 @@ quiet machine are still to come, unicode, encoding and random too.
 ## regex and fs (win-data, second part)
 
 Measured by win-data: main b02aee29 (also the main of the csv table), rev2 with two one-line fixes, claude/win-data 8f1b1eda;
-best of 5, load 35 to 75, unofficial. Seconds / MB, release.
+best of 5, load 35 to 75, unofficial. Seconds / MB, release. Preliminary: another program used about five cores from
+11:22 to 13:46 on 19 December, when these may have been measured; to be measured again.
 
 The numbers in the column "ours" are provisional: they were measured with a commit of claude/memory-footprint (4f879829) that has a
 memory error and is being corrected. Main and rev2 are not affected.

@@ -109,11 +109,16 @@ for f in "$real"/ports/*.fdg; do
     [ -n "$naga" ] && { "$naga" "$dir/$n.wgsl" >"$dir/log" 2>&1 || fail "naga $n: $(head -c 600 "$dir/log")"; }
     if have spirv-val; then spirv-val "$dir/$n.spv" >"$dir/log" 2>&1 || fail "spirv-val $n: $(head -c 600 "$dir/log")"; fi
 done
-if [ $metal = 1 ] && [ -n "$naga" ] && have glslangValidator && have spirv-cross && python3 -c "import numpy" 2>/dev/null; then
-    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
-    grep -a '^not tested' "$dir/real.log" | sed 's/^/SKIP real shaders: /'
+lacks=
+[ $metal = 1 ] || lacks="$lacks, Metal"
+[ -n "$naga" ] || lacks="$lacks, naga"
+for t in glslangValidator spirv-cross; do have $t || lacks="$lacks, $t"; done
+python3 -c 'import importlib.util as u, sys; sys.exit(not u.find_spec("numpy"))' || lacks="$lacks, numpy"
+if [ -n "$lacks" ]; then
+    echo "SKIP real shaders against their originals: no ${lacks#, }"
 else
-    echo "SKIP real shaders on the GPU: needs Metal, naga, glslangValidator, spirv-cross and numpy"
+    FLEDGE_BIN=$fledge python3 "$real/bench.py" --test >"$dir/real.log" 2>&1 || fail "real shaders on the GPU: $(tail -c 800 "$dir/real.log")"
+    grep '^SKIP' "$dir/real.log"
 fi
 
 # Two files with a struct of the same name: swizzles of their fields find the struct of their own file

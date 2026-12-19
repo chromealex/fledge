@@ -287,10 +287,10 @@ TN __attribute__((noinline)) int tn_simd_init(void) {
 #endif
 #endif
     }
-    tn_simd_level = l;
+    __atomic_store_n(&tn_simd_level, l, __ATOMIC_RELAXED); // several threads may get here at once, all with the same l
     return l;
 }
-static inline int tn_simd(void) { int l = tn_simd_level; return l >= 0 ? l : tn_simd_init(); }
+static inline int tn_simd(void) { int l = __atomic_load_n(&tn_simd_level, __ATOMIC_RELAXED); return l >= 0 ? l : tn_simd_init(); }
 /* For module C compiled apart from the runtime (the library of `fledge run` and `fledge build`). */
 TN int tn_simd_get(void) { return tn_simd(); }
 
@@ -797,7 +797,7 @@ static void tn_bytes_init(void);
 typedef struct { char *start; uint32_t n, first; } tn_fn;
 TN_VAR const char *tn_traps;
 TN void tn_set_traps(const char *t) { tn_traps = t; }
-// `fledge run --hot` (src/hot.rs): the tables of the code that each reload made
+// `fledge run --hot` (src/hot.rs, room()): the tables of the code that each reload made
 #define TN_MORE_TRAPS 256
 static const char *tn_more_traps[TN_MORE_TRAPS];
 static int tn_n_more_traps;
@@ -4037,17 +4037,32 @@ static void tn_awake_less(void);
 TN void tn_thread_lost(void) { tn_awake_less(); }
 // the stack of the signal handler of this thread, held here, where LeakSanitizer sees it
 static __thread void *tn_alt_stack;
+#ifndef _WIN32
+static __thread stack_t tn_alt_before; // what the thread had: AddressSanitizer gives each thread a stack and frees it itself
+static void *tn_alt_on(void) {
+    stack_t ss; memset(&ss, 0, sizeof ss);
+    ss.ss_size = 65536;
+    ss.ss_sp = malloc(ss.ss_size);
+    memset(&tn_alt_before, 0, sizeof tn_alt_before);
+    if (ss.ss_sp) sigaltstack(&ss, &tn_alt_before);
+    return tn_alt_stack = ss.ss_sp;
+}
+static void tn_alt_off(void) {
+    if (!tn_alt_stack) return;
+    stack_t ss = tn_alt_before;
+    if (!ss.ss_sp || ss.ss_flags & SS_DISABLE) { ss.ss_flags = SS_DISABLE; ss.ss_size = 65536; } // macOS refuses a size of 0
+    sigaltstack(&ss, 0);
+    free(tn_alt_stack);
+    tn_alt_stack = 0;
+}
+#endif
 // Prepares the thread: a stack for the signal handler, so that endless recursion there is FDG1009 and not a crash.
 TN void tn_thread_init(void) {
 #ifdef _WIN32
     ULONG g = 65536;
     SetThreadStackGuarantee(&g);
 #else
-    stack_t ss; memset(&ss, 0, sizeof ss);
-    ss.ss_size = 65536;
-    ss.ss_sp = malloc(ss.ss_size);
-    if (ss.ss_sp) sigaltstack(&ss, 0);
-    tn_alt_stack = ss.ss_sp;
+    tn_alt_on();
 #endif
 }
 // Runs f(arg), which calls Fledge code. A runtime error there ends only this call, and the result is the error as
@@ -4780,20 +4795,10 @@ static int tn_thread(void *(*f)(void *), void *arg) {
     pthread_attr_destroy(&at);
     return r == 0;
 }
-static void *tn_own_thread(void) {
-    stack_t ss; memset(&ss, 0, sizeof ss);
-    ss.ss_size = 65536;
-    ss.ss_sp = malloc(ss.ss_size);
-    if (ss.ss_sp) sigaltstack(&ss, 0);
-    tn_alt_stack = ss.ss_sp;
-    return ss.ss_sp;
-}
+static void *tn_own_thread(void) { return tn_alt_on(); }
 static void tn_own_thread_end(void *alt) {
-    stack_t ss; memset(&ss, 0, sizeof ss);
-    ss.ss_flags = SS_DISABLE;
-    sigaltstack(&ss, 0);
-    tn_alt_stack = 0;
-    free(alt);
+    (void)alt;
+    tn_alt_off();
     tn_thread_memory();
 }
 #endif

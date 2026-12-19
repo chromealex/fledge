@@ -1,5 +1,5 @@
 #!/bin/bash
-# Measures the benchmark tables of README.md and bench/*/README.md again on this machine, with the same harnesses,
+# Measures the benchmark tables of bench/README.md and bench/*/README.md again on this machine, with the same harnesses,
 # and redraws their marks and charts. See bench/REPRODUCE.md.
 #
 # Usage: bench/reproduce.sh [--quick] [--only GROUPS] [--runs N] [--out DIR] [--write] [--allow-mismatch]

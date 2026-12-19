@@ -77,6 +77,7 @@ export -f one fail
 export fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
 printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
+[ "$(uname)" = Darwin ] && ! command -v leaks >/dev/null && echo "SKIP memory leaks: no leaks (Xcode command line tools)"
 # peak memory in MB of a program
 peak() {
     python3 - "$@" <<'EOF'

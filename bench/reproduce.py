@@ -5,9 +5,9 @@ the variance of a few rows.
   reproduce.py versions [--allow-mismatch]      tools found against those the committed tables used; exit 3 if a
                                                 compiler differs (or is missing) and --allow-mismatch is not given
   reproduce.py machine                          CPU, cores, RAM, OS, load, fledge version and commit, as Markdown
-  reproduce.py merge TREE TABLE.md...           puts the numbers of generated tables into TREE/README.md,
+  reproduce.py merge TREE TABLE.md...           puts the numbers of generated tables into TREE/bench/README.md,
                                                 TREE/bench/*/README.md where a table has the same chart (renamed rows
-                                                and columns of README.md are mapped); prints what it changed
+                                                and columns of bench/README.md are mapped); prints what it changed
   reproduce.py variance OUT.md [--sessions 3] [--runs 10]   times a few rows again and again, writes the spread
 """
 import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 FLEDGE = os.path.join(ROOT, "target", "release", "fledge")
 
-# What the committed tables used (README.md, bench/modules/README.md, 18 December 2026). Compilers decide the
+# What the committed tables used (bench/README.md, bench/modules/README.md, 18 December 2026). Compilers decide the
 # compiled tables, so a different one stops the run; interpreters only fill their own columns, so they warn.
 COMPILERS = {
     "rustc": (["rustc", "--version"], r"rustc (\S+)", "1.99.1"),
@@ -109,7 +109,7 @@ def machine():
 # ---------------------------------------------------------------- merging tables
 CHART = re.compile(r"<!-- chart: ([\w-]+)")
 IMAGE = re.compile(r"^!\[.*\]\(bench/charts/([\w-]+)\.svg\)")
-# README.md shows bench/run.py's tables under other chart, row and column names
+# bench/README.md shows bench/run.py's tables under other chart, row and column names
 README_CHART = {"run-time": "run-time-m3", "memory": "memory-m3", "size": "size-m3", "compile-time": "build-time-m3"}
 COLUMN = {"fledge": ["fledge", "fledge fast"], "fledge --release": ["fledge release"],
           "fledge --release, 1 thread": ["fledge release, 1 thread"]}
@@ -183,7 +183,8 @@ def merge(tree, files):
             if chart:
                 gen[chart] = (cols, {r: cells(lines[at])[1:] for r, at in rows.items()})
     caption = machine_caption()
-    docs = [os.path.join(tree, "README.md")] + sorted(
+    main = os.path.join(tree, "bench", "README.md")
+    docs = [main] + sorted(
         os.path.join(tree, "bench", d, "README.md") for d in os.listdir(os.path.join(tree, "bench"))
         if os.path.exists(os.path.join(tree, "bench", d, "README.md")))
     used = set()
@@ -193,8 +194,7 @@ def merge(tree, files):
         for chart, h, cols, rows in tables(lines):
             if not chart:
                 continue
-            src = next((g for g in gen if g == chart or (doc.endswith("/README.md") and os.path.dirname(doc) == tree
-                                                           and README_CHART.get(g) == chart)), None)
+            src = next((g for g in gen if g == chart or (doc == main and README_CHART.get(g) == chart)), None)
             if not src:
                 continue
             used.add(src)

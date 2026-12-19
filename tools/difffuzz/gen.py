@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1909,6 +1909,190 @@ class Gen:
             self.emit("\tprint(\"SELFCHECK failed\")")
             self.emit("}")
         self.emit(f"print({h}n)")
+
+    def choice_stmt(self):
+        """A container that is sometimes older than all rounds of a loop and sometimes made in this one, chosen in the
+        loop and filled in an inner one until it grows; in a function that is called often, with memory made in between.
+        What the old one holds at the end is known here."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, ri = self.name("choice"), self.r.randint
+        kind = self.pick(["map", "array", "struct", "text"])
+        if "struct ChoiceBox {" not in self.extra:
+            self.extra += ["struct ChoiceBox {", "\tm: {str: str}", "\ta: [str]", "}",
+                           "fn choice_text(i: int) -> str {", "\treturn \"text number \"+str(i)+\" that is long enough\"", "}",
+                           "fn choice_sum(m: {str: str}, a: [str], s: str) -> int {", "\tvar n = len(s)",
+                           "\tfor k in keys(m) { n += int(k[12])*3+len(m[k])+int(m[k][12])*7 }",
+                           "\tfor i in 0..len(a) { n = (n*31+int(a[i][12])+len(a[i]))%1000003 }", "\treturn n", "}"]
+        typ, empty, total = {"map": ("{str: str}", "{}", "choice_sum({x}, [], \"\")"), "array": ("[str]", "[]", "choice_sum({{}}, {x}, \"\")"),
+                             "struct": ("ChoiceBox", "ChoiceBox { m: {}, a: [] }", "choice_sum({x}.m, {x}.a, \"\")"),
+                             "text": ("str", "\"\"", "choice_sum({{}}, [], {x})")}[kind]
+        rounds, inner, calls = ri(2, 8), ri(1, 3), ri(3, 20)
+        most = self.pick([5, 40, 300, 1500, 3000])
+        most = max(3, min(most, 120000 // (rounds * inner * calls)))
+        keys, m, at = max(1, most * ri(5, 10) // 10), ri(2, 5), ri(0, 1)
+        swap = ri(0, rounds - 1) if self.chance(0.3) else -1  # in this round the new one takes the place of the old
+        back = kind == "text"  # texts are values: what was added has to be stored
+        way = ri(0, 2)
+        if way == 0:
+            choose = [f"var p = match (r+k)%{m} {{ {at} => old, _ => young }}"]
+        elif way == 1:
+            choose = ["var p = young", f"if (r+k)%{m} == {at} {{ p = old }}"]
+        else:
+            self.extra += [f"fn {h}pick(a: {typ}, b: {typ}, first: bool) -> {typ} {{", "\tif first { return a }", "\treturn b", "}"]
+            choose = [f"var p = {h}pick(old, young, (r+k)%{m} == {at})"]
+        fill = {"map": [f"p[choice_text(i%{keys})] = choice_text(i+r)"], "array": ["push(p, choice_text(i+r))"],
+                "struct": [f"p.m[choice_text(i%{keys})] = choice_text(i+r)", "push(p.a, choice_text(i+r))"], "text": ["p += str(i%10)"]}[kind]
+        self.extra += [f"fn {h}(n0: int) -> int {{", f"\tvar old: {typ} = {empty}", "\tvar n = n0", f"\tfor r in 0..{rounds} {{", f"\t\tvar young: {typ} = {empty}",
+                       f"\t\tfor k in 0..{inner} {{", *["\t\t\t" + c for c in choose], f"\t\t\tfor i in 0..{most} {{",
+                       *(["\t\t\t\tlet junk = choice_text(i+1)"] if self.chance(0.7) else []), *["\t\t\t\t" + f for f in fill], "\t\t\t}",
+                       *([f"\t\t\tif (r+k)%{m} == {at} {{ old = p }} else {{ young = p }}"] if back else []), "\t\t}",
+                       f"\t\tn = (n+{total.format(x='young')})%1000003", *([f"\t\tif r == {swap} {{ old = young }}"] if swap >= 0 else []), "\t}",
+                       f"\treturn (n+{total.format(x='old')})%1000003", "}"]
+        # the same in Python
+        text = lambda i: f"text number {i} that is long enough"
+        def summed(x):
+            mp, arr, s = x
+            n = len(s[0]) + sum(ord(k[12]) * 3 + len(v) + ord(v[12]) * 7 for k, v in mp.items())
+            for v in arr:
+                n = (n * 31 + ord(v[12]) + len(v)) % 1000003
+            return n
+        new = lambda: ({}, [], [""])
+        old, n = new(), 0
+        for r in range(rounds):
+            young = new()
+            for k in range(inner):
+                mp, arr, s = old if (r + k) % m == at else young
+                for i in range(most):
+                    if kind in ("map", "struct"):
+                        mp[text(i % keys)] = text(i + r)
+                    if kind in ("array", "struct"):
+                        arr.append(text(i + r))
+                    if kind == "text":
+                        s[0] += str(i % 10)
+            n = (n + summed(young)) % 1000003
+            if r == swap:
+                old = young
+        n = (n + summed(old)) % 1000003
+        self.emit(f"var {h}t = 0")
+        self.emit(f"for i in 0..{calls} {{")
+        self.emit("\tlet waste = choice_text(i)")
+        self.emit(f"\t{h}t = ({h}t+{h}(i))%1000003+len(waste)-len(waste)")
+        self.emit("}")
+        self.emit(f"print({h}t)")
+        self.emit(f"if {h}t != {(n * calls + calls * (calls - 1) // 2) % 1000003} {{")
+        self.emit("\tprint(\"SELFCHECK failed\")")
+        self.emit("}")
+
+    def keep_stmt(self):
+        """Things made before a loop get something new in each round, in every way in which the language can reach a
+        store: directly, in a function given by name or as a closure, in the functions that take functions, in a job,
+        under a lock, in the slots of `parallel for`. Each round also makes and drops memory. Read is after the loop,
+        and compared with what has to be there."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, ri, pick = self.name("keep"), self.r.randint, self.pick
+        if "struct KeepItem {" not in self.extra:
+            self.extra += ["struct KeepSub {", "\tname: str", "\ttags: [str]", "}",
+                           "struct KeepItem {", "\tn: int", "\tnow: int", "\tlast: str", "\tlog: [str]", "\topt: str?", "\tat: {str: str}", "\tsub: KeepSub", "}",
+                           "struct KeepRun {", "\tf: fn(KeepItem) -> bool", "}",
+                           "fn keep_text(i: int) -> str {", "\treturn \"text number \"+str(i)+\" that is long enough\"", "}",
+                           "fn keep_waste(r: int) -> int {", "\tlet a = map(range(0, 20), i => keep_text(i*7+r))", "\treturn len(a)", "}",
+                           "fn keep_sub(i: int) -> KeepSub {", "\treturn KeepSub { name: keep_text(i), tags: [keep_text(i+1)] }", "}",
+                           "fn keep_item(i: int) -> KeepItem {", "\treturn KeepItem { n: i, now: 0, last: \"\", log: [], opt: none, at: {}, sub: KeepSub { name: \"\", tags: [] } }", "}",
+                           "fn keep_each(all: [KeepItem], f: fn(KeepItem) -> bool) -> int {", "\tvar n = 0", "\tfor p in all { if f(p) { n++ } }", "\treturn n", "}"]
+        size, rounds = ri(2, 40), pick([2, 3, 5, 5, 8, 60])
+        # the rounds that reach the store: all up to a `break`
+        stop = ri(0, rounds - 1) if self.chance(0.2) else rounds
+        skip = ri(0, rounds - 1) if self.chance(0.2) else -1
+        done = [r for r in range(rounds) if r <= stop]
+        last = done[-1]
+        way = pick(["for", "index", "closure", "name", "param", "map", "filter", "any", "count", "sort_by", "field", "graph", "lock", "slots", "slots", "slots"])
+        before, body, good = [], [], []
+        if way == "slots":
+            typ, empty, new, same = pick([
+                ("[str]", '""', "keep_text(i+r)", "out[i] == keep_text(i+LAST)"),
+                ("[[str]]", '[""]', "[keep_text(i), keep_text(i+r)]", "out[i][1] == keep_text(i+LAST) && out[i][0] == keep_text(i)"),
+                ("[str?]", "none", "keep_text(i+r)", '(out[i] ?? "") == keep_text(i+LAST)'),
+                ("[{str: str}]", '{"a": ""}', '{"a": keep_text(i+r)}', 'out[i]["a"] == keep_text(i+LAST)'),
+                ("[KeepSub]", 'KeepSub { name: "", tags: [] }', "keep_sub(i+r)", "out[i].name == keep_text(i+LAST) && out[i].tags[0] == keep_text(i+LAST+1)"),
+                ("[KeepSub]", 'KeepSub { name: "", tags: [] }', "KeepSub { name: keep_text(i+r), tags: [keep_text(i+r+1), \"x\"] }", "out[i].name == keep_text(i+LAST) && out[i].tags[0] == keep_text(i+LAST+1)")])
+            before = [f"let out: {typ} = array({size}, {empty})"]
+            body = [f"parallel for i in 0..{size} {{ out[i] = {new} }}"] if self.chance(0.6) else \
+                   [f"parallel for i in 0..{size} {{", "\tlet part = keep_waste(i)", f"\tif part > 0 {{ out[i] = {new} }}", "}"]
+            good = [f"for i in 0..{size} {{ if {same.replace('LAST', str(last))} {{ ok++ }} }}"]
+        else:
+            # (store, what has to be there): R is the round
+            often = way == "sort_by"  # called an unknown number of times for each
+            stores = [("p.last = keep_text(p.n+R)", f"p.last == keep_text(p.n+{last})"), ("p.opt = keep_text(p.n+R)", f'(p.opt ?? "") == keep_text(p.n+{last})'),
+                      ("p.log = [keep_text(p.n+R)]", f"p.log[0] == keep_text(p.n+{last})"), ('p.at["k"] = keep_text(p.n+R)', f'p.at["k"] == keep_text(p.n+{last})'),
+                      ("p.sub = keep_sub(p.n+R)", f"p.sub.tags[0] == keep_text(p.n+{last + 1})"), ("p.sub.name = keep_text(p.n+R)", f"p.sub.name == keep_text(p.n+{last})")]
+            if not often:
+                stores += [("push(p.log, keep_text(p.n+R))", f"len(p.log) == {len(done)} && p.log[0] == keep_text(p.n) && p.log[{len(done) - 1}] == keep_text(p.n+{last})"),
+                           ("p.at[str(R)] = keep_text(p.n+R)", f'p.at["0"] == keep_text(p.n) && p.at["{last}"] == keep_text(p.n+{last})')]
+            chosen = self.r.sample(stores, ri(1, 3))
+            if sum(".log" in c[0] for c in chosen) > 1:
+                chosen = chosen[:1]
+            put = lambda tab, R, v="p": [tab + c[0].replace("R)", R + ")").replace("p.", v + ".") for c in chosen]
+            deep = self.chance(0.3)  # one more function between
+            if deep:
+                self.extra += [f"fn {h}put(p: KeepItem, r: int) {{"] + put("\t", "r") + ["}"]
+            self.extra += [f"fn {h}mark(p: KeepItem) -> bool {{"] + ([f"\t{h}put(p, p.now)"] if deep else put("\t", "p.now")) + [f"\treturn p.n < {pick([0, 0, 3, 99])}", "}"]
+            if often:
+                self.extra += [f"fn {h}cmp(a: KeepItem, b: KeepItem) -> bool {{"] + ([f"\t{h}put(a, a.now)", f"\t{h}put(b, b.now)"] if deep else put("\t", "a.now", "a") + put("\t", "b.now", "b")) + \
+                              [pick(["\treturn a.n < b.n", "\treturn a.n > b.n"]), "}"]
+            f = pick([f"{h}mark", f"p => {h}mark(p)"])
+            before = [f"let all = map(range(0, {size}), i => keep_item(i*37%{size}))"]
+            if way == "any":  # goes on until one is true
+                f = pick([f"p => {h}mark(p) && p.n > 100"])
+            body = ["for p in all { p.now = r }"] + {
+                "for": ["for p in all {"] + put("\t", "r") + ["}"], "index": [f"for i in 0..{size} {{ {h}mark(all[i]) }}"],
+                "closure": [f"let f: fn(KeepItem) -> bool = p => {h}mark(p)", "for p in all { f(p) }"], "name": [f"let f = {h}mark", "for p in all { f(p) }"],
+                "param": [f"n += keep_each(all, {f})"], "map": [f"n += len(map(all, {f}))"], "filter": [f"n += len(filter(all, {f}))"], "any": [f"if any(all, {f}) {{ n++ }}"],
+                "count": [f"n += count(all, {f})"], "sort_by": [f"sort_by(all, {pick([h + 'cmp', f'(a, b) => {h}cmp(a, b)'])})"], "field": ["for p in all { k.f(p) }"],
+                "graph": ["run(g)"], "lock": ["lock m as held { for p in held {", "\tp.now = r", f"\t{h}mark(p)", "} }"]}[way]
+            if way == "field":
+                before.append(f"let k = KeepRun {{ f: {h}mark }}")
+            if way == "graph":
+                before += ["let g = graph()", f"job(g, () => {h}job(all))"]
+                self.extra += [f"fn {h}job(all: [KeepItem]) {{", f"\tfor p in all {{ {h}mark(p) }}", "}"]
+            test = f"for p in HERE {{ if {' && '.join(c[1] for c in chosen)} {{ ok++ }} }}"
+            if way == "lock":
+                before.append("let m = mutex(all)")
+                body = body[1:]
+                good = ["lock m as held { " + test.replace("HERE", "held") + " }"]
+            else:
+                good = [test.replace("HERE", "all")]
+        junk = pick([["n += keep_waste(r)"], ["let junk = keep_text(r)"], ["n += keep_waste(r)", "let junk = keep_text(r)"], []])
+        lines = (junk + body if self.chance(0.3) else body + [f"if r == {skip} {{ continue }}"] * (skip >= 0) + [f"if r == {stop} {{ break }}"] * (stop < rounds) + junk)
+        if stop < rounds and not any("break" in l for l in lines):
+            lines.append(f"if r == {stop} {{ break }}")
+        loop = ri(0, 2)
+        if loop == 2 and skip >= 0:
+            loop = 0  # `continue` would skip the step
+        head = [f"for r in 0..{rounds} {{", f"for r in range(0, {rounds}) {{", f"while r < {rounds} {{"][loop]
+        run = before + ["var n = 0"] + (["var r = 0"] if loop == 2 else []) + [head] + ["\t" + l for l in lines] + (["\tr++"] if loop == 2 else []) + ["}", "n += keep_waste(1)", "var ok = 0"] + good + \
+            ["if n < 0 { return n }", "return ok"]
+        self.extra += [f"fn {h}(times: int) -> int {{"] + ["\t" + l for l in run] + ["}"]
+        calls, host = ri(1, 6), pick(["call", "call", "call", "spawn", "handler"])
+        if way in ("graph",) and host != "call":
+            host = "call"  # graphs belong to the main thread
+        if host == "handler":
+            self.uses.add("http")
+            self.extra += [f"fn {h}serve() -> int! {{", f"\tlet server = http.start(0, r => http.text(200, str({h}(1))))?", "\tvar t = 0", f"\tfor i in 0..{calls} {{",
+                           "\t\tt += int(http.get(\"http://127.0.0.1:\"+str(server.port)+\"/\")?.body)", "\t}", "\thttp.stop(server)", "\treturn t", "}"]
+            self.emit(f"var {h}t = 0-1")
+            self.emit(f"if let got = {h}serve() {{ {h}t = got }}")
+        else:
+            self.emit(f"var {h}t = 0")
+            self.emit(f"for i in 0..{calls} {{")
+            self.emit("\tlet junk = keep_text(i)")
+            self.emit(f"\t{h}t += " + (f"wait(spawn {h}(i))" if host == "spawn" else f"{h}(i)"))
+            self.emit("}")
+        self.emit(f"print({h}t)")
+        self.emit(f"if {h}t != {size * calls} {{")
+        self.emit("\tprint(\"SELFCHECK failed\")")
+        self.emit("}")
 
     def module_stmt(self):
         c = self.r.randint(0, 11)

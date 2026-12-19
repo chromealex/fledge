@@ -131,6 +131,7 @@ else
     fail "build cstruct: $(head -c 800 "$dir/log")"
 fi
 # only the exported names are seen from outside of the libraries
+[ -z "$win" ] && ! command -v nm > /dev/null && echo "SKIP export symbols: no nm"
 if [ -z "$win" ] && command -v nm > /dev/null; then
     n=$(nm -g "$dir/static/libgeo.a" | grep -cE ' (T|D|B|S) ')
     [ "$n" = 49 ] || fail "static: $n global symbols, not 49: $(nm -g "$dir/static/libgeo.a" | grep -E ' (T|D|B|S) ' | grep -v '_\?geo_' | head -5)"
