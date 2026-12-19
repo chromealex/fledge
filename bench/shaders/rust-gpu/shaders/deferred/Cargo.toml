@@ -1,0 +1,15 @@
+[package]
+name = "deferred"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["dylib"]
+path = "../../../real/ports/deferred.rs"
+
+[dependencies]
+spirv-std.workspace = true
+
+[lints]
+workspace = true

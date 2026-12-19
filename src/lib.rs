@@ -1,12 +1,14 @@
 //! Fledge as a library: the front end, the interpreter and the C embedding API (see spec/embedding.md and
-//! include/fledge.h). The `fledge` command adds the Cranelift JIT and the native builds on top.
+//! include/fledge.h), and the Cranelift JIT (clif.rs) that `fledge run` and embedded programs use.
 pub mod ast;
+pub mod bind;
 pub mod cache;
 pub mod caps;
 pub mod cfg;
 pub mod cgen;
 pub mod check;
 pub mod complete;
+pub mod clif;
 pub mod conc;
 pub mod contracts;
 pub mod cover;
@@ -16,13 +18,18 @@ pub mod dap;
 pub mod diag;
 pub mod doctor;
 pub mod embed;
+pub mod embed_co;
+pub mod embed_jit;
 pub mod explain;
+pub mod export;
 pub mod fast;
 pub mod fmt;
 pub mod foreign;
 pub mod hot;
 pub mod init;
+pub mod iface;
 pub mod inline;
+pub mod jit;
 pub mod interp;
 pub mod lexer;
 pub mod lift;
@@ -41,6 +48,7 @@ pub mod query;
 pub mod shader;
 pub mod stdlib;
 pub mod values;
+pub mod winmd;
 
 #[allow(clashing_extern_declarations)]
 extern "C" {
@@ -99,6 +107,14 @@ pub fn set_caps(spec: Option<&str>) {
 
 /// C compilers to try, in order. Windows: MinGW-w64 gcc, which has the POSIX parts the runtime needs (unistd.h).
 pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] } else { &["cc", "clang", "gcc"] };
+/// Linker flags that drop functions and data nothing refers to (the runtime has many a program does not use).
+pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
+    &["-Wl,-dead_strip"]
+} else if cfg!(windows) {
+    &[]
+} else {
+    &["-Wl,--gc-sections"]
+};
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
 /// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
 pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };

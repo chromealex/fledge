@@ -27,14 +27,16 @@ What may change in 1.x even when stable:
 | `tools` | stable | `check fix fmt test run build outline spec explain`, `--release`, `--interpret`, exit codes; `eval`, `repl`, `watch`, `init`, `doctor`, `completion`, `test --filter --in --list --coverage --lcov`, `--time`, `--emit-c` and `FLEDGE_*` variables are experimental |
 | `lint` | experimental | the rules and codes FDG21xx of `fledge lint`, `// skip` |
 | `agents` | experimental | `context`, `query`, `api`, `impact`, `verify`, `mcp`, `fix --preview`, `spec --json`; their JSON may gain fields |
-| `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`; the no-data-race rule stays |
+| `concurrency` | experimental | `parallel`, `spawn`, channels, `mutex`, `atomic`, `freeze`, rings, job graphs; the no-data-race rule stays |
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
+| `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix` |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | experimental | which structs are kept as values; results never depend on it |
-| `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
+| `interop` | experimental | JavaScript from Fledge and back: `link "x.js"`, `@export fn` with `--target wasm32-browser` |
+| `mobile` | experimental | `--target` for iOS and Android, libraries for apps (`--lib`, `--jni`, the browser) |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
 | `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
 | `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
@@ -42,6 +44,8 @@ What may change in 1.x even when stable:
 | `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
 | `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
 | `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
+| `interfaces` | experimental | operators of your types (`fn +(a: Fixed, b: Fixed)`), `interface` and `impl`; waits for the owner's decision |
+| `bind` | experimental | `fledge bind`: Win32/COM bindings from Windows metadata, and what they look like |
 
 ## Standard modules
 
@@ -51,6 +55,8 @@ What may change in 1.x even when stable:
 | `c` | stable | `extern fn`, `link`, pointer helpers |
 | `cli` | stable | |
 | `collections` | stable | |
+| `com` | experimental | COM objects and C memory for `fledge bind` bindings; IUnknown calls work everywhere |
+| `objc` | experimental | Objective-C on macOS and iOS: classes, messages, blocks, classes of your own |
 | `config` | stable | |
 | `crypto` | stable | |
 | `csv` | experimental | no `csv.read` into structs yet |
@@ -60,6 +66,7 @@ What may change in 1.x even when stable:
 | `http` | stable | |
 | `image` | stable | |
 | `jobs` | stable | |
+| `js` | experimental | JavaScript objects, only with `--target wasm32-browser` |
 | `json` | stable | |
 | `llm` | experimental | follows provider APIs |
 | `log` | stable | |
@@ -77,7 +84,9 @@ What may change in 1.x even when stable:
 | `unicode` | stable | |
 | `url` | stable | |
 | `vector` | experimental | shares its types with shaders |
-| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py) |
+| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py); window surfaces and swapchain |
+| `webgl` | experimental | WebGL2 bindings generated from WebIDL (tools/webidl.py) |
+| `webgpu` | experimental | WebGPU bindings generated from WebIDL (tools/webidl.py) |
 | `websocket` | experimental | |
-| `window` | experimental | |
+| `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
 | `zip` | stable | |

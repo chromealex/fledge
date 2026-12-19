@@ -21,6 +21,7 @@ pub const MODULES: &[Module] = &[
     module!("c"),
     module!("cli"),
     module!("collections"),
+    module!("com"),
     module!("config"),
     module!("crypto"),
     module!("csv"),
@@ -30,11 +31,13 @@ pub const MODULES: &[Module] = &[
     module!("http"),
     module!("image"),
     module!("jobs"),
+    module!("js"),
     module!("json"),
     module!("llm"),
     module!("log"),
     module!("mail"),
     module!("math"),
+    module!("objc"),
     module!("postgres"),
     module!("process"),
     module!("prop"),
@@ -48,10 +51,15 @@ pub const MODULES: &[Module] = &[
     module!("url"),
     module!("vector"),
     module!("vk"),
+    module!("webgl"),
+    module!("webgpu"),
     module!("websocket"),
     module!("window"),
     module!("zip"),
 ];
+
+/// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
+pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
 pub fn get(name: &str) -> Option<&'static Module> {
     MODULES.iter().find(|m| m.name == name)
@@ -66,6 +74,7 @@ macro_rules! topic {
 /// Topic pages of the language for `fledge spec NAME`, spec/NAME.md.
 pub const TOPICS: &[(&str, &str)] = &[
     topic!("agents"),
+    topic!("bind"),
     topic!("codes"),
     topic!("concurrency"),
     topic!("conditional"),
@@ -74,12 +83,16 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("editors"),
     topic!("embedding"),
     topic!("errors"),
+    topic!("export"),
     topic!("functions"),
     topic!("generics"),
     topic!("globals"),
     topic!("hot"),
     topic!("lint"),
+    topic!("interfaces"),
+    topic!("interop"),
     topic!("memory"),
+    topic!("mobile"),
     topic!("numbers"),
     topic!("packages"),
     topic!("permissions"),
