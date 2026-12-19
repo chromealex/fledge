@@ -23,7 +23,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"

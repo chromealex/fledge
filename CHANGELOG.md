@@ -123,6 +123,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   16777216.0 in both.
 - `encoding.f64_bits`, `f32_bits`, `f64_le` and the like, and `reflect`, write every NaN with the same bytes; the sign
   could differ between `run` and `build --release`.
+- Jobs of a `graph` that change an array under another name (`let w = [pos]`, a function that returns its argument)
+  run in order with the other jobs that use it; a job that uses a global variable is FDG0012.
 
 ### Upgrading from 0.5
 
