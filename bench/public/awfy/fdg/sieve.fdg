@@ -1,0 +1,56 @@
+// Are We Fast Yet: Sieve (benchmarks/Python/sieve.py and the others): a sieve of Eratosthenes over 5000
+// flags. Run: sieve.fdg [iterations [inner-iterations]]; prints "Sieve: ok" when every result was right.
+
+fn benchmark() -> int {
+	let flags = array(5000, true)
+	return sieve(flags, 5000)
+}
+
+fn sieve(flags: [bool], size: int) -> int {
+	var prime_count = 0
+	for i in 2..size+1 {
+		if flags[i-1] {
+			prime_count += 1
+			var k = i+i
+			while k<=size {
+				flags[k-1] = false
+				k += i
+			}
+		}
+	}
+	return prime_count
+}
+
+fn verify_result(result: int) -> bool {
+	return result==669
+}
+
+fn inner_benchmark_loop(inner_iterations: int) -> bool {
+	for i in 0..inner_iterations {
+		if !verify_result(benchmark()) {
+			return false
+		}
+	}
+	return true
+}
+
+// the suite's harness (run.py): `iterations` runs of `inner_benchmark_loop(inner)`, each must verify
+fn main() {
+	let a = args()
+	let iterations = if_arg(a, 0, 1)
+	let inner = if_arg(a, 1, 1)
+	for i in 0..iterations {
+		if !inner_benchmark_loop(inner) {
+			print("Sieve: Benchmark failed with incorrect result")
+			exit(1)
+		}
+	}
+	print("Sieve: ok")
+}
+
+fn if_arg(a: [str], i: int, default: int) -> int {
+	if len(a)>i {
+		return int(a[i])
+	}
+	return default
+}

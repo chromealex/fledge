@@ -8,7 +8,7 @@ A field in double quotes may hold commas, line breaks and `""` for a quote.
 | `csv.parse(text)` | the rows, each a list of fields: `[[str]]!` |
 | `csv.write(rows)` | text of `[[str]]` |
 | `csv.line(fields)` | text of one row, with its `\n` |
-| `csv.open(path)` | a `csv.Reader!` that reads a file of any size row by row |
+| `csv.open(path)` | a `csv.Reader!` that reads a file row by row; for now a loop over `csv.next` frees the rows only when it ends |
 | `csv.reader(text)` | a `csv.Reader` of a text |
 | `csv.next(r)` | the next row of the reader, `[str]?`; none at the end or after an error (`r.err`) |
 

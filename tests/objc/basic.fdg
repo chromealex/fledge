@@ -1,17 +1,19 @@
 // Objective-C from Fledge: run by tests/objc.sh on macOS only
 use objc
 
-extern fn msg_long(o: ptr, s: ptr, a: long) -> long = "objc_msgSend"
-extern fn msg_void_long(o: ptr, s: ptr, a: long) = "objc_msgSend"
-extern fn msg_u64(o: ptr, s: ptr) -> u64 = "objc_msgSend"
-extern fn msg_f64(o: ptr, s: ptr, a: f64) -> ptr = "objc_msgSend"
-extern fn msg_get_f64(o: ptr, s: ptr) -> f64 = "objc_msgSend"
-extern fn msg_range(o: ptr, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend"
-extern fn msg_rect(o: ptr, s: ptr, x: f64, y: f64, w: f64, h: f64) -> ptr = "objc_msgSend"
-extern fn msg_enum(o: ptr, s: ptr, b: ptr) = "objc_msgSend"
-extern fn each_block(f: fn(ptr, u64, ptr)) -> ptr = "fdg_objc_block"
-extern fn add_block(f: fn(ptr, long)) -> ptr = "fdg_objc_block"
-extern fn twice_block(f: fn(ptr, long) -> long) -> ptr = "fdg_objc_block"
+extern fn msg_long(o: objc.id, s: ptr, a: long) -> long = "objc_msgSend"
+extern fn msg_void_long(o: objc.id, s: ptr, a: long) = "objc_msgSend"
+extern fn msg_u64(o: objc.id, s: ptr) -> u64 = "objc_msgSend"
+extern fn msg_f64(o: objc.id, s: ptr, a: f64) -> ptr = "objc_msgSend"
+extern fn msg_get_f64(o: objc.id, s: ptr) -> f64 = "objc_msgSend"
+extern fn msg_range(o: objc.id, s: ptr, loc: u64, n: u64) -> ptr = "objc_msgSend"
+extern fn msg_rect(o: objc.id, s: ptr, x: f64, y: f64, w: f64, h: f64) -> ptr = "objc_msgSend"
+// x86-64 passes an NSRect on the stack: every register taken first, then the four doubles in order
+extern fn msg_rect_stack(o: objc.id, s: ptr, i0: long, i1: long, i2: long, i3: long, f0: f64, f1: f64, f2: f64, f3: f64, f4: f64, f5: f64, f6: f64, f7: f64, x: f64, y: f64, w: f64, h: f64) -> ptr = "objc_msgSend"
+extern fn msg_enum(o: objc.id, s: ptr, b: ptr) = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, u64, ptr)) -> ptr = "fdg_objc_block"
+extern fn add_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"
+extern fn twice_block(f: fn(objc.id, long) -> long) -> ptr = "fdg_objc_block"
 
 struct Counter {
 	total: long
@@ -19,33 +21,33 @@ struct Counter {
 }
 
 test "strings go both ways" {
-	let pool = objc.pool()
 	let s = objc.nsstr("héllo, мир")
 	assert objc.text(s)=="héllo, мир"
 	assert objc.is_a(s, "NSString")
 	assert msg_u64(s, objc.sel("length"))==10
-	objc.drain(pool)
 }
 
 test "floats and structs by value" {
-	let pool = objc.pool()
-	let n = msg_f64(objc.cls("NSNumber"), objc.sel("numberWithDouble:"), 2.5)
+	let n = objc.take(msg_f64(objc.cls("NSNumber"), objc.sel("numberWithDouble:"), 2.5))
 	assert msg_get_f64(n, objc.sel("doubleValue"))==2.5
 	// NSRange: two integers, in two registers
-	let r = msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), 7, 42)
+	let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), 7, 42))
 	let out: [u64] = array(2, u64(0))
 	objc.struct_u64x2(out, r, objc.sel("rangeValue"), 0, 0)
 	assert out[0]==7&&out[1]==42
 	// NSRect: four doubles
-	let v = msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 30.0, 40.0)
+	var v = objc.nil()
+	if target.arch=="x86_64" {
+		v = objc.take(msg_rect_stack(objc.cls("NSValue"), objc.sel("valueWithRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 30.0, 40.0))
+	} else {
+		v = objc.take(msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 30.0, 40.0))
+	}
 	let f: [f64] = array(4, 0.0)
 	objc.struct_f64x4(f, v, objc.sel("rectValue"), 0, 0)
 	assert f[0]==1.0&&f[1]==2.0&&f[2]==30.0&&f[3]==40.0
-	objc.drain(pool)
 }
 
 test "a block called by Foundation" {
-	let pool = objc.pool()
 	let a = objc.send(objc.cls("NSMutableArray"), "array")
 	for w in ["a", "bb", "ccc"] {
 		objc.send1(a, "addObject:", objc.nsstr(w))
@@ -53,15 +55,13 @@ test "a block called by Foundation" {
 	let c = Counter { total: 0, seen: [] }
 	msg_enum(a, objc.sel("enumerateObjectsUsingBlock:"), each_block((o, i, stop) => push(c.seen, $"{i}:{objc.text(o)}")))
 	assert join(c.seen, " ")=="0:a 1:bb 2:ccc"
-	objc.drain(pool)
 }
 
 test "a class of our own" {
-	let pool = objc.pool()
 	let c = Counter { total: 0, seen: [] }
 	let k = objc.subclass("NSObject", "FdgTestCounter", [])?
-	assert objc.method(k, "add:", "v@:q", add_block((self, n) => add(c, n)))
-	assert objc.method(k, "twice:", "q@:q", twice_block((self, n) => n*2))
+	assert objc.method(k, "add:", "v@:q", objc.borrow(add_block((self, n) => add(c, n))))
+	assert objc.method(k, "twice:", "q@:q", objc.borrow(twice_block((self, n) => n*2)))
 	objc.register(k)
 	let o = objc.new("FdgTestCounter")
 	msg_void_long(o, objc.sel("add:"), 5)
@@ -69,8 +69,6 @@ test "a class of our own" {
 	assert c.total==42
 	assert msg_long(o, objc.sel("twice:"), 21)==42
 	assert contains(objc.describe(o), "FdgTestCounter")
-	objc.release(o)
-	objc.drain(pool)
 }
 
 fn add(c: Counter, n: long) {
