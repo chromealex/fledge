@@ -32,6 +32,28 @@ printf 'fn write(x: int) -> str {\n    return "mine"\n}\n' > json.fdg
 printf 'use json\nfn main() {\n    print(json.write(1))\n}\n' > mine.fdg
 [ "$("$fledge" run mine.fdg)" = mine ] || fail "own json.fdg"
 
+# time.monotonic never goes back. macOS has a clock that does, once in many millions of reads, hence so many here;
+# one mode is enough, since all modes call the same function of the runtime
+cat > back.fdg <<'X'
+use time
+fn main() {
+    var last = time.monotonic()
+    var back = 0
+    var worst: long = 0
+    for _ in 0..50_000_000 {
+        let t = time.monotonic()
+        if t < last {
+            back += 1
+            worst = max(worst, last - t)
+        }
+        last = t
+    }
+    print($"{back} steps back, {worst} ns at most")
+}
+X
+out=$("$fledge" run back.fdg | tr -d '\r')
+[ "$out" = "0 steps back, 0 ns at most" ] || fail "time.monotonic: $out"
+
 # cli.parse prints the help, or the error to stderr, and exits
 printf 'use cli\nfn main() {\n    let o = cli.options("t", "about")\n    cli.arg(o, "x", "")\n    print(cli.parse(o).values["x"])\n}\n' > c.fdg
 "$fledge" build c.fdg -o c > /dev/null || fail "build cli"

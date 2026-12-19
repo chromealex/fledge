@@ -51,7 +51,6 @@ static __attribute__((unused)) void nc_startup(void) {
     static volatile LONG done;
     if (!done) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); done = 1; }
 }
-static __attribute__((unused)) int64_t nc_ms(void) { return (int64_t)GetTickCount64(); }
 static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) {
     FILETIME f;
     GetSystemTimeAsFileTime(&f); // 100 ns since 1601
@@ -140,11 +139,6 @@ static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t
 #define NC_REUSE SO_REUSEADDR
 typedef pthread_t nc_thread;
 static __attribute__((unused)) void nc_startup(void) {}
-static __attribute__((unused)) int64_t nc_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
 static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *sec = t.tv_sec; *nsec = t.tv_nsec; }
 static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_r(&t, g); }
 static __attribute__((unused)) int nc_pid(void) { return (int)getpid(); }
@@ -1040,7 +1034,8 @@ struct h_server {
 static h_server *h_servers[H_SERVERS];
 static pthread_mutex_t h_servers_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int64_t h_ms(void) { return nc_ms(); }
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
+static int64_t h_ms(void) { return tn_monotonic() / 1000000; }
 static void h_server_defaults(h_server *s) {
     s->max_body = 64 << 20;
     s->head_ms = 10000; s->body_ms = 30000; s->idle_ms = 60000;

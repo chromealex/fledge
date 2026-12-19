@@ -24,6 +24,9 @@ Formats, as in C's strftime:
 `%a` `Mon`, `%b` `Jan`, `%%` `%`; `%f` microseconds, 6 digits (parse takes 1 to 9);
 `%z` `+0200` (parse also takes `Z` and `+02:00`).
 
+`time.monotonic()` is for differences within one run. While the system sleeps it stands still on macOS, iOS, Linux
+and Android and goes on on Windows; `time.now()` always goes on, but jumps when the clock is set.
+
 Parse must match the whole text; its error says where it does not. Years are 1 to 9999. No leap seconds.
 
 ```

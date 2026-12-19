@@ -47,17 +47,7 @@ static struct {
     int started;
 } j = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER, .next_id = 1 };
 
-#ifdef _WIN32
-static int64_t j_now(void) {
-    static LARGE_INTEGER f;
-    LARGE_INTEGER c;
-    if (!f.QuadPart) QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return (int64_t)((double)c.QuadPart * 1e9 / (double)f.QuadPart);
-}
-#else
-static int64_t j_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
-#endif
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
 static void j_free(j_job *x) { tn_fn_drop(x->task); free(x); }
 static int j_before(const j_job *a, const j_job *b) { return a->due < b->due || (a->due == b->due && a->id < b->id); }
 static void j_up(int64_t i) {
@@ -110,7 +100,7 @@ static void *j_loop(void *u) {
     pthread_mutex_lock(&j.lock);
     for (;;) {
         if (!j.n) { pthread_cond_wait(&j.changed, &j.lock); continue; }
-        int64_t now = j_now();
+        int64_t now = tn_monotonic();
         j_job *x = j.heap[0];
         if (x->due > now) {
 #ifdef _WIN32
@@ -137,7 +127,7 @@ static void *j_loop(void *u) {
         j.running = 0;
         if (x->every > 0 && !j.stop_running) {
             // the next time on the grid of the start; missed times are skipped
-            int64_t n = j_now();
+            int64_t n = tn_monotonic();
             x->due += x->every;
             if (x->due <= n) x->due += ((n - x->due) / x->every + 1) * x->every;
             if (!j_insert(x)) j_free(x);
@@ -156,7 +146,7 @@ int64_t fdg_jobs_add(double after, double every, void *task) {
     x->task = task;
     x->every = every > 0 ? (int64_t)(every * 1e9) : 0;
     if (every > 0 && x->every < 1000000) x->every = 1000000; // at most 1000 times a second
-    x->due = j_now() + (after > 0 ? (int64_t)(after * 1e9) : 0);
+    x->due = tn_monotonic() + (after > 0 ? (int64_t)(after * 1e9) : 0);
     pthread_mutex_lock(&j.lock);
     if (!j.started) {
         tn_thread_new();

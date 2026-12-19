@@ -160,18 +160,8 @@ static fdg_window_sdl_t fdg_window_sdl;
 static _Thread_local char fdg_window_err[300];
 const char *fdg_window_error(void) { return fdg_window_err; }
 
-static double fdg_window_now(void) {
-#ifdef _WIN32
-    LARGE_INTEGER f, c;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return (double)c.QuadPart / (double)f.QuadPart;
-#else
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + t.tv_nsec * 1e-9;
-#endif
-}
+int64_t tn_monotonic(void); // the clock of the runtime, in nanoseconds
+static double fdg_window_now(void) { return (double)tn_monotonic() * 1e-9; }
 
 static int fdg_window_load(void) {
     static int done = 0;

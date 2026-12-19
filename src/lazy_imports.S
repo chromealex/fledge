@@ -127,6 +127,7 @@ LAZY atanf
 LAZY atoi
 LAZY atoll
 LAZY bind
+LAZY clock_gettime_nsec_np
 LAZY closedir
 LAZY confstr
 LAZY connect
