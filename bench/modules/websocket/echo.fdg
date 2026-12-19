@@ -13,7 +13,7 @@ fn main() {
 	let n = int(args()[0])
 	let msg = join(array(int(args()[1]), "x"), "")
 	let s = websocket.start(0, echo)?
-	let c = websocket.connect("ws://127.0.0.1:" + str(s.port) + "/")?
+	let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
 	var bytes: long = 0
 	for i in 0..n {
 		websocket.send(c, msg)?

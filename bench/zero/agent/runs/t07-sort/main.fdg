@@ -1,0 +1,18 @@
+fn insertion_sort(a: [int]) {
+	for i in 1..len(a) {
+		let key = a[i]
+		var j = i-1
+		while j>=0&&a[j]>key {
+			a[j+1] = a[j]
+			j -= 1
+		}
+		a[j+1] = key
+	}
+}
+
+fn main() {
+	let a = [9, 4, 7, 1, 8, 2, 6, 3, 5, 0, 11, 10]
+	insertion_sort(a)
+	let parts: [str] = map(a, x => str(x))
+	print(join(parts, " "))
+}

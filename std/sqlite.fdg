@@ -35,6 +35,9 @@ extern fn _transient() -> ptr = "fdg_sqlite_transient"
 extern fn _dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
 extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
 extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
+extern fn _allow(path: str) = "fdg_sqlite_allow"
+extern fn _limited() -> bool = "fdg_sqlite_limited"
+extern fn sqlite3_limit(db: ptr, what: int, value: int) -> int
 
 // A value of a column or a `?` parameter: SQLite's five kinds.
 enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
@@ -53,14 +56,19 @@ const _KEEP = 200
 // Opens the database file at path, making it if needed; ":memory:" is a database in memory only.
 fn open(path: str) -> Db! {
 	let out: [ptr] = [_null()]
+	_allow(path)
 	// SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI
-	let r = sqlite3_open_v2(path, out, 2 + 4 + 64, _null())
-	if r != 0 {
+	let r = sqlite3_open_v2(path, out, 2+4+64, _null())
+	if r!=0 {
 		let m = _if_null_msg(out[0])
 		sqlite3_close_v2(out[0])
-		fail("sqlite: " + path + ": " + m)
+		fail("sqlite: "+path+": "+m)
 	}
 	sqlite3_busy_timeout(out[0], 5000)
+	// with capabilities limited, SQL cannot open other files: no ATTACH (also no VACUUM, which attaches one)
+	if _limited() {
+		sqlite3_limit(out[0], 7, 0)
+	}
 	let cache: {str: ptr} = {}
 	return Db { path: path, _h: out[0], _cache: cache }
 }
@@ -81,12 +89,12 @@ fn close(db: Db) {
 }
 
 fn _err(db: Db, sql: str) -> str {
-	return "sqlite: " + sqlite3_errmsg(db._h) + " in: " + sql
+	return "sqlite: "+sqlite3_errmsg(db._h)+" in: "+sql
 }
 
 // The prepared statement for sql, from the cache or new; one statement only.
 fn _stmt(db: Db, sql: str) -> ptr! {
-	if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
+	if _is_null(db._h) { fail("sqlite: the database "+db.path+" is closed") }
 	if has(db._cache, sql) {
 		return db._cache[sql]
 	}
@@ -96,12 +104,12 @@ fn _stmt(db: Db, sql: str) -> ptr! {
 	let r = sqlite3_prepare_v2(db._h, text, len(sql), out, tail)
 	let one = _blank(tail[0])
 	free(text)
-	if r != 0 { fail(_err(db, sql)) }
+	if r!=0 { fail(_err(db, sql)) }
 	if !one {
 		sqlite3_finalize(out[0])
-		fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: " + sql)
+		fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: "+sql)
 	}
-	if len(db._cache) >= _KEEP {
+	if len(db._cache)>=_KEEP {
 		for k in keys(db._cache) {
 			sqlite3_finalize(db._cache[k])
 		}
@@ -113,19 +121,19 @@ fn _stmt(db: Db, sql: str) -> ptr! {
 
 fn _bind(db: Db, st: ptr, sql: str, values: [Value]) -> ! {
 	let want = sqlite3_bind_parameter_count(st)
-	if want != len(values) {
+	if want!=len(values) {
 		sqlite3_reset(st)
-		fail("sqlite: the SQL has " + str(want) + " parameters, got " + str(len(values)) + " values: " + sql)
+		fail("sqlite: the SQL has "+str(want)+" parameters, got "+str(len(values))+" values: "+sql)
 	}
 	for i in 0..len(values) {
 		let r = match values[i] {
-			Null => sqlite3_bind_null(st, i + 1)
-			Int(x) => sqlite3_bind_int64(st, i + 1, x)
-			Float(x) => sqlite3_bind_double(st, i + 1, x)
-			Text(s) => sqlite3_bind_text(st, i + 1, s, len(s), _transient())
-			Blob(s) => sqlite3_bind_blob(st, i + 1, s, len(s), _transient())
+			Null => sqlite3_bind_null(st, i+1)
+			Int(x) => sqlite3_bind_int64(st, i+1, x)
+			Float(x) => sqlite3_bind_double(st, i+1, x)
+			Text(s) => sqlite3_bind_text(st, i+1, s, len(s), _transient())
+			Blob(s) => sqlite3_bind_blob(st, i+1, s, len(s), _transient())
 		}
-		if r != 0 {
+		if r!=0 {
 			sqlite3_reset(st)
 			fail(_err(db, sql))
 		}
@@ -135,18 +143,18 @@ fn _bind(db: Db, st: ptr, sql: str, values: [Value]) -> ! {
 // Runs sql with values for its `?` parameters; returns how many rows it changed.
 // Without values, sql may be a script of several statements.
 fn run(db: Db, sql: str, values: [Value]) -> long! {
-	if len(values) == 0 && !_blank_after_first(sql) {
-		if _is_null(db._h) { fail("sqlite: the database " + db.path + " is closed") }
-		if sqlite3_exec(db._h, sql, _null(), _null(), _null()) != 0 { fail(_err(db, sql)) }
+	if len(values)==0&&!_blank_after_first(sql) {
+		if _is_null(db._h) { fail("sqlite: the database "+db.path+" is closed") }
+		if sqlite3_exec(db._h, sql, _null(), _null(), _null())!=0 { fail(_err(db, sql)) }
 		return sqlite3_changes64(db._h)
 	}
 	let st = _stmt(db, sql)?
 	_bind(db, st, sql, values)?
 	var r = sqlite3_step(st)
-	while r == _ROW {
+	while r==_ROW {
 		r = sqlite3_step(st)
 	}
-	if r != _DONE {
+	if r!=_DONE {
 		sqlite3_reset(st)
 		fail(_err(db, sql))
 	}
@@ -157,8 +165,8 @@ fn run(db: Db, sql: str, values: [Value]) -> long! {
 // whether sql holds at most one statement: a `;` with more after it means a script
 fn _blank_after_first(sql: str) -> bool {
 	let at = find(sql, ";")
-	if at < 0 { return true }
-	let text = _dup(slice(sql, at, len(sql)), long(len(sql) - at))
+	if at<0 { return true }
+	let text = _dup(slice(sql, at, len(sql)), long(len(sql)-at))
 	let blank = _blank(text)
 	free(text)
 	return blank
@@ -189,7 +197,7 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	let n = sqlite3_column_count(st)
 	var out: [[Value]] = []
 	var r = sqlite3_step(st)
-	while r == _ROW {
+	while r==_ROW {
 		var row: [Value] = []
 		for i in 0..n {
 			push(row, _value(st, i))
@@ -198,7 +206,7 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 		r = sqlite3_step(st)
 	}
 	sqlite3_reset(st)
-	if r != _DONE { fail(_err(db, sql)) }
+	if r!=_DONE { fail(_err(db, sql)) }
 	return out
 }
 

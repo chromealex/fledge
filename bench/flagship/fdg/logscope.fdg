@@ -221,7 +221,7 @@ fn parse_options(words: [str]) -> Options! {
 	}
 	let top = p.values["top"]
 	let routes = p.values["routes"]
-	if !is_int(top) || !is_int(routes) {
+	if !is_int(top)||!is_int(routes) {
 		fail("--top and --routes take a number")
 	}
 	return Options {
@@ -236,50 +236,50 @@ fn parse_options(words: [str]) -> Options! {
 
 // seconds since 1970 of a time like 2026-03-14T12:34:56Z (days from civil, H. Hinnant)
 fn parse_ts(ts: str) -> long! {
-	if len(ts) < 19 || ts[4] != '-' || ts[10] != 'T' {
-		fail("bad time: " + ts)
+	if len(ts)<19||ts[4]!='-'||ts[10]!='T' {
+		fail("bad time: "+ts)
 	}
 	var y: long = long(ts[0..4])
 	let m: long = long(ts[5..7])
 	let d: long = long(ts[8..10])
-	if m <= 2 {
+	if m<=2 {
 		y -= 1
 	}
-	let era = y / 400
-	let yoe = y - era * 400
-	var mp = m + 9
-	if m > 2 {
-		mp = m - 3
+	let era = y/400
+	let yoe = y-era*400
+	var mp = m+9
+	if m>2 {
+		mp = m-3
 	}
-	let doy = (153 * mp + 2) / 5 + d - 1
-	let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-	let days = era * 146097 + doe - 719468
-	return days * 86400 + long(ts[11..13]) * 3600 + long(ts[14..16]) * 60 + long(ts[17..19])
+	let doy = (153*mp+2)/5+d-1
+	let doe = yoe*365+yoe/4-yoe/100+doy
+	let days = era*146097+doe-719468
+	return days*86400+long(ts[11..13])*3600+long(ts[14..16])*60+long(ts[17..19])
 }
 
 // "GET /api/v1/users/42?x=1" becomes "GET /api/v1/users/:id"
 fn route_of(method: str, path: str) -> str {
 	var base = path
 	let q = find(path, "?")
-	if q >= 0 {
+	if q>=0 {
 		base = path[..q]
 	}
-	return method + " " + regex.replace(RE_ID, base, "/:id")
+	return method+" "+regex.replace(RE_ID, base, "/:id")
 }
 
 // nearest rank on a sorted array
 fn pct(sorted: [int], p: int) -> int {
-	if len(sorted) == 0 {
+	if len(sorted)==0 {
 		return 0
 	}
-	return sorted[(len(sorted) - 1) * p / 100]
+	return sorted[(len(sorted)-1)*p/100]
 }
 
 fn pct_long(sorted: [long], p: int) -> long {
-	if len(sorted) == 0 {
+	if len(sorted)==0 {
 		return 0
 	}
-	return sorted[(len(sorted) - 1) * p / 100]
+	return sorted[(len(sorted)-1)*p/100]
 }
 
 fn new_access_part() -> AccessPart {
@@ -287,8 +287,8 @@ fn new_access_part() -> AccessPart {
 }
 
 fn add_access(part: AccessPart, a: Access, secs: long) {
-	let err = a.status >= 500
-	let us = int(a.latency_ms * 1000.0 + 0.5)
+	let err = a.status>=500
+	let us = int(a.latency_ms*1000.0+0.5)
 	let route = route_of(a.method, a.path)
 	if !has(part.routes, route) {
 		part.routes[route] = RouteAcc { requests: 0, errors: 0, bytes: 0, lat: [] }
@@ -303,8 +303,8 @@ fn add_access(part: AccessPart, a: Access, secs: long) {
 	}
 	let h = part.hours[hour]
 	h.requests += 1
-	part.status[a.status] = get(part.status, a.status, 0) + 1
-	if a.user != "-" {
+	part.status[a.status] = get(part.status, a.status, 0)+1
+	if a.user!="-" {
 		if !has(part.users, a.user) {
 			part.users[a.user] = UserAcc { requests: 0, errors: 0, lat_us: 0, times: [] }
 		}
@@ -327,16 +327,16 @@ fn scan_access(lines: [str], lo: int, hi: int, o: Options) -> AccessPart {
 	let part = new_access_part()
 	for i in lo..hi {
 		let line = lines[i]
-		if len(line) == 0 {
+		if len(line)==0 {
 			continue
 		}
 		part.lines += 1
 		if let a = json.read(Access, line) {
-			if o.since != "" && a.ts < o.since || o.until != "" && a.ts >= o.until {
+			if o.since!=""&&a.ts<o.since||o.until!=""&&a.ts>=o.until {
 				part.skipped += 1
 				continue
 			}
-			if !o.bots && regex.is_match(RE_BOT, a.ua) {
+			if !o.bots&&regex.is_match(RE_BOT, a.ua) {
 				part.bots += 1
 				continue
 			}
@@ -380,7 +380,7 @@ fn merge_access(into: AccessPart, p: AccessPart) {
 		}
 	}
 	for k in keys(p.status) {
-		into.status[k] = get(into.status, k, 0) + p.status[k]
+		into.status[k] = get(into.status, k, 0)+p.status[k]
 	}
 	for k in keys(p.users) {
 		let u = p.users[k]
@@ -406,15 +406,15 @@ fn get_route(m: {str: RouteAcc}, k: str) -> RouteAcc? {
 }
 
 fn read_access(o: Options) -> AccessPart! {
-	let path = o.dir + "/access.jsonl"
+	let path = o.dir+"/access.jsonl"
 	if !file_exists(path) {
-		fail("missing " + path)
+		fail("missing "+path)
 	}
 	let lines = split(read_file(path), "\n")
 	let n = len(lines)
 	let parts = array(CHUNKS, new_access_part())
 	parallel for c in 0..CHUNKS {
-		parts[c] = scan_access(lines, n * c / CHUNKS, n * (c + 1) / CHUNKS, o)
+		parts[c] = scan_access(lines, n*c/CHUNKS, n*(c+1)/CHUNKS, o)
 	}
 	let all = new_access_part()
 	for p in parts {
@@ -433,15 +433,15 @@ fn scan_app(rows: [[str]], lo: int, hi: int, o: Options) -> AppPart {
 	for i in lo..hi {
 		let row = rows[i]
 		part.lines += 1
-		if len(row) != 5 {
+		if len(row)!=5 {
 			part.bad += 1
 			continue
 		}
-		if o.since != "" && row[0] < o.since || o.until != "" && row[0] >= o.until {
+		if o.since!=""&&row[0]<o.since||o.until!=""&&row[0]>=o.until {
 			continue
 		}
-		let key = row[2] + "/" + row[3]
-		part.levels[key] = get(part.levels, key, 0) + 1
+		let key = row[2]+"/"+row[3]
+		part.levels[key] = get(part.levels, key, 0)+1
 		let msg = row[4]
 		if starts_with(msg, "timeout") {
 			if let m = regex.find(RE_TIMEOUT, msg) {
@@ -480,7 +480,7 @@ fn merge_app(into: AppPart, p: AppPart) {
 	into.lines += p.lines
 	into.bad += p.bad
 	for k in keys(p.levels) {
-		into.levels[k] = get(into.levels, k, 0) + p.levels[k]
+		into.levels[k] = get(into.levels, k, 0)+p.levels[k]
 	}
 	for k in keys(p.timeouts) {
 		let t = p.timeouts[k]
@@ -516,15 +516,15 @@ fn merge_app(into: AppPart, p: AppPart) {
 }
 
 fn read_app(o: Options) -> AppPart! {
-	let rows = csv.parse(read_file(o.dir + "/app.csv"))?
+	let rows = csv.parse(read_file(o.dir+"/app.csv"))?
 	let n = len(rows)
-	if n == 0 {
+	if n==0 {
 		fail("app.csv is empty")
 	}
 	let parts = array(CHUNKS, new_app_part())
 	// row 0 is the header
 	parallel for c in 0..CHUNKS {
-		parts[c] = scan_app(rows, 1 + (n - 1) * c / CHUNKS, 1 + (n - 1) * (c + 1) / CHUNKS, o)
+		parts[c] = scan_app(rows, 1+(n-1)*c/CHUNKS, 1+(n-1)*(c+1)/CHUNKS, o)
 	}
 	let all = new_app_part()
 	for p in parts {
@@ -554,7 +554,7 @@ fn route_rows(a: AccessPart, limit: int) -> [RouteOut] {
 			route: names[i]
 			requests: r.requests
 			errors: r.errors
-			error_bp: r.errors * 10000 / r.requests
+			error_bp: r.errors*10000/r.requests
 			p50_us: pct(lat, 50)
 			p90_us: pct(lat, 90)
 			p99_us: pct(lat, 99)
@@ -562,7 +562,7 @@ fn route_rows(a: AccessPart, limit: int) -> [RouteOut] {
 			bytes: r.bytes
 		}
 	}
-	sort_by(out, (x, y) => x.requests > y.requests || x.requests == y.requests && x.route < y.route)
+	sort_by(out, (x, y) => x.requests>y.requests||x.requests==y.requests&&x.route<y.route)
 	return out[..min(limit, len(out))]
 }
 
@@ -584,12 +584,12 @@ fn info_of(users: {str: UserInfo}, id: str) -> UserInfo {
 
 fn user_rows(a: AccessPart, users: {str: UserInfo}, limit: int) -> [UserOut] {
 	let ids = keys(a.users)
-	sort_by(ids, (x, y) => a.users[x].requests > a.users[y].requests || a.users[x].requests == a.users[y].requests && x < y)
+	sort_by(ids, (x, y) => a.users[x].requests>a.users[y].requests||a.users[x].requests==a.users[y].requests&&x<y)
 	let out: [UserOut] = []
 	for id in ids[..min(limit, len(ids))] {
 		let u = a.users[id]
 		let info = info_of(users, id)
-		push(out, UserOut { user: id, requests: u.requests, errors: u.errors, avg_latency_us: u.lat_us / u.requests, plan: info.plan, country: info.country })
+		push(out, UserOut { user: id, requests: u.requests, errors: u.errors, avg_latency_us: u.lat_us/u.requests, plan: info.plan, country: info.country })
 	}
 	return out
 }
@@ -615,7 +615,7 @@ fn plan_rows(a: AccessPart, users: {str: UserInfo}) -> [PlanOut] {
 	let out: [PlanOut] = []
 	for n in names {
 		let p = plans[n]
-		p.avg_latency_us = lat[n] / p.requests
+		p.avg_latency_us = lat[n]/p.requests
 		push(out, p)
 	}
 	return out
@@ -632,7 +632,7 @@ fn country_rows(a: AccessPart, users: {str: UserInfo}, limit: int) -> [CountryOu
 		by[c].requests += a.users[id].requests
 	}
 	let out = map(keys(by), k => by[k])
-	sort_by(out, (x, y) => x.requests > y.requests || x.requests == y.requests && x.country < y.country)
+	sort_by(out, (x, y) => x.requests>y.requests||x.requests==y.requests&&x.country<y.country)
 	return out[..min(limit, len(out))]
 }
 
@@ -647,12 +647,12 @@ fn session_rows(a: AccessPart) -> SessionOut {
 		let durs: [long] = []
 		var start = t[0]
 		for j in 1..len(t) {
-			if t[j] - t[j - 1] > SESSION_GAP {
-				push(durs, t[j - 1] - start)
+			if t[j]-t[j-1]>SESSION_GAP {
+				push(durs, t[j-1]-start)
 				start = t[j]
 			}
 		}
-		push(durs, t[len(t) - 1] - start)
+		push(durs, t[len(t)-1]-start)
 		lens[i] = durs
 	}
 	let all: [long] = []
@@ -670,7 +670,7 @@ fn session_rows(a: AccessPart) -> SessionOut {
 	return SessionOut {
 		sessions: n
 		users: long(len(ids))
-		requests_per_session_x1000: requests * 1000 / max(n, 1)
+		requests_per_session_x1000: requests*1000/max(n, 1)
 		p50_duration_s: pct_long(all, 50)
 		p90_duration_s: pct_long(all, 90)
 		max_duration_s: pct_long(all, 100)
@@ -678,14 +678,14 @@ fn session_rows(a: AccessPart) -> SessionOut {
 }
 
 fn timeout_rows(p: AppPart) -> [TimeoutOut] {
-	let out = map(keys(p.timeouts), k => TimeoutOut { target: k, count: p.timeouts[k].count, avg_ms: p.timeouts[k].total_ms / p.timeouts[k].count, max_ms: p.timeouts[k].max_ms })
-	sort_by(out, (x, y) => x.count > y.count || x.count == y.count && x.target < y.target)
+	let out = map(keys(p.timeouts), k => TimeoutOut { target: k, count: p.timeouts[k].count, avg_ms: p.timeouts[k].total_ms/p.timeouts[k].count, max_ms: p.timeouts[k].max_ms })
+	sort_by(out, (x, y) => x.count>y.count||x.count==y.count&&x.target<y.target)
 	return out
 }
 
 fn login_rows(p: AppPart, limit: int) -> [LoginOut] {
 	let out = map(keys(p.logins), k => LoginOut { user: k, failures: p.logins[k].count, ips: long(len(p.logins[k].ips)) })
-	sort_by(out, (x, y) => x.failures > y.failures || x.failures == y.failures && x.user < y.user)
+	sort_by(out, (x, y) => x.failures>y.failures||x.failures==y.failures&&x.user<y.user)
 	return out[..min(limit, len(out))]
 }
 
@@ -710,7 +710,7 @@ fn level_rows(p: AppPart) -> [LevelOut] {
 fn report(o: Options) -> Report! {
 	let a = read_access(o)?
 	let app = read_app(o)?
-	let users = read_users(o.dir + "/users.db")?
+	let users = read_users(o.dir+"/users.db")?
 	var requests: long = 0
 	for k in keys(a.routes) {
 		requests += a.routes[k].requests
@@ -748,21 +748,21 @@ fn main() {
 }
 
 test "times" {
-	assert parse_ts("1970-01-01T00:00:00Z")? == 0
-	assert parse_ts("2026-03-14T00:00:00Z")? == 1773446400
-	assert parse_ts("2024-02-29T23:59:59Z")? == 1709251199
-	assert (parse_ts("garbage") ?? -1) == -1
+	assert parse_ts("1970-01-01T00:00:00Z")?==0
+	assert parse_ts("2026-03-14T00:00:00Z")?==1773446400
+	assert parse_ts("2024-02-29T23:59:59Z")?==1709251199
+	assert (parse_ts("garbage")??-1)==-1
 }
 
 test "routes" {
-	assert route_of("GET", "/api/v1/users/42?x=1") == "GET /api/v1/users/:id"
-	assert route_of("PUT", "/cart/7/items/9") == "PUT /cart/:id/items/:id"
-	assert route_of("GET", "/") == "GET /"
+	assert route_of("GET", "/api/v1/users/42?x=1")=="GET /api/v1/users/:id"
+	assert route_of("PUT", "/cart/7/items/9")=="PUT /cart/:id/items/:id"
+	assert route_of("GET", "/")=="GET /"
 }
 
 test "percentiles" {
-	assert pct([], 50) == 0
-	assert pct([5], 99) == 5
-	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50) == 5
-	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 100) == 10
+	assert pct([], 50)==0
+	assert pct([5], 99)==5
+	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50)==5
+	assert pct([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 100)==10
 }

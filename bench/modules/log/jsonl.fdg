@@ -2,12 +2,12 @@
 use log
 
 fn main() {
-	let path = args()[0] + "/json.log"
+	let path = args()[0]+"/json.log"
 	write_file(path, "")
 	log.to_file(path)?
 	log.json_lines(true)
 	for i in 0..200000 {
 		log.with(log.Warn, "slow \"request\"", {"n": str(i)})
 	}
-	print(len(split(read_file(path), "\n")) - 1)
+	print(len(split(read_file(path), "\n"))-1)
 }

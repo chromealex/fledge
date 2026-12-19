@@ -11,7 +11,7 @@ struct Item {
 }
 
 fn produce(c: chan[int], from: int, n: int) {
-	for i in from..from + n {
+	for i in from..from+n {
 		send(c, i)
 	}
 }
@@ -23,14 +23,14 @@ fn produce_and_close(c: chan[int], n: int) {
 
 fn square_all(input: chan[int], out: chan[long]) {
 	for x in input {
-		send(out, long(x) * x)
+		send(out, long(x)*x)
 	}
 }
 
 fn collect(c: chan[long], n: int) -> long {
 	var s: long = 0
 	for i in 0..n {
-		s += receive(c) ?? 0
+		s += receive(c)??0
 	}
 	return s
 }
@@ -41,11 +41,11 @@ fn serve(c: chan[Msg]) -> str {
 	for m in c {
 		match m {
 			Add(n) => total += n
-			Name(s) => names = names + s
+			Name(s) => names = names+s
 			Stop => break
 		}
 	}
-	return names + str(total)
+	return names+str(total)
 }
 
 test "one producer, receiver in main" {
@@ -57,9 +57,9 @@ test "one producer, receiver in main" {
 		total += x
 		count += 1
 	}
-	assert total == 499_500
-	assert count == 1000
-	assert (receive(c) ?? -1) == -1
+	assert total==499_500
+	assert count==1000
+	assert (receive(c)??-1)==-1
 }
 
 test "pipeline with several workers" {
@@ -77,22 +77,22 @@ test "pipeline with several workers" {
 	}
 	var want: long = 0
 	for i in 0..10_000 {
-		want += long(i) * i
+		want += long(i)*i
 	}
-	assert wait(sum) == want
+	assert wait(sum)==want
 }
 
 test "many senders" {
 	let c: chan[int] = channel(8)
 	let ts: [task] = []
 	for k in 0..8 {
-		push(ts, spawn produce(c, k * 100, 100))
+		push(ts, spawn produce(c, k*100, 100))
 	}
 	var got: long = 0
 	for i in 0..800 {
-		got += receive(c) ?? -1_000_000
+		got += receive(c)??-1_000_000
 	}
-	assert got == 319_600
+	assert got==319_600
 	for t in ts {
 		wait(t)
 	}
@@ -106,7 +106,7 @@ test "messages of an enum" {
 	send(c, Add(3))
 	send(c, Name("b"))
 	send(c, Stop)
-	assert wait(t) == "ab5"
+	assert wait(t)=="ab5"
 }
 
 test "sent values are copies" {
@@ -115,18 +115,18 @@ test "sent values are copies" {
 	send(c, it)
 	push(it.tags, "y")
 	it.id = 2
-	let back = receive(c) ?? Item { id: 0, tags: [] }
-	assert back.id == 1
-	assert len(back.tags) == 1
+	let back = receive(c)??Item { id: 0, tags: [] }
+	assert back.id==1
+	assert len(back.tags)==1
 }
 
 test "channel of channels" {
 	let reply: chan[int] = channel(1)
 	let c: chan[chan[int]] = channel(1)
 	send(c, reply)
-	let r = receive(c) ?? reply
+	let r = receive(c)??reply
 	send(r, 42)
-	assert (receive(reply) ?? 0) == 42
+	assert (receive(reply)??0)==42
 }
 
 fn main() {

@@ -24,7 +24,7 @@ fn total(items: [Item]) -> f64 {
 }
 
 test "total adds prices" {
-	assert total([Item { name: "tea", price: 1.5 }]) == 1.5
+	assert total([Item { name: "tea", price: 1.5 }])==1.5
 }
 ```
 
@@ -35,6 +35,30 @@ test "total adds prices" {
 - **Programs of several files.** `fledge outline` prints the headers of a file, so an agent can use it without reading all of it.
 - **Standard modules and C.** `use NAME` gives a module built into the compiler, `fledge spec NAME` its page. `extern fn` calls C libraries directly (`fledge spec c`); see std/README.md for adding a module.
 - **Tests are part of the language.** A failed `assert` reports both values.
+
+## Install
+
+macOS (arm64, x64) and Linux (x64, arm64):
+
+```
+curl -fsSL https://raw.githubusercontent.com/chromealex/fledge/main/install.sh | sh
+```
+
+Windows x64 (PowerShell):
+
+```
+irm https://raw.githubusercontent.com/chromealex/fledge/main/install.ps1 | iex
+```
+
+Homebrew: packaging/homebrew/fledge.rb (a formula for a tap). Or download an archive from
+[GitHub releases](https://github.com/chromealex/fledge/releases) and put `fledge` on your PATH: it is one file that
+carries the runtime and the standard modules.
+
+The installers put `fledge` in `~/.fledge/bin` (`%USERPROFILE%\.fledge\bin`), check the SHA-256 of the download and
+say how to add it to PATH. `sh -s -- --prefix DIR --version 1.0.0` (or `FLEDGE_INSTALL`, `FLEDGE_VERSION`) picks
+another folder or release. Check with `fledge --version`. `fledge build` needs a C compiler: clang or gcc
+(`xcode-select --install` on macOS, `apt install clang` on Debian and Ubuntu), MinGW-w64 gcc on Windows (MSYS2 or
+winlibs). `check`, `fix`, `test` and `run` need nothing else. Changes: CHANGELOG.md.
 
 ## Use
 
@@ -96,7 +120,7 @@ Flagship: `bench/flagship` is logscope, one realistic program of about 750 lines
 and in Rust (serde, regex, csv, rusqlite, rayon). It reads 290 MB of JSON-lines access logs, 77 MB of CSV
 application logs and a SQLite table of users, and prints a JSON report (routes with latency percentiles, hours,
 sessions, top users joined with their plans, timeouts, failed logins, slow queries); both print the same report
-byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 6% fewer tokens of source,
+byte for byte. Fledge runs faster and builds 4 to 14 times faster, with a binary 3.8x smaller and 8% fewer tokens of source,
 but it needs 2.5x the memory of Rust (2.0 GB against 0.8 GB; see the open problems there). Of 39 typical agent
 mistakes put into both, one `fledge fix` repairs 17, one `cargo fix` 9, and the best of four Rust fix tools 17;
 Fledge's messages are 30% smaller. Apple M3 Ultra, macOS 15.6, best of 5 under load ~26, 18 December 2026,
@@ -143,18 +167,18 @@ Apple M3 Ultra, macOS 15.6, best of 5 runs (`python3 bench/run.py 5 --min`, othe
 <!-- chart: run-time-m3 unit=" s" title="Run time, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
 ![Run time, Apple M3 Ultra](bench/charts/run-time-m3.svg)
 
-| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 🟢 **0.388** | 🟢 **0.384** | 🔴 0.978 | 0.73 | 0.689 | 0.693 | 0.916 | 0.545 |
-| sieve, 50M | 0.148 | 0.146 | 🔴 0.175 | 0.16 | 0.154 | 0.152 | 0.156 | 🟢 **0.103** |
-| matrix multiply, 800x800 | 0.0763 | 0.0756 | 🔴 0.292 | 0.0771 | 0.076 | 0.0765 | 0.152 | 🟢 **0.0326** |
-| n-body, 5M steps | 0.121 | 0.121 | 🔴 0.203 | 0.13 | 0.124 | 0.124 | 🔴 0.198 | 🟢 **0.117** |
-| collatz, 5M | 0.634 | 0.633 | 🔴 0.862 | 0.631 | 0.625 | 0.633 | 🔴 0.851 | 🟢 **0.411** |
-| words | 0.156 | 0.156 | 0.21 | 🔴 0.248 | 🟢 **0.0819** | 0.183 | – | – |
-| trees | 🟢 **0.0284** | 🟢 **0.0276** | 0.0671 | 0.183 | 🔴 0.336 | 🔴 0.329 | – | – |
-| sort | 🟢 **0.0577** | 0.0758 | 0.0782 | 0.288 | 🔴 0.351 | 0.237 | – | – |
-| text | 🟢 **0.0841** | 🟢 **0.0837** | 0.13 | 0.155 | 0.133 | 🔴 0.228 | – | – |
-| pipeline | 🟢 **0.0133** | 0.0578 | 🔴 0.119 | 0.047 | 0.0465 | 0.067 | – | – |
+| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **0.388** | 🟢 **0.384** | 0.978 | 0.73 | 0.689 | 0.693 | 0.916 | 0.545 | 🔴 1.64 |
+| sieve, 50M | 0.148 | 0.146 | 🔴 0.175 | 0.16 | 0.154 | 0.152 | 0.156 | 🟢 **0.103** | – |
+| matrix multiply, 800x800 | 0.0763 | 0.0756 | 🔴 0.292 | 0.0771 | 0.076 | 0.0765 | 0.152 | 🟢 **0.0326** | – |
+| n-body, 5M steps | 0.121 | 0.121 | 🔴 0.203 | 0.13 | 0.124 | 0.124 | 🔴 0.198 | 🟢 **0.117** | – |
+| collatz, 5M | 0.634 | 0.633 | 0.862 | 0.631 | 0.625 | 0.633 | 0.851 | 🟢 **0.411** | 🔴 3.68 |
+| words | 0.156 | 0.156 | 0.21 | 🔴 0.248 | 🟢 **0.0819** | 0.183 | – | – | – |
+| trees | 🟢 **0.0284** | 🟢 **0.0276** | 0.0671 | 0.183 | 🔴 0.336 | 🔴 0.329 | – | – | – |
+| sort | 🟢 **0.0577** | 0.0758 | 0.0782 | 0.288 | 🔴 0.351 | 0.237 | – | – | – |
+| text | 🟢 **0.0841** | 🟢 **0.0837** | 0.13 | 0.155 | 0.133 | 🔴 0.228 | – | – | – |
+| pipeline | 🟢 **0.0133** | 0.0578 | 🔴 0.119 | 0.047 | 0.0465 | 0.067 | – | – | – |
 
 Peak memory in MB, same runs. Before loops that store into older data got their own arena for each round
 (spec/memory.md), Fledge release needed 179 MB for words and 202 MB for text; now each round's words and cells are freed.
@@ -162,36 +186,36 @@ Peak memory in MB, same runs. Before loops that store into older data got their 
 <!-- chart: memory-m3 unit=" MB" title="Peak memory, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
 ![Peak memory, Apple M3 Ultra](bench/charts/memory-m3.svg)
 
-| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 1.19 | 1.19 | 1.19 | 🔴 1.39 | 🟢 **1.12** | 1.17 | 1.16 | 1.16 |
-| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 | 48.9 | 48.9 |
-| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 | 15.9 | 15.8 |
-| n-body, 5M steps | 1.23 | 1.23 | 1.25 | 🔴 1.41 | 🟢 **1.12** | 1.17 | 1.17 | 🟢 **1.14** |
-| collatz, 5M | 🟢 **1.19** | 🟢 **1.19** | 🟢 **1.19** | 🔴 1.34 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.16** | 🟢 **1.16** |
-| words | 110 | 109 | 110 | 🔴 179 | 🟢 **24.9** | 🔴 180 | – | – |
-| trees | 🔴 9.23 | 🔴 9.23 | 🔴 9.23 | 7.75 | 🟢 **7.16** | 🔴 9.09 | – | – |
-| sort | 83.4 | 82.5 | 🔴 98.5 | 71.7 | 🟢 **24.1** | 94.3 | – | – |
-| text | 104 | 103 | 🔴 156 | 80 | 🟢 **39** | 108 | – | – |
-| pipeline | 21.1 | 🟢 **20.3** | 🔴 57.8 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** | – | – |
+| | Fledge release | Fledge release, 1 thread | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 1.19 | 1.19 | 1.19 | 🔴 1.39 | 🟢 **1.12** | 1.17 | 1.16 | 1.16 | 🟢 **1.14** |
+| sieve, 50M | 48.9 | 48.9 | 48.9 | 49.1 | 48.9 | 48.9 | 48.9 | 48.9 | – |
+| matrix multiply, 800x800 | 15.9 | 15.9 | 15.9 | 16.1 | 15.9 | 15.9 | 15.9 | 15.8 | – |
+| n-body, 5M steps | 1.23 | 1.23 | 1.25 | 🔴 1.41 | 🟢 **1.12** | 1.17 | 1.17 | 🟢 **1.14** | – |
+| collatz, 5M | 1.19 | 1.19 | 1.19 | 🔴 1.34 | 🟢 **1.16** | 🟢 **1.17** | 🟢 **1.16** | 🟢 **1.16** | 🟢 **1.14** |
+| words | 110 | 109 | 110 | 🔴 179 | 🟢 **24.9** | 🔴 180 | – | – | – |
+| trees | 🔴 9.23 | 🔴 9.23 | 🔴 9.23 | 7.75 | 🟢 **7.16** | 🔴 9.09 | – | – | – |
+| sort | 83.4 | 82.5 | 🔴 98.5 | 71.7 | 🟢 **24.1** | 94.3 | – | – | – |
+| text | 104 | 103 | 🔴 156 | 80 | 🟢 **39** | 108 | – | – | – |
+| pipeline | 21.1 | 🟢 **20.3** | 🔴 57.8 | 🟢 **20.5** | 🟢 **20.2** | 🟢 **20.3** | – | – | – |
 
 Size of the built program in KB, same builds:
 
 <!-- chart: size-m3 unit=" KB" title="Size of the built program, Apple M3 Ultra" caption="M3 Ultra, macOS 15.6, 18 December 2026, load ~10, best of 5" -->
 ![Size of the built program, Apple M3 Ultra](bench/charts/size-m3.svg)
 
-| | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** |
-| sieve, 50M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** |
-| matrix multiply, 800x800 | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** |
-| n-body, 5M steps | 180 | 164 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 |
-| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** |
-| words | 181 | 164 | 🔴 479 | 🟢 **33** | 39 | – | – |
-| trees | 184 | 164 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – |
-| sort | 197 | 164 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – |
-| text | 181 | 164 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – |
-| pipeline | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – |
+| | Fledge release | Fledge fast | Rust | C | C++ | ASM ARM | ASM ARM opt | Zero |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.7** | 🟢 **32.7** | 52.6 |
+| sieve, 50M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | 🟢 **32.8** | 🟢 **32.9** | – |
+| matrix multiply, 800x800 | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.3 | 🟢 **32.9** | 🟢 **32.9** | – |
+| n-body, 5M steps | 180 | 164 | 🔴 460 | 🟢 **32.6** | 35.2 | 49 | 49 | – |
+| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.7** | 35.2 | 🟢 **32.8** | 🟢 **32.7** | 52.5 |
+| words | 181 | 164 | 🔴 479 | 🟢 **33** | 39 | – | – | – |
+| trees | 184 | 164 | 🔴 460 | 🟢 **32.8** | 35.4 | – | – | – |
+| sort | 197 | 164 | 🔴 480 | 🟢 **32.9** | 37.5 | – | – | – |
+| text | 181 | 164 | 🔴 477 | 🟢 **32.9** | 37.7 | – | – | – |
+| pipeline | 180 | 164 | 🔴 460 | 🟢 **32.7** | 35.4 | – | – | – |
 
 n-body was 0.166 s in release builds before two changes: struct literals of one array literal now share one block, and a loop keeps the fields it changes of one struct in C locals, after checking that no other variable holds the same struct (see src/cache.rs).
 Fledge fast (`fledge build` without `--release`) has no unrolling or vector instructions, so matmul and fib stay behind there.
@@ -200,26 +224,142 @@ ASM x86 and ASM ARM are plain hand-written assembly: one step of the source at a
 So they lose to compilers, which turn the second call of fib into a loop, use NEON or SSE for matmul, keep the bodies of n-body in registers and schedule the loops.
 ASM ARM opt (`bench/*/*.arm64.opt.s`) does these things by hand and more (a 4x8 register block in matmul, all trailing halvings at once in collatz, counting the last primes 16 bytes at a time), and is then the fastest.
 
-Size of the source code in tokens, without comments, Fledge indented with tabs by `fledge fmt` (`node bench/tokens.cjs`, tokenizer o200k_base):
+Size of the source code in tokens, without comments, Fledge as `fledge fmt` writes it (tabs, no blanks around binary operators) (`node bench/tokens.cjs`, tokenizer o200k_base):
 
 <!-- chart: tokens title="Size of the source in tokens" caption="tokenizer o200k_base" -->
 ![Size of the source in tokens](bench/charts/tokens.svg)
 
-| | Fledge | Rust | C | C++ | ASM x86 |
-|---|---:|---:|---:|---:|---:|
-| collatz | 🟢 **123** | 144 | 152 | 148 | 🔴 279 |
-| fib | 🟢 **47** | 55 | 66 | 67 | 🔴 225 |
-| matmul | 🟢 **179** | 207 | 243 | 217 | 🔴 869 |
-| nbody | 🟢 **910** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 |
-| pipeline | 🟢 **89** | 127 | 🔴 187 | 160 | – |
-| sieve | 🟢 **95** | 128 | 139 | 134 | 🔴 254 |
-| sort | 🟢 **190** | 222 | 🔴 441 | 283 | – |
-| text | 🟢 **196** | 238 | 🔴 542 | 489 | – |
-| trees | 🟢 **207** | 221 | 🔴 317 | 267 | – |
-| words | 🟢 **254** | 303 | 🔴 889 | 410 | – |
-| **total** | 🟢 **2290** | 2549 | 🔴 3875 | 3072 | – |
+| | Fledge | Rust | C | C++ | ASM x86 | Zero |
+|---|---:|---:|---:|---:|---:|---:|
+| collatz | 🟢 **117** | 144 | 152 | 148 | 🔴 279 | 224 |
+| fib | 🟢 **43** | 55 | 66 | 67 | 🔴 225 | 113 |
+| matmul | 🟢 **165** | 207 | 243 | 217 | 🔴 869 | – |
+| nbody | 🟢 **888** | 🟢 **904** | 🟢 **899** | 🟢 **897** | 🔴 1573 | – |
+| pipeline | 🟢 **83** | 127 | 🔴 187 | 160 | – | – |
+| sieve | 🟢 **92** | 128 | 139 | 134 | 🔴 254 | – |
+| sort | 🟢 **178** | 222 | 🔴 441 | 283 | – | – |
+| text | 🟢 **182** | 238 | 🔴 542 | 489 | – | – |
+| trees | 🟢 **193** | 221 | 🔴 317 | 267 | – | – |
+| words | 🟢 **233** | 303 | 🔴 889 | 410 | – | – |
+| **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – | – |
 
 Ten small programs do not describe a language; treat these numbers as a first look.
+
+## Fledge vs Zero
+
+[Zero](https://github.com/vercel-labs/zerolang) (zerolang, Vercel Labs, Apache-2.0) also calls itself a language for
+agents. Its releases changed course: up to **0.3.4** (13 June 2026) it is a typed systems language with `.0` source
+files, a "program graph" store (`zero.graph`) that agents edit with `zero patch`, its own native backend and agent
+tools (`zero check --json`, `zero explain`, `zero fix --plan`, `zero skills`). From **0.10** (14 December 2026;
+latest 0.12.0, main at 6fdb489) it is a different thing: programs are written directly as x86-64 machine code in hex,
+for Linux x86-64 only, with a verifier and a sandbox. 0.12 cannot express or run these programs on this Mac (it
+verifies hex here, but runs only on Linux x86-64), so everything below is **Zero 0.3.4** (build 5b3a90a, the official
+darwin-arm64 release binary), built with its supported direct backend, `--profile release-fast`.
+Files: [bench/zero/](bench/zero/).
+
+**What Zero 0.3.4 can express.** Its compiled subset has no heap (`PageAlloc`/`GeneralAlloc` "do not lower to direct
+backends yet", BLD004), at most 128 KiB of fixed arrays per function (MEM003), no `f32`/`f64` locals (BLD004, also
+in its experimental LLVM backend), no `sqrt`, no bit operators or shifts (`&`, `>>`: parse error), no `+=`, no text
+constants, no `World` passed to a helper function, no growable arrays, maps or comparator sort (`std.sort` is
+insertion sort of ints), and formats only `i32`, `u32`, `usize`. Of the ten programs only **fib** and **collatz** port
+one to one ([fib.0](bench/fib/fib.0), [collatz.0](bench/collatz/collatz.0)); sieve (50 MB of flags), matmul and
+n-body (floats), words, trees, sort, text and pipeline (heap, maps, records) do not. minidb and logscope do not
+either (heap, floats, files, regex, SQLite, threads).
+
+`python3 bench/zero/bench.py 5`: best of 5, all versions interleaved, M3 Ultra, macOS 15.6, 18 December 2026,
+load 24-34 (other jobs running). Run time in seconds:
+
+<!-- chart: zero-run unit=" s" title="Fledge vs Zero 0.3.4: run time" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 24-34, best of 5" -->
+![Fledge vs Zero 0.3.4: run time](bench/charts/zero-run.svg)
+
+| | Fledge release | Fledge fast | Rust | C | Zero |
+|---|---:|---:|---:|---:|---:|
+| fib(42) | 🟢 **0.39** | 0.997 | 0.745 | 0.699 | 🔴 1.64 |
+| collatz, 5M | 🟢 **0.652** | 0.887 | 🟢 **0.651** | 🟢 **0.65** | 🔴 3.68 |
+
+Build time in ms (Zero: `zero import` of the source into its graph store plus `zero build`, cache emptied; a
+rebuild from its cache takes ~20 ms):
+
+<!-- chart: zero-build unit=" ms" title="Fledge vs Zero 0.3.4: build time" caption="M3 Ultra, macOS 15.6, 18 December 2026, load 24-34, best of 5" -->
+![Fledge vs Zero 0.3.4: build time](bench/charts/zero-build.svg)
+
+| | Fledge release | Fledge fast | Rust | C | Zero |
+|---|---:|---:|---:|---:|---:|
+| fib(42) | 59 | 🟢 **44** | 97 | 56 | 🔴 327 |
+| collatz, 5M | 56 | 🟢 **43** | 94 | 53 | 🔴 318 |
+
+Size of the program in KB (peak memory is 1.1-1.4 MB for all, Zero lowest at 1.14):
+
+<!-- chart: zero-size unit=" KB" title="Fledge vs Zero 0.3.4: program size" caption="M3 Ultra, macOS 15.6, 18 December 2026" -->
+![Fledge vs Zero 0.3.4: program size](bench/charts/zero-size.svg)
+
+| | Fledge release | Fledge fast | Rust | C | Zero |
+|---|---:|---:|---:|---:|---:|
+| fib(42) | 181 | 164 | 🔴 460 | 🟢 **32.7** | 52.6 |
+| collatz, 5M | 164 | 164 | 🔴 460 | 🟢 **32.6** | 52.5 |
+
+Source tokens (o200k_base, `node bench/tokens.cjs`): fib 47 Fledge / 113 Zero, collatz 123 / 224. Zero needs
+explicit types on every local, `world.out.write` of a formatted `Maybe<Span<u8>>` instead of `print`, and `while`
+with a counter.
+
+**Errors and fixes, no LLM** (`python3 bench/zero/repair/repair.py`, [repair.json](bench/zero/repair/repair.json)).
+logscope's mistake set cannot go into Zero, so its kinds ([mutations.py](bench/zero/repair/mutations.py): wrong
+types, misspelt names, habits like `x++`, `or`, `===`, `null`, `let mut`, `;`, `.append`, `.unwrap()`, unhandled
+errors, off-by-one, wrong comparison, assignment to a parameter, shadowing) were put into logstat, a small log summary
+written in both ([logstat.fdg](bench/zero/repair/logstat.fdg), [logstat.0](bench/zero/repair/logstat.0)), 25 mistakes
+in both plus 4 Zero-only ones. Zero's readable `zero check` text is what its docs tell agents to read; its
+`--json` adds ~400 tokens of fixed facts to every answer.
+
+<!-- chart: zero-repair unit="" title="Fledge vs Zero: 25 mistakes in both" caption="no LLM; one run of the fix tool" higher -->
+![Fledge vs Zero: 25 mistakes in both](bench/charts/zero-repair.svg)
+
+<!-- higher is better -->
+| | Fledge | Zero |
+|---|---:|---:|
+| found by the compiler | 🔴 21 | 🟢 **22** |
+| first message points to the right line | 🟢 **22** | 🔴 21 |
+| fixed by one run of the fix tool | 🟢 **9** | 🔴 0 |
+
+<!-- chart: zero-error-tokens unit="" title="Compiler messages per mistake, tokens" caption="o200k_base; 21 mistakes that are compile errors in both" -->
+![Compiler messages per mistake, tokens](bench/charts/zero-error-tokens.svg)
+
+| | Fledge JSON | Zero text | Zero JSON |
+|---|---:|---:|---:|
+| median | 83 | 🟢 **72** | 🔴 480 |
+| mean | 88 | 🟢 **78** | 🔴 515 |
+
+Zero has `zero explain CODE` (as Fledge's `fledge explain`) and `zero fix --plan --json`, which names a repair kind
+(`guard-maybe-payload`, `make-binding-mutable`, `initialize-missing-field`, ...; median 165 tokens) but writes
+nothing and gave no concrete edit for any of the mistakes. Zero caught a 32-bit sum of bytes at compile time; in
+Fledge it stops with FDG1017 only when the sum passes 2^31 (not with this data), and FDG2005 now warns where a loop
+with literal bounds certainly passes it. A byte compared with a text and an unchecked write were Zero-only rows: in
+Fledge the first is FDG0006 with a fix, and a failed `write_file` stops the program (FDG1014). Unchecked write:
+Fledge now also has `fs.write` / `fs.append`, which return the failure as an error value. Fledge found 1 more
+mistake as a run-time error (index past the end; Zero read on silently and printed a wrong report).
+
+**Agent accuracy** ([bench/zero/agent/](bench/zero/agent/), [results.json](bench/zero/agent/results.json)): ten
+small tasks that fit Zero's subset (FizzBuzz, a sieve, gcd, Collatz, reversing words, parsing numbers with errors,
+insertion sort, counting vowels, binary search, run-length encoding). Each was done once per language by a fresh
+general-purpose subagent with only the language's docs (Fledge: SPEC.md, spec/errors.md, spec/strings.md, 7,060
+tokens; Zero: its own `zero skills get language|stdlib|testing|diagnostics`, 17,320 tokens) and no compiler; I built
+and ran the answers and gave errors back.
+
+| | Fledge | Zero |
+|---|---:|---:|
+| compiles at first try | 10 / 10 | 9 / 10 |
+| correct output in the end | 10 / 10 | 10 / 10 |
+| fix rounds | 🟢 **0** | 🔴 1 |
+| tokens of the answers, sum (o200k) | 🟢 **1,275** | 🔴 3,311 |
+| agent tokens, median run | 🟢 **67,427** | 🔴 89,641 |
+| agent tokens, sum of 10 | 🟢 **671,565** | 🔴 994,502 |
+
+The one failure was Zero's undocumented rule that `World` cannot be passed to a helper function (BLD004 at build);
+`zero check` alone accepts it. Agent tokens are mostly the docs read, so Zero's larger reference explains most of
+the difference; the answers themselves are 2.6 times larger in Zero.
+
+Caveats: Zero 0.3.4 is an early experiment (its README says so) and its authors have since moved to a different
+design; only two of ten programs could be measured, both pure integer loops; the machine was loaded (24-34).
+Zero wins two rows: lowest peak memory (1.14 MB, ties within 3% of C) and slightly shorter readable error messages.
 
 ## Benchmark index
 
@@ -266,13 +406,13 @@ Every table, with its own README:
 
 | | fledge | msl | wgsl | glsl | hlsl |
 |---|---:|---:|---:|---:|---:|
-| blur | 🟢 **211** | 257 | 🔴 283 | 260 | 259 |
-| mandel | 🟢 **210** | 237 | 🔴 277 | 244 | 219 |
-| pbr | 🟢 **690** | 🔴 758 | 🔴 771 | 692 | 🟢 **671** |
-| reduce | 🟢 **105** | 134 | 🔴 172 | 145 | 126 |
-| particles | 🟢 **167** | 204 | 🔴 227 | 191 | 180 |
+| blur | 🟢 **204** | 257 | 🔴 283 | 260 | 259 |
+| mandel | 🟢 **191** | 237 | 🔴 277 | 244 | 219 |
+| pbr | 🟢 **637** | 🔴 758 | 🔴 771 | 692 | 671 |
+| reduce | 🟢 **104** | 134 | 🔴 172 | 145 | 126 |
+| particles | 🟢 **163** | 204 | 🔴 227 | 191 | 180 |
 
-Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; in `pbr` it ties HLSL, whose `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
+Compile time is one call of each compiler; for MSL that is `xcrun metal -c`, which also optimizes to AIR, so it is not the same work. Fledge has the fewest tokens in every shader; HLSL comes closest in `pbr`, because its `cbuffer` fields are global names. Slang and rust-gpu are not measured yet.
 
 ## Fledge as a scripting language
 
@@ -355,4 +495,4 @@ calls and loops (fib, collatz) JITs such as LuaJIT, Bun and YJIT win.
 
 ## Status
 
-Version 0.5, experimental. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.
+Version 1.0. Memory is freed by regions the compiler finds (loop rounds, also those that keep values in older data, and functions), without a collector or pauses; see spec/memory.md.

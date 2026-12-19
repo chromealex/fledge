@@ -1,0 +1,407 @@
+// Fledge package registry (EXPERIMENTAL, spec/packages.md): serves an index (config.json, packages/NAME.json,
+// search.json) and downloads, and takes publish and yank with a token. Storage: files in one folder.
+//
+//   fledge run registry/main.fdg serve [--port 8080] [--data DIR]   port 0 takes a free one; written to DIR/port
+//   fledge run registry/main.fdg token NAME [--data DIR]            new token for NAME; only its SHA-256 is kept
+//
+// One request at a time (threads = 1): writes need no locks, and reads are small files.
+use http
+use json
+use fs
+use crypto
+use encoding
+use process
+use time
+
+struct Version {
+	version: str
+	dl: str
+	hash: str
+	deps: {str: str}
+	capabilities: [str]
+	yanked: bool
+}
+
+struct Entry {
+	name: str
+	description: str
+	versions: [Version]
+}
+
+struct Hit {
+	name: str
+	description: str
+	version: str
+}
+
+fn data() -> str {
+	return process.env("FLEDGE_REGISTRY_DATA")??"registry-data"
+}
+
+fn path(p: str) -> str {
+	return fs.join(data(), p)
+}
+
+fn err(status: int, m: str) -> http.Response {
+	return http.json(status, "{\"error\":"+json.quote(m)+"}")
+}
+
+fn is_name(s: str) -> bool {
+	if len(s)==0||len(s)>64||s[0]<'a'||s[0]>'z' {
+		return false
+	}
+	for c in s {
+		if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_') {
+			return false
+		}
+	}
+	return true
+}
+
+fn is_version(s: str) -> bool {
+	let parts = split(s, ".")
+	if len(parts)!=3 {
+		return false
+	}
+	for p in parts {
+		if len(p)==0||len(p)>18||len(p)>1&&p[0]=='0' {
+			return false
+		}
+		for c in p {
+			if c<'0'||c>'9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+fn safe_path(p: str) -> bool {
+	if len(p)==0||starts_with(p, "/")||contains(p, "\\")||contains(p, "\n")||len(p)>300 {
+		return false
+	}
+	for part in split(p, "/") {
+		if part==""||part=="."||part==".." {
+			return false
+		}
+	}
+	return true
+}
+
+// sha256- and the SHA-256 of the lines "HEX  PATH\n", sorted by path: the same as the client (src/pkg.rs)
+fn tree_hash(files: {str: str}) -> str {
+	let paths = keys(files)
+	sort(paths)
+	let lines = map(paths, p => crypto.sha256(files[p])+"  "+p+"\n")
+	return "sha256-"+crypto.sha256(join(lines, ""))
+}
+
+// the user of the request's token, or none
+fn user_of(r: http.Request) -> str? {
+	let a = get(r.headers, "authorization", "")
+	if !starts_with(a, "Bearer ")||!file_exists(path("tokens")) {
+		return none
+	}
+	let h = crypto.sha256(trim(a[7..]))
+	for line in split(read_file(path("tokens")), "\n") {
+		let f = split(line, " ")
+		if len(f)==2&&crypto.equal(f[0], h) {
+			return f[1]
+		}
+	}
+	return none
+}
+
+fn entry_file(name: str) -> str {
+	return path("index/packages/"+name+".json")
+}
+
+fn load(name: str) -> Entry? {
+	if !file_exists(entry_file(name)) {
+		return none
+	}
+	if let e = json.read(Entry, read_file(entry_file(name))) {
+		return e
+	}
+	return none
+}
+
+// write to a new file, then rename it: readers never see half a file
+fn put(p: str, text: str) -> ! {
+	fs.make_dir(fs.dir(p))?
+	write_file(p+".tmp", text)
+	fs.rename(p+".tmp", p)?
+}
+
+fn rebuild_search() -> ! {
+	let hits: [Hit] = []
+	for f in fs.list(path("index/packages"))? {
+		if ends_with(f, ".json") {
+			if let e = load(f[..len(f)-5]) {
+				var best = ""
+				for v in e.versions {
+					if !v.yanked {
+						best = v.version
+					}
+				}
+				push(hits, Hit { name: e.name, description: e.description, version: best })
+			}
+		}
+	}
+	put(path("index/search.json"), json.write(hits))?
+}
+
+fn text_of(v: json.Value) -> str {
+	match v {
+		json.Str(s) => return s
+		_ => return ""
+	}
+}
+
+fn publish(r: http.Request) -> http.Response {
+	let user = user_of(r)??""
+	if user=="" {
+		return err(401, "a valid token is needed: Authorization: Bearer TOKEN")
+	}
+	let body = json.parse(r.body)??json.Null
+	let name = text_of(json.get(body, "name"))
+	let e = json.get(body, "entry")
+	let version = text_of(json.get(e, "version"))
+	let claimed = text_of(json.get(e, "hash"))
+	if !is_name(name) {
+		return err(400, "bad package name")
+	}
+	if !is_version(version) {
+		return err(400, "bad version: MAJOR.MINOR.PATCH")
+	}
+	let files: {str: str} = {}
+	match json.get(body, "files") {
+		json.Obj(m) => {
+			for p in keys(m) {
+				if !safe_path(p) {
+					return err(400, "unsafe file name "+p)
+				}
+				files[p] = encoding.from_base64(text_of(m[p]))??""
+			}
+		}
+		_ => return err(400, "files: an object of path to base64")
+	}
+	if !has(files, name+".fdg") {
+		return err(400, "a package needs "+name+".fdg at its top")
+	}
+	let h = tree_hash(files)
+	if h!=claimed {
+		return err(400, "hash mismatch: the files have "+h+", the entry says "+claimed)
+	}
+	let deps: {str: str} = {}
+	match json.get(e, "deps") {
+		json.Obj(m) => {
+			for d in keys(m) {
+				let dv = text_of(m[d])
+				if !is_name(d)||!is_version(dv)||!file_exists(entry_file(d)) {
+					return err(400, "dependency "+d+": must be a package of this registry with a version")
+				}
+				deps[d] = dv
+			}
+		}
+		_ => {}
+	}
+	let caps: [str] = []
+	match json.get(e, "capabilities") {
+		json.Arr(a) => {
+			for c in a {
+				push(caps, text_of(c))
+			}
+		}
+		_ => {}
+	}
+	let owner_file = path("owners/"+name)
+	if file_exists(owner_file)&&trim(read_file(owner_file))!=user {
+		return err(403, name+" belongs to another user")
+	}
+	var entry = Entry { name: name, description: text_of(json.get(body, "description")), versions: [] }
+	if let old = load(name) {
+		entry = old
+	}
+	for v in entry.versions {
+		if v.version==version {
+			return err(409, name+" "+version+" is already published; versions never change")
+		}
+	}
+	let dl = "dl/"+name+"/"+version
+	push(entry.versions, Version { version: version, dl: dl, hash: h, deps: deps, capabilities: caps, yanked: false })
+	let out: {str: str} = {}
+	for p in keys(files) {
+		out[p] = encoding.base64(files[p])
+	}
+	if let _ = store(name, version, json.write({"files": out}), entry, user) {
+		return http.json(201, "{\"name\":"+json.quote(name)+",\"version\":"+json.quote(version)+",\"hash\":"+json.quote(h)+"}")
+	} else m {
+		return err(500, m)
+	}
+}
+
+fn store(name: str, version: str, archive: str, e: Entry, user: str) -> ! {
+	put(path("files/"+name+"/"+version+".json"), archive)?
+	if !file_exists(path("owners/"+name)) {
+		put(path("owners/"+name), user)?
+	}
+	put(entry_file(name), json.write(e))?
+	rebuild_search()?
+}
+
+fn yank(r: http.Request) -> http.Response {
+	let user = user_of(r)??""
+	if user=="" {
+		return err(401, "a valid token is needed: Authorization: Bearer TOKEN")
+	}
+	let body = json.parse(r.body)??json.Null
+	let name = text_of(json.get(body, "name"))
+	let version = text_of(json.get(body, "version"))
+	let yanked = match json.get(body, "yanked") {
+		json.Bool(b) => b
+		_ => true
+	}
+	if !is_name(name) {
+		return err(400, "bad package name")
+	}
+	let owner_file = path("owners/"+name)
+	if !file_exists(owner_file) {
+		return err(404, "no package "+name)
+	}
+	if trim(read_file(owner_file))!=user {
+		return err(403, name+" belongs to another user")
+	}
+	let e = load(name)??Entry { name: name, description: "", versions: [] }
+	var found = false
+	for v in e.versions {
+		if v.version==version {
+			v.yanked = yanked
+			found = true
+		}
+	}
+	if !found {
+		return err(404, "no version "+version+" of "+name)
+	}
+	if let _ = put(entry_file(name), json.write(e)) {
+		if let _ = rebuild_search() {
+		}
+		return http.json(200, "{\"yanked\":"+str(yanked)+"}")
+	} else m {
+		return err(500, m)
+	}
+}
+
+fn search(r: http.Request) -> http.Response {
+	let q = lower(http.query(r, "q"))
+	let all = json.read([Hit], read_file(path("index/search.json")))??[]
+	let hits = filter(all, h => contains(h.name, q)||contains(lower(h.description), q))
+	return http.json(200, json.write(hits))
+}
+
+fn file(p: str) -> http.Response {
+	if !file_exists(p) {
+		return err(404, "not found")
+	}
+	return http.json(200, read_file(p))
+}
+
+fn handle(r: http.Request) -> http.Response {
+	let p = r.path
+	if r.method=="GET" {
+		if p=="/config.json"||p=="/search.json" {
+			return file(path("index"+p))
+		}
+		if starts_with(p, "/packages/")&&ends_with(p, ".json") {
+			let name = p[10..len(p)-5]
+			if !is_name(name) {
+				return err(404, "not found")
+			}
+			return file(entry_file(name))
+		}
+		if starts_with(p, "/dl/") {
+			let parts = split(p[4..], "/")
+			if len(parts)!=2||!is_name(parts[0])||!is_version(parts[1]) {
+				return err(404, "not found")
+			}
+			let res = file(path("files/"+parts[0]+"/"+parts[1]+".json"))
+			if let e = load(parts[0]) {
+				for v in e.versions {
+					if v.version==parts[1] {
+						res.headers["x-fledge-hash"] = v.hash
+					}
+				}
+			}
+			return res
+		}
+		if p=="/api/v1/search" {
+			return search(r)
+		}
+	}
+	if r.method=="POST"&&p=="/api/v1/publish" {
+		return publish(r)
+	}
+	if r.method=="POST"&&p=="/api/v1/yank" {
+		return yank(r)
+	}
+	return err(404, "not found")
+}
+
+// the value after `--name`, or `default`
+fn option(a: [str], name: str, default: str) -> str {
+	for i in 0..len(a)-1 {
+		if a[i]==name {
+			return a[i+1]
+		}
+	}
+	return default
+}
+
+fn main() {
+	let a = args()
+	if len(a)==0 {
+		print("usage: main.fdg serve [--port 8080] [--data DIR] | token NAME [--data DIR]")
+		exit(2)
+	}
+	if let _ = process.set_env("FLEDGE_REGISTRY_DATA", option(a, "--data", process.env("FLEDGE_REGISTRY_DATA")??"registry-data")) {
+	}
+	if let _ = fs.make_dir(path("index/packages")) {
+	} else m {
+		print("cannot make the data folder: "+m)
+		exit(1)
+	}
+	if a[0]=="token"&&len(a)>1&&is_name(a[1]) {
+		let t = crypto.token(32)
+		let old = match file_exists(path("tokens")) {
+			true => read_file(path("tokens"))
+			false => ""
+		}
+		write_file(path("tokens"), old+crypto.sha256(t)+" "+a[1]+"\n")
+		print(t)
+		return
+	}
+	if a[0]!="serve" {
+		print("usage: main.fdg serve [--port 8080] [--data DIR] | token NAME [--data DIR]")
+		exit(2)
+	}
+	write_file(path("index/config.json"), "{\"api\":\"api/v1\",\"search\":\"search.json\"}\n")
+	if let _ = rebuild_search() {
+	} else m {
+		print("cannot write the index: "+m)
+		exit(1)
+	}
+	let o = http.options()
+	o.threads = 1
+	o.max_body = 16000000
+	if let s = http.start_with(int(option(a, "--port", "8080")), o, handle) {
+		// standard output may stay in a buffer while the server runs: the port also goes to DATA/port
+		write_file(path("port"), str(s.port))
+		print("listening on "+str(s.port))
+		while true {
+			time.sleep(1000)
+		}
+	} else m {
+		print("cannot listen: "+m)
+		exit(1)
+	}
+}

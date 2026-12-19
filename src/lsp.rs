@@ -86,10 +86,10 @@ impl std::fmt::Display for J {
         f.write_str(&s)
     }
 }
-fn obj(v: Vec<(&str, J)>) -> J {
+pub fn obj(v: Vec<(&str, J)>) -> J {
     J::Obj(v.into_iter().map(|(k, x)| (k.to_string(), x)).collect())
 }
-fn s(x: impl Into<String>) -> J {
+pub fn s(x: impl Into<String>) -> J {
     J::Str(x.into())
 }
 fn n(x: usize) -> J {
@@ -288,10 +288,19 @@ pub fn uri_path(uri: &str) -> Option<String> {
         i += 1;
     }
     let p = String::from_utf8(o).ok()?;
-    let p = p.strip_prefix("localhost").unwrap_or(&p).to_string();
+    let mut p = p.strip_prefix("localhost").unwrap_or(&p).to_string();
     let w = p.as_bytes();
     if w.len() > 2 && w[0] == b'/' && w[2] == b':' && w[1].is_ascii_alphabetic() {
-        return Some(p[1..].to_string());
+        p.remove(0);
+    }
+    if cfg!(windows) {
+        // one name per file, as the modules know it: C:/a/b.fdg (VS Code sends c%3A, some clients backslashes)
+        p = p.replace('\\', "/");
+        let w = p.as_bytes();
+        if w.len() > 1 && w[1] == b':' && w[0].is_ascii_lowercase() {
+            let d = (w[0] as char).to_ascii_uppercase().to_string();
+            p.replace_range(0..1, &d);
+        }
     }
     Some(p)
 }
@@ -1216,7 +1225,7 @@ impl Server {
 }
 
 /// Read one message: headers, then a body of Content-Length bytes.
-fn read_msg(r: &mut impl BufRead) -> Option<String> {
+pub fn read_msg(r: &mut impl BufRead) -> Option<String> {
     let mut len = None;
     loop {
         let mut line = String::new();

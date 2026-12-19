@@ -2,7 +2,7 @@
 use postgres
 
 fn main() {
-	let db = postgres.open(trim(read_file(args()[0] + "/url.txt")))?
+	let db = postgres.open(trim(read_file(args()[0]+"/url.txt")))?
 	var ages: long = 0
 	var names: long = 0
 	var score = 0.0

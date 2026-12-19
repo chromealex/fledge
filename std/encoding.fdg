@@ -35,7 +35,7 @@ fn from_base64_url(s: str) -> str! {
 }
 fn from_hex(s: str) -> str! {
 	let n = _from_hex(s, len(s))
-	if n == -1 - len(s) {
+	if n==-1-len(s) {
 		fail("hex text has an odd number of digits")
 	}
 	return _decoded(n, s, "hex")
@@ -43,9 +43,9 @@ fn from_hex(s: str) -> str! {
 
 // n bytes of the C buffer, or the error at position -1 - n
 fn _decoded(n: long, s: str, what: str) -> str! {
-	if n < 0 {
-		let at = int(-1 - n)
-		fail("not " + what + " at position " + str(at) + ": " + _shown(slice(s, at, min(at + 8, len(s)))))
+	if n<0 {
+		let at = int(-1-n)
+		fail("not "+what+" at position "+str(at)+": "+_shown(slice(s, at, min(at+8, len(s)))))
 	}
 	let out: [u8] = array(int(n), 0)
 	_take(out, n)
@@ -54,13 +54,13 @@ fn _decoded(n: long, s: str, what: str) -> str! {
 fn _shown(s: str) -> str {
 	var out = "\""
 	for c in s {
-		if c >= 32 && c < 127 && c != '"' {
+		if c>=32&&c<127&&c!='"' {
 			out += chr(c)
 		} else {
-			out += "\\x" + slice(_hex(chr(c), 1), 0, 2)
+			out += "\\x"+slice(_hex(chr(c), 1), 0, 2)
 		}
 	}
-	return out + "\""
+	return out+"\""
 }
 
 // Numbers to bytes: lowest byte first (le) or last (be).
@@ -76,21 +76,21 @@ fn _be(x: u64, size: int) -> str {
 }
 fn _get(data: str, at: int, size: int, big: bool) -> u64 {
 	let _first = data[at] // FDG1001 outside of data
-	let _end = data[at + size - 1]
+	let _end = data[at+size-1]
 	return _cget(data, len(data), long(at), size, big)
 }
 
 // Numbers into bytes that exist, such as a buffer from array(n, 0): no new str for each number.
 fn put_le(buf: [u8], at: int, x: u64, size: int) {
-	assert size >= 1 && size <= 8
+	assert size>=1&&size<=8
 	let _first = buf[at] // FDG1001 outside of buf
-	let _end = buf[at + size - 1]
+	let _end = buf[at+size-1]
 	_put(buf, long(at), x, size, 0)
 }
 fn put_be(buf: [u8], at: int, x: u64, size: int) {
-	assert size >= 1 && size <= 8
+	assert size>=1&&size<=8
 	let _first = buf[at]
-	let _end = buf[at + size - 1]
+	let _end = buf[at+size-1]
 	_put(buf, long(at), x, size, 1)
 }
 fn f64_bits(x: f64) -> u64 {
@@ -101,19 +101,19 @@ fn f32_bits(x: f64) -> u64 {
 }
 
 fn u16_le(n: int) -> str {
-	assert n >= 0 && n <= 65535
+	assert n>=0&&n<=65535
 	return _le(u64(long(n)), 2)
 }
 fn u16_be(n: int) -> str {
-	assert n >= 0 && n <= 65535
+	assert n>=0&&n<=65535
 	return _be(u64(long(n)), 2)
 }
 fn i16_le(n: int) -> str {
-	assert n >= -32768 && n <= 32767
+	assert n>=-32768&&n<=32767
 	return _le(u64(long(n)), 2)
 }
 fn i16_be(n: int) -> str {
-	assert n >= -32768 && n <= 32767
+	assert n>=-32768&&n<=32767
 	return _be(u64(long(n)), 2)
 }
 fn i32_le(n: int) -> str {
@@ -123,11 +123,11 @@ fn i32_be(n: int) -> str {
 	return _be(u64(long(n)), 4)
 }
 fn u32_le(n: long) -> str {
-	assert n >= 0 && n <= 4294967295
+	assert n>=0&&n<=4294967295
 	return _le(u64(n), 4)
 }
 fn u32_be(n: long) -> str {
-	assert n >= 0 && n <= 4294967295
+	assert n>=0&&n<=4294967295
 	return _be(u64(n), 4)
 }
 fn i64_le(n: long) -> str {
@@ -163,23 +163,23 @@ fn from_u16_be(data: str, at: int) -> int {
 }
 fn from_i16_le(data: str, at: int) -> int {
 	let v = int(_get(data, at, 2, false))
-	if v >= 32768 {
-		return v - 65536
+	if v>=32768 {
+		return v-65536
 	}
 	return v
 }
 fn from_i16_be(data: str, at: int) -> int {
 	let v = int(_get(data, at, 2, true))
-	if v >= 32768 {
-		return v - 65536
+	if v>=32768 {
+		return v-65536
 	}
 	return v
 }
 fn from_i32_le(data: str, at: int) -> int {
-	return int(long(_get(data, at, 4, false) << 32) >> 32)
+	return int(long(_get(data, at, 4, false)<<32)>>32)
 }
 fn from_i32_be(data: str, at: int) -> int {
-	return int(long(_get(data, at, 4, true) << 32) >> 32)
+	return int(long(_get(data, at, 4, true)<<32)>>32)
 }
 fn from_u32_le(data: str, at: int) -> long {
 	return long(_get(data, at, 4, false))

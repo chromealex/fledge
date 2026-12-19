@@ -22,7 +22,7 @@ Numbers come in these types; each has `_le` (little endian, lowest byte first) a
 | `i16`, `u16`, `i32` | 2, 2, 4 | int |
 | `u32`, `i64` | 4, 8 | long |
 | `u64` | 8 | u64 |
-| `f32`, `f64` | 4, 8 | f32, f64 |
+| `f32`, `f64` | 4, 8 | f64 (`f32_le(f64(x))`) |
 
 So `encoding.f64_be(x)`, `encoding.from_i16_le(data, at)`. A single byte is `data[at]` and `chr(n)`.
 Many numbers: `put_le` into one `array(n, 0)` of type `[u8]`, then `str(buf)`; that makes no str per number.
@@ -35,13 +35,13 @@ Many numbers: `put_le` into one `array(n, 0)` of type `[u8]`, then `str(buf)`; t
 use encoding
 
 fn header(width: int, height: int) -> str {
-	return "IMG1" + encoding.u32_le(long(width)) + encoding.u32_le(long(height))
+	return "IMG1"+encoding.u32_le(long(width))+encoding.u32_le(long(height))
 }
 
 test "round trip" {
 	let h = header(640, 480)
-	assert encoding.from_u32_le(h, 8) == 480
-	assert encoding.hex("hi") == "6869"
-	assert encoding.base64("hi") == "aGk="
+	assert encoding.from_u32_le(h, 8)==480
+	assert encoding.hex("hi")=="6869"
+	assert encoding.base64("hi")=="aGk="
 }
 ```

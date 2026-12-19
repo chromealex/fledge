@@ -6,13 +6,13 @@ fn main() {
 	var x: long = 1
 	var hits = 0
 	for i in 0..3_000_000 {
-		x = x * 48271 % 2147483647
-		let k = int(x % 100_000)
-		if get(l, k) ?? -1 >= 0 {
+		x = x*48271%2147483647
+		let k = int(x%100_000)
+		if get(l, k)??-1>=0 {
 			hits += 1
 		} else {
 			put(l, k, i)
 		}
 	}
-	print(str(len(l)) + " " + str(hits))
+	print(str(len(l))+" "+str(hits))
 }

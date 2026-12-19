@@ -34,7 +34,7 @@ A program can be called again after an error.
 | `bool` | `FLEDGE_BOOL` | `i`, 0 or 1 |
 | `str` | `FLEDGE_STR` | `s` and `len`; `len` -1 means up to the first 0 byte |
 
-Only functions that take and give these types can be called. A function without a result gives `FLEDGE_NONE`.
+Only functions that take and give these types can be called (not f32). A function without a result gives `FLEDGE_NONE`.
 A text that Fledge gives stays valid until the next call on the same program. It always ends with a 0 byte.
 All memory that a call makes is freed when it returns. Fledge has no global variables, so nothing is lost.
 
@@ -53,6 +53,15 @@ It counts for programs compiled after it. `user` is passed back to every call.
 A host function gives `fledge_error(message)` to stop the call with FDG1018, as an unhandled `fail` does.
 A text that a host function gives is copied at once.
 A host function must not call `fledge_call`.
+
+`fledge_reload(p, source, &err)` (EXPERIMENTAL) replaces the functions of a program, also during a call: spec/hot.md.
+
+## Capabilities (EXPERIMENTAL)
+
+An embedded program may not touch files, the network, the environment or other programs: a `use` of what needs
+that is FDG0018 when it compiles. `fledge_allow("read:./data,net:api.example.com", &err)` grants capabilities to
+the programs compiled after it; `"all"` lifts every limit, `"none"` is the start. The program's own `allow` lines
+grant nothing. Paths and hosts outside the grant stop the call with FDG1027. Names: spec/permissions.md.
 
 ## Limits
 

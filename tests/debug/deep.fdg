@@ -1,0 +1,4 @@
+// Used by fail.fdg: the error happens here, two calls deep.
+fn pick(xs: [int], i: int) -> int {
+	return xs[i] // ERROR
+}

@@ -1,0 +1,159 @@
+// Library loans: books, members and loans with due dates; fines for late returns; reports per member.
+
+struct Book {
+	isbn: str
+	title: str
+	copies: int
+	out: int
+}
+
+struct Loan {
+	member: str
+	isbn: str
+	day: int
+	returned: int?
+}
+
+struct Library {
+	books: {str: Book}
+	order: [str]
+	loans: [Loan]
+	members: [str]
+}
+
+fn available(b: Book) -> bool {
+	return b.out<b.copies
+}
+
+fn fine(l: Loan) -> int {
+	if let r = l.returned {
+		let late = r-l.day-14
+		if late>0 {
+			return late*25
+		}
+		return 0
+	}
+	return 0
+}
+
+fn new_library() -> Library {
+	let books: {str: Book} = {}
+	let order: [str] = []
+	let loans: [Loan] = []
+	let members: [str] = []
+	return Library { books: books, order: order, loans: loans, members: members }
+}
+
+fn add_book(lib: Library, isbn: str, title: str, copies: int) {
+	if !has(lib.books, isbn) {
+		push(lib.order, isbn)
+	}
+	lib.books[isbn] = Book { isbn: isbn, title: title, copies: copies, out: 0 }
+}
+
+fn is_open(l: Loan) -> bool {
+	if let _ = l.returned {
+		return false
+	}
+	return true
+}
+
+fn lend(lib: Library, member: str, isbn: str, day: int) -> ! {
+	if !has(lib.books, isbn) {
+		fail("no book "+isbn)
+	}
+	let b = lib.books[isbn]
+	if !available(b) {
+		fail("'"+b.title+"' is not available")
+	}
+	let open = count(lib.loans, l => l.member==member&&is_open(l))
+	if open>=2 {
+		fail($"{member} already has {open} books")
+	}
+	b.out += 1
+	if !contains(lib.members, member) {
+		push(lib.members, member)
+	}
+	push(lib.loans, Loan { member: member, isbn: isbn, day: day, returned: none })
+}
+
+fn give_back(lib: Library, member: str, isbn: str, day: int) -> ! {
+	for l in lib.loans {
+		if l.member==member&&l.isbn==isbn&&is_open(l) {
+			l.returned = day
+			lib.books[isbn].out -= 1
+			return
+		}
+	}
+	fail(member+" has no loan of "+isbn)
+}
+
+fn pad2(n: int) -> str {
+	if n<10 {
+		return "0"+str(n)
+	}
+	return str(n)
+}
+
+fn report(lib: Library) {
+	let ms = copy(lib.members)
+	sort(ms)
+	for m in ms {
+		let mine = filter(lib.loans, l => l.member==m)
+		let fines = int(sum(mine, l => fine(l)))
+		let titles = map(mine, l => lib.books[l.isbn].title)
+		sort(titles)
+		print($"{m}: {len(mine)} loans, fines {fines / 100}.{pad2(fines % 100)}, {join(titles, ", ")}")
+	}
+	for isbn in lib.order {
+		let b = lib.books[isbn]
+		print($"{b.title}: {b.copies - b.out}/{b.copies} on the shelf")
+	}
+	let counts: {str: int} = {}
+	for l in lib.loans {
+		counts[l.isbn] = get(counts, l.isbn, 0)+1
+	}
+	let ks = keys(counts)
+	sort(ks)
+	var popular = "none"
+	var best = 0
+	for k in ks {
+		if counts[k]>best {
+			best = counts[k]
+			popular = lib.books[k].title
+		}
+	}
+	print("most lent: "+popular)
+}
+
+fn main() {
+	let lib = new_library()
+	add_book(lib, "111", "Dune", 2)
+	add_book(lib, "222", "Emma", 1)
+	add_book(lib, "333", "Ulysses", 1)
+	let events = [
+		["lend", "kim", "111", "1"], ["lend", "lee", "222", "2"], ["lend", "kim", "222", "3"],
+		["lend", "kim", "333", "4"], ["lend", "kim", "111", "5"], ["return", "lee", "222", "30"],
+		["lend", "max", "222", "31"], ["return", "kim", "111", "10"], ["return", "max", "333", "32"],
+		["lend", "lee", "999", "33"], ["lend", "max", "111", "34"], ["return", "kim", "333", "40"]
+	]
+	var ok = 0
+	for e in events {
+		let day = int(e[3])
+		if e[0]=="lend" {
+			if let _ = lend(lib, e[1], e[2], day) {
+				ok += 1
+			} else err {
+				print($"day {day}: {err}")
+			}
+		} else {
+			if let _ = give_back(lib, e[1], e[2], day) {
+				ok += 1
+			} else err {
+				print($"day {day}: {err}")
+			}
+		}
+	}
+	print($"{ok} of {len(events)} events done")
+	report(lib)
+}

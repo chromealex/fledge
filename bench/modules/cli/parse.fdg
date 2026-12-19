@@ -13,15 +13,15 @@ fn main() {
 	cli.rest(o, "more", "more files")
 	var sum = 0
 	for i in 0..100000 {
-		let words = ["-v", "--output", "o" + str(i % 10) + ".txt", "-j", str(i % 8), "in.txt"]
-		if i % 2 == 0 {
+		let words = ["-v", "--output", "o"+str(i%10)+".txt", "-j", str(i%8), "in.txt"]
+		if i%2==0 {
 			push(words, "--force")
 			push(words, "--level=debug")
 			push(words, "extra.txt")
 		}
 		let p = cli.parse_args(o, words)?
-		sum += len(p.values["output"]) + int(p.values["jobs"]) + len(p.values["level"]) + len(p.rest)
-		if p.values["input"] == "in.txt" { sum += 1 }
+		sum += len(p.values["output"])+int(p.values["jobs"])+len(p.values["level"])+len(p.rest)
+		if p.values["input"]=="in.txt" { sum += 1 }
 		if p.flags["force"] { sum += 1 }
 		if p.flags["verbose"] { sum += 1 }
 	}

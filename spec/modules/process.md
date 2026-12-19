@@ -32,15 +32,15 @@ use process
 
 fn main() {
 	let o = process.run("git", ["log", "--oneline", "-3"])?
-	if o.code != 0 {
-		print("git failed: " + o.err)
+	if o.code!=0 {
+		print("git failed: "+o.err)
 		exit(1)
 	}
 	for line in split(trim(o.out), "\n") {
 		print(line)
 	}
-	let home = process.env("HOME") ?? "/tmp"
-	let n = process.shell("ls " + home + " | wc -l")?
-	print(trim(n.out) + " entries in " + home)
+	let home = process.env("HOME")??"/tmp"
+	let n = process.shell("ls "+home+" | wc -l")?
+	print(trim(n.out)+" entries in "+home)
 }
 ```

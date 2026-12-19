@@ -1,0 +1,580 @@
+//! Contracts (spec/contracts.md): `requires`, `ensures` and struct `invariant` clauses become ordinary code
+//! before checking, so the JIT, the C build and both interpreters run the same checks.
+//!
+//! - `requires`: `if !(cond) { ?contract(...) }` at the start of the body.
+//! - `ensures`, and the invariant of a parameter whose fields the function assigns: checked at every `return`,
+//!   which becomes `let ret'1: T = value`, the checks with `result` bound to it, `return ret'1`; and at the end of
+//!   a function without a result. No extra call, so no extra cost in the JIT. `old(x)` is a `let` at the start.
+//! - `invariant` of struct S: a function `S'inv(it') -> S` checks it and gives the value back; every literal of
+//!   S is wrapped in a call of it.
+//!
+//! `?contract(text, label, value, ...)` is turned by the checker into one message (check.rs `contract_text`).
+use crate::ast::*;
+use crate::conc::{walk, walk_expr};
+use crate::diag::{Diag, Span};
+use crate::parser::ex;
+use std::collections::HashMap;
+
+const KIND: [&str; 3] = ["requires", "ensures", "invariant"];
+const IT: &str = "it'";
+
+fn var(n: &str, sp: Span) -> Expr {
+    ex(EK::Var(n.into(), 0), sp)
+}
+fn call(n: &str, sp: Span, args: Vec<Expr>) -> Expr {
+    ex(EK::Call(n.into(), sp, args, Callee::Unresolved), sp)
+}
+fn st(k: SK, sp: Span) -> Stmt {
+    Stmt { k, sp }
+}
+
+/// The source text of `sp` on one line.
+fn text(src: &str, sp: Span) -> String {
+    src.get(sp.s..sp.e).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// An expression that is cheap and cannot fail, so the message may compute it again: names, fields, numbers,
+/// `+ - *`, comparisons and len, abs, min and max.
+fn simple(e: &Expr) -> bool {
+    match &e.k {
+        EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) => true,
+        EK::Field(x, ..) | EK::Neg(x) | EK::Not(x) => simple(x),
+        EK::Bin(op, a, b) => !matches!(op, Op::Div | Op::Rem) && simple(a) && simple(b),
+        EK::Call(n, _, a, _) => matches!((n.as_str(), a.len()), ("len" | "abs", 1) | ("min" | "max", 2)) && a.iter().all(simple),
+        _ => false,
+    }
+}
+fn is_leaf(e: &Expr) -> bool {
+    matches!(e.k, EK::Var(..) | EK::Int(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_))
+}
+
+/// Whether `e` uses the name `n` (not inside an inline function, whose parameters may hide it).
+fn uses(e: &Expr, n: &str) -> bool {
+    let mut found = false;
+    let mut e = e.clone();
+    walk_expr(&mut e, &mut |x| found |= matches!(&x.k, EK::Var(m, _) if m == n), &mut |_| {});
+    found
+}
+fn calls(e: &Expr, n: &str) -> Option<Span> {
+    let mut found = None;
+    let mut e = e.clone();
+    walk_expr(&mut e, &mut |x| {
+        if let EK::Call(m, sp, _, _) = &x.k {
+            if m == n {
+                found = Some(*sp);
+            }
+        }
+    }, &mut |_| {});
+    found
+}
+
+/// Replaces each name for which `to` gives an expression.
+fn rename(e: &mut Expr, to: &dyn Fn(&str, Span) -> Option<Expr>) {
+    walk_expr(e, &mut |x| {
+        if let EK::Var(n, _) = &x.k {
+            if let Some(r) = to(n, x.sp) {
+                *x = r;
+            }
+        }
+    }, &mut |_| {});
+}
+
+/// A struct with an invariant: its name, the function that checks it, its fields and clauses.
+struct Inv {
+    name: String,
+    check: String,
+    fields: Vec<String>,
+    clauses: Vec<Clause>,
+}
+
+struct Lower<'a> {
+    src: &'a str,
+    errs: Vec<Diag>,
+    /// the function being lowered starts with `let at'line = ?call_line()`
+    at_line: bool,
+}
+
+impl Lower<'_> {
+    /// `if !(cond) { ?contract(...) }` for clause `c` of `owner`. `cond` is the clause as it runs here; `names`
+    /// are the names worth showing: as `cond` or the clause writes them, the label, and the value here.
+    fn check(&self, c: &Clause, cond: Expr, owner: &str, names: &[(String, String, Expr)]) -> Stmt {
+        let (cond, mut args) = self.parts(c, cond, owner, names);
+        let sp = c.sp;
+        // a false `requires` is the caller's mistake: the error shows the line of the call
+        let at = if c.kind == REQUIRES && self.at_line { var("at'line", sp) } else { ex(EK::Int(0), sp) };
+        args.insert(1, at);
+        let fail = st(SK::Expr(call("?contract", sp, args)), sp);
+        st(SK::If(ex(EK::Not(Box::new(cond)), sp), vec![fail], vec![]), sp)
+    }
+    /// The condition to test, and the arguments of `?contract` and `?contract_msg`: the message, then labels and values.
+    fn parts(&self, c: &Clause, cond: Expr, owner: &str, names: &[(String, String, Expr)]) -> (Expr, Vec<Expr>) {
+        let sp = c.sp;
+        let mut labels: Vec<(String, Expr)> = vec![];
+        let mut add = |l: String, v: Expr| {
+            if !labels.iter().any(|x| x.0 == l) {
+                labels.push((l, v));
+            }
+        };
+        // names in the order they come
+        let mut seen = vec![];
+        for mut probe in [c.e.clone(), cond.clone()] {
+            walk_expr(&mut probe, &mut |x| {
+                if let EK::Var(n, _) = &x.k {
+                    if !seen.contains(n) {
+                        seen.push(n.clone());
+                    }
+                }
+            }, &mut |_| {});
+        }
+        // sides of comparisons that are more than a name: `len(xs)`, `a + b`, `p.x`
+        let mut sides = vec![];
+        fn parts<'e>(e: &'e Expr, cond: &'e Expr, out: &mut Vec<(&'e Expr, &'e Expr)>) {
+            match (&e.k, &cond.k) {
+                (EK::Bin(Op::And | Op::Or, a, b), EK::Bin(_, x, y)) => {
+                    parts(a, x, out);
+                    parts(b, y, out);
+                }
+                (EK::Not(a), EK::Not(x)) => parts(a, x, out),
+                (EK::Bin(op, a, b), EK::Bin(_, x, y)) if op.is_cmp() => {
+                    for (s, t) in [(&**a, &**x), (&**b, &**y)] {
+                        if !is_leaf(s) && simple(t) {
+                            out.push((s, t));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        parts(&c.e, &cond, &mut sides);
+        for n in &seen {
+            if let Some((_, l, v)) = names.iter().find(|x| x.0 == *n) {
+                add(l.clone(), v.clone());
+            }
+        }
+        for (s, t) in sides {
+            add(text(self.src, s.sp), t.clone());
+        }
+        // a broken promise: the arguments too
+        if c.kind == ENSURES {
+            for (n, l, v) in names {
+                if !n.starts_with("old'") && n != "result" {
+                    add(l.clone(), v.clone());
+                }
+            }
+        }
+        // "invariant lo <= hi of Range failed after widen": `owner` may hold a tab before what follows "failed"
+        let (owner, after) = owner.split_once('\t').unwrap_or((owner, ""));
+        let msg = format!("{} {} of {owner} failed{after}", KIND[c.kind as usize], text(self.src, c.e.sp));
+        let mut args = vec![ex(EK::Str(msg), sp)];
+        for (l, v) in labels {
+            args.push(ex(EK::Str(l), sp));
+            args.push(v);
+        }
+        (cond, args)
+    }
+
+    /// Contracts of function `f` (generic with `tps`). Gives the new function that checks them, if one is needed.
+    fn func(&mut self, f: &mut Func, cs: &[&Clause], invs: &HashMap<(usize, String), Inv>, file: usize, shader: bool) {
+        let req: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == REQUIRES).collect();
+        let ens: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == ENSURES).collect();
+        if shader && !cs.is_empty() {
+            self.errs.push(Diag::new("FDG0002", cs[0].sp, "contracts do not work on shader functions; use `assert` in a test"));
+            return;
+        }
+        let value = match &f.ret {
+            None | Some(TyEx::Res(None, ..)) => false,
+            Some(_) => true,
+        };
+        let mut bad = false;
+        for c in &req {
+            if uses(&c.e, "result") && !f.params.iter().any(|p| p.0 == "result") {
+                self.errs.push(Diag::new("FDG0005", c.e.sp, "`result` is the result of the function, known only in `ensures`"));
+                bad = true;
+            }
+            if let Some(sp) = calls(&c.e, "old") {
+                self.errs.push(Diag::new("FDG0002", sp, "`old(x)` is the value of x when the function was called; it works only in `ensures`"));
+                bad = true;
+            }
+        }
+        for c in &ens {
+            // Eiffel's Result
+            if !f.params.iter().any(|p| p.0 == "Result") {
+                let mut e = c.e.clone();
+                walk_expr(&mut e, &mut |x| {
+                    if matches!(&x.k, EK::Var(n, _) if n == "Result") {
+                        self.errs.push(Diag::new("FDG0003", x.sp, "the result is called `result`").fix(x.sp.s, x.sp.e, "result"));
+                        bad = true;
+                    }
+                }, &mut |_| {});
+            }
+            if let Some(p) = f.params.iter().find(|p| p.0 == "result") {
+                self.errs.push(Diag::new("FDG0004", p.1, "in a function with `ensures`, `result` is the name of its result; rename this parameter"));
+                bad = true;
+            } else if !value && uses(&c.e, "result") {
+                self.errs.push(Diag::new("FDG0005", c.e.sp, format!("`result`: {} gives no value", f.name)));
+                bad = true;
+            }
+        }
+        if bad {
+            return;
+        }
+        // parameters of a struct with an invariant whose fields the function assigns
+        let mut keep: Vec<(String, &Inv)> = vec![];
+        for (n, _, t) in &f.params {
+            if let TyEx::Name(t, _) = t {
+                if let Some(inv) = invs.get(&(file, t.clone())) {
+                    if assigns(&f.body, n) {
+                        keep.push((n.clone(), inv));
+                    }
+                }
+            }
+        }
+        let names: Vec<(String, String, Expr)> = f.params.iter().map(|p| (p.0.clone(), p.0.clone(), var(&p.0, p.1))).collect();
+        let owner = f.name.clone();
+        // the line of the call, which callers give by their last argument (check.rs `line_arg`)
+        self.at_line = !req.is_empty() && !f.params.is_empty();
+        let take = self.at_line.then(|| st(SK::Let("at'line".into(), f.sp, f.sp, false, None, call("?call_line", f.sp, vec![]), 0), f.sp));
+        if ens.is_empty() && keep.is_empty() {
+            let checks: Vec<Stmt> = take.into_iter().chain(req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names))).collect();
+            f.body.splice(0..0, checks);
+            return;
+        }
+        let sp = f.sp;
+        let mut pre: Vec<Stmt> = take.into_iter().chain(req.iter().map(|c| self.check(c, c.e.clone(), &owner, &names))).collect();
+        // a parameter that the body hides with a name of its own: the checks at a return read a copy
+        let mut copies: Vec<(String, String)> = vec![];
+        for (n, psp, _) in &f.params {
+            if hides(&f.body, n) {
+                let c = format!("{n}'0");
+                pre.push(st(SK::Let(c.clone(), *psp, *psp, false, None, var(n, *psp), 0), *psp));
+                copies.push((n.clone(), c));
+            }
+        }
+        let to = |x: &str, sp: Span| copies.iter().find(|c| c.0 == x).map(|c| var(&c.1, sp));
+        let mut names: Vec<(String, String, Expr)> = f.params.iter().map(|p| (p.0.clone(), p.0.clone(), to(&p.0, p.1).unwrap_or_else(|| var(&p.0, p.1)))).collect();
+        // old(x): its value at the call
+        let mut ens_conds = vec![];
+        for c in &ens {
+            let mut cond = c.e.clone();
+            let mut olds = vec![];
+            walk_expr(&mut cond, &mut |x| {
+                if let EK::Call(n, _, a, Callee::Unresolved) = &mut x.k {
+                    if n == "old" && a.len() == 1 {
+                        let k = format!("old'{}", olds.len() + names.len());
+                        let v = a.pop().unwrap();
+                        olds.push((k.clone(), v, x.sp, text(self.src, x.sp)));
+                        *x = var(&k, x.sp);
+                    }
+                }
+            }, &mut |_| {});
+            for (k, v, osp, label) in olds {
+                pre.push(st(SK::Let(k.clone(), osp, osp, false, None, v, 0), osp));
+                names.push((k.clone(), label, var(&k, osp)));
+            }
+            rename(&mut cond, &to);
+            ens_conds.push(cond);
+        }
+        if value {
+            names.push(("result".into(), "result".into(), var("result", sp)));
+        }
+        // what is checked at every return
+        let mut checks: Vec<Stmt> = ens.iter().zip(ens_conds).map(|(c, cond)| self.check(c, cond, &owner, &names)).collect();
+        // the invariant of a struct whose fields the function changed, named after the function
+        for (n, inv) in keep {
+            let v = to(&n, sp).unwrap_or_else(|| var(&n, sp));
+            let field = |x: &str, sp: Span| inv.fields.iter().any(|f| f == x).then(|| ex(EK::Field(Box::new(Expr { sp, ..v.clone() }), x.into(), sp, 0), sp));
+            let names: Vec<(String, String, Expr)> = inv.fields.iter().map(|f| (f.clone(), format!("{n}.{f}"), field(f, sp).unwrap())).collect();
+            for c in &inv.clauses {
+                let mut cond = c.e.clone();
+                rename(&mut cond, &field);
+                checks.push(self.check(c, cond, &format!("{}\t after {owner} changed {n}", inv.name), &names));
+            }
+        }
+        let ret = f.ret.clone();
+        let optional = matches!(ret, Some(TyEx::Opt(..) | TyEx::Res(..)));
+        let mut k = 0;
+        let mut make = |e: Option<Expr>, rsp: Span| -> Vec<Stmt> {
+            let Some(e) = e.filter(|_| value) else {
+                let mut v = checks.clone();
+                v.push(st(SK::Return(None), rsp));
+                return v;
+            };
+            k += 1;
+            let r = format!("ret'{k}");
+            let mut v = vec![st(SK::Let(r.clone(), rsp, rsp, false, ret.clone(), e, 0), rsp)];
+            let ok = |body: Vec<Stmt>| Arm { pats: vec![Pat { k: PK::Name(None, "?ok".into(), rsp, Some(vec![("result".into(), rsp)])), sp: rsp }], body, value: None, sp: rsp, keys: vec![], rest: false, binds: vec![] };
+            let no = Arm { pats: vec![Pat { k: PK::Name(None, "?else".into(), rsp, None), sp: rsp }], body: vec![], value: None, sp: rsp, keys: vec![], rest: false, binds: vec![] };
+            if optional {
+                // ensures hold when there is a value; a none or an error goes back unchecked
+                v.push(st(SK::Match(Match { on: var(&r, rsp), arms: vec![ok(checks.clone()), no] }), rsp));
+            } else {
+                // in a block of its own: the body may have a `result` of its own
+                let mut inner = vec![st(SK::Let("result".into(), rsp, rsp, false, None, var(&r, rsp), 0), rsp)];
+                inner.extend(checks.iter().cloned());
+                v.push(st(SK::If(ex(EK::Bool(true), rsp), inner, vec![]), rsp));
+            }
+            v.push(st(SK::Return(Some(var(&r, rsp))), rsp));
+            v
+        };
+        returns(&mut f.body, &mut make);
+        if !value && !matches!(f.body.last(), Some(Stmt { k: SK::Return(_), .. })) {
+            f.body.extend(checks.iter().cloned());
+        }
+        f.body.splice(0..0, pre);
+    }
+}
+
+/// Replaces every `return` in `b`, also in blocks and arms, by what `make` gives for its value.
+fn returns(b: &mut Vec<Stmt>, make: &mut dyn FnMut(Option<Expr>, Span) -> Vec<Stmt>) {
+    fn arms(e: &mut Expr, make: &mut dyn FnMut(Option<Expr>, Span) -> Vec<Stmt>) {
+        if let EK::Match(m) = &mut e.k {
+            m.arms.iter_mut().for_each(|a| returns(&mut a.body, make));
+        }
+    }
+    let mut i = 0;
+    while i < b.len() {
+        match &mut b[i].k {
+            SK::If(_, x, y) => {
+                returns(x, make);
+                returns(y, make);
+            }
+            SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => returns(x, make),
+            SK::Match(m) => m.arms.iter_mut().for_each(|a| returns(&mut a.body, make)),
+            SK::Let(.., e, _) | SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => arms(e, make),
+            SK::Conc(c) => {
+                if let Conc::Lock { body, .. } = &mut **c {
+                    returns(body, make);
+                }
+            }
+            _ => {}
+        }
+        if let SK::Return(e) = &mut b[i].k {
+            let (e, sp) = (e.take(), b[i].sp);
+            let new = make(e, sp);
+            let n = new.len();
+            b.splice(i..i + 1, new);
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Whether `b` declares the name `n` anywhere: a `let`, a loop variable, a name in a pattern.
+fn hides(b: &[Stmt], n: &str) -> bool {
+    fn arms(m: &Match, n: &str) -> bool {
+        m.arms.iter().any(|a| a.pats.iter().any(|p| matches!(&p.k, PK::Name(_, _, _, Some(v)) if v.iter().any(|x| x.0 == n))) || hides(&a.body, n))
+    }
+    fn value(e: &Expr, n: &str) -> bool {
+        matches!(&e.k, EK::Match(m) if arms(m, n))
+    }
+    b.iter().any(|s| match &s.k {
+        SK::Let(x, _, _, _, _, e, _) => x == n || value(e, n),
+        SK::For(x, _, _, _, body, _) | SK::Each(x, _, _, body, _) => x == n || hides(body, n),
+        SK::If(_, x, y) => hides(x, n) || hides(y, n),
+        SK::While(_, x) => hides(x, n),
+        SK::Match(m) => arms(m, n),
+        SK::Assign(_, _, e) | SK::Expr(e) | SK::Return(Some(e)) => value(e, n),
+        SK::Conc(c) => match &**c {
+            Conc::For { name, body, .. } | Conc::Lock { name, body, .. } => name == n || hides(body, n),
+            Conc::Block { lines, .. } => lines.iter().any(|l| l.name.as_ref().is_some_and(|x| x.0 == n)),
+        },
+        _ => false,
+    })
+}
+
+impl Lower<'_> {
+    /// Kotlin's `require(x > 0)` and Swift's `precondition(x > 0)` at the start of a body, unless the program has
+    /// such a function: FDG0003 with fixes that move them into the signature as `requires x > 0`.
+    fn preconditions(&mut self, p: &mut Prog, all: &mut Vec<Clause>) {
+        let user = |n: &str| p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)).any(|f| f.name == n);
+        let words: Vec<&str> = ["require", "precondition"].into_iter().filter(|w| !user(w)).collect();
+        if words.is_empty() {
+            return;
+        }
+        let src = self.src;
+        for f in p.funcs.iter_mut().filter(|f| !f.is_test && f.ext.is_none()).chain(p.gfuncs.iter_mut().map(|g| &mut g.1)) {
+            let mut conds = vec![];
+            while let Some(s) = f.body.first() {
+                let SK::Expr(Expr { k: EK::Call(n, _, a, Callee::Unresolved), .. }) = &s.k else { break };
+                if !words.contains(&n.as_str()) || a.is_empty() || a.len() > 2 {
+                    break;
+                }
+                let start = src[..s.sp.s].rfind('\n').map_or(0, |i| i + 1);
+                let end = src[s.sp.e..].find('\n').map_or(src.len(), |i| s.sp.e + i + 1);
+                let alone = src[start..s.sp.s].trim().is_empty() && src[s.sp.e..end].trim().is_empty();
+                let (ds, de) = if alone { (start, end) } else { (s.sp.s, s.sp.e) };
+                let m = format!("write `requires {}` after the signature of {}; `{n}` is not a function here", text(src, a[0].sp), f.name);
+                self.errs.push(Diag::new("FDG0003", s.sp, m).fix(ds, de, ""));
+                conds.push((a[0].clone(), s.sp));
+                f.body.remove(0);
+            }
+            if conds.is_empty() {
+                continue;
+            }
+            // one fix puts all of them before the `{` of the body
+            if let Some(brace) = src[..conds[0].1.s].rfind('{') {
+                let t: String = conds.iter().map(|(e, _)| format!("requires {} ", text(src, e.sp))).collect();
+                let at = Span { s: brace, e: brace + 1, line: conds[0].1.line };
+                self.errs.push(Diag::new("FDG0003", at, "preconditions go after the signature").fix(brace, brace, t));
+            }
+            for (e, sp) in conds {
+                all.push(Clause { kind: REQUIRES, e, sp, on: f.sp });
+            }
+        }
+    }
+}
+
+/// Whether `b` assigns to a field of the variable `n`, as in `n.x = 1` or `n.a.b += 2`.
+fn assigns(b: &[Stmt], n: &str) -> bool {
+    fn root(e: &Expr) -> Option<&str> {
+        match &e.k {
+            EK::Var(n, _) => Some(n),
+            EK::Field(x, ..) => root(x),
+            _ => None,
+        }
+    }
+    b.iter().any(|s| match &s.k {
+        SK::Assign(l, ..) => matches!(l.k, EK::Field(..)) && root(l) == Some(n),
+        SK::If(_, x, y) => assigns(x, n) || assigns(y, n),
+        SK::While(_, x) | SK::For(.., x, _) | SK::Each(.., x, _) => assigns(x, n),
+        SK::Match(m) => m.arms.iter().any(|a| assigns(&a.body, n)),
+        SK::Conc(c) => match &**c {
+            Conc::For { body, .. } | Conc::Lock { body, .. } => assigns(body, n),
+            Conc::Block { .. } => false,
+        },
+        _ => false,
+    })
+}
+
+/// Turns the contracts of `p` into code. `level`: 0 none (`--no-contracts`), 1 only `requires` (release builds),
+/// 2 all. `at` gives the file of a place in the source; `derived` is the file of json and config readers.
+pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, derived: Option<usize>) -> Vec<Diag> {
+    let mut all = std::mem::take(&mut p.contracts);
+    match level {
+        0 => all.clear(),
+        1 => all.retain(|c| c.kind == REQUIRES),
+        _ => {}
+    }
+    let mut l = Lower { src, errs: vec![], at_line: false };
+    l.preconditions(p, &mut all);
+    // invariants: file and name of the struct -> its check
+    let mut invs: HashMap<(usize, String), Inv> = HashMap::new();
+    let mut made = vec![];
+    for s in &p.structs {
+        let cs: Vec<&Clause> = all.iter().filter(|c| c.kind == INVARIANT && c.on == s.sp).collect();
+        if cs.is_empty() {
+            continue;
+        }
+        let sp = s.sp;
+        let fields: Vec<String> = s.fields.iter().map(|f| f.0.clone()).collect();
+        let to = |n: &str, sp: Span| fields.iter().any(|f| f == n).then(|| ex(EK::Field(Box::new(var(IT, sp)), n.into(), sp, 0), sp));
+        let names: Vec<(String, String, Expr)> = fields.iter().map(|f| (f.clone(), f.clone(), to(f, sp).unwrap())).collect();
+        let mut body = vec![];
+        for c in &cs {
+            let mut cond = c.e.clone();
+            rename(&mut cond, &to);
+            body.push(l.check(c, cond, &s.name, &names));
+        }
+        body.push(st(SK::Return(Some(var(IT, sp))), sp));
+        let name = format!("{}'inv", s.name);
+        let ty = TyEx::Name(s.name.clone(), sp);
+        made.push(Func { name: name.clone(), sp, params: vec![(IT.into(), sp, ty.clone())], ret: Some(ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        // for the readers of json and config: the message, or "" when it holds
+        let mut body = vec![];
+        for c in &cs {
+            let mut cond = c.e.clone();
+            rename(&mut cond, &to);
+            let (cond, args) = l.parts(c, cond, &s.name, &names);
+            let give = st(SK::Return(Some(call("?contract_msg", c.sp, args))), c.sp);
+            body.push(st(SK::If(ex(EK::Not(Box::new(cond)), c.sp), vec![give], vec![]), c.sp));
+        }
+        body.push(st(SK::Return(Some(ex(EK::Str(String::new()), sp))), sp));
+        let ty = TyEx::Name(s.name.clone(), sp);
+        let str_ty = TyEx::Name("str".into(), sp);
+        made.push(Func { name: format!("{}'broken", s.name), sp, params: vec![(IT.into(), sp, ty)], ret: Some(str_ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        let clauses = cs.into_iter().cloned().collect();
+        invs.insert((at(sp.s), s.name.clone()), Inv { name: s.name.clone(), check: name, fields, clauses });
+    }
+    for (_, s) in &p.gstructs {
+        if let Some(c) = all.iter().find(|c| c.kind == INVARIANT && c.on == s.sp) {
+            l.errs.push(Diag::new("FDG0002", c.sp, "an `invariant` in a generic struct is not supported yet"));
+        }
+    }
+    let shader = |sp: Span| p.attrs.iter().any(|a| a.on == sp);
+    let mut shaders = vec![];
+    for f in p.funcs.iter().chain(p.gfuncs.iter().map(|g| &g.1)) {
+        shaders.push(shader(f.sp));
+    }
+    let mut k = 0;
+    for f in &mut p.funcs {
+        let cs: Vec<&Clause> = all.iter().filter(|c| c.kind != INVARIANT && c.on == f.sp).collect();
+        k += 1;
+        if f.is_test || f.ext.is_some() || (cs.is_empty() && invs.is_empty()) {
+            continue;
+        }
+        let file = at(f.sp.s);
+        l.func(f, &cs, &invs, file, shaders[k - 1]);
+    }
+    for (_, f) in &mut p.gfuncs {
+        let cs: Vec<&Clause> = all.iter().filter(|c| c.kind != INVARIANT && c.on == f.sp).collect();
+        k += 1;
+        if cs.is_empty() && invs.is_empty() {
+            continue;
+        }
+        let file = at(f.sp.s);
+        l.func(f, &cs, &invs, file, shaders[k - 1]);
+    }
+    p.funcs.extend(made);
+    // the readers of json and config (src/derive.rs) ask `_invariant(v, "shapes.Range")`: the message of a
+    // broken invariant, which they turn into their error, or "" (also when there is no invariant to check)
+    let has = |n: &str, file: usize| match n.split_once('.') {
+        None => invs.contains_key(&(file, n.to_string())),
+        Some((_, x)) => invs.keys().any(|k| k.1 == x && k.0 != file),
+    };
+    for f in p.funcs.iter_mut().filter(|f| Some(at(f.sp.s)) == derived) {
+        walk(&mut f.body, &mut |e| {
+            let EK::Call(n, sp, a, Callee::Unresolved) = &mut e.k else { return };
+            if n != "_invariant" || a.len() != 2 {
+                return;
+            }
+            let EK::Str(t) = &a[1].k else { return };
+            let (t, sp) = (t.clone(), *sp);
+            *e = if has(&t, at(sp.s)) { call(&format!("{t}'broken"), sp, vec![a.remove(0)]) } else { ex(EK::Str(String::new()), sp) };
+        }, &mut |_| {});
+    }
+    // every literal of a struct with an invariant goes through its check, except in the readers
+    if !invs.is_empty() {
+        let wrap = |b: &mut Vec<Stmt>| {
+            walk(b, &mut |e| {
+                let EK::Struct(n, _) = &e.k else { return };
+                if Some(at(e.sp.s)) == derived {
+                    return;
+                }
+                let check = match n.split_once('.') {
+                    None => invs.get(&(at(e.sp.s), n.clone())).map(|i| i.check.clone()),
+                    // a struct of another file: `shapes.Range` is checked by `shapes.Range'inv`
+                    Some((m, x)) => {
+                        let mut it = invs.iter().filter(|(k, _)| k.1 == x && k.0 != at(e.sp.s));
+                        match (it.next(), it.next()) {
+                            (Some(_), None) => Some(format!("{m}.{x}'inv")),
+                            _ => None,
+                        }
+                    }
+                };
+                if let Some(c) = check {
+                    let sp = e.sp;
+                    let lit = std::mem::replace(e, ex(EK::Bool(false), sp));
+                    *e = call(&c, sp, vec![lit]);
+                }
+            }, &mut |_| {});
+        };
+        for f in &mut p.funcs {
+            wrap(&mut f.body);
+        }
+        for (_, f) in &mut p.gfuncs {
+            wrap(&mut f.body);
+        }
+    }
+    l.errs
+}

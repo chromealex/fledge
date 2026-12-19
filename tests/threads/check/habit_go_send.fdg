@@ -2,5 +2,5 @@
 // after: send(c, 5)
 fn main() {
 	let c: chan[int] = channel(1)
-	c <- 5
+	c<- 5
 }

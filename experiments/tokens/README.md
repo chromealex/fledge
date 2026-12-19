@@ -245,11 +245,26 @@ Formatting (no grammar change, but every file): `fledge fmt` could remove spaces
 operators, 5% of all code, the largest single saving found; together with indentation (4.3%) the two
 are worth more than all syntax proposals together.
 
+## 6. What went into 1.0 (claude/tokens-2)
+
+The owner took `x++`/`x--`, grouped names and field-init shorthand; zero fields were dropped.
+`fledge fmt` now writes binary operators without blanks (`+ - * / % == != < > <= >= && || ?? & | ^ << >> ..`
+when a value comes before them); blanks stay around `=`, compound assignments, `=>`, `->`, after `,`, and in
+`a- -b`. Measured per operator group on the corpus (o200k_base): comparisons 1.8%, `+ -` 0.6%, `* / %` 0.6%,
+the rest 0.3%; `=` would be 1.3% more and `->` 0.65%, kept for reading. On all 299 .fdg files of the
+repository the reformat saves 4.3% (199995 to 191445 tokens; cl100k 4.5%); the ten benchmark programs
+2290 to 2174 (5.1%), logscope 5855 to 5747 (1.8%), the five shaders 1 to 9%.
+
+Error places are one string, `"at":"240:8-30"` (`240:8-241:3` across lines, `240` for runtime errors), instead
+of `line`, `col`, `end_line`, `end_col`. On the 35 logscope mistakes that are compile errors (the 36th, `x++`,
+is no longer one) the median message goes from 84 to 75 tokens, the mean from 89.6 to 81.7
+(outputs_at.json, measured on the source before the reformat, so the same mutations apply).
+
 ## Files
 
 - lex.py: categories of characters for Fledge, Rust and Python; corpus.py: the files; toks.py, tok.cjs: tokenizers.
 - breakdown.py → breakdown.json; proposals.py → proposals.json (`--show NAME` prints the rewritten places);
-  outputs.py → outputs_before.json (`--fledge` with the 3a139f9 compiler), outputs_after.json.
+  outputs.py → outputs_before.json (`--fledge` with the 3a139f9 compiler), outputs_after.json, outputs_at.json.
 - eval/: tasks.py and golden.txt from experiments/indent, compact.py, spec_compact.md, run.py
   (`prepare`, `check`), record.py, summary.py → results.json; results_exp_indent.json is the braces run.
   runs/*/compact-1 keep the answers (out/NAME.fdg.txt) and results; corpus/ is minidb as NAME.fdg.txt

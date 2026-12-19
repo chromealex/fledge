@@ -40,6 +40,6 @@ err regex 'regex.group(regex.find_all("(a)", "a")[0], "x")' 'no group `x`' 1
 # fledge check finds invalid literal patterns (FDG0010) before the program runs
 printf 'use regex as re\nfn main() {\n    print(re.replace("x{2,1}", "y", "z"))\n    print(re.is_match("ok+", "o"))\n}\n' > bad.fdg
 out=$("$fledge" check bad.fdg)
-echo "$out" | grep -qF '"code":"FDG0010","message":"not a valid pattern: {n,m} with m below n' && echo "$out" | grep -qF '"line":3,"col":22' \
+echo "$out" | grep -qF '"code":"FDG0010","message":"not a valid pattern: {n,m} with m below n' && echo "$out" | grep -qF '"at":"3:22-' \
     && [ "$(echo "$out" | grep -o FDG0010 | wc -l)" -eq 1 ] || fail "check of patterns: $out"
 exit $bad

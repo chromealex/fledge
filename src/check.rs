@@ -10,6 +10,11 @@ use std::sync::Arc;
 
 mod conc;
 mod generic;
+mod sums;
+pub mod global;
+mod reflect;
+mod cfg;
+use conc::{visit, visit_expr, Node};
 use generic::{Generics, Inst};
 
 #[derive(Clone)]
@@ -69,6 +74,10 @@ pub struct Checker<'a> {
     funs: usize,
     /// the functions of the standard module regex that take a pattern first
     regex: Vec<usize>,
+    /// functions with `requires` (src/contracts.rs), and generic ones by their index in `gen`: their calls tell
+    /// the runtime the line of the call
+    takes: HashSet<usize>,
+    gtakes: HashSet<usize>,
     /// the extern functions of the standard module math
     libm: Vec<usize>,
     /// inside a function value: the first local id of it; the variables before it are copies there
@@ -91,6 +100,14 @@ pub struct Checker<'a> {
     sdepth: usize,
     /// may new enums for `T?` and `T!E` be made now; not while functions are checked in parallel
     grow: bool,
+    /// module-level variables by name: their number in `Prog::globals`
+    globals: Names<usize>,
+    /// of each global: type (Err until known), whether it is a `var`
+    gtys: Vec<(Ty, bool)>,
+    /// the struct `GLOBALS`, if the program has globals
+    gstruct: Option<usize>,
+    /// checking the function that sets the globals, which may set a `let` too
+    initing: bool,
 }
 
 /// What a `T?` or `T!E` holds: the value (Void for `!E`), and the error (None for `T?`, Str for `T!`).
@@ -102,6 +119,21 @@ pub struct Wrap {
 }
 
 /// An expression made by the checker.
+/// Whether a function starts with `let at'line = ?call_line()` (src/contracts.rs).
+fn takes_line(f: &Func) -> bool {
+    matches!(f.body.first(), Some(Stmt { k: SK::Let(n, ..), .. }) if n == "at'line")
+}
+/// The last argument of a call that can carry the line of the call (`?line(n, x)`, see B::Line): a number, bool,
+/// str, array or map, so that every backend passes it as one value.
+fn line_arg(args: &mut [Expr], sp: Span) {
+    let ok = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str | Ty::Arr(_) | Ty::Map(..));
+    if let Some(a) = args.iter_mut().rev().find(|a| ok(&a.ty)) {
+        let (ty, rg, asp) = (a.ty.clone(), a.rg, a.sp);
+        let x = std::mem::replace(a, made(EK::Bool(false), asp, Ty::Bool));
+        let n = made(EK::Int(sp.line as i128), sp, Ty::Long);
+        *a = Expr { rg, ..made(EK::Call("?line".into(), sp, vec![n, x], Callee::Builtin(B::Line)), asp, ty) };
+    }
+}
 fn made(k: EK, sp: Span, ty: Ty) -> Expr {
     Expr { k, sp, rg: ty.rg(), ty, paren: false, height: 1 }
 }
@@ -230,8 +262,80 @@ fn alias(n: &str) -> Option<&'static str> {
         "index_of" | "indexOf" | "index" => "find",
         "substring" => "slice",
         "isize" | "usize" => "long",
+        // other languages: spec/from/*.md
+        "parseInt" | "intval" | "atoi" => "int",
+        "parseFloat" | "floatval" | "tonumber" | "Number" | "atof" => "f64",
+        "file_get_contents" => "read_file",
+        "file_put_contents" => "write_file",
+        "ToUpper" | "ToUpperInvariant" | "uppercase" | "uppercased" | "upcase" => "upper",
+        "ToLower" | "ToLowerInvariant" | "lowercase" | "lowercased" | "downcase" => "lower",
+        "Trim" => "trim",
+        "Contains" => "contains",
+        "StartsWith" | "hasPrefix" => "starts_with",
+        "EndsWith" | "hasSuffix" => "ends_with",
+        "Replace" => "replace",
+        "IndexOf" => "find",
+        "Split" => "split",
+        "ContainsKey" => "has",
+        "add" | "Add" | "push_back" | "add_last" | "addLast" => "push",
+        "ToString" => "str",
+        "clone" | "Clone" => "copy",
         _ => return None,
     })
+}
+/// A function of PHP or Lua with `argc` arguments: the built-in, and which arguments it takes in which order.
+fn php_call(n: &str, argc: usize) -> Option<(&'static str, &'static [usize])> {
+    Some(match (n, argc) {
+        ("strlen" | "count" | "sizeof", 1) => ("len", &[0]),
+        ("explode", 2) => ("split", &[1, 0]),
+        ("implode", 2) => ("join", &[1, 0]),
+        ("str_replace", 3) => ("replace", &[2, 0, 1]),
+        ("strpos", 2) => ("find", &[0, 1]),
+        ("array_push", 2) => ("push", &[0, 1]),
+        ("in_array", 2) => ("contains", &[1, 0]),
+        ("array_key_exists", 2) => ("has", &[1, 0]),
+        ("strtoupper", 1) => ("upper", &[0]),
+        ("strtolower", 1) => ("lower", &[0]),
+        ("str_contains", 2) => ("contains", &[0, 1]),
+        ("str_starts_with", 2) => ("starts_with", &[0, 1]),
+        ("str_ends_with", 2) => ("ends_with", &[0, 1]),
+        ("array_sum", 1) => ("sum", &[0]),
+        ("array_keys", 1) => ("keys", &[0]),
+        ("array_map", 2) => ("map", &[1, 0]),
+        ("array_filter", 2) => ("filter", &[0, 1]),
+        ("tostring" | "strval", 1) => ("str", &[0]),
+        _ => return None,
+    })
+}
+/// The $"..." string of a printf format `f` (its source, in quotes) with the values `args`, if each `%` is a
+/// plain %d, %i, %u, %s, %v, %f, %g or %%. With `line`, the format must end in \n, which print adds.
+fn printf_text(f: &str, args: &[String], line: bool) -> Option<String> {
+    let body = f.strip_prefix('"')?.strip_suffix('"')?;
+    let body = if line { body.strip_suffix("\\n")? } else { body };
+    let (mut out, mut k, mut it) = (String::new(), 0, body.chars().peekable());
+    while let Some(c) = it.next() {
+        match c {
+            '{' => out.push_str("{{"),
+            '}' => out.push_str("}}"),
+            '%' => match it.next()? {
+                '%' => out.push('%'),
+                'd' | 'i' | 'u' | 's' | 'v' | 'f' | 'g' => {
+                    out.push_str(&format!("{{{}}}", args.get(k)?));
+                    k += 1;
+                }
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+    (k == args.len()).then(|| if k == 0 { format!("\"{body}\"") } else { format!("$\"{out}\"") })
+}
+/// Values printed with spaces between them, as Python's print(a, b) and console.log(a, b) do: one str.
+fn spaced(list: &[String]) -> String {
+    let lit = |a: &str| a.len() >= 2 && a.starts_with('"') && a.ends_with('"') && !a[1..a.len() - 1].contains(['{', '}', '\\', '"']);
+    let parts: Vec<String> = list.iter().map(|a| if lit(a) { a[1..a.len() - 1].to_string() } else { format!("{{{a}}}") }).collect();
+    let all = parts.join(" ");
+    if list.iter().all(|a| lit(a)) { format!("\"{all}\"") } else { format!("$\"{all}\"") }
 }
 /// Does this int expression divide? Then `float(...)` around it would hide a lost fraction.
 fn divides(e: &Expr) -> bool {
@@ -365,7 +469,9 @@ fn stops(b: &[Stmt], jumps: bool) -> bool {
         SK::Return(_) => true,
         SK::Break | SK::Continue => jumps,
         SK::Match(m) => m.arms.iter().all(|a| stops(&a.body, jumps)),
-        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled))), // never comes back
+        SK::Expr(e) => matches!(e.k, EK::Call(_, _, _, Callee::Builtin(B::Exit | B::Unhandled | B::Contract))), // never comes back
+        SK::If(Expr { k: EK::Bool(true), .. }, a, _) => stops(a, jumps),
+        SK::If(Expr { k: EK::Bool(false), .. }, _, b) => stops(b, jumps),
         SK::If(_, a, b) => stops(a, jumps) && stops(b, jumps),
         SK::While(Expr { k: EK::Bool(true), .. }, body) => !breaks(body),
         _ => false,
@@ -425,6 +531,8 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             file.std && file.path == "math" && f.ext.is_some()
         }).map(|(i, _)| i).collect(),
         fence: 0,
+        takes: p.funcs.iter().enumerate().filter(|(_, f)| takes_line(f)).map(|(i, _)| i).collect(),
+        gtakes: p.gfuncs.iter().enumerate().filter(|(_, f)| takes_line(&f.1)).map(|(i, _)| i).collect(),
         gen: Arc::new(Generics { funcs: std::mem::take(&mut p.gfuncs), structs: std::mem::take(&mut p.gstructs) }),
         gfuncs: Names::new(&links),
         gstructs: Names::new(&links),
@@ -438,6 +546,10 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         grow: true,
         warns: vec![],
         f32_at: None,
+        globals: Names::new(&links),
+        gtys: vec![],
+        gstruct: None,
+        initing: false,
     };
     let nstructs = p.structs.len();
     for (i, s) in p.structs.iter().enumerate() {
@@ -447,6 +559,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         }
         c.structs.push((s.name.clone(), vec![]));
     }
+    c.declare_globals(p);
     c.declare_generics();
     for (i, e) in p.enums.iter().enumerate() {
         c.define(&e.name, e.sp);
@@ -479,6 +592,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         p.structs.iter().for_each(|s| s.fields.iter().for_each(|f| add(s.sp, &f.2)));
         p.enums.iter().for_each(|e| e.variants.iter().for_each(|v| v.args.iter().for_each(|t| add(e.sp, t))));
         p.consts.iter().for_each(|k| k.ty.iter().for_each(|t| add(k.sp, t)));
+        p.globals.iter().for_each(|g| g.ty.iter().for_each(|t| add(g.sp, t)));
         for f in &p.funcs {
             f.params.iter().for_each(|x| add(f.sp, &x.2));
             f.ret.iter().for_each(|t| add(f.sp, t));
@@ -502,6 +616,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enums[i].1 = e.variants.iter().map(|v| (v.name.clone(), v.tys.clone())).collect();
     }
     for (i, s) in p.structs.iter_mut().enumerate() {
+        if Some(i) == c.gstruct {
+            continue; // global::types, once functions have types
+        }
         c.enter(s.sp);
         for (n, sp, t) in &s.fields {
             let ty = c.stored(t);
@@ -555,6 +672,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         c.enter(p.consts[i].sp);
         c.constant(&mut p.consts[i]);
     }
+    c.global_types(p);
     // All signatures are known, so functions can be checked in any order. The results are joined in source order.
     // Instances of generics, and the enums of the `T?` in them, are made on the way, so then one after the other.
     let many = p.funcs.len() >= MIN_PARALLEL && c.gen.funcs.is_empty() && c.gen.structs.is_empty();
@@ -581,7 +699,11 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.func(f);
         }
     }
-    c.generics(p, nstructs);
+    c.generics(p, nstructs + c.gstruct.is_some() as usize);
+    if c.errs.is_empty() && c.gstruct.is_some() {
+        let e = global::order(p);
+        c.errs.extend(e);
+    }
     // what parallel code changes, once all functions have types
     if c.errs.is_empty() {
         c.errs.extend(conc::races(p));
@@ -699,21 +821,33 @@ impl<'a> Checker<'a> {
             ("json", "read") => Kind::Read,
             ("json", "write" | "pretty") => Kind::Write,
             ("config", "read") => Kind::Config,
+            ("reflect", "encode") => Kind::Encode,
+            ("reflect", "decode") => Kind::Decode,
+            ("prop", "any") => Kind::Any,
             _ => return None,
         };
-        let want = if kind == Kind::Write { 1 } else { 2 };
+        // the first argument is a value, not a type
+        let one = matches!(kind, Kind::Write | Kind::Encode);
+        let want = if one || kind == Kind::Any { 1 } else { 2 };
         if args.len() != want {
             for a in args.iter_mut() {
                 self.expr(a, None);
             }
-            let how = if kind == Kind::Write { format!("{n}(value)") } else if kind == Kind::Read { format!("{n}(Type, text)") } else { format!("{n}(Type, path)") };
+            let how = match kind {
+                Kind::Write | Kind::Encode => format!("{n}(value)"),
+                Kind::Read => format!("{n}(Type, text)"),
+                Kind::Decode => format!("{n}(Type, bytes)"),
+                Kind::Config => format!("{n}(Type, path)"),
+                Kind::Any => format!("{n}(Type)"),
+                Kind::Snap => unreachable!("not a module function"),
+            };
             self.err("FDG0006", sp, format!("`{n}` takes {want} argument(s), got {}: {how}", args.len()));
             return Some(Ty::Err);
         }
-        let ty = if kind == Kind::Write {
+        let ty = if one {
             self.expr(&mut args[0], None);
             let t = args[0].ty.clone();
-            let value = matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
+            let value = kind == Kind::Write && matches!(t, Ty::Enum(i, _) if self.homes.1[i] == file && self.enums[i].0 == "Value");
             if value || has_err(&t) {
                 // the function of json.fdg; its argument is checked already
                 let (i, ps, ret) = self.funcs.get(n)?.clone();
@@ -727,7 +861,13 @@ impl<'a> Checker<'a> {
                 Some(t) => self.ty(&t),
                 None => {
                     self.expr(&mut args[0], None);
-                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User, {})", if kind == Kind::Read { "text" } else { "path" }));
+                    let rest = match kind {
+                        Kind::Read => ", text",
+                        Kind::Decode => ", bytes",
+                        Kind::Any => "",
+                        _ => ", path",
+                    };
+                    self.err("FDG0006", args[0].sp, format!("the first argument of `{n}` is a type: {n}(User{rest})"));
                     Ty::Err
                 }
             }
@@ -735,13 +875,15 @@ impl<'a> Checker<'a> {
         let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
+            Kind::Encode => {}
             _ => {
                 args.remove(0);
             }
         }
         let Some((i, ps, ret)) = made else {
-            if kind != Kind::Write {
-                self.want(&mut args[0], &Ty::Str, &format!("argument 2 of `{n}`"));
+            if !one && kind != Kind::Any {
+                let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
+                self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
             }
             if !has_err(&ty) {
                 self.needs.push(Need { kind, ty: ty.clone(), sp });
@@ -749,20 +891,63 @@ impl<'a> Checker<'a> {
             if kind == Kind::Write {
                 return Some(Ty::Str);
             }
+            if kind == Kind::Encode {
+                return Some(Ty::Arr(Box::new(Ty::U8)));
+            }
+            if kind == Kind::Any {
+                return Some(ty);
+            }
             // T! exists only once the made file names it; until then the call has no type
             let w = Wrap { val: ty, err: Some(Ty::Str) };
             return Some(self.wraps.iter().position(|x| x.as_ref() == Some(&w)).map_or(Ty::Err, |i| Ty::Enum(i, 0)));
         };
         *callee = Callee::User(i);
-        for (k, a) in args.iter_mut().enumerate().skip(if kind == Kind::Write { 1 } else { 0 }) {
+        for (k, a) in args.iter_mut().enumerate().skip(if one { 1 } else { 0 }) {
             self.want(a, &ps[k], &format!("argument {} of `{n}`", k + 1));
         }
         Some(ret)
     }
+    /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
+    /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
+    /// in Fledge's form, which the runtime lays out in lines.
+    fn snap(&mut self, args: &mut Vec<Expr>, sp: Span) -> Ty {
+        self.want(&mut args[0], &Ty::Str, "argument 1 of `snap`");
+        self.expr(&mut args[1], None);
+        let t = args[1].ty.clone();
+        if has_err(&t) {
+            return Ty::Void;
+        }
+        if let Ty::Param(..) = t {
+            return Ty::Void; // each instance of the generic function is checked with its types
+        }
+        let kind = if t == Ty::Str {
+            '='
+        } else {
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
+            match found {
+                Some((i, _, _)) => {
+                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                    let xsp = x.sp;
+                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
+                }
+                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            }
+            '~'
+        };
+        let file = &self.files.all[self.files.at(sp.s)];
+        let path = std::path::Path::new(&file.shown);
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
+        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
+        let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
+        args.push(made(EK::Str(at), sp, Ty::Str));
+        Ty::Void
+    }
     /// The type of a variable, or of fields and items of one, before it is checked; nothing else.
     fn peek(&self, e: &Expr) -> Option<Ty> {
         match &e.k {
-            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()),
+            EK::Var(n, _) => self.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|l| l.name == *n).map(|l| self.locals[l.id].clone()).or_else(|| self.globals.get(n).map(|i| self.gtys[*i].0.clone())),
             EK::Field(x, n, ..) => match self.peek(x)? {
                 Ty::Struct(s) => self.structs[s].1.iter().find(|f| f.0 == *n).map(|f| f.1.val()),
                 _ => None,
@@ -900,6 +1085,7 @@ impl<'a> Checker<'a> {
             self.consts.enter(f);
             self.gfuncs.enter(f);
             self.gstructs.enter(f);
+            self.globals.enter(f);
         }
     }
     /// Go to the file of an item and report a name that it cannot have.
@@ -1356,6 +1542,7 @@ impl<'a> Checker<'a> {
         self.ret = f.ret_ty.clone();
         self.loops = 0;
         self.in_main = f.is_test || f.name == "main";
+        self.initing = f.name.starts_with("0init");
         self.fence = 0;
         for (i, (n, sp, _)) in f.params.iter().enumerate() {
             self.declare(n, *sp, f.locals[i].clone(), false, None);
@@ -1379,6 +1566,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.block(&mut f.body);
+        sums::overflow(&f.body, &mut self.warns);
         // a function that returns `!` succeeds at its end
         if let (Some((en, Wrap { val: Ty::Void, .. })), false) = (self.wrap_of(&f.ret_ty), returns(&f.body)) {
             let sp = Span { s: f.sp.e, ..f.sp };
@@ -1666,6 +1854,12 @@ impl<'a> Checker<'a> {
                         return;
                     }
                 }
+                if let EK::Var(n, _) = &l.k {
+                    if !self.is_local(n) {
+                        let n = n.clone();
+                        self.global_assign(&n, l.sp);
+                    }
+                }
                 self.expr(l, None);
                 match &l.k {
                     EK::Var(n, _) => {
@@ -1721,7 +1915,15 @@ impl<'a> Checker<'a> {
                 }
             }
             SK::If(c, a, b) => {
+                let fixed = self.fixed(c);
                 self.want(c, &Ty::Bool, "a condition");
+                // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
+                if fixed && c.ty == Ty::Bool {
+                    if let Ok(EK::Bool(v)) = fold(c) {
+                        c.k = EK::Bool(v);
+                        if v { b.clear() } else { a.clear() }
+                    }
+                }
                 // `if n < 2 { return n }`: n is at least 2 in the else branch and after the if
                 let (mut yes, mut no) = (vec![], vec![]);
                 self.facts(c, true, &mut yes);
@@ -2202,6 +2404,16 @@ impl<'a> Checker<'a> {
 
     fn want_assign(&mut self, l: &Expr, op: Option<Op>, r: &mut Expr) {
         if let Some(op) = op {
+            let signs = self.text(r.sp);
+            if (signs == "++" || signs == "--") && !l.ty.is_integer() && !l.ty.is_float() && l.ty != Ty::Err {
+                // `x++`: its 1 has the place of the two signs
+                self.err("FDG0006", r.sp, format!("`{signs}` works on numbers, not on {}", self.name(&l.ty)));
+                r.ty = l.ty.clone();
+                return;
+            }
+            if (signs == "++" || signs == "--") && l.ty.is_float() {
+                r.k = EK::Float(1.0);
+            }
             let ok = l.ty.is_integer() || l.ty.is_float() || l.ty == Ty::Err || (l.ty == Ty::Str && op == Op::Add);
             if let Ty::Param(..) = l.ty {
                 if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div) {
@@ -2336,6 +2548,21 @@ impl<'a> Checker<'a> {
                     let (k, t) = (c.k.clone(), c.ty.clone());
                     self.used(n, sp);
                     e.k = k;
+                    return t;
+                }
+            }
+        }
+        if let Some(t) = self.reflected(e) {
+            return t;
+        }
+        if let Some(t) = self.configured(e) {
+            return t;
+        }
+        if let EK::Var(n, _) = &e.k {
+            if !self.is_local(n) && self.globals.contains_key(n) {
+                let name = n.clone();
+                if let Some(t) = self.global_ref(e, &name) {
+                    self.used(&name, sp);
                     return t;
                 }
             }
@@ -2499,6 +2726,7 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            EK::Field(x, _, _, idx) if matches!(x.k, EK::Call(_, _, _, Callee::Builtin(B::Globals))) => self.gtys[*idx].0.clone(),
             EK::Field(x, n, nsp, idx) => {
                 self.expr(x, None);
                 match x.ty.clone() {
@@ -2529,6 +2757,20 @@ impl<'a> Checker<'a> {
                         if matches!(n.as_str(), "len" | "length" | "size") && matches!(t, Ty::Arr(_) | Ty::Map(..) | Ty::Str) {
                             d.msg = "use len(value)".into();
                             d = d.fix(sp.s, sp.e, format!("len({})", self.text(x.sp)));
+                        }
+                        // Ruby's s.upcase and n.to_s, Swift's xs.count, C#'s s.Length: properties of other languages
+                        let to = match (n.as_str(), &t) {
+                            ("count" | "Count" | "Length", Ty::Arr(_) | Ty::Map(..) | Ty::Str) => Some("len"),
+                            ("to_i", Ty::Str | Ty::Float) => Some("int"),
+                            ("to_f", Ty::Str | Ty::Int | Ty::Long) => Some("f64"),
+                            ("to_s", _) => Some("str"),
+                            (_, Ty::Str) => alias(n).filter(|a| matches!(*a, "upper" | "lower" | "trim")),
+                            _ => None,
+                        };
+                        if let Some(to) = to {
+                            d.code = "FDG0003";
+                            d.msg = format!("there are no methods or properties: {to}(value)");
+                            d = d.fix(sp.s, sp.e, format!("{to}({})", self.text(x.sp)));
                         }
                         self.errs.push(d);
                     }
@@ -2699,6 +2941,28 @@ impl<'a> Checker<'a> {
                 if matches!(callee, Callee::Method) {
                     return self.method(n, *nsp, args, sp, hint);
                 }
+                // made by src/contracts.rs
+                if n == "?contract" {
+                    *callee = Callee::Builtin(B::Contract);
+                    let mut a = std::mem::take(args);
+                    let mut at = a.remove(1);
+                    self.want(&mut at, &Ty::Long, "the line");
+                    let m = self.contract_text(a, sp);
+                    *args = vec![m, at];
+                    return Ty::Void;
+                }
+                if n == "?contract_msg" {
+                    // the message alone, for the readers of json and config
+                    *callee = Callee::Builtin(B::Str);
+                    *n = "str".into();
+                    let m = self.contract_text(std::mem::take(args), sp);
+                    *args = vec![m];
+                    return Ty::Str;
+                }
+                if n == "?call_line" {
+                    *callee = Callee::Builtin(B::CallLine);
+                    return Ty::Long;
+                }
                 if matches!(callee, Callee::Unresolved) {
                     match self.coll_habit(n, args, sp) {
                         Some(Some(to)) => *n = to,
@@ -2730,6 +2994,9 @@ impl<'a> Checker<'a> {
                     if let Some(i) = i {
                         *callee = Callee::User(i);
                     }
+                    if self.gtakes.contains(&t) {
+                        line_arg(args, sp);
+                    }
                     return ty;
                 }
                 if let Some((i, ps, ret)) = self.funcs.get(n.as_str()).cloned() {
@@ -2754,6 +3021,9 @@ impl<'a> Checker<'a> {
                             Some(t) => self.want(a, t, &format!("argument {} of `{n}`", k + 1)),
                             None => self.expr(a, None),
                         }
+                    }
+                    if self.takes.contains(&i) {
+                        line_arg(args, sp);
                     }
                     if self.regex.contains(&i) {
                         if let Some(Expr { k: EK::Str(pat), sp: psp, .. }) = args.first() {
@@ -2784,8 +3054,20 @@ impl<'a> Checker<'a> {
                         if b == B::Range && argc == 1 && matches!(args[0].ty, Ty::Int | Ty::Long) {
                             d = d.fix(args[0].sp.s, args[0].sp.s, "0, ");
                         }
+                        if b == B::Count && argc == 1 {
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, format!("len({})", self.text(args[0].sp)));
+                        }
+                        if b == B::Print && argc != 1 {
+                            // Python's print(a, b) and print()
+                            let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+                            let text = format!("print({})", spaced(&list));
+                            d = Diag { code: "FDG0003", ..d }.fix(sp.s, sp.e, text);
+                        }
                         self.errs.push(d);
                         return Ty::Err;
+                    }
+                    if b == B::Snap {
+                        return self.snap(args, sp);
                     }
                     let ty = self.builtin(b, n, *nsp, args, hint);
                     if let (B::Sum | B::Len, [Expr { k: EK::Call(_, _, inner, Callee::Builtin(b2)), .. }]) = (b, &mut args[..]) {
@@ -2806,6 +3088,17 @@ impl<'a> Checker<'a> {
                 for a in args.iter_mut() {
                     self.expr(a, None);
                 }
+                if let Some((to, order)) = php_call(n, argc) {
+                    // PHP's explode(",", s), Lua's tostring(n): a built-in with its arguments in another order
+                    let list: Vec<&str> = order.iter().map(|&k| self.text(args[k].sp)).collect();
+                    let msg = format!("this is the built-in {to}(...)");
+                    self.errs.push(Diag::new("FDG0003", *nsp, msg).fix(sp.s, sp.e, format!("{to}({})", list.join(", "))));
+                    return Ty::Err;
+                }
+                if matches!(n.as_str(), "printf" | "sprintf") && matches!(args.first().map(|a| &a.k), Some(EK::Str(_))) {
+                    let to = n.clone();
+                    return self.printf(&to, *nsp, sp, std::mem::take(args));
+                }
                 let mut sure = true;
                 let near = match alias(n) {
                     Some(x) => Some(x.to_string()),
@@ -2817,6 +3110,17 @@ impl<'a> Checker<'a> {
                         x
                     }
                 };
+                if let Some(&si) = self.snames.get(n.as_str()) {
+                    // Point(1.0, 2.0) or new Point(1.0, 2.0): a constructor of another language
+                    let fs: Vec<String> = self.structs[si].1.iter().map(|f| f.0.clone()).collect();
+                    let mut d = Diag::new("FDG0003", sp, format!("a struct is made as {n} {{ {} }}", fs.iter().map(|f| format!("{f}: ...")).collect::<Vec<_>>().join(", ")));
+                    if fs.len() == argc && argc > 0 {
+                        let vals: Vec<String> = fs.iter().zip(args.iter()).map(|(f, a)| format!("{f}: {}", self.text(a.sp))).collect();
+                        d = d.fix(sp.s, sp.e, format!("{n} {{ {} }}", vals.join(", ")));
+                    }
+                    self.errs.push(d);
+                    return Ty::Struct(si);
+                }
                 let mut d = Diag::new("FDG0005", *nsp, format!("unknown function `{n}`"));
                 if n == "Err" {
                     d.msg = "an error is returned with `fail(...)`".into();
@@ -3154,8 +3458,8 @@ impl<'a> Checker<'a> {
         let mut k = 0;
         while k < body.len() {
             if let Some(&(a, z)) = hits.iter().find(|h| h.0 == k) {
-                if body[..a].ends_with('$') && out.ends_with('$') && out.len() > 2 {
-                    out.pop(); // JavaScript's ${x}
+                if (body[..a].ends_with('$') && out.ends_with('$') || body[..a].ends_with('#') && out.ends_with('#')) && out.len() > 2 {
+                    out.pop(); // JavaScript's ${x}, Ruby's #{x}
                 }
                 out += &body[a..z];
                 k = z;
@@ -3177,6 +3481,46 @@ impl<'a> Checker<'a> {
         self.errs.push(Diag::new("FDG2002", Span { s: at, e: at + z - a, ..sp }, m).fix(sp.s, sp.e, out));
     }
 
+    /// The message of a false contract clause (src/contracts.rs): the text in `args[0]`, then `label = value` for
+    /// each label and value after it that a string can show; an array or map shows its length.
+    fn contract_text(&mut self, args: Vec<Expr>, sp: Span) -> Expr {
+        let mut it = args.into_iter();
+        let mut parts = vec![it.next().unwrap()];
+        let mut first = true;
+        let mut shown = HashSet::new();
+        while let (Some(label), Some(v)) = (it.next(), it.next()) {
+            let EK::Str(mut label) = label.k else { unreachable!() };
+            let mut probe = v.clone();
+            let errs = self.errs.len();
+            self.expr(&mut probe, None);
+            self.errs.truncate(errs);
+            // `v` is checked again inside the string
+            let v = match probe.ty {
+                Ty::Arr(_) | Ty::Map(..) => {
+                    label = format!("len({label})");
+                    let vsp = v.sp;
+                    made(EK::Call("len".into(), vsp, vec![v], Callee::Unresolved), vsp, Ty::Int)
+                }
+                Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::Float | Ty::F32 | Ty::Bool | Ty::Str => v,
+                Ty::Enum(_, k) if k > 0 => v,
+                _ => continue,
+            };
+            if !shown.insert(label.clone()) {
+                continue;
+            }
+            let quote = if probe.ty == Ty::Str { "\"" } else { "" };
+            let lead = if first { ": " } else { ", " };
+            first = false;
+            parts.push(made(EK::Str(format!("{lead}{label} = {quote}")), sp, Ty::Str));
+            parts.push(v);
+            if !quote.is_empty() {
+                parts.push(made(EK::Str(quote.into()), sp, Ty::Str));
+            }
+        }
+        let mut e = made(EK::Str(String::new()), sp, Ty::Str);
+        self.interpolate(&mut e, parts);
+        e
+    }
     /// A checked `$"a {x} b"`, as `"a " + str(x) + " b"`.
     fn interpolate(&mut self, e: &mut Expr, mut parts: Vec<Expr>) -> Ty {
         let mut ok = true;
@@ -3273,6 +3617,103 @@ impl<'a> Checker<'a> {
         if m == "format" { Ty::Str } else { Ty::Void }
     }
 
+    /// `console.log(x)`, `Integer.parseInt(s)`, `Math.max(a, b)`, `strings.Split(s, ",")`: a call of a library of
+    /// another language, whose receiver is no name of the program. FDG0003 with the built-in to call.
+    fn foreign_call(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Option<Ty> {
+        let rt = self.text(args[0].sp).to_string();
+        let first = rt.split('.').next().unwrap_or("");
+        if !first.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || self.is_local(first) || self.consts.contains_key(first) || self.files.all[self.at].uses.iter().any(|u| u.name == first) {
+            return None;
+        }
+        let argc = args.len() - 1;
+        let (to, swap) = match (rt.as_str(), n) {
+            ("console", "log") | ("System.out", "println") | ("Console", "WriteLine") | ("fmt", "Println") => ("print", false),
+            ("Integer", "parseInt" | "valueOf") | ("Int32" | "int", "Parse") | ("strconv", "Atoi") | ("Number", "parseInt") | ("Convert", "ToInt32") => ("int", false),
+            ("Long", "parseLong") | ("Int64" | "long", "Parse") | ("Convert", "ToInt64") => ("long", false),
+            ("Double", "parseDouble") | ("Double" | "double", "Parse") | ("Number", "parseFloat") | ("Convert", "ToDouble") => ("f64", false),
+            ("Float", "parseFloat") | ("Single" | "float", "Parse") => ("f32", false),
+            ("String", "valueOf") | ("Integer" | "Long" | "Double", "toString") | ("strconv", "Itoa") | ("Convert", "ToString") => ("str", false),
+            ("Math" | "math", "max" | "Max" | "min" | "Min" | "abs" | "Abs" | "sqrt" | "Sqrt" | "floor" | "Floor") => ("", false),
+            ("strings", "Split" | "Join" | "Contains" | "HasPrefix" | "HasSuffix" | "ToUpper" | "ToLower" | "TrimSpace" | "ReplaceAll" | "Index") => ("", false),
+            ("string" | "String" | "str", "Join" | "join") => ("join", true),
+            ("Object", "keys") => ("keys", false),
+            ("fmt", "Sprintf") | ("String" | "string", "format" | "Format") => ("sprintf", false),
+            ("table", "insert") if argc == 2 => ("push", false),
+            ("table", "remove") if argc == 1 => ("pop", false),
+            ("table", "concat") => ("join", false),
+            ("table", "sort") if argc == 1 => ("sort", false),
+            ("string", "upper") => ("upper", false),
+            ("string", "lower") => ("lower", false),
+            ("string", "len") => ("len", false),
+            ("fmt", "Printf") => ("printf", false),
+            ("System" | "os" | "process" | "sys" | "Environment", "exit" | "Exit") => ("exit", false),
+            ("File", "ReadAllText" | "read") | ("fs", "readFileSync") | ("Files", "readString") => ("read_file", false),
+            ("File", "WriteAllText" | "write") | ("fs", "writeFileSync") | ("Files", "writeString") => ("write_file", false),
+            _ => return None,
+        };
+        let to = match (to, n) {
+            ("", "HasPrefix") => "starts_with",
+            ("", "HasSuffix") => "ends_with",
+            ("", "TrimSpace") => "trim",
+            ("", "ReplaceAll") => "replace",
+            ("", "Index") => "find",
+            ("", _) => match n {
+                "ToUpper" => "upper",
+                "ToLower" => "lower",
+                _ => return Some(self.foreign_to(&n.to_ascii_lowercase(), nsp, args, sp, hint, false)),
+            },
+            (t, _) => t,
+        };
+        let keep = match to {
+            "read_file" if argc >= 1 => 1, // fs.readFileSync(p, "utf8")
+            "write_file" if argc >= 2 => 2,
+            _ => argc,
+        };
+        args.truncate(keep + 1);
+        Some(self.foreign_to(to, nsp, args, sp, hint, swap))
+    }
+    fn foreign_to(&mut self, to: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>, swap: bool) -> Ty {
+        let r = args[0].sp;
+        self.errs.retain(|e| !(e.span.s >= r.s && e.span.e <= r.e));
+        if matches!(to, "sprintf" | "printf") {
+            let rest: Vec<Expr> = args.drain(1..).collect();
+            return self.printf(to, nsp, sp, rest);
+        }
+        let mut rest: Vec<Expr> = args.drain(1..).collect();
+        if swap && rest.len() == 2 {
+            rest.swap(0, 1);
+        }
+        let list: Vec<String> = rest.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let fix = match (to, list.len()) {
+            ("print", 1) => format!("print({})", list[0]),
+            ("print", _) => format!("print({})", spaced(&list)),
+            _ => format!("{to}({})", list.join(", ")),
+        };
+        let msg = format!("this is the built-in {to}(...); see `fledge spec` for the others");
+        self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+        if to == "print" && rest.len() != 1 {
+            rest.iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
+        }
+        let mut call = Expr { k: EK::Call(to.to_string(), nsp, rest, Callee::Unresolved), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY };
+        let at = self.errs.len();
+        self.expr(&mut call, hint);
+        self.errs.truncate(at);
+        call.ty
+    }
+
+    /// C's printf("%d items\n", n), sprintf, Go's fmt.Sprintf, Java's String.format: a $"..." string.
+    fn printf(&mut self, to: &str, nsp: Span, sp: Span, mut args: Vec<Expr>) -> Ty {
+        let list: Vec<String> = args.iter().map(|a| self.text(a.sp).to_string()).collect();
+        let mut d = Diag::new("FDG0003", nsp, "values go into a string as $\"n = {n}\"; there are no format widths");
+        if let Some(text) = list.first().and_then(|f| printf_text(f, &list[1..], to == "printf")) {
+            d = d.fix(sp.s, sp.e, if to == "printf" { format!("print({text})") } else { text });
+        }
+        self.errs.push(d);
+        args.iter_mut().for_each(|a| self.expr(a, None));
+        if to == "printf" { Ty::Void } else { Ty::Str }
+    }
+
     /// `x.f(a)`: not Fledge, but nearly always f(x, a) is meant.
     fn method(&mut self, n: &str, nsp: Span, args: &mut Vec<Expr>, sp: Span, hint: Option<&Ty>) -> Ty {
         if n == "format" && matches!(args[0].k, EK::Fmt(_) | EK::Str(_)) {
@@ -3286,7 +3727,27 @@ impl<'a> Checker<'a> {
             self.err("FDG0003", sp, "language models are called through the module llm: `use llm`, then llm.ask(prompt) or llm.chat(msgs, llm.options()); `fledge spec llm` shows it all");
             return Ty::Err;
         }
+        if let Some(t) = self.foreign_call(n, nsp, args, sp, hint) {
+            return t;
+        }
         let (recv, argc) = (args[0].ty.clone(), args.len());
+        // s.isEmpty(), xs.is_empty(); Rust's s.clone() and s.to_owned() of a str
+        let empty = matches!(n, "isEmpty" | "is_empty" | "IsEmpty" | "empty") && argc == 1;
+        let same = matches!(n, "clone" | "to_owned" | "Clone") && argc == 1 && !matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Err);
+        if (empty && matches!(recv, Ty::Arr(_) | Ty::Map(..) | Ty::Str)) || same {
+            let r = self.text(args[0].sp).to_string();
+            let fix = if same { r } else if self.top { format!("len({r}) == 0") } else { format!("(len({r}) == 0)") };
+            let msg = if same { "values are shared or immutable: write the value alone; copy(xs) copies an array or map" } else { "there are no methods: len(x) == 0" };
+            self.errs.push(Diag::new("FDG0003", nsp, msg).fix(sp.s, sp.e, fix));
+            return if same { recv } else { Ty::Bool };
+        }
+        if let (Ty::Map(..), "insert" | "put" | "set" | "Add" | "set_item" | "store", 3) = (&recv, n, argc) {
+            // m.insert(k, v): an assignment
+            let fix = format!("{}[{}] = {}", self.text(args[0].sp), self.text(args[1].sp), self.text(args[2].sp));
+            self.errs.push(Diag::new("FDG0003", nsp, "a key is set with m[k] = v").fix(sp.s, sp.e, fix));
+            args[1..].iter_mut().for_each(|a| self.expr(a, None));
+            return Ty::Void;
+        }
         let known = |n: &str| BUILTINS.iter().any(|b| b.0 == n);
         // c.area() for shapes.area(c)
         let elsewhere = nearest(n, self.funcs.keys().map(|s| s.as_str()).filter(|x| x.contains('.'))).unwrap_or_default();
@@ -3624,7 +4085,9 @@ impl<'a> Checker<'a> {
     fn builtin(&mut self, b: B, n: &str, nsp: Span, a: &mut [Expr], hint: Option<&Ty>) -> Ty {
         let arg = |k: usize| format!("argument {k} of `{n}`");
         match b {
-            B::Unhandled => unreachable!("made by the checker"),
+            B::Unhandled | B::Contract | B::Line | B::CallLine => unreachable!("made by the checker"),
+            B::Snap => unreachable!("see snap"),
+            B::Globals => Ty::Struct(self.gstruct.unwrap()),
             B::Conc => self.conc_builtin(a, hint),
             B::Print | B::Str => {
                 self.expr(&mut a[0], None);
@@ -4085,6 +4548,11 @@ impl<'a> Checker<'a> {
 fn type_of(e: &Expr) -> Option<TyEx> {
     match &e.k {
         EK::Var(n, _) => Some(TyEx::Name(n.clone(), e.sp)),
+        // a type of another file: shapes.Circle
+        EK::Field(x, n, _, _) if matches!(&x.k, EK::Var(..)) => {
+            let EK::Var(m, _) = &x.k else { return None };
+            Some(TyEx::Name(format!("{m}.{n}"), e.sp))
+        }
         EK::Array(a) if a.len() == 1 => Some(TyEx::Arr(Box::new(type_of(&a[0])?))),
         EK::Map(m) if m.len() == 1 => Some(TyEx::Map(Box::new(type_of(&m[0].0)?), m[0].0.sp, Box::new(type_of(&m[0].1)?))),
         _ => None,
@@ -4131,7 +4599,8 @@ fn not_const(e: &Expr) -> Option<Span> {
         EK::Int(_) | EK::Huge(_) | EK::Float(_) | EK::Bool(_) | EK::Str(_) | EK::Var(..) => None,
         EK::Neg(x) | EK::Not(x) | EK::Inv(x) => not_const(x),
         EK::Bin(_, l, r) => not_const(l).or_else(|| not_const(r)),
-        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty
+        EK::Field(x, ..) if matches!(x.k, EK::Var(..)) => None, // Shape.Empty, target.os
+        _ if crate::cfg::feature_call(e).is_some() => None,
         _ => Some(e.sp),
     }
 }

@@ -8,5 +8,5 @@ fn main() {
 	for i in 0..n {
 		sum += random.int(1, 100)
 	}
-	print((sum * 10 + n / 2) / n)
+	print((sum*10+n/2)/n)
 }

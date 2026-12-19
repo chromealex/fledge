@@ -9,7 +9,7 @@ struct Pair[A, B] {
 }
 
 fn first[T](items: [T]) -> T? {
-	if len(items) == 0 {
+	if len(items)==0 {
 		return none
 	}
 	return items[0]
@@ -18,7 +18,7 @@ fn first[T](items: [T]) -> T? {
 fn largest[T: ord](items: [T]) -> T {   // T must have `<`: numbers or str
 	var m = items[0]
 	for x in items {
-		if x > m {
+		if x>m {
 			m = x
 		}
 	}
@@ -30,7 +30,7 @@ fn swap[A, B](p: Pair[A, B]) -> Pair[B, A] {
 }
 
 fn main() {
-	print(first([3, 4]) ?? 0)            // T is int
+	print(first([3, 4])??0)              // T is int
 	print(largest(["b", "c", "a"]))      // T is str
 	let p = swap(Pair { a: 1, b: "x" })  // Pair[str, int]
 	print(p.a)
@@ -56,7 +56,7 @@ Operators and some built-ins need one of these; join several with `+`: `[K: key 
 | Constraint | Allows | Types |
 |---|---|---|
 | `eq` | `==`, `!=`, `contains`, `find`, `print`, `str`, `"{x}"` | numbers, bool, str, enums without values |
-| `ord` | also `< <= > >=`, `min`, `max`, `sort` | numbers, str |
+| `ord` | also `< <= > >=`, `sort`; `min`, `max` of numbers | numbers, str |
 | `num` | also `+ - * /`, unary `-`, `abs`, `int(x)`, `f64(x)` | int, long, u64, i128, u128, f32, f64 |
 | `key` | map key `{K: V}`, `unique`, `hash`, and `eq` | int, long, u64, str, enums without values |
 

@@ -49,7 +49,7 @@ fn _format(name: str) -> int {
 	if ends_with(n, "png") {
 		return 1
 	}
-	if ends_with(n, "jpg") || ends_with(n, "jpeg") {
+	if ends_with(n, "jpg")||ends_with(n, "jpeg") {
 		return 2
 	}
 	if ends_with(n, "bmp") {
@@ -63,8 +63,8 @@ fn _format(name: str) -> int {
 
 // writes PNG, JPEG (quality 90), BMP or TGA, by the ending of path
 fn write(path: str, img: Image) -> ! {
-	if _format(path) == 0 {
-		fail(path + ": unknown format; end the name in .png, .jpg, .bmp or .tga")
+	if _format(path)==0 {
+		fail(path+": unknown format; end the name in .png, .jpg, .bmp or .tga")
 	}
 	if !_write(path, img.pixels, img.width, img.height, _format(path), 90) {
 		fail(_error())
@@ -73,8 +73,8 @@ fn write(path: str, img: Image) -> ! {
 
 // the bytes of a file: format "png", "jpg", "bmp" or "tga"; quality 1 to 100 counts for JPEG only
 fn encode(img: Image, format: str, quality: int) -> [u8]! {
-	if _format(format) == 0 {
-		fail("unknown format " + format + "; use png, jpg, bmp or tga")
+	if _format(format)==0 {
+		fail("unknown format "+format+"; use png, jpg, bmp or tga")
 	}
 	let b = _encode(img.pixels, img.width, img.height, _format(format), quality)
 	if _is_null(b) {
@@ -87,8 +87,8 @@ fn encode(img: Image, format: str, quality: int) -> [u8]! {
 
 // a new image of one colour 0xRRGGBBAA
 fn new(width: int, height: int, rgba: long) -> Image {
-	let px: [u8] = array(max(width, 0) * max(height, 0) * 4, 0)
-	if rgba != 0 {
+	let px: [u8] = array(max(width, 0)*max(height, 0)*4, 0)
+	if rgba!=0 {
 		_fill(px, long(len(px)), rgba)
 	}
 	return Image { width: width, height: height, pixels: px }
@@ -96,7 +96,7 @@ fn new(width: int, height: int, rgba: long) -> Image {
 
 // a scaled copy; shrinking averages all pixels it covers
 fn resize(img: Image, width: int, height: int) -> Image {
-	let px: [u8] = array(width * height * 4, 0)
+	let px: [u8] = array(width*height*4, 0)
 	_resize(img.pixels, img.width, img.height, px, width, height)
 	return Image { width: width, height: height, pixels: px }
 }
@@ -105,9 +105,9 @@ fn resize(img: Image, width: int, height: int) -> Image {
 fn crop(img: Image, x: int, y: int, width: int, height: int) -> Image {
 	let x0 = min(max(x, 0), img.width)
 	let y0 = min(max(y, 0), img.height)
-	let w = max(min(width - (x0 - x), img.width - x0), 0)
-	let h = max(min(height - (y0 - y), img.height - y0), 0)
-	let px: [u8] = array(w * h * 4, 0)
+	let w = max(min(width-(x0-x), img.width-x0), 0)
+	let h = max(min(height-(y0-y), img.height-y0), 0)
+	let px: [u8] = array(w*h*4, 0)
 	_crop(img.pixels, img.width, px, x0, y0, w, h)
 	return Image { width: w, height: h, pixels: px }
 }
@@ -126,17 +126,17 @@ fn paste(img: Image, src: Image, x: int, y: int) {
 
 // the pixel at (x, y) as 0xRRGGBBAA
 fn get(img: Image, x: int, y: int) -> long {
-	let i = (y * img.width + x) * 4
+	let i = (y*img.width+x)*4
 	let p = img.pixels
-	return long(p[i]) << 24 | long(p[i + 1]) << 16 | long(p[i + 2]) << 8 | long(p[i + 3])
+	return long(p[i])<<24|long(p[i+1])<<16|long(p[i+2])<<8|long(p[i+3])
 }
 
 // sets the pixel at (x, y) to 0xRRGGBBAA
 fn set(img: Image, x: int, y: int, rgba: long) {
-	let i = (y * img.width + x) * 4
+	let i = (y*img.width+x)*4
 	let p = img.pixels
-	p[i] = int(rgba >> 24 & 255)
-	p[i + 1] = int(rgba >> 16 & 255)
-	p[i + 2] = int(rgba >> 8 & 255)
-	p[i + 3] = int(rgba & 255)
+	p[i] = int(rgba>>24&255)
+	p[i+1] = int(rgba>>16&255)
+	p[i+2] = int(rgba>>8&255)
+	p[i+3] = int(rgba&255)
 }

@@ -70,13 +70,46 @@ fn pos(src: &str, off: usize) -> (usize, usize) {
 fn range(src: &str, s: usize, e: usize, map: &dyn Fn(usize) -> usize) -> String {
     let (l, c) = pos(src, s);
     let (el, ec) = pos(src, e);
-    let (l, el) = (map(l), map(el));
-    // most spans end in the line they start in: then end_line is left out
-    if l == el {
-        format!("\"line\":{l},\"col\":{c},\"end_col\":{ec}")
+    format!("\"at\":\"{}\"", at_text(map(l), c, map(el), ec))
+}
+
+/// The place of an error or fix as JSON shows it in "at": `240:8-30` (line 240, columns 8 to 30, the end
+/// column is the first one after the place), `240:8-241:3` across lines, `240:8` for an empty place (where a
+/// fix inserts text), `240` for a runtime error, which knows only its line. Lines and columns count from 1.
+pub fn at_text(l: usize, c: usize, el: usize, ec: usize) -> String {
+    if l != el {
+        format!("{l}:{c}-{el}:{ec}")
+    } else if c == ec {
+        format!("{l}:{c}")
     } else {
-        format!("\"line\":{l},\"col\":{c},\"end_line\":{el},\"end_col\":{ec}")
+        format!("{l}:{c}-{ec}")
     }
+}
+
+/// A place read back from "at": line, column, end line, end column; a runtime place (a line only) gives
+/// column 0 for both. For tools that read the JSON of check, run and test (fledge lsp).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct At {
+    pub line: usize,
+    pub col: usize,
+    pub end_line: usize,
+    pub end_col: usize,
+}
+pub fn parse_at(s: &str) -> Option<At> {
+    let num = |x: &str| x.parse::<usize>().ok();
+    let (start, end) = s.split_once('-').map_or((s, None), |(a, b)| (a, Some(b)));
+    let (line, col) = match start.split_once(':') {
+        Some((l, c)) => (num(l)?, num(c)?),
+        None => (num(start)?, 0),
+    };
+    let (end_line, end_col) = match end {
+        None => (line, col),
+        Some(e) => match e.split_once(':') {
+            Some((l, c)) => (num(l)?, num(c)?),
+            None => (line, num(e)?),
+        },
+    };
+    Some(At { line, col, end_line, end_col })
 }
 
 /// The main file is named once, in front; an error in another file of the program has its own "file".
@@ -135,4 +168,20 @@ fn items(files: &Files, ds: &[Diag], map: &dyn Fn(usize) -> usize) -> Vec<String
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn places() {
+        for (t, a) in [("240:8-30", (240, 8, 240, 30)), ("240:8-241:3", (240, 8, 241, 3)), ("11:11", (11, 11, 11, 11)), ("44", (44, 0, 44, 0))] {
+            let p = parse_at(t).unwrap();
+            assert_eq!((p.line, p.col, p.end_line, p.end_col), a);
+            if p.col > 0 {
+                assert_eq!(at_text(p.line, p.col, p.end_line, p.end_col), t);
+            }
+        }
+        assert!(parse_at("x:1").is_none());
+    }
 }

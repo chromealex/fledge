@@ -7,28 +7,28 @@ fn total(s: audio.Sound) -> long {
 	for x in s.samples {
 		t += f64(x)
 	}
-	return long(t * 1000.0)
+	return long(t*1000.0)
 }
 
 fn main() {
 	let a = args()
 	let n = int(a[1])
 	let shapes = ["sine", "square", "saw", "triangle"]
-	if a[0] == "tones" {
+	if a[0]=="tones" {
 		var t: long = 0
 		for i in 0..n {
-			t += total(audio.tone(100.0 + f64(i % 50) * 10.0, 1.0, shapes[i % 4]))
+			t += total(audio.tone(100.0+f64(i%50)*10.0, 1.0, shapes[i%4]))
 		}
 		print(t)
 		return
 	}
 	var parts: [audio.Sound] = []
 	for i in 0..8 {
-		push(parts, audio.tone(220.0 + f64(i) * 55.0, 1.0, shapes[i % 4]))
+		push(parts, audio.tone(220.0+f64(i)*55.0, 1.0, shapes[i%4]))
 	}
-	let track = audio.Sound { rate: audio.RATE, channels: 2, samples: array(audio.RATE * 60 * 2, 0.0) }
+	let track = audio.Sound { rate: audio.RATE, channels: 2, samples: array(audio.RATE*60*2, 0.0) }
 	for i in 0..n {
-		audio.mix(track, parts[i % 8], f64(i % 59) + f64(i % 7) * 0.1, 0.01)
+		audio.mix(track, parts[i%8], f64(i%59)+f64(i%7)*0.1, 0.01)
 	}
 	audio.gain(track, 0.5)
 	print(total(track))

@@ -4,6 +4,6 @@ fn apply(f: fn(int) -> int, x: int) -> int {
 }
 fn main() {
 	let k = 3
-	let t = spawn apply(x => x * k, 2)
+	let t = spawn apply(x => x*k, 2)
 	print(wait(t))
 }

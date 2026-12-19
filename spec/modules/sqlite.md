@@ -34,7 +34,7 @@ fn main() {
 	sqlite.run(db, "insert into items(name, price) values(?, ?)", [sqlite.Text("tea"), sqlite.Float(1.5)])?
 	sqlite.commit(db)?
 	for r in sqlite.rows(db, "select name, price from items where price < ?", [sqlite.Float(10.0)])? {
-		print(sqlite.as_text(r[0]) + ": " + str(sqlite.as_float(r[1])))
+		print(sqlite.as_text(r[0])+": "+str(sqlite.as_float(r[1])))
 	}
 	sqlite.close(db)
 }

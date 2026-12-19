@@ -1,0 +1,103 @@
+# Fledge 1.0: release criteria
+
+1.0 ships when every box below is checked. A row in a benchmark table that Fledge still loses does not block
+1.0; a regression (something that got slower, bigger or wrong compared with the previous merge) does.
+
+## Must have
+
+- [ ] **CI green** on all four platforms (Linux x64, Linux arm64, macOS arm64, Windows x64) on the release commit,
+      including the net, data, llm, threads and memory suites.
+- [x] **Windows networking**: http, websocket, mail (and so llm) work on Windows and run in CI (branch
+      claude/windows-net).
+- [ ] **No known miscompiles**: the differential fuzzer (JIT, release C build, bytecode VM, closure interpreter
+      give the same output) runs at least 24 hours in total over all modules with nothing new; every finding is
+      fixed and kept as a test (claude/hardening). The http and websocket fuzzers run clean too.
+- [ ] **Spec frozen**: SPEC.md and spec/*.md match the implementation; every feature is marked stable or
+      experimental; stable features don't change without a 2.0 (claude/spec-freeze).
+- [ ] **Docs complete**: spec pages, module pages, migration pages for agents (`fledge spec from-<lang>`,
+      claude/docs-from), error code list (every FDG code has a page), README install section.
+- [ ] **Release builds**: `fledge --version` prints 1.0.0; a release workflow builds macOS arm64 and x64,
+      Linux x64 and arm64, Windows x64 archives with SHA-256 checksums (claude/release-eng).
+- [ ] **Install works from scratch** on each platform: `curl | sh` installer, PowerShell installer, Homebrew
+      formula draft; checked on clean CI runners, then `fledge run`, `fledge test` and `fledge build --release` on a
+      hello-world project.
+- [ ] **Editor support**: VS Code extension with highlighting and `fledge lsp` (diagnostics, go to definition,
+      hover with types, fixes as code actions, format on save); TextMate grammar for other editors
+      (claude/editor).
+- [ ] **CHANGELOG** for 1.0.
+- [ ] **No benchmark regressions** against the clean full run (claude/bench-full).
+
+## Also in 1.0 (owner, 18 Dec)
+
+- [ ] **Value structs** (`value struct`, copy on assignment, flat fields; claude/mutable-value-structs).
+- [ ] **Interfaces and operators** (`interface`/`impl`, closed-set dispatch, operator functions, bounds; claude/interfaces).
+- [ ] **C API** `@export` + `--lib`, with debug checks for stale results, `--prefix`, `@c` (claude/c-export).
+- [ ] **Debugger**: `build -g`, `--trace`, `fledge dap`, lldb formatters (claude/debugger).
+- [ ] **Script embedding** replacing Lua, with limits and hot reload (claude/script-embedding, claude/embed-limits).
+- [ ] **ECS concurrency**: freeze, atomics, ring, job graph (claude/ecs-concurrency).
+- [ ] **Targets**: iOS, Android, Web (claude/mobile-web, claude/wasm, claude/js-interop).
+- [ ] **Graphics**: Vulkan in a window, Metal via objc, D3D12 via COM, WebGL2/WebGPU, GLES shaders
+      (claude/vk-window, claude/objc-interop, claude/com-interop, claude/js-interop, claude/shaders-gles).
+- [ ] **Scale**: 100k and 1M-line projects (claude/compiler-scale).
+- [ ] **Memory**: the memory-footprint work that is measured and passing tonight (claude/memory-footprint).
+- [ ] **Benchmarks**: multithreaded tables for all languages, C#/Java/Kotlin/Go/Swift/Zig columns, Slang and
+      rust-gpu in the shader tables (claude/bench-parallel, claude/bench-langs, claude/shaders-slang).
+- [ ] **Final tuning** that is measured and passing tonight (claude/final-tuning).
+
+- [ ] **Website on GitHub Pages**: std docs with search, generated from the code (/docs), and a playground that runs
+      Fledge in the browser with no server (/play) (claude/site).
+- [ ] **COMPATIBILITY.md**: what 1.0 promises not to break (language, std, CLI, FDG codes), what is experimental,
+      editions, deprecation (claude/release-extras).
+- [ ] **Reproducible benchmarks**: `bench/reproduce.sh` regenerates the tables and charts on any machine (claude/release-extras).
+- [ ] **Signed and notarized macOS binaries** (Developer ID, hardened runtime). Windows stays unsigned (the owner, 18 Dec).
+
+## Also in 1.0 (owner, 18 Dec, 13:43 UTC): tag waits for these
+
+- [ ] **First place in every benchmark table** (bench/LOSSES.md: 99 speed rows). Honest wins only: no benchmark-specific
+      code, no weaker checks; a tie inside the tolerance counts. A row that can't be won honestly (hardware limit, hand
+      asm) is reported with the reason, not faked.
+- [ ] **Memory below C and Rust everywhere** (bench/LOSSES.md: 130 peak-memory rows): streaming APIs for csv, sqlite
+      and regex (row and match iterators), zero-copy strings, smaller runtime.
+- [ ] **Program and source size** (bench/LOSSES.md: 100 size rows), with the same rules.
+- [ ] **Full Metal**: Objective-C interop on x86-64 macOS too, automatic ownership (no manual retain/release),
+      selector calls as fast as Objective-C.
+- [ ] **All AIVERSE shaders**: 1040/1040 blocks (f16, ray queries, mesh shaders).
+
+## Explicitly after 1.0
+
+- **1.1: plugins.** Interface values dispatched through vtables, so plugins and dynamic libraries can add
+  implementations (the owner, 18 Dec). 1.0 dispatches over the program's closed set and keeps the layout of
+  interface values opaque, so 1.1 adds vtables without breaking source code.
+- **After 1.0: porting AIVERSE** to Fledge (the owner, 18 Dec). Estimates are in experiments/aiverse/README.md.
+- Token-saving syntax proposals (claude/tokens): each needs the owner's decision; additive ones can land in 1.x,
+  anything breaking waits for 2.0.
+- Official submissions to public benchmarks (TechEmpower, Benchmarks Game).
+- Package registry / remote dependencies, editors other than VS Code (beyond the TextMate grammar).
+- Windows code signing (no certificate).
+
+## Release itself
+
+Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
+branches and merged into the integration branch.
+
+
+## Revision 2 — approved 18 December 2026
+
+All original requirements remain in force. The 24-stage roadmap in this directory adds acceptance gates; no original feature is removed. Resolve contradictions in the original checklist against the owner's latest decisions in HANDOFF.md. No tag or publication without explicit owner approval.
+
+- [ ] Compiler semantic parity across JIT, C/AOT, bytecode and interpreter; no known miscompiles or unexplained crashes; regression corpus and deterministic builds.
+- [ ] Memory safety audit: ASan/UBSan/TSan/LSan where supported, lifetime/FFI tests, long-running leak tests.
+- [ ] Concurrency model documented; atomics, races, nested parallelism, cancellation and error propagation tested on 1–128 threads where hardware permits.
+- [ ] Stable C ABI: calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C# interoperability.
+- [ ] Embedding permissions, FFI bypass tests, VM isolation, host-requested termination and hot reload. No mandatory global memory caps or watchdogs.
+- [ ] Package integrity, lockfiles, offline builds, transitive resolution and malicious archive/path tests. Public registry remains deferred.
+- [ ] Compiler scale: 100k/1M lines, incremental rebuild, cache invalidation, import graphs, generics and LSP latency.
+- [ ] Developer tools: init, doctor, fmt --check, lint, test filtering, coverage, profiling, machine-readable reports and completion; inventory existing implementations first.
+- [ ] AI-native tooling: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP and AGENTS.md.
+- [ ] AI benchmark: tokens, first-pass success, repair iterations, elapsed time, API hallucinations, cost and regressions versus Rust, Go, Python, TypeScript, C++ and Zig.
+- [ ] AIVERSE integration demo (not full port): 1M ECS entities, 10k scripts, jobs, SIMD, networking, serialization, hot reload, native callbacks, debugger, 3D scenes on Metal/Vulkan/D3D12 and 1040 shader blocks.
+- [ ] Platform acceptance: macOS arm64/x64, Linux arm64/x64, Windows x64; iOS/Android arm64 and WebAssembly cross-build and runtime; graphics where applicable.
+- [ ] Performance: cold start, p99 latency, allocator, scaling, energy where measurable, shader compilation, incremental build; equivalent semantics and reproducible measurements.
+- [ ] Release artifacts verified on clean machines, signed/notarized macOS, checksums, docs, compatibility policy, final readiness report and owner approval.
+
+Every stage requires implementation, tests, commit and handoff documenting architecture/API, changed files, results, limitations and next steps. Independent stages may run concurrently. Merge only after green full tests; never force-push main. Experimental features must be explicitly marked. No benchmark-specific shortcuts or weakened checks.
