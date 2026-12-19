@@ -11,7 +11,7 @@ fail() { echo "FAIL embed check: $*"; exit 1; }
 # Git Bash has no unzip
 case $a in *.zip) python3 -m zipfile -e "$(cygpath -m "$a" 2>/dev/null || echo "$a")" . ;; *) tar -xzf "$a" ;; esac
 cd fledge-embed-*
-for f in libfledge.a fledge.h host.c EMBED.txt LICENSE THIRD-PARTY-NOTICES; do [ -s "$f" ] || fail "no $f"; done
+for f in libfledge.a fledge.h host.c fledge_bind.py EMBED.txt LICENSE THIRD-PARTY-NOTICES; do [ -s "$f" ] || fail "no $f"; done
 grep -q EXPERIMENTAL EMBED.txt || fail "EMBED.txt does not say EXPERIMENTAL"
 line=$(sed -n 's/^    \(cc .*\)/\1/p' EMBED.txt)
 [ -n "$line" ] || fail "no command in EMBED.txt"
