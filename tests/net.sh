@@ -22,7 +22,7 @@ win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 # Windows: a folder that native programs and Git Bash name the same way (C:/...), so that no path is translated
 [ -n "$win" ] && dir=$(cygpath -m "$dir")
 for f in "${files[@]}"; do
-    if grep -q '^use sqlite' "$f" && lib_missing "$("$fledge" test "$f" 2>&1)"; then
+    if grep -q '^use \(sqlite\|zip\)$' "$f" && lib_missing "$("$fledge" test "$f" 2>&1)"; then
         echo "SKIP $f: no C library $lib"
         continue
     fi
