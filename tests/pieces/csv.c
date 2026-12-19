@@ -2,8 +2,16 @@
 // rows and the same error, with the line counted from the start of the file. Usage: csv FILE (a name to write to)
 static unsigned long long cut_at;
 #define CSV_PIECE (size_t)cut_at
-#include CSV_C
+#include "std_csv.c" // std/csv.c, which the script copies
 void tn_cap_path(const char *path, int32_t how) { (void)path; (void)how; }
+#ifdef _WIN32
+wchar_t *tn_wide(const char *s) { // the runtime's; the one path here is ASCII
+    size_t n = strlen(s) + 1;
+    wchar_t *w = malloc(n * sizeof *w);
+    for (size_t i = 0; w && i < n; i++) w[i] = (wchar_t)s[i];
+    return w;
+}
+#endif
 
 static uint64_t seed = 88172645463325252ull;
 static unsigned rnd(unsigned n) {
