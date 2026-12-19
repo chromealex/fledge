@@ -131,8 +131,14 @@ Each agent reports back; the coordinator relays stage reports to the owner.
   bounds).
 - FMA: no flag in 1.0 (the owner, 19 Dec; this replaces the opt-in decision of 18 Dec). Rounding stays exact. The code
   stays on claude/fma.
+- Privacy works through `internal/` folders, as in Go (the owner, 19 Dec): a leading `_` means nothing, since `_field`
+  can cost 2 tokens where `field` costs 1; code under internal/ is visible only inside its module or package. Built in
+  claude/merge-rev2. The compatibility promise covers public, documented names, never internal/.
+- Loop regrouping (unroll-and-jam, exact rounding, a general pass) is in 1.0 (the owner, 19 Dec): claude/loop-blocking.
 - PNG writing: adaptive compression, stronger for patterned images if it costs little time (the owner, 19 Dec).
 - fs.write/fs.append naming. No memory caps or watchdogs.
+- Deferred (the owner, 19 Dec): a stable C ABI (experimental in 1.0) and task cancellation to 1.1; the AIVERSE demo and
+  the AI benchmark to 1.x. The losing table rows stay in 1.0. Estimate on 19 Dec, before this cut: 1.0 on 28-31 Dec.
 - Deferred to 1.1: plugins / vtables (1.0 keeps interface layout opaque). AIVERSE porting: after 1.0.
 - Not doing: hand-written curve25519 for the Ed25519 row; third-party decoders without the owner's yes.
 

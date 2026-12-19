@@ -1,0 +1,8 @@
+compute lit 16 1 1
+depth sm 8 8 py [((i * 53 + 7) % 89) / 89 for i in range(64)]
+deptharr cascades 8 8 2 py [(((i * 5 + 3) * 53 + 7) % 89) / 89 for i in range(128)]
+smpcmp linear
+smpcmp nearest
+buf out f32 zeros 64
+# a reference equal to a depth, or very near one, may fall either side
+compare out tol=0.01 frac=0.03

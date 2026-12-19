@@ -139,12 +139,17 @@ fn is_word(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
-/// The names in a C text, without those after `.` and `->` (fields) and the locals `v<number>`.
+/// The names in a C text, without those after `.` and `->` (fields), in `#line`, and the locals `v<number>`.
 pub fn idents(t: &str, out: &mut HashSet<String>) {
     let b = t.as_bytes();
     let mut i = 0;
     while i < b.len() {
-        if is_word(b[i]) && (i == 0 || !is_word(b[i - 1])) {
+        if b[i] == b'#' && t[i..].starts_with("#line ") {
+            // the words of its path are no names
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if is_word(b[i]) && (i == 0 || !is_word(b[i - 1])) {
             let s = i;
             while i < b.len() && is_word(b[i]) {
                 i += 1;

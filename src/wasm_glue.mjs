@@ -3,6 +3,7 @@
 // With node:  node PROGRAM.mjs ARGS
 // The program gets its arguments, output, clocks, random numbers and stdin (opts.stdin, a string or bytes); it has
 // no files and no environment. Without stdout/stderr callbacks lines go to the console (in node: to fd 1 and 2).
+/*FLEDGE_IMPORTS*/
 const node = typeof process === "object" && !!process.versions?.node;
 
 class Exit {
@@ -10,6 +11,12 @@ class Exit {
 }
 
 export async function run(args = [], opts = {}) {
+	return (await start(args, opts)).code;
+}
+
+// Runs main like `run` and gives { code, exports }: exports has the program's `@export fn`s (spec/interop.md), which
+// JavaScript may call after main returned, as the event handlers and callbacks given to JavaScript are.
+export async function start(args = [], opts = {}) {
 	const fs = node ? await import("node:fs") : null;
 	const enc = new TextEncoder();
 	// output: callbacks get whole lines where possible, as text
@@ -38,7 +45,7 @@ export async function run(args = [], opts = {}) {
 	let input = typeof opts.stdin === "string" ? enc.encode(opts.stdin) : opts.stdin || null, at = 0;
 	const argv = ["PROGRAM.wasm", ...args].map(a => enc.encode(a + "\0"));
 
-	let memory;
+	let memory, inst;
 	const view = () => new DataView(memory.buffer);
 	const bytes = (p, n) => new Uint8Array(memory.buffer, p, n);
 	const iovs = (p, n) => {
@@ -144,9 +151,9 @@ export async function run(args = [], opts = {}) {
 	};
 	// everything else (files, sockets): not here
 	const imports = { wasi_snapshot_preview1: new Proxy(wasi, { get: (o, k) => o[k] ?? (() => 52) }) }; // ENOSYS
+	/*FLEDGE_JS*/
 
 	const url = opts.wasm ?? new URL("PROGRAM.wasm", import.meta.url);
-	let inst;
 	if (url instanceof URL && fs) inst = (await WebAssembly.instantiate(fs.readFileSync(url), imports)).instance;
 	else if (url instanceof URL || typeof url === "string") {
 		const r = fetch(url);
@@ -160,7 +167,12 @@ export async function run(args = [], opts = {}) {
 	memory = inst.exports.memory;
 	let code = 0;
 	try {
-		inst.exports._start();
+		if (inst.exports._start) inst.exports._start();
+		else {
+			// a reactor (spec/interop.md): main returns, and the instance stays for calls from JavaScript
+			inst.exports._initialize?.();
+			code = inst.exports.fledge_js_start();
+		}
 	} catch (e) {
 		if (!(e instanceof Exit)) {
 			// a trap: a stack overflow, or a bug
@@ -170,7 +182,7 @@ export async function run(args = [], opts = {}) {
 	}
 	out[1].end();
 	out[2].end();
-	return code;
+	return { code, exports: /*FLEDGE_EXPORTS*/ {} };
 }
 
 if (node && process.argv[1]) {

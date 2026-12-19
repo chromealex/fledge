@@ -42,6 +42,9 @@ pub struct File {
     /// `allow` lines at its top: the list after `allow`, and where that list is
     allow: Vec<(String, Span)>,
 }
+/// The function that `objc.sel("literal")` calls: a name no program can write.
+pub const SEL_LITERAL: &str = "objc sel literal";
+
 pub struct Files {
     pub all: Vec<File>,
     pub src: String,
@@ -71,6 +74,16 @@ fn owner(path: &str) -> Option<&str> {
 }
 
 /// Run `f` on each item, on all cores if `many`. The results are in order.
+/// `--time`: the phases of `front` print their times to standard error.
+pub static TIME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Prints the time since `t` for `what` if `--time` was given, and starts the next phase.
+pub fn phase(what: &str, t: &mut std::time::Instant) {
+    if TIME.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("  {what}: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
+    }
+    *t = std::time::Instant::now();
+}
+
 pub fn parallel<X: Send, Y: Send>(items: Vec<X>, many: bool, f: impl Fn(X) -> Y + Sync) -> Vec<Y> {
     parallel_with(items, many, || (), |_, x| f(x))
 }
@@ -81,11 +94,19 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
         let mut s = state();
         return items.into_iter().map(|x| f(&mut s, x)).collect();
     }
-    let next = Mutex::new(items.into_iter().enumerate());
+    // each thread takes the next item by a counter: one lock for all items made the threads wait for each
+    // other when items are small, as the functions of a large program are
+    let n = items.len();
+    let slots: Vec<Mutex<Option<X>>> = items.into_iter().map(|x| Mutex::new(Some(x))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || {
         let (mut done, mut s) = (vec![], state());
         loop {
-            let Some((i, x)) = next.lock().unwrap().next() else { return done };
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n {
+                return done;
+            }
+            let x = slots[i].lock().unwrap().take().unwrap();
             done.push((i, f(&mut s, x)));
         }
     };
@@ -607,20 +628,38 @@ impl Files {
 
     /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
-        let mut prog = self.check_all()?;
-        crate::lift::lift(&mut prog);
-        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
-        // functions that lowering made (the same answers)
-        crate::values::decide(&mut prog);
-        crate::conc::lower(&mut prog);
-        crate::values::decide(&mut prog);
-        self.other_mains(&mut prog);
-        Ok(prog)
+        let prog = self.check_all()?;
+        self.prepare(prog)
     }
     /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
     /// CPU backends.
     pub fn checked(&mut self) -> Result<Prog, Vec<Diag>> {
         let mut prog = self.check_all()?;
+        // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
+        if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
+            return self.prepare(prog);
+        }
+        self.other_mains(&mut prog);
+        Ok(prog)
+    }
+    /// The passes for the CPU backends.
+    fn prepare(&self, mut prog: Prog) -> Result<Prog, Vec<Diag>> {
+        let mut t = std::time::Instant::now();
+        crate::lift::lift(&mut prog);
+        crate::values::copies(&mut prog);
+        phase("lift", &mut t);
+        // values first: the copies of parallel code are made for the layouts of compiled code; then again for the
+        // functions that lowering made (the same answers)
+        crate::values::decide(&mut prog);
+        crate::conc::lower(&mut prog);
+        crate::values::decide(&mut prog);
+        phase("values and threads", &mut t);
+        self.selector_refs(&mut prog);
+        // `@export fn` needs the value structs: arrays of them are C arrays
+        let errs = crate::export::check(&prog);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
         self.other_mains(&mut prog);
         Ok(prog)
     }
@@ -668,6 +707,27 @@ impl Files {
         }
         Ok(prog)
     }
+    /// `objc.sel("name")` with a literal calls `objc._sel_lit`, whose C side keeps the selector by the address of
+    /// the literal, as clang's selector references do: literals are made once and never freed in every backend.
+    fn selector_refs(&self, p: &mut Prog) {
+        let find = |p: &Prog, n: &str| {
+            p.funcs.iter().position(|f| f.name == n && {
+                let x = &self.all[self.at(f.sp.s)];
+                x.std && x.path == "objc"
+            })
+        };
+        let (Some(sel), Some(lit)) = (find(p, "sel"), find(p, "_sel_lit")) else { return };
+        p.funcs[lit].name = SEL_LITERAL.into(); // the backends keep the selector of each name (clif.rs, cgen.rs)
+        for f in &mut p.funcs {
+            crate::conc::each_expr_mut(&mut f.body, &mut |e| {
+                if let EK::Call(_, _, a, c) = &mut e.k {
+                    if matches!(c, Callee::User(i) if *i == sel) && a.len() == 1 && matches!(a[0].k, EK::Str(_)) {
+                        *c = Callee::User(lit);
+                    }
+                }
+            });
+        }
+    }
     /// What the program needs from C: the libraries and C files of its `link` lines, and its standard modules.
     fn native(&self, p: &mut Prog) -> Vec<Diag> {
         let mut errs = vec![];
@@ -686,6 +746,22 @@ impl Files {
                         }
                     }
                     _ => errs.push(Diag::new("FDG0009", *sp, format!("there is no C file {}; paths start in the folder of this file", full.display()))),
+                }
+            } else if let Some(stem) = name.strip_suffix(".js") {
+                // JavaScript for the browser target: its exported functions are what `extern fn` imports
+                let text = if f.std {
+                    crate::stdlib::STD_JS.iter().find(|m| m.0 == stem).map(|m| (format!("fledge-{stem}.mjs"), m.1.to_string()))
+                } else {
+                    let dir = Path::new(&f.shown).parent().unwrap_or(Path::new(""));
+                    std::fs::read_to_string(dir.join(name)).ok().map(|t| (name.rsplit('/').next().unwrap_or(name).to_string(), t))
+                };
+                match text {
+                    Some((n, t)) if !p.native.js.iter().any(|x| x.0 == n) => {
+                        p.native.js_syms.extend(js_exports(&t));
+                        p.native.js.push((n, t));
+                    }
+                    Some(_) => {}
+                    None => errs.push(Diag::new("FDG0009", *sp, format!("there is no JavaScript file {name}; paths start in the folder of this file"))),
                 }
             } else if name.is_empty() || name.starts_with('-') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
                 errs.push(Diag::new("FDG0009", *sp, format!("`{name}` is no library name; write the name without `lib` and ending, as for -l: link \"z\" for libz")));
@@ -748,14 +824,18 @@ impl Files {
     /// The whole program with its errors. `uses`: also list where names are used, as in `Checker::used`.
     fn join(&self, uses: Option<&mut Vec<(Span, usize, String)>>) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
         let one = self.all.len() == 1;
+        let mut t = std::time::Instant::now();
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
+        phase("parse", &mut t);
         let mut prog = Prog { files: self.table(), ..Prog::default() };
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
         for (p, e, ok) in parts {
             // a new field of Prog must be joined here too
-            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts } = p;
+            let Prog { consts, funcs, structs, enums, links, native: _, files: _, gfuncs, gstructs, attrs, globals, caps: _, contracts, ifaces, impls } = p;
             prog.globals.extend(globals);
             prog.contracts.extend(contracts);
+            prog.ifaces.extend(ifaces);
+            prog.impls.extend(impls);
             prog.gfuncs.extend(gfuncs);
             prog.gstructs.extend(gstructs);
             prog.attrs.extend(attrs);
@@ -775,9 +855,15 @@ impl Files {
             let label = |f: usize| last(&self.all[f].path).to_string();
             errs.extend(crate::shader::lower::lower(&mut prog, &|s| self.at(s), &uses, &label, !self.gpu));
         }
+        // interfaces and operators become enums, functions and generic functions: src/iface.rs
+        if !prog.ifaces.is_empty() || !prog.impls.is_empty() || prog.funcs.iter().any(|f| is_op_name(&f.name)) {
+            let uses = |f: usize, name: &str| self.all[f].uses.iter().find(|u| u.name == name).and_then(|u| u.file);
+            errs.extend(crate::iface::lower(&mut prog, &|s| self.at(s), &uses));
+        }
         // Names cannot be resolved reliably when a whole item failed to parse, or in files that use such a file.
         if !one || good[0] || uses.is_some() {
             let (found, n) = crate::check::check(self, &mut prog, uses);
+            phase("check", &mut t);
             needs = n;
             errs.extend(found.into_iter().filter_map(|d| {
                 let f = &self.all[self.at(d.span.s)];
@@ -939,6 +1025,23 @@ fn join_names(mut t: Vec<Tok>, uses: &[Use], errs: &mut Vec<Diag>) -> Vec<Tok> {
             colons(&t[k]); // shapes::Shape::Circle
             out.push(Tok { t: T::P("."), ..t[k].clone() });
             k += 1;
+        }
+    }
+    out
+}
+
+/// Names a JavaScript module exports: `export function f`, `export async function f`, `export const f`.
+pub fn js_exports(text: &str) -> Vec<String> {
+    let mut out = vec![];
+    for l in text.lines() {
+        let Some(rest) = l.trim_start().strip_prefix("export ") else { continue };
+        let rest = rest.trim_start();
+        let rest = ["async function ", "function ", "const ", "let "].iter().find_map(|k| rest.strip_prefix(k));
+        if let Some(r) = rest {
+            let n: String = r.trim_start().trim_start_matches('*').trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '$').collect();
+            if !n.is_empty() && !out.contains(&n) {
+                out.push(n);
+            }
         }
     }
     out
