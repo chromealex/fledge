@@ -81,7 +81,7 @@ after is written under each workload: other agents' jobs are held off during a r
 - **1 thread means 1 thread.** Every column was run at `THREADS=1` and its processor time compared with the elapsed
   time. Programs that used more are shown at 28 threads only and named under the workload: Swift's `ptree`, `psort`
   and `utree` (its cooperative pool always has a thread per core) and several published Benchmarks Game programs that
-  set their own number (`GOMAXPROCS(4)`, `Pool(4)`, two threads per core) or have no threads. The last row therefore
+  set their own number (`GOMAXPROCS` of 4 or 8, `Pool(4)`, two threads per core) or have no threads. The last row therefore
   says "the limit was 28", not "it used 28". Java's common pool plus the calling thread make two threads
   at a limit of 1, so it needs an empty pool there; workloads measured before that was found have no Java time at 1
   thread and no Java speedup yet.
@@ -91,8 +91,8 @@ after is written under each workload: other agents' jobs are held off during a r
 - **ptree measures memory as much as threads**: Fledge and Zig take nodes from regions, the JVM, Go and .NET from a
   collected heap, C, C++, Rust and Swift one by one. Scripting workers cannot share objects, so they only pass counts back.
 - **pipe** does little work per message, so it measures the channel. More workers make most versions slower.
-- **The Benchmarks Game programs differ in algorithm and tuning**: several published ones use vector instructions by
-  hand, the Fledge ports do not.
+- **The Benchmarks Game programs differ in algorithm and tuning**: several published ones work on
+  blocks that the compiler turns into vector code, the Fledge ports do not.
 - **Scripting sizes are small** (the slowest interpreter sets them), so starting workers is a large part of the time at
   28 threads. `Fledge run` includes compiling.
 - Cores 21 to 28 are efficiency cores, so no curve can reach 28x.

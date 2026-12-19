@@ -334,6 +334,34 @@ Caveats: Zero 0.3.4 is an early experiment (its README says so) and its authors 
 design; only two of ten programs could be measured, both pure integer loops; the machine was loaded (24-34).
 Zero wins two rows: lowest peak memory (1.14 MB, ties within 3% of C) and slightly shorter readable error messages.
 
+## Threads
+
+The same parallel programs in Fledge and other compiled languages, each with its own usual tools for threads, at a limit of 1, 4, 8, 16 and 28 threads. Seconds at the limit of 28 on an Apple M3 Ultra (20 performance and 8 efficiency cores), best of 3:
+
+<!-- parallel -->
+
+| | Fledge release | C | C++ | Rust | Go | Java | Kotlin | C# | Swift | Zig |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| psum | 🟢 **0.151** | 🟢 **0.149** | 0.154 | 0.156 | 0.22 | 🔴 0.417 | 0.346 | 0.264 | 0.221 | 🟢 **0.15** |
+| pmap | 0.104 | 🟢 **0.0347** | 0.0394 | 0.0412 | 🟢 **0.0347** | 0.15 | 🔴 0.224 | 0.105 | 0.0389 | 🟢 **0.0338** |
+| pipe | 🔴 28.2 | 18.8 | 6.3 | 🟢 **0.607** | 🟢 **0.615** | 0.832 | 1.02 | 1.61 | 🟢 **0.623** | 12 |
+| ptree | 🟢 **0.0429** | 1.35 | 0.558 | 0.321 | 0.124 | 0.163 | 0.344 | 1.66 | 🔴 4.96 | 2.54 |
+| psort | 🟢 **0.151** | 0.751 | 0.196 | 0.176 | 0.302 | 0.467 | 🔴 0.869 | 0.379 | 0.215 | 0.219 |
+| wcount | 2.16 | 1.42 | 🔴 5.12 | 1.94 | 2.9 | 2.02 | 2.5 | 1.88 | 🟢 **1.04** | 1.1 |
+| utree | 0.181 | 0.193 | 🟢 **0.166** | 🟢 **0.165** | 0.193 | 0.257 | 🔴 0.377 | 🔴 0.37 | 0.2 | 0.304 |
+| mandelbrot | 0.629 | 🔴 11.1 | 0.222 | 🟢 **0.121** | 1.47 | 0.504 | – | 0.333 | 0.128 | – |
+| spectralnorm | 0.0836 | 0.0767 | 🔴 1.15 | 🟢 **0.0519** | 0.207 | 0.205 | – | 0.106 | 0.875 | – |
+| fannkuchredux | 0.923 | 1.46 | 1.68 | 🟢 **0.816** | 4.19 | 1.23 | – | 0.9 | 🔴 24.2 | – |
+
+<!-- /parallel -->
+
+- psum adds up Collatz steps, pmap fills an array, pipe sends 2 million small messages through channels, ptree builds trees, psort sorts 50 million numbers, wcount counts words, utree is an uneven tree of tasks. The last rows are tasks of the Benchmarks Game with its published programs.
+- Fledge is ahead on trees (its memory comes in regions) and on sorting (a radix sort), and level with C and Rust on psum.
+- Fledge is last on pipe: its channels have one lock, and 28 workers fight over it. It is also behind on pmap, where more than 4 threads make it slower, on wcount, and on mandelbrot, where the faster published programs work on several points at once, which the compilers turn into vector code.
+- A limit is not a number used: some published programs have one thread (C mandelbrot, C++ spectral-norm, Swift fannkuch-redux) or set four or eight themselves (Go's three).
+
+All thread counts, memory, the scripting languages, the method and its limits: [bench/parallel](bench/parallel/README.md).
+
 ## Benchmark index
 
 Every table, with its own README:
@@ -341,6 +369,7 @@ Every table, with its own README:
 - [bench/modules](bench/modules/README.md): every standard module against C, Rust and others, and the interpreters table
 - [bench/shaders](bench/shaders/README.md): GPU shaders in Fledge against MSL, WGSL, GLSL and HLSL
 - [bench/flagship](bench/flagship/README.md): logscope, a full program in Fledge and Rust
+- [bench/parallel](bench/parallel/README.md): multithreaded programs in compiled and scripting languages at 1 to 28 threads
 - [bench/threads](bench/threads/README.md): parallel loops, spawn, channels
 - [bench/generics](bench/generics/README.md): generic code against hand-written code
 - [bench/f32](bench/f32/README.md): f32 against f64
