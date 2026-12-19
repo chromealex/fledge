@@ -111,6 +111,23 @@ rev2 has no commits in crypto, encoding, unicode and random, and their release t
 16 to 54% more CPU time (json parse 0.263 → 0.394, json write 0.357 → 0.524, random ints 2.108 → 2.491), and release
 programs are 20 to 40 KB larger. This fits the checks in every bytecode instruction that merge-rev2 takes out.
 
+## regex and fs (win-data, second part)
+
+Measured by win-data: main b02aee29 (also the main of the csv table), rev2 with two one-line fixes, claude/win-data 8f1b1eda;
+best of 5, load 35 to 75, unofficial. Seconds / MB, release.
+
+| row | main | rev2 | ours | next |
+|---|---:|---:|---:|---|
+| regex ips * | 0.133 / 207 | 0.150 / 190 | 0.099 / 98 | keep ours |
+| regex captures | 0.126 / 130 | 0.128 / 128 | 0.060 / 130 | keep ours; memory open |
+| regex replace | 0.217 / 318 | 0.219 / 318 | 0.089 / 318 | keep ours; memory open |
+| regex ignorecase * | 0.044 / 119 | 0.054 / 116 | 0.035 / 98 | keep ours |
+| fs walk | 0.045 / 5.4 | 0.041 / 5.6 | 0.046 / 5.6 | open: repeat on a quiet machine before deciding; C needs 0.024 |
+| fs copy | 7.47 / 7.0 | 6.41 / 7.1 | 7.36 / 7.0 | no conclusion: the same copy took 3.2 to 3.7 s in another run |
+
+\* ours with another bench program too, which counts with the new `regex.count` and `regex.scan` and makes no list.
+
 ## Still to come
 
-- fs, sqlite, postgres, collections, http, log, time, cli and the rest of win-data from win-data.
+- The other modules of win-data (sqlite, postgres, http, ...): rev2 does not change their code; that agent reports only rows
+  where its compiler or runtime matters.
