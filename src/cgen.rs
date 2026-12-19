@@ -144,6 +144,9 @@ const ONE_FILE: &str = "#define TN_ONE
 #pragma STDC FP_CONTRACT OFF
 #elif defined(__GNUC__)
 #pragma GCC optimize(\"fp-contract=off\") // gcc ignores the standard one
+#if defined(_WIN32) && !defined(__OPTIMIZE__)
+#define TN_NO_AVX2 // 32-byte values on a stack aligned to 16 crash (gcc bug 54412); our builds have UNALIGNED
+#endif
 #endif
 ";
 

@@ -142,7 +142,7 @@ The Lua programs are those of the branch claude/bench-scripting.
   and warnings to all files of the program and repeats until nothing changes.
 - `fledge build FILE [-o OUT]`: a native program from the JIT's code generator, quick to make.
   `--release`: optimised through C (clang or gcc); `--native` for this processor only; `--emit-c C` (or
-  `FLEDGE_EMIT_C=C`) also keeps the generated C, which gives the same last bits of floats without further flags (clang, gcc). Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
+  `FLEDGE_EMIT_C=C`) also keeps the generated C, which gives the same last bits of floats without further flags (clang, gcc); with MinGW gcc, add `-Wa,-muse-unaligned-vector-move`. Object files are cached (`FLEDGE_CACHE=DIR`, or `off`).
 - `fledge shader FILE --target msl|wgsl|spirv|hlsl [-o OUT]`: see `fledge spec shaders`.
 - `fledge outline [--all] FILE...`: headers without bodies; `fledge outline --calls NAME FILE`: uses, as JSON.
 - `fledge spec [NAME]`, `fledge explain FDGxxxx`: the pages of the spec and of error codes.
