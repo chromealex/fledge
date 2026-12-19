@@ -361,14 +361,23 @@ static size_t text(uint8_t *b, size_t n) {
     }
     return n;
 }
+// zlib before 1.2.12 (Ubuntu 22.04 has 1.2.11) can read outside its memory after deflateParams has changed the level
+// from or to 0.
+static int old_zlib(void) {
+    int a = 0, b = 0, c = 0;
+    sscanf(zlibVersion(), "%d.%d.%d", &a, &b, &c);
+    return a * 10000 + b * 100 + c < 10212;
+}
 static size_t pack(uint8_t *out, size_t cap, const uint8_t *in, size_t n, int fmt) {
     now_at = "zlib's deflate";
     int wb = 9 + R(7);
     wb = fmt == 0 ? -wb : fmt == 1 ? wb : wb + 16;
     z_stream z = {0};
     int strat = R(5);
-    if (deflateInit2(&z, R(10), 8, wb, 1 + R(9), strat) != 0) {
+    int level = R(10);
+    if (deflateInit2(&z, level, 8, wb, 1 + R(9), strat) != 0) {
         memset(&z, 0, sizeof z);
+        level = 6;
         if (deflateInit2(&z, 6, 8, fmt == 0 ? -15 : fmt == 1 ? 15 : 31, 8, 0)) abort();
     }
     gz_header gh = {0};
@@ -391,7 +400,12 @@ static size_t pack(uint8_t *out, size_t cap, const uint8_t *in, size_t n, int fm
         z.avail_in = k;
         deflate(&z, R(4) ? 0 : 1 + R(3));
         left -= k - z.avail_in;
-        if (!R(6)) deflateParams(&z, R(10), R(5));
+        if (!R(6)) {
+            int to = R(10), s = R(5);
+            if (old_zlib() && (!level != !to)) continue;
+            deflateParams(&z, to, s);
+            level = to;
+        }
     }
     z.avail_in = 0;
     int r = deflate(&z, Z_FINISH);
