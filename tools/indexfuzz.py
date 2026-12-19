@@ -4,6 +4,7 @@
 Every index and slice of a random program goes through `got(ID, ...)`, which prints ID. The program runs with a
 compiler that has no FDG0030, for many arguments: the ID of a reported place must never be printed. Arrays are
 shared, changed by functions and function values, and numbers come from the arguments.
+FDG2006 as well: a loop whose last round is said to go past the end must never be left after a round.
 Usage: tools/indexfuzz.py --old FLEDGE_WITHOUT_FDG0030 [--fledge FLEDGE] [--seconds N] [--jobs N] [--seed N] [--out DIR]
 """
 import argparse, json, os, random, re, subprocess, tempfile, time
@@ -12,11 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 HEAD = """struct Box {
 	xs: [int]
 	n: int
-}
-
-value struct Pair {
-	a: int
-	b: int
 }
 
 enum E {
@@ -79,13 +75,37 @@ fn opt(n: int) -> int? {
 }
 """
 
+# `check` sees a program with one of these, or with an inline function, after other passes than one without
+PAIR = """
+value struct Pair {
+	a: int
+	b: int
+}
+"""
+LOCK = """
+fn locked(xs: [int], mu: mutex[int], x: int) {
+	lock mu as s {
+		push(xs, x)
+	}
+}
+
+fn relocked(b: Box, mu: mutex[int], n: int) {
+	lock mu as s {
+		b.xs = array(n&3, n)
+		b.n = n
+	}
+}
+"""
+
 
 class Gen:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.n = self.ids = 0
         self.ints, self.longs, self.arrs, self.strs, self.boxes, self.fixed = [], [], [], [], [], set()
-        self.budget = self.r.randint(8, 34)
+        self.pair, self.lock, self.inline, self.fns = self.r.random() < .5, self.r.random() < .4, self.r.random() < .5, []
+        self.loopy = self.r.random() < .5
+        self.budget = self.r.randint(3, 9) if self.loopy else self.r.randint(8, 34)
 
     def name(self, p):
         self.n += 1
@@ -192,13 +212,13 @@ class Gen:
         return f"{self.int(1)} {op} {self.int(1)}"
 
     def block(self, ind, depth, loop):
-        keep = [list(x) for x in (self.ints, self.longs, self.arrs, self.strs, self.boxes)]
+        keep = [list(x) for x in (self.ints, self.longs, self.arrs, self.strs, self.boxes, self.fns)]
         out = []
         for _ in range(self.r.randint(1, 4)):
             if self.budget <= 0: break
             out += self.stmt(ind, depth, loop)
             if out and out[-1].strip().startswith(("return", "break", "continue")): break
-        self.ints, self.longs, self.arrs, self.strs, self.boxes = keep
+        self.ints, self.longs, self.arrs, self.strs, self.boxes, self.fns = keep
         return out or ["\t"*ind + "count += 1"]
 
     def stmt(self, ind, depth, loop):
@@ -206,6 +226,17 @@ class Gen:
         self.budget -= 1
         t = "\t"*ind
         x = r.random()
+        if self.loopy and depth > 0 and r.random() < .5: x = .86
+        if self.lock and r.random() < .08:
+            return [t + r.choice([f"locked({self.arr()}, mu, {self.int(0)})", f"relocked({r.choice(self.boxes)}, mu, {self.int(0)})" if self.boxes else "locked(all, mu, 1)",
+                                  f"lock mu as s {{\n{t}\tpush({self.arr()}, {self.int(0)})\n{t}}}"])]
+        if self.inline and r.random() < .1:
+            if self.fns and r.random() < .6: return [f"{t}count += {r.choice(self.fns)}({self.const()})"]
+            # made here, called later, when the array may be another length
+            a = r.choice([a for a in self.arrs if a in self.fixed] or ["all"]); f = self.name("f")
+            e = r.choice([f"add({a}, q)", f"drop({a})", self.got(f"{a}[{r.choice([self.const(), 'q', f'len({a})-1', f'len({a})'])}]")])
+            self.fns.append(f)
+            return [f"{t}let {f}: fn(int) -> int = q => {e}"]
         if x < .04: return [f"{t}print({self.index()})"]
         if x < .24: return self.guarded(t, loop)
         if x < .27:
@@ -236,11 +267,11 @@ class Gen:
         if x < .68:
             a = self.arr()
             return [t + r.choice([f"push({a}, {self.int(1)})", f"push({a}, {self.int(1)})", f"add({a}, {self.int(0)})", f"drop({a})", f"insert({a}, 0, {self.int(0)})",
-                                  f"if len({a}) > 0 {{ remove({a}, 0) }}", f"sort({a})", f"global({self.int(0)})", f"count += call(x => add({a}, x), {self.int(0)})", f"reverse({a})"])]
+                                  f"if len({a}) > 0 {{ remove({a}, 0) }}", f"sort({a})", f"global({self.int(0)})", f"count += call(x => add({a}, x), {self.int(0)})" if self.inline else f"push({a}, 3)", f"reverse({a})"])]
         if x < .70 and self.boxes:
             b = r.choice(self.boxes)
             return [t + r.choice([f"clear({b})", f"set({b}, {self.int(1)})", f"{b}.n = {self.int(1)}", f"{b}.n += 1", f"{b}.xs = {self.arr()}", f"push({b}.xs, 1)"])]
-        if x < .715:
+        if x < .715 and self.pair:
             n = self.name("p"); e, f = self.int(1), self.int(1)
             out = [f"{t}var {n} = Pair {{ a: {e}, b: {f} }}"]
             if r.random() < .5: m = self.name("p"); out += [f"{t}var {m} = {n}", f"{t}{m}.a = {self.int(0)}"]
@@ -255,6 +286,22 @@ class Gen:
             if y < .2 and out[-1].strip() not in ("break", "continue", "return"): out += [t + "\t" + (r.choice(["break", "continue", "return"]) if loop else "return")]
             if y > .6: out += [f"{t}}} else {{"] + self.block(ind+1, depth-1, loop)
             return out + [t + "}"]
+        if x < .865:
+            # over the length of an array, often one too far: a mark in each round, and one after the loop
+            a = self.arr() if r.random() < .8 or not self.strs else r.choice(self.strs)
+            if "(" in a: a = "all"
+            i = self.name("k"); self.ids += 1; mark = self.ids
+            at = r.choice([i, f"{i}+1", f"{i}+1", f"{i}-1", f"{i}+2"])
+            e = r.choice([self.got(f"{a}[{at}]"), self.got(f"{a}[{at}]"), self.got(f"len({a}[{i}..{i}+{r.randint(1, 2)}])")])
+            use = f"{t}\tprint({e})"
+            if r.random() < .3: use = f"{t}\tif {at} {r.choice(['<', '<='])} len({a}) && {e} > 0 {{\n{t}\t\tcount += 1\n{t}\t}}"
+            self.ints.append(i); self.fixed.add(i)
+            more = self.block(ind+1, depth-1, True) if r.random() < .5 else []
+            self.ints.remove(i)
+            if more and more[-1].strip() in ("break", "continue", "return"): body = [use] + more
+            else: body = more + [use] if r.random() < .6 else [use] + more
+            hi = f"len({a})" + r.choice(["", "", "", "+1", "-1", "-2"])
+            return [f"{t}for {i} in {r.choice(['0', '0', '0', '1', self.int(0)])}..{hi} {{", f'{t}\tprint("@in{mark}.")'] + body + [t + "}", f'{t}print("@out{mark}.")']
         if x < .89:
             a, b = self.int(1), self.int(1)
             i = self.name("k"); self.ints.append(i); self.fixed.add(i)
@@ -311,7 +358,11 @@ fn main() {
 	let box = Box { xs: array(int(args()[4]), 1), n: m }
 	let text = args()[5]
 	""" + "\n\t".join(calls[:self.r.randint(1, 3)]) + "\n}\n"
-        return HEAD + main + "\nfn work(n: int, m: int, xs: [int], ys: [int], box: Box, text: str) {\n" + "\n".join(body) + "\n}\n"
+        src = HEAD + (PAIR if self.pair else "") + (LOCK if self.lock else "") + main + "\nfn work(n: int, m: int, xs: [int], ys: [int], box: Box, text: str) {\n" + "\n".join(body) + "\n}\n"
+        if self.lock:
+            src = src.replace("text: str) {", "text: str, mu: mutex[int]) {").replace("\tlet n = int(args()[0])", "\tlet mu = mutex(0)\n\tlet n = int(args()[0])")
+            src = re.sub(r"(?m)^(\twork\(.*)\)$", r"\1, mu)", src)
+        return src
 
 
 def call(*cmd):
@@ -327,10 +378,12 @@ def one(seed, o):
     src = g.program()
     f = os.path.join(o.out, f"i{seed}.fdg")
     open(f, "w").write(src)
-    res = dict(programs=1, invalid=0, places=g.ids, reported=0, never=0, bad=0)
+    res = dict(programs=1, invalid=0, places=g.ids, reported=0, late=0, late_seen=0, never=0, bad=0)
     keep = False
     code, out = call(o.fledge, "check", f)
-    errs = []
+    errs, late = [], []
+    if code == 0:
+        late = [w for w in json.loads(out.splitlines()[0]).get("warnings", []) if w["code"] == "FDG2006"]
     if code == 1:
         try: errs = json.loads(out.splitlines()[0])["errors"]
         except Exception: errs = [dict(code="?", message=out[:300], at="0")]
@@ -342,10 +395,17 @@ def one(seed, o):
         if not crash and not o.show: os.remove(f)
         return res
     r, seen = random.Random(seed), set()
+    done, ran = set(), set()
     for k in range(o.runs):
         a = [str(r.choice([0, 1, 2, 3, 4, -1, -3, 7, 2147483647 if k % 5 == 4 else 5])) for _ in range(2)] + [str(r.choice([0, 1, 2, 3, 4, 6])) for _ in range(3)] + [r.choice(["", "a", "abc", "abcdef"])]
         c, text = call(o.old, "run", "--interpret", f, *a)
         seen |= {int(x) for x in re.findall(r"#(\d+)\.", text)}
+        last = {}
+        for what, x in re.findall(r"@(in|out)(\d+)\.", text):
+            if what == "out" and last.get(x) == "in": done.add(x)
+            if what == "in": ran.add(x)
+            last[x] = what
+        if c == -99: res["slow"] = 1; continue  # its loops grow what they go over
         if c not in (0, 101): keep = True; res["bad"] = 1; print(f"BAD seed {seed}: run {a} ended with {c}: {text[-300:]}", flush=True)
     res["never"] = g.ids - len(seen)
     lines = src.split("\n")
@@ -360,6 +420,14 @@ def one(seed, o):
         if int(ids[-1]) in seen:
             keep = True; res["bad"] = 1
             print(f"BAD seed {seed}: {f}: #{ids[-1]} gave a value: {json.dumps(e)}", flush=True)
+    for w in late:
+        res["late"] += 1
+        m = re.search(r'"@in(\d+)\.', src.split("\n")[int(re.search(r"\(line (\d+)\)", w["message"])[1])])
+        if not m: res["other"] = res.get("other", 0) + 1; continue
+        res["late_seen"] += m[1] in ran
+        if m[1] in done:
+            keep = True; res["bad"] = 1
+            print(f"BAD seed {seed}: {f}: loop {m[1]} ended after a round: {json.dumps(w)}", flush=True)
     if not keep: os.remove(f)
     return res
 

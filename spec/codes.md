@@ -621,23 +621,21 @@ fledge fix: no
 
 ## FDG0030 index always out of range
 
-The index or slice is outside in every run that gets there; the message tells the length and the line that it comes from. Correct the index, or the check before it. `fledge test` leaves it to the run.
+The index or slice is outside in every run that gets there. Correct it, or the check before it. `fledge test` leaves it to the run.
 
 ```wrong
-fn third(s: str) -> str {
-	let f = split(s, ",")
+fn third(f: [int]) -> int {
 	if len(f)!=3 {
-		return ""
+		return 0
 	}
 	return f[3]
 }
 ```
 
 ```right
-fn third(s: str) -> str {
-	let f = split(s, ",")
+fn third(f: [int]) -> int {
 	if len(f)!=3 {
-		return ""
+		return 0
 	}
 	return f[2]
 }
@@ -1487,6 +1485,28 @@ fn main() {
 		total += 1000000
 	}
 	print(total)
+}
+```
+
+fledge fix: yes
+
+## FDG2006 last round past the end
+
+The last round goes past the end, as `a[i+1]` in `0..len(a)`. End it earlier. Not found: `while`, reads behind an `if`.
+
+```wrong
+fn f(a: [int]) {
+	for i in 0..len(a)+1 {
+		print(a[i])
+	}
+}
+```
+
+```right
+fn f(a: [int]) {
+	for i in 0..len(a) {
+		print(a[i])
+	}
 }
 ```
 

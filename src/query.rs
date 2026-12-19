@@ -998,7 +998,10 @@ pub fn fixes(read: &dyn Fn(&HashMap<String, String>) -> Files) -> (usize, HashMa
     for _ in 0..50 {
         let mut files = read(&changed);
         // errors, and the warnings that have a fix
-        let errs = files.front().err().unwrap_or_default();
+        let errs = match files.front() {
+            Ok(prog) => files.certain(&prog),
+            Err(e) => e,
+        };
         let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
         // the files of fetched packages stay as their hash says
         fixes.retain(|f| !files.all[files.at(f.s)].path.starts_with('@'));

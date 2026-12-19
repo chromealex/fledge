@@ -41,6 +41,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   binary operators without blanks (`x=a+b*2`).
 - An index or slice that is out of range in every run that gets to it is a compile error (FDG0030): `f[3]` after
   `if len(f) != 3 { return }`. The message names the length and the line that it comes from.
+- FDG2006 warns when the last round of a loop goes past the end: `a[i+1]` in `for i in 0..len(a)`.
 - FDG2005 warns when a loop with literal bounds takes an `int` sum past 32 bits (fix: `: long`).
 - Experimental (spec/stability.md): module-level `var` and `let` (spec/globals.md); conditional compilation with
   `target.os`, `target.arch`, `feature("x")` and a top-level `if` (spec/conditional.md); contracts `requires`,

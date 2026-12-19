@@ -655,13 +655,13 @@ impl Files {
     }
     /// What certainly goes wrong when `prog`, made from these files, runs: indexes that are always out of range
     /// (src/bounds.rs), or else a contract clause that always fails (src/refute.rs).
-    pub fn certain(&self, prog: &Prog) -> Vec<Diag> {
+    /// Loops that go past the end in their last round (FDG2006) go to the warnings.
+    pub fn certain(&mut self, prog: &Prog) -> Vec<Diag> {
         let home = |s: Span| Some(&self.all[self.at(s.s)]).filter(|f| !f.std).map(|f| f.line);
-        let errs = crate::bounds::out_of_range(prog, &home);
-        if !errs.is_empty() || self.contracts == 0 {
-            return errs;
-        }
-        crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect()
+        let (errs, warns) = crate::bounds::out_of_range(prog, &home);
+        let errs = if errs.is_empty() && self.contracts != 0 { crate::refute::refute(prog, &|s| home(s).is_some()).into_iter().collect() } else { errs };
+        self.warns.extend(warns);
+        errs
     }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {

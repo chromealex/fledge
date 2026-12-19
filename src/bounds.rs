@@ -20,6 +20,8 @@
 //!   them in some cases. When that is a compile error (owner, 19 Dec 2026), arrays that never leave a function could
 //!   count again.
 //! - Nothing is known of the fields of a `value struct`: copies of it change on their own.
+//! - FDG2006 is about the last round of `for i in a..b`: what is read in every round at `i + k` is past the end
+//!   there when the length is at most b - 1 + k. Not when anything may end a round or the loop before its end.
 //! - Copies of a generic function are reported only when all of them are wrong.
 use crate::ast::*;
 use crate::diag::{Diag, Span};
@@ -46,17 +48,20 @@ struct Eff {
     shrink: u64,
     field: u64,
     item: u64,
+    /// may stop the program on purpose: exit, assert, a contract, `?` in main
+    stops: bool,
 }
-const ANYTHING: Eff = Eff { grow: !0, shrink: !0, field: !0, item: !0 };
+const ANYTHING: Eff = Eff { grow: !0, shrink: !0, field: !0, item: !0, stops: true };
 impl Eff {
     fn add(&mut self, o: Eff) {
         self.grow |= o.grow;
         self.shrink |= o.shrink;
         self.field |= o.field;
         self.item |= o.item;
+        self.stops |= o.stops;
     }
     fn none(&self) -> bool {
-        *self == Eff::default()
+        self.grow | self.shrink | self.field | self.item == 0
     }
 }
 fn bucket(x: u64) -> u64 {
@@ -169,6 +174,20 @@ struct Scan {
     /// variable: goes only up, only down (both false when it changes in another way)
     vars: Map<usize, (bool, bool)>,
     breaks: bool,
+    /// a round, or the loop, may end before its end
+    leaves: bool,
+}
+/// The loop that is walked, for FDG2006
+#[derive(Clone)]
+struct Round {
+    /// its variable, and the end of its range
+    i: S,
+    end: S,
+    /// this place is reached in every round
+    sure: bool,
+    line: usize,
+    /// `+ 1` in `0..len(a)+1`: what to take away, and how much it is
+    extra: Option<(usize, usize, i128)>,
 }
 
 struct Walk<'a> {
@@ -197,7 +216,10 @@ struct Walk<'a> {
     /// looked at a second time: report nothing
     quiet: bool,
     loops: usize,
+    round: Option<Round>,
     line: u32,
+    /// reads past the end in a last round
+    late: Vec<Diag>,
     /// indexes that are always out of range, and places of all others
     bad: Vec<Diag>,
     good: Vec<usize>,
@@ -205,8 +227,9 @@ struct Walk<'a> {
 
 /// The indexes that are always out of range. `home`: for a place in a file of the program, not in a standard
 /// module, the line before the first one of that file.
-pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Vec<Diag> {
-    let Some(pre) = prepare(p, home) else { return vec![] };
+/// Then warnings: loops whose last round goes past the end (FDG2006).
+pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> (Vec<Diag>, Vec<Diag>) {
+    let Some(pre) = prepare(p, home) else { return (vec![], vec![]) };
     let mut w = Walk {
         p,
         home,
@@ -227,14 +250,17 @@ pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Vec<Diag>
         dead: false,
         quiet: false,
         loops: 0,
+        round: None,
         line: 0,
+        late: vec![],
         bad: vec![],
         good: vec![],
     };
     // with the place of the function: copies of a generic function have the same
-    let mut found: Vec<(usize, Diag)> = vec![];
+    let (mut found, mut late): (Vec<(usize, Diag)>, Vec<(usize, Diag)>) = (vec![], vec![]);
     for i in pre.look {
         w.func(i);
+        late.extend(w.late.drain(..).map(|d| (p.funcs[i].sp.s, d)));
         let good = std::mem::take(&mut w.good);
         let mut seen = vec![];
         for d in std::mem::take(&mut w.bad) {
@@ -245,8 +271,12 @@ pub fn out_of_range(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Vec<Diag>
             }
         }
     }
+    (agreed(p, &found), agreed(p, &late))
+}
+/// Those that all copies of a function have, each once.
+fn agreed(p: &Prog, found: &[(usize, Diag)]) -> Vec<Diag> {
     let mut out: Vec<Diag> = vec![];
-    for (f, d) in &found {
+    for (f, d) in found {
         if out.iter().any(|x| x.span.s == d.span.s) {
             continue;
         }
@@ -366,6 +396,7 @@ fn prepare(p: &Prog, home: &dyn Fn(Span) -> Option<usize>) -> Option<Pre> {
             match &s.k {
                 SK::Assign(l, ..) => o.eff.add(eff_store(l)),
                 SK::Conc(_) => o.raw = true,
+                SK::Assert(_) => o.eff.stops = true,
                 _ => {}
             }
             inner(s, &mut |x| match x {
@@ -479,6 +510,7 @@ fn eff_builtin(b: B, a: &[Expr]) -> Eff {
         B::Remove => Eff { shrink: t, item: t, ..no },
         B::Sort | B::SortBy | B::Reverse => Eff { item: t, ..no },
         B::Conc => ANYTHING,
+        B::Exit | B::Contract | B::Unhandled => Eff { stops: true, ..no },
         _ => no,
     }
 }
@@ -543,7 +575,12 @@ impl Walk<'_> {
                         *v = (v.0 && up, v.1 && down);
                     }
                 }
-                SK::Break => out.breaks |= !inside,
+                SK::Break => {
+                    out.breaks |= !inside;
+                    out.leaves |= !inside;
+                }
+                SK::Continue => out.leaves |= !inside,
+                SK::Return(_) | SK::Assert(_) => out.leaves = true,
                 _ => {}
             }
             let inside = inside || matches!(s.k, SK::While(..) | SK::For(..) | SK::Each(..));
@@ -1116,8 +1153,12 @@ impl Walk<'_> {
                 let a = self.ev(l);
                 let (mark, pend, was) = (self.trail.len(), self.pend.len(), self.dead);
                 let kills = std::mem::take(&mut self.kills);
+                let sure = if self.truth(a) == Some(and) { None } else { Some(self.doubt()) };
                 self.assume(a, and);
                 let b = if self.dead { None } else { Some(self.ev(r)) };
+                if let Some(was) = sure {
+                    self.clear(was);
+                }
                 self.undo(mark);
                 self.pend.truncate(pend); // the right side may not have run
                 self.dead = was;
@@ -1176,11 +1217,13 @@ impl Walk<'_> {
                 let eff = self.eff_expr(body);
                 self.kill(eff);
                 let (mark, pend, was) = (self.trail.len(), self.pend.len(), self.dead);
+                let sure = self.doubt();
                 for p in ps {
                     let s = self.local(p.2);
                     self.bind(p.2, s);
                 }
                 self.ev(body);
+                self.clear(sure);
                 self.undo(mark);
                 self.pend.truncate(pend);
                 self.dead = was;
@@ -1268,6 +1311,7 @@ impl Walk<'_> {
         }
         let below = self.rg(i).1 < 0;
         if !below && !self.le(l, i, 0) {
+            self.last(i, 0, l, sp, a);
             return self.good.push(sp.s);
         }
         let i = self.say(i);
@@ -1416,9 +1460,51 @@ impl Walk<'_> {
         } else if self.le(j, i, -1) {
             format!("the slice starts at {} here, behind its end at {}", self.say(i), self.say(j))
         } else {
+            if end.is_some() {
+                self.last(j, 1, l, sp, a);
+            }
             return self.good.push(sp.s);
         };
         self.report(sp, m);
+    }
+    /// Is `x`, the loop variable plus a number, above the length `l` minus 1 plus `past` in the last round?
+    fn last(&mut self, x: S, past: i128, l: S, sp: Span, a: &Expr) {
+        let Some(r) = self.round.clone().filter(|r| r.sure) else { return };
+        let (b, k) = self.at(x);
+        // there x is end - 1 + k
+        let over = self.over(l, r.end);
+        let by = k as i128 - past - over;
+        if b != r.i || by < 1 {
+            return;
+        }
+        let a = name(a, if a.ty == Ty::Str { "the str" } else { "the array" });
+        let what = if past == 1 { "slice ends" } else { "index is" };
+        let m = match (self.over(r.end, l) == -over, by - 1 + past) {
+            (false, _) => format!("the last round of the loop goes past the end of {a}"),
+            (_, 0) => format!("the last round of the loop goes past the end of {a}: the {what} then at its length"),
+            (_, n) => format!("the last round of the loop goes past the end of {a}: the {what} then at its length plus {n}"),
+        };
+        let mut d = Diag::new("FDG2006", sp, format!("{m}. End the loop (line {}) earlier, or check the index first", self.own_line(r.line, sp)));
+        if let (Some((s, e, n)), 0) = (r.extra, k) {
+            if n == by {
+                d = d.fix(s, e, "");
+            }
+        }
+        self.late.push(d);
+        self.round = None; // one for a loop is enough
+    }
+    /// A line as its file counts it
+    fn own_line(&self, line: usize, sp: Span) -> usize {
+        line - (self.home)(sp).unwrap_or(0)
+    }
+    /// What follows runs in some rounds only.
+    fn doubt(&mut self) -> bool {
+        self.round.as_mut().is_some_and(|r| std::mem::replace(&mut r.sure, false))
+    }
+    fn clear(&mut self, was: bool) {
+        if let Some(r) = &mut self.round {
+            r.sure = was;
+        }
     }
 
     // statements
@@ -1434,6 +1520,7 @@ impl Walk<'_> {
         self.trail.clear();
         self.pend.clear();
         self.dead = false;
+        self.round = None;
         self.kills = Eff::default();
         self.line = 0;
         self.sym(0, 0);
@@ -1490,6 +1577,7 @@ impl Walk<'_> {
                     None => {}
                 }
                 let line = self.line;
+                let sure = self.doubt();
                 if ends(x) {
                     self.aside(cond, true, x);
                     self.line = line;
@@ -1511,6 +1599,7 @@ impl Walk<'_> {
                     j.branch(self, None);
                     j.finish(self);
                 }
+                self.clear(sure);
             }
             SK::Match(m) => {
                 self.matching(m, true);
@@ -1521,6 +1610,7 @@ impl Walk<'_> {
                 self.scan(body, false, &mut n);
                 self.enter(&n);
                 let mark = self.trail.len();
+                let outer = self.round.take();
                 if self.loops < DEEP {
                     self.loops += 1;
                     let cond = self.full(c);
@@ -1537,6 +1627,7 @@ impl Walk<'_> {
                     self.quiet = quiet;
                     self.assume(cond, false); // `while true` never ends
                 }
+                self.round = outer;
             }
             SK::For(_, _, a, b, body, id) => {
                 let (a_, b_) = (self.full(a), self.full(b));
@@ -1556,7 +1647,15 @@ impl Walk<'_> {
                     }
                 }
                 self.bind(*id, i);
+                let extra = match (&a.k, &b.k) {
+                    (EK::Int(0), EK::Bin(Op::Add, x, n)) => if let EK::Int(n) = n.k { Some((x.sp.e, b.sp.e, n)) } else { None },
+                    _ => None,
+                };
+                let here = !n.leaves && !n.eff.stops && num(&a.ty) && num(&b.ty);
+                let here = here.then_some(Round { i, end: b_, sure: true, line: s.sp.line, extra });
+                let outer = std::mem::replace(&mut self.round, here);
                 self.body(body);
+                self.round = outer;
                 self.undo(mark);
                 self.dead = false;
             }
@@ -1580,7 +1679,9 @@ impl Walk<'_> {
                     _ => self.sym(i64::MIN, i64::MAX),
                 };
                 self.bind(*id, item);
+                let outer = self.round.take();
                 self.body(body);
+                self.round = outer;
                 self.undo(mark);
                 self.dead = false;
             }
@@ -1681,6 +1782,7 @@ impl Walk<'_> {
         if let Some(a) = known.and_then(|k| m.arms.iter().find(|a| a.rest || a.keys.contains(&Key::Int(k)))) {
             return self.arm(x, m, a);
         }
+        let sure = self.doubt();
         let over = |a: &Arm| if gives { a.value.is_none() } else { ends(&a.body) };
         for a in m.arms.iter().filter(|a| over(a)) {
             let (mark, kills) = (self.trail.len(), self.kills);
@@ -1690,7 +1792,7 @@ impl Walk<'_> {
             self.dead = false;
         }
         let on: Vec<&Arm> = m.arms.iter().filter(|a| !over(a)).collect();
-        match on[..] {
+        let out = match on[..] {
             [] => {
                 self.dead = true;
                 self.sym(0, 0)
@@ -1704,7 +1806,9 @@ impl Walk<'_> {
                 }
                 j.finish(self)
             }
-        }
+        };
+        self.clear(sure);
+        out
     }
     fn arm(&mut self, x: S, m: &Match, a: &Arm) -> S {
         if let (false, [Key::Int(k)]) = (a.rest, &a.keys[..]) {
