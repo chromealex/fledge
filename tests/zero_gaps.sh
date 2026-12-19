@@ -88,6 +88,8 @@ c=$("$fledge" check d.fdg)
 
 # 5. fs.write and fs.append return a failure as an error value (write_file stops the program)
 mkdir -p ro && chmod 555 ro
+# Windows has no read-only folders: the file itself is read-only there
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo old > ro/x.txt; chmod 444 ro/x.txt ;; esac
 cat > w.fdg <<'FLEDGE'
 use fs
 
@@ -143,7 +145,7 @@ fn main() {
 FLEDGE
 o=$("$fledge" run e.fdg)
 [ "$o" = "fs: cannot write missing/x.txt: No such file or directory" ] || fail "5: message: $o"
-chmod 755 ro
+chmod -R u+w ro
 
 [ $bad = 0 ] && echo "zero gaps: ok"
 exit $bad

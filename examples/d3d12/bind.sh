@@ -1,6 +1,6 @@
 #!/bin/bash
-# Writes d3d.fdg and d3d.c, the bindings of triangle.fdg, from Windows.Win32.winmd (win32metadata on NuGet).
-# The metadata: tools/winmd.sh downloads it (6.7 MB) and prints the path of Windows.Win32.winmd.
+# Writes d3d.fdg and d3d.c, the bindings of triangle.fdg, from Windows.Win32.winmd.
+# The metadata: tools/winmd.sh downloads it once (Microsoft's crate windows-bindgen, MIT or Apache-2.0) and prints its path.
 set -e
 cd "$(dirname "$0")"
 FLEDGE=${FLEDGE:-../../target/release/fledge}

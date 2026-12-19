@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs every test: files in tests/ok through all modes (also the interpreter), then the shell tests.
-# Usage: tests/run.sh [path to fledge]
+# Usage: tests/run.sh [path to fledge]   (FAILED_LIST=FILE: the shell tests that fail are listed there)
 cd "$(dirname "$0")/.." || exit 1
 fledge=${1:-target/release/fledge}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -33,7 +33,7 @@ for f in tests/ok/*.fdg; do
     done
 done
 for s in tests/*.sh; do
-    [ "$s" = tests/run.sh ] || bash "$s" "$fledge" >"$tmp/log" 2>&1 || { fail "$s: $(grep -m 12 FAIL "$tmp/log" || tail -5 "$tmp/log")"; [ "$s" = tests/memory.sh ] && cat "$tmp/log"; }
+    [ "$s" = tests/run.sh ] || bash "$s" "$fledge" >"$tmp/log" 2>&1 || { [ -n "$FAILED_LIST" ] && echo "$s" >>"$FAILED_LIST"; fail "$s: $(grep -m 12 FAIL "$tmp/log" || tail -5 "$tmp/log")"; [ "$s" = tests/memory.sh ] && cat "$tmp/log"; }
 done
 [ $bad = 0 ] && echo "all tests passed"
 exit $bad

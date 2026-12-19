@@ -68,7 +68,7 @@ Building Fledge from source needs Rust and a C compiler. Running programs (`chec
 and Windows x64 (CI: .github/workflows/ci.yml).
 
 Windows: Fledge uses MinGW-w64 gcc (MSYS2, winlibs, or the one on GitHub runners) for C, and Rust's GNU toolchain:
-`rustup default stable-x86_64-pc-windows-gnu`, with gcc on PATH. Builds write NAME.exe. The tests run in Git Bash.
+`rustup default stable-x86_64-pc-windows-gnu`, with gcc (binutils 2.38 or newer, 2022) on PATH. Builds write NAME.exe. The tests run in Git Bash.
 Differences: `/dev/null` means NUL; arguments and paths are UTF-8 (Windows cannot pass bytes that are not).
 
 ```
@@ -244,6 +244,8 @@ Size of the source code in tokens, without comments, Fledge as `fledge fmt` writ
 | trees | 🟢 **193** | 221 | 🔴 317 | 267 | – | – |
 | words | 🟢 **233** | 303 | 🔴 889 | 410 | – | – |
 | **total** | 🟢 **2174** | 2549 | 🔴 3875 | 3072 | – | – |
+
+[Rattle](https://github.com/anthropics/rattle) takes ordinary Rust files, so its tokens and lines for these programs would equal Rust's; not compiled with Rattle yet (`bench/rattle`).
 
 Ten small programs do not describe a language; treat these numbers as a first look.
 

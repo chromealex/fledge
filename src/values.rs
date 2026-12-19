@@ -22,7 +22,7 @@ pub const MAX: i64 = 64;
 /// The vectors and matrices of the shader prelude (spec/shaders.md).
 pub fn is_vector(name: &str) -> bool {
     let n = name.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('_');
-    crate::shader::VEC_NAMES[..15].contains(&n)
+    crate::shader::VEC_NAMES[..15].contains(&n) || matches!(n, "half2" | "half3" | "half4")
 }
 
 /// Sets `value` and `vat` of every struct and enum and `vat` of every variant.

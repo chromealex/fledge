@@ -14,6 +14,15 @@ peak() {
     python3 - "$@" <<'PY'
 import os, subprocess, sys
 p = subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL)
+if sys.platform == "win32":  # no wait4: the peak working set, which the handle still gives after the end
+    import ctypes
+    if p.wait(): sys.exit(1)
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32)] + [(n, ctypes.c_size_t) for n in ("peak", "size", "a", "b", "c", "d", "e", "f")]
+    c = Counters()
+    if not ctypes.WinDLL("psapi").GetProcessMemoryInfo(ctypes.c_void_p(int(p._handle)), ctypes.byref(c), ctypes.sizeof(c)): sys.exit(1)
+    print(c.peak // 1024)
+    sys.exit()
 _, st, r = os.wait4(p.pid, 0)
 if st: sys.exit(1)
 print(int(r.ru_maxrss / (1 << 10 if sys.platform == "darwin" else 1)))
