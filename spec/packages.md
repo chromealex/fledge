@@ -191,8 +191,7 @@ Packages stay in their own repositories, versions are their tags. Publishing is 
 to `packages/NAME.json` (`fledge publish` prints it); a GitHub Actions workflow checks it with a Fledge program:
 the JSON shape, the name rules, that no published version changed or vanished, and the hash, by fetching the tag
 with `fledge hash URL@TAG`. Yanking is a pull request that sets `yanked`. A GitHub Pages site with a search page and
-search.json is built from the index on each merge. The repository contents are prepared in fledge-index/ (not
-pushed); creating the repository and enabling Pages need the owner.
+search.json is built from the index on each merge. The repository contents are in fledge-index/.
 
 ### The registry server (later option)
 

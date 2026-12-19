@@ -14,7 +14,9 @@ quick=0; short=0
 case "$2" in --quick) quick=1 ;; --short) quick=1; short=1 ;; esac
 # MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
-export tmp=$(mktemp -d); trap 'pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"' EXIT # `leaks` leaves programs, see tests/objc.sh
+export tmp=$(mktemp -d)
+clean() { trap '' HUP; pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"; } # `leaks` leaves programs, see tests/objc.sh
+trap clean EXIT
 fail() { echo "FAIL $*"; touch "$tmp/failed"; }
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
@@ -137,6 +139,12 @@ region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
 # the table by which keep loops find long texts (tn_text_put)
 $cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
 out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"
+
+# errors in copies for other threads: a value too deep (without sanitizers, which have stacks of their own), and no memory
+$cc -O1 -w -Isrc -Ivendor tests/memory_c/copies.c -o "$tmp/copies" $link -lm -pthread 2> "$tmp/copies.log" || fail "cc copies.c: $(head -c 300 "$tmp/copies.log")"
+out=$("$tmp/copies" deep 2>&1); st=$?; [ "$out" = "copies: passed" ] || fail "copies.c deep: exit $st $(head -c 400 <<< "$out")"
+$cc -O1 $san -w -Isrc -Ivendor tests/memory_c/copies.c -o "$tmp/copies" $link -lm -pthread 2> "$tmp/copies.log" || fail "cc copies.c: $(head -c 300 "$tmp/copies.log")"
+out=$(ASAN_OPTIONS=$leak_opt "$tmp/copies" memory 2>&1); [ "$out" = "copies: passed" ] || fail "copies.c memory: $(head -c 1200 <<< "$out")"
 
 # glibc declares some functions only when asked, which macOS does not show: where zig is (the landing), build it for Linux
 if [ "$(uname)" = Darwin ] && command -v zig > /dev/null; then

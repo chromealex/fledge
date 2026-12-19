@@ -24,6 +24,11 @@ std/encoding.c en_digits_v from_hex
 std/encoding.c en_digits_sse2 from_hex
 std/crypto.c cr_sha256_arm sha256
 std/crypto.c cr_sha256_x86 sha256
+std/crypto.c CR_SHA_OP sha256
+std/crypto.c cr_sha_h sha256
+std/crypto.c cr_sha_h2 sha256
+std/crypto.c cr_sha_su0 sha256
+std/crypto.c cr_sha_su1 sha256
 std/lib/jpeg.c fdg_j_dct dct
 std/lib/jpeg.c FDG_MIX jpeg_block
 std/lib/jpeg.c fdg_j_t4 jpeg_block

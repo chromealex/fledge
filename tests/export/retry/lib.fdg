@@ -1,0 +1,43 @@
+// The initial value of a global fails at the first calls, after tables and tasks that read them were made: each of
+// these calls gives the error, its memory is freed once its tasks are over, and the call that works sets all again.
+extern fn host_ready() -> int = "host_ready"
+
+value struct P {
+	a: long
+	b: long
+}
+
+let BIG = map(range(0, 1000000), i => i*3)
+let PS = map(range(0, 1000), i => P { a: long(i), b: long(i) })
+let NAMES = map(range(0, 1000), i => "name "+str(i))
+let READERS = start()
+let LAST = last()
+
+fn read(n: int) {
+	for k in 0..n {
+		let i = k%1000
+		assert BIG[i]==i*3&&PS[i].a==PS[i].b&&NAMES[i]=="name "+str(i)
+	}
+}
+
+// one task reads for a while, one waits for a value that nobody sends
+fn start() -> int {
+	spawn read(20000)
+	let c: chan[int] = channel(1)
+	spawn wait_for(c)
+	return 1
+}
+
+fn wait_for(c: chan[int]) {
+	let v = receive(c)
+	print(v??0)
+}
+
+fn last() -> int {
+	let a = [1, 2]
+	return a[host_ready()]
+}
+
+@export fn get(i: int) -> int {
+	return BIG[i]+len(NAMES[i])+LAST+READERS
+}

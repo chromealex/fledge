@@ -2272,6 +2272,9 @@ impl<'a> C<'a> {
                     p(tn_arr_fill(n as i64, buf.as_ptr(), t.size(), ln))
                 })
             }
+            // a bool is 1 or 0
+            B::Int | B::Long | B::U64 if t0 == Ty::Bool => one!(|x| (x != 0) as V),
+            B::Float | B::F32 if t0 == Ty::Bool => one!(|x| fv((x != 0) as i64 as f64)),
             B::Int | B::Long if t0.is_float() => {
                 if ty == Ty::Int {
                     one!(|x| fl(x) as i32 as V)
