@@ -58,7 +58,7 @@ with zipfile.ZipFile(d + "/plain.zip", "w") as z:
     z.writestr("link/new", "evil")
 with zipfile.ZipFile(d + "/letters.zip", "w") as z:
     z.writestr("\u043f\u0430\u043f\u043a\u0430 \u00e9/new", "evil")
-for i, n in enumerate(["x./new", "x /new", "nul", "a/COM1.txt", "con .txt", "a/.. /b", "a?b", "a\x01b"]):
+for i, n in enumerate(["x./new", "x /new", "nul", "a/COM1.txt", "con .txt", "a/.. /b", "a?b", "a\tb"]):
     with zipfile.ZipFile(d + f"/odd{i}.zip", "w") as z:
         z.writestr(n, "evil")
 with zipfile.ZipFile(d + "/file.zip", "w") as z:
