@@ -56,7 +56,7 @@ done
 
 # debuggers
 if [ "$(uname -s)" != Darwin ]; then
-    echo "SKIP lldb tests: macOS only"
+    echo "SKIP lldb tests: macOS only; gdb is tested here"
 elif command -v lldb >/dev/null; then
     python3 tests/debug/lldb.py "$fledge" "$dir" || bad=1
     python3 tests/debug/lldb.py "$fledge" "$dir" --release || bad=1
@@ -68,8 +68,8 @@ elif command -v lldb >/dev/null; then
 else
     echo "SKIP lldb tests: no lldb"
 fi
-if [ "$(uname -s)" != Linux ]; then
-    echo "SKIP gdb test: Linux only"
+if [ "$(uname -s)" = Darwin ]; then
+    echo "SKIP gdb test: not on macOS, where lldb is tested"
 elif command -v gdb >/dev/null; then
     python3 tests/debug/gdb.py "$fledge" "$dir" || bad=1
 else

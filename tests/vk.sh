@@ -12,7 +12,9 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP vk: no Vulkan driver on the Windows runner"; exit 0 ;; esac
+lf() { tr -d '\r' < "$1" > "$1.lf" && mv "$1.lf" "$1"; } # without the \r of Windows
+win=; exe=
+case "$(uname -s)" in MINGW* | MSYS*) win=1 exe=.exe; here=$(cygpath -m "$here") dir=$(cygpath -m "$dir"); export MSYS2_ARG_CONV_EXCL='*' ;; esac
 
 # Linux CI (or no /dev/dri): lavapipe only; other ICDs that fail to open a device warn through the loader, which
 # the triangle test counts as a validation message
@@ -25,6 +27,11 @@ inc=""
 for d in /opt/homebrew/include /usr/local/include /usr/include; do
     [ -f "$d/vulkan/vulkan.h" ] && { inc="-I$d"; break; }
 done
+if [ -n "$win" ]; then # MSYS2 (pacman -S mingw-w64-ucrt-x86_64-vulkan-headers): only these headers, not its C library
+    for d in "${VULKAN_SDK:+$(cygpath -u "${VULKAN_SDK:-/}")/Include}" /c/msys64/ucrt64/include /c/msys64/mingw64/include; do
+        [ -f "$d/vulkan/vulkan.h" ] && { mkdir "$dir/inc" && cp -r "$d/vulkan" "$dir/inc/" && { [ ! -d "$d/vk_video" ] || cp -r "$d/vk_video" "$dir/inc/"; }; inc="-I$dir/inc"; break; }
+    done
+fi
 if [ -n "$inc" ]; then
     python3 -I "$here/layout.py" "$here/../../std/vk.fdg" >"$dir/layout.c" || fail "layout.py"
     cc $inc -fsyntax-only "$dir/layout.c" >"$dir/log" 2>&1 || fail "vk layouts differ from vulkan.h: $(grep error "$dir/log" | head -5)"
@@ -36,14 +43,14 @@ out=$("$fledge" check "$here/triangle.fdg") || fail "check triangle: $out"
 out=$("$fledge" test "$here/shaders.fdg") || fail "test shaders: $out"
 "$fledge" shader "$here/shaders.fdg" --target spirv -o "$dir/shaders.spv" >/dev/null || fail "shader to SPIR-V"
 if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "spirv-val"; else echo "SKIP spirv-val: not installed"; fi
-"$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1
+"$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1; lf "$dir/run"
 grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then
     sed -n 's/^SKIP:* \(.*\)/SKIP vk triangle: \1/p' "$dir/run"
 else
     grep -q "^validation:" "$dir/run" && fail "validation messages: $(grep validation: "$dir/run" | head -3)"
-    "$fledge" build --release "$here/triangle.fdg" -o "$dir/tri" >"$dir/log" 2>&1 || fail "build --release triangle: $(head -c 800 "$dir/log")"
-    "$dir/tri" "$dir/shaders.spv" >"$dir/rel" 2>&1
+    "$fledge" build --release "$here/triangle.fdg" -o "$dir/tri$exe" >"$dir/log" 2>&1 || fail "build --release triangle: $(head -c 800 "$dir/log")"
+    "$dir/tri$exe" "$dir/shaders.spv" >"$dir/rel" 2>&1; lf "$dir/rel"
     cmp -s "$dir/run" "$dir/rel" || fail "release differs from run: $(diff "$dir/run" "$dir/rel" | head -6)"
 fi
 # Vulkan in a window
@@ -58,12 +65,12 @@ wrap() { if [ $xvfb = 1 ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; el
 if [ $xvfb = 2 ]; then
     echo "SKIP vk window: no display and no xvfb-run"
 else
-    wrap "$fledge" run "$ex/swapchain.fdg" "$dir/win.spv" 120 >"$dir/win" 2>&1
+    wrap "$fledge" run "$ex/swapchain.fdg" "$dir/win.spv" 120 >"$dir/win" 2>&1; lf "$dir/win"
     if grep -q "^SKIP" "$dir/win"; then
         sed -n 's/^SKIP:* \(.*\)/SKIP vk window: \1/p' "$dir/win"
     elif grep -q "^window ok$" "$dir/win"; then
-        "$fledge" build --release "$ex/swapchain.fdg" -o "$dir/win-rel" >"$dir/log" 2>&1 || fail "build --release window: $(head -c 800 "$dir/log")"
-        wrap "$dir/win-rel" "$dir/win.spv" 120 >"$dir/win-rel.out" 2>&1
+        "$fledge" build --release "$ex/swapchain.fdg" -o "$dir/win-rel$exe" >"$dir/log" 2>&1 || fail "build --release window: $(head -c 800 "$dir/log")"
+        wrap "$dir/win-rel$exe" "$dir/win.spv" 120 >"$dir/win-rel.out" 2>&1; lf "$dir/win-rel.out"
         grep -q "^window ok$" "$dir/win-rel.out" || fail "release window: $(head -c 800 "$dir/win-rel.out")"
     else
         fail "run window: $(head -c 800 "$dir/win")"
