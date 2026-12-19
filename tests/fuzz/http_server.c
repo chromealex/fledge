@@ -23,7 +23,10 @@ static void *keep(void *p) {
 static void arena_free(void) { for (size_t i = 0; i < arena_n; i++) free(arena[i]); arena_n = 0; }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
+void tn_thread_new(void) {}
+void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+void tn_thread_end(void) {}
 void tn_fn_keep(void *f) { (void)f; }
 void tn_fn_drop(void *f) { (void)f; }
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
