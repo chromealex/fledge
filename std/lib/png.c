@@ -849,11 +849,64 @@ static void fdg_png_unfilter(int f, const uint8_t *x, uint8_t *out, const uint8_
     }
 }
 
+/* Undoes filter f of one row of w RGBA pixels (bpp 4) or of RGB pixels (3), which become RGBA in the same step: x the
+   filtered bytes, with one more that can be read, out the row, prev the row above, both RGBA. Each pixel needs the one
+   before, so all its channels are done at once. */
+typedef uint8_t fdg_png_u8 __attribute__((vector_size(8)));
+typedef uint16_t fdg_png_u16 __attribute__((vector_size(16)));
+typedef int16_t fdg_png_i16 __attribute__((vector_size(16)));
+static inline fdg_png_u8 fdg_png_px(const uint8_t *p) {
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return (fdg_png_u8)(uint64_t)v;
+}
+static inline void fdg_png_px_out(uint8_t *p, fdg_png_u8 v, uint32_t alpha) {
+    uint32_t q = (uint32_t)(uint64_t)v | alpha;
+    memcpy(p, &q, 4);
+}
+static inline fdg_png_i16 fdg_png_wide(fdg_png_u8 v) { return __builtin_convertvector(v, fdg_png_i16); }
+static inline fdg_png_i16 fdg_png_abs(fdg_png_i16 v) { fdg_png_i16 m = v >> 15; return (v ^ m) - m; }
+static inline __attribute__((always_inline)) void fdg_png_unfilter_to4(int f, const uint8_t *x, uint8_t *out, const uint8_t *prev, int w, const int bpp) {
+    fdg_png_u8 a = { 0 };
+    const uint32_t alpha = bpp == 3 ? 0xFF000000u : 0;  // little-endian, like all systems of Fledge
+    switch (f) {
+    case 0:
+        if (bpp == 4) memcpy(out, x, (size_t)w * 4);
+        else for (int i = 0; i < w; i++) fdg_png_px_out(out + i * 4, fdg_png_px(x + i * bpp), alpha);
+        break;
+    case 1:
+        for (int i = 0; i < w; i++) { a += fdg_png_px(x + i * bpp); fdg_png_px_out(out + i * 4, a, alpha); }
+        break;
+    case 2:
+        for (int i = 0; i < w; i++) fdg_png_px_out(out + i * 4, fdg_png_px(x + i * bpp) + fdg_png_px(prev + i * 4), alpha);
+        break;
+    case 3:
+        for (int i = 0; i < w; i++) {
+            fdg_png_u8 b = fdg_png_px(prev + i * 4);
+            a = fdg_png_px(x + i * bpp) + __builtin_convertvector((__builtin_convertvector(a, fdg_png_u16) + __builtin_convertvector(b, fdg_png_u16)) >> 1, fdg_png_u8);
+            fdg_png_px_out(out + i * 4, a, alpha);
+        }
+        break;
+    default: {
+        fdg_png_i16 c = { 0 }, l = { 0 }, low = { 255, 255, 255, 255, 255, 255, 255, 255 };
+        for (int i = 0; i < w; i++) {
+            fdg_png_i16 b = fdg_png_wide(fdg_png_px(prev + i * 4)), da = b - c, db = l - c;
+            fdg_png_i16 pa = fdg_png_abs(da), pb = fdg_png_abs(db), pc = fdg_png_abs(da + db);
+            fdg_png_i16 usea = (pa <= pb) & (pa <= pc), useb = pb <= pc;
+            fdg_png_i16 p = (l & usea) | (~usea & ((b & useb) | (c & ~useb)));
+            l = (fdg_png_wide(fdg_png_px(x + i * bpp)) + p) & low;
+            c = b;
+            fdg_png_px_out(out + i * 4, __builtin_convertvector(l, fdg_png_u8), alpha);
+        }
+    }
+    }
+}
+
 /* The pixels after fdg_png_head into out (w x h RGBA). 1 when done, 0 with a reason in *why. */
 static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, const char **why) {
     int bpp = ct == 6 ? 4 : ct == 2 ? 3 : ct == 4 ? 2 : 1;
     size_t row = (size_t)w * bpp, full = (size_t)w * 4;
-    uint8_t *raw = malloc(row + 1), *rows = ct == 6 ? 0 : calloc(2, row), *zero = calloc(row, 1), *in = malloc(1 << 16);
+    uint8_t *raw = calloc(row + 2, 1), *rows = ct == 6 ? 0 : calloc(2, row), *zero = calloc(full, 1), *in = malloc(1 << 16);
     uint8_t pal[256][4];
     int npal = 0, trns = 0;
     uint16_t key[3] = { 0 };
@@ -914,7 +967,8 @@ static int fdg_png_body(fdg_png_src *s, int w, int h, int ct, uint8_t *out, cons
                     // a whole row: unfilter, then widen to RGBA from the right so that it can be done in place
                     if (raw[0] > 4) goto done;
                     uint8_t *o = out + full * (size_t)y;
-                    if (ct == 6) fdg_png_unfilter(raw[0], raw + 1, o, y ? o - full : zero, row, 4);
+                    if (ct == 6) fdg_png_unfilter_to4(raw[0], raw + 1, o, y ? o - full : zero, w, 4);
+                    else if (ct == 2 && !trns) fdg_png_unfilter_to4(raw[0], raw + 1, o, y ? o - full : zero, w, 3);
                     else {
                         uint8_t *cur = rows + row * (size_t)(y & 1), *prev = y ? rows + row * (size_t)(~y & 1) : zero;
                         fdg_png_unfilter(raw[0], raw + 1, cur, prev, row, bpp);
