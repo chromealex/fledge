@@ -4,6 +4,40 @@ The state of the 1.0 effort, for whoever picks it up: what's in main, what's run
 owner's decisions, what waits on the owner, the rules, and how to resume. The detailed task list is
 `RELEASE-1.0.md`; the work queue and code assignments are `~/Projects/fledge-wt/QUEUE.md`.
 
+## Update, 19 Dec 10:20 MSK (wins over anything older below)
+
+- All agents stopped on 18 Dec in the evening on a usage limit and were resumed on 19 Dec at 10:05, so the ETAs below
+  are about 16 hours out of date. The 22 Dec target is off; a new date follows once batch 3 is in main and the fuzz
+  findings are triaged.
+- **Plan:** release-1.0-rev2/ (RELEASE-1.0.md and ROADMAP-1.0.md) is the plan for 1.0. Where it contradicts an older
+  document, the owner's decisions in this file win.
+- **rev2** (origin/rev2, the owner's second line of work, about 335 commits) is merged into main after merge batch 3
+  and a full test run, by `claude/merge-rev2` only. Its HANDOFF-PERF notes say that tests and measurements were
+  deferred, so no losing row counts as closed until it is measured. The review goes into bench/REV2-REVIEW.md.
+- **Streaming loops:** the owner chose `for r in q { ... }` over any value whose module has `next(q) -> T?`
+  (claude/win-data).
+- **Fuzzing:** campaign camp9 found 10 cases (4 in programs, 6 in the language server); being triaged.
+- **CI on main:** Linux passes; macOS fails tests/debug.sh; the Windows job was cancelled (claude/ci-main2).
+- **Correction:** the cause of the FSR EASU loss is not known. Inlining helpers did not fix it (4K: 0.727 vs 0.632 ms).
+
+### Who owns what, once rev2 is in main
+
+Nobody pushes to a module they don't own; changes go through main.
+
+| owner | modules |
+|---|---|
+| rev2 side | std csv, json, zip, fs; package integrity checks (src/pkg.rs); profiler; the release evidence tools |
+| win-data | sqlite, postgres, collections, regex, log, time, cli, http, mail, websocket, llm, jobs, process; `for r in q` |
+| win-crypto | crypto, encoding, config, unicode, random |
+| win-media | image (with vendor/stb), audio, window, terminal |
+| win-core | program size, runtime start-up variants, generics, threads, math, vector, points, C calls |
+| memory-footprint | memory model in src/own.rs and src/runtime.c, string representation |
+| final-tuning | main tables, shader tables, `@fma` |
+| script-embedding | src/embed.rs, the embedding API and its limits |
+| hardening | tools/difffuzz and fixes for what it finds, in any module |
+
+src/check.rs, src/cgen.rs, src/clif.rs, src/runtime.c and src/lsp.rs are shared: small separate commits, through main.
+
 ## Main
 
 `main` at the commit that adds this file. The last code merges:
