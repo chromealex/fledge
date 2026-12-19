@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real shaders: well-known shaders of open projects against their Fledge ports (bench/shaders/real/README.md).
 
-Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources]
+Usage: bench/shaders/real/bench.py [runs] [--only a,b] [--sizes 1080p] [--no-gpu] [--cols slang,rust-gpu] [--test] [--sources] [--errors]
 
 macOS with Metal; needs naga, glslangValidator, spirv-cross, node with gpt-tokenizer (as bench/shaders).
 
@@ -38,6 +38,8 @@ ONLY_COLS = next((ARGS[i + 1].split(",") for i, a in enumerate(ARGS) if a == "--
 TEST = "--test" in ARGS
 # --sources: only the tokens and lines of the sources (no GPU, no compile times), kept with the earlier rows
 SOURCES = "--sources" in ARGS
+# --errors: one run of every version at every size, only how far the outputs are from the original's is kept
+ERRORS = "--errors" in ARGS
 GPU = GPU and not SOURCES
 REPEAT = 2 if TEST else 30
 TMP = tempfile.mkdtemp(prefix="realshaders-")
@@ -335,6 +337,8 @@ def machine():
 
 def table(title, chart, unit, rows, cols, fmt, caption, errors=()):
     """A cell whose output is beyond the tolerance (errors) gets a dagger and is not ranked."""
+    if not rows:
+        return f"### {title}\n\nNot measured yet for the current ports.\n"
     errors = dict(errors)
     out = [f"### {title}\n", f'<!-- chart: {chart} unit="{unit}" title="{title}" caption="{caption}" -->']
     out.append("| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
@@ -348,6 +352,8 @@ def table(title, chart, unit, rows, cols, fmt, caption, errors=()):
 
 
 def error_table(errors):
+    if not errors:
+        return ""
     cols = [c for c in COLS if c != "original"]
     out = ["### largest difference from the original\n",
            "Absolute / relative to max(1, |original|); a row that fails its tolerance also shows the share of values beyond it.\n",
@@ -381,11 +387,11 @@ def main():
             # round by round: every version once a round, each round starting at the next one and every other round
             # backwards, so that no version always runs first or after the same neighbour
             order, outs = ["original"] + [c for c in cols if c != "original"], {}
-            for r in range(1 if TEST else RUNS):
+            for r in range(1 if TEST or ERRORS else RUNS):
                 k = r % len(order)
                 now = order[k:] + order[:k]
                 for col in now[::-1] if r % 2 else now:
-                    ms, files = run(s, col, msl, size, args, REPEAT)
+                    ms, files = run(s, col, msl, size, args, 2 if ERRORS else REPEAT)
                     times[col] = min(ms, times.get(col, ms))
                     if col not in outs:
                         outs[col] = os.path.join(TMP, f"out.{len(outs)}")
@@ -405,7 +411,7 @@ def main():
             print(f"{s['name']} {label}: " + ", ".join(f"{c} {t:.3f}" for c, t in times.items()), file=sys.stderr, flush=True)
             shutil.rmtree(os.path.join(TMP, "in"), ignore_errors=True)
             shutil.rmtree(os.path.join(TMP, "run"), ignore_errors=True)
-        if TEST or ONLY_COLS:
+        if TEST or ONLY_COLS or ERRORS:
             continue
         if not SOURCES:
             comp.append((s["name"], {c: best_wall(cmd) for c, cmd in cc.items()}))
@@ -426,7 +432,7 @@ def main():
     # rows of earlier calls (--only) are kept in results.json; the tables are in the order of SHADERS
     store = os.path.join(HERE, "results.json")
     old = json.load(open(store)) if os.path.exists(store) else {}
-    for key, rows in [("gpu", gpu), ("errors", errors), ("comp", comp), ("toks", toks), ("lines", nlines)]:
+    for key, rows in [("gpu", [] if ERRORS else gpu), ("errors", errors), ("comp", comp), ("toks", toks), ("lines", nlines)]:
         d = dict(old.get(key, []))
         if key in ("gpu", "errors"):
             names = {n.rsplit(" ", 1)[0] for n, _ in rows}
@@ -435,7 +441,8 @@ def main():
         order = [f"{x['name']} {label}" for x in SHADERS for label, _ in x["sizes"]] if key in ("gpu", "errors") else [x["name"] for x in SHADERS]
         old[key] = sorted(d.items(), key=lambda kv: order.index(kv[0]))
     old.setdefault("loads", [])
-    old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
+    if not ERRORS:
+        old["loads"] = sorted(set(old["loads"] + [round(x) for x in loads]))
     json.dump(old, open(store, "w"), indent=0)
     loads = old["loads"]
     load = f"load {min(loads):.0f} to {max(loads):.0f}" if loads else f"load {os.getloadavg()[0]:.0f}"

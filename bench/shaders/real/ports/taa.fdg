@@ -53,8 +53,7 @@ fn sample_view_target(view_target: texture2d, nearest: sampler, uv: vec2) -> vec
 
 @fragment
 fn taa(@location(0) uv: vec2, view_target: texture2d, history: texture2d, motion_vectors: texture2d, depth: texture2d, nearest: sampler, linear: sampler) -> Output {
-	let dim = size(view_target)
-	let texture_size = vec2(float(dim.x), float(dim.y))
+	let texture_size = vec2(size(view_target))
 	let texel_size = 1.0/texture_size
 	let original_color = sample(view_target, nearest, uv)
 	var current_color = tonemap(original_color.rgb)

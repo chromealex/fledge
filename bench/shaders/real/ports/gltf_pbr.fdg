@@ -145,18 +145,17 @@ fn gltf_pbr(@location(0) uv: vec2, lights: [Light], p: Params, lambertian: textu
 			to_light = light.position-position
 		}
 		let l = normalize(to_light)
-		var h = n
-		let h_len = length(l+v)
-		if h_len>1e-5 {
-			h = (l+v)/h_len
-		}
+		var h = l+v
+		let h_len = length(h)
+		h = select(n, h/h_len, h_len>1e-5)
 		let n_dot_l = clamped_dot(n, l)
 		let n_dot_h = clamped_dot(n, h)
 		let v_dot_h = clamped_dot(v, h)
 		let dielectric_fresnel = f_schlick(f0, f90, v_dot_h)
 		let metal_fresnel = f_schlick(base, vec3(1.0), v_dot_h)
+		let l_diffuse = light_intensity(light, to_light)*n_dot_l*(base/PI)
+		// computed again, as the renderer does
 		let intensity = light_intensity(light, to_light)
-		let l_diffuse = intensity*n_dot_l*(base/PI)
 		let l_specular = intensity*n_dot_l*vec3(v_ggx(n_dot_l, n_dot_v, alpha)*d_ggx(n_dot_h, alpha))
 		let l_dielectric = mix(l_diffuse, l_specular, dielectric_fresnel)
 		color += mix(l_dielectric, metal_fresnel*l_specular, metallic)

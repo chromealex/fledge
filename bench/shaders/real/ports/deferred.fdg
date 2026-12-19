@@ -30,7 +30,7 @@ fn deferred(@location(0) uv: vec2, position: texture2d, normals: texture2d, albe
 		return vec4(c, 1.0)
 	}
 	// no ambient light
-	var color = vec3(0.0)
+	var color = albedo.rgb*0.0
 	for i in 0..6 {
 		let to_light = lights[i].position.xyz-frag_pos
 		let dist = length(to_light)
