@@ -1,0 +1,36 @@
+// sum of long arrays: made in parts when the program has threads, with the same result, also when it wraps
+fn slow(a: [int]) -> long {
+	var s: long = 0
+	for x in a {
+		s += x
+	}
+	return s
+}
+fn total(a: [int]) -> long {
+	return sum(a)
+}
+test "long sums" {
+	let n = 3_000_001
+	let a = array(n, 0)
+	parallel for i in 0..n {
+		a[i] = i*7-1_000_000
+	}
+	let want = slow(a)
+	assert sum(a)==want
+	assert sum(a)==28500009500000
+	let m = mutex(long(1))
+	lock m as v {
+		v += sum(a)
+	}
+	lock m as v {
+		assert v==want+1
+	}
+	let t = spawn total(a)
+	let u = spawn total(a)
+	assert sum(a)==want
+	assert wait(t)==want
+	assert wait(u)==want
+}
+fn main() {
+	print("ok")
+}

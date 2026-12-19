@@ -3385,25 +3385,38 @@ TN tn_arr *tn_map_keys(tn_map *m, int64_t kind, int64_t line) {
 
 // ---- more array and string functions ----
 
+// The sum of a long array of integers is made in parts, like that of a `parallel for`; the order does not matter.
+// Only where the program has threads anyway (a call of sum alone does not bring them in), and tn_par declines inside
+// tasks, parallel code and calls from a host program.
+#ifdef TN_ONE_THREAD
+#define TN_SUM_PARTS(N)
+#else
+#define TN_X(N, T, K) static void tn_sum_##N(void *q, int64_t from, int64_t to, int64_t *acc, int64_t base) { \
+    uint64_t s = 0; for (T *p = *(T **)q, *e = p + to, *x = p + from; x < e; x++) s += (uint64_t)*x; *acc += (int64_t)s; }
+TN_INTS(TN_X)
+#undef TN_X
+#define TN_SUM_PARTS(N) if (n > 2000000 && tn_par(tn_sum_##N, &p, sizeof p, n, 1, 0)) return tn_par_sum();
+#endif
+#define TN_NO_PARTS(N)
 // op: 0 sum, 1 min, 2 max. The result is raw bits: a long, a u64 or a double.
-#define TN_X(N, T, SUM, OUT, BITS) \
+#define TN_X(N, T, SUM, OUT, BITS, PARTS) \
 TN OUT tn_fold_##N(tn_arr *a, int64_t op, int64_t line) { \
     int64_t n = a->len; T *p = a->p; \
-    if (op == 0) { SUM s = 0; for (int64_t i = 0; i < n; i++) s += (SUM)p[i]; return BITS(s); } \
+    if (op == 0) { PARTS(N) SUM s = 0; for (int64_t i = 0; i < n; i++) s += (SUM)p[i]; return BITS(s); } \
     if (n == 0) tn_panic(13, line, 0, 0); \
     T r = p[0]; \
     if (op == 1) { for (int64_t i = 1; i < n; i++) r = p[i] < r ? p[i] : r; } \
     else for (int64_t i = 1; i < n; i++) r = p[i] > r ? p[i] : r; \
     return BITS(r); \
 }
-#define TN_Y(N, T, K) TN_X(N, T, uint64_t, int64_t, (int64_t))
+#define TN_Y(N, T, K) TN_X(N, T, uint64_t, int64_t, (int64_t), TN_SUM_PARTS)
 TN_INTS(TN_Y)
 #undef TN_Y
-#define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T))
+#define TN_Y(N, T, K) TN_X(N, T, tn_u128, T, (T), TN_NO_PARTS)
 TN_WIDE(TN_Y)
 #undef TN_Y
 // an f32 sum is added up in f32, as `sum(a, x => x)` does; its result is a double of the same value
-#define TN_Y(N, T, K) TN_X(N, T, T, int64_t, tn_bits)
+#define TN_Y(N, T, K) TN_X(N, T, T, int64_t, tn_bits, TN_NO_PARTS)
 TN_FLOATS(TN_Y)
 #undef TN_Y
 #undef TN_X

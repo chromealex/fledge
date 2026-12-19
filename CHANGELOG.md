@@ -119,6 +119,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge run` and `fledge build` compile only the functions that the program can reach.
 - Channels take no lock to send and receive, and threads that wait for one look for a moment before they sleep. A
   pipeline of 28 threads that pass single numbers is several times faster; waiting threads still use no CPU.
+- `sum` of an integer array with more than 2 million items uses all cores in programs that use threads.
 - Small local arrays of numbers with a constant length (`array(8, 0.0)`, `[1, 2, 3]`, `range(0, 16)`) that stay in
   their function live on the stack in release builds, without bounds checks for constant indices, and loops over
   several of them use vector instructions (mandelbrot with eight points at a time: 2.7x faster).
