@@ -24,6 +24,9 @@
 
 // the runtime's checks of capabilities (spec/permissions.md); each stops the program when it is not allowed
 void tn_cap_path(const char *path, int32_t how);
+#ifdef _WIN32
+wchar_t *tn_wide(const char *path); // the runtime's: as UTF-16, 0 with errno if it is no UTF-8
+#endif
 
 // any thread may log or change these: log_fd under the lock, the others with atomics
 static int log_fd = 2, log_min = 1, log_json = 0;
@@ -41,8 +44,10 @@ int32_t fdg_log_to(const char *path) {
     int fd = 2;
     if (*path) {
         tn_cap_path(path, 1);
-#ifdef O_BINARY
-        fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_BINARY, 0644); // Windows: no \r before \n
+#ifdef _WIN32
+        wchar_t *w = tn_wide(path);
+        fd = w ? _wopen(w, O_WRONLY | O_CREAT | O_APPEND | O_BINARY, 0644) : -1; // no \r before \n
+        free(w);
 #else
         fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
 #endif
