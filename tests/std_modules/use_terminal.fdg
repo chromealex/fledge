@@ -1,0 +1,8 @@
+use terminal
+
+fn main() {
+	terminal.set_color(true)
+	let s = terminal.bold("x")
+	assert s!="x"&&terminal.strip(s)=="x"&&terminal.width()>0
+	print("ok")
+}

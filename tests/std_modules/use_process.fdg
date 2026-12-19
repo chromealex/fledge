@@ -1,0 +1,9 @@
+use process
+
+fn main() {
+	process.set_env("FLEDGE_MODULE_TEST", "1")?
+	assert (process.env("FLEDGE_MODULE_TEST")??"")=="1"&&process.pid()>0
+	let r = process.run("git", ["--version"])?
+	assert r.code==0&&starts_with(r.out, "git version")
+	print("ok")
+}

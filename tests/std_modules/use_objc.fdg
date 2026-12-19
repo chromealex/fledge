@@ -1,0 +1,7 @@
+use objc
+
+fn main() {
+	let s = objc.nsstr("hi")
+	assert objc.text(s)=="hi"
+	print("ok")
+}

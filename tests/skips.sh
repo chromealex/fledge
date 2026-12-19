@@ -17,7 +17,8 @@ cc_takes no-such-compiler && fail "cc_takes: no compiler"
 # what the compiler says about a library that is nowhere
 printf 'link "fledge_no_such_lib"\n\nextern fn f() -> int\n\nfn main() {\n\tprint(f())\n}\n' > "$dir/a.fdg"
 out=$("$fledge" run "$dir/a.fdg" 2>&1)
-lib_missing "$out" && [ "$lib" = fledge_no_such_lib ] || fail "lib_missing does not see a missing library in: $out"
+CI= lib_missing "$out" && [ "$lib" = fledge_no_such_lib ] || fail "lib_missing does not see a missing library in: $out"
+CI=true lib_missing "$out" && fail "lib_missing lets a runner of CI go without a library"
 # the linker finds it: the compiler is wrong, so nothing is missing (libm is everywhere)
 lib_missing "${out//fledge_no_such_lib/m}" && fail "lib_missing believes a compiler that does not find libm"
 # another error is no reason

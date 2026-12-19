@@ -1,0 +1,9 @@
+use random
+
+fn main() {
+	random.seed(7)
+	let a = random.int(1, 1000)
+	random.seed(7)
+	assert random.int(1, 1000)==a
+	print("ok")
+}

@@ -1,0 +1,10 @@
+use audio
+
+fn main() {
+	let t = audio.tone(440.0, 0.1, "sine")
+	audio.mix(t, audio.noise(0.05, 1), 0.0, 0.5)
+	let path = args()[0]+"/a.wav"
+	audio.write(path, t)?
+	assert audio.frames(audio.read(path)?)==audio.frames(t)
+	print("ok")
+}

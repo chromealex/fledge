@@ -43,6 +43,8 @@ pub struct Checker<'a> {
     pub errs: Vec<Diag>,
     /// variables of a T? or T! that an error already showed used as a T, in this function: later uses add nothing
     unwrapped: Vec<usize>,
+    /// the structs that Prog::is_shared names
+    shared_types: Vec<usize>,
     /// FDG2xxx, which do not stop the program; `front` takes them out of the errors
     pub warns: Vec<Diag>,
     /// the type of the `let` being checked, when it is written `float` or `f32`: a fix of FDG2003 makes it f64
@@ -529,6 +531,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         used: uses.as_ref().map(|_| vec![]),
         errs: vec![],
         unwrapped: vec![],
+        shared_types: vec![],
         structs: vec![],
         snames: Names::new(&links),
         enums: vec![],
@@ -586,6 +589,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             c.err("FDG0004", s.sp, format!("type `{}` is already defined", s.name));
         }
         c.structs.push((s.name.clone(), vec![], s.by_value));
+        if p.is_shared(s) {
+            c.shared_types.push(i);
+        }
     }
     c.declare_globals(p);
     c.declare_generics();
@@ -2144,9 +2150,10 @@ impl<'a> Checker<'a> {
             }
             SK::If(c, a, b) => {
                 let fixed = self.fixed(c);
+                let errs = self.errs.len();
                 self.want(c, &Ty::Bool, "a condition");
                 // a condition known before the program runs: the other branch is dropped unchecked (spec/conditional.md)
-                if fixed && c.ty == Ty::Bool {
+                if fixed && c.ty == Ty::Bool && self.errs.len() == errs && !uses_err(c) {
                     if let Ok(EK::Bool(v)) = fold(c) {
                         c.k = EK::Bool(v);
                         if v { b.clear() } else { a.clear() }

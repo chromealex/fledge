@@ -1,0 +1,9 @@
+use cli
+
+fn main() {
+	let o = cli.options("t", "A test")
+	cli.flag(o, "fast", "f", "Faster")
+	cli.arg(o, "folder", "A folder")
+	assert !cli.parse(o).help
+	print("ok")
+}

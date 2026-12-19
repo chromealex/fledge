@@ -1,0 +1,10 @@
+use log
+
+fn main() {
+	let path = args()[0]+"/log"
+	log.to_file(path)?
+	log.warn("slow")
+	log.to_stderr()
+	assert contains(read_file(path), "slow")
+	print("ok")
+}

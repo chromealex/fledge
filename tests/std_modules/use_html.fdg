@@ -1,0 +1,6 @@
+use html
+
+fn main() {
+	assert html.render("<b>{{a}}</b>", {"a": "x < y"})?=="<b>x &lt; y</b>"
+	print("ok")
+}

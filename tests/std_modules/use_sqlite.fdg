@@ -1,0 +1,10 @@
+use sqlite
+
+fn main() {
+	let db = sqlite.open(args()[0]+"/a.db")?
+	sqlite.run(db, "create table t(a text)", [])?
+	sqlite.run(db, "insert into t values(?)", [sqlite.Text("tea")])?
+	assert sqlite.as_text(sqlite.rows(db, "select a from t", [])?[0][0])=="tea"
+	sqlite.close(db)
+	print("ok")
+}

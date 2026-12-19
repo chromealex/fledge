@@ -1,0 +1,8 @@
+use collections
+
+fn main() {
+	let h = collections.max_heap_of([3, 9, 4])
+	let s = collections.set_of([1, 1, 2])
+	assert (pop(h)??0)==9&&len(s)==2
+	print("ok")
+}

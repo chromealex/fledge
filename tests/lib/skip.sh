@@ -13,8 +13,9 @@ cc_takes() {
 }
 
 # lib_missing OUTPUT: does the compiler say in OUTPUT that a C library is missing, and does the linker not find it
-# either? Sets lib to its name.
+# either? Sets lib to its name. Never in CI: our runners have every library (.github/workflows/ci.yml), or a module
+# that is broken on a system would look like one that was left out.
 lib_missing() {
     lib=$(sed -n 's/.*C library `\([^`]*\)` ([^)]*) was not found.*/\1/p' <<<"$1" | head -1)
-    [ -n "$lib" ] && ! cc_takes cc -L/opt/homebrew/lib -L/usr/local/lib "-l$lib"
+    [ -n "$lib" ] && [ -z "$CI" ] && ! cc_takes cc -L/opt/homebrew/lib -L/usr/local/lib "-l$lib"
 }

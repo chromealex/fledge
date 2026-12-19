@@ -1,0 +1,6 @@
+use regex
+
+fn main() {
+	assert regex.replace("(\\d+)", "a 12", "<$1>")=="a <12>"
+	print("ok")
+}

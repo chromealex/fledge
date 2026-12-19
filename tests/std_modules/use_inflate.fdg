@@ -1,0 +1,8 @@
+use encoding
+use inflate
+
+fn main() {
+	let gz = encoding.from_base64("H4sIAAAAAAACA0tMSgYAwkEkNQMAAAA=")?
+	assert inflate.all(gz, inflate.Gzip, 1000)?=="abc"
+	print("ok")
+}

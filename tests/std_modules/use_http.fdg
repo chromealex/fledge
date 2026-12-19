@@ -1,0 +1,10 @@
+use http
+
+fn main() {
+	let s = http.start(0, r => http.text(200, r.method+" "+r.body))?
+	// the client is libcurl
+	let a = http.post($"http://127.0.0.1:{s.port}/", "hi", "text/plain")?
+	assert a.status==200&&a.body=="POST hi"
+	http.stop(s)
+	print("ok")
+}

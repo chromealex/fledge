@@ -12,8 +12,8 @@
 | `sqlite.stop(q)` | ends a query before its last row |
 | `sqlite.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `sqlite.begin(db)`, `sqlite.commit(db)`, `sqlite.rollback(db)` | `!`: a transaction |
-| `sqlite.last_id(db)` | the rowid of the last INSERT |
-| `sqlite.close(db)` | db cannot be used after this |
+| `sqlite.last_id(db)` | the rowid of the last INSERT of this task; 0 if none |
+| `sqlite.close(db)` | closes it for all tasks; db cannot be used after this |
 | `sqlite.as_int(v)`, `sqlite.as_float(v)`, `sqlite.as_text(v)`, `sqlite.is_null(v)` | a column value as long, f64, str; Null gives 0, 0.0, "" |
 | `sqlite.version()` | the library version |
 
@@ -24,6 +24,15 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 - `?` in sql takes the next item of values: `[sqlite.Text(name), sqlite.Int(age)]`. Never build SQL with `+`.
 - Each SQL text is prepared once and kept with its db, so a loop of the same `run` is fast. Put many writes into
   one transaction: one `begin` and `commit` around 100,000 inserts instead of 100,000 commits.
+- **One `Db` for all threads.** Tasks, handlers of `http`, `websocket` and `jobs` and parallel code may use the same
+  `Db`: a copy of it is the same database. They use its one connection in turn, call by call, so `:memory:`, PRAGMAs and
+  temporary tables are the same for all.
+- **Transactions never mix.** From `begin` to `commit` or `rollback` the database belongs to the task, handler call or
+  part of `parallel` that began; the others wait, up to 5 seconds, then their call fails with "is locked". Keep
+  transactions short. One that is still open when its task or handler call ends, also by a runtime error, is rolled
+  back. Parallel code inside a transaction cannot use the database: its parts wait for the end of the transaction.
+- `last_id`, and `last_insert_rowid()` in SQL, are those of the task itself.
+- For reads that run at the same time open one `Db` per task, for a file in WAL mode (`pragma journal_mode = wal`).
 - Errors carry SQLite's message and the SQL: `sqlite: UNIQUE constraint failed: users.name in: insert ...`.
 - Text with zero bytes in it should be stored as Blob.
 - `rows` gives the whole result; `query` and `next` give one row at a time: loop with

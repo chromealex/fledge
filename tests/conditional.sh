@@ -79,6 +79,12 @@ err "there is no .target.system" $'if target.system == "ios" {\n\tfn f() {}\n}\n
 err "there is no .target.cpu" $'fn main() {\n\tprint(target.cpu)\n}'
 err "a top-level .if. can use only" $'const N = 3\nif N > 2 {\n\tfn f() {}\n}\nfn main() {}'
 err "feature takes a name in quotes" $'fn main() {\n\tprint(feature(1))\n}'
+# a wrong condition of literals only is an error, not a crash of the checker
+for c in 'false == 0' '"a" == 1' 'true+1 > 2' '-"a" == 1' '!1' '"a"'; do
+	printf 'fn main() {\n\tif %s {\n\t\tprint(1)\n\t}\n}\n' "$c" > e.fdg
+	out=$("$fledge" check e.fdg 2>&1)
+	grep -q '^{"ok":false.*"FDG0006"' <<<"$out" || fail "error for the condition $c: $out"
+done
 # a local named target hides it
 cat > l.fdg <<'FLEDGE'
 struct T {

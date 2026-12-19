@@ -1,0 +1,7 @@
+use js
+use webgl
+
+fn main() {
+	webgl.context(js.global("canvas"))
+	print("ok")
+}

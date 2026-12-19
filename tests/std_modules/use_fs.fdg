@@ -1,0 +1,11 @@
+use fs
+
+fn main() {
+	let d = args()[0]+"/one/two"
+	fs.make_dir(d)?
+	fs.write(fs.join(d, "f.txt"), "abc")?
+	assert len(fs.walk(args()[0]+"/one")?)==1&&fs.info(fs.join(d, "f.txt"))?.size==3
+	fs.remove(args()[0]+"/one")?
+	assert !fs.exists(d)
+	print("ok")
+}

@@ -1,0 +1,7 @@
+use url
+
+fn main() {
+	let u = url.parse("https://Example.com:8080/a?q=1")?
+	assert u.host=="example.com"&&u.port==8080
+	print("ok")
+}
