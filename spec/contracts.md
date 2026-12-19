@@ -42,7 +42,10 @@ struct Range {
   error goes back unchecked. `-> !` and functions without a result have no `result`.
 - `invariant COND` among the fields of a struct names the fields directly. It is checked when a struct
   literal is made, and when a function that assigns to a field of a parameter of that struct returns
-  (`r.lo -= 1` inside `fn widen(r: Range)`). Other changes are not checked. Not in generic structs.
+  (`r.lo -= 1` inside `fn widen(r: Range)`), also under another name of it, and for a struct of another file.
+  Not in generic structs. A function that only reads it, or passes it on, checks nothing.
+- Not checked: changes of a struct in a local variable or a global, of one inside a struct, array or map
+  (`o.r.lo = 9`, `rs[0].lo = 9`, `for r in rs`), and by C code. Planned for 1.1.
   `json.read` and `config.read` give a value that breaks the invariant as their error (`T!`), with the
   message of FDG1028 (not in release builds without `--contracts=all`).
 - The `"line"` of a false `requires` is the line of the call, `"clause_line"` that of the clause (with
@@ -61,9 +64,8 @@ constants and fields are accessible to every file that may use theirs: all files
 `internal/` (`fledge spec packages`). Existing invariants
 are optional correctness contracts, not access control or a security boundary.
 
-Current invariant coverage is limited to the construction and function-return cases described
-above. Direct field writes, aliases and other mutations are not universally checked. Release
-contract settings can disable checks. Do not rely on invariants as a sandbox; capabilities
+Invariants are checked only in the cases described above, and release builds check them only with
+`--contracts=all`. Do not rely on invariants as a sandbox; capabilities
 remain independent.
 
 ## Checked when the program is compiled

@@ -82,7 +82,7 @@ fn rename(e: &mut Expr, to: &dyn Fn(&str, Span) -> Option<Expr>) {
 /// A struct with an invariant: its name, the function that checks it, its fields and clauses.
 struct Inv {
     name: String,
-    check: String,
+    sp: Span,
     fields: Vec<String>,
     clauses: Vec<Clause>,
 }
@@ -92,6 +92,23 @@ struct Lower<'a> {
     errs: Vec<Diag>,
     /// the function being lowered starts with `let at'line = ?call_line()`
     at_line: bool,
+    /// the checks at the return of functions in other files than the struct, in the file of the struct
+    made: Vec<Func>,
+}
+/// The invariants by file and name of the struct, and the file that a `use` of a file names.
+struct Invs<'a> {
+    all: HashMap<(usize, String), Inv>,
+    used: &'a dyn Fn(usize, &str) -> Option<usize>,
+}
+impl Invs<'_> {
+    /// The invariant of the struct that `file` calls `n`: `Range`, or `shapes.Range` of another file.
+    fn find(&self, file: usize, n: &str) -> Option<&Inv> {
+        let (file, n) = match n.split_once('.') {
+            Some((m, x)) => ((self.used)(file, m)?, x),
+            None => (file, n),
+        };
+        self.all.get(&(file, n.to_string()))
+    }
 }
 
 impl Lower<'_> {
@@ -174,7 +191,7 @@ impl Lower<'_> {
     }
 
     /// Contracts of function `f` (generic with `tps`). Gives the new function that checks them, if one is needed.
-    fn func(&mut self, f: &mut Func, cs: &[&Clause], invs: &HashMap<(usize, String), Inv>, file: usize, shader: bool) {
+    fn func(&mut self, f: &mut Func, cs: &[&Clause], invs: &Invs, file: usize, shader: bool) {
         let req: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == REQUIRES).collect();
         let ens: Vec<&Clause> = cs.iter().copied().filter(|c| c.kind == ENSURES).collect();
         if shader && !cs.is_empty() {
@@ -219,13 +236,11 @@ impl Lower<'_> {
             return;
         }
         // parameters of a struct with an invariant whose fields the function assigns
-        let mut keep: Vec<(String, &Inv)> = vec![];
+        let mut keep: Vec<(String, &Inv, Option<String>)> = vec![];
         for (n, _, t) in &f.params {
             if let TyEx::Name(t, _) = t {
-                if let Some(inv) = invs.get(&(file, t.clone())) {
-                    if assigns(&f.body, n) {
-                        keep.push((n.clone(), inv));
-                    }
+                if let Some(inv) = invs.find(file, t).filter(|_| assigns(&f.body, n)) {
+                    keep.push((n.clone(), inv, t.split_once('.').map(|m| m.0.to_string())));
                 }
             }
         }
@@ -280,15 +295,25 @@ impl Lower<'_> {
         // what is checked at every return
         let mut checks: Vec<Stmt> = ens.iter().zip(ens_conds).map(|(c, cond)| self.check(c, cond, &owner, &names)).collect();
         // the invariant of a struct whose fields the function changed, named after the function
-        for (n, inv) in keep {
+        for (n, inv, module) in keep {
             let v = to(&n, sp).unwrap_or_else(|| var(&n, sp));
-            let field = |x: &str, sp: Span| inv.fields.iter().any(|f| f == x).then(|| ex(EK::Field(Box::new(Expr { sp, ..v.clone() }), x.into(), sp, 0), sp));
+            let it = if module.is_some() { var(IT, inv.sp) } else { v.clone() };
+            let field = |x: &str, sp: Span| inv.fields.iter().any(|f| f == x).then(|| ex(EK::Field(Box::new(Expr { sp, ..it.clone() }), x.into(), sp, 0), sp));
             let names: Vec<(String, String, Expr)> = inv.fields.iter().map(|f| (f.clone(), format!("{n}.{f}"), field(f, sp).unwrap())).collect();
+            let mut own = vec![];
             for c in &inv.clauses {
                 let mut cond = c.e.clone();
                 rename(&mut cond, &field);
-                checks.push(self.check(c, cond, &format!("{}\t after {owner} changed {n}", inv.name), &names));
+                own.push(self.check(c, cond, &format!("{}\t when {owner} returned", inv.name), &names));
             }
+            let Some(m) = module else {
+                checks.extend(own);
+                continue;
+            };
+            // the clause means what its names mean in the file of the struct, so the check is a function there
+            let name = format!("{}'after{}", inv.name, self.made.len());
+            self.made.push(func(name.clone(), inv.sp, TyEx::Name(inv.name.clone(), inv.sp), None, own));
+            checks.push(st(SK::Expr(call(&format!("{m}.{name}"), sp, vec![v])), sp));
         }
         let ret = f.ret.clone();
         let optional = matches!(ret, Some(TyEx::Opt(..) | TyEx::Res(..)));
@@ -425,7 +450,12 @@ impl Lower<'_> {
     }
 }
 
-/// Whether `b` assigns to a field of the variable `n`, as in `n.x = 1` or `n.a.b += 2`.
+/// A function of one parameter, the struct, at the place of the struct.
+fn func(name: String, sp: Span, ty: TyEx, ret: Option<TyEx>, body: Vec<Stmt>) -> Func {
+    Func { name, sp, params: vec![(IT.into(), sp, ty)], ret, body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() }
+}
+
+/// Whether `b` assigns to a field of the variable `n` or of another name of it, as in `n.x = 1` or `n.a.b += 2`.
 fn assigns(b: &[Stmt], n: &str) -> bool {
     fn root(e: &Expr) -> Option<&str> {
         match &e.k {
@@ -475,37 +505,23 @@ fn assigns(b: &[Stmt], n: &str) -> bool {
         if scan(b, &mut aliases, &mut changed) { return true; }
         if !changed { break; }
     }
-    // Before name/type resolution, a call receiving an alias may mutate it.
-    // Conservatively check on return rather than guessing callee purity.
-    let mut body = b.to_vec();
-    let mut passed = false;
-    walk(&mut body, &mut |e| {
-        match &e.k {
-            // Only resolved, intrinsically read-only builtins are exempt.
-            // A user function with the same spelling is not evidence of purity.
-            EK::Call(_, _, _, Callee::Builtin(B::Len | B::Abs | B::Min | B::Max | B::Hash)) => {}
-            EK::Call(_, _, args, _) | EK::CallFn(_, args) => {
-                passed |= args.iter().any(|arg| root(arg).is_some_and(|r| aliases.contains(r)));
-            }
-            _ => {}
-        }
-    }, &mut |_| {});
-    passed
+    // a function that only passes it on is not one of them: what it calls has a check of its own
+    false
 }
 
 /// Turns the contracts of `p` into code. `level`: 0 none (`--no-contracts`), 1 only `requires` (release builds),
 /// 2 all. `at` gives the file of a place in the source; `derived` is the file of json and config readers.
-pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, derived: Option<usize>) -> Vec<Diag> {
+pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, used: &dyn Fn(usize, &str) -> Option<usize>, derived: Option<usize>) -> Vec<Diag> {
     let mut all = std::mem::take(&mut p.contracts);
     match level {
         0 => all.clear(),
         1 => all.retain(|c| c.kind == REQUIRES),
         _ => {}
     }
-    let mut l = Lower { src, errs: vec![], at_line: false };
+    let mut l = Lower { src, errs: vec![], at_line: false, made: vec![] };
     l.preconditions(p, &mut all);
     // invariants: file and name of the struct -> its check
-    let mut invs: HashMap<(usize, String), Inv> = HashMap::new();
+    let mut invs = Invs { all: HashMap::new(), used };
     let mut made = vec![];
     for s in &p.structs {
         let cs: Vec<&Clause> = all.iter().filter(|c| c.kind == INVARIANT && c.on == s.sp).collect();
@@ -525,7 +541,7 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
         body.push(st(SK::Return(Some(var(IT, sp))), sp));
         let name = format!("{}'inv", s.name);
         let ty = TyEx::Name(s.name.clone(), sp);
-        made.push(Func { name: name.clone(), sp, params: vec![(IT.into(), sp, ty.clone())], ret: Some(ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        made.push(func(name, sp, ty.clone(), Some(ty), body));
         // for the readers of json and config: the message, or "" when it holds
         let mut body = vec![];
         for c in &cs {
@@ -538,9 +554,9 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
         body.push(st(SK::Return(Some(ex(EK::Str(String::new()), sp))), sp));
         let ty = TyEx::Name(s.name.clone(), sp);
         let str_ty = TyEx::Name("str".into(), sp);
-        made.push(Func { name: format!("{}'broken", s.name), sp, params: vec![(IT.into(), sp, ty)], ret: Some(str_ty), body, is_test: false, ext: None, nparams: 0, locals: vec![], ret_ty: Ty::Void, env: Layout::default() });
+        made.push(func(format!("{}'broken", s.name), sp, ty, Some(str_ty), body));
         let clauses = cs.into_iter().cloned().collect();
-        invs.insert((at(sp.s), s.name.clone()), Inv { name: s.name.clone(), check: name, fields, clauses });
+        invs.all.insert((at(sp.s), s.name.clone()), Inv { name: s.name.clone(), sp, fields, clauses });
     }
     for (_, s) in &p.gstructs {
         if let Some(c) = all.iter().find(|c| c.kind == INVARIANT && c.on == s.sp) {
@@ -556,7 +572,7 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
     for f in &mut p.funcs {
         let cs: Vec<&Clause> = all.iter().filter(|c| c.kind != INVARIANT && c.on == f.sp).collect();
         k += 1;
-        if f.is_test || f.ext.is_some() || (cs.is_empty() && invs.is_empty()) {
+        if f.is_test || f.ext.is_some() || (cs.is_empty() && invs.all.is_empty()) {
             continue;
         }
         let file = at(f.sp.s);
@@ -565,19 +581,17 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
     for (_, f) in &mut p.gfuncs {
         let cs: Vec<&Clause> = all.iter().filter(|c| c.kind != INVARIANT && c.on == f.sp).collect();
         k += 1;
-        if cs.is_empty() && invs.is_empty() {
+        if cs.is_empty() && invs.all.is_empty() {
             continue;
         }
         let file = at(f.sp.s);
         l.func(f, &cs, &invs, file, shaders[k - 1]);
     }
     p.funcs.extend(made);
+    p.funcs.append(&mut l.made);
     // the readers of json and config (src/derive.rs) ask `_invariant(v, "shapes.Range")`: the message of a
     // broken invariant, which they turn into their error, or "" (also when there is no invariant to check)
-    let has = |n: &str, file: usize| match n.split_once('.') {
-        None => invs.contains_key(&(file, n.to_string())),
-        Some((_, x)) => invs.keys().any(|k| k.1 == x && k.0 != file),
-    };
+    let has = |n: &str, file: usize| invs.find(file, n).is_some();
     for f in p.funcs.iter_mut().filter(|f| Some(at(f.sp.s)) == derived) {
         walk(&mut f.body, &mut |e| {
             let EK::Call(n, sp, a, Callee::Unresolved) = &mut e.k else { return };
@@ -590,24 +604,15 @@ pub fn lower(p: &mut Prog, src: &str, level: u8, at: &dyn Fn(usize) -> usize, de
         }, &mut |_| {});
     }
     // every literal of a struct with an invariant goes through its check, except in the readers
-    if !invs.is_empty() {
+    if !invs.all.is_empty() {
         let wrap = |b: &mut Vec<Stmt>| {
             walk(b, &mut |e| {
                 let EK::Struct(n, _) = &e.k else { return };
                 if Some(at(e.sp.s)) == derived {
                     return;
                 }
-                let check = match n.split_once('.') {
-                    None => invs.get(&(at(e.sp.s), n.clone())).map(|i| i.check.clone()),
-                    // a struct of another file: `shapes.Range` is checked by `shapes.Range'inv`
-                    Some((m, x)) => {
-                        let mut it = invs.iter().filter(|(k, _)| k.1 == x && k.0 != at(e.sp.s));
-                        match (it.next(), it.next()) {
-                            (Some(_), None) => Some(format!("{m}.{x}'inv")),
-                            _ => None,
-                        }
-                    }
-                };
+                // `shapes.Range` of another file is checked by `shapes.Range'inv`
+                let check = invs.find(at(e.sp.s), n).map(|_| format!("{n}'inv"));
                 if let Some(c) = check {
                     let sp = e.sp;
                     let lit = std::mem::replace(e, ex(EK::Bool(false), sp));

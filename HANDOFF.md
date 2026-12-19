@@ -203,6 +203,12 @@ Each agent reports back; the coordinator relays stage reports to the owner.
 - Deferred to 1.1 (the owner, 19 Dec): a mark that a C library may be used from several threads. In 1.0 a value that holds
   an object of a user's own C library stays in one task (otherwise a compile error, FDG0012); the others talk to that task
   through a channel. The mark must be able to come later without breaking programs.
+- Deferred to 1.1 (19 Dec): invariants checked at every change of a struct: in locals, globals, structs, arrays and maps,
+  and after name resolution. It needs a pass after type checking, with its cost measured. What 1.0 checks: spec/contracts.md.
+- Deferred to 1.1 (19 Dec): in the JIT, no overflow check on a 2-D index `i*n+j` where n*n fits in an int and i and j are
+  below n. Not built. The most it can give, measured with all overflow checks of the program off: matmul32 in `fledge run`
+  about -50% cycles, a minimal program 2.12 to 1.07 Gcycles. Release builds and most other programs gain nothing. It removes
+  a safety check, so it needs a fuzzer of its own (notes in QUEUE.md of 19 Dec).
 - Deferred to 1.1 (the owner, 19 Dec): string interning, only where it pays, not for all texts of the language. To try:
   identifiers and module keys in the compiler, equal literals stored once, JSON keys and CSV headers while parsing.
   Measure each on its own after 1.0 (time and memory) and keep only those with a visible gain.
