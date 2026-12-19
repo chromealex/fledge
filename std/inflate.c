@@ -12,6 +12,7 @@
 #include <string.h>
 
 #if defined(__aarch64__) && (defined(__APPLE__) || defined(__linux__))
+#include <arm_acle.h>
 #include <arm_neon.h>
 #ifdef __linux__
 #include <sys/auxv.h>
@@ -57,7 +58,7 @@ static const char *const fi_text[] = { "", "", "", "incorrect header check", "un
 //   32-46  the base of a length or distance, 0 without one
 //   48     something else: with 49 set a second table, at entry 32-46, with 12-15 its bits; with 50 set the end of
 //          the block; else a code that does not exist
-//   63     no distance follows
+//   63     no distance follows (51-62 are 0, so that e >> 52 is 2048, the size of FI_NONE entries, or 0)
 #define FI_LITERAL 0x100u
 #define FI_ODD ((uint64_t)1 << 48)
 #define FI_SUB ((uint64_t)1 << 49)
@@ -71,7 +72,6 @@ typedef struct {
     uint64_t bits;
     uint32_t n;
     uint8_t state, last, gzip, format; // format: 0 raw deflate, 1 zlib, 2 gzip, 3 gzip or zlib
-    uint8_t fixed;                     // the tables hold the fixed codes
     uint8_t lbits, joined;             // bits of the first level of lt; fi_join: 0 no, 1 next, 2 done
     uint32_t flags, left, dist;        // gzip header flags; bytes left of a stored block, match or field
     uint32_t lits, nlits;              // literals to write before the match
@@ -79,8 +79,13 @@ typedef struct {
     uint32_t check;
     uint64_t made; // bytes of this member so far
     uint8_t lens[320];
-    uint64_t lt[FI_LSIZE], dt[FI_DSIZE + 256];
+    const uint64_t *lt, *dt; // the tables in use: those below or fi_fixed_lt and fi_fixed_dt
+    uint64_t ltab[FI_LSIZE], dtab[FI_DSIZE + 256];
 } fi_state;
+
+// The tables of the fixed codes, made by the first thread that needs them: 0 no, 1 being made, 2 ready.
+static uint64_t fi_fixed_lt[1 << FI_LSMALL], fi_fixed_dt[FI_NONE + 256];
+static int fi_fixed_ready;
 
 static inline uint64_t fi_load64(const uint8_t *p) {
     uint64_t v;
@@ -98,35 +103,46 @@ static const uint32_t fi_crc4[16] = { 0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x7
 
 // c: the inner value, without the two complements
 static uint32_t fi_crc_bytes(uint32_t c, const uint8_t *p, size_t n) {
+#if FI_PMULL && defined(__ARM_FEATURE_CRC32)
+    for (; n >= 8; n -= 8, p += 8) c = __crc32d(c, fi_load64(p));
+    while (n--) c = __crc32b(c, *p++);
+#else
     while (n--) {
         c ^= *p++;
         c = c >> 4 ^ fi_crc4[c & 15];
         c = c >> 4 ^ fi_crc4[c & 15];
     }
+#endif
     return c;
 }
 
-// CRC-32 by folding 64 bytes at a time with carry-less products (Gopal et al., Intel 2009). The constants are
-// x^(512+32), x^(512-32), x^(128+32), x^(128-32) mod P, reflected.
+// CRC-32 by folding 128 bytes at a time with carry-less products (Gopal et al., Intel 2009). The constants are
+// x^(1024+32), x^(1024-32), x^(128+32), x^(128-32) mod P, reflected.
 #if FI_PMULL
 #if defined(__linux__) && !defined(__ARM_FEATURE_AES)
 __attribute__((target("+crypto")))
 #endif
 static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
-    uint64x2_t k = { 0x154442bd4, 0x1c6e41596 }, v[4];
-#define FI_FOLD(a, b) veorq_u64(veorq_u64(vreinterpretq_u64_p128(vmull_p64(vgetq_lane_u64(a, 0), vgetq_lane_u64(k, 0))), \
-    vreinterpretq_u64_p128(vmull_high_p64(vreinterpretq_p64_u64(a), vreinterpretq_p64_u64(k)))), b)
-    for (int i = 0; i < 4; i++) v[i] = vreinterpretq_u64_u8(vld1q_u8(p + 16 * i));
+    uint64x2_t k = { 0x1e88ef372, 0x14a7fe880 }, v[8];
+#if defined(__ARM_FEATURE_SHA3)
+#define FI_XOR3(a, b, c) veor3q_u64(a, b, c)
+#else
+#define FI_XOR3(a, b, c) veorq_u64(veorq_u64(a, b), c)
+#endif
+#define FI_FOLD(a, b) FI_XOR3(vreinterpretq_u64_p128(vmull_p64(vgetq_lane_u64(a, 0), vgetq_lane_u64(k, 0))), \
+    vreinterpretq_u64_p128(vmull_high_p64(vreinterpretq_p64_u64(a), vreinterpretq_p64_u64(k))), b)
+    for (int i = 0; i < 8; i++) v[i] = vreinterpretq_u64_u8(vld1q_u8(p + 16 * i));
     v[0] = veorq_u64(v[0], vsetq_lane_u64(c, vdupq_n_u64(0), 0));
-    for (p += 64, n -= 64; n >= 64; p += 64, n -= 64)
-        for (int i = 0; i < 4; i++) v[i] = FI_FOLD(v[i], vreinterpretq_u64_u8(vld1q_u8(p + 16 * i)));
+    for (p += 128, n -= 128; n >= 128; p += 128, n -= 128)
+        for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], vreinterpretq_u64_u8(vld1q_u8(p + 16 * i)));
     k = (uint64x2_t){ 0x1751997d0, 0x0ccaa009e };
-    for (int i = 1; i < 4; i++) v[0] = FI_FOLD(v[0], v[i]);
+    for (int i = 1; i < 8; i++) v[0] = FI_FOLD(v[0], v[i]);
     for (; n >= 16; p += 16, n -= 16) v[0] = FI_FOLD(v[0], vreinterpretq_u64_u8(vld1q_u8(p)));
     uint8_t b[16];
     vst1q_u8(b, vreinterpretq_u8_u64(v[0]));
     return fi_crc_bytes(fi_crc_bytes(0, b, 16), p, n);
 #undef FI_FOLD
+#undef FI_XOR3
 }
 static int fi_can_fold(void) {
 #ifdef __linux__
@@ -138,14 +154,14 @@ static int fi_can_fold(void) {
 #elif FI_CLMUL
 __attribute__((target("pclmul,sse2")))
 static uint32_t fi_crc_fold(uint32_t c, const uint8_t *p, size_t n) {
-    __m128i k = _mm_set_epi64x(0x1c6e41596, 0x154442bd4), v[4];
+    __m128i k = _mm_set_epi64x(0x14a7fe880, 0x1e88ef372), v[8];
 #define FI_FOLD(a, b) _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(a, k, 0x00), _mm_clmulepi64_si128(a, k, 0x11)), b)
-    for (int i = 0; i < 4; i++) v[i] = _mm_loadu_si128((const __m128i *)(p + 16 * i));
+    for (int i = 0; i < 8; i++) v[i] = _mm_loadu_si128((const __m128i *)(p + 16 * i));
     v[0] = _mm_xor_si128(v[0], _mm_cvtsi32_si128((int)c));
-    for (p += 64, n -= 64; n >= 64; p += 64, n -= 64)
-        for (int i = 0; i < 4; i++) v[i] = FI_FOLD(v[i], _mm_loadu_si128((const __m128i *)(p + 16 * i)));
+    for (p += 128, n -= 128; n >= 128; p += 128, n -= 128)
+        for (int i = 0; i < 8; i++) v[i] = FI_FOLD(v[i], _mm_loadu_si128((const __m128i *)(p + 16 * i)));
     k = _mm_set_epi64x(0x0ccaa009e, 0x1751997d0);
-    for (int i = 1; i < 4; i++) v[0] = FI_FOLD(v[0], v[i]);
+    for (int i = 1; i < 8; i++) v[0] = FI_FOLD(v[0], v[i]);
     for (; n >= 16; p += 16, n -= 16) v[0] = FI_FOLD(v[0], _mm_loadu_si128((const __m128i *)p));
     uint8_t b[16];
     _mm_storeu_si128((__m128i *)b, v[0]);
@@ -157,7 +173,7 @@ static int fi_can_fold(void) { return __builtin_cpu_supports("pclmul"); }
 
 static uint32_t fi_crc(uint32_t crc, const uint8_t *p, size_t n) {
 #if FI_PMULL || FI_CLMUL
-    if (n >= 64 && fi_can_fold()) return ~fi_crc_fold(~crc, p, n);
+    if (n >= 128 && fi_can_fold()) return ~fi_crc_fold(~crc, p, n);
 #endif
     return ~fi_crc_bytes(~crc, p, n);
 }
@@ -317,10 +333,35 @@ static void fi_join(uint64_t *t, uint32_t root) {
 // few: so little input is left that a small table is faster
 static int fi_tables(fi_state *s, int few) {
     s->lbits = few ? FI_LSMALL : FI_LBITS;
-    if (!fi_build(s->lt, 1u << s->lbits, FI_LSIZE, s->lbits, s->lens, s->nlen, 1)) return FI_LENS;
-    if (!fi_build(s->dt, FI_NONE + 256, FI_DSIZE + 256, FI_DBITS, s->lens + s->nlen, s->ndist, 2)) return FI_DISTS;
+    if (!fi_build(s->ltab, 1u << s->lbits, FI_LSIZE, s->lbits, s->lens, s->nlen, 1)) return FI_LENS;
+    if (!fi_build(s->dtab, FI_NONE + 256, FI_DSIZE + 256, FI_DBITS, s->lens + s->nlen, s->ndist, 2)) return FI_DISTS;
+    s->lt = s->ltab;
+    s->dt = s->dtab;
     s->joined = 0;
     return 0;
+}
+
+static void fi_fixed(fi_state *s) {
+    s->joined = 2; // no two fixed codes fit into one look-up
+    s->lbits = FI_LSMALL;
+    s->lt = fi_fixed_lt;
+    s->dt = fi_fixed_dt;
+    int made = __atomic_load_n(&fi_fixed_ready, __ATOMIC_ACQUIRE);
+    if (made == 2) return;
+    int mine = made == 0 && __atomic_compare_exchange_n(&fi_fixed_ready, &made, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE);
+    if (!mine) { // another thread is at it: make them here
+        s->lt = s->ltab;
+        s->dt = s->dtab;
+    }
+    uint8_t lens[288];
+    memset(lens, 8, 144);
+    memset(lens + 144, 9, 112);
+    memset(lens + 256, 7, 24);
+    memset(lens + 280, 8, 8);
+    fi_build((uint64_t *)s->lt, 1 << FI_LSMALL, 1 << FI_LSMALL, FI_LSMALL, lens, 288, 1);
+    memset(lens, 5, 32);
+    fi_build((uint64_t *)s->dt, FI_NONE + 256, FI_NONE + 256, FI_DBITS, lens, 32, 2);
+    if (mine) __atomic_store_n(&fi_fixed_ready, 2, __ATOMIC_RELEASE);
 }
 
 // ---- the fast loop
@@ -406,7 +447,8 @@ static int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint
         n -= (uint32_t)e; // only the lowest 6 bits of n count in this loop
         uint32_t len = FI_EXTRA(e, old);
         // without a length the distance is an entry of zeros: no bits, distance 0
-        uint64_t d = dt[(e >> 55 & ~(uint64_t)255) | (bits & 255)];
+        const uint64_t *from_d = (const uint64_t *)((const char *)dt + (e >> 52)); // FI_ALONE: dt + FI_NONE
+        uint64_t d = from_d[bits & 255];
         if (__builtin_expect((d & FI_ODD) != 0, 0)) {
             if (d & FI_SUB) {
                 bits >>= FI_DBITS;
@@ -455,6 +497,14 @@ static int fi_fast(fi_state *s, const uint8_t **pin, const uint8_t *in_lim, uint
 // ---- everything else
 
 static inline void fi_more(fi_state *s, const uint8_t **in, const uint8_t *end) {
+    if (s->n >= 56) return;
+    if (end - *in >= 8) {
+        s->bits |= fi_load64(*in) << s->n;
+        *in += (63 - s->n) >> 3;
+        s->n |= 56;
+        s->bits &= ((uint64_t)1 << s->n) - 1;
+        return;
+    }
     while (s->n < 56 && *in < end) {
         s->bits |= (uint64_t)*(*in)++ << s->n;
         s->n += 8;
@@ -465,9 +515,8 @@ static void fi_start(fi_state *s, int format) {
     s->bits = 0;
     s->n = 0;
     s->format = (uint8_t)format;
-    memset(s->dt + FI_NONE, 0, 256 * sizeof *s->dt);
+    memset(s->dtab + FI_NONE, 0, 256 * sizeof *s->dtab);
     s->state = S_HEAD;
-    s->fixed = 0;
     s->made = 0;
 }
 
@@ -570,17 +619,7 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
         } else if (v == 2) {
             s->state = S_COUNTS;
         } else {
-            if (!s->fixed) {
-                memset(s->lens, 8, 144);
-                memset(s->lens + 144, 9, 112);
-                memset(s->lens + 256, 7, 24);
-                memset(s->lens + 280, 8, 8);
-                memset(s->lens + 288, 5, 32);
-                s->nlen = 288;
-                s->ndist = 32;
-                fi_tables(s, in_end - in < FI_FEW);
-                s->fixed = 1;
-            }
+            fi_fixed(s);
             s->state = S_CODES;
         }
         break;
@@ -617,7 +656,6 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
         s->ncode = (s->bits >> 10 & 15) + 4;
         FI_DROP(14);
         if (s->nlen > 286 || s->ndist > 30) FI_FAIL(FI_COUNTS);
-        s->fixed = 0;
         s->have = 0;
         memset(s->lens, 0, 19);
         s->state = S_CLENS;
@@ -628,14 +666,14 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
             s->lens[fi_order[s->have]] = s->bits & 7;
             FI_DROP(3);
         }
-        if (!fi_build(s->lt, 1u << FI_CBITS, FI_LSIZE, FI_CBITS, s->lens, 19, 0)) FI_FAIL(FI_CLENS);
+        if (!fi_build(s->ltab, 1u << FI_CBITS, FI_LSIZE, FI_CBITS, s->lens, 19, 0)) FI_FAIL(FI_CLENS);
         s->have = 0;
         s->state = S_LENS;
         // fall through
     case S_LENS:
         while (s->have < s->nlen + s->ndist) {
             if (s->n < 14) fi_more(s, &in, in_end);
-            uint64_t e = s->lt[s->bits & ((1u << FI_CBITS) - 1)];
+            uint64_t e = s->ltab[s->bits & ((1u << FI_CBITS) - 1)];
             uint32_t k = e & 15, sym = (uint32_t)(e >> 32);
             if (sym < 16) {
                 if (k > s->n) FI_FAIL(FI_IN);
@@ -665,7 +703,7 @@ static int fi_run(fi_state *s, const uint8_t **pin, const uint8_t *in_end, uint8
                     in_lim = in + FI_TRY;
                     s->joined = 1;
                 } else if (s->joined == 1 && in_lim - in > FI_MANY) {
-                    fi_join(s->lt, s->lbits);
+                    fi_join(s->ltab, s->lbits);
                     s->joined = 2;
                 }
                 r = fi_fast(s, &in, in_lim, &out, out + (part < 65536 ? part : 65536), base);
