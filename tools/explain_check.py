@@ -30,9 +30,12 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_TOKENS, MAX_BYTES = 120, 560
-# wrong examples that are only compiled: running them would harm the machine
+# wrong examples that are only compiled: running them would harm the machine, or only an embedded program with
+# limits gives the code (spec/embedding.md)
+EMBEDDED = "given only by an embedded program"
 NOT_RUN = {
     "FDG1021": "would start threads until the system has no more",
+    "FDG1023": EMBEDDED, "FDG1024": EMBEDDED, "FDG1025": EMBEDDED, "FDG1026": EMBEDDED,
     "FDG1032": "needs Windows and the bindings `fledge bind` writes (tests/com.sh)",
 }
 # codes that only a build for another target gives: the command that shows them

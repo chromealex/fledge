@@ -965,6 +965,102 @@ fn main() {
 
 fledge fix: no
 
+## FDG1023 memory limit
+
+An embedded call holds more memory than `fledge_set_memory` allows (spec/embedding.md). All it made is freed. Keep less, or the host raises the limit.
+
+```wrong
+fn main() {
+	var xs: [int] = []
+	while true {
+		push(xs, 1)
+	}
+}
+```
+
+```right
+fn main() {
+	var xs: [int] = []
+	for i in 0..1000 {
+		push(xs, i)
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1024 step limit
+
+An embedded call takes more steps (calls and loop rounds) than `fledge_set_steps` allows. It stops at the same place in every run. Do less per call, or the host raises the limit.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i < 1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1025 time limit
+
+An embedded call runs longer than `fledge_set_time` allows. Do less per call, or the host raises the limit.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i < 1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
+## FDG1026 stopped by the host
+
+The host called `fledge_interrupt` while an embedded call ran (spec/embedding.md). Nothing to fix in the program, unless it ran too long.
+
+```wrong
+fn main() {
+	var i = 0
+	while true {
+		i += 1
+	}
+}
+```
+
+```right
+fn main() {
+	var i = 0
+	while i < 1000 {
+		i += 1
+	}
+}
+```
+
+fledge fix: no
+
 ## FDG1027 outside what is allowed
 
 At run time a path, host, port or variable was outside what the `allow` lines (or `--allow`) name. Allow it, or stay inside.

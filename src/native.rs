@@ -115,8 +115,25 @@ mod sys {
         mods.iter().map(|m| unsafe { GetProcAddress(*m, c.as_ptr().cast()) }).find(|p| !p.is_null()).map(|p| p as *const u8)
     }
 }
-pub use sys::lookup;
 use sys::{last_error, open};
+
+/// C functions that a program embedding Fledge gives by address (embed.rs, fledge_extern), by symbol.
+static HOST: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(vec![]);
+pub fn register(name: &str, addr: *const u8) {
+    let mut h = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    h.retain(|x| x.0 != name);
+    h.push((name.to_string(), addr as usize));
+}
+/// The address of a C function: of the host, in this process, or in the libraries loaded so far.
+pub fn lookup(name: &str) -> Option<*const u8> {
+    if name.starts_with("__fledge_x") {
+        let h = HOST.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = h.iter().find(|x| x.0 == name) {
+            return Some(x.1 as *const u8);
+        }
+    }
+    sys::lookup(name)
+}
 
 const MAC: bool = cfg!(target_os = "macos");
 const WIN: bool = cfg!(windows);

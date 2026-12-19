@@ -1,0 +1,194 @@
+// A script for tests/embed/script.c: host structs and arrays in place, results, callbacks, handles, C functions
+// of the host and coroutines. The host gives:
+//   struct Unit { x: f32, z: f32, hp: int, team: u8, alive: bool }, handle type Texture
+//   log(s: str), unit(id: int) -> Unit, each(name: str, n: int) -> long, load_texture(name: str) -> Texture,
+//   open_texture(name: str) -> Texture, texture_size(t: Texture) -> int, wait(frames: int),
+//   wait_event(name: str) -> str; C functions dist2(a: Unit, b: Unit) -> f32, add(a: long, b: long) -> long
+
+fn move_all(us: [Unit], dt: f32) {
+	for u in us {
+		if u.alive {
+			u.x += 1.5*dt
+			u.z -= dt
+		}
+	}
+}
+
+fn total_hp(us: [Unit]) -> long {
+	var s: long = 0
+	for u in us {
+		s += u.hp
+	}
+	return s
+}
+
+fn hurt(id: int, dmg: int) -> int {
+	let u = unit(id)
+	u.hp -= dmg
+	if u.hp <= 0 {
+		u.alive = false
+	}
+	return u.hp
+}
+
+fn sum(xs: [f64]) -> f64 {
+	var s = 0.0
+	for x in xs {
+		s += x
+	}
+	return s
+}
+
+fn double_all(xs: [int]) {
+	for i in 0..len(xs) {
+		xs[i] *= 2
+	}
+}
+
+fn grow(xs: [int]) -> int {
+	xs[0] = 7
+	push(xs, 99)
+	xs[1] = -1
+	return len(xs)
+}
+
+fn squares(n: int) -> [int] {
+	var out: [int] = []
+	for i in 0..n {
+		push(out, i*i)
+	}
+	return out
+}
+
+fn make_unit(x: f32) -> Unit {
+	return Unit { x: x, z: 2.5, hp: 10, team: 3, alive: true }
+}
+
+fn strongest(us: [Unit]) -> [Unit] {
+	return filter(us, u => u.hp > 50)
+}
+
+fn tags(n: int) -> [str] {
+	var out: [str] = []
+	for i in 0..n {
+		push(out, $"tag{i}")
+	}
+	return out
+}
+
+fn longest(words: [str]) -> str {
+	var best = ""
+	for w in words {
+		if len(w) > len(best) {
+			best = w
+		}
+	}
+	return best
+}
+
+fn nearest(us: [Unit], i: int) -> int {
+	var best = -1
+	var d = f32(1e30)
+	for j in 0..len(us) {
+		if j != i && us[j].alive {
+			let e = dist2(us[i], us[j])
+			if e < d {
+				d = e
+				best = j
+			}
+		}
+	}
+	return best
+}
+
+fn adder(a: long, b: long) -> long {
+	return add(a, b)
+}
+
+fn visit(i: int) -> long {
+	return long(i)*i
+}
+
+fn callback_sum(n: int) -> long {
+	return each("visit", n) + 1
+}
+
+fn boom(i: int) -> long {
+	let xs: [long] = []
+	return xs[i]
+}
+
+fn callback_fails() -> long {
+	return each("boom", 1)
+}
+
+fn deeper(n: int) -> long {
+	if n == 0 {
+		return 1
+	}
+	return each("deeper", n-1) + 1
+}
+
+fn textures() -> int {
+	let t = load_texture("grass")
+	let r = load_texture("rock")
+	return texture_size(t) + texture_size(r)
+}
+
+fn keep_texture(name: str) -> Texture {
+	return open_texture(name)
+}
+
+fn use_texture(t: Texture) -> int {
+	return texture_size(t)
+}
+
+fn forged() -> int {
+	return texture_size(Texture { handle: 12345 })
+}
+
+fn patrol(id: int, steps: int) -> int {
+	for s in 0..steps {
+		let u = unit(id)
+		u.x += 1.0
+		log($"patrol {id} step {s} x={u.x}")
+		wait(2)
+	}
+	let e = wait_event("door")
+	log($"patrol {id} heard {e}")
+	return steps*10
+}
+
+fn stuck() {
+	log("stuck waits")
+	wait_event("never")
+	log("never here")
+}
+
+fn crash_later() -> int {
+	wait(1)
+	let xs = [1, 2]
+	return xs[5]
+}
+
+fn ping(n: int) -> int {
+	wait(1)
+	return n+1
+}
+
+// limits: a loop without end, and one that holds memory
+fn spin() -> int {
+	var i = 0
+	while i >= 0 {
+		i = (i+1)%1000
+	}
+	return i
+}
+
+fn hog(n: int) -> int {
+	var xs: [int] = []
+	for i in 0..n {
+		push(xs, i)
+	}
+	return len(xs)
+}

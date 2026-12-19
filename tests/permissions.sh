@@ -307,9 +307,9 @@ int main(void) {
     fledge_program *p = fledge_compile(src, &err);
     printf("default: %s\n", p ? "compiled" : err);
     fledge_free_error(err); err = 0;
-    if (fledge_allow("bogus", &err) != 1) printf("bogus accepted\n");
+    if (fledge_allow(0, "bogus", &err) != 1) printf("bogus accepted\n");
     fledge_free_error(err); err = 0;
-    fledge_allow("read:./data", 0);
+    fledge_allow(0, "read:./data", 0);
     p = fledge_compile(src, &err);
     if (!p) { printf("granted: %s\n", err); return 1; }
     fledge_value a = fledge_str("data/a.txt"), r;

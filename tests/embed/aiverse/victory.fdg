@@ -1,0 +1,133 @@
+// Port of AIVERSE engine/game/lua/victory.lua (the "victory" system: who is out, who won) to an embedded script.
+// The host keeps all state: the players and the rules are its own structs, seen in place; the mode is a str.
+// Host: struct Player { slot: int, team: int, presence: int, tickets: int, territory: int, alive: bool,
+// wave: bool }, struct Rules { limit_ticks: int, share: f64, any_key_type: bool,
+// key_loses: bool, team_elimination: bool, territory_enabled: bool }; winner() -> int, raid_active() -> bool,
+// defeat(slot: int), set_winner(team: int), score(team: int) -> f64, territory_total() -> int,
+// wave_team() -> int (team of the first wave player; 0 without one), has_tickets(team: int) -> bool,
+// tickets(team: int) -> int.
+
+const PRES_ANY = 1
+const PRES_BUILT = 2
+const PRES_UNIT = 4
+const PRES_KEY = 8
+const PRES_STRUCTURE = 16
+const PRES_DEPLOYER = 32
+
+// does a player with these presence flags stay in the game?
+fn has_base(mode: str, v: Rules, f: int) -> bool {
+	if mode == "noStructures" {
+		return f&(PRES_BUILT|PRES_DEPLOYER) != 0 // an MCV is a base
+	}
+	if mode == "noUnits" {
+		return f&PRES_UNIT != 0
+	}
+	if mode == "keyUnits" {
+		let need = if_key(v.any_key_type, PRES_KEY, PRES_BUILT)
+		return f&need != 0
+	}
+	if mode == "score" {
+		if !v.key_loses {
+			return f&PRES_ANY != 0
+		}
+		return f&if_key(v.any_key_type, PRES_KEY, PRES_STRUCTURE) != 0
+	}
+	return f&PRES_ANY != 0 // noEntities, tickets, survive, territory
+}
+
+fn if_key(c: bool, a: int, b: int) -> int {
+	if c {
+		return a
+	}
+	return b
+}
+
+fn in_game(p: Player) -> bool {
+	return p.alive && !p.wave
+}
+
+fn alive_teams(ps: [Player]) -> [int] {
+	var teams: [int] = []
+	for p in ps {
+		if in_game(p) && !contains(teams, p.team) {
+			push(teams, p.team)
+		}
+	}
+	return teams
+}
+
+fn victory(tick: int, mode: str, v: Rules, ps: [Player]) {
+	if winner() >= 0 || raid_active() {
+		return
+	}
+	var out: [Player] = []
+	var team_has: {int: bool} = {}
+	for p in ps {
+		if in_game(p) {
+			var has = has_base(mode, v, p.presence)
+			if mode == "tickets" && has_tickets(p.team) && tickets(p.team) <= 0 {
+				has = false
+			}
+			if mode == "territory" && v.territory_enabled {
+				has = p.territory > 0 // out when no ground is left
+			}
+			if has {
+				team_has[p.team] = true
+			} else {
+				push(out, p)
+			}
+		}
+	}
+	// match modes "conquest": a player stays while a teammate still has a base
+	for p in out {
+		if !(v.team_elimination && has(team_has, p.team)) {
+			defeat(p.slot)
+		}
+	}
+	if mode == "survive" {
+		let teams = alive_teams(ps)
+		if len(teams) == 0 {
+			set_winner(wave_team()) // defenders fell: the wave side wins (or a draw)
+		} else if tick >= v.limit_ticks {
+			if len(teams) == 1 {
+				set_winner(teams[0])
+			} else {
+				set_winner(0)
+			}
+		}
+	} else if mode == "territory" && territory_total() > 0 {
+		// a team holding the required share of all claimable cells wins
+		var cells: {int: long} = {}
+		for p in ps {
+			if in_game(p) {
+				cells[p.team] = get(cells, p.team, 0)+p.territory
+			}
+		}
+		let need = v.share*f64(territory_total())
+		for t in alive_teams(ps) {
+			if f64(get(cells, t, 0)) >= need {
+				set_winner(t)
+				break
+			}
+		}
+	} else if mode == "score" && tick >= v.limit_ticks {
+		var best = -1
+		var best_score = 0.0
+		var tie = false
+		for t in alive_teams(ps) {
+			let s = score(t)
+			if best < 0 || s > best_score {
+				best = t
+				best_score = s
+				tie = false
+			} else if s == best_score {
+				tie = true
+			}
+		}
+		if best < 0 || tie {
+			set_winner(0)
+		} else {
+			set_winner(best)
+		}
+	}
+}
