@@ -19,7 +19,8 @@ struct Entry { name: str, size: long, packed: long }   // size before and after 
 struct File { name: str, data: str }                    // name with / between folders
 ```
 
-- `extract` refuses archives with absolute names, `..` parts or names that go through a link inside the folder, before it writes anything.
+- `extract` refuses archives with absolute names, `..` parts or names that go through a link inside the folder, before it writes anything;
+  on Windows also names that no file has there: with `<>"|?*`, a dot or space at the end of a part, devices (`nul`, `com1`).
 - `extract_max` stops at the file that goes over max; files written before it stay, and the error says how many.
 - Damaged data is an error: checksums are always checked.
 
@@ -41,4 +42,5 @@ fn main() {
 }
 ```
 
-Needs zlib and libzip: macOS `brew install libzip` (zlib is part of macOS), Linux `apt install zlib1g-dev libzip-dev`.
+Needs zlib and libzip: macOS `brew install libzip` (zlib is part of macOS), Linux `apt install zlib1g-dev libzip-dev`,
+Windows `pacman -S mingw-w64-x86_64-libzip` in MSYS2, with its `mingw64\bin` on PATH.
