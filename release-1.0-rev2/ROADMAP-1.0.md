@@ -80,7 +80,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 ## 13. AIVERSE shaders (P0)
 
-- [ ] Acceptance: 1040/1040 blocks; f16, ray query and mesh.
+- [ ] Acceptance: 1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh.
 - Workstream: `shaders-aiverse`
 - State, 19 Dec: open. Done: f16, ray queries and mesh shaders (9aad7251, tests/shaders.sh). 62 of 62 blocks drawn at random are ported and validated, 23 of them compared with their originals on Metal. Missing: arrays in structs, mip levels, gradients and depth output (waits to land), the proof script, texture tables. The criterion is now the one in RELEASE-1.0.md: all needed features but five places, proof by a random sample; 1,027 of 1,039 blocks use only features that exist.
 

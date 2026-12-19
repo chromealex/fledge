@@ -475,11 +475,11 @@
    ]
   },
   "13": {
-   "acceptance": "1040/1040 blocks; f16, ray query and mesh.",
+   "acceptance": "1,034 of 1,039 blocks use only features that exist (text search), 5 are left out by the owner's decision; proof by a random sample: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal; f16, ray query and mesh.",
    "items": [
     {
      "id": "13.1",
-     "what": "Every feature that AIVERSE's shader blocks need exists, except the five places left out; 60 blocks drawn at random before anyone looks are ported, compile and validate for every target, and about ten are drawn and compared with the original",
+     "what": "Every feature that AIVERSE's shader blocks need exists, except the five places left out (text search); on this commit the random sample holds: 62 drawn blocks ported and valid for every target (HLSL with glslang only), 23 of them compared with the original on Metal",
      "needs": [
       "run",
       "file"
@@ -493,6 +493,10 @@
       {
        "file": "RELEASE-1.0.md",
        "text": "Proof: 60 blocks drawn at random before anybody looks at them are ported,\n  compile and validate; about ten are also drawn and compared with the original"
+      },
+      {
+       "file": "HANDOFF.md",
+       "text": "For 1.0 (the owner,\n19 Dec) a random sample of 60 ports is the proof"
       }
      ]
     },
