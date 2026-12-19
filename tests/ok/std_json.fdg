@@ -64,6 +64,48 @@ test "pretty" {
 	assert json.pretty(v)=="{\n  \"a\": [\n    1,\n    {\n      \"b\": null\n    }\n  ],\n  \"c\": {}\n}"
 }
 
+test "written texts are as json.quote says, at every length and place" {
+	var plain = ""
+	for n in 0..40 {
+		assert json.write(plain)==json.quote(plain)
+		for at in 0..n {
+			for c in [0, 1, 9, 10, 13, 31, 32, 33, 34, 35, 91, 92, 93, 127, 128, 160, 220, 255] {
+				let s = plain[..at]+chr(c)+plain[at+1..]
+				assert json.write(s)==json.quote(s)
+			}
+		}
+		plain += chr(97+n%26)
+	}
+	// longer than the pieces and blocks of the writer
+	for n in [1023, 1024, 1025, 3000, 300000] {
+		let quotes: [u8] = array(n, 34)
+		let letters: [u8] = array(n, 65)
+		let s = str(letters)+str(quotes)+"\n"+str(letters)
+		assert json.write([s, "", s])=="["+json.quote(s)+",\"\","+json.quote(s)+"]"
+	}
+}
+
+test "whole numbers" {
+	assert json.write([long(0), -1, 9223372036854775807, -9223372036854775807-1, 10, -100])=="[0,-1,9223372036854775807,-9223372036854775808,10,-100]"
+	assert json.write([-2147483647-1, 2147483647])=="[-2147483648,2147483647]"
+	let small: [i8] = [-128, 127]
+	assert json.write(small)=="[-128,127]"
+	assert json.write([0.0, -2.0, 1e14, 1e15, 0.1, 1.0/0.0])=="[0,-2,100000000000000,"+json.num(1e15)+",0.1,null]"
+}
+
+struct Deep { next: Deep?, n: int }
+
+test "pretty indents by the depth" {
+	var d = Deep { next: none, n: 0 }
+	for i in 1..30 { d = Deep { next: d, n: i } }
+	let t = json.pretty(d)
+	for i in 0..30 {
+		let pad = join(array(i+1, "  "), "")
+		assert contains(t, "\n"+pad+"\"n\": "+str(29-i)+"\n")
+	}
+	assert json.write(json.read(Deep, t)?)==json.write(d)
+}
+
 test "keys keep their order" {
 	assert json.write(parsed("{\"z\":1,\"a\":2,\"m\":3}"))=="{\"z\":1,\"a\":2,\"m\":3}"
 }
