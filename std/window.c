@@ -1,6 +1,7 @@
 // C side of the standard module `window` (std/window.fdg): drawing on RGBA pixels, and a real window through
 // SDL2, which is loaded with dlopen when a window opens. Drawing and offscreen windows need no SDL.
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #ifndef _WIN32
@@ -126,7 +127,16 @@ typedef struct fdg_window_t {
     uint32_t buttons, clicked;
     unsigned char *down, *pressed;  // 512 keys each in one block; fdg_window_no_keys once closed
     double last;
+    const char *thread;  // fdg_window_here of the thread that opened it
 } fdg_window_t;
+/* SDL wants a window used only by the thread that opened it, and two threads would race for its keys. Each thread
+   has its own fdg_window_here, whose address tells them apart (a new thread may get that of one that ended). */
+static _Thread_local char fdg_window_here;
+static void fdg_window_mine(const fdg_window_t *x) {
+    if (__builtin_expect(x->thread == &fdg_window_here, 1)) return;
+    fprintf(stderr, "{\"ok\":false,\"runtime_error\":{\"code\":\"FDG1008\",\"message\":\"a window belongs to the thread that opened it\"}}\n");
+    exit(101);
+}
 static unsigned char fdg_window_no_keys[512];
 static fdg_window_t *fdg_window_all;
 
@@ -230,6 +240,7 @@ static fdg_window_t *fdg_window_new(int32_t w, int32_t h) {
     if (!x || !keys) { free(x); free(keys); strcpy(fdg_window_err, "out of memory"); return 0; }
     x->w = w; x->h = h; x->last = fdg_window_now();
     x->down = keys; x->pressed = keys + 512;
+    x->thread = &fdg_window_here;
     return x;
 }
 static void fdg_window_drop(fdg_window_t *x) { free(x->down); free(x); }  // one that did not open
@@ -299,7 +310,9 @@ void *fdg_window_open_gpu(const char *title, int32_t w, int32_t h, _Bool hidden)
 // 3 "wayland", 4 "win32", 0 none; what 1: the display (xlib, wayland) or HINSTANCE (win32); what 2: the layer,
 // X11 Window, wl_surface or HWND.
 static int64_t fdg_window_native_info(fdg_window_t *x, int32_t what) {
-    if (!x || !x->win) return 0;
+    if (!x) return 0;
+    fdg_window_mine(x);
+    if (!x->win) return 0;
 #ifdef __APPLE__
     if (x->metal_view) return what == 0 ? 1 : what == 2 ? (int64_t)(intptr_t)fdg_window_sdl.Metal_GetLayer(x->metal_view) : 0;
 #endif
@@ -323,6 +336,7 @@ void *fdg_window_native_ptr(fdg_window_t *x, int32_t what) { return (void *)(int
 
 // The size of the drawable in pixels (what 0 width, 1 height): above the window size on HiDPI screens.
 int32_t fdg_window_pixel_size(fdg_window_t *x, int32_t what) {
+    fdg_window_mine(x);
     int w = x->w, h = x->h;
     if (x->win) {
 #ifdef __APPLE__
@@ -335,7 +349,7 @@ int32_t fdg_window_pixel_size(fdg_window_t *x, int32_t what) {
     return what ? h : w;
 }
 // whether the window changed size during the last frame()
-_Bool fdg_window_resized(fdg_window_t *x) { return x->resized != 0; }
+_Bool fdg_window_resized(fdg_window_t *x) { fdg_window_mine(x); return x->resized != 0; }
 
 static int fdg_window_scancode(const char *k) {
     size_t n = strlen(k);
@@ -357,21 +371,27 @@ static int fdg_window_scancode(const char *k) {
 }
 // whether key k is held (what 0) or went down since the last frame (what 1); "shift", "ctrl", "alt" mean either side
 _Bool fdg_window_key(fdg_window_t *x, const char *k, int32_t what) {
+    fdg_window_mine(x);
     int c = fdg_window_scancode(k);
     if (c < 0) return 0;
     const unsigned char *s = what ? x->pressed : x->down;
     return s[c] || (c >= 224 && c <= 226 && s[c + 4]);
 }
 // mouse: 0 x, 1 y, 2 wheel steps since the last frame
-int32_t fdg_window_mouse(fdg_window_t *x, int32_t what) { return what == 0 ? x->mx : what == 1 ? x->my : x->wheel; }
+int32_t fdg_window_mouse(fdg_window_t *x, int32_t what) {
+    fdg_window_mine(x);
+    return what == 0 ? x->mx : what == 1 ? x->my : x->wheel;
+}
 // button 1 left, 2 middle, 3 right: held (what 0) or clicked since the last frame (what 1)
 _Bool fdg_window_button(fdg_window_t *x, int32_t b, int32_t what) {
+    fdg_window_mine(x);
     return b >= 1 && b <= 31 && ((what ? x->clicked : x->buttons) >> b & 1);
 }
 
 int64_t fdg_window_bytes(fdg_window_t *x) { return (int64_t)x->w * x->h * 4; }
 // Shows the pixels (fdg_window_bytes of them), reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
 _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
+    fdg_window_mine(x);
     if (x->closed == 2) return 0;
     memset(x->pressed, 0, 512);
     x->clicked = 0;
@@ -422,7 +442,9 @@ _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
 }
 
 void fdg_window_close(fdg_window_t *x) {
-    if (!x || x->closed == 2) return;
+    if (!x) return;
+    fdg_window_mine(x);
+    if (x->closed == 2) return;
     if (x->win) {
         if (x->tex) fdg_window_sdl.DestroyTexture(x->tex);
         if (x->ren) fdg_window_sdl.DestroyRenderer(x->ren);
@@ -439,12 +461,14 @@ void fdg_window_close(fdg_window_t *x) {
 }
 // For tests of input offscreen: key k goes down (1) or up (0); a button the same; and the mouse moves.
 void fdg_window_feed_key(fdg_window_t *x, const char *k, _Bool down) {
+    fdg_window_mine(x);
     int c = fdg_window_scancode(k);
     if (c < 0 || x->closed == 2) return;
     if (down && !x->down[c]) x->pressed[c] = 1;
     x->down[c] = down;
 }
 void fdg_window_feed_mouse(fdg_window_t *x, int32_t mx, int32_t my, int32_t button, _Bool down) {
+    fdg_window_mine(x);
     if (x->closed == 2) return;
     x->mx = mx; x->my = my;
     if (button >= 1 && button < 32) {

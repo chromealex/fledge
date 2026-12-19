@@ -124,6 +124,8 @@ Measurements are in README.md and bench/*/README.md.
   smaller. Pictures without transparency are written as RGB, without alpha; `read` gives the same pixels.
 - `image`: PNG reading inflates with the system's zlib and JPEG decoding uses NEON on ARM64; both decode straight into the
   pixels of the image. JPEG files are written faster.
+- `image.resize` makes the same pixels faster and no longer keeps a copy of the whole picture.
+- `window`: a window used on another thread than its own stops the program with an error.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 - `regex`: groups by a bounded backtracker, search from an inner literal.
 - `json`: `read` and `parse` check and convert each number once and look through texts 8 bytes at a time; `write` and
