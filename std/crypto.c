@@ -18,8 +18,31 @@
 #define CR_ARM 1
 #if defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO)
 #define CR_ARM_SHA
+#elif defined(__clang__) && __clang_major__ < 16
+// There <arm_neon.h> has the SHA intrinsics only when the whole file is compiled for them, so they are written out.
+#define CR_ARM_SHA
+#define CR_ARM_ASM 1
 #else
 #define CR_ARM_SHA __attribute__((target("+crypto")))
+#endif
+#ifdef CR_ARM_ASM
+#define CR_SHA_OP(name, op, regs) \
+	static inline uint32x4_t name(uint32x4_t a, uint32x4_t b, uint32x4_t c) { \
+		__asm__(".arch_extension sha2\n\t" op " " regs : "+w"(a) : "w"(b), "w"(c)); \
+		return a; \
+	}
+CR_SHA_OP(cr_sha_h, "sha256h", "%q0, %q1, %2.4s")
+CR_SHA_OP(cr_sha_h2, "sha256h2", "%q0, %q1, %2.4s")
+CR_SHA_OP(cr_sha_su1, "sha256su1", "%0.4s, %1.4s, %2.4s")
+static inline uint32x4_t cr_sha_su0(uint32x4_t a, uint32x4_t b) {
+	__asm__(".arch_extension sha2\n\tsha256su0 %0.4s, %1.4s" : "+w"(a) : "w"(b));
+	return a;
+}
+#else
+#define cr_sha_h vsha256hq_u32
+#define cr_sha_h2 vsha256h2q_u32
+#define cr_sha_su0 vsha256su0q_u32
+#define cr_sha_su1 vsha256su1q_u32
 #endif
 #endif
 
@@ -71,9 +94,9 @@ CR_ARM_SHA static void cr_sha256_arm(uint32_t s[8], const uint8_t *p, size_t n) 
 		for (int i = 0; i < 4; i++) m[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16 * i)));
 		for (int i = 0; i < 16; i++) {
 			uint32x4_t t = vaddq_u32(m[i & 3], vld1q_u32(cr_k256 + 4 * i)), a0 = a;
-			if (i < 12) m[i & 3] = vsha256su1q_u32(vsha256su0q_u32(m[i & 3], m[(i + 1) & 3]), m[(i + 2) & 3], m[(i + 3) & 3]);
-			a = vsha256hq_u32(a, b, t);
-			b = vsha256h2q_u32(b, a0, t);
+			if (i < 12) m[i & 3] = cr_sha_su1(cr_sha_su0(m[i & 3], m[(i + 1) & 3]), m[(i + 2) & 3], m[(i + 3) & 3]);
+			a = cr_sha_h(a, b, t);
+			b = cr_sha_h2(b, a0, t);
 		}
 		s0 = vaddq_u32(s0, a), s1 = vaddq_u32(s1, b);
 	}
@@ -245,4 +268,17 @@ void *fdg_crypto_at(const char *s, int64_t n, int64_t k) {
 	(void)n;
 	return (void *)(s + k);
 }
-void *fdg_crypto_at_item(uint8_t *b, int64_t k) { return b + k; }
+// encrypt and decrypt make their results in place: room for a text of n bytes, the place k bytes into it, and the
+// finished text. The room begins with the first k bytes of b.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+void *fdg_crypto_room(int64_t n, const uint8_t *b, int64_t k) {
+	char *p = tn_module_room(n);
+	if (k > 0) memcpy(p, b, (size_t)k);
+	return p;
+}
+void *fdg_crypto_in(char *p, int64_t k) { return p + k; }
+const char *fdg_crypto_text(char *p, int64_t n) {
+	tn_module_room_end(p, n);
+	return p;
+}

@@ -6,6 +6,8 @@
 #include <string.h>
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
 
 enum { JS_FIRST = 480, JS_MOST = 1 << 18, JS_PIECE = 1024 };
 typedef struct js_block {
@@ -170,10 +172,12 @@ void fdg_json_close(js_out *o, int32_t indent, int32_t end) {
     *o->p++ = (char)end;
 }
 
-int64_t fdg_json_len(js_out *o) { return o->full + (int64_t)(o->p - o->last->d); }
-// Moves the text to `to`, which has room for all of it, and frees o.
-void fdg_json_take(js_out *o, uint8_t *to) {
+// The whole text; frees o.
+const char *fdg_json_take(js_out *o) {
     o->last->len = (size_t)(o->p - o->last->d);
+    int64_t n = o->full + (int64_t)o->last->len;
+    if (n > INT32_MAX - 64) tn_panic(10, 0, 0, 0);
+    char *text = tn_module_room(n), *to = text;
     for (js_block *b = o->first, *next; b; b = next) {
         next = b->next;
         memcpy(to, b->d, b->len);
@@ -181,6 +185,8 @@ void fdg_json_take(js_out *o, uint8_t *to) {
         free(b);
     }
     free(o);
+    tn_module_room_end(text, n);
+    return text;
 }
 
 // ---------- reading ----------
@@ -215,10 +221,8 @@ static int js_hex4(const char *p, const char *end) {
     }
     return v;
 }
-// The text of s from i up to the closing quote at `end`, without its escapes, to `to`. It is never longer than
-// with them; -1 if room is less than that, or for a bad escape. Returns the length.
-int64_t fdg_json_unescape(const char *s, int64_t n, int64_t i, int64_t end, uint8_t *to, int64_t room) {
-    if (i < 0 || end > n || room < end - i) return -1;
+// The length of the text without its escapes, which goes to `to`; -1 for a bad escape.
+static int64_t js_unescape(const char *s, int64_t i, int64_t end, uint8_t *to) {
     uint8_t *o = to;
     while (i < end) {
         int64_t e = fdg_json_plain(s, end, i);
@@ -255,6 +259,18 @@ int64_t fdg_json_unescape(const char *s, int64_t n, int64_t i, int64_t end, uint
         }
     }
     return o - to;
+}
+// The text of s from i up to the closing quote at `end`, without its escapes, as a Fledge text; it is never
+// longer than with them. ok[0] = 1 if all escapes are right, else 0.
+const char *fdg_json_unescape(const char *s, int64_t n, int64_t i, int64_t end, int64_t *ok, int64_t room) {
+    if (room < 1) return "";
+    ok[0] = 0;
+    if (i < 0 || end > n || i > end) return "";
+    char *to = tn_module_room(end - i);
+    int64_t k = js_unescape(s, i, end, (uint8_t *)to);
+    ok[0] = k >= 0;
+    tn_module_room_end(to, k < 0 ? 0 : k);
+    return to;
 }
 
 static inline int js_digit(char c) { return c >= '0' && c <= '9'; }
