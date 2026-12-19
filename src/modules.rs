@@ -1000,8 +1000,9 @@ impl Files {
             }
         }
         for f in self.all.iter().filter(|f| f.std) {
-            if crate::stdlib::STD_C.iter().any(|c| c.0 == f.path) {
-                p.native.std.push(f.path.clone());
+            let m = crate::stdlib::module_of(&f.path);
+            if crate::stdlib::STD_C.iter().any(|c| c.0 == m) && !p.native.std.iter().any(|x| x == m) {
+                p.native.std.push(m.to_string());
             }
         }
         errs

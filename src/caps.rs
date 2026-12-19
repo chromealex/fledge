@@ -5,6 +5,7 @@
 //! Compile time: a use of a standard function, a built-in or an `extern fn` that needs a capability the program
 //! does not have is FDG0018, with a fix that adds it to the `allow` line. Run time: the C runtime gets the list
 //! (`tn_caps_set`) and checks paths, hosts and names where the work is done (FDG1027).
+use crate::stdlib::module_of;
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::modules::Files;
@@ -201,17 +202,20 @@ fn holds_ptr(t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
 /// Whether a function of a standard module is only for the standard modules: C functions that are not documented,
 /// and functions that take or give C pointers. `types`: its parameters and its result.
 pub fn own_function(module: &str, name: &str, c: bool, types: &[Ty], wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    let module = module_of(module);
     let public = || C_PUBLIC.iter().any(|t| t.0 == module && (t.1 == "*" || t.1.split(' ').any(|n| n == name)));
     !raw(module) && (c && !public() || types.iter().any(|t| holds_ptr(t, wrapped)))
 }
 /// The same for a field of type `t` of a struct of a standard module.
 pub fn own_field(module: &str, owner: &str, t: &Ty, wrapped: &dyn Fn(usize) -> Vec<Ty>) -> bool {
+    let module = module_of(module);
     // window.native gives these, for the module of a GPU API
     !raw(module) && (module, owner) != ("window", "Native") && holds_ptr(t, wrapped)
 }
 
 /// What function `name` of standard module `module` needs, when a table names it: the C functions with `c`.
 fn listed(module: &str, name: &str, c: bool) -> Option<u8> {
+    let module = module_of(module);
     let of = |t: &&(&str, &str, u8)| t.0 == module && (t.1 == "*" || t.1.split_whitespace().any(|n| n == name));
     if c { C_TABLE } else { TABLE }.iter().filter(of).map(|t| t.2).reduce(|a, b| a | b)
 }
@@ -463,7 +467,7 @@ pub fn uses(files: &Files, p: &Prog) -> Vec<Use> {
             Some(Target::Builtin(bits, n, sp)) => add(bits, sp, &|| format!("`{n}`")),
             Some(Target::User(i, sp, first)) if needs[i] != 0 => {
                 let g = &p.funcs[i];
-                let m = files.all[files.at(g.sp.s)].path.as_str();
+                let m = module_of(&files.all[files.at(g.sp.s)].path);
                 // an in-memory database touches no file
                 if m == "sqlite" && matches!(first.map(|a| &a.k), Some(EK::Str(s)) if s == ":memory:" || s.is_empty()) {
                     return;
@@ -640,7 +644,7 @@ fn each_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stdlib::MODULES;
+    use crate::stdlib::{MODULES};
 
     fn names(t: &[(&'static str, &'static str, u8)], module: &str) -> Vec<&'static str> {
         t.iter().filter(|t| t.0 == module).flat_map(|t| t.1.split_whitespace()).collect()
@@ -648,7 +652,8 @@ mod tests {
     #[test]
     fn every_module_and_c_function_has_an_entry() {
         for m in MODULES {
-            let c: Vec<&str> = m.src.lines().filter_map(|l| l.strip_prefix("extern fn ")?.split('(').next()).collect();
+            let core = crate::stdlib::INTERNAL.iter().filter(|i| module_of(i.name) == m.name).flat_map(|i| i.src.lines());
+            let c: Vec<&str> = m.src.lines().chain(core).filter_map(|l| l.strip_prefix("extern fn ")?.split('(').next()).collect();
             let known = names(C_TABLE, m.name);
             assert!(!known.is_empty() || !names(TABLE, m.name).is_empty(), "std module {} has no entry in src/caps.rs", m.name);
             for f in &c {

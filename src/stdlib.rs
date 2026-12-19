@@ -15,6 +15,12 @@ macro_rules! module {
     };
 }
 
+macro_rules! internal {
+    ($n:literal) => {
+        Module { name: concat!($n, "/internal/core"), src: include_str!(concat!("../std/", $n, "/internal/core.fdg")), spec: "" }
+    };
+}
+
 /// One line per module, in alphabetical order.
 pub static MODULES: &[Module] = &[
     module!("audio"),
@@ -84,8 +90,27 @@ pub const WASM_MISSING: &[(&str, &str)] = &[
 /// JavaScript of standard modules for `--target wasm32-browser` (spec/interop.md): `link "NAME.js"` in std/NAME.fdg.
 pub static STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("webgl", include_str!("../std/webgl.js")), ("webgpu", include_str!("../std/webgpu.js"))];
 
+/// What a module keeps for itself, std/NAME/internal/core.fdg: only the standard modules can use it.
+pub const INTERNAL: &[Module] = &[
+];
+
+/// The module that a file of std belongs to: `csv` for `csv/internal/core`.
+pub fn module_of(path: &str) -> &str {
+    path.split("/internal/").next().unwrap_or(path)
+}
+
 pub fn get(name: &str) -> Option<&'static Module> {
-    MODULES.iter().find(|m| m.name == name)
+    if let Ok(dir) = std::env::var("FLEDGE_STD") { // SCRATCH
+        static SEEN: std::sync::Mutex<Vec<&'static Module>> = std::sync::Mutex::new(vec![]); // SCRATCH
+        let mut seen = SEEN.lock().unwrap(); // SCRATCH
+        if let Some(m) = seen.iter().find(|m| m.name == name) { return Some(m); } // SCRATCH
+        let src = std::fs::read_to_string(format!("{dir}/{name}.fdg")).ok()?; // SCRATCH
+        let old = MODULES.iter().find(|m| m.name == name).map_or("", |m| m.spec); // SCRATCH
+        let m: &'static Module = Box::leak(Box::new(Module { name: String::leak(name.to_string()), src: String::leak(src), spec: old })); // SCRATCH
+        seen.push(m); // SCRATCH
+        return Some(m); // SCRATCH
+    } // SCRATCH
+    MODULES.iter().chain(INTERNAL).find(|m| m.name == name)
 }
 
 macro_rules! topic {
