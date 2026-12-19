@@ -1,7 +1,5 @@
 # Values: what is shared, what is copied, in which order
 
-Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below), which waits for the owner's decision.
-
 Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same output in every mode
 (tests/semantics.sh).
 
@@ -45,7 +43,9 @@ Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same o
 - A map keeps its keys in the order they were added. A new value for a key keeps its place; a key that was removed and
   added again goes to the end. `keys` and JSON use this order in every mode.
 
-## `value struct` (EXPERIMENTAL)
+## `value struct`
+
+Experimental in 1.0, unlike the rest of this page (`fledge spec stability`).
 
 It may change in a 1.x release.
 

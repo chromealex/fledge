@@ -1,4 +1,6 @@
-# Lint (experimental)
+# Lint
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 `fledge lint FILE...` finds code that runs but is surely not what was meant. It also gives the FDG2xxx warnings of
 `fledge check`. The codes below come only from `lint`: `check`, `run`, `test` and `build` do not look for them.

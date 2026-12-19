@@ -1,4 +1,6 @@
-# com: COM objects and Win32 bindings (EXPERIMENTAL)
+# com: COM objects and Win32 bindings
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 For Windows APIs (Direct3D 12, DXGI, WIC, audio) through bindings that `fledge bind` writes from Microsoft's
 metadata (Windows.Win32.winmd, which tools/winmd.sh fetches), as windows-rs does. Spec of the generator: `fledge spec bind`.

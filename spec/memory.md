@@ -1,5 +1,7 @@
 # Memory
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Fledge has no garbage collector and no pauses. The compiler decides when memory is freed; the program never
 waits for a collector, and freeing costs the same at every point of the run.
 

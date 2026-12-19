@@ -1,5 +1,7 @@
 # vector: camera, transforms, quaternions
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 For graphics and games, on the built-in types `vec2`, `vec3`, `vec4` and `mat4`: operators (`a + b`, `v * 2.0`,
 `m * v`, `m * m`), swizzles (`v.xy`, `v.zyx`), `dot`, `cross`, `length`, `normalize`, `mix`, `transpose`,
 `determinant` and the rest need no `use`; they are the same in shaders (`fledge spec shaders`).

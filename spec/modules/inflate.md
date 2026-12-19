@@ -1,6 +1,8 @@
 # inflate: decompress gzip, zlib and deflate data
 
-EXPERIMENTAL. `use inflate`. Fledge's own decompressor: no library needed. Data is a `str`, which may hold any byte.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+`use inflate`. Fledge's own decompressor: no library needed. Data is a `str`, which may hold any byte.
 For `.gz` files and zip archives use `zip`; this module is for other formats, for a limit on the size, and for data that
 comes in pieces. Errors start with `inflate:`.
 

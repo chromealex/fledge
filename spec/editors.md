@@ -1,5 +1,7 @@
 # Editors
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 `fledge lsp` is a language server: it speaks the Language Server Protocol (JSON-RPC) over standard input and
 output. Any editor with an LSP client can use it. It has no options; it ends at `exit` or when its input closes.
 

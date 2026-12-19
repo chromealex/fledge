@@ -1,5 +1,7 @@
 # Shaders
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 GPU code in Fledge: a subset of the language, checked by the same compiler, that also runs on the CPU.
 `fledge shader FILE --target msl|wgsl|spirv|hlsl|glsl|webgl2 [--entry NAME] [-o OUT]` writes the code for Metal,
 WebGPU, Vulkan, Direct3D or OpenGL ES / WebGL2 (see GLSL ES below). `fledge run` and `fledge test` run the same functions on the CPU, so a test can check a shader.
@@ -192,7 +194,7 @@ fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
 }
 ```
 
-## Ray queries (EXPERIMENTAL)
+## Ray queries
 
 Inline ray tracing in any shader: Metal (`metal::raytracing`, `intersection_query`), SPIR-V (SPV_KHR_ray_query)
 and HLSL (DXR 1.1 `RayQuery`, shader model 6.5). WGSL (WebGPU) and GLSL ES have none: FDG0023.
@@ -207,7 +209,7 @@ front_face }` (kind 0 none, 1 triangle, 2 generated, 3 box); `ray_confirm(q)` co
 order (a triangle is front-facing when its vertices go clockwise as seen from the origin with x right, y up and
 z forward: the left-handed view of Metal and DXR).
 
-## Mesh shaders (EXPERIMENTAL)
+## Mesh shaders
 
 `@mesh(x, y, z)` like `@compute`, for Metal (`[[mesh]]`), SPIR-V (SPV_EXT_mesh_shader, SPIR-V 1.4) and HLSL
 (shader model 6.5); WGSL and GLSL ES have none: FDG0023. It takes the compute builtins, resources, and two

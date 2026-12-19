@@ -1,5 +1,7 @@
 # Embedding Fledge in C
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 libfledge runs Fledge code inside another program. The header is `include/fledge.h`.
 `cargo build --release` makes `target/release/libfledge.a` (and a shared library next to it).
 Link the static library with `-lm`; on Linux also with `-lpthread -ldl`.
@@ -73,7 +75,7 @@ installs no handler for it, as that would collide with those of the host. For is
 On Windows the system finds no way through the machine code of `fledge_context_jit`: there a crash handler must be a
 vectored one (`AddVectoredExceptionHandler`), not `SetUnhandledExceptionFilter` or `__try`.
 
-## Limits (EXPERIMENTAL)
+## Limits
 
 Each limit counts for one call of a program, and 0 means none (the default).
 A call that reaches one stops with a runtime error (101), and the program can be called again.
@@ -98,7 +100,7 @@ uint64_t n = fledge_steps(p);    // steps the last call took; 0 when it counted 
   programs made of calls and tight loops (fib, collatz), about 1% over the ten interpreter benchmarks.
   A memory limit costs nothing measurable (bench/embed/limits.py).
 
-## Contexts and capabilities (EXPERIMENTAL)
+## Contexts and capabilities
 
 A context holds host functions and capabilities. Programs compiled in it get them; each has its own limits.
 `NULL` is the default context, which `fledge_host` and `fledge_compile` use.
@@ -119,7 +121,7 @@ the grant stop the call with FDG1027, and so do `read_input`, `args`, `jobs`, `t
 `process`. `spawn` and `parallel` do not run in embedded programs (FDG1027).
 Module-level `var` and `let` are refused (FDG0017): the memory of a call is freed when it ends.
 
-## Game scripts (EXPERIMENTAL)
+## Game scripts
 
 What a game engine needs to replace Lua: its own data seen in place, calls in both directions, objects with
 destructors, scripts that wait, and machine code. `tests/embed/script.c` uses all of it; `bench/embed` compares it

@@ -1,7 +1,8 @@
-# Packages (EXPERIMENTAL)
+# Packages
 
-Status: experimental. Formats and commands may change before
-they are marked stable. Nothing here is hosted yet: the default index (below) is planned, not live.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+Nothing here is hosted yet: the default index (below) is planned, not live.
 
 A package is a git repository with a `fledge.toml` and a file named after the package at its top: `use geom` loads
 `geom.fdg` of the package `geom`, `use geom/shapes` its `shapes.fdg`. Versions are git tags `v1.2.3` (or `1.2.3`).

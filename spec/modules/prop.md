@@ -1,7 +1,9 @@
-# prop (EXPERIMENTAL)
+# prop
+
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 Property tests: `use prop`, then draw values in a `test`. `fledge test` runs such a test 100 times with other
-values; when one fails, it shrinks the values to a small case and reports it. May change before it is stable.
+values; when one fails, it shrinks the values to a small case and reports it.
 
 | Call | Result |
 |---|---|

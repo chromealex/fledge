@@ -1,5 +1,7 @@
 # audio: sounds to make, mix, play and record
 
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
 Sound in memory, from files, and through the sound device (miniaudio, vendored; nothing to install).
 
 ```

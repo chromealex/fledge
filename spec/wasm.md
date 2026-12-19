@@ -1,6 +1,6 @@
-# WebAssembly (experimental)
+# WebAssembly
 
-EXPERIMENTAL: this target may change in any 1.x release.
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
 
 ```
 fledge build --target wasm32-wasi file.fdg      # file.wasm, a WASI command: wasmtime file.wasm ARGS

@@ -1,6 +1,8 @@
 # objc: Objective-C on macOS and iOS
 
-EXPERIMENTAL. For Apple frameworks (Metal, AppKit), on arm64 and x86-64. `tools/objc_bindgen.py` writes bindings of
+Experimental in 1.0: may change in a 1.x release (`fledge spec stability`).
+
+For Apple frameworks (Metal, AppKit), on arm64 and x86-64. `tools/objc_bindgen.py` writes bindings of
 whole frameworks from the SDK headers (`examples/metal/`).
 
 An object is an `objc.id`. Its region (spec/memory.md) releases it: at the end of the function or loop round that
