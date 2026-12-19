@@ -416,16 +416,49 @@ const MSL_WORDS: &[&str] = &[
     "uint4", "float4x4", "float3x3", "float2x2", "using", "namespace", "metal", "auto", "char", "short", "long", "double", "unsigned", "signed", "void", "static", "class", "public",
     "private", "template", "typename", "operator", "new", "delete", "this", "switch", "case", "default", "do", "goto", "union", "enum", "const", "volatile", "register", "extern", "inline",
     "virtual", "friend", "sizeof", "typedef", "true", "false", "and", "or", "not", "xor", "main", "uchar", "ushort", "size_t", "ptrdiff_t", "packed_float3", "access", "texture2d",
+    // the rest of the words that a function cannot have as its name: C++, types, macros
+    "acosh", "array", "asinh", "atanh", "double2", "double3", "double4", "filter", "move", "uniform", "r8unorm", "r8snorm", "rg8unorm", "rg8snorm", "rgba8unorm",
+    "rgba8snorm", "r16unorm", "r16snorm", "rg16unorm", "rg16snorm", "rgba16unorm", "rgba16snorm",
+    "CHAR_BIT", "CHAR_MAX", "CHAR_MIN", "FLT_DECIMAL_DIG", "FLT_DIG", "FLT_EPSILON", "FLT_MANT_DIG", "FLT_MAX", "FLT_MAX_10_EXP", "FLT_MAX_EXP", "FLT_MIN", "FLT_MIN_10_EXP",
+    "FLT_MIN_EXP", "FLT_RADIX", "FP_ILOGB0", "FP_ILOGBNAN", "HALF_DECIMAL_DIG", "HALF_DIG", "HALF_EPSILON", "HALF_MANT_DIG", "HALF_MAX", "HALF_MAX_10_EXP", "HALF_MAX_EXP",
+    "HALF_MIN", "HALF_MIN_10_EXP", "HALF_MIN_EXP", "HALF_RADIX", "HUGE_VALF", "HUGE_VALH", "INFINITY", "INT_MAX", "INT_MIN", "LONG_MAX", "LONG_MIN", "MAXFLOAT", "MAXHALF",
+    "M_1_PI_F", "M_1_PI_H", "M_2_PI_F", "M_2_PI_H", "M_2_SQRTPI_F", "M_2_SQRTPI_H", "M_E_F", "M_E_H", "M_LN10_F", "M_LN10_H", "M_LN2_F", "M_LN2_H", "M_LOG10E_F",
+    "M_LOG10E_H", "M_LOG2E_F", "M_LOG2E_H", "M_PI_2_F", "M_PI_2_H", "M_PI_4_F", "M_PI_4_H", "M_PI_F", "M_PI_H", "M_SQRT1_2_F", "M_SQRT1_2_H", "M_SQRT2_F", "M_SQRT2_H", "NAN",
+    "SCHAR_MAX", "SCHAR_MIN", "SHRT_MAX", "SHRT_MIN", "UCHAR_MAX", "UINT_MAX", "ULONG_MAX", "USHRT_MAX", "alignas", "alignof", "and_eq", "asm", "atomic", "atomic_bool",
+    "atomic_float", "atomic_int", "atomic_uint", "atomic_ulong", "bfloat", "bfloat2", "bfloat3", "bfloat4", "bitand", "bitor", "bool", "bool2", "bool3", "bool4", "catch",
+    "char16_t", "char2", "char3", "char32_t", "char4", "coherent", "compl", "complex", "const_cast", "constexpr", "decltype", "dynamic_cast", "explicit", "export", "float", "float2x3",
+    "float2x4", "float3x2", "float3x4", "float4x2", "float4x3", "half2", "half2x2", "half2x3", "half2x4", "half3", "half3x2", "half3x3", "half3x4", "half4", "half4x2",
+    "half4x3", "half4x4", "imaginary", "int", "int16_t", "int32_t", "int64_t", "int8_t", "llong", "long2", "long3", "long4", "matrix", "mutable", "noexcept", "not_eq",
+    "nullptr", "object_data", "or_eq", "packed_bfloat2", "packed_bfloat3", "packed_bfloat4", "packed_bool2", "packed_bool3", "packed_bool4", "packed_char2", "packed_char3",
+    "packed_char4", "packed_float2", "packed_float4", "packed_half2", "packed_half3", "packed_half4", "packed_int2", "packed_int3", "packed_int4", "packed_long2",
+    "packed_long3", "packed_long4", "packed_short2", "packed_short3", "packed_short4", "packed_uchar2", "packed_uchar3", "packed_uchar4", "packed_uint2", "packed_uint3",
+    "packed_uint4", "packed_ushort2", "packed_ushort3", "packed_ushort4", "packed_vec", "protected", "quad", "ray_data", "reinterpret_cast", "short2", "simd_max", "simd_min", "simd_broadcast", "simd_prefix_exclusive_sum",
+    "simd_prefix_inclusive_sum", "simd_shuffle", "short3", "short4",
+    "static_assert", "static_cast", "thread_local", "threadgroup_imageblock", "throw", "try", "typeid", "uchar2", "uchar3", "uchar4", "uint16_t", "uint32_t", "uint64_t",
+    "uint8_t", "ullong", "ulong2", "ulong3", "ulong4", "ushort2", "ushort3", "ushort4", "vec", "wchar_t", "xor_eq",
 ];
 const WGSL_WORDS: &[&str] = &[
     "alias", "array", "atomic", "bitcast", "bool", "const", "continuing", "default", "diagnostic", "discard", "enable", "f16", "f32", "i32", "u32", "let", "loop", "mat2x2", "mat3x3",
-    "mat4x4", "override", "ptr", "requires", "sampler", "struct", "switch", "texture_2d", "var", "vec2", "vec3", "vec4", "storage", "uniform", "workgroup", "private", "function",
+    "mat4x4", "override", "ptr", "requires", "sampler", "struct", "switch", "texture_2d", "var", "i64", "u64", "vec2", "vec3", "vec4", "storage", "uniform", "workgroup", "private", "function",
     "read", "write", "read_write", "target", "filter", "sample", "texture", "image", "fn", "self", "type", "mod", "module", "case", "do", "enum", "static", "super", "this", "with",
     "yield", "async", "await", "export", "import", "new", "null", "typedef", "union", "using", "virtual", "where", "goto", "public", "macro", "handle", "layout", "in", "out",
     "inout", "main", "smooth", "flat", "precision", "highp", "lowp", "mediump", "auto", "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "const_cast",
     "sizeof", "extern", "inline", "register", "throw", "try", "catch", "final", "abstract", "as", "become", "box", "demote", "elif", "else_if", "from", "impl", "match", "mut",
     "nil", "noexcept", "readonly", "ref", "resource", "unless", "unsafe", "vertex", "fragment", "compute", "position", "location", "builtin", "group", "binding",
+    // the functions of WGSL that the code calls by another name than that of Fledge: one of the program would hide them
+    "inverseSqrt", "faceForward", "countOneBits", "countLeadingZeros", "countTrailingZeros", "reverseBits", "dpdxFine", "dpdyFine", "dpdxCoarse", "dpdyCoarse",
+    "fwidthFine", "fwidthCoarse", "workgroupBarrier", "storageBarrier", "subgroupAdd", "subgroupInclusiveAdd", "subgroupExclusiveAdd", "subgroupMin", "subgroupMax",
+    "subgroupShuffle", "subgroupBroadcast", "atomicLoad", "atomicStore", "atomicAdd", "atomicSub", "atomicMin", "atomicMax", "atomicAnd", "atomicOr", "atomicXor",
+    "atomicExchange", "atomicCompareExchangeWeak", "textureDimensions", "textureGather", "textureLoad", "textureNumLayers", "textureSample", "textureSampleBias",
+    "textureSampleCompareLevel", "textureSampleGrad", "textureSampleLevel", "textureStore", "rayQueryInitialize", "rayQueryProceed", "rayQueryConfirmIntersection",
+    "rayQueryTerminate", "rayQueryGetCandidateIntersection", "rayQueryGetCommittedIntersection",
 ];
+/// Words of HLSL, and functions of GLSL ES with extensions, that naga leaves as they are. They get a `u_` in front,
+/// because naga takes a `_` at the end away.
+const NAGA_WORDS: &[&str] = &["sampler1D", "sampler2D", "sampler3D", "samplerCUBE", "sampler1DShadow", "sampler2DShadow", "layout", "atomicLoad", "atomicStore", "countLeadingZeros", "countTrailingZeros"];
+fn naga_word(n: &str) -> bool {
+    NAGA_WORDS.contains(&n) || n.starts_with("subgroup")
+}
 
 struct E<'a> {
     p: &'a Prog,
@@ -599,15 +632,36 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     Ok(e.out)
 }
 
+/// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;
+/// C++ keeps the names that start with `_` and a capital letter, or `__`.
+fn reserved(n: &str, msl: bool) -> bool {
+    if msl {
+        MSL_WORDS.contains(&n) || n.starts_with("__") || n.starts_with('_') && n[1..].starts_with(|c: char| c.is_ascii_uppercase())
+    } else {
+        n.starts_with("__") || naga_word(n) || WGSL_WORDS.contains(&n) || naga::keywords::wgsl::RESERVED.contains(&n)
+    }
+}
+
+/// The name that stands for the reserved `n`. WGSL has no name that starts with `__`.
+fn other(n: &str, msl: bool) -> String {
+    if n.starts_with("__") {
+        format!("u{n}_")
+    } else if !msl && naga_word(n) {
+        format!("u_{n}")
+    } else {
+        format!("{n}_")
+    }
+}
+
 /// The name of the function `f` in the target: a word of the target gets a `_`.
 fn fname(p: &Prog, f: usize, t: Target) -> String {
-    let words = if t == Target::Msl { MSL_WORDS } else { WGSL_WORDS };
     let n = &p.funcs[f].name;
-    if words.contains(&n.as_str()) || lower::FUNCS.iter().any(|x| x.0 == n) {
-        format!("{n}_")
-    } else {
-        n.clone()
+    let x = if reserved(n, t == Target::Msl) || lower::FUNCS.iter().any(|x| x.0 == n) { other(n, t == Target::Msl) } else { n.clone() };
+    if p.structs.iter().any(|s| s.name == *n) {
+        // a struct and a function may have one name in Fledge
+        return format!("{x}_fn");
     }
+    x
 }
 /// The name of the function `f` in WGSL, SPIR-V, HLSL and GLSL.
 pub fn out_name(p: &Prog, f: usize) -> String {
@@ -646,13 +700,17 @@ impl E<'_> {
         if let Some(r) = self.rename.get(n) {
             return r.clone();
         }
-        self.fid(n)
+        // in Fledge `let noise = noise(p)` is fine; the targets have one name space for variables, functions and structs
+        let x = self.fid(n);
+        if self.fnames.values().any(|f| *f == x) || (0..self.p.structs.len()).any(|i| self.sname(i) == x) {
+            return format!("{x}_var");
+        }
+        x
     }
     /// A name in the target that no resource renames: a field, or a name of a function or struct.
     fn fid(&self, n: &str) -> String {
-        let words = if self.msl() { MSL_WORDS } else { WGSL_WORDS };
-        if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
-            format!("{n}_")
+        if reserved(n, self.msl()) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) {
+            other(n, self.msl())
         } else {
             n.into()
         }

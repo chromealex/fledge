@@ -89,6 +89,19 @@ for f in "$here"/*.fdg; do
     fi
 done
 
+# Every reserved word of the targets (tests/shaders/words.txt) as a name, for the validators that are installed
+if python3 -c "" 2>/dev/null; then
+    targets=
+    [ $metal = 1 ] && targets="$targets msl"
+    [ -n "$naga" ] && targets="$targets wgsl"
+    have spirv-val && targets="$targets spirv"
+    have glslangValidator && targets="$targets hlsl glsl"
+    if [ -n "$targets" ]; then
+        out=$(PATH="$PATH:$HOME/.cargo/bin" python3 "$here/words.py" "$fledge" "$dir" $targets 2>&1) || fail "reserved words: $(echo "$out" | head -c 1200)"
+        echo "$out" | tail -1
+    fi
+fi
+
 # Fledge shaders together with hand-written MSL
 if [ $metal = 1 ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
     bash "$here/handmsl/run.sh" "$fledge" "$dir/metalrun" "$dir" || fail "handmsl"
