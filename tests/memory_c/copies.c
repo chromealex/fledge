@@ -42,7 +42,7 @@ static tn_str *nested, *closure; // an array of such arrays; a function value th
 static tn_arr *value;            // one item of that type
 static tn_chan *chan;
 static tn_mx *mx;
-static tn_str *big;             // more than TN_SMALL
+static tn_str *big, *empty;     // big: more than TN_SMALL
 static void run_send(void *cl) { (void)cl; tn_send(chan, value, nested, 1, 0); }
 static void run_mutex(void *cl) { (void)cl; tn_mutex(value, nested); }
 static void run_lock(void *cl) { (void)cl; tn_lock(mx, nested, 1); }
@@ -62,7 +62,7 @@ static void fail(const char *name, const char *what, const char *more) { printf(
 static void in_loop(void *cl) {
     tn_side s;
     tn_side_enter_f(&s);
-    tn_str *t = tn_append(text(""), 0, big);
+    tn_str *t = tn_append(empty, 0, big);
     ((void (**)(void *))cl)[1](cl);
     if (t->len != big->len || t->d[t->len - 1] != 'x') fail("a loop", "the text of the round is not there any more", 0);
     tn_side_exit(&s);
@@ -103,6 +103,7 @@ int main(int argc, char **argv) {
     closure = text("f 24 1 16 1|a 8 1");
     chan = tn_chan_new(1, 0);
     value = chain(deep ? 1000000 : 60);
+    empty = text("");
     big = text("");
     big = (realloc)(big, sizeof *big + 100008);
     big->len = 100000; memset(big->d, 'x', 100000);
