@@ -1,0 +1,19 @@
+// What std/process.fdg keeps for itself.
+
+extern fn run(cmd: str, args: str, n: int, input: str, len: long) -> int = "fdg_process_run"
+
+extern fn out() -> str = "fdg_process_out"
+
+extern fn err() -> str = "fdg_process_err"
+
+extern fn why() -> str = "fdg_process_why"
+
+extern fn has_env(name: str) -> int = "fdg_process_has_env"
+
+extern fn env(name: str) -> str = "fdg_process_env"
+
+extern fn set_env(name: str, value: str) -> int = "fdg_process_set_env"
+
+extern fn unset_env(name: str) -> int = "fdg_process_unset_env"
+
+extern fn cd(dir: str) -> int = "fdg_process_cd"

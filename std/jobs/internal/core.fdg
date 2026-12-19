@@ -1,0 +1,5 @@
+// What std/jobs.fdg keeps for itself.
+
+extern fn add(after: f64, every: f64, task: fn()) -> long = "fdg_jobs_add"
+
+extern fn cancel(id: long) -> bool = "fdg_jobs_cancel"

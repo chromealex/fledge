@@ -1,0 +1,35 @@
+// What std/objc.fdg keeps for itself.
+
+link "objc"
+link "Foundation.framework"
+
+extern fn sel(name: str, n: long) -> ptr = "fdg_objc_sel"
+
+extern fn sel_at(name: str, n: long) -> ptr = "fdg_objc_sel_lit"
+
+// sel of a literal: the compiler calls this for `objc.sel("name")` (modules.rs, selector_refs)
+fn sel_lit(name: str) -> ptr {
+	return sel_at(name, long(len(name)))
+}
+
+extern fn send(o: ptr, s: ptr) -> ptr = "objc_msgSend"
+
+extern fn send_p(o: ptr, s: ptr, a: ptr) -> ptr = "objc_msgSend"
+
+extern fn send_s(o: ptr, s: ptr, t: str) -> ptr = "objc_msgSend"
+
+extern fn send_text(o: ptr, s: ptr) -> str = "objc_msgSend"
+
+extern fn send_bool(o: ptr, s: ptr, a: ptr) -> bool = "objc_msgSend"
+
+extern fn null(p: ptr) -> bool = "fdg_objc_is_null"
+
+extern fn new_class(base: ptr, name: str, extra: long) -> ptr = "objc_allocateClassPair"
+
+extern fn register(c: ptr) = "objc_registerClassPair"
+
+extern fn add_method(c: ptr, s: ptr, imp: ptr, types: str) -> bool = "class_addMethod"
+
+extern fn add_protocol(c: ptr, p: ptr) -> bool = "class_addProtocol"
+
+extern fn imp(block: ptr) -> ptr = "imp_implementationWithBlock"

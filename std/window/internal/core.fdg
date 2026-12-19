@@ -1,0 +1,58 @@
+// What std/window.fdg keeps for itself.
+
+use window
+
+extern fn open(title: str, w: int, h: int, real: bool) -> ptr = "fdg_window_open"
+
+extern fn null(p: ptr) -> bool = "fdg_image_null"
+
+// how many bytes of pixels the window was opened with
+extern fn bytes(h: ptr) -> long = "fdg_window_bytes"
+
+extern fn frame(h: ptr, px: [u8]) -> bool = "fdg_window_frame"
+
+extern fn close(h: ptr) = "fdg_window_close"
+
+extern fn key(h: ptr, k: str, what: int) -> bool = "fdg_window_key"
+
+extern fn mouse(h: ptr, what: int) -> int = "fdg_window_mouse"
+
+extern fn button(h: ptr, b: int, what: int) -> bool = "fdg_window_button"
+
+extern fn feed_key(h: ptr, k: str, down: bool) = "fdg_window_feed_key"
+
+extern fn feed_mouse(h: ptr, x: int, y: int, b: int, down: bool) = "fdg_window_feed_mouse"
+
+extern fn clear(px: [u8], w: int, h: int, color: int) = "fdg_window_clear"
+
+extern fn pixel(px: [u8], w: int, h: int, x: int, y: int, color: int) = "fdg_window_pixel"
+
+extern fn rect(px: [u8], w: int, h: int, x: int, y: int, rw: int, rh: int, color: int) = "fdg_window_rect"
+
+extern fn line(px: [u8], w: int, h: int, x0: int, y0: int, x1: int, y1: int, color: int) = "fdg_window_line"
+
+extern fn circle(px: [u8], w: int, h: int, x: int, y: int, r: int, color: int) = "fdg_window_circle"
+
+extern fn text(px: [u8], w: int, h: int, x: int, y: int, s: str, size: int, color: int) -> int = "fdg_window_text"
+
+extern fn error() -> str = "fdg_window_error"
+
+extern fn open_gpu(title: str, w: int, h: int, hidden: bool) -> ptr = "fdg_window_open_gpu"
+
+extern fn native_kind(h: ptr) -> int = "fdg_window_native_kind"
+
+extern fn native_ptr(h: ptr, what: int) -> ptr = "fdg_window_native_ptr"
+
+extern fn pixel_size(h: ptr, what: int) -> int = "fdg_window_pixel_size"
+
+extern fn resized(h: ptr) -> bool = "fdg_window_resized"
+
+fn make(title: str, width: int, height: int, real: bool) -> window.Window! {
+	let h = open(title, width, height, real)
+	if null(h) {
+		fail(error())
+	}
+	let px: [u8] = array(width*height*4, 0)
+	clear(px, width, height, 0)
+	return window.Window { width: width, height: height, pixels: px, h: h }
+}

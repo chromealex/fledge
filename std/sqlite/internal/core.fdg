@@ -1,0 +1,180 @@
+// What std/sqlite.fdg keeps for itself.
+
+use sqlite
+
+link "sqlite3"
+
+extern fn sqlite3_open_v2(path: str, out: [ptr], flags: int, vfs: ptr) -> int
+
+extern fn sqlite3_close_v2(db: ptr) -> int
+
+extern fn sqlite3_errmsg(db: ptr) -> str
+
+extern fn sqlite3_busy_timeout(db: ptr, ms: int) -> int
+
+extern fn sqlite3_exec(db: ptr, sql: str, cb: ptr, arg: ptr, err: ptr) -> int
+
+extern fn sqlite3_prepare_v2(db: ptr, sql: ptr, n: int, out: [ptr], tail: [ptr]) -> int
+
+extern fn sqlite3_finalize(st: ptr) -> int
+
+extern fn sqlite3_reset(st: ptr) -> int
+
+extern fn sqlite3_clear_bindings(st: ptr) -> int
+
+extern fn sqlite3_step(st: ptr) -> int
+
+extern fn sqlite3_bind_parameter_count(st: ptr) -> int
+
+extern fn sqlite3_bind_null(st: ptr, i: int) -> int
+
+extern fn sqlite3_bind_int64(st: ptr, i: int, x: long) -> int
+
+extern fn sqlite3_bind_double(st: ptr, i: int, x: f64) -> int
+
+extern fn sqlite3_bind_text(st: ptr, i: int, s: str, n: int, how: ptr) -> int
+
+extern fn sqlite3_bind_blob(st: ptr, i: int, s: str, n: int, how: ptr) -> int
+
+extern fn sqlite3_column_count(st: ptr) -> int
+
+extern fn sqlite3_column_type(st: ptr, i: int) -> int
+
+extern fn sqlite3_column_int64(st: ptr, i: int) -> long
+
+extern fn sqlite3_column_double(st: ptr, i: int) -> f64
+
+extern fn sqlite3_column_text(st: ptr, i: int) -> str
+
+extern fn sqlite3_column_blob(st: ptr, i: int) -> ptr
+
+extern fn sqlite3_column_bytes(st: ptr, i: int) -> int
+
+extern fn sqlite3_column_name(st: ptr, i: int) -> str
+
+extern fn sqlite3_changes64(db: ptr) -> long
+
+extern fn sqlite3_last_insert_rowid(db: ptr) -> long
+
+extern fn sqlite3_libversion() -> str
+
+extern fn free(p: ptr)
+
+extern fn null() -> ptr = "fdg_sqlite_null"
+
+extern fn is_null(p: ptr) -> bool = "fdg_sqlite_is_null"
+
+extern fn transient() -> ptr = "fdg_sqlite_transient"
+
+extern fn dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
+
+extern fn blank(p: ptr) -> bool = "fdg_sqlite_blank"
+
+extern fn copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
+
+extern fn allow(path: str) = "fdg_sqlite_allow"
+
+extern fn limited() -> bool = "fdg_sqlite_limited"
+
+extern fn sqlite3_limit(db: ptr, what: int, value: int) -> int
+
+const ROW = 100
+
+const DONE = 101
+
+const KEEP = 200
+
+fn if_null_msg(h: ptr) -> str {
+	if is_null(h) { return "out of memory" }
+	return sqlite3_errmsg(h)
+}
+
+fn err(db: sqlite.Db, sql: str) -> str {
+	return "sqlite: "+sqlite3_errmsg(db.h)+" in: "+sql
+}
+
+// The prepared statement for sql, from the cache or new; one statement only.
+fn stmt(db: sqlite.Db, sql: str) -> ptr! {
+	if is_null(db.h) { fail("sqlite: the database "+db.path+" is closed") }
+	if has(db.cache, sql) {
+		return db.cache[sql]
+	}
+	let text = dup(sql, long(len(sql)))
+	let out: [ptr] = [null()]
+	let tail: [ptr] = [null()]
+	let r = sqlite3_prepare_v2(db.h, text, len(sql), out, tail)
+	let one = blank(tail[0])
+	free(text)
+	if r!=0 { fail(err(db, sql)) }
+	if !one {
+		sqlite3_finalize(out[0])
+		fail("sqlite: one statement per call with values; use run(db, sql, []) for a script of several: "+sql)
+	}
+	if len(db.cache)>=KEEP {
+		for k in keys(db.cache) {
+			sqlite3_finalize(db.cache[k])
+		}
+		db.cache = {}
+	}
+	db.cache[sql] = out[0]
+	return out[0]
+}
+
+fn bind(db: sqlite.Db, st: ptr, sql: str, values: [sqlite.Value]) -> ! {
+	let want = sqlite3_bind_parameter_count(st)
+	if want!=len(values) {
+		sqlite3_reset(st)
+		fail("sqlite: the SQL has "+str(want)+" parameters, got "+str(len(values))+" values: "+sql)
+	}
+	for i in 0..len(values) {
+		let r = match values[i] {
+			Null => sqlite3_bind_null(st, i+1)
+			Int(x) => sqlite3_bind_int64(st, i+1, x)
+			Float(x) => sqlite3_bind_double(st, i+1, x)
+			Text(s) => sqlite3_bind_text(st, i+1, s, len(s), transient())
+			Blob(s) => sqlite3_bind_blob(st, i+1, s, len(s), transient())
+		}
+		if r!=0 {
+			sqlite3_reset(st)
+			fail(err(db, sql))
+		}
+	}
+}
+
+// whether sql holds at most one statement: a `;` with more after it means a script
+fn blank_after_first(sql: str) -> bool {
+	let at = find(sql, ";")
+	if at<0 { return true }
+	let text = dup(slice(sql, at, len(sql)), long(len(sql)-at))
+	let blank = blank(text)
+	free(text)
+	return blank
+}
+
+fn value(st: ptr, i: int) -> sqlite.Value {
+	return match sqlite3_column_type(st, i) {
+		1 => Int(sqlite3_column_int64(st, i))
+		2 => Float(sqlite3_column_double(st, i))
+		3 => Text(sqlite3_column_text(st, i))
+		4 => Blob(blob(st, i))
+		_ => Null
+	}
+}
+
+fn blob(st: ptr, i: int) -> str {
+	let p = sqlite3_column_blob(st, i)
+	let n = sqlite3_column_bytes(st, i)
+	let b: [u8] = array(n, 0)
+	copy(b, p, long(n))
+	return str(b)
+}
+
+fn text_long(s: str) -> long {
+	if is_long(s) { return long(s) }
+	return 0
+}
+
+fn text_float(s: str) -> f64 {
+	if is_f64(s) { return f64(s) }
+	return 0.0
+}

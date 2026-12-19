@@ -1,0 +1,5 @@
+// What std/c.fdg keeps for itself.
+
+extern fn copy_in(to: [u8], from: ptr, n: long) = "fdg_c_copy"
+
+extern fn copy_out(to: ptr, from: [u8], n: long) = "fdg_c_copy"

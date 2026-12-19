@@ -1,0 +1,336 @@
+// What std/collections.fdg keeps for itself.
+
+use collections
+
+struct Tab[K: key, V] {
+	keys: [K]
+	vals: [V]
+	ctrl: [u8] // 0 free, 1 removed, else 128 + 7 bits of the hash
+	n: long // keys
+	used: long // keys and removed ones
+}
+
+fn tab[K: key, V]() -> Tab[K, V] {
+	let ks: [K] = []
+	let vs: [V] = []
+	let cs: [u8] = []
+	return Tab { keys: ks, vals: vs, ctrl: cs, n: 0, used: 0 }
+}
+
+// the slot of k, or -1
+fn find[K: key, V](t: Tab[K, V], k: K) -> long {
+	let cs = t.ctrl
+	let mask = long(len(cs))-1
+	if mask<0 {
+		return -1
+	}
+	let h = hash(k)
+	let tag = 128|int((h>>57)&127)
+	let ks = t.keys
+	var i = h&mask
+	while true {
+		let c = cs[i]
+		if c==0 {
+			return -1
+		}
+		if c==tag&&ks[i]==k {
+			return i
+		}
+		i = (i+1)&mask
+	}
+	return -1
+}
+
+// the slot of k; a new key gets the value v
+fn put[K: key, V](t: Tab[K, V], k: K, v: V) -> long {
+	if (t.used+1)*2>long(len(t.ctrl)) {
+		rehash(t, k, v)
+	}
+	let cs = t.ctrl
+	let ks = t.keys
+	let mask = long(len(cs))-1
+	let h = hash(k)
+	let tag = 128|int((h>>57)&127)
+	var i = h&mask
+	var free: long = -1
+	while true {
+		let c = cs[i]
+		if c==0 {
+			break
+		}
+		if c==tag&&ks[i]==k {
+			return i
+		}
+		if c==1&&free<0 {
+			free = i
+		}
+		i = (i+1)&mask
+	}
+	if free>=0 {
+		i = free
+	} else {
+		t.used += 1
+	}
+	cs[i] = tag
+	ks[i] = k
+	t.vals[i] = v
+	t.n += 1
+	return i
+}
+
+// new slots for all keys, a quarter full or less; k and v fill the new arrays
+fn rehash[K: key, V](t: Tab[K, V], k: K, v: V) {
+	let oks = t.keys
+	let ovs = t.vals
+	let ocs = t.ctrl
+	var cap: long = 8
+	while cap<(t.n+1)*4 {
+		cap *= 2
+	}
+	let ks = array(int(cap), k)
+	let vs = array(int(cap), v)
+	let cs: [u8] = array(int(cap), 0)
+	let mask = cap-1
+	for j in 0..len(ocs) {
+		let c = ocs[j]
+		if c>=128 {
+			var i = hash(oks[j])&mask
+			while cs[i]!=0 {
+				i = (i+1)&mask
+			}
+			cs[i] = c
+			ks[i] = oks[j]
+			vs[i] = ovs[j]
+		}
+	}
+	t.keys = ks
+	t.vals = vs
+	t.ctrl = cs
+	t.used = t.n
+}
+
+// removes k; gives its slot, or -1
+fn del[K: key, V](t: Tab[K, V], k: K) -> long {
+	let i = find(t, k)
+	if i>=0 {
+		let cs = t.ctrl
+		t.n -= 1
+		if cs[(i+1)&(long(len(cs))-1)]==0 {
+			cs[i] = 0 // no probe goes on from here
+			t.used -= 1
+		} else {
+			cs[i] = 1
+		}
+	}
+	return i
+}
+
+fn tab_keys[K: key, V](t: Tab[K, V]) -> [K] {
+	var out: [K] = []
+	let cs = t.ctrl
+	for j in 0..len(cs) {
+		if cs[j]>=128 {
+			push(out, t.keys[j])
+		}
+	}
+	return out
+}
+
+fn tab_copy[K: key, V](t: Tab[K, V]) -> Tab[K, V] {
+	return Tab { keys: copy(t.keys), vals: copy(t.vals), ctrl: copy(t.ctrl), n: t.n, used: t.used }
+}
+
+// a buffer twice as large, items from index 0; `x` fills the new places
+fn deque_grow[T](d: collections.Deque[T], x: T) {
+	let cap: long = len(d.buf)
+	if cap==0 {
+		d.buf = array(8, x)
+		d.head = 0
+		return
+	}
+	let b = array(int(cap*2), x)
+	let mask = cap-1
+	for i in 0..cap {
+		b[i] = d.buf[(d.head+i)&mask]
+	}
+	d.buf = b
+	d.head = 0
+}
+
+fn heapify[T: ord](h: collections.Heap[T]) {
+	var i = len(h.a)/2-1
+	while i>=0 {
+		sift_down(h, i)
+		i -= 1
+	}
+}
+
+fn sift_up[T: ord](h: collections.Heap[T], at: int) {
+	let a = h.a
+	var i: long = at
+	let x = a[i]
+	if h.max {
+		while i>0 {
+			let p = (i-1)>>1
+			let y = a[p]
+			if y>=x {
+				break
+			}
+			a[i] = y
+			i = p
+		}
+	} else {
+		while i>0 {
+			let p = (i-1)>>1
+			let y = a[p]
+			if y<=x {
+				break
+			}
+			a[i] = y
+			i = p
+		}
+	}
+	a[i] = x
+}
+
+fn sift_down[T: ord](h: collections.Heap[T], at: int) {
+	let a = h.a
+	let n: long = len(a)
+	var i: long = at
+	let x = a[i]
+	if h.max {
+		while true {
+			var c = 2*i+1
+			if c>=n {
+				break
+			}
+			var y = a[c]
+			if c+1<n {
+				let z = a[c+1]
+				if z>y {
+					c += 1
+					y = z
+				}
+			}
+			if y<=x {
+				break
+			}
+			a[i] = y
+			i = c
+		}
+	} else {
+		while true {
+			var c = 2*i+1
+			if c>=n {
+				break
+			}
+			var y = a[c]
+			if c+1<n {
+				let z = a[c+1]
+				if z<y {
+					c += 1
+					y = z
+				}
+			}
+			if y>=x {
+				break
+			}
+			a[i] = y
+			i = c
+		}
+	}
+	a[i] = x
+}
+
+// a[0] is free: move the better child up along one path to a leaf, then x up from there (as Rust's pop does:
+// fewer comparisons than sifting x down)
+fn sift_hole[T: ord](h: collections.Heap[T], x: T) {
+	let a = h.a
+	let n: long = len(a)
+	var i: long = 0
+	if h.max {
+		while true {
+			var c = 2*i+1
+			if c>=n {
+				break
+			}
+			var y = a[c]
+			if c+1<n {
+				let z = a[c+1]
+				if z>y {
+					c += 1
+					y = z
+				}
+			}
+			a[i] = y
+			i = c
+		}
+		while i>0 {
+			let p = (i-1)>>1
+			let y = a[p]
+			if y>=x {
+				break
+			}
+			a[i] = y
+			i = p
+		}
+	} else {
+		while true {
+			var c = 2*i+1
+			if c>=n {
+				break
+			}
+			var y = a[c]
+			if c+1<n {
+				let z = a[c+1]
+				if z<y {
+					c += 1
+					y = z
+				}
+			}
+			a[i] = y
+			i = c
+		}
+		while i>0 {
+			let p = (i-1)>>1
+			let y = a[p]
+			if y<=x {
+				break
+			}
+			a[i] = y
+			i = p
+		}
+	}
+	a[i] = x
+}
+
+// ---- SortedMap: keys in order, kept in sorted chunks (as Python's sortedcontainers) ----
+
+const CHUNK = 256
+
+fn lru_unlink[K: key, V](l: collections.LRU[K, V], i: int) {
+	let p = l.prev[i]
+	let n = l.next[i]
+	if p>=0 {
+		l.next[p] = n
+	} else {
+		l.head = n
+	}
+	if n>=0 {
+		l.prev[n] = p
+	} else {
+		l.tail = p
+	}
+}
+
+fn lru_front[K: key, V](l: collections.LRU[K, V], i: int) {
+	l.prev[i] = -1
+	l.next[i] = l.head
+	if l.head>=0 {
+		l.prev[l.head] = i
+	}
+	l.head = i
+	if l.tail<0 {
+		l.tail = i
+	}
+}

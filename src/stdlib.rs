@@ -69,6 +69,39 @@ pub const STD_JS: &[(&str, &str)] = &[("js", include_str!("../std/js.js")), ("we
 
 /// What a module keeps for itself, std/NAME/internal/core.fdg: only the standard modules can use it.
 pub const INTERNAL: &[Module] = &[
+    internal!("audio"),
+    internal!("c"),
+    internal!("cli"),
+    internal!("collections"),
+    internal!("com"),
+    internal!("config"),
+    internal!("crypto"),
+    internal!("csv"),
+    internal!("encoding"),
+    internal!("fs"),
+    internal!("html"),
+    internal!("http"),
+    internal!("image"),
+    internal!("jobs"),
+    internal!("json"),
+    internal!("llm"),
+    internal!("log"),
+    internal!("mail"),
+    internal!("objc"),
+    internal!("postgres"),
+    internal!("process"),
+    internal!("prop"),
+    internal!("random"),
+    internal!("reflect"),
+    internal!("regex"),
+    internal!("sqlite"),
+    internal!("terminal"),
+    internal!("time"),
+    internal!("unicode"),
+    internal!("url"),
+    internal!("websocket"),
+    internal!("window"),
+    internal!("zip"),
 ];
 
 /// The module that a file of std belongs to: `csv` for `csv/internal/core`.
@@ -77,16 +110,6 @@ pub fn module_of(path: &str) -> &str {
 }
 
 pub fn get(name: &str) -> Option<&'static Module> {
-    if let Ok(dir) = std::env::var("FLEDGE_STD") { // SCRATCH
-        static SEEN: std::sync::Mutex<Vec<&'static Module>> = std::sync::Mutex::new(vec![]); // SCRATCH
-        let mut seen = SEEN.lock().unwrap(); // SCRATCH
-        if let Some(m) = seen.iter().find(|m| m.name == name) { return Some(m); } // SCRATCH
-        let src = std::fs::read_to_string(format!("{dir}/{name}.fdg")).ok()?; // SCRATCH
-        let old = MODULES.iter().find(|m| m.name == name).map_or("", |m| m.spec); // SCRATCH
-        let m: &'static Module = Box::leak(Box::new(Module { name: String::leak(name.to_string()), src: String::leak(src), spec: old })); // SCRATCH
-        seen.push(m); // SCRATCH
-        return Some(m); // SCRATCH
-    } // SCRATCH
     MODULES.iter().chain(INTERNAL).find(|m| m.name == name)
 }
 

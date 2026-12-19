@@ -1,6 +1,8 @@
 // Standard module `http`: a client (libcurl) and an HTTP/1.1 server. Page: fledge spec http
 // Threads and memory of the server: spec/concurrency.md. Native part: std/http.c.
 
+use http/internal/core
+
 // A request: made by http.request for the client, given to the handler by the server.
 // The fields of 8 bytes come first: std/http.c reads and writes them at fixed places.
 struct Request {
@@ -21,7 +23,7 @@ struct Response {
 
 // A server of http.start.
 struct Server {
-	_id: long
+	id: long
 	port: int
 }
 
@@ -39,38 +41,10 @@ struct Options {
 
 // An answer that comes in parts: http.open, http.read, http.close.
 struct Stream {
-	_id: long
+	id: long
 	status: int
 	headers: {str: str}
 }
-
-// What the C code gives: an answer, or why there is none (status 0)
-struct _Reply {
-	status: int
-	headers: {str: str}
-	body: str
-	error: str
-}
-struct _Opened {
-	_id: long
-	status: int
-	headers: {str: str}
-	error: str
-}
-struct _Part {
-	data: str
-}
-
-extern fn _send(r: Request) -> _Reply = "fdg_http_send"
-extern fn _open(r: Request) -> _Opened = "fdg_http_open"
-extern fn _read(id: long) -> _Part = "fdg_http_read"
-extern fn _stream_error(id: long) -> str = "fdg_http_stream_error"
-extern fn _close(id: long) = "fdg_http_close"
-extern fn _serve(port: int, handler: fn(Request) -> Response, o: Options) -> str = "fdg_http_serve"
-extern fn _start(port: int, handler: fn(Request) -> Response, o: Options) -> long = "fdg_http_start"
-extern fn _start_error() -> str = "fdg_http_start_error"
-extern fn _port(server: long) -> int = "fdg_http_port"
-extern fn _stop(server: long) = "fdg_http_stop"
 
 fn options() -> Options {
 	return Options { header_timeout: 10.0, body_timeout: 30.0, idle_timeout: 60.0, cert: "", key: "", threads: 0, max_body: 64<<20 }
@@ -82,7 +56,7 @@ fn serve(port: int, handler: fn(Request) -> Response) -> ! {
 }
 
 fn serve_with(port: int, o: Options, handler: fn(Request) -> Response) -> ! {
-	let e = _serve(port, handler, o)
+	let e = core.serve(port, handler, o)
 	if e!="" { fail(e) }
 }
 
@@ -92,9 +66,9 @@ fn start(port: int, handler: fn(Request) -> Response) -> Server! {
 }
 
 fn start_with(port: int, o: Options, handler: fn(Request) -> Response) -> Server! {
-	let id = _start(port, handler, o)
-	if id==0 { fail(_start_error()) }
-	return Server { _id: id, port: _port(id) }
+	let id = core.start(port, handler, o)
+	if id==0 { fail(core.start_error()) }
+	return Server { id: id, port: core.port(id) }
 }
 
 // HTTPS: cert and key are PEM files (OpenSSL 3 is needed); TLS 1.2 and 1.3, ALPN http/1.1.
@@ -113,20 +87,20 @@ fn serve_tls(port: int, cert: str, key: str, handler: fn(Request) -> Response) -
 }
 
 fn stop(s: Server) {
-	_stop(s._id)
+	core.stop(s.id)
 }
 
 fn send(r: Request) -> Response! {
-	let a = _send(r)
+	let a = core.send(r)
 	if a.status==0 { fail(a.error) }
 	return Response { status: a.status, headers: a.headers, body: a.body }
 }
 
 // status and headers; the body comes with read
 fn open(r: Request) -> Stream! {
-	let a = _open(r)
-	if a._id==0 { fail(a.error) }
-	return Stream { _id: a._id, status: a.status, headers: a.headers }
+	let a = core.open(r)
+	if a.id==0 { fail(a.error) }
+	return Stream { id: a.id, status: a.status, headers: a.headers }
 }
 
 fn request(method: str, url: str) -> Request {
@@ -147,16 +121,16 @@ fn post(url: str, body: str, content_type: str) -> Response! {
 
 // the next part of the body; "" at the end
 fn read(s: Stream) -> str! {
-	let d = _read(s._id).data
+	let d = core.read(s.id).data
 	if d=="" {
-		let e = _stream_error(s._id)
+		let e = core.stream_error(s.id)
 		if e!="" { fail(e) }
 	}
 	return d
 }
 
 fn close(s: Stream) {
-	_close(s._id)
+	core.close(s.id)
 }
 
 fn response(status: int, body: str, content_type: str) -> Response {
@@ -176,13 +150,6 @@ fn html(status: int, body: str) -> Response {
 	return response(status, body, "text/html; charset=utf-8")
 }
 
-fn _hex(c: int) -> int {
-	if c>='0'&&c<='9' { return c-'0' }
-	if c>='a'&&c<='f' { return c-'a'+10 }
-	if c>='A'&&c<='F' { return c-'A'+10 }
-	return -1
-}
-
 // %XX and + of a query or form value
 fn decode(s: str) -> str {
 	if find(s, "%")<0&&find(s, "+")<0 { return s }
@@ -192,8 +159,8 @@ fn decode(s: str) -> str {
 		let c = s[i]
 		if c=='+' {
 			out += " "
-		} else if c=='%'&&i+2<len(s)&&_hex(s[i+1])>=0&&_hex(s[i+2])>=0 {
-			out += chr(_hex(s[i+1])*16+_hex(s[i+2]))
+		} else if c=='%'&&i+2<len(s)&&core.hex(s[i+1])>=0&&core.hex(s[i+2])>=0 {
+			out += chr(core.hex(s[i+1])*16+core.hex(s[i+2]))
 			i += 2
 		} else {
 			out += chr(c)

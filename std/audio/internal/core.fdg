@@ -1,0 +1,42 @@
+// What std/audio.fdg keeps for itself.
+
+use audio
+
+extern fn error() -> str = "fdg_audio_error"
+
+extern fn play(s: [f32], frames: long, channels: int, rate: int) -> bool = "fdg_audio_play"
+
+extern fn record(s: [f32], frames: long, channels: int, rate: int) -> long = "fdg_audio_record"
+
+extern fn load(path: str) -> ptr = "fdg_audio_load"
+
+extern fn null(p: ptr) -> bool = "fdg_audio_null"
+
+extern fn frames(x: ptr) -> long = "fdg_audio_sound_frames"
+
+extern fn channels(x: ptr) -> int = "fdg_audio_sound_channels"
+
+extern fn rate(x: ptr) -> int = "fdg_audio_sound_rate"
+
+extern fn take(x: ptr, to: [f32]) = "fdg_audio_sound_take"
+
+extern fn write_wav(path: str, s: [f32], frames: long, channels: int, rate: int) -> bool = "fdg_audio_write_wav"
+
+extern fn tone(out: [f32], n: long, freq: f64, rate: int, shape: int) = "fdg_audio_tone"
+
+extern fn noise(out: [f32], n: long, seed: long) = "fdg_audio_noise"
+
+extern fn mix(dst: [f32], df: long, dch: int, src: [f32], sf: long, sch: int, at: long, gain: f64) = "fdg_audio_mix"
+
+extern fn gain(s: [f32], n: long, gain: f64) = "fdg_audio_gain"
+
+extern fn sleep(us: u32) -> int = "fdg_audio_sleep"
+
+fn count(seconds: f64) -> int {
+	return max(int(seconds*f64(audio.RATE)+0.5), 0)
+}
+
+// Whether s is a sound that C code can take: every function that gives it one asserts this.
+fn fits(s: audio.Sound) -> bool {
+	return s.rate>=1&&s.channels>=1&&s.channels<=254
+}

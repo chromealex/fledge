@@ -1,20 +1,6 @@
 // Standard module `fs`: folders, paths, copies, file details, temporary files. Page: fledge spec fs
 
-extern fn _list(dir: str) -> long = "fdg_fs_list"
-extern fn _text() -> str = "fdg_fs_text"
-extern fn _walk_all(dir: str) -> long = "fdg_fs_walk"
-extern fn _item(i: long) -> str = "fdg_fs_item"
-extern fn _error() -> str = "fdg_fs_error"
-extern fn _stat(path: str, out: [long]) -> int = "fdg_fs_stat"
-extern fn _kind(path: str) -> int = "fdg_fs_kind"
-extern fn _mkdir(path: str) -> int = "fdg_fs_mkdir"
-extern fn _unlink(path: str) -> int = "fdg_fs_unlink"
-extern fn _rmdir(path: str) -> int = "fdg_fs_rmdir"
-extern fn _rename(from: str, to: str) -> int = "fdg_fs_rename"
-extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
-extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
-extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
-extern fn _temp(folder: int) -> int = "fdg_fs_temp"
+use fs/internal/core
 
 struct Info {
 	size: long
@@ -26,33 +12,29 @@ struct Info {
 	mode: int
 }
 
-fn _why(what: str, path: str) -> str {
-	return "fs: cannot "+what+" "+path+": "+_error()
-}
-
 // The names in a folder, sorted.
 fn list(dir: str) -> [str]! {
-	let n = _list(dir)
+	let n = core.list(dir)
 	if n<0 {
-		fail(_why("list", dir))
+		fail(core.why("list", dir))
 	}
 	if n==0 {
 		let none: [str] = []
 		return none
 	}
-	return split(_text(), "/")
+	return split(core.text(), "/")
 }
 
 // The paths of all files below a folder, at any depth, sorted; without the folders themselves.
 // Links to folders are not followed; folders below that cannot be read are skipped.
 fn walk(dir: str) -> [str]! {
-	let n = _walk_all(dir)
+	let n = core.walk_all(dir)
 	if n<0 {
-		fail(_why("list", dir))
+		fail(core.why("list", dir))
 	}
 	let out: [str] = array(int(n), "")
 	for i in 0..len(out) {
-		out[i] = _item(i)
+		out[i] = core.item(i)
 	}
 	return out
 }
@@ -96,42 +78,42 @@ fn ext(path: str) -> str {
 
 fn info(path: str) -> Info! {
 	let v: [long] = array(5, 0)
-	if _stat(path, v)!=0 {
-		fail(_why("read the details of", path))
+	if core.stat(path, v)!=0 {
+		fail(core.why("read the details of", path))
 	}
 	return Info { size: v[0], modified: f64(v[1])+f64(v[2])/1e9, is_dir: v[3]==2, is_file: v[3]==1, mode: int(v[4]) }
 }
 
 // Whether there is a file or folder at path.
 fn exists(path: str) -> bool {
-	return _kind(path)>0
+	return core.kind(path)>0
 }
 
 fn is_dir(path: str) -> bool {
-	return _kind(path)==2
+	return core.kind(path)==2
 }
 
 // Makes a folder and those above it; one that is there already is fine.
 fn make_dir(path: str) -> ! {
-	if _mkdir(path)!=0 {
-		fail(_why("make the folder", path))
+	if core.mkdir(path)!=0 {
+		fail(core.why("make the folder", path))
 	}
 }
 
 // Removes a file, or a folder with everything in it. Links are removed, not followed.
 fn remove(path: str) -> ! {
 	// the link itself first: removing a link must not need to read what it leads to (spec/permissions.md)
-	if _is_link(path)==0&&is_dir(path) {
+	if core.is_link(path)==0&&is_dir(path) {
 		for name in list(path)? {
 			remove(join(path, name))?
 		}
-		if _rmdir(path)!=0 {
-			fail(_why("remove", path))
+		if core.rmdir(path)!=0 {
+			fail(core.why("remove", path))
 		}
 		return
 	}
-	if _unlink(path)!=0 {
-		fail(_why("remove", path))
+	if core.unlink(path)!=0 {
+		fail(core.why("remove", path))
 	}
 }
 
@@ -144,44 +126,44 @@ fn copy(from: str, to: str) -> ! {
 		}
 		return
 	}
-	if _copy(from, to)!=0 {
-		fail(_why("copy", from+" to "+to))
+	if core.copy(from, to)!=0 {
+		fail(core.why("copy", from+" to "+to))
 	}
 }
 
 // Writes text to a file, replacing it; makes the file if it is not there. Unlike write_file, a failure is an error value.
 fn write(path: str, text: str) -> ! {
-	if _write(path, text, len(text), 0)!=0 {
-		fail(_why("write", path))
+	if core.write(path, text, len(text), 0)!=0 {
+		fail(core.why("write", path))
 	}
 }
 
 // Adds text to the end of a file; makes the file if it is not there.
 fn append(path: str, text: str) -> ! {
-	if _write(path, text, len(text), 1)!=0 {
-		fail(_why("append to", path))
+	if core.write(path, text, len(text), 1)!=0 {
+		fail(core.why("append to", path))
 	}
 }
 
 // Moves or renames a file or folder.
 fn rename(from: str, to: str) -> ! {
-	if _rename(from, to)!=0 {
-		fail(_why("rename", from+" to "+to))
+	if core.rename(from, to)!=0 {
+		fail(core.why("rename", from+" to "+to))
 	}
 }
 
 // A new empty file in the temporary folder; its path.
 fn temp_file() -> str! {
-	if _temp(0)!=0 {
-		fail(_why("make a temporary file in", "the temporary folder"))
+	if core.temp(0)!=0 {
+		fail(core.why("make a temporary file in", "the temporary folder"))
 	}
-	return _text()
+	return core.text()
 }
 
 // A new empty folder in the temporary folder; its path.
 fn temp_dir() -> str! {
-	if _temp(1)!=0 {
-		fail(_why("make a temporary folder in", "the temporary folder"))
+	if core.temp(1)!=0 {
+		fail(core.why("make a temporary folder in", "the temporary folder"))
 	}
-	return _text()
+	return core.text()
 }

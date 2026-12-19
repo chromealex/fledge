@@ -1,0 +1,65 @@
+// What std/unicode.fdg keeps for itself.
+
+extern fn count_clusters(s: str, n: long) -> long = "fdg_unicode_len"
+
+extern fn width(s: str, n: long) -> long = "fdg_unicode_width"
+
+extern fn change(s: str, n: long, how: int) -> long = "fdg_unicode_change"
+
+extern fn part(at: long) -> str = "fdg_unicode_part"
+
+// the built-in len(s), which this file replaces with its own
+fn bytes(s: str) -> int {
+	var n = 0
+	for c in s {
+		n += 1
+	}
+	return n
+}
+
+// the result of change, from the C buffer
+fn changed(n: long) -> str {
+	var out = ""
+	var at: long = 0
+	while at<n {
+		let part = part(at) // up to the next zero byte
+		out += part
+		at += bytes(part)
+		if at<n {
+			out += chr(0)
+			at += 1
+		}
+	}
+	return out
+}
+
+// length of the valid UTF-8 character at s[i], or 0; s has n bytes
+fn size(s: str, i: int, n: int) -> int {
+	let c = s[i]
+	if c<0x80 {
+		return 1
+	}
+	var k = 0
+	if c>=0xC2&&c<=0xDF {
+		k = 2
+	} else if c>=0xE0&&c<=0xEF {
+		k = 3
+	} else if c>=0xF0&&c<=0xF4 {
+		k = 4
+	} else {
+		return 0
+	}
+	if i+k>n {
+		return 0
+	}
+	for j in 1..k {
+		if s[i+j]&0xC0!=0x80 {
+			return 0
+		}
+	}
+	let d = s[i+1]
+	if c==0xE0&&d<0xA0||c==0xED&&d>0x9F||c==0xF0&&d<0x90||c==0xF4&&d>0x8F {
+		return 0
+	}
+	return k
+}

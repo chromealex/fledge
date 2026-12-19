@@ -1,0 +1,54 @@
+// What std/log.fdg keeps for itself.
+
+use log
+use json
+
+extern fn enabled(level: int) -> int = "fdg_log_enabled"
+
+extern fn set_level(level: int) = "fdg_log_set_level"
+
+extern fn set_json(on: int) = "fdg_log_set_json"
+
+extern fn is_json() -> int = "fdg_log_is_json"
+
+extern fn to(path: str) -> int = "fdg_log_to"
+
+extern fn why() -> str = "fdg_log_why"
+
+extern fn time() -> str = "fdg_log_time"
+
+extern fn line(s: str, n: long) = "fdg_log_line"
+
+const NAMES = "debug info  warn  error"
+
+fn num(level: log.Level) -> int {
+	return match level {
+		Debug => 0
+		Info => 1
+		Warn => 2
+		Error => 3
+	}
+}
+
+fn put_line(level: int, text: str, fields: {str: str}) {
+	if enabled(level)==0 { return }
+	let name = trim(slice(NAMES, level*6, level*6+5))
+	var line = ""
+	if is_json()!=0 {
+		line = "{\"time\":\""+time()+"\",\"level\":\""+name+"\",\"msg\":"+json.quote(text)
+		for k in keys(fields) { line += ","+json.quote(k)+":"+json.quote(fields[k]) }
+		line += "}\n"
+	} else {
+		line = time()+" "+upper(slice(NAMES, level*6, level*6+5))+" "+text
+		for k in keys(fields) {
+			let v = fields[k]
+			if v==""||contains(v, " ")||contains(v, "\"")||contains(v, "=") {
+				line += " "+k+"="+json.quote(v)
+			} else {
+				line += " "+k+"="+v
+			}
+		}
+		line += "\n"
+	}
+	line(line, long(len(line)))
+}

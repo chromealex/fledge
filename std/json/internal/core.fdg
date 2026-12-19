@@ -1,0 +1,124 @@
+// What std/json.fdg keeps for itself.
+
+use json
+
+// Stops reading: keeps the first error with its line and column.
+fn fail(r: json.Reader, what: str) {
+	if r.err!="" { return }
+	if r.from!="" {
+		r.err = r.from+": "+what
+		r.i = r.n
+		return
+	}
+	var line = 1
+	var col = 1
+	for k in 0..min(r.i, r.n) {
+		if r.s[k]=='\n' {
+			line += 1
+			col = 1
+		} else {
+			col += 1
+		}
+	}
+	r.err = "json: "+what+" at line "+str(line)+", column "+str(col)
+	r.i = r.n
+}
+
+fn expected(r: json.Reader, what: str) {
+	if r.i>=r.n {
+		fail(r, "expected "+what+", found the end")
+	} else {
+		fail(r, "expected "+what+", found `"+chr(r.s[r.i])+"`")
+	}
+}
+
+fn close(r: json.Reader) -> bool {
+	r.i += 1
+	r.depth -= 1
+	r.first = false
+	return false
+}
+
+fn hex4(s: str, i: int, n: int) -> int {
+	if i+4>n { return -1 }
+	var v = 0
+	for k in i..i+4 {
+		let c = s[k]
+		var d = -1
+		if c>='0'&&c<='9' {
+			d = c-'0'
+		} else if c>='a'&&c<='f' {
+			d = c-'a'+10
+		} else if c>='A'&&c<='F' {
+			d = c-'A'+10
+		}
+		if d<0 { return -1 }
+		v = v*16+d
+	}
+	return v
+}
+
+// The text of a number; for config also one in a string.
+fn num(r: json.Reader) -> str {
+	if r.from!="" {
+		json.space(r)
+		if r.i<r.n&&r.s[r.i]=='"' { return trim(json.string(r)) }
+	}
+	return json.number_text(r)
+}
+
+fn escape(s: str) -> str {
+	return escape_from(s, 0)
+}
+
+fn escape_from(s: str, first: int) -> str {
+	let parts: [str] = ["\""]
+	var from = 0
+	let n = len(s)
+	for i in first..n {
+		let c = s[i]
+		if c<32||c=='"'||c=='\\' {
+			if from<i { push(parts, slice(s, from, i)) }
+			from = i+1
+			if c=='"' {
+				push(parts, "\\\"")
+			} else if c=='\\' {
+				push(parts, "\\\\")
+			} else if c=='\n' {
+				push(parts, "\\n")
+			} else if c=='\t' {
+				push(parts, "\\t")
+			} else if c=='\r' {
+				push(parts, "\\r")
+			} else {
+				push(parts, "\\u00"+chr(HEX[c>>4])+chr(HEX[c&15]))
+			}
+		}
+	}
+	if from<n { push(parts, slice(s, from, n)) }
+	push(parts, "\"")
+	return join(parts, "")
+}
+
+const HEX = "0123456789abcdef"
+
+fn line(out: [str], indent: int) {
+	if indent<0 { return }
+	// common depths need no text made for them
+	match indent {
+		0 => push(out, "\n")
+		1 => push(out, "\n  ")
+		2 => push(out, "\n    ")
+		3 => push(out, "\n      ")
+		4 => push(out, "\n        ")
+		5 => push(out, "\n          ")
+		6 => push(out, "\n            ")
+		7 => push(out, "\n              ")
+		8 => push(out, "\n                ")
+		_ => {
+			var s = "\n"
+			for i in 0..indent { s += "  " }
+			push(out, s)
+		}
+	}
+}

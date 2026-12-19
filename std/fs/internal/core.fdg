@@ -1,0 +1,35 @@
+// What std/fs.fdg keeps for itself.
+
+extern fn list(dir: str) -> long = "fdg_fs_list"
+
+extern fn text() -> str = "fdg_fs_text"
+
+extern fn walk_all(dir: str) -> long = "fdg_fs_walk"
+
+extern fn item(i: long) -> str = "fdg_fs_item"
+
+extern fn error() -> str = "fdg_fs_error"
+
+extern fn stat(path: str, out: [long]) -> int = "fdg_fs_stat"
+
+extern fn kind(path: str) -> int = "fdg_fs_kind"
+
+extern fn mkdir(path: str) -> int = "fdg_fs_mkdir"
+
+extern fn unlink(path: str) -> int = "fdg_fs_unlink"
+
+extern fn rmdir(path: str) -> int = "fdg_fs_rmdir"
+
+extern fn rename(from: str, to: str) -> int = "fdg_fs_rename"
+
+extern fn write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_write"
+
+extern fn is_link(path: str) -> int = "fdg_fs_is_link"
+
+extern fn copy(from: str, to: str) -> int = "fdg_fs_copy"
+
+extern fn temp(folder: int) -> int = "fdg_fs_temp"
+
+fn why(what: str, path: str) -> str {
+	return "fs: cannot "+what+" "+path+": "+error()
+}

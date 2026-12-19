@@ -1,16 +1,10 @@
 // Standard module `process`: running programs, the environment, the current folder. Page: fledge spec process
 
-extern fn _run(cmd: str, args: str, n: int, input: str, len: long) -> int = "fdg_process_run"
-extern fn _out() -> str = "fdg_process_out"
-extern fn _err() -> str = "fdg_process_err"
-extern fn _why() -> str = "fdg_process_why"
-extern fn _has_env(name: str) -> int = "fdg_process_has_env"
-extern fn _env(name: str) -> str = "fdg_process_env"
-extern fn _set_env(name: str, value: str) -> int = "fdg_process_set_env"
-extern fn _unset_env(name: str) -> int = "fdg_process_unset_env"
-extern fn _cd(dir: str) -> int = "fdg_process_cd"
+use process/internal/core
+
 // the number of this process
 extern fn pid() -> int = "fdg_process_pid"
+
 // the current folder
 extern fn cwd() -> str = "fdg_process_cwd"
 
@@ -37,11 +31,11 @@ fn pipe(command: str, args: [str], input: str) -> Output! {
 		}
 		all += a+chr(0)
 	}
-	let code = _run(command, all, len(args), input, long(len(input)))
+	let code = core.run(command, all, len(args), input, long(len(input)))
 	if code<0 {
-		fail("process: cannot run "+command+": "+_why())
+		fail("process: cannot run "+command+": "+core.why())
 	}
-	return Output { code: code, out: _out(), err: _err() }
+	return Output { code: code, out: core.out(), err: core.err() }
 }
 
 // Runs a command line with /bin/sh -c: pipes, redirection and quotes as in a terminal.
@@ -51,26 +45,26 @@ fn shell(line: str) -> Output! {
 
 // The value of an environment variable, or none if it is not set.
 fn env(name: str) -> str? {
-	if _has_env(name)==0 {
+	if core.has_env(name)==0 {
 		return none
 	}
-	return _env(name)
+	return core.env(name)
 }
 
 // Sets an environment variable for this process and the programs it runs.
 fn set_env(name: str, value: str) -> ! {
-	if name==""||contains(name, "=")||_set_env(name, value)!=0 {
+	if name==""||contains(name, "=")||core.set_env(name, value)!=0 {
 		fail("process: cannot set the environment variable `"+name+"`")
 	}
 }
 
 fn unset_env(name: str) {
-	_unset_env(name)
+	core.unset_env(name)
 }
 
 // Changes the current folder.
 fn cd(dir: str) -> ! {
-	if _cd(dir)!=0 {
-		fail("process: cannot change to "+dir+": "+_why())
+	if core.cd(dir)!=0 {
+		fail("process: cannot change to "+dir+": "+core.why())
 	}
 }

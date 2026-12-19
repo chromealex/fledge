@@ -1,6 +1,8 @@
 // Standard module `com`: COM objects, GUIDs, HRESULT errors and C memory, for the bindings that `fledge bind` writes
 // from Windows metadata. Page: fledge spec com
 
+use com/internal/core
+
 // a GUID as its 16 bytes in memory, in two halves
 struct GUID {
 	lo: u64
@@ -14,77 +16,95 @@ struct Kind[T] {
 }
 
 extern fn null() -> ptr = "fdg_com_null"
+
 extern fn is_null(p: ptr) -> bool = "fdg_com_is_null"
+
 // p + n bytes
 extern fn offset(p: ptr, n: long) -> ptr = "fdg_com_offset"
+
 // n zeroed bytes of C memory that stay until free
 extern fn alloc(n: long) -> ptr = "fdg_com_alloc"
-extern fn free(p: ptr) = "fdg_com_free"
 
-extern fn _copy_in(to: [u8], from: ptr, n: long) = "fdg_com_copy"
-extern fn _copy_out(to: ptr, from: [u8], n: long) = "fdg_com_copy"
+extern fn free(p: ptr) = "fdg_com_free"
 
 // a copy of n bytes at p
 fn bytes(p: ptr, n: int) -> [u8] {
 	let b: [u8] = array(n, 0)
-	_copy_in(b, p, long(n))
+	core.copy_in(b, p, long(n))
 	return b
 }
 
 // copies the bytes of b to p, which must have room for them
 fn write(p: ptr, b: [u8]) {
-	_copy_out(p, b, long(len(b)))
+	core.copy_out(p, b, long(len(b)))
 }
 
 // numbers in C memory: p + off bytes
 extern fn put_i8(p: ptr, off: long, v: int) = "fdg_com_put_i8"
+
 extern fn put_u8(p: ptr, off: long, v: int) = "fdg_com_put_u8"
+
 extern fn put_i16(p: ptr, off: long, v: int) = "fdg_com_put_i16"
+
 extern fn put_u16(p: ptr, off: long, v: int) = "fdg_com_put_u16"
+
 extern fn put_i32(p: ptr, off: long, v: int) = "fdg_com_put_i32"
+
 extern fn put_u32(p: ptr, off: long, v: long) = "fdg_com_put_u32"
+
 extern fn put_i64(p: ptr, off: long, v: long) = "fdg_com_put_i64"
+
 extern fn put_u64(p: ptr, off: long, v: u64) = "fdg_com_put_u64"
+
 extern fn put_f32(p: ptr, off: long, v: f32) = "fdg_com_put_f32"
+
 extern fn put_f64(p: ptr, off: long, v: f64) = "fdg_com_put_f64"
+
 extern fn put_ptr(p: ptr, off: long, v: ptr) = "fdg_com_put_ptr"
+
 extern fn get_i8(p: ptr, off: long) -> int = "fdg_com_get_i8"
+
 extern fn get_u8(p: ptr, off: long) -> int = "fdg_com_get_u8"
+
 extern fn get_i16(p: ptr, off: long) -> int = "fdg_com_get_i16"
+
 extern fn get_u16(p: ptr, off: long) -> int = "fdg_com_get_u16"
+
 extern fn get_i32(p: ptr, off: long) -> int = "fdg_com_get_i32"
+
 extern fn get_u32(p: ptr, off: long) -> long = "fdg_com_get_u32"
+
 extern fn get_i64(p: ptr, off: long) -> long = "fdg_com_get_i64"
+
 extern fn get_u64(p: ptr, off: long) -> u64 = "fdg_com_get_u64"
+
 extern fn get_f32(p: ptr, off: long) -> f32 = "fdg_com_get_f32"
+
 extern fn get_f64(p: ptr, off: long) -> f64 = "fdg_com_get_f64"
+
 extern fn get_ptr(p: ptr, off: long) -> ptr = "fdg_com_get_ptr"
 
 // scratch memory for the arguments of a call: mark, take, reset frees all taken since the mark
 extern fn mark() -> long = "fdg_com_mark"
+
 extern fn reset(m: long) = "fdg_com_reset"
+
 // n zeroed bytes, 16-aligned
 extern fn scratch(n: long) -> ptr = "fdg_com_scratch"
 
-extern fn _cstr(s: str, n: long) -> ptr = "fdg_com_cstr"
-extern fn _wide(s: str, n: long) -> ptr = "fdg_com_wide"
-extern fn _put_text16(p: ptr, cap: long, s: str, n: long) = "fdg_com_put_text16"
-extern fn _utf8(p: ptr, cap: long, out: [u8], room: long) -> long = "fdg_com_utf8"
-extern fn _text(p: ptr) -> str = "fdg_com_text"
-
 // s with a zero byte at the end, in scratch (char *)
 fn cstr(s: str) -> ptr {
-	return _cstr(s, long(len(s)))
+	return core.cstr(s, long(len(s)))
 }
 
 // s as zero-terminated UTF-16, in scratch (wchar_t *)
 fn wide(s: str) -> ptr {
-	return _wide(s, long(len(s)))
+	return core.wide(s, long(len(s)))
 }
 
 // the zero-terminated text at p; "" for null
 fn text(p: ptr) -> str {
-	return _text(p)
+	return core.text(p)
 }
 
 // the zero-terminated UTF-16 text at p as UTF-8; "" for null
@@ -95,33 +115,29 @@ fn text16(p: ptr) -> str {
 // at most n UTF-16 units at p, up to a zero (a fixed array such as WCHAR Description[128])
 fn text16n(p: ptr, n: long) -> str {
 	let none_: [u8] = []
-	let k = _utf8(p, n, none_, 0)
+	let k = core.utf8(p, n, none_, 0)
 	let b: [u8] = array(int(k), 0)
-	_utf8(p, n, b, k)
+	core.utf8(p, n, b, k)
 	return str(b)
 }
 
 // s as UTF-16 into a fixed array of n units at p, with a zero at the end
 fn put_text16(p: ptr, n: long, s: str) {
-	_put_text16(p, n, s, long(len(s)))
+	core.put_text16(p, n, s, long(len(s)))
 }
-
-extern fn _guid_ok(s: str, n: long) -> bool = "fdg_com_guid_ok"
-extern fn _guid_half(s: str, n: long, half: int) -> u64 = "fdg_com_guid_half"
-extern fn _guid_text(lo: u64, hi: u64, out: ptr) = "fdg_com_guid_text"
 
 // "6102dee4-af59-4b09-b999-b44d73f09b24" (braces allowed) as a GUID; a malformed text stops the program
 fn guid(s: str) -> GUID {
 	let n = long(len(s))
-	assert _guid_ok(s, n)
-	return GUID { lo: _guid_half(s, n, 0), hi: _guid_half(s, n, 1) }
+	assert core.guid_ok(s, n)
+	return GUID { lo: core.guid_half(s, n, 0), hi: core.guid_half(s, n, 1) }
 }
 
 // the GUID as text, lowercase, without braces
 fn guid_text(g: GUID) -> str {
 	let m = mark()
 	let p = scratch(37)
-	_guid_text(g.lo, g.hi, p)
+	core.guid_text(g.lo, g.hi, p)
 	let t = text(p)
 	reset(m)
 	return t
@@ -138,18 +154,20 @@ fn get_guid(p: ptr, off: long) -> GUID {
 
 // references the program holds now: + each object a binding returned and each add_ref, - each release
 extern fn live() -> long = "fdg_com_live"
+
 // counts an object that a binding got with one reference
 extern fn adopt(p: ptr) -> ptr = "fdg_com_adopt"
+
 // IUnknown::AddRef and Release; they return the new count of the object
 extern fn add_ref(p: ptr) -> long = "fdg_com_add_ref"
+
 extern fn release(p: ptr) -> long = "fdg_com_release"
-extern fn _query(p: ptr, lo: u64, hi: u64, out: ptr) -> int = "fdg_com_query"
 
 // IUnknown::QueryInterface: the object as kind, with a new reference, or the HRESULT as error
 fn query[T](p: ptr, kind: Kind[T]) -> T! {
 	let m = mark()
 	let slot = scratch(8)
-	let hr = _query(p, kind.iid.lo, kind.iid.hi, slot)
+	let hr = core.query(p, kind.iid.lo, kind.iid.hi, slot)
 	let q = get_ptr(slot, 0)
 	reset(m)
 	if hr<0 {
@@ -232,12 +250,10 @@ fn release_all(s: Scope) -> int {
 	return n
 }
 
-extern fn _has(dll: ptr, name: ptr) -> bool = "fdg_com_has"
-
 // whether a DLL of this Windows has the function name (a binding of a missing one stops with FDG1032); false off Windows
 fn has(dll: str, name: str) -> bool {
 	let m = mark()
-	let r = _has(cstr(dll), cstr(name))
+	let r = core.has(cstr(dll), cstr(name))
 	reset(m)
 	return r
 }

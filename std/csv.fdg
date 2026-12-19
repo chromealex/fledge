@@ -1,12 +1,6 @@
 // csv: tables as text (RFC 4180). See spec/modules/csv.md.
 
-fn _line(s: str, i: int) -> int {
-	var line = 1
-	for k in 0..min(i, len(s)) {
-		if s[k]=='\n' { line += 1 }
-	}
-	return line
-}
+use csv/internal/core
 
 // The state of reading a text: also used by the code that `csv.read(Row, text)` makes.
 struct Reader {
@@ -15,62 +9,31 @@ struct Reader {
 	n: int
 	err: str
 	// for a file: more text can come; when a row reaches the end of s it is read again after more
-	_f: ptr
-	_more: bool
-	_short: bool
+	f: ptr
+	more: bool
+	short: bool
 }
 
-extern fn _open(path: str) -> ptr = "fdg_csv_open"
-extern fn _oserror() -> str = "fdg_csv_error"
-extern fn _read(f: ptr) -> long = "fdg_csv_read"
-extern fn _piece() -> str = "fdg_csv_piece"
-
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", _f: _null(), _more: false, _short: false }
+	return Reader { s: text, i: 0, n: len(text), err: "", f: core.null(), more: false, short: false }
 }
 
 fn open(path: str) -> Reader! {
-	let f = _open(path)
-	if _is_null(f) { fail("csv: cannot open "+path+": "+_oserror()) }
-	return Reader { s: "", i: 0, n: 0, err: "", _f: f, _more: true, _short: false }
-}
-
-extern fn _null() -> ptr = "fdg_csv_null"
-extern fn _is_null(p: ptr) -> bool = "fdg_csv_is_null"
-
-// Adds the next piece of the file to what is left of s.
-fn _fill(r: Reader) {
-	if _is_null(r._f) {
-		r._more = false
-		return
-	}
-	let k = _read(r._f)
-	if k<=0 {
-		r._more = false
-		r._f = _null() // _read has closed the file
-		if k==-1 { r.err = "zero byte in the file" }
-		if k==-2 { r.err = "cannot read the file: "+_oserror() }
-		return
-	}
-	if r.i==r.n {
-		r.s = _piece()
-	} else {
-		r.s = slice(r.s, r.i, r.n)+_piece()
-	}
-	r.i = 0
-	r.n = len(r.s)
+	let f = core.open(path)
+	if core.is_null(f) { fail("csv: cannot open "+path+": "+core.oserror()) }
+	return Reader { s: "", i: 0, n: 0, err: "", f: f, more: true, short: false }
 }
 
 fn next(r: Reader) -> [str]? {
 	while true {
-		if r.i==r.n&&r._more { _fill(r) }
+		if r.i==r.n&&r.more { core.fill(r) }
 		if r.err!="" { return none }
 		let at = r.i
-		r._short = false
+		r.short = false
 		let f = row(r)
-		if r._short&&r._more {
+		if r.short&&r.more {
 			r.i = at
-			_fill(r)
+			core.fill(r)
 			continue
 		}
 		if r.err!=""||len(f)==0 { return none }
@@ -90,7 +53,7 @@ fn row(r: Reader) -> [str] {
 	}
 	if i>=n {
 		r.i = n
-		r._short = true
+		r.short = true
 		return fields
 	}
 	while true {
@@ -103,12 +66,12 @@ fn row(r: Reader) -> [str] {
 				while i<n&&s[i]!='"' {
 					i += 1
 				}
-				if i>=n&&r._more {
-					r._short = true
+				if i>=n&&r.more {
+					r.short = true
 					return []
 				}
 				if i>=n {
-					r.err = "quote opened in line "+str(_line(s, from))+" is not closed"
+					r.err = "quote opened in line "+str(core.line(s, from))+" is not closed"
 					r.i = n
 					return []
 				}
@@ -132,7 +95,7 @@ fn row(r: Reader) -> [str] {
 				}
 			}
 			if i<n&&s[i]!=','&&s[i]!='\n'&&!(s[i]=='\r'&&i+1<n&&s[i+1]=='\n')&&!(s[i]=='\r'&&i+1==n) {
-				r.err = "text after a closing quote in line "+str(_line(s, i))
+				r.err = "text after a closing quote in line "+str(core.line(s, i))
 				r.i = n
 				return []
 			}
@@ -146,20 +109,20 @@ fn row(r: Reader) -> [str] {
 			if from==end { push(fields, "") } else { push(fields, slice(s, from, end)) }
 		}
 		if i>=n {
-			r._short = true
+			r.short = true
 			break
 		}
 		let c = s[i]
 		i += 1
 		if c=='\r' {
-			if i>=n { r._short = true }
+			if i>=n { r.short = true }
 			if i<n&&s[i]=='\n' { i += 1 }
 			break
 		}
 		if c=='\n' { break }
 		// a comma: one more field, which may be empty at the end of the text
 		if i>=n {
-			r._short = true
+			r.short = true
 			push(fields, "")
 			break
 		}
@@ -180,21 +143,12 @@ fn parse(text: str) -> [[str]]! {
 	return rows
 }
 
-fn _quote(f: str) -> str {
-	for c in f {
-		if c==','||c=='"'||c=='\n'||c=='\r' {
-			return "\""+replace(f, "\"", "\"\"")+"\""
-		}
-	}
-	return f
-}
-
 // One line of text for a row, with its line break.
 fn line(fields: [str]) -> str {
 	if len(fields)==1&&fields[0]=="" { return "\"\"\n" }
 	var parts: [str] = []
 	for f in fields {
-		push(parts, _quote(f))
+		push(parts, core.quote(f))
 	}
 	return join(parts, ",")+"\n"
 }

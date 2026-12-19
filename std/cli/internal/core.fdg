@@ -1,0 +1,154 @@
+// What std/cli.fdg keeps for itself.
+
+use cli
+
+extern fn eprint(s: str) = "fdg_cli_eprint"
+
+fn empty(o: cli.Options) -> cli.Parsed {
+	let p = cli.Parsed { flags: {}, values: {}, rest: [], help: false }
+	for x in o.opts {
+		if x.kind==0 {
+			p.flags[x.name] = false
+		} else if x.kind==1 {
+			p.values[x.name] = x.default
+		}
+	}
+	return p
+}
+
+fn find_option(o: cli.Options, long: str, short: str) -> int {
+	for i in 0..len(o.opts) {
+		let x = o.opts[i]
+		if x.kind<2&&(long!=""&&x.name==long||short!=""&&x.short==short) { return i }
+	}
+	return -1
+}
+
+fn unknown(o: cli.Options, word: str) -> str {
+	var best = ""
+	var score = 3
+	let name = trim(word)
+	for x in o.opts {
+		if x.kind<2 {
+			let d = distance(name, x.name)
+			if d<score {
+				score = d
+				best = x.name
+			}
+		}
+	}
+	if best!="" { return "unknown option "+word+"; did you mean --"+best+"?" }
+	return "unknown option "+word
+}
+
+fn trim(s: str) -> str {
+	var i = 0
+	while i<len(s)&&s[i]=='-' { i += 1 }
+	return slice(s, i, len(s))
+}
+
+// Edits between two short words.
+fn distance(a: str, b: str) -> int {
+	var row = range(0, len(b)+1)
+	for i in 1..len(a)+1 {
+		let next = [i]
+		for j in 1..len(b)+1 {
+			var cost = 1
+			if a[i-1]==b[j-1] { cost = 0 }
+			push(next, min(min(row[j]+1, next[j-1]+1), row[j-1]+cost))
+		}
+		row = next
+	}
+	return row[len(b)]
+}
+
+fn parse(o: cli.Options, words: [str], p: cli.Parsed) -> str {
+	let free: [str] = []
+	var i = 0
+	var only = false
+	while i<len(words) {
+		let w = words[i]
+		i += 1
+		if only||w=="-"||!starts_with(w, "-") {
+			push(free, w)
+			continue
+		}
+		if w=="--" {
+			only = true
+			continue
+		}
+		if w=="--help"&&find_option(o, "help", "")<0 {
+			p.help = true
+			continue
+		}
+		if starts_with(w, "--") {
+			var name = slice(w, 2, len(w))
+			var given = ""
+			var has = false
+			let eq = find(name, "=")
+			if eq>=0 {
+				given = slice(name, eq+1, len(name))
+				name = slice(name, 0, eq)
+				has = true
+			}
+			let k = find_option(o, name, "")
+			if k<0 { return unknown(o, "--"+name) }
+			let x = o.opts[k]
+			if x.kind==0 {
+				if has { return "--"+name+" takes no value" }
+				p.flags[name] = true
+			} else if has {
+				p.values[name] = given
+			} else {
+				if i>=len(words) { return "--"+name+" needs a value" }
+				p.values[name] = words[i]
+				i += 1
+			}
+			continue
+		}
+		// -abc: flags, and the last one may take a value: -n5 or -n 5
+		var j = 1
+		while j<len(w) {
+			let c = chr(w[j])
+			let k = find_option(o, "", c)
+			if k<0 {
+				if c=="h" {
+					p.help = true
+					j += 1
+					continue
+				}
+				return unknown(o, "-"+c)
+			}
+			let x = o.opts[k]
+			j += 1
+			if x.kind==0 {
+				p.flags[x.name] = true
+			} else {
+				if j<len(w) {
+					p.values[x.name] = slice(w, j, len(w))
+				} else {
+					if i>=len(words) { return "-"+c+" needs a value" }
+					p.values[x.name] = words[i]
+					i += 1
+				}
+				j = len(w)
+			}
+		}
+	}
+	if p.help { return "" }
+	var f = 0
+	for x in o.opts {
+		if x.kind==2 {
+			if f>=len(free) { return "missing "+upper(x.name) }
+			p.values[x.name] = free[f]
+			f += 1
+		}
+	}
+	let takes_rest = any(o.opts, x => x.kind==3)
+	while f<len(free) {
+		if !takes_rest { return "unexpected argument "+free[f] }
+		push(p.rest, free[f])
+		f += 1
+	}
+	return ""
+}

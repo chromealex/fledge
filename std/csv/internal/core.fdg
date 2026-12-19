@@ -1,0 +1,55 @@
+// What std/csv.fdg keeps for itself.
+
+use csv
+
+fn line(s: str, i: int) -> int {
+	var line = 1
+	for k in 0..min(i, len(s)) {
+		if s[k]=='\n' { line += 1 }
+	}
+	return line
+}
+
+extern fn open(path: str) -> ptr = "fdg_csv_open"
+
+extern fn oserror() -> str = "fdg_csv_error"
+
+extern fn read(f: ptr) -> long = "fdg_csv_read"
+
+extern fn piece() -> str = "fdg_csv_piece"
+
+extern fn null() -> ptr = "fdg_csv_null"
+
+extern fn is_null(p: ptr) -> bool = "fdg_csv_is_null"
+
+// Adds the next piece of the file to what is left of s.
+fn fill(r: csv.Reader) {
+	if is_null(r.f) {
+		r.more = false
+		return
+	}
+	let k = read(r.f)
+	if k<=0 {
+		r.more = false
+		r.f = null() // read has closed the file
+		if k==-1 { r.err = "zero byte in the file" }
+		if k==-2 { r.err = "cannot read the file: "+oserror() }
+		return
+	}
+	if r.i==r.n {
+		r.s = piece()
+	} else {
+		r.s = slice(r.s, r.i, r.n)+piece()
+	}
+	r.i = 0
+	r.n = len(r.s)
+}
+
+fn quote(f: str) -> str {
+	for c in f {
+		if c==','||c=='"'||c=='\n'||c=='\r' {
+			return "\""+replace(f, "\"", "\"\"")+"\""
+		}
+	}
+	return f
+}

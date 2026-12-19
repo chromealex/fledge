@@ -1,0 +1,34 @@
+// What std/websocket.fdg keeps for itself.
+
+use websocket
+use http as _http
+
+struct Msg {
+	data: str
+	error: str
+}
+
+struct Conn {
+	id: long
+	error: str
+}
+
+extern fn receive(id: long) -> Msg = "fdg_websocket_receive"
+
+extern fn send(id: long, data: str, n: int, binary: bool) -> str = "fdg_websocket_send"
+
+extern fn close(id: long) = "fdg_websocket_close"
+
+extern fn is_open(id: long) -> bool = "fdg_websocket_is_open"
+
+extern fn connect(url: str, timeout_ms: int) -> Conn = "fdg_websocket_connect"
+
+extern fn serve(port: int, handler: fn(websocket.Socket), cert: str, key: str) -> str = "fdg_websocket_serve"
+
+extern fn start(port: int, handler: fn(websocket.Socket), cert: str, key: str) -> long = "fdg_websocket_start"
+
+extern fn start_error() -> str = "fdg_websocket_start_error"
+
+extern fn port(id: long) -> int = "fdg_websocket_port"
+
+extern fn stop(id: long) = "fdg_websocket_stop"

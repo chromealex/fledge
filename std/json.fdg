@@ -1,6 +1,8 @@
 // Standard module `json`: read and write JSON (RFC 8259). Page: fledge spec json
 // json.read(Type, text), json.write(x) and json.pretty(x) for other types than Value are made by the compiler (src/derive.rs).
 
+use json/internal/core
+
 enum Value { Null, Bool(bool), Num(f64), Str(str), Arr([Value]), Obj({str: Value}) }
 
 // The state of reading one text. Used by `parse`, and by the code that `json.read(Type, text)` makes.
@@ -20,36 +22,6 @@ fn reader(text: str) -> Reader {
 	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "" }
 }
 
-// Stops reading: keeps the first error with its line and column.
-fn _fail(r: Reader, what: str) {
-	if r.err!="" { return }
-	if r.from!="" {
-		r.err = r.from+": "+what
-		r.i = r.n
-		return
-	}
-	var line = 1
-	var col = 1
-	for k in 0..min(r.i, r.n) {
-		if r.s[k]=='\n' {
-			line += 1
-			col = 1
-		} else {
-			col += 1
-		}
-	}
-	r.err = "json: "+what+" at line "+str(line)+", column "+str(col)
-	r.i = r.n
-}
-
-fn _expected(r: Reader, what: str) {
-	if r.i>=r.n {
-		_fail(r, "expected "+what+", found the end")
-	} else {
-		_fail(r, "expected "+what+", found `"+chr(r.s[r.i])+"`")
-	}
-}
-
 fn space(r: Reader) {
 	var i = r.i
 	let s = r.s
@@ -64,7 +36,7 @@ fn space(r: Reader) {
 // After the last value: only whitespace may follow.
 fn done(r: Reader) {
 	space(r)
-	if r.i<r.n { _fail(r, "unexpected `"+chr(r.s[r.i])+"` after the value") }
+	if r.i<r.n { core.fail(r, "unexpected `"+chr(r.s[r.i])+"` after the value") }
 }
 
 // Skips whitespace and `c`; false (and an error) if `c` is not there.
@@ -74,7 +46,7 @@ fn take(r: Reader, c: int) -> bool {
 		r.i += 1
 		return true
 	}
-	_expected(r, "`"+chr(c)+"`")
+	core.expected(r, "`"+chr(c)+"`")
 	return false
 }
 
@@ -95,24 +67,17 @@ fn open(r: Reader, c: int) -> bool {
 	if !take(r, c) { return false }
 	r.first = true
 	r.depth += 1
-	if r.depth>500 { _fail(r, "nesting deeper than 500") }
+	if r.depth>500 { core.fail(r, "nesting deeper than 500") }
 	return true
-}
-
-fn _close(r: Reader) -> bool {
-	r.i += 1
-	r.depth -= 1
-	r.first = false
-	return false
 }
 
 // In an array after `open(r, '[')`: whether another item follows. Takes the `,` or the `]`.
 fn next_item(r: Reader) -> bool {
 	space(r)
-	if r.i<r.n&&r.s[r.i]==']' { return _close(r) }
+	if r.i<r.n&&r.s[r.i]==']' { return core.close(r) }
 	if !r.first {
 		if r.i>=r.n||r.s[r.i]!=',' {
-			_expected(r, "`,` or `]`")
+			core.expected(r, "`,` or `]`")
 			return false
 		}
 		r.i += 1
@@ -124,10 +89,10 @@ fn next_item(r: Reader) -> bool {
 // In an object after `open(r, '{')`: whether another key follows; it goes to r.key, and the `:` after it is taken.
 fn next_key(r: Reader) -> bool {
 	space(r)
-	if r.i<r.n&&r.s[r.i]=='}' { return _close(r) }
+	if r.i<r.n&&r.s[r.i]=='}' { return core.close(r) }
 	if !r.first {
 		if r.i>=r.n||r.s[r.i]!=',' {
-			_expected(r, "`,` or `}`")
+			core.expected(r, "`,` or `}`")
 			return false
 		}
 		r.i += 1
@@ -135,7 +100,7 @@ fn next_key(r: Reader) -> bool {
 	}
 	r.first = false
 	if r.i>=r.n||r.s[r.i]!='"' {
-		_expected(r, "a key in quotes")
+		core.expected(r, "a key in quotes")
 		return false
 	}
 	r.key = string(r)
@@ -145,7 +110,7 @@ fn next_key(r: Reader) -> bool {
 fn string(r: Reader) -> str {
 	space(r)
 	if r.i>=r.n||r.s[r.i]!='"' {
-		_expected(r, "a string")
+		core.expected(r, "a string")
 		return ""
 	}
 	let s = r.s
@@ -173,7 +138,7 @@ fn string(r: Reader) -> str {
 		}
 		if c<32 {
 			r.i = i
-			_fail(r, "control character in a string")
+			core.fail(r, "control character in a string")
 			return ""
 		}
 		if c=='\\' {
@@ -194,11 +159,11 @@ fn string(r: Reader) -> str {
 			} else if e=='f' {
 				push(parts, chr(12))
 			} else if e=='u' {
-				var u = _hex4(s, i, r.n)
+				var u = core.hex4(s, i, r.n)
 				if u>=0 {
 					i += 4
 					if u>=0xD800&&u<0xDC00&&i+6<=r.n&&s[i]=='\\'&&s[i+1]=='u' {
-						let low = _hex4(s, i+2, r.n)
+						let low = core.hex4(s, i+2, r.n)
 						if low>=0xDC00&&low<0xE000 {
 							u = 0x10000+((u-0xD800)<<10)+(low-0xDC00)
 							i += 6
@@ -207,12 +172,12 @@ fn string(r: Reader) -> str {
 					push(parts, utf8(u))
 				} else {
 					r.i = i
-					_fail(r, "bad \\u escape")
+					core.fail(r, "bad \\u escape")
 					return ""
 				}
 			} else {
 				r.i = i-2
-				_fail(r, "bad escape `\\"+chr(e)+"`")
+				core.fail(r, "bad escape `\\"+chr(e)+"`")
 				return ""
 			}
 			from = i
@@ -221,27 +186,8 @@ fn string(r: Reader) -> str {
 		}
 	}
 	r.i = r.n
-	_fail(r, "string without its closing quote")
+	core.fail(r, "string without its closing quote")
 	return ""
-}
-
-fn _hex4(s: str, i: int, n: int) -> int {
-	if i+4>n { return -1 }
-	var v = 0
-	for k in i..i+4 {
-		let c = s[k]
-		var d = -1
-		if c>='0'&&c<='9' {
-			d = c-'0'
-		} else if c>='a'&&c<='f' {
-			d = c-'a'+10
-		} else if c>='A'&&c<='F' {
-			d = c-'A'+10
-		}
-		if d<0 { return -1 }
-		v = v*16+d
-	}
-	return v
 }
 
 // The UTF-8 bytes of the character with code `u`.
@@ -263,7 +209,7 @@ fn number_text(r: Reader) -> str {
 	while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
 	if i==d||(s[d]=='0'&&i>d+1) {
 		r.i = start
-		_expected(r, "a value")
+		core.expected(r, "a value")
 		return "0"
 	}
 	if i<r.n&&s[i]=='.' {
@@ -272,7 +218,7 @@ fn number_text(r: Reader) -> str {
 		while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
 		if i==f {
 			r.i = i
-			_fail(r, "digits must follow `.`")
+			core.fail(r, "digits must follow `.`")
 			return "0"
 		}
 	}
@@ -283,7 +229,7 @@ fn number_text(r: Reader) -> str {
 		while i<r.n&&s[i]>='0'&&s[i]<='9' { i += 1 }
 		if i==f {
 			r.i = i
-			_fail(r, "digits must follow the exponent")
+			core.fail(r, "digits must follow the exponent")
 			return "0"
 		}
 	}
@@ -291,37 +237,28 @@ fn number_text(r: Reader) -> str {
 	return slice(s, start, i)
 }
 
-// The text of a number; for config also one in a string.
-fn _num(r: Reader) -> str {
-	if r.from!="" {
-		space(r)
-		if r.i<r.n&&r.s[r.i]=='"' { return trim(string(r)) }
-	}
-	return number_text(r)
-}
-
 fn number(r: Reader) -> f64 {
-	let t = _num(r)
+	let t = core.num(r)
 	if !is_f64(t) {
-		_fail(r, "`"+t+"` is not a number")
+		core.fail(r, "`"+t+"` is not a number")
 		return 0.0
 	}
 	return f64(t)
 }
 
 fn int_of(r: Reader) -> int {
-	let t = _num(r)
+	let t = core.num(r)
 	if !is_int(t) {
-		_fail(r, "`"+t+"` is not an int")
+		core.fail(r, "`"+t+"` is not an int")
 		return 0
 	}
 	return int(t)
 }
 
 fn long_of(r: Reader) -> long {
-	let t = _num(r)
+	let t = core.num(r)
 	if !is_long(t) {
-		_fail(r, "`"+t+"` is not a long")
+		core.fail(r, "`"+t+"` is not a long")
 		return 0
 	}
 	return long(t)
@@ -330,31 +267,31 @@ fn long_of(r: Reader) -> long {
 // A whole number in range, for the small types.
 fn int_in(r: Reader, lo: int, hi: int) -> int {
 	let x = int_of(r)
-	if x<lo||x>hi { _fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
+	if x<lo||x>hi { core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
 	return x
 }
 
 fn long_in(r: Reader, lo: long, hi: long) -> long {
 	let x = long_of(r)
-	if x<lo||x>hi { _fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
+	if x<lo||x>hi { core.fail(r, str(x)+" is out of range "+str(lo)+".."+str(hi)) }
 	return x
 }
 
 // The text of a whole number from 0 to the largest u64.
 fn whole(r: Reader) -> str {
-	let t = _num(r)
+	let t = core.num(r)
 	if t=="" {
-		_fail(r, "expected a u64")
+		core.fail(r, "expected a u64")
 		return "0"
 	}
 	for i in 0..len(t) {
 		if t[i]<'0'||t[i]>'9' {
-			_fail(r, "`"+t+"` is not a u64")
+			core.fail(r, "`"+t+"` is not a u64")
 			return "0"
 		}
 	}
 	if len(t)>20||len(t)==20&&t>"18446744073709551615" {
-		_fail(r, "`"+t+"` is not a u64")
+		core.fail(r, "`"+t+"` is not a u64")
 		return "0"
 	}
 	return t
@@ -363,7 +300,7 @@ fn whole(r: Reader) -> str {
 // The key just read, as a number.
 fn key_int(r: Reader) -> int {
 	if !is_int(r.key) {
-		_fail(r, "key `"+r.key+"` is not an int")
+		core.fail(r, "key `"+r.key+"` is not an int")
 		return 0
 	}
 	return int(r.key)
@@ -371,7 +308,7 @@ fn key_int(r: Reader) -> int {
 
 fn key_long(r: Reader) -> long {
 	if !is_long(r.key) {
-		_fail(r, "key `"+r.key+"` is not a long")
+		core.fail(r, "key `"+r.key+"` is not a long")
 		return 0
 	}
 	return long(r.key)
@@ -380,16 +317,16 @@ fn key_long(r: Reader) -> long {
 // for readers that derive.rs makes: a value that breaks an invariant of its struct (spec/contracts.md)
 fn invalid(r: Reader, broken: str) {
 	if broken!="" {
-		_fail(r, broken)
+		core.fail(r, broken)
 	}
 }
 
 fn missing(r: Reader, key: str, type: str) {
-	_fail(r, "missing field `"+key+"` of "+type)
+	core.fail(r, "missing field `"+key+"` of "+type)
 }
 
 fn bad(r: Reader, name: str, type: str) {
-	_fail(r, "`"+name+"` is not a variant of "+type)
+	core.fail(r, "`"+name+"` is not a variant of "+type)
 }
 
 fn bool_of(r: Reader) -> bool {
@@ -398,7 +335,7 @@ fn bool_of(r: Reader) -> bool {
 		let t = lower(trim(string(r)))
 		if t=="true"||t=="1"||t=="yes" { return true }
 		if t=="false"||t=="0"||t=="no"||t=="" { return false }
-		_fail(r, "`"+t+"` is not true or false")
+		core.fail(r, "`"+t+"` is not true or false")
 		return false
 	}
 	let s = r.s
@@ -411,7 +348,7 @@ fn bool_of(r: Reader) -> bool {
 		r.i += 5
 		return false
 	}
-	_expected(r, "true or false")
+	core.expected(r, "true or false")
 	return false
 }
 
@@ -430,7 +367,7 @@ fn parse(text: str) -> Value! {
 fn value(r: Reader) -> Value {
 	space(r)
 	if r.i>=r.n {
-		_expected(r, "a value")
+		core.expected(r, "a value")
 		return Null
 	}
 	let c = r.s[r.i]
@@ -454,7 +391,7 @@ fn value(r: Reader) -> Value {
 	if c=='t'||c=='f' { return Bool(bool_of(r)) }
 	if c=='n' {
 		if null(r) { return Null }
-		_expected(r, "a value")
+		core.expected(r, "a value")
 		return Null
 	}
 	return Num(number(r))
@@ -464,7 +401,7 @@ fn value(r: Reader) -> Value {
 fn skip(r: Reader) {
 	space(r)
 	if r.i>=r.n {
-		_expected(r, "a value")
+		core.expected(r, "a value")
 		return
 	}
 	let c = r.s[r.i]
@@ -491,7 +428,7 @@ fn skip(r: Reader) {
 		return
 	}
 	if c=='n' {
-		if !null(r) { _expected(r, "a value") }
+		if !null(r) { core.expected(r, "a value") }
 		return
 	}
 	number(r)
@@ -504,45 +441,10 @@ fn quote(s: str) -> str {
 	let n = len(s)
 	for i in 0..n {
 		let c = s[i]
-		if c<32||c=='"'||c=='\\' { return _escape_from(s, i) }
+		if c<32||c=='"'||c=='\\' { return core.escape_from(s, i) }
 	}
 	return "\""+s+"\""
 }
-
-fn _escape(s: str) -> str {
-	return _escape_from(s, 0)
-}
-
-fn _escape_from(s: str, first: int) -> str {
-	let parts: [str] = ["\""]
-	var from = 0
-	let n = len(s)
-	for i in first..n {
-		let c = s[i]
-		if c<32||c=='"'||c=='\\' {
-			if from<i { push(parts, slice(s, from, i)) }
-			from = i+1
-			if c=='"' {
-				push(parts, "\\\"")
-			} else if c=='\\' {
-				push(parts, "\\\\")
-			} else if c=='\n' {
-				push(parts, "\\n")
-			} else if c=='\t' {
-				push(parts, "\\t")
-			} else if c=='\r' {
-				push(parts, "\\r")
-			} else {
-				push(parts, "\\u00"+chr(_HEX[c>>4])+chr(_HEX[c&15]))
-			}
-		}
-	}
-	if from<n { push(parts, slice(s, from, n)) }
-	push(parts, "\"")
-	return join(parts, "")
-}
-
-const _HEX = "0123456789abcdef"
 
 // Text of a number: whole numbers without `.0`; NaN and infinity become null.
 fn num(f: f64) -> str {
@@ -610,31 +512,10 @@ fn deeper(indent: int) -> int {
 	return indent+1
 }
 
-fn _line(out: [str], indent: int) {
-	if indent<0 { return }
-	// common depths need no text made for them
-	match indent {
-		0 => push(out, "\n")
-		1 => push(out, "\n  ")
-		2 => push(out, "\n    ")
-		3 => push(out, "\n      ")
-		4 => push(out, "\n        ")
-		5 => push(out, "\n          ")
-		6 => push(out, "\n            ")
-		7 => push(out, "\n              ")
-		8 => push(out, "\n                ")
-		_ => {
-			var s = "\n"
-			for i in 0..indent { s += "  " }
-			push(out, s)
-		}
-	}
-}
-
 // Before item `i` of an array.
 fn item(out: [str], indent: int, i: int) {
 	if i>0 { push(out, ",") }
-	if indent>=0 { _line(out, indent+1) }
+	if indent>=0 { core.line(out, indent+1) }
 }
 
 // Before value `i` of an object: its key.
@@ -650,7 +531,7 @@ fn field(out: [str], indent: int, i: int, key: str) {
 
 // After the last item: `]` or `}`.
 fn close(out: [str], indent: int, end: str) {
-	if indent>=0 { _line(out, indent) }
+	if indent>=0 { core.line(out, indent) }
 	push(out, end)
 }
 

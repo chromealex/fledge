@@ -1,9 +1,14 @@
 // Standard module `time`: clocks, dates, formats; C side in std/time.c. Page: fledge spec time
 // A time is a long of milliseconds since 1970-01-01 00:00 UTC; a duration is a long of milliseconds.
 
+use time/internal/core
+
 const SECOND: long = 1000
+
 const MINUTE: long = 60_000
+
 const HOUR: long = 3_600_000
+
 const DAY: long = 86_400_000
 
 struct Date {
@@ -20,53 +25,46 @@ struct Date {
 }
 
 extern fn now() -> long = "fdg_time_now"
+
 extern fn monotonic() -> long = "fdg_time_monotonic"
+
 extern fn sleep(ms: long) = "fdg_time_sleep"
+
 extern fn make(year: long, month: long, day: long, hour: long, minute: long, second: long) -> long = "fdg_time_make"
+
 extern fn duration(ms: long) -> str = "fdg_time_duration"
-extern fn _offset(t: long) -> long = "fdg_time_offset"
-extern fn _split(t: long, offset: long, out: [long]) = "fdg_time_split"
-extern fn _format(t: long, offset: long, f: str, n: long) -> str = "fdg_time_format"
-extern fn _parse(s: str, n: long, f: str, m: long, out: [long]) -> int = "fdg_time_parse"
 
 fn utc(t: long) -> Date {
-	return _date(t, 0)
+	return core.date(t, 0)
 }
+
 fn local(t: long) -> Date {
-	return _date(t, _offset(t))
-}
-fn _date(t: long, offset: long) -> Date {
-	let p: [long] = array(10, 0)
-	_split(t, offset, p)
-	return Date { year: int(p[0]), month: int(p[1]), day: int(p[2]), hour: int(p[3]), minute: int(p[4]), second: int(p[5]),
-		ms: int(p[6]), weekday: int(p[7]), yearday: int(p[8]), offset: int(p[9]) }
+	return core.date(t, core.offset(t))
 }
 
 fn format(t: long, format: str) -> str {
-	return _format(t, 0, format, len(format))
+	return core.format(t, 0, format, len(format))
 }
+
 fn format_local(t: long, format: str) -> str {
-	return _format(t, _offset(t), format, len(format))
+	return core.format(t, core.offset(t), format, len(format))
 }
 
 fn parse(s: str, format: str) -> long! {
 	let out: [long] = array(2, 0)
-	let k = _parse(s, len(s), format, len(format), out)
+	let k = core.parse(s, len(s), format, len(format), out)
 	let at = int(out[1])
 	if k==1 {
-		fail("text does not match the format at position "+str(at)+": "+_rest(s, at))
+		fail("text does not match the format at position "+str(at)+": "+core.rest(s, at))
 	}
 	if k==2 {
-		fail("number out of range at position "+str(at)+": "+_rest(s, at))
+		fail("number out of range at position "+str(at)+": "+core.rest(s, at))
 	}
 	if k==3 {
 		fail("unknown code "+slice(format, at, at+2)+" in the format")
 	}
 	if k==4 {
-		fail("text goes on after the format at position "+str(at)+": "+_rest(s, at))
+		fail("text goes on after the format at position "+str(at)+": "+core.rest(s, at))
 	}
 	return out[0]
-}
-fn _rest(s: str, at: int) -> str {
-	return "\""+slice(s, at, min(at+10, len(s)))+"\""
 }

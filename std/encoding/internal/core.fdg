@@ -1,0 +1,67 @@
+// What std/encoding.fdg keeps for itself.
+
+extern fn base64(data: str, n: long, url: int) -> str = "fdg_encoding_base64"
+
+extern fn hex(data: str, n: long) -> str = "fdg_encoding_hex"
+
+extern fn from_base64(s: str, n: long, url: int) -> long = "fdg_encoding_from_base64"
+
+extern fn from_hex(s: str, n: long) -> long = "fdg_encoding_from_hex"
+
+extern fn take(out: [u8], n: long) = "fdg_encoding_take"
+
+extern fn put(b: [u8], at: long, x: u64, size: int, big: int) = "fdg_encoding_put"
+
+extern fn cget(data: str, n: long, at: long, size: int, big: bool) -> u64 = "fdg_encoding_get"
+
+extern fn is_utf8(s: str, n: long) -> bool = "fdg_encoding_is_utf8"
+
+extern fn f32_bits(x: f64) -> u64 = "fdg_encoding_f32_bits"
+
+extern fn f64_bits(x: f64) -> u64 = "fdg_encoding_f64_bits"
+
+extern fn f32_from(b: u64) -> f64 = "fdg_encoding_f32_from"
+
+extern fn f64_from(b: u64) -> f64 = "fdg_encoding_f64_from"
+
+// n bytes of the C buffer, or the error at position -1 - n
+fn decoded(n: long, s: str, what: str) -> str! {
+	if n<0 {
+		let at = int(-1-n)
+		fail("not "+what+" at position "+str(at)+": "+shown(slice(s, at, min(at+8, len(s)))))
+	}
+	let out: [u8] = array(int(n), 0)
+	take(out, n)
+	return str(out)
+}
+
+fn shown(s: str) -> str {
+	var out = "\""
+	for c in s {
+		if c>=32&&c<127&&c!='"' {
+			out += chr(c)
+		} else {
+			out += "\\x"+slice(hex(chr(c), 1), 0, 2)
+		}
+	}
+	return out+"\""
+}
+
+// Numbers to bytes: lowest byte first (le) or last (be).
+fn le(x: u64, size: int) -> str {
+	let b: [u8] = array(size, 0)
+	put(b, 0, x, size, 0)
+	return str(b)
+}
+
+fn be(x: u64, size: int) -> str {
+	let b: [u8] = array(size, 0)
+	put(b, 0, x, size, 1)
+	return str(b)
+}
+
+fn get(data: str, at: int, size: int, big: bool) -> u64 {
+	let first = data[at] // FDG1001 outside of data
+	let end = data[at+size-1]
+	return cget(data, len(data), long(at), size, big)
+}

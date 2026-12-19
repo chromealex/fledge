@@ -1,0 +1,19 @@
+// What std/prop.fdg keeps for itself.
+
+extern fn draw(n: long) -> long = "fdg_prop_draw"
+
+extern fn note(s: str, n: long) = "fdg_prop_note"
+
+extern fn cases(n: long) = "fdg_prop_cases"
+
+extern fn reject() = "fdg_prop_reject"
+
+extern fn int(a: int, b: int) -> int = "fdg_prop_int"
+
+extern fn long(a: long, b: long) -> long = "fdg_prop_long"
+
+extern fn f64(a: f64, b: f64) -> f64 = "fdg_prop_f64"
+
+extern fn more(n: int) -> bool = "fdg_prop_more"
+
+const CHARS = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"

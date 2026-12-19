@@ -1,0 +1,190 @@
+// What std/postgres.fdg keeps for itself.
+
+use postgres
+
+link "pq"
+
+extern fn PQconnectdb(info: str) -> ptr
+
+extern fn PQstatus(c: ptr) -> int
+
+extern fn PQreset(c: ptr)
+
+extern fn PQfinish(c: ptr)
+
+extern fn PQerrorMessage(c: ptr) -> str
+
+extern fn PQexec(c: ptr, sql: str) -> ptr
+
+extern fn PQprepare(c: ptr, name: str, sql: str, n: int, types: ptr) -> ptr
+
+extern fn PQexecPrepared(c: ptr, name: str, n: int, values: ptr, lengths: ptr, formats: ptr, binary: int) -> ptr
+
+extern fn PQresultStatus(r: ptr) -> int
+
+extern fn PQresultErrorMessage(r: ptr) -> str
+
+extern fn PQclear(r: ptr)
+
+extern fn PQntuples(r: ptr) -> int
+
+extern fn PQnfields(r: ptr) -> int
+
+extern fn PQfname(r: ptr, i: int) -> str
+
+extern fn PQftype(r: ptr, i: int) -> int
+
+extern fn PQgetvalue(r: ptr, row: int, col: int) -> str
+
+extern fn PQgetisnull(r: ptr, row: int, col: int) -> int
+
+extern fn PQcmdTuples(r: ptr) -> str
+
+extern fn PQlibVersion() -> int
+
+extern fn null() -> ptr = "fdg_postgres_null"
+
+extern fn is_null(p: ptr) -> bool = "fdg_postgres_is_null"
+
+extern fn params(n: long) -> ptr = "fdg_postgres_params"
+
+extern fn param(a: ptr, i: long, s: str, n: long) = "fdg_postgres_param"
+
+extern fn params_free(a: ptr, n: long) = "fdg_postgres_params_free"
+
+extern fn one(sql: str) -> bool = "fdg_postgres_one"
+
+extern fn allow(info: str) = "fdg_postgres_allow"
+
+const MAX = 8
+
+const OK = 0
+
+fn new_conn(db: postgres.Db) -> int! {
+	allow(db.url)
+	let c = PQconnectdb(db.url)
+	if is_null(c) { fail("postgres: out of memory") }
+	if PQstatus(c)!=OK {
+		let m = trim(PQerrorMessage(c))
+		PQfinish(c)
+		fail("postgres: "+m)
+	}
+	// no NOTICE lines on standard error
+	PQclear(PQexec(c, "SET client_min_messages TO warning"))
+	push(db.conns, c)
+	let names: {str: str} = {}
+	push(db.prepared, names)
+	return len(db.conns)-1
+}
+
+// A healthy connection: the one of the open transaction, else the first that works; broken ones are reset.
+fn conn(db: postgres.Db) -> int! {
+	if db.closed { fail("postgres: the pool of "+db.url+" is closed") }
+	if db.tx>=0 { return db.tx }
+	for i in 0..len(db.conns) {
+		if PQstatus(db.conns[i])==OK { return i }
+		PQreset(db.conns[i])
+		db.prepared[i] = {}
+		if PQstatus(db.conns[i])==OK { return i }
+	}
+	if len(db.conns)<MAX { return new_conn(db)? }
+	fail("postgres: no connection to the server works: "+trim(PQerrorMessage(db.conns[0])))
+}
+
+fn hex(s: str) -> str {
+	let digits = "0123456789abcdef"
+	var parts: [str] = ["\\x"]
+	for b in s {
+		push(parts, slice(digits, b/16, b/16+1)+slice(digits, b%16, b%16+1))
+	}
+	return join(parts, "")
+}
+
+fn unhex(s: str) -> str {
+	if !starts_with(s, "\\x") { return s }
+	let n = (len(s)-2)/2
+	let b: [u8] = array(n, 0)
+	for i in 0..n {
+		b[i] = digit(s[2+2*i])*16+digit(s[3+2*i])
+	}
+	return str(b)
+}
+
+fn digit(c: int) -> int {
+	if c>='a' { return c-'a'+10 }
+	if c>='A' { return c-'A'+10 }
+	return c-'0'
+}
+
+// Runs sql with values and gives the result; the caller clears it.
+fn exec(db: postgres.Db, sql: str, values: [postgres.Value]) -> ptr! {
+	let i = conn(db)?
+	let c = db.conns[i]
+	if len(values)==0&&!one(sql) {
+		return check(PQexec(c, sql), sql)?
+	}
+	let names = db.prepared[i]
+	if !has(names, sql) {
+		let name = "fdg"+str(len(names)+1)
+		let r = PQprepare(c, name, sql, 0, null())
+		check(r, sql)?
+		PQclear(r)
+		names[sql] = name
+	}
+	let n = long(len(values))
+	let a = params(n)
+	for k in 0..len(values) {
+		match values[k] {
+			Null => {}
+			Int(x) => set(a, k, str(x))
+			Float(x) => set(a, k, str(x))
+			Text(s) => set(a, k, s)
+			Blob(s) => set(a, k, hex(s))
+		}
+	}
+	let r = PQexecPrepared(c, names[sql], len(values), a, null(), null(), 0)
+	params_free(a, n)
+	return check(r, sql)?
+}
+
+fn set(a: ptr, k: int, s: str) {
+	param(a, long(k), s, long(len(s)))
+}
+
+// r if it succeeded; else its error, and r is cleared
+fn check(r: ptr, sql: str) -> ptr! {
+	if is_null(r) { fail("postgres: out of memory or no connection, in: "+sql) }
+	let st = PQresultStatus(r)
+	if st==1||st==2 { return r }
+	let m = trim(PQresultErrorMessage(r))
+	PQclear(r)
+	fail("postgres: "+m+" in: "+sql)
+}
+
+fn value(r: ptr, i: int, j: int, kind: int) -> postgres.Value {
+	if PQgetisnull(r, i, j)!=0 { return Null }
+	let s = PQgetvalue(r, i, j)
+	return match kind {
+		20|21|23|26 => Int(long(s))
+		700|701 => Float(f64(s))
+		16 => Int(bool(s))
+		17 => Blob(unhex(s))
+		_ => Text(s)
+	}
+}
+
+fn bool(s: str) -> long {
+	if s=="t" { return 1 }
+	return 0
+}
+
+fn text_long(s: str) -> long {
+	if is_long(s) { return long(s) }
+	if is_f64(s) { return long(f64(s)) }
+	return 0
+}
+
+fn text_float(s: str) -> f64 {
+	if is_f64(s) { return f64(s) }
+	return 0.0
+}
