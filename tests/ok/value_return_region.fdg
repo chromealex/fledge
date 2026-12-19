@@ -8,23 +8,23 @@ struct Result {
 fn make(i: int) -> Result {
 	let count = array(4, 0)
 	count[1] = i
-	return Result { checksum: count[1], maxflips: i * 2 }
+	return Result { checksum: count[1], maxflips: i*2 }
 }
 
 test "results stored in an array stay" {
 	let rs = array(3, Result { checksum: 0, maxflips: 0 })
 	for i in 0..3 {
-		rs[i] = make(i + 1)
+		rs[i] = make(i+1)
 	}
-	assert sum(rs, r => r.checksum) == 6
-	assert max(map(rs, r => r.maxflips)) == 6
+	assert sum(rs, r => r.checksum)==6
+	assert max(map(rs, r => r.maxflips))==6
 }
 
 test "a result kept in a variable stays after the next call" {
 	let a = make(1)
 	let b = make(2)
-	assert a.checksum == 1
-	assert b.checksum == 2
+	assert a.checksum==1
+	assert b.checksum==2
 }
 
 fn main() {

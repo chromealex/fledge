@@ -32,7 +32,7 @@ fn best[T: Scored](items: [T]) -> T {
 	var top_score = score(top)
 	for x in items {
 		let s = score(x)
-		if s > top_score {
+		if s>top_score {
 			top = x
 			top_score = s
 		}

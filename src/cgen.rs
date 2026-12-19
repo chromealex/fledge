@@ -458,6 +458,11 @@ impl<'a> C<'a> {
         if !p.enums.is_empty() {
             h.add(vec!["tn_enum".into()], "typedef struct { int32_t tag; } tn_enum;\n".into());
         }
+        if self.dbg.is_some() {
+            // names of the program's types for debuggers; a debug build's units get the whole head (see emit_with)
+            let t = crate::debuginfo::typedefs(p, &h.all());
+            h.add(vec![], t);
+        }
         // value structs first, each after those it holds (spec/values.md)
         let mut order: Vec<usize> = vec![];
         let mut placed = vec![false; p.structs.len()];
@@ -555,11 +560,6 @@ impl<'a> C<'a> {
                 let pure = if crate::inline::pure(x) { " __attribute__((const))" } else { "" };
                 h.add(vec![format!("x_{}", x.sym)], format!("extern {} x_{}({ps}) __asm__(TN_S1(__USER_LABEL_PREFIX__) \"{}\"){pure};\n", c_ty(&x.ret), x.sym, x.sym));
             }
-        }
-        if self.dbg.is_some() {
-            // names of the program's types for debuggers; a debug build's units get the whole head (see emit_with)
-            let t = crate::debuginfo::typedefs(p, &h.all());
-            h.add(vec![], t);
         }
         h
     }
@@ -902,10 +902,14 @@ impl<'a> C<'a> {
         match &e.k {
             EK::Var(_, id) => Some(format!("v{id}")),
             EK::Index(a, _) if matches!(a.ty, Ty::Arr(_)) => Some(self.lval(e)),
-            EK::Field(x, _, _, i) if self.p.value(&x.ty).is_some() => self.vpath(x).map(|p| format!("{p}.f{i}")),
             EK::Field(x, _, _, i) => {
+                let Ty::Struct(si) = x.ty else { unreachable!() };
+                let f = self.fld(si, *i);
+                if self.p.value(&x.ty).is_some() {
+                    return self.vpath(x).map(|p| format!("{p}.{f}"));
+                }
                 let x = self.expr(x);
-                Some(format!("{x}->f{i}"))
+                Some(format!("{x}->{f}"))
             }
             _ => None,
         }
@@ -1673,7 +1677,8 @@ impl<'a> C<'a> {
                 }
                 if self.p.value(&x.ty).is_some() {
                     if let Some(p) = self.vpath(x) {
-                        return self.tmp(&e.ty, format!("{p}.f{i}"));
+                        let f = self.fld(self.p.value(&x.ty).unwrap(), *i);
+                        return self.tmp(&e.ty, format!("{p}.{f}"));
                     }
                 }
                 let dot = if self.p.value(&x.ty).is_some() { "." } else { "->" };

@@ -2,7 +2,7 @@ interface Logger {
 	fn log(l: Self, msg: str)
 	fn lines(l: Self) -> int
 	fn warn(l: Self, msg: str) {
-		log(l, "WARN " + msg)
+		log(l, "WARN "+msg)
 	}
 }
 

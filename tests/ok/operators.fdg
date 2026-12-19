@@ -9,7 +9,7 @@ struct Fixed {
 }
 
 fn fx(i: long) -> Fixed {
-	return Fixed { raw: i * ONE }
+	return Fixed { raw: i*ONE }
 }
 
 fn raw(r: long) -> Fixed {
@@ -20,21 +20,21 @@ fn raw(r: long) -> Fixed {
 fn ratio(num: long, den: long) -> Fixed {
 	var n = num
 	var d = den
-	if d < 0 {
+	if d<0 {
 		n = -n
 		d = -d
 	}
-	let x = n * ONE
-	if x >= 0 {
-		return raw((x + d / 2) / d)
+	let x = n*ONE
+	if x>=0 {
+		return raw((x+d/2)/d)
 	}
-	return raw(-((-x + d / 2) / d))
+	return raw(-((-x+d/2)/d))
 }
 
 // 64x64 -> 128 multiply, shifted right with round-half-up
 fn mul_shift(a: long, b: long, shift: int) -> long {
-	let half = i128(1) << (shift - 1)
-	return long((i128(a) * i128(b) + half) >> shift)
+	let half = i128(1)<<(shift-1)
+	return long((i128(a)*i128(b)+half)>>shift)
 }
 
 fn -(a: Fixed) -> Fixed {
@@ -42,11 +42,11 @@ fn -(a: Fixed) -> Fixed {
 }
 
 fn +(a: Fixed, b: Fixed) -> Fixed {
-	return raw(a.raw + b.raw)
+	return raw(a.raw+b.raw)
 }
 
 fn -(a: Fixed, b: Fixed) -> Fixed {
-	return raw(a.raw - b.raw)
+	return raw(a.raw-b.raw)
 }
 
 fn *(a: Fixed, b: Fixed) -> Fixed {
@@ -55,62 +55,62 @@ fn *(a: Fixed, b: Fixed) -> Fixed {
 
 // division by zero saturates, as in AIVERSE
 fn /(a: Fixed, b: Fixed) -> Fixed {
-	if b.raw == 0 {
-		if a.raw >= 0 {
+	if b.raw==0 {
+		if a.raw>=0 {
 			return raw(9223372036854775807)
 		}
 		return raw(-9223372036854775807)
 	}
-	return raw(long((i128(a.raw) << FRAC) / i128(b.raw)))
+	return raw(long((i128(a.raw)<<FRAC)/i128(b.raw)))
 }
 
 fn *(a: Fixed, i: long) -> Fixed {
-	return raw(a.raw * i)
+	return raw(a.raw*i)
 }
 
 fn /(a: Fixed, i: long) -> Fixed {
-	return raw(a.raw / i)
+	return raw(a.raw/i)
 }
 
 fn ==(a: Fixed, b: Fixed) -> bool {
-	return a.raw == b.raw
+	return a.raw==b.raw
 }
 
 fn <(a: Fixed, b: Fixed) -> bool {
-	return a.raw < b.raw
+	return a.raw<b.raw
 }
 
 fn to_int(a: Fixed) -> long {
-	if a.raw >= 0 {
-		return a.raw >> FRAC
+	if a.raw>=0 {
+		return a.raw>>FRAC
 	}
-	return -((-a.raw) >> FRAC)
+	return -((-a.raw)>>FRAC)
 }
 
 fn floor_int(a: Fixed) -> long {
-	return a.raw >> FRAC
+	return a.raw>>FRAC
 }
 
 fn to_f64(a: Fixed) -> f64 {
-	return f64(a.raw) / f64(ONE)
+	return f64(a.raw)/f64(ONE)
 }
 
 fn fx_abs(a: Fixed) -> Fixed {
-	if a.raw < 0 {
+	if a.raw<0 {
 		return -a
 	}
 	return a
 }
 
 fn fx_min(a: Fixed, b: Fixed) -> Fixed {
-	if a < b {
+	if a<b {
 		return a
 	}
 	return b
 }
 
 fn fx_max(a: Fixed, b: Fixed) -> Fixed {
-	if a < b {
+	if a<b {
 		return b
 	}
 	return a
@@ -122,15 +122,15 @@ fn fx_clamp(v: Fixed, lo: Fixed, hi: Fixed) -> Fixed {
 
 // Newton steps on the raw value
 fn fx_sqrt(a: Fixed) -> Fixed {
-	if a.raw <= 0 {
+	if a.raw<=0 {
 		return raw(0)
 	}
-	let n = i128(a.raw) << FRAC
+	let n = i128(a.raw)<<FRAC
 	var x = n
-	var y = (x + 1) / 2
-	while y < x {
+	var y = (x+1)/2
+	while y<x {
 		x = y
-		y = (x + n / x) / 2
+		y = (x+n/x)/2
 	}
 	return raw(long(x))
 }
@@ -141,23 +141,23 @@ struct Vec2 {
 }
 
 fn +(a: Vec2, b: Vec2) -> Vec2 {
-	return Vec2 { x: a.x + b.x, y: a.y + b.y }
+	return Vec2 { x: a.x+b.x, y: a.y+b.y }
 }
 
 fn -(a: Vec2, b: Vec2) -> Vec2 {
-	return Vec2 { x: a.x - b.x, y: a.y - b.y }
+	return Vec2 { x: a.x-b.x, y: a.y-b.y }
 }
 
 fn *(a: Vec2, s: Fixed) -> Vec2 {
-	return Vec2 { x: a.x * s, y: a.y * s }
+	return Vec2 { x: a.x*s, y: a.y*s }
 }
 
 fn ==(a: Vec2, b: Vec2) -> bool {
-	return a.x == b.x && a.y == b.y
+	return a.x==b.x&&a.y==b.y
 }
 
 fn dot(a: Vec2, b: Vec2) -> Fixed {
-	return a.x * b.x + a.y * b.y
+	return a.x*b.x+a.y*b.y
 }
 
 fn length(a: Vec2) -> Fixed {
@@ -178,37 +178,37 @@ fn []=(g: Grid, i: int, x: f64) {
 }
 
 fn [](g: Grid, at: Vec2) -> f64 {
-	return g.cells[int(to_int(at.y)) * g.w + int(to_int(at.x))]
+	return g.cells[int(to_int(at.y))*g.w+int(to_int(at.x))]
 }
 
 test "arithmetic" {
 	let a = fx(3)
 	let b = ratio(1, 2)
-	assert (a + b).raw == 229376
-	assert (a - b).raw == 163840
-	assert (a * b).raw == 98304
-	assert (a / b) == fx(6)
-	assert (-a).raw == -196608
-	assert (a * 4).raw == fx(12).raw
-	assert a / 3 == fx(1)
-	assert to_f64(a * b + b) == 2.0
-	assert to_int(-ratio(7, 2)) == -3
-	assert floor_int(-ratio(7, 2)) == -4
-	assert ratio(-1, 3).raw == -21845
+	assert (a+b).raw==229376
+	assert (a-b).raw==163840
+	assert (a*b).raw==98304
+	assert (a/b)==fx(6)
+	assert (-a).raw==-196608
+	assert (a*4).raw==fx(12).raw
+	assert a/3==fx(1)
+	assert to_f64(a*b+b)==2.0
+	assert to_int(-ratio(7, 2))==-3
+	assert floor_int(-ratio(7, 2))==-4
+	assert ratio(-1, 3).raw==-21845
 }
 
 test "comparisons" {
 	let a = fx(2)
 	let b = ratio(5, 2)
-	assert a < b
-	assert b > a
-	assert a <= a && a >= a
-	assert !(b <= a)
-	assert a != b
-	assert a == fx(2)
-	assert fx_min(a, b) == a && fx_max(a, b) == b
-	assert fx_clamp(fx(9), a, b) == b
-	assert fx_abs(-b) == b
+	assert a<b
+	assert b>a
+	assert a<=a&&a>=a
+	assert !(b<=a)
+	assert a!=b
+	assert a==fx(2)
+	assert fx_min(a, b)==a&&fx_max(a, b)==b
+	assert fx_clamp(fx(9), a, b)==b
+	assert fx_abs(-b)==b
 }
 
 test "compound assignment" {
@@ -217,32 +217,32 @@ test "compound assignment" {
 	x *= fx(2)
 	x -= ratio(1, 2)
 	x /= fx(2)
-	assert x == fx(1)
+	assert x==fx(1)
 	var s = fx(0)
 	for i in 0..10 {
 		s += ratio(1, 10)
 	}
-	assert to_f64(s) > 0.999 && to_f64(s) < 1.001
+	assert to_f64(s)>0.999&&to_f64(s)<1.001
 }
 
 test "saturating division and sqrt" {
-	assert (fx(1) / fx(0)).raw == 9223372036854775807
-	assert fx_sqrt(fx(16)) == fx(4)
-	assert to_f64(fx_sqrt(fx(2))) > 1.41419
-	assert to_f64(fx_sqrt(fx(2))) < 1.41422
+	assert (fx(1)/fx(0)).raw==9223372036854775807
+	assert fx_sqrt(fx(16))==fx(4)
+	assert to_f64(fx_sqrt(fx(2)))>1.41419
+	assert to_f64(fx_sqrt(fx(2)))<1.41422
 }
 
 test "vectors of fixed" {
 	let a = Vec2 { x: fx(3), y: fx(4) }
-	assert length(a) == fx(5)
-	let b = a * ratio(1, 2) + Vec2 { x: fx(1), y: fx(0) }
-	assert b == Vec2 { x: ratio(5, 2), y: fx(2) }
+	assert length(a)==fx(5)
+	let b = a*ratio(1, 2)+Vec2 { x: fx(1), y: fx(0) }
+	assert b==Vec2 { x: ratio(5, 2), y: fx(2) }
 	var p = Vec2 { x: fx(0), y: fx(0) }
 	for i in 0..4 {
 		p += a
 	}
-	assert p.x == fx(12) && p.y == fx(16)
-	assert dot(a - b, a) == ratio(3, 2) + fx(8)
+	assert p.x==fx(12)&&p.y==fx(16)
+	assert dot(a-b, a)==ratio(3, 2)+fx(8)
 }
 
 test "index operators" {
@@ -250,14 +250,14 @@ test "index operators" {
 	g[5] = 2.5
 	g[5] += 1.0
 	let i = 6
-	g[i] = g[5] * 2.0
-	assert g[5] == 3.5
-	assert g[6] == 7.0
-	assert g[Vec2 { x: fx(1), y: fx(1) }] == 3.5
+	g[i] = g[5]*2.0
+	assert g[5]==3.5
+	assert g[6]==7.0
+	assert g[Vec2 { x: fx(1), y: fx(1) }]==3.5
 }
 
 fn main() {
 	let pos = Vec2 { x: ratio(1, 3), y: fx(2) }
 	print(to_f64(length(pos)))
-	print((fx(10) / fx(3)).raw)
+	print((fx(10)/fx(3)).raw)
 }

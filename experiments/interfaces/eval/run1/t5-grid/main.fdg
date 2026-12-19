@@ -13,7 +13,7 @@ fn []=(g: Grid, i: int, x: int) {
 }
 
 fn at(g: Grid, x: int, y: int) -> int {
-	return g[y * g.w + x]
+	return g[y*g.w+x]
 }
 
 fn main() {
@@ -22,9 +22,9 @@ fn main() {
 	for k in 0..3 {
 		g[4] += 2
 	}
-	let n = g.w * g.h
+	let n = g.w*g.h
 	for i in 0..n {
-		g[i] = g[i] + i
+		g[i] = g[i]+i
 	}
 	for i in 0..n {
 		print(g[i])

@@ -5,26 +5,26 @@ struct Fixed {
 }
 
 fn +(a: Fixed, b: Fixed) -> Fixed {
-	return Fixed { raw: a.raw + b.raw }
+	return Fixed { raw: a.raw+b.raw }
 }
 
 fn *(a: Fixed, b: Fixed) -> Fixed {
-	return Fixed { raw: long((i128(a.raw) * i128(b.raw) + 32768) >> 16) }
+	return Fixed { raw: long((i128(a.raw)*i128(b.raw)+32768)>>16) }
 }
 
 fn <(a: Fixed, b: Fixed) -> bool {
-	return a.raw < b.raw
+	return a.raw<b.raw
 }
 
 fn main() {
 	let a = Fixed { raw: 65530 }
 	let b = Fixed { raw: 66 }
-	let lim = Fixed { raw: 65536 * 1000 }
+	let lim = Fixed { raw: 65536*1000 }
 	var x = Fixed { raw: 65536 }
 	var n = 0
 	for i in 0..100000000 {
-		x = x * a + b
-		if lim < x {
+		x = x*a+b
+		if lim<x {
 			n += 1
 		}
 	}

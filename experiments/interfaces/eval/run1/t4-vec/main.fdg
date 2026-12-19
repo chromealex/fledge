@@ -5,15 +5,15 @@ struct Vec3 {
 }
 
 fn +(a: Vec3, b: Vec3) -> Vec3 {
-	return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+	return Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
 }
 
 fn -(a: Vec3, b: Vec3) -> Vec3 {
-	return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+	return Vec3 { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
 }
 
 fn *(a: Vec3, s: f64) -> Vec3 {
-	return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+	return Vec3 { x: a.x*s, y: a.y*s, z: a.z*s }
 }
 
 fn -(a: Vec3) -> Vec3 {
@@ -21,11 +21,11 @@ fn -(a: Vec3) -> Vec3 {
 }
 
 fn ==(a: Vec3, b: Vec3) -> bool {
-	return a.x == b.x && a.y == b.y && a.z == b.z
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
 }
 
 fn dot(a: Vec3, b: Vec3) -> f64 {
-	return a.x * b.x + a.y * b.y + a.z * b.z
+	return a.x*b.x+a.y*b.y+a.z*b.z
 }
 
 fn length(a: Vec3) -> f64 {
@@ -45,6 +45,6 @@ fn main() {
 	print(p.x)
 	print(p.y)
 	print(p.z)
-	print(-a + a == Vec3 { x: 0.0, y: 0.0, z: 0.0 })
-	print(length(a * 2.0 - b))
+	print(-a+a==Vec3 { x: 0.0, y: 0.0, z: 0.0 })
+	print(length(a*2.0-b))
 }

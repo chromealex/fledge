@@ -25,25 +25,25 @@ struct Tri {
 
 impl Shape for Circle {
 	fn area(c: Circle) -> f64 {
-		return 3.14159 * c.r * c.r
+		return 3.14159*c.r*c.r
 	}
 }
 
 impl Shape for Rect {
 	fn area(r: Rect) -> f64 {
-		return r.w * r.h
+		return r.w*r.h
 	}
 }
 
 impl Shape for Square {
 	fn area(s: Square) -> f64 {
-		return s.a * s.a
+		return s.a*s.a
 	}
 }
 
 impl Shape for Tri {
 	fn area(t: Tri) -> f64 {
-		return 0.5 * t.b * t.h
+		return 0.5*t.b*t.h
 	}
 }
 
@@ -51,14 +51,14 @@ fn main() {
 	var shapes: [Shape] = []
 	var seed: long = 12345
 	for i in 0..1000 {
-		seed = (seed * 1103515245 + 12345) % 2147483648
-		let x = f64(i % 10) + 1.0
-		let k = seed / 65536 % 4
-		if k == 0 {
+		seed = (seed*1103515245+12345)%2147483648
+		let x = f64(i%10)+1.0
+		let k = seed/65536%4
+		if k==0 {
 			push(shapes, Circle { r: x })
-		} else if k == 1 {
+		} else if k==1 {
 			push(shapes, Rect { w: x, h: 2.0 })
-		} else if k == 2 {
+		} else if k==2 {
 			push(shapes, Square { a: x })
 		} else {
 			push(shapes, Tri { b: x, h: 3.0 })

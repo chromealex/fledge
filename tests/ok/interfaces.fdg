@@ -25,22 +25,22 @@ enum Tri { Right(f64, f64), Flat }
 
 impl Shape for Circle {
 	fn area(c: Circle) -> f64 {
-		return 3.0 * c.r * c.r
+		return 3.0*c.r*c.r
 	}
 	fn name(c: Circle) -> str {
 		return "circle"
 	}
 	fn scaled(c: Circle, k: f64) -> Circle {
-		return Circle { r: c.r * k }
+		return Circle { r: c.r*k }
 	}
 }
 
 impl Shape for Rect {
 	fn area(r: Self) -> f64 {
-		return r.w * r.h
+		return r.w*r.h
 	}
 	fn scaled(r: Self, k: f64) -> Self {
-		return Rect { w: r.w * k, h: r.h * k }
+		return Rect { w: r.w*k, h: r.h*k }
 	}
 }
 
@@ -48,7 +48,7 @@ impl Shape for Tri {
 	fn area(t: Tri) -> f64 {
 		match t {
 			Right(a, b) => {
-				return a * b / 2.0
+				return a*b/2.0
 			}
 			Flat => {
 				return 0.0
@@ -58,7 +58,7 @@ impl Shape for Tri {
 	fn scaled(t: Tri, k: f64) -> Tri {
 		match t {
 			Right(a, b) => {
-				return Right(a * k, b * k)
+				return Right(a*k, b*k)
 			}
 			Flat => {
 				return Flat
@@ -79,7 +79,7 @@ fn total[T: Shape](items: [T]) -> f64 {
 fn biggest[T: Shape](items: [T]) -> T {
 	var best = items[0]
 	for x in items {
-		if area(x) > area(best) {
+		if area(x)>area(best) {
 			best = x
 		}
 	}
@@ -122,24 +122,24 @@ struct Fx {
 }
 
 fn +(a: Fx, b: Fx) -> Fx {
-	return Fx { raw: a.raw + b.raw }
+	return Fx { raw: a.raw+b.raw }
 }
 
 fn -(a: Fx, b: Fx) -> Fx {
-	return Fx { raw: a.raw - b.raw }
+	return Fx { raw: a.raw-b.raw }
 }
 
 fn *(a: Fx, b: Fx) -> Fx {
-	return Fx { raw: (a.raw * b.raw) >> 16 }
+	return Fx { raw: (a.raw*b.raw)>>16 }
 }
 
 fn <(a: Fx, b: Fx) -> bool {
-	return a.raw < b.raw
+	return a.raw<b.raw
 }
 
 impl Real for Fx {
 	fn to_f64(x: Fx) -> f64 {
-		return f64(x.raw) / 65536.0
+		return f64(x.raw)/65536.0
 	}
 }
 
@@ -150,11 +150,11 @@ impl Real for f64 {
 }
 
 fn lerp[T: Real](a: T, b: T, t: T) -> T {
-	return a + (b - a) * t
+	return a+(b-a)*t
 }
 
 fn smaller[T: Real](a: T, b: T) -> T {
-	if b < a {
+	if b<a {
 		return b
 	}
 	return a
@@ -240,13 +240,13 @@ fn upload(dev: Device, sizes: [int]) -> int {
 }
 
 test "static dispatch" {
-	assert total([Circle { r: 1.0 }, Circle { r: 2.0 }]) == 15.0
-	assert total([Rect { w: 2.0, h: 3.0 }]) == 6.0
-	assert biggest([Rect { w: 1.0, h: 1.0 }, Rect { w: 2.0, h: 3.0 }]).w == 2.0
-	assert name(Circle { r: 1.0 }) == "circle"
-	assert name(Rect { w: 1.0, h: 1.0 }) == "shape"
-	assert describe(Rect { w: 1.0, h: 2.0 }) == "shape of area 2.0"
-	assert area(scaled(Right(1.0, 2.0), 2.0)) == 4.0
+	assert total([Circle { r: 1.0 }, Circle { r: 2.0 }])==15.0
+	assert total([Rect { w: 2.0, h: 3.0 }])==6.0
+	assert biggest([Rect { w: 1.0, h: 1.0 }, Rect { w: 2.0, h: 3.0 }]).w==2.0
+	assert name(Circle { r: 1.0 })=="circle"
+	assert name(Rect { w: 1.0, h: 1.0 })=="shape"
+	assert describe(Rect { w: 1.0, h: 2.0 })=="shape of area 2.0"
+	assert area(scaled(Right(1.0, 2.0), 2.0))==4.0
 }
 
 test "dynamic dispatch" {
@@ -255,14 +255,14 @@ test "dynamic dispatch" {
 	for x in shapes {
 		s += area(x)
 	}
-	assert s == 15.0
-	assert total(shapes) == 15.0
+	assert s==15.0
+	assert total(shapes)==15.0
 	let names = map(shapes, x => name(x))
-	assert join(names, ",") == "circle,shape,shape,shape"
-	assert area(grow(shapes[1])) == 24.0
-	assert describe(shapes[0]) == "circle of area 3.0"
+	assert join(names, ",")=="circle,shape,shape,shape"
+	assert area(grow(shapes[1]))==24.0
+	assert describe(shapes[0])=="circle of area 3.0"
 	let one: Shape = Rect { w: 1.0, h: 5.0 }
-	assert area(one) == 5.0
+	assert area(one)==5.0
 }
 
 test "type switch" {
@@ -274,7 +274,7 @@ test "type switch" {
 			_ => {}
 		}
 	}
-	assert circles == 1
+	assert circles==1
 }
 
 test "state through an interface" {
@@ -283,27 +283,27 @@ test "state through an interface" {
 	for x in all {
 		bump(x, 2)
 	}
-	assert c.n == 2
-	assert count(all[1]) == 12
+	assert c.n==2
+	assert count(all[1])==12
 }
 
 test "numbers through an interface" {
-	assert lerp(0.0, 10.0, 0.25) == 2.5
+	assert lerp(0.0, 10.0, 0.25)==2.5
 	let a = Fx { raw: 0 }
-	let b = Fx { raw: 10 * 65536 }
-	assert to_f64(lerp(a, b, Fx { raw: 16384 })) == 2.5
-	assert smaller(3.0, 2.0) == 2.0
-	assert smaller(a, b).raw == 0
+	let b = Fx { raw: 10*65536 }
+	assert to_f64(lerp(a, b, Fx { raw: 16384 }))==2.5
+	assert smaller(3.0, 2.0)==2.0
+	assert smaller(a, b).raw==0
 }
 
 test "device interface" {
 	let devs: [Device] = [CpuDevice { next: 0, live: {} }, NullDevice { made: 0 }]
-	assert upload(devs[0], [16, 32, 64]) == 112
-	assert live_bytes(devs[0]) == 96
-	assert upload(devs[1], [16]) == 0
-	assert name(devs[0]) == "cpu" && name(devs[1]) == "null"
-	assert max_texture_slots(devs[0]) == 16
-	assert max_texture_slots(devs[1]) == 0
+	assert upload(devs[0], [16, 32, 64])==112
+	assert live_bytes(devs[0])==96
+	assert upload(devs[1], [16])==0
+	assert name(devs[0])=="cpu"&&name(devs[1])=="null"
+	assert max_texture_slots(devs[0])==16
+	assert max_texture_slots(devs[1])==0
 	assert supports_texture_views(devs[0])
 	assert !supports_texture_views(devs[1])
 }

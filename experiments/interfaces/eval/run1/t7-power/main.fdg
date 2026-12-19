@@ -7,7 +7,7 @@ struct Mod7 {
 }
 
 fn *(a: Mod7, b: Mod7) -> Mod7 {
-	return Mod7 { v: (a.v * b.v) % 7 }
+	return Mod7 { v: (a.v*b.v)%7 }
 }
 
 impl Num for long {}
@@ -16,7 +16,7 @@ impl Num for Mod7 {}
 fn power[T: Num](x: T, n: int, one: T) -> T {
 	var r = one
 	for i in 0..n {
-		r = r * x
+		r = r*x
 	}
 	return r
 }

@@ -33,8 +33,8 @@ impl Checker<'_> {
         }
         let gs = p.structs.len();
         let fields = p.globals.iter().map(|g| (g.name.clone(), g.sp, TyEx::Name("int".into(), g.sp))).collect();
-        p.structs.push(Struct { name: GLOBALS.into(), sp: Span::default(), fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default() });
-        self.structs.push((GLOBALS.into(), vec![]));
+        p.structs.push(Struct { name: GLOBALS.into(), sp: Span::default(), fields, tys: vec![], at: Layout::default(), value: false, vat: Layout::default(), by_value: false });
+        self.structs.push((GLOBALS.into(), vec![], false));
         self.homes.0.push(0);
         self.gstruct = Some(gs);
         // used files first: they come after the main file in `Files::all`
