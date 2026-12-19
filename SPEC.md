@@ -74,7 +74,7 @@ Module-level `var x = 0` and `let t = make()` are globals, set once before `main
 
 `use shapes` at the top of a file gives it the items of shapes.fdg: `shapes.area(x)`, `shapes.Circle(1.0)`, `[shapes.Shape]`.
 `use net/http` gives the name `http`, `use net/http as web` the name `web`. Paths always start in the folder of the main file. Files may use each other.
-Without such a file, `use json` gives the standard module json; `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
+Without such a file, `use json` gives the standard module json; a standard module also works without the line: `math.sin(x)` (not `c`, `com`, `objc`, `vk`, `js`, `webgl`, `webgpu`, which ask for ffi). `fledge spec json` prints its page. C functions: `extern fn` and `link`, see `fledge spec c`. Windows COM: `fledge spec com`, `fledge spec bind`.
 Packages from git (EXPERIMENTAL): `fledge add URL`, then `use NAME`; `fledge spec packages`.
 `allow net:api.example.com, read:./data` at the top of the main file limits what the program may do (EXPERIMENTAL): `fledge spec permissions`.
 GPU shaders, vectors and matrices (`vec3`, `mat4`, `@compute(64) fn`): `fledge spec shaders`.

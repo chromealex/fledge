@@ -1,0 +1,5 @@
+value struct Vec3 {
+	x: long
+	y: long
+	z: long
+}

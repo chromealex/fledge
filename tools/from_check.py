@@ -62,7 +62,7 @@ LOCALS = """	var n = 3
 	var mu = mutex(0)
 """
 UTIL = "fn add(a: int, b: int) -> int {\n\treturn a + b\n}\n"
-ITEM = re.compile(r"^(fn|struct|enum|const) ")
+ITEM = re.compile(r"^(fn|struct|value struct|enum|const) ")
 
 
 def bodies(code):
