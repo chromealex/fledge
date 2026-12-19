@@ -1,0 +1,9 @@
+// expect FDG0011 "function value may change data"
+fn main() {
+	let seen: [int] = []
+	let f: fn(int) = x => push(seen, x)
+	parallel for i in 0..100000 {
+		f(i)
+	}
+	print(len(seen))
+}

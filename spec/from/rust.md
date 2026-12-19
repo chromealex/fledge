@@ -1,6 +1,6 @@
 # From Rust to Fledge
 
-Rust without lifetimes, borrows, traits or methods; arrays, maps and structs are shared. `T!E` fails with an enum: `fail(Frozen(id))`.
+Rust without lifetimes, borrows or methods (traits: `interface`, experimental); arrays, maps and structs are shared; a `value struct` is copied. `T!E` fails with an enum: `fail(Frozen(id))`.
 
 | Rust | Fledge |
 |---|---|
@@ -9,8 +9,11 @@ Rust without lifetimes, borrows, traits or methods; arrays, maps and structs are
 | `Option<i32>`, `Some(x)`, `None` | `int?`, the value, `return none`; `lookup(s) ?? 0` |
 | `Result<i32, String>`, `Err(e)` | `int!`, `fail("bad")`; `parse(s)?` |
 | methods | `fn norm(p: Point) -> f64 { return p.x }` |
+| `#[derive(Copy, Clone)] struct`, `Vec<S>` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |
 | `&[i32]`, `&mut`, `mod` | `fn f(xs: [int]) { }`, `use util` |
 | traits | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
+| `trait`, `impl Trait for T`, `dyn Trait` (experimental, `fledge spec interfaces`) | `interface Sized { fn size(x: Self) -> int }`, `impl Sized for Point { fn size(p: Point) -> int { return 2 } }` |
+| `impl Add for P`, `impl Index` (experimental) | `fn +(a: Point, b: Point) -> Point { return Point { x: a.x + b.x, y: a.y + b.y } }` |
 | iterators | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
 | `entry(k).or_insert(0)` | `get(m, "a", 0)` |
 | `thread::spawn`, rayon | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }` |

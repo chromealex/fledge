@@ -1,0 +1,21 @@
+// A producer sends 400 new arrays of 1M f64 (8 MB each) over a channel; the receiver sums an item of each.
+// The arrays are made in the loop and not used after `send`, so they move without a copy.
+fn produce(c: chan[[f64]], rounds: int, n: int) {
+	for k in 0..rounds {
+		let buf = array(n, 0.0)
+		buf[0] = f64(k)
+		buf[n-1] = 1.0
+		send(c, buf)
+	}
+	close(c)
+}
+
+fn main() {
+	let c: chan[[f64]] = channel(4)
+	spawn produce(c, 400, 1000000)
+	var total = 0.0
+	for b in c {
+		total += b[0]+b[len(b)-1]
+	}
+	print(int(total))
+}

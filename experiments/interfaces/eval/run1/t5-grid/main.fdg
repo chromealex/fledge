@@ -1,0 +1,33 @@
+struct Grid {
+	w: int
+	h: int
+	cells: [int]
+}
+
+fn [](g: Grid, i: int) -> int {
+	return g.cells[i]
+}
+
+fn []=(g: Grid, i: int, x: int) {
+	g.cells[i] = x
+}
+
+fn at(g: Grid, x: int, y: int) -> int {
+	return g[y*g.w+x]
+}
+
+fn main() {
+	let g = Grid { w: 3, h: 2, cells: array(6, 0) }
+	g[0] = 5
+	for k in 0..3 {
+		g[4] += 2
+	}
+	let n = g.w*g.h
+	for i in 0..n {
+		g[i] = g[i]+i
+	}
+	for i in 0..n {
+		print(g[i])
+	}
+	print(at(g, 1, 1))
+}

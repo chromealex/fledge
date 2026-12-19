@@ -1,0 +1,10 @@
+# rust-gpu versions of the shaders: one crate per shader, sources in ../src/NAME.rs. Built by builder/ (spirv-builder).
+[workspace]
+members = ["shaders/*"]
+resolver = "3"
+
+[workspace.dependencies]
+spirv-std = "=0.11.0"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(target_arch, values("spirv"))'] }

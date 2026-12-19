@@ -1,0 +1,4 @@
+# The nightly that rust-gpu v0.11.0 pins (its rust-toolchain.toml).
+[toolchain]
+channel = "nightly-2026-08-15"
+components = ["rust-src", "rustc-dev", "llvm-tools"]
