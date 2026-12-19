@@ -9,6 +9,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 cc=$(command -v clang || command -v gcc || command -v cc)
+case "$(uname)" in MINGW* | MSYS*) cc=$(command -v gcc) ;; esac # clang there builds for MSVC
 build() { "$cc" -DINFLATE_C="\"$(cygpath -m "$root" 2>/dev/null || echo "$root")/std/inflate.c\"" tests/inflate/check.c "$@" > "$tmp/log" 2>&1; }
 zlib=-lz
 build -O2 -o "$tmp/check" -lz || { zlib=-DNO_ZLIB; echo "no zlib here: only the hand-made streams"; }

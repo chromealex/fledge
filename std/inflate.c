@@ -6,6 +6,10 @@
 // decodes while there is plenty of input and room, and does the same work for each entry whether it holds literals,
 // a match or both, so that the processor has little to guess. fi_run does everything else one step at a time. A step
 // either has all its bits or takes none, so a stream can stop at any byte of input or output and go on later.
+//
+// Why C: the same table decoder in plain Fledge, without checksums and limits, gives 1.28 GB/s for a log and 0.53 GB/s
+// for source code in a release build on an Apple M-series Mac, this file 3.9 and 1.7, zlib 2.7 and 1.4. Fledge has no
+// way yet to read 8 bytes at once from a text or to copy 16 bytes past the end of a match, and no carry-less product.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
