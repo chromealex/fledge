@@ -1,0 +1,19 @@
+// A module with a generic stream, for tests/stream.sh
+struct Pages[T] {
+	_items: [T]
+	_at: int
+}
+
+fn pages[T](items: [T]) -> Pages[T] {
+	return Pages { _items: items, _at: 0 }
+}
+
+fn next[T](p: Pages[T]) -> T? {
+	if p._at>=len(p._items) { return none }
+	p._at += 1
+	return p._items[p._at-1]
+}
+
+fn stop[T](p: Pages[T]) {
+	print("stop at "+str(p._at))
+}

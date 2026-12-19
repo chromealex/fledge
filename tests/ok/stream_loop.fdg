@@ -1,0 +1,340 @@
+// `for r in q` over a value whose module has `next(q) -> T?`: spec/streams.md
+use collections
+use csv
+use fs
+use regex
+
+struct Count {
+	at: int
+	end: int
+	// what happened, in order
+	log: [str]
+	err: str
+}
+
+fn count(n: int) -> Count {
+	return Count { at: 0, end: n, log: [], err: "" }
+}
+
+// The same value, as one that a loop made
+fn run(c: Count) -> Count {
+	return c
+}
+
+fn next(c: Count) -> int? {
+	if c.at>=c.end {
+		push(c.log, "none")
+		return none
+	}
+	if c.at==5000 {
+		c.err = "broken at 5000"
+		return none
+	}
+	c.at += 1
+	return c.at
+}
+
+fn stop(c: Count) {
+	push(c.log, "stop")
+}
+
+fn same(x: int) -> int {
+	return x
+}
+
+fn odd(x: int) -> int! {
+	if x%2==0 { fail("even "+str(x)) }
+	return x
+}
+
+fn small(x: int) -> int? {
+	if x>2 { return none }
+	return x
+}
+
+test "all values, then one stop" {
+	let c = count(4)
+	var sum = 0
+	for x in run(c) { sum += x }
+	assert sum==10
+	assert join(c.log, " ")=="none stop"
+	// empty
+	let e = count(0)
+	for x in run(e) { assert false }
+	assert join(e.log, " ")=="none stop"
+}
+
+test "a named stream stays open" {
+	let c = count(10)
+	var seen: [int] = []
+	for x in c {
+		if x==2 { continue }
+		if x==5 { break }
+		push(seen, x)
+	}
+	assert seen[0]==1&&seen[1]==3&&seen[2]==4&&len(seen)==3
+	assert len(c.log)==0
+	// the rest is still there, by hand and in another loop
+	assert (next(c)??0)==6
+	for x in c { push(seen, x) }
+	assert len(seen)==7
+	assert join(c.log, " ")=="none"
+	let d = count(10)
+	for x in run(d) {
+		if x==5 { break }
+	}
+	assert join(d.log, " ")=="stop"
+}
+
+var shared = count(4)
+
+test "a module-level stream stays open" {
+	for x in shared {
+		if x==2 { break }
+	}
+	var n = 0
+	for x in shared { n += x }
+	assert n==7
+	assert join(shared.log, " ")=="none"
+}
+
+test "an error in next" {
+	let c = count(9000)
+	var n = 0
+	for x in run(c) { n += 1 }
+	assert n==5000
+	assert c.err=="broken at 5000"
+	assert join(c.log, " ")=="stop"
+}
+
+fn both(c: Count) -> int {
+	var pairs = 0
+	for x in c {
+		for y in c {
+			pairs += x*y
+			break
+		}
+	}
+	return pairs
+}
+
+test "loops in loops over one stream" {
+	// 1*2 + 3*4 + 5
+	let c = count(5)
+	assert both(c)==14
+	assert join(c.log, " ")=="none none"
+}
+
+fn first_over(c: Count, k: int) -> int {
+	for x in run(c) {
+		if x>k { return same(x)*10 }
+	}
+	return -1
+}
+
+fn void_return(c: Count) {
+	for x in run(c) {
+		if x==2 { return }
+	}
+}
+
+fn result(c: Count) -> int! {
+	var sum = 0
+	for x in run(c) { sum += same(odd(x)?) }
+	return sum
+}
+
+fn result_in_return(c: Count) -> int! {
+	for x in run(c) {
+		if x==2 { return odd(x)?+1 }
+	}
+	return 0
+}
+
+fn optional(c: Count) -> int? {
+	var sum = 0
+	for x in run(c) { sum = sum+small(x)? }
+	return sum
+}
+
+test "return and ? stop the stream" {
+	let a = count(9)
+	assert first_over(a, 3)==40
+	assert join(a.log, " ")=="stop"
+	let b = count(2)
+	assert first_over(b, 3)==-1
+	assert join(b.log, " ")=="none stop"
+	let v = count(5)
+	void_return(v)
+	assert v.at==2
+	assert join(v.log, " ")=="stop"
+	let r = count(5)
+	if let x = result(r) { assert false } else e { assert e=="even 2" }
+	assert join(r.log, " ")=="stop"
+	let rr = count(5)
+	if let x = result_in_return(rr) { assert false } else e { assert e=="even 2" }
+	assert join(rr.log, " ")=="stop"
+	let o = count(5)
+	if let x = optional(o) { assert false }
+	assert join(o.log, " ")=="stop"
+}
+
+fn nested(a: Count, b: Count) -> str {
+	for x in run(a) {
+		for y in run(b) {
+			if x*10+y==13 { return str(x)+str(y) }
+		}
+	}
+	return ""
+}
+
+test "loops in loops" {
+	let a = count(3)
+	let b = count(3)
+	assert nested(a, b)=="13"
+	assert join(a.log, " ")=="stop"
+	assert join(b.log, " ")=="stop"
+	// a break ends the inner loop only
+	let c = count(3)
+	var n = 0
+	for x in c {
+		let d = count(5)
+		for y in run(d) {
+			if y==2 { break }
+			n += x
+		}
+		assert join(d.log, " ")=="stop"
+	}
+	assert n==6
+	// other loops around and inside
+	for i in 0..2 {
+		for x in count(3) {
+			for z in [1, 2] {
+				if z==2 { break }
+				n += z
+			}
+			if x==2 { continue }
+		}
+	}
+	assert n==12
+}
+
+var made = 0
+
+fn make() -> Count {
+	made += 1
+	return count(3)
+}
+
+struct Box {
+	c: Count
+}
+
+test "the stream is evaluated once" {
+	made = 0
+	var n = 0
+	for x in make() { n += x }
+	assert n==6
+	assert made==1
+	// the name may change meanwhile
+	var c = count(2)
+	let old = c
+	for x in c {
+		c = count(100)
+		n += 1
+	}
+	assert n==8
+	assert old.at==2
+	// a field, and names that the loop itself could need
+	let next = Box { c: count(2) }
+	let stop = 1
+	for q in next.c { n += stop }
+	assert n==10
+}
+
+test "streams of the standard modules" {
+	var words = ""
+	for m in regex.scan("[a-z]+", "ab 1 cd") { words += m.text+";" }
+	assert words=="ab;cd;"
+	var cells = 0
+	for row in csv.reader("a,b\n1,2\n3,4\n") { cells += len(row) }
+	assert cells==6
+	let f = fs.temp_file()?
+	write_file(f, "x\ny\nz\n")
+	var all = ""
+	for l in fs.lines(f)? {
+		if l=="z" { break }
+		all += l
+	}
+	assert all=="xy"
+	fs.remove(f)?
+	// a csv header, then the rows
+	let t = csv.reader("name,n\na,1\nb,2\n")
+	var names = ""
+	for h in t {
+		names = join(h, "+")
+		break
+	}
+	for row in t { names += " "+row[0] }
+	assert names=="name+n a b"
+	// collections have items, not a stream
+	var n = 0
+	for x in collections.set_of([1, 2, 3]) { n += x }
+	assert n==6
+}
+
+test "what a round makes may stay" {
+	var kept: [str] = []
+	for x in count(1000) {
+		let s = "item "+str(x)
+		if x%250==0 { push(kept, s) }
+	}
+	assert join(kept, ",")=="item 250,item 500,item 750,item 1000"
+}
+
+fn locked(m: mutex[int], c: Count) -> int! {
+	for x in run(c) {
+		lock m as v {
+			v += same(odd(x)?)
+		}
+	}
+	return 0
+}
+
+test "an error leaves a lock and the stream" {
+	let m = mutex(0)
+	let c = count(3)
+	if let x = locked(m, c) { assert false } else e { assert e=="even 2" }
+	assert join(c.log, " ")=="stop"
+	lock m as v { assert v==1 }
+}
+
+fn pick(k: str, c: Count) -> int {
+	var n = 0
+	if k=="a" {
+		for x in c { n += x }
+	} else if k=="b" {
+		for x in c { n += 10*x }
+	} else {
+		for x in c { n += 100*x }
+	}
+	if k=="c" {
+		for x in c { n += 1 }
+	}
+	return n
+}
+
+test "a loop that is all of a branch" {
+	assert pick("a", count(2))==3
+	assert pick("b", count(2))==30
+	assert pick("c", count(2))==300
+	let c = count(2)
+	assert pick("c", c)==300
+	assert join(c.log, " ")=="none none"
+}
+
+fn main() {
+	var sum = 0
+	for x in count(4) { sum += x }
+	print(sum)
+}

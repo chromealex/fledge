@@ -21,6 +21,7 @@ What may change in 1.x even when stable:
 | `SPEC.md` | stable | the whole core: syntax, types, statements, built-ins, operators, error codes |
 | `errors` | stable | `T?`, `T!`, `?`, `??`, `fail`, `if let` |
 | `functions` | stable | function values and inline functions |
+| `streams` | stable | `for r in q` over a struct with `next(q) -> T?`, when `stop(q)` is called |
 | `strings` | stable | `"..."`, `$"..."`, `@"..."` |
 | `numbers` | stable | integer and float types, conversions, printing |
 | `generics` | stable | `fn f[T: ord]`, `struct Pair[A, B]` |

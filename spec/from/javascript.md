@@ -13,6 +13,7 @@ Static types; no classes, exceptions, `undefined` or globals.
 | object, `Map` | a struct `Point { x: 1.0, y: 2.0 }`, or a map `m["b"] = 2` |
 | class with methods | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `import` | `use util` loads util.fdg; all its items are public; files in a folder named internal are private to their module |
+| `function*`, `[Symbol.iterator]` | `use fs`, `for line in fs.lines(path)? { show(len(line)) }`; your own: fledge spec streams |
 | `async`, `await` | `let t = spawn work(5)`, `wait(t)`; `parallel for i in 0..n { show(i) }` |
 
 ## Habits that are wrong in Fledge

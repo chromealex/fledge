@@ -9,6 +9,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Language
 
+- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `csv.open`,
+  `fs.lines`, `regex.scan` and your own (`fledge spec streams`).
 - Fixed: a `?` inside a larger expression in a `lock` block returned without unlocking the mutex.
 
 ### Install
