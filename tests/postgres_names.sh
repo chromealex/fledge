@@ -12,7 +12,7 @@ static int bad = 0;
 static void is(const char *what, int64_t got, int64_t want) {
     if (got != want) { printf("FAIL %s: %lld, want %lld\n", what, (long long)got, (long long)want); bad = 1; }
 }
-static void *s; // a pool stays until the program ends (std/postgres.fdg), so it is no leak
+static void *s; // reachable to the end: std/postgres.c cannot free a pool yet, also after postgres.close, and this test is not about that
 int main(void) {
     s = fdg_postgres_slots(2);
     const char *a = "delete from a", *b = "delete from b";
