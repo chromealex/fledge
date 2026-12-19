@@ -29,9 +29,6 @@ enum Flow {
 
 #[allow(improper_ctypes, clashing_extern_declarations)]
 extern "C" {
-    fn fvm_tick_fuel(line: i64);
-    fn fvm_function_enter(id: usize);
-    fn fvm_function_leave();
     fn tn_cstr_in(s: P, b: *mut u8) -> P;
     fn tn_cstr_reset();
     fn tn_str_bytes(a: P) -> P;
@@ -437,7 +434,6 @@ impl M {
         unsafe { &*(*self.funcs.add(f)).load(Ordering::Acquire) }
     }
     fn call(&mut self, f: usize, args: &[V]) -> V {
-        unsafe { fvm_tick_fuel(0); fvm_function_enter(f); }
         let fun = self.fun(f);
         self.depth += 1;
         let here = &f as *const usize as usize;
@@ -459,7 +455,6 @@ impl M {
         self.base = old;
         self.stack.truncate(base);
         self.depth -= 1;
-        unsafe { fvm_function_leave(); }
         self.ret
     }
 }
@@ -1086,7 +1081,6 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     while c(m) != 0 {
-                        unsafe { fvm_tick_fuel(0) };
                         if clean {
                             unsafe { tn_release(mark) };
                         }
@@ -1113,7 +1107,6 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let less = |i: V| if unsigned { (i as u64) < (z as u64) } else { i < z };
                     while less(i) {
-                        unsafe { fvm_tick_fuel(0) };
                         m.put(id, i);
                         if clean {
                             unsafe { tn_release(mark) };
@@ -1145,7 +1138,6 @@ impl<'a> C<'a> {
                     let mark = if clean { unsafe { tn_mark() } } else { std::ptr::null_mut() };
                     let mut i = 0;
                     while i < unsafe { len(x) } {
-                        unsafe { fvm_tick_fuel(0) };
                         let v = unsafe {
                             match &t {
                                 Some(t) => get(t, data(x).add(i as usize * t.size() as usize)),
@@ -2372,13 +2364,6 @@ impl Program {
         self.codes[i].store(code, Ordering::Release);
         self.funcs[i].store(at, Ordering::Release);
     }
-    /// Number of retained function versions. Caller must serialize with all
-    /// installs and native replacements. This is diagnostic only: old code
-    /// cannot be reclaimed while any interpreter frame may reference it.
-    pub unsafe fn retained_versions(&self) -> usize {
-        (&*self.all.get()).len()
-    }
-
     /// How many functions the table has room for.
     pub fn room(&self) -> usize {
         self.funcs.len()

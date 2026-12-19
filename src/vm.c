@@ -102,45 +102,6 @@ typedef struct {
 // at the same time.
 typedef struct { frame *frames; size_t cap, top; } vm_frames;
 static __thread vm_frames vm_fr;
-// Per-thread bytecode dispatch budget; UINT64_MAX means unlimited.
-static __thread uint64_t vm_fuel = UINT64_MAX;
-static __thread uint64_t vm_profile_count;
-static __thread int vm_profile_on;
-static __thread uint64_t *vm_function_counts;
-static __thread size_t vm_function_count_len;
-static __thread void (*vm_function_event)(void *, size_t, int);
-static __thread void *vm_function_event_ctx;
-void fvm_function_events(void (*event)(void *, size_t, int), void *ctx) {
-    vm_function_event = event; vm_function_event_ctx = ctx;
-}
-void fvm_get_function_events(void (**event)(void *, size_t, int), void **ctx) {
-    *event = vm_function_event; *ctx = vm_function_event_ctx;
-}
-void fvm_function_leave(void) {
-    if (vm_function_event) vm_function_event(vm_function_event_ctx, 0, 0);
-}
-
-void fvm_function_profile(uint64_t *counts, size_t len) {
-    vm_function_counts = counts; vm_function_count_len = len;
-}
-void fvm_function_enter(size_t id) {
-    if (vm_function_event) vm_function_event(vm_function_event_ctx, id, 1);
-    if (vm_function_counts && id < vm_function_count_len && vm_function_counts[id] != UINT64_MAX)
-        ++vm_function_counts[id];
-}
-
-void fvm_profile_begin(int enabled) { vm_profile_count = 0; vm_profile_on = enabled; }
-uint64_t fvm_profile_end(void) { vm_profile_on = 0; return vm_profile_count; }
-#define FVM_PROFILE_TICK() do { if (vm_profile_on && vm_profile_count != UINT64_MAX) ++vm_profile_count; } while (0)
-
-// Optional host checkpoint, installed only for embedded execution.
-static __thread int (*vm_stop)(void *);
-static __thread void *vm_stop_ctx;
-void fvm_set_stop(int (*check)(void *), void *ctx) { vm_stop = check; vm_stop_ctx = ctx; }
-
-uint64_t fvm_swap_fuel(uint64_t fuel) { uint64_t old = vm_fuel; vm_fuel = fuel; return old; }
-void fvm_tick_fuel(int64_t line) { FVM_PROFILE_TICK(); if (vm_stop && vm_stop(vm_stop_ctx)) tn_panic(219, line, 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) tn_panic(218, line, 0, 0); --vm_fuel; } }
-
 
 __attribute__((noinline, cold)) static void fail(int64_t code, int64_t line, int64_t a, int64_t b) { tn_panic(code, line, a, b); }
 
@@ -161,7 +122,7 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
 #define LINE() ((int64_t)c->lines[ip - c->ops])
 // Every instruction has its own jump to the next one: the empty asm with a number of its own (%=) keeps the
 // compiler from merging them into one shared jump, which predicts badly.
-#define NEXT() do { FVM_PROFILE_TICK(); if (vm_stop && vm_stop(vm_stop_ctx)) fail(219, LINE(), 0, 0); if (vm_fuel != UINT64_MAX) { if (vm_fuel == 0) fail(218, LINE(), 0, 0); --vm_fuel; } void *to_ = lab[ip->op]; __asm__ volatile("/* %= */" : "+r"(to_)); goto *to_; } while (0)
+#define NEXT() do { void *to_ = lab[ip->op]; __asm__ volatile("/* %= */" : "+r"(to_)); goto *to_; } while (0)
 #define STEP() do { ip++; NEXT(); } while (0)
 #define RELOAD() (r = e->st + base)
 #define JUMP(cond) do { if (cond) { ip = c->ops + ip->t; NEXT(); } STEP(); } while (0)
@@ -314,7 +275,6 @@ L_CALL: {
         STEP();
     }
     if (VF->top >= limit) fail(9, 0, 0, 0);
-    fvm_function_enter(ip->t);
     if (VF->top == VF->cap) {
         VF->cap = VF->cap ? VF->cap * 2 : 1024;
         VF->frames = realloc(VF->frames, VF->cap * sizeof(frame));
@@ -333,7 +293,6 @@ L_RET: {
     V v = ip->op == O_RET ? r[ip->a] : 0;
     if (c->tidy) tn_release(mark);
     if (VF->top == first) return v;
-    fvm_function_leave();
     frame f = VF->frames[--VF->top];
     c = f.c, ip = f.ip, base = f.base, mark = f.mark;
     RELOAD();
@@ -359,7 +318,6 @@ L_ST: {
         V v = e->ret;
         if (c->tidy) tn_release(mark);
         if (VF->top == first) return v;
-        fvm_function_leave();
         frame fr = VF->frames[--VF->top];
         c = fr.c, ip = fr.ip, base = fr.base, mark = fr.mark;
         RELOAD();

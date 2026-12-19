@@ -534,11 +534,6 @@ __attribute__((noreturn, noinline, cold)) TN void tn_panic(int64_t code, int64_t
         static const char *const names[] = { "i8", "u8", "i16", "u16", "int", "u32", "long", "u64" };
         snprintf(m, sizeof m, code == 17 ? "%lld does not fit in %s" : "%llu does not fit in %s", (long long)a, names[b]); code = 17; break;
     }
-    case 223: snprintf(m, sizeof m, "print output budget exhausted"); break;
-    case 221: snprintf(m, sizeof m, "worker creation disabled by host policy"); break;
-    case 220: snprintf(m, sizeof m, "arena allocation budget exhausted"); break;
-    case 219: snprintf(m, sizeof m, "execution cancelled or deadline exceeded"); break;
-    case 218: snprintf(m, sizeof m, "bytecode instruction budget exhausted"); break;
     case 217: snprintf(m, sizeof m, "int overflow: the result does not fit in 32 bits; use long"); code = 17; break;
     case 13: snprintf(m, sizeof m, "min or max of an empty array"); break;
     case 9: memcpy(tn_err, TN_R009, sizeof TN_R009); tn_raise(); // from the interpreter, which counts its calls
@@ -868,57 +863,8 @@ TN void tn_release(char *m) {
         tn_cur = m;
     } else tn_release_slow(m);
 }
-// Cumulative arena allocation requests, not live heap or process RSS.
-static __thread uint64_t tn_alloc_budget = UINT64_MAX;
-static __thread int tn_profile_on;
-/* Optional VM hooks: standalone native runtime has no VM dependency.
- * Install before execution; publish once, never unload while tasks run. */
-static void (*tn_vm_profile_begin_hook)(int);
-static uint64_t (*tn_vm_profile_end_hook)(void);
-typedef void (*tn_vm_event_fn)(void *, size_t, int);
-static void (*tn_vm_events_hook)(tn_vm_event_fn, void *);
-TN void tn_install_vm_event_hook(void (*hook)(tn_vm_event_fn, void *)) {
-    __atomic_store_n(&tn_vm_events_hook, hook, __ATOMIC_RELEASE);
-}
-
-TN void tn_install_vm_profile_hooks(void (*begin)(int), uint64_t (*end)(void)) {
-    __atomic_store_n(&tn_vm_profile_end_hook, end, __ATOMIC_RELEASE);
-    __atomic_store_n(&tn_vm_profile_begin_hook, begin, __ATOMIC_RELEASE);
-}
-
-static __thread uint64_t tn_profile_session;
-typedef struct tn_profile_context { uint64_t id; size_t refs; int retired; uint64_t group_calls, group_inclusive_ns, group_exclusive_ns; } tn_profile_context;
-static __thread tn_profile_context *tn_profile_ctx;
-static void tn_profile_ctx_retain(tn_profile_context *p) { if (p) __atomic_add_fetch(&p->refs, 1, __ATOMIC_RELAXED); }
-static void tn_profile_ctx_release(tn_profile_context *p) { if (p && __atomic_sub_fetch(&p->refs, 1, __ATOMIC_ACQ_REL) == 0) free(p); }
-TN void *tn_profile_context_new(uint64_t id) { tn_profile_context *p = calloc(1, sizeof *p); if (p) { p->id = id; p->refs = 1; } return p; }
-TN void *tn_profile_context_swap(void *p) { void *old = tn_profile_ctx; tn_profile_ctx = p; return old; }
-TN void tn_profile_context_retire(void *ptr) { tn_profile_context *p = ptr; if (p) { __atomic_store_n(&p->retired, 1, __ATOMIC_RELEASE); tn_profile_ctx_release(p); } }
-static __thread uint64_t tn_task_profile_current;
-TN uint64_t tn_profile_swap_session(uint64_t id) { uint64_t old = tn_profile_session; tn_profile_session = id; return old; }
-static __thread uint64_t tn_profile_alloc, tn_profile_print;
-TN void tn_profile_begin(int enabled) { tn_profile_on = enabled; tn_profile_alloc = tn_profile_print = 0; }
-TN void tn_profile_end(uint64_t *alloc, uint64_t *printed) { *alloc = tn_profile_alloc; *printed = tn_profile_print; tn_profile_on = 0; }
-static inline void tn_profile_add(uint64_t *counter, uint64_t n) {
-    if (tn_profile_on) *counter = n > UINT64_MAX - *counter ? UINT64_MAX : *counter + n;
-}
-
-TN uint64_t tn_swap_alloc_budget(uint64_t bytes) {
-    uint64_t old = tn_alloc_budget;
-    tn_alloc_budget = bytes;
-    return old;
-}
-static inline void tn_charge_alloc(uint64_t n) {
-    if (tn_alloc_budget != UINT64_MAX) {
-        if (n > tn_alloc_budget) tn_panic(220, 0, 0, 0);
-        tn_alloc_budget -= n;
-    }
-    tn_profile_add(&tn_profile_alloc, n);
-}
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
-    if (n < 0 || n > INT64_MAX - 7) tn_panic(10, 0, 0, 0);
     n = (n + 7) & ~(int64_t)7;
-    tn_charge_alloc((uint64_t)n);
     if (TN_LIKELY(n <= tn_end - tn_cur)) { void *p = tn_cur; tn_cur += n; TN_UNPOISON(p, n); return p; }
     return tn_alloc_slow(n);
 }
@@ -1019,7 +965,6 @@ static inline __attribute__((always_inline)) void *tn_data_rs(size_t n, int64_t 
         if (rs) { void *p = tn_reuse(rs, ((int64_t)n + 7) & ~(int64_t)7); if (p) return p; }
         return tn_alloc((int64_t)n);
     }
-    tn_charge_alloc(n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, line, 0, 0);
     return p;
@@ -1029,7 +974,6 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
     void *q;
     if (old >= TN_BIG && n >= TN_BIG) {
         if (tn_round(old) == tn_round(n)) return p;
-        tn_charge_alloc(n);
         q = tn_big(n); // a place for the old pages, so that they stay aligned
 #ifdef MREMAP_MAYMOVE
         if (q) { TN_UNROOT(q, tn_round(n)); TN_UNROOT(p, tn_round(old)); }
@@ -1044,7 +988,6 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
         return q;
     }
     if (old > TN_SMALL && old < TN_BIG && n > TN_SMALL && n < TN_BIG) {
-        tn_charge_alloc(n);
         q = realloc(p, n);
         if (!q) tn_panic(10, 0, 0, 0);
         return q;
@@ -1057,7 +1000,6 @@ static void *tn_resize_rs(void *p, size_t old, size_t n, tn_side *rs) {
 static void *tn_resize(void *p, size_t old, size_t n) { return tn_resize_rs(p, old, n, 0); }
 // memory for a while
 static void *tn_tmp(size_t n) {
-    tn_charge_alloc(n);
     void *p = n < TN_BIG ? malloc(n) : tn_big(n);
     if (!p) tn_panic(10, 0, 0, 0);
     return p;
@@ -1382,21 +1324,7 @@ TN tn_str *tn_str_bool(int64_t x) { return (tn_str *)&tn_bools[x != 0]; }
 #endif
 // Set once the program has threads of its own (spec/concurrency.md): then each print writes its line at once.
 TN_VAR int tn_mt;
-static __thread uint64_t tn_print_budget = UINT64_MAX;
-TN uint64_t tn_swap_print_budget(uint64_t bytes) {
-    uint64_t old = tn_print_budget;
-    tn_print_budget = bytes;
-    return old;
-}
-static inline void tn_charge_print(uint64_t bytes) {
-    if (tn_print_budget != UINT64_MAX) {
-        if (bytes > tn_print_budget) tn_panic(223, 0, 0, 0);
-        tn_print_budget -= bytes;
-    }
-    tn_profile_add(&tn_profile_print, bytes);
-}
 TN void tn_print(tn_str *s) {
-    tn_charge_print((uint64_t)s->len + 1);
     FILE *o = tn_o();
     int mt = __atomic_load_n(&tn_mt, __ATOMIC_RELAXED);
     if (mt) flockfile(o);
@@ -1404,7 +1332,6 @@ TN void tn_print(tn_str *s) {
     if (mt) funlockfile(o);
 }
 static void tn_put(char *b, int n) {
-    tn_charge_print((uint64_t)n + 1);
     b[n] = '\n';
     if (__atomic_load_n(&tn_mt, __ATOMIC_RELAXED)) fwrite(b, 1, (size_t)n + 1, tn_o());
     else fwrite_unlocked(b, 1, (size_t)n + 1, tn_o());
@@ -1413,7 +1340,7 @@ TN void tn_print_int(int64_t x) { char b[32]; tn_put(b, tn_fmt_int(b, x)); }
 TN void tn_print_u64(uint64_t x) { char b[32]; tn_put(b, tn_digits_of(b, x)); }
 TN void tn_print_float(double x) { char b[64]; tn_put(b, tn_fmt(b, x)); }
 TN void tn_print_f32(float x) { char b[64]; tn_put(b, tn_fmt_as(b, x, 1)); }
-TN void tn_print_bool(int64_t x) { tn_charge_print(x ? 5 : 6); fputs(x ? "true\n" : "false\n", tn_o()); }
+TN void tn_print_bool(int64_t x) { fputs(x ? "true\n" : "false\n", tn_o()); }
 
 static int tn_fmt_128(char *b, tn_u128 x, int neg) {
     char t[40];
@@ -1491,7 +1418,6 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     size_t all = (size_t)(n * size);
     a->p = 0;
     tn_own_big(a, size);
-    tn_charge_alloc(all);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
     return a;
@@ -2243,10 +2169,6 @@ TN_VAR struct {
     _Alignas(16) char ctx[1024];
     int64_t lo[TN_PARTS + 1], acc[TN_PARTS], grain;
     int parts, mode, failed;
-    int profile_job;
-    uint64_t profile_alloc, profile_print;
-    uint64_t profile_session, profile_parent;
-    tn_profile_context *profile_ctx;
     int next, stop;             // atomic. Parts from `stop` on are not needed.
     unsigned char ready[TN_PARTS];
     int64_t *done, one;         // results: acc, or the address of `one` when the main thread did everything at once
@@ -2288,15 +2210,6 @@ static void tn_part_run(int p) {
     __typeof__(tn_pool) *q = &tn_pool;
     jmp_buf j;
     volatile int cut = 0, bad = 0;
-    int collect = q->profile_job && !tn_profile_on;
-    uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
-    tn_profile_context *saved_ctx = tn_profile_ctx;
-    if (collect) {
-        tn_profile_begin(1);
-        tn_profile_session = q->profile_session;
-        tn_task_profile_current = q->profile_parent;
-        tn_profile_ctx = q->profile_ctx;
-    }
     tn_part = &j;
     if (setjmp(j) == 0) {
         for (int64_t i = q->lo[p], e = q->lo[p + 1]; i < e && p < __atomic_load_n(&q->stop, __ATOMIC_RELAXED); i += q->grain) {
@@ -2306,13 +2219,6 @@ static void tn_part_run(int p) {
     } else { cut = 1; bad = 1; }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
-    if (collect) {
-        uint64_t a, b;
-        tn_profile_end(&a, &b);
-        tn_profile_session = saved_session; tn_task_profile_current = saved_parent; tn_profile_ctx = saved_ctx;
-        q->profile_alloc = a > UINT64_MAX - q->profile_alloc ? UINT64_MAX : q->profile_alloc + a;
-        q->profile_print = b > UINT64_MAX - q->profile_print ? UINT64_MAX : q->profile_print + b;
-    }
     q->ready[p] = 1;
     if (cut && p < q->stop) { __atomic_store_n(&q->stop, p + 1, __ATOMIC_RELAXED); q->failed = bad; }
     pthread_cond_signal(&q->ended);
@@ -2342,7 +2248,6 @@ static void *tn_helper(void *alt) {
         tn_part_loop();
         pthread_mutex_lock(&tn_pool.lock);
         tn_pool.busy--;
-        if (!tn_pool.busy && tn_pool.failed) { tn_profile_ctx_release(tn_pool.profile_ctx); tn_pool.profile_ctx = 0; }
         pthread_cond_signal(&tn_pool.ended);
     }
     return 0;
@@ -2390,13 +2295,6 @@ static int tn_par_open(tn_work *f, void *ctx, size_t size, int mode) {
         if (tn_pool.failed) { pthread_mutex_unlock(&tn_pool.lock); return 0; }
         pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     }
-    tn_profile_ctx_release(tn_pool.profile_ctx);
-    tn_pool.profile_ctx = tn_profile_ctx;
-    tn_profile_ctx_retain(tn_pool.profile_ctx);
-    tn_pool.profile_session = tn_profile_session;
-    tn_pool.profile_parent = tn_task_profile_current;
-    tn_pool.profile_job = tn_profile_on;
-    tn_pool.profile_alloc = tn_pool.profile_print = 0;
     tn_pool.f = f;
     memcpy(tn_pool.ctx, ctx, size);
     memset(tn_pool.acc, 0, sizeof tn_pool.acc);
@@ -2418,11 +2316,6 @@ static int64_t tn_par_go(void) {
         if (tn_pool.ready[p]) p++; else pthread_cond_wait(&tn_pool.ended, &tn_pool.lock);
     while (!tn_pool.failed && tn_pool.busy) pthread_cond_wait(&tn_pool.ended, &tn_pool.lock); // parts after `stop`
     int ok = !tn_pool.failed;
-    if (ok && tn_pool.profile_job) {
-        tn_profile_add(&tn_profile_alloc, tn_pool.profile_alloc);
-        tn_profile_add(&tn_profile_print, tn_pool.profile_print);
-    }
-    if (!tn_pool.busy) { tn_profile_ctx_release(tn_pool.profile_ctx); tn_pool.profile_ctx = 0; }
     pthread_mutex_unlock(&tn_pool.lock);
     return ok;
 }
@@ -2437,7 +2330,6 @@ static int64_t tn_now(void) {
 #else
 static int64_t tn_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 #endif
-TN uint64_t tn_profile_clock_ns(void) { int64_t n = tn_now(); return n >= 0 ? (uint64_t)n : 0; }
 // Runs n items in parallel if that pays. `cost` is about the time of one item in quarters of a nanosecond, or 0
 // when it is not known; then the first items are timed. After 1, tn_pool.acc[] holds the results of the parts.
 __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t size, int64_t n, int64_t cost, int64_t mode) {
@@ -4108,10 +4000,6 @@ typedef struct tn_group {
     int64_t take, done, stop; // atomic: next part, parts done, first part that failed (or parts)
     int users;       // atomic: threads that may still take parts
     int nest;        // of `parallel { }` blocks around the lines
-    int profile_enabled;
-    uint64_t profile_alloc, profile_print;
-    uint64_t profile_group_session, profile_group_parent;
-    tn_profile_context *profile_group_ctx;
     char *err;       // the error of part `stop`, under the spin lock
     tn_arena *loans; int nloans; // under the spin lock
 } tn_group;
@@ -4159,60 +4047,8 @@ static char *tn_part_guarded(tn_group *g, int64_t p) {
 // Takes parts of g until none is left. The owner keeps what its parts make in its own memory, another thread
 // in a loan arena; parts that keep nothing give their memory back at once. A thread other than the owner is a
 // user of g meanwhile, so g stays.
-typedef struct { size_t slot; uint64_t start, child; } tn_worker_frame;
-typedef struct { uint64_t slot, start_ns, duration_ns, exclusive_ns; } tn_worker_interval;
-typedef struct {
-    tn_worker_frame *frames;
-    tn_worker_interval *events;
-    size_t depth, frame_cap, count, event_cap;
-    int failed;
-} tn_worker_trace;
-static int tn_trace_reserve(void **ptr, size_t *cap, size_t need, size_t elem) {
-    if (need <= *cap) return 1;
-    if (need > SIZE_MAX / elem) return 0;
-    size_t next = *cap && *cap <= SIZE_MAX / 2 ? *cap * 2 : need;
-    if (next < need || next > SIZE_MAX / elem) next = need;
-    void *p = realloc(*ptr, next * elem);
-    if (!p) return 0;
-    *ptr = p; *cap = next; return 1;
-}
-static void tn_worker_event(void *ctx, size_t slot, int enter) {
-    tn_worker_trace *t = ctx;
-    if (t->failed) return;
-    uint64_t now = tn_profile_clock_ns();
-    if (enter) {
-        if (t->depth == SIZE_MAX || !tn_trace_reserve((void **)&t->frames, &t->frame_cap, t->depth + 1, sizeof *t->frames)) { t->failed = 1; return; }
-        t->frames[t->depth++] = (tn_worker_frame){slot, now, 0};
-    } else {
-        if (!t->depth || t->count == SIZE_MAX || !tn_trace_reserve((void **)&t->events, &t->event_cap, t->count + 1, sizeof *t->events)) { t->failed = 1; return; }
-        tn_worker_frame f = t->frames[--t->depth];
-        uint64_t ns = now >= f.start ? now - f.start : 0;
-        t->events[t->count++] = (tn_worker_interval){f.slot, f.start, ns, ns >= f.child ? ns - f.child : 0};
-        if (t->depth) {
-            uint64_t *child = &t->frames[t->depth-1].child;
-            *child = ns > UINT64_MAX - *child ? UINT64_MAX : *child + ns;
-        }
-    }
-}
-static void (*tn_vm_get_events_hook)(tn_vm_event_fn *, void **);
-TN void tn_install_vm_get_events_hook(void (*hook)(tn_vm_event_fn *, void **)) {
-    __atomic_store_n(&tn_vm_get_events_hook, hook, __ATOMIC_RELEASE);
-}
 static void tn_work_on(tn_group *g) {
     int own = g->owner == (void *)&tn_held_n;
-    int saved_on = tn_profile_on;
-    uint64_t saved_alloc = tn_profile_alloc, saved_print = tn_profile_print;
-    // A helper may be the owner of another group. Isolate its counters.
-    uint64_t saved_session = tn_profile_session, saved_parent = tn_task_profile_current;
-    tn_profile_context *saved_ctx = tn_profile_ctx;
-    if (!own) { tn_profile_begin(g->profile_enabled); tn_profile_swap_session(g->profile_group_session); tn_task_profile_current = g->profile_group_parent; tn_profile_ctx = g->profile_group_ctx; }
-    tn_worker_trace trace = {0};
-    tn_vm_event_fn previous_event = 0;
-    void *previous_ctx = 0;
-    void (*set_events)(tn_vm_event_fn, void *) = __atomic_load_n(&tn_vm_events_hook, __ATOMIC_ACQUIRE);
-    void (*get_events)(tn_vm_event_fn *, void **) = __atomic_load_n(&tn_vm_get_events_hook, __ATOMIC_ACQUIRE);
-    int trace_active = !own && g->profile_enabled && set_events && get_events;
-    if (trace_active) { get_events(&previous_event, &previous_ctx); set_events(tn_worker_event, &trace); }
     tn_arena loan, mine;
     memset(&loan, 0, sizeof loan);
     int loaned = 0;
@@ -4251,36 +4087,7 @@ static void tn_work_on(tn_group *g) {
         if (__atomic_add_fetch(&g->done, 1, __ATOMIC_SEQ_CST) == g->parts && !own) tn_q_wake_owners();
     }
     tn_in_part--;
-    if (trace_active) {
-        set_events(previous_event, previous_ctx);
-        if (!trace.failed && !trace.depth && g->profile_group_ctx) {
-            tn_q_lock();
-            tn_profile_context *ctx = g->profile_group_ctx;
-            for (size_t i = 0; i < trace.count; ++i) {
-                uint64_t a = trace.events[i].duration_ns, b = trace.events[i].exclusive_ns;
-                if (ctx->group_calls != UINT64_MAX) ++ctx->group_calls;
-                ctx->group_inclusive_ns = a > UINT64_MAX - ctx->group_inclusive_ns ? UINT64_MAX : ctx->group_inclusive_ns + a;
-                ctx->group_exclusive_ns = b > UINT64_MAX - ctx->group_exclusive_ns ? UINT64_MAX : ctx->group_exclusive_ns + b;
-            }
-            tn_q_unlock();
-        }
-        free(trace.frames); free(trace.events);
-    }
-    if (!own) {
-        uint64_t a, b;
-        tn_profile_end(&a, &b);
-        if (g->profile_enabled) {
-            tn_q_lock();
-            g->profile_alloc = a > UINT64_MAX - g->profile_alloc ? UINT64_MAX : g->profile_alloc + a;
-            g->profile_print = b > UINT64_MAX - g->profile_print ? UINT64_MAX : g->profile_print + b;
-            tn_q_unlock();
-        }
-        tn_profile_on = saved_on; tn_profile_alloc = saved_alloc; tn_profile_print = saved_print;
-        tn_profile_swap_session(saved_session);
-        tn_task_profile_current = saved_parent;
-        tn_profile_ctx = saved_ctx;
-        tn_awake_less();
-    }
+    if (!own) tn_awake_less();
     if (loaned && loan.chunk) {
         tn_q_lock();
         tn_arena *l = realloc(g->loans, sizeof(tn_arena) * (size_t)(g->nloans + 1));
@@ -4290,14 +4097,6 @@ static void tn_work_on(tn_group *g) {
     }
 }
 // a group with parts left, other than `not`, as a user; the caller holds the spin lock
-TN void tn_profile_group_totals(void *ptr, uint64_t *out) {
-    tn_profile_context *ctx = ptr;
-    tn_q_lock();
-    out[0] = ctx ? ctx->group_calls : 0;
-    out[1] = ctx ? ctx->group_inclusive_ns : 0;
-    out[2] = ctx ? ctx->group_exclusive_ns : 0;
-    tn_q_unlock();
-}
 static tn_group *tn_take(tn_group *not) {
     for (tn_group **p = &tn_q.q; *p;) {
         tn_group *g = *p;
@@ -4355,11 +4154,6 @@ static int tn_group_ended(tn_group *g) {
 static void tn_group_run(tn_group *g) {
     pthread_once(&tn_q_once, tn_q_init);
     g->owner = &tn_held_n;
-    g->profile_enabled = tn_profile_on;
-    g->profile_group_session = tn_profile_session;
-    g->profile_group_parent = tn_task_profile_current;
-    g->profile_group_ctx = tn_profile_ctx;
-    g->profile_alloc = g->profile_print = 0;
     g->stop = g->parts;
     tn_q_lock();
     tn_group **p = &tn_q.q;
@@ -4395,10 +4189,6 @@ static void tn_group_run(tn_group *g) {
         if (!tn_group_ended(g)) pthread_cond_wait(&tn_q.done, &tn_q.mu);
         __atomic_sub_fetch(&tn_q.waiting, 1, __ATOMIC_SEQ_CST);
         pthread_mutex_unlock(&tn_q.mu);
-    }
-    if (g->profile_enabled) {
-        tn_profile_add(&tn_profile_alloc, g->profile_alloc);
-        tn_profile_add(&tn_profile_print, g->profile_print);
     }
     for (int i = 0; i < g->nloans; i++) {
         tn_arena *l = malloc(sizeof *l);
@@ -4486,15 +4276,6 @@ typedef struct tn_task {
     int64_t line;
     int state;        // 0 runs, 1 done, 2 failed
     int waited, told;
-    int profile_enabled;
-    uint64_t profile_alloc, profile_print;
-    uint64_t profile_id, profile_parent, profile_elapsed_ns, profile_session;
-    uint64_t profile_thread, profile_start_ns, profile_end_ns;
-    uint64_t profile_checkpoints;
-    tn_worker_interval *profile_events;
-    size_t profile_event_count;
-    int profile_retired;
-    tn_profile_context *profile_ctx;
     tn_arr *res;
     char *err;
     tn_waiter *waiters;
@@ -4503,9 +4284,6 @@ TN_VAR pthread_mutex_t tn_tk_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER); // of all ta
 TN_VAR pthread_cond_t tn_tk_cv TN_INIT(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
-static uint64_t tn_task_profile_next;
-static __thread uint64_t tn_profile_thread_id;
-static uint64_t tn_profile_thread_next;
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -4516,39 +4294,7 @@ static void tn_task_body(tn_task *t) {
     int has = t->res_desc->len > 0;
     if (has) tn_desc_of(&d, t->res_desc);
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
-    tn_task_profile_current = t->profile_id;
-    uint64_t old_session = tn_profile_swap_session(t->profile_session);
-    tn_profile_context *old_ctx = tn_profile_ctx;
-    tn_profile_ctx = t->profile_ctx;
-    void (*vm_begin)(int) = __atomic_load_n(&tn_vm_profile_begin_hook, __ATOMIC_ACQUIRE);
-    uint64_t (*vm_end)(void) = __atomic_load_n(&tn_vm_profile_end_hook, __ATOMIC_ACQUIRE);
-    if (vm_begin && vm_end) vm_begin(t->profile_enabled);
-    tn_profile_begin(t->profile_enabled);
-    int64_t profile_start = t->profile_enabled ? tn_now() : 0;
-    if (t->profile_enabled) {
-        pthread_mutex_lock(&tn_tk_mu);
-        if (!tn_profile_thread_id && tn_profile_thread_next != UINT64_MAX) tn_profile_thread_id = ++tn_profile_thread_next;
-        t->profile_thread = tn_profile_thread_id;
-        t->profile_start_ns = profile_start >= 0 ? (uint64_t)profile_start : 0;
-        pthread_mutex_unlock(&tn_tk_mu);
-    }
-    tn_worker_trace trace = {0};
-    void (*events_hook)(tn_vm_event_fn, void *) = __atomic_load_n(&tn_vm_events_hook, __ATOMIC_ACQUIRE);
-    if (events_hook && t->profile_enabled) events_hook(tn_worker_event, &trace);
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
-    if (events_hook && t->profile_enabled) events_hook(0, 0);
-    free(trace.frames);
-    if (!err && !trace.failed && !trace.depth) {
-        t->profile_events = trace.events;
-        t->profile_event_count = trace.count;
-    } else free(trace.events);
-
-    if (t->profile_enabled) { int64_t end = tn_now(); t->profile_elapsed_ns = end >= profile_start ? (uint64_t)(end - profile_start) : 0; t->profile_end_ns = end >= 0 ? (uint64_t)end : 0; }
-    t->profile_checkpoints = vm_begin && vm_end ? vm_end() : 0;
-    tn_profile_end(&t->profile_alloc, &t->profile_print);
-    tn_task_profile_current = 0;
-    tn_profile_swap_session(old_session);
-    tn_profile_ctx = old_ctx;
     tn_arena_get(&task);
     if (!err && has && out->len) {
         tn_arena r;
@@ -4563,8 +4309,6 @@ static void tn_task_body(tn_task *t) {
     tn_arena_set(&own);
     tn_arena_free(&task);
     pthread_mutex_lock(&tn_tk_mu);
-    if (t->profile_retired || (t->profile_ctx && __atomic_load_n(&t->profile_ctx->retired, __ATOMIC_ACQUIRE))) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
-    tn_profile_ctx_release(t->profile_ctx); t->profile_ctx = 0;
     t->err = err;
     t->state = err ? 2 : 1;
     tn_wake(&t->waiters, 1);
@@ -4599,9 +4343,6 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_task *t = calloc(1, sizeof *t);
     if (!t) tn_panic(10, line, 0, 0);
     t->line = line; t->res_desc = res;
-    t->profile_enabled = tn_profile_on;
-    t->profile_session = tn_profile_session;
-    t->profile_ctx = tn_profile_ctx;
     // the closure and the arguments in it, copied into the memory of the task
     tn_desc d;
     tn_desc_of(&d, env);
@@ -4613,19 +4354,8 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_arena_get(&t->a);
     tn_arena_set(&own);
     tn_desc_done(&d);
-    tn_profile_ctx_retain(t->profile_ctx);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_lock(&tn_tk_mu);
-    if (t->profile_enabled && tn_task_profile_next != UINT64_MAX) {
-        t->profile_id = ++tn_task_profile_next;
-        t->profile_parent = tn_task_profile_current;
-    }
-    /* A child of a retired task must not retain new trace buffers. */
-    if (t->profile_parent) {
-        for (tn_task *parent = tn_tasks; parent; parent = parent->all) {
-            if (parent->profile_id == t->profile_parent) { t->profile_retired = parent->profile_retired; break; }
-        }
-    }
     t->all = tn_tasks;
     tn_tasks = t;
     int ok = 1;
@@ -4639,7 +4369,6 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     if (!ok) tn_tasks = t->all;
     pthread_mutex_unlock(&tn_tk_mu);
     if (!ok) {
-        tn_profile_ctx_release(t->profile_ctx); t->profile_ctx = 0;
         __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         tn_arena_free(&t->a);
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
@@ -4652,104 +4381,6 @@ static void tn_task_error(tn_task *t) {
     char *e = strdup(t->err);
     if (!e) tn_panic(10, 0, 0, 0);
     tn_reraise(e, note);
-}
-typedef struct {
-    uint64_t id, parent, state, elapsed_ns, alloc_bytes, print_bytes;
-} tn_task_profile_record;
-/* Runtime-wide registry, not scoped to an embedding program. Completed
- * counters are read only after publication under tn_tk_mu. */
-TN size_t tn_task_profiles(uint64_t session, tn_task_profile_record *out, size_t capacity) {
-    size_t n = 0;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->profile_id || t->profile_session != session) continue;
-        if (out && n < capacity) {
-            out[n] = (tn_task_profile_record){t->profile_id, t->profile_parent, (uint64_t)t->state,
-                t->state ? t->profile_elapsed_ns : 0, t->state ? t->profile_alloc : 0, t->state ? t->profile_print : 0};
-        }
-        ++n;
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-    return n;
-}
-typedef struct {
-    uint64_t id, parent, thread, state, start_ns, end_ns;
-} tn_task_timeline_record;
-TN size_t tn_task_timeline(uint64_t session, tn_task_timeline_record *out, size_t capacity) {
-    size_t n = 0;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->profile_id || t->profile_session != session) continue;
-        if (out && n < capacity)
-            out[n] = (tn_task_timeline_record){t->profile_id, t->profile_parent, t->profile_thread,
-                (uint64_t)t->state, t->profile_start_ns, t->state ? t->profile_end_ns : 0};
-        ++n;
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-    return n;
-}
-typedef struct { uint64_t id, checkpoints; } tn_task_vm_record;
-TN size_t tn_task_vm_profiles(uint64_t session, tn_task_vm_record *out, size_t capacity) {
-    size_t n = 0;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->profile_id || t->profile_session != session || !t->state) continue;
-        if (out && n < capacity) out[n] = (tn_task_vm_record){t->profile_id, t->profile_checkpoints};
-        ++n;
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-    return n;
-}
-typedef struct { uint64_t task, thread, slot, start_ns, duration_ns, exclusive_ns; } tn_worker_event_record;
-/* Explicitly discard completed worker event buffers for a session.
- * Running tasks are untouched and may publish later. */
-TN void tn_task_retire_session(uint64_t session) {
-    if (!session) return;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (t->profile_session != session) continue;
-        t->profile_retired = 1;
-        if (t->state) { free(t->profile_events); t->profile_events = 0; t->profile_event_count = 0; }
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-}
-TN size_t tn_task_clear_events(uint64_t session) {
-    size_t n = 0;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->state || t->profile_session != session || !t->profile_events) continue;
-        free(t->profile_events);
-        t->profile_events = 0;
-        t->profile_event_count = 0;
-        ++n;
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-    return n;
-}
-TN size_t tn_task_function_events(uint64_t session, tn_worker_event_record *out, size_t capacity) {
-    size_t n = 0;
-    pthread_mutex_lock(&tn_tk_mu);
-    for (tn_task *t = tn_tasks; t; t = t->all) {
-        if (!t->state || t->profile_session != session) continue;
-        for (size_t i = 0; i < t->profile_event_count; ++i) {
-            tn_worker_interval e = t->profile_events[i];
-            if (out && n < capacity) out[n] = (tn_worker_event_record){t->profile_id, t->profile_thread, e.slot, e.start_ns, e.duration_ns, e.exclusive_ns};
-            if (n != SIZE_MAX) ++n;
-        }
-    }
-    pthread_mutex_unlock(&tn_tk_mu);
-    return n;
-}
-/* Task-owned counters remain valid after the spawning execution ends.
- * Read only completed tasks under the existing task mutex. */
-TN int tn_task_profile(void *task, uint64_t *alloc, uint64_t *printed) {
-    if (!task || !alloc || !printed) return 1;
-    tn_task *t = task;
-    pthread_mutex_lock(&tn_tk_mu);
-    if (!t->state || !t->profile_enabled) { pthread_mutex_unlock(&tn_tk_mu); return 1; }
-    *alloc = t->profile_alloc; *printed = t->profile_print;
-    pthread_mutex_unlock(&tn_tk_mu);
-    return 0;
 }
 // the result of t, as an array of one item in the memory of this thread (null for a task without one)
 static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
@@ -4937,15 +4568,7 @@ static void tn_unlock(tn_mx *m, tn_arr *x, const tn_str *desc) {
 }
 
 // The operations; the numbers are those of `op` in src/ast.rs.
-static __thread int tn_deny_workers;
-TN int tn_swap_deny_workers(int deny) {
-    int old = tn_deny_workers;
-    tn_deny_workers = deny;
-    return old;
-}
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
-    // Deny worker-producing operations before any task or pool is created.
-    if (tn_deny_workers && (op == 0 || op == 1 || op == 3)) tn_panic(221, 0, 0, 0);
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
     case 1: tn_par_lines((tn_arr *)a, (int)b, (tn_str *)c); return 0;
