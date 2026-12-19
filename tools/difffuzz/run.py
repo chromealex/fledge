@@ -388,8 +388,13 @@ def load_seeds(pattern):
 
 
 def mutate_seed(r, seeds):
-    """A program of the repository with a few integer literals changed (not in strings or comments)."""
+    """A program of the repository with a few integer literals changed (not in strings or comments). All changes together
+    make it at most 32 times as large (an index may become anything), and no depth of a recursion grows by more than one:
+    each call keeps what it makes until the loop around it goes on, so 255 for a depth of 3 took 64 GB."""
+    import reduce
     src = r.choice(seeds)
+    recursive = any(re.search(rf"\b{m[1]}\(", m[2]) for m in re.finditer(r"^fn (\w+)[^\n]*\{(.*?)^\}", src, re.M | re.S))
+    room = 32.0
     spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
     lines_with_str = set()
     for _ in range(r.randint(1, 4)):
@@ -401,6 +406,15 @@ def mutate_seed(r, seeds):
             continue
         v = int(src[a:b]) if src[a:b].isdigit() else 0
         new = str(r.choice([0, 1, 2, v + 1, max(v - 1, 0), v * 2, v // 2, 7, 31, 255, 256, 65536]))
+        index = src[a - 1] == "[" and src[b:b + 1] == "]"
+        growth = int(new) / max(v, 1)
+        if not index and (growth > room or recursive and int(new) > v + 1):
+            continue
+        at = src.count("\n", 0, a)
+        if reduce.endless(src.split("\n"), at, at + 1, False):
+            continue
+        if not index:
+            room /= max(growth, 1)
         src = src[:a] + new + src[b:]
         spans = [m.span() for m in re.finditer(r"(?<![\w.\"])\d+(?![\w.])", src)]
     return src
