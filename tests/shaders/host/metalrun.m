@@ -12,6 +12,7 @@
 // index KIND@N gives (buf@2:PATH):
 //   buf:PATH          a buffer with the bytes of PATH; written back to PATH.out after the run
 //   tex:W:H:PATH      an rgba32float texture from PATH
+//   mip:W:H:LEVELS:PATH  the same with mip levels, one after the other, each half the size
 //   img:W:H:OUTPATH[:FMT]  a writable texture, rgba32float or FMT (r32float, rg32float, rgba16float, rgba8unorm,
 //                     rgba8snorm, r32uint, r32sint, rgba32uint, rgba32sint), written to OUTPATH after the run as
 //                     4 floats per pixel (lanes a format lacks: 0, 0, 1)
@@ -27,7 +28,7 @@
 // Options before FILE: --then ENTRY@N also dispatches the kernel ENTRY after the first one, with the
 // threadgroup counts that buffer N holds (an indirect dispatch: 3 uint32); --repeat N runs N times and prints the median GPU time in ms (GPU timestamps);
 // --r32 makes the render targets r32float (for a fragment shader that writes one float); --instances N draws N
-// instances of the 3 vertices.
+// instances of the 3 vertices; --depth draws with a depth buffer that keeps the nearest (less).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdio.h>
@@ -63,11 +64,12 @@ static int cmp(const void *a, const void *b) { double x = *(double *)a, y = *(do
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        int repeat = 1, a = 1, r32 = 0, instances = 1;
+        int repeat = 1, a = 1, r32 = 0, instances = 1, zbuf = 0;
         const char *then = NULL;
         for (;;) {
             if (argc > a + 1 && !strcmp(argv[a], "--repeat")) { repeat = atoi(argv[a + 1]); a += 2; }
             else if (argc > a + 1 && !strcmp(argv[a], "--then")) { then = argv[a + 1]; a += 2; }
+            else if (argc > a && !strcmp(argv[a], "--depth")) { zbuf = 1; a += 1; }
             else if (argc > a && !strcmp(argv[a], "--r32")) { r32 = 1; a += 1; }
             else if (argc > a + 1 && !strcmp(argv[a], "--instances")) { instances = atoi(argv[a + 1]); a += 2; }
             else break;
@@ -167,6 +169,23 @@ int main(int argc, char **argv) {
                 [bl endEncoding];
                 [ucb commit];
                 [ucb waitUntilCompleted];
+                [texs addObject:t];
+            } else if (!strncmp(r, "mip:", 4)) {
+                int w, h, n; char path[4096];
+                if (sscanf(r + 4, "%d:%d:%d:%4095s", &w, &h, &n, path) != 4) { fprintf(stderr, "metalrun: bad %s\n", r); return 2; }
+                MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:w height:h mipmapped:YES];
+                td.mipmapLevelCount = n;
+                td.usage = MTLTextureUsageShaderRead;
+                td.storageMode = MTLStorageModeShared;
+                id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+                NSData *d = readAll(path);
+                const char *p = d.bytes;
+                for (int l = 0; l < n; l++) {
+                    [t replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:l withBytes:p bytesPerRow:w * 16];
+                    p += (size_t)w * h * 16;
+                    w = w > 1 ? w / 2 : 1;
+                    h = h > 1 ? h / 2 : 1;
+                }
                 [texs addObject:t];
             } else if (!strncmp(r, "tex:", 4) || !strncmp(r, "img:", 4)) {
                 int w, h; char path[4096];
@@ -320,6 +339,7 @@ int main(int argc, char **argv) {
             targetPaths = [[NSString stringWithUTF8String:argv[a + 6]] componentsSeparatedByString:@","];
             MTLPixelFormat tf = r32 ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
             for (NSUInteger k = 0; k < targetPaths.count; k++) rd.colorAttachments[k].pixelFormat = tf;
+            if (zbuf) rd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
             rps = [dev newRenderPipelineStateWithDescriptor:rd error:&err];
             if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
             MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:tf width:W height:H mipmapped:NO];
@@ -353,7 +373,22 @@ int main(int argc, char **argv) {
                     pd.colorAttachments[k].clearColor = MTLClearColorMake(0, 0, 0, 0);
                     pd.colorAttachments[k].storeAction = MTLStoreActionStore;
                 }
+                if (zbuf) {
+                    MTLTextureDescriptor *zd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:W height:H mipmapped:NO];
+                    zd.usage = MTLTextureUsageRenderTarget;
+                    zd.storageMode = MTLStorageModePrivate;
+                    pd.depthAttachment.texture = [dev newTextureWithDescriptor:zd];
+                    pd.depthAttachment.loadAction = MTLLoadActionClear;
+                    pd.depthAttachment.clearDepth = 1;
+                    pd.depthAttachment.storeAction = MTLStoreActionDontCare;
+                }
                 id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:pd];
+                if (zbuf) {
+                    MTLDepthStencilDescriptor *ds = [MTLDepthStencilDescriptor new];
+                    ds.depthCompareFunction = MTLCompareFunctionLess;
+                    ds.depthWriteEnabled = YES;
+                    [e setDepthStencilState:[dev newDepthStencilStateWithDescriptor:ds]];
+                }
                 [e setRenderPipelineState:rps];
                 for (id<MTLAccelerationStructure> p in primAS) [e useResource:p usage:MTLResourceUsageRead stages:MTLRenderStageFragment | (mesh ? MTLRenderStageMesh : 0)];
                 for (NSUInteger i = 0; i < bufs.count; i++) {

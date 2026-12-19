@@ -8,9 +8,11 @@ Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H   or   mesh MS FS W H GX GY GZ
                                   render may end with instances=N (N instances of the 3 vertices) and targets=N
-                                  (N render targets: compare target, target1, ...)
+                                  (N render targets: compare target, target1, ...) and
+                                  depth=1 (a depth buffer that keeps the nearest)
   buf NAME i32|u32|f32|f16|i64|u64 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
   tex NAME W H VALUES             rgba32float, 4 values per pixel, row by row
+  mip NAME W H LEVELS VALUES      the same with mip levels, one after the other, each half the size
   cube NAME SIZE LEVELS VALUES    rgba32float cube: for each level the faces +x, -x, +y, -y, +z, -z, row by row
   arr NAME W H N VALUES           rgba32float texture2d_array, layer by layer
   tex3 NAME W H D VALUES          rgba32float texture3d, slice by slice
@@ -74,6 +76,11 @@ for line in open(spec):
         vs = values(w[4:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"tex:{w[2]}:{w[3]}:{path}")
+    elif w[0] == "mip":
+        path = os.path.join(work, f"{name}.{w[1]}.bin")
+        vs = values(w[5:])
+        open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
+        res.append(f"mip:{w[2]}:{w[3]}:{w[4]}:{path}")
     elif w[0] == "cube":
         path = os.path.join(work, f"{name}.{w[1]}.bin")
         vs = values(w[4:])
@@ -103,7 +110,7 @@ for line in open(spec):
         res.append("smp:" + w[1])
     elif w[0] == "compare":
         compares.append(w[1:])
-args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + [metal] + run
+args = [metalrun] + (["--then", then] if then else []) + (["--instances", draw["instances"]] if "instances" in draw else []) + (["--depth"] if "depth" in draw else []) + [metal] + run
 if run[0] in ("render", "mesh"):
     names = ["target"] + [f"target{k}" for k in range(1, int(draw.get("targets", 1)))]
     targets = [os.path.join(work, f"{name}.{n}.out") for n in names]

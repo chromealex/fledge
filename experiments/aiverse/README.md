@@ -192,9 +192,25 @@ for both: `ATOMIC_ADD/MIN/MAX`, `OUT(T)`, bit casts, and exact 64-bit integers e
 lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, animation 0.6k, gfx 0.5k, fluid
 0.4k, VIVID 0.4k.
 
-Update, December 2026 (branch claude/shaders-aiverse): all 1,040 blocks use only features that Fledge has a
-compiling sample for (`python3 tools/coverage.py REPO REV FLEDGE`, by the same regular expressions). The blocks
-themselves were not ported. The table below is the state before that work.
+Update, December 2026 (branch claude/shaders-aiverse), by `python3 tools/coverage.py REPO REV FLEDGE`:
+**847 of the 1,040 blocks use only features that Fledge shaders have**. No block was ported. Every feature of the
+table below now has a compiling sample, but that table was not complete: a second look at the grammar of the
+blocks found more that a Fledge shader cannot write.
+
+| Missing | Blocks |
+|---|---:|
+| automatic mip level (`texture()`, `sample()` without a level; also counts textures of one level) | 111 |
+| array field in a uniform block (28 GLSL and 26 MSL blocks with other fields beside it, 3 GLSL with the array alone) | 55 |
+| array field in a storage struct | 12 |
+| depth written by a fragment shader | 10 |
+| sample with gradients or a bias | 9 |
+| table of textures (bindless) | 7 |
+| pointers in buffers (`buffer_reference`, MSL pointers in structs) | 3 |
+| draws encoded on the GPU (Metal) | 2 |
+
+A block may miss several. Other things must be written differently but can be: lane-wise comparisons (150
+blocks), `isnan` and `isfinite` (81), written parameters (28), push constants (15, a uniform buffer in Fledge).
+The table below is the state before that work.
 
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
 |---|---:|---|---|

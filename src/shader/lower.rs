@@ -136,7 +136,7 @@ pub const FUNCS: &[(&str, usize, Fk)] = &[
 ];
 /// Texture functions: sample(t, s, uv), load(t, xy), store(img, xy, color), size(t); arrays take a layer
 /// after the coordinates.
-pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1), ("layers", 1), ("sample_compare", 4), ("sample_level", 4)];
+pub const TEX: &[(&str, usize)] = &[("sample", 3), ("load", 2), ("store", 3), ("size", 1), ("layers", 1), ("sample_compare", 4), ("sample_level", 4), ("sample_bias", 4), ("sample_grad", 5)];
 
 /// Arguments after the texture, and result, of `f` on a texture of type `t`; `fmt`: the format of an image2d.
 pub fn tex_sig(f: &str, t: &G, fmt: &str) -> Option<(Vec<G>, G)> {
@@ -151,6 +151,14 @@ pub fn tex_sig(f: &str, t: &G, fmt: &str) -> Option<(Vec<G>, G)> {
         ("sample_level", G::Cube) => (vec![G::Smp, v3, F1], v4),
         ("sample_level", G::TexArr) => (vec![G::Smp, v2, I1, F1], v4),
         ("sample_level", G::Tex3) => (vec![G::Smp, v3, F1], v4),
+        ("sample_bias", t) => {
+            let (mut a, r) = tex_sig("sample", t, fmt)?;
+            a.push(F1);
+            (a, r)
+        }
+        ("sample_grad", G::Tex) => (vec![G::Smp, v2.clone(), v2.clone(), v2], v4),
+        ("sample_grad", G::TexArr) => (vec![G::Smp, v2.clone(), I1, v2.clone(), v2], v4),
+        ("sample_grad", G::Tex3) => (vec![G::Smp, v3.clone(), v3.clone(), v3], v4),
         ("sample_compare", G::Depth) => (vec![G::SmpCmp, v2, F1], F1),
         ("sample_compare", G::DepthArr) => (vec![G::SmpCmp, v2, I1, F1], F1),
         ("load", G::Tex) => (vec![i2], v4),
@@ -332,6 +340,10 @@ pub struct Lower<'a> {
     mesh_attrs: HashSet<(usize, usize)>,
     /// the outputs of the mesh shader being lowered, which it writes item by item and never reads
     mesh_out: HashSet<String>,
+    /// the n of `@uniform(n)` parameters, by the place of the parameter
+    uniform_attrs: HashMap<(usize, usize), u32>,
+    /// the `@uniform(n)` arrays of the entry point being lowered, which it only reads
+    uniform_arr: HashSet<String>,
     ret: G,
     pub need: BTreeSet<String>,
     pub errs: Vec<Diag>,
@@ -388,6 +400,18 @@ pub fn rename_ty(t: &mut TyEx, gpu: bool) {
     }
 }
 
+/// `if len(xs) != n { stop }`: on the CPU the array of a `@uniform(n)` parameter has n items, as the buffer of the
+/// GPU must have. The first statements of the entry point; the GPU code leaves them out (emit.rs `entry`).
+fn uniform_check(name: &str, sp: Span, n: u32) -> Stmt {
+    let ex = |k| crate::parser::ex(k, sp);
+    let call = |f: &str, a| ex(EK::Call(f.into(), sp, a, Callee::Unresolved));
+    let len = || call("len", vec![ex(EK::Var(name.into(), 0))]);
+    let msg = format!("@uniform({n}) {name} needs an array of exactly {n} items");
+    let stop = call("?contract", vec![ex(EK::Str(msg)), ex(EK::Int(0)), ex(EK::Str(format!("len({name})"))), len()]);
+    let cond = ex(EK::Bin(Op::Ne, Box::new(len()), Box::new(ex(EK::Int(n as i128)))));
+    Stmt { k: SK::If(cond, vec![Stmt { k: SK::Expr(stop), sp }], vec![]), sp }
+}
+
 /// Lowers `p` in place. Gives the errors found. `uses(file, name)`: the file that `file` calls `name`;
 /// `label(file)`: a short name of a file, for the keys of structs whose name is in more than one file.
 pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize, &str) -> Option<usize>, label: &dyn Fn(usize) -> String, bodies: bool) -> Vec<Diag> {
@@ -409,6 +433,8 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         img_fmt: HashMap::new(),
         mesh_attrs: p.attrs.iter().filter(|a| a.name == "vertices" || a.name == "triangles").map(|a| (a.on.s, a.on.e)).collect(),
         mesh_out: HashSet::new(),
+        uniform_attrs: p.attrs.iter().filter(|a| a.name == "uniform").filter_map(|a| emit::uniform_len(a).map(|n| ((a.on.s, a.on.e), n))).collect(),
+        uniform_arr: HashSet::new(),
         ret: G::Void,
         need: BTreeSet::new(),
         errs: vec![],
@@ -462,11 +488,15 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
         l.consts.insert(c.name.clone(), g);
     }
     let gpu = l.reachable(p, file_of);
+    let mut entries = vec![];
     for e in crate::shader::emit::entries(p, &l.structs, false) {
-        if let Err(d) = e {
-            l.errs.push(d);
+        match e {
+            Ok(e) => entries.push(e),
+            Err(d) => l.errs.push(d),
         }
     }
+    let idx = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect();
+    l.errs.extend(super::uniformity::check(p, &entries, idx, file_of));
     l.errs.extend(super::layout::check(p, &l.structs));
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.file = file_of(f.sp.s);
@@ -609,9 +639,16 @@ impl Lower<'_> {
         self.stage = if entry { self.stages.get(&f.sp.s).copied() } else { None };
         self.img_fmt.clear();
         self.mesh_out.clear();
+        self.uniform_arr.clear();
+        let mut checks = vec![];
         for i in 0..f.params.len() {
             if entry && self.mesh_attrs.contains(&(f.params[i].1.s, f.params[i].1.e)) {
                 self.mesh_out.insert(f.params[i].0.clone());
+            }
+            if let (true, Some(n)) = (entry && matches!(f.params[i].2, TyEx::Arr(_)), self.uniform_attrs.get(&(f.params[i].1.s, f.params[i].1.e)).copied()) {
+                let name = f.params[i].0.clone();
+                checks.push(uniform_check(&name, f.params[i].1, n));
+                self.uniform_arr.insert(name);
             }
             if gpu && matches!(&f.params[i].2, TyEx::Name(n, _) if n == "ray_query") {
                 self.err("FDG0013", f.params[i].1, "a ray_query stays in the function that makes it; pass the acceleration_structure and make the query there");
@@ -635,7 +672,8 @@ impl Lower<'_> {
         }
         let mut body = std::mem::take(&mut f.body);
         self.block(&mut body);
-        f.body = body;
+        checks.append(&mut body);
+        f.body = checks;
     }
 
     /// The type of a written type; makes a u32 variable a long, and reports types the GPU lacks.
@@ -789,6 +827,9 @@ impl Lower<'_> {
             SK::Assign(place, op, val) => {
                 let tv = self.ex(val);
                 if let Some(r) = root(place) {
+                    if self.uniform_arr.contains(r) && !matches!(place.k, EK::Var(..)) {
+                        self.err("FDG0007", place.sp, format!("`{r}` is a @uniform(n) array, which a shader only reads; without @uniform it is a storage buffer, which it can write"));
+                    }
                     if self.mesh_out.contains(r) {
                         let whole = matches!(&place.k, EK::Index(a, _) if matches!(a.k, EK::Var(..)));
                         if !whole || op.is_some() {
@@ -1481,9 +1522,13 @@ impl Lower<'_> {
                     if *g == G::Smp && args.len() == 1 {
                         args.push(mk(EK::Bool(false), sp));
                     }
+                    if *g == G::Tex && args.len() == 4 {
+                        rewrite(self, "shader_mk_texture2dmip".into(), args);
+                        return G::Tex;
+                    }
                     if args.len() != n {
                         self.err("FDG0006", sp, match g {
-                            G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row",
+                            G::Tex => "texture2d(width, height, rgba) takes the size and 4 floats per pixel, row by row; texture2d(width, height, levels, rgba) also the mip levels, one after the other, each half the size",
                             G::Cube => "texturecube(size, levels, rgba) takes the size of a face, the number of mip levels, and 4 floats per pixel: for each level the faces +x, -x, +y, -y, +z, -z, row by row",
                             G::TexArr => "texture2d_array(width, height, layers, rgba) takes the size, the number of layers and 4 floats per pixel: layer by layer, row by row",
                             G::Tex3 => "texture3d(width, height, depth, rgba) takes the size and 4 floats per pixel: slice by slice, row by row",
@@ -1577,6 +1622,9 @@ impl Lower<'_> {
                 }
                 let mut args = args;
                 let EK::Index(b, i) = args.remove(0).k else { unreachable!() };
+                if matches!(&b.k, EK::Var(r, _) if self.uniform_arr.contains(r)) {
+                    self.err("FDG0007", b.sp, "atomics need a storage buffer: drop the @uniform(n) of this array");
+                }
                 args.insert(0, *i);
                 args.insert(0, *b);
                 rewrite(self, format!("shader_x_{short}_{}", t.name()), args);
@@ -1689,6 +1737,8 @@ impl Lower<'_> {
             let helper = match name.as_str() {
                 "sample_level" => format!("shader_x_lod_{}", ts.iter().map(|t| t.name()).collect::<Vec<_>>().join("_")),
                 "sample_compare" => format!("shader_tex_cmp_{}", ts[0].name()),
+                "sample_bias" => format!("shader_tex_bias_{}", ts[0].name()),
+                "sample_grad" => format!("shader_tex_grad_{}", ts[0].name()),
                 _ if ts[0] == G::Img && fmt != "rgba32float" => format!("shader_tex_{name}_image2d_{fmt}"),
                 _ => format!("shader_tex_{name}_{}", ts[0].name()),
             };
@@ -1785,9 +1835,6 @@ impl Lower<'_> {
             n if n.starts_with("dpdx") || n.starts_with("dpdy") || n.starts_with("fwidth") => {
                 if !matches!(ts[0], G::V(S::F, _)) {
                     return fail(self, format!("{name} takes a float or a float vector"));
-                }
-                if self.stage.is_some_and(|s| s != "fragment") {
-                    return fail(self, format!("{name} works in a fragment shader only: the GPU takes it from the pixels next to this one"));
                 }
                 Some(ts[0].clone())
             }

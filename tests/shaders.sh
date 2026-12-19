@@ -243,7 +243,7 @@ fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     discard()
 }
 F
-expect FDG0006 "dpdx works in a fragment shader only" <<'F'
+expect FDG0013 "dpdx works in a fragment shader only" <<'F'
 @compute(64)
 fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
     out[0] = dpdx(out[1])
@@ -359,6 +359,149 @@ fn v(@builtin(vertex_index) i: int) -> float {
     return 1.0
 }
 F
+expect FDG0014 "is a multiple of 16 bytes, but a float is 4" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) xs: [float], out: [float]) {
+    out[0] = xs[0]
+}
+F
+expect FDG0014 "holds at most 65536" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(5000) xs: [vec4], out: [float]) {
+    out[0] = xs[0].x
+}
+F
+expect FDG0007 "which a shader only reads" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) xs: [vec4], out: [float]) {
+    xs[0] = vec4(1.0)
+}
+F
+expect FDG0015 "before an array parameter of an entry point" <<'F'
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) x: vec4, out: [float]) {
+    out[0] = x.x
+}
+F
+expect FDG0014 "its size is a multiple of 16" <<'F'
+struct L {
+    v: vec2
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(8) ls: [L], out: [float]) {
+    out[0] = ls[0].v.x
+}
+F
+expect FDG0013 "only some pixels get here" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    if p.x<8.0 {
+        return sample(t, s, p.xy/16.0)
+    }
+    return vec4(0.0)
+}
+F
+expect FDG0013 "only some pixels get here" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    if p.x<8.0 {
+        return vec4(0.0)
+    }
+    return sample(t, s, p.xy/16.0)
+}
+F
+expect FDG0013 '`look` uses `sample`, which' <<'F'
+fn look(t: texture2d, s: sampler, uv: vec2) -> vec4 {
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    var c = vec4(0.0)
+    for i in 0..int(p.x) {
+        c += look(t, s, p.xy/16.0)
+    }
+    return c
+}
+F
+expect FDG0013 "compares neighbouring pixels" <<'F'
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    var d = 0.0
+    if sample_level(t, s, p.xy, 0.0).x>0.5&&dpdx(p.x*p.x)>0.5 {
+        d = 1.0
+    }
+    return vec4(d)
+}
+F
+expect FDG0013 "runs in a fragment shader" <<'F'
+fn look(t: texture2d, s: sampler, uv: vec2) -> vec4 {
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler) -> vec4 {
+    return look(t, s, p.xy)
+}
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, t: texture2d, s: sampler, out: [float]) {
+    out[0] = look(t, s, vec2(0.5)).x
+}
+F
+# the same for all pixels: a uniform condition, a loop of a fixed length, after a loop, in a helper
+cat >"$dir/same.fdg" <<'F'
+struct P {
+    on: int
+    n: int
+}
+fn look(t: texture2d, s: sampler, uv: vec2, k: int) -> vec4 {
+    if k>2 {
+        return vec4(0.0)
+    }
+    return sample(t, s, uv)
+}
+@fragment
+fn fs(@builtin(position) p: vec4, t: texture2d, s: sampler, u: P) -> vec4 {
+    var c = vec4(0.0)
+    var m = 0
+    while m<u.n {
+        if u.on==m {
+            c += sample(t, s, p.xy/16.0)
+        }
+        c += look(t, s, p.xy, m)
+        m += 1
+    }
+    for i in 0..4 {
+        if p.x<float(i) {
+            c += sample_level(t, s, p.xy, 0.0)
+            break
+        }
+    }
+    if p.y<4.0 {
+        c.x = 1.0
+    }
+    return c+sample_bias(t, s, p.xy/16.0, 1.0)*dpdx(c.x)
+}
+F
+out=$("$fledge" check "$dir/same.fdg") || fail "uniformity: $out"
+for t in msl wgsl spirv hlsl webgl2; do
+    "$fledge" shader "$dir/same.fdg" --target $t -o "$dir/same.out" >"$dir/log" 2>&1 || fail "uniformity $t: $(head -c 400 "$dir/log")"
+done
+# the array of a @uniform(n) has exactly n items on the CPU too, shorter or longer
+for k in 2 5; do
+    cat >"$dir/len.fdg" <<F
+@compute(64)
+fn k(@builtin(global_invocation_id) id: uvec3, @uniform(4) xs: [vec4], out: [float]) {
+    out[0] = xs[0].x
+}
+
+fn main() {
+    k(uvec3(0, 0, 0), array($k, vec4(1.0)), array(1, 0.0))
+}
+F
+    for mode in "" --interpret; do
+        out=$("$fledge" run $mode "$dir/len.fdg" 2>&1) && fail "@uniform(4) took $k items $mode"
+        case $out in *"exactly 4 items"*"len(xs) = $k"*) ;; *) fail "@uniform length $mode: $out" ;; esac
+    done
+done
 expect FDG0014 "starts at a multiple of 16" <<'F'
 struct P {
     a: float

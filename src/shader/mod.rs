@@ -8,6 +8,7 @@ pub mod emit;
 pub mod layout;
 pub mod lower;
 pub mod prelude;
+pub mod uniformity;
 
 use crate::ast::*;
 

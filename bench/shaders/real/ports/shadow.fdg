@@ -11,7 +11,7 @@ const AMBIENT = 0.1
 fn texture_proj(shadow_map: texture2d, smp: sampler, coord: vec4, off: vec2) -> float {
 	var shadow = 1.0
 	if coord.z>-1.0&&coord.z<1.0 {
-		let dist = sample(shadow_map, smp, coord.xy+off).r
+		let dist = sample_level(shadow_map, smp, coord.xy+off, 0.0).r
 		if coord.w>0.0&&dist<coord.z {
 			shadow = AMBIENT
 		}
