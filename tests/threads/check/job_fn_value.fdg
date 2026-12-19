@@ -1,0 +1,7 @@
+// expect FDG0012 "inline function or the name of a function"
+fn main() {
+	let g = graph()
+	let f: fn() = () => print("x")
+	job(g, f)
+	run(g)
+}

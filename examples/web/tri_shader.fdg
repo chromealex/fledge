@@ -1,0 +1,16 @@
+// The shaders of the web triangle: `fledge shader tri_shader.fdg --target wgsl` for WebGPU,
+// `--target webgl2 --entry vs` and `--entry fs` for WebGL 2 (GLSL ES 3.00).
+struct VOut {
+	@builtin(position) pos: vec4
+	@location(0) color: vec3
+}
+
+@vertex
+fn vs(@location(0) p: vec2, @location(1) c: vec3) -> VOut {
+	return VOut { pos: vec4(p, 0.0, 1.0), color: c }
+}
+
+@fragment
+fn fs(v: VOut) -> vec4 {
+	return vec4(v.color, 1.0)
+}

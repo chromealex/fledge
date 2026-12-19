@@ -1,0 +1,8 @@
+compute look 16 1 1
+arr arr 4 4 3 py [((i * 37 + 5) % 101) / 101 for i in range(4 * 4 * 3 * 4)]
+tex3 vol 4 4 2 py [(((i * 3 + 2) * 37 + 5) % 101) / 101 for i in range(4 * 4 * 2 * 4)]
+smp linear
+smp nearest
+buf out f32 zeros 384
+# the GPU weighs pixels with fewer bits
+compare out tol=0.005

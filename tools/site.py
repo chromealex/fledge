@@ -41,6 +41,9 @@ def read(path):
 
 # Standard modules that the playground and wasm32 builds lack
 NO_WASM = re.findall(r'^    \("(\w+)"', read("src/stdlib.rs").split("pub const WASM_MISSING")[1].split("];")[0], re.M)
+# These are not in that list: they reach the JavaScript, Objective-C or Windows around a program, and the playground
+# (tools/play/src/main.rs) refuses them for that.
+NO_WASM = sorted(NO_WASM + [m for m in ("com", "js", "objc", "webgl", "webgpu") if os.path.isfile(os.path.join(ROOT, "std", m + ".fdg"))])
 
 
 def esc(s):

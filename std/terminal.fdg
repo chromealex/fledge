@@ -11,6 +11,8 @@ extern fn write(s: str) = "fdg_terminal_write"
 extern fn set_color(on: bool) = "fdg_terminal_set_color"
 // the next key: "a", "A", "enter", "up", "ctrl+c", ...; "" when none came within ms (ms < 0: wait); "eof" at the end
 extern fn key(ms: int) -> str = "fdg_terminal_key"
+extern fn _strip(s: str, n: long) -> str = "fdg_terminal_strip"
+extern fn _progress(done: long, total: long, width: int) -> str = "fdg_terminal_progress"
 
 // whether stdout is a terminal, not a file or a pipe
 fn is_terminal() -> bool {
@@ -99,6 +101,9 @@ fn strip(s: str) -> str {
 	if find(s, chr(27)+"[")<0 {
 		return s
 	}
+	if find(s, "\0")<0 {
+		return _strip(s, len(s))
+	}
 	var out: [str] = []
 	var i = 0
 	var start = 0
@@ -144,23 +149,5 @@ fn cursor(visible: bool) {
 
 // a bar such as "[=====     ]  50%"; width counts the cells between the brackets
 fn progress(done: long, total: long, width: int) -> str {
-	var part = 0.0
-	if total>0 {
-		part = min(max(f64(done)/f64(total), 0.0), 1.0)
-	}
-	let full = int(part*f64(width))
-	let pct = str(int(part*100.0))
-	var pad = ""
-	for i in len(pct)..3 {
-		pad = pad+" "
-	}
-	var bar: [str] = []
-	for i in 0..width {
-		if i<full {
-			push(bar, "=")
-		} else {
-			push(bar, " ")
-		}
-	}
-	return "["+join(bar, "")+"] "+pad+pct+"%"
+	return _progress(done, total, width)
 }

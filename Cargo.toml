@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 # shaders: WGSL to SPIR-V and HLSL, spec/shaders.md
-naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out"] }
+naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out", "glsl-out"] }
 
 # The JIT is not part of the playground build for wasm32 (tools/play, spec/wasm.md).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

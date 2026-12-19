@@ -1,0 +1,273 @@
+// `value struct`: copied where it is stored, changed in place (spec/values.md)
+
+value struct V2 {
+	x: f64
+	y: f64
+}
+
+value struct Transform {
+	pos: V2
+	vel: V2
+	id: int
+}
+
+value struct Body {
+	p: vec3
+	v: vec3
+	mass: f32
+}
+
+value struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+// a shared struct with a value struct in it
+struct Holder {
+	t: Transform
+	name: str
+}
+
+enum Slot {
+	Empty
+	Full(Transform)
+}
+
+fn mk(i: int) -> Transform {
+	return Transform { pos: V2 { x: f64(i), y: 0.0 }, vel: V2 { x: 1.0, y: 2.0 }, id: i }
+}
+
+fn first(ts: [Transform]) -> Transform {
+	return ts[0]
+}
+
+// `t` is a copy: a change to the item does not reach it
+fn after(t: Transform, ts: [Transform]) -> f64 {
+	ts[0].pos.x = 100.0
+	return t.pos.x
+}
+
+fn moved(t: Transform, dt: f64) -> Transform {
+	var r = t
+	r.pos.x += r.vel.x*dt
+	r.pos.y += r.vel.y*dt
+	return r
+}
+
+fn step(ts: [Transform], dt: f64) {
+	for i in 0..len(ts) {
+		ts[i].pos.x += ts[i].vel.x*dt
+		ts[i].pos.y += ts[i].vel.y*dt
+	}
+}
+
+test "let and var copy" {
+	var a = mk(1)
+	var b = a
+	b.pos.x = 5.0
+	b.id = 2
+	assert a.pos.x==1.0
+	assert a.id==1
+	assert b.pos.x==5.0
+	let c = b
+	b.id = 3
+	assert c.id==2
+	assert b.id==3
+}
+
+test "items change in place" {
+	var ts: [Transform] = []
+	for i in 0..10 {
+		push(ts, mk(i))
+	}
+	step(ts, 0.5)
+	step(ts, 0.5)
+	assert ts[3].pos.x==4.0
+	assert ts[3].pos.y==2.0
+	ts[4].vel = V2 { x: 0.0, y: 0.0 }
+	step(ts, 1.0)
+	assert ts[4].pos.x==5.0
+	assert ts[5].pos.x==7.0
+}
+
+test "stores copy" {
+	var ts: [Transform] = []
+	var t = mk(0)
+	push(ts, t)
+	insert(ts, 0, t)
+	t.id = 9
+	assert ts[0].id==0
+	assert ts[1].id==0
+	var u = ts[0]
+	ts[0].id = 7
+	assert u.id==0
+	ts[1] = ts[0]
+	ts[0].id = 5
+	assert ts[1].id==7
+	var v = V2 { x: 1.0, y: 1.0 }
+	t.vel = v
+	v.x = 3.0
+	assert t.vel.x==1.0
+	let w = Transform { pos: v, vel: v, id: 1 }
+	v.y = 8.0
+	assert w.pos.y==1.0
+	assert v.y==8.0
+	let lit = [t, t]
+	t.id = 11
+	assert lit[0].id==9
+	assert t.id==11
+}
+
+test "arguments and results" {
+	var ts = [mk(1), mk(2)]
+	assert after(ts[0], ts)==1.0
+	assert ts[0].pos.x==100.0
+	var a = first(ts)
+	a.id = 33
+	assert ts[0].id==1
+	assert a.id==33
+	let m = moved(ts[1], 2.0)
+	assert m.pos.x==4.0
+	assert ts[1].pos.x==2.0
+}
+
+test "new arrays hold their own copies" {
+	var ts = array(3, mk(0))
+	ts[0].id = 1
+	assert ts[1].id==0
+	var b = copy(ts)
+	b[0].id = 42
+	assert ts[0].id==1
+	var s = ts[0..2]
+	s[1].id = 5
+	assert ts[1].id==0
+	var f = filter(ts, t => t.id==0)
+	f[0].pos.x = 9.0
+	assert ts[1].pos.x==0.0
+	var seen = 0
+	for t in ts {
+		ts[2].id = 99
+		seen += t.id
+	}
+	assert seen==1+0+99
+}
+
+test "maps" {
+	var m: {int: Transform} = {}
+	var t = mk(4)
+	m[1] = t
+	t.id = 5
+	assert m[1].id==4
+	m[1].id = 6
+	assert m[1].id==6
+	var g = get(m, 1, t)
+	g.id = 8
+	assert m[1].id==6
+	assert g.id==8
+}
+
+test "shared struct holds a value struct" {
+	let h = Holder { t: mk(1), name: "a" }
+	let h2 = h
+	h2.t.id = 4
+	h2.t.pos.x = 2.5
+	assert h.t.id==4
+	assert h.t.pos.x==2.5
+	var c = h.t
+	c.id = 0
+	assert h.t.id==4
+	assert c.id==0
+}
+
+test "captures, optionals and variants copy" {
+	var t = mk(1)
+	let f: fn() -> int = () => t.id
+	t.id = 5
+	assert f()==1
+	let o: Transform? = t
+	t.id = 6
+	let d = o??mk(0)
+	assert d.id==5
+	let s = Full(t)
+	t.id = 7
+	match s {
+		Full(x) => assert x.id==6
+		Empty => assert false
+	}
+	assert t.id==7
+}
+
+test "vectors inside value structs" {
+	var bs: [Body] = []
+	for i in 0..4 {
+		push(bs, Body { p: vec3(f32(i)), v: vec3(1.0, 2.0, 3.0), mass: 1.0 })
+	}
+	for i in 0..len(bs) {
+		bs[i].p += bs[i].v*0.5
+		bs[i].p.x += 1.0
+	}
+	assert bs[2].p.x==3.5
+	assert bs[2].p.z==3.5
+	var b = bs[1]
+	b.p.y = 0.0
+	assert bs[1].p.y==2.0
+	assert b.p.y==0.0
+}
+
+test "generic value struct" {
+	var p = Pair[int, f64] { a: 1, b: 2.0 }
+	var q = p
+	q.a = 5
+	assert p.a==1
+	assert q.a==5
+	var ps = array(2, p)
+	ps[1].b += 1.5
+	assert ps[1].b==3.5
+	assert ps[0].b==2.0
+}
+
+// each part of `parallel for` changes only its own items
+fn par_step(ts: [Transform], bs: [Body], dt: f64) {
+	parallel for i in 0..len(ts) {
+		ts[i].pos.x += ts[i].vel.x*dt
+		ts[i].id = i*2
+		bs[i].p += bs[i].v*f32(dt)
+		bs[i].p.y = 1.0
+	}
+}
+
+test "parallel changes in place" {
+	var ts: [Transform] = []
+	var bs: [Body] = []
+	for i in 0..1000 {
+		push(ts, mk(i))
+		push(bs, Body { p: vec3(0.0), v: vec3(1.0), mass: 1.0 })
+	}
+	par_step(ts, bs, 0.5)
+	assert ts[10].pos.x==10.5
+	assert ts[999].id==1998
+	assert bs[7].p.x==0.5
+	assert bs[7].p.y==1.0
+}
+
+test "value is a field name" {
+	let h = Holder { t: mk(3), name: "value" }
+	let value = h.t.id
+	assert value==3
+}
+
+fn main() {
+	var ts: [Transform] = []
+	for i in 0..5 {
+		push(ts, mk(i))
+	}
+	for k in 0..3 {
+		step(ts, 0.25)
+	}
+	var copy_of = ts[2]
+	copy_of.pos.x = -1.0
+	for t in ts {
+		print($"{t.id} {t.pos.x} {t.pos.y}")
+	}
+	print(copy_of.pos.x)
+}

@@ -350,7 +350,7 @@ impl<'c, 'a> Bc<'c, 'a> {
             _ => return None,
         }
         let x = self.c.expr(e);
-        Some(x(&mut M { stack: vec![], base: 0, ret: 0, depth: 0, pend: Flow::Next, funcs: std::ptr::null(), codes: std::ptr::null(), sp: 0, room: 0 }))
+        Some(x(&mut M::blank()))
     }
     /// An int constant that fits in 32 bits.
     fn small(&mut self, e: &Expr) -> Option<i32> {
@@ -969,7 +969,8 @@ impl<'c, 'a> Bc<'c, 'a> {
                 l.breaks.push(skip);
                 self.end_loop(l, next, mark);
             }
-            SK::Each(_, _, a, body, id) => {
+            // over value structs: the tree interpreter copies each item
+            SK::Each(_, _, a, body, id) if !matches!(&a.ty, Ty::Arr(t) if matches!(**t, Ty::Struct(s) if self.c.p.structs[s].by_value)) => {
                 let clean = self.c.cleans(None, body);
                 let k = match &a.ty {
                     Ty::Arr(t) => kind(t),
@@ -1264,10 +1265,15 @@ struct Env {
     grow: extern "C" fn(&mut Env, usize),
     slow: extern "C" fn(&mut Env, *const CCode, usize, V, V) -> V,
     ret: V,
+    /// the step counter of the call, `M::fuel`, and what to do when it runs out
+    fuel: *mut i64,
+    refuel: extern "C" fn(&mut Env, i64),
 }
 #[allow(improper_ctypes)]
 extern "C" {
     fn fvm_exec(e: &mut Env, c: *const CCode, base: usize) -> V;
+    /// the same, counting steps for limits (see vm_loop.h)
+    fn fvm_exec_counted(e: &mut Env, c: *const CCode, base: usize) -> V;
     fn fvm_nops() -> i64;
 }
 
@@ -1355,6 +1361,8 @@ mod o {
     pub const TOINT: u8 = 106;
     pub const ROUNDF: u8 = 107;
     pub const COUNT: i64 = 108;
+    // opcode + 128 marks a jump back (lower)
+    const _: () = assert!(COUNT <= 128);
 }
 /// What SLOW does.
 const S_AR: u8 = 0;
@@ -1370,7 +1378,8 @@ fn lower(ops: &[I]) -> Vec<Ins> {
     let jmp = |op: u8, a: R, b: R, t: u32| Ins { op, a, b, t, ..Default::default() };
     let jk = |op: u8, a: R, i: i32, t: u32| Ins { op, a, i, t, ..Default::default() };
     let slow = |k: u8, a: R, b: R, c: R, ty: u16, op: Op| Ins { op: o::SLOW, k, a, b, c, i: ty as i32, t: OPS.iter().position(|x| *x == op).unwrap() as u32 };
-    ops.iter()
+    let mut ins: Vec<Ins> = ops
+        .iter()
         .map(|op| match *op {
             I::Mov(a, b) => abc(o::MOV, a, b, 0),
             I::K(a, k) => jmp(o::K, a, 0, k),
@@ -1470,7 +1479,20 @@ fn lower(ops: &[I]) -> Vec<Ins> {
             I::Mark(a) => abc(o::MARK, a, 0, 0),
             I::Rel(a) => abc(o::REL, a, 0, 0),
         })
-        .collect()
+        .collect();
+    // a jump back takes a step when steps are counted (vm_loop.h): opcode + 128 marks it
+    for (pc, (op, x)) in ops.iter().zip(&mut ins).enumerate() {
+        let jump = matches!(
+            op,
+            I::J(_) | I::For(..) | I::Jz(..) | I::Jnz(..) | I::JAndZ(..) | I::JAndNz(..) | I::JEq(..) | I::JNe(..) | I::JLt(..) | I::JLe(..) | I::JGt(..) | I::JGe(..)
+                | I::JEqK(..) | I::JNeK(..) | I::JLtK(..) | I::JLeK(..) | I::JGtK(..) | I::JGeK(..) | I::JFEq(..) | I::JFNe(..) | I::JFLt(..) | I::JFLe(..)
+                | I::JFGt(..) | I::JFGe(..) | I::JFNEq(..) | I::JFNNe(..) | I::JFNLt(..) | I::JFNLe(..) | I::JFNGt(..) | I::JFNGe(..)
+        );
+        if jump && x.t as usize <= pc {
+            x.op += 128;
+        }
+    }
+    ins
 }
 
 fn code_of<'x>(c: *const CCode) -> &'x Code {
@@ -1505,11 +1527,13 @@ extern "C" fn cb_stmt(e: &mut Env, c: *const CCode, idx: u32, base: usize) -> i3
 extern "C" fn cb_call(e: &mut Env, f: u32, args: usize) -> V {
     let m = unsafe { &mut *e.m };
     m.depth = e.depth as usize;
-    let n = m.fun(f as usize).nparams;
-    let a: Vec<V> = m.stack[args..args + n].to_vec();
-    let v = m.call(f as usize, &a);
+    let v = m.call_within(f as usize, args);
     sync(e);
     v
+}
+extern "C" fn cb_refuel(e: &mut Env, line: i64) {
+    let m = unsafe { &mut *e.m };
+    m.refuel(line);
 }
 extern "C" fn cb_grow(e: &mut Env, need: usize) {
     let m = unsafe { &mut *e.m };
@@ -1550,9 +1574,13 @@ pub(super) fn run(m: &mut M, c: &Code) {
         grow: cb_grow,
         slow: cb_slow,
         ret: 0,
+        fuel: &mut m.fuel,
+        refuel: cb_refuel,
     };
     let (base, depth) = (m.base, m.depth);
-    let v = unsafe { fvm_exec(&mut e, &c.c, base) };
+    // only a call with limits counts steps: without them bytecode runs as fast as before
+    let counted = !m.gauge.is_null();
+    let v = unsafe { if counted { fvm_exec_counted(&mut e, &c.c, base) } else { fvm_exec(&mut e, &c.c, base) } };
     let m = unsafe { &mut *e.m };
     // callbacks set m.depth to the depth of the bytecode calls of that moment; this call is back at its own
     (m.base, m.ret, m.depth) = (base, v, depth);
