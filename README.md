@@ -379,37 +379,69 @@ Every table, with its own README:
 <!-- real shaders -->
 ### Real shaders
 
-Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge, Slang and Rust (rust-gpu) and run on Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches its original's, except `taa` at 4K in Slang through SPIR-V and rust-gpu, just past the tolerance. The ports were corrected on 2026-12-19 to take exactly the original's steps, so the GPU and compile times are to be measured again. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).
+Fourteen well-known open-source shaders (Sascha Willems' Vulkan samples, the Khronos glTF renderer, AMD FidelityFX CAS and FSR 1, Bevy's bloom, tonemapping and TAA, a GPU prefix sum) ported to Fledge, Slang and Rust (rust-gpu) and run on Metal against the originals, which reach Metal through SPIR-V and SPIRV-Cross. Every port's output matches its original's. GPU time mostly ties, but Fledge loses `easu` (cause not known yet). Passes under 0.2 ms vary between runs. Sources, licences, method and all tables: [bench/shaders/real](bench/shaders/real/README.md).
 
 #### real shaders: GPU time at 4K (compute: the larger size), ms
 
-Not measured yet for the current ports.
+<!-- chart: real-shaders-gpu-time-big unit=" ms" title="real shaders: GPU time at 4K (compute: the larger size), ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+![real shaders: GPU time at 4K (compute: the larger size), ms](bench/charts/real-shaders-gpu-time-big.svg)
+
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred 4K | 0.622 | 0.615 | 0.621 | 0.622 | 0.627 | 0.623 | 0.626 |
+| ssao 4K | 🟢 **6.1** | 🟢 **6.09** | 🟢 **6.11** | – | 🟢 **6.1** | 🟢 **6.09** | 🔴 6.67 |
+| shadow 4K | 🔴 0.802 | 🟢 **0.794** | 🟢 **0.796** | – | 🟢 **0.783** | 🟢 **0.775** | 🔴 0.803 |
+| gltf_pbr 4K | 🟢 **0.815** | 🟢 **0.807** | 🟢 **0.808** | – | 🔴 0.858 | 🟢 **0.816** | 🔴 0.842 |
+| cas 4K | 🟢 **0.373** | 🟢 **0.373** | 🟢 **0.371** | 🟢 **0.373** | 🔴 0.381 | 🟢 **0.372** | 🟢 **0.365** |
+| easu 4K | 🔴 0.744 | 🔴 0.754 | 0.605 | – | 🟢 **0.471** | 0.719 | 0.728 |
+| rcas 4K | 🟢 **0.368** | 🟢 **0.368** | 🟢 **0.365** | – | 🔴 0.378 | 🟢 **0.368** | 🟢 **0.368** |
+| bloom_down 4K | 0.233 | 0.235 | 0.234 | – | 0.231 | 0.237 | 0.233 |
+| bloom_up 4K | 0.488 | 0.49 | 0.485 | – | 0.489 | 0.489 | 0.49 |
+| tonemap 4K | 0.292 | 0.29 | 0.29 | – | 0.292 | 0.29 | 0.291 |
+| taa 4K | 0.824 | 0.822 | 0.836 | – | not measured | not measured | not measured |
+| scan 16M | 🔴 0.204 | 0.199 | 🟢 **0.192** | – | 🔴 0.206 | 🔴 0.208 | 🔴 0.203 |
 
 #### real shaders: compile time, ms
 
-Not measured yet for the current ports.
+<!-- chart: real-shaders-compile-time-main unit=" ms" title="real shaders: compile time, ms" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
+![real shaders: compile time, ms](bench/charts/real-shaders-compile-time-main.svg)
+
+| | fledge | fledge via SPIR-V | original | hlsl | slang | slang via SPIR-V | rust-gpu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| deferred | 🟢 **13.0** | 15.2 | 72.3 | 30.6 | 145.3 | 146.4 | 🔴 585.0 |
+| ssao | 🟢 **13.8** | 🟢 **13.9** | 71.3 | – | 140.7 | 142.5 | 🔴 498.6 |
+| shadow | 🟢 **14.5** | 🟢 **14.9** | 70.1 | – | 139.5 | 141.9 | 🔴 507.1 |
+| gltf_pbr | 18.7 | 🟢 **16.5** | 75.6 | – | 196.7 | 203.1 | 🔴 585.0 |
+| cas | 🟢 **13.0** | 13.5 | 78.9 | 🔴 118.8 | not measured | not measured | not measured |
+| easu | 🟢 **13.8** | 15.2 | 🔴 83.8 | – | not measured | not measured | not measured |
+| rcas | 🟢 **18.0** | 19.4 | 🔴 86.7 | – | not measured | not measured | not measured |
+| bloom_down | 17.8 | 🔴 20.5 | 🟢 **16.7** | – | not measured | not measured | not measured |
+| bloom_up | 🔴 22.5 | 🟢 **21.6** | 🟢 **21.0** | – | not measured | not measured | not measured |
+| tonemap | 13.9 | 🔴 14.5 | 🟢 **12.2** | – | not measured | not measured | not measured |
+| taa | 🔴 19.9 | 19.2 | 🟢 **16.5** | – | not measured | not measured | not measured |
+| scan | 🟢 **5.0** | 5.6 | 🟢 **4.9** | – | 122.7 | 127.5 | 🔴 520.3 |
 
 #### real shaders: source, tokens (o200k_base)
 
-<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 33" -->
+<!-- chart: real-shaders-tokens-main unit="" title="real shaders: source, tokens (o200k_base)" caption="Apple M3 Ultra, macOS 15.6, 2026-12-19, load 10 to 19" -->
 ![real shaders: source, tokens (o200k_base)](bench/charts/real-shaders-tokens-main.svg)
 
 | | fledge | original | hlsl | slang | rust-gpu |
 |---|---:|---:|---:|---:|---:|
-| deferred | 🟢 **401** | 513 | 533 | 🟢 **409** | 🔴 588 |
-| ssao | 🟢 **409** | 565 | – | 445 | 🔴 706 |
-| shadow | 🟢 **508** | 636 | – | 🟢 **507** | 🔴 736 |
-| gltf_pbr | 🟢 **1722** | 🔴 3319 | – | 🟢 **1681** | 2287 |
-| cas | 🟢 **615** | 🔴 4965 | 🔴 4873 | 636 | 751 |
-| easu | 🟢 **2221** | 🔴 3516 | – | 2294 | 🟢 **2245** |
-| rcas | 🟢 **624** | 🔴 2078 | – | 🟢 **629** | 756 |
-| bloom_down | 702 | 🔴 1072 | – | 🟢 **642** | 803 |
-| bloom_up | 🟢 **308** | 🔴 500 | – | 343 | 412 |
-| tonemap | 🟢 **978** | 🔴 1423 | – | 🟢 **954** | 1192 |
-| taa | 🟢 **1730** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1765** |
-| nbody | 🟢 **371** | 402 | 487 | 🟢 **363** | 🔴 522 |
-| cloth | 🟢 **1008** | 🔴 1238 | – | 🟢 **978** | 1179 |
-| scan | 🟢 **989** | 🔴 1329 | – | 1069 | 1266 |
+| deferred | 🟢 **400** | 513 | 533 | 🟢 **407** | 🔴 583 |
+| ssao | 🟢 **403** | 565 | – | 443 | 🔴 696 |
+| shadow | 523 | 636 | – | 🟢 **504** | 🔴 734 |
+| gltf_pbr | 1774 | 🔴 3319 | – | 🟢 **1676** | 2288 |
+| cas | 669 | 🔴 4965 | 🔴 4873 | 🟢 **641** | 772 |
+| easu | 2280 | 🔴 3516 | – | 2263 | 🟢 **2187** |
+| rcas | 692 | 🔴 2078 | – | 🟢 **632** | 756 |
+| bloom_down | 706 | 🔴 1072 | – | 🟢 **637** | 803 |
+| bloom_up | 🟢 **310** | 🔴 500 | – | 341 | 412 |
+| tonemap | 1005 | 🔴 1423 | – | 🟢 **959** | 1205 |
+| taa | 🟢 **1743** | 🔴 2169 | – | 🟢 **1780** | 🟢 **1772** |
+| nbody | 🟢 **371** | 402 | 487 | 🟢 **376** | 🔴 521 |
+| cloth | 🟢 **1010** | 🔴 1238 | – | 🟢 **987** | 1191 |
+| scan | 🟢 **912** | 🔴 1329 | – | 🟢 **896** | 1087 |
 
 <!-- /real shaders -->
 
