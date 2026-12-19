@@ -132,3 +132,20 @@ void fdg_es_uniform_block_binding(p gl, p prog, int i, int at) { glUniformBlockB
 void fdg_es_use_program(p gl, p prog) { glUseProgram(ID(prog)); }
 void fdg_es_vertex_attrib_pointer(p gl, int i, int n, int type, bool norm, int stride, int64_t at) { glVertexAttribPointer(i, n, type, norm, stride, OBJ(at)); }
 void fdg_es_viewport(p gl, int x, int y, int w, int h) { glViewport(x, y, w, h); }
+
+void fdg_es_image(int f, int w, int h) {
+    void (*im)(u, int, int, int, int, int, u, u, const void *) = eglGetProcAddress("glTexImage2D");
+    im(0x0DE1, 0, f, w, h, 0, f == 35898 ? 0x1907 : 0x1908, f == 32856 ? 0x1401 : f == 34842 ? 0x140B : 0x1406, 0);
+}
+void fdg_es_parameter(int n, int v) {
+    void (*pa)(u, u, int) = eglGetProcAddress("glTexParameteri");
+    pa(0x0DE1, n, v);
+}
+const char *fdg_es_floats(void) {
+    float v[4] = {7, 7, 7, 7};
+    u e0 = glGetError();
+    glReadPixels(0, 0, 1, 1, 0x1908, 0x1406, v);
+    snprintf(msg, sizeof msg, "%g %g %g %g (errors %x %x)", v[0], v[1], v[2], v[3], e0, glGetError());
+    return msg;
+}
+const char *fdg_es_extensions(void) { return glGetString(0x1F03); }

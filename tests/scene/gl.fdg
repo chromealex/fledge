@@ -1,5 +1,6 @@
 // The test scene in WebGL 2 and OpenGL ES 3.0: web_gl.fdg draws with this file as it is; for android.fdg
 // tests/scene.sh puts gles.fdg, which has the same functions over EGL, in the place of the module webgl.
+use c
 use js
 use scene
 use webgl
@@ -253,11 +254,38 @@ fn probe(gl: ptr, glsl: str) {
 	bind(gl, 1, hdr, sampler(gl, false))
 	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
 	print("device: copy of half floats "+first(gl))
-	let p3 = program(gl, entry(glsl, "post_vs"), head+"void main() { c = vec4(0.0, 0.0, 1.0, 1.0); }\n")
-	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
-	print("device: post_vs "+first(gl))
-	let p4 = program(gl, entry(glsl, "post_vs"), entry(glsl, "post_fs"))
-	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, uniforms(gl, [1.0, 1.0, 0.0, 0.0]))
-	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
-	print("device: post_fs "+first(gl))
+	let formats = [webgl.RGBA16F, 34836, 35898, webgl.RGBA8]
+	for format in formats {
+		for way in ["storage nearest", "storage linear", "image nearest", "image linear", "image nearest, own parameters"] {
+			webgl.active_texture(gl, webgl.TEXTURE0+1)
+			var t = c.null()
+			if starts_with(way, "storage") {
+				t = texture(gl, format, scene.WIDTH, scene.HEIGHT, 1)
+			} else {
+				t = webgl.create_texture(gl)
+				webgl.bind_texture(gl, webgl.TEXTURE_2D, t)
+				gles.image(format, scene.WIDTH, scene.HEIGHT)
+			}
+			let filter = match contains(way, "linear") { true => webgl.LINEAR, false => webgl.NEAREST }
+			gles.parameter(webgl.TEXTURE_MIN_FILTER, filter)
+			gles.parameter(webgl.TEXTURE_MAG_FILTER, filter)
+			let g2 = webgl.create_framebuffer(gl)
+			webgl.bind_framebuffer(gl, webgl.FRAMEBUFFER, g2)
+			webgl.framebuffer_texture_2d(gl, webgl.FRAMEBUFFER, webgl.COLOR_ATTACHMENT0, webgl.TEXTURE_2D, t, 0)
+			let status = webgl.check_framebuffer_status(gl, webgl.FRAMEBUFFER)
+			webgl.clear_color(gl, 0.25, 0.5, 0.75, 1.0)
+			webgl.clear(gl, webgl.COLOR_BUFFER_BIT)
+			let direct = gles.floats()
+			webgl.use_program(gl, p2)
+			webgl.bind_framebuffer(gl, webgl.FRAMEBUFFER, f)
+			bind(gl, 1, t, c.null())
+			webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+			print($"device: {format} {way}: status {status}, read {direct}, sampled {first(gl)}")
+			let p5 = program(gl, vs, head+"uniform highp sampler2D t;\nvoid main() { c = textureLod(t, gl_FragCoord.xy / vec2(640.0, 360.0), 0.0); }\n")
+			webgl.uniform1i(gl, webgl.get_uniform_location(gl, p5, "t"), 1)
+			webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
+			print($"device:    with textureLod {first(gl)}")
+		}
+	}
+	print("device: extensions "+gles.extensions())
 }

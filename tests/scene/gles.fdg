@@ -105,3 +105,7 @@ extern fn uniform_block_binding(gl: ptr, program: ptr, uniform_block_index: int,
 extern fn use_program(gl: ptr, program: ptr) = "fdg_es_use_program"
 extern fn vertex_attrib_pointer(gl: ptr, index: int, size: int, type_: int, normalized: bool, stride: int, offset: long) = "fdg_es_vertex_attrib_pointer"
 extern fn viewport(gl: ptr, x: int, y: int, width: int, height: int) = "fdg_es_viewport"
+extern fn image(format: int, w: int, h: int) = "fdg_es_image"
+extern fn parameter(name: int, v: int) = "fdg_es_parameter"
+extern fn floats() -> str = "fdg_es_floats"
+extern fn extensions() -> str = "fdg_es_extensions"
