@@ -1,0 +1,3 @@
+value struct Vec3 {
+	x: int
+}

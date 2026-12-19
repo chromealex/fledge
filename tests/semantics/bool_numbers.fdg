@@ -4,6 +4,18 @@ fn flag(x: int) -> bool {
 	return x>2
 }
 
+const ON = true
+
+// names of the program's own stay what they are; math.max is the built-in all the same
+fn max(a: int, b: int) -> int {
+	return -1
+}
+
+fn pick(b: bool) -> int {
+	let a = [10, 20]
+	return a[int(b)]
+}
+
 fn main() {
 	var s = 0
 	var l: long = 0
@@ -21,4 +33,8 @@ fn main() {
 	let bs = [true, false, true]
 	print(sum(map(bs, b => int(b))))
 	print(math.floor(math.PI)+math.sqrt(4.0))
+	print($"{int(ON)} {f64(!ON)+0.5} {long(ON)*4000000000} {pick(true)} {pick(false)}")
+	let floor = 7.0
+	print($"{math.max(1, 2)} {max(1, 2)} {math.floor(2.5)+floor} {math.abs(-3)} {math.min(1.5, 0.5)}")
+	print(-int(true)+int(1<2)*3)
 }

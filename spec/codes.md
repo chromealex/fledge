@@ -118,7 +118,7 @@ fledge fix: no
 
 ## FDG0005 unknown name
 
-An unknown variable, function, type, field or module. The message names the closest known name; a module needs `use NAME`.
+An unknown variable, function, type, field or module. The message names the closest known name; a file of the program needs `use NAME`.
 
 ```wrong
 fn main() {

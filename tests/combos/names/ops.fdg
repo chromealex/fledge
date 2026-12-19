@@ -1,0 +1,46 @@
+use a
+use b
+use json
+use reflect
+
+struct R {
+	x: int
+	z: [int]
+}
+
+struct All {
+	p: a.R
+	q: b.R
+	r: R
+	ks: [a.K]
+	ls: [b.K]
+	m: {str: a.R}
+	n: {str: b.R}
+}
+
+fn main() {
+	let p = a.made(12)
+	let q = b.made(12)
+	print($"{(p+a.made(1)).x} {(q+b.made(1)).x}")
+	print($"{p == a.made(22)} {q == b.made(22)} {q == b.made(19)} {p == a.made(19)}")
+	print($"{p < a.made(13)} {q < b.made(13)} {p > a.made(13)} {q > b.made(13)}")
+	print($"{p[1]} {q[1]}")
+	print($"{a.name(p)} {b.name(q)} {a.name(a.K.One)} {b.name(b.K.One)}")
+	print($"{a.tell(p)} {b.tell(q)}")
+	let x = a.box(1)
+	let y = b.box("s")
+	let y2 = a.box("s")
+	print($"{x.r.x} {y.r.x} {y.v} {y2.r.x} {b.box(1).r.x}")
+	let all = All { p: p, q: q, r: R { x: 1, z: [2] }, ks: [a.K.One, a.K.Two(3)], ls: [b.K.One, b.K.Two("t")], m: {"a": p}, n: {"b": q} }
+	let t = json.write(all)
+	print(t)
+	if let back = json.read(All, t) {
+		print(json.write(back)==t)
+	} else e {
+		print("ERR "+e)
+	}
+	print($"{reflect.id(a.R) == reflect.id(b.R)} {join(reflect.fields(a.R), ",")} {join(reflect.fields(b.R), ",")} {join(reflect.fields(R), ",")} {join(reflect.fields(a.K), ",")} {join(reflect.fields(b.K), ",")}")
+	if let back = reflect.decode(All, reflect.encode(all)) {
+		print(json.write(back)==t)
+	}
+}

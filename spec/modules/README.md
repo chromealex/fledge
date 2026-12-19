@@ -13,6 +13,9 @@ Names a page does not list are internal. How a module is made: std/README.md.
 - Names that models know from other languages. One way to do each thing.
 - A module needs a use in real programs, tests, and an owner before it is added.
 - A file of the program, NAME.fdg, comes before the standard module NAME, with warning FDG2001; inside standard modules `use` always means a standard module. The file wins because an agent that wrote crypto.fdg and `use crypto` means its own file, and old programs keep working.
+- The `use` line of a standard module may be left out, but not of `c`, `com`, `js`, `objc`, `vk`, `webgl` and `webgpu`,
+  which work with C pointers. Permissions count the same without the line. Where the file uses the name for something of
+  its own, such as a variable or a field `time`, that comes first and the module needs its line: `use time`, or `use time as t`.
 
 ## First: almost every program
 

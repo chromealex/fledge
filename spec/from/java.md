@@ -8,6 +8,7 @@ No classes, boxing, exceptions, streams, or `null` for every type: structs, func
 | `String`, `List<Integer>`, `Map<String, Integer>` | `str`, `[int]`, `{str: int}` |
 | `null`, `Optional`, `T?`, `?:` | `int?`, `return none`, `lookup(s) ?? 0` |
 | `throw`, `try`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |
+| `new int[n]`, `new int[n][4]` | `array(n, 0)`, `map(range(0, n), i => array(4, 0))` |
 | streams `map`, `filter`, `sum` | `map(filter(xs, v => v > 1), v => v * 2)`, `sum(xs)` |
 | `list.size()`, `map.getOrDefault` | `len(xs)`, `get(m, "a", 0)` |
 | class, record, data class | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |

@@ -991,7 +991,7 @@ impl Parser {
             if self.at("?") && !self.cur().nl {
                 self.bump();
                 t = TyEx::Opt(Box::new(t), st.to(self.prev()));
-            } else if self.at("!") && !self.cur().nl && matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..)) {
+            } else if self.at("!") && !self.cur().nl && matches!(t, TyEx::Name(..) | TyEx::Arr(_) | TyEx::Map(..) | TyEx::Opt(..) | TyEx::Gen(..)) {
                 self.bump();
                 let e = self.error_ty()?;
                 t = TyEx::Res(Some(Box::new(t)), e, st.to(self.prev()));
