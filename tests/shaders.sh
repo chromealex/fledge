@@ -1,7 +1,8 @@
 #!/bin/bash
 # Shaders (spec/shaders.md). Every sample in tests/shaders checks, runs the same on the CPU in all modes, and
 # gives valid code for every target: MSL (xcrun metal), WGSL (naga), SPIR-V (spirv-val), HLSL (glslang's HLSL
-# front end), GLSL ES (glslangValidator); a validator that is not installed is skipped. Render samples also
+# front end), GLSL ES (glslangValidator); a validator that is not installed is skipped, or a failure with
+# FLEDGE_TEST_VALIDATORS=1 (CI on Linux x86-64). Render samples also
 # draw with WebGL2 in a headless Chromium when one is there (tests/shaders/webgl.py). On macOS each sample with a NAME.gpu file runs on
 # the GPU through Metal and must agree with the CPU (tests/shaders/gpu.py). Then the errors of shader code.
 # Usage: tests/shaders.sh [path to fledge]
@@ -19,10 +20,11 @@ xcrun -f metal >/dev/null 2>&1 && metal=1
 browser=${FLEDGE_BROWSER:-$(ls "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell 2>/dev/null | tail -1)}
 [ $metal = 1 ] || echo "SKIP Metal compiler and GPU runs: no xcrun metal"
 [ -n "${FLEDGE_TEST_NO_GPU:-}" ] && echo "SKIP GPU runs: FLEDGE_TEST_NO_GPU is set"
-[ -n "$naga" ] || echo "SKIP WGSL check: no naga"
+lacks_tool() { if [ -n "${FLEDGE_TEST_VALIDATORS:-}" ]; then fail "$1"; else echo "SKIP $1"; fi; }
+[ -n "$naga" ] || lacks_tool "WGSL check: no naga"
 [ -n "$browser" ] || echo "SKIP WebGL2: no headless Chromium (FLEDGE_BROWSER)"
-have spirv-val || echo "SKIP SPIR-V check: no spirv-val"
-have glslangValidator || echo "SKIP HLSL and GLSL ES checks: no glslangValidator"
+have spirv-val || lacks_tool "SPIR-V check: no spirv-val"
+have glslangValidator || lacks_tool "HLSL and GLSL ES checks: no glslangValidator"
 if [ $metal = 1 ]; then
     clang -fobjc-arc -O2 "$here/host/metalrun.m" -framework Metal -framework Foundation -o "$dir/metalrun" || fail "metalrun does not build"
 fi

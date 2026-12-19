@@ -68,6 +68,14 @@ jobs:
         if: matrix.name == 'linux-x86-64'
         working-directory: editors/vscode
         run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
+      # tests/shaders.sh checks its WGSL, SPIR-V, HLSL and GLSL ES with these, and fails without them here. The versions are
+      # fixed, so that a new validator is a commit and not a surprise: when apt no longer has one, look at the new one here
+      - name: shader validators
+        if: matrix.name == 'linux-x86-64'
+        run: |
+          sudo apt-get install -y spirv-tools=2026.1-1 glslang-tools=16.2.0-2
+          [ "$(~/.cargo/bin/naga --version)" = 31.0.1 ] || cargo install naga-cli --version 31.0.1 --locked
+          echo "FLEDGE_TEST_VALIDATORS=1" >> "$GITHUB_ENV"
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
