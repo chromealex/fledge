@@ -97,43 +97,51 @@ lower is better. The number beside a language is its average against Fledge = 1:
 
 Programs built with `fledge build --release`, against other compiled languages.
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-cpu-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-dark.svg">
-<img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.25x, Go 1.50x, C++ 1.64x, C 1.70x, Zig 1.73x, Zig fast 1.76x, Java 2.00x, Swift 2.03x, Kotlin 2.53x, C# 2.66x." src="bench/charts/summary-compilers-cpu.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-cpu-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-cpu-dark.svg">
+  <img alt="Compilers, run time, 17 tests. Average, Fledge = 1: Rust 1.25x, Go 1.50x, C++ 1.64x, C 1.70x, Zig 1.73x, Zig fast 1.76x, Java 2.00x, Swift 2.03x, Kotlin 2.53x, C# 2.66x." src="bench/charts/summary-compilers-cpu.svg">
+ </picture>
+</a>
 
 <details><summary><b>GPU</b>: GPU time of shaders</summary>
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-gpu-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-dark.svg">
-<img alt="Compilers, GPU time of shaders, 5 tests. Average, Fledge = 1: GLSL 0.99x, HLSL 1.00x, MSL 1.00x, rust-gpu 1.01x, Slang 1.04x, WGSL 1.21x." src="bench/charts/summary-compilers-gpu.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-gpu-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-gpu-dark.svg">
+  <img alt="Compilers, GPU time of shaders, 5 tests. Average, Fledge = 1: GLSL 0.99x, HLSL 1.00x, MSL 1.00x, rust-gpu 1.01x, Slang 1.04x, WGSL 1.21x." src="bench/charts/summary-compilers-gpu.svg">
+ </picture>
+</a>
 
 </details>
 
 <details><summary><b>Memory</b>: peak memory</summary>
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-memory-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-dark.svg">
-<img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig fast 0.81x, Rust 0.88x, Zig 1.01x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-memory-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-memory-dark.svg">
+  <img alt="Compilers, peak memory, 17 tests. Average, Fledge = 1: C 0.77x, Zig fast 0.81x, Rust 0.88x, Zig 1.01x, C++ 1.02x, Swift 1.46x, Go 1.61x, C# 4.87x, Java 6.67x, Kotlin 8.93x." src="bench/charts/summary-compilers-memory.svg">
+ </picture>
+</a>
 
 </details>
 
 <details><summary><b>Tokens</b>: size of the source</summary>
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-tokens-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-dark.svg">
-<img alt="Compilers, size of the source, 17 tests. Average, Fledge = 1: C# 1.18x, Kotlin 1.19x, Rust 1.22x, Java 1.25x, Swift 1.48x, Go 1.48x, C++ 1.67x, C 1.94x, Zig fast 2.21x, Zig 2.42x." src="bench/charts/summary-compilers-tokens.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-compilers-tokens-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-compilers-tokens-dark.svg">
+  <img alt="Compilers, size of the source, 17 tests. Average, Fledge = 1: C# 1.18x, Kotlin 1.19x, Rust 1.22x, Java 1.25x, Swift 1.48x, Go 1.48x, C++ 1.67x, C 1.94x, Zig fast 2.21x, Zig 2.42x." src="bench/charts/summary-compilers-tokens.svg">
+ </picture>
+</a>
 
 </details>
 
@@ -141,32 +149,38 @@ Programs built with `fledge build --release`, against other compiled languages.
 
 Programs run from source with `fledge run` (compiled in memory) and `fledge run --interpret`.
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-cpu-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-dark.svg">
-<img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, Node.js 5.01x, PHP 7.66x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-cpu-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-cpu-dark.svg">
+  <img alt="Interpreters, run time, 18 tests. Average, Fledge run = 1: Fledge interp 2.80x, Bun 2.87x, Node.js 5.01x, PHP 7.66x, Ruby 15x, Lua 16x, Python 18x." src="bench/charts/summary-interpreters-cpu.svg">
+ </picture>
+</a>
 
 <details><summary><b>Memory</b>: peak memory</summary>
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-memory-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-dark.svg">
-<img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.99x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, Bun 4.79x, Node.js 5.51x." src="bench/charts/summary-interpreters-memory.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-memory-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-memory-dark.svg">
+  <img alt="Interpreters, peak memory, 18 tests. Average, Fledge run = 1: Fledge interp 0.99x, Lua 1.18x, Python 2.21x, Ruby 2.65x, PHP 3.29x, Bun 4.79x, Node.js 5.51x." src="bench/charts/summary-interpreters-memory.svg">
+ </picture>
+</a>
 
 </details>
 
 <details><summary><b>Tokens</b>: size of the source</summary>
 
-<a href="https://chromealex.github.io/fledge/bench"><picture>
-<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-narrow-dark.svg">
-<source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-tokens-narrow.svg">
-<source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-dark.svg">
-<img alt="Interpreters, size of the source, 18 tests. Average, Fledge run = 1: Ruby 0.79x, Python 0.92x, Fledge interp 1.00x, Lua 1.06x, Node.js 1.36x, Bun 1.36x, PHP 1.62x." src="bench/charts/summary-interpreters-tokens.svg">
-</picture></a>
+<a href="https://chromealex.github.io/fledge/bench">
+ <picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="bench/charts/summary-interpreters-tokens-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/charts/summary-interpreters-tokens-dark.svg">
+  <img alt="Interpreters, size of the source, 18 tests. Average, Fledge run = 1: Ruby 0.79x, Python 0.92x, Fledge interp 1.00x, Lua 1.06x, Node.js 1.36x, Bun 1.36x, PHP 1.62x." src="bench/charts/summary-interpreters-tokens.svg">
+ </picture>
+</a>
 
 </details>
 

@@ -514,11 +514,12 @@ def picture(g, name, m):
     avg = ", ".join(f"{l['name']} {ratio(m['average'][l['id']], False)}" for l in sorted(langs, key=lambda l: m["average"][l["id"]]["ratio"]))
     base = next(l["name"] for l in m.get("languages", g["languages"]) if l["id"] == "fledge")
     alt = f"{g['name']}, {m['title']}, {len(m['tests'])} tests. Average, {base} = 1: {avg}."
-    return (f'<a href="{PAGE}"><picture>\n'
-            f'<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{f["dark", True]}">\n'
-            f'<source media="(max-width: 600px)" srcset="{f["light", True]}">\n'
-            f'<source media="(prefers-color-scheme: dark)" srcset="{f["dark", False]}">\n'
-            f'<img alt="{html.escape(alt)}" src="{f["light", False]}">\n</picture></a>\n')
+    # <a> on its own line: then GitHub's markdown keeps all of it as one block
+    return (f'<a href="{PAGE}">\n <picture>\n'
+            f'  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{f["dark", True]}">\n'
+            f'  <source media="(max-width: 600px)" srcset="{f["light", True]}">\n'
+            f'  <source media="(prefers-color-scheme: dark)" srcset="{f["dark", False]}">\n'
+            f'  <img alt="{html.escape(alt)}" src="{f["light", False]}">\n </picture>\n</a>\n')
 
 
 def main_readme(data):
