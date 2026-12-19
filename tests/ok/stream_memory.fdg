@@ -1,0 +1,113 @@
+// Streams whose rows are freed after each round (spec/streams.md): fields of more than 4 KB, and rows, fields and
+// parts of them that stay after the loop, in arrays, maps, structs and variables. tests/memory.sh runs it under ASan.
+use csv
+use fs
+
+struct Kept {
+	name: str
+	row: [str]
+	last: str
+}
+
+// a text of n bytes that tells i
+fn big(i: int, n: int) -> str {
+	let s = str(i)+":"
+	return s+join(array(n-len(s), chr('a'+i%26)), "")
+}
+
+// rows of a number, a text of `n` bytes with a quote and a comma in it, and a short one, in a new file
+fn make(rows: int, n: int) -> str! {
+	let parts: [str] = []
+	for i in 0..rows { push(parts, csv.line([str(i), big(i, n)+",\"", "s"+str(i)])) }
+	let path = fs.temp_file()?
+	write_file(path, join(parts, ""))
+	return path
+}
+
+fn check(rows: int, n: int) -> ! {
+	let path = make(rows, n)?
+	let fields: [str] = []
+	let whole: [[str]] = []
+	let by: {str: str} = {}
+	let k = Kept { name: "", row: [], last: "" }
+	var longest = ""
+	let r = csv.open(path)?
+	for f in r {
+		let i = int(f[0])
+		assert len(f)==3&&len(f[1])==n+2
+		if i%7==0 { push(fields, f[1]) }
+		if i%5==0 { push(whole, f) }
+		if i%3==0 { by[f[2]] = f[1] }
+		if i==rows/2 {
+			k.name = f[2]
+			k.row = f
+		}
+		k.last = slice(f[1], 0, 4)
+		if len(f[0])>len(longest) { longest = f[0] }
+	}
+	assert csv.err(r)==""
+	for j in 0..len(fields) { assert fields[j]==big(7*j, n)+",\"" }
+	for j in 0..len(whole) {
+		assert whole[j][0]==str(5*j)
+		assert whole[j][1]==big(5*j, n)+",\""
+		assert whole[j][2]=="s"+str(5*j)
+	}
+	assert len(fields)==(rows+6)/7&&len(whole)==(rows+4)/5&&len(by)==(rows+2)/3
+	for j in 0..len(by) { assert by["s"+str(3*j)]==big(3*j, n)+",\"" }
+	assert k.name=="s"+str(rows/2)&&k.row[1]==big(rows/2, n)+",\""
+	assert k.last==slice(big(rows-1, n), 0, 4)
+	assert len(longest)==len(str(rows-1))
+	fs.remove(path)?
+}
+
+test "csv rows that stay" {
+	check(100, 10)?
+	check(60, 4090)?
+	check(60, 5000)?
+	check(12, 70000)?
+}
+
+// the first row out of a loop that ends with it
+fn first(path: str) -> [str]! {
+	for f in csv.open(path)? { return f }
+	return []
+}
+
+// nested loops over two streams, with a text of the outer row used after the inner loop
+test "rows out of a loop" {
+	let path = make(20, 5000)?
+	assert first(path)?[1]==big(0, 5000)+",\""
+	var n = 0
+	let a = csv.open(path)?
+	for f in a {
+		let b = csv.open(path)?
+		for g in b { if g[1]==f[1] { n += 1 } }
+		assert csv.err(b)==""
+		assert f[1]==big(int(f[0]), 5000)+",\""
+	}
+	assert csv.err(a)==""
+	assert n==20
+	fs.remove(path)?
+}
+
+test "lines that stay" {
+	let parts: [str] = []
+	for i in 0..60 { push(parts, big(i, 6000)) }
+	let path = fs.temp_file()?
+	write_file(path, join(parts, "\n"))
+	let kept: [str] = []
+	var before = ""
+	let l = fs.lines(path)?
+	for line in l {
+		if len(kept)>0 { assert before==big(len(kept)-1, 6000) }
+		before = line
+		push(kept, line)
+	}
+	assert fs.err(l)==""
+	assert len(kept)==60
+	for i in 0..60 { assert kept[i]==big(i, 6000) }
+	fs.remove(path)?
+}
+
+fn main() {
+}

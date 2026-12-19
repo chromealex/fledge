@@ -35,9 +35,9 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 - For reads that run at the same time open one `Db` per task, for a file in WAL mode (`pragma journal_mode = wal`).
 - Errors carry SQLite's message and the SQL: `sqlite: UNIQUE constraint failed: users.name in: insert ...`.
 - Text with zero bytes in it should be stored as Blob.
-- `rows` gives the whole result; `query` and `next` give one row at a time: loop with
-  `while true { if let r = sqlite.next(q) { ... } else { break } }`. For now such a loop frees its rows only when
-  it ends, so a big result still needs memory for all of them.
+- `rows` gives the whole result; a loop over `query` gives one row at a time: `for r in q { ... }`. For now it frees
+  its rows only when it ends, so a big result still needs memory for all of them. To see an error in it, check
+  `q.err` after it.
 
 ```
 use sqlite

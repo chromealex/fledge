@@ -1,0 +1,30 @@
+// Long streams for tests/stream.sh: `long KIND N DIR` loops over N items; the peak memory must not grow with N.
+use csv
+use fs
+use regex
+use sqlite
+
+fn main() {
+	let a = args()
+	let n = int(a[1])
+	var sum: long = 0
+	if a[0]=="sqlite" {
+		let db = sqlite.open(":memory:")?
+		let sql = "with recursive t(i) as (select 1 union all select i+1 from t where i < ?) select i, 'name ' || i from t"
+		for r in sqlite.query(db, sql, [sqlite.Int(long(n))])? { sum += sqlite.as_int(r[0])+len(sqlite.as_text(r[1])) }
+	} else if a[0]=="csv" {
+		let r = csv.open(a[2]+"/"+a[1]+".csv")?
+		for f in r { sum += int(f[0])+len(f[1]) }
+		if csv.err(r)!="" { fail(csv.err(r)) }
+	} else if a[0]=="lines" {
+		let l = fs.lines(a[2]+"/"+a[1]+".csv")?
+		for line in l { sum += len(line) }
+		if fs.err(l)!="" { fail(fs.err(l)) }
+	} else {
+		let text = read_file(a[2]+"/small.txt")
+		for k in 0..n/1000 {
+			for m in regex.scan("(\\w+)=(\\d+)", text) { sum += int(m.groups[2]) }
+		}
+	}
+	print(sum)
+}

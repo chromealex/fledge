@@ -1,0 +1,18 @@
+use pages
+
+fn each[T](p: pages.Pages[T]) -> int {
+	var n = 0
+	for x in p { n += 1 }
+	return n
+}
+
+fn main() {
+	for s in pages.pages(["a", "b", "c"]) {
+		if s=="b" { break }
+		print(s)
+	}
+	var sum = 0.0
+	for x in pages.pages([1.5, 2.5]) { sum += x }
+	print(sum)
+	print(each(pages.pages([7, 8, 9])))
+}
