@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """The data-dependent modules on inputs that nobody tuned for: bench.py GROUP [runs] [--min] [--only=TEXT] [--md=FILE]
 
-GROUP is gz-pack, gz-unpack, png-read, png-write, jpeg-read, jpeg-write, json, csv, regex, or size (how small gzip,
-PNG and JPEG get and whether they come back right; no times). Every input is timed twice: `large` files as often in
+GROUP is gz-pack, gz-unpack, png-read, png-write, png-level, jpeg-read, jpeg-write, json, csv, regex, or size (how small
+gzip, PNG and JPEG get and whether they come back right; no times). png-level puts size and write time of opaque
+pictures side by side, for Pillow and PHP at their default level and at the one whose time is nearest Fledge's. Every input is timed twice: `large` files as often in
 one process as makes about 20 MB of work (pictures: 6 million pixels), `small` ones once in a fresh process, which
 includes its start. All languages read the same files and must print the same, except sizes of packed data.
 
 Inputs are made or unpacked on the first run in $UNTUNED_DATA (default: a folder in the build directory):
 data.py and images.c make ours; the Canterbury, Silesia and Kodak sets come from $UNTUNED_CORPORA (README.md says from
 where) and are checked against SHA256SUMS. Sets that are not there are left out, and the tables say so.
-$FLEDGE_BIN: another fledge than target/release/fledge.
+$UNTUNED_PHOTOS: a folder of more PNG pictures, which the pages say more about. $FLEDGE_BIN: another fledge than target/release/fledge.
 """
 import hashlib, io, json, os, shutil, statistics, subprocess, sys, zipfile
 
@@ -138,14 +139,19 @@ def say(s=""):
     REPORT.write(s + "\n")
 
 
-def table(title, rows, cols, fmt=None):
-    """rows: (name, {column: number}, tolerance)"""
+def table(title, rows, cols, fmt=None, marks=True, against=False):
+    """rows: (name, {column: number}, tolerance). against: a last column with Fledge next to the smallest of the others"""
     if not rows:
         return
-    say(f"\n### {title}\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+    say(f"\n### {title}\n\n| | " + " | ".join(cols) + (" | Fledge against the best other |" if against else " |") + "\n|---|" + "---:|" * (len(cols) + against))
     for name, vals, tol in rows:
         cells = [(fmt or ("{:.0f}" if vals[c] >= 100 else "{:.1f}")).format(vals[c]) if c in vals else "–" for c in cols]
-        say(f"| {name} | " + " | ".join(mark_row(cells, tol=tol)) + " |")
+        last = ""
+        if against:
+            best = min((c for c in cols if c in vals and not c.startswith("fledge")), key=vals.get)
+            x = vals[cols[0]] / vals[best] - 1
+            last = (f" a tie with {best} |" if abs(x) <= tol else f" {'wins' if x < 0 else 'loses'}: {100 * x:+.0f}% {best} |" if abs(x) >= 0.01 else f" {'wins' if x < 0 else 'loses'}: {100 * x:+.1f}% {best} |")
+        say(f"| {name} | " + " | ".join(mark_row(cells, tol=tol) if marks else cells) + " |" + last)
 
 
 def sets():
@@ -164,7 +170,60 @@ def pictures(ext):
     if ext == "png" and os.path.isdir(k):
         out += [(f[:-4], os.path.join(k, f), True) for f in sorted(os.listdir(k)) if f.endswith(".png")]
     tuned = [x for x in out if x[0].rsplit("-", 1)[0] in TUNED]
-    return [("given to those who tuned", tuned), ("held back from them", [x for x in out if x not in tuned])]
+    groups = [("given to those who tuned", tuned), ("held back from them", [x for x in out if x not in tuned])]
+    if ext == "png" and GROUP != "png-read" and os.environ.get("UNTUNED_PHOTOS"):
+        d = os.environ["UNTUNED_PHOTOS"]
+        groups.append(("photos of macOS, seen by nobody who tuned", [(f[:-4], os.path.join(d, f), True) for f in sorted(os.listdir(d)) if f.endswith(".png")]))
+    return groups
+
+
+def levels(tmp, rust):
+    """size and write time of opaque pictures side by side"""
+    pr, tool = programs("pic", tmp, rust=rust), differ(tmp)
+    pr = {v: pr[v] for v in ("fledge --release", "python", "php") if v in pr}
+    only, name = OPT.get("only", ""), {"python": "Pillow", "php": "PHP"}
+
+    def run(v, p, level, k):
+        size, ms = sh([*pr[v], "level", p, str(k), str(level)]).split()
+        return int(size), float(ms)
+    for part, items in pictures("png"):
+        items, rows, ratios = [x for x in split(items, tool)[0] if only in x[0]], [], {}
+        for n, p, big in items:
+            k = RUNS if big else RUNS * 20
+            own = run("fledge --release", p, 0, k)
+            cells = [f"{own[0]} in {own[1]:.2f} ms"]
+            for v in [v for v in pr if v != "fledge --release"]:
+                at = {x: run(v, p, x, k) for x in range(1, 10)}
+                near = min(at, key=lambda x: abs(at[x][1] / own[1] - 1) if at[x][1] > own[1] else abs(own[1] / at[x][1] - 1))
+                for what, x in (("default", 6), ("nearest", near)):
+                    s, ms = at[x]
+                    cells.append(f"{s} in {ms:.2f} ms" + (f" (level {x})" if what == "nearest" else ""))
+                    ratios.setdefault((v, what), []).append((s / own[0], ms / own[1]))
+            rows.append(f"| {n} | " + " | ".join(cells) + " |")
+            print(f"{n}: done", file=sys.stderr, flush=True)
+        if not rows:
+            continue
+        heads = ["Fledge", *[f"{name[v]}, {w}" for v in pr if v in name for w in ("level 6, its default", "level nearest in time")]]
+        say(f"\n### PNG, {part}, opaque, the others given RGB: bytes and time of one write\n\n| | " + " | ".join(heads) + " |\n|---|" + "---:|" * len(heads))
+        for r in rows:
+            say(r)
+        mean = lambda v: statistics.geometric_mean(v)  # noqa: E731
+        say("| **geometric mean against Fledge** | 1 | " + " | ".join(f"{mean([a for a, _ in r]):.2f}x the size, {mean([b for _, b in r]):.2f}x the time" for r in ratios.values()) + " |")
+
+
+def differ(tmp):
+    x = os.path.join(tmp, "differ")
+    sh(["cc", "-O2", "-w", "-I", os.path.join(ROOT, "vendor"), os.path.join(HERE, "differ.c"), "-o", x, "-lm"])
+    return x
+
+
+def split(items, tool):
+    """the opaque pictures, and those with transparency"""
+    opaque = [x for x in items if sh([tool, x[1]]).strip() == "opaque"]
+    return opaque, [x for x in items if x not in opaque]
+
+
+OPAQUE = [("opaque, all given the same RGBA data", "png"), ("opaque, the others given RGB", "rgb")]
 
 
 def timed(title, groups, cmds, reps, free=lambda n: False):
@@ -216,12 +275,21 @@ def main():
             items = [("regex " + n, p, n.endswith("-large")) for n, p in files("regex")]
             timed(f"regex {w}", [("ours", items)], {v: (lambda p, c=c: [*c, p]) for v, c in pr.items()}, lambda p: 1,
                   free=lambda n, w=w: w == "replace" and "alphabets" in n)  # its length is in characters in Python, Node and Ruby
+    elif GROUP == "png-level":
+        levels(tmp, rust)
     elif GROUP.startswith(("png-", "jpeg-")):
         kind, mode = GROUP.split("-")
         pr = programs("pic", tmp, rust=rust)
-        arg = "read" if mode == "read" else kind
-        timed(f"{kind.upper()}, {'reading' if mode == 'read' else 'writing'}", pictures("jpg" if GROUP == "jpeg-read" else "png"),
-              {v: (lambda p, c=c: [*c, arg, p]) for v, c in pr.items()}, lambda p: 15 if "kodim" in p else 3, free=lambda n: mode != "read")
+        if GROUP == "png-write":  # opaque pictures twice: Fledge finds out by itself that they need no alpha
+            tool = differ(tmp)
+            parts = [(name, *split(items, tool)) for name, items in pictures("png")]
+            for what, arg in [*OPAQUE, ("with transparency", "png")]:
+                timed("PNG, writing", [(f"{name}, {what}", alpha if what == "with transparency" else opaque) for name, opaque, alpha in parts],
+                      {v: (lambda p, c=c: [*c, arg, p]) for v, c in pr.items()}, lambda p: 15 if "kodim" in p else 3, free=lambda n: True)
+        else:
+            arg = "read" if mode == "read" else kind
+            timed(f"{kind.upper()}, {'reading' if mode == 'read' else 'writing'}", pictures("jpg" if GROUP == "jpeg-read" else "png"),
+                  {v: (lambda p, c=c: [*c, arg, p]) for v, c in pr.items()}, lambda p: 15 if "kodim" in p else 3, free=lambda n: mode != "read")
     elif GROUP == "size":
         sizes(tmp, rust)
     else:
@@ -250,32 +318,42 @@ def sizes(tmp, rust):
                 row[v] = os.path.getsize(out)
             rows.append((f"{n} ({os.path.getsize(p):,} bytes)", row, 0.005))
         table(f"gzip level 6, {part}: bytes", rows, [c for c in COMPILED + INTERP if c in gz and c not in skip], "{:.0f}")
-    differ = os.path.join(tmp, "differ")
-    sh(["cc", "-O2", "-w", "-I", os.path.join(ROOT, "vendor"), os.path.join(HERE, "differ.c"), "-o", differ, "-lm"])
+    tool = differ(tmp)
     pic = programs("pic", tmp, rust=rust)
     cols = [c for c in COMPILED + INTERP if c in pic and c not in skip]
-    for kind in ("png", "jpeg"):
-        for part, items in pictures("png"):
-            rows, quality = [], []
-            for n, p, _ in items:
-                row, q = {}, {}
+    for part, items in pictures("png"):
+        opaque, alpha = split(items, tool)
+        for what, mode, its in [(*OPAQUE[0], opaque), (*OPAQUE[1], opaque), ("with transparency", "png", alpha)]:
+            rows = []
+            for n, p, _ in its:
+                row = {}
                 for v in cols:
-                    sh([*pic[v], "save-" + kind, p, out + "." + kind])
-                    d = sh([differ, p, out + "." + kind])
-                    if kind == "png" and d != "same" and not (v == "php" and d == "other alpha"):  # GD has 7 bits of alpha
+                    sh([*pic[v], "save-" + mode, p, out + ".png"])
+                    d = sh([tool, p, out + ".png"]).strip()
+                    if d != "same" and not (v == "php" and d == "other alpha"):  # GD has 7 bits of alpha
                         sys.exit(f"PNG of {n} by {v}: {d}")
-                    row[v] = os.path.getsize(out + "." + kind)
-                    if kind == "jpeg":
-                        if sampling(out + ".jpeg") != ((1, 1),) * 3:
-                            sys.exit(f"JPEG of {n} by {v} is not 4:4:4: the others do more work")
-                        q[v] = 99.9 if d == "same" else float(d)
+                    row[v] = os.path.getsize(out + ".png")
                 rows.append((n, row, 0.005))
-                quality.append((n, q))
-            table(f"{kind.upper()}{' at quality 91, 4:4:4' if kind == 'jpeg' else ''}, {part}: bytes", rows, cols, "{:.0f}")
-            if kind == "jpeg" and quality:
-                say(f"\n### JPEG at quality 91, 4:4:4, {part}: PSNR in dB, higher is better\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
-                for n, q in quality:
-                    say(f"| {n} | " + " | ".join(mark_row([f"{q[c]:.1f}" for c in cols], higher_better=True, tol=0.005)) + " |")
+            fair = mode == "rgb" or what == "with transparency"
+            table(f"PNG, {part}, {what}: bytes", rows, cols, "{:.0f}", marks=fair, against=fair)
+    for part, items in pictures("png"):
+        rows, quality = [], []
+        for n, p, _ in items:
+            row, q = {}, {}
+            for v in cols:
+                sh([*pic[v], "save-jpeg", p, out + ".jpeg"])
+                d = sh([tool, p, out + ".jpeg"]).strip()
+                row[v] = os.path.getsize(out + ".jpeg")
+                if sampling(out + ".jpeg") != ((1, 1),) * 3:
+                    sys.exit(f"JPEG of {n} by {v} is not 4:4:4: the others do more work")
+                q[v] = 99.9 if d == "same" else float(d)
+            rows.append((n, row, 0.005))
+            quality.append((n, q))
+        table(f"JPEG at quality 91, 4:4:4, {part}: bytes", rows, cols, "{:.0f}")
+        if quality:
+            say(f"\n### JPEG at quality 91, 4:4:4, {part}: PSNR in dB, higher is better\n\n| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols))
+            for n, q in quality:
+                say(f"| {n} | " + " | ".join(mark_row([f"{q[c]:.1f}" for c in cols], higher_better=True, tol=0.005)) + " |")
 
 
 if __name__ == "__main__":
