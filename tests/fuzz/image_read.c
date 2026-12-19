@@ -69,8 +69,14 @@ static int decode_file(const uint8_t *data, size_t n, unsigned char *out, size_t
     // a real file: fmemopen refuses to go past the end, which stb does when a segment claims too much
     static FILE *f;
     if (!f && !(f = tmpfile())) stop("no temporary file");
-    rewind(f);
-    if (fwrite(data, 1, n, f) != n || fflush(f) != 0 || ftruncate(fileno(f), (off_t)n) != 0) stop("cannot write the temporary file");
+    for (int tries = 0;; tries++) {  // a disk that is full for a moment says nothing about the reader
+        rewind(f);
+        clearerr(f);
+        if (fwrite(data, 1, n, f) == n && fflush(f) == 0 && ftruncate(fileno(f), (off_t)n) == 0) break;
+        if (tries == 0 || tries == 300) perror("the temporary file");
+        if (tries == 300) stop("cannot write the temporary file");
+        sleep(1);
+    }
     rewind(f);
     int w = 0, h = 0, c = 0, r = -2;
     const char *why;
