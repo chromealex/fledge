@@ -47,7 +47,7 @@ MISSING = []
 if TEST:
     MISSING = [c for c, f in (("slang", SLANGC), ("slang via SPIR-V", SLANGC), ("rust-gpu", BUILDER)) if not os.path.exists(f)]
     if MISSING:
-        print(f"not tested, no tool for them in $SHADER_TOOLS: {', '.join(MISSING)}")
+        print(f"SKIP real shaders of {', '.join(MISSING)}: no slangc or rust-gpu builder (SHADER_TOOLS, RUSTGPU_TARGET; bench/shaders/tools.py)")
         ONLY_COLS = [c for c in ONLY_COLS or COLS if c not in MISSING]
 STAGE = {"comp": "comp", "frag": "frag", "vert": "vert"}
 

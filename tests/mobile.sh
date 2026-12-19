@@ -15,12 +15,14 @@ fail() { echo "FAIL $*"; bad=1; }
 printf 'fn main() {\n\tprint("hi")\n}\n' >"$tmp/hi.fdg"
 
 targets=
-if [ "$(uname)" = Darwin ] && xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+if [ "$(uname)" != Darwin ]; then
+	echo "SKIP mobile ios: macOS only"
+elif xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
 	targets="aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios-sim"
 else
 	echo "SKIP mobile ios: no Xcode with the iOS SDK"
 fi
-if "$fledge" build --target aarch64-linux-android "$tmp/hi.fdg" -o "$tmp/hi" 2>&1 | grep -q "no Android NDK"; then
+if "$fledge" build --target aarch64-linux-android "$tmp/hi.fdg" -o "$tmp/hi" 2>&1 | grep -q "no Android NDK found" && [ -z "$ANDROID_NDK_HOME" ]; then
 	echo "SKIP mobile android: no Android NDK (ANDROID_NDK_HOME)"
 else
 	targets="$targets aarch64-linux-android x86_64-linux-android"
@@ -45,6 +47,8 @@ adb_ok=
 [ -n "$FLEDGE_ADB" ] && command -v adb >/dev/null && [ "$(adb devices 2>/dev/null | grep -c 'device$')" -gt 0 ] && adb_ok=1
 # only building (no simulator, no device): fewer files
 [ -z "$FLEDGE_SIM" ] && [ -z "$adb_ok" ] && files="basics std_json std_random parallel channels"
+[ -n "$FLEDGE_SIM" ] || echo "SKIP mobile runs on iOS: no simulator given (FLEDGE_SIM)"
+[ -n "$adb_ok" ] || echo "SKIP mobile runs on Android: FLEDGE_ADB=1 is not set, or adb sees no device"
 abi=
 [ -n "$adb_ok" ] && abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
 n=0

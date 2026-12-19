@@ -38,6 +38,8 @@ if xcrun --show-sdk-path > /dev/null 2>&1; then
     grep -q '^fn MTKViewDelegate_drawInMTKView(c: objc.id, f: fn(objc.id, objc.id)) -> bool' "$dir/apple.fdg" || fail "objc_bindgen: no delegate method"
     "$fledge" fmt "$dir/apple.fdg" > /dev/null || fail "fmt of the bindings"
     cmp -s "$dir/apple.fdg" "$m/apple.fdg" || echo "note: examples/metal/apple.fdg differs from this SDK's (regenerate it with the line in examples/metal/README.md)"
+else
+    echo "SKIP objc_bindgen: no macOS SDK"
 fi
 
 # the Metal demo: shaders from Fledge, a render pass and a compute pass checked by pixels and numbers

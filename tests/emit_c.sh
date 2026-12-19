@@ -28,7 +28,7 @@ want=$("$fledge" run f.fdg)
 "$fledge" build --release --emit-c f.c f.fdg -o f > /dev/null || fail "build f.fdg with --emit-c"
 fma=; grep -qw fma /proc/cpuinfo 2>/dev/null && fma=-mfma # x86-64: without it there is nothing to fuse
 for cc in cc gcc clang; do
-    command -v $cc > /dev/null || continue
+    command -v $cc > /dev/null || { echo "SKIP emit_c with $cc: no $cc"; continue; }
     case "$($cc -dumpmachine)" in *msvc*) echo "SKIP $cc: the kept C needs MinGW on Windows"; continue ;; esac
     rm -f q q.exe
     $cc -O2 $fma -w f.c -o q -lm -pthread || { fail "$cc does not build the kept C"; continue; }

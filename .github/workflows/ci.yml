@@ -50,6 +50,11 @@ jobs:
         run: cargo build --release
       - name: unit tests
         run: cargo test --lib
+      # tests/lsp.sh also talks to `fledge lsp` with the JSON-RPC library of the VS Code extension, and fails without it here
+      - name: JSON-RPC library of the VS Code extension
+        if: matrix.name == 'linux-x86-64'
+        working-directory: editors/vscode
+        run: npm ci --ignore-scripts --omit=dev && echo "FLEDGE_TEST_JSONRPC=1" >> "$GITHUB_ENV"
       - name: tests
         if: ${{ !cancelled() }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh

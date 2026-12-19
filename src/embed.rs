@@ -857,11 +857,14 @@ fn front(src: &str, hosts: &[Host], types: &[HostType], granted: &[Item]) -> Res
     Ok((prog, deny, kinds))
 }
 
-/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays).
-fn names_of(prog: &Prog, gone: &[String]) -> HashMap<String, usize> {
+/// Functions callable by name; not those in `gone` (removed by a reload, whose code stays). A function of the source
+/// goes before one of the same name in a module, wherever a reload put them.
+fn names_of(prog: &Prog, gone: &[usize]) -> HashMap<String, usize> {
     let mut names = HashMap::new();
-    for (i, f) in prog.funcs.iter().enumerate() {
-        if !f.is_test && !f.name.starts_with("__fledge_keep_") && !f.name.starts_with("abort_host_") && !gone.contains(&f.name) {
+    let own = |i: &usize| prog.homes.get(*i).is_some_and(|h| h.is_empty());
+    for i in (0..prog.funcs.len()).filter(own).chain((0..prog.funcs.len()).filter(|i| !own(i))) {
+        let f = &prog.funcs[i];
+        if !f.is_test && !f.name.starts_with("__fledge_keep_") && !f.name.starts_with("abort_host_") && !gone.contains(&i) {
             names.entry(f.name.clone()).or_insert(i);
         }
     }
@@ -953,12 +956,12 @@ pub extern "C" fn fledge_reload(p: *mut Program, source: *const c_char, error_ou
     }
     let mut plan = match crate::hot::plan(&p.shape().prog, new, p.code.room(), false) {
         Ok(plan) => plan,
-        Err(why) => {
+        Err((why, _)) => {
             give(error_out, format!("{{\"ok\":false,\"restart\":{why}}}"));
             return 2;
         }
     };
-    let names = names_of(&plan.prog, &plan.removed);
+    let names = names_of(&plan.prog, &plan.gone);
     let sigs: Vec<Option<Sig>> = (0..plan.prog.funcs.len()).map(|i| sig_of(&plan.prog, i, &kinds)).collect();
     let natives = match natives(&names, &sigs, &p.hosts) {
         Ok(x) => x,
@@ -1008,7 +1011,8 @@ fn native(name: String, f: HostFn, user: usize, sig: Sig) -> Box<dyn Fn(&[V]) ->
 }
 
 thread_local! {
-    /// The program and function of the last call on this thread (see prepare_call).
+    /// The functions of the program (its Shape, another one after a reload) and the function of the last call on this
+    /// thread (see prepare_call).
     static LAST_FN: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 /// What a call needs to start: the function and its values, checked. Gives the error code and JSON otherwise.
@@ -1018,18 +1022,18 @@ pub(crate) fn prepare_call<'a>(p: &'a Program, name: *const c_char, args: *const
     }
     let args: &[FledgeValue] = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(args, n as usize) } };
     // a host calls the same function many times in a row: the last one found on this thread is checked first
-    let (lp, li) = LAST_FN.get();
-    let i = if lp == p as *const Program as usize && li < p.shape().prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == p.shape().prog.funcs[li].name.as_bytes() {
+    let shape = p.shape();
+    let (ls, li) = LAST_FN.get();
+    let i = if ls == shape as *const Shape as usize && li < shape.prog.funcs.len() && !name.is_null() && unsafe { CStr::from_ptr(name) }.to_bytes() == shape.prog.funcs[li].name.as_bytes() {
         li
     } else {
         let name = unsafe { text(name) };
-        let Some(&i) = p.shape().names.get(name) else {
+        let Some(&i) = shape.names.get(name) else {
             return Err(error("FDG0005", &format!("there is no function `{name}`")));
         };
-        LAST_FN.set((p as *const Program as usize, i));
+        LAST_FN.set((shape as *const Shape as usize, i));
         i
     };
-    let shape = p.shape();
     let name = shape.prog.funcs[i].name.as_str();
     let f = &shape.prog.funcs[i];
     if args.len() != f.nparams {

@@ -61,5 +61,7 @@ if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] && arch -x86_64 /usr/
     else
         fail "x86-64 build: $(head -c 800 log)"
     fi
+elif [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
+    echo "SKIP asm_ref x86-64: no Rosetta"
 fi
 exit $bad
