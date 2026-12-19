@@ -51,17 +51,17 @@ sizes: 1
 big_sum: 1499998500000
 fledge says hi
 item: 2 error none
-handler: {"code":"FDG1001","message":"index 7 is out of range for length 3","line":246}
+handler: {"code":"FDG1001","message":"index 7 is out of range for length 3","at":"246"}
 item 7: 0
-item 7 error: {"code":"FDG1001","message":"index 7 is out of range for length 3","line":246}
-handler: {"code":"FDG1001","message":"index -1 is out of range for length 3","line":253}
+item 7 error: {"code":"FDG1001","message":"index 7 is out of range for length 3","at":"246"}
+handler: {"code":"FDG1001","message":"index -1 is out of range for length 3","at":"253"}
 checked_item: 101
 checked_item 9: 1 out
 add after errors: 2 error none
-handler: {"code":"FDG1017","message":"int overflow: the result does not fit in 32 bits; use long","line":24}
+handler: {"code":"FDG1017","message":"int overflow: the result does not fit in 32 bits; use long","at":"24"}
 overflow: 0
-handler: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","line":257}
-quit: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","line":257}
+handler: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","at":"257"}
+quit: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","at":"257"}
 handler calls: 4
 loop: 3000000
 threads: 0 bad

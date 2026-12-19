@@ -5,5 +5,5 @@ apply: 12 total 21
 adder: 101
 heavier: 3 4.5 2
 parse_pos: 1 not a number: oops
-item: 0 {"code":"FDG1001","message":"index 0 is out of range for length 0","line":246}
+item: 0 {"code":"FDG1001","message":"index 0 is out of range for length 0","at":"246"}
 threads: 0 bad
