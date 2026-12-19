@@ -1341,7 +1341,7 @@ impl<'a> Checker<'a> {
             Ty::Struct(_) => std,
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
-            // an object that a region owns comes only from the objc module, which records it (spec/objc.md)
+            // an object that a region owns comes only from the objc module, which records it (spec/modules/objc.md)
             Ty::Obj => !ret || std,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,

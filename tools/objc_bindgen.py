@@ -7,20 +7,21 @@ clang dumps the declarations whose names contain a prefix (-Xclang -ast-dump=jso
 Objective-C probe, compiled and run once, gives the layout of every struct (@encode, sizeof) and the value of every
 enum constant. The output is one Fledge file that uses the standard module `objc`:
 
-- each method of the chosen classes and protocols becomes `fn selector_parts(o: ptr, ...)` over an `extern fn` of
+- each method of the chosen classes and protocols becomes `fn selector_parts(o: objc.id, ...)` over an `extern fn` of
   objc_msgSend with that signature; class methods are `fn Class_selector(...)`; on a clash of names with other
   types the class name goes in front;
 - property getters and setters are methods (`label(o)`, `setLabel(o, s)`);
-- enum constants become `const`; C structs become Fledge structs, and messages that take them by value get their
-  fields as the ABI of arm64 wants them (up to four floats in float registers, up to 16 bytes in integer
-  registers, larger ones as a pointer to a copy);
+- a result that is an object is an `objc.id` that the region of the caller releases, by the rules of ARC: the family of
+  the method (alloc, new, copy, mutableCopy, init) or the attribute that overrides it;
+- enum constants become `const`; C structs become Fledge structs, and messages that take or return them by value get
+  their fields as the ABI wants them: arm64 of Apple, or x86-64 System V behind `if target.arch == "x86_64"` where
+  the two differ;
 - a protocol method gets `fn Protocol_method(class, f)`, which adds f as that method to a class of your own
   (objc.subclass), with the right type encoding.
 
-Integers are `long` on the Fledge side (NSUInteger too), BOOL is `bool`, CGFloat `f64`, objects, classes,
-selectors, blocks and pointers `ptr`, `const char *` `str`. Methods with types that cannot be expressed (variadic,
+Integers are `long` on the Fledge side (NSUInteger too), BOOL is `bool`, CGFloat `f64`, objects, classes
+and blocks `objc.id`, selectors and pointers `ptr`, `const char *` `str`. Methods with types that cannot be expressed (variadic,
 unions, structs of mixed int and float fields) are left out and listed at the end of the file.
-Only arm64 (Apple silicon, iOS) is supported: the struct lowering follows its calling convention.
 """
 import argparse
 import json
@@ -451,7 +452,7 @@ class Out:
             e = exprs[i]
             n = SIZES[t]
             if t == "bool":
-                v = f"(if {e} {{ 1 }} else {{ 0 }})"
+                v = f"(match {e} {{ true => long(1), false => long(0) }})"
             elif t == "ptr":
                 return None  # Fledge has no number of a ptr
             elif n == 8:
@@ -694,7 +695,7 @@ class Out:
                 t = {"obj": "objc.id", "ptr": "ptr", "str": "str"}[k[0]]
                 f_params.append(f"{n}: {t}")
                 items.append((k[0], t, n))
-        # ownership by the rules of ARC (spec/objc.md): the method family, or the attribute that overrides it
+        # ownership by the rules of ARC (spec/modules/objc.md): the method family, or the attribute that overrides it
         attrs = {a.get("kind") for a in x.get("inner", []) if isinstance(a, dict)}
         family = re.match(r"_*(alloc|new|copy|mutableCopy|init)([A-Z_:]|$)", sel)
         init = family is not None and family.group(1) == "init"

@@ -3,7 +3,7 @@
 link "objc"
 link "Foundation.framework"
 
-// Objects are `objc.id`: the region of the value that holds one releases it (spec/objc.md), so programs call
+// Objects are `objc.id`: the region of the value that holds one releases it (spec/modules/objc.md), so programs call
 // neither retain nor release. A class lives as long as the program.
 
 // the class of that name; nil when there is none
@@ -43,7 +43,7 @@ extern fn autorelease(o: ptr) -> ptr = "objc_autorelease"
 // the reference count of an object, for tests
 extern fn retain_count(o: objc.id) -> long = "fdg_objc_retain_count"
 // An autorelease pool, popped with drain. Rarely needed: every function and loop round that takes objects has
-// one of its own (spec/objc.md).
+// one of its own (spec/modules/objc.md).
 extern fn pool() -> ptr = "fdg_objc_pool"
 extern fn drain(p: ptr) = "fdg_objc_drain"
 
@@ -59,18 +59,18 @@ extern fn _family(name: str, n: long) -> int = "fdg_objc_family"
 // The objc.id of a message result by the rules of ARC: methods of the alloc, new, copy and mutableCopy families
 // give +1, init consumes its receiver and gives +1, the others +0.
 fn _result(name: str, r: ptr) -> objc.id {
-	return if _family(name, long(len(name))) == 0 { take(r) } else { own(r) }
+	return match _family(name, long(len(name)))==0 { true => take(r), false => own(r) }
 }
 // a message without arguments whose result is an object (or nothing): send(app, "run")
 fn send(o: objc.id, name: str) -> objc.id {
-	if _family(name, long(len(name))) == 2 {
+	if _family(name, long(len(name)))==2 {
 		return own(_send(borrow(lend(o)), sel(name)))
 	}
 	return _result(name, _send(o, sel(name)))
 }
 // a message with one object argument: send1(window, "setContentView:", view)
 fn send1(o: objc.id, name: str, a: objc.id) -> objc.id {
-	if _family(name, long(len(name))) == 2 {
+	if _family(name, long(len(name)))==2 {
 		return own(_send_p(borrow(lend(o)), sel(name), a))
 	}
 	return _result(name, _send_p(o, sel(name), a))
@@ -138,8 +138,8 @@ fn method(c: objc.id, name: str, types: str, block: objc.id) -> bool {
 // Blocks: a block that calls a function value; the API that keeps it copies it. One function per type of
 // function value; for another type declare your own, the same way:
 //   extern fn my_block(f: fn(objc.id, long) -> bool) -> objc.id = "fdg_objc_block"
-// (only the standard module may give objc.id from C; a program declares `-> ptr` and gets a block that the
-// current region owns.) Objects that the function gets are lent for the call: an object it stores to keep is
+// (only the standard module may give objc.id from C; a program declares `-> ptr` and takes the result: the
+// block belongs to the current region already.) Objects that the function gets are lent for the call: an object it stores to keep is
 // held by the region of the place it goes into. The function value must live as long as the block may be called:
 // a named function, or an inline one made in main (spec/memory.md). The block may be called on another thread
 // (Metal's completion handlers are).

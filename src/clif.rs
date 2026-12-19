@@ -3,7 +3,7 @@
 use crate::ast::*;
 use crate::cgen::{fold_op, key_str, text_type};
 use crate::own::{self, Keep};
-use crate::fast::{appended, chain, growing, only_reads, scalar, Facts};
+use crate::fast::{self, appended, chain, growing, only_reads, scalar, Facts};
 use cranelift::codegen::ir::{
     AliasRegion, AliasRegionData, BlockArg, ExtFuncData, ExternalName, FuncRef, GlobalValue, InstructionData, Opcode, SourceLoc,
     UserExternalName,
@@ -50,7 +50,7 @@ pub const RUNTIME: &[Sig] = &[
     ("tn_keep_str", &[I, I], Some(I)), ("tn_append_in", &[I, I, I, I], Some(I)), ("tn_grow_in", &[I, I, I], None),
     ("tn_map_put_in", &[I, I, I, I], Some(I)), ("tn_side_enter_f", &[I], None), ("tn_side_round", &[I], None), ("tn_drop_in", &[I, I, I], None),
     ("tn_keep_new", &[I, I], Some(I)), ("tn_map_put_drop", &[I, I, I, I, I], Some(I)), ("tn_map_new_in", &[I], Some(I)), ("tn_set_in", &[I, I, I, I], Some(I)), ("tn_alloc_in", &[I, I], Some(I)), ("tn_arr_new_in", &[I, I, I, I], Some(I)),
-    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_keep_obj", &[I, I], Some(I)),
+    ("tn_conc", &[I, I, I, I, I], Some(I)), ("tn_objc_pool", &[], None), ("tn_objc_take", &[I, I], Some(I)), ("tn_cb_frees", &[I], None), ("tn_keep_obj", &[I, I], Some(I)),
     ("tn_tr_enter", &[I], Some(I)), ("tn_tr_set", &[I], None), ("tn_tr_line", &[I], None),
 ];
 
@@ -624,7 +624,7 @@ struct G<'b, 'a> {
     svs: HashMap<usize, Value>,
     /// for the next struct, array or enum literal: the keep loop whose older arena it is made in
     keep_to: Option<usize>,
-    /// marks of loops whose rounds get an autorelease pool (objc.id, spec/objc.md)
+    /// marks of loops whose rounds get an autorelease pool (objc.id, spec/modules/objc.md)
     pools: HashSet<Value>,
 }
 
@@ -661,6 +661,22 @@ impl<'a> G<'_, 'a> {
             if self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).is_some_and(|i| self.env.facts.objc(i)) {
                 self.rt("tn_objc_pool", &[]);
             }
+        }
+        // a callback of Objective-C: see fast::Back
+        let at = self.p.funcs.iter().position(|g| std::ptr::eq(g, f));
+        match at.map_or(&fast::Back::No, |i| self.env.facts.back(i)) {
+            fast::Back::Takes(v) => {
+                let no = self.b.ins().iconst(I, 0);
+                for k in v {
+                    let o = self.b.use_var(self.vars[*k]);
+                    self.rt("tn_objc_take", &[o, no]);
+                }
+            }
+            fast::Back::Frees => {
+                let me = self.b.use_var(self.vars[0]);
+                self.rt("tn_cb_frees", &[me]);
+            }
+            fast::Back::No => {}
         }
         if fledge::trace() {
             let me = self.p.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
@@ -909,7 +925,7 @@ impl<'a> G<'_, 'a> {
     }
     fn keep_str(&mut self, v: Value, ty: &Ty, keep: Option<usize>) -> Value {
         match keep {
-            // an object gets a reference of the older arena (spec/objc.md)
+            // an object gets a reference of the older arena (spec/modules/objc.md)
             Some(t) if *ty == Ty::Obj => {
                 let sv = self.svs[&t];
                 self.rt("tn_keep_obj", &[v, sv]).unwrap()

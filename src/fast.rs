@@ -166,6 +166,16 @@ pub struct Facts {
     pub tidy: Vec<bool>,
     /// which structs are values (spec/values.md)
     values: Vals,
+    back: Vec<Back>,
+}
+/// A function value as a callback of Objective-C (spec/modules/objc.md), which lends it its objects.
+#[derive(Clone, PartialEq)]
+pub enum Back {
+    No,
+    /// it may keep what it gets: the region takes a reference to these parameters first (tn_objc_take)
+    Takes(Vec<usize>),
+    /// it gives an object and keeps nothing: what it made is freed when it returns to C (tn_cb_frees)
+    Frees,
 }
 /// Looks at one function body; `calls` collects the functions it calls.
 struct Look<'a> {
@@ -425,7 +435,7 @@ impl Facts {
                 Some(x) => {
                     let texts = x.ret == Ty::Str || (0..x.params.len()).any(|k| x.params[k] == Ty::Str && !crate::inline::in_place(x, k));
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
-                    // an objc.id result is recorded in the region of the call, which releases it (spec/objc.md)
+                    // an objc.id result is recorded in the region of the call, which releases it (spec/modules/objc.md)
                     Info { pure: false, fails, cost: None, makes: texts || x.ret == Ty::Obj, keeps: false, resizes: false, objc: x.ret == Ty::Obj }
                 }
                 None => l.block(&f.body),
@@ -457,28 +467,31 @@ impl Facts {
         }
         let mut tidy = vec![false; n];
         for what in 0..6 {
-            if what == 3 {
+            if what == 4 {
                 for (i, f) in p.funcs.iter().enumerate() {
-                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !ends_in_call(&f.body);
+                    // `return f(x)` stays a jump, so that recursion needs no stack; a function that takes Objective-C
+                    // objects and is not recursive releases them first
+                    let jumps = ends_in_call(&f.body) && !(funcs[i].objc && open[i] == 0);
+                    tidy[i] = plain(&f.ret_ty, &values) && !funcs[i].keeps && stores[i].is_empty() && f.name != "main" && !f.is_test && f.ext.is_none() && !jumps;
                 }
             }
             // a tidy function that makes something is not a reason for its callers to clean up
-            let bad = |i: &Info| [!i.pure, i.fails, i.keeps, i.makes, i.resizes, i.objc][what];
+            let bad = |i: &Info| [i.objc, !i.pure, i.fails, i.keeps, i.makes, i.resizes][what];
             let mut todo: Vec<usize> = (0..n).filter(|i| bad(&funcs[*i])).collect();
             while let Some(f) = todo.pop() {
-                if what == 3 && tidy[f] {
+                if what == 4 && tidy[f] {
                     continue;
                 }
                 for c in &callers[f] {
                     let i = &mut funcs[*c];
                     if !bad(i) {
                         match what {
-                            0 => i.pure = false,
-                            1 => i.fails = true,
-                            2 => i.keeps = true,
-                            3 => i.makes = true,
-                            4 => i.resizes = true,
-                            _ => i.objc = true,
+                            0 => i.objc = true,
+                            1 => i.pure = false,
+                            2 => i.fails = true,
+                            3 => i.keeps = true,
+                            4 => i.makes = true,
+                            _ => i.resizes = true,
                         }
                         todo.push(*c);
                     }
@@ -489,7 +502,32 @@ impl Facts {
             tidy[i] &= funcs[i].makes;
             funcs[i].makes &= !tidy[i];
         }
-        Facts { funcs, stores, tidy, values }
+        // callbacks: function values that get or give Objective-C objects
+        let mut called = vec![false; n];
+        fn marks(b: &[Stmt], called: &mut Vec<bool>) {
+            fn go(e: &Expr, called: &mut Vec<bool>) {
+                if let EK::Closure(f, _) = &e.k {
+                    if let Some(c) = called.get_mut(*f) {
+                        *c = true;
+                    }
+                }
+                parts(e, &mut |x| go(x, called));
+            }
+            for s in b {
+                exprs(s).iter().for_each(|e| go(e.0, called));
+                blocks(s).into_iter().for_each(|b| marks(b, called));
+            }
+        }
+        p.funcs.iter().for_each(|f| marks(&f.body, &mut called));
+        let mut back = vec![Back::No; n];
+        for (i, f) in p.funcs.iter().enumerate().filter(|(i, _)| called[*i]) {
+            if funcs[i].keeps || !stores[i].is_empty() {
+                back[i] = Back::Takes(f.locals[..f.nparams].iter().enumerate().filter(|(_, t)| **t == Ty::Obj).map(|(k, _)| k).collect());
+            } else if f.ret_ty == Ty::Obj && f.name.ends_with(" lambda") {
+                back[i] = Back::Frees;
+            }
+        }
+        Facts { funcs, stores, tidy, values, back }
     }
     /// What is known about function `i`, and whether it frees what it made when it returns (hot reload, src/hot.rs).
     pub fn info(&self, i: usize) -> (Info, bool) {
@@ -500,9 +538,13 @@ impl Facts {
         self.tidy[i] || self.funcs[i].makes
     }
     /// Does function `i` take Objective-C objects, itself or in functions it calls? Then a tidy one gets an
-    /// autorelease pool that its region pops (spec/objc.md).
+    /// autorelease pool that its region pops (spec/modules/objc.md).
     pub fn objc(&self, i: usize) -> bool {
         self.funcs[i].objc
+    }
+    /// What function `i` does at its start because C may call it as a callback.
+    pub fn back(&self, i: usize) -> &Back {
+        &self.back[i]
     }
     /// The same for a loop body that frees its rounds: a pool per round.
     pub fn objc_body(&self, cond: Option<&Expr>, body: &[Stmt]) -> bool {

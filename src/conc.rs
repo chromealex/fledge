@@ -110,7 +110,7 @@ fn let_(id: usize, e: Expr, mutable: bool) -> Stmt {
 }
 /// A value that holds no memory of a thread: copied as its bytes, and kept by a part as it is.
 fn bits(t: &Ty) -> bool {
-    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..))
+    !matches!(t, Ty::Str | Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Fn(..) | Ty::Obj)
 }
 
 /// Bytes of `t` in compiled code, where value structs and enums are in place (spec/values.md; values::decide
@@ -182,6 +182,7 @@ impl<'a> Desc<'a> {
                 let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
                 format!("e {} {}", vs.len(), all.join(" "))
             }
+            Ty::Obj => "q".into(), // the same object, with a reference of the other thread
             Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
             _ => format!("n {}", t.size()),
         };

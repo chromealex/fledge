@@ -990,7 +990,7 @@ fn newCommandQueueWithDescriptor(o: objc.id, descriptor: objc.id) -> objc.id {
 
 // -[MTLDevice heapTextureSizeAndAlignWithDescriptor:]
 fn heapTextureSizeAndAlignWithDescriptor(o: objc.id, desc: objc.id) -> MTLSizeAndAlign {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m5(o, objc.sel("heapTextureSizeAndAlignWithDescriptor:"), desc, 0, 0, v)
 		return MTLSizeAndAlign { size: long(v[0]), align: long(v[1]) }
@@ -1003,7 +1003,7 @@ fn heapTextureSizeAndAlignWithDescriptor(o: objc.id, desc: objc.id) -> MTLSizeAn
 
 // -[MTLDevice heapBufferSizeAndAlignWithLength:options:]
 fn heapBufferSizeAndAlignWithLength_options(o: objc.id, length: long, options: long) -> MTLSizeAndAlign {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("heapBufferSizeAndAlignWithLength:options:"), length, options, 0, v)
 		return MTLSizeAndAlign { size: long(v[0]), align: long(v[1]) }
@@ -1276,7 +1276,7 @@ fn newIOFileHandleWithURL_compressionMethod_error(o: objc.id, url: objc.id, comp
 
 // -[MTLDevice sparseTileSizeWithTextureType:pixelFormat:sampleCount:]
 fn sparseTileSizeWithTextureType_pixelFormat_sampleCount(o: objc.id, textureType: long, pixelFormat: long, sampleCount: long) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m23(v, o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:"), textureType, pixelFormat, sampleCount)
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -1289,7 +1289,7 @@ fn sparseTileSizeWithTextureType_pixelFormat_sampleCount(o: objc.id, textureType
 
 // -[MTLDevice convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:]
 fn convertSparsePixelRegions_toTileRegions_withTileSize_alignmentMode_numRegions(o: objc.id, pixelRegions: ptr, tileRegions: ptr, tileSize: MTLSize, mode: long, numRegions: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m25(o, objc.sel("convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:"), pixelRegions, tileRegions, mode, numRegions, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(tileSize.width), long(tileSize.height), long(tileSize.depth))
 	} else {
 		let _tileSize: [u64] = [u64(tileSize.width), u64(tileSize.height), u64(tileSize.depth)]
@@ -1299,7 +1299,7 @@ fn convertSparsePixelRegions_toTileRegions_withTileSize_alignmentMode_numRegions
 
 // -[MTLDevice convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:]
 fn convertSparseTileRegions_toPixelRegions_withTileSize_numRegions(o: objc.id, tileRegions: ptr, pixelRegions: ptr, tileSize: MTLSize, numRegions: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m25(o, objc.sel("convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:"), tileRegions, pixelRegions, numRegions, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(tileSize.width), long(tileSize.height), long(tileSize.depth))
 	} else {
 		let _tileSize: [u64] = [u64(tileSize.width), u64(tileSize.height), u64(tileSize.depth)]
@@ -1314,7 +1314,7 @@ fn sparseTileSizeInBytesForSparsePageSize(o: objc.id, sparsePageSize: long) -> l
 
 // -[MTLDevice sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:]
 fn sparseTileSizeWithTextureType_pixelFormat_sampleCount_sparsePageSize(o: objc.id, textureType: long, pixelFormat: long, sampleCount: long, sparsePageSize: long) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m27(v, o, objc.sel("sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:"), textureType, pixelFormat, sampleCount, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sparsePageSize)
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -1367,7 +1367,7 @@ fn newBinaryArchiveWithDescriptor_error(o: objc.id, descriptor: objc.id, error: 
 
 // -[MTLDevice accelerationStructureSizesWithDescriptor:]
 fn accelerationStructureSizesWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLAccelerationStructureSizes {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m30(v, o, objc.sel("accelerationStructureSizesWithDescriptor:"), descriptor)
 		return MTLAccelerationStructureSizes { accelerationStructureSize: long(v[0]), buildScratchBufferSize: long(v[1]), refitScratchBufferSize: long(v[2]) }
@@ -1390,7 +1390,7 @@ fn newAccelerationStructureWithDescriptor(o: objc.id, descriptor: objc.id) -> ob
 
 // -[MTLDevice heapAccelerationStructureSizeAndAlignWithSize:]
 fn heapAccelerationStructureSizeAndAlignWithSize(o: objc.id, size: long) -> MTLSizeAndAlign {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("heapAccelerationStructureSizeAndAlignWithSize:"), size, 0, 0, v)
 		return MTLSizeAndAlign { size: long(v[0]), align: long(v[1]) }
@@ -1403,7 +1403,7 @@ fn heapAccelerationStructureSizeAndAlignWithSize(o: objc.id, size: long) -> MTLS
 
 // -[MTLDevice heapAccelerationStructureSizeAndAlignWithDescriptor:]
 fn heapAccelerationStructureSizeAndAlignWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLSizeAndAlign {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m5(o, objc.sel("heapAccelerationStructureSizeAndAlignWithDescriptor:"), descriptor, 0, 0, v)
 		return MTLSizeAndAlign { size: long(v[0]), align: long(v[1]) }
@@ -1421,7 +1421,7 @@ fn newResidencySetWithDescriptor_error(o: objc.id, desc: objc.id, error: ptr) ->
 
 // -[MTLDevice tensorSizeAndAlignWithDescriptor:]
 fn tensorSizeAndAlignWithDescriptor(o: objc.id, descriptor: objc.id) -> MTLSizeAndAlign {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m5(o, objc.sel("tensorSizeAndAlignWithDescriptor:"), descriptor, 0, 0, v)
 		return MTLSizeAndAlign { size: long(v[0]), align: long(v[1]) }
@@ -1534,7 +1534,7 @@ fn architecture(o: objc.id) -> objc.id {
 
 // -[MTLDevice maxThreadsPerThreadgroup]
 fn maxThreadsPerThreadgroup(o: objc.id) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m33(v, o, objc.sel("maxThreadsPerThreadgroup"))
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -2022,7 +2022,7 @@ fn setVertexBuffer_offset_attributeStride_atIndex(o: objc.id, buffer: objc.id, o
 
 // -[MTLRenderCommandEncoder setVertexBuffers:offsets:attributeStrides:withRange:]
 fn setVertexBuffers_offsets_attributeStrides_withRange(o: objc.id, buffers: objc.id, offsets: ptr, strides: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setVertexBuffers:offsets:attributeStrides:withRange:"), buffers, offsets, strides, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setVertexBuffers:offsets:attributeStrides:withRange:"), buffers, offsets, strides, long(range.location), long(range.length))
@@ -2066,7 +2066,7 @@ fn setVertexSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: ob
 
 // -[MTLRenderCommandEncoder setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setVertexSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2100,7 +2100,7 @@ fn setVertexAccelerationStructure_atBufferIndex(o: objc.id, accelerationStructur
 
 // -[MTLRenderCommandEncoder setViewport:]
 fn setViewport(o: objc.id, viewport: MTLViewport) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m53(o, objc.sel("setViewport:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, viewport.originX, viewport.originY, viewport.width, viewport.height, viewport.znear, viewport.zfar)
 	} else {
 		let _viewport: [f64] = [viewport.originX, viewport.originY, viewport.width, viewport.height, viewport.znear, viewport.zfar]
@@ -2145,7 +2145,7 @@ fn setDepthTestMinBound_maxBound(o: objc.id, minBound: f32, maxBound: f32) {
 
 // -[MTLRenderCommandEncoder setScissorRect:]
 fn setScissorRect(o: objc.id, rect: MTLScissorRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m59(o, objc.sel("setScissorRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(rect.x), long(rect.y), long(rect.width), long(rect.height))
 	} else {
 		let _rect: [u64] = [u64(rect.x), u64(rect.y), u64(rect.width), u64(rect.height)]
@@ -2210,7 +2210,7 @@ fn setFragmentSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: 
 
 // -[MTLRenderCommandEncoder setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setFragmentSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2344,7 +2344,7 @@ fn setObjectSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: ob
 
 // -[MTLRenderCommandEncoder setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setObjectSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2403,7 +2403,7 @@ fn setMeshSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: objc
 
 // -[MTLRenderCommandEncoder setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setMeshSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2412,7 +2412,7 @@ fn setMeshSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers
 
 // -[MTLRenderCommandEncoder drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:]
 fn drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(o: objc.id, threadgroupsPerGrid: MTLSize, threadsPerObjectThreadgroup: MTLSize, threadsPerMeshThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m64(o, objc.sel("drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadgroupsPerGrid.width), long(threadgroupsPerGrid.height), long(threadgroupsPerGrid.depth), long(threadsPerObjectThreadgroup.width), long(threadsPerObjectThreadgroup.height), long(threadsPerObjectThreadgroup.depth), long(threadsPerMeshThreadgroup.width), long(threadsPerMeshThreadgroup.height), long(threadsPerMeshThreadgroup.depth))
 	} else {
 		let _threadgroupsPerGrid: [u64] = [u64(threadgroupsPerGrid.width), u64(threadgroupsPerGrid.height), u64(threadgroupsPerGrid.depth)]
@@ -2424,7 +2424,7 @@ fn drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(o:
 
 // -[MTLRenderCommandEncoder drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:]
 fn drawMeshThreads_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(o: objc.id, threadsPerGrid: MTLSize, threadsPerObjectThreadgroup: MTLSize, threadsPerMeshThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m64(o, objc.sel("drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadsPerGrid.width), long(threadsPerGrid.height), long(threadsPerGrid.depth), long(threadsPerObjectThreadgroup.width), long(threadsPerObjectThreadgroup.height), long(threadsPerObjectThreadgroup.depth), long(threadsPerMeshThreadgroup.width), long(threadsPerMeshThreadgroup.height), long(threadsPerMeshThreadgroup.depth))
 	} else {
 		let _threadsPerGrid: [u64] = [u64(threadsPerGrid.width), u64(threadsPerGrid.height), u64(threadsPerGrid.depth)]
@@ -2436,7 +2436,7 @@ fn drawMeshThreads_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(o: objc
 
 // -[MTLRenderCommandEncoder drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:]
 fn drawMeshThreadgroupsWithIndirectBuffer_indirectBufferOffset_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(o: objc.id, indirectBuffer: objc.id, indirectBufferOffset: long, threadsPerObjectThreadgroup: MTLSize, threadsPerMeshThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m66(o, objc.sel("drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:"), indirectBuffer, indirectBufferOffset, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadsPerObjectThreadgroup.width), long(threadsPerObjectThreadgroup.height), long(threadsPerObjectThreadgroup.depth), long(threadsPerMeshThreadgroup.width), long(threadsPerMeshThreadgroup.height), long(threadsPerMeshThreadgroup.depth))
 	} else {
 		let _threadsPerObjectThreadgroup: [u64] = [u64(threadsPerObjectThreadgroup.width), u64(threadsPerObjectThreadgroup.height), u64(threadsPerObjectThreadgroup.depth)]
@@ -2457,7 +2457,7 @@ fn drawPrimitives_vertexStart_vertexCount(o: objc.id, primitiveType: long, verte
 
 // -[MTLRenderCommandEncoder drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:]
 fn drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset_instanceCount(o: objc.id, primitiveType: long, indexCount: long, indexType: long, indexBuffer: objc.id, indexBufferOffset: long, instanceCount: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m69(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"), primitiveType, indexCount, indexType, indexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, indexBufferOffset, instanceCount)
 	} else {
 		_m68(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:"), primitiveType, indexCount, indexType, indexBuffer, indexBufferOffset, instanceCount)
@@ -2466,7 +2466,7 @@ fn drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset_inst
 
 // -[MTLRenderCommandEncoder drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:]
 fn drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset(o: objc.id, primitiveType: long, indexCount: long, indexType: long, indexBuffer: objc.id, indexBufferOffset: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m71(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:"), primitiveType, indexCount, indexType, indexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, indexBufferOffset)
 	} else {
 		_m70(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:"), primitiveType, indexCount, indexType, indexBuffer, indexBufferOffset)
@@ -2475,7 +2475,7 @@ fn drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset(o: o
 
 // -[MTLRenderCommandEncoder drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:]
 fn drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(o: objc.id, primitiveType: long, vertexStart: long, vertexCount: long, instanceCount: long, baseInstance: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m73(o, objc.sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"), primitiveType, vertexStart, vertexCount, instanceCount, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, baseInstance)
 	} else {
 		_m72(o, objc.sel("drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"), primitiveType, vertexStart, vertexCount, instanceCount, baseInstance)
@@ -2484,7 +2484,7 @@ fn drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(o: objc.id,
 
 // -[MTLRenderCommandEncoder drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:]
 fn drawIndexedPrimitives_indexCount_indexType_indexBuffer_indexBufferOffset_instanceCount_baseVertex_baseInstance(o: objc.id, primitiveType: long, indexCount: long, indexType: long, indexBuffer: objc.id, indexBufferOffset: long, instanceCount: long, baseVertex: long, baseInstance: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m75(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"), primitiveType, indexCount, indexType, indexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, indexBufferOffset, instanceCount, baseVertex, baseInstance)
 	} else {
 		_m74(o, objc.sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:"), primitiveType, indexCount, indexType, indexBuffer, indexBufferOffset, instanceCount, baseVertex, baseInstance)
@@ -2498,7 +2498,7 @@ fn drawPrimitives_indirectBuffer_indirectBufferOffset(o: objc.id, primitiveType:
 
 // -[MTLRenderCommandEncoder drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:]
 fn drawIndexedPrimitives_indexType_indexBuffer_indexBufferOffset_indirectBuffer_indirectBufferOffset(o: objc.id, primitiveType: long, indexType: long, indexBuffer: objc.id, indexBufferOffset: long, indirectBuffer: objc.id, indirectBufferOffset: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m78(o, objc.sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"), primitiveType, indexType, indexBuffer, indexBufferOffset, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, indirectBuffer, indirectBufferOffset)
 	} else {
 		_m77(o, objc.sel("drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:"), primitiveType, indexType, indexBuffer, indexBufferOffset, indirectBuffer, indirectBufferOffset)
@@ -2532,7 +2532,7 @@ fn setTessellationFactorScale(o: objc.id, scale: f32) {
 
 // -[MTLRenderCommandEncoder drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:]
 fn drawPatches_patchStart_patchCount_patchIndexBuffer_patchIndexBufferOffset_instanceCount_baseInstance(o: objc.id, numberOfPatchControlPoints: long, patchStart: long, patchCount: long, patchIndexBuffer: objc.id, patchIndexBufferOffset: long, instanceCount: long, baseInstance: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m81(o, objc.sel("drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:"), numberOfPatchControlPoints, patchStart, patchCount, patchIndexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, patchIndexBufferOffset, instanceCount, baseInstance)
 	} else {
 		_m80(o, objc.sel("drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:"), numberOfPatchControlPoints, patchStart, patchCount, patchIndexBuffer, patchIndexBufferOffset, instanceCount, baseInstance)
@@ -2541,7 +2541,7 @@ fn drawPatches_patchStart_patchCount_patchIndexBuffer_patchIndexBufferOffset_ins
 
 // -[MTLRenderCommandEncoder drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:]
 fn drawPatches_patchIndexBuffer_patchIndexBufferOffset_indirectBuffer_indirectBufferOffset(o: objc.id, numberOfPatchControlPoints: long, patchIndexBuffer: objc.id, patchIndexBufferOffset: long, indirectBuffer: objc.id, indirectBufferOffset: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m83(o, objc.sel("drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:"), numberOfPatchControlPoints, patchIndexBuffer, patchIndexBufferOffset, indirectBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, indirectBufferOffset)
 	} else {
 		_m82(o, objc.sel("drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:"), numberOfPatchControlPoints, patchIndexBuffer, patchIndexBufferOffset, indirectBuffer, indirectBufferOffset)
@@ -2550,7 +2550,7 @@ fn drawPatches_patchIndexBuffer_patchIndexBufferOffset_indirectBuffer_indirectBu
 
 // -[MTLRenderCommandEncoder drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:]
 fn drawIndexedPatches_patchStart_patchCount_patchIndexBuffer_patchIndexBufferOffset_controlPointIndexBuffer_controlPointIndexBufferOffset_instanceCount_baseInstance(o: objc.id, numberOfPatchControlPoints: long, patchStart: long, patchCount: long, patchIndexBuffer: objc.id, patchIndexBufferOffset: long, controlPointIndexBuffer: objc.id, controlPointIndexBufferOffset: long, instanceCount: long, baseInstance: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m85(o, objc.sel("drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:"), numberOfPatchControlPoints, patchStart, patchCount, patchIndexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, patchIndexBufferOffset, controlPointIndexBuffer, controlPointIndexBufferOffset, instanceCount, baseInstance)
 	} else {
 		_m84(o, objc.sel("drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:"), numberOfPatchControlPoints, patchStart, patchCount, patchIndexBuffer, patchIndexBufferOffset, controlPointIndexBuffer, controlPointIndexBufferOffset, instanceCount, baseInstance)
@@ -2559,7 +2559,7 @@ fn drawIndexedPatches_patchStart_patchCount_patchIndexBuffer_patchIndexBufferOff
 
 // -[MTLRenderCommandEncoder drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:]
 fn drawIndexedPatches_patchIndexBuffer_patchIndexBufferOffset_controlPointIndexBuffer_controlPointIndexBufferOffset_indirectBuffer_indirectBufferOffset(o: objc.id, numberOfPatchControlPoints: long, patchIndexBuffer: objc.id, patchIndexBufferOffset: long, controlPointIndexBuffer: objc.id, controlPointIndexBufferOffset: long, indirectBuffer: objc.id, indirectBufferOffset: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m87(o, objc.sel("drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:"), numberOfPatchControlPoints, patchIndexBuffer, patchIndexBufferOffset, controlPointIndexBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, controlPointIndexBufferOffset, indirectBuffer, indirectBufferOffset)
 	} else {
 		_m86(o, objc.sel("drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:"), numberOfPatchControlPoints, patchIndexBuffer, patchIndexBufferOffset, controlPointIndexBuffer, controlPointIndexBufferOffset, indirectBuffer, indirectBufferOffset)
@@ -2613,7 +2613,7 @@ fn setTileSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: objc
 
 // -[MTLRenderCommandEncoder setTileSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setTileSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setTileSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setTileSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2647,7 +2647,7 @@ fn setTileAccelerationStructure_atBufferIndex(o: objc.id, accelerationStructure:
 
 // -[MTLRenderCommandEncoder dispatchThreadsPerTile:]
 fn dispatchThreadsPerTile(o: objc.id, threadsPerTile: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m88(o, objc.sel("dispatchThreadsPerTile:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadsPerTile.width), long(threadsPerTile.height), long(threadsPerTile.depth))
 	} else {
 		let _threadsPerTile: [u64] = [u64(threadsPerTile.width), u64(threadsPerTile.height), u64(threadsPerTile.depth)]
@@ -2772,7 +2772,7 @@ fn setBuffer_offset_attributeStride_atIndex(o: objc.id, buffer: objc.id, offset:
 
 // -[MTLComputeCommandEncoder setBuffers:offsets:attributeStrides:withRange:]
 fn setBuffers_offsets_attributeStrides_withRange(o: objc.id, buffers: objc.id, offsets: ptr, strides: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setBuffers:offsets:attributeStrides:withRange:"), buffers, offsets, strides, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setBuffers:offsets:attributeStrides:withRange:"), buffers, offsets, strides, long(range.location), long(range.length))
@@ -2841,7 +2841,7 @@ fn setSamplerState_lodMinClamp_lodMaxClamp_atIndex(o: objc.id, sampler: objc.id,
 
 // -[MTLComputeCommandEncoder setSamplerStates:lodMinClamps:lodMaxClamps:withRange:]
 fn setSamplerStates_lodMinClamps_lodMaxClamps_withRange(o: objc.id, samplers: objc.id, lodMinClamps: ptr, lodMaxClamps: ptr, range: NSRange) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m48(o, objc.sel("setSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(range.location), long(range.length))
 	} else {
 		_m47(o, objc.sel("setSamplerStates:lodMinClamps:lodMaxClamps:withRange:"), samplers, lodMinClamps, lodMaxClamps, long(range.location), long(range.length))
@@ -2860,7 +2860,7 @@ fn setImageblockWidth_height(o: objc.id, width: long, height: long) {
 
 // -[MTLComputeCommandEncoder setStageInRegion:]
 fn setStageInRegion(o: objc.id, region: MTLRegion) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m91(o, objc.sel("setStageInRegion:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth))
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -2875,7 +2875,7 @@ fn setStageInRegionWithIndirectBuffer_indirectBufferOffset(o: objc.id, indirectB
 
 // -[MTLComputeCommandEncoder dispatchThreadgroups:threadsPerThreadgroup:]
 fn dispatchThreadgroups_threadsPerThreadgroup(o: objc.id, threadgroupsPerGrid: MTLSize, threadsPerThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m91(o, objc.sel("dispatchThreadgroups:threadsPerThreadgroup:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadgroupsPerGrid.width), long(threadgroupsPerGrid.height), long(threadgroupsPerGrid.depth), long(threadsPerThreadgroup.width), long(threadsPerThreadgroup.height), long(threadsPerThreadgroup.depth))
 	} else {
 		let _threadgroupsPerGrid: [u64] = [u64(threadgroupsPerGrid.width), u64(threadgroupsPerGrid.height), u64(threadgroupsPerGrid.depth)]
@@ -2886,7 +2886,7 @@ fn dispatchThreadgroups_threadsPerThreadgroup(o: objc.id, threadgroupsPerGrid: M
 
 // -[MTLComputeCommandEncoder dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:]
 fn dispatchThreadgroupsWithIndirectBuffer_indirectBufferOffset_threadsPerThreadgroup(o: objc.id, indirectBuffer: objc.id, indirectBufferOffset: long, threadsPerThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m94(o, objc.sel("dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:"), indirectBuffer, indirectBufferOffset, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadsPerThreadgroup.width), long(threadsPerThreadgroup.height), long(threadsPerThreadgroup.depth))
 	} else {
 		let _threadsPerThreadgroup: [u64] = [u64(threadsPerThreadgroup.width), u64(threadsPerThreadgroup.height), u64(threadsPerThreadgroup.depth)]
@@ -2896,7 +2896,7 @@ fn dispatchThreadgroupsWithIndirectBuffer_indirectBufferOffset_threadsPerThreadg
 
 // -[MTLComputeCommandEncoder dispatchThreads:threadsPerThreadgroup:]
 fn dispatchThreads_threadsPerThreadgroup(o: objc.id, threadsPerGrid: MTLSize, threadsPerThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m91(o, objc.sel("dispatchThreads:threadsPerThreadgroup:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(threadsPerGrid.width), long(threadsPerGrid.height), long(threadsPerGrid.depth), long(threadsPerThreadgroup.width), long(threadsPerThreadgroup.height), long(threadsPerThreadgroup.depth))
 	} else {
 		let _threadsPerGrid: [u64] = [u64(threadsPerGrid.width), u64(threadsPerGrid.height), u64(threadsPerGrid.depth)]
@@ -2942,7 +2942,7 @@ fn synchronizeTexture_slice_level(o: objc.id, texture: objc.id, slice: long, lev
 
 // -[MTLBlitCommandEncoder copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:]
 fn copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(o: objc.id, sourceTexture: objc.id, sourceSlice: long, sourceLevel: long, sourceOrigin: MTLOrigin, sourceSize: MTLSize, destinationTexture: objc.id, destinationSlice: long, destinationLevel: long, destinationOrigin: MTLOrigin) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m96(o, objc.sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), sourceTexture, sourceSlice, sourceLevel, destinationTexture, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sourceOrigin.x), long(sourceOrigin.y), long(sourceOrigin.z), long(sourceSize.width), long(sourceSize.height), long(sourceSize.depth), destinationSlice, destinationLevel, long(destinationOrigin.x), long(destinationOrigin.y), long(destinationOrigin.z))
 	} else {
 		let _sourceOrigin: [u64] = [u64(sourceOrigin.x), u64(sourceOrigin.y), u64(sourceOrigin.z)]
@@ -2954,7 +2954,7 @@ fn copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_des
 
 // -[MTLBlitCommandEncoder copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:]
 fn copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(o: objc.id, sourceBuffer: objc.id, sourceOffset: long, sourceBytesPerRow: long, sourceBytesPerImage: long, sourceSize: MTLSize, destinationTexture: objc.id, destinationSlice: long, destinationLevel: long, destinationOrigin: MTLOrigin) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m98(o, objc.sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), sourceBuffer, sourceOffset, sourceBytesPerRow, sourceBytesPerImage, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sourceSize.width), long(sourceSize.height), long(sourceSize.depth), destinationTexture, destinationSlice, destinationLevel, long(destinationOrigin.x), long(destinationOrigin.y), long(destinationOrigin.z))
 	} else {
 		let _sourceSize: [u64] = [u64(sourceSize.width), u64(sourceSize.height), u64(sourceSize.depth)]
@@ -2965,7 +2965,7 @@ fn copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_
 
 // -[MTLBlitCommandEncoder copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:options:]
 fn copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin_options(o: objc.id, sourceBuffer: objc.id, sourceOffset: long, sourceBytesPerRow: long, sourceBytesPerImage: long, sourceSize: MTLSize, destinationTexture: objc.id, destinationSlice: long, destinationLevel: long, destinationOrigin: MTLOrigin, options: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m100(o, objc.sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:options:"), sourceBuffer, sourceOffset, sourceBytesPerRow, sourceBytesPerImage, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sourceSize.width), long(sourceSize.height), long(sourceSize.depth), destinationTexture, destinationSlice, destinationLevel, long(destinationOrigin.x), long(destinationOrigin.y), long(destinationOrigin.z), options)
 	} else {
 		let _sourceSize: [u64] = [u64(sourceSize.width), u64(sourceSize.height), u64(sourceSize.depth)]
@@ -2976,7 +2976,7 @@ fn copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_
 
 // -[MTLBlitCommandEncoder copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:]
 fn copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(o: objc.id, sourceTexture: objc.id, sourceSlice: long, sourceLevel: long, sourceOrigin: MTLOrigin, sourceSize: MTLSize, destinationBuffer: objc.id, destinationOffset: long, destinationBytesPerRow: long, destinationBytesPerImage: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m102(o, objc.sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"), sourceTexture, sourceSlice, sourceLevel, destinationBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sourceOrigin.x), long(sourceOrigin.y), long(sourceOrigin.z), long(sourceSize.width), long(sourceSize.height), long(sourceSize.depth), destinationOffset, destinationBytesPerRow, destinationBytesPerImage)
 	} else {
 		let _sourceOrigin: [u64] = [u64(sourceOrigin.x), u64(sourceOrigin.y), u64(sourceOrigin.z)]
@@ -2987,7 +2987,7 @@ fn copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_dest
 
 // -[MTLBlitCommandEncoder copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:]
 fn copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage_options(o: objc.id, sourceTexture: objc.id, sourceSlice: long, sourceLevel: long, sourceOrigin: MTLOrigin, sourceSize: MTLSize, destinationBuffer: objc.id, destinationOffset: long, destinationBytesPerRow: long, destinationBytesPerImage: long, options: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m104(o, objc.sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:"), sourceTexture, sourceSlice, sourceLevel, destinationBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sourceOrigin.x), long(sourceOrigin.y), long(sourceOrigin.z), long(sourceSize.width), long(sourceSize.height), long(sourceSize.depth), destinationOffset, destinationBytesPerRow, destinationBytesPerImage, options)
 	} else {
 		let _sourceOrigin: [u64] = [u64(sourceOrigin.x), u64(sourceOrigin.y), u64(sourceOrigin.z)]
@@ -3008,7 +3008,7 @@ fn fillBuffer_range_value(o: objc.id, buffer: objc.id, range: NSRange, value: in
 
 // -[MTLBlitCommandEncoder copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:]
 fn copyFromTexture_sourceSlice_sourceLevel_toTexture_destinationSlice_destinationLevel_sliceCount_levelCount(o: objc.id, sourceTexture: objc.id, sourceSlice: long, sourceLevel: long, destinationTexture: objc.id, destinationSlice: long, destinationLevel: long, sliceCount: long, levelCount: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m107(o, objc.sel("copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:"), sourceTexture, sourceSlice, sourceLevel, destinationTexture, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, destinationSlice, destinationLevel, sliceCount, levelCount)
 	} else {
 		_m106(o, objc.sel("copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:"), sourceTexture, sourceSlice, sourceLevel, destinationTexture, destinationSlice, destinationLevel, sliceCount, levelCount)
@@ -3022,7 +3022,7 @@ fn copyFromTexture_toTexture(o: objc.id, sourceTexture: objc.id, destinationText
 
 // -[MTLBlitCommandEncoder copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:]
 fn copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(o: objc.id, sourceBuffer: objc.id, sourceOffset: long, destinationBuffer: objc.id, destinationOffset: long, size: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m109(o, objc.sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), sourceBuffer, sourceOffset, destinationBuffer, destinationOffset, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, size)
 	} else {
 		_m108(o, objc.sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), sourceBuffer, sourceOffset, destinationBuffer, destinationOffset, size)
@@ -3031,7 +3031,7 @@ fn copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(o: objc.id, sourc
 
 // -[MTLBlitCommandEncoder resetTextureAccessCounters:region:mipLevel:slice:]
 fn resetTextureAccessCounters_region_mipLevel_slice(o: objc.id, texture: objc.id, region: MTLRegion, mipLevel: long, slice: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m66(o, objc.sel("resetTextureAccessCounters:region:mipLevel:slice:"), texture, mipLevel, slice, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth))
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -3066,7 +3066,7 @@ fn resetCommandsInBuffer_withRange(o: objc.id, buffer: objc.id, range: NSRange) 
 
 // -[MTLBlitCommandEncoder copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:]
 fn copyIndirectCommandBuffer_sourceRange_destination_destinationIndex(o: objc.id, source: objc.id, sourceRange: NSRange, destination: objc.id, destinationIndex: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m113(o, objc.sel("copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:"), source, long(sourceRange.location), long(sourceRange.length), destination, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, destinationIndex)
 	} else {
 		_m112(o, objc.sel("copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:"), source, long(sourceRange.location), long(sourceRange.length), destination, destinationIndex)
@@ -3080,7 +3080,7 @@ fn optimizeIndirectCommandBuffer_withRange(o: objc.id, indirectCommandBuffer: ob
 
 // -[MTLBlitCommandEncoder resolveCounters:inRange:destinationBuffer:destinationOffset:]
 fn resolveCounters_inRange_destinationBuffer_destinationOffset(o: objc.id, sampleBuffer: objc.id, range: NSRange, destinationBuffer: objc.id, destinationOffset: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m113(o, objc.sel("resolveCounters:inRange:destinationBuffer:destinationOffset:"), sampleBuffer, long(range.location), long(range.length), destinationBuffer, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, destinationOffset)
 	} else {
 		_m112(o, objc.sel("resolveCounters:inRange:destinationBuffer:destinationOffset:"), sampleBuffer, long(range.location), long(range.length), destinationBuffer, destinationOffset)
@@ -3089,7 +3089,7 @@ fn resolveCounters_inRange_destinationBuffer_destinationOffset(o: objc.id, sampl
 
 // -[MTLBlitCommandEncoder copyFromTensor:sourceOrigin:sourceDimensions:toTensor:destinationOrigin:destinationDimensions:]
 fn copyFromTensor_sourceOrigin_sourceDimensions_toTensor_destinationOrigin_destinationDimensions(o: objc.id, sourceTensor: objc.id, sourceOrigin: objc.id, sourceDimensions: objc.id, destinationTensor: objc.id, destinationOrigin: objc.id, destinationDimensions: objc.id) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m115(o, objc.sel("copyFromTensor:sourceOrigin:sourceDimensions:toTensor:destinationOrigin:destinationDimensions:"), sourceTensor, sourceOrigin, sourceDimensions, destinationTensor, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, destinationOrigin, destinationDimensions)
 	} else {
 		_m114(o, objc.sel("copyFromTensor:sourceOrigin:sourceDimensions:toTensor:destinationOrigin:destinationDimensions:"), sourceTensor, sourceOrigin, sourceDimensions, destinationTensor, destinationOrigin, destinationDimensions)
@@ -3153,7 +3153,7 @@ fn sparseBufferTier(o: objc.id) -> long {
 
 // -[MTLTexture getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:]
 fn getBytes_bytesPerRow_bytesPerImage_fromRegion_mipmapLevel_slice(o: objc.id, pixelBytes: ptr, bytesPerRow: long, bytesPerImage: long, region: MTLRegion, level: long, slice: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m117(o, objc.sel("getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:"), pixelBytes, bytesPerRow, bytesPerImage, level, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth), slice)
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -3163,7 +3163,7 @@ fn getBytes_bytesPerRow_bytesPerImage_fromRegion_mipmapLevel_slice(o: objc.id, p
 
 // -[MTLTexture replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:]
 fn replaceRegion_mipmapLevel_slice_withBytes_bytesPerRow_bytesPerImage(o: objc.id, region: MTLRegion, level: long, slice: long, pixelBytes: ptr, bytesPerRow: long, bytesPerImage: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m119(o, objc.sel("replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:"), level, slice, pixelBytes, bytesPerRow, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth), bytesPerImage)
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -3173,7 +3173,7 @@ fn replaceRegion_mipmapLevel_slice_withBytes_bytesPerRow_bytesPerImage(o: objc.i
 
 // -[MTLTexture getBytes:bytesPerRow:fromRegion:mipmapLevel:]
 fn getBytes_bytesPerRow_fromRegion_mipmapLevel(o: objc.id, pixelBytes: ptr, bytesPerRow: long, region: MTLRegion, level: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m121(o, objc.sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), pixelBytes, bytesPerRow, level, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth))
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -3183,7 +3183,7 @@ fn getBytes_bytesPerRow_fromRegion_mipmapLevel(o: objc.id, pixelBytes: ptr, byte
 
 // -[MTLTexture replaceRegion:mipmapLevel:withBytes:bytesPerRow:]
 fn replaceRegion_mipmapLevel_withBytes_bytesPerRow(o: objc.id, region: MTLRegion, level: long, pixelBytes: ptr, bytesPerRow: long) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m123(o, objc.sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), level, pixelBytes, bytesPerRow, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(region.origin.x), long(region.origin.y), long(region.origin.z), long(region.size.width), long(region.size.height), long(region.size.depth))
 	} else {
 		let _region: [u64] = [u64(region.origin.x), u64(region.origin.y), u64(region.origin.z), u64(region.size.width), u64(region.size.height), u64(region.size.depth)]
@@ -3198,7 +3198,7 @@ fn newTextureViewWithPixelFormat(o: objc.id, pixelFormat: long) -> objc.id {
 
 // -[MTLTexture newTextureViewWithPixelFormat:textureType:levels:slices:]
 fn newTextureViewWithPixelFormat_textureType_levels_slices(o: objc.id, pixelFormat: long, textureType: long, levelRange: NSRange, sliceRange: NSRange) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.own(_m125(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sliceRange.location), long(sliceRange.length)))
 	} else {
 		return objc.own(_m124(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), long(sliceRange.location), long(sliceRange.length)))
@@ -3222,10 +3222,10 @@ fn newRemoteTextureViewForDevice(o: objc.id, device: objc.id) -> objc.id {
 
 // -[MTLTexture newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:]
 fn newTextureViewWithPixelFormat_textureType_levels_slices_swizzle(o: objc.id, pixelFormat: long, textureType: long, levelRange: NSRange, sliceRange: NSRange, swizzle: MTLTextureSwizzleChannels) -> objc.id {
-	if target.arch == "x86_64" {
-		return objc.own(_m127(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sliceRange.location), long(sliceRange.length), (long(swizzle.red) & 255) | ((long(swizzle.green) & 255) << 8) | ((long(swizzle.blue) & 255) << 16) | ((long(swizzle.alpha) & 255) << 24)))
+	if target.arch=="x86_64" {
+		return objc.own(_m127(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(sliceRange.location), long(sliceRange.length), (long(swizzle.red)&255)|((long(swizzle.green)&255)<<8)|((long(swizzle.blue)&255)<<16)|((long(swizzle.alpha)&255)<<24)))
 	} else {
-		return objc.own(_m126(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), long(sliceRange.location), long(sliceRange.length), (long(swizzle.red) & 255) | ((long(swizzle.green) & 255) << 8) | ((long(swizzle.blue) & 255) << 16) | ((long(swizzle.alpha) & 255) << 24)))
+		return objc.own(_m126(o, objc.sel("newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:"), pixelFormat, textureType, long(levelRange.location), long(levelRange.length), long(sliceRange.location), long(sliceRange.length), (long(swizzle.red)&255)|((long(swizzle.green)&255)<<8)|((long(swizzle.blue)&255)<<16)|((long(swizzle.alpha)&255)<<24)))
 	}
 }
 
@@ -3368,7 +3368,7 @@ fn remoteStorageTexture(o: objc.id) -> objc.id {
 // -[MTLTexture swizzle]
 fn swizzle(o: objc.id) -> MTLTextureSwizzleChannels {
 	let w = _m32(o, objc.sel("swizzle"))
-	return MTLTextureSwizzleChannels { red: int((w & 255)), green: int(((w >> 8) & 255)), blue: int(((w >> 16) & 255)), alpha: int(((w >> 24) & 255)) }
+	return MTLTextureSwizzleChannels { red: int((w&255)), green: int(((w>>8)&255)), blue: int(((w>>16)&255)), alpha: int(((w>>24)&255)) }
 }
 
 // -[MTLTexture sparseTextureTier]
@@ -3603,7 +3603,7 @@ fn setMaxTotalThreadsPerThreadgroup(o: objc.id, maxTotalThreadsPerThreadgroup: l
 
 // -[MTLCompileOptions requiredThreadsPerThreadgroup]
 fn requiredThreadsPerThreadgroup(o: objc.id) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m33(v, o, objc.sel("requiredThreadsPerThreadgroup"))
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -3616,7 +3616,7 @@ fn requiredThreadsPerThreadgroup(o: objc.id) -> MTLSize {
 
 // -[MTLCompileOptions setRequiredThreadsPerThreadgroup:]
 fn setRequiredThreadsPerThreadgroup(o: objc.id, requiredThreadsPerThreadgroup: MTLSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m88(o, objc.sel("setRequiredThreadsPerThreadgroup:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(requiredThreadsPerThreadgroup.width), long(requiredThreadsPerThreadgroup.height), long(requiredThreadsPerThreadgroup.depth))
 	} else {
 		let _requiredThreadsPerThreadgroup: [u64] = [u64(requiredThreadsPerThreadgroup.width), u64(requiredThreadsPerThreadgroup.height), u64(requiredThreadsPerThreadgroup.depth)]
@@ -4206,7 +4206,7 @@ fn setCompressionType(o: objc.id, compressionType: long) {
 
 // -[MTLTextureDescriptor setSwizzle:]
 fn setSwizzle(o: objc.id, swizzle: MTLTextureSwizzleChannels) {
-	_m54(o, objc.sel("setSwizzle:"), (long(swizzle.red) & 255) | ((long(swizzle.green) & 255) << 8) | ((long(swizzle.blue) & 255) << 16) | ((long(swizzle.alpha) & 255) << 24))
+	_m54(o, objc.sel("setSwizzle:"), (long(swizzle.red)&255)|((long(swizzle.green)&255)<<8)|((long(swizzle.blue)&255)<<16)|((long(swizzle.alpha)&255)<<24))
 }
 
 // -[MTLTextureDescriptor placementSparsePageSize]
@@ -4231,7 +4231,7 @@ fn newComputePipelineStateWithBinaryFunctions_error(o: objc.id, additionalBinary
 
 // -[MTLComputePipelineState imageblockMemoryLengthForDimensions:]
 fn imageblockMemoryLengthForDimensions(o: objc.id, imageblockDimensions: MTLSize) -> long {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m134(o, objc.sel("imageblockMemoryLengthForDimensions:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, long(imageblockDimensions.width), long(imageblockDimensions.height), long(imageblockDimensions.depth))
 	} else {
 		let _imageblockDimensions: [u64] = [u64(imageblockDimensions.width), u64(imageblockDimensions.height), u64(imageblockDimensions.depth)]
@@ -4341,7 +4341,7 @@ fn maxTotalThreadgroupsPerMeshGrid(o: objc.id) -> long {
 
 // -[MTLRenderPipelineState requiredThreadsPerTileThreadgroup]
 fn requiredThreadsPerTileThreadgroup(o: objc.id) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m33(v, o, objc.sel("requiredThreadsPerTileThreadgroup"))
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -4354,7 +4354,7 @@ fn requiredThreadsPerTileThreadgroup(o: objc.id) -> MTLSize {
 
 // -[MTLRenderPipelineState requiredThreadsPerObjectThreadgroup]
 fn requiredThreadsPerObjectThreadgroup(o: objc.id) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m33(v, o, objc.sel("requiredThreadsPerObjectThreadgroup"))
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -4367,7 +4367,7 @@ fn requiredThreadsPerObjectThreadgroup(o: objc.id) -> MTLSize {
 
 // -[MTLRenderPipelineState requiredThreadsPerMeshThreadgroup]
 fn requiredThreadsPerMeshThreadgroup(o: objc.id) -> MTLSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(3, u64(0))
 		_m33(v, o, objc.sel("requiredThreadsPerMeshThreadgroup"))
 		return MTLSize { width: long(v[0]), height: long(v[1]), depth: long(v[2]) }
@@ -4380,7 +4380,7 @@ fn requiredThreadsPerMeshThreadgroup(o: objc.id) -> MTLSize {
 
 // -[MTLRenderPassColorAttachmentDescriptor clearColor]
 fn clearColor(o: objc.id) -> MTLClearColor {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("clearColor"))
 		return MTLClearColor { red: objc.f64_at(v, 0), green: objc.f64_at(v, 1), blue: objc.f64_at(v, 2), alpha: objc.f64_at(v, 3) }
@@ -4393,7 +4393,7 @@ fn clearColor(o: objc.id) -> MTLClearColor {
 
 // -[MTLRenderPassColorAttachmentDescriptor setClearColor:]
 fn setClearColor(o: objc.id, clearColor: MTLClearColor) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setClearColor:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha)
 	} else {
 		_m136(o, objc.sel("setClearColor:"), clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha)
@@ -4812,7 +4812,7 @@ fn isProtectedDataAvailable(o: objc.id) -> bool {
 
 // +[NSWindow frameRectForContentRect:styleMask:]
 fn NSWindow_frameRectForContentRect_styleMask(cRect: CGRect, style: long) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, objc.cls("NSWindow"), objc.sel("frameRectForContentRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, cRect.origin.x, cRect.origin.y, cRect.size.width, cRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -4825,7 +4825,7 @@ fn NSWindow_frameRectForContentRect_styleMask(cRect: CGRect, style: long) -> CGR
 
 // +[NSWindow contentRectForFrameRect:styleMask:]
 fn NSWindow_contentRectForFrameRect_styleMask(fRect: CGRect, style: long) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, objc.cls("NSWindow"), objc.sel("contentRectForFrameRect:styleMask:"), style, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, fRect.origin.x, fRect.origin.y, fRect.size.width, fRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -4843,7 +4843,7 @@ fn NSWindow_minFrameWidthWithTitle_styleMask(title: objc.id, style: long) -> f64
 
 // -[NSWindow frameRectForContentRect:]
 fn frameRectForContentRect(o: objc.id, contentRect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("frameRectForContentRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -4856,7 +4856,7 @@ fn frameRectForContentRect(o: objc.id, contentRect: CGRect) -> CGRect {
 
 // -[NSWindow contentRectForFrameRect:]
 fn contentRectForFrameRect(o: objc.id, frameRect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("contentRectForFrameRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -4869,7 +4869,7 @@ fn contentRectForFrameRect(o: objc.id, frameRect: CGRect) -> CGRect {
 
 // -[NSWindow initWithContentRect:styleMask:backing:defer:]
 fn initWithContentRect_styleMask_backing_defer(o: objc.id, contentRect: CGRect, style: long, backingStoreType: long, flag: bool) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.own(_m148(objc.borrow(objc.lend(o)), objc.sel("initWithContentRect:styleMask:backing:defer:"), style, backingStoreType, flag, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height))
 	} else {
 		return objc.own(_m147(objc.borrow(objc.lend(o)), objc.sel("initWithContentRect:styleMask:backing:defer:"), contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height, style, backingStoreType, flag))
@@ -4878,7 +4878,7 @@ fn initWithContentRect_styleMask_backing_defer(o: objc.id, contentRect: CGRect, 
 
 // -[NSWindow initWithContentRect:styleMask:backing:defer:screen:]
 fn initWithContentRect_styleMask_backing_defer_screen(o: objc.id, contentRect: CGRect, style: long, backingStoreType: long, flag: bool, screen: objc.id) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.own(_m150(objc.borrow(objc.lend(o)), objc.sel("initWithContentRect:styleMask:backing:defer:screen:"), style, backingStoreType, flag, screen, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height))
 	} else {
 		return objc.own(_m149(objc.borrow(objc.lend(o)), objc.sel("initWithContentRect:styleMask:backing:defer:screen:"), contentRect.origin.x, contentRect.origin.y, contentRect.size.width, contentRect.size.height, style, backingStoreType, flag, screen))
@@ -4922,7 +4922,7 @@ fn endEditingFor(o: objc.id, object: objc.id) {
 
 // -[NSWindow constrainFrameRect:toScreen:]
 fn constrainFrameRect_toScreen(o: objc.id, frameRect: CGRect, screen: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("constrainFrameRect:toScreen:"), screen, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -4935,7 +4935,7 @@ fn constrainFrameRect_toScreen(o: objc.id, frameRect: CGRect, screen: objc.id) -
 
 // -[NSWindow setFrame:display:]
 fn setFrame_display(o: objc.id, frameRect: CGRect, flag: bool) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m155(o, objc.sel("setFrame:display:"), flag, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
 	} else {
 		_m154(o, objc.sel("setFrame:display:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, flag)
@@ -4959,7 +4959,7 @@ fn setFrameTopLeftPoint(o: objc.id, point: CGPoint) {
 
 // -[NSWindow cascadeTopLeftFromPoint:]
 fn cascadeTopLeftFromPoint(o: objc.id, topLeftPoint: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("cascadeTopLeftFromPoint:"), topLeftPoint.x, topLeftPoint.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -4972,7 +4972,7 @@ fn cascadeTopLeftFromPoint(o: objc.id, topLeftPoint: CGPoint) -> CGPoint {
 
 // -[NSWindow animationResizeTime:]
 fn animationResizeTime(o: objc.id, newFrame: CGRect) -> f64 {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m160(o, objc.sel("animationResizeTime:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
 	} else {
 		return _m159(o, objc.sel("animationResizeTime:"), newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
@@ -4981,7 +4981,7 @@ fn animationResizeTime(o: objc.id, newFrame: CGRect) -> f64 {
 
 // -[NSWindow setFrame:display:animate:]
 fn setFrame_display_animate(o: objc.id, frameRect: CGRect, displayFlag: bool, animateFlag: bool) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m162(o, objc.sel("setFrame:display:animate:"), displayFlag, animateFlag, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height)
 	} else {
 		_m161(o, objc.sel("setFrame:display:animate:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, displayFlag, animateFlag)
@@ -5125,7 +5125,7 @@ fn resignMainWindow(o: objc.id) {
 
 // -[NSWindow convertRectToScreen:]
 fn convertRectToScreen(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectToScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5138,7 +5138,7 @@ fn convertRectToScreen(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSWindow convertRectFromScreen:]
 fn convertRectFromScreen(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectFromScreen:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5151,7 +5151,7 @@ fn convertRectFromScreen(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSWindow convertPointToScreen:]
 fn convertPointToScreen(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointToScreen:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -5164,7 +5164,7 @@ fn convertPointToScreen(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSWindow convertPointFromScreen:]
 fn convertPointFromScreen(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointFromScreen:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -5177,7 +5177,7 @@ fn convertPointFromScreen(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSWindow convertRectToBacking:]
 fn convertRectToBacking(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectToBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5190,7 +5190,7 @@ fn convertRectToBacking(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSWindow convertRectFromBacking:]
 fn convertRectFromBacking(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectFromBacking:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5203,7 +5203,7 @@ fn convertRectFromBacking(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSWindow convertPointToBacking:]
 fn convertPointToBacking(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointToBacking:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -5216,7 +5216,7 @@ fn convertPointToBacking(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSWindow convertPointFromBacking:]
 fn convertPointFromBacking(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointFromBacking:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -5229,7 +5229,7 @@ fn convertPointFromBacking(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSWindow backingAlignedRect:options:]
 fn backingAlignedRect_options(o: objc.id, rect: CGRect, options: long) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("backingAlignedRect:options:"), options, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5257,7 +5257,7 @@ fn performZoom(o: objc.id, sender: objc.id) {
 
 // -[NSWindow dataWithEPSInsideRect:]
 fn dataWithEPSInsideRect(o: objc.id, rect: CGRect) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.take(_m170(o, objc.sel("dataWithEPSInsideRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
 	} else {
 		return objc.take(_m169(o, objc.sel("dataWithEPSInsideRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
@@ -5266,7 +5266,7 @@ fn dataWithEPSInsideRect(o: objc.id, rect: CGRect) -> objc.id {
 
 // -[NSWindow dataWithPDFInsideRect:]
 fn dataWithPDFInsideRect(o: objc.id, rect: CGRect) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.take(_m170(o, objc.sel("dataWithPDFInsideRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
 	} else {
 		return objc.take(_m169(o, objc.sel("dataWithPDFInsideRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
@@ -5540,7 +5540,7 @@ fn setToolbarStyle(o: objc.id, toolbarStyle: long) {
 
 // -[NSWindow contentLayoutRect]
 fn contentLayoutRect(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("contentLayoutRect"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5623,7 +5623,7 @@ fn setStyleMask(o: objc.id, styleMask: long) {
 
 // -[NSWindow cascadingReferenceFrame]
 fn cascadingReferenceFrame(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("cascadingReferenceFrame"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5636,7 +5636,7 @@ fn cascadingReferenceFrame(o: objc.id) -> CGRect {
 
 // -[NSWindow frame]
 fn frame(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("frame"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -5654,7 +5654,7 @@ fn inLiveResize(o: objc.id) -> bool {
 
 // -[NSWindow resizeIncrements]
 fn resizeIncrements(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("resizeIncrements"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -5672,7 +5672,7 @@ fn setResizeIncrements(o: objc.id, resizeIncrements: CGSize) {
 
 // -[NSWindow aspectRatio]
 fn aspectRatio(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("aspectRatio"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -5690,7 +5690,7 @@ fn setAspectRatio(o: objc.id, aspectRatio: CGSize) {
 
 // -[NSWindow contentResizeIncrements]
 fn contentResizeIncrements(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("contentResizeIncrements"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -5708,7 +5708,7 @@ fn setContentResizeIncrements(o: objc.id, contentResizeIncrements: CGSize) {
 
 // -[NSWindow contentAspectRatio]
 fn contentAspectRatio(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("contentAspectRatio"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6061,7 +6061,7 @@ fn frameAutosaveName(o: objc.id) -> objc.id {
 
 // -[NSWindow minSize]
 fn minSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("minSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6079,7 +6079,7 @@ fn setMinSize(o: objc.id, minSize: CGSize) {
 
 // -[NSWindow maxSize]
 fn maxSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("maxSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6097,7 +6097,7 @@ fn setMaxSize(o: objc.id, maxSize: CGSize) {
 
 // -[NSWindow contentMinSize]
 fn contentMinSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("contentMinSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6115,7 +6115,7 @@ fn setContentMinSize(o: objc.id, contentMinSize: CGSize) {
 
 // -[NSWindow contentMaxSize]
 fn contentMaxSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("contentMaxSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6133,7 +6133,7 @@ fn setContentMaxSize(o: objc.id, contentMaxSize: CGSize) {
 
 // -[NSWindow minFullScreenContentSize]
 fn minFullScreenContentSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("minFullScreenContentSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6151,7 +6151,7 @@ fn setMinFullScreenContentSize(o: objc.id, minFullScreenContentSize: CGSize) {
 
 // -[NSWindow maxFullScreenContentSize]
 fn maxFullScreenContentSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("maxFullScreenContentSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6374,7 +6374,7 @@ fn windowTitlebarLayoutDirection(o: objc.id) -> long {
 
 // -[NSView initWithFrame:]
 fn initWithFrame(o: objc.id, frameRect: CGRect) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.own(_m170(objc.borrow(objc.lend(o)), objc.sel("initWithFrame:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height))
 	} else {
 		return objc.own(_m169(objc.borrow(objc.lend(o)), objc.sel("initWithFrame:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height))
@@ -6398,7 +6398,7 @@ fn getRectsBeingDrawn_count(o: objc.id, rects: ptr, count: ptr) {
 
 // -[NSView needsToDrawRect:]
 fn needsToDrawRect(o: objc.id, rect: CGRect) -> bool {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m176(o, objc.sel("needsToDrawRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		return _m175(o, objc.sel("needsToDrawRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6522,7 +6522,7 @@ fn rotateByAngle(o: objc.id, angle: f64) {
 
 // -[NSView convertPoint:fromView:]
 fn convertPoint_fromView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertPoint:fromView:"), point.x, point.y, view, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -6535,7 +6535,7 @@ fn convertPoint_fromView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
 
 // -[NSView convertPoint:toView:]
 fn convertPoint_toView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertPoint:toView:"), point.x, point.y, view, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -6548,7 +6548,7 @@ fn convertPoint_toView(o: objc.id, point: CGPoint, view: objc.id) -> CGPoint {
 
 // -[NSView convertSize:fromView:]
 fn convertSize_fromView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertSize:fromView:"), size.width, size.height, view, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6561,7 +6561,7 @@ fn convertSize_fromView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
 
 // -[NSView convertSize:toView:]
 fn convertSize_toView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertSize:toView:"), size.width, size.height, view, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6574,7 +6574,7 @@ fn convertSize_toView(o: objc.id, size: CGSize, view: objc.id) -> CGSize {
 
 // -[NSView convertRect:fromView:]
 fn convertRect_fromView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("convertRect:fromView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6587,7 +6587,7 @@ fn convertRect_fromView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
 
 // -[NSView convertRect:toView:]
 fn convertRect_toView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("convertRect:toView:"), view, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6600,7 +6600,7 @@ fn convertRect_toView(o: objc.id, rect: CGRect, view: objc.id) -> CGRect {
 
 // -[NSView centerScanRect:]
 fn centerScanRect(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("centerScanRect:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6613,7 +6613,7 @@ fn centerScanRect(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSView convertSizeToBacking:]
 fn convertSizeToBacking(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertSizeToBacking:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6626,7 +6626,7 @@ fn convertSizeToBacking(o: objc.id, size: CGSize) -> CGSize {
 
 // -[NSView convertSizeFromBacking:]
 fn convertSizeFromBacking(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertSizeFromBacking:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6639,7 +6639,7 @@ fn convertSizeFromBacking(o: objc.id, size: CGSize) -> CGSize {
 
 // -[NSView convertPointToLayer:]
 fn convertPointToLayer(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointToLayer:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -6652,7 +6652,7 @@ fn convertPointToLayer(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSView convertPointFromLayer:]
 fn convertPointFromLayer(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertPointFromLayer:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -6665,7 +6665,7 @@ fn convertPointFromLayer(o: objc.id, point: CGPoint) -> CGPoint {
 
 // -[NSView convertSizeToLayer:]
 fn convertSizeToLayer(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertSizeToLayer:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6678,7 +6678,7 @@ fn convertSizeToLayer(o: objc.id, size: CGSize) -> CGSize {
 
 // -[NSView convertSizeFromLayer:]
 fn convertSizeFromLayer(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("convertSizeFromLayer:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -6691,7 +6691,7 @@ fn convertSizeFromLayer(o: objc.id, size: CGSize) -> CGSize {
 
 // -[NSView convertRectToLayer:]
 fn convertRectToLayer(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectToLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6704,7 +6704,7 @@ fn convertRectToLayer(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSView convertRectFromLayer:]
 fn convertRectFromLayer(o: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("convertRectFromLayer:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6717,7 +6717,7 @@ fn convertRectFromLayer(o: objc.id, rect: CGRect) -> CGRect {
 
 // -[NSView setNeedsDisplayInRect:]
 fn setNeedsDisplayInRect(o: objc.id, invalidRect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setNeedsDisplayInRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, invalidRect.origin.x, invalidRect.origin.y, invalidRect.size.width, invalidRect.size.height)
 	} else {
 		_m136(o, objc.sel("setNeedsDisplayInRect:"), invalidRect.origin.x, invalidRect.origin.y, invalidRect.size.width, invalidRect.size.height)
@@ -6751,7 +6751,7 @@ fn displayIfNeededIgnoringOpacity(o: objc.id) {
 
 // -[NSView displayRect:]
 fn displayRect(o: objc.id, rect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("displayRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m136(o, objc.sel("displayRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6760,7 +6760,7 @@ fn displayRect(o: objc.id, rect: CGRect) {
 
 // -[NSView displayIfNeededInRect:]
 fn displayIfNeededInRect(o: objc.id, rect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("displayIfNeededInRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m136(o, objc.sel("displayIfNeededInRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6769,7 +6769,7 @@ fn displayIfNeededInRect(o: objc.id, rect: CGRect) {
 
 // -[NSView displayRectIgnoringOpacity:]
 fn displayRectIgnoringOpacity(o: objc.id, rect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("displayRectIgnoringOpacity:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m136(o, objc.sel("displayRectIgnoringOpacity:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6778,7 +6778,7 @@ fn displayRectIgnoringOpacity(o: objc.id, rect: CGRect) {
 
 // -[NSView displayIfNeededInRectIgnoringOpacity:]
 fn displayIfNeededInRectIgnoringOpacity(o: objc.id, rect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("displayIfNeededInRectIgnoringOpacity:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m136(o, objc.sel("displayIfNeededInRectIgnoringOpacity:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6787,7 +6787,7 @@ fn displayIfNeededInRectIgnoringOpacity(o: objc.id, rect: CGRect) {
 
 // -[NSView drawRect:]
 fn drawRect(o: objc.id, dirtyRect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("drawRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, dirtyRect.origin.x, dirtyRect.origin.y, dirtyRect.size.width, dirtyRect.size.height)
 	} else {
 		_m136(o, objc.sel("drawRect:"), dirtyRect.origin.x, dirtyRect.origin.y, dirtyRect.size.width, dirtyRect.size.height)
@@ -6796,7 +6796,7 @@ fn drawRect(o: objc.id, dirtyRect: CGRect) {
 
 // -[NSView displayRectIgnoringOpacity:inContext:]
 fn displayRectIgnoringOpacity_inContext(o: objc.id, rect: CGRect, context: objc.id) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m180(o, objc.sel("displayRectIgnoringOpacity:inContext:"), context, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m179(o, objc.sel("displayRectIgnoringOpacity:inContext:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, context)
@@ -6805,7 +6805,7 @@ fn displayRectIgnoringOpacity_inContext(o: objc.id, rect: CGRect, context: objc.
 
 // -[NSView bitmapImageRepForCachingDisplayInRect:]
 fn bitmapImageRepForCachingDisplayInRect(o: objc.id, rect: CGRect) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.take(_m170(o, objc.sel("bitmapImageRepForCachingDisplayInRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
 	} else {
 		return objc.take(_m169(o, objc.sel("bitmapImageRepForCachingDisplayInRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
@@ -6814,7 +6814,7 @@ fn bitmapImageRepForCachingDisplayInRect(o: objc.id, rect: CGRect) -> objc.id {
 
 // -[NSView cacheDisplayInRect:toBitmapImageRep:]
 fn cacheDisplayInRect_toBitmapImageRep(o: objc.id, rect: CGRect, bitmapImageRep: objc.id) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m180(o, objc.sel("cacheDisplayInRect:toBitmapImageRep:"), bitmapImageRep, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m179(o, objc.sel("cacheDisplayInRect:toBitmapImageRep:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, bitmapImageRep)
@@ -6833,7 +6833,7 @@ fn scrollPoint(o: objc.id, point: CGPoint) {
 
 // -[NSView scrollRectToVisible:]
 fn scrollRectToVisible(o: objc.id, rect: CGRect) -> bool {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m176(o, objc.sel("scrollRectToVisible:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		return _m175(o, objc.sel("scrollRectToVisible:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6847,7 +6847,7 @@ fn autoscroll(o: objc.id, event: objc.id) -> bool {
 
 // -[NSView adjustScroll:]
 fn adjustScroll(o: objc.id, newVisible: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m145(v, o, objc.sel("adjustScroll:"), 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newVisible.origin.x, newVisible.origin.y, newVisible.size.width, newVisible.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6860,7 +6860,7 @@ fn adjustScroll(o: objc.id, newVisible: CGRect) -> CGRect {
 
 // -[NSView scrollRect:by:]
 fn scrollRect_by(o: objc.id, rect: CGRect, delta: CGSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m182(o, objc.sel("scrollRect:by:"), delta.width, delta.height, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m181(o, objc.sel("scrollRect:by:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, delta.width, delta.height)
@@ -6869,7 +6869,7 @@ fn scrollRect_by(o: objc.id, rect: CGRect, delta: CGSize) {
 
 // -[NSView translateRectsNeedingDisplayInRect:by:]
 fn translateRectsNeedingDisplayInRect_by(o: objc.id, clipRect: CGRect, delta: CGSize) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m182(o, objc.sel("translateRectsNeedingDisplayInRect:by:"), delta.width, delta.height, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, clipRect.origin.x, clipRect.origin.y, clipRect.size.width, clipRect.size.height)
 	} else {
 		_m181(o, objc.sel("translateRectsNeedingDisplayInRect:by:"), clipRect.origin.x, clipRect.origin.y, clipRect.size.width, clipRect.size.height, delta.width, delta.height)
@@ -6883,7 +6883,7 @@ fn hitTest(o: objc.id, point: CGPoint) -> objc.id {
 
 // -[NSView mouse:inRect:]
 fn mouse_inRect(o: objc.id, point: CGPoint, rect: CGRect) -> bool {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m185(o, objc.sel("mouse:inRect:"), point.x, point.y, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		return _m184(o, objc.sel("mouse:inRect:"), point.x, point.y, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -6947,7 +6947,7 @@ fn didCloseMenu_withEvent(o: objc.id, menu: objc.id, event: objc.id) {
 
 // -[NSView addToolTipRect:owner:userData:]
 fn addToolTipRect_owner_userData(o: objc.id, rect: CGRect, owner: objc.id, data: ptr) -> long {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m187(o, objc.sel("addToolTipRect:owner:userData:"), owner, data, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		return _m186(o, objc.sel("addToolTipRect:owner:userData:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height, owner, data)
@@ -6981,7 +6981,7 @@ fn getRectsExposedDuringLiveResize_count(o: objc.id, exposedRects: ptr, count: p
 
 // -[NSView rectForSmartMagnificationAtPoint:inRect:]
 fn rectForSmartMagnificationAtPoint_inRect(o: objc.id, location: CGPoint, visibleRect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m189(v, o, objc.sel("rectForSmartMagnificationAtPoint:inRect:"), location.x, location.y, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, visibleRect.origin.x, visibleRect.origin.y, visibleRect.size.width, visibleRect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -6999,7 +6999,7 @@ fn prepareForReuse(o: objc.id) {
 
 // -[NSView prepareContentInRect:]
 fn prepareContentInRect(o: objc.id, rect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("prepareContentInRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 	} else {
 		_m136(o, objc.sel("prepareContentInRect:"), rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
@@ -7083,7 +7083,7 @@ fn setAutoresizingMask(o: objc.id, autoresizingMask: long) {
 
 // -[NSView setFrame:]
 fn setFrame(o: objc.id, frame: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setFrame:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height)
 	} else {
 		_m136(o, objc.sel("setFrame:"), frame.origin.x, frame.origin.y, frame.size.width, frame.size.height)
@@ -7122,7 +7122,7 @@ fn setBoundsRotation(o: objc.id, boundsRotation: f64) {
 
 // -[NSView bounds]
 fn bounds(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("bounds"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -7135,7 +7135,7 @@ fn bounds(o: objc.id) -> CGRect {
 
 // -[NSView setBounds:]
 fn setBounds(o: objc.id, bounds: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setBounds:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height)
 	} else {
 		_m136(o, objc.sel("setBounds:"), bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height)
@@ -7189,7 +7189,7 @@ fn NSView_focusView() -> objc.id {
 
 // -[NSView visibleRect]
 fn visibleRect(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("visibleRect"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -7392,7 +7392,7 @@ fn setToolTip(o: objc.id, toolTip: objc.id) {
 
 // -[NSView rectPreservedDuringLiveResize]
 fn rectPreservedDuringLiveResize(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("rectPreservedDuringLiveResize"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -7425,7 +7425,7 @@ fn NSView_isCompatibleWithResponsiveScrolling() -> bool {
 
 // -[NSView preparedContentRect]
 fn preparedContentRect(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("preparedContentRect"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -7438,7 +7438,7 @@ fn preparedContentRect(o: objc.id) -> CGRect {
 
 // -[NSView setPreparedContentRect:]
 fn setPreparedContentRect(o: objc.id, preparedContentRect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setPreparedContentRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, preparedContentRect.origin.x, preparedContentRect.origin.y, preparedContentRect.size.width, preparedContentRect.size.height)
 	} else {
 		_m136(o, objc.sel("setPreparedContentRect:"), preparedContentRect.origin.x, preparedContentRect.origin.y, preparedContentRect.size.width, preparedContentRect.size.height)
@@ -7642,7 +7642,7 @@ fn setMinimumWidth(o: objc.id, minimumWidth: f64) {
 
 // -[NSMenu size]
 fn size(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("size"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -8420,7 +8420,7 @@ fn windowWillReturnFieldEditor_toObject(o: objc.id, sender: objc.id, client: obj
 
 // -[NSWindowDelegate windowWillResize:toSize:]
 fn windowWillResize_toSize(o: objc.id, sender: objc.id, frameSize: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m199(o, objc.sel("windowWillResize:toSize:"), sender, frameSize.width, frameSize.height, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -8433,7 +8433,7 @@ fn windowWillResize_toSize(o: objc.id, sender: objc.id, frameSize: CGSize) -> CG
 
 // -[NSWindowDelegate windowWillUseStandardFrame:defaultFrame:]
 fn windowWillUseStandardFrame_defaultFrame(o: objc.id, window: objc.id, newFrame: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("windowWillUseStandardFrame:defaultFrame:"), window, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -8446,7 +8446,7 @@ fn windowWillUseStandardFrame_defaultFrame(o: objc.id, window: objc.id, newFrame
 
 // -[NSWindowDelegate windowShouldZoom:toFrame:]
 fn windowShouldZoom_toFrame(o: objc.id, window: objc.id, newFrame: CGRect) -> bool {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return _m202(o, objc.sel("windowShouldZoom:toFrame:"), window, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
 	} else {
 		return _m201(o, objc.sel("windowShouldZoom:toFrame:"), window, newFrame.origin.x, newFrame.origin.y, newFrame.size.width, newFrame.size.height)
@@ -8460,7 +8460,7 @@ fn windowWillReturnUndoManager(o: objc.id, window: objc.id) -> objc.id {
 
 // -[NSWindowDelegate window:willPositionSheet:usingRect:]
 fn window_willPositionSheet_usingRect(o: objc.id, window: objc.id, sheet: objc.id, rect: CGRect) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m204(v, o, objc.sel("window:willPositionSheet:usingRect:"), window, sheet, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -8493,7 +8493,7 @@ fn window_shouldDragDocumentWithEvent_from_withPasteboard(o: objc.id, window: ob
 
 // -[NSWindowDelegate window:willUseFullScreenContentSize:]
 fn window_willUseFullScreenContentSize(o: objc.id, window: objc.id, proposedSize: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m199(o, objc.sel("window:willUseFullScreenContentSize:"), window, proposedSize.width, proposedSize.height, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -8581,7 +8581,7 @@ fn windowDidFailToExitFullScreen(o: objc.id, window: objc.id) {
 
 // -[NSWindowDelegate window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:]
 fn window_willResizeForVersionBrowserWithMaxPreferredSize_maxAllowedSize(o: objc.id, window: objc.id, maxPreferredFrameSize: CGSize, maxAllowedFrameSize: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m208(o, objc.sel("window:willResizeForVersionBrowserWithMaxPreferredSize:maxAllowedSize:"), window, maxPreferredFrameSize.width, maxPreferredFrameSize.height, maxAllowedFrameSize.width, maxAllowedFrameSize.height, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -8914,7 +8914,7 @@ fn windowDidChangeOcclusionState(o: objc.id, notification: objc.id) {
 
 // -[MTKView initWithFrame:device:]
 fn initWithFrame_device(o: objc.id, frameRect: CGRect, device: objc.id) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.own(_m210(objc.borrow(objc.lend(o)), objc.sel("initWithFrame:device:"), device, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height))
 	} else {
 		return objc.own(_m209(objc.borrow(objc.lend(o)), objc.sel("initWithFrame:device:"), frameRect.origin.x, frameRect.origin.y, frameRect.size.width, frameRect.size.height, device))
@@ -9083,7 +9083,7 @@ fn setAutoResizeDrawable(o: objc.id, autoResizeDrawable: bool) {
 
 // -[MTKView drawableSize]
 fn drawableSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("drawableSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -9101,7 +9101,7 @@ fn setDrawableSize(o: objc.id, drawableSize: CGSize) {
 
 // -[MTKView preferredDrawableSize]
 fn preferredDrawableSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("preferredDrawableSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -9534,7 +9534,7 @@ fn validateMenuItem(o: objc.id, menuItem: objc.id) -> bool {
 
 // +[NSAccessibilityElement accessibilityElementWithRole:frame:label:parent:]
 fn NSAccessibilityElement_accessibilityElementWithRole_frame_label_parent(role: objc.id, frame: CGRect, label: objc.id, parent: objc.id) -> objc.id {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		return objc.take(_m216(objc.cls("NSAccessibilityElement"), objc.sel("accessibilityElementWithRole:frame:label:parent:"), role, label, parent, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height))
 	} else {
 		return objc.take(_m215(objc.cls("NSAccessibilityElement"), objc.sel("accessibilityElementWithRole:frame:label:parent:"), role, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, label, parent))
@@ -9548,7 +9548,7 @@ fn accessibilityAddChildElement(o: objc.id, childElement: objc.id) {
 
 // -[NSAccessibilityElement accessibilityFrameInParentSpace]
 fn accessibilityFrameInParentSpace(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("accessibilityFrameInParentSpace"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -9561,7 +9561,7 @@ fn accessibilityFrameInParentSpace(o: objc.id) -> CGRect {
 
 // -[NSAccessibilityElement setAccessibilityFrameInParentSpace:]
 fn setAccessibilityFrameInParentSpace(o: objc.id, accessibilityFrameInParentSpace: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setAccessibilityFrameInParentSpace:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, accessibilityFrameInParentSpace.origin.x, accessibilityFrameInParentSpace.origin.y, accessibilityFrameInParentSpace.size.width, accessibilityFrameInParentSpace.size.height)
 	} else {
 		_m136(o, objc.sel("setAccessibilityFrameInParentSpace:"), accessibilityFrameInParentSpace.origin.x, accessibilityFrameInParentSpace.origin.y, accessibilityFrameInParentSpace.size.width, accessibilityFrameInParentSpace.size.height)
@@ -9570,7 +9570,7 @@ fn setAccessibilityFrameInParentSpace(o: objc.id, accessibilityFrameInParentSpac
 
 // -[NSAccessibility accessibilityLayoutPointForScreenPoint:]
 fn accessibilityLayoutPointForScreenPoint(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("accessibilityLayoutPointForScreenPoint:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -9583,7 +9583,7 @@ fn accessibilityLayoutPointForScreenPoint(o: objc.id, point: CGPoint) -> CGPoint
 
 // -[NSAccessibility accessibilityLayoutSizeForScreenSize:]
 fn accessibilityLayoutSizeForScreenSize(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("accessibilityLayoutSizeForScreenSize:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -9596,7 +9596,7 @@ fn accessibilityLayoutSizeForScreenSize(o: objc.id, size: CGSize) -> CGSize {
 
 // -[NSAccessibility accessibilityScreenPointForLayoutPoint:]
 fn accessibilityScreenPointForLayoutPoint(o: objc.id, point: CGPoint) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("accessibilityScreenPointForLayoutPoint:"), point.x, point.y, 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -9609,7 +9609,7 @@ fn accessibilityScreenPointForLayoutPoint(o: objc.id, point: CGPoint) -> CGPoint
 
 // -[NSAccessibility accessibilityScreenSizeForLayoutSize:]
 fn accessibilityScreenSizeForLayoutSize(o: objc.id, size: CGSize) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("accessibilityScreenSizeForLayoutSize:"), size.width, size.height, 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -9632,7 +9632,7 @@ fn accessibilityAttributedStringForRange(o: objc.id, range: NSRange) -> objc.id 
 
 // -[NSAccessibility accessibilityRangeForLine:]
 fn accessibilityRangeForLine(o: objc.id, line: long) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityRangeForLine:"), line, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -9650,7 +9650,7 @@ fn accessibilityStringForRange(o: objc.id, range: NSRange) -> objc.id {
 
 // -[NSAccessibility accessibilityRangeForPosition:]
 fn accessibilityRangeForPosition(o: objc.id, point: CGPoint) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m158(o, objc.sel("accessibilityRangeForPosition:"), point.x, point.y, 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -9663,7 +9663,7 @@ fn accessibilityRangeForPosition(o: objc.id, point: CGPoint) -> NSRange {
 
 // -[NSAccessibility accessibilityRangeForIndex:]
 fn accessibilityRangeForIndex(o: objc.id, index: long) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityRangeForIndex:"), index, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -9676,7 +9676,7 @@ fn accessibilityRangeForIndex(o: objc.id, index: long) -> NSRange {
 
 // -[NSAccessibility accessibilityFrameForRange:]
 fn accessibilityFrameForRange(o: objc.id, range: NSRange) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m217(v, o, objc.sel("accessibilityFrameForRange:"), long(range.location), long(range.length))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -9694,7 +9694,7 @@ fn accessibilityRTFForRange(o: objc.id, range: NSRange) -> objc.id {
 
 // -[NSAccessibility accessibilityStyleRangeForIndex:]
 fn accessibilityStyleRangeForIndex(o: objc.id, index: long) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityStyleRangeForIndex:"), index, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -9782,7 +9782,7 @@ fn setAccessibilityElement(o: objc.id, accessibilityElement: bool) {
 
 // -[NSAccessibility accessibilityFrame]
 fn accessibilityFrame(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("accessibilityFrame"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -9795,7 +9795,7 @@ fn accessibilityFrame(o: objc.id) -> CGRect {
 
 // -[NSAccessibility setAccessibilityFrame:]
 fn setAccessibilityFrame(o: objc.id, accessibilityFrame: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setAccessibilityFrame:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, accessibilityFrame.origin.x, accessibilityFrame.origin.y, accessibilityFrame.size.width, accessibilityFrame.size.height)
 	} else {
 		_m136(o, objc.sel("setAccessibilityFrame:"), accessibilityFrame.origin.x, accessibilityFrame.origin.y, accessibilityFrame.size.width, accessibilityFrame.size.height)
@@ -9814,7 +9814,7 @@ fn setAccessibilityFocused(o: objc.id, accessibilityFocused: bool) {
 
 // -[NSAccessibility accessibilityActivationPoint]
 fn accessibilityActivationPoint(o: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityActivationPoint"), 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -10802,7 +10802,7 @@ fn setAccessibilityColumnHeaderUIElements(o: objc.id, accessibilityColumnHeaderU
 
 // -[NSAccessibility accessibilityRowIndexRange]
 fn accessibilityRowIndexRange(o: objc.id) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityRowIndexRange"), 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -10820,7 +10820,7 @@ fn setAccessibilityRowIndexRange(o: objc.id, accessibilityRowIndexRange: NSRange
 
 // -[NSAccessibility accessibilityColumnIndexRange]
 fn accessibilityColumnIndexRange(o: objc.id) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityColumnIndexRange"), 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -10848,7 +10848,7 @@ fn setAccessibilityInsertionPointLineNumber(o: objc.id, accessibilityInsertionPo
 
 // -[NSAccessibility accessibilitySharedCharacterRange]
 fn accessibilitySharedCharacterRange(o: objc.id) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilitySharedCharacterRange"), 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -10876,7 +10876,7 @@ fn setAccessibilitySharedTextUIElements(o: objc.id, accessibilitySharedTextUIEle
 
 // -[NSAccessibility accessibilityVisibleCharacterRange]
 fn accessibilityVisibleCharacterRange(o: objc.id) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilityVisibleCharacterRange"), 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -10914,7 +10914,7 @@ fn setAccessibilitySelectedText(o: objc.id, accessibilitySelectedText: objc.id) 
 
 // -[NSAccessibility accessibilitySelectedTextRange]
 fn accessibilitySelectedTextRange(o: objc.id) -> NSRange {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("accessibilitySelectedTextRange"), 0, 0, 0, v)
 		return NSRange { location: long(v[0]), length: long(v[1]) }
@@ -11492,7 +11492,7 @@ fn shouldArchiveValueForKey(o: objc.id, key: objc.id) -> bool {
 
 // -[CALayer affineTransform]
 fn affineTransform(o: objc.id) -> CGAffineTransform {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m33(v, o, objc.sel("affineTransform"))
 		return CGAffineTransform { a: objc.f64_at(v, 0), b: objc.f64_at(v, 1), c: objc.f64_at(v, 2), d: objc.f64_at(v, 3), tx: objc.f64_at(v, 4), ty: objc.f64_at(v, 5) }
@@ -11505,7 +11505,7 @@ fn affineTransform(o: objc.id) -> CGAffineTransform {
 
 // -[CALayer setAffineTransform:]
 fn setAffineTransform(o: objc.id, m: CGAffineTransform) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m53(o, objc.sel("setAffineTransform:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, m.a, m.b, m.c, m.d, m.tx, m.ty)
 	} else {
 		let _m: [f64] = [m.a, m.b, m.c, m.d, m.tx, m.ty]
@@ -11550,7 +11550,7 @@ fn replaceSublayer_with(o: objc.id, oldLayer: objc.id, newLayer: objc.id) {
 
 // -[CALayer convertPoint:fromLayer:]
 fn convertPoint_fromLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertPoint:fromLayer:"), p.x, p.y, l, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -11563,7 +11563,7 @@ fn convertPoint_fromLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
 
 // -[CALayer convertPoint:toLayer:]
 fn convertPoint_toLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m178(o, objc.sel("convertPoint:toLayer:"), p.x, p.y, l, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -11576,7 +11576,7 @@ fn convertPoint_toLayer(o: objc.id, p: CGPoint, l: objc.id) -> CGPoint {
 
 // -[CALayer convertRect:fromLayer:]
 fn convertRect_fromLayer(o: objc.id, r: CGRect, l: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("convertRect:fromLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -11589,7 +11589,7 @@ fn convertRect_fromLayer(o: objc.id, r: CGRect, l: objc.id) -> CGRect {
 
 // -[CALayer convertRect:toLayer:]
 fn convertRect_toLayer(o: objc.id, r: CGRect, l: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m153(v, o, objc.sel("convertRect:toLayer:"), l, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -11632,7 +11632,7 @@ fn CALayer_cornerCurveExpansionFactor(curve: objc.id) -> f64 {
 
 // -[CALayer preferredFrameSize]
 fn preferredFrameSize(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("preferredFrameSize"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -11695,7 +11695,7 @@ fn animationKeys(o: objc.id) -> objc.id {
 
 // -[CALayer position]
 fn position(o: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("position"), 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -11723,7 +11723,7 @@ fn setZPosition(o: objc.id, zPosition: f64) {
 
 // -[CALayer anchorPoint]
 fn anchorPoint(o: objc.id) -> CGPoint {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("anchorPoint"), 0, 0, 0, v)
 		return CGPoint { x: objc.f64_at(v, 2), y: objc.f64_at(v, 3) }
@@ -11751,7 +11751,7 @@ fn setAnchorPointZ(o: objc.id, anchorPointZ: f64) {
 
 // -[CALayer transform]
 fn transform(o: objc.id) -> CATransform3D {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(16, u64(0))
 		_m33(v, o, objc.sel("transform"))
 		return CATransform3D { m11: objc.f64_at(v, 0), m12: objc.f64_at(v, 1), m13: objc.f64_at(v, 2), m14: objc.f64_at(v, 3), m21: objc.f64_at(v, 4), m22: objc.f64_at(v, 5), m23: objc.f64_at(v, 6), m24: objc.f64_at(v, 7), m31: objc.f64_at(v, 8), m32: objc.f64_at(v, 9), m33: objc.f64_at(v, 10), m34: objc.f64_at(v, 11), m41: objc.f64_at(v, 12), m42: objc.f64_at(v, 13), m43: objc.f64_at(v, 14), m44: objc.f64_at(v, 15) }
@@ -11764,7 +11764,7 @@ fn transform(o: objc.id) -> CATransform3D {
 
 // -[CALayer setTransform:]
 fn setTransform(o: objc.id, transform: CATransform3D) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m225(o, objc.sel("setTransform:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, transform.m11, transform.m12, transform.m13, transform.m14, transform.m21, transform.m22, transform.m23, transform.m24, transform.m31, transform.m32, transform.m33, transform.m34, transform.m41, transform.m42, transform.m43, transform.m44)
 	} else {
 		let _transform: [f64] = [transform.m11, transform.m12, transform.m13, transform.m14, transform.m21, transform.m22, transform.m23, transform.m24, transform.m31, transform.m32, transform.m33, transform.m34, transform.m41, transform.m42, transform.m43, transform.m44]
@@ -11809,7 +11809,7 @@ fn setSublayers(o: objc.id, sublayers: objc.id) {
 
 // -[CALayer sublayerTransform]
 fn sublayerTransform(o: objc.id) -> CATransform3D {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(16, u64(0))
 		_m33(v, o, objc.sel("sublayerTransform"))
 		return CATransform3D { m11: objc.f64_at(v, 0), m12: objc.f64_at(v, 1), m13: objc.f64_at(v, 2), m14: objc.f64_at(v, 3), m21: objc.f64_at(v, 4), m22: objc.f64_at(v, 5), m23: objc.f64_at(v, 6), m24: objc.f64_at(v, 7), m31: objc.f64_at(v, 8), m32: objc.f64_at(v, 9), m33: objc.f64_at(v, 10), m34: objc.f64_at(v, 11), m41: objc.f64_at(v, 12), m42: objc.f64_at(v, 13), m43: objc.f64_at(v, 14), m44: objc.f64_at(v, 15) }
@@ -11822,7 +11822,7 @@ fn sublayerTransform(o: objc.id) -> CATransform3D {
 
 // -[CALayer setSublayerTransform:]
 fn setSublayerTransform(o: objc.id, sublayerTransform: CATransform3D) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m225(o, objc.sel("setSublayerTransform:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, sublayerTransform.m11, sublayerTransform.m12, sublayerTransform.m13, sublayerTransform.m14, sublayerTransform.m21, sublayerTransform.m22, sublayerTransform.m23, sublayerTransform.m24, sublayerTransform.m31, sublayerTransform.m32, sublayerTransform.m33, sublayerTransform.m34, sublayerTransform.m41, sublayerTransform.m42, sublayerTransform.m43, sublayerTransform.m44)
 	} else {
 		let _sublayerTransform: [f64] = [sublayerTransform.m11, sublayerTransform.m12, sublayerTransform.m13, sublayerTransform.m14, sublayerTransform.m21, sublayerTransform.m22, sublayerTransform.m23, sublayerTransform.m24, sublayerTransform.m31, sublayerTransform.m32, sublayerTransform.m33, sublayerTransform.m34, sublayerTransform.m41, sublayerTransform.m42, sublayerTransform.m43, sublayerTransform.m44]
@@ -11857,7 +11857,7 @@ fn setContents(o: objc.id, contents: objc.id) {
 
 // -[CALayer contentsRect]
 fn contentsRect(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("contentsRect"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -11870,7 +11870,7 @@ fn contentsRect(o: objc.id) -> CGRect {
 
 // -[CALayer setContentsRect:]
 fn setContentsRect(o: objc.id, contentsRect: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setContentsRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentsRect.origin.x, contentsRect.origin.y, contentsRect.size.width, contentsRect.size.height)
 	} else {
 		_m136(o, objc.sel("setContentsRect:"), contentsRect.origin.x, contentsRect.origin.y, contentsRect.size.width, contentsRect.size.height)
@@ -11899,7 +11899,7 @@ fn setContentsScale(o: objc.id, contentsScale: f64) {
 
 // -[CALayer contentsCenter]
 fn contentsCenter(o: objc.id) -> CGRect {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(4, u64(0))
 		_m33(v, o, objc.sel("contentsCenter"))
 		return CGRect { origin: CGPoint { x: objc.f64_at(v, 0), y: objc.f64_at(v, 1) }, size: CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) } }
@@ -11912,7 +11912,7 @@ fn contentsCenter(o: objc.id) -> CGRect {
 
 // -[CALayer setContentsCenter:]
 fn setContentsCenter(o: objc.id, contentsCenter: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setContentsCenter:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, contentsCenter.origin.x, contentsCenter.origin.y, contentsCenter.size.width, contentsCenter.size.height)
 	} else {
 		_m136(o, objc.sel("setContentsCenter:"), contentsCenter.origin.x, contentsCenter.origin.y, contentsCenter.size.width, contentsCenter.size.height)
@@ -12161,7 +12161,7 @@ fn setShadowOpacity(o: objc.id, shadowOpacity: f32) {
 
 // -[CALayer shadowOffset]
 fn shadowOffset(o: objc.id) -> CGSize {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		let v: [u64] = array(6, u64(0))
 		_m7(o, objc.sel("shadowOffset"), 0, 0, 0, v)
 		return CGSize { width: objc.f64_at(v, 2), height: objc.f64_at(v, 3) }
@@ -12345,7 +12345,7 @@ fn CALayer_setNeedsDisplay(o: objc.id) {
 
 // -[CALayer setNeedsDisplayInRect:]
 fn CALayer_setNeedsDisplayInRect(o: objc.id, r: CGRect) {
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		_m137(o, objc.sel("setNeedsDisplayInRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, r.origin.x, r.origin.y, r.size.width, r.size.height)
 	} else {
 		_m136(o, objc.sel("setNeedsDisplayInRect:"), r.origin.x, r.origin.y, r.size.width, r.size.height)

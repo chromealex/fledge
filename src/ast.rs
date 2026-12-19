@@ -13,7 +13,7 @@ pub enum Ty {
     Str,
     /// a C pointer, from or for `extern fn`
     Ptr,
-    /// `objc.id`: an Objective-C object that the region of the value owns (spec/objc.md): a pointer at run time,
+    /// `objc.id`: an Objective-C object that the region of the value owns (spec/modules/objc.md): a pointer at run time,
     /// released when the region that took it ends (a record in the arena, see tn_objc_take in runtime.c)
     Obj,
     #[default]

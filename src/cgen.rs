@@ -2,7 +2,7 @@
 //! evaluation order stays left to right, and lets clang/gcc -O3 optimise it.
 use crate::ast::*;
 use crate::cache;
-use crate::fast::{appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
+use crate::fast::{self, appended, chain, growing, only_reads, scalar, unroll, Facts, Sure};
 use crate::own::{self, Keep};
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -586,10 +586,15 @@ impl<'a> C<'a> {
             self.tidy = self.facts.tidy[i].then_some(&f.ret_ty);
             if self.tidy.is_some() {
                 self.line("char *mark = tn_mark();".into());
-                // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/objc.md)
+                // a function that takes Objective-C objects: an autorelease pool that its region pops (spec/modules/objc.md)
                 if self.facts.objc(i) {
                     self.line("tn_objc_pool();".into());
                 }
+            }
+            match self.facts.back(i).clone() {
+                fast::Back::Takes(v) => v.iter().for_each(|k| self.line(format!("tn_objc_take(v{k}, 0);"))),
+                fast::Back::Frees => self.line("tn_cb_frees(v0);".into()),
+                fast::Back::No => {}
             }
             self.block(&f.body);
             if self.tidy == Some(&Ty::Void) {
@@ -907,7 +912,7 @@ impl<'a> C<'a> {
     }
     fn keep_str(&mut self, v: String, ty: &Ty, keep: Option<usize>) -> String {
         match keep {
-            // an object gets a reference of the older arena (spec/objc.md)
+            // an object gets a reference of the older arena (spec/modules/objc.md)
             Some(t) if *ty == Ty::Obj => self.tmp(&Ty::Obj, format!("tn_keep_obj({v}, &sv{t})")),
             Some(t) if *ty == Ty::Str => {
                 let f = if self.keep.frees(t) { "tn_keep_new" } else { "tn_keep_str" };

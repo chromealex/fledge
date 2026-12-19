@@ -22,29 +22,29 @@ struct Counter {
 
 test "strings go both ways" {
 	let s = objc.nsstr("héllo, мир")
-	assert objc.text(s) == "héllo, мир"
+	assert objc.text(s)=="héllo, мир"
 	assert objc.is_a(s, "NSString")
-	assert msg_u64(s, objc.sel("length")) == 10
+	assert msg_u64(s, objc.sel("length"))==10
 }
 
 test "floats and structs by value" {
 	let n = objc.take(msg_f64(objc.cls("NSNumber"), objc.sel("numberWithDouble:"), 2.5))
-	assert msg_get_f64(n, objc.sel("doubleValue")) == 2.5
+	assert msg_get_f64(n, objc.sel("doubleValue"))==2.5
 	// NSRange: two integers, in two registers
 	let r = objc.take(msg_range(objc.cls("NSValue"), objc.sel("valueWithRange:"), 7, 42))
 	let out: [u64] = array(2, u64(0))
 	objc.struct_u64x2(out, r, objc.sel("rangeValue"), 0, 0)
-	assert out[0] == 7 && out[1] == 42
+	assert out[0]==7&&out[1]==42
 	// NSRect: four doubles
 	var v = objc.nil()
-	if target.arch == "x86_64" {
+	if target.arch=="x86_64" {
 		v = objc.take(msg_rect_stack(objc.cls("NSValue"), objc.sel("valueWithRect:"), 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 30.0, 40.0))
 	} else {
 		v = objc.take(msg_rect(objc.cls("NSValue"), objc.sel("valueWithRect:"), 1.0, 2.0, 30.0, 40.0))
 	}
 	let f: [f64] = array(4, 0.0)
 	objc.struct_f64x4(f, v, objc.sel("rectValue"), 0, 0)
-	assert f[0] == 1.0 && f[1] == 2.0 && f[2] == 30.0 && f[3] == 40.0
+	assert f[0]==1.0&&f[1]==2.0&&f[2]==30.0&&f[3]==40.0
 }
 
 test "a block called by Foundation" {
@@ -54,20 +54,20 @@ test "a block called by Foundation" {
 	}
 	let c = Counter { total: 0, seen: [] }
 	msg_enum(a, objc.sel("enumerateObjectsUsingBlock:"), each_block((o, i, stop) => push(c.seen, $"{i}:{objc.text(o)}")))
-	assert join(c.seen, " ") == "0:a 1:bb 2:ccc"
+	assert join(c.seen, " ")=="0:a 1:bb 2:ccc"
 }
 
 test "a class of our own" {
 	let c = Counter { total: 0, seen: [] }
 	let k = objc.subclass("NSObject", "FdgTestCounter", [])?
 	assert objc.method(k, "add:", "v@:q", objc.borrow(add_block((self, n) => add(c, n))))
-	assert objc.method(k, "twice:", "q@:q", objc.borrow(twice_block((self, n) => n * 2)))
+	assert objc.method(k, "twice:", "q@:q", objc.borrow(twice_block((self, n) => n*2)))
 	objc.register(k)
 	let o = objc.new("FdgTestCounter")
 	msg_void_long(o, objc.sel("add:"), 5)
 	msg_void_long(o, objc.sel("add:"), 37)
-	assert c.total == 42
-	assert msg_long(o, objc.sel("twice:"), 21) == 42
+	assert c.total==42
+	assert msg_long(o, objc.sel("twice:"), 21)==42
 	assert contains(objc.describe(o), "FdgTestCounter")
 }
 

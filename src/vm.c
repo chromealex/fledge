@@ -38,6 +38,7 @@ struct fvm_env {
 
 void tn_panic(int64_t code, int64_t line, int64_t a, int64_t b);
 void *tn_mark(void);
+void tn_objc_pool(void); // the autorelease pool of a region, after tn_mark (spec/modules/objc.md)
 void tn_release(void *m);
 void *tn_append(void *s, int64_t own, void *x);
 void *tn_alloc(int64_t n);
@@ -114,6 +115,7 @@ V fvm_exec(fvm_env *e, const fvm_code *c, size_t base) {
     const fvm_ins *ip = c->ops;
     V *r = e->st + base;
     void *mark = c->tidy ? tn_mark() : 0;
+    if (c->tidy > 1) tn_objc_pool();
     if (e->depth <= 1) VF->top = 0; // the first call of a program or test: frames left by a runtime error are gone
     size_t first = VF->top; // frames from here on are calls inside this call of fvm_exec
     int64_t depth0 = e->depth;
@@ -285,6 +287,7 @@ L_CALL: {
     RELOAD();
     c = callee;
     mark = c->tidy ? tn_mark() : 0;
+    if (c->tidy > 1) tn_objc_pool();
     ip = c->ops;
     NEXT();
 }
@@ -327,5 +330,8 @@ L_ST: {
     }
 }
 L_MARK: r[ip->a] = (V)(uintptr_t)tn_mark(); STEP();
-L_REL: tn_release((void *)(uintptr_t)r[ip->a]); STEP();
+L_REL:
+    tn_release((void *)(uintptr_t)r[ip->a]);
+    if (ip->b) tn_objc_pool();
+    STEP();
 }

@@ -504,7 +504,9 @@ static void tn_add_trace(void) {
 }
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
+static void tn_cb_unwind(void);
 __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
+    tn_cb_unwind();
     if (tn_guard) siglongjmp(*tn_guard, 1);
     if (tn_catching) longjmp(tn_jmp, 1);
     fflush(tn_o());
@@ -560,7 +562,7 @@ __attribute__((noreturn, noinline, cold)) TN void tn_assert_cmp(int64_t line, tn
 static void tn_segv(int s) {
     (void)s;
     TN_IN_PART();
-    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(*tn_guard, 1); }
+    if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); tn_cb_unwind(); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); longjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
 #ifdef _WIN32
@@ -781,6 +783,9 @@ TN_VAR __thread tn_chunk *tn_now_chunk, *tn_spare;
 // chunks, newest first; when a release frees the record, it frees the items too. size: of an array item, 0 for a map,
 // -n for a block of n bytes of its own at `owner` (a long text, or the buffer of a growing text).
 typedef struct tn_bigrec { struct tn_bigrec *next; void *owner; int64_t size; } tn_bigrec;
+// sizes of records of other things: an Objective-C object and an autorelease pool (see tn_objc_take)
+#define TN_OBJC (INT64_MIN + 1)
+#define TN_POOL (INT64_MIN + 2)
 TN_VAR __thread tn_bigrec *tn_bigs;
 // running a part of `parallel` in a loan arena: its chunks stay at 1 MB, which malloc keeps for reuse; one of 32 MB
 // would be mapped and zeroed by the system for every part that makes a lot
@@ -2780,12 +2785,10 @@ static void tn_map_free(tn_map *m) {
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
-// Objective-C objects in Fledge values (objc.id, spec/objc.md): a region owns an object through a record in its
+// Objective-C objects in Fledge values (objc.id, spec/modules/objc.md): a region owns an object through a record in its
 // arena, and freeing the record (the region ends, or a keep loop frees the value it replaces) releases the object.
 // An autorelease pool of a region has a record too: freeing it pops the pool. The objc runtime is found by name;
 // only programs that use the module `objc` make such records.
-#define TN_OBJC (INT64_MIN + 1)
-#define TN_POOL (INT64_MIN + 2)
 static void tn_objc_drop(tn_bigrec *r);
 static void tn_drop(tn_bigrec *r) {
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
@@ -2990,15 +2993,16 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
 // ---- objc.id (see TN_OBJC) ----
 #if defined(__APPLE__)
 #include <dlfcn.h>
-typedef struct { void *(*retain)(void *); void (*release)(void *); void *(*push)(void); void (*pop)(void *); } tn_objc_rt;
+typedef struct { void *(*retain)(void *); void (*release)(void *); void *(*autorelease)(void *); void *(*push)(void); void (*pop)(void *); } tn_objc_rt;
 TN_VAR tn_objc_rt tn_objc;
 static void tn_objc_find(void) {
     if (__atomic_load_n(&tn_objc.pop, __ATOMIC_ACQUIRE)) return;
     tn_objc.retain = (void *(*)(void *))dlsym(RTLD_DEFAULT, "objc_retain");
     tn_objc.release = (void (*)(void *))dlsym(RTLD_DEFAULT, "objc_release");
+    tn_objc.autorelease = (void *(*)(void *))dlsym(RTLD_DEFAULT, "objc_autorelease");
     tn_objc.push = (void *(*)(void))dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPush");
     void (*pop)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "objc_autoreleasePoolPop");
-    if (!tn_objc.retain || !tn_objc.release || !tn_objc.push || !pop) { fprintf(stderr, "fledge: the Objective-C runtime (libobjc) is not loaded\n"); abort(); }
+    if (!tn_objc.retain || !tn_objc.release || !tn_objc.autorelease || !tn_objc.push || !pop) { fprintf(stderr, "fledge: the Objective-C runtime (libobjc) is not loaded\n"); abort(); }
     __atomic_store_n(&tn_objc.pop, pop, __ATOMIC_RELEASE);
 }
 // The autorelease pools that this thread pushed through Fledge, oldest first: popping one pops those above it too,
@@ -3039,6 +3043,9 @@ TN void *tn_objc_take(void *o, int64_t own) {
     tn_own_big(o, TN_OBJC);
     return o;
 }
+// the result of a callback while its region ends, see tn_cb_leave
+static void *tn_objc_hold(void *o) { tn_objc_find(); return o ? tn_objc.retain(o) : o; }
+static void tn_objc_unhold(void *o) { if (o) tn_objc.autorelease(o); }
 // an autorelease pool that the current region pops when it ends (a function or a loop round that uses objc)
 TN void tn_objc_pool(void) { tn_own_big(tn_objc_push(), TN_POOL); }
 static void tn_objc_drop(tn_bigrec *r) {
@@ -3067,6 +3074,8 @@ static void tn_objc_unrec(tn_side *s, void *o) {
     }
 }
 #else
+static void *tn_objc_hold(void *o) { return o; }
+static void tn_objc_unhold(void *o) { (void)o; }
 TN void *tn_objc_push(void) { return 0; }
 TN void tn_objc_pop(void *t) { (void)t; }
 TN void *tn_objc_take(void *o, int64_t own) { (void)own; return o; }
@@ -3709,6 +3718,7 @@ TN int32_t tn_cap_take_llm(void) {
 //   numbers: `n S` S plain bytes, `h` a handle (shared), `s` str, `b` a box of 16 bytes (i128 in a map),
 //   `a S T` array of items of S bytes, `m K T` map (K as in tn_map_put), `r Z N (o t)*` struct of Z bytes with
 //   N fields to copy, `e V (Z N (o t)*)*` enum with V variants (Z 0: a variant without values, which is static),
+//   `q` an objc.id: the same object, owned by the region that the copy is in,
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
@@ -3739,6 +3749,54 @@ static void tn_arena_sized(tn_arena *a, size_t size) {
     a->chunk = c; a->cur = (char *)(c + 1); a->end = c->end; a->bigs = 0;
 }
 static void tn_arena_small(tn_arena *a) { tn_arena_sized(a, 1024); }
+
+// Callbacks that C makes into Fledge through std/objc.c: each runs in an arena of its own that is never freed, so
+// what it keeps outlives the region of the code below it. Tidy functions and loops free in it as anywhere. An arena
+// is used again by later callbacks, of any thread; nested ones take another.
+typedef struct tn_cb { struct tn_cb *next; tn_arena own, before; void *fn, *ret, *mark; sigjmp_buf *guard; int frees; } tn_cb;
+TN_VAR pthread_mutex_t tn_cb_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
+TN_VAR tn_cb *tn_cb_spare;
+TN_VAR __thread tn_cb *tn_cb_top;
+TN void tn_cb_enter(void *fn, void *ret) {
+    pthread_mutex_lock(&tn_cb_mu);
+    tn_cb *c = tn_cb_spare;
+    if (c) tn_cb_spare = c->next;
+    pthread_mutex_unlock(&tn_cb_mu);
+    if (!c && !(c = calloc(1, sizeof *c))) tn_panic(10, 0, 0, 0);
+    c->fn = fn; c->ret = ret; c->guard = tn_guard; c->frees = 0;
+    c->next = tn_cb_top;
+    tn_cb_top = c;
+    tn_arena_get(&c->before);
+    tn_arena_set(&c->own);
+    c->mark = tn_mark();
+}
+// The callback is inline function fn, which gives an object and keeps nothing: what it made is freed when it
+// returns to C, and the object is autoreleased (as ARC does). Not when Fledge code calls fn.
+TN void tn_cb_frees(void *fn) {
+    tn_cb *c = tn_cb_top;
+    if (c && c->fn == fn) { c->frees = 1; c->fn = 0; }
+}
+TN void *tn_cb_leave(void *result) {
+    tn_cb *c = tn_cb_top;
+    if (c->frees) {
+        result = tn_objc_hold(result);
+        tn_release(c->mark);
+        tn_objc_unhold(result);
+    }
+    tn_arena_get(&c->own);
+    tn_arena_set(&c->before);
+    tn_cb_top = c->next;
+    void *ret = c->ret;
+    pthread_mutex_lock(&tn_cb_mu);
+    c->next = tn_cb_spare;
+    tn_cb_spare = c;
+    pthread_mutex_unlock(&tn_cb_mu);
+    return ret;
+}
+// an error leaves the callbacks since the guard that catches it
+static void tn_cb_unwind(void) {
+    while (tn_cb_top && tn_cb_top->guard == tn_guard) { tn_cb_top->frees = 0; tn_cb_leave(0); }
+}
 
 typedef struct { int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
 // set by the interpreter, which runs parallel code on machines of its own
@@ -3810,6 +3868,7 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
         }
         return (int64_t)r;
     }
+    case 'q': return (int64_t)tn_objc_take((void *)v, 0);
     case 'r': return tn_cp_fields(d, x + 1, v);
     case 'e': {
         const int *y = x + 2;
