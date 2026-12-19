@@ -36,6 +36,8 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
 - `1.5f` (C, C#, Java) is a habit: FDG0003 with the fix `f32(1.5)`.
 - A literal with more digits than an f32 keeps (`let x: f32 = 0.123456789`) gives the warning FDG2003, with a
   fix that makes the variable an f64. A literal too large for f32 (`1e39`) is an error.
+- A literal too large for f64 (`1e400`) is an error, FDG0006; infinity is `1.0 / 0.0` or `math.INF`. One too
+  close to zero (`1e-400`) is 0.0, as `f64("1e-400")` is.
 - Conversions: `f32(x)` and `f64(x)` take any number or a decimal str; `int(x)`, `long(x)`, `u64(x)` of an
   f32 round towards zero as for f64; `str(x)` and `print(x)` write the shortest text that reads back as the
   same value of that type: `str(f32(0.1))` is `0.1`, `str(f64(f32(0.1)))` is `0.10000000149011612`.

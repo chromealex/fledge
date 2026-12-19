@@ -1,0 +1,11 @@
+// waiting for what a timer will send is no deadlock, also right after the first timer was made
+use jobs
+
+test "a channel that a timer fills" {
+	let c: chan[int] = channel(1)
+	jobs.after(0.02, () => send(c, 7))
+	assert receive(c)??-1==7
+}
+
+fn main() {
+}
