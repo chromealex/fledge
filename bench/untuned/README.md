@@ -14,6 +14,8 @@ The first run makes our files (`data.py`, `images.c`: fixed seeds, the same byte
 sets from `$UNTUNED_CORPORA`. `SHA256SUMS` has the checksum of every file and archive; another one stops the run.
 Programs: `gz`, `pic`, `walk` (JSON), `cells` (CSV), and those of `bench/modules/regex`.
 
+Sizes are in [SIZES.md](SIZES.md). Run times follow when the modules are finished.
+
 ## Inputs
 
 | Set | Files | Size | From | Licence or terms |
@@ -33,6 +35,7 @@ JPEG is written at quality 91, where all of them keep the full resolution of col
 for it. At 90 they differ: Fledge, stb and Pillow halve it (4:2:0), the image crate and GD do not, which is less work
 and a smaller file for the first three at a lower PSNR. `bench.py size` stops when a file is not 4:4:4.
 
-The PNG writer was tuned on six generated kinds of pictures (interface, photo, diagram, sprites, gradient, tiles) and on
-every third Kodak picture (01, 04, .. 22). The other pictures were kept back until it was finished; the tables show
-both groups apart.
+The PNG writer was tuned on six generated kinds of pictures (interface, photo, diagram, sprites, gradient, tiles), on
+every third Kodak picture (01, 04, .. 22) and on pictures of its author's that are not here. Five generated kinds
+(`held_out.h`: scan, dither, heatmap, night, terminal) and the other 16 Kodak pictures were kept back until it was
+finished (commit c522784c); the tables show both groups apart.
