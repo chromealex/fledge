@@ -984,7 +984,8 @@ impl Lower<'_> {
                             Place::Plain(G::Other)
                         }
                     },
-                    G::St(s) => Place::Plain(self.field_ty(s, name)),
+                    // outside GPU code a u32 field or item takes a long that must fit, as everywhere (SPEC.md)
+                    G::St(s) => Place::Plain(Some(self.field_ty(s, name)).filter(|t| *t != U1 || self.gpu).unwrap_or(G::Other)),
                     _ => Place::Plain(G::Other),
                 }
             }
@@ -992,7 +993,7 @@ impl Lower<'_> {
                 let t = self.ex(a);
                 self.ex(i);
                 match t {
-                    G::Buf(t) => Place::Plain(*t),
+                    G::Buf(t) => Place::Plain(if *t == U1 && !self.gpu { G::Other } else { *t }),
                     t @ (G::V(_, 2..) | G::M(_)) if lit_index(i, t.lanes()).is_some() => {
                         let k = lit_index(i, t.lanes()).unwrap();
                         let EK::Index(a, _) = take(e).k else { unreachable!() };

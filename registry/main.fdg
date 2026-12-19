@@ -34,6 +34,9 @@ struct Hit {
 	version: str
 }
 
+// as in src/caps.rs
+let capability_names = ["fs", "read", "write", "net", "process", "env", "ffi", "llm", "device"]
+
 fn data() -> str {
 	return process.env("FLEDGE_REGISTRY_DATA")??"registry-data"
 }
@@ -55,7 +58,13 @@ fn is_name(s: str) -> bool {
 			return false
 		}
 	}
-	return true
+	return !is_device(s)
+}
+
+// Windows takes these names for devices, in any folder and with any ending
+fn is_device(s: str) -> bool {
+	let stem = lower(split(s, ".")[0])
+	return contains(["con", "prn", "aux", "nul"], stem)||len(stem)==4&&(starts_with(stem, "com")||starts_with(stem, "lpt"))&&stem[3]>='0'&&stem[3]<='9'
 }
 
 fn is_version(s: str) -> bool {
@@ -77,11 +86,17 @@ fn is_version(s: str) -> bool {
 }
 
 fn safe_path(p: str) -> bool {
-	if len(p)==0||starts_with(p, "/")||contains(p, "\\")||contains(p, "\n")||len(p)>300 {
+	let parts = split(p, "/")
+	if len(p)==0||len(p)>200||len(parts)>32||parts[0]=="deps" {
 		return false
 	}
-	for part in split(p, "/") {
-		if part==""||part=="."||part==".." {
+	for c in p {
+		if c<' '||contains("\\:*?\"<>|", str(c)) {
+			return false
+		}
+	}
+	for part in parts {
+		if part==""||ends_with(part, ".")||ends_with(part, " ")||lower(part)==".git"||is_device(part) {
 			return false
 		}
 	}
@@ -175,13 +190,19 @@ fn publish(r: http.Request) -> http.Response {
 		return err(400, "bad version: MAJOR.MINOR.PATCH")
 	}
 	let files: {str: str} = {}
+	let lowered: {str: bool} = {}
 	match json.get(body, "files") {
 		json.Obj(m) => {
 			for p in keys(m) {
-				if !safe_path(p) {
+				if !safe_path(p)||has(lowered, lower(p)) {
 					return err(400, "unsafe file name "+p)
 				}
-				files[p] = encoding.from_base64(text_of(m[p]))??""
+				lowered[lower(p)] = true
+				if let b = encoding.from_base64(text_of(m[p])) {
+					files[p] = b
+				} else {
+					return err(400, p+": not base64")
+				}
 			}
 		}
 		_ => return err(400, "files: an object of path to base64")
@@ -210,6 +231,9 @@ fn publish(r: http.Request) -> http.Response {
 	match json.get(e, "capabilities") {
 		json.Arr(a) => {
 			for c in a {
+				if !contains(capability_names, text_of(c)) {
+					return err(400, "capabilities: names out of "+join(capability_names, ", "))
+				}
 				push(caps, text_of(c))
 			}
 		}
@@ -222,6 +246,8 @@ fn publish(r: http.Request) -> http.Response {
 	var entry = Entry { name: name, description: text_of(json.get(body, "description")), versions: [] }
 	if let old = load(name) {
 		entry = old
+	} else if file_exists(entry_file(name)) {
+		return err(500, "the entry of "+name+" cannot be read; nothing changed")
 	}
 	for v in entry.versions {
 		if v.version==version {
