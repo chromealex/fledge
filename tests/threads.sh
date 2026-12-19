@@ -74,6 +74,22 @@ END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/search.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of search: $(head -c 600 "$dir/log")"
     for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    # the first `parallel` of a program, by several tasks at once: the number of threads is found out then
+    cat >"$dir/first.fdg" <<'END'
+fn part(k: int) -> long {
+	let a = array(100, 0)
+	parallel for i in 0..100 { a[i] = i*k }
+	return sum(a)
+}
+
+fn main() {
+	let ts = map(range(0, 8), k => spawn part(k))
+	for k in 0..8 { assert wait(ts[k])==4950*k }
+}
+END
+    "$fledge" build --release --emit-c "$dir/all.c" "$dir/first.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+    clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of first: $(head -c 600 "$dir/log")"
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
 
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
