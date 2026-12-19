@@ -373,5 +373,17 @@ printf 'value struct V {\n\tn: int\n}\n\nfn main() {\n\tlet xs = [7, 8]\n\tvar a
 printf 'fn add(xs: [int]) -> int {\n\tpush(xs, 1)\n\treturn 0\n}\nfn main() {\n\tlet t = spawn add([1])\n\tlet xs: [int] = []\n\tprint(wait(t))\n\tif len(xs) > 0 {\n\t\tprint(xs[0])\n\t}\n}\n' > h.fdg
 [ "$("$fledge" run h.fdg 2>&1)" = 0 ] || fail "threads: $("$fledge" run h.fdg 2>&1)"
 
+# shaders: an array of a fixed length in a buffer, and that of a @uniform(n)
+shader() {
+    n=$((n + 1))
+    printf 'struct P {\n\tplanes: [vec4; 6]\n}\n\n@compute(8)\nfn k(@builtin(global_invocation_id) id: uvec3, p: P, @uniform(4) xs: [vec4], out: [vec4]) {\n\tout[0] = %s\n}\n' "$1" > sh.fdg
+    out=$("$fledge" check sh.fdg)
+    case $out in $2) ;; *) fail "shader $1: $out" ;; esac
+}
+shader 'p.planes[5]+xs[3]' '{"ok":true}'
+shader 'p.planes[int(id.x)]+xs[int(id.y)]' '{"ok":true}'
+shader 'p.planes[6]' '*FDG0030*"the index is 6 here, but `p.planes` has length 6"*'
+shader 'xs[4]' '*FDG0030*"the index is 4 here, but `xs` has length 4"*'
+
 [ $bad = 0 ] && echo "out of range: $n cases passed"
 exit $bad

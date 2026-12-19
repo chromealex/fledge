@@ -301,10 +301,14 @@ pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, Stri
             lacks(&w, "GLSL ES", "--target msl, spirv or hlsl")?;
             let structs = emit::struct_map(p, true);
             let mut es = vec![];
-            for e in emit::entries(p, &structs, true).into_iter().flatten() {
-                let name = emit::out_name(p, e.func);
-                if entry.is_none_or(|n| n == p.funcs[e.func].name || n == name) {
-                    es.push((name, e.stage));
+            let all: Vec<_> = emit::entries(p, &structs, true).into_iter().flatten().collect();
+            let names = emit::entry_names(p, &all);
+            // the name in the target says which one; a name that it cannot have, the one in the program
+            let exact = all.iter().any(|e| entry == Some(&names[&e.func]));
+            for e in &all {
+                let name = &names[&e.func];
+                if entry.is_none_or(|n| if exact { n == name } else { n == p.funcs[e.func].name }) {
+                    es.push((name.clone(), e.stage));
                 }
             }
             if es.is_empty() {

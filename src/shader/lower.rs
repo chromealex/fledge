@@ -320,7 +320,8 @@ pub struct Lower<'a> {
     funcs: HashMap<(usize, String), (Vec<G>, G, bool)>,
     /// file of each function
     file: usize,
-    consts: HashMap<String, G>,
+    /// by file and name
+    consts: HashMap<(usize, String), G>,
     scopes: Vec<HashMap<String, G>>,
     params: HashSet<String>,
     gpu: bool,
@@ -366,7 +367,8 @@ pub fn g_in(t: &TyEx, structs: &HashMap<String, Vec<(String, G)>>, lowered: bool
     match t {
         TyEx::Name(n, _) => {
             // a struct of another file: shapes.Circle
-            let n = n.rsplit('.').next().unwrap();
+            // (`lower` writes the key of a struct whose name several files have)
+            let n = if structs.contains_key(n) { n } else { n.rsplit('.').next().unwrap() };
             G::builtin(n).or_else(|| structs.contains_key(n).then(|| G::St(n.to_string()))).unwrap_or(G::Other)
         }
         TyEx::Arr(t) => G::Buf(Box::new(g_store(t, structs))),
@@ -457,7 +459,11 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     }
     for s in &p.structs {
         let f = file_of(s.sp.s);
-        let key = if files_of[s.name.as_str()].len() == 1 { s.name.clone() } else { format!("{}.{}", label(f), s.name) };
+        let mut key = if files_of[s.name.as_str()].len() == 1 { s.name.clone() } else { format!("{}.{}", label(f), s.name) };
+        // a/x.fdg and b/x.fdg
+        while l.structs.contains_key(&key) && l.skeys.get(&(f, s.name.clone())) != Some(&key) {
+            key = format!("{key}_");
+        }
         l.skeys.insert((f, s.name.clone()), key.clone());
         l.structs.insert(key, vec![]);
     }
@@ -492,9 +498,11 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             (None, EK::Bool(_)) => B1,
             _ => G::Other,
         };
-        l.consts.insert(c.name.clone(), g);
+        l.consts.insert((file_of(c.sp.s), c.name.clone()), g);
     }
     let gpu = l.reachable(p, file_of);
+    // the checks of entry points and layouts know a struct by its key: for them it is the name
+    let keyed = l.key_names(p, file_of);
     let mut entries = vec![];
     for e in crate::shader::emit::entries(p, &l.structs, false) {
         match e {
@@ -502,8 +510,7 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
             Err(d) => l.errs.push(d),
         }
     }
-    let idx = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect();
-    l.errs.extend(super::uniformity::check(p, &entries, idx, file_of));
+    l.errs.extend(super::uniformity::check(p, &entries, file_of, uses));
     l.errs.extend(super::layout::check(p, &l.structs));
     // a length means nothing in a struct that no shader of the program reads; a file without shaders may be checked alone
     if !entries.is_empty() {
@@ -513,6 +520,13 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
                 l.err("FDG0014", a.sp, "[T; N] is for a struct in a buffer of a shader, and no entry point takes this one; write [T]");
             }
         }
+    }
+    let (names, types) = keyed;
+    for (i, n) in names {
+        p.structs[i].name = n;
+    }
+    for (i, k, t) in types {
+        *(if k == usize::MAX { p.funcs[i].ret.as_mut().unwrap() } else { &mut p.funcs[i].params[k].2 }) = t;
     }
     for (i, f) in p.funcs.iter_mut().enumerate() {
         l.file = file_of(f.sp.s);
@@ -548,7 +562,53 @@ pub fn lower(p: &mut Prog, file_of: &dyn Fn(usize) -> usize, uses: &dyn Fn(usize
     l.errs
 }
 
+/// Functions by file and name.
+pub type Index<'a> = HashMap<(usize, &'a str), usize>;
+pub fn index<'a>(p: &'a Prog, file_of: &dyn Fn(usize) -> usize) -> Index<'a> {
+    p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect()
+}
+/// The function that `file` calls `n`: `area`, or `shapes.area` of a file it uses.
+pub fn find(idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file: usize, n: &str) -> Option<usize> {
+    match n.split_once('.') {
+        Some((m, x)) => idx.get(&(uses(file, m)?, x)).copied(),
+        None => idx.get(&(file, n)).copied(),
+    }
+}
+
 impl Lower<'_> {
+    /// Gives the structs whose name several files have their key as the name, also in the types of entry points.
+    /// Returns the old names and types: struct and name; function, parameter (or usize::MAX for the result) and type.
+    #[allow(clippy::type_complexity)]
+    fn key_names(&mut self, p: &mut Prog, file_of: &dyn Fn(usize) -> usize) -> (Vec<(usize, String)>, Vec<(usize, usize, TyEx)>) {
+        let (mut names, mut types) = (vec![], vec![]);
+        for (i, s) in p.structs.iter_mut().enumerate() {
+            let key = &self.skeys[&(file_of(s.sp.s), s.name.clone())];
+            if *key != s.name {
+                names.push((i, std::mem::replace(&mut s.name, key.clone())));
+            }
+        }
+        if names.is_empty() {
+            return (names, types);
+        }
+        for (i, f) in p.funcs.iter_mut().enumerate().filter(|(_, f)| self.entries.contains(&f.sp.s)) {
+            self.file = file_of(f.sp.s);
+            let ret = f.ret.as_mut().map(|t| (usize::MAX, t));
+            for (k, t) in f.params.iter_mut().map(|x| &mut x.2).enumerate().chain(ret) {
+                let old = t.clone();
+                let mut at = &mut *t;
+                while let TyEx::Arr(x) = at {
+                    at = x;
+                }
+                if let TyEx::Name(n, _) = at {
+                    if let Some(key) = self.skey(n).filter(|k| k != n) {
+                        *n = key;
+                        types.push((i, k, old));
+                    }
+                }
+            }
+        }
+        (names, types)
+    }
     /// The key in `structs` of the struct `n` as the current file writes it: `Body`, or `shapes.Body` of a
     /// file it uses.
     fn skey(&self, n: &str) -> Option<String> {
@@ -611,10 +671,12 @@ impl Lower<'_> {
 
     /// Functions that run on the GPU: the entry points and all they call. Reports recursion.
     fn reachable(&mut self, p: &Prog, file_of: &dyn Fn(usize) -> usize) -> HashSet<usize> {
-        let idx: HashMap<(usize, &str), usize> = p.funcs.iter().enumerate().filter(|f| !f.1.is_test).map(|(i, f)| ((file_of(f.sp.s), f.name.as_str()), i)).collect();
+        let idx = index(p, file_of);
+        let uses = self.uses;
         let mut out = HashSet::new();
         let entries: Vec<usize> = p.funcs.iter().enumerate().filter(|(_, f)| p.attrs.iter().any(|a| a.on == f.sp && STAGES.contains(&a.name.as_str()))).map(|x| x.0).collect();
-        fn visit(p: &Prog, i: usize, idx: &HashMap<(usize, &str), usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
+        #[allow(clippy::too_many_arguments)]
+        fn visit(p: &Prog, i: usize, idx: &Index, uses: &dyn Fn(usize, &str) -> Option<usize>, file_of: &dyn Fn(usize) -> usize, stack: &mut Vec<usize>, out: &mut HashSet<usize>, errs: &mut Vec<Diag>) {
             stack.push(i);
             out.insert(i);
             let mut calls = vec![];
@@ -622,7 +684,7 @@ impl Lower<'_> {
             for s in &p.funcs[i].body {
                 walk_stmt(s, &mut |e| {
                     if let EK::Call(n, sp, ..) = &e.k {
-                        if let Some(&j) = idx.get(&(file, n.as_str())) {
+                        if let Some(j) = find(idx, uses, file, n) {
                             calls.push((j, *sp));
                         }
                     }
@@ -632,13 +694,13 @@ impl Lower<'_> {
                 if stack.contains(&j) {
                     errs.push(Diag::new("FDG0013", sp, format!("`{}` calls itself through this call; a GPU has no recursion: use a loop", p.funcs[j].name)));
                 } else if !out.contains(&j) {
-                    visit(p, j, idx, file_of, stack, out, errs);
+                    visit(p, j, idx, uses, file_of, stack, out, errs);
                 }
             }
             stack.pop();
         }
         for e in entries {
-            visit(p, e, &idx, file_of, &mut vec![], &mut out, &mut self.errs);
+            visit(p, e, &idx, uses, file_of, &mut vec![], &mut out, &mut self.errs);
         }
         out
     }
@@ -728,8 +790,6 @@ impl Lower<'_> {
                 (G::Other, _) => Some("this type"),
                 (G::Buf(i), _) if !buf || !matches!(**i, G::V(..) | G::M(_) | G::St(_)) => Some("an array, except a parameter of an entry point (write the code that reads it there, or pass the items, as f(xs[i])),"),
                 (G::St(_), _) if !buf && !super::layout::lengths(&g, &self.structs).is_empty() => Some("a struct with an array of fixed length, except as a parameter of an entry point (use its fields there, as p.items[i]),"),
-                (G::St(k), _) if k.contains('.') => Some("a struct whose name a struct of another file has too (rename one)"),
-                (G::Buf(i), _) if matches!(&**i, G::St(k) if k.contains('.')) => Some("a struct whose name a struct of another file has too (rename one)"),
                 _ => None,
             };
             if let Some(m) = bad {
@@ -770,7 +830,11 @@ impl Lower<'_> {
                 return g.clone();
             }
         }
-        self.consts.get(n).cloned().unwrap_or(G::Other)
+        let at = match n.split_once('.') {
+            Some((m, x)) => (self.uses)(self.file, m).map(|f| (f, x)),
+            None => Some((self.file, n)),
+        };
+        at.and_then(|(f, x)| self.consts.get(&(f, x.to_string()))).cloned().unwrap_or(G::Other)
     }
 
     fn block(&mut self, b: &mut Vec<Stmt>) {

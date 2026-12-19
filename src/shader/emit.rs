@@ -142,8 +142,9 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         let mut params = vec![];
         let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
         let mut bad = None;
-        for (name, sp, t) in &f.params {
+        for (k, (name, sp, t)) in f.params.iter().enumerate() {
             let g = lower::g_in(t, structs, lowered);
+            let g = if lowered { known(p, &f.locals[k], g) } else { g };
             let shared = attrs_on(p, *sp).find(|a| a.name == "workgroup");
             let fmt = attrs_on(p, *sp).find(|a| a.name == "format").and_then(|a| a.args.first().cloned());
             if fmt.is_some() && g != G::Img {
@@ -302,6 +303,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             continue;
         }
         let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
+        let ret = if lowered { known(p, &f.ret_ty, ret) } else { ret };
         let outs = params.iter().filter(|x| matches!(x.kind, PKind::MeshVerts(_))).count() * 10 + params.iter().filter(|x| matches!(x.kind, PKind::MeshTris(_))).count();
         if stage == Stage::Mesh && outs != 11 {
             out.push(Err(Diag::new("FDG0015", f.sp, "a mesh shader has one @vertices(n) verts: [V] and one @triangles(n) tris: [uvec3] parameter")));
@@ -331,6 +333,17 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         out.push(Ok(Entry { func: fi, stage, wg, params }));
     }
     out
+}
+
+/// The type `g`, read from a written type, with the structs that the checker found: after it each has a name of its own,
+/// though two files may both write `Params`.
+fn known(p: &Prog, t: &Ty, g: G) -> G {
+    match (t, g) {
+        (Ty::Struct(i), _) if !VEC_NAMES.contains(&p.structs[*i].name.as_str()) => G::St(p.structs[*i].name.clone()),
+        (Ty::Arr(t), G::Buf(g)) => G::Buf(Box::new(known(p, t, *g))),
+        (Ty::Arr(t), G::Arr(g, n)) => G::Arr(Box::new(known(p, t, *g)), n),
+        (_, g) => g,
+    }
 }
 
 const UNIFORM_USE: &str = "@uniform(n) stands before an array parameter of an entry point, n the number of items: @uniform(8) lights: [Light]";
@@ -486,6 +499,8 @@ struct E<'a> {
     mesh: HashMap<String, bool>,
     /// the name of the entry point being written
     cur: String,
+    /// the module variables of WGSL written so far
+    globs: HashSet<String>,
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
@@ -507,7 +522,7 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new() };
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -611,9 +626,9 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     if rq {
         e.out.push_str(if t == Target::Msl { MSL_RQ } else { WGSL_RQ });
     }
-    for &f in &order {
-        e.fnames.insert(f, fname(p, f, t));
-    }
+    // the functions of the main file keep their names
+    let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
+    e.fnames = names(p, es.iter().map(|x| x.func).chain(own).chain(others), t);
     for &f in &order {
         e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
@@ -663,9 +678,38 @@ fn fname(p: &Prog, f: usize, t: Target) -> String {
     }
     x
 }
-/// The name of the function `f` in WGSL, SPIR-V, HLSL and GLSL.
-pub fn out_name(p: &Prog, f: usize) -> String {
-    fname(p, f, Target::Wgsl)
+/// The names of `funcs` in the target. Functions of several files may have one name there: the first of `funcs`
+/// keeps it, the others get the name of their file before it, as `shapes_area`.
+fn names(p: &Prog, funcs: impl Iterator<Item = usize>, t: Target) -> HashMap<usize, String> {
+    let mut m = HashMap::new();
+    let mut used: HashSet<String> = p.structs.iter().map(|s| s.name.clone()).collect();
+    for f in funcs {
+        if m.contains_key(&f) {
+            continue;
+        }
+        let mut n = fname(p, f, t);
+        if used.contains(&n) {
+            let home = p.homes.get(f).map_or("", |h| h.rsplit(['/', ':']).next().unwrap_or("").trim_end_matches(".fdg"));
+            let home: String = home.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+            // a name does not start with a digit or `_`
+            n = format!("{}{home}_{n}", if home.starts_with(|c: char| c.is_ascii_alphabetic()) { "" } else { "f" });
+            let base = n.clone();
+            let mut k = 2;
+            while used.contains(&n) || reserved(&n, t == Target::Msl) {
+                n = format!("{base}_{k}");
+                k += 1;
+            }
+        }
+        used.insert(n.clone());
+        m.insert(f, n);
+    }
+    m
+}
+
+/// The names of the entry points `es` in WGSL, SPIR-V, HLSL and GLSL: they come before all other functions, so that
+/// a function of another file never changes them.
+pub fn entry_names(p: &Prog, es: &[Entry]) -> HashMap<usize, String> {
+    names(p, es.iter().map(|e| e.func), Target::Wgsl)
 }
 
 /// Fields of the structs by name. A name of structs in several files with other fields gets no fields, which
@@ -674,7 +718,8 @@ pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> 
     let mut m: HashMap<String, Vec<(String, G)>> = p.structs.iter().map(|s| (s.name.clone(), vec![])).collect();
     let mut seen: HashMap<String, Vec<(String, G)>> = HashMap::new();
     for s in &p.structs {
-        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), if lowered { lower::g_store(&f.2, &m) } else { lower::g_in(&f.2, &m, false) })).zip(&s.fields).map(|((n, g), f)| (n, layout::fixed(p, f.1, g))).collect();
+        let f = s.fields.iter().enumerate();
+        let f: Vec<(String, G)> = f.map(|(k, f)| (f.0.clone(), layout::fixed(p, f.1, if lowered { known(p, &s.tys[k], lower::g_store(&f.2, &m)) } else { lower::g_in(&f.2, &m, false) }))).collect();
         match seen.get(&s.name) {
             Some(old) if *old != f => {
                 m.insert(s.name.clone(), vec![]);
@@ -696,13 +741,26 @@ impl E<'_> {
     fn msl(&self) -> bool {
         self.t == Target::Msl
     }
+    /// Is `x` the name of a function, a struct or a module variable of the target?
+    fn taken(&self, x: &str) -> bool {
+        self.globs.contains(x) || self.fnames.values().any(|f| f == x) || (0..self.p.structs.len()).any(|i| self.sname(i) == x)
+    }
+    /// A name for the module variable that holds the parameter `param` of `entry`.
+    fn global(&mut self, entry: &str, param: &str) -> String {
+        let mut n = format!("{entry}_{param}");
+        while self.taken(&n) {
+            n.push_str("_res");
+        }
+        self.globs.insert(n.clone());
+        n
+    }
     fn id(&self, n: &str) -> String {
         if let Some(r) = self.rename.get(n) {
             return r.clone();
         }
         // in Fledge `let noise = noise(p)` is fine; the targets have one name space for variables, functions and structs
         let x = self.fid(n);
-        if self.fnames.values().any(|f| *f == x) || (0..self.p.structs.len()).any(|i| self.sname(i) == x) {
+        if self.taken(&x) {
             return format!("{x}_var");
         }
         x
@@ -993,13 +1051,13 @@ impl E<'_> {
                     if m {
                         pre.push(format!("threadgroup {el} {id}[{n}];"));
                     } else {
-                        let glob = format!("{name}_{}", x.name);
+                        let glob = self.global(&name, &x.name);
                         self.rename.insert(x.name.clone(), glob.clone());
                         let _ = writeln!(self.out, "var<workgroup> {glob}: array<{el}, {n}>;");
                     }
                 }
                 k => {
-                    let glob = if m { id.clone() } else { format!("{name}_{}", x.name) };
+                    let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
                     let (b, mi) = (x.binding, x.metal);
                     let text = match (k, m) {

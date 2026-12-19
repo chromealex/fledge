@@ -19,8 +19,9 @@ type Env = HashMap<String, bool>;
 
 pub struct Pass<'a> {
     p: &'a Prog,
-    /// functions by file and name
-    idx: HashMap<(usize, &'a str), usize>,
+    idx: lower::Index<'a>,
+    /// the file that a file calls by a name
+    uses: &'a dyn Fn(usize, &str) -> Option<usize>,
     file_of: &'a dyn Fn(usize) -> usize,
     errs: Vec<Diag>,
     said: HashSet<usize>,
@@ -41,8 +42,8 @@ struct Left {
     lp: bool,
 }
 
-pub fn check<'a>(p: &'a Prog, entries: &[emit::Entry], idx: HashMap<(usize, &'a str), usize>, file_of: &'a dyn Fn(usize) -> usize) -> Vec<Diag> {
-    let mut c = Pass { p, idx, file_of, errs: vec![], said: HashSet::new(), memo: HashMap::new(), file: 0, some: false, inner: None, ret: false };
+pub fn check<'a>(p: &'a Prog, entries: &[emit::Entry], file_of: &'a dyn Fn(usize) -> usize, uses: &'a dyn Fn(usize, &str) -> Option<usize>) -> Vec<Diag> {
+    let mut c = Pass { p, idx: lower::index(p, file_of), uses, file_of, errs: vec![], said: HashSet::new(), memo: HashMap::new(), file: 0, some: false, inner: None, ret: false };
     let frag = c.reach(entries, true);
     let other = c.reach(entries, false);
     for &f in &other {
@@ -124,7 +125,7 @@ impl Pass<'_> {
             for s in &self.p.funcs[i].body {
                 lower::walk_stmt(s, &mut |e| {
                     if let EK::Call(n, ..) = &e.k {
-                        todo.extend(self.idx.get(&(file, n.as_str())));
+                        todo.extend(lower::find(&self.idx, self.uses, file, n));
                     }
                 }, &mut |_| {});
             }
@@ -186,7 +187,7 @@ impl Pass<'_> {
             EK::Struct(_, v) => v.iter().fold(false, |t, x| self.ex(&x.val, env, some) | t),
             EK::Call(n, sp, v, _) => {
                 let args: Vec<bool> = v.iter().map(|x| self.ex(x, env, some)).collect();
-                if let Some(&j) = self.idx.get(&(self.file, n.as_str())) {
+                if let Some(j) = lower::find(&self.idx, self.uses, self.file, n) {
                     let (r, inner) = self.func(j, args, some);
                     if let Some(what) = inner {
                         self.bad(*sp, &what, Some(n));

@@ -149,7 +149,7 @@ for mode in "" --release; do
     cmp -s "$dir/tw.out" "$tw/want.txt" || fail "twofiles build $mode: $(head -c 600 "$dir/log" "$dir/tw.out")"
 done
 "$fledge" test "$tw/main.fdg" | grep -q '"ok":true,"passed":2' || fail "twofiles test: $("$fledge" test "$tw/main.fdg" | head -c 600)"
-# on the GPU such a struct would be ambiguous
+# on the GPU too, each file has its own (tests/shaders/samename.fdg runs one)
 mkdir -p "$dir/gpu2"
 cp "$tw/other.fdg" "$dir/gpu2/"
 cat >"$dir/gpu2/main.fdg" <<'F'
@@ -169,7 +169,36 @@ fn main() {
 }
 F
 out=$("$fledge" check "$dir/gpu2/main.fdg")
-case $out in *'"FDG0013"'*"another file has too"*) ;; *) fail "twofiles gpu: $out" ;; esac
+[ "$out" = '{"ok":true}' ] || fail "twofiles gpu: $out"
+
+# entry points of one name in two files: each is there, and --entry picks by the name in the target
+for e in run tint_run; do
+    out=$("$fledge" shader "$here/samename.fdg" --target glsl --entry "$e")
+    [ "$(grep -c '^// fledge entry ' <<<"$out")" = 1 ] && grep -q "^// fledge entry $e compute" <<<"$out" || fail "samename --entry $e: $(head -c 400 <<<"$out")"
+done
+for t in msl wgsl hlsl; do
+    out=$("$fledge" shader "$here/samename.fdg" --target $t)
+    for w in go tint_go gloss_go same tint_same gloss_same run tint_run gloss_run; do grep -q "[ *]$w(" <<<"$out" || fail "samename $t: no $w"; done
+done
+# what a function of another file does is checked too: the GPU runs it
+cat >"$dir/gpu2/far.fdg" <<'F'
+fn deep(n: int) -> int {
+    if n<1 {
+        return 0
+    }
+    return deep(n-1)+1
+}
+
+fn level(t: texture2d, s: sampler) -> vec4 {
+    return sample(t, s, vec2(0.5))
+}
+F
+for v in 'out: [int]|out[0] = far.deep(3)|no recursion' 't: texture2d, s: sampler, out: [vec4]|out[0] = far.level(t, s)|works in a fragment shader only'; do
+    IFS='|' read -r ps body want _ <<<"$v"
+    printf 'use far\n\n@compute(8)\nfn k(@builtin(global_invocation_id) id: uvec3, %s) {\n\t%s\n}\n' "$ps" "$body" >"$dir/gpu2/near.fdg"
+    out=$("$fledge" check "$dir/gpu2/near.fdg")
+    case $out in *'"FDG0013"'*"$want"*) ;; *) fail "a function of another file: $out" ;; esac
+done
 
 # Errors: code, a part of the message, then the program. A fix is applied with `fledge fix` and must check.
 expect() {

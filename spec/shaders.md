@@ -315,7 +315,9 @@ A program may keep some shaders in Metal's language beside those of Fledge, such
 - Compile each text to a library of its own. A pipeline may take its vertex function from one and its fragment function from
   the other; they can also use the same buffers one after the other. Fledge code cannot call an MSL function, nor contain MSL.
 - Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`),
-  a function with the name of a struct a `_fn`. In a single library the two texts must not define the same name twice.
+  a function with the name of a struct a `_fn`. Where files have a name in common, as `main.fdg` and `tint.fdg` a `go`,
+  entry points and functions of other files get their file's name before it (`tint_go`), structs a number (`S1_Params`).
+  In a single library the two texts must not define the same name twice.
 - Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
   and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
 - Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
