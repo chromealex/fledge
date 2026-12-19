@@ -88,7 +88,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions.
 - Workstream: `final-tuning / win-*`
-- State, 19 Dec: open. Done as measurements: threads (bench/parallel, bench/threads), shader compile time (bench/shaders), latency of http (bench/modules). Missing: all tables on the release commit; tables for cold start, the allocator and energy; a reason for each lost row of bench/LOSSES.md (four have one).
+- State, 19 Dec: open. Done as measurements: threads (bench/parallel, bench/threads), shader compile time (bench/shaders), latency of http (bench/modules), CPU energy of every program on macOS (bench/run.py, bench/REPRODUCE.md). Missing: all tables on the release commit; tables for cold start and the allocator; a reason for each lost row of bench/LOSSES.md (four have one).
 
 ## 15. Memory footprint (P1)
 
