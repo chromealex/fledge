@@ -160,6 +160,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
+- A loop around a `parallel for` that stores texts, arrays or structs into its slots keeps them: a later round could
+  overwrite them.
 - Function values that call each other through an array, a map or a struct compile again when the program also starts a
   task with a function value, and other data of the same type no longer makes a global `let` unreadable for tasks.
 - `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020

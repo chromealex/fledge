@@ -1,0 +1,96 @@
+// Are We Fast Yet: Queens (benchmarks/Python/queens.py, Java/src/Queens.java): the eight queens problem
+// solved 10 times by backtracking. Run: queens.fdg [iterations [inner-iterations]]; prints "Queens: ok" when
+// every result was right.
+
+// the benchmark object and its fields
+struct Queens {
+	free_maxs: [bool]
+	free_rows: [bool]
+	free_mins: [bool]
+	queen_rows: [int]
+	count: int
+	checksum: int
+}
+
+fn benchmark(q: Queens) -> bool {
+	q.count = 0
+	q.checksum = 0
+	var result = true
+	for i in 0..10 {
+		result = result&&queens(q)
+	}
+	return result
+}
+
+fn queens(q: Queens) -> bool {
+	q.free_rows = array(8, true)
+	q.free_maxs = array(16, true)
+	q.free_mins = array(16, true)
+	q.queen_rows = array(8, -1)
+	let result = place_queen(q, 0)
+	q.checksum = ((((q.checksum*31)+q.queen_rows[0])*31)+q.queen_rows[7])&65535
+	return result
+}
+
+fn place_queen(q: Queens, c: int) -> bool {
+	q.count += 1
+	for r in 0..8 {
+		if get_row_column(q, r, c) {
+			q.queen_rows[r] = c
+			set_row_column(q, r, c, false)
+			if c==7 {
+				return true
+			}
+			if place_queen(q, c+1) {
+				return true
+			}
+			set_row_column(q, r, c, true)
+		}
+	}
+	return false
+}
+
+fn get_row_column(q: Queens, r: int, c: int) -> bool {
+	return q.free_rows[r]&&q.free_maxs[c+r]&&q.free_mins[c-r+7]
+}
+
+fn set_row_column(q: Queens, r: int, c: int, v: bool) {
+	q.free_rows[r] = v
+	q.free_maxs[c+r] = v
+	q.free_mins[c-r+7] = v
+}
+
+fn verify_result(q: Queens, result: bool) -> bool {
+	return result&&q.count==1130&&q.checksum==20884
+}
+
+fn inner_benchmark_loop(q: Queens, inner_iterations: int) -> bool {
+	for i in 0..inner_iterations {
+		if !verify_result(q, benchmark(q)) {
+			return false
+		}
+	}
+	return true
+}
+
+// the suite's harness (run.py): `iterations` runs of `inner_benchmark_loop(inner)`, each must verify
+fn main() {
+	let a = args()
+	let iterations = if_arg(a, 0, 1)
+	let inner = if_arg(a, 1, 1)
+	let q = Queens { free_maxs: [], free_rows: [], free_mins: [], queen_rows: [], count: 0, checksum: 0 }
+	for i in 0..iterations {
+		if !inner_benchmark_loop(q, inner) {
+			print("Queens: Benchmark failed with incorrect result")
+			exit(1)
+		}
+	}
+	print("Queens: ok")
+}
+
+fn if_arg(a: [str], i: int, default: int) -> int {
+	if len(a)>i {
+		return int(a[i])
+	}
+	return default
+}
