@@ -1,0 +1,8 @@
+// expect FDG0011 "ring_read"
+fn main() {
+	let r: ring[int] = ring(4)
+	let out = array(4, 0)
+	parallel for i in 0..4 {
+		ring_read(r, out)
+	}
+}

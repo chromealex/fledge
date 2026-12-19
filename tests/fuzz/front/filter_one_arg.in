@@ -1,0 +1,7 @@
+fn g(x: int) -> bool {
+	return x > 1
+}
+fn main() {
+	print(len(filter(g)))
+	print(sum(map([1])))
+}

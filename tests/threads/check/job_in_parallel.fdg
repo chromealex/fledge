@@ -1,0 +1,12 @@
+// expect FDG0012 "no `run` in parallel code"
+fn step(xs: [int]) {
+	xs[0] += 1
+}
+fn main() {
+	let g = graph()
+	let xs = [1]
+	job(g, () => step(xs))
+	parallel for i in 0..10 {
+		run(g)
+	}
+}

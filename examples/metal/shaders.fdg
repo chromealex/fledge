@@ -1,0 +1,55 @@
+// GPU code of the Metal demo: `fledge shader shaders.fdg --target msl -o shaders.metal`
+// `fledge test shaders.fdg` runs the same functions on the CPU.
+
+struct VOut {
+	@builtin(position) pos: vec4
+	@location(0) color: vec4
+}
+
+// a triangle with a red, a green and a blue corner, from the vertex number alone
+@vertex
+fn tri_vs(@builtin(vertex_index) i: int) -> VOut {
+	var p = vec2(0.0, 0.8)
+	var c = vec4(1.0, 0.0, 0.0, 1.0)
+	if i==1 {
+		p = vec2(-0.8, -0.8)
+		c = vec4(0.0, 1.0, 0.0, 1.0)
+	} else if i==2 {
+		p = vec2(0.8, -0.8)
+		c = vec4(0.0, 0.0, 1.0, 1.0)
+	}
+	return VOut { pos: vec4(p, 0.0, 1.0), color: c }
+}
+
+@fragment
+fn tri_fs(v: VOut) -> vec4 {
+	return v.color
+}
+
+struct Params {
+	n: int
+	scale: int
+}
+
+// out[i] = i * i * scale
+@compute(64)
+fn squares(@builtin(global_invocation_id) id: uvec3, p: Params, out: [float]) {
+	let i = int(id.x)
+	if i>=p.n {
+		return
+	}
+	out[i] = float(i*i*p.scale)
+}
+
+test "squares on the CPU" {
+	let out: [float] = array(4, 0.0)
+	for i in 0..4 {
+		squares(uvec3(u32(i), 0, 0), Params { n: 3, scale: 2 }, out)
+	}
+	assert out[2]==8.0&&out[3]==0.0
+}
+
+test "the corners" {
+	assert tri_vs(1).color.y==1.0
+	assert tri_fs(tri_vs(2)).z==1.0
+}

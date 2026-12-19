@@ -4,6 +4,7 @@
 //! The JIT and the interpreter both run tests through this; it sees a test only as a call that may fail.
 use std::ffi::{c_char, CStr};
 
+#[allow(clashing_extern_declarations)] // interp.rs declares them with its types
 extern "C" {
     fn fledge_prop_start(seed: u64, size: i64, replay: *const u64, n: i64);
     fn fledge_prop_stop();

@@ -1,0 +1,41 @@
+// @c structs: the fields stay in the order written and are placed as C places them, so that a struct that a C++
+// program already has can be passed as it is (tests/export/cstruct.cpp). Also run as a program: the same layout
+// in the JIT.
+@c struct Particle {
+	alive: bool
+	x: f64
+	id: int
+	w: f32
+	kind: u8
+}
+
+@c struct Pair {
+	a: u8
+	p: Particle
+	b: u16
+}
+
+@export fn push_all(ps: [Particle], dx: f64) -> f64 {
+	var total = 0.0
+	for i in 0..len(ps) {
+		let p = ps[i]
+		ps[i] = Particle { alive: !p.alive, x: p.x+dx, id: p.id*10, w: p.w*2.0, kind: p.kind+1 }
+		total = total+p.x
+	}
+	return total
+}
+
+@export fn make(id: int) -> Particle {
+	return Particle { alive: true, x: 1.5, id: id, w: 0.25, kind: 7 }
+}
+
+@export fn pair_sum(q: Pair) -> long {
+	return long(q.a)+long(q.p.id)+long(q.b)+long(q.p.kind)
+}
+
+fn main() {
+	let ps = [make(1), make(2)]
+	let t = push_all(ps, 1.0)
+	print($"{t} {ps[1].x} {ps[1].id} {ps[1].w} {ps[1].kind} {ps[1].alive}")
+	print(pair_sum(Pair { a: 1, p: make(5), b: 300 }))
+}

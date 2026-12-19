@@ -1,0 +1,90 @@
+// The game-script workloads of bench/embed (README.md there), the same as game.lua.
+// The host gives: struct Unit { x: f32, z: f32, tx: f32, tz: f32, hp: int, alive: bool };
+// hp(id: int) -> int and log_len(s: str) -> int (fledge_values); c_hp(id: int) -> int, pos_x(id: int) -> f64,
+// pos_z(id: int) -> f64, target_x(id: int) -> f64, target_z(id: int) -> f64, set_pos(id: int, x: f64, z: f64)
+// (C functions); units() -> [Unit] (the host's array, in place).
+
+// 1. calls from the script into the host
+fn calls(n: int) -> long {
+	var s: long = 0
+	for i in 0..n {
+		s += hp(i&1023)
+	}
+	return s
+}
+
+fn c_calls(n: int) -> long {
+	var s: long = 0
+	for i in 0..n {
+		s += c_hp(i&1023)
+	}
+	return s
+}
+
+// 2. calls from the host into the script
+fn add1(x: int) -> int {
+	return x+1
+}
+
+// 3. entity update: each unit moves towards its target, through host functions
+fn update(n: int, dt: f64) {
+	for id in 0..n {
+		let x = pos_x(id)
+		let z = pos_z(id)
+		let dx = target_x(id)-x
+		let dz = target_z(id)-z
+		let d = sqrt(dx*dx+dz*dz)
+		if d>0.01 {
+			let step = min(d, 3.0*dt)
+			set_pos(id, x+dx/d*step, z+dz/d*step)
+		}
+	}
+}
+
+// the same on the host's array of units, in place
+fn update_view(us: [Unit], dt: f32) {
+	for u in us {
+		let dx = u.tx-u.x
+		let dz = u.tz-u.z
+		let d = sqrt(dx*dx+dz*dz)
+		if d>0.01 {
+			let step = min(d, 3.0*dt)
+			u.x += dx/d*step
+			u.z += dz/d*step
+		}
+	}
+}
+
+// 4. string events from the host
+fn on_event(kind: str, unit: int, amount: int) -> int {
+	if kind=="damage" {
+		return amount
+	} else if kind=="unit_died" {
+		return log_len("unit "+str(unit)+" died")
+	} else if kind=="spawn" {
+		return 1
+	}
+	return 0
+}
+
+// 5. a 64x64 field, one diffusion step (AIVERSE lua_lab bench mode 5)
+fn diffuse(f: [int], g: [int]) {
+	let w = 64
+	let n = w*w
+	for i in 0..n {
+		var s = f[i]*4
+		if i>=1 {
+			s += f[i-1]
+		}
+		if i+1<n {
+			s += f[i+1]
+		}
+		if i>=w {
+			s += f[i-w]
+		}
+		if i+w<n {
+			s += f[i+w]
+		}
+		g[i] = s/8
+	}
+}

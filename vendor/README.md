@@ -14,3 +14,14 @@ part of `std/lib/stb.c` (the loops over MCUs and rows of stb_image.h, changed to
 
 The copy of miniaudio.h carries a small change in its Web Audio backend (ignores a rejected autoplay resume of a
 closed context); that backend is only built for Emscripten, never by Fledge.
+
+## WebIDL of browser APIs
+
+Not compiled: tools/webidl.py reads them to generate std/webgl.{fdg,js} and std/webgpu.{fdg,js} (spec/interop.md).
+Fetched 2026-12-18.
+
+| File | Source | License |
+|---|---|---|
+| `webidl/webgl1.idl` | registry.khronos.org/webgl/specs/latest/1.0/webgl.idl | Khronos (MIT-style), in the file |
+| `webidl/webgl2.idl` | registry.khronos.org/webgl/specs/latest/2.0/webgl2.idl | Khronos (MIT-style), in the file |
+| `webidl/webgpu.idl` | github.com/w3c/webref, ed/idl/webgpu.idl (IDL extracted from the WebGPU editor's draft) | W3C Software and Document License, `webidl/LICENSE.w3c` |

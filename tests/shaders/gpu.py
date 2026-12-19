@@ -5,12 +5,20 @@ Usage: gpu.py FLEDGE METALRUN NAME.fdg WORKDIR
 
 NAME.gpu says what to run, one item per line, resources in parameter order:
   compute ENTRY GX GY GZ          or   render VS FS W H
-  buf NAME i32|u32|f32 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
+  buf NAME i32|u32|f32|i64|u64 VALUES     VALUES: numbers (i32:5 for another type), `zeros N`, or `py EXPR` (a list; x, y, i are free names)
   tex NAME W H VALUES             rgba32float, 4 values per pixel, row by row
-  img NAME W H                    a writable rgba32float image
-  smp linear|nearest
+  cube NAME SIZE LEVELS VALUES    rgba32float cube: for each level the faces +x, -x, +y, -y, +z, -z, row by row
+  arr NAME W H N VALUES           rgba32float texture2d_array, layer by layer
+  tex3 NAME W H D VALUES          rgba32float texture3d, slice by slice
+  depth NAME W H VALUES           depth32float texture, one value per pixel
+  deptharr NAME W H N VALUES      depth32float texture2d_array
+  img NAME W H [FMT]              a writable image, rgba32float or FMT (read back as 4 floats per pixel)
+  smpcmp linear|nearest           a comparison sampler (less-equal)
+  then ENTRY BUF                  after the compute, dispatch ENTRY with the workgroup counts in the buffer BUF
+  smp linear|nearest[:repeat]
   compare NAME [tol=T] [frac=F]   NAME: a buf, an img, or `target` (the image a render makes); the CPU run
                                   prints the same floats, one per line. F: share of values that may differ.
+                                  Several compare lines: the CPU prints the values of each in turn.
 """
 import math, os, struct, subprocess, sys
 
@@ -28,10 +36,10 @@ def values(words):
         return [0.0] * int(words[1])
     if words[0] == "py":
         return list(eval(" ".join(words[1:]), {"math": math}))
-    return [w if ":" in w else float(w) for w in words]
+    return [w if ":" in w else int(w) if w.lstrip("-").isdigit() else float(w) for w in words]
 
 
-run, res, compare, outs = None, [], None, {}
+run, res, compares, outs, then = None, [], [], {}, None
 for line in open(spec):
     w = line.split()
     if not w or w[0].startswith("#"):
@@ -40,15 +48,16 @@ for line in open(spec):
         run = w
     elif w[0] == "buf":
         path = os.path.join(work, f"{name}.{w[1]}.bin")
-        fmt = {"i32": "i", "u32": "I", "f32": "f"}[w[2]]
+        fmt = {"i32": "i", "u32": "I", "f32": "f", "i64": "q", "u64": "Q"}[w[2]]
         data = b""
         # a value may give its own type: i32:200
         for v in values(w[3:]):
             f = fmt
             if isinstance(v, str):
                 t, v = v.split(":")
-                f = {"i32": "i", "u32": "I", "f32": "f"}[t]
-            data += struct.pack("<" + f, float(v) if f == "f" else int(float(v)))
+                v = int(v) if v.lstrip("-").isdigit() else float(v)
+                f = {"i32": "i", "u32": "I", "f32": "f", "i64": "q", "u64": "Q"}[t]
+            data += struct.pack("<" + f, float(v) if f == "f" else v if isinstance(v, int) else int(float(v)))
         open(path, "wb").write(data)
         res.append("buf:" + path)
         outs[w[1]] = (path + ".out", fmt)
@@ -57,15 +66,31 @@ for line in open(spec):
         vs = values(w[4:])
         open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
         res.append(f"tex:{w[2]}:{w[3]}:{path}")
+    elif w[0] == "cube":
+        path = os.path.join(work, f"{name}.{w[1]}.bin")
+        vs = values(w[4:])
+        open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
+        res.append(f"cube:{w[2]}:{w[3]}:{path}")
+    elif w[0] in ("arr", "tex3", "depth", "deptharr"):
+        dims = 3 if w[0] in ("arr", "tex3", "deptharr") else 2
+        path = os.path.join(work, f"{name}.{w[1]}.bin")
+        vs = values(w[2 + dims:])
+        open(path, "wb").write(struct.pack(f"<{len(vs)}f", *vs))
+        res.append(":".join([w[0]] + w[2:2 + dims] + [path]))
     elif w[0] == "img":
         path = os.path.join(work, f"{name}.{w[1]}.out")
-        res.append(f"img:{w[2]}:{w[3]}:{path}")
+        res.append(f"img:{w[2]}:{w[3]}:{path}" + (f":{w[4]}" if len(w) > 4 else ""))
         outs[w[1]] = (path, "f")
+    elif w[0] == "then":
+        bufs = [r for r in res if r.startswith("buf:")]
+        then = f"{w[1]}@{[os.path.basename(b)[len(name) + 1:-4] for b in [r[4:] for r in bufs]].index(w[2])}"
+    elif w[0] == "smpcmp":
+        res.append("smpcmp:" + w[1])
     elif w[0] == "smp":
         res.append("smp:" + w[1])
     elif w[0] == "compare":
-        compare = w[1:]
-args = [metalrun, metal] + run
+        compares.append(w[1:])
+args = [metalrun] + (["--then", then] if then else []) + [metal] + run
 if run[0] == "render":
     target = os.path.join(work, name + ".target.out")
     args.insert(len(args), target)
@@ -76,16 +101,23 @@ if r.returncode:
 cpu = subprocess.run([fledge, "run", src], capture_output=True, text=True)
 if cpu.returncode:
     sys.exit(f"{name}: fledge run: {cpu.stdout}{cpu.stderr}")
-want = [float(x) for x in cpu.stdout.split()]
-path, fmt = outs[compare[0]]
-data = open(path, "rb").read()
-got = struct.unpack(f"<{len(data) // 4}{fmt}", data)
-opts = dict(o.split("=") for o in compare[1:])
-tol, frac = float(opts.get("tol", 1e-4)), float(opts.get("frac", 0))
-if len(got) != len(want):
-    sys.exit(f"{name}: the GPU gave {len(got)} values, the CPU {len(want)}")
-bad = [i for i, (g, c) in enumerate(zip(got, want)) if not abs(g - c) <= tol * max(1.0, abs(c))]
-if len(bad) > frac * len(want):
-    i = bad[0]
-    sys.exit(f"{name}: {len(bad)} of {len(want)} values differ, first at {i}: GPU {got[i]}, CPU {want[i]}")
-print(f"{name}: GPU and CPU agree ({len(want)} values, {len(bad)} beyond {tol})")
+want_all = cpu.stdout.split()
+at = 0
+for compare in compares:
+    path, fmt = outs[compare[0]]
+    data = open(path, "rb").read()
+    got = struct.unpack(f"<{len(data) // struct.calcsize(fmt)}{fmt}", data)
+    # integers exactly: 64-bit ones do not fit a float
+    want = [float(x) if fmt == "f" else int(float(x)) if "." in x or "e" in x else int(x) for x in want_all[at:at + len(got)]]
+    at += len(got)
+    opts = dict(o.split("=") for o in compare[1:])
+    tol, frac = float(opts.get("tol", 1e-4)), float(opts.get("frac", 0))
+    if len(got) != len(want):
+        sys.exit(f"{name}: the GPU gave {len(got)} values of {compare[0]}, the CPU {len(want)}")
+    bad = [i for i, (g, c) in enumerate(zip(got, want)) if not abs(g - c) <= tol * max(1.0, abs(c))]
+    if len(bad) > frac * len(want):
+        i = bad[0]
+        sys.exit(f"{name}: {len(bad)} of {len(want)} values of {compare[0]} differ, first at {i}: GPU {got[i]}, CPU {want[i]}")
+    print(f"{name}: GPU and CPU agree on {compare[0]} ({len(want)} values, {len(bad)} beyond {tol})")
+if at != len(want_all):
+    sys.exit(f"{name}: the CPU printed {len(want_all)} values, the GPU buffers hold {at}")

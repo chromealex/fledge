@@ -1,0 +1,6 @@
+enum Color { Red, Green, Blue }
+const START = G
+const SAME = START == Color.Green && Color.Blue != START
+fn main() {
+	print(SAME)
+}
