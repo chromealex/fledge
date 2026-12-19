@@ -1,5 +1,8 @@
 # Vendored C libraries
 
+A new folder here, a new crate or a source made from others' work also needs an entry in `notices/index.json` and
+`python3 tools/notices.py`, which writes THIRD-PARTY-NOTICES for the release archives (tests/notices.sh checks it).
+
 Small, widely used libraries that standard modules compile in (see std/README.md, `std/lib/*.c`).
 
 | Folder | Version | License | Used by |

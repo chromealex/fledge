@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1636,6 +1636,279 @@ class Gen:
         if self.chance(0.5):
             self.emit(f"print({self.flush(lambda: self.expr(STR, 1))})")
         self.emit(f"print(wait({n}))")
+
+    def handoff_stmt(self):
+        """A function value given to another thread (`spawn f()`, a timer, a server), which gets a copy of what it
+        captured: the function that made it returns, its memory is used again, the data changes afterwards."""
+        if self.lam:
+            return self.print_stmt()
+        self.uses.add("json")
+        kind = self.pick(["spawn", "spawn", "spawn", "loop", "loop", "timer", "server"] if not self.loops else ["spawn"])
+        h = self.name("hand")
+        # what it captures, with names that nothing else changes
+        got, lets = [], []
+        for _ in range(self.r.randint(1, 3)):
+            t = self.pick([arr(INT), arr(STR), mp(STR, INT), ("struct", self.pick(list(self.structs))), STR, INT, arr(F64)])
+            n = self.name("cap")
+            lets.append(f"let {n}: {tn(t)} = {self.flush(lambda: self.expr(t, 1))}")
+            got.append((n, t))
+        show = lambda: "+\"/\"+".join(f"json.write({n})" for n, _ in self.r.sample(got, self.r.randint(1, len(got))))
+        # functions inside functions, in arrays and in a struct: the same data may be reached in two ways
+        f = f"{h}f"
+        fns = [f"let {f}0: fn() -> str = () => {show()}"]
+        for k in range(self.r.randint(0, 3)):
+            before = f"{f}{self.r.randint(0, k)}"
+            c = self.r.randint(0, 3)
+            if c == 0:
+                fns.append(f"let {f}{k + 1}: fn() -> str = () => {before}()+{show()}")
+            elif c == 1:
+                fns += [f"let {h}a{k} = [{before}, {f}0]", f"let {f}{k + 1}: fn() -> str = () => join(map({h}a{k}, g => g()), \"&\")+{show()}"]
+            elif c == 2:
+                fns += [f"let {h}s{k} = Held {{ f: {before}, n: [{k}, {self.r.randint(0, 99)}] }}", f"let {f}{k + 1}: fn() -> str = () => {h}s{k}.f()+json.write({h}s{k}.n)"]
+            else:
+                fns.append(f"let {f}{k + 1}: fn() -> str = () => {before}()+str(len({before}()))+{show()}")
+        last = fns[-1].split()[1].rstrip(":")
+        self.extra += ["struct Held {", "\tf: fn() -> str", "\tn: [int]", "}"] if "struct Held {" not in self.extra else []
+        # the maker, a function that returns right after
+        ps = ", ".join(f"{n}: {tn(t)}" for n, t in got)
+        args = ", ".join(n for n, _ in got)
+        maker = "\n".join("\t" + x for x in fns)
+        for x in lets:
+            self.emit(x)
+        noise = f"print(len(join(map(range(0, {self.r.randint(100, 3000)}), i => str(i*7919)), \"\")))"
+        if kind in ("spawn", "loop"):
+            self.extra += [f"fn {h}make({ps}) -> task[str] {{", maker, f"\treturn spawn {last}()", "}"]
+            if kind == "spawn":
+                self.emit(f"let {h}t = {h}make({args})")
+                self.emit(noise)
+                self.emit(f"print(wait({h}t))")
+            else:
+                self.emit(f"var {h}ts: [task[str]] = []")
+                self.emit(f"for {h}i in 0..{self.r.randint(1, 6)} {{")
+                self.emit(f"\tlet {h}x = array({self.r.randint(1, 300)}, {h}i)")
+                self.emit(f"\tlet {h}g: fn() -> str = () => str(sum({h}x))+json.write({got[0][0]})")
+                self.emit(f"\tpush({h}ts, spawn {h}g())")
+                self.emit(f"\tpush({h}ts, {h}make({args}))")
+                self.emit("}")
+                self.emit(noise)
+                self.emit(f"for t in {h}ts {{")
+                self.emit("\tprint(wait(t))")
+                self.emit("}")
+        elif kind == "timer":
+            self.uses.add("jobs")
+            self.extra += [f"fn {h}make({ps}, c: chan[str]) {{", maker, f"\tjobs.after(0.0, () => send(c, {last}()))", "}"]
+            self.emit(f"let {h}c: chan[str] = channel(1)")
+            self.emit(f"{h}make({args}, {h}c)")
+            self.emit(noise)
+            self.emit(f"print(receive({h}c) ?? \"none\")")
+        else:
+            self.uses.add("http")
+            self.extra += [f"fn {h}make({ps}) -> http.Server! {{", maker, f"\treturn http.start(0, r => http.text(200, r.path+{last}()))?", "}"]
+            self.emit(f"if let {h}s = {h}make({args}) {{")
+            self.emit("\t" + noise)
+            for k in range(self.r.randint(1, 3)):
+                self.emit(f"\tif let r = http.get(\"http://127.0.0.1:\"+str({h}s.port)+\"/{k}\") {{")
+                self.emit("\t\tprint(r.body)")
+                self.emit("\t} else e {")
+                self.emit("\t\tprint(e)")
+                self.emit("\t}")
+            self.emit(f"\thttp.stop({h}s)")
+            self.emit("} else e {")
+            self.emit("\tprint(e)")
+            self.emit("}")
+
+    def table_stmt(self):
+        """Functions in an array, a map or structs that call each other out of it, so that the data holds itself; called
+        here, and from another thread, which gets a copy."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, n = self.name("tab"), self.r.randint(1, 4)
+        where = self.pick(["array", "map", "struct"])
+        decl, put, get = {
+            "array": ("[fn(int) -> int] = []", "push({h}, {f})", "tab_call({h}[{k}], {x})"),
+            "map": ("{{str: fn(int) -> int}} = {{}}", '{h}["{k}"] = {f}', 'tab_call({h}[str({k})], {x})'),
+            "struct": ("[TabEntry] = []", 'push({h}, TabEntry {{ name: "{k}", run: {f} }})', "{h}[{k}].run({x})"),
+        }[where]
+        if where != "struct" and "fn tab_call(f: fn(int) -> int, x: int) -> int {" not in self.extra:
+            self.extra += ["fn tab_call(f: fn(int) -> int, x: int) -> int {", "\treturn f(x)", "}"]
+        if where == "struct" and "struct TabEntry {" not in self.extra:
+            self.extra += ["struct TabEntry {", "\tname: str", "\trun: fn(int) -> int", "}"]
+        a = self.name("cap")
+        body = [f"let {a} = [{', '.join(str(self.r.randint(0, 99)) for _ in range(self.r.randint(1, 5)))}]", f"let {h}: " + decl.format()]
+        for k in range(n + 1):
+            # entry 0 calls nothing, and all the others get there when n is used up
+            calls = "+".join(get.format(h=h, k=f"{self.r.randint(1, n)}*min(1, max(0, n-{d}))", x=f"n-{d}") for d in [self.r.randint(1, 3)] for _ in range(self.r.randint(1, 2)))
+            f = f"n => ({calls})%1000+{self.r.randint(0, 9)}" if k else f"n => {a}[0]+n"
+            if where != "struct":
+                f = "(" + f + ")"
+            body.append(put.format(h=h, k=k, f=f))
+        top = get.format(h=h, k=self.r.randint(1, n) if where != "map" else str(self.r.randint(1, n)), x="n")
+        depth = self.r.randint(0, 9)
+        if self.chance(0.5):  # it outlives the function that made it
+            self.extra += [f"fn {h}make() -> fn(int) -> int {{"] + ["\t" + b for b in body] + [f"\treturn n => {top}+len({h})", "}"]
+            self.emit(f"let {h}f = {h}make()")
+        else:
+            for b in body:
+                self.emit(b)
+            self.emit(f"let {h}f: fn(int) -> int = n => {top}+len({h})")
+        self.emit(f"print({h}f({depth}))")
+        if self.chance(0.6):
+            self.emit(f"let {h}g: fn() -> int = () => {h}f({depth})")
+            self.emit(f"let {h}t = spawn {h}g()")
+            self.emit(f"print(len(join(map(range(0, {self.r.randint(100, 2000)}), i => str(i)), \"\")))")
+            self.emit(f"print(wait({h}t))")
+
+    def shared_stmt(self):
+        """One http.Stream or websocket.Socket used by several tasks, sometimes closed meanwhile. Printed is only what
+        does not depend on their order: how much all of them got together, when nobody closed it."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, tasks, ri = self.name("conn"), self.r.randint(2, 4), self.r.randint
+        if self.chance(0.5):
+            self.uses.add("http")
+            if "fn conn_read(s: http.Stream, most: int) -> int {" not in self.extra:
+                self.extra += ["fn conn_body(n: int) -> str {", "\tlet a: [str] = array(n, \"0123456789\")", "\treturn join(a, \"\")", "}",
+                               "fn conn_read(s: http.Stream, most: int) -> int {", "\tvar n = 0", "\tfor _ in 0..most {", "\t\tif let part = http.read(s) {",
+                               "\t\t\tif part == \"\" { return n }", "\t\t\tn += len(part)", "\t\t} else { return n }", "\t}", "\thttp.close(s)", "\treturn n", "}"]
+            size = self.pick([0, 1, 100, 5000, 60000])
+            self.extra += [f"fn {h}run() -> ! {{", f"\tlet server = http.start(0, r => http.text(200, conn_body({size})))?",
+                           "\tlet url = \"http://127.0.0.1:\"+str(server.port)+\"/\"", f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet s = http.open(http.request(\"GET\", url))?",
+                           "\t\tvar ts: [task[int]] = []", f"\t\tfor _ in 0..{tasks} {{ push(ts, spawn conn_read(s, 1000000)) }}", "\t\tvar n = 0",
+                           "\t\tfor t in ts { n += wait(t) }", "\t\tprint(n)", "\t\thttp.close(s)"]
+            if self.chance(0.7):
+                self.extra += ["\t\tlet cut = http.open(http.request(\"GET\", url))?", f"\t\tvar us: [task[int]] = []", f"\t\tfor k in 0..{tasks} {{ push(us, spawn conn_read(cut, 1+k*{ri(0, 9)})) }}",
+                               *(["\t\thttp.close(cut)"] if self.chance(0.5) else []), "\t\tlet next = http.open(http.request(\"GET\", url))?", "\t\tfor t in us { wait(t) }",
+                               "\t\thttp.close(cut)", "\t\tprint(conn_read(next, 1000000))"]
+            self.extra += ["\t}", "\thttp.stop(server)", "}"]
+        else:
+            self.uses.add("websocket")
+            if "fn conn_echo(ws: websocket.Socket) {" not in self.extra:
+                self.extra += ["fn conn_echo(ws: websocket.Socket) {", "\twhile true {", "\t\tif let m = websocket.receive(ws) {", "\t\t\tif let _ = websocket.send(ws, m+m) {} else { return }",
+                               "\t\t} else { return }", "\t}", "}",
+                               "fn conn_say(ws: websocket.Socket, n: int) -> int {", "\tfor i in 0..n {", "\t\tif let _ = websocket.send(ws, \"m\"+str(i%10)) {} else { return i }", "\t}", "\treturn n", "}",
+                               "fn conn_hear(ws: websocket.Socket, n: int) -> int {", "\tvar got = 0", "\tfor i in 0..n {", "\t\tif let m = websocket.receive(ws) { got += len(m) } else { return got }", "\t}", "\treturn got", "}"]
+            n = ri(1, 60)
+            self.extra += [f"fn {h}run() -> ! {{", "\tlet server = websocket.start(0, ws => conn_echo(ws))?", "\tlet url = \"ws://127.0.0.1:\"+str(server.port)+\"/\"",
+                           f"\tfor i in 0..{ri(1, 4)} {{", "\t\tlet ws = websocket.connect(url)?", "\t\tvar ts: [task[int]] = []", "\t\tvar us: [task[int]] = []",
+                           f"\t\tfor _ in 0..{tasks} {{", f"\t\t\tpush(ts, spawn conn_hear(ws, {n}))", f"\t\t\tpush(us, spawn conn_say(ws, {n}))", "\t\t}",
+                           "\t\tvar a = 0", "\t\tfor t in ts { a += wait(t) }", "\t\tfor t in us { a += wait(t) }", "\t\tprint(a)", "\t\twebsocket.close(ws)", "\t\tprint(websocket.is_open(ws))"]
+            if self.chance(0.7):
+                self.extra += ["\t\tlet cut = websocket.connect(url)?", f"\t\tlet x = spawn conn_hear(cut, 1000000)", f"\t\tlet y = spawn conn_say(cut, {ri(1, 200)})", f"\t\tconn_say(cut, {ri(0, 50)})",
+                               "\t\twebsocket.close(cut)", "\t\tlet next = websocket.connect(url)?", "\t\twait(x)", "\t\twait(y)", "\t\twebsocket.close(cut)", "\t\tprint(websocket.is_open(next))", "\t\twebsocket.close(next)"]
+            self.extra += ["\t}", "\twebsocket.stop(server)", "}"]
+        self.emit(f"if let _ = {h}run() {{}} else e {{")
+        self.emit("\tprint(e)")
+        self.emit("}")
+
+    def lend_ops(self):
+        """Changes of a [str] at the place P in round r: lines of Fledge, and the same for a list of Python."""
+        out = []
+        for _ in range(self.pick([1, 1, 1, 2, 3])):
+            c, k = self.r.randint(0, 5), self.r.randint(0, 9)
+            if c <= 1:
+                out.append(([f"push(P, \"t{k}.\"+str(r))"], lambda a, r, k=k: a.append(f"t{k}.{r}")))
+            elif c == 2:
+                m = self.r.randint(2, 6)
+                out.append(([f"for i in 0..{m} {{", "\tpush(P, \"l\"+str(r*10+i))", "}"], lambda a, r, m=m: a.extend(f"l{r * 10 + i}" for i in range(m))))
+            elif c == 3:
+                out.append((["if len(P) > 0 {", f"\tP[(r+{k})%len(P)] = \"s{k}.\"+str(r)", "}"], lambda a, r, k=k: a and a.__setitem__((r + k) % len(a), f"s{k}.{r}")))
+            elif c == 4:
+                out.append((["if len(P) > 0 {", f"\tP[(r+{k})%len(P)] += \"+\"+str(r)", "}"], lambda a, r, k=k: a and a.__setitem__((r + k) % len(a), a[(r + k) % len(a)] + f"+{r}")))
+            else:
+                out.append(([f"insert(P, 0, \"i{k}.\"+str(r))"], lambda a, r, k=k: a.insert(0, f"i{k}.{r}")))
+        return out
+
+    def lend_stmt(self):
+        """Arrays from before a loop, which each round puts into something new and changes there, mostly in other
+        functions, with texts made in that round. Then memory is freed and used again. What the arrays hold at the
+        end is known here, so that it is found when all modes are wrong alike."""
+        if self.lam:
+            return self.print_stmt()
+        h = self.name("lend")
+        if "struct LendBox {" not in self.extra:
+            self.extra += ["struct LendBox {", "\ttoks: [str]", "\tn: int", "}", "struct LendDeep {", "\tbox: LendBox", "\tat: {str: [str]}", "}",
+                           "enum LendKind { full([str]), empty }",
+                           "fn lend_junk(r: int) -> int {", "\tvar n = 0", "\tlet a: [str] = []", "\tfor i in 0..40 {", "\t\tpush(a, \"XXXXXXXX\"+str(i*r))",
+                           "\t\tn += len(a[i])", "\t}", "\treturn n", "}",
+                           "fn lend_box(a: [str]) -> LendBox {", "\treturn LendBox { toks: a, n: 0 }", "}",
+                           "fn lend_pick(a: [[str]], i: int) -> [str] {", "\treturn a[i]", "}",
+                           "fn lend_call(f: fn(int), r: int) {", "\tf(r)", "}"]
+        put = lambda ops, place, tab: [tab + l.replace("P", place) for ls, _ in ops for l in ls]
+        rounds = self.r.randint(3, 9)
+        sim = [[f"o{i}" for i in range(self.r.randint(0, 3))] for _ in range(2)]
+        for k in range(2):
+            self.emit(f"let {h}v{k}: [str] = [" + ", ".join(f'"{x}"' for x in sim[k]) + "]")
+        body, steps = [], []  # steps: (which of the two arrays in round r, changes)
+        for j in range(self.r.randint(1, 2)):
+            o, k = f"{h}o{j}", self.r.randint(0, 1)
+            c, d = f"{h}v{k}", f"{h}v{1 - k}"
+            which = lambda r, k=k: k
+            shape = self.r.randint(0, 13)
+            if shape <= 1 or shape > 10:
+                body.append(f"let {o} = LendBox {{ toks: {c}, n: r }}")
+                place, arg, kind = f"{o}.toks", o, "LendBox"
+            elif shape == 2:
+                body.append(f"let {o} = LendDeep {{ box: LendBox {{ toks: {c}, n: 0 }}, at: {{ \"x\": {d} }} }}")
+                place, arg, kind = f"{o}.box.toks", f"{o}.box", "LendBox"
+            elif shape == 3:
+                body.append(f"let {o} = LendDeep {{ box: LendBox {{ toks: {d}, n: 0 }}, at: {{ \"x\": {c} }} }}")
+                place, arg, kind = f"{o}.at[\"x\"]", f"{o}.at[\"x\"]", "[str]"
+            elif shape == 4:
+                body += [f"let {o}: {{str: [str]}} = {{}}", f"{o}[\"x\"] = {c}"]
+                place, arg, kind = f"{o}[\"x\"]", f"{o}[\"x\"]", "[str]"
+            elif shape == 5:
+                body.append(f"let {o} = [{c}, {d}]")
+                place, arg, kind = f"{o}[0]", f"{o}[0]", "[str]"
+            elif shape == 6:
+                body += [f"let {o}: [[str]] = []", f"push({o}, {c})"]
+                place, arg, kind = f"{o}[0]", f"{o}[0]", "[str]"
+            elif shape == 7:
+                body.append(f"let {o} = LendKind.full({c})")
+                place, arg, kind = None, o, "LendKind"
+            elif shape == 8:
+                body.append(f"let {o} = lend_box({c})")
+                place, arg, kind = f"{o}.toks", o, "LendBox"
+            elif shape == 9:
+                body += [f"let {o} = LendBox {{ toks: [], n: r }}", f"{o}.toks = {c}"]
+                place, arg, kind = f"{o}.toks", o, "LendBox"
+            else:
+                body.append(f"let {o} = lend_pick([{c}, {d}], r%2)")
+                which = lambda r, k=k: k if r % 2 == 0 else 1 - k
+                place, arg, kind = o, o, "[str]"
+            # directly, in a function, or in one behind another
+            ops = self.lend_ops()
+            way = self.r.randint(0, 4) if place else self.r.randint(1, 3)
+            f = f"{h}f{j}"
+            if way == 0:
+                body += put(ops, place, "")
+            else:
+                if kind == "LendKind":
+                    self.extra += [f"fn {f}a(a: [str], r: int) {{"] + put(ops, "a", "\t") + ["}", f"fn {f}(o: LendKind, r: int) {{", "\tmatch o {", f"\t\tfull(a) => {f}a(a, r)", "\t\tempty => {}", "\t}", "}"]
+                else:
+                    self.extra += [f"fn {f}(o: {kind}, r: int) {{"] + put(ops, "o.toks" if kind == "LendBox" else "o", "\t") + ["}"]
+                if way == 2:
+                    self.extra += [f"fn {f}b(o: {kind}, r: int) {{", f"\t{f}(o, r)", "}"]
+                body.append(f"lend_call(i => {f}({arg}, i), r)" if way == 4 else f"{f}b({arg}, r)" if way == 2 else f"{f}({arg}, r)")
+            steps.append((which, ops))
+            if place and self.chance(0.4):
+                ops = self.lend_ops()
+                body += put(ops, place, "")
+                steps.append((which, ops))
+        for r in range(rounds):
+            for which, ops in steps:
+                for _, do in ops:
+                    do(sim[which(r)], r)
+        self.emit(f"var {h}n = 0")
+        self.emit(f"for r in 0..{rounds} {{")
+        for l in body + self.r.sample([f"{h}n += lend_junk(r)", f'let {h}z = "zz"+str(r)+"zzzzzzzzzzzzzzzz"', f"{h}n += len(join([\"u\"+str(r), \"w\"+str(r)], \"-\"))"], self.r.randint(1, 3)):
+            self.emit("\t" + l)
+        self.emit("}")
+        for k in range(2):
+            self.emit(f"print(join({h}v{k}, \" \"))")
+            self.emit(f"if join({h}v{k}, \" \") != \"{' '.join(sim[k])}\" {{")
+            self.emit("\tprint(\"SELFCHECK failed\")")
+            self.emit("}")
+        self.emit(f"print({h}n)")
 
     def module_stmt(self):
         c = self.r.randint(0, 11)

@@ -1,0 +1,31 @@
+// Function values that captured others of the same type, made at the same place, and go to other threads.
+fn twice(f: fn(int) -> int) -> fn(int) -> int {
+	return x => f(f(x))
+}
+
+fn many(f: fn(int) -> int, n: int) -> fn(int) -> int {
+	var g = f
+	for _ in 0..n { g = twice(g) }
+	return g
+}
+
+fn pick(fs: [fn(int) -> int], k: int) -> fn(int) -> int {
+	if k==0 { return fs[0] }
+	let rest = pick(fs, k-1)
+	let own = fs[k]
+	return x => rest(x)+own(x)
+}
+
+fn main() {
+	let add: fn(int) -> int = x => x+1
+	let f = many(add, 5)
+	let a = spawn f(0)
+	assert f(10)==42
+	assert wait(a)==32
+	let fs = [add, twice(add), many(add, 3)]
+	let g = pick(fs, 2)
+	let b = spawn g(1)
+	assert g(1)==14
+	assert wait(b)==14
+	print("ok")
+}

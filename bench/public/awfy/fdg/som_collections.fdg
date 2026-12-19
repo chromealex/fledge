@@ -1,0 +1,272 @@
+// The hashed collections of the SOM class library of Are We Fast Yet (benchmarks/Python/som/dictionary.py,
+// identity_dictionary.py, set.py, identity_set.py; Java's som/ the same): Dictionary, IdentityDictionary, Set
+// and IdentitySet, for the benchmarks that need them (DeltaBlue, Havlak).
+//
+// Fledge has no methods, interfaces or identity of structs, so:
+// - a key's `custom_hash()` is passed by the caller as an int: `at(d, key, key_hash)`;
+// - how keys (or set items) are compared is a function kept in the collection, as the overridden
+//   `Entry.match` and `Set.contains` of the originals: equality for Dictionary and Set, and for the identity
+//   versions a comparison of an id field that is unique per object (the caller's structs have one);
+// - Set's functions are named `set_...` where Dictionary or som.Vector already has the name.
+
+use som
+
+const INITIAL_CAPACITY = 16
+
+// ---------------------------------- Dictionary ----------------------------------
+
+struct Entry[K, V] {
+	hash: int
+	key: K
+	value: V
+	next: Entry[K, V]?
+}
+
+struct Dictionary[K, V] {
+	buckets: [Entry[K, V]?]
+	size: int
+	// Entry.match without the hash test: `key.equals(this.key)`, or `this.key == key` for IdentityDictionary
+	same_key: fn(K, K) -> bool
+}
+
+fn dictionary[K, V](equals: fn(K, K) -> bool) -> Dictionary[K, V] {
+	let b: [Entry[K, V]?] = array(INITIAL_CAPACITY, none)
+	return Dictionary { buckets: b, size: 0, same_key: equals }
+}
+
+// an IdentityDictionary: `same` must compare the keys' identity (their unique id field)
+fn identity_dictionary[K, V](same: fn(K, K) -> bool) -> Dictionary[K, V] {
+	return dictionary[K, V](same)
+}
+
+fn _match[K, V](d: Dictionary[K, V], e: Entry[K, V], hash: int, key: K) -> bool {
+	return e.hash==hash&&d.same_key(key, e.key)
+}
+
+// the dictionary's hash of a key whose custom_hash() is `custom_hash`
+fn _hash(custom_hash: int) -> int {
+	return custom_hash^custom_hash>>16
+}
+
+fn size[K, V](d: Dictionary[K, V]) -> int {
+	return d.size
+}
+
+fn is_empty[K, V](d: Dictionary[K, V]) -> bool {
+	return d.size==0
+}
+
+fn _get_bucket_idx[K, V](d: Dictionary[K, V], hash: int) -> int {
+	return (len(d.buckets)-1)&hash
+}
+
+fn _get_bucket[K, V](d: Dictionary[K, V], hash: int) -> Entry[K, V]? {
+	return d.buckets[_get_bucket_idx(d, hash)]
+}
+
+fn at[K, V](d: Dictionary[K, V], key: K, custom_hash: int) -> V? {
+	let hash = _hash(custom_hash)
+	var e = _get_bucket(d, hash)
+	while e!=none {
+		if let entry = e {
+			if _match(d, entry, hash, key) {
+				return entry.value
+			}
+			e = entry.next
+		}
+	}
+	return none
+}
+
+fn contains_key[K, V](d: Dictionary[K, V], key: K, custom_hash: int) -> bool {
+	let hash = _hash(custom_hash)
+	var e = _get_bucket(d, hash)
+	while e!=none {
+		if let entry = e {
+			if _match(d, entry, hash, key) {
+				return true
+			}
+			e = entry.next
+		}
+	}
+	return false
+}
+
+fn at_put[K, V](d: Dictionary[K, V], key: K, custom_hash: int, value: V) {
+	let hash = _hash(custom_hash)
+	let i = _get_bucket_idx(d, hash)
+	if let current = d.buckets[i] {
+		_insert_bucket_entry(d, key, value, hash, current)
+	} else {
+		d.buckets[i] = _new_entry(key, value, hash)
+		d.size += 1
+	}
+	if d.size>len(d.buckets) {
+		_resize(d)
+	}
+}
+
+fn _new_entry[K, V](key: K, value: V, hash: int) -> Entry[K, V] {
+	return Entry { hash: hash, key: key, value: value, next: none }
+}
+
+fn _insert_bucket_entry[K, V](d: Dictionary[K, V], key: K, value: V, hash: int, head: Entry[K, V]) {
+	var current = head
+	while true {
+		if _match(d, current, hash, key) {
+			current.value = value
+			return
+		}
+		if let next = current.next {
+			current = next
+		} else {
+			d.size += 1
+			current.next = _new_entry(key, value, hash)
+			return
+		}
+	}
+}
+
+fn _resize[K, V](d: Dictionary[K, V]) {
+	let old_storage = d.buckets
+	let new_storage: [Entry[K, V]?] = array(len(old_storage)*2, none)
+	d.buckets = new_storage
+	_transfer_entries(d, old_storage)
+}
+
+fn _transfer_entries[K, V](d: Dictionary[K, V], old_storage: [Entry[K, V]?]) {
+	for i in 0..len(old_storage) {
+		if let current = old_storage[i] {
+			old_storage[i] = none
+			if current.next==none {
+				d.buckets[current.hash&(len(d.buckets)-1)] = current
+			} else {
+				_split_bucket(d, old_storage, i, current)
+			}
+		}
+	}
+}
+
+fn _split_bucket[K, V](d: Dictionary[K, V], old_storage: [Entry[K, V]?], i: int, head: Entry[K, V]) {
+	var lo_head: Entry[K, V]? = none
+	var lo_tail: Entry[K, V]? = none
+	var hi_head: Entry[K, V]? = none
+	var hi_tail: Entry[K, V]? = none
+	var current: Entry[K, V]? = head
+	while current!=none {
+		if let c = current {
+			if (c.hash&len(old_storage))==0 {
+				if let t = lo_tail {
+					t.next = c
+				} else {
+					lo_head = c
+				}
+				lo_tail = c
+			} else {
+				if let t = hi_tail {
+					t.next = c
+				} else {
+					hi_head = c
+				}
+				hi_tail = c
+			}
+			current = c.next
+		}
+	}
+	if let t = lo_tail {
+		t.next = none
+		d.buckets[i] = lo_head
+	}
+	if let t = hi_tail {
+		t.next = none
+		d.buckets[i+len(old_storage)] = hi_head
+	}
+}
+
+fn remove_all[K, V](d: Dictionary[K, V]) {
+	let b: [Entry[K, V]?] = array(len(d.buckets), none)
+	d.buckets = b
+	d.size = 0
+}
+
+fn get_keys[K, V](d: Dictionary[K, V]) -> som.Vector[K] {
+	let keys = som.vector[K](d.size)
+	for i in 0..len(d.buckets) {
+		var current = d.buckets[i]
+		while current!=none {
+			if let c = current {
+				som.append(keys, c.key)
+				current = c.next
+			}
+		}
+	}
+	return keys
+}
+
+fn get_values[K, V](d: Dictionary[K, V]) -> som.Vector[V] {
+	let values = som.vector[V](d.size)
+	for i in 0..len(d.buckets) {
+		var current = d.buckets[i]
+		while current!=none {
+			if let c = current {
+				som.append(values, c.value)
+				current = c.next
+			}
+		}
+	}
+	return values
+}
+
+// ------------------------------------- Set -------------------------------------
+
+struct Set[E] {
+	items: som.Vector[E]
+	// `e.equals(obj)` of Set.contains, or `e == obj` (identity) of IdentitySet.contains
+	same: fn(E, E) -> bool
+}
+
+fn set[E](equals: fn(E, E) -> bool) -> Set[E] {
+	return Set { items: som.vector[E](som.INITIAL_SIZE), same: equals }
+}
+
+// an IdentitySet: `same` must compare the items' identity (their unique id field)
+fn identity_set[E](same: fn(E, E) -> bool) -> Set[E] {
+	return set[E](same)
+}
+
+fn set_size[E](s: Set[E]) -> int {
+	return som.size(s.items)
+}
+
+fn set_for_each[E](s: Set[E], f: fn(E)) {
+	som.for_each(s.items, f)
+}
+
+fn set_has_some[E](s: Set[E], f: fn(E) -> bool) -> bool {
+	return som.has_some(s.items, f)
+}
+
+fn set_get_one[E](s: Set[E], f: fn(E) -> bool) -> E? {
+	return som.get_one(s.items, f)
+}
+
+fn set_add[E](s: Set[E], obj: E) {
+	if !set_contains(s, obj) {
+		som.append(s.items, obj)
+	}
+}
+
+fn set_collect[E, T](s: Set[E], f: fn(E) -> T) -> som.Vector[T] {
+	let coll = som.vector[T](0)
+	set_for_each(s, e => som.append(coll, f(e)))
+	return coll
+}
+
+fn set_contains[E](s: Set[E], obj: E) -> bool {
+	let same = s.same
+	return set_has_some(s, e => same(e, obj))
+}
+
+fn set_remove_all[E](s: Set[E]) {
+	som.remove_all(s.items)
+}

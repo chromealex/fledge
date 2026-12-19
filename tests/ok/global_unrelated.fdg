@@ -1,0 +1,25 @@
+// Other threads may read a `let` although other data of its type changes elsewhere: only its own data counts.
+let table = [1, 2, 3]
+let squares = make(4)
+var other = [1]
+
+fn make(n: int) -> [int] {
+	let a: [int] = []
+	for i in 0..n { push(a, i*i) }
+	return a
+}
+
+fn at(k: int) -> int {
+	return table[k]+squares[k]
+}
+
+fn main() {
+	let f: fn(int) -> int = k => at(k)
+	let t = spawn f(2)
+	push(other, 5)
+	let mine = [7]
+	push(mine, len(other))
+	assert wait(t)==7
+	assert mine[1]==2
+	print("ok")
+}
