@@ -651,6 +651,13 @@ impl Files {
         let (list, bits) = k.caps.get(id).cloned().unwrap_or_default();
         Some((id.to_string(), k.pkgs.get(id).map_or(id, |p| p.1.as_str()).to_string(), list, bits))
     }
+    /// A contract clause that certainly fails when `prog`, made from these files, runs: src/refute.rs.
+    pub fn refuted(&self, prog: &Prog) -> Option<Diag> {
+        if self.contracts == 0 {
+            return None;
+        }
+        crate::refute::refute(prog, &|s| !self.all[self.at(s.s)].std)
+    }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
         self.all.partition_point(|f| f.base <= offset) - 1

@@ -928,7 +928,10 @@ impl Walk<'_> {
 /// Errors of other files of the program come at the start of the main file.
 pub fn diagnose(path: &str, changed: &HashMap<String, String>) -> Vec<(Diag, bool)> {
     let Ok(mut files) = Files::read(path, changed.clone()) else { return vec![] };
-    let errs = files.front().err().unwrap_or_default();
+    let errs = match files.front() {
+        Ok(prog) => files.refuted(&prog).into_iter().collect(),
+        Err(e) => e,
+    };
     let base = files.all[0].base;
     let mut out = vec![];
     let warns = std::mem::take(&mut files.warns);
