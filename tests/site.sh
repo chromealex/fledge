@@ -59,7 +59,32 @@ for prog, mode in [('use http\nfn main() {\n\tprint(1)\n}\n', "run"), ('fn main(
     if "FDG0017" not in r.stdout and "FDG1014" not in r.stdout + r.stderr:
         print(f"FAIL play: {prog!r} gave exit {r.returncode}: {r.stdout[:300]} {r.stderr[:300]}")
         bad = 1
-print(f"play: {len(ex)} examples in node")
+# the tests of tests/ok: each file passes, or needs what the browser lacks (FDG0017, files) or another machine
+import concurrent.futures, glob
+def ok(f):
+    if os.path.basename(f) in ("conditional.fdg", "io.fdg"):  # ask for arm64 or x86_64, and for files
+        return None
+    r = subprocess.run(["node", glue, "test"], input=open(f, encoding="utf-8").read(), capture_output=True, text=True, timeout=300)
+    try:
+        j = json.loads(r.stdout)
+    except ValueError:
+        return f"exit {r.returncode}: {(r.stdout + r.stderr)[:400]}"
+    if any(e["code"] == "FDG0017" for e in j.get("errors", [])):
+        return "lacks"
+    failed = [t for t in j.get("tests", []) if not t["ok"] and "No such file or directory" not in json.dumps(t)]
+    return json.dumps(failed or j["errors"])[:600] if failed or "errors" in j else None
+files = sorted(glob.glob("tests/ok/*.fdg"))
+with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    res = dict(zip(files, pool.map(ok, files)))
+for f, r in res.items():
+    if r and r != "lacks":
+        print(f"FAIL play {f}: {r}")
+        bad = 1
+lacks = [f for f, r in res.items() if r == "lacks"]
+if len(lacks) * 2 > len(files):
+    print(f"FAIL play: {len(lacks)} of {len(files)} files of tests/ok need what the browser lacks")
+    bad = 1
+print(f"play: {len(ex)} examples and {len(files) - len(lacks)} files of tests/ok in node")
 sys.exit(bad)
 X
 

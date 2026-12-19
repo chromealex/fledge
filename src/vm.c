@@ -329,3 +329,22 @@ L_ST: {
 L_MARK: r[ip->a] = (V)(uintptr_t)tn_mark(); STEP();
 L_REL: tn_release((void *)(uintptr_t)r[ip->a]); STEP();
 }
+
+#ifdef __wasi__
+// wasm32 (the playground): Rust does not unwind there, so a `match` inside an expression leaves with longjmp
+// (fn caught in interp.rs).
+#include <setjmp.h>
+typedef struct fvm_leave_to { jmp_buf b; struct fvm_leave_to *up; } fvm_leave_to;
+static fvm_leave_to *fvm_leaves;
+// Runs f(a); 1 if it left by fvm_leave.
+int32_t fvm_try(void (*f)(void *), void *a) {
+    fvm_leave_to l;
+    l.up = fvm_leaves;
+    fvm_leaves = &l;
+    int32_t left = 1;
+    if (setjmp(l.b) == 0) { f(a); left = 0; }
+    fvm_leaves = l.up;
+    return left;
+}
+_Noreturn void fvm_leave(void) { longjmp(fvm_leaves->b, 1); }
+#endif

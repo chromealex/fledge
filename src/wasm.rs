@@ -21,29 +21,11 @@ pub fn parse(t: &str) -> Option<Kind> {
     }
 }
 
-/// Standard modules that cannot work in wasm32, and what they lack there.
-pub const MISSING: &[(&str, &str)] = &[
-    ("audio", "audio devices"),
-    ("crypto", "libsodium"),
-    ("http", "sockets"),
-    ("image", "the vendored stb library"),
-    ("jobs", "threads and signals"),
-    ("llm", "sockets (http)"),
-    ("mail", "sockets (http)"),
-    ("postgres", "sockets and libpq"),
-    ("process", "processes and signals"),
-    ("sqlite", "libsqlite3"),
-    ("terminal", "a terminal (termios)"),
-    ("websocket", "sockets"),
-    ("window", "windows and a GPU"),
-    ("zip", "libz and libzip"),
-];
-
 /// FDG0017 when the program needs what wasm32 lacks: such standard modules, or C libraries of `link`.
 pub fn check(files: &Files, p: &ast::Prog) -> Result<(), String> {
     let mut bad: Vec<String> = vec![];
     for f in files.all.iter().filter(|f| f.std) {
-        if let Some((m, why)) = MISSING.iter().find(|m| m.0 == f.path) {
+        if let Some((m, why)) = stdlib::WASM_MISSING.iter().find(|m| m.0 == f.path) {
             bad.push(format!("`use {m}` (needs {why})"));
         }
     }

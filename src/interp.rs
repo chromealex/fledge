@@ -818,9 +818,49 @@ fn load_field<K: Kd>(x: O, off: usize) -> E {
 }
 
 /// A `return`, `break` or `continue` from a `match` inside an expression, which unwinds.
+#[cfg(not(target_family = "wasm"))]
 struct Leave(Flow);
 
+/// Leave to the `caught` around this.
+#[cfg(not(target_family = "wasm"))]
+fn leave(to: Flow) -> ! {
+    std::panic::panic_any(Leave(to))
+}
+
+// wasm32 (the playground): panics do not unwind there, so leaving is a longjmp in src/vm.c.
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static LEFT: Cell<Flow> = const { Cell::new(Flow::Next) };
+}
+#[cfg(target_family = "wasm")]
+extern "C" {
+    fn fvm_try(f: extern "C" fn(*mut std::ffi::c_void), a: *mut std::ffi::c_void) -> i32;
+    fn fvm_leave() -> !;
+}
+#[cfg(target_family = "wasm")]
+fn leave(to: Flow) -> ! {
+    LEFT.set(to);
+    unsafe { fvm_leave() }
+}
+#[cfg(target_family = "wasm")]
+fn caught(m: &mut M, body: &S) -> Flow {
+    struct Run(*mut M, *const S, Flow);
+    extern "C" fn run(a: *mut std::ffi::c_void) {
+        let r = unsafe { &mut *(a as *mut Run) };
+        r.2 = unsafe { (*r.1)(&mut *r.0) };
+    }
+    let (base, n, depth) = (m.base, m.stack.len(), m.depth);
+    let mut r = Run(m, body, Flow::Next);
+    if unsafe { fvm_try(run, &mut r as *mut Run as *mut std::ffi::c_void) } == 0 {
+        return r.2;
+    }
+    (m.base, m.depth) = (base, depth);
+    m.stack.truncate(n);
+    LEFT.get()
+}
+
 /// Run `body`, which may leave by unwinding.
+#[cfg(not(target_family = "wasm"))]
 fn caught(m: &mut M, body: &S) -> Flow {
     static QUIET: std::sync::Once = std::sync::Once::new();
     QUIET.call_once(|| {
@@ -1541,7 +1581,7 @@ impl<'a> C<'a> {
                 Box::new(move |m| {
                     let (fl, v) = f(m);
                     if fl != Flow::Next {
-                        std::panic::panic_any(Leave(fl));
+                        leave(fl);
                     }
                     v
                 })

@@ -6,24 +6,6 @@ use fledge::{diag, interp, modules::Files};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
-/// Standard modules the playground lacks, and what they need (as MISSING in src/wasm.rs).
-const MISSING: &[(&str, &str)] = &[
-    ("audio", "audio devices"),
-    ("crypto", "libsodium"),
-    ("http", "sockets"),
-    ("image", "the vendored stb library"),
-    ("jobs", "threads and signals"),
-    ("llm", "sockets (http)"),
-    ("mail", "sockets (http)"),
-    ("postgres", "sockets and libpq"),
-    ("process", "processes and signals"),
-    ("sqlite", "libsqlite3"),
-    ("terminal", "a terminal (termios)"),
-    ("websocket", "sockets"),
-    ("window", "windows and a GPU"),
-    ("zip", "libz and libzip"),
-];
-
 const MAIN: &str = "main.fdg";
 
 fn fail(code: &str, msg: &str) -> ! {
@@ -48,11 +30,11 @@ fn main() {
     let warns = diag::warnings(&files);
     let mut bad: Vec<String> = vec![];
     for f in files.all.iter().filter(|f| f.std) {
-        if let Some((m, why)) = MISSING.iter().find(|m| m.0 == f.path) {
+        if let Some((m, why)) = fledge::stdlib::WASM_MISSING.iter().find(|m| m.0 == f.path) {
             bad.push(format!("`use {m}` (needs {why})"));
         }
     }
-    if prog.funcs.iter().any(|f| f.ext.is_some() && !files.all[files.at(f.sp.s)].std) || !prog.native.libs.is_empty() || !prog.native.cfiles.is_empty() {
+    if bad.is_empty() && (prog.funcs.iter().any(|f| f.ext.as_ref().is_some_and(|x| !fledge::stdlib::STD_WRAPS.iter().any(|w| w.0 == x.sym))) || !prog.native.libs.is_empty() || !prog.native.cfiles.is_empty()) {
         bad.push("C code of the program (`extern fn`, `link`)".into());
     }
     if let Some(f) = fledge::conc::first_spawn(&prog) {

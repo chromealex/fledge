@@ -54,8 +54,9 @@ mod sys {
     pub fn loaded_path(_: &str) -> Option<String> {
         None
     }
-    pub fn lookup(_: &str) -> Option<*const u8> {
-        None
+    /// Only for `load`: calls go through these wrappers (fn symbol in interp.rs).
+    pub fn lookup(name: &str) -> Option<*const u8> {
+        crate::stdlib::STD_WRAPS.iter().find(|s| s.0 == name).map(|s| s.1 as *const u8)
     }
 }
 

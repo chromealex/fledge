@@ -18,10 +18,13 @@ fn main() {
     let mut cs: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "c")).collect();
     cs.sort();
     // wasm32 (the playground, tools/play/build.sh): the interpreter only, with the C of the clang of wasi-sdk and
-    // only the modules that wasm32 has (MISSING in src/wasm.rs).
+    // only the modules that wasm32 has (WASM_MISSING in src/stdlib.rs).
     let wasm = std::env::var("CARGO_CFG_TARGET_FAMILY").as_deref() == Ok("wasm");
     if wasm {
-        cs.retain(|c| !WASM_MISSING.contains(&c.file_stem().unwrap().to_string_lossy().as_ref()));
+        let missing = wasm_missing();
+        println!("cargo:rerun-if-changed=src/stdlib.rs");
+        println!("cargo:rerun-if-env-changed=WASI_SDK_PATH");
+        cs.retain(|c| !missing.iter().any(|m| *m == c.file_stem().unwrap().to_string_lossy()));
     }
     let new = || {
         let mut b = cc::Build::new();
@@ -76,7 +79,9 @@ fn main() {
     }
     let objs = b.compile_intermediates();
     std::fs::copy(&objs[0], std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("rt.o")).unwrap();
-    println!("cargo:rustc-link-lib=m");
+    if !wasm {
+        println!("cargo:rustc-link-lib=m"); // wasm32: part of libc
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=dl"); // dlopen for `link` in `fledge run`
     }
@@ -100,8 +105,16 @@ fn main() {
         let (mut c, mut seen) = (String::from("#include <stdint.h>\n#include <string.h>\n"), vec![]);
         out += "extern \"C\" {\n";
         let mut table = String::new();
-        for f in &cs {
-            for (ret, name, params) in prototypes(&std::fs::read_to_string(f).unwrap()) {
+        let mut protos: Vec<_> = cs.iter().flat_map(|f| prototypes(&std::fs::read_to_string(f).unwrap())).collect();
+        // <math.h>, which `use math` and vectors call by name
+        for (n, names) in [(1, "sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh exp exp2 expm1 log log2 log10 log1p sqrt cbrt fabs ceil floor trunc round rint nearbyint"), (2, "atan2 pow hypot fmod fmin fmax copysign")] {
+            for f in names.split(' ') {
+                protos.push(("double", f.to_string(), vec!["double"; n]));
+                protos.push(("float", format!("{f}f"), vec!["float"; n]));
+            }
+        }
+        {
+            for (ret, name, params) in protos {
                 if seen.contains(&name) {
                     continue;
                 }
@@ -186,8 +199,12 @@ fn prototypes(src: &str) -> Vec<(&'static str, String, Vec<&'static str>)> {
     v
 }
 
-/// Standard modules with C code that wasm32 lacks (MISSING in src/wasm.rs).
-const WASM_MISSING: &[&str] = &["audio", "crypto", "http", "image", "jobs", "llm", "mail", "postgres", "process", "sqlite", "terminal", "websocket", "window", "zip"];
+/// Standard modules that wasm32 lacks: the names of WASM_MISSING in src/stdlib.rs.
+fn wasm_missing() -> Vec<String> {
+    let s = std::fs::read_to_string("src/stdlib.rs").unwrap();
+    let s = s.split("pub const WASM_MISSING").nth(1).expect("WASM_MISSING in src/stdlib.rs").split("];").next().unwrap();
+    s.lines().filter_map(|l| l.trim().strip_prefix("(\"")?.split('"').next().map(String::from)).collect()
+}
 
 /// Functions defined in a C file whose names start with `fdg_`: a line that starts with the return type.
 fn exported(src: &str) -> Vec<String> {

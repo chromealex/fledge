@@ -58,6 +58,10 @@ struct rlimit { unsigned long long rlim_cur, rlim_max; };
 #define RLIM_INFINITY (~0ULL)
 static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return -1; }
 #define sigjmp_buf jmp_buf
+#ifndef _REENTRANT // one thread: the libc of Rust (tools/play) has no locks for files
+#define flockfile(f) ((void)(f))
+#define funlockfile(f) ((void)(f))
+#endif
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
 #else

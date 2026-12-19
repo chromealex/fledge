@@ -23,8 +23,6 @@ REPO = "https://github.com/chromealex/fledge"
 SRC = REPO + "/blob/main/"
 SITE = os.path.join(ROOT, "tools", "site")
 
-# Standard modules that the playground (and wasm32) lacks: MISSING in src/wasm.rs and tools/play/src/main.rs.
-NO_WASM = ["audio", "crypto", "http", "image", "jobs", "llm", "mail", "postgres", "process", "sqlite", "terminal", "websocket", "window", "zip"]
 
 # Install lines, read from README.md when it has them (## Install), else these.
 INSTALL = [
@@ -36,6 +34,10 @@ INSTALL = [
 def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         return f.read()
+
+
+# Standard modules that the playground and wasm32 builds lack
+NO_WASM = re.findall(r'^    \("(\w+)"', read("src/stdlib.rs").split("pub const WASM_MISSING")[1].split("];")[0], re.M)
 
 
 def esc(s):
@@ -381,10 +383,15 @@ class Site:
             url = f"docs/modules/{m}.html"
             sigs = self.signatures(m) if os.path.exists(os.path.join(ROOT, f"std/{m}.fdg")) else []
             rows = ""
+            many = len(sigs) if len(sigs) > 400 else 0  # vk, generated from a registry: megabytes of signatures
+            if many:
+                sigs = []
             for kind, nm, text, doc, line in sigs:
                 rows += f'<li id="{kind}-{esc(nm)}"><pre><code>{highlight(text)}</code></pre>' + (f"<p>{esc(doc)}</p>" if doc else "") + f'<a class="line" href="{SRC}std/{m}.fdg#L{line}">std/{m}.fdg:{line}</a></li>'
             files = f'<a href="{SRC}std/{m}.fdg">std/{m}.fdg</a>' + (f', <a href="{SRC}std/{m}.c">std/{m}.c</a>' if os.path.exists(os.path.join(ROOT, f"std/{m}.c")) else "")
             extra = f'<h2 id="declarations">Declarations <a class="anchor" href="#declarations" aria-label="Link to this section">#</a></h2><p>Generated from {files}: every public function, struct and enum (names that start with <code>_</code> are internal; the page above lists what is meant to be used).</p><ul class="sigs">{rows}</ul>' if rows else ""
+            if many:
+                extra = f'<h2 id="declarations">Declarations</h2><p>{many} generated declarations, in {files}.</p>'
             note = f'<p class="note">Not in the <a href="../../play/index.html">playground</a> or in wasm32 builds.</p>' if m in NO_WASM else ""
             md = self.md_page(url, f"spec/modules/{m}.md", kind="module", extra=extra, before=note)
             # the module under its own name too, so that a search for `json` finds it first
