@@ -22,10 +22,14 @@ pub enum PKind {
     Uniform,
     Storage,
     Texture,
+    /// `[texture2d; N]`: a table of N textures (EXPERIMENTAL)
+    Table(u32),
     Image,
     Sampler,
     /// `@workgroup(n) name: [T]`: n items shared by the invocations of a workgroup
     Workgroup(u32),
+    /// `@uniform(n)`: a uniform buffer of n items
+    UniformArr(u32),
     /// an acceleration structure of ray tracing (a buffer in Metal)
     Accel,
     /// `@vertices(n) name: [V]` and `@triangles(n) name: [uvec3]`: the outputs of a mesh shader, at most n
@@ -38,7 +42,7 @@ pub struct Param {
     pub g: G,
     pub kind: PKind,
     /// for resources: the binding in WGSL, SPIR-V and HLSL (all resources counted), and the index in Metal
-    /// (buffers, textures and samplers counted apart)
+    /// (buffers, textures and samplers counted apart). A table of textures is in group 1 of WGSL, counted apart
     pub binding: u32,
     pub metal: u32,
     /// format of an image2d: `@format(...)`, rgba32float without one
@@ -89,9 +93,10 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             "compute" | "mesh" => p.funcs.iter().any(|f| f.sp == a.on),
             "vertices" | "triangles" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1,
             "location" | "builtin" => a.args.len() == 1 && (fields.contains(&(a.on.s, a.on.e)) || entry_params.contains(&(a.on.s, a.on.e))),
+            FIXED => true,    // layout.rs checks it
             "export" => true, // src/export.rs checks it
             "c" => a.args.is_empty() && (p.structs.iter().any(|s| s.sp == a.on) || p.gstructs.iter().any(|s| s.1.sp == a.on)),
-            "workgroup" => entry_params.contains(&(a.on.s, a.on.e)),
+            "workgroup" | "uniform" => entry_params.contains(&(a.on.s, a.on.e)),
             "format" => entry_params.contains(&(a.on.s, a.on.e)) && a.args.len() == 1 && lower::FORMATS.iter().any(|f| f.0 == a.args[0]),
             _ => false,
         };
@@ -103,8 +108,9 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 "location" | "builtin" => format!("@{}(...) stands before a field of a struct or a parameter of an entry point", a.name),
                 "c" => "@c stands before a struct, without arguments: @c struct Name { ... }".into(),
                 "workgroup" => "@workgroup(n) stands before an array parameter of a compute shader: @workgroup(256) tile: [float]".into(),
+                "uniform" => UNIFORM_USE.into(),
                 "format" => format!("@format(f) stands before an image2d parameter of an entry point; f is one of {}", lower::FORMATS.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
-                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
+                n => format!("there is no attribute @{n}; there are @vertex, @fragment, @compute(x, y, z), @mesh(x, y, z), @location(n), @builtin(name), @workgroup(n), @uniform(n), @format(f), @vertices(n), @triangles(n), @export and @c"),
             };
             out.push(Err(Diag::new("FDG0015", a.sp, m)));
         }
@@ -136,10 +142,12 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             Stage::Mesh => "mesh",
         };
         let mut params = vec![];
-        let (mut binding, mut bufs, mut texs, mut smps) = (0, 0, 0, 0);
+        let (mut binding, mut bufs, mut texs, mut smps, mut tables) = (0, 0, 0, 0, 0);
         let mut bad = None;
-        for (name, sp, t) in &f.params {
+        for (k, (name, sp, t)) in f.params.iter().enumerate() {
             let g = lower::g_in(t, structs, lowered);
+            let g = if lowered { known(p, &f.locals[k], g) } else { g };
+            let g = layout::fixed(p, *sp, g);
             let shared = attrs_on(p, *sp).find(|a| a.name == "workgroup");
             let fmt = attrs_on(p, *sp).find(|a| a.name == "format").and_then(|a| a.args.first().cloned());
             if fmt.is_some() && g != G::Img {
@@ -169,6 +177,30 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                         }
                         _ => {
                             bad = Some(e15(a.sp, "a mesh shader (@mesh) writes @vertices(n) verts: [V], V a struct with @builtin(position) pos: vec4 and @location fields, and @triangles(n) tris: [uvec3]; n from 1 to 256".into()));
+                            break;
+                        }
+                    }
+                }
+                _ if attrs_on(p, *sp).any(|a| a.name == "uniform") => {
+                    let a = attrs_on(p, *sp).find(|a| a.name == "uniform").unwrap();
+                    match (uniform_len(a), &g) {
+                        (Some(n), G::Buf(el)) if io_attr(p, *sp).is_none() && shared.is_none() => {
+                            // std140 and WGSL: the items of an array in a uniform buffer start at multiples of 16
+                            let nested = if layout::lengths(el, structs).is_empty() { layout::size_align(el, structs) } else { Err("an array of arrays cannot be in a GPU buffer; make it one array and compute the index, as i*W+j".into()) };
+                            match nested {
+                                Err(m) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("`{name}`: {m}")))),
+                                // a struct gets its own message, with the padding to add (layout::check)
+                                Ok((size, _)) if size % 16 != 0 && !matches!(**el, G::St(_)) => bad = Some(Err(Diag::new("FDG0014", *sp, format!("an item of @uniform(n) is a multiple of 16 bytes, but a {} is {size}; use [vec4] and take the lanes apart, or drop @uniform({n}) for a storage buffer", el.name())))),
+                                Ok((size, _)) if size as u64 * n as u64 > 65536 => bad = Some(Err(Diag::new("FDG0014", a.sp, format!("`{name}` is {} bytes, but a uniform buffer holds at most 65536; drop @uniform({n}) for a storage buffer", size as u64 * n as u64)))),
+                                _ => {}
+                            }
+                            if bad.is_some() {
+                                break;
+                            }
+                            PKind::UniformArr(n)
+                        }
+                        _ => {
+                            bad = Some(e15(a.sp, UNIFORM_USE.into()));
                             break;
                         }
                     }
@@ -227,6 +259,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 }
                 _ => match &g {
                     G::Buf(_) => PKind::Storage,
+                    G::Arr(_, n) if lower::is_table(t) => PKind::Table(*n),
                     g if g.is_tex() => PKind::Texture,
                     G::Img => PKind::Image,
                     G::Smp | G::SmpCmp => PKind::Sampler,
@@ -250,9 +283,15 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 },
             };
             let (b, m) = match kind {
-                PKind::Uniform | PKind::Storage | PKind::Accel => {
+                PKind::Uniform | PKind::UniformArr(_) | PKind::Storage | PKind::Accel => {
                     bufs += 1;
                     (binding, bufs - 1)
+                }
+                // the registers of HLSL: the next table starts after the N textures of this one
+                PKind::Table(n) => {
+                    bufs += 1;
+                    tables += n;
+                    (tables - n, bufs - 1)
                 }
                 PKind::Texture | PKind::Image => {
                     texs += 1;
@@ -264,7 +303,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
                 }
                 _ => (u32::MAX, u32::MAX),
             };
-            if b != u32::MAX {
+            if b != u32::MAX && !matches!(kind, PKind::Table(_)) {
                 binding += 1;
             }
             params.push(Param { name: name.clone(), g, kind, binding: b, metal: m, fmt });
@@ -274,6 +313,7 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             continue;
         }
         let ret = f.ret.as_ref().map_or(G::Void, |t| lower::g_in(t, structs, lowered));
+        let ret = if lowered { known(p, &f.ret_ty, ret) } else { ret };
         let outs = params.iter().filter(|x| matches!(x.kind, PKind::MeshVerts(_))).count() * 10 + params.iter().filter(|x| matches!(x.kind, PKind::MeshTris(_))).count();
         if stage == Stage::Mesh && outs != 11 {
             out.push(Err(Diag::new("FDG0015", f.sp, "a mesh shader has one @vertices(n) verts: [V] and one @triangles(n) tris: [uvec3] parameter")));
@@ -288,8 +328,13 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
             (Stage::Vertex, G::St(n)) if (0..structs[n].len()).all(|k| has_io(p, n, k)) && (0..structs[n].len()).any(|k| is_position(p, n, k)) => Ok(()),
             (Stage::Vertex, _) => Err("a vertex shader returns a vec4, the position, or a struct with a field @builtin(position) pos: vec4 and @location(n) fields".into()),
             (Stage::Fragment, G::V(S::F, 4) | G::Void) => Ok(()),
-            (Stage::Fragment, G::St(n)) if (0..structs[n].len()).all(|k| matches!(field_io(p, n, k), Some(PKind::Location(_)))) => Ok(()),
-            (Stage::Fragment, _) => Err("a fragment shader returns a vec4, the color, or a struct of @location(n) fields, one per target".into()),
+            (Stage::Fragment, G::St(n))
+                if structs[n].iter().enumerate().all(|(k, f)| match field_io(p, n, k) {
+                    Some(PKind::Location(_)) => true,
+                    Some(PKind::Builtin(b)) => b == "frag_depth" && f.1 == F1,
+                    _ => false,
+                }) => Ok(()),
+            (Stage::Fragment, _) => Err("a fragment shader returns a vec4, the color, or a struct of @location(n) fields, one per target, and maybe a @builtin(frag_depth) depth: float".into()),
         };
         if let Err(m) = ret_ok {
             out.push(Err(Diag::new("FDG0015", f.sp, m)));
@@ -298,6 +343,24 @@ pub fn entries(p: &Prog, structs: &HashMap<String, Vec<(String, G)>>, lowered: b
         out.push(Ok(Entry { func: fi, stage, wg, params }));
     }
     out
+}
+
+/// The type `g`, read from a written type, with the structs that the checker found: after it each has a name of its own,
+/// though two files may both write `Params`.
+fn known(p: &Prog, t: &Ty, g: G) -> G {
+    match (t, g) {
+        (Ty::Struct(i), _) if !VEC_NAMES.contains(&p.structs[*i].name.as_str()) => G::St(p.structs[*i].name.clone()),
+        (Ty::Arr(t), G::Buf(g)) => G::Buf(Box::new(known(p, t, *g))),
+        (Ty::Arr(t), G::Arr(g, n)) => G::Arr(Box::new(known(p, t, *g)), n),
+        (_, g) => g,
+    }
+}
+
+const UNIFORM_USE: &str = "@uniform(n) stands before an array parameter of an entry point, n the number of items: @uniform(8) lights: [Light]";
+
+/// The n of `@uniform(n)`.
+pub fn uniform_len(a: &Attr) -> Option<u32> {
+    a.args.first().filter(|_| a.args.len() == 1).and_then(|x| x.parse::<u32>().ok()).filter(|n| (1..=65536).contains(n))
 }
 
 fn field_span(p: &Prog, s: &str, k: usize) -> Option<Span> {
@@ -376,16 +439,49 @@ const MSL_WORDS: &[&str] = &[
     "uint4", "float4x4", "float3x3", "float2x2", "using", "namespace", "metal", "auto", "char", "short", "long", "double", "unsigned", "signed", "void", "static", "class", "public",
     "private", "template", "typename", "operator", "new", "delete", "this", "switch", "case", "default", "do", "goto", "union", "enum", "const", "volatile", "register", "extern", "inline",
     "virtual", "friend", "sizeof", "typedef", "true", "false", "and", "or", "not", "xor", "main", "uchar", "ushort", "size_t", "ptrdiff_t", "packed_float3", "access", "texture2d",
+    // the rest of the words that a function cannot have as its name: C++, types, macros
+    "acosh", "array", "asinh", "atanh", "double2", "double3", "double4", "filter", "move", "uniform", "r8unorm", "r8snorm", "rg8unorm", "rg8snorm", "rgba8unorm",
+    "rgba8snorm", "r16unorm", "r16snorm", "rg16unorm", "rg16snorm", "rgba16unorm", "rgba16snorm",
+    "CHAR_BIT", "CHAR_MAX", "CHAR_MIN", "FLT_DECIMAL_DIG", "FLT_DIG", "FLT_EPSILON", "FLT_MANT_DIG", "FLT_MAX", "FLT_MAX_10_EXP", "FLT_MAX_EXP", "FLT_MIN", "FLT_MIN_10_EXP",
+    "FLT_MIN_EXP", "FLT_RADIX", "FP_ILOGB0", "FP_ILOGBNAN", "HALF_DECIMAL_DIG", "HALF_DIG", "HALF_EPSILON", "HALF_MANT_DIG", "HALF_MAX", "HALF_MAX_10_EXP", "HALF_MAX_EXP",
+    "HALF_MIN", "HALF_MIN_10_EXP", "HALF_MIN_EXP", "HALF_RADIX", "HUGE_VALF", "HUGE_VALH", "INFINITY", "INT_MAX", "INT_MIN", "LONG_MAX", "LONG_MIN", "MAXFLOAT", "MAXHALF",
+    "M_1_PI_F", "M_1_PI_H", "M_2_PI_F", "M_2_PI_H", "M_2_SQRTPI_F", "M_2_SQRTPI_H", "M_E_F", "M_E_H", "M_LN10_F", "M_LN10_H", "M_LN2_F", "M_LN2_H", "M_LOG10E_F",
+    "M_LOG10E_H", "M_LOG2E_F", "M_LOG2E_H", "M_PI_2_F", "M_PI_2_H", "M_PI_4_F", "M_PI_4_H", "M_PI_F", "M_PI_H", "M_SQRT1_2_F", "M_SQRT1_2_H", "M_SQRT2_F", "M_SQRT2_H", "NAN",
+    "SCHAR_MAX", "SCHAR_MIN", "SHRT_MAX", "SHRT_MIN", "UCHAR_MAX", "UINT_MAX", "ULONG_MAX", "USHRT_MAX", "alignas", "alignof", "and_eq", "asm", "atomic", "atomic_bool",
+    "atomic_float", "atomic_int", "atomic_uint", "atomic_ulong", "bfloat", "bfloat2", "bfloat3", "bfloat4", "bitand", "bitor", "bool", "bool2", "bool3", "bool4", "catch",
+    "char16_t", "char2", "char3", "char32_t", "char4", "coherent", "compl", "complex", "const_cast", "constexpr", "decltype", "dynamic_cast", "explicit", "export", "float", "float2x3",
+    "float2x4", "float3x2", "float3x4", "float4x2", "float4x3", "half2", "half2x2", "half2x3", "half2x4", "half3", "half3x2", "half3x3", "half3x4", "half4", "half4x2",
+    "half4x3", "half4x4", "imaginary", "int", "int16_t", "int32_t", "int64_t", "int8_t", "llong", "long2", "long3", "long4", "matrix", "mutable", "noexcept", "not_eq",
+    "nullptr", "object_data", "or_eq", "packed_bfloat2", "packed_bfloat3", "packed_bfloat4", "packed_bool2", "packed_bool3", "packed_bool4", "packed_char2", "packed_char3",
+    "packed_char4", "packed_float2", "packed_float4", "packed_half2", "packed_half3", "packed_half4", "packed_int2", "packed_int3", "packed_int4", "packed_long2",
+    "packed_long3", "packed_long4", "packed_short2", "packed_short3", "packed_short4", "packed_uchar2", "packed_uchar3", "packed_uchar4", "packed_uint2", "packed_uint3",
+    "packed_uint4", "packed_ushort2", "packed_ushort3", "packed_ushort4", "packed_vec", "protected", "quad", "ray_data", "reinterpret_cast", "short2", "simd_max", "simd_min", "simd_broadcast", "simd_prefix_exclusive_sum",
+    "simd_prefix_inclusive_sum", "simd_shuffle", "short3", "short4",
+    "static_assert", "static_cast", "thread_local", "threadgroup_imageblock", "throw", "try", "typeid", "uchar2", "uchar3", "uchar4", "uint16_t", "uint32_t", "uint64_t",
+    "uint8_t", "ullong", "ulong2", "ulong3", "ulong4", "ushort2", "ushort3", "ushort4", "vec", "wchar_t", "xor_eq",
 ];
 const WGSL_WORDS: &[&str] = &[
     "alias", "array", "atomic", "bitcast", "bool", "const", "continuing", "default", "diagnostic", "discard", "enable", "f16", "f32", "i32", "u32", "let", "loop", "mat2x2", "mat3x3",
-    "mat4x4", "override", "ptr", "requires", "sampler", "struct", "switch", "texture_2d", "var", "vec2", "vec3", "vec4", "storage", "uniform", "workgroup", "private", "function",
+    "mat4x4", "override", "ptr", "requires", "sampler", "struct", "switch", "texture_2d", "var", "i64", "u64", "vec2", "vec3", "vec4", "storage", "uniform", "workgroup", "private", "function",
     "read", "write", "read_write", "target", "filter", "sample", "texture", "image", "fn", "self", "type", "mod", "module", "case", "do", "enum", "static", "super", "this", "with",
     "yield", "async", "await", "export", "import", "new", "null", "typedef", "union", "using", "virtual", "where", "goto", "public", "macro", "handle", "layout", "in", "out",
     "inout", "main", "smooth", "flat", "precision", "highp", "lowp", "mediump", "auto", "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "const_cast",
     "sizeof", "extern", "inline", "register", "throw", "try", "catch", "final", "abstract", "as", "become", "box", "demote", "elif", "else_if", "from", "impl", "match", "mut",
     "nil", "noexcept", "readonly", "ref", "resource", "unless", "unsafe", "vertex", "fragment", "compute", "position", "location", "builtin", "group", "binding",
+    // the functions of WGSL that the code calls by another name than that of Fledge: one of the program would hide them
+    "inverseSqrt", "faceForward", "countOneBits", "countLeadingZeros", "countTrailingZeros", "reverseBits", "dpdxFine", "dpdyFine", "dpdxCoarse", "dpdyCoarse",
+    "fwidthFine", "fwidthCoarse", "workgroupBarrier", "storageBarrier", "subgroupAdd", "subgroupInclusiveAdd", "subgroupExclusiveAdd", "subgroupMin", "subgroupMax",
+    "subgroupShuffle", "subgroupBroadcast", "atomicLoad", "atomicStore", "atomicAdd", "atomicSub", "atomicMin", "atomicMax", "atomicAnd", "atomicOr", "atomicXor",
+    "atomicExchange", "atomicCompareExchangeWeak", "textureDimensions", "textureGather", "textureLoad", "textureNumLayers", "textureSample", "textureSampleBias",
+    "textureSampleCompareLevel", "textureSampleGrad", "textureSampleLevel", "textureStore", "rayQueryInitialize", "rayQueryProceed", "rayQueryConfirmIntersection",
+    "rayQueryTerminate", "rayQueryGetCandidateIntersection", "rayQueryGetCommittedIntersection",
 ];
+/// Words of HLSL, and functions of GLSL ES with extensions, that naga leaves as they are. They get a `u_` in front,
+/// because naga takes a `_` at the end away.
+const NAGA_WORDS: &[&str] = &["sampler1D", "sampler2D", "sampler3D", "samplerCUBE", "sampler1DShadow", "sampler2DShadow", "layout", "atomicLoad", "atomicStore", "countLeadingZeros", "countTrailingZeros"];
+fn naga_word(n: &str) -> bool {
+    NAGA_WORDS.contains(&n) || n.starts_with("subgroup")
+}
 
 struct E<'a> {
     p: &'a Prog,
@@ -396,6 +492,9 @@ struct E<'a> {
     packed: HashSet<usize>,
     /// role of stage structs: true for the output of a fragment shader
     frag_out: HashSet<usize>,
+    /// the functions that fragment shaders run, and whether the current one is among them
+    frag: HashSet<usize>,
+    auto: bool,
     /// resources of the entry being written: Fledge name to global name
     rename: HashMap<String, String>,
     /// function names in the output
@@ -410,6 +509,11 @@ struct E<'a> {
     mesh: HashMap<String, bool>,
     /// the name of the entry point being written
     cur: String,
+    /// the module variables of WGSL written so far
+    globs: HashSet<String>,
+    /// the tables of textures of the entry point being written, and the lengths of all that have their struct in MSL
+    tables: HashMap<String, u32>,
+    table_types: HashSet<u32>,
 }
 
 pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
@@ -425,13 +529,13 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     if let Target::Glsl(_) = t {
         for en in &es {
             for x in &en.params {
-                if matches!(x.kind, PKind::Uniform | PKind::Storage) && has_half(&x.g, &structs) {
+                if matches!(x.kind, PKind::Uniform | PKind::UniformArr(_) | PKind::Storage) && has_half(&x.g, &structs) {
                     return Err(format!("FDG0023: `{}` of entry point `{}` holds an f16: GLSL ES has no 16-bit floats in buffers (use float there, or --target msl, spirv or hlsl)", x.name, p.funcs[en.func].name));
                 }
             }
         }
     }
-    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new() };
+    let mut e = E { p, t, out: String::new(), tmp: 0, packed: HashSet::new(), frag_out: HashSet::new(), frag: HashSet::new(), auto: false, rename: HashMap::new(), fnames: HashMap::new(), locals: vec![], ret: Ty::Void, atomic: HashSet::new(), cas: false, mesh: HashMap::new(), cur: String::new(), globs: HashSet::new(), tables: HashMap::new(), table_types: HashSet::new() };
     let buf = layout::buffer_structs(p, &structs, true);
     for (i, s) in p.structs.iter().enumerate() {
         if buf.contains(&s.name) {
@@ -458,6 +562,9 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     }
     for en in &es {
         visit(p, en.func, &mut seen, &mut order);
+    }
+    for en in es.iter().filter(|en| en.stage == Stage::Fragment) {
+        visit(p, en.func, &mut e.frag, &mut vec![]);
     }
     // structs used, inner ones first
     let mut sorder = vec![];
@@ -522,7 +629,11 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
         if mesh {
             e.out.push_str("enable wgpu_mesh_shader;\n");
         }
-        if rq || mesh {
+        let table = es.iter().any(|en| en.params.iter().any(|x| matches!(x.kind, PKind::Table(_))));
+        if table {
+            e.out.push_str("enable wgpu_binding_array;\n");
+        }
+        if rq || mesh || table {
             e.out.push('\n');
         }
     }
@@ -532,10 +643,11 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     if rq {
         e.out.push_str(if t == Target::Msl { MSL_RQ } else { WGSL_RQ });
     }
+    // the functions of the main file keep their names
+    let (own, others): (Vec<usize>, Vec<usize>) = order.iter().partition(|f| p.homes.get(**f).is_none_or(|h| h.is_empty()));
+    e.fnames = names(p, es.iter().map(|x| x.func).chain(own).chain(others), t);
     for &f in &order {
-        e.fnames.insert(f, fname(p, f, t));
-    }
-    for &f in &order {
+        e.auto = e.frag.contains(&f);
         match es.iter().find(|x| x.func == f) {
             Some(en) => e.entry(en),
             None => e.func(f),
@@ -552,19 +664,69 @@ pub fn emit(p: &Prog, t: Target) -> Result<String, String> {
     Ok(e.out)
 }
 
-/// The name of the function `f` in the target: a word of the target gets a `_`.
-fn fname(p: &Prog, f: usize, t: Target) -> String {
-    let words = if t == Target::Msl { MSL_WORDS } else { WGSL_WORDS };
-    let n = &p.funcs[f].name;
-    if words.contains(&n.as_str()) || lower::FUNCS.iter().any(|x| x.0 == n) {
-        format!("{n}_")
+/// Is `n` a word that a name of the target cannot be? For WGSL also all that its specification reserves, such as `unorm`;
+/// C++ keeps the names that start with `_` and a capital letter, or `__`.
+fn reserved(n: &str, msl: bool) -> bool {
+    if msl {
+        MSL_WORDS.contains(&n) || n.starts_with("__") || n.starts_with('_') && n[1..].starts_with(|c: char| c.is_ascii_uppercase())
     } else {
-        n.clone()
+        n.starts_with("__") || naga_word(n) || WGSL_WORDS.contains(&n) || naga::keywords::wgsl::RESERVED.contains(&n)
     }
 }
-/// The name of the function `f` in WGSL, SPIR-V, HLSL and GLSL.
-pub fn out_name(p: &Prog, f: usize) -> String {
-    fname(p, f, Target::Wgsl)
+
+/// The name that stands for the reserved `n`. WGSL has no name that starts with `__`.
+fn other(n: &str, msl: bool) -> String {
+    if n.starts_with("__") {
+        format!("u{n}_")
+    } else if !msl && naga_word(n) {
+        format!("u_{n}")
+    } else {
+        format!("{n}_")
+    }
+}
+
+/// The name of the function `f` in the target: a word of the target gets a `_`.
+fn fname(p: &Prog, f: usize, t: Target) -> String {
+    let n = &p.funcs[f].name;
+    let x = if reserved(n, t == Target::Msl) || lower::FUNCS.iter().any(|x| x.0 == n) { other(n, t == Target::Msl) } else { n.clone() };
+    if p.structs.iter().any(|s| s.name == *n) {
+        // a struct and a function may have one name in Fledge
+        return format!("{x}_fn");
+    }
+    x
+}
+/// The names of `funcs` in the target. Functions of several files may have one name there: the first of `funcs`
+/// keeps it, the others get the name of their file before it, as `shapes_area`.
+fn names(p: &Prog, funcs: impl Iterator<Item = usize>, t: Target) -> HashMap<usize, String> {
+    let mut m = HashMap::new();
+    let mut used: HashSet<String> = p.structs.iter().map(|s| s.name.clone()).collect();
+    for f in funcs {
+        if m.contains_key(&f) {
+            continue;
+        }
+        let mut n = fname(p, f, t);
+        if used.contains(&n) {
+            let home = p.homes.get(f).map_or("", |h| h.rsplit(['/', ':']).next().unwrap_or("").trim_end_matches(".fdg"));
+            let home: String = home.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+            // a name does not start with a digit or `_`
+            n = format!("{}{home}_{n}", if home.starts_with(|c: char| c.is_ascii_alphabetic()) { "" } else { "f" });
+            let base = n.clone();
+            let mut k = 2;
+            while used.contains(&n) || reserved(&n, t == Target::Msl) {
+                n = format!("{base}_{k}");
+                k += 1;
+            }
+        }
+        used.insert(n.clone());
+        m.insert(f, n);
+    }
+    m
+}
+
+/// The names of the entry points `es` in WGSL, SPIR-V, HLSL and GLSL: they come before all other functions, so that
+/// a function of another file never changes them.
+pub fn entry_names(p: &Prog, es: &[Entry]) -> HashMap<usize, String> {
+    names(p, es.iter().map(|e| e.func), Target::Wgsl)
 }
 
 /// Fields of the structs by name. A name of structs in several files with other fields gets no fields, which
@@ -573,7 +735,8 @@ pub fn struct_map(p: &Prog, lowered: bool) -> HashMap<String, Vec<(String, G)>> 
     let mut m: HashMap<String, Vec<(String, G)>> = p.structs.iter().map(|s| (s.name.clone(), vec![])).collect();
     let mut seen: HashMap<String, Vec<(String, G)>> = HashMap::new();
     for s in &p.structs {
-        let f: Vec<(String, G)> = s.fields.iter().map(|f| (f.0.clone(), if lowered { lower::g_store(&f.2, &m) } else { lower::g_in(&f.2, &m, false) })).collect();
+        let f = s.fields.iter().enumerate();
+        let f: Vec<(String, G)> = f.map(|(k, f)| (f.0.clone(), layout::fixed(p, f.1, if lowered { known(p, &s.tys[k], lower::g_store(&f.2, &m)) } else { lower::g_in(&f.2, &m, false) }))).collect();
         match seen.get(&s.name) {
             Some(old) if *old != f => {
                 m.insert(s.name.clone(), vec![]);
@@ -595,17 +758,34 @@ impl E<'_> {
     fn msl(&self) -> bool {
         self.t == Target::Msl
     }
+    /// Is `x` the name of a function, a struct or a module variable of the target?
+    fn taken(&self, x: &str) -> bool {
+        self.globs.contains(x) || self.fnames.values().any(|f| f == x) || (0..self.p.structs.len()).any(|i| self.sname(i) == x)
+    }
+    /// A name for the module variable that holds the parameter `param` of `entry`.
+    fn global(&mut self, entry: &str, param: &str) -> String {
+        let mut n = format!("{entry}_{param}");
+        while self.taken(&n) {
+            n.push_str("_res");
+        }
+        self.globs.insert(n.clone());
+        n
+    }
     fn id(&self, n: &str) -> String {
         if let Some(r) = self.rename.get(n) {
             return r.clone();
         }
-        self.fid(n)
+        // in Fledge `let noise = noise(p)` is fine; the targets have one name space for variables, functions and structs
+        let x = self.fid(n);
+        if self.taken(&x) {
+            return format!("{x}_var");
+        }
+        x
     }
     /// A name in the target that no resource renames: a field, or a name of a function or struct.
     fn fid(&self, n: &str) -> String {
-        let words = if self.msl() { MSL_WORDS } else { WGSL_WORDS };
-        if words.contains(&n) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) || n.starts_with("_") && !self.msl() && n.starts_with("__") {
-            format!("{n}_")
+        if reserved(n, self.msl()) || lower::FUNCS.iter().any(|x| x.0 == n) || lower::TEX.iter().any(|x| x.0 == n) || lower::INTR.iter().any(|x| x.0 == n) {
+            other(n, self.msl())
         } else {
             n.into()
         }
@@ -724,6 +904,11 @@ impl E<'_> {
             // a long field is an i64: a u32 field is a u32 there
             let g = if s.tys[k] == Ty::Long { G::V(S::L, 1) } else { self.gty(&s.tys[k]) };
             let io = io_attr(self.p, f.1);
+            if let G::Arr(t, n) = layout::fixed(self.p, f.1, g.clone()) {
+                let (t, name) = (self.g(&t), self.fid(&f.0));
+                fs.push(if self.msl() { format!("    {t} {name}[{n}];") } else { format!("    {name}: array<{t}, {n}>,") });
+                continue;
+            }
             let fname = self.fid(&f.0);
             if self.msl() {
                 let t = if packed && g == G::V(S::F, 3) {
@@ -735,16 +920,17 @@ impl E<'_> {
                 };
                 let a = match &io {
                     Some(PKind::Builtin(b)) if b == "position" => " [[position]]".to_string(),
+                    Some(PKind::Builtin(b)) if b == "frag_depth" => " [[depth(any)]]".into(),
                     Some(PKind::Builtin(b)) if b == "front_facing" => " [[front_facing]]".into(),
                     Some(PKind::Location(n)) if fo => format!(" [[color({n})]]"),
-                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if g.kind() != Some(S::F) { " [[flat]]" } else { "" }),
+                    Some(PKind::Location(n)) => format!(" [[user(locn{n})]]{}", if !matches!(g.kind(), Some(S::F | S::H)) { " [[flat]]" } else { "" }),
                     _ => String::new(),
                 };
                 fs.push(format!("    {t} {fname}{a};"));
             } else {
                 let a = match &io {
                     Some(PKind::Builtin(b)) => format!("@builtin({b}) "),
-                    Some(PKind::Location(n)) => format!("@location({n}) {}", if g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" }),
+                    Some(PKind::Location(n)) => format!("@location({n}) {}", if !matches!(g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" }),
                     _ => String::new(),
                 };
                 fs.push(format!("    {a}{fname}: {},", self.g(&g)));
@@ -819,6 +1005,14 @@ impl E<'_> {
         }
         written.extend(atomic.iter().cloned());
         self.atomic = atomic;
+        self.tables = en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some((x.name.clone(), n)) } else { None }).collect();
+        if m {
+            for n in en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some(n) } else { None }) {
+                if self.table_types.insert(n) {
+                    let _ = writeln!(self.out, "struct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
+                }
+            }
+        }
         for (i, x) in en.params.iter().enumerate() {
             let t = &f.locals[i];
             let id = self.id(&x.name);
@@ -855,7 +1049,7 @@ impl E<'_> {
                         inputs.push(format!("    {} {id} [[{a}]];", self.g(&x.g)));
                         pre.push(format!("{} {id} = in_.{id};", self.g(&x.g)));
                     } else {
-                        let flat = if en.stage == Stage::Fragment && x.g.kind() != Some(S::F) { "@interpolate(flat) " } else { "" };
+                        let flat = if en.stage == Stage::Fragment && !matches!(x.g.kind(), Some(S::F | S::H)) { "@interpolate(flat) " } else { "" };
                         ps.push(format!("@location({n}) {flat}{id}: {}", self.g(&x.g)));
                     }
                 }
@@ -882,13 +1076,13 @@ impl E<'_> {
                     if m {
                         pre.push(format!("threadgroup {el} {id}[{n}];"));
                     } else {
-                        let glob = format!("{name}_{}", x.name);
+                        let glob = self.global(&name, &x.name);
                         self.rename.insert(x.name.clone(), glob.clone());
                         let _ = writeln!(self.out, "var<workgroup> {glob}: array<{el}, {n}>;");
                     }
                 }
                 k => {
-                    let glob = if m { id.clone() } else { format!("{name}_{}", x.name) };
+                    let glob = if m { id.clone() } else { self.global(&name, &x.name) };
                     self.rename.insert(x.name.clone(), glob.clone());
                     let (b, mi) = (x.binding, x.metal);
                     let text = match (k, m) {
@@ -901,8 +1095,18 @@ impl E<'_> {
                         }
                         (PKind::Image, true) => format!("{} {glob} [[texture({mi})]]", self.image(&x.fmt, read.contains(&x.name))),
                         (PKind::Texture, true) => format!("{} {glob} [[texture({mi})]]", self.g(&x.g)),
+                        (PKind::Table(n), true) => format!("constant fledge_textures_{n}& {glob} [[buffer({mi})]]"),
+                        (PKind::Table(n), false) => format!("@group(1) @binding({b}) var {glob}: binding_array<texture_2d<f32>, {n}>;"),
                         (PKind::Sampler, true) => format!("sampler {glob} [[sampler({mi})]]"),
                         (PKind::Uniform, false) => format!("@group(0) @binding({b}) var<uniform> {glob}: {};", self.g(&x.g)),
+                        (PKind::UniformArr(_), true) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            format!("constant {}* {glob} [[buffer({mi})]]", self.g(el))
+                        }
+                        (PKind::UniformArr(n), false) => {
+                            let G::Buf(el) = &x.g else { unreachable!() };
+                            format!("@group(0) @binding({b}) var<uniform> {glob}: array<{}, {n}>;", self.g(el))
+                        }
                         (PKind::Storage, false) => {
                             let G::Buf(el) = &x.g else { unreachable!() };
                             let acc = if written.contains(&x.name) { "read_write" } else { "read" };
@@ -919,6 +1123,13 @@ impl E<'_> {
                     }
                 }
             }
+        }
+        // naga takes the id of the workgroup as one value of the whole dispatch, but an index made from it must be marked:
+        // what comes from a variable it marks
+        for x in en.params.iter().filter(|x| !m && !self.tables.is_empty() && x.kind == PKind::Builtin("workgroup_id".into())) {
+            let id = self.id(&x.name);
+            pre.push(format!("var {id}_each = {id};"));
+            self.rename.insert(x.name.clone(), format!("{id}_each"));
         }
         if m && !inputs.is_empty() {
             let _ = writeln!(self.out, "struct {name}_in {{\n{}\n}};\n", inputs.join("\n"));
@@ -957,7 +1168,18 @@ impl E<'_> {
         for l in pre {
             let _ = writeln!(self.out, "    {l}");
         }
-        self.block(&f.body, 1);
+        // without the checks of the lengths of fixed arrays, which lowering puts first for the CPU
+        let structs = struct_map(p, true);
+        let checks: usize = en
+            .params
+            .iter()
+            .map(|x| match (&x.kind, &x.g) {
+                (PKind::UniformArr(_) | PKind::Table(_), _) => 1,
+                (_, G::Buf(t)) => layout::lengths(t, &structs).len(),
+                (_, g) => layout::lengths(g, &structs).len(),
+            })
+            .sum();
+        self.block(&f.body[checks..], 1);
         self.out.push_str("}\n\n");
         self.rename.clear();
         self.atomic.clear();
@@ -1409,6 +1631,19 @@ impl E<'_> {
             }
             // the check that a lane exists (in_lanes in lower.rs) is for the CPU
             EK::Index(a, i) if matches!(a.k, EK::Str(_)) => self.ex(i),
+            // past the end, or below 0: the last texture, never a foreign descriptor
+            EK::Index(a, i) if matches!(&a.k, EK::Var(v, _) if self.tables.contains_key(v)) => {
+                let EK::Var(v, _) = &a.k else { unreachable!() };
+                let last = self.tables[v] - 1;
+                let (a, t) = (self.ex(a), if m { ".t" } else { "" });
+                match &i.k {
+                    EK::Int(k) if (0..=last as i128).contains(k) => format!("{a}{t}[{k}]"),
+                    _ => {
+                        let i = self.ex(i);
+                        format!("{a}{t}[min({}({}), {last}u)]", if m { "uint" } else { "u32" }, strip(&i))
+                    }
+                }
+            }
             EK::Index(a, i) => {
                 let at = matches!(&a.k, EK::Var(v, _) if self.atomic.contains(v));
                 let (a, i) = (self.ex(a), self.ex(i));
@@ -1539,6 +1774,8 @@ impl E<'_> {
                 let j = args.join(", ");
                 match (f, m) {
                     ("inversesqrt", true) => format!("rsqrt({j})"),
+                    ("inversesqrt", false) => format!("inverseSqrt({j})"),
+                    ("faceforward", false) => format!("faceForward({j})"),
                     // pow of a negative base is undefined in WGSL, GLSL and HLSL; Metal's powr is that pow, and faster
                     ("pow", true) => format!("powr({j})"),
                     ("radians", _) => format!("({} * {})", a[0], self.lit_k(std::f64::consts::PI / 180.0, wide.kind().unwrap_or(S::F))),
@@ -1623,11 +1860,24 @@ impl E<'_> {
             "tex" => {
                 let t = &tys[0];
                 let arr = matches!(t, G::TexArr | G::DepthArr);
+                let j = a.iter().map(st).collect::<Vec<_>>().join(", ");
                 match (parts[1], m) {
+                    // a fragment shader takes the level from the neighbouring pixels (uniformity.rs), other stages level 0
+                    ("sample", true) if self.auto && arr => format!("{}.sample({}, {}, uint({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sample", true) if self.auto => format!("{}.sample({}, {})", a[0], st(&a[1]), st(&a[2])),
+                    ("sample", false) if self.auto => format!("textureSample({j})"),
+                    ("bias", true) if arr => format!("{}.sample({}, {}, uint({}), bias({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
+                    ("bias", true) => format!("{}.sample({}, {}, bias({}))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("bias", false) => format!("textureSampleBias({j})"),
+                    ("grad", true) if arr => format!("{}.sample({}, {}, uint({}), gradient2d({}, {}))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4]), st(&a[5])),
+                    ("grad", true) => format!("{}.sample({}, {}, gradient{}d({}, {}))", a[0], st(&a[1]), st(&a[2]), if *t == G::Tex3 { 3 } else { 2 }, st(&a[3]), st(&a[4])),
+                    ("grad", false) => format!("textureSampleGrad({j})"),
                     ("sample", true) if arr => format!("{}.sample({}, {}, uint({}), level(0.0f))", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", false) if arr => format!("textureSampleLevel({}, {}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sample", true) => format!("{}.sample({}, {}, level(0.0f))", a[0], st(&a[1]), st(&a[2])),
                     ("sample", false) => format!("textureSampleLevel({}, {}, {}, 0.0)", a[0], st(&a[1]), st(&a[2])),
+                    ("sampleoff", true) if self.auto => format!("{}.sample({}, {}, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
+                    ("sampleoff", false) if self.auto => format!("textureSample({j})"),
                     ("sampleoff", true) => format!("{}.sample({}, {}, level(0.0f), {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("sampleoff", false) => format!("textureSampleLevel({}, {}, {}, 0.0, {})", a[0], st(&a[1]), st(&a[2]), st(&a[3])),
                     ("cmp", true) if arr => format!("{}.sample_compare({}, {}, uint({}), {}, level(0))", a[0], st(&a[1]), st(&a[2]), st(&a[3]), st(&a[4])),
@@ -1671,7 +1921,7 @@ fn mesh_sizes(en: &Entry) -> (u32, u32) {
 fn has_half(g: &G, structs: &HashMap<String, Vec<(String, G)>>) -> bool {
     match g {
         G::V(S::H, _) => true,
-        G::Buf(t) => has_half(t, structs),
+        G::Buf(t) | G::Arr(t, _) => has_half(t, structs),
         G::St(n) => structs.get(n).is_some_and(|fs| fs.iter().any(|f| has_half(&f.1, structs))),
         _ => false,
     }

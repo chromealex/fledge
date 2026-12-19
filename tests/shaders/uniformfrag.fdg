@@ -1,0 +1,44 @@
+// An array in a uniform buffer of a fragment shader, which WebGL2 has too: three lights on a plane.
+struct Light {
+	pos: vec3
+	power: float
+	color: vec3
+	_pad0: float
+}
+
+@vertex
+fn vs(@builtin(vertex_index) i: int) -> vec4 {
+	return vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0)
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4, @uniform(3) lights: [Light], @uniform(4) tint: [vec4]) -> vec4 {
+	let at = vec3(p.x/16.0, p.y/16.0, 0.0)
+	var c = vec3(0.0)
+	for i in 0..3 {
+		let d = lights[i].pos-at
+		c += lights[i].color*(lights[i].power/(0.1+dot(d, d)))
+	}
+	return vec4(c, 1.0)*tint[int(p.x)%4]
+}
+
+fn main() {
+	let lights = [
+		Light { pos: vec3(0.25, 0.25, 0.5), power: 0.25, color: vec3(1.0, 0.0, 0.0), _pad0: 0.0 },
+		Light { pos: vec3(0.75, 0.25, 0.5), power: 0.5, color: vec3(0.0, 1.0, 0.0), _pad0: 0.0 },
+		Light { pos: vec3(0.5, 0.75, 0.25), power: 0.75, color: vec3(0.0, 0.5, 1.0), _pad0: 0.0 },
+	]
+	let tint: [vec4] = []
+	for k in 0..4 {
+		push(tint, vec4(0.25*float(k+1), 1.0, 0.5, 1.0))
+	}
+	for y in 0..16 {
+		for x in 0..16 {
+			let c = fs(vec4(float(x)+0.5, float(y)+0.5, 0.0, 1.0), lights, tint)
+			print(c.x)
+			print(c.y)
+			print(c.z)
+			print(c.w)
+		}
+	}
+}

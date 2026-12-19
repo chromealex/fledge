@@ -73,11 +73,11 @@ for at in range(0, len(names), 40):  # `check` shows the first 50 errors
             sys.exit(1)
 X
 done
-private "a call" '`zip.mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
+private "a call" '`zip._mkdir` is only for the code of the standard module `zip`' <<'FLEDGE'
 use zip
 
 fn main() {
-	print(zip.mkdir("d", 493))
+	print(zip._mkdir("d"))
 }
 FLEDGE
 private "a function that gives a pointer" '`sqlite._stmt`' <<'FLEDGE'

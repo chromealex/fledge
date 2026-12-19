@@ -1,0 +1,24 @@
+const SCALE = 5.0
+const STEP = 3.0
+
+struct Params {
+	k: float
+}
+
+fn go(p: Params) -> float {
+	return p.k*SCALE
+}
+
+fn same(x: float) -> float {
+	return x*SCALE
+}
+
+// a function with the name of an entry point of another file
+fn run(x: float) -> float {
+	return same(x)-1.0
+}
+
+// the names that the buffers of `run` would have in WGSL
+fn run_out(x: float) -> float {
+	return x*0.5
+}

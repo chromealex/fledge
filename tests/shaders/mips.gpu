@@ -1,0 +1,5 @@
+render vs fs 16 16 targets=2
+mip t 32 32 6 py [v for l in range(6) for i in range((32 >> l) ** 2) for v in (l * l, (i % (32 >> l)) / (32 >> l), 0.5, 1)]
+smp linear:repeat
+compare target tol=0.02
+compare target1 tol=0.02

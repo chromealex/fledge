@@ -1,6 +1,5 @@
 // C side of the standard module `fs` (std/fs.fdg): folders, file details, copies, temporary files.
 // Every function returns 0 (or a count) on success and -1 on failure; fdg_fs_error() then gives the reason.
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -8,39 +7,169 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <dirent.h>
 #include <unistd.h>
-#ifdef _WIN32
-// Windows (MinGW): no links, mkdir without mode bits, no mkdtemp; paths go through the ANSI functions
+#else
+// Windows: the functions of POSIX that are used below, for paths in UTF-8 of any length
 #define WIN32_LEAN_AND_MEAN
-#include <direct.h>
+#include <io.h>
+#include <wchar.h>
 #include <windows.h>
-#define lstat stat
-#define S_ISLNK(m) 0
-#define mkdir(p, m) _mkdir(p)
-static int fs_rename(const char *from, const char *to) {
-    if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) return 0;
-    DWORD e = GetLastError();
-    errno = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
+wchar_t *tn_wide(const char *path); // the runtime's: as UTF-16, 0 with errno if it is no UTF-8
+static int fs_win(BOOL ok) { // 0, or -1 with errno
+    if (ok) return 0;
+    switch (GetLastError()) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME: case ERROR_BAD_PATHNAME:
+    case ERROR_BAD_NETPATH: case ERROR_BAD_NET_NAME: case ERROR_INVALID_DRIVE: errno = ENOENT; break;
+    case ERROR_ALREADY_EXISTS: case ERROR_FILE_EXISTS: errno = EEXIST; break;
+    case ERROR_DIR_NOT_EMPTY: errno = ENOTEMPTY; break;
+    case ERROR_DIRECTORY: errno = ENOTDIR; break;
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: errno = ENOSPC; break;
+    case ERROR_FILENAME_EXCED_RANGE: errno = ENAMETOOLONG; break;
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: errno = ENOMEM; break;
+    default: errno = EACCES;
+    }
     return -1;
 }
-#define rename fs_rename
+static int fs_rename(const char *from, const char *to) {
+    wchar_t *f = tn_wide(from), *t = f ? tn_wide(to) : 0;
+    int r = t ? fs_win(MoveFileExW(f, t, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) : -1;
+    int e = errno; free(f); free(t); errno = e;
+    return r;
+}
+static int fs_path(const char *path, int what) { // 0 make a folder, 1 remove a folder, 2 remove a file
+    wchar_t *w = tn_wide(path);
+    int r = w ? fs_win(what == 0 ? CreateDirectoryW(w, 0) : what == 1 ? RemoveDirectoryW(w) : DeleteFileW(w)) : -1;
+    int e = errno; free(w); errno = e;
+    return r;
+}
+static int fs_open(const char *path, int flags, ...) {
+    wchar_t *w = tn_wide(path);
+    int f = w ? _wopen(w, flags, _S_IREAD | _S_IWRITE) : -1, e = errno;
+    free(w); errno = e;
+    return f;
+}
+struct fs_stat { int64_t st_size, st_mtime; int st_mode; };
+static void fs_st(struct fs_stat *st, DWORD a, FILETIME t, DWORD high, DWORD low, const wchar_t *name) {
+    st->st_size = a & FILE_ATTRIBUTE_DIRECTORY ? 0 : (int64_t)((uint64_t)high << 32 | low);
+    st->st_mtime = (int64_t)(((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) / 10000000) - 11644473600;
+    const wchar_t *dot = name ? wcsrchr(name, '.') : 0;
+    int run = dot && (!_wcsicmp(dot, L".exe") || !_wcsicmp(dot, L".com") || !_wcsicmp(dot, L".bat") || !_wcsicmp(dot, L".cmd"));
+    st->st_mode = a & FILE_ATTRIBUTE_DIRECTORY ? _S_IFDIR | 0777 : _S_IFREG | (a & FILE_ATTRIBUTE_READONLY ? 0444 : 0666) | (run ? 0111 : 0);
+}
+static int fs_hstat(HANDLE h, struct fs_stat *st, const wchar_t *name) {
+    BY_HANDLE_FILE_INFORMATION i;
+    if (GetFileType(h) != FILE_TYPE_DISK) { *st = (struct fs_stat){ .st_mode = _S_IFCHR | 0666 }; return 0; }
+    if (!GetFileInformationByHandle(h, &i)) return fs_win(0);
+    fs_st(st, i.dwFileAttributes, i.ftLastWriteTime, i.nFileSizeHigh, i.nFileSizeLow, name);
+    return 0;
+}
+static int fs_stat(const char *path, struct fs_stat *st) { // of what a link leads to
+    wchar_t *w = tn_wide(path);
+    if (!w) return -1;
+    HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+    int r;
+    if (h != INVALID_HANDLE_VALUE) {
+        r = fs_hstat(h, st, w);
+        CloseHandle(h);
+    } else { // one that the system keeps for itself still has its entry in the folder
+        DWORD e = GetLastError();
+        WIN32_FIND_DATAW d;
+        HANDLE f = e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED ? FindFirstFileW(w, &d) : INVALID_HANDLE_VALUE;
+        if (f == INVALID_HANDLE_VALUE || d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) { SetLastError(e); r = fs_win(0); }
+        else { fs_st(st, d.dwFileAttributes, d.ftLastWriteTime, d.nFileSizeHigh, d.nFileSizeLow, w); r = 0; }
+        if (f != INVALID_HANDLE_VALUE) FindClose(f);
+    }
+    int e = errno; free(w); errno = e;
+    return r;
+}
+static int fs_fstat(int f, struct fs_stat *st) { return fs_hstat((HANDLE)_get_osfhandle(f), st, 0); }
 // Whether path, which has no separator at its end, is a link: a symbolic link, a junction, a mounted volume, and every
 // reparse point of a kind not known here. Known ones that hold their own contents are no links: files of OneDrive
 // and the like (cloud), deduplicated and compressed files.
-static int fs_win_link(const char *path) {
-    DWORD a = GetFileAttributesA(path);
-    if (a == INVALID_FILE_ATTRIBUTES) {
-        DWORD e = GetLastError();
-        return e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND && e != ERROR_INVALID_NAME;
-    }
-    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
-    WIN32_FIND_DATAA d;
-    HANDLE h = FindFirstFileA(path, &d);
-    if (h == INVALID_HANDLE_VALUE) return 1;
-    FindClose(h);
-    DWORD t = d.dwReserved0;
+static int fs_tag_link(DWORD t) {
     return !((t & 0xffff0fff) == 0x9000001a || t == 0x80000021 || t == 0x80000013 || t == 0x80000017);
 }
+static int fs_win_link(const char *path) {
+    wchar_t *w = tn_wide(path);
+    if (!w) return errno != EINVAL; // no file has such a name
+    DWORD a = GetFileAttributesW(w);
+    int r = 0;
+    if (a == INVALID_FILE_ATTRIBUTES) {
+        DWORD e = GetLastError();
+        r = e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND && e != ERROR_INVALID_NAME;
+    } else if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+        WIN32_FIND_DATAW d;
+        HANDLE h = FindFirstFileW(w, &d);
+        r = h == INVALID_HANDLE_VALUE || fs_tag_link(d.dwReserved0);
+        if (h != INVALID_HANDLE_VALUE) FindClose(h);
+    }
+    free(w);
+    return r;
+}
+struct fs_dirent { unsigned char d_type; char d_name[4 * MAX_PATH]; };
+typedef struct { HANDLE h; int first; WIN32_FIND_DATAW d; struct fs_dirent e; } fs_dir;
+static fs_dir *fs_opendir(const char *path) {
+    struct fs_stat st;
+    if (fs_stat(path, &st)) return 0;
+    if ((st.st_mode & _S_IFMT) != _S_IFDIR) { errno = ENOTDIR; return 0; }
+    size_t n = strlen(path);
+    char *all = malloc(n + 3);
+    fs_dir *d = calloc(1, sizeof *d);
+    wchar_t *w = 0;
+    if (all && d) {
+        memcpy(all, path, n);
+        strcpy(all + n, n && (path[n - 1] == '/' || path[n - 1] == '\\' || path[n - 1] == ':') ? "*" : "/*");
+        w = tn_wide(all);
+    } else errno = ENOMEM;
+    if (w) {
+        d->h = FindFirstFileW(w, &d->d);
+        d->first = 1;
+        if (d->h == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_NOT_FOUND) { fs_win(0); free(w); w = 0; }
+    }
+    int e = errno;
+    if (!w) { free(d); d = 0; }
+    free(w); free(all); errno = e;
+    return d;
+}
+static struct fs_dirent *fs_readdir(fs_dir *d) {
+    if (d->h == INVALID_HANDLE_VALUE) return 0; // a drive without any file
+    if (!d->first && !FindNextFileW(d->h, &d->d)) {
+        if (GetLastError() != ERROR_NO_MORE_FILES) fs_win(0);
+        return 0;
+    }
+    d->first = 0;
+    DWORD a = d->d.dwFileAttributes;
+    d->e.d_type = a & FILE_ATTRIBUTE_DIRECTORY && !(a & FILE_ATTRIBUTE_REPARSE_POINT && fs_tag_link(d->d.dwReserved0)) ? 4 : 8;
+    if (WideCharToMultiByte(CP_UTF8, 0, d->d.cFileName, -1, d->e.d_name, sizeof d->e.d_name, 0, 0) <= 0) { fs_win(0); return 0; }
+    return &d->e;
+}
+static void fs_closedir(fs_dir *d) {
+    if (d->h != INVALID_HANDLE_VALUE) FindClose(d->h);
+    free(d);
+}
+// only to the end of this file: in a release build the C files of std are one unit
+#pragma push_macro("DT_DIR")
+#pragma push_macro("DT_UNKNOWN")
+#undef DT_DIR
+#undef DT_UNKNOWN
+#define DT_DIR 4
+#define DT_UNKNOWN 0
+#define S_ISLNK(m) 0
+#define DIR fs_dir
+#define dirent fs_dirent
+#define opendir fs_opendir
+#define readdir fs_readdir
+#define closedir fs_closedir
+#define stat fs_stat
+#define lstat fs_stat
+#define fstat fs_fstat
+#define open fs_open
+#define rename fs_rename
+#define mkdir(p, m) fs_path(p, 0)
+#define rmdir(p) fs_path(p, 1)
+#define unlink(p) fs_path(p, 2)
 #endif
 #ifndef O_BINARY
 #define O_BINARY 0
@@ -224,9 +353,6 @@ static int fs_walk(const char *dir, size_t dl, int top) {
         {
             struct stat st;
             folder = !lstat(p, &st) && S_ISDIR(st.st_mode);
-#ifdef _WIN32
-            if (folder && fs_win_link(p)) folder = 0;
-#endif
         }
         es[n].name = p;
         es[n].len = prefix + nl;
@@ -371,7 +497,9 @@ int32_t fdg_fs_unlink(const char *path) {
     if (!p) return (int32_t)fs_fail();
     tn_cap_path(p, 3);
 #ifdef _WIN32
-    DWORD a = GetFileAttributesA(p);
+    wchar_t *w = tn_wide(p);
+    DWORD a = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+    free(w);
     int bad = a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_DIRECTORY && fs_win_link(p) ? rmdir(p) : unlink(p);
 #else
     int bad = unlink(p);
@@ -469,12 +597,17 @@ bad:
 
 // A new empty file or folder in the temporary folder; fdg_fs_text() gives its path.
 int32_t fdg_fs_temp(int32_t folder) {
-    const char *dir = getenv("TMPDIR");
 #ifdef _WIN32
-    if (!dir || !*dir) dir = getenv("TEMP");
-    if (!dir || !*dir) dir = getenv("TMP");
-    if (!dir || !*dir) dir = ".";
+    static const wchar_t *const vars[] = { L"TMPDIR", L"TEMP", L"TMP" };
+    char dir[4 * MAX_PATH] = "";
+    for (int i = 0; i < 3 && !*dir; i++) {
+        wchar_t v[MAX_PATH + 1];
+        DWORD k = GetEnvironmentVariableW(vars[i], v, MAX_PATH + 1);
+        if (!k || k > MAX_PATH || WideCharToMultiByte(CP_UTF8, 0, v, -1, dir, sizeof dir, 0, 0) <= 0) *dir = 0;
+    }
+    if (!*dir) strcpy(dir, ".");
 #else
+    const char *dir = getenv("TMPDIR");
     if (!dir || !*dir) dir = "/tmp";
 #endif
     tn_cap_path(dir, 1);
@@ -488,7 +621,7 @@ int32_t fdg_fs_temp(int32_t folder) {
     char *x = fs_buf + fs_len - 6;
     for (int i = 0;; i++) {
         snprintf(x, 7, "%06x", (unsigned)((GetTickCount() * 2654435761u + (unsigned)i * 40503u + GetCurrentProcessId()) & 0xffffff));
-        int r = folder ? _mkdir(fs_buf) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
+        int r = folder ? mkdir(fs_buf, 0700) : open(fs_buf, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
         if (r >= 0) {
             if (!folder) close(r);
             return 0;
@@ -518,3 +651,22 @@ int32_t fdg_fs_temp(int32_t folder) {
     return 0;
 #endif
 }
+
+#ifdef _WIN32
+#undef S_ISLNK
+#undef DIR
+#undef dirent
+#undef opendir
+#undef readdir
+#undef closedir
+#undef stat
+#undef lstat
+#undef fstat
+#undef open
+#undef rename
+#undef mkdir
+#undef rmdir
+#undef unlink
+#pragma pop_macro("DT_DIR")
+#pragma pop_macro("DT_UNKNOWN")
+#endif
