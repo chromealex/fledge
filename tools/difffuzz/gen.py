@@ -162,26 +162,6 @@ def lib_file(r, name):
             "print(sum(lu) + long(lu[0]) + long(lu[0]))"]
     return "\n".join(src) + "\n", main
 
-def named_write(lines, py, ind):
-    """The same lines as Fledge or as Python: a line is a text or (head, head in Python, lines); ⟦x≔1⟧ is the body of a
-    struct literal; `#py ` and `#fl ` start a line for one of the two."""
-    out = []
-    for l in lines:
-        if isinstance(l, tuple):
-            out += ["\t"*ind+l[1 if py else 0]]+named_write(l[2], py, ind+1)+([] if py else ["\t"*ind+"}"])
-            continue
-        if l[:4] in ("#py ", "#fl "):
-            if py == (l[:4] == "#py "):
-                out.append("\t"*ind+l[4:])
-            continue
-        if py:
-            l = re.sub(r"^(let|var) (\w+)(: [^=]*)? =", r"\2 =", l).replace("⟦", "(").replace("⟧", ")").replace("≔", "=")
-            l = re.sub(r"(\w+) => ", r"lambda \1: ", re.sub(r"\[(\d*)\.\.(\d*)\]", r"[\1:\2]", l))
-        else:
-            l = l.replace("⟦", "{ ").replace("⟧", " }").replace("≔", ": ")
-        out.append("\t"*ind+l)
-    return out
-
 
 def walk_world(vt, kt, K):
     """What walk_stmt's lines call, in Python."""
@@ -204,6 +184,89 @@ def walk_world(vt, kt, K):
     return {"walk_text": text, "WalkV": V, "walk_key_"+kt: key[kt], "walk_num_"+vt: num, "walk_new_"+K: new, "walk_sum_"+K: total, "WalkB_"+K: type("B", (), {"__init__": lambda s, m, o: s.__dict__.update(m=m, o=o)}),
             "walk_fill_"+K: lambda n, back: {key[kt](j): new(j) for j in (range(n-1, -1, -1) if back else range(n))}, "keys": list, "has": lambda m, k: k in m, "remove": lambda m, k: m.pop(k, None), "copy": dict,
             "push": lambda a, x: a.append(x), "map": lambda a, f: [f(x) for x in a], "true": True, "false": False}
+
+
+def named_write(lines, py, ind):
+    """The same lines as Fledge or as Python: a line is a text or (head, head in Python, lines); ⟦x≔1⟧ is the body of a
+    struct literal; `#py ` and `#fl ` start a line for one of the two."""
+    out = []
+    for l in lines:
+        if isinstance(l, tuple):
+            out += ["\t"*ind+l[1 if py else 0]]+named_write(l[2], py, ind+1)+([] if py else ["\t"*ind+"}"])
+            continue
+        if l[:4] in ("#py ", "#fl "):
+            if py == (l[:4] == "#py "):
+                out.append("\t"*ind+l[4:])
+            continue
+        if py:
+            l = re.sub(r"^(let|var) (\w+)(: [^=]*)? =", r"\2 =", l).replace("⟦", "(").replace("⟧", ")").replace("≔", "=")
+            l = re.sub(r"(\w+) => ", r"lambda \1: ", re.sub(r"\[(\d*)\.\.(\d*)\]", r"[\1:\2]", l))
+        else:
+            l = l.replace("⟦", "{ ").replace("⟧", " }").replace("≔", ": ")
+        out.append("\t"*ind+l)
+    return out
+
+
+def call_world(w):
+    """What called_stmt's lines call, in Python."""
+    R, text, big = w["NamedRec"], w["hold_text"], w["hold_big"]
+
+    def call_r(i):
+        return R(n=i, s=text(i), xs=big(i, 2), kids=[big(i+2, 2), big(i+4, 2)])
+
+    def call_g(i):
+        return R(s=i, items=big(i, 3), other=big(i+1, 2), rows=[big(i, 2), big(i+3, 2), big(i+5, 2)], rec=call_r(i), focus=call_r(i+7), recs=[call_r(1), call_r(2), call_r(3)], m={0: big(1, 2), 1: big(2, 2)}, q=[], opt=None, name=text(i))
+
+    def call_add(g, n):
+        g.s = (g.s*31+n) % 1000003
+
+    def call_act(x, g, f):
+        if x[0] == "a":
+            g.items = big(f+x[1], 3)
+        else:
+            g.rec = call_r(f+x[1])
+            g.other = g.rec.xs
+
+    def rsum(r):
+        return r.n+w["hold_sum"]([r.s])*3+w["hold_sum"](r.xs)*5+w["hold_sums"](r.kids)*7
+
+    def call_sum(g):
+        a, b = w["hold_sum"], w["hold_sums"]
+        t = g.s+a(g.items)*3+a(g.other)*5+b(g.rows)*7+rsum(g.rec)*11+rsum(g.focus)*13+a(g.m[0])*17+a(g.m[1])*19+b(g.q)*23+a([g.name])*29
+        for r in g.recs:
+            t = t*3+rsum(r)
+        return (t+(a(g.opt)*31 if g.opt is not None else 0)) % 1000000007
+    return {"CallR": R, "call_r": call_r, "call_g": call_g, "call_add": call_add, "call_rsum": rsum, "call_sum": call_sum, "call_put": lambda g, v: setattr(g, "items", v), "call_same": lambda v: v, "array": lambda n, x: [x]*n, "call_len": lambda v: len(v)+len(v[0]), "CallA": lambda n: ("a", n), "CallB": lambda n: ("b", n), "call_act": call_act,
+            "map": lambda a, f: [f(x) for x in a], "remove": lambda a, i: a.pop(i)}
+
+
+def named_world():
+    """What named_stmt's lines call, in Python."""
+    class NamedRec:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    def text(i):
+        return f"text number {i} that is long enough"
+
+    def total(b):
+        return sum(int(x.split()[2])*(j % 97+1) for j, x in enumerate(b))
+
+    def totals(b):
+        return sum(total(x)*(j+1) for j, x in enumerate(b))
+
+    def big(i, n):
+        return [text(i+j) for j in range(n)]
+    w = {"hold_text": text, "hold_big": big, "hold_sum": total, "hold_sums": totals, "NamedRec": NamedRec, "NamedTop": NamedRec, "long": int,
+         "push": lambda a, x: a.append(x), "pop": lambda a: a.pop(), "insert": lambda a, i, x: a.insert(i, x), "join": lambda a, x: x.join(a), "named_look": lambda b: len(b)+len(b[0]),
+         "named_two": lambda i: [big(i, 3), big(i+1, 2)], "named_map": lambda i: {0: big(i, 2), 1: big(i+5, 2)}}
+    w["named_rec"] = lambda i: NamedRec(n=i, s=text(i), xs=big(i, 2), kids=[big(i+1, 2), big(i+2, 3)], m={0: big(i+3, 2), 1: big(i+4, 2)})
+    w["named_sum"] = lambda r: r.n+total([r.s])*3+total(r.xs)*5+totals(r.kids)*7+total(r.m[0])*11+total(r.m[1])*13
+    return w
+
+
+class HoldList(list):
+    """A list with a second one beside it, for lines_stmt."""
 
 
 class Gen:
@@ -991,7 +1054,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt, self.fill_stmt, self.fill_stmt, self.hold_stmt, self.hold_stmt, self.walk_stmt, self.walk_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt, self.fill_stmt, self.fill_stmt, self.hold_stmt, self.hold_stmt, self.walk_stmt, self.walk_stmt, self.lines_stmt, self.named_stmt, self.named_stmt, self.frame_stmt, self.called_stmt, self.called_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2564,13 +2627,7 @@ class Gen:
         self.extra += ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
         self.host(h, ri(1, 3), 0)
 
-    def hold_stmt(self):
-        """A round makes a list, then other new values that hold it (array, struct, enum, and a third one that holds
-        these), and stores several of them into older data in any order. Python keeps the same references, so it knows the
-        end. A quarter of the programs fills the list in hundreds of parts of `parallel for` and leaves much garbage."""
-        if self.lam or self.loops:
-            return self.print_stmt()
-        ri, pick, chance = self.r.randint, self.pick, self.chance
+    def hold_helpers(self):
         if "struct HoldRec {" not in self.extra:
             self.extra += ['fn hold_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }',
                            "fn hold_big(i: int, n: int) -> [str] { return map(range(0, n), j => hold_text(i+j)) }",
@@ -2582,6 +2639,19 @@ class Gen:
                            "\t\tif len(p) != 7 || b[j] != hold_text(int(p[2])) { return long(-1000000000) }", "\t\tt += long(int(p[2]))*(j%97+1)", "\t}", "\treturn t", "}",
                            "fn hold_sums(b: [[str]]) -> long {", "\tvar t: long = 0", "\tfor j in 0..len(b) { t += hold_sum(b[j])*(j+1) }", "\treturn t", "}",
                            "fn hold_enum(e: HoldEnum) -> long {", "\treturn match e {", "\t\tNothing => long(0)", "\t\tOne(a) => hold_sum(a)", "\t}", "}"]
+
+    def lines_stmt(self):
+        """As hold_stmt, with two lists that lines of `parallel { }` or tasks make, also stored without another name."""
+        self.hold_stmt(True)
+
+    def hold_stmt(self, lines=False):
+        """A round makes a list, then other new values that hold it (array, struct, enum, and a third one that holds
+        these), and stores several of them into older data in any order. Python keeps the same references, so it knows the
+        end. A quarter of the programs fills the list in hundreds of parts of `parallel for` and leaves much garbage."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        self.hold_helpers()
         h, many, rounds = self.name("hold"), chance(0.25), pick([3, 10, 20, 40])
         n = pick([300, 800, 2000]) if many else pick([1, 2, 5, 30, 60])
         a, c = pick([1, 10, 100]), ri(1, 900)
@@ -2600,12 +2670,18 @@ class Gen:
         body = {"literal": ["let b = ["+", ".join(f"hold_text({e}+{i})" for i in range(lit))+"]"], "call": [f"let b = hold_big({e}, {n})"], "pop": ["let b = pop(q)"],
                 "map": [f"let b = map(range(0, {n}), j => hold_text({e}+j))"],
                 "slots": [f'let b = array({n}, "")', f"parallel for j in 0..{n} {{ b[j] = hold_text({e}+j) }}"]}[made]
+        if lines:
+            made, n = "lines", min(n, 60)
+            body = pick([["parallel {", f"\tlet b = hold_big({e}, {n})", f"\tlet c = hold_big({e}+1, {n})", "}"]]*3 +
+                        [[f"let bt = spawn hold_big({e}, {n})", f"let ct = spawn hold_big({e}+1, {n})", "let b = wait(bt)", "let c = wait(ct)"]])
         grow = chance(0.2)
         if grow:
             body.append(f"push(b, hold_text({e}))")
         # new values: name -> (kind, what Python knows of it, from b)
         vals = {"b": ("list", lambda b: b)}
-        for i in range(ri(1, 3)):
+        if lines:
+            vals["c"] = ("list", lambda b: b.other)
+        for i in range(ri(0 if lines else 1, 3)):
             x = f"o{i}"
             src = pick([v for v in vals if vals[v][0] == "list"])
             f = vals[src][1]
@@ -2650,6 +2726,22 @@ class Gen:
                 m = len(M[r])
                 line = f"{r}[(k+{at})%{m}] = {val}"
                 stores.append((f"if k%{also} == 1 {{ {line} }}" if also else line, r, at, m, also, g))
+        for _ in range(ri(1, 3) if lines else 0):  # stored as they are, or in a new value without a name
+            at, also, x = ri(0, 4), pick([0, 0, 0, 2, 3]), pick(["b", "c"])
+            f = vals[x][1]
+            r, val, g = pick([("r1", x, f), ("r2", "[b, c]", lambda b: [b, b.other]), ("r2", "[b, c]", lambda b: [b, b.other]), ("r2", f"[{x}]", lambda b, f=f: [f(b)]), ("r3", f"HoldRec {{ n: k, a: {x} }}", f),
+                              ("r4", f"One({x})", f), ("r5", "[[b], [c]]", lambda b: [[b], [b.other]]), ("r6", x, f), ("r7", "HoldBox { r: HoldRec { n: k, a: b }, all: [c, b] }", lambda b: (b, [b.other, b]))])
+            m = len(M[r])
+            line = f"{r}[(k+{at})%{m}] = {val}"
+            stores.append((f"if k%{also} == 1 {{ {line} }}" if also else line, r, at, m, also, g))
+        if lines and chance(0.6):  # every value is used once: only then may its store take it over
+            e1, e2 = ri(0, 4), ri(0, 4)
+            stores = pick([
+                [(f"r6[(k+{e1})%3] = b", "r6", e1, 3, 0, lambda b: b), (f"r1[(k+{e2})%3] = c", "r1", e2, 3, 0, lambda b: b.other)],
+                [(f"r2[(k+{e1})%{len(M['r2'])}] = [b, c]", "r2", e1, len(M["r2"]), 0, lambda b: [b, b.other])],
+                [(f"r4[(k+{e1})%{len(M['r4'])}] = One(c)", "r4", e1, len(M["r4"]), 0, lambda b: b.other), (f"r3[(k+{e2})%{len(M['r3'])}] = HoldRec {{ n: k, a: b }}", "r3", e2, len(M["r3"]), 0, lambda b: b)],
+                [(f"r5[(k+{e1})%{len(M['r5'])}] = [[c], [b]]", "r5", e1, len(M["r5"]), 0, lambda b: [[b.other], [b]])],
+            ])
         self.r.shuffle(stores)
         waste = f"let junk = hold_big(k*7, {max(40, n)})"
         for i, s in enumerate(stores):
@@ -2659,6 +2751,9 @@ class Gen:
         body += [waste, "s += len(junk)"]
         for k in range(rounds):
             b = q.pop() if made == "pop" else [ev(k)+j for j in range(lit if made == "literal" else n)]
+            if lines:
+                b = HoldList(b)
+                b.other = [v+1 for v in b]
             if grow:
                 b.append(ev(k))
             for _, r, at, m, also, g in stores:
@@ -2676,6 +2771,175 @@ class Gen:
                        "\tfor j in 0..2 { t += (hold_sum(r7[j].r.a)+hold_sums(r7[j].all))*(j+1) }",
                        f"\treturn match t == ((long({want >> 30})<<30) | long({want & ((1 << 30)-1)})) && len(last) == 300 && s == {rounds*max(40, n)} {{ true => 0, false => 1 }}", "}"]
         self.host(h, ri(1, 3), 0)
+
+    def named_stmt(self):
+        """Loops that make values with a name (`let b = ..`), change them, read texts out of them and store each once, as it
+        is or in a literal, into older data; with parts of older data in them, names of older values that stay, `continue`
+        before the store, and other loops of the same types, some with a use that is not so plain. Every line is also run
+        by Python, which keeps the same references, so the end is known."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        self.hold_helpers()
+        if "struct NamedRec {" not in self.extra:
+            self.extra += ["struct NamedRec {", "\tn: int", "\ts: str", "\txs: [str]", "\tkids: [[str]]", "\tm: {int: [str]}", "}", "struct NamedTop {", "\ta: [str]", "\tl: [[str]]", "\tr: NamedRec", "}",
+                           "fn named_rec(i: int) -> NamedRec { return NamedRec { n: i, s: hold_text(i), xs: hold_big(i, 2), kids: [hold_big(i+1, 2), hold_big(i+2, 3)], m: {0: hold_big(i+3, 2), 1: hold_big(i+4, 2)} } }",
+                           "fn named_two(i: int) -> [[str]] { return [hold_big(i, 3), hold_big(i+1, 2)] }", "fn named_map(i: int) -> {int: [str]} { return {0: hold_big(i, 2), 1: hold_big(i+5, 2)} }",
+                           "fn named_look(b: [str]) -> int { return len(b)+len(b[0]) }",
+                           "fn named_sum(r: NamedRec) -> long { return long(r.n)+hold_sum([r.s])*3+hold_sum(r.xs)*5+hold_sums(r.kids)*7+hold_sum(r.m[0])*11+hold_sum(r.m[1])*13 }"]
+        # A line is a text, or (head, head in Python, lines). ⟦x≔1⟧ is the body of a struct literal.
+        e = pick(["k", "k*3", "k*10+i", "k+i*50"])
+        num = lambda: f"{e}+{ri(1, 99)}"
+        # what a program does besides the plain forms: at most two things, for each one can make a loop free nothing
+        ways = ["parts", "texts", "pop", "next", "names", "was", "more", "other", "inner", "words", "first", "twice", "twice", "calls"]
+        on = {pick(ways) for _ in range(pick([0, 1, 2, 2, 3]))}
+        if os.environ.get("NAMED_WAYS") is not None:
+            on = set(os.environ["NAMED_WAYS"].split(","))
+        has = lambda way, p: way in on and chance(p)
+        olds = {"L": ["r1[%d]", "r2[%d][1]", "r3[%d].xs", "r4[%d]", "top.a"], "LL": ["r2[%d]", "r3[%d].kids", "top.l"], "R": ["r3[%d]", "top.r"], "M": ["r5[%d]", "r3[%d].m"]}
+
+        def old(t):
+            x = pick(olds[t])
+            x = x % ri(0, 2) if "%" in x else x
+            return x.replace("[0]", f"[(k+{ri(0, 4)})%3]", 1) if chance(0.5) else x
+
+        def text(named=()):
+            near = [x for t, x in named if t == "L"]
+            return f"{pick(near)}[{ri(0, 1)}]" if near and has("texts", 0.5) else f"{old('L')}[{ri(0, 1)}]" if has("texts", 0.3) else f"hold_text({num()})"
+
+        def new(t, depth=0, share=0.25):
+            if depth and has("parts", share):
+                return old(t)
+            part = lambda u: new(u, depth+1, share)
+            if t == "L":
+                return pick([lambda: f"hold_big({num()}, {pick([2, 3, 40])})", lambda: f"[{text()}, {text()}]"])()
+            if t == "LL":
+                return pick([lambda: f"named_two({num()})"]*has("calls", 0.3)+[lambda: f"[{part('L')}, {part('L')}]"])()
+            if t == "M":
+                return pick([lambda: f"named_map({num()})"]*has("calls", 0.3)+[lambda: "{0: "+part("L")+", 1: "+part("L")+"}"])()
+            return pick([lambda: f"named_rec({num()})"]*has("calls", 0.3)+[lambda: f"NamedRec ⟦n≔{num()}, s≔{text()}, xs≔{part('L')}, kids≔{part('LL')}, m≔{part('M')}⟧"])()
+
+        def change(t, b, named, plain=True):
+            """a change of b, or a look at it"""
+            part = lambda u: new(u, 1, 0.35)
+            v = self.name("n")
+            if t == "L":
+                return pick([f"{b}[{ri(0, 1)}] = {text(named)}", f"push({b}, {text(named)})", f"s += len({b})", f's += len(join({b}, ","))', f"s += len({b}[1])", *([f"last = {b}[{ri(0, 1)}]", f"push(words, {b}[0])", f"words[0] = {b}[1]"] if "words" in on else [])])
+            if t == "LL":
+                return pick([f"{b}[{ri(0, 1)}] = {part('L')}", f"push({b}, {part('L')})", f"push({b}[0], {text(named)})", f"{b}[1][0] = {text(named)}", f"s += len({b}[0])"] + ([f"last = {b}[1][1]"] if "words" in on else []))
+            if t == "M":
+                return pick([f"{b}[{ri(0, 2)}] = {part('L')}", f"push({b}[1], {text(named)})", f"{b}[0][1] = {text(named)}", f"s += len({b})"] + ([f"last = {b}[0][0]"] if "words" in on else []))
+            return pick([f"{b}.n = {num()}", f"{b}.s = {text(named)}", f"{b}.xs = {part('L')}", f"{b}.kids = {part('LL')}", f"{b}.kids[1] = {part('L')}", f"{b}.m[1] = {part('L')}", f"push({b}.kids, {part('L')})", f"push({b}.xs, {text(named)})",
+                         f"s += len({b}.s)+{b}.n%7"]+([f"last = {b}.s", f"words[1] = {b}.s"] if "words" in on else []))
+
+        def store(t, x):
+            at = f"(k+{ri(0, 4)})%3" if chance(0.8) else str(ri(0, 2))
+            o = lambda u: {"L": lambda: f"[{text()}, {text()}]", "LL": lambda: f"[[{text()}, {text()}], [{text()}, {text()}]]", "M": lambda: f"{{0: [{text()}, {text()}], 1: [{text()}, {text()}]}}"}[u]() if chance(0.8) else new(u, 1, 0.2)
+            return pick({
+                "L": [f"r1[{at}] = {x}", f"r4[{at}] = {x}", f"r3[{at}].xs = {x}", f"r2[{at}][{ri(0, 1)}] = {x}", f"top.a = {x}", f"push(rows, {x})", f"r2[{at}] = [{x}, {o('L')}]", f"r2[{at}] = [{o('L')}, {x}]", f"r5[{at}][{ri(0, 1)}] = {x}",
+                      f"r5[{at}] = {{0: {x}, 1: {o('L')}}}", f"top.r.m[{ri(0, 1)}] = {x}", f"r3[{at}] = NamedRec ⟦n≔k, s≔{text()}, xs≔{x}, kids≔{o('LL')}, m≔{o('M')}⟧"],
+                "LL": [f"r2[{at}] = {x}", f"r3[{at}].kids = {x}", f"top.l = {x}", f"r3[{at}] = NamedRec ⟦n≔k, s≔{text()}, xs≔{o('L')}, kids≔{x}, m≔{o('M')}⟧"],
+                "M": [f"r5[{at}] = {x}", f"r3[{at}].m = {x}", f"top.r = NamedRec ⟦n≔k, s≔{text()}, xs≔{o('L')}, kids≔{o('LL')}, m≔{x}⟧"],
+                "R": [f"r3[{at}] = {x}", f"top.r = {x}", f"r3[{at}] = {x}"]}[t])
+
+        fills = 0
+
+        def loop(depth=0):
+            nonlocal fills
+            rounds = pick([2, 5, 12, 30])
+            body, named, left, before = [], [], [], []
+            for _ in range(pick([1, 2, 3]) if "twice" in on else 1):
+                t, b = pick(["L", "L", "LL", "R", "R", "M"]), self.name("b")
+                made = new(t)
+                if t == "L" and not depth and has("pop", 0.6):
+                    made, fills = "pop(q)", fills+1
+                    same = pick([["push(q, hold_big(j*7, 3))"], ["let w = hold_big(j*7, 3)", "push(q, w)", "push(q, w)"], ["push(q, r1[j%3])"], ["push(q, hold_big(j*5, 2))", "push(rows, q[len(q)-1])"]])
+                    before.append((f"for j in 0..{rounds+1} {{", f"for j in range({rounds+1}):", same))
+                body.append(f"let {b} = {made}")
+                named.append((t, b))
+                left.append((t, b))
+                body += [change(*pick(named), named) for _ in range(ri(0, 3))]
+                if has("next", 0.4):
+                    m = ri(2, 4)
+                    body.append((f"if k%{m} == 1 {{", f"if k%{m} == 1:", ["continue"]))
+                if has("names", 0.6):  # a name of an older value, read after the stores
+                    u, p = pick(["L", "L", "R"]), self.name("p")
+                    body.append(f"let {p} = {old(u)}")
+                    named.append((u, p))
+                if has("was", 0.5):
+                    body.append(pick([f"was = {old('L')}", "s += len(was)+len(was[0])"]))
+                while left and chance(0.6):
+                    body.append(store(*left.pop(ri(0, len(left)-1))))
+            while left:
+                body.append(store(*left.pop(ri(0, len(left)-1))))
+            body += [change(*pick(named), named) for _ in range(ri(0, 2))]
+            if has("more", 0.6):
+                body.insert(ri(0, len(body)), store(pick(["L"]), new("L")))
+            if has("other", 0.4):  # a use that is not in the list of plain ones
+                t, b = pick(named)
+                d = self.name("d")
+                if t == "L":
+                    body.append(pick([f"insert({b}, 0, {text()})", f"s += named_look({b})", (f"for x in {b} {{", f"for x in {b}:", ["s += len(x)"]), f"r1[(k+1)%3] = {b}", (f"if k%2 == 0 {{", "if k%2 == 0:", [f"r4[1] = {b}"])]))
+                else:
+                    body += [f"let {d} = {b}", change(t, d, named)]
+            if depth < 1 and has("inner", 0.7):
+                h, p, b2, _ = loop(1)
+                before += b2[0]
+                at = len(body) if chance(0.7) else 0
+                body[at:at] = [(h.replace("k in", "i in"), p.replace("for k", "for i"), b2[1]), "#py i = i0"]  # Python has no scope there
+            body += [f"let junk = hold_big(k, {ri(5, 40)})", "s += len(junk)"]
+            return f"for k in 0..{rounds} {{", f"for k in range({rounds}):", (before, body), None
+
+        rows = ["let r1 = [hold_big(1, 2), hold_big(2, 2), hold_big(3, 2)]", "let r2 = [named_two(4), named_two(5), named_two(6)]", "let r3 = [named_rec(7), named_rec(8), named_rec(9)]", "let r4 = {0: hold_big(10, 2), 1: hold_big(11, 2), 2: hold_big(12, 2)}",
+                "let r5 = [named_map(13), named_map(14), named_map(15)]", "let top = NamedTop ⟦a≔hold_big(16, 2), l≔named_two(17), r≔named_rec(18)⟧", "let rows = [hold_big(19, 2)]", 'let words = ["", ""]' if "words" in on else "let words = [hold_text(1), hold_text(2)]"]
+        rest = ["var s = 0", "let k = 0", 'var last = hold_text(0)', "let q: [[str]] = []"]
+        if "was" in on:
+            rest.append("var was = r1[1]")
+        if "first" in on:
+            rest.append(f"let first = {old('L')}")
+            first = ["push(rows, first)"]
+        else:
+            first = []
+        # one outer variable i for the whole function: a loop inside sees its own
+        main = []
+        for _ in range(pick([1, 2, 2, 3])):
+            h, p, (before, body), _ = loop()
+            main += before+[(h, p, body)]
+        main += first+(["push(rows, was)"] if "was" in on else [])+["push(words, last)"]
+        end = ["var t: long = long(s)", ("for j in 0..3 {", "for j in range(3):", ["t += hold_sum(r1[j])*long(j+1)", "t += hold_sums(r2[j])*long(j+3)", "t += named_sum(r3[j])*long(j+2)", "t += hold_sum(r4[j])*long(j+4)", "t += hold_sum(r5[j][0])+hold_sum(r5[j][1])*long(2)"]),
+               "t += hold_sum(top.a)+hold_sums(top.l)*long(5)+named_sum(top.r)", "t += hold_sums(rows)", "t += long(len(words)+len(words[0])+len(words[1])+len(words[len(words)-1]))"]
+
+        def write(lines, py, ind):
+            out = []
+            for l in lines:
+                if isinstance(l, tuple):
+                    out += ["\t"*ind+l[1 if py else 0]]+write(l[2], py, ind+1)+([] if py else ["\t"*ind+"}"])
+                    continue
+                if l.startswith("#py "):
+                    if py:
+                        out.append("\t"*ind+l[4:])
+                    continue
+                if py:
+                    l = re.sub(r"^(let|var) (\w+)(: [^=]*)? =", r"\2 =", l).replace("⟦", "(").replace("⟧", ")").replace("≔", "=")
+                else:
+                    l = l.replace("⟦", "{ ").replace("⟧", " }").replace("≔", ": ")
+                out.append("\t"*ind+l)
+            return out
+        h = self.name("named")
+        kinds = [("r1", "[[str]]"), ("r2", "[[[str]]]"), ("r3", "[NamedRec]"), ("r4", "{int: [str]}"), ("r5", "[{int: [str]}]"), ("top", "NamedTop"), ("rows", "[[str]]"), ("words", "[str]")]
+        world = named_world()
+        exec("def it(i):\n\ti0 = i\n"+"\n".join(write(rows+rest+main+end, True, 1))+"\n\treturn t", world)
+        want = world["it"]
+        part = chance(0.2)  # the loops in a function that gets the older data
+        if part:
+            self.extra += [f"fn {h}_in(i: int, {', '.join(a+': '+b for a, b in kinds)}) -> int {{"]+write(rest+main+["return s"], False, 1)+["}"]
+            inner = write(rows+[f"let s = {h}_in(i, {', '.join(a for a, _ in kinds)})"]+end, False, 1)
+        else:
+            inner = write(rows+rest+main+end, False, 1)
+        calls = 2
+        right = [want(i) for i in range(calls)]
+        self.extra += [f"fn {h}(i: int) -> int {{"]+inner+[f"\tlet right = [{', '.join(f'((long({w >> 30})<<30) | long({w & ((1 << 30)-1)}))' for w in right)}]", "\treturn match t == right[i] { true => 0, false => 1 }", "}"]
+        self.host(h, calls, 0)
 
     def fill_stmt(self):
         """A round makes a container with a name, fills it in ways that are no plain store of the loop (slots of `parallel
@@ -2814,6 +3078,435 @@ class Gen:
         self.extra += [f"fn {h}(k: int) -> int {{"]+["\t"+l for l in before+loop]+["\tlet waste = map(range(0, 300), i => fill_text(i+k))", "\tvar t: long = 0", f"\tfor s in 0..{slots} {{ t += fill_sum_{k}({read})*(s+1) }}",
                        f"\treturn match t == ({big}) && len(waste) == 300 {{ true => 0, false => 1 }}", "}"]
         self.host(h, ri(1, 3), 0)
+
+    def frame_stmt(self):
+        """Functions with loops that replace fields, items, map values and texts in the data of their parameters and of
+        the module, called once, in loops that free, and through functions in between; texts and lists that the data shares
+        with names of the function itself; `return` and `fail` in the middle of a loop. Python runs the same steps."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "struct FrameW {" not in self.extra:
+            self.extra += ["struct FrameW {", "\ta: str", "\tb: str", "\tl: [int]", "\tt: [str]", "\tg: [[int]]", "\tm: {int: str}", "\tw: [FrameS]", "}",
+                           "struct FrameS {", "\ts: str", "\tv: [str]", "}",
+                           'fn frame_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }',
+                           'fn frame_new() -> FrameW { return FrameW { a: frame_text(0), b: "", l: [0], t: [frame_text(1), frame_text(2)], g: [[1], [2], [3]], m: {0: frame_text(3), 1: frame_text(4)}, w: [FrameS { s: frame_text(5), v: [frame_text(6)] }, FrameS { s: "", v: [""] }] } }',
+                           "fn frame_id(s: str) -> long {", '\tif s == "" { return 0 }', '\tlet p = split(s, "text number ")', "\tvar t: long = 0", "\tfor i in 1..len(p) {", '\t\tlet n = int(split(p[i], " ")[0])',
+                           "\t\tt = (t*31+long(n))%long(1000003)", "\t}", "\tif s != join(map(p[1..], x => \"text number \"+x), \"\") || p[0] != \"\" || !ends_with(s, \"enough\") { return 777777 }", "\treturn t", "}",
+                           "fn frame_ids(v: [str]) -> long {", "\tvar t: long = long(len(v))", "\tfor s in v { t = (t*131+frame_id(s))%long(1000003) }", "\treturn t", "}",
+                           "fn frame_ints(v: [int]) -> long {", "\tvar t: long = long(len(v))", "\tfor s in v { t = (t*131+long(s))%long(1000003) }", "\treturn t", "}",
+                           "fn frame_sum(w: FrameW) -> long {", "\tvar t = frame_ids([w.a, w.b, w.m[0], w.m[1], w.w[0].s, w.w[1].s])", "\tt = (t*7+frame_ints(w.l)+frame_ids(w.t)*3)%long(1000003)",
+                           "\tfor x in w.g { t = (t*7+frame_ints(x))%long(1000003) }", "\tfor x in w.w { t = (t*7+frame_ids(x.v))%long(1000003) }", "\treturn t", "}",
+                           'var frame_a = ""', "var frame_t: [str] = []"]
+        P = 1000003
+
+        def ids(s):
+            t = 0
+            for n in s:
+                t = (t*31+n) % P
+            return t
+
+        def many(v, f):
+            t = len(v)
+            for s in v:
+                t = (t*131+f(s)) % P
+            return t
+
+        class W:  # a text is the tuple of its numbers
+            def __init__(s):
+                s.a, s.b, s.l, s.t, s.g, s.m = (0,), (), [0], [(1,), (2,)], [[1], [2], [3]], [(3,), (4,)]
+                s.w = [[(5,), [(6,)]], [(), [()]]]
+
+            def sum(s):
+                t = many([s.a, s.b, *s.m, s.w[0][0], s.w[1][0]], ids)
+                t = (t*7+many(s.l, int)+many(s.t, ids)*3) % P
+                for x in s.g:
+                    t = (t*7+many(x, int)) % P
+                for x in s.w:
+                    t = (t*7+many(x[1], ids)) % P
+                return t
+
+        class Stop(Exception):
+            pass
+
+        G = {"a": (), "t": []}
+        fns = []  # (name, python function(w, n), gives text)
+        h = self.name("frame")
+
+        def tab(v):
+            return ["\t"+l for l in v]
+
+        def text(env, i):
+            """A text from what there is: new ones and shared ones."""
+            c = pick(["new", "new", "new", "new", "a", "b", "t", "m", "s", "seen", "global", "item", "both"])
+            d = ri(0, 900)
+            return {"new": (f"frame_text({i}+{d})", lambda w, e, i: (i+d,)), "a": ("w.a", lambda w, e, i: w.a), "b": ("w.b", lambda w, e, i: w.b), "t": ("w.t[0]", lambda w, e, i: w.t[0]),
+                    "m": ("w.m[1]", lambda w, e, i: w.m[1]), "s": ("w.w[0].s", lambda w, e, i: w.w[0][0]), "seen": ("seen", lambda w, e, i: e["seen"]), "global": ("frame_a", lambda w, e, i: G["a"]),
+                    "item": ("w.w[1].v[0]", lambda w, e, i: w.w[1][1][0]), "both": (f"frame_text({i})+frame_text({i}+{d})", lambda w, e, i: (i, i+d))}[c]
+
+        def set_(o, k, v):
+            if isinstance(o, (list, dict)):
+                o[k] = v
+            else:
+                setattr(o, k, v)
+
+        def step(i, depth, stops):
+            """(lines, f(w, e, i)) for one step of a round; i: the number of the round in the program."""
+            t, tf = text(None, i)
+            u, uf = text(None, i)
+            k = ri(0, 1)
+            c = pick(["a", "a", "b", "l", "l", "t", "titem", "g", "g", "m", "m", "ws", "wv", "wvitem", "w", "seen", "all", "mine", "mine2", "ga", "gt", "gitem", "if", "for", "call", "call", "let", "stop", "tl", "swap"])
+            if c in ("a", "b"):
+                return [f"w.{c} = {t}"], lambda w, e, i: setattr(w, c, tf(w, e, i))
+            if c == "l":
+                n = pick([1, 3, 40])
+                return [f"w.l = map(range(0, {n}), j => j+{i})"], lambda w, e, i: setattr(w, "l", [j+i for j in range(n)])
+            if c == "t":
+                return [f"w.t = [{t}, {u}]"], lambda w, e, i: setattr(w, "t", [tf(w, e, i), uf(w, e, i)])
+            if c == "titem":
+                return [f"w.t[{k}] = {t}"], lambda w, e, i: set_(w.t, k, tf(w, e, i))
+            if c == "g":
+                return [f"w.g[{i}%3] = [{i}, {k}, 7]"], lambda w, e, i: set_(w.g, i % 3, [i, k, 7])
+            if c == "m":
+                return [f"w.m[{k}] = {t}"], lambda w, e, i: set_(w.m, k, tf(w, e, i))
+            if c == "ws":
+                return [f"w.w[{k}].s = {t}"], lambda w, e, i: set_(w.w[k], 0, tf(w, e, i))
+            if c == "wv":
+                return [f"w.w[{k}].v = [{t}]"], lambda w, e, i: set_(w.w[k], 1, [tf(w, e, i)])
+            if c == "wvitem":
+                return [f"w.w[{k}].v[0] = {t}"], lambda w, e, i: set_(w.w[k][1], 0, tf(w, e, i))
+            if c == "w":
+                return [f"w.w[{k}] = FrameS {{ s: {t}, v: [{u}] }}"], lambda w, e, i: set_(w.w, k, [tf(w, e, i), [uf(w, e, i)]])
+            if c == "seen":
+                return [f"seen = {t}"], lambda w, e, i: set_(e, "seen", tf(w, e, i))
+            if c == "all":
+                return [f"if len(all) < 40 {{ push(all, {t}) }}"], lambda w, e, i: e["all"].append(tf(w, e, i)) if len(e["all"]) < 40 else None
+            if c == "mine":  # data of the function itself that shows a text of the parameter's, and back
+                return [f"mine.a = {t}", "w.b = mine.a"], lambda w, e, i: (setattr(e["mine"], "a", tf(w, e, i)), setattr(w, "b", e["mine"].a))
+            if c == "mine2":
+                return [f"mine.t = w.t", f"w.t = [mine.t[0], {t}]"], lambda w, e, i: (setattr(e["mine"], "t", w.t), setattr(w, "t", [e["mine"].t[0], tf(w, e, i)]))
+            if c == "ga":
+                return [f"frame_a = {t}"], lambda w, e, i: set_(G, "a", tf(w, e, i))
+            if c == "gt":
+                return [f"frame_t = [{t}, {u}]"], lambda w, e, i: set_(G, "t", [tf(w, e, i), uf(w, e, i)])
+            if c == "gitem":
+                return [f"if len(frame_t) > 0 {{ frame_t[0] = {t} }}"], lambda w, e, i: set_(G["t"], 0, tf(w, e, i)) if G["t"] else None
+            if c == "tl":
+                q = self.name("z")
+                return [f"let {q} = w.l", f"w.l = [len({q}), {i}]"], lambda w, e, i: setattr(w, "l", [len(w.l), i])
+            if c == "swap":
+                q = self.name("z")
+                return [f"let {q} = w.a", "w.a = w.b", f"w.b = {q}"], lambda w, e, i: (lambda a, b: (setattr(w, "a", b), setattr(w, "b", a)))(w.a, w.b)
+            if c == "let":
+                q = self.name("z")
+                a, af = step(i, depth, stops) if depth else ([], lambda w, e, i: None)
+
+                def do(w, e, i):
+                    v = tf(w, e, i)
+                    af(w, e, i)
+                    w.a = v
+                return [f"let {q} = {t}"]+a+[f"w.a = {q}"], do
+            if c == "stop" and stops:
+                at, what = ri(1, 25), stops
+                q = self.name("z")
+                return [f"let {q} = {t}", f"if {i} == {at} {{ {'return' if what == 'return' else 'fail('} {q}{'' if what == 'return' else ')'} }}"], lambda w, e, i: stop(tf(w, e, i)) if i == at else None
+            if depth and c == "if":
+                m = ri(2, 4)
+                a, af = block(i, depth-1, stops)
+                return [f"if {i}%{m} == 0 {{"]+tab(a)+["}"], lambda w, e, i: af(w, e, i) if i % m == 0 else None
+            if depth and c == "for":
+                q, n = self.name("i"), ri(1, 4)
+                a, af = block(q, depth-1, stops)
+
+                def run(w, e, i):
+                    for j in range(n):
+                        af(w, e, j)
+                return [f"for {q} in 0..{n} {{"]+tab(a)+["}"], run
+            if c == "call" and fns:
+                f, ff = pick(fns)
+                n = ri(1, 3)
+                return [f"seen = {f}(w, {n})"], lambda w, e, i: set_(e, "seen", ff(w, n))
+            return [f"w.a = {t}"], lambda w, e, i: setattr(w, "a", tf(w, e, i))
+
+        def stop(v):
+            raise Stop(v)
+
+        def block(i, depth, stops):
+            s = [step(i, depth, stops) for _ in range(ri(1, 3))]
+
+            def run(w, e, i):
+                for _, f in s:
+                    f(w, e, i)
+            return [l for a, _ in s for l in a], run
+
+        for k in range(ri(1, 3)):
+            name, fails, i = f"{h}f{k}", chance(0.25), self.name("i")
+            pre = block("n", 0, "") if chance(0.4) else ([], lambda w, e, i: None)
+            body, bf = block(i, 2, "fail" if fails else "return")
+            extra = pick([1, 5, 30])
+            give, gf = pick([("seen", lambda w, e: e["seen"]), ("w.a", lambda w, e: w.a), ("mine.a", lambda w, e: e["mine"].a), ('join(all, "")', lambda w, e: tuple(n for s in e["all"] for n in s))])
+            real = name+"x" if fails else name
+            src = [f"fn {real}(w: FrameW, n: int) -> str{'!' if fails else ''} {{"]+tab(['var seen = ""', "let all: [str] = []", "let mine = frame_new()"]+pre[0]+[f"for {i} in 0..n+{extra} {{"]+tab(body)+["}", f"return {give}"])+["}"]
+            if fails:
+                src += [f"fn {name}(w: FrameW, n: int) -> str {{", f"\treturn match {real}(w, n) {{", "\t\tok(x) => x", "\t\terr(x) => x", "\t}", "}"]
+            self.extra += src
+
+            def run(w, n, pre=pre, bf=bf, extra=extra, gf=gf):
+                e = {"seen": (), "all": [], "mine": W()}
+                try:
+                    pre[1](w, e, n)
+                    for i in range(n+extra):
+                        bf(w, e, i)
+                except Stop as s:
+                    return s.args[0]
+                return gf(w, e)
+            fns.append((name, run))
+        # the calls: once, then in a loop that frees, with names that show the data from before
+        f, ff = fns[-1]
+        g, gf = pick(fns)
+        rounds, n = pick([1, 4, 12]), ri(1, 20)
+        lines = ["let w = frame_new()", 'frame_a = ""', "frame_t = []", "var t: long = 0", f"t += frame_id({f}(w, {n}))", "let before = w.a", "let list = w.t"]
+        w = W()
+        t = ids(ff(w, n))
+        before, lst = w.a, w.t
+        lines += [f"for l in 0..{rounds} {{", "\tlet a = w.a", "\tlet row = w.l", f"\tlet s = {g}(w, l%7)", "\tlet waste = map(range(0, 30), j => frame_text(j+l))", "\tt = (t*31+frame_id(s)+frame_id(a)+frame_ints(row)+long(len(waste)))%long(1000003)", "}"]
+        for l in range(rounds):
+            a, row = w.a, w.l
+            s = gf(w, l % 7)
+            t = (t*31+ids(s)+ids(a)+many(row, int)+30) % P
+        lines += ["let waste = map(range(0, 300), j => frame_text(j))", "t = t*7+frame_sum(w)+frame_id(before)+frame_ids(list)+frame_id(frame_a)+frame_ids(frame_t)+long(len(waste))"]
+        t = t*7+w.sum()+ids(before)+many(lst, ids)+ids(G["a"])+many(G["t"], ids)+300
+        q = self.name("ok")
+        self.emit(f"let {q} = {h}()")
+        self.extra += [f"fn {h}() -> str {{"]+tab(lines+[f'return match t == long({t}) {{ true => "", false => "SELFCHECK failed: "+str(t)+" for {t}" }}'])+["}"]
+        self.emit(f'if {q} != "" {{ print({q}) }}')
+
+    def called_stmt(self):
+        """Functions that replace values in the data of their caller, called from loops: directly, through other functions,
+        by themselves again, from a loop inside of the loop, in the condition of a `while` and from the callback of `map`;
+        with everything that can still hold the old value. Python runs the same functions, so the end is known."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        self.hold_helpers()
+        if "struct CallG {" not in self.extra:
+            self.extra += ["struct CallR {", "\tn: int", "\ts: str", "\txs: [str]", "\tkids: [[str]]", "}",
+                           "struct CallG {", "\ts: int", "\titems: [str]", "\tother: [str]", "\trows: [[str]]", "\trec: CallR", "\tfocus: CallR", "\trecs: [CallR]", "\tm: {int: [str]}", "\tq: [[str]]", "\topt: [str]?", "\tname: str", "}",
+                           "fn call_r(i: int) -> CallR { return CallR { n: i, s: hold_text(i), xs: [hold_text(i), hold_text(i+1)], kids: [[hold_text(i+2), hold_text(i+3)], [hold_text(i+4), hold_text(i+5)]] } }",
+                           "fn call_g(i: int) -> CallG {", "\treturn CallG { s: i, items: hold_big(i, 3), other: hold_big(i+1, 2), rows: [hold_big(i, 2), hold_big(i+3, 2), hold_big(i+5, 2)], rec: call_r(i), focus: call_r(i+7), recs: [call_r(1), call_r(2), call_r(3)], m: {0: hold_big(1, 2), 1: hold_big(2, 2)}, q: [], opt: none, name: hold_text(i) }", "}",
+                           "fn call_len(v: [str]) -> int { return len(v)+len(v[0]) }", "interface CallAct {", "\tfn call_act(x: Self, g: CallG, f: int)", "}", "struct CallA {", "\tn: int", "}", "struct CallB {", "\tn: int", "}",
+                           "impl CallAct for CallA {", "\tfn call_act(x: CallA, g: CallG, f: int) { g.items = hold_big(f+x.n, 3) }", "}",
+                           "impl CallAct for CallB {", "\tfn call_act(x: CallB, g: CallG, f: int) {", "\t\tg.rec = call_r(f+x.n)", "\t\tg.other = g.rec.xs", "\t}", "}",
+                           "fn call_put(g: CallG, v: [str]) { g.items = v }", "fn call_same(v: [str]) -> [str] { return v }", "fn call_add(g: CallG, n: int) { g.s = (g.s*31+n)%1000003 }",
+                           "fn call_rsum(r: CallR) -> long { return long(r.n)+hold_sum([r.s])*3+hold_sum(r.xs)*5+hold_sums(r.kids)*7 }",
+                           "fn call_sum(g: CallG) -> long {", "\tvar t = long(g.s)+hold_sum(g.items)*3+hold_sum(g.other)*5+hold_sums(g.rows)*7+call_rsum(g.rec)*11+call_rsum(g.focus)*13+hold_sum(g.m[0])*17+hold_sum(g.m[1])*19+hold_sums(g.q)*23+hold_sum([g.name])*29",
+                           "\tfor r in g.recs { t = t*3+call_rsum(r) }", "\tif let o = g.opt { t += hold_sum(o)*31 }", "\treturn t%long(1000000007)", "}"]
+        ways = ["alias", "local", "twice", "param", "same", "back", "pop", "give", "while", "callback", "option", "items", "slice", "early", "loop", "again", "inner", "last", "never", "two", "literal", "name", "condition", "filled", "filled", "cross", "cross", "task", "value", "impl", "fail", "fail"]
+        on = {pick(ways) for _ in range(pick([1, 2, 4, 6]))}
+        if os.environ.get("CALLED_WAYS") is not None:
+            on = set(os.environ["CALLED_WAYS"].split(","))
+        fns = []  # (name, with a number of rounds, lines): those written first are called by later ones
+
+        def num():
+            return f"f+{ri(1, 99)}"
+
+        def text():
+            return f"hold_text({num()})"
+
+        def made():
+            return pick([f"[{text()}, {text()}]", f"[{text()}, {text()}, {text()}]", f"hold_big({num()}, {pick([2, 3, 30])})"])
+
+        def rec():
+            return pick([f"call_r({num()})", f"CallR ⟦n≔{num()}, s≔{text()}, xs≔[{text()}, {text()}], kids≔[[{text()}, {text()}], {made()}]⟧"])
+
+        def lists():
+            return pick(["g.items", "g.items", "g.other", f"g.rows[(f+{ri(0, 2)})%3]", "g.rec.xs", f"g.recs[(f+{ri(0, 2)})%3].xs", "g.rec.kids[1]", f"g.m[f%2]", "g.focus.xs"])
+
+        def replace():
+            """new data in the place of old data"""
+            j = self.name("j")
+            return pick([lambda: [f"{lists()} = {made()}"], lambda: [f"{lists()} = {made()}"], lambda: [f"g.rec = {rec()}"], lambda: [f"g.recs[(f+{ri(0, 2)})%3] = {rec()}"], lambda: [f"g.rec.kids = [{made()}, {made()}]"],
+                         lambda: ["g.items = []", (f"for {j} in 0..{ri(2, 9)} {{", f"for {j} in range({9}):", [f"push(g.items, hold_text(f+{j}))"])], lambda: [f"g.name = {text()}"], lambda: [f"g.rec.s = {text()}", f"{lists()}[1] = {text()}"],
+                         lambda: [f"g.rows = [{made()}, {made()}, {made()}]"], lambda: [f"g.m = {{0: {made()}, 1: {made()}}}"], lambda: [(f"if len({'g.other'}) < 40 {{", "if len(g.other) < 40:", [f"push(g.other, {text()})"])]])()
+
+        def fixed(l):  # the same number of rounds in both languages
+            if isinstance(l, tuple) and "range(9)" in l[1]:
+                return l[0], l[1].replace("range(9)", f"range({re.search(r'[.][.]([0-9]+)', l[0])[1]})"), l[2]
+            return l
+
+        def more():
+            return [fixed(l) for l in replace()]
+
+        def call(g="g"):
+            if not fns:
+                return ["call_add(g, f)"]
+            name, again, _ = pick(fns)
+            return [f"{name}({g}, {pick(['f', 'f+1', 'f*2'])}{', '+str(ri(0, 3)) if again else ''})"]
+
+        def look(v):
+            return f"call_add(g, len({v})+len({v}[0])+len({v}[1]))"
+
+        def change():
+            return more() if chance(0.5) else call()
+
+        def hold():
+            """one way to still have an old value"""
+            v, u = self.name("v"), self.name("u")
+            w = pick(sorted(on-{"never", "again", "two", "last", "inner", "cross", "task", "value", "impl", "fail"}) or ["plain"])
+            if w == "alias":
+                return [pick([f"g.focus = g.recs[{ri(0, 2)}]", "g.other = g.items", "g.rows[1] = g.items", "g.rec.xs = g.items", f"g.recs[{ri(0, 2)}] = g.focus", "push(g.rows, g.items)\nremove(g.rows, 0)"])]+(change() if chance(0.5) else [])
+            if w == "local":
+                return [f"let {v} = {lists()}"]+change()+change()+[look(v)]
+            if w == "name":
+                return [f"let {v} = {pick(['g.name', 'g.rec.s', 'g.items[1]'])}"]+change()+change()+[f"call_add(g, len({v}))"]
+            if w == "twice":
+                return [f"let {v} = {made()}", f"{lists()} = {v}", f"{lists()} = {v}"]
+            if w == "param":
+                return pick([["call_put(g, g.items)"], ["call_put(g, g.other)"], [f"let {v} = {made()}", f"call_put(g, {v})", f"g.other = {v}"], [f"call_put(g, {made()})"]])
+            if w == "same":
+                return [f"g.items = call_same({pick(['g.items', 'g.other', made()])})"]
+            if w == "back":
+                a = pick(["g.items", "g.other", "g.rec.xs"])
+                return [f"let {v} = {a}", f"{a} = {made()}"]+(change() if chance(0.5) else [])+[pick([f"{a} = {v}", f"call_put(g, {v})"])]
+            if w == "pop":
+                return pick([[f"let {v} = {made()}", f"push(g.q, {v})", f"push(g.q, {v})"], [f"push(g.q, {pick(['g.items', made()])})"], [("if len(g.q) > 0 {", "if len(g.q) > 0:", [f"{lists()} = pop(g.q)"])], [("if len(g.q) > 1 {", "if len(g.q) > 1:", ["g.other = pop(g.q)", "g.items = pop(g.q)"])]])
+            if w == "give":
+                f = self.name("give")
+                self_fns.append((f, ["let was = g.items"]+more()+[f"return {pick(['was', 'g.items', 'g.rec.xs'])}"]))
+                return [f"let {v} = {f}(g, f)"]+change()+[look(v)]+([f"g.other = {v}"] if chance(0.4) else [])
+            if w in ("while", "condition"):
+                f, n = self.name("cond"), self.name("n")
+                self_fns.append((f, more()+[f"return g.items"]))
+                return [f"var {n} = 0", (f"while len({f}(g, {n})) > 1 && {n} < 3 {{", f"while len({f}(g, {n})) > 1 and {n} < 3:", [f"let {v} = g.items"]+change()+[look(v), f"{n} += 1"])]
+            if w == "callback":
+                f = self.name("back")
+                self_texts.append((f, more()+[f"return x"]))
+                return [f"let {v} = map(g.items, x => {f}(g, f, x))", look(v)]+([f"g.other = {v}"] if chance(0.3) else [])
+            if w == "option":
+                return pick([[f"g.opt = {pick([made(), 'g.items'])}"], [f"#py {v} = g.opt", (f"if let {v} = g.opt {{", f"if {v} is not None:", [f"g.opt = {made()}"]+change()+[look(v)])]])
+            if w == "items":
+                return [(f"for {v} in {pick(['g.items', 'g.other', 'g.rec.xs'])} {{", None, pick([["g.items = hold_big(f, 2)"], ["g.other = hold_big(f+3, 3)"], ["g.rec = call_r(f)"]])+[f"call_add(g, len({v}))"])]
+            if w == "filled":  # one value in n places, though nobody reads it out of data
+                return pick([[f"g.rows = array(3, {made()})"], [f"let {v} = {made()}", f"g.rows = array(3, {v})"], [f"g.rec.kids = array(2, {made()})"], [f"g.rows = array(3, g.items)"]])+[f"g.rows[(f+{ri(0, 2)})%3] = {made()}"]*ri(0, 1)+(change() if chance(0.5) else [])
+            if w == "slice":
+                return [f"let {v} = {pick(['g.rows', 'g.rec.kids'])}[0..2]"]+change()+[look(f"{v}[1]")]+(["g.rows[0] = "+v+"[0]"] if chance(0.4) else [])
+            if w == "early":
+                return [(f"if f%{ri(2, 5)} == 1 {{", None, change()+["return"])]
+            if w == "loop":
+                return [(f"for {u} in 0..{ri(2, 4)} {{", f"for {u} in range(RANGE):", [f"let {v} = {lists()}"]+change()+[look(v)])]
+            if w == "literal":
+                return [f"let {v} = {made()}", pick([f"g.rec = CallR ⟦n≔f, s≔{text()}, xs≔{v}, kids≔[{v}, {made()}]⟧", f"g.rows = [{v}, {made()}, {v}]", f"g.m = {{0: {v}, 1: {v}}}", f"g.rec.kids = [g.items, {v}]"])]
+            return more()
+
+        def lines(n):
+            out = []
+            for _ in range(n):
+                out += pick([more, call, hold, hold, hold])()
+            return out
+
+        def heads(v):  # what follows from the head in Fledge
+            out = []
+            for l in v:
+                if isinstance(l, tuple):
+                    h, p, b = l
+                    if p is None:
+                        p = re.sub(r" \{$", ":", h)
+                    if "RANGE" in p:
+                        p = p.replace("RANGE", re.search(r"[.][.]([0-9]+)", h)[1])
+                    out.append((h, p, heads(b)))
+                else:
+                    out += l.split("\n")
+            return out
+
+        src, py, self_fns, self_texts = [], [], [], []
+
+        def define(name, params, result, body):
+            body = heads(body)
+            src.extend([f"fn {name}({params}){' -> '+result if result else ''} {{"]+named_write(body, False, 1)+["}"])
+            py.extend([f"def {name}({', '.join(p.split(':')[0] for p in params.split(', '))}):"]+named_write(body, True, 1)+["\tpass"])
+
+        def helpers():
+            while self_fns or self_texts:
+                if self_fns:
+                    n, b = self_fns.pop()
+                    define(n, "g: CallG, f: int", "[str]", b)
+                else:
+                    n, b = self_texts.pop()
+                    define(n, "g: CallG, f: int, x: str", "str", b)
+        base = self.name("called")
+        for k in range(ri(1, 4)):
+            name, again = f"{base}f{k}", "again" in on and chance(0.5)
+            body = lines(ri(1, 4))
+            if again:
+                body = [("if n == 0 {", None, ["return"])]+(body+[f"{name}(g, f+1, n-1)"] if chance(0.5) else [f"{name}(g, f+1, n-1)"]+body)
+            helpers()
+            define(name, "g: CallG, f: int"+(", n: int" if again else ""), "", body)
+            fns.append((name, again, None))
+        if "never" in on:
+            define(f"{base}never", "g: CallG, f: int", "", ["g.other = g.items", "g.focus = g.rec", "push(g.q, g.other)"])
+        rounds = pick([2, 5, 12, 30])
+        body = ["let a = g.items", "let r = g.rec"] if chance(0.5) else []
+        looks = [look("a"), look("r.xs"), "call_add(g, len(r.s))"] if body else []
+        body += call()+(call() if chance(0.4) else [])
+        if "last" in on:
+            body += [look("last"), f"last = {lists()}"]
+        if "inner" in on or "loop" in on:
+            z = self.name("z")
+            body += [pick([(f"for {z} in 0..3 {{", f"for {z} in range(3):", [f"let w{z} = g.items"]+call()+[look("w"+z)]), (f"for {z} in g.items {{", None, call()+[f"call_add(g, len({z}))"])])]
+        hosted = True
+        if "cross" in on:  # texts and lists of one piece of older data go into another, with a loop in another function too
+            c, z = self.name("cross"), self.name("z")
+            some = lambda: [pick(["a.name = b.name", "a.items[1] = b.rec.s", "a.rec.s = b.items[0]", "a.other = b.items", "a.rows[1] = b.rec.xs", "a.recs[0] = b.rec", "a.name = b.recs[1].s"]) for _ in range(ri(1, 2))]
+            new = lambda: [pick([f"b.name = {text()}", f"b.items = {made()}", f"b.rec = {rec()}", f"b.recs[1] = {rec()}", f"b.items[0] = {text()}"]) for _ in range(ri(1, 2))]
+            inside = some()+new() if chance(0.5) else new()+some()+new()
+            define(c, "a: CallG, b: CallG, f: int", "", [(f"for {z} in 0..{ri(2, 6)} {{", f"for {z} in range(RANGE):", inside)] if chance(0.6) else inside)
+            body += [f"{c}(g, h, f)"]+([f"{c}(h, g, f+1)"] if chance(0.5) else [])+call()+(call("h") if chance(0.5) else [])
+        if "task" in on:
+            v = self.name("tk")
+            body += [f"#fl let {v} = spawn call_len(g.items)", f"#py {v} = call_len(g.items)"]+change()+[f"#fl call_add(g, wait({v}))", f"#py call_add(g, {v})"]
+        plain = [n for n, again, _ in fns if not again]
+        if "value" in on and plain:
+            hosted, v = False, self.name("fv")
+            body += [f"let {v}: fn(CallG, int) = {pick(plain)}", "let wasv = g.items", f"{v}(g, f)", f"{v}(g, f+3)", look("wasv")]
+        if "impl" in on:
+            hosted, v = False, self.name("acts")
+            body += [f"let {v}: [CallAct] = [CallA ⟦n≔1⟧, CallB ⟦n≔2⟧]", "let wasi = g.items", f"call_act({v}[f%2], g, f)"]+(change() if chance(0.5) else [])+[look("wasi")]
+        if "fail" in on:  # an error ends the loop in the middle of a round
+            v = self.name("may")
+            n, m = ri(2, 9), ri(3, 9)
+            b1 = heads(change())
+            b2 = heads(["let was = g.items"]+change())
+            b3 = heads(change()+[look("was")])
+            helpers()
+            src.extend([f"fn {v}(g: CallG, f: int) -> int! {{"]+named_write(b1, False, 1)+[f"\tif f%{m} == {m-1} {{ fail(\"stop\") }}", "\treturn 1", "}", f"fn {v}k(g: CallG, n: int) -> int! {{", "\tfor f in 0..n {"]+named_write(b2, False, 2)
+                       + [f"\t\tlet c = {v}(g, f)?", "\t\tcall_add(g, c)"]+named_write(b3, False, 2)+["\t}", "\treturn 1", "}"])
+            py.extend([f"def {v}(g, f):"]+named_write(b1, True, 1)+[f"\tif f%{m} == {m-1}:", "\t\treturn None", "\treturn 1", f"def {v}k(g, n):", "\tfor f in range(n):"]+named_write(b2, True, 2)
+                      + [f"\t\tc = {v}(g, f)", "\t\tif c is None:", "\t\t\treturn 7", "\t\tcall_add(g, c)"]+named_write(b3, True, 2)+["\treturn 1"])
+            body += [f"#fl call_add(g, {v}k(g, {n}) ?? 7)", f"#py call_add(g, {v}k(g, {n}))"]
+        if "two" in on:
+            body += [f"let both = {made()}", "call_put(g, both)", "call_put(h, both)"]+call("h")+call()
+        if chance(0.6):
+            body += hold() if not on & {"early"} else more()
+        if chance(0.15):
+            body += [("if f%4 == 3 {", None, ["continue"])]+call()
+        body += looks+["let junk = hold_big(f, 20)", "call_add(g, len(junk))"]
+        helpers()
+        k = (f"for f in 0..{rounds} {{", f"for f in range({rounds}):", body)
+        main = ["let g = call_g(i)", "let h = call_g(i+50)", "let first = g.items", "let fr = g.rec", "var last = g.other"]+([k] if chance(0.7) else [("for o in 0..3 {", "for o in range(3):", ["let ow = g.items", k, look("ow")])])
+        if chance(0.3):
+            main += [k]
+        main += ["let waste = hold_big(i, 200)", "let t = call_sum(g)+call_sum(h)*long(3)+hold_sum(first)+call_rsum(fr)+hold_sum(last)+long(len(waste))"]
+        main = heads(main)
+        world = named_world()
+        world.update(call_world(world))
+        exec("\n".join(py+["def it(i):"]+named_write(main, True, 1)+["\treturn t"]), world)
+        right = [world["it"](i) for i in range(2)]
+        self.extra += src+[f"fn {base}(i: int) -> int {{"]+named_write(main, False, 1)+[f"\tlet right = [{', '.join(f'((long({w >> 30})<<30) | long({w & ((1 << 30)-1)}))' for w in right)}]", "\treturn match t == right[i] { true => 0, false => 1 }", "}"]
+        if hosted:
+            return self.host(base, 2, 0)
+        self.emit(f"let {base}t = {base}(0)+{base}(1)")  # parts of parallel code may not call such function values
+        self.emit(f"print({base}t)")
+        self.emit(f"if {base}t != 0 {{ print(\"SELFCHECK failed\") }}")
 
     def walk_stmt(self):
         """Walks over the keys of a map whose body does anything to the map: keys removed, put back and added until the table
