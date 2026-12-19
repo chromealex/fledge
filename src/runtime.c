@@ -400,6 +400,14 @@ TN_VAR __thread char tn_err[4096]; // per thread: module threads (http.serve, jo
 TN_VAR __thread jmp_buf *tn_part;
 #define TN_IN_PART() do { if (tn_part) longjmp(*tn_part, 1); } while (0)
 // Set while a thread of a module runs a Fledge function, see tn_guarded: a runtime error ends only that call.
+// Windows takes the guard page at the end of the stack away with each overflow: without it the next overflow of the
+// thread ends the process. Called where an error was caught; too close to the end it fails, and the next place does it.
+#ifdef _WIN32
+TN_VAR __thread int tn_no_guard_page;
+static void tn_stack_again(void) { if (tn_no_guard_page && _resetstkoflw()) tn_no_guard_page = 0; }
+#else
+#define tn_stack_again() ((void)0)
+#endif
 TN_VAR __thread sigjmp_buf *tn_guard; // without the signal mask: macOS restores it for all threads
 TN_VAR FILE *tn_out;
 static FILE *tn_o(void) { return tn_out ? tn_out : stdout; }
@@ -727,6 +735,7 @@ static int tn_trap_at(char *pc, void *u) {
 // The first handler of every exception: illegal instructions of the trap table, and stack overflows.
 static LONG CALLBACK tn_exception(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (c == EXCEPTION_STACK_OVERFLOW) tn_no_guard_page = 1;
     if (c == EXCEPTION_ILLEGAL_INSTRUCTION) tn_trap_at((char *)e->ContextRecord->Rip, 0);
     else if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2 && tn_frozen((void *)e->ExceptionRecord->ExceptionInformation[1])) tn_frozen_fault();
     else if (c == EXCEPTION_STACK_OVERFLOW || c == EXCEPTION_ACCESS_VIOLATION) tn_segv(0);
@@ -817,9 +826,7 @@ TN const char *tn_try(void (*f)(void)) {
     if (sigsetjmp(tn_jmp, 1) == 0) f(); else { r = tn_err; tn_unlock_to(0); } // the mask too: a stack overflow jumps out of the SIGSEGV handler
     tn_catching = 0;
     tn_tr_n = 0;
-#ifdef _WIN32
-    if (r && strstr(r, "FDG1009")) _resetstkoflw(); // the guard page again, for the next overflow
-#endif
+    if (r) tn_stack_again();
     fflush(stderr);
     return r;
 }
@@ -842,6 +849,7 @@ TN const char *tn_catch(void (*f)(void)) {
     tn_tr_n = calls;
     if (was) memcpy(tn_jmp, outer, sizeof outer);
     else fflush(tn_o());
+    if (r) tn_stack_again();
     return r;
 }
 
@@ -2481,7 +2489,7 @@ static void tn_part_run(int p) {
             q->f(q->ctx, i, e - i < q->grain ? e : i + q->grain, &q->acc[p], q->lo[p]);
             if (q->mode & TN_PAR_FIRST && q->acc[p]) { cut = 1; break; }
         }
-    } else { cut = 1; bad = 1; }
+    } else { cut = 1; bad = 1; tn_stack_again(); }
     tn_part = 0;
     pthread_mutex_lock(&q->lock);
     q->ready[p] = 1;
@@ -2605,7 +2613,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_now(), t;
         jmp_buf j;
-            if (setjmp(j)) { tn_part = 0; return 0; }
+            if (setjmp(j)) { tn_part = 0; tn_stack_again(); return 0; }
         tn_part = &j;
         do {
             int64_t to = n - at < step ? n : at + step;
@@ -3612,7 +3620,7 @@ TN void tn_thread_init(void) {
 // thread. The memory the call makes stays until the caller gives it back with tn_release.
 TN const char *tn_guarded(void (*f)(void *), void *arg) {
     sigjmp_buf j, *volatile before = tn_guard;
-    if (sigsetjmp(j, 0)) { tn_guard = before; return tn_err; }
+    if (sigsetjmp(j, 0)) { tn_guard = before; tn_stack_again(); return tn_err; }
     tn_guard = &j;
     f(arg);
     tn_guard = before;
@@ -4300,6 +4308,7 @@ static char *tn_run_guarded(void *cl, int n, int64_t a, int64_t b, int64_t c) {
     // then has to use the guard before this one, not a jump buffer with what an earlier call left there
     if (sigsetjmp(j, 0)) {
         tn_guard = before;
+        tn_stack_again();
         tn_unlock_to(held);
         char *e = strdup(tn_err);
         if (!e) tn_panic(10, 0, 0, 0);
@@ -4612,7 +4621,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
         g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         if (sigsetjmp(j, 0) == 0) { tn_guard = &j; tn_group_run(&g); }
-        else { err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
+        else { tn_stack_again(); err = strdup(tn_err); bad = *(volatile int64_t *)&g.stop; } // g changed after sigsetjmp
         tn_guard = before;
     }
     if (!err) return;
@@ -5820,6 +5829,7 @@ TN void tn_lib_leave(tn_lib_frame *f) { tn_guard = f->before; tn_lib_depth = f->
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
+    tn_stack_again();
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
     tn_lib_status = 101;
