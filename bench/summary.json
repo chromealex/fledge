@@ -41,7 +41,7 @@
    "metrics": {
     "cpu": {
      "title": "run time",
-     "axis": "run time",
+     "axis": "time from start to end",
      "unit": "s",
      "scale": "log",
      "better": "lower",
@@ -86,8 +86,8 @@
      "source": ["bench/programs.json", "bench/parallel/results"]
     },
     "gpu": {
-     "title": "GPU time of a shader",
-     "axis": "GPU time",
+     "title": "GPU time of shaders",
+     "axis": "time of one pass on the GPU",
      "unit": "ms",
      "scale": "log",
      "better": "lower",
@@ -144,7 +144,7 @@
     },
     "memory": {
      "title": "peak memory",
-     "axis": "peak memory",
+     "axis": "most memory in use at one time",
      "unit": "MB",
      "scale": "log",
      "better": "lower",
@@ -190,7 +190,7 @@
     },
     "tokens": {
      "title": "size of the source",
-     "axis": "tokens of source (o200k_base)",
+     "axis": "tokens (o200k_base) without comments",
      "unit": "tokens",
      "scale": "log",
      "better": "lower",
@@ -267,7 +267,7 @@
    "metrics": {
     "cpu": {
      "title": "run time",
-     "axis": "run time",
+     "axis": "time from start to end, compiling included",
      "unit": "s",
      "scale": "log",
      "better": "lower",
@@ -305,7 +305,7 @@
     },
     "memory": {
      "title": "peak memory",
-     "axis": "peak memory",
+     "axis": "most memory in use at one time",
      "unit": "MB",
      "scale": "log",
      "better": "lower",
@@ -343,7 +343,7 @@
     },
     "tokens": {
      "title": "size of the source",
-     "axis": "tokens of source (o200k_base)",
+     "axis": "tokens (o200k_base) without comments",
      "unit": "tokens",
      "scale": "log",
      "better": "lower",

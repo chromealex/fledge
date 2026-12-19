@@ -10,6 +10,8 @@ As a library: svg(title, rows, cols, unit, caption, higher_better) returns the S
 As a command:  bench/charts.py FILE.md ...   for every table with a line <!-- chart: NAME --> above it,
 writes bench/charts/NAME.svg and puts ![...](bench/charts/NAME.svg) above the table (once). Run it after
 bench/marks.py, or after editing numbers by hand.
+Without arguments: everything that is made from the data files: bench/summary.json, the summary charts and the block of
+README.md that shows them, and the tables of the ten programs in bench/README.md (bench/summary.py).
 """
 import html, os, re, sys
 
@@ -136,5 +138,8 @@ def charts_in(path):
     open(path, "w", encoding="utf-8").write(text)
 
 if __name__ == "__main__":
+    if not sys.argv[1:]:
+        import summary
+        summary.main()
     for p in sys.argv[1:]:
         charts_in(p)

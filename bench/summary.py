@@ -48,7 +48,7 @@ COMPILERS = [
 ]
 INTERPRETERS = [
     ("fledge", "Fledge run", ["Fledge run"], "fdg", "fledge run, compiled in memory", True),
-    ("fledge-interp", "Fledge interpret", ["Fledge interp"], "fdg", "fledge run --interpret", True),
+    ("fledge-interp", "Fledge interp", ["Fledge interp"], "fdg", "fledge run --interpret", True),
     ("node", "Node.js", ["Node.js"], "js", "JavaScript", True),
     ("python", "Python", ["Python"], "py", "CPython", True),
     ("php", "PHP", ["PHP"], "php", "with opcache, no JIT", True),
@@ -98,6 +98,9 @@ LEFT_OUT = [
     {"what": "peak memory of Python and PHP in the parallel programs",
      "why": "they start processes, and only the first one was measured"},
 ]
+
+
+REAL = {"what": "bench/shaders/real", "why": "its ports were corrected on 19 December 2026 and their GPU times are to be measured again"}
 
 
 def load(path):
@@ -157,10 +160,10 @@ def programs_group(id, name, table, langs, suites, first):
     return {"id": id, "name": name, "baseline": "fledge",
             "languages": [{"id": l[0], "name": l[1], "mode": l[4], "usual": l[5]} for l in langs],
             "suites": suites, "metrics": {
-                "cpu": metric(langs, cpu, tests, "s", "run time", "run time", src, [start]),
-                "memory": metric(langs, mem, tests, "MB", "peak memory", "peak memory", src,
+                "cpu": metric(langs, cpu, tests, "s", "run time", "time from start to end" if table == "compiled" else "time from start to end, compiling included", src, [start]),
+                "memory": metric(langs, mem, tests, "MB", "peak memory", "most memory in use at one time", src,
                                  [] if table == "compiled" else ["Python and PHP start processes for the parallel programs, which were not measured together, so they have no points there."]),
-                "tokens": metric(langs, tok, tests, "tokens", "size of the source", "tokens of source (o200k_base)", ["bench/tokens.json"],
+                "tokens": metric(langs, tok, tests, "tokens", "size of the source", "tokens (o200k_base) without comments", ["bench/tokens.json"],
                                  ["Without comments and blank lines."]),
             }}, {t: {"name": t, "what": WHAT[t], "source": f"bench/parallel/fledge/{t}.fdg" if t in par else f"bench/{t}/{t}.fdg"} for t in tests}
 
@@ -170,10 +173,13 @@ def gpu():
     text = open(os.path.join(HERE, "shaders", "README.md"), encoding="utf-8").read()
     head, rows = table_after(text, "shaders-gpu-time")
     small = {r[0]: {c: number(v) for c, v in zip(head, r[1:])} for r in rows}
-    big = {}
-    for name, v in load("shaders/real/results.json")["gpu"]:  # the last size of a shader is the larger one
+    big, res = {}, load("shaders/real/results.json")
+    # results without "errors" are of the ports before 19 December 2026, which did not take the same steps as the
+    # originals: their times count for nothing
+    for name, v in res["gpu"] if "errors" in res else []:  # the last size of a shader is the larger one
         n, size = name.split(" ")
-        v = dict(v)
+        bad = {c for c, e in dict(res["errors"]).get(name, {}).items() if not e["ok"]}  # its output differs too much
+        v = {c: x for c, x in v.items() if c not in bad}
         v["wgsl" if n in WGSL_ORIGINALS else "glsl"] = v.pop("original")
         big[n] = (size, v)
     vals = {l[0]: {**{t: pick(v, l[2]) for t, v in small.items()}, **{t: pick(v, l[2]) for t, (_, v) in big.items()}} for l in SHADERS}
@@ -181,12 +187,12 @@ def gpu():
     order = [sorted(small, key=lambda t: (f[t], t)), sorted(big, key=lambda t: (f[t], t))]
     cap = lambda s: re.search(r'caption="([^"]*)"', s).group(1)
     real = open(os.path.join(HERE, "shaders", "real", "results.md"), encoding="utf-8").read()
-    m = metric(SHADERS, vals, order[0] + order[1], "ms", "GPU time of a shader", "GPU time",
+    m = metric(SHADERS, vals, order[0] + order[1], "ms", "GPU time of shaders", "time of one pass on the GPU",
                ["bench/shaders/README.md", "bench/shaders/real/results.json"],
                ["The languages are shader languages here. Every version gives the same output."])
     m["languages"] = [{"id": l[0], "name": l[1], "mode": l[3], "usual": l[4]} for l in SHADERS]
     m["suites"] = [{"id": "small", "name": "small shaders", "measured": cap(text[text.index("<!-- chart: shaders-gpu-time"):]), "tests": order[0]},
-                   {"id": "real", "name": "shaders of open projects, 4K", "measured": cap(real), "tests": order[1]}]
+                   {"id": "real", "name": "shaders of open projects, 4K", "measured": cap(real) if big else "", "tests": order[1]}][:2 if big else 1]
     return m, {t: {"name": t, "what": f"{t} at {big[t][0]}" if t in big else f"{t}, small shader",
                    "source": f"bench/shaders/real/ports/{t}.fdg" if t in big else f"bench/shaders/src/{t}.fdg"} for t in order[0] + order[1]}
 
@@ -231,7 +237,8 @@ def build():
             l["readme"] = l["id"] in show
     for l in g["languages"]:
         l["readme"] = l["usual"]
-    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3}, "left_out": LEFT_OUT}
+    return {"format": 1, "tolerance": TOL, "groups": [compilers, interpreters], "tests": {**t1, **t2, **t3},
+            "left_out": LEFT_OUT if len(g["suites"]) > 1 else [REAL if "shaders/real" in l["what"] else l for l in LEFT_OUT]}
 
 
 def dump(x, ind=0):
@@ -242,3 +249,290 @@ def dump(x, ind=0):
     if isinstance(x, list) and any(isinstance(v, dict) for v in x):
         return "[\n" + ",\n".join(pad + dump(v, ind + 1) for v in x) + "\n" + " " * ind + "]"
     return json.dumps(x, ensure_ascii=False)
+
+
+# ---- charts: lines with a marker at every test; light and dark, each for a wide page and for a phone ----
+
+THEMES = {"light": dict(bg="#ffffff", ink="#1f2328", dim="#59636e", grid="#e6e9ec", axis="#b7bec6"),
+          "dark": dict(bg="#0d1117", ink="#f0f6fc", dim="#9198a1", grid="#21262d", axis="#4a525c")}
+FLEDGE = {"light": "#e8590c", "dark": "#ff8a3d"}
+# language -> colour on light, on dark, marker, dashes; the colour, marker and dashes stay with the language in every chart
+STYLE = {
+    "c": ("#4a69b0", "#86a0e0", "circle", ""), "cpp": ("#2f8573", "#63b3a1", "square", ""),
+    "rust": ("#8a6350", "#c29a86", "up", ""), "zig": ("#6f8a2c", "#a3bf5c", "down", ""),
+    "zig-fast": ("#6f8a2c", "#a3bf5c", "down-open", "2 3"), "go": ("#2b87ad", "#66b8d8", "diamond", ""),
+    "swift": ("#bf4338", "#e8776c", "plus", "6 3"), "csharp": ("#7a5cad", "#ae93e0", "circle-open", "6 3"),
+    "java": ("#a87a0c", "#d8ab3f", "square-open", "6 3"), "kotlin": ("#b8558f", "#e08bbb", "cross", "6 3"),
+    "fledge-interp": (FLEDGE["light"], FLEDGE["dark"], "circle-open", "5 3"),
+    "node": ("#5c8a44", "#8fbf77", "square", ""), "bun": ("#5c8a44", "#8fbf77", "square-open", "6 3"),
+    "python": ("#a08410", "#d6bb4a", "up", ""), "php": ("#6670ad", "#9ba5de", "diamond", ""),
+    "ruby": ("#b04a52", "#e0858c", "down", ""), "lua": ("#3c5196", "#8094dc", "circle", ""),
+    "luajit": ("#3c5196", "#8094dc", "circle-open", "6 3"), "pypy": ("#a08410", "#d6bb4a", "up-open", "6 3"),
+    "glsl": ("#4a69b0", "#86a0e0", "circle", ""), "hlsl": ("#7a5cad", "#ae93e0", "circle-open", "6 3"),
+    "wgsl": ("#2f8573", "#63b3a1", "square", ""), "msl": ("#59636e", "#9198a1", "cross", "6 3"),
+    "slang": ("#b8558f", "#e08bbb", "diamond", ""), "rust-gpu": ("#8a6350", "#c29a86", "up", ""),
+}
+SPARE = ("#59636e", "#9198a1", "plus", "2 3")
+
+
+def marker(kind, x, y, r, colour, bg):
+    shape, hollow = kind.replace("-open", ""), kind.endswith("-open")
+    paint = f'fill="{bg}" stroke="{colour}" stroke-width="1.6"' if hollow else f'fill="{colour}" stroke="{bg}" stroke-width="1"'
+    p = lambda *q: " ".join(f"{x + a * r:.1f},{y + b * r:.1f}" for a, b in q)
+    if shape == "circle":
+        return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" {paint}/>'
+    if shape in ("plus", "cross"):
+        a = r if shape == "plus" else r * .8
+        d = f"M{x - a:.1f} {y:.1f}H{x + a:.1f}M{x:.1f} {y - a:.1f}V{y + a:.1f}" if shape == "plus" else \
+            f"M{x - a:.1f} {y - a:.1f}L{x + a:.1f} {y + a:.1f}M{x - a:.1f} {y + a:.1f}L{x + a:.1f} {y - a:.1f}"
+        return f'<path d="{d}" stroke="{colour}" stroke-width="2.2" fill="none"/>'
+    pts = {"square": ((-.85, -.85), (.85, -.85), (.85, .85), (-.85, .85)), "diamond": ((0, -1.2), (1.2, 0), (0, 1.2), (-1.2, 0)),
+           "up": ((0, -1.1), (1.1, .9), (-1.1, .9)), "down": ((0, 1.1), (1.1, -.9), (-1.1, -.9))}[shape]
+    return f'<polygon points="{p(*pts)}" {paint}/>'
+
+
+def tick(v, unit):
+    if unit == "s":
+        return f"{v * 1000:g} ms" if v < 1 else f"{v:g} s"
+    if unit == "MB" and v >= 1000:
+        return f"{v / 1000:g} GB"
+    return f"{v:,.0f}" if unit == "tokens" else f"{v:g} {unit}"
+
+
+def ratio(a, base):
+    return "1" if base else f"{a['ratio']:.2f}x" if a["ratio"] < 9.95 else f"{a['ratio']:.0f}x"
+
+
+def chart(group, m, theme, narrow):
+    """one metric as a line chart; m: an entry of "metrics" """
+    T = THEMES[theme]
+    k = 0 if theme == "light" else 1
+    langs = [l for l in m.get("languages", group["languages"]) if l["readme"] and l["id"] in m["series"]]
+    suites = m.get("suites", group["suites"])
+    tests = m["tests"]
+    W = 390 if narrow else 860
+    L, R = (52, 10) if narrow else (62, 196)
+    top, plot = (66, 300) if narrow else (64, 340)
+    fs = 11 if narrow else 12
+    below = 74 if max(map(len, tests)) < 9 else 88
+    rows = (len(langs) + 1) // 2
+    captions = 12 + 13 * len(suites) if m["unit"] != "tokens" else 0
+    H = top + plot + below + (30 + rows * 19 if narrow else 0) + captions
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
+         f'font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans,Helvetica,Arial,sans-serif" font-size="{fs}" fill="{T["dim"]}">',
+         f'<rect width="{W}" height="{H}" fill="{T["bg"]}"/>',
+         f'<text x="0" y="17" font-size="{15 if narrow else 16}" font-weight="600" fill="{T["ink"]}">{html.escape(group["name"])}: {m["title"]}</text>',
+         f'<text x="0" y="{36 if narrow else 37}">{m["axis"]}, log scale · lower is better</text>']
+    # x: one slot per test, one empty slot between suites
+    slots = len(tests) + len(suites) - 1
+    step = (W - L - R) / slots
+    X, n = {}, 0
+    for s in suites:
+        for t in s["tests"]:
+            X[t] = L + step * (n + .5)
+            n += 1
+        n += 1
+    vals = [v for l in langs for v in m["series"][l["id"]] if v]
+    lo, hi = math.log10(min(vals)), math.log10(max(vals))
+    marks = [c * 10 ** e for e in range(math.floor(lo) - 1, math.ceil(hi) + 1) for c in ((1,) if hi - lo > 2.5 else (1, 2, 5))]
+    pad = (hi - lo) * .04
+    lo, hi = lo - pad, hi + pad
+    Y = lambda v: top + plot * (hi - math.log10(v)) / (hi - lo)
+    for v in marks:
+        v = float(f"{v:.6g}")
+        if lo <= math.log10(v) <= hi:
+            o.append(f'<line x1="{L}" y1="{Y(v):.1f}" x2="{W - R}" y2="{Y(v):.1f}" stroke="{T["grid"]}"/>'
+                     f'<text x="{L - 7}" y="{Y(v) + 4:.1f}" text-anchor="end">{tick(v, m["unit"])}</text>')
+    for i, s in enumerate(suites):
+        a, b = X[s["tests"][0]] - step / 2, X[s["tests"][-1]] + step / 2
+        name = s["name"].replace("parallel programs, 28 threads", "parallel, 28 threads").replace("shaders of open projects", "open projects") if narrow else s["name"]
+        o.append(f'<text x="{(a + b) / 2:.1f}" y="{top - 8}" text-anchor="middle" font-weight="600">{html.escape(name)}</text>')
+        o.append(f'<line x1="{a:.1f}" y1="{top + plot}" x2="{b:.1f}" y2="{top + plot}" stroke="{T["axis"]}"/>')
+        if i:
+            o.append(f'<line x1="{a - step / 2:.1f}" y1="{top - 18}" x2="{a - step / 2:.1f}" y2="{top + plot}" stroke="{T["axis"]}" stroke-dasharray="1 4"/>')
+        for t in s["tests"]:
+            x, y = X[t] + 3, top + plot + 14
+            o.append(f'<text x="{x:.1f}" y="{y}" text-anchor="end" transform="rotate(-{60 if narrow else 45} {x:.1f} {y})">{html.escape(t)}</text>')
+    # the base language last, on top of the others
+    for l in [l for l in reversed(langs) if l["id"] != "fledge"] + [l for l in langs if l["id"] == "fledge"]:
+        main = l["id"] == "fledge"
+        st = STYLE.get(l["id"], SPARE)
+        colour = FLEDGE[theme] if main else st[k]
+        at = dict(zip(tests, m["series"][l["id"]]))
+        path = []
+        for s in suites:  # a gap where a value is missing and between suites
+            pen = "M"
+            for t in s["tests"]:
+                if at[t]:
+                    path.append(f"{pen}{X[t]:.1f} {Y(at[t]):.1f}")
+                pen = "L" if at[t] else "M"
+        d = "".join(path)
+        if main:
+            o.append(f'<path d="{d}" fill="none" stroke="{T["bg"]}" stroke-width="7" stroke-linejoin="round"/>')
+        o.append(f'<path d="{d}" fill="none" stroke="{colour}" stroke-width="{3.6 if main else 1.5}" stroke-linejoin="round" stroke-linecap="round"'
+                 + (f' stroke-dasharray="{st[3]}"' if not main and st[3] else "") + ("" if main else ' stroke-opacity=".8"') + "/>")
+        for t in tests:
+            if at[t]:
+                o.append(marker("circle" if main else st[2], X[t], Y(at[t]), (5.2 if main else 3.6) * (.85 if narrow else 1), colour, T["bg"]))
+    # the legend: every language with its average and the number of tests, best first
+    order = sorted(langs, key=lambda l: (m["average"][l["id"]]["ratio"], langs.index(l)))
+    full = len(tests)
+    if narrow:
+        lx, ly, col = 0, top + plot + below, (W - 4) / 2
+    else:
+        lx, ly, col = W - R + 18, top + 8, 0
+    o.append(f'<text x="{lx}" y="{ly}" font-size="{fs - 1}">average, {html.escape(next(l["name"] for l in langs if l["id"] == "fledge"))} = 1'
+             + (" (number of tests)" if narrow else "") + "</text>")
+    if not narrow:
+        o.append(f'<text x="{lx}" y="{ly + 14}" font-size="{fs - 1}">(number of tests)</text>')
+        ly += 14
+    for i, l in enumerate(order):
+        main, st, a = l["id"] == "fledge", STYLE.get(l["id"], SPARE), m["average"][l["id"]]
+        colour = FLEDGE[theme] if main else st[k]
+        x, y = (lx + col * (i // rows), ly + 21 + 19 * (i % rows)) if narrow else (lx, ly + 26 + 25 * i)
+        end = x + (col - 14 if narrow else R - 18)
+        o.append(f'<line x1="{x}" y1="{y - 4}" x2="{x + 24}" y2="{y - 4}" stroke="{colour}" stroke-width="{3.6 if main else 1.5}"'
+                 + (f' stroke-dasharray="{st[3]}"' if not main and st[3] else "") + "/>"
+                 + marker("circle" if main else st[2], x + 12, y - 4, 4.6 if main else 3.8, colour, T["bg"])
+                 + f'<text x="{x + 31}" y="{y}" fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{html.escape(l["name"])}</text>'
+                 + f'<text x="{end:.0f}" y="{y}" text-anchor="end"><tspan fill="{T["ink"]}"{" font-weight=" + chr(34) + "700" + chr(34) if main else ""}>{ratio(a, main)}</tspan> ({a["tests"]})</text>')
+    y = H - 13 * len(suites) + 5
+    for i, s in enumerate(suites if captions else []):
+        text = f'{s["name"]}: {s["measured"]}'
+        if narrow:
+            text = text.replace("Apple ", "").replace(" macOS 15.6,", "").replace("parallel programs, 28 threads", "parallel").replace("shaders of open projects", "projects").replace("Darwin 24.6.0, ", "")
+        o.append(f'<text x="0" y="{y + 13 * i}" font-size="10">{html.escape(text)}</text>')
+    o.append("</svg>\n")
+    return "\n".join(o)
+
+
+def files(group, name):
+    """file names of a chart: {(theme, narrow): path under bench/charts}"""
+    return {(t, n): f"summary-{group}-{name}{'-narrow' if n else ''}{'-dark' if t == 'dark' else ''}.svg" for t in THEMES for n in (False, True)}
+
+
+def draw(data):
+    for g in data["groups"]:
+        for name, m in g["metrics"].items():
+            for (theme, narrow), f in files(g["id"], name).items():
+                with open(os.path.join(CHARTS, f), "w", encoding="utf-8") as out:
+                    out.write(chart(g, m, theme, narrow))
+
+
+# ---- the tables of bench/README.md whose numbers are in programs.json and tokens.json, and the block in README.md ----
+
+ROWS = {"fib": "fib(42)", "sieve": "sieve, 50M", "matmul": "matrix multiply, 800x800", "nbody": "n-body, 5M steps", "collatz": "collatz, 5M"}
+MAIN = ["Fledge release", "Fledge release, 1 thread", "Fledge fast", "Rust", "C", "C++", "ASM ARM", "ASM ARM opt", "Zero"]
+LANGS = ["Fledge release", "Rust", "C", "C#", "C# AOT", "Java", "Kotlin", "Go", "Swift", "Zig", "Zig fast"]
+RUNTIMES = ["Fledge run", "Fledge interp", "Node.js", "Bun", "Deno", "PHP", "PHP JIT", "Python", "PyPy", "Ruby YJIT", "Lua", "LuaJIT"]
+SOURCES = [("Fledge", "fdg"), ("Rust", "rs"), ("C", "c"), ("C++", "cpp"), ("ASM x86", "asm"), ("C#", "cs"), ("Java", "java"),
+           ("Kotlin", "kt"), ("Go", "go"), ("Swift", "swift"), ("Zig", "zig"), ("Zero", "0")]
+
+
+def table(rows, cols, label=lambda n: n, scale=1, noise=None):
+    """a marked table; a column without any value is left out, one named "Lua" also takes "Lua 5.5" """
+    names = {c: next((k for v in rows.values() for k in v if k == c or re.fullmatch(re.escape(c) + r" \d+\.\d+", k)), None) for c in cols}
+    cols = [names[c] for c in cols if names[c]]
+    out = ["| | " + " | ".join(cols) + " |", "|---|" + "---:|" * len(cols)]
+    for n, v in rows.items():
+        tol = max([TOL] + [x for c, x in (noise or {}).get(n, {}).items() if c in cols])
+        cells = mark_row([f"{v[c] * scale:.3g}" if v.get(c) is not None else "–" for c in cols], tol=tol)
+        out.append(f"| {label(n)} | " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
+def token_table():
+    counts = load("tokens.json")["files"]
+    rows = [(p, [counts.get(f"bench/{p}/{p}.{e}") for _, e in SOURCES]) for p in sorted(PROGRAMS)]
+    rows.append(("**total**", [sum(c) if None not in c else None for c in zip(*(v for _, v in rows))]))
+    out = ["| | " + " | ".join(l for l, _ in SOURCES) + " |", "|---|" + "---:|" * len(SOURCES)]
+    return "\n".join(out + [f"| {n} | " + " | ".join(mark_row(["–" if x is None else str(x) for x in v])) + " |" for n, v in rows]) + "\n"
+
+
+def tables():
+    """chart name -> (table, caption or None) of the tables in bench/README.md that are made from data"""
+    d = load("programs.json")
+    c, s = d["compiled"], d["scripting"]
+    cap = lambda t: t["measured"].replace("Apple ", "")
+    label = lambda n: ROWS.get(n, n)
+    hello = lambda n: "hello world" if n == "hello" else n
+    only = lambda t, keep: {n: v for n, v in t.items() if (n == "hello") == keep}
+    return {
+        "run-time-m3": (table(c["time_s"], MAIN, label, noise=c.get("noise")), cap(c)),
+        "memory-m3": (table(c["memory_mb"], MAIN, label), cap(c)),
+        "size-m3": (table(c["size_kb"], MAIN, label), cap(c)),
+        "langs-run-time-m3": (table(c["time_s"], LANGS, label, noise=c.get("noise")), cap(c)),
+        "langs-memory-m3": (table(c["memory_mb"], LANGS, label), cap(c)),
+        "langs-size-m3": (table(c["size_kb"], LANGS, label), cap(c)),
+        "tokens": (token_table(), None),
+        "scripting-run-time": (table(only(s["time_s"], False), RUNTIMES, noise=s.get("noise")), cap(s)),
+        "scripting-startup": (table(only(s["time_s"], True), RUNTIMES, hello, 1000, s.get("noise")), cap(s)),
+        "scripting-memory": (table(s["memory_mb"], RUNTIMES, hello), cap(s)),
+    }
+
+
+def between(text, name, new):
+    a, b = f"<!-- {name} -->", f"<!-- /{name} -->"
+    return text[:text.index(a) + len(a)] + "\n" + new + text[text.index(b):]
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def bench_readme(data):
+    path = os.path.join(HERE, "README.md")
+    text = open(path, encoding="utf-8").read()
+    for name, (new, cap) in tables().items():
+        i = text.index(f"<!-- chart: {name} ")
+        head, rest = text[:i], text[i:]
+        if cap:
+            rest = re.sub(r'caption="[^"]*"', lambda _: f'caption="{cap}"', rest, count=1)
+        text = head + re.sub(r"(?:^\|.*\n)+", lambda _: new, rest, count=1, flags=re.M)
+    write(path, between(text, "left out", "".join(f"- {l['what']}: {l['why']}.\n" for l in data["left_out"])))
+
+
+LABEL = {"cpu": "CPU", "gpu": "GPU", "memory": "Memory", "tokens": "Tokens"}
+INTRO = {
+    "compilers": "Programs built with `fledge build --release`, against other compiled languages.",
+    "interpreters": "Programs run from source with `fledge run` (compiled in memory) and `fledge run --interpret`.",
+}
+
+
+def picture(g, name, m):
+    f = {k: "bench/charts/" + v for k, v in files(g["id"], name).items()}
+    langs = [l for l in m.get("languages", g["languages"]) if l["readme"] and l["id"] in m["series"] and l["id"] != "fledge"]
+    avg = ", ".join(f"{l['name']} {ratio(m['average'][l['id']], False)}" for l in sorted(langs, key=lambda l: m["average"][l["id"]]["ratio"]))
+    base = next(l["name"] for l in m.get("languages", g["languages"]) if l["id"] == "fledge")
+    alt = f"{g['name']}, {m['title']}, {len(m['tests'])} tests. Average, {base} = 1: {avg}."
+    return (f'<a href="{PAGE}"><picture>\n'
+            f'<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{f["dark", True]}">\n'
+            f'<source media="(max-width: 600px)" srcset="{f["light", True]}">\n'
+            f'<source media="(prefers-color-scheme: dark)" srcset="{f["dark", False]}">\n'
+            f'<img alt="{html.escape(alt)}" src="{f["light", False]}">\n</picture></a>\n')
+
+
+def main_readme(data):
+    """the only writer of charts into README.md: the CPU chart of each group, the others folded under it"""
+    out = []
+    for g in data["groups"]:
+        out.append(f"### {g['name']}\n\n{INTRO[g['id']]}\n\n" + picture(g, "cpu", g["metrics"]["cpu"]))
+        for name in ("gpu", "memory", "tokens"):
+            if name in g["metrics"]:
+                m = g["metrics"][name]
+                out.append(f"<details><summary><b>{LABEL[name]}</b>: {m['title']}</summary>\n\n{picture(g, name, m)}\n</details>\n")
+        if g.get("no_gpu"):
+            out.append(f"No GPU chart: {g['no_gpu'][0].lower()}{g['no_gpu'][1:]}\n")
+    path = os.path.join(ROOT, "README.md")
+    write(path, between(open(path, encoding="utf-8").read(), "summary", "\n" + "\n".join(out) + "\n"))
+
+
+def main():
+    import charts
+    data = build()
+    write(os.path.join(HERE, "summary.json"), dump(data) + "\n")
+    draw(data)
+    bench_readme(data)
+    charts.charts_in(os.path.join(HERE, "README.md"))
+    main_readme(data)
