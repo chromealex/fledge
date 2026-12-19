@@ -142,13 +142,10 @@ def main():
         r = random.Random(seed)
         old, new = program(r, "p.fdg")
         mode = r.choice([[], [], ["--interpret"]])
-        for _ in range(3):  # on a loaded machine the change can come later than the program waits: it counts if it happens each time
-            for n, s in (("p.fdg", old), ("next", new)):
-                with open(os.path.join(work, n), "w") as fh:
-                    fh.write(s)
-            rc, out, err = clock.run(["sh", "-c", 'cd "$0" && exec "$@"', work, fledge, "run", "--hot", *mode, "p.fdg"], timeout=60, env=ENV)
-            if rc or out.split()[-2:] != [b"no", b"reload"]:
-                break
+        for n, s in (("p.fdg", old), ("next", new)):
+            with open(os.path.join(work, n), "w") as fh:
+                fh.write(s)
+        rc, out, err = clock.run(["sh", "-c", 'cd "$0" && exec "$@"', work, fledge, "run", "--hot", *mode, "p.fdg"], timeout=60, env=ENV)
         st["inputs"] += 1
         st["restart"] += rc == 75
         st["reloaded"] += rc == 0
