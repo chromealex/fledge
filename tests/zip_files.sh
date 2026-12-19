@@ -113,7 +113,12 @@ mkdir sys; tool=
 if [ -n "$win" ] && [ -x /c/Windows/System32/tar.exe ]; then tool="tar of Windows"; /c/Windows/System32/tar.exe -xf ours.zip -C sys > log 2>&1
 elif [ "$(uname -s)" = Darwin ]; then tool="tar of macOS"; /usr/bin/tar -xf ours.zip -C sys > log 2>&1
 elif command -v unzip > /dev/null; then tool=unzip; unzip -q ours.zip -d sys > log 2>&1; fi
-if [ -n "$tool" ]; then same src sys "an archive of Fledge, by $tool ($(head -2 log))" files; else echo "SKIP zip_files: the tool of the system: there is none"; fi
+# tar of Windows started from MSYS cannot write names in other letters, from any archive: then it proves nothing here
+if [ -n "$win" ] && [ -n "$tool" ]; then
+    mkdir ctl; /c/Windows/System32/tar.exe -xf theirs.zip -C ctl > log2 2>&1
+    "$py" t.py same src ctl files > /dev/null 2>&1 || { echo "SKIP zip_files: $tool: it cannot unpack the archive of zipfile either: $(head -1 log2)"; tool=other; }
+fi
+if [ "$tool" = other ]; then :; elif [ -n "$tool" ]; then same src sys "an archive of Fledge, by $tool ($(head -2 log))" files; else echo "SKIP zip_files: the tool of the system: there is none"; fi
 if [ -n "$win" ]; then
     powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$dir")\\ours.zip' -DestinationPath '$(cygpath -w "$dir")\\ps'" > log 2>&1; same src ps "an archive of Fledge, by PowerShell ($(head -2 log))" files
 fi
