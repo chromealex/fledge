@@ -581,6 +581,10 @@ typedef struct { int fd, port, stop, wake[2]; w_handler handler; nc_thread t; vo
 static w_server *w_servers[W_SERVERS];
 typedef struct { w_handler handler; int fd; void *tls; } w_conn;
 typedef struct { w_handler handler; int64_t id; } w_call;
+// A function value that crosses to the threads here is a copy in memory of its own (src/conc.rs), freed by its
+// last user.
+void tn_fn_keep(void *f);
+void tn_fn_drop(void *f);
 static void w_call_handler(void *u) {
     w_call *c = u;
     void *sock = tn_module_struct(8);
@@ -588,7 +592,7 @@ static void w_call_handler(void *u) {
     ((void (*)(void *, void *)) * (void **)c->handler)(c->handler, sock);
 }
 static void w_block_signals(void) { nc_block_signals(); }
-static void *w_connection(void *u) {
+static void *w_serve_one(void *u) {
     w_conn c = *(w_conn *)u;
     free(u);
     tn_thread_init();
@@ -640,14 +644,20 @@ static void *w_connection(void *u) {
     w_drop(id);
     return 0;
 }
+static void *w_connection(void *u) {
+    w_handler h = ((w_conn *)u)->handler;
+    w_serve_one(u);
+    tn_fn_drop(h);
+    return 0;
+}
 static void *w_accepting(void *u) {
     w_server *s = u;
     w_block_signals();
-    while (!s->stop) {
+    while (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE)) {
         struct pollfd p[2] = { { 0 }, { 0 } };
         p[0].fd = s->fd; p[0].events = POLLIN;
         p[1].fd = s->wake[0]; p[1].events = POLLIN;
-        if (nc_poll(p, 2, -1) <= 0 || s->stop || !(p[0].revents & POLLIN)) continue;
+        if (nc_poll(p, 2, -1) <= 0 || __atomic_load_n(&s->stop, __ATOMIC_ACQUIRE) || !(p[0].revents & POLLIN)) continue;
         int fd = (int)accept(s->fd, 0, 0);
         if (fd < 0) continue;
         int one = 1;
@@ -658,14 +668,15 @@ static void *w_accepting(void *u) {
         w_conn *c = malloc(sizeof *c);
         if (!c) { nc_close(fd); continue; }
         c->handler = s->handler; c->fd = fd; c->tls = s->tls;
-        if (!nc_spawn(0, w_connection, c)) { free(c); nc_close(fd); }
+        tn_fn_keep(c->handler); // open connections go on when the server stops
+        if (!nc_spawn(0, w_connection, c)) { tn_fn_drop(c->handler); free(c); nc_close(fd); }
     }
     return 0;
 }
 static __thread char w_start_err[400];
 const char *fdg_websocket_start_error(void) { return w_start_err; }
 // Starts a server on port (0: a free one); TLS when cert is not "". Its number, or 0 and w_start_err.
-int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, const char *key) {
+static int64_t w_start(int32_t port, w_handler handler, const char *cert, const char *key) {
     tn_cap_net("*", port, 1);
     snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
@@ -707,6 +718,11 @@ int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, c
     w_start_err[0] = 0;
     return id;
 }
+int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, const char *key) {
+    int64_t id = w_start(port, handler, cert, key);
+    if (!id) tn_fn_drop(handler);
+    return id;
+}
 int32_t fdg_websocket_port(int64_t id) {
     pthread_mutex_lock(&w_lock);
     w_server *s = id > 0 && id < W_SERVERS ? w_servers[id] : 0;
@@ -720,10 +736,11 @@ void fdg_websocket_stop(int64_t id) {
     if (s) w_servers[id] = 0;
     pthread_mutex_unlock(&w_lock);
     if (!s) return;
-    s->stop = 1;
+    __atomic_store_n(&s->stop, 1, __ATOMIC_RELEASE); // w_accepting reads it
     nc_wake(s->wake);
     nc_join(s->t);
     nc_close(s->fd); nc_wake_close(s->wake);
+    tn_fn_drop(s->handler);
     // the context stays: connections that are still open use it
     free(s);
 }

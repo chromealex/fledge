@@ -5,7 +5,7 @@
 name: ci
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, rev2, "claude/**"]
   pull_request:
   workflow_dispatch:
 concurrency:
@@ -48,7 +48,10 @@ jobs:
           esac
       - name: build
         run: cargo build --release
+      - name: unit tests
+        run: cargo test --lib
       - name: tests
+        if: ${{ !cancelled() }}
         run: FAILED_LIST="$RUNNER_TEMP/failed" bash tests/run.sh
       # the HLSL of the shader samples through the DXC of the Windows SDK, f16, ray queries and mesh shaders on WARP
       - name: HLSL with DXC and WARP (Windows)
@@ -82,6 +85,22 @@ jobs:
           # only the tests that failed: the whole suite again would take longer than the job has
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
+
+  # ThreadSanitizer on the C of the thread tests (tests/threads.sh --tsan): no data race may be reported
+  tsan:
+    name: thread sanitizer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: clang
+        run: sudo apt-get update -q && sudo apt-get install -y zlib1g-dev clang
+      - name: build
+        run: cargo build --release
+      - name: thread tests under ThreadSanitizer
+        run: bash tests/threads.sh target/release/fledge --tsan
 
   # Install from scratch on clean runners (no Rust, no build): install.sh / install.ps1 with the archive the test job
   # packed, then a hello-world project with run, test, build and build --release (tools/install_check.sh).
