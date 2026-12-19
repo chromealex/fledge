@@ -91,7 +91,26 @@ source (ours reads the stream with the new `for r in q`). rev2's nine csv commit
 
 rev2 does not compile programs that use std/fs (std/fs.fdg:53, `array(n, "")` with a `long`).
 
+## json, zip, config, crypto, encoding, unicode, random (win-crypto)
+
+Measured by win-crypto: main, claude/merge-rev2 at d460921c and claude/win-crypto; best of 7, load 25 to 53, unofficial.
+Differences under about 10% are noise here. rev2 closes none of these rows.
+
+| row, seconds / MB | main | rev2 | ours | best other | next |
+|---|---:|---:|---:|---:|---|
+| json parse | 0.056 / 68 | 0.057 / 67 | 0.046 / 68 | Bun 0.045 / 61 | nothing from rev2 |
+| json read | 0.036 / 34 | 0.036 / 32 | 0.038 / 33 | Rust 0.043 / 26 | memory |
+| json write | 0.056 / 78 | 0.057 / 73 | 0.051 / 78 | Rust 0.040 / 34 | open: a new writer on top of rev2's json |
+| zip archive | 0.155 / 61 | 0.196 / 61 | 0.145 / 61 | Rust 0.164 / 41, C 0.176 / 14 | memory; rev2's time is noisy, to be repeated |
+| zip compress | 0.344 / 146 | 0.349 / 146 | 0.379 / 146 | Bun 0.252 / 129 | open: the time is zlib's; memory |
+| zip decompress | 0.034 / 122 | 0.035 / 122 | 0.035 / 122 | C 0.038 / 37 | memory |
+| config env | 0.105 / 653 | 0.113 / 653 | 0.023 / 30 (another run) | Bun 0.063 / 103 | keep ours |
+| config toml | 0.041 / 64 | 0.042 / 64 | 0.041 / 59 (another run) | Bun 0.046 / 91 | keep ours |
+
+rev2 has no commits in crypto, encoding, unicode and random, and their release times match main's. In the interpreter it needs
+16 to 54% more CPU time (json parse 0.263 → 0.394, json write 0.357 → 0.524, random ints 2.108 → 2.491), and release
+programs are 20 to 40 KB larger. This fits the checks in every bytecode instruction that merge-rev2 takes out.
+
 ## Still to come
 
-- fs, sqlite, postgres, collections, http, log, time, cli and the rest of win-data; json, zip, crypto, encoding,
-  config, unicode, random (win-crypto): from those agents.
+- fs, sqlite, postgres, collections, http, log, time, cli and the rest of win-data from win-data.
