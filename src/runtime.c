@@ -5786,7 +5786,21 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
         pthread_once(&tn_fz_once, tn_fz_reserve);
         if (!tn_fz_lo) tn_panic(10, 0, 0, 0);
 #endif
+        // an error (the value is too deep, no memory) must give the lock free, and then goes on to who catches it
+        sigjmp_buf j, *before = tn_guard;
+        jmp_buf *part = tn_part;
+        void *sides = tn_sides_now();
         pthread_mutex_lock(&tn_fz_mu);
+        if (sigsetjmp(j, 0)) {
+            tn_guard = before; tn_part = part;
+            tn_stack_again();
+            tn_sides_back(sides);
+            pthread_mutex_unlock(&tn_fz_mu);
+            tn_desc_done(&d);
+            TN_IN_PART();
+            tn_raise_placed();
+        }
+        tn_guard = &j; tn_part = 0;
         char *start = tn_fz_cur = tn_fz_top;
         tn_fz_item(&d, 0, r->p, x->p);
         char *top = (char *)tn_up((size_t)tn_fz_cur, tn_page_size());
@@ -5800,6 +5814,7 @@ static tn_arr *tn_freeze(tn_arr *x, const tn_str *desc) {
         }
         tn_fz_top = top;
         if (tn_fz_end < top) tn_fz_end = top;
+        tn_guard = before; tn_part = part;
         pthread_mutex_unlock(&tn_fz_mu);
     }
     tn_desc_done(&d);
