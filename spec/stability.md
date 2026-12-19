@@ -96,3 +96,21 @@ What may change in 1.x even when stable:
 | `websocket` | experimental | |
 | `window` | experimental | `open_gpu` and `native` (Vulkan surfaces) newest |
 | `zip` | stable | |
+
+## Systems
+
+Systems: Windows x64 (MinGW), Linux x64 and arm64, macOS arm64 and x64. Phones and the browser: `fledge spec mobile`,
+`fledge spec wasm`.
+
+**Works** here means what a test shows on each of these systems: a program that uses the module and calls at least one of
+its functions compiles, links and runs, with `run`, `build` and `build --release` (`tests/std_modules.sh`). It does not
+say that every function was tried there. The module's own tests, which do more, also run on all of them, but for these:
+
+| Module | Works on | Own tests run on |
+|---|---|---|
+| `js`, `webgl`, `webgpu` | the browser only; elsewhere the error FDG0017 | Linux x64, in Node and a headless Chromium |
+| `objc` | macOS only; elsewhere the error FDG0009 | macOS |
+| `postgres` | all | Linux, with a server; supported but not tested with a server on Windows and macOS |
+| `com` | all | all; Direct3D 12 on Windows, on its software adapter |
+| `vk` | all, with a Vulkan driver | Linux and Windows, on a software driver; macOS with MoltenVK by hand, not in each run |
+| `audio`, `window` | all | all, without a sound card, a gamepad or a person at the window |
