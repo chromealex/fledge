@@ -141,7 +141,8 @@ ul.cards span { display: block; font-size: .9rem; color: var(--muted); margin-to
 
 .hero { text-align: center; padding: 2rem 0 1rem; }
 .hero .logo { width: 320px; max-width: 80%; height: auto; }
-.lead { font-size: 1.2rem; color: var(--muted); max-width: 44rem; margin: 1rem auto; }
+.lead { font-size: 1.2rem; color: var(--muted); max-width: 44rem; margin: 1rem 0; }
+.hero .lead { margin: 1rem auto; }
 .actions { display: flex; gap: .7rem; justify-content: center; flex-wrap: wrap; margin: 1.5rem 0; }
 .button, button {
 	display: inline-block; font: inherit; font-size: .95rem; padding: .5rem 1rem; border-radius: 6px; cursor: pointer;
@@ -162,7 +163,7 @@ button:disabled { opacity: .55; cursor: default; }
 .play .grow { flex: 1; }
 .play select { font: inherit; font-size: .95rem; padding: .35rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; max-width: 100%; }
 .play textarea {
-	display: block; width: 100%; min-height: 20rem; resize: vertical; border: 0; margin: 0; padding: .9rem 1rem;
+	display: block; width: 100%; min-height: 12rem; resize: vertical; border: 0; margin: 0; padding: .9rem 1rem;
 	font-family: var(--mono); font-size: .92rem; line-height: 1.5; tab-size: 4; color: var(--fg); background: var(--bg);
 }
 .play .out-head { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem .8rem; font-size: .85rem; color: var(--muted); background: var(--soft); border-top: 1px solid var(--line); }

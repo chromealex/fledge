@@ -498,7 +498,7 @@ class Site:
 <button id="stop" type="button" hidden>Stop</button>
 </div>
 <label for="code" class="sr">Program</label>
-<textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" rows="18"></textarea>
+<textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" rows="14"></textarea>
 <div class="out-head"><span>Output</span><span id="status" role="status" aria-live="polite"></span></div>
 <pre id="out" class="out" tabindex="0" aria-label="Output"></pre>
 </div>
