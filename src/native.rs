@@ -235,6 +235,9 @@ fn open_lib(name: &str, dirs: &[String]) -> Result<String, String> {
     if let Some(p) = tried.into_iter().find(|p| open(p)) {
         return Ok(p);
     }
+    if name == "objc" && !MAC {
+        return Err("`link \"objc\"`: the Objective-C of Apple exists only on macOS and iOS".into()); // nothing to install
+    }
     Err(format!("C library `{name}` (lib{name}.{EXT}) was not found; install it (macOS: brew install NAME; Linux: apt install lib{name}-dev or the like; Windows: put its DLL on PATH) or check the name in `link \"{name}\"`"))
 }
 

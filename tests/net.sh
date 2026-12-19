@@ -61,11 +61,12 @@ else
     echo "SKIP websocket with node: no Node 22 or newer"
 fi
 # HTTPS and wss:// with a self-signed certificate, against curl, openssl s_client and the modules themselves
-ossl=/opt/homebrew/opt/openssl@3/bin/openssl; [ -x $ossl ] || ossl=openssl
+ossl=openssl
+for f in /opt/homebrew /usr/local; do [ -x $f/opt/openssl@3/bin/openssl ] && { ossl=$f/opt/openssl@3/bin/openssl; break; }; done # /usr/local: Intel Macs
 if ! "$ossl" version 2>/dev/null | grep -q '^OpenSSL [34]'; then
-    echo "SKIP tls: no OpenSSL 3 or 4"
+    if [ -n "$CI" ]; then echo "FAIL tls: this runner has no OpenSSL 3 or 4"; bad=1; else echo "SKIP tls: no OpenSSL 3 or 4"; fi
 elif [ -n "$win" ] && "$fledge" run "$here/net/tls.fdg" serve 0 0 /no /no 2>&1 | grep -q 'OpenSSL 3 was not found'; then
-    echo "SKIP tls: Git Bash has the program openssl, but libssl-3-x64.dll is not on PATH"
+    if [ -n "$CI" ]; then echo "FAIL tls: the module finds no OpenSSL 3 on this runner"; bad=1; else echo "SKIP tls: Git Bash has the program openssl, but the module finds no libssl-3-x64.dll"; fi
 else
     MSYS_NO_PATHCONV=1 "$ossl" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$dir/key.pem" -out "$dir/cert.pem" -days 2 \
         -subj /CN=localhost -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" 2> /dev/null
