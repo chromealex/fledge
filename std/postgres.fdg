@@ -177,7 +177,7 @@ fn _values(values: [Value]) -> ptr {
 		match values[k] {
 			Null => {}
 			Int(x) => _set(a, k, str(x))
-			Float(x) => _set(a, k, str(x))
+			Float(x) => _set(a, k, _float_text(x))
 			Text(s) => _set(a, k, s)
 			Blob(s) => _set(a, k, _hex(s))
 		}
@@ -304,11 +304,25 @@ fn _value(r: ptr, i: int, j: int, kind: int) -> Value {
 	let s = PQgetvalue(r, i, j)
 	return match kind {
 		20|21|23|26 => Int(long(s))
-		700|701 => Float(f64(s))
+		700|701 => Float(_float(s))
 		16 => Int(_bool(s))
 		17 => Blob(_unhex(s))
 		_ => Text(s)
 	}
+}
+
+// A float as Postgres writes it: these three words, else a number.
+fn _float(s: str) -> f64 {
+	let z = 0.0
+	if s=="NaN" { return z/z }
+	if s=="Infinity" { return 1.0/z }
+	if s=="-Infinity" { return -1.0/z }
+	return f64(s)
+}
+
+fn _float_text(x: f64) -> str {
+	if x!=x { return "NaN" }
+	return str(x)
 }
 
 fn _bool(s: str) -> long {
@@ -382,7 +396,7 @@ fn as_float(v: Value) -> f64 {
 }
 
 fn _text_float(s: str) -> f64 {
-	if is_f64(s) { return f64(s) }
+	if is_f64(s)||s=="NaN"||s=="Infinity"||s=="-Infinity" { return _float(s) }
 	return 0.0
 }
 

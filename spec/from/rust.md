@@ -11,7 +11,7 @@ Rust without lifetimes, borrows, traits or methods; arrays, maps and structs are
 | methods | `fn norm(p: Point) -> f64 { return p.x }` |
 | `&[i32]`, `&mut`, `mod` | `fn f(xs: [int]) { }`, `use util` |
 | traits | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
-| `impl Iterator for Q` | `fn next(q: Q) -> T?` in the module of `Q`, then `for x in q { }` |
+| `impl Iterator for Q` | `use fs`, `for line in fs.lines(path)? { show(len(line)) }`; your own: fledge spec streams |
 | iterators | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
 | `entry(k).or_insert(0)` | `get(m, "a", 0)` |
 | `thread::spawn`, rayon | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }` |

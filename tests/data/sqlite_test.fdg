@@ -8,6 +8,18 @@ fn setup() -> sqlite.Db! {
 	return db
 }
 
+test "infinity and NaN" {
+	let db = sqlite.open(":memory:")?
+	let inf = 1e308*10.0
+	let nan = inf-inf
+	let r = sqlite.rows(db, "select ?, ?, ?", [sqlite.Float(inf), sqlite.Float(-inf), sqlite.Float(nan)])?[0]
+	assert sqlite.as_float(r[0])==inf
+	assert sqlite.as_float(r[1])==-inf
+	// SQLite has no NaN: it stores null
+	assert sqlite.as_text(r[2])==""
+	sqlite.close(db)
+}
+
 test "insert, select and the kinds of values" {
 	let db = setup()?
 	sqlite.begin(db)?

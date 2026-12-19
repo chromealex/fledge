@@ -13,7 +13,7 @@ Strings are as in C#. No classes, exceptions, properties, LINQ or `null` for eve
 | `TryGetValue` | `get(m, "a", 0)` |
 | `switch` expression | `let q = match n { 1 => "one", _ => "many" }` |
 | generics | `fn top[T: ord](a: [T]) -> T { return a[0] }` |
-| `IEnumerable<T>`, `yield return` | `fn next(q: Q) -> T?` in the module of `Q`, then `for x in q { }` |
+| `IEnumerable<T>`, `yield return` | `use fs`, `for line in fs.lines(path)? { show(len(line)) }`; your own: fledge spec streams |
 | `Task.Run`, `await`, `Parallel.For`, `lock` | `let t = spawn work(5)`, `wait(t)`, `parallel for i in 0..n { show(i) }`, `lock mu as v { }` |
 | `using` | `use util` loads util.fdg |
 

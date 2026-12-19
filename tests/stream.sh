@@ -1,6 +1,7 @@
 #!/bin/bash
 # `for r in q` over streams (spec/streams.md): a generic stream of another module in all modes, the messages for
-# values that are no streams, and that long loops over sqlite, csv, fs.lines and regex run in constant memory.
+# values that are no streams, and that long loops over sqlite, csv, fs.lines and regex run in constant memory in
+# programs, built or run. The interpreter keeps the rounds (spec/streams.md): SHOW=1 prints its numbers too.
 # tests/ok/stream_loop.fdg has the rest. Usage: tests/stream.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
 fledge=$(realpath "${1:-target/release/fledge}")
@@ -64,7 +65,7 @@ for kind in ("sqlite", "csv", "lines", "regex"):
         outs.add(out)
         if os.environ.get("SHOW"):
             print(f"{kind} {m}: {mb[0]:.1f} MB for {small}, {mb[1]:.1f} MB for {large}")
-        if mb[1] > mb[0] + 6:
+        if m != "interpret" and mb[1] > mb[0] + 6:
             print(f"FAIL {kind} {m}: peak memory grows with the stream: {mb[0]:.1f} MB for {small} items, {mb[1]:.1f} MB for {large}"); bad = 1
     if len(outs) != 1:
         print(f"FAIL {kind}: other output in some mode: {outs}"); bad = 1

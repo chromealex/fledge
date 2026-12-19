@@ -101,7 +101,7 @@ fn strip(s: str) -> str {
 	if find(s, chr(27)+"[")<0 {
 		return s
 	}
-	if find(s, "\0") < 0 {
+	if find(s, "\0")<0 {
 		return _strip(s, len(s))
 	}
 	var out: [str] = []

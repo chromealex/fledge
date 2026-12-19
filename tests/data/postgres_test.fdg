@@ -132,6 +132,38 @@ test "insert, select and the kinds of values" {
 	}
 }
 
+fn t_nan_and_infinity(db: postgres.Db) -> ! {
+	let sql = "select 'NaN'::float8, 'Infinity'::float8, '-Infinity'::float4, 'NaN'::numeric, array['NaN', '-Infinity']::float8[]"
+	let r = postgres.rows(db, sql, [])?[0]
+	let nan = postgres.as_float(r[0])
+	assert nan!=nan
+	let inf = postgres.as_float(r[1])
+	assert inf>1e308
+	assert postgres.as_float(r[2])==-inf
+	// numeric and arrays come as text
+	let num = postgres.as_float(r[3])
+	assert num!=num
+	assert postgres.as_text(r[4])=="{NaN,-Infinity}"
+	// and back as parameters, read one by one
+	let back = "select $1::float8, $2::float8, $3::float8, $1::float8='NaN', $2::float8='Infinity', $3::float8='-Infinity'"
+	var n = 0
+	for b in postgres.query(db, back, [postgres.Float(nan), postgres.Float(inf), postgres.Float(-inf)])? {
+		n += 1
+		let x = postgres.as_float(b[0])
+		assert x!=x
+		assert postgres.as_float(b[1])==inf
+		assert postgres.as_float(b[2])==-inf
+		for k in 3..6 { assert postgres.as_int(b[k])==1 }
+	}
+	assert n==1
+}
+
+test "NaN and infinity" {
+	if let db = connect() {
+		t_nan_and_infinity(db)?
+	}
+}
+
 test "transactions roll back" {
 	if let db = connect() {
 		t_transactions_roll_back(db)?

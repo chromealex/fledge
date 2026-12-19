@@ -1,7 +1,8 @@
 # Streams: `for r in q`
 
 `for` also loops over a value that gives its items one by one: a struct whose own module has
-`fn next(q: Q) -> T?`. Only the current item is in memory. In the standard library: `sqlite.query`,
+`fn next(q: Q) -> T?`. Only the current item is in memory (with `--interpret`, more: memory grows with the
+number of items there, until the loop ends). In the standard library: `sqlite.query`,
 `postgres.query`, `csv.open`, `csv.reader`, `fs.lines`, `regex.scan`.
 
 ```

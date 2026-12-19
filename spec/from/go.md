@@ -8,7 +8,7 @@ Close to Go. Errors are a result type, not `(T, error)`; no methods, interfaces 
 | `nil` | `int?` and `return none` |
 | `v, err := f(); if err != nil { return err }` | `let v = parse(s)?` |
 | `fmt.Errorf("x %d", n)` | `fn f(k: int) -> int! { fail($"x {k}") }` |
-| `for rows.Next()`, `iter.Seq` | `fn next(q: Q) -> T?` in the module of `Q`, then `for r in q { }` |
+| `for rows.Next()`, `iter.Seq` | `use fs`, `for line in fs.lines(path)? { show(len(line)) }`; your own: fledge spec streams |
 | `for i, x := range xs` | `for i in 0..len(xs) { show(xs[i]) }`; `for v in xs { }` |
 | `func (p P) Norm() float64` | `fn norm(p: Point) -> f64 { return p.x }` |
 | `switch` | `match n { 1 => show(1), _ => show(2) }` |
