@@ -1169,6 +1169,15 @@ impl Lower<'_> {
             rewrite(self, format!("shader_fn_{name}_{}", names.join("_")), args);
             return r;
         }
+        // sample(t, s, uv, ivec2(dx, dy)): a constant offset in texels, as MSL and WGSL take it
+        if name == "sample" && args.len() == 4 && ts.first() == Some(&G::Tex) {
+            if ts[1..3] != [G::Smp, G::V(S::F, 2)] || ts[3] != G::V(S::I, 2) || const_offset(&args[3]).is_none() {
+                self.err("FDG0006", sp, "sample(texture2d, sampler, vec2, offset): the offset is ivec2(dx, dy) of integer literals from -8 to 7");
+                return G::Other;
+            }
+            rewrite(self, "shader_tex_sampleoff_texture2d".into(), args);
+            return G::V(S::F, 4);
+        }
         if let Some(&(_, n)) = TEX.iter().find(|f| f.0 == name) {
             let want: Vec<G> = match name.as_str() {
                 "sample" if ts.first() == Some(&G::Cube) => vec![G::Cube, G::Smp, G::V(S::F, 3)],
@@ -1383,6 +1392,25 @@ fn lit_index(i: &Expr, n: u8) -> Option<usize> {
         _ => None,
     }
 }
+/// The offset of `sample`, after lowering: ivec2(dx, dy) of integer literals from -8 to 7.
+fn const_offset(e: &Expr) -> Option<(i128, i128)> {
+    let lit = |e: &Expr| match &e.k {
+        EK::Int(k) => Some(*k),
+        EK::Neg(x) => match x.k {
+            EK::Int(k) => Some(-k),
+            _ => None,
+        },
+        _ => None,
+    };
+    let EK::Call(n, _, a, _) = &e.k else { return None };
+    let (x, y) = match a.len() {
+        2 if n == "shader_new_ivec2_int_int" => (lit(&a[0])?, lit(&a[1])?),
+        1 if n == "shader_new_ivec2_int" => (lit(&a[0])?, lit(&a[0])?),
+        _ => return None,
+    };
+    ((-8..=7).contains(&x) && (-8..=7).contains(&y)).then_some((x, y))
+}
+
 /// The type of an item of a vector, or of a column of a matrix.
 fn item(t: &G) -> G {
     match t {

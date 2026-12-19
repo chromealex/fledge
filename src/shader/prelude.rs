@@ -330,6 +330,10 @@ fn func(name: &str, more: &mut Vec<String>, structs: &HashMap<String, Vec<(Strin
                 "load" => format!("fn {name}(t: {t}, c: ivec2) -> vec4 {{\n    let x = min(max(c.x, 0), t.w - 1)\n    let y = min(max(c.y, 0), t.h - 1)\n    let i = (y * t.w + x) * 4\n    return vec4 {{ x: t.data[i], y: t.data[i + 1], z: t.data[i + 2], w: t.data[i + 3] }}\n}}"),
                 "store" => format!("fn {name}(t: {t}, c: ivec2, v: vec4) {{\n    if c.x < 0 || c.y < 0 || c.x >= t.w || c.y >= t.h {{\n        return\n    }}\n    let i = (c.y * t.w + c.x) * 4\n    t.data[i] = v.x\n    t.data[i + 1] = v.y\n    t.data[i + 2] = v.z\n    t.data[i + 3] = v.w\n}}"),
                 "size" => format!("fn {name}(t: {t}) -> ivec2 {{\n    return ivec2 {{ x: t.w, y: t.h }}\n}}"),
+                "sampleoff" => {
+                    more.push("shader_tex_sample_texture2d".into());
+                    format!("fn {name}(t: texture2d, s: sampler, uv: vec2, o: ivec2) -> vec4 {{\n    return shader_tex_sample_texture2d(t, s, vec2 {{ x: uv.x + float(o.x) / float(t.w), y: uv.y + float(o.y) / float(t.h) }})\n}}")
+                }
                 _ => {
                     more.push("shader_tex_load_texture2d".into());
                     more.push("shader_fn_mix_vec4_vec4_float".into());

@@ -103,11 +103,15 @@ and rust-gpu GPU and compile times of 7 render shaders, and every timing of the 
 - GPU time: in most rows all versions tie, within 3% or within the noise between runs. Fledge gives Metal the
   code a person would write, and the originals reach Metal through SPIRV-Cross, which also writes plain MSL.
   The rows that differ:
-  - `easu` loses: Fledge's MSL is 21% slower at 4K and 34% at 1080p. The SPIR-V route of the same port is just
-    as slow, so the cause is in the shape of the port (helper functions, vectors where the original uses
-    scalars), not in the MSL emitter. It is listed in QUEUE.md as an input for final tuning.
-  - The 1080p rows of `bloom_down` and `bloom_up` lose too, but they tie at 4K. These passes take under 0.2 ms,
-    and the difference changes between runs.
+  - `easu` lost in the table below: 21% at 4K, 34% at 1080p. The cause was the emitter, not the port. Metal kept
+    `easu_filter` as four real calls, because Fledge emitted plain functions. SPIRV-Cross marks every function
+    `always_inline`. Fledge now does too: every port compiles to one inlined function, as each original does.
+    The table has not been measured again since this fix.
+  - `bloom_down` and `bloom_up` lost at 1080p and tied at 4K. `bloom_down` computed its 13 tap offsets from the
+    texture size on every pixel. Bevy uses constant texel offsets, which Fledge now has
+    (`sample(t, s, uv, ivec2(dx, dy))`), so the port now does the same work as the original. `bloom_up` is the
+    same code as the original, apart from sampling level 0 explicitly where the original lets the GPU pick
+    the level. These rows have not been measured again either.
 - Slang and rust-gpu (measured so far: `deferred`, `ssao`, `shadow`, `gltf_pbr`): Slang through SPIR-V ties the
   others; Slang's own MSL is 6% slower in `gltf_pbr` at 4K. rust-gpu is 9% slower in `ssao` (cause not yet
   checked; its slices are bounds-checked) and 3-10% slower in `gltf_pbr`; it ties elsewhere. Both compile far slower:
@@ -126,8 +130,12 @@ and rust-gpu GPU and compile times of 7 render shaders, and every timing of the 
 
 To port these shaders, the compiler gained: workgroup arrays (`@workgroup(n)`), `barrier()` and
 `storage_barrier()`, subgroup operations, `bitcast_*`, bit counts, private arrays (`array(n, x)`), `gather`,
-`sample_level`, `texturecube`, and repeating samplers (`sampler(linear, repeat)`). All of them are covered by
-tests in `tests/shaders`. Two fixes make the SPIR-V route as fast as direct MSL:
+`sample_level`, `texturecube`, repeating samplers (`sampler(linear, repeat)`) and constant texel offsets
+(`sample(t, s, uv, ivec2(dx, dy))`). All of them are covered by
+tests in `tests/shaders`. Three fixes in code generation:
+
+- MSL helper functions are `always_inline`, as SPIRV-Cross emits them. Before this, Metal kept a large helper
+  that is called several times (`easu_filter`) as real calls.
 
 - naga no longer adds a loop counter to every loop, a bounds check to every access, or zeroing of workgroup
   memory. For `nbody` this took the SPIR-V route from 7.3 ms to 5.1 ms.
@@ -138,10 +146,11 @@ Still missing (the ports work around them; listed in QUEUE.md):
 
 - arrays in a uniform buffer: `deferred` reads its lights from a storage buffer instead.
 - depth textures: `taa` reads its depth from a float texture.
-- constant texel offsets in `sample`: Bevy's bloom offsets its UV instead.
 - `?:`, and `any` or `!=` on vectors.
 - push constants: the Vulkan originals' push constants become a uniform buffer.
 - a helper function cannot take an `image2d`. This is a WGSL limit, and it is now reported as FDG0013.
+
+## Results
 
 <!-- results -->
 
