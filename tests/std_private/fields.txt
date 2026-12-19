@@ -1,0 +1,28 @@
+# Fields of public structs of std/ that no page promises: the module uses them itself, and any release may change them
+# (COMPATIBILITY.md). One line per struct, names without a `_` at the start. tests/std_private/fields.py checks that
+# each field is here or on the module's page. A new field: document it if programs may use it, else name it here.
+cli.Opt: kind
+cli.Options: opts
+collections.Set: t
+collections.Deque: buf head n
+collections.Heap: a max
+collections.SortedMap: keys vals maxes n
+collections.Counter: t
+collections.LRU: cap idx keys vals prev next head tail
+com.GUID: lo hi
+com.Kind: iid wrap
+com.Scope: items
+csv.Reader: s i n f more short
+http.Server: id
+http.Stream: id
+inflate.Stream: d data at last out
+jobs.Job: id
+json.Reader: s i n err depth first from buf num whole
+postgres.Db: conns slots tx closed
+reflect.Reader: b i n err
+regex.Match: pattern
+sqlite.Db: h cache
+sqlite.Rows: db sql st n done
+websocket.Socket: id
+websocket.Server: id
+window.Window: h
