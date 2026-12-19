@@ -9,11 +9,10 @@ extern fn _item(out: ptr, indent: int, i: int) = "fdg_json_item"
 extern fn _field(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_field"
 extern fn _key(out: ptr, indent: int, i: int, key: str, n: long) = "fdg_json_key"
 extern fn _end(out: ptr, indent: int, end: int) = "fdg_json_close"
-extern fn _len(out: ptr) -> long = "fdg_json_len"
-extern fn _take(out: ptr, to: [u8]) = "fdg_json_take"
+extern fn _take(out: ptr) -> str = "fdg_json_take"
 extern fn _plain(s: str, n: long, i: long) -> long = "fdg_json_plain"
 extern fn _closing(s: str, n: long, i: long) -> long = "fdg_json_closing"
-extern fn _unescape(s: str, n: long, i: long, end: long, to: [u8], room: long) -> long = "fdg_json_unescape"
+extern fn _unescape(s: str, n: long, i: long, end: long, ok: [long], room: long) -> str = "fdg_json_unescape"
 extern fn _number(s: str, n: long, i: long, out: [f64], room: long) -> long = "fdg_json_number"
 extern fn _whole(s: str, n: long, i: long, out: [long], room: long) -> long = "fdg_json_whole"
 
@@ -30,14 +29,13 @@ struct Reader {
 	key: str
 	// for config: numbers and bools may also stand in strings, and errors name this instead of a place
 	from: str
-	// what the C functions fill: the text of a string with escapes, a number
-	buf: [u8]
+	// what the C functions fill
 	num: [f64]
 	whole: [long]
 }
 
 fn reader(text: str) -> Reader {
-	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", buf: [], num: [0.0], whole: [0] }
+	return Reader { s: text, i: 0, n: len(text), err: "", depth: 0, first: false, key: "", from: "", num: [0.0], whole: [0] }
 }
 
 // Stops reading: keeps the first error with its line and column.
@@ -178,11 +176,10 @@ fn string(r: Reader) -> str {
 	}
 	let end = int(_closing(s, n, i))
 	if end>=0&&end<r.n {
-		if len(r.buf)<end-start { r.buf = array(max(end-start, 2*len(r.buf)+256), 0) }
-		let made = int(_unescape(s, n, start, end, r.buf, len(r.buf)))
-		if made>=0 {
+		let text = _unescape(s, n, start, end, r.whole, len(r.whole))
+		if len(r.whole)>0&&r.whole[0]==1 {
 			r.i = end+1
-			return str(r.buf[..made])
+			return text
 		}
 	}
 	// something is wrong: the slow way finds the place and makes the error
@@ -623,9 +620,7 @@ fn writer() -> ptr {
 }
 
 fn written(out: ptr) -> str {
-	let b: [u8] = array(int(_len(out)), 0)
-	_take(out, b)
-	return str(b)
+	return _take(out)
 }
 
 // `s` as it is.

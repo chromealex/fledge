@@ -268,4 +268,17 @@ void *fdg_crypto_at(const char *s, int64_t n, int64_t k) {
 	(void)n;
 	return (void *)(s + k);
 }
-void *fdg_crypto_at_item(uint8_t *b, int64_t k) { return b + k; }
+// encrypt and decrypt make their results in place: room for a text of n bytes, the place k bytes into it, and the
+// finished text. The room begins with the first k bytes of b.
+char *tn_module_room(int64_t n);
+void tn_module_room_end(char *p, int64_t k);
+void *fdg_crypto_room(int64_t n, const uint8_t *b, int64_t k) {
+	char *p = tn_module_room(n);
+	if (k > 0) memcpy(p, b, (size_t)k);
+	return p;
+}
+void *fdg_crypto_in(char *p, int64_t k) { return p + k; }
+const char *fdg_crypto_text(char *p, int64_t n) {
+	tn_module_room_end(p, n);
+	return p;
+}
