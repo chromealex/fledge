@@ -86,17 +86,19 @@ pub fn decide(p: &mut Prog) {
         if tys.is_empty() || seen_enums[e] || !tys.iter().all(|t| scalar(t) || matches!(t, Ty::Struct(j) if value[*j])) {
             continue;
         }
-        let l = Layout::sized(&sizes(p, &tys, &value, &[]), 4);
+        let mut l = Layout::sized(&sizes(p, &tys, &value, &[]), 4);
+        l.align = l.align.max(4); // the tag; sizeof is a multiple of it, also for a bool?
+        l.size = (l.size + l.align - 1) / l.align * l.align;
         if l.size > MAX {
             continue;
         }
         let mut k = 0;
         for v in &mut p.enums[e].variants {
             let n = v.tys.len();
-            v.vat = Layout { off: l.off[k..k + n].to_vec(), order: (0..n).collect(), size: l.size, align: l.align.max(4) };
+            v.vat = Layout { off: l.off[k..k + n].to_vec(), order: (0..n).collect(), size: l.size, align: l.align };
             k += n;
         }
-        p.enums[e].vat = Layout { size: l.size, align: l.align.max(4), ..Layout::default() };
+        p.enums[e].vat = Layout { size: l.size, align: l.align, ..Layout::default() };
         p.enums[e].value = true;
     }
     let venums: Vec<bool> = p.enums.iter().map(|e| e.value).collect();

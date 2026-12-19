@@ -1,0 +1,35 @@
+// A `bool?` (4 bytes of tag, 1 of value) is stored in place in a struct: it takes 8 bytes there, as in C, or the
+// fields behind it get other places in C than in the compiler (found by bench/public/awfy/fdg/cd.fdg).
+struct Node {
+	id: int
+}
+
+struct Res {
+	fresh: bool
+	node: Node?
+	old: bool?
+}
+
+fn make(b: bool) -> Res {
+	if b { return Res { fresh: false, node: none, old: true } }
+	return Res { fresh: true, node: Node { id: 5 }, old: none }
+}
+
+fn show(r: Res) -> str {
+	var s = $"{r.fresh}"
+	if let n = r.node { s += $" node {n.id}" }
+	if let o = r.old { s += $" old {o}" }
+	return s
+}
+
+test "a bool? next to other fields" {
+	let all = [make(true), make(false), make(true)]
+	assert show(all[0])=="false old true"
+	assert show(all[1])=="true node 5"
+	assert show(all[2])=="false old true"
+}
+
+fn main() {
+	print(show(make(true)))
+	print(show(make(false)))
+}
