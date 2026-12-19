@@ -28,16 +28,17 @@ static inline uint32_t fdg_window_word(int32_t color) {
     memcpy(&v, q, 4);
     return v;
 }
+// one row of n pixels of the word v (the compiler turns the loop into vector stores)
+static inline void fdg_window_span(unsigned char *p, int64_t n, uint32_t v) {
+    for (int64_t i = 0; i < n; i++) memcpy(p + i * 4, &v, 4);
+}
 void fdg_window_rect(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t rw, int32_t rh, int32_t color) {
     int64_t x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = (int64_t)x + rw, y1 = (int64_t)y + rh;
     if (x1 > w) x1 = w;
     if (y1 > h) y1 = h;
     if (x0 >= x1 || y0 >= y1) return;
     uint32_t v = fdg_window_word(color);
-    uint32_t *row = malloc(sizeof(uint32_t) * (size_t)(x1 - x0));
-    for (int64_t i = 0; i < x1 - x0; i++) row[i] = v;
-    for (int64_t r = y0; r < y1; r++) memcpy(px + ((size_t)r * w + x0) * 4, row, (size_t)(x1 - x0) * 4);
-    free(row);
+    for (int64_t r = y0; r < y1; r++) fdg_window_span(px + ((size_t)r * w + x0) * 4, x1 - x0, v);
 }
 void fdg_window_clear(unsigned char *px, int32_t w, int32_t h, int32_t color) { fdg_window_rect(px, w, h, 0, 0, w, h, color); }
 void fdg_window_pixel(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t color) {
@@ -54,14 +55,20 @@ void fdg_window_line(unsigned char *px, int32_t w, int32_t h, int32_t x0, int32_
         if (e2 <= dx) { e += dx; y += sy; }
     }
 }
+// a filled circle: one span a row, x^2 + y^2 <= r^2; the half width only grows from the top row to the middle
 void fdg_window_circle(unsigned char *px, int32_t w, int32_t h, int32_t cx, int32_t cy, int32_t r, int32_t color) {
     if (r < 0) return;
-    for (int64_t dy = -r; dy <= r; dy++) {
-        int64_t y = cy + dy;
-        if (y < 0 || y >= h) continue;
-        int64_t dx = 0;
-        while ((dx + 1) * (dx + 1) + dy * dy <= (int64_t)r * r) dx++;
-        fdg_window_rect(px, w, h, (int32_t)(cx - dx), (int32_t)y, (int32_t)(2 * dx + 1), 1, color);
+    int64_t rr = (int64_t)r * r, dx = 0;
+    uint32_t v = fdg_window_word(color);
+    for (int64_t dy = -r; dy <= 0; dy++) {
+        while ((dx + 1) * (dx + 1) + dy * dy <= rr) dx++;
+        int64_t x0 = cx - dx, x1 = (int64_t)cx + dx + 1;
+        if (x0 < 0) x0 = 0;
+        if (x1 > w) x1 = w;
+        if (x0 >= x1) continue;
+        int64_t ya = cy + dy, yb = cy - dy;
+        if (ya >= 0 && ya < h) fdg_window_span(px + ((size_t)ya * w + x0) * 4, x1 - x0, v);
+        if (dy && yb >= 0 && yb < h) fdg_window_span(px + ((size_t)yb * w + x0) * 4, x1 - x0, v);
     }
 }
 static const unsigned char fdg_window_font[95][7] = {

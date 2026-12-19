@@ -2,6 +2,9 @@
 // std/lib/miniaudio.c, which is part of the runtime library; the fdgma_ functions below come from there.
 #include <math.h>
 #include <stdint.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -88,11 +91,25 @@ void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, i
         return;
     }
     if (sch == 1 && dch == 2) {
+        // mono into stereo, 8 frames at a time on ARM64 (the same operations as the loop below)
         float *d = dst + (at + f0) * 2;
-        for (int64_t f = f0; f < f1; f++, d += 2) {
-            float v = src[f] * g;
-            d[0] += v;
-            d[1] += v;
+        const float *s = src + f0;
+        int64_t n = f1 - f0, f = 0;
+#if defined(__aarch64__)
+        float32x4_t gv = vdupq_n_f32(g);
+        for (; f + 8 <= n; f += 8) {
+            float32x4_t a = vmulq_f32(vld1q_f32(s + f), gv), b = vmulq_f32(vld1q_f32(s + f + 4), gv);
+            float32x4x2_t x = vld2q_f32(d + 2 * f), y = vld2q_f32(d + 2 * f + 8);
+            x.val[0] = vaddq_f32(x.val[0], a); x.val[1] = vaddq_f32(x.val[1], a);
+            y.val[0] = vaddq_f32(y.val[0], b); y.val[1] = vaddq_f32(y.val[1], b);
+            vst2q_f32(d + 2 * f, x);
+            vst2q_f32(d + 2 * f + 8, y);
+        }
+#endif
+        for (; f < n; f++) {
+            float v = s[f] * g;
+            d[2 * f] += v;
+            d[2 * f + 1] += v;
         }
         return;
     }

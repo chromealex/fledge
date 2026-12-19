@@ -14,7 +14,7 @@ extern fn _write(path: str, px: [u8], w: int, h: int, format: int, quality: int)
 extern fn _buf_w(b: ptr) -> int = "fdg_image_buf_w"
 extern fn _buf_h(b: ptr) -> int = "fdg_image_buf_h"
 extern fn _buf_len(b: ptr) -> long = "fdg_image_buf_len"
-extern fn _buf_take(b: ptr, to: [u8]) = "fdg_image_buf_take"
+extern fn _buf_take(b: ptr, to: [u8]) -> bool = "fdg_image_buf_take"
 extern fn _resize(src: [u8], sw: int, sh: int, dst: [u8], dw: int, dh: int) = "fdg_image_resize"
 extern fn _gray(px: [u8], n: long) = "fdg_image_gray"
 extern fn _paste(dst: [u8], dw: int, dh: int, src: [u8], sw: int, sh: int, x: int, y: int) = "fdg_image_paste"
@@ -30,7 +30,9 @@ fn _take(b: ptr) -> Image! {
 	let w = _buf_w(b)
 	let h = _buf_h(b)
 	let px: [u8] = array(int(_buf_len(b)), 0)
-	_buf_take(b, px)
+	if !_buf_take(b, px) {
+		fail(_error())
+	}
 	return Image { width: w, height: h, pixels: px }
 }
 
