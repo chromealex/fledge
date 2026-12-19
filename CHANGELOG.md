@@ -86,15 +86,13 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
   (bench/modules/README.md).
-  (1.3x faster), and PNG files are written by Fledge's own encoder: 5 times as fast as before.
-  **PNG files are about 10% larger than before** (29.8 MB instead of 27.8 MB for a 4000 x 3000 photo), as with
-  the default of Rust's `image` crate, which makes the same trade.
 - `crypto.sha256` uses the SHA instructions of ARM64 and x86-64, and hashing copies nothing. `crypto.encrypt`
   and `decrypt` copy each box once, not three times.
 - `random.f64()` gives **other values for the same seed** than before: it now takes the xoshiro256+ output that
   the generator's authors advise for doubles. `random.int`, `bits`, `pick` and `shuffle` are unchanged.
 - `config`: quoted texts without escapes are read in one piece; `config.parse_env` of 200,000 variables took
   650 MB, now about 30. `unicode.codes` makes its array once, in the right size.
+- `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
 
@@ -174,6 +172,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   it captured with it. Before, it used the memory of the function that made it, also after that had returned.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`.
+- An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - `main` may wait on a channel for what a `websocket` or `http` handler will send: with `websocket` this was FDG1020
   (deadlock) until somebody connected.
 - Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
