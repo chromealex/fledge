@@ -1232,7 +1232,8 @@ The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 27.8 MB), Pillow 24.
 Fledge's PNG encoder by kind of picture. Sizes are multiples of stb's writer with zlib at level 2, which Fledge used
 before; "plain stb" is stb's writer with its own deflate, Pillow is as it comes. Times are CPU time of the encoder
 alone in ms, best of 7, Apple M3 Ultra, 2026-12-19, other programs running. "Runs only" is the encoder without its
-search for repeated parts. These are the pictures it was tuned on. Every file was decoded with Python's zlib and gave
+search for repeated parts. The times are preliminary: another program used about five cores while they were (or may
+have been) measured, so they will be measured again; the sizes do not depend on it. These are the pictures it was tuned on. Every file was decoded with Python's zlib and gave
 the same pixels.
 
 | Picture | size: Fledge | runs only | plain stb | Pillow | ms: Fledge | runs only | zlib 2 |
