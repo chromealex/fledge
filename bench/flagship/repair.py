@@ -3,6 +3,7 @@
 tools of each language do with them.
 
   python3 bench/flagship/repair.py [ID...]
+  python3 bench/flagship/repair.py --check       only whether every mistake fits the programs (tests/bench.sh)
 
 For each mistake and language:
 - detected: a compile error (Fledge: `fledge check`; Rust: `cargo build`), else a run-time error, else a wrong
@@ -62,6 +63,21 @@ def mutate(src, pairs):
         src = src[:i] + new + src[i + len(old):]
         lines |= set(range(first, first + max(new.count("\n"), 0) + 1))
     return src, lines
+
+
+def check_texts():
+    """every mistake still fits its program, checked before anything runs: fledge fmt may have changed the program"""
+    bad = []
+    for m in M:
+        for lang, orig in (("fdg", F_ORIG), ("rs", R_ORIG)):
+            try:
+                src, _ = mutate(orig, m[lang] or [])
+                if m[lang] and m["at_" + lang] and m["at_" + lang] not in src:
+                    raise SystemExit(f"no line has {m['at_' + lang]!r}")
+            except SystemExit as e:
+                bad.append(f"{m['id']}, {lang}: {e}")
+    if bad:
+        raise SystemExit("mutations.py does not fit the programs:\n" + "\n".join(bad))
 
 
 def right_line(src, line, lines, at):
@@ -191,6 +207,9 @@ def outcome_r(src, ref):
 
 
 def main():
+    check_texts()
+    if sys.argv[1:] == ["--check"]:
+        return
     if not os.path.exists(os.path.join(DATA, "access.jsonl")):
         subprocess.run([sys.executable, os.path.join(HERE, "gen.py"), DATA, "--access", "200000", "--app", "100000",
                         "--users", "5000"], check=True)

@@ -1,6 +1,7 @@
 #!/bin/bash
 # The summary of the benchmarks: bench/charts.py gives the committed files again, summary.json is sound, README.md holds only
-# the two summary charts, and the relative links of README.md and bench/*.md lead somewhere.
+# the two summary charts, the relative links of README.md and bench/*.md lead somewhere, and the mistakes that are put
+# into programs (bench/*/repair) still fit them.
 cd "$(dirname "$0")/.." || exit 1
 command -v python3 > /dev/null || { echo "SKIP bench.sh: no python3"; exit 0; }
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
@@ -66,5 +67,8 @@ for b in bad:
     print("FAIL", b)
 sys.exit(bool(bad))
 PY
+for f in bench/flagship/repair.py bench/zero/repair/repair.py; do
+    python3 $f --check || { echo "FAIL $f --check"; bad=1; }
+done
 [ $bad = 0 ] && echo "bench: ok"
 exit $bad

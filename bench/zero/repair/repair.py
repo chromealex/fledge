@@ -2,6 +2,7 @@
 """Agent repair without an LLM, Fledge against Zero: inject the mistakes of mutations.py into logstat one at a time.
 
   python3 bench/zero/repair/repair.py [ID...]       (ZERO=path/to/zero, default ~/Projects/zero-lang/v0.3.4/zero)
+  python3 bench/zero/repair/repair.py --check       only whether every mistake fits the programs (tests/bench.sh)
 
 For each mistake and language:
 - detected: compile error (Fledge `fledge check`; Zero `zero check`, then `zero build`, which rejects code the
@@ -62,6 +63,21 @@ def mutate(src, pairs):
         src = src[:i] + new + src[i + len(old):]
         lines |= set(range(first, first + new.count("\n") + 1))
     return src, lines
+
+
+def check_texts():
+    """every mistake still fits its program, checked before anything runs: fledge fmt may have changed the program"""
+    bad = []
+    for m in M:
+        for lang, orig in (("fdg", F_ORIG), ("zero", Z_ORIG)):
+            try:
+                src, _ = mutate(orig, m[lang] or [])
+                if m[lang] and m["at_" + lang] and m["at_" + lang] not in src:
+                    raise SystemExit(f"no line has {m['at_' + lang]!r}")
+            except SystemExit as e:
+                bad.append(f"{m['id']}, {lang}: {e}")
+    if bad:
+        raise SystemExit("mutations.py does not fit the programs:\n" + "\n".join(bad))
 
 
 def right_line(src, line, lines, at):
@@ -148,6 +164,9 @@ def z_plan():
             "other_fields": edits, "tokens": tokens(r.stdout)}
 
 
+check_texts()
+if sys.argv[1:] == ["--check"]:
+    sys.exit()
 open(FSRC, "w").write(F_ORIG)
 F_OUT = sh([FLEDGE, "run", "logstat.fdg"], cwd=FDIR).stdout
 z_reset()

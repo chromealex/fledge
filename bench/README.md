@@ -437,8 +437,9 @@ logscope's mistake set cannot go into Zero, so its kinds ([mutations.py](zero/re
 types, misspelt names, habits like `x++`, `or`, `===`, `null`, `let mut`, `;`, `.append`, `.unwrap()`, unhandled
 errors, off-by-one, wrong comparison, assignment to a parameter, shadowing) were put into logstat, a small log summary
 written in both ([logstat.fdg](zero/repair/logstat.fdg), [logstat.0](zero/repair/logstat.0)), 24 mistakes
-in both plus 5 Zero-only ones (`x++` was a mistake in both until Fledge got it as a statement; like `+=` it is now
-counted for Zero only). Zero's readable `zero check` text is what its docs tell agents to read; its
+in both plus 5 Zero-only ones (one of them is `x++`: Fledge now accepts it as
+valid, so like `+=` it is a mistake in Zero only). Found by the compiler: 21 of 24 each; with `x++` in the list it was
+21 against Zero's 22 of 25. Zero's readable `zero check` text is what its docs tell agents to read; its
 `--json` adds ~400 tokens of fixed facts to every answer.
 
 <!-- chart: zero-repair unit="" title="Fledge vs Zero: 24 mistakes in both" caption="no LLM; one run of the fix tool" higher -->
