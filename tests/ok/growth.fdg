@@ -1,0 +1,109 @@
+// Big arrays and texts that grow where they are: other names, fields, slices and threads keep seeing the right data.
+struct Log {
+	items: [long]
+	text: str
+}
+
+fn fill(n: int, k: long) -> [long] {
+	var a: [long] = []
+	for i in 0..n {
+		push(a, i*k)
+	}
+	return a
+}
+
+fn bad(a: [long], k: long) -> int {
+	var n = 0
+	for i in 0..len(a) {
+		if a[i]!=i*k {
+			n += 1
+		}
+	}
+	return n
+}
+
+test "a second name sees the growth" {
+	var a = fill(300_000, 3)
+	let b = a
+	let log = Log { items: a, text: "" }
+	for i in 300_000..1_500_000 {
+		push(a, long(i)*3)
+	}
+	assert(len(b)==1_500_000)
+	assert(len(log.items)==1_500_000)
+	assert(bad(b, 3)==0)
+	b[7] = 1
+	assert(a[7]==1)
+	assert(log.items[7]==1)
+}
+
+test "slices stay as they were" {
+	var a = fill(400_000, 1)
+	let part = a[100_000..399_000]
+	for i in 400_000..1_200_000 {
+		push(a, i)
+	}
+	a[100_000] = -1
+	assert(len(part)==299_000)
+	assert(part[0]==100_000)
+	assert(part[298_999]==398_999)
+}
+
+test "several arrays in turn" {
+	var all: [[long]] = []
+	for k in 0..6 {
+		push(all, fill(10, k))
+	}
+	for i in 60..3_000_000 {
+		push(all[i%6], long(len(all[i%6]))*(i%6))
+	}
+	for k in 0..6 {
+		assert(len(all[k])==500_000)
+		assert(bad(all[k], k)==0)
+	}
+}
+
+test "arrays from other threads grow on" {
+	let parts = map([1, 2, 3, 4], k => spawn fill(400_000, k))
+	var got: [[long]] = []
+	for p in parts {
+		push(got, wait(p))
+	}
+	for k in 0..4 {
+		for i in 400_000..900_000 {
+			push(got[k], long(i)*(k+1))
+		}
+	}
+	for k in 0..4 {
+		assert(bad(got[k], k+1)==0)
+	}
+}
+
+test "shrink and grow again" {
+	var a = fill(1_000_000, 2)
+	for i in 0..900_000 {
+		pop(a)
+	}
+	assert(len(a)==100_000)
+	for i in 100_000..1_100_000 {
+		push(a, long(i)*2)
+	}
+	assert(bad(a, 2)==0)
+}
+
+test "texts" {
+	var s = ""
+	for i in 0..700_000 {
+		s += "abcde"
+	}
+	let t = s
+	s += "!"
+	assert(len(t)==3_500_000)
+	assert(len(s)==3_500_001)
+	assert(t[3_499_999]==s[3_499_999])
+	assert(s[0..5]=="abcde")
+}
+
+fn main() {
+	print("ok")
+}

@@ -882,6 +882,31 @@ TN void tn_release(char *m) {
         if (__builtin_expect((char *)tn_bigs >= m && (char *)tn_bigs < tn_cur, 0)) tn_drop_after(m);
         TN_POISON(m, tn_cur - m);
         tn_cur = m;
+#ifdef __APPLE__
+// macOS has no mremap. A block that grows gets its new pages right after the old ones when nothing lies there:
+// nothing is copied, and the old and the new block never exist together. A block that grows for the first time moves
+// to the start of a range of 64 GB that others leave alone. That is only addresses, which the system may still give
+// to other mappings. Sizes are rounded.
+static void *tn_pages_at(char *at, size_t n) {
+    void *p = mmap(at, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == at) return p;
+    if (p != MAP_FAILED) munmap(p, n);
+    return 0;
+}
+__attribute__((noinline)) TN_TINY static void *tn_grow_big(char *p, size_t old, size_t n) {
+    static uint64_t next;
+    if (n < old) { TN_UNROOT(p, old); munmap(p + n, old - n); TN_ROOT(p, n); return p; }
+    if (tn_pages_at(p + old, n - old)) { TN_UNROOT(p, old); TN_ROOT(p, n); return p; }
+    char *q = 0;
+    for (int i = 0; i < 4 && !q; i++) // 1024 ranges from 1 TB on, in turn; one may be taken by an older block
+        q = tn_pages_at((char *)(((uint64_t)1 << 40) + ((__atomic_fetch_add(&next, 1, __ATOMIC_RELAXED) & 1023) << 36)), n);
+    if (q) TN_ROOT(q, n); else q = tn_big(n);
+    if (!q) return 0;
+    memcpy(q, p, old);
+    tn_unmap(p, old);
+    return q;
+}
+#endif
     } else tn_release_slow(m);
 }
 __attribute__((malloc)) TN void *tn_alloc(int64_t n) {
@@ -1095,6 +1120,11 @@ TN tn_str *tn_concat_n(tn_str **v, int64_t n) {
 TN_COLD static tn_str *tn_append_slow(tn_str *s, int64_t own, tn_str *x, tn_side *rs) {
     int64_t n = s->len, k = x->len, need = n + k;
     if (need > INT32_MAX) tn_panic(10, 0, 0, 0);
+#ifdef __APPLE__
+        q = tn_grow_big(p, tn_round(old), tn_round(n));
+        if (!q) tn_panic(10, 0, 0, 0);
+        return q;
+#endif
     int64_t cap = need < 16 ? 20 : own ? 2 * need : need + need / 8;
     if (cap > INT32_MAX) cap = INT32_MAX;
     // 8 bytes for the record of a large buffer (see tn_bigrec) or 0, 8 for the capacity, 4 for the length, then the text
