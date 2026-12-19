@@ -11,7 +11,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#define NOUSER // CreateWindow and the like are macros there
+#define NOUSER // CreateWindow is a macro there; another module may have included it before, hence the brackets below
 #define NOGDI
 #include <windows.h>
 #define dlopen(name, mode) ((void *)LoadLibraryA(name))
@@ -260,7 +260,7 @@ void *fdg_window_open(const char *title, int32_t w, int32_t h, _Bool real) {
     tn_cap_need('d', "open a window");
     if (!fdg_window_load()) { fdg_window_drop(x); return 0; }
     // centred (0x2FFF0000), shown (0x4) and resizable (0x20); the picture scales with the window
-    x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, 0x4 | 0x20);
+    x->win = (fdg_window_sdl.CreateWindow)(title, 0x2FFF0000, 0x2FFF0000, w, h, 0x4 | 0x20);
     if (x->win) x->ren = fdg_window_sdl.CreateRenderer(x->win, -1, 0x2 | 0x4); // accelerated, vsync
     if (x->win && !x->ren) x->ren = fdg_window_sdl.CreateRenderer(x->win, -1, 0);
     // SDL_PIXELFORMAT_ABGR8888: the bytes R, G, B, A on little-endian machines; streaming access
@@ -290,7 +290,7 @@ void *fdg_window_open_gpu(const char *title, int32_t w, int32_t h, _Bool hidden)
     flags |= 0x20000000; // SDL_WINDOW_METAL
     if (!fdg_window_sdl.Metal_CreateView) { strcpy(fdg_window_err, "SDL2 is older than 2.0.12: no SDL_Metal_CreateView"); fdg_window_drop(x); return 0; }
 #endif
-    x->win = fdg_window_sdl.CreateWindow(title, 0x2FFF0000, 0x2FFF0000, w, h, flags);
+    x->win = (fdg_window_sdl.CreateWindow)(title, 0x2FFF0000, 0x2FFF0000, w, h, flags);
 #ifdef __APPLE__
     if (x->win) {
         x->metal_view = fdg_window_sdl.Metal_CreateView(x->win);
