@@ -44,6 +44,24 @@ if xcrun --show-sdk-path > /dev/null 2>&1; then
     grep -q '^fn MTKViewDelegate_drawInMTKView(c: objc.id, f: fn(objc.id, objc.id)) -> bool' "$dir/apple.fdg" || fail "objc_bindgen: no delegate method"
     "$fledge" fmt "$dir/apple.fdg" > /dev/null || fail "fmt of the bindings"
     cmp -s "$dir/apple.fdg" "$m/apple.fdg" || echo "note: examples/metal/apple.fdg differs from this SDK's (regenerate it with the line in examples/metal/README.md)"
+    # a value that is another one on the other kind of Mac stops it; BOOL has another encoding there and does not
+    python3 - "$here/../tools" > "$dir/log" 2>&1 <<'PY' || fail "objc_bindgen: arm64 against x86-64: $(cat "$dir/log")"
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.dont_write_bytecode = True
+from objc_bindgen import Probe, same_on_intel
+def both(structs, consts):
+    return [Probe(["Foundation"], structs, consts, ["-target", t + "-apple-macos12.0"]) for t in ("arm64", "x86_64")]
+same_on_intel(*both(["NSRange", "NSDecimal"], ["NSOrderedAscending", "__INT_MAX__"]))
+arm, intel = both(["NSRange"], ["__LDBL_DIG__", "__INT_MAX__"])
+arm.structs["Flag"], intel.structs["Flag"] = (1, "{Flag=B}"), (1, "{Flag=c}")
+try:
+    same_on_intel(arm, intel)
+except SystemExit as e:
+    assert "__LDBL_DIG__" in str(e) and "Flag" not in str(e) and "__INT_MAX__" not in str(e) and "NSRange" not in str(e), e
+else:
+    sys.exit("no error for __LDBL_DIG__")
+PY
 else
     echo "SKIP objc_bindgen: no macOS SDK"
 fi

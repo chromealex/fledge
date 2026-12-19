@@ -74,6 +74,8 @@ int main(int argc, char **argv) {
         }
         if (argc - a < 3) { fprintf(stderr, "usage: see metalrun.m\n"); return 2; }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        // textures that the CPU fills or reads: a GPU with its own memory has no shared ones
+        MTLStorageMode shared = dev.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
         NSError *err = nil;
         NSString *src = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:argv[a]] encoding:NSUTF8StringEncoding error:&err];
         if (!src) { fprintf(stderr, "metalrun: cannot read %s\n", argv[a]); return 2; }
@@ -186,7 +188,7 @@ int main(int argc, char **argv) {
                 }
                 MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:pf width:w height:h mipmapped:NO];
                 td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-                td.storageMode = MTLStorageModeShared;
+                td.storageMode = shared;
                 id<MTLTexture> t = [dev newTextureWithDescriptor:td];
                 if (r[0] == 't') {
                     NSData *d = readAll(path);
@@ -201,7 +203,7 @@ int main(int argc, char **argv) {
                 MTLTextureDescriptor *td = [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float size:n mipmapped:levels > 1];
                 td.mipmapLevelCount = levels;
                 td.usage = MTLTextureUsageShaderRead;
-                td.storageMode = MTLStorageModeShared;
+                td.storageMode = shared;
                 id<MTLTexture> t = [dev newTextureWithDescriptor:td];
                 NSData *d = readAll(path);
                 const char *p = d.bytes;
@@ -299,7 +301,7 @@ int main(int argc, char **argv) {
             if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
             MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:tf width:W height:H mipmapped:NO];
             td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-            td.storageMode = MTLStorageModeShared;
+            td.storageMode = shared;
             for (NSUInteger c = 0; c < targetPaths.count; c++) [targets addObject:[dev newTextureWithDescriptor:td]];
         } else {
             W = atoi(argv[a + 4]); H = atoi(argv[a + 5]);
@@ -324,7 +326,7 @@ int main(int argc, char **argv) {
             if (!rps) { fprintf(stderr, "metalrun: %s\n", err.localizedDescription.UTF8String); return 1; }
             MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:tf width:W height:H mipmapped:NO];
             td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-            td.storageMode = MTLStorageModeShared;
+            td.storageMode = shared;
             for (NSUInteger k = 0; k < targetPaths.count; k++) [targets addObject:[dev newTextureWithDescriptor:td]];
         }
         for (int it = 0; it < repeat; it++) {
@@ -385,6 +387,15 @@ int main(int argc, char **argv) {
         }
         NSMutableArray *outs = [NSMutableArray arrayWithArray:imgOut];
         for (NSUInteger k = 0; k < targets.count; k++) [outs addObject:@[ targets[k], targetPaths[k] ]];
+        if (shared == MTLStorageModeManaged && outs.count) {
+            id<MTLCommandBuffer> cb = [q commandBuffer];
+            id<MTLBlitCommandEncoder> e = [cb blitCommandEncoder];
+            for (NSArray *o in outs) [e synchronizeResource:o[0]];
+            [e endEncoding];
+            [cb commit];
+            [cb waitUntilCompleted];
+            if (cb.error) { fprintf(stderr, "metalrun: %s\n", cb.error.localizedDescription.UTF8String); return 1; }
+        }
         for (NSArray *o in outs) {
             id<MTLTexture> t = o[0];
             MTLPixelFormat f = t.pixelFormat;
