@@ -109,7 +109,8 @@ jobs:
 
   # the whole suite on the slow machines, its parts (tests/parts) side by side, against the binary in the archive
   test:
-    if: inputs.check_release == ''
+    # also when the build of another system failed: each needs only its own archive
+    if: ${{ !cancelled() && inputs.check_release == '' }}
     needs: build
     name: test ${{ matrix.target }} ${{ matrix.part }}
     runs-on: ${{ matrix.target == 'x86_64-apple-darwin' && 'macos-15-intel' || 'windows-latest' }}
