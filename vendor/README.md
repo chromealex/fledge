@@ -10,3 +10,20 @@ Small, widely used libraries that standard modules compile in (see std/README.md
 
 The copy of miniaudio.h carries a small change in its Web Audio backend (ignores a rejected autoplay resume of a
 closed context); that backend is only built for Emscripten, never by Fledge.
+
+## Windows metadata
+
+Not in the repository: tools/winmd.sh fetches Windows.Win32.winmd from Microsoft's crate windows-bindgen 0.66.0
+(github.com/microsoft/windows-rs, MIT OR Apache-2.0). Files that `fledge bind` made from it are: examples/d3d12/d3d.{fdg,c}
+and tests/com/stream.{fdg,c}. Their licence text (MIT, copyright Microsoft Corporation) is `windows-bindgen/license-mit`.
+
+## WebIDL of browser APIs
+
+Not compiled: tools/webidl.py reads them to generate std/webgl.{fdg,js} and std/webgpu.{fdg,js} (spec/interop.md).
+Fetched 2026-12-18.
+
+| File | Source | License |
+|---|---|---|
+| `webidl/webgl1.idl` | registry.khronos.org/webgl/specs/latest/1.0/webgl.idl | Khronos (MIT-style), in the file |
+| `webidl/webgl2.idl` | registry.khronos.org/webgl/specs/latest/2.0/webgl2.idl | Khronos (MIT-style), in the file |
+| `webidl/webgpu.idl` | github.com/w3c/webref, ed/idl/webgpu.idl (IDL extracted from the WebGPU editor's draft) | W3C Software and Document License, `webidl/LICENSE.w3c` |

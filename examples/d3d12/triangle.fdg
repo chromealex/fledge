@@ -1,0 +1,320 @@
+// Direct3D 12 from Fledge: a triangle and a compute shader on the WARP adapter, checked by reading pixels back.
+// The bindings d3d.fdg/d3d.c come from Windows metadata (`bash examples/d3d12/bind.sh`); the shaders from
+// shaders.fdg (`fledge shader shaders.fdg --target hlsl -o shaders.hlsl`). Run: fledge run triangle.fdg shaders.hlsl
+use d3d
+use com
+
+const W = 64
+const H = 64
+
+struct Gpu {
+	dev: d3d.ID3D12Device
+	queue: d3d.ID3D12CommandQueue
+	alloc: d3d.ID3D12CommandAllocator
+	list: d3d.ID3D12GraphicsCommandList
+	fence: d3d.ID3D12Fence
+}
+
+// the WARP adapter: Direct3D 12 in software, on every Windows
+fn open_gpu() -> Gpu! {
+	let factory = d3d.CreateDXGIFactory2(0, d3d.IDXGIFactory4_kind())?
+	let adapter = d3d.IDXGIFactory4_EnumWarpAdapter(factory, d3d.IDXGIAdapter_kind())?
+	let dev = d3d.D3D12CreateDevice(d3d.IDXGIAdapter_as_IUnknown(adapter), d3d.D3D_FEATURE_LEVEL_11_0, d3d.ID3D12Device_kind())?
+	d3d.IDXGIAdapter_Release(adapter)
+	d3d.IDXGIFactory4_Release(factory)
+	let qd = d3d.new_D3D12_COMMAND_QUEUE_DESC()
+	qd.Type = d3d.D3D12_COMMAND_LIST_TYPE_DIRECT
+	let queue = d3d.ID3D12Device_CreateCommandQueue(dev, qd, d3d.ID3D12CommandQueue_kind())?
+	let alloc = d3d.ID3D12Device_CreateCommandAllocator(dev, d3d.D3D12_COMMAND_LIST_TYPE_DIRECT, d3d.ID3D12CommandAllocator_kind())?
+	let list = d3d.ID3D12Device_CreateCommandList(dev, 0, d3d.D3D12_COMMAND_LIST_TYPE_DIRECT, alloc, none, d3d.ID3D12GraphicsCommandList_kind())?
+	d3d.ID3D12GraphicsCommandList_Close(list)?
+	let fence = d3d.ID3D12Device_CreateFence(dev, 0, d3d.D3D12_FENCE_FLAG_NONE, d3d.ID3D12Fence_kind())?
+	return Gpu { dev: dev, queue: queue, alloc: alloc, list: list, fence: fence }
+}
+
+fn close_gpu(g: Gpu) {
+	d3d.ID3D12Fence_Release(g.fence)
+	d3d.ID3D12GraphicsCommandList_Release(g.list)
+	d3d.ID3D12CommandAllocator_Release(g.alloc)
+	d3d.ID3D12CommandQueue_Release(g.queue)
+	d3d.ID3D12Device_Release(g.dev)
+}
+
+// run the recorded commands and wait for them
+fn submit(g: Gpu, n: u64) -> ! {
+	d3d.ID3D12GraphicsCommandList_Close(g.list)?
+	d3d.ID3D12CommandQueue_ExecuteCommandLists(g.queue, [d3d.ID3D12GraphicsCommandList_as_ID3D12CommandList(g.list)])
+	d3d.ID3D12CommandQueue_Signal(g.queue, g.fence, n)?
+	// without an event, SetEventOnCompletion waits until the fence has the value
+	d3d.ID3D12Fence_SetEventOnCompletion(g.fence, n, com.null())?
+	return
+}
+
+fn begin(g: Gpu, pso: d3d.ID3D12PipelineState?) -> ! {
+	d3d.ID3D12CommandAllocator_Reset(g.alloc)?
+	d3d.ID3D12GraphicsCommandList_Reset(g.list, g.alloc, pso)?
+	return
+}
+
+// HLSL to bytecode with the compiler of Windows (d3dcompiler_47.dll)
+fn compile(src: str, entry: str, target: str) -> d3d.ID3DBlob! {
+	let errs = com.scratch(8)
+	if let code = d3d.D3DCompile(com.cstr(src), u64(len(src)), "shaders.hlsl", none, none, entry, target, d3d.D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, errs) {
+		return code
+	} else e {
+		let p = com.get_ptr(errs, 0)
+		if !com.is_null(p) {
+			let msg = d3d.ID3DBlob { raw: p }
+			fail(e+"\n"+com.text(d3d.ID3DBlob_GetBufferPointer(msg)))
+		}
+		fail(e)
+	}
+}
+
+fn bytecode(b: d3d.ID3DBlob) -> d3d.D3D12_SHADER_BYTECODE {
+	return d3d.D3D12_SHADER_BYTECODE { pShaderBytecode: d3d.ID3DBlob_GetBufferPointer(b), BytecodeLength: d3d.ID3DBlob_GetBufferSize(b) }
+}
+
+fn root_signature(dev: d3d.ID3D12Device, params: [d3d.D3D12_ROOT_PARAMETER], flags: int) -> d3d.ID3D12RootSignature! {
+	let desc = d3d.new_D3D12_ROOT_SIGNATURE_DESC()
+	desc.pParameters = params
+	desc.Flags = flags
+	let blob = d3d.D3D12SerializeRootSignature(desc, d3d.D3D_ROOT_SIGNATURE_VERSION_1, com.null())?
+	let rs = d3d.ID3D12Device_CreateRootSignature(dev, 0, d3d.ID3DBlob_GetBufferPointer(blob), d3d.ID3DBlob_GetBufferSize(blob), d3d.ID3D12RootSignature_kind())
+	d3d.ID3DBlob_Release(blob)
+	return rs
+}
+
+fn buffer(dev: d3d.ID3D12Device, heap: int, size: u64, flags: int, state: int) -> d3d.ID3D12Resource! {
+	let hp = d3d.new_D3D12_HEAP_PROPERTIES()
+	hp.Type = heap
+	let rd = d3d.new_D3D12_RESOURCE_DESC()
+	rd.Dimension = d3d.D3D12_RESOURCE_DIMENSION_BUFFER
+	rd.Width = size
+	rd.Height = 1
+	rd.DepthOrArraySize = 1
+	rd.MipLevels = 1
+	rd.SampleDesc.Count = 1
+	rd.Layout = d3d.D3D12_TEXTURE_LAYOUT_ROW_MAJOR
+	rd.Flags = flags
+	return d3d.ID3D12Device_CreateCommittedResource(dev, hp, d3d.D3D12_HEAP_FLAG_NONE, rd, state, none, d3d.ID3D12Resource_kind())
+}
+
+fn barrier(r: d3d.ID3D12Resource, before: int, after: int) -> d3d.D3D12_RESOURCE_BARRIER {
+	let t = d3d.new_D3D12_RESOURCE_TRANSITION_BARRIER()
+	t.pResource = r
+	t.Subresource = d3d.D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES
+	t.StateBefore = before
+	t.StateAfter = after
+	let b = d3d.new_D3D12_RESOURCE_BARRIER()
+	b.Type = d3d.D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
+	b.Anonymous = d3d.D3D12_RESOURCE_BARRIER_Anonymous_Transition(t)
+	return b
+}
+
+// the triangle into a W x H RGBA8 texture, read back as bytes
+fn draw(g: Gpu, src: str) -> [u8]! {
+	// the objects made here, released together at the end
+	let s = com.scope()
+	let vs = compile(src, "vs", "vs_5_0")?
+	com.own(s, vs.raw)
+	let ps = compile(src, "ps", "ps_5_0")?
+	com.own(s, ps.raw)
+	let empty: [d3d.D3D12_ROOT_PARAMETER] = []
+	let rs = root_signature(g.dev, empty, d3d.D3D12_ROOT_SIGNATURE_FLAG_NONE)?
+	com.own(s, rs.raw)
+
+	let pd = d3d.new_D3D12_GRAPHICS_PIPELINE_STATE_DESC()
+	pd.pRootSignature = rs
+	pd.VS = bytecode(vs)
+	pd.PS = bytecode(ps)
+	// the defaults of d3dx12.h: no blending, no depth test, but every enum valid
+	for rt in pd.BlendState.RenderTarget {
+		rt.SrcBlend = d3d.D3D12_BLEND_ONE
+		rt.DestBlend = d3d.D3D12_BLEND_ZERO
+		rt.BlendOp = d3d.D3D12_BLEND_OP_ADD
+		rt.SrcBlendAlpha = d3d.D3D12_BLEND_ONE
+		rt.DestBlendAlpha = d3d.D3D12_BLEND_ZERO
+		rt.BlendOpAlpha = d3d.D3D12_BLEND_OP_ADD
+		rt.LogicOp = d3d.D3D12_LOGIC_OP_NOOP
+		rt.RenderTargetWriteMask = d3d.D3D12_COLOR_WRITE_ENABLE_ALL
+	}
+	let ds = pd.DepthStencilState
+	ds.DepthWriteMask = d3d.D3D12_DEPTH_WRITE_MASK_ALL
+	ds.DepthFunc = d3d.D3D12_COMPARISON_FUNC_LESS
+	ds.StencilReadMask = 255
+	ds.StencilWriteMask = 255
+	for f in [ds.FrontFace, ds.BackFace] {
+		f.StencilFailOp = d3d.D3D12_STENCIL_OP_KEEP
+		f.StencilDepthFailOp = d3d.D3D12_STENCIL_OP_KEEP
+		f.StencilPassOp = d3d.D3D12_STENCIL_OP_KEEP
+		f.StencilFunc = d3d.D3D12_COMPARISON_FUNC_ALWAYS
+	}
+	pd.SampleMask = 0xFFFFFFFF
+	pd.RasterizerState.FillMode = d3d.D3D12_FILL_MODE_SOLID
+	pd.RasterizerState.CullMode = d3d.D3D12_CULL_MODE_NONE
+	pd.RasterizerState.DepthClipEnable = 1
+	pd.PrimitiveTopologyType = d3d.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
+	pd.NumRenderTargets = 1
+	pd.RTVFormats[0] = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
+	pd.SampleDesc.Count = 1
+	let pso = d3d.ID3D12Device_CreateGraphicsPipelineState(g.dev, pd, d3d.ID3D12PipelineState_kind())?
+	com.own(s, pso.raw)
+
+	let hp = d3d.new_D3D12_HEAP_PROPERTIES()
+	hp.Type = d3d.D3D12_HEAP_TYPE_DEFAULT
+	let td = d3d.new_D3D12_RESOURCE_DESC()
+	td.Dimension = d3d.D3D12_RESOURCE_DIMENSION_TEXTURE2D
+	td.Width = u64(W)
+	td.Height = H
+	td.DepthOrArraySize = 1
+	td.MipLevels = 1
+	td.Format = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
+	td.SampleDesc.Count = 1
+	td.Flags = d3d.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
+	let tex = d3d.ID3D12Device_CreateCommittedResource(g.dev, hp, d3d.D3D12_HEAP_FLAG_NONE, td, d3d.D3D12_RESOURCE_STATE_RENDER_TARGET, none, d3d.ID3D12Resource_kind())?
+	com.own(s, tex.raw)
+	let pitch = W*4 // a multiple of 256, as copies need
+	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(pitch*H), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
+	com.own(s, rb.raw)
+
+	let hd = d3d.new_D3D12_DESCRIPTOR_HEAP_DESC()
+	hd.Type = d3d.D3D12_DESCRIPTOR_HEAP_TYPE_RTV
+	hd.NumDescriptors = 1
+	let heap = d3d.ID3D12Device_CreateDescriptorHeap(g.dev, hd, d3d.ID3D12DescriptorHeap_kind())?
+	com.own(s, heap.raw)
+	let rtv = d3d.ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(heap)
+	d3d.ID3D12Device_CreateRenderTargetView(g.dev, tex, none, rtv)
+
+	begin(g, pso)?
+	let l = g.list
+	d3d.ID3D12GraphicsCommandList_SetGraphicsRootSignature(l, rs)
+	let vp = d3d.D3D12_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: f32(W), Height: f32(H), MinDepth: 0.0, MaxDepth: 1.0 }
+	d3d.ID3D12GraphicsCommandList_RSSetViewports(l, [vp])
+	d3d.ID3D12GraphicsCommandList_RSSetScissorRects(l, [d3d.RECT { left: 0, top: 0, right: W, bottom: H }])
+	d3d.ID3D12GraphicsCommandList_OMSetRenderTargets(l, 1, rtv, 0, none)
+	d3d.ID3D12GraphicsCommandList_ClearRenderTargetView(l, rtv, [0.0, 0.0, 0.0, 1.0], [])
+	d3d.ID3D12GraphicsCommandList_IASetPrimitiveTopology(l, d3d.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST)
+	d3d.ID3D12GraphicsCommandList_DrawInstanced(l, 3, 1, 0, 0)
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [barrier(tex, d3d.D3D12_RESOURCE_STATE_RENDER_TARGET, d3d.D3D12_RESOURCE_STATE_COPY_SOURCE)])
+
+	let dst = d3d.new_D3D12_TEXTURE_COPY_LOCATION()
+	dst.pResource = rb
+	dst.Type = d3d.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT
+	let fp = d3d.new_D3D12_PLACED_SUBRESOURCE_FOOTPRINT()
+	fp.Footprint.Format = d3d.DXGI_FORMAT_R8G8B8A8_UNORM
+	fp.Footprint.Width = W
+	fp.Footprint.Height = H
+	fp.Footprint.Depth = 1
+	fp.Footprint.RowPitch = pitch
+	dst.Anonymous = d3d.D3D12_TEXTURE_COPY_LOCATION_Anonymous_PlacedFootprint(fp)
+	let srcloc = d3d.new_D3D12_TEXTURE_COPY_LOCATION()
+	srcloc.pResource = tex
+	srcloc.Type = d3d.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
+	srcloc.Anonymous = d3d.D3D12_TEXTURE_COPY_LOCATION_Anonymous_SubresourceIndex(0)
+	d3d.ID3D12GraphicsCommandList_CopyTextureRegion(l, dst, 0, 0, 0, srcloc, none)
+	submit(g, 1)?
+
+	let pixels = read_back(rb, pitch*H)
+	com.release_all(s)
+	return pixels
+}
+
+fn read_back(r: d3d.ID3D12Resource, n: int) -> [u8]! {
+	let p = d3d.ID3D12Resource_Map(r, 0, none)?
+	let b: [u8] = array(n, 0)
+	for i in 0..n {
+		b[i] = com.get_u8(p, long(i))
+	}
+	d3d.ID3D12Resource_Unmap(r, 0, none)
+	return b
+}
+
+// the compute shader writes i*i into a buffer of 256 floats
+fn squares(g: Gpu, src: str) -> [f32]! {
+	let cs = compile(src, "squares", "cs_5_0")?
+	let p = d3d.new_D3D12_ROOT_PARAMETER()
+	p.ParameterType = d3d.D3D12_ROOT_PARAMETER_TYPE_UAV
+	p.Anonymous = d3d.D3D12_ROOT_PARAMETER_Anonymous_Descriptor(d3d.D3D12_ROOT_DESCRIPTOR { ShaderRegister: 0, RegisterSpace: 0 })
+	p.ShaderVisibility = d3d.D3D12_SHADER_VISIBILITY_ALL
+	let rs = root_signature(g.dev, [p], d3d.D3D12_ROOT_SIGNATURE_FLAG_NONE)?
+	let pd = d3d.new_D3D12_COMPUTE_PIPELINE_STATE_DESC()
+	pd.pRootSignature = rs
+	pd.CS = bytecode(cs)
+	let pso = d3d.ID3D12Device_CreateComputePipelineState(g.dev, pd, d3d.ID3D12PipelineState_kind())?
+	let n = 256
+	let buf = buffer(g.dev, d3d.D3D12_HEAP_TYPE_DEFAULT, u64(n*4), d3d.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, d3d.D3D12_RESOURCE_STATE_UNORDERED_ACCESS)?
+	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(n*4), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
+
+	begin(g, pso)?
+	let l = g.list
+	d3d.ID3D12GraphicsCommandList_SetComputeRootSignature(l, rs)
+	d3d.ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(l, 0, d3d.ID3D12Resource_GetGPUVirtualAddress(buf))
+	d3d.ID3D12GraphicsCommandList_Dispatch(l, n/64, 1, 1)
+	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [barrier(buf, d3d.D3D12_RESOURCE_STATE_UNORDERED_ACCESS, d3d.D3D12_RESOURCE_STATE_COPY_SOURCE)])
+	d3d.ID3D12GraphicsCommandList_CopyResource(l, rb, buf)
+	submit(g, 2)?
+
+	let p2 = d3d.ID3D12Resource_Map(rb, 0, none)?
+	var out: [f32] = []
+	for i in 0..n {
+		push(out, com.get_f32(p2, long(i)*4))
+	}
+	d3d.ID3D12Resource_Unmap(rb, 0, none)
+	d3d.ID3D12Resource_Release(rb)
+	d3d.ID3D12Resource_Release(buf)
+	d3d.ID3D12PipelineState_Release(pso)
+	d3d.ID3D12RootSignature_Release(rs)
+	d3d.ID3DBlob_Release(cs)
+	return out
+}
+
+fn pixel(px: [u8], x: int, y: int) -> str {
+	let i = (y*W+x)*4
+	return $"{px[i]},{px[i + 1]},{px[i + 2]},{px[i + 3]}"
+}
+
+fn main() {
+	let a = args()
+	if len(a)<1 {
+		print("usage: fledge run triangle.fdg shaders.hlsl")
+		exit(2)
+	}
+	let src = read_file(a[0])
+	if let g = open_gpu() {
+		check(g, src)
+		close_gpu(g)
+	} else e {
+		print(e)
+		exit(1)
+	}
+	print($"live references {com.live()}")
+	assert com.live()==0
+	print("ok")
+}
+
+fn check(g: Gpu, src: str) {
+	if let px = draw(g, src) {
+		// the corner keeps the clear color; the middle is inside the triangle, a mix of its three colors
+		let corner = pixel(px, 0, 0)
+		let mid = pixel(px, W/2, H/2)
+		let top = pixel(px, W/2, 12)
+		print($"corner {corner} middle {mid} top {top}")
+		assert corner=="0,0,0,255"
+		let m = (H/2*W+W/2)*4
+		assert px[m+3]==255&&px[m]+px[m+1]+px[m+2]>200
+		// near the top corner: mostly red
+		let t = (12*W+W/2)*4
+		assert px[t]>150&&px[t+1]<100
+	} else e {
+		print(e)
+		exit(1)
+	}
+	if let out = squares(g, src) {
+		print($"squares {out[3]} {out[255]}")
+		assert out[3]==9.0&&out[255]==65025.0
+	} else e {
+		print(e)
+		exit(1)
+	}
+}

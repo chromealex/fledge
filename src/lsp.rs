@@ -477,8 +477,9 @@ impl Analysis {
             What::Decl(..) | What::Local(..) => code(format!("{word}: {}", self.name(&p.ty))),
             What::Field(st, i) => {
                 let s = &self.prog.structs[*st];
+                let field = s.fields.get(*i)?; // none: the program has errors and names a field that is not there
                 let t = if p.ty == Ty::Void { s.tys.get(*i).cloned().unwrap_or_default() } else { p.ty.clone() };
-                code(format!("{}.{}: {}", s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_'), s.fields[*i].0, self.name(&t)))
+                code(format!("{}.{}: {}", s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_'), field.0, self.name(&t)))
             }
             What::Builtin(b) => code(format!("{b}(...) -> {}", self.name(&p.ty))) + "\n\nbuilt-in function",
             What::Call(_) | What::Variant(..) | What::Item(..) => {
@@ -598,7 +599,8 @@ impl Analysis {
         // `x.` : the items of a file, the fields of a struct or the variants of an enum
         let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
         if let Some(h) = head.strip_suffix('.') {
-            let st = h.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map_or(0, |i| i + 1);
+            // after the last character that is not part of a name (it may take several bytes)
+            let st = h.char_indices().rev().find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_')).map_or(0, |(i, c)| i + c.len_utf8());
             let x = &h[st..];
             if let Some(u) = self.files.all[0].uses.iter().find(|u| u.name == x) {
                 if let Some(k) = u.file {

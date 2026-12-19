@@ -23,7 +23,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -62,7 +62,8 @@ done
 
 # check/: the first line says `// expect CODE ["text"] [fix]`; `// after: LINE` is a line that `fledge fix` writes
 for f in "$here"/threads/check/*.fdg; do
-    head=$(head -1 "$f")
+    [ -f "$f" ] || continue # a file that moved while the loop ran
+    head=$(head -1 "$f" </dev/null)
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
     cp "$f" "$dir/a.fdg"
@@ -80,7 +81,8 @@ done
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
 # `line N` is also found as the place of the error, "at":"N".
 for f in "$here"/threads/runtime/*.fdg; do
-    head=$(head -1 "$f")
+    [ -f "$f" ] || continue # a file that moved while the loop ran
+    head=$(head -1 "$f" </dev/null)
     code=$(echo "$head" | awk '{print $3}')
     text=$(echo "$head" | sed -n 's/.*"\(.*\)".*/\1/p')
     alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"at":"\1"}/p')

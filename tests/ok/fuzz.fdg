@@ -1,0 +1,130 @@
+// Programs found by the differential fuzzer (tools/difffuzz), kept as tests. Each runs in every mode (tests/run.sh).
+use unicode
+
+fn junk(k: int) -> int {
+	let a = array(64, long(k)*long(1000003))
+	return len(a)
+}
+fn psum(n: int) -> long {
+	var t: long = 0
+	parallel for i in 0..n {
+		t += long(i)
+	}
+	return t
+}
+fn psum_after_junk(n: int) -> long {
+	let j = junk(n+7)
+	return psum(n)+long(j)
+}
+test "a parallel for without items leaves its sums at 0" {
+	// the sums came from arena memory that was not cleared: freed data of junk showed through
+	assert psum_after_junk(0)==64
+	assert psum_after_junk(3)==67
+}
+test "nfc keeps a bad byte and does not read past its tables" {
+	// a byte that is not UTF-8 went into the part that is normalised, as the code point 0xFFFFFFFF
+	let a: [u8] = [97, 204, 129, 255, 204, 129, 204, 129, 101, 204, 129]
+	let want: [u8] = [195, 161, 255, 204, 129, 204, 129, 195, 169]
+	assert unicode.nfc(str(a))==str(want)
+	let b: [u8] = [255, 204, 129]
+	assert unicode.nfc(str(b))==str(b)
+}
+struct Res {
+	sum: int
+	at: int
+}
+fn res_of(b: int) -> Res {
+	let t = array(4, b)
+	return Res { sum: t[0]+t[3], at: b }
+}
+enum Got {
+	Pair(int, float)
+	Nothing
+}
+fn got_of(b: int) -> Got {
+	let t = array(4, b)
+	return Pair(t[0], 1.5)
+}
+fn maybe_of(b: int) -> int? {
+	let t = array(4, b)
+	if b>1 {
+		return none
+	}
+	return t[0]
+}
+test "a value enum made by a call or a round of a loop is kept by the interpreters" {
+	let gs: [Got] = []
+	let ms: [int?] = []
+	let rs = array(3, Res { sum: 0, at: 0 })
+	for b in 0..3 {
+		push(gs, got_of(b))
+		push(ms, maybe_of(b))
+		let t = array(4, b)
+		rs[b] = Res { sum: t[0], at: t[1] }
+	}
+	var seen = 0
+	for g in gs {
+		match g {
+			Pair(x, _) => seen = seen*10+x
+			Nothing => seen = -1
+		}
+	}
+	assert seen==12
+	assert (ms[0]??-1)==0&&(ms[1]??-1)==1&&ms[2]==none
+	assert rs[0].sum==0&&rs[1].sum==1&&rs[2].at==2
+}
+test "a struct made by a call that frees its memory is kept by the interpreters" {
+	// they keep structs on the heap; the call freed the struct with the array, and every slot showed the last one
+	let rs = array(4, Res { sum: 0, at: 0 })
+	for b in 0..4 {
+		rs[b] = res_of(b)
+	}
+	assert sum(rs, r => r.at)==6
+	let more: [Res] = []
+	push(more, res_of(5))
+	push(more, res_of(6))
+	let x = res_of(7)
+	assert more[0].sum==10&&more[1].at==6&&x.sum==14
+	let ps = array(24, Res { sum: 0, at: 0 })
+	parallel for b in 0..24 {
+		ps[b] = res_of(b)
+	}
+	assert sum(ps, r => r.at)==276&&sum(ps, r => r.sum)==552
+}
+
+fn main() {
+}
+
+fn half_zero(x: f64) -> f64 {
+	return x*0.5
+}
+
+test "min and max with a constant zero keep the sign of the zero they give" {
+	let p = half_zero(0.0)
+	let m = half_zero(-0.0)
+	assert str(min(0.0, m))=="0.0"&&str(max(-0.0, p))=="-0.0"
+	assert str(min(m, 0.0))=="-0.0"&&str(max(p, -0.0))=="0.0"
+	assert str(max(-0.0, sqrt(p)))=="-0.0"
+	let a = f32(p)
+	let b = f32(m)
+	assert str(min(f32(0.0), b))=="0.0"&&str(max(f32(-0.0), a))=="-0.0"
+	assert min(0.0, half_zero(-4.0))==-2.0&&max(-0.0, half_zero(4.0))==2.0
+	// the first one unless the second is really smaller or larger, so a NaN that comes second does not count
+	assert min(0.0, sqrt(half_zero(-2.0)))==0.0&&max(-0.0, sqrt(half_zero(-2.0)))==0.0
+}
+
+struct Packed {
+	n: u32
+}
+
+// a program with vector types gave a u32 item changed by `+=` the value wrapped at 32 bits
+test "u32 items and fields that change must fit next to vectors" {
+	let v = vec2(1.0)
+	let b: [u32] = [5, 4000000000]
+	b[0] += 3
+	b[1] = b[1]/2+b[0]
+	assert b[0]==8&&b[1]==2000000008&&v.x==1.0
+	let s = Packed { n: 7 }
+	s.n *= 100
+	assert s.n==700
+}

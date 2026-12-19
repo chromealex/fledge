@@ -1,0 +1,20 @@
+2 message 1: Bounty posted: 50 gold at 21 20
+2 order 1 attack 21 20
+2 order 2 attack 21 20
+2 order 4 attack 21 20
+2 order 6 attack 21 20
+8 died 7
+8 buff 1 damage 0 1.15
+8 message 1: A hero claimed the bounty at 20 20
+10 message 2: Bounty posted: 80 gold at 12 12
+10 order 8 attack 12 12
+10 order 11 attack 12 12
+14 died 8
+21 died 11
+30 message 1: Bounty posted: 30 gold at 60 60
+30 order 5 attack 60 60
+60 log bounty: placed=3 paid=1 expired=0 tracked=3
+70 give 2 gold 40
+90 give 1 gold 15
+95 died 9
+120 log bounty: placed=3 paid=1 expired=2 tracked=2

@@ -1,0 +1,5 @@
+// expect FDG0012 "a ring holds plain values"
+fn main() {
+	let r: ring[str] = ring(4)
+	print(len(r))
+}

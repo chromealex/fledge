@@ -46,4 +46,50 @@ for cmd in "$fledge run p.fdg" ./fast ./release; do
         [ $code = 101 ] && [ "$(cat out)" = $'100000\n8999994' ] && [ "$(cat err)" = "$err" ] || fail "$cmd, $threads threads: $code $(head -c 300 out err)"
     done
 done
+# endless recursion inside `parallel { }`: every thread overflows its stack, several times; the program still ends
+# with FDG1009, never with SIGILL (macOS kept the signal stack of a thread that jumped out of the handler in use)
+cat > par.fdg <<'FLEDGE'
+struct Tree {
+    kids: [Tree]
+}
+fn build(depth: int) -> Tree {
+    if depth == 0 {
+        return Tree { kids: [] }
+    }
+    parallel {
+        let left = build(depth - 1)
+        let right = build(depth - 2)
+    }
+    return Tree { kids: [left, right] }
+}
+fn main() {
+    print(len(build(1).kids))
+}
+FLEDGE
+"$fledge" build par.fdg -o par_fast > /dev/null && "$fledge" build --release par.fdg -o par_release > /dev/null || fail "build par"
+for cmd in "$fledge run par.fdg" ./par_fast ./par_release; do
+    for k in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        $cmd > out 2> err; code=$?
+        [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "$cmd, parallel recursion: exit $code $(head -c 200 err)"; break; }
+    done
+done
+# the same for writes into frozen values, which also come as a signal: caught again and again, mixed with overflows
+{
+    echo 'fn forever(n: int) -> int { return forever(n + 1) + forever(n + 2) }'
+    for k in 1 2 3 4; do
+        printf 'test "frozen %s" {\n    let xs = freeze(range(0, 10000))\n    xs[5] = 1\n}\ntest "deep %s" {\n    assert forever(0) == 1\n}\n' $k $k
+    done
+} > frozen.fdg
+"$fledge" test frozen.fdg > out 2>&1
+[ "$(grep -o FDG1029 out | wc -l | tr -d ' ') $(grep -o FDG1009 out | wc -l | tr -d ' ')" = "4 4" ] || fail "frozen values and overflows: $(head -c 600 out)"
+# the handlers themselves have no undefined behaviour (the context that they get is less aligned than its type), and
+# jumping out with _longjmp also works when it is the one of ASan, which uses the stack
+if [ "$(uname)" = Darwin ]; then
+    "$fledge" build --release --emit-c par.c par.fdg -o par_release > /dev/null &&
+        clang -O1 -g -w -fwrapv -fsanitize=address,undefined -fno-sanitize-recover=all par.c -o par_san -lm -pthread || fail "build with sanitizers"
+    for k in 1 2 3; do
+        ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0:detect_stack_use_after_return=0 ./par_san > out 2> err; code=$?
+        [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "sanitizers, parallel recursion: exit $code $(head -c 300 err)"; break; }
+    done
+fi
 exit $bad

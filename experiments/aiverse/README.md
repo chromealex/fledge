@@ -192,6 +192,10 @@ for both: `ATOMIC_ADD/MIN/MAX`, `OUT(T)`, bit casts, and exact 64-bit integers e
 lines, engine/fx 3.2k, engine/view 1.8k, engine/spatial 1.6k, libraries 0.7k, animation 0.6k, gfx 0.5k, fluid
 0.4k, VIVID 0.4k.
 
+Update, December 2026 (branch claude/shaders-aiverse): all 1,040 blocks use only features that Fledge has a
+compiling sample for (`python3 tools/coverage.py REPO REV FLEDGE`, by the same regular expressions). The blocks
+themselves were not ported. The table below is the state before that work.
+
 | Feature (blocks that use it) | Count | Fledge shaders today (integration) | shaders-real branch |
 |---|---:|---|---|
 | compute | 348 | yes | yes |
@@ -281,6 +285,24 @@ editor operations, MCP, tools, and the shaders (into Fledge shader functions, on
    hundred functions.
 5. **Static/shared library output and cross-compilation.** One Fledge library is linked into the Xcode app, the
    Gradle `.so`, the emscripten build and the Windows `.exe`; see gap C.
+
+**Status on claude/c-export (2026-12-18):** points 1, 2 and 5 exist there for host builds: `@c struct`,
+`[T]` as `T*`, `@export fn`, `fledge build --release --lib static|shared` with a header, and `--prefix NAME_`
+for the C names (spec/export.md). One rule matters for every C++ call site: a str, array or function value
+that a call gives is freed when the call after the next one on that thread starts. Engine code that caches such
+a result (a member, a map, a frame-to-frame cache) must copy it or call `X_keep()`:
+
+```c
+fl_str name = scene_name(id);    // kept in a member of a C++ object
+tick(dt);
+tick(dt);
+draw_label(name);                // wrong: freed when the second tick began
+fl_str kept = scene_name(id);
+scene_keep();                    // right: stays until scene_thread_end()
+```
+
+Host tests should link the debug library (`fledge build --lib`, also `--asan`): it stops `draw_label` with
+FDG1031, which names `scene_name` and `scene_keep()`, and poisons the expired memory (or protects its pages).
 
 ## 4. Performance-critical paths
 
