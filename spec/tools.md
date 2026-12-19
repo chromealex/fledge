@@ -171,3 +171,9 @@ operations in the same order. A loop qualifies when all of this holds:
 
 A test before the rounds checks that every index is in range, nothing overflows and the arrays do not overlap in a
 way that matters; if it fails, and for the last rounds, the loop runs as written. So errors are the same too.
+
+Few loops qualify. Of 224 programs of this repository it changes 4: three matrix products and the spectral norm. Of 13
+common dense kernels written plainly (tests/jam.sh) it takes 3: a convolution that sums into one item, the covariance
+and a transposed matrix times a vector. It leaves the Jacobi and Gauss-Seidel stencils, time steps of a stencil, a
+convolution that spreads each item, an image convolution, Floyd-Warshall (with `if` and with `min`), LU, Cholesky and a
+triangular solve as they are. Only `build --release` does this; `run` and plain `build` do not.

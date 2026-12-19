@@ -83,6 +83,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   freed with their region (spec/memory.md).
 - A value replaced in long-lived data (`m[k] = v` in a loop) is freed when the loop made it.
 - Vector code (NEON, SSE2, AVX2) for text search, base64, hex and regex prefilters; `FLEDGE_NO_ASM=1` turns it off.
+- Release builds run rounds of an outer loop side by side in a few dense loop nests, such as a matrix product, with
+  the same bits in every result (spec/tools.md lists which); `FLEDGE_NO_JAM=1` turns it off.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
