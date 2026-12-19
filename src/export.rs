@@ -734,6 +734,9 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
             let _ = writeln!(c, "static inline {it} *fl_inp_{n}({n} v) {{ {it} *r = tn_alloc(sizeof *r); memcpy(r, &v, sizeof *r); return r; }}");
         }
         let _ = writeln!(c, "FL_STATIC_ASSERT(sizeof({n}) == sizeof({it}));");
+        for i in &p.structs[s].vat.order {
+            let _ = writeln!(c, "FL_STATIC_ASSERT(offsetof({n}, {}) == {});", p.structs[s].fields[*i].0, p.structs[s].vat.off[*i]);
+        }
     }
     c.push_str(&g.code);
     c.push_str(&wraps);
