@@ -112,9 +112,11 @@ jobs:
           bash tools/install_check.sh "$a"
 
   # The oldest macOS that GitHub offers, on both processors: how `fledge` is linked and starts (build.rs,
-  # src/lazy_imports.S), and what depends on it: signals, spawned programs, sockets, dlopen. No signing besides the linker's.
+  # src/lazy_imports.S), and what depends on it: signals, spawned programs, sockets, dlopen. No signing besides the linker's. Only when asked
+  # (see the top), also on main, as macOS machines are few: before a release, and after a change of those two files.
   oldest-macos:
     name: oldest macOS ${{ matrix.name }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
