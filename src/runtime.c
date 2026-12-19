@@ -1592,7 +1592,7 @@ TN tn_str *tn_name(tn_str *names, int64_t i) {
 }
 
 // Digits of x at b, without a closing NUL; returns how many.
-TN_FAR_S int tn_digits_of(char *b, uint64_t x) {
+static int tn_digits_of(char *b, uint64_t x) {
     static const char two[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
     char t[20];
     int k = 20;
@@ -1601,7 +1601,7 @@ TN_FAR_S int tn_digits_of(char *b, uint64_t x) {
     memcpy(b, t + k, (size_t)(20 - k));
     return 20 - k;
 }
-TN_FAR_S int tn_fmt_int(char *b, int64_t x) {
+static int tn_fmt_int(char *b, int64_t x) {
     if (x >= 0) return tn_digits_of(b, (uint64_t)x);
     *b = '-';
     return 1 + tn_digits_of(b + 1, 0 - (uint64_t)x);
