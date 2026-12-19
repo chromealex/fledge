@@ -1,4 +1,5 @@
-// An array or map that a loop replaces each round and a callback grows: the memory stays flat (tests/objc.sh). Usage: array or map
+// An array or map that a loop replaces each round and a callback grows: the memory stays flat (tests/objc.sh). Usage: array, map
+// or task, where each round is a task of its own whose end frees the array
 use objc
 
 extern fn msg_tick(o: objc.id, s: ptr, i: long) = "objc_msgSend"
@@ -36,6 +37,22 @@ fn maps(d: Data, o: objc.id) -> long {
 	}
 	return t
 }
+extern fn msg_each(o: objc.id, s: ptr, b: objc.id) = "objc_msgSend"
+extern fn each_block(f: fn(objc.id, long, ptr)) -> ptr = "fdg_objc_block"
+fn one() -> long {
+	let nums: [int] = []
+	let f: fn(objc.id, long, ptr) = (o, i, stop) => fill(nums)
+	msg_each(objc.send1(objc.cls("NSArray"), "arrayWithObject:", objc.nsstr("x")), objc.sel("enumerateObjectsUsingBlock:"), objc.take(each_block(f)))
+	return len(nums)
+}
+fn tasks() -> long {
+	var t = long(0)
+	for r in 0..4000 {
+		let k = spawn one()
+		t += wait(k)
+	}
+	return t
+}
 fn main() {
 	let d = Data { nums: [], seen: {} }
 	let f: fn(objc.id, long) = (o, i) => fill(d.nums)
@@ -48,6 +65,8 @@ fn main() {
 			let o = objc.new("FledgeMemory")
 			if args()[0]=="map" {
 				print(maps(d, o))
+			} else if args()[0]=="task" {
+				print(tasks())
 			} else {
 				print(arrays(d, o))
 			}

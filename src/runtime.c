@@ -1291,6 +1291,13 @@ TN int64_t tn_memory_used(void) { return tn_lim_used + (tn_cur - tn_lim_base); }
 static void tn_drop(tn_bigrec *r);
 static tn_bigrec *tn_own_big(void *owner, int64_t size);
 static void tn_text_made(tn_bigrec *r);
+// the table of large data that no region lists, see tn_loose_add: its entries, and their highest address or 0
+TN_VAR int64_t tn_loose_n;
+TN_VAR uintptr_t tn_loose_hi;
+static void tn_loose_forget(const void *owner);
+static void tn_loose_since(const char *m);
+static void tn_loose_range(const char *from, const char *to);
+#define TN_LOOSE(m) do { if (__builtin_expect(__atomic_load_n(&tn_loose_hi, __ATOMIC_RELAXED) >= (uintptr_t)(m), 0)) tn_loose_since(m); } while (0)
 #ifdef TN_ASAN
 static void tn_record_check(const tn_bigrec *r);
 static int tn_since(const void *p, const tn_chunk *c);
@@ -1360,6 +1367,7 @@ TN_COLD static void tn_drop_after(const char *m) {
     while (tn_bigs && tn_after(tn_bigs, m)) { tn_bigrec *r = tn_bigs; TN_LEAVES(r, m); tn_bigs = r->next; tn_drop(r); }
 }
 TN_COLD static void tn_release_slow(char *m) {
+    if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_since(m);
     if (tn_lim_max) tn_lim_settle();
     tn_drop_after(m);
     char *top = tn_cur; // how far the current chunk is used; a chunk that was left counts to its end
@@ -1380,6 +1388,7 @@ TN_COLD static void tn_release_slow(char *m) {
 }
 TN void tn_release(char *m) {
     if (TN_LIKELY(m > (char *)tn_now_chunk && m <= tn_end && tn_now_chunk)) {
+        TN_LOOSE(m);
         if (__builtin_expect((char *)tn_bigs >= m && (char *)tn_bigs < tn_cur, 0)) tn_drop_after(m);
         TN_POISON(m, tn_cur - m);
         tn_cur = m;
@@ -1496,6 +1505,7 @@ static int tn_since(const void *p, const tn_chunk *c) {
     return 0;
 }
 TN void tn_side_exit(tn_side *s) {
+    if (__builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_since((char *)(s->bottom + 1));
     tn_drop_after((char *)(s->bottom + 1));
     for (;;) {
         tn_chunk *c = tn_now_chunk;
@@ -1559,8 +1569,6 @@ __attribute__((malloc)) TN_INLINE void *tn_alloc_in(tn_side *s, int64_t n) {
 }
 // The functions with an `rs` take small blocks from the freed ones of keep loop rs (when it is not 0), which grows
 // data in the arena below it (spec/memory.md, "Replaced values").
-static void tn_loose_forget(const void *owner);
-TN_VAR int64_t tn_loose_n; // entries of the list of large data that no region lists, see tn_loose_add
 static tn_bigrec *tn_own_big_rs(void *owner, int64_t size, tn_side *rs) {
     if (__builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0) && owner && size >= 0) tn_loose_forget(owner);
     tn_bigrec *r = rs ? tn_reuse(rs, (sizeof *r + 7) & ~(size_t)7) : 0;
@@ -2191,8 +2199,9 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         return;
     }
     tn_bigrec *record = 0;
+    int outside = 0;
     if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) {
-        if (tn_outside(a)) tn_loose_add(a, size);
+        if (tn_outside(a)) outside = 1;
         else record = tn_own_big_rs(0, size, rs);
     }
     a->p = old ? tn_resize_rs(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size, rs) : tn_data_rs((size_t)cap * (size_t)size, 0, rs);
@@ -2201,7 +2210,7 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         record->owner = a;
         if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_forget(a);
         TN_RECORD(record);
-    }
+    } else if (outside) tn_loose_add(a, size);
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
@@ -3587,89 +3596,102 @@ TN_COLD static tn_side *tn_home(const void *p, tn_side *or) {
 // interrupted, or of another thread. A record in the arena of the callback would outlive the array or map. One in the
 // interrupted arena would lie above the marks of the loops and functions that run there, so the end of their round
 // would free the data of an older array. So the owner goes into this table, with the size of an item or 0 for a map.
-// The data is freed when a loop replaces the owner (tn_drop_v), or when the thread or the call of a library ends in
-// whose memory the owner lies; else it stays. An entry is a hint: the address may belong to something else by now, so
-// a new record for the address removes it, and kind and size are looked at again before anything is freed.
-// Programs without such callbacks only read tn_cb_ran and tn_loose_n, where a record is made or missing.
+// The data is freed when a loop replaces the owner (tn_drop_v), or when the memory of the owner is given back.
+// Programs without such callbacks only read tn_cb_ran and tn_loose_n, where a record is made or missing, and
+// tn_loose_hi at each release.
 TN_VAR int tn_cb_ran;
-typedef struct { void *owner; int64_t size; } tn_loose;
+typedef struct tn_loose { struct tn_loose *next; void *owner; int64_t size; } tn_loose;
 TN_VAR pthread_mutex_t tn_loose_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER);
-TN_VAR tn_loose *tn_loose_tab; // open hashing
+TN_VAR tn_loose **tn_loose_tab; // lists by the 4 KB page of the owner, so that a release finds those in its range
 TN_VAR int64_t tn_loose_cap;
+TN_VAR uintptr_t tn_loose_lo; // no owner is below; none is above tn_loose_hi
 // whether the array or map p lies in no arena that this code may note it in
 static int tn_outside(const void *p) {
     tn_side none;
     return __builtin_expect(__atomic_load_n(&tn_cb_ran, __ATOMIC_RELAXED), 0) && tn_home(p, &none) == &none;
 }
-static int64_t tn_loose_at(const void *owner) {
-    int64_t i = (int64_t)(((uint64_t)(uintptr_t)owner * 0x9E3779B97F4A7C15ull) >> 20) & (tn_loose_cap - 1);
-    while (tn_loose_tab[i].owner && tn_loose_tab[i].owner != owner) i = (i + 1) & (tn_loose_cap - 1);
-    return i;
-}
+static tn_loose **tn_loose_list(uintptr_t page) { return &tn_loose_tab[(((uint64_t)page * 0x9E3779B97F4A7C15ull) >> 32) & (uint64_t)(tn_loose_cap - 1)]; }
 TN_COLD static void tn_loose_add(void *owner, int64_t size) {
+    tn_loose_forget(owner);
+    tn_loose *e = malloc(sizeof *e);
+    if (!e) return; // the data stays
+    *e = (tn_loose){ 0, owner, size };
     pthread_mutex_lock(&tn_loose_mu);
-    if (tn_loose_n * 2 >= tn_loose_cap) {
-        tn_loose *old = tn_loose_tab, *t = calloc((size_t)(tn_loose_cap ? tn_loose_cap * 2 : 64), sizeof *t);
+    if (tn_loose_n >= tn_loose_cap) {
         int64_t n = tn_loose_cap;
-        if (!t) { pthread_mutex_unlock(&tn_loose_mu); tn_loose_forget(owner); return; } // the data stays
-        tn_loose_tab = t; tn_loose_cap = n ? n * 2 : 64;
-        for (int64_t i = 0; i < n; i++) if (old[i].owner) tn_loose_tab[tn_loose_at(old[i].owner)] = old[i];
-        free(old);
+        tn_loose **old = tn_loose_tab, **t = calloc((size_t)(n ? n * 2 : 64), sizeof *t);
+        if (t) {
+            tn_loose_tab = t; tn_loose_cap = n ? n * 2 : 64;
+            for (int64_t i = 0; i < n; i++)
+                for (tn_loose *x = old[i], *y; x; x = y) { y = x->next; tn_loose **l = tn_loose_list((uintptr_t)x->owner >> 12); x->next = *l; *l = x; }
+            free(old);
+        } else if (!n) { pthread_mutex_unlock(&tn_loose_mu); free(e); return; }
     }
-    int64_t i = tn_loose_at(owner);
-    if (!tn_loose_tab[i].owner) __atomic_add_fetch(&tn_loose_n, 1, __ATOMIC_RELAXED);
-    tn_loose_tab[i] = (tn_loose){ owner, size };
+    uintptr_t a = (uintptr_t)owner;
+    tn_loose **l = tn_loose_list(a >> 12);
+    e->next = *l; *l = e;
+    if (!tn_loose_n || a < tn_loose_lo) tn_loose_lo = a;
+    if (a > tn_loose_hi) __atomic_store_n(&tn_loose_hi, a, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&tn_loose_n, 1, __ATOMIC_RELAXED);
     pthread_mutex_unlock(&tn_loose_mu);
+}
+// takes the entry *q out of its list; with the lock
+static tn_loose *tn_loose_out(tn_loose **q) {
+    tn_loose *e = *q;
+    *q = e->next;
+    if (!__atomic_sub_fetch(&tn_loose_n, 1, __ATOMIC_RELAXED)) __atomic_store_n(&tn_loose_hi, 0, __ATOMIC_RELAXED);
+    return e;
 }
 // removes the entry of owner; whether there was one of this kind
 static int tn_loose_take(const void *owner, int64_t size) {
     if (!__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) return 0;
+    tn_loose *e = 0;
     pthread_mutex_lock(&tn_loose_mu);
-    int is = 0;
-    int64_t i = tn_loose_cap ? tn_loose_at(owner) : 0;
-    if (tn_loose_cap && tn_loose_tab[i].owner) {
-        is = tn_loose_tab[i].size == size;
-        tn_loose_tab[i].owner = 0;
-        __atomic_sub_fetch(&tn_loose_n, 1, __ATOMIC_RELAXED);
-        for (int64_t j = (i + 1) & (tn_loose_cap - 1); tn_loose_tab[j].owner; j = (j + 1) & (tn_loose_cap - 1)) { // the rest of the run moves up
-            tn_loose e = tn_loose_tab[j];
-            tn_loose_tab[j].owner = 0;
-            tn_loose_tab[tn_loose_at(e.owner)] = e;
-        }
-    }
+    if (tn_loose_n)
+        for (tn_loose **q = tn_loose_list((uintptr_t)owner >> 12); *q; q = &(*q)->next)
+            if ((*q)->owner == owner) { e = tn_loose_out(q); break; }
     pthread_mutex_unlock(&tn_loose_mu);
+    int is = e && e->size == size;
+    free(e);
     return is;
 }
 TN_COLD static void tn_loose_forget(const void *owner) { tn_loose_take(owner, 0); }
-static int tn_arr_foreign(const tn_arr *a) { return TN_FOREIGN(a->p); }
-// frees the data of an array (size: of an item) or map (0) if the table has it
-static int tn_loose_drop(void *owner, int64_t size) {
-    if (!tn_loose_take(owner, size)) return 0;
+// frees the data of owner, an array with items of this size or a map (0)
+static int tn_loose_free(void *owner, int64_t size) {
     if (!size) { tn_map_free(owner); return 1; }
     tn_arr *a = owner;
     size_t n = (size_t)a->cap * (size_t)size;
-    if (n <= TN_SMALL || tn_arr_foreign(a)) return 0;
+    if (n <= TN_SMALL || TN_FOREIGN(a->p)) return 0;
     tn_tmp_free(a->p, n);
     return 1;
 }
-// Chunks c and older are about to be freed, the one with mark m only from there on (0: all of them): frees the data of
-// the owners in them.
-static void tn_loose_end(const tn_chunk *c, const char *m) {
-    if (!__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) return;
+static int tn_loose_drop(void *owner, int64_t size) { return tn_loose_take(owner, size) && tn_loose_free(owner, size); }
+// The memory from lo up to hi is about to be given back: so is the data of the owners in it. They are still what they
+// were when they were noted, as every way to give memory back comes through here or removes the entry.
+static void tn_loose_range(const char *from, const char *to) {
+    uintptr_t lo = (uintptr_t)from, hi = (uintptr_t)to;
+    tn_loose *got = 0;
     pthread_mutex_lock(&tn_loose_mu);
-    int64_t n = 0;
-    tn_loose *v = malloc((size_t)(tn_loose_n + 1) * sizeof *v);
-    for (int64_t i = 0; v && i < tn_loose_cap; i++) {
-        const char *p = tn_loose_tab[i].owner;
-        for (const tn_chunk *k = p ? c : 0; k; k = k->before) {
-            int has_m = m && m > (const char *)k && m <= k->end;
-            if (p > (const char *)k && p < k->end && (!has_m || p >= m)) { v[n++] = tn_loose_tab[i]; break; }
-            if (has_m) break;
-        }
+    if (tn_loose_n && lo < hi && lo <= tn_loose_hi && hi > tn_loose_lo) {
+        uintptr_t page = lo >> 12, last = (hi - 1) >> 12;
+        int all = last - page >= (uintptr_t)tn_loose_cap;
+        for (int64_t i = 0; i < (all ? tn_loose_cap : (int64_t)(last - page) + 1); i++)
+            for (tn_loose **q = all ? &tn_loose_tab[i] : tn_loose_list(page + (uintptr_t)i); *q;) {
+                uintptr_t a = (uintptr_t)(*q)->owner;
+                if (a >= lo && a < hi) { tn_loose *e = tn_loose_out(q); e->next = got; got = e; } else q = &(*q)->next;
+            }
     }
     pthread_mutex_unlock(&tn_loose_mu);
-    for (int64_t i = 0; i < n; i++) tn_loose_drop(v[i].owner, v[i].size);
-    free(v);
+    while (got) { tn_loose *e = got; got = e->next; tn_loose_free(e->owner, e->size); free(e); }
+}
+// before the current arena gives back what was made since m
+TN_COLD static void tn_loose_since(const char *m) {
+    const char *to = tn_cur;
+    for (tn_chunk *c = tn_now_chunk; c; c = c->before, to = c ? c->end : 0) {
+        int has_m = m > (char *)c && m <= c->end;
+        tn_loose_range(has_m ? m : (char *)(c + 1), to);
+        if (has_m) return;
+    }
 }
 #ifdef TN_ASAN
 // The record of a large buffer must be in the region of the array or map that it leads to: else one of them is gone
@@ -3874,6 +3896,7 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
         tn_arr *a = p;
         int64_t size = d[i + 1], b = (int64_t)a->cap * size;
         if (d[i + 2]) for (int32_t j = 0; j < a->len; j++) tn_drop_v(s, ((void **)a->p)[j], d, d[i + 2], depth + 1);
+        if (b <= TN_SMALL && __builtin_expect(__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED) != 0, 0)) tn_loose_forget(a);
         if (a->p == (void *)(a + 1)) { tn_pend(s, a, (int64_t)sizeof(tn_arr) + b); return; } // one block
         if (b > TN_SMALL && !tn_unbig(s, a) && !tn_loose_drop(a, size)) return;
         if (a->p && b <= TN_SMALL && tn_young_in(a->p, s)) tn_pend(s, a->p, b);
@@ -3903,7 +3926,7 @@ static void tn_drop_v(tn_side *s, void *p, const int32_t *d, int32_t i, int dept
             int64_t b = m->cap * (int64_t)sizeof(tn_ent);
             if (!tn_unbig(s, m) && !tn_loose_drop(m, 0)) return;
             if (b <= TN_SMALL && tn_young_in(e, s)) tn_pend(s, e, b);
-        }
+        } else if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_forget(m);
         tn_pend(s, m, sizeof(tn_map));
         return;
     }
@@ -4832,7 +4855,7 @@ static void tn_arena_free(tn_arena *a) {
         if (r->owner && r->size >= 0 && !tn_arena_has(a, r->owner)) tn_region_fault("at the end of a task, part or message");
     }
 #endif
-    tn_loose_end(a->chunk, 0);
+    if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) for (tn_chunk *c = a->chunk; c; c = c->before) tn_loose_range((char *)(c + 1), c->end);
     for (tn_bigrec *r = a->bigs, *n; r; r = n) { // the records lie in the chunks
         n = r->next;
         if (r->size == TN_LOAN) { tn_arena_free(&((tn_lent *)r->owner)->a); free(r->owner); } else tn_drop(r);
@@ -4895,8 +4918,10 @@ TN void tn_cb_enter(void *fn, void *ret) {
     c->fn = fn; c->ret = ret; c->guard = tn_guard; c->frees = 0;
     c->next = tn_cb_top;
     tn_cb_top = c;
+    if (tn_lim_max) tn_lim_settle();
     tn_arena_get(&c->before);
     tn_arena_set(&c->own);
+    if (tn_lim_max) { tn_lim_base = tn_cur; tn_lim_cap(); }
     c->sides = tn_sides; tn_sides = 0;
     __atomic_store_n(&tn_cb_ran, 1, __ATOMIC_RELAXED);
     c->mark = tn_mark();
@@ -4925,8 +4950,10 @@ TN void *tn_cb_leave(void *result) {
         tn_release(c->mark);
         tn_objc_unhold(result);
     }
+    if (tn_lim_max) { tn_lim_settle(); tn_end = tn_now_chunk ? tn_now_chunk->end : 0; } // the next callback may have no limit
     tn_arena_get(&c->own);
     tn_arena_set(&c->before);
+    if (tn_lim_max) { tn_lim_base = tn_cur; tn_lim_cap(); }
     tn_sides = c->sides;
     tn_cb_top = c->next;
     void *ret = c->ret;
@@ -6880,6 +6907,7 @@ static void tn_drop(tn_bigrec *r);
 // tn_release(tn_lib_base) of a debug library: to graves instead of reuse. The arena goes on in a new chunk.
 static void tn_lib_retire(void) {
     char *m = tn_lib_base;
+    if (__atomic_load_n(&tn_loose_n, __ATOMIC_RELAXED)) tn_loose_since(m);
     while (tn_bigs && tn_after(tn_bigs, m)) {
         tn_bigrec *r = tn_bigs;
         tn_bigs = r->next;
@@ -6993,7 +7021,6 @@ TN void tn_lib_enter(tn_lib_frame *f, int top) {
     // a thread of Fledge (a task, a worker of `parallel`, a module's) that reaches here through C holds live data
     if (top && tn_lib_depth == 0 && !tn_guard && tn_role == 0 && !tn_in_part) {
         tn_lib_swap();
-        tn_loose_end(tn_now_chunk, tn_lib_base);
         if (tn_lib_check) {
             tn_lib_retire();
             tn_lib_by = tn_lib_fn;
