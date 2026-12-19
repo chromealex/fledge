@@ -12,6 +12,7 @@ print the same report as the Rust version. Runs of the different versions altern
 machine hits all of them; the tables take the best of `runs` (default 5) for times and the median for memory.
 Writes bench/flagship/results.json and prints the tables as Markdown.
 """
+import atexit, signal
 import json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -24,6 +25,9 @@ DATA = os.path.join(HERE, "data", "full")
 ARGS = ["--since", "2026-03-14T06"]
 RUNS = int(next((a for a in sys.argv[1:] if a.isdigit()), "5"))
 TMP = tempfile.mkdtemp(prefix="flagship-")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+for s in signal.SIGTERM, signal.SIGHUP:
+    signal.signal(s, lambda n, _: sys.exit(128 + n))  # so that the folder goes also after a kill
 ENV = dict(os.environ, PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ["PATH"])
 for k in ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"):
     ENV.pop(k, None)
@@ -293,7 +297,6 @@ def main():
         for k in r["time_s"]:
             print(f"| {k} | {r['time_s'][k]:.3g} | {r['memory_mb'][k]:.0f} |")
         print("load", r["load"])
-    shutil.rmtree(TMP, ignore_errors=True)
 
 
 main()

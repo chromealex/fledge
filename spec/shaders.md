@@ -53,6 +53,7 @@ test "the center is in the set" {
 - Make a vector with `vec3(1.0, 2.0, 3.0)`, `vec3(0.0)` for all lanes, `vec4(v.xyz, 1.0)`; `ivec2(v)` converts.
   A matrix: `mat4(c0, c1, c2, c3)` from columns, 16 floats column by column, or `mat4(1.0)` for the diagonal.
 - Lanes: `v.x`, `v.y`, `v.z`, `v.w` or `v.r` ... `v.a`; several at once: `v.xy`, `v.zyx`, `v.xy = w`; also `v[i]`.
+  An i without a lane stops the program on the CPU (FDG1001); on a GPU the result is undefined, as for buffers.
 - `+ - * /` work lane by lane, also with a scalar on either side: `v * 2.0`. `%` for integer vectors.
   `m * v`, `v * m`, `m * m` are matrix products. `==` and `<` compare scalars only.
 - Vectors and matrices are values everywhere: `let b = a` copies. In GPU code structs are values too.

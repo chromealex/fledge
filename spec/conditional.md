@@ -1,6 +1,6 @@
 # Conditional compilation and build constants
 
-EXPERIMENTAL (claude/lang-infra; a language change for the owner to decide). For code that exists only on some
+EXPERIMENTAL: may change in a 1.x release. For code that exists only on some
 platforms, backends or builds: Metal or Vulkan, iOS haptics, a fixed-point build, a debug overlay.
 
 ```text

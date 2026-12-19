@@ -1,6 +1,6 @@
 # From Rust to Fledge
 
-Rust without lifetimes, borrows or methods (traits: `interface`, experimental); arrays, maps and structs are shared; a `value struct` is copied. `T!E` fails with an enum: `fail(Frozen(id))`.
+Rust without lifetimes, borrows or methods (traits: `interface`, experimental); arrays, maps and structs are shared; a `value struct` is copied. An index that is always out of range does not compile (FDG0030), also behind a check of `len`. `T!E` fails with an enum: `fail(Frozen(id))`.
 
 | Rust | Fledge |
 |---|---|

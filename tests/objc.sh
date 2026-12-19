@@ -6,7 +6,9 @@ here=$(realpath "$(dirname "$0")")
 fledge=$(realpath "${1:-$here/../target/release/fledge}")
 [ "$(uname -s)" = Darwin ] || { echo "SKIP objc: macOS only"; exit 0; }
 dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
+# `leaks` leaves the program it has checked behind, stopped, on Intel Macs with macOS 15: no signal but KILL ends it, and the
+# runner of CI waits for it without end. Only programs of this folder are ended.
+trap 'pkill -KILL -f "^$dir/"; rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
 
@@ -21,7 +23,7 @@ for t in basic own keep; do
         "$dir/$t" > "$dir/out" 2>&1 && cmp -s "$dir/want" "$dir/out" || fail "build $mode objc/$t: $(cat "$dir/out")"
     done
     # objects that nothing holds and nobody released
-    (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "./$t") > "$dir/out" 2>&1
+    (cd "$dir" && MallocStackLogging=0 leaks --atExit -- "$dir/$t") > "$dir/out" 2>&1
     grep -q ' 0 leaks for 0 total leaked bytes' "$dir/out" || fail "leaks objc/$t: $(grep -A20 'leaks for\|cannot\|rror' "$dir/out" | head -30)"
     # a use of freed memory, of objects too
     xcrun clang -O1 -g -w -fsanitize=address $(file "$fledge" | grep -q x86_64 && echo -arch x86_64) "$dir/$t.c" -o "$dir/$t.asan" -framework Foundation -lobjc > "$dir/log" 2>&1 || { fail "asan build objc/$t: $(head -20 "$dir/log")"; continue; }
@@ -44,6 +46,24 @@ if xcrun --show-sdk-path > /dev/null 2>&1; then
     grep -q '^fn MTKViewDelegate_drawInMTKView(c: objc.id, f: fn(objc.id, objc.id)) -> bool' "$dir/apple.fdg" || fail "objc_bindgen: no delegate method"
     "$fledge" fmt "$dir/apple.fdg" > /dev/null || fail "fmt of the bindings"
     cmp -s "$dir/apple.fdg" "$m/apple.fdg" || echo "note: examples/metal/apple.fdg differs from this SDK's (regenerate it with the line in examples/metal/README.md)"
+    # a value that is another one on the other kind of Mac stops it; BOOL has another encoding there and does not
+    python3 - "$here/../tools" > "$dir/log" 2>&1 <<'PY' || fail "objc_bindgen: arm64 against x86-64: $(cat "$dir/log")"
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.dont_write_bytecode = True
+from objc_bindgen import Probe, same_on_intel
+def both(structs, consts):
+    return [Probe(["Foundation"], structs, consts, ["-target", t + "-apple-macos12.0"]) for t in ("arm64", "x86_64")]
+same_on_intel(*both(["NSRange", "NSDecimal"], ["NSOrderedAscending", "__INT_MAX__"]))
+arm, intel = both(["NSRange"], ["__LDBL_DIG__", "__INT_MAX__"])
+arm.structs["Flag"], intel.structs["Flag"] = (1, "{Flag=B}"), (1, "{Flag=c}")
+try:
+    same_on_intel(arm, intel)
+except SystemExit as e:
+    assert "__LDBL_DIG__" in str(e) and "Flag" not in str(e) and "__INT_MAX__" not in str(e) and "NSRange" not in str(e), e
+else:
+    sys.exit("no error for __LDBL_DIG__")
+PY
 else
     echo "SKIP objc_bindgen: no macOS SDK"
 fi
