@@ -436,6 +436,10 @@ fn widen(e: &mut Expr, to: &Ty) {
 }
 /// The values that `e` can have, from those of its parts.
 fn range(e: &Expr) -> Rg {
+    range_of(e, &|x| x.rg)
+}
+/// The same, with the ranges of the parts from `of`.
+pub(crate) fn range_of(e: &Expr, of: &dyn Fn(&Expr) -> Rg) -> Rg {
     let all = e.ty.rg();
     if !matches!(e.ty, Ty::Int | Ty::Long) {
         return ANY;
@@ -443,17 +447,35 @@ fn range(e: &Expr) -> Rg {
     let both = |a: Rg, b: Rg| if a.0.max(b.0) <= a.1.min(b.1) { (a.0.max(b.0), a.1.min(b.1)) } else { b };
     match &e.k {
         EK::Int(v) => (*v as i64, *v as i64),
-        EK::Bin(op, l, r) => op_range(*op, &e.ty, l.rg, r.rg),
-        EK::Neg(x) => op_range(Op::Sub, &e.ty, (0, 0), x.rg),
-        EK::Inv(x) => (!x.rg.1, !x.rg.0),
+        EK::Bin(op, l, r) => op_range(*op, &e.ty, of(l), of(r)),
+        EK::Neg(x) => op_range(Op::Sub, &e.ty, (0, 0), of(x)),
+        EK::Inv(x) => {
+            let x = of(x);
+            (!x.1, !x.0)
+        }
+        EK::Widen(x) if x.ty == Ty::Int => of(x),
         EK::Call(_, _, a, Callee::Builtin(b)) => match (b, a.as_slice()) {
             (B::Len | B::Count, _) => (0, all.1.min(i32::MAX as i64)),
             (B::Find, _) => (-1, i32::MAX as i64),
-            (B::Int | B::Long, [x]) if matches!(x.ty, Ty::Int | Ty::Long) => both(x.rg, all),
-            (B::Min, [x, y]) => (x.rg.0.min(y.rg.0), x.rg.1.min(y.rg.1)),
-            (B::Max, [x, y]) => (x.rg.0.max(y.rg.0), x.rg.1.max(y.rg.1)),
-            (B::Abs, [x]) if x.rg.0 >= 0 => x.rg,
-            (B::Abs, _) if e.ty == Ty::Int => (0, all.1),
+            (B::Int | B::Long, [x]) if matches!(x.ty, Ty::Int | Ty::Long) => both(of(x), all),
+            (B::Min, [x, y]) => {
+                let (x, y) = (of(x), of(y));
+                (x.0.min(y.0), x.1.min(y.1))
+            }
+            (B::Max, [x, y]) => {
+                let (x, y) = (of(x), of(y));
+                (x.0.max(y.0), x.1.max(y.1))
+            }
+            (B::Abs, [x]) => {
+                let r = of(x);
+                if r.0 >= 0 {
+                    r
+                } else if e.ty == Ty::Int {
+                    (0, all.1)
+                } else {
+                    all
+                }
+            }
             _ => all,
         },
         _ => all,

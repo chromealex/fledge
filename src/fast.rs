@@ -176,6 +176,8 @@ struct Look<'a> {
     values: &'a Vals,
     /// a function of parallel code: its stores into captured values are slots of its caller, which B::Conc counts
     caps_mine: bool,
+    /// locals that hold captured values (src/caught.rs)
+    caught: HashSet<usize>,
     stores: &'a [Vec<usize>],
 }
 impl Look<'_> {
@@ -195,7 +197,7 @@ impl Look<'_> {
                 let i = Info { fails: i.fails || risky, ..i };
                 let mine = match &l.k {
                     EK::Var(..) => true,
-                    EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)) || self.caps_mine && matches!(x.k, EK::Cap(..)),
+                    EK::Field(x, ..) | EK::Index(x, _) => var(x).is_some_and(|v| self.own.contains(&v)) || self.caps_mine && (matches!(x.k, EK::Cap(..)) || var(x).is_some_and(|v| self.caught.contains(&v))),
                     _ => false,
                 };
                 let grows = matches!(&l.k, EK::Index(x, _) if matches!(x.ty, Ty::Map(..)));
@@ -354,10 +356,11 @@ fn cap_stores(f: &Func) -> Vec<usize> {
         return vec![];
     }
     let mut v = vec![];
-    fn root(e: &Expr) -> Option<i32> {
+    fn root(e: &Expr, f: &Func) -> Option<i32> {
         match &e.k {
             EK::Cap(_, off) => Some(*off),
-            EK::Index(x, _) | EK::Field(x, ..) => root(x),
+            EK::Var(_, id) => crate::caught::locals(f).find(|c| c.0 == *id).map(|c| c.1),
+            EK::Index(x, _) | EK::Field(x, ..) => root(x, f),
             _ => None,
         }
     }
@@ -365,7 +368,7 @@ fn cap_stores(f: &Func) -> Vec<usize> {
         for s in b {
             match &s.k {
                 SK::Assign(l, _, _) => {
-                    if let Some(off) = root(l).filter(|_| !scalar(&l.ty) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
+                    if let Some(off) = root(l, f).filter(|_| !scalar(&l.ty) || matches!(l.k, EK::Index(ref x, _) if matches!(x.ty, Ty::Map(..)))) {
                         if let Some(k) = f.env.off.iter().position(|o| *o == off) {
                             v.push(k);
                         }
@@ -415,7 +418,7 @@ impl Facts {
             let (mut own, mut bad) = (HashSet::new(), HashSet::new());
             own_data(&f.body, &mut own, &mut bad);
             own.retain(|v| !bad.contains(v));
-            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, caps_mine: !stores[i].is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line"), stores: &stores, values: &values };
+            let mut l = Look { own, calls: vec![], known: &|_| NOTHING, free: false, caps_mine: !stores[i].is_empty() || f.name.ends_with(" parallel for") || f.name.ends_with(" parallel line"), caught: crate::caught::locals(f).map(|c| c.0).collect(), stores: &stores, values: &values };
             funcs.push(match &f.ext {
                 // C may do anything but change Fledge data in other ways than writing into the items of an array.
                 // Texts are copied for C and from C, and numbers of a smaller C type are checked.
@@ -503,7 +506,7 @@ impl Facts {
         if sets_outer(body, &mut HashSet::new(), &self.values) {
             return false;
         }
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, caught: HashSet::new(), stores: &self.stores, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         i.makes && !i.keeps
@@ -513,7 +516,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, caps_mine: false, stores: &self.stores, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: true, caps_mine: false, caught: HashSet::new(), stores: &self.stores, values: &self.values };
         let i = l.block(body);
         let i = cond.map_or(i, |c| i.and(l.expr(c)));
         (i.makes, i.keeps)
@@ -523,7 +526,7 @@ impl Facts {
         let (mut own, mut bad) = (HashSet::new(), HashSet::new());
         own_data(body, &mut own, &mut bad);
         own.retain(|v| !bad.contains(v));
-        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values };
+        let mut l = Look { own, calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, caught: HashSet::new(), stores: &self.stores, values: &self.values };
         if l.block(body).resizes {
             return None;
         }
@@ -533,7 +536,7 @@ impl Facts {
     }
     /// For an expression in a place where no local array may be changed, such as an inline function.
     pub fn expr(&self, e: &Expr) -> Info {
-        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, stores: &self.stores, values: &self.values }.expr(e)
+        Look { own: HashSet::new(), calls: vec![], known: &|f| self.funcs[f], free: false, caps_mine: false, caught: HashSet::new(), stores: &self.stores, values: &self.values }.expr(e)
     }
 }
 

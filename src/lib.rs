@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod cache;
 pub mod caps;
+pub mod caught;
 pub mod cfg;
 pub mod cgen;
 pub mod check;
@@ -32,6 +33,7 @@ pub mod parser;
 pub mod pkg;
 pub mod prop;
 pub mod shader;
+pub mod sign;
 pub mod stdlib;
 pub mod values;
 

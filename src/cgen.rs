@@ -754,7 +754,13 @@ impl<'a> C<'a> {
                     };
                     self.line(format!("if (__builtin_expect({r} == -1 && {l} == {least}, 0)) tn_panic(3, {line}, 0, 0);"));
                 }
-                format!("{l} {} {r}", if op == Op::Div { "/" } else { "%" })
+                let o = if op == Op::Div { "/" } else { "%" };
+                match ty {
+                    // one shift, or one multiplication, for a constant
+                    Ty::Int if rl.0 >= 0 && rr.0 >= 0 => format!("(int32_t)((uint32_t){l} {o} (uint32_t){r})"),
+                    Ty::Long if rl.0 >= 0 && rr.0 >= 0 => format!("(int64_t)((uint64_t){l} {o} (uint64_t){r})"),
+                    _ => format!("{l} {o} {r}"),
+                }
             }
             (Op::Shl, Ty::Int) => format!("(int32_t)((uint32_t){l} << ({r} & 31))"),
             (Op::Shr, Ty::Int) => format!("{l} >> ({r} & 31)"),

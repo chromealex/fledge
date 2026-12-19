@@ -812,7 +812,7 @@ fn each_expr_mut(b: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     walk(b, f, &mut |_| {});
 }
 /// Calls `f` for every statement in `b`, also those in blocks and in arms of matches.
-fn each_stmt(b: &[Stmt], f: &mut dyn FnMut(&Stmt)) {
+pub(crate) fn each_stmt<'a>(b: &'a [Stmt], f: &mut dyn FnMut(&'a Stmt)) {
     for s in b {
         f(s);
         match &s.k {

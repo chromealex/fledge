@@ -642,6 +642,8 @@ impl Files {
         crate::values::decide(&mut prog);
         crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
+        crate::caught::run(&mut prog);
+        crate::sign::run(&mut prog);
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();
