@@ -554,6 +554,8 @@ static void tn_json_str(char *out, size_t cap, const char *s, int64_t n) {
 // line, and its file is looked up here when there is an error.
 TN_VAR const char *tn_files;
 TN void tn_set_files(const char *t) { tn_files = t; }
+// for embed.rs, which has many programs in one process: the table of the one that runs; gives the one before
+TN const char *tn_swap_files(const char *t) { const char *old = tn_files; tn_files = t; return old; }
 // The line in its file of a line of the program; *name: the file in quotes up to the end of its line, or null
 // for the main file (the first one).
 static long long tn_where(long long line, const char **name) {
@@ -5045,8 +5047,23 @@ __attribute__((noreturn, noinline, cold)) static void tn_conc_fail(const char *c
     snprintf(tn_err, sizeof tn_err, "{\"code\":\"%s\",\"message\":\"%s\",\"line\":%lld}", code, m, (long long)line);
     tn_raise();
 }
-// the line in the file, for a message (release builds give the file in the high bits, see `ln` in cgen.rs)
-static long long tn_line_of(int64_t line) { return (long long)(line >> 24 ? line & 0xFFFFFF : line); }
+// A line for a message: its number in its file, and that file unless it is the main one: `9 of data/shapes.fdg`. The
+// names are those of "file" in errors, but of a full path (a package in ~/.fledge, say) only what follows the last `/`.
+typedef struct { char d[160]; } tn_line_text;
+static tn_line_text tn_line_of(int64_t line) {
+    tn_line_text t;
+    const char *name;
+    long long n = tn_where(line, &name);
+    if (n >> 24) n &= 0xFFFFFF; // no table of files: see `ln` in cgen.rs
+    const char *from = "", *end = "";
+    if (name) { // in quotes, and escaped as in JSON, which the message is too
+        from = name + 1; end = strchr(name, '\n') - 1;
+        if (*from == '/' || from[1] == ':') for (const char *p = from; p < end; p++) if (*p == '/') from = p + 1;
+    }
+    int k = (int)(end - from);
+    snprintf(t.d, sizeof t.d, k > 0 && k < 120 ? "%lld of %.*s" : "%lld", n, k, from);
+    return t;
+}
 
 // For the interpreter, which calls closures in its own way; tn_conc_stack: stack size of new threads.
 TN_VAR size_t tn_conc_stack;
@@ -5099,9 +5116,9 @@ static void tn_dl_found(tn_waiter *self) {
     for (tn_waiter *w = tn_sleepers; w; w = w->all) {
         if (w->woken) continue;
         if (!victim && w->role == 0) victim = w;
-        if (k < sizeof tn_dl_msg - 200) {
-            if (w->role == 1) k += (size_t)snprintf(tn_dl_msg + k, sizeof tn_dl_msg - k, " the task of spawn at line %lld waits in %s at line %lld;", tn_line_of(w->task), w->op, tn_line_of(w->line));
-            else k += (size_t)snprintf(tn_dl_msg + k, sizeof tn_dl_msg - k, " %s waits in %s at line %lld;", w->role ? "a worker" : "main", w->op, tn_line_of(w->line));
+        if (k < sizeof tn_dl_msg - 400) {
+            if (w->role == 1) k += (size_t)snprintf(tn_dl_msg + k, sizeof tn_dl_msg - k, " the task of spawn at line %s waits in %s at line %s;", tn_line_of(w->task).d, w->op, tn_line_of(w->line).d);
+            else k += (size_t)snprintf(tn_dl_msg + k, sizeof tn_dl_msg - k, " %s waits in %s at line %s;", w->role ? "a worker" : "main", w->op, tn_line_of(w->line).d);
         }
     }
     if (k && tn_dl_msg[k - 1] == ';') tn_dl_msg[k - 1] = 0;
@@ -5576,8 +5593,8 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     const char *s = at->d, *e = at->d + at->len;
     long long ln = 0;
     for (int64_t k = 0; k <= bad && s < e; k++) ln = tn_next_num(&s, e);
-    char note[96];
-    snprintf(note, sizeof note, " (in line %lld, the first line of `parallel` that failed)", tn_line_of(ln));
+    char note[256];
+    snprintf(note, sizeof note, " (in line %s, the first line of `parallel` that failed)", tn_line_of(ln).d);
     tn_reraise(err, note);
 }
 
@@ -5711,8 +5728,8 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     return t;
 }
 static void tn_task_error(tn_task *t) {
-    char note[80];
-    snprintf(note, sizeof note, " (in the task of `spawn` at line %lld)", tn_line_of(t->line));
+    char note[256];
+    snprintf(note, sizeof note, " (in the task of `spawn` at line %s)", tn_line_of(t->line).d);
     char *e = strdup(t->err);
     if (!e) tn_panic(10, 0, 0, 0);
     tn_reraise(e, note);
@@ -6553,8 +6570,8 @@ static void tn_graph_run(tn_graph *g, int64_t line) {
     free(g->ready);
     g->ready = 0;
     if (g->err) {
-        char note[96];
-        snprintf(note, sizeof note, " (in the job of line %lld, the first job that failed)", tn_line_of(g->jobs[g->bad].line));
+        char note[256];
+        snprintf(note, sizeof note, " (in the job of line %s, the first job that failed)", tn_line_of(g->jobs[g->bad].line).d);
         char *e = g->err;
         g->err = 0;
         tn_reraise(e, note);
