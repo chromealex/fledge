@@ -4,14 +4,14 @@
 @compute(16)
 fn lit(@builtin(global_invocation_id) id: uvec3, sm: depth2d, cascades: depth2d_array, pcf: sampler_cmp, hard: sampler_cmp, out: [vec4]) {
 	let i = int(id.x)
-	let a = float(i) * 0.41
-	let uv = vec2(fract(a * 0.83), fract(a * 0.37))
-	let r = fract(a * 0.61)
-	out[i] = vec4(sample_compare(sm, pcf, uv, r), sample_compare(sm, hard, uv, r), sample_compare(cascades, pcf, uv, i % 2, r), load(sm, ivec2(i % 8, i / 8)) + load(cascades, ivec2(i % 8, 1), 1))
+	let a = float(i)*0.41
+	let uv = vec2(fract(a*0.83), fract(a*0.37))
+	let r = fract(a*0.61)
+	out[i] = vec4(sample_compare(sm, pcf, uv, r), sample_compare(sm, hard, uv, r), sample_compare(cascades, pcf, uv, i%2, r), load(sm, ivec2(i%8, i/8))+load(cascades, ivec2(i%8, 1), 1))
 }
 
 fn depth(i: int) -> float {
-	return float((i * 53 + 7) % 89) / 89.0
+	return float((i*53+7)%89)/89.0
 }
 
 fn main() {
@@ -21,7 +21,7 @@ fn main() {
 	}
 	let c: [float] = []
 	for i in 0..128 {
-		push(c, depth(i * 5 + 3))
+		push(c, depth(i*5+3))
 	}
 	let out: [vec4] = array(16, vec4(0.0))
 	for i in 0..16 {
@@ -37,8 +37,8 @@ fn main() {
 
 test "compare" {
 	let sm = depth2d(2, 1, [0.25, 0.75])
-	assert sample_compare(sm, sampler_cmp(false), vec2(0.1, 0.5), 0.5) == 0.0
-	assert sample_compare(sm, sampler_cmp(false), vec2(0.9, 0.5), 0.5) == 1.0
-	assert sample_compare(sm, sampler_cmp(true), vec2(0.5, 0.5), 0.5) == 0.5
-	assert load(sm, ivec2(1, 0)) == 0.75
+	assert sample_compare(sm, sampler_cmp(false), vec2(0.1, 0.5), 0.5)==0.0
+	assert sample_compare(sm, sampler_cmp(false), vec2(0.9, 0.5), 0.5)==1.0
+	assert sample_compare(sm, sampler_cmp(true), vec2(0.5, 0.5), 0.5)==0.5
+	assert load(sm, ivec2(1, 0))==0.75
 }

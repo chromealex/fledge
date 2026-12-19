@@ -69,7 +69,7 @@ fn ISequentialStream_Read(this_: ISequentialStream, pv: ptr, cb: long) -> long! 
 	let m_ = com.mark()
 	let a2_ = com.scratch(8)
 	let h_ = _ISequentialStream_Read(this_.raw, pv, cb, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ISequentialStream_Read"))
 	}
@@ -82,7 +82,7 @@ fn ISequentialStream_Write(this_: ISequentialStream, pv: ptr, cb: long) -> long!
 	let m_ = com.mark()
 	let a2_ = com.scratch(8)
 	let h_ = _ISequentialStream_Write(this_.raw, pv, cb, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ISequentialStream_Write"))
 	}

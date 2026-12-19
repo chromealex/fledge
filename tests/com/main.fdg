@@ -13,7 +13,7 @@ fn text_stream(data: [u8], pos: [int]) -> stream.ISequentialStream {
 
 fn read_bytes(data: [u8], pos: [int], pv: ptr, cb: long, read: ptr) -> int {
 	var n = 0
-	while n < int(cb) && pos[0] < len(data) {
+	while n<int(cb)&&pos[0]<len(data) {
 		com.put_u8(pv, long(n), data[pos[0]])
 		pos[0] += 1
 		n += 1
@@ -21,14 +21,14 @@ fn read_bytes(data: [u8], pos: [int], pv: ptr, cb: long, read: ptr) -> int {
 	if !com.is_null(read) {
 		com.put_u32(read, 0, long(n))
 	}
-	if n < int(cb) {
+	if n<int(cb) {
 		return 1 // S_FALSE: fewer bytes than asked for
 	}
 	return 0
 }
 
 fn write_bytes(data: [u8], pv: ptr, cb: long, written: ptr) -> int {
-	if cb > 100 {
+	if cb>100 {
 		return -2147024809 // E_INVALIDARG
 	}
 	for i in 0..int(cb) {
@@ -45,7 +45,7 @@ fn read_all(s: stream.ISequentialStream) -> str! {
 	let buf = com.alloc(4)
 	while true {
 		let n = stream.ISequentialStream_Read(s, buf, 4)?
-		if n == 0 {
+		if n==0 {
 			break
 		}
 		out += str(com.bytes(buf, int(n)))
@@ -65,9 +65,9 @@ fn main() {
 	for i in 0..5 {
 		com.put_u8(w, long(i), "COM!!"[i])
 	}
-	print(stream.ISequentialStream_Write(s, w, 4) ?? -1)
+	print(stream.ISequentialStream_Write(s, w, 4)??-1)
 	com.free(w)
-	print(read_all(s) ?? "error")
+	print(read_all(s)??"error")
 	// a failed HRESULT is an error with its code
 	if let _ = stream.ISequentialStream_Write(s, com.null(), 1000) {
 		print("no error")
@@ -76,7 +76,7 @@ fn main() {
 		print(com.code(e))
 	}
 	// QueryInterface: the object answers to its interface and IUnknown, not to others
-	let again = stream.ISequentialStream_QueryInterface(s, stream.ISequentialStream_kind()) ?? s
+	let again = stream.ISequentialStream_QueryInterface(s, stream.ISequentialStream_kind())??s
 	print(stream.ISequentialStream_AddRef(again))
 	print(stream.ISequentialStream_Release(again))
 	print(stream.ISequentialStream_Release(again))

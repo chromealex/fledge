@@ -60,7 +60,7 @@ fn open_gpu(title: str, width: int, height: int, hidden: bool) -> Window! {
 		fail(_error())
 	}
 	// pixels to draw into, as in other windows, though frame() does not show them
-	let px: [u8] = array(width * height * 4, 0)
+	let px: [u8] = array(width*height*4, 0)
 	return Window { width: width, height: height, pixels: px, _h: h }
 }
 

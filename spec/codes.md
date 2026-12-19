@@ -1158,7 +1158,7 @@ fledge fix: no
 
 ## FDG1031 expired library result
 
-A str, array or function value a library gave expires two calls later. Copy or `X_keep()` it.
+A value a library gave expires two calls later. Copy or `X_keep()` it.
 
 ```wrong
 @export fn id(s: str) -> str {
@@ -1185,15 +1185,15 @@ fledge fix: no
 
 ## FDG1032 DLL function missing
 
-A function of `fledge bind` bindings is not in its DLL on this Windows; the first call stops. Check `com.has(dll, name)`.
+A function of `fledge bind` is not in its DLL. Check `com.has(dll, name)`.
 
 ```wrong
 use dwm
 fn main() {
-	dwm.DwmFlush()
+	dwm.Flush()
 }
 // file: dwm.fdg
-fn DwmFlush() {
+fn Flush() {
 }
 ```
 
@@ -1201,12 +1201,12 @@ fn DwmFlush() {
 use com
 use dwm
 fn main() {
-	if com.has("dwmapi.dll", "DwmFlush") {
-		dwm.DwmFlush()
+	if com.has("dwmapi.dll", "Flush") {
+		dwm.Flush()
 	}
 }
 // file: dwm.fdg
-fn DwmFlush() {
+fn Flush() {
 }
 ```
 

@@ -3,7 +3,7 @@
 EXPERIMENTAL. For Apple frameworks (Metal, AppKit, UIKit, QuartzCore). Messages are `extern fn` of `objc_msgSend`,
 one per signature; `tools/objc_bindgen.py` writes them for whole frameworks from the SDK headers.
 
-```
+```text
 extern fn msg_long(o: ptr, s: ptr, a: long) -> long = "objc_msgSend"
 let n = msg_long(obj, objc.sel("twice:"), 21)
 ```

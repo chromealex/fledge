@@ -1,7 +1,7 @@
 use regex
 
 fn scaled(x: long, k: long) -> long {
-	return x * k
+	return x*k
 }
 
 fn pick(i: int) -> int {

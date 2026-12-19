@@ -946,27 +946,27 @@ fn new_D3D12_ROOT_SIGNATURE_DESC() -> D3D12_ROOT_SIGNATURE_DESC {
 	return D3D12_ROOT_SIGNATURE_DESC { NumParameters: 0, pParameters: _empty_D3D12_ROOT_PARAMETER(), NumStaticSamplers: 0, pStaticSamplers: _empty_D3D12_STATIC_SAMPLER_DESC(), Flags: 0 }
 }
 fn write_D3D12_ROOT_SIGNATURE_DESC(p: ptr, v: D3D12_ROOT_SIGNATURE_DESC) {
-	if len(v.pParameters) > 0 {
+	if len(v.pParameters)>0 {
 		com.put_u32(p, 0, long(len(v.pParameters)))
 	} else {
 		com.put_u32(p, 0, v.NumParameters)
 	}
-	if len(v.pParameters) > 0 {
-		let q_ = com.scratch(long(len(v.pParameters)) * 32)
+	if len(v.pParameters)>0 {
+		let q_ = com.scratch(long(len(v.pParameters))*32)
 		for i_ in 0..len(v.pParameters) {
-			write_D3D12_ROOT_PARAMETER(com.offset(q_, long(i_) * 32), v.pParameters[i_])
+			write_D3D12_ROOT_PARAMETER(com.offset(q_, long(i_)*32), v.pParameters[i_])
 		}
 		com.put_ptr(p, 8, q_)
 	}
-	if len(v.pStaticSamplers) > 0 {
+	if len(v.pStaticSamplers)>0 {
 		com.put_u32(p, 16, long(len(v.pStaticSamplers)))
 	} else {
 		com.put_u32(p, 16, v.NumStaticSamplers)
 	}
-	if len(v.pStaticSamplers) > 0 {
-		let q_ = com.scratch(long(len(v.pStaticSamplers)) * 52)
+	if len(v.pStaticSamplers)>0 {
+		let q_ = com.scratch(long(len(v.pStaticSamplers))*52)
 		for i_ in 0..len(v.pStaticSamplers) {
-			write_D3D12_STATIC_SAMPLER_DESC(com.offset(q_, long(i_) * 52), v.pStaticSamplers[i_])
+			write_D3D12_STATIC_SAMPLER_DESC(com.offset(q_, long(i_)*52), v.pStaticSamplers[i_])
 		}
 		com.put_ptr(p, 24, q_)
 	}
@@ -1030,15 +1030,15 @@ fn new_D3D12_ROOT_DESCRIPTOR_TABLE() -> D3D12_ROOT_DESCRIPTOR_TABLE {
 	return D3D12_ROOT_DESCRIPTOR_TABLE { NumDescriptorRanges: 0, pDescriptorRanges: _empty_D3D12_DESCRIPTOR_RANGE() }
 }
 fn write_D3D12_ROOT_DESCRIPTOR_TABLE(p: ptr, v: D3D12_ROOT_DESCRIPTOR_TABLE) {
-	if len(v.pDescriptorRanges) > 0 {
+	if len(v.pDescriptorRanges)>0 {
 		com.put_u32(p, 0, long(len(v.pDescriptorRanges)))
 	} else {
 		com.put_u32(p, 0, v.NumDescriptorRanges)
 	}
-	if len(v.pDescriptorRanges) > 0 {
-		let q_ = com.scratch(long(len(v.pDescriptorRanges)) * 20)
+	if len(v.pDescriptorRanges)>0 {
+		let q_ = com.scratch(long(len(v.pDescriptorRanges))*20)
 		for i_ in 0..len(v.pDescriptorRanges) {
-			write_D3D12_DESCRIPTOR_RANGE(com.offset(q_, long(i_) * 20), v.pDescriptorRanges[i_])
+			write_D3D12_DESCRIPTOR_RANGE(com.offset(q_, long(i_)*20), v.pDescriptorRanges[i_])
 		}
 		com.put_ptr(p, 8, q_)
 	}
@@ -1223,7 +1223,7 @@ fn write_D3D12_GRAPHICS_PIPELINE_STATE_DESC(p: ptr, v: D3D12_GRAPHICS_PIPELINE_S
 	com.put_i32(p, 572, v.PrimitiveTopologyType)
 	com.put_u32(p, 576, v.NumRenderTargets)
 	for i_ in 0..min(len(v.RTVFormats), 8) {
-		com.put_i32(p, 580 + long(i_) * 4, v.RTVFormats[i_])
+		com.put_i32(p, 580+long(i_)*4, v.RTVFormats[i_])
 	}
 	com.put_i32(p, 612, v.DSVFormat)
 	write_DXGI_SAMPLE_DESC(com.offset(p, 616), v.SampleDesc)
@@ -1263,26 +1263,26 @@ fn new_D3D12_STREAM_OUTPUT_DESC() -> D3D12_STREAM_OUTPUT_DESC {
 	return D3D12_STREAM_OUTPUT_DESC { pSODeclaration: _empty_D3D12_SO_DECLARATION_ENTRY(), NumEntries: 0, pBufferStrides: _empty_u32(), NumStrides: 0, RasterizedStream: 0 }
 }
 fn write_D3D12_STREAM_OUTPUT_DESC(p: ptr, v: D3D12_STREAM_OUTPUT_DESC) {
-	if len(v.pSODeclaration) > 0 {
-		let q_ = com.scratch(long(len(v.pSODeclaration)) * 24)
+	if len(v.pSODeclaration)>0 {
+		let q_ = com.scratch(long(len(v.pSODeclaration))*24)
 		for i_ in 0..len(v.pSODeclaration) {
-			write_D3D12_SO_DECLARATION_ENTRY(com.offset(q_, long(i_) * 24), v.pSODeclaration[i_])
+			write_D3D12_SO_DECLARATION_ENTRY(com.offset(q_, long(i_)*24), v.pSODeclaration[i_])
 		}
 		com.put_ptr(p, 0, q_)
 	}
-	if len(v.pSODeclaration) > 0 {
+	if len(v.pSODeclaration)>0 {
 		com.put_u32(p, 8, long(len(v.pSODeclaration)))
 	} else {
 		com.put_u32(p, 8, v.NumEntries)
 	}
-	if len(v.pBufferStrides) > 0 {
-		let q_ = com.scratch(long(len(v.pBufferStrides)) * 4)
+	if len(v.pBufferStrides)>0 {
+		let q_ = com.scratch(long(len(v.pBufferStrides))*4)
 		for i_ in 0..len(v.pBufferStrides) {
-			com.put_u32(q_, long(i_) * 4, v.pBufferStrides[i_])
+			com.put_u32(q_, long(i_)*4, v.pBufferStrides[i_])
 		}
 		com.put_ptr(p, 16, q_)
 	}
-	if len(v.pBufferStrides) > 0 {
+	if len(v.pBufferStrides)>0 {
 		com.put_u32(p, 24, long(len(v.pBufferStrides)))
 	} else {
 		com.put_u32(p, 24, v.NumStrides)
@@ -1330,7 +1330,7 @@ fn write_D3D12_BLEND_DESC(p: ptr, v: D3D12_BLEND_DESC) {
 	com.put_i32(p, 0, v.AlphaToCoverageEnable)
 	com.put_i32(p, 4, v.IndependentBlendEnable)
 	for i_ in 0..min(len(v.RenderTarget), 8) {
-		write_D3D12_RENDER_TARGET_BLEND_DESC(com.offset(p, 8 + long(i_) * 40), v.RenderTarget[i_])
+		write_D3D12_RENDER_TARGET_BLEND_DESC(com.offset(p, 8+long(i_)*40), v.RenderTarget[i_])
 	}
 }
 fn read_D3D12_BLEND_DESC(p: ptr) -> D3D12_BLEND_DESC {
@@ -1460,14 +1460,14 @@ fn new_D3D12_INPUT_LAYOUT_DESC() -> D3D12_INPUT_LAYOUT_DESC {
 	return D3D12_INPUT_LAYOUT_DESC { pInputElementDescs: _empty_D3D12_INPUT_ELEMENT_DESC(), NumElements: 0 }
 }
 fn write_D3D12_INPUT_LAYOUT_DESC(p: ptr, v: D3D12_INPUT_LAYOUT_DESC) {
-	if len(v.pInputElementDescs) > 0 {
-		let q_ = com.scratch(long(len(v.pInputElementDescs)) * 32)
+	if len(v.pInputElementDescs)>0 {
+		let q_ = com.scratch(long(len(v.pInputElementDescs))*32)
 		for i_ in 0..len(v.pInputElementDescs) {
-			write_D3D12_INPUT_ELEMENT_DESC(com.offset(q_, long(i_) * 32), v.pInputElementDescs[i_])
+			write_D3D12_INPUT_ELEMENT_DESC(com.offset(q_, long(i_)*32), v.pInputElementDescs[i_])
 		}
 		com.put_ptr(p, 0, q_)
 	}
-	if len(v.pInputElementDescs) > 0 {
+	if len(v.pInputElementDescs)>0 {
 		com.put_u32(p, 8, long(len(v.pInputElementDescs)))
 	} else {
 		com.put_u32(p, 8, v.NumElements)
@@ -2456,7 +2456,7 @@ fn write_D3D12_SAMPLER_DESC(p: ptr, v: D3D12_SAMPLER_DESC) {
 	com.put_u32(p, 20, v.MaxAnisotropy)
 	com.put_i32(p, 24, v.ComparisonFunc)
 	for i_ in 0..min(len(v.BorderColor), 4) {
-		com.put_f32(p, 28 + long(i_) * 4, v.BorderColor[i_])
+		com.put_f32(p, 28+long(i_)*4, v.BorderColor[i_])
 	}
 	com.put_f32(p, 44, v.MinLOD)
 	com.put_f32(p, 48, v.MaxLOD)
@@ -2563,7 +2563,7 @@ fn write_D3D12_CLEAR_VALUE_Anonymous(p: ptr, v: D3D12_CLEAR_VALUE_Anonymous) {
 	match v {
 		D3D12_CLEAR_VALUE_Anonymous_Color(x_) => {
 			for i_ in 0..min(len(x_), 4) {
-				com.put_f32(p, long(i_) * 4, x_[i_])
+				com.put_f32(p, long(i_)*4, x_[i_])
 			}
 		}
 		D3D12_CLEAR_VALUE_Anonymous_DepthStencil(x_) => {
@@ -2698,15 +2698,15 @@ fn new_D3D12_COMMAND_SIGNATURE_DESC() -> D3D12_COMMAND_SIGNATURE_DESC {
 }
 fn write_D3D12_COMMAND_SIGNATURE_DESC(p: ptr, v: D3D12_COMMAND_SIGNATURE_DESC) {
 	com.put_u32(p, 0, v.ByteStride)
-	if len(v.pArgumentDescs) > 0 {
+	if len(v.pArgumentDescs)>0 {
 		com.put_u32(p, 4, long(len(v.pArgumentDescs)))
 	} else {
 		com.put_u32(p, 4, v.NumArgumentDescs)
 	}
-	if len(v.pArgumentDescs) > 0 {
-		let q_ = com.scratch(long(len(v.pArgumentDescs)) * 16)
+	if len(v.pArgumentDescs)>0 {
+		let q_ = com.scratch(long(len(v.pArgumentDescs))*16)
 		for i_ in 0..len(v.pArgumentDescs) {
-			write_D3D12_INDIRECT_ARGUMENT_DESC(com.offset(q_, long(i_) * 16), v.pArgumentDescs[i_])
+			write_D3D12_INDIRECT_ARGUMENT_DESC(com.offset(q_, long(i_)*16), v.pArgumentDescs[i_])
 		}
 		com.put_ptr(p, 8, q_)
 	}
@@ -3293,7 +3293,7 @@ fn _read_arr_D3D12_DESCRIPTOR_RANGE(p: ptr, n: long) -> [D3D12_DESCRIPTOR_RANGE]
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_DESCRIPTOR_RANGE(com.offset(p, long(i) * 20)))
+		push(a, read_D3D12_DESCRIPTOR_RANGE(com.offset(p, long(i)*20)))
 	}
 	return a
 }
@@ -3308,7 +3308,7 @@ fn _read_arr_D3D12_INDIRECT_ARGUMENT_DESC(p: ptr, n: long) -> [D3D12_INDIRECT_AR
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_INDIRECT_ARGUMENT_DESC(com.offset(p, long(i) * 16)))
+		push(a, read_D3D12_INDIRECT_ARGUMENT_DESC(com.offset(p, long(i)*16)))
 	}
 	return a
 }
@@ -3323,7 +3323,7 @@ fn _read_arr_D3D12_INPUT_ELEMENT_DESC(p: ptr, n: long) -> [D3D12_INPUT_ELEMENT_D
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_INPUT_ELEMENT_DESC(com.offset(p, long(i) * 32)))
+		push(a, read_D3D12_INPUT_ELEMENT_DESC(com.offset(p, long(i)*32)))
 	}
 	return a
 }
@@ -3338,7 +3338,7 @@ fn _read_arr_D3D12_RENDER_TARGET_BLEND_DESC(p: ptr, n: long) -> [D3D12_RENDER_TA
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_RENDER_TARGET_BLEND_DESC(com.offset(p, long(i) * 40)))
+		push(a, read_D3D12_RENDER_TARGET_BLEND_DESC(com.offset(p, long(i)*40)))
 	}
 	return a
 }
@@ -3353,7 +3353,7 @@ fn _read_arr_D3D12_ROOT_PARAMETER(p: ptr, n: long) -> [D3D12_ROOT_PARAMETER] {
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_ROOT_PARAMETER(com.offset(p, long(i) * 32)))
+		push(a, read_D3D12_ROOT_PARAMETER(com.offset(p, long(i)*32)))
 	}
 	return a
 }
@@ -3368,7 +3368,7 @@ fn _read_arr_D3D12_SO_DECLARATION_ENTRY(p: ptr, n: long) -> [D3D12_SO_DECLARATIO
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_SO_DECLARATION_ENTRY(com.offset(p, long(i) * 24)))
+		push(a, read_D3D12_SO_DECLARATION_ENTRY(com.offset(p, long(i)*24)))
 	}
 	return a
 }
@@ -3383,7 +3383,7 @@ fn _read_arr_D3D12_STATIC_SAMPLER_DESC(p: ptr, n: long) -> [D3D12_STATIC_SAMPLER
 		return a
 	}
 	for i in 0..n {
-		push(a, read_D3D12_STATIC_SAMPLER_DESC(com.offset(p, long(i) * 52)))
+		push(a, read_D3D12_STATIC_SAMPLER_DESC(com.offset(p, long(i)*52)))
 	}
 	return a
 }
@@ -3398,7 +3398,7 @@ fn _read_arr_f32(p: ptr, n: long) -> [f32] {
 		return a
 	}
 	for i in 0..n {
-		push(a, com.get_f32(p, long(i) * 4))
+		push(a, com.get_f32(p, long(i)*4))
 	}
 	return a
 }
@@ -3413,7 +3413,7 @@ fn _read_arr_int(p: ptr, n: long) -> [int] {
 		return a
 	}
 	for i in 0..n {
-		push(a, com.get_i32(p, long(i) * 4))
+		push(a, com.get_i32(p, long(i)*4))
 	}
 	return a
 }
@@ -3428,7 +3428,7 @@ fn _read_arr_u32(p: ptr, n: long) -> [u32] {
 		return a
 	}
 	for i in 0..n {
-		push(a, com.get_u32(p, long(i) * 4))
+		push(a, com.get_u32(p, long(i)*4))
 	}
 	return a
 }
@@ -3694,7 +3694,7 @@ fn IDXGIFactory4_SetPrivateData(this_: IDXGIFactory4, Name: com.GUID, DataSize: 
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, Name)
 	let h_ = _IDXGIObject_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_SetPrivateData"))
 	}
@@ -3711,7 +3711,7 @@ fn IDXGIFactory4_SetPrivateDataInterface(this_: IDXGIFactory4, Name: com.GUID, p
 		a1_ = v_.raw
 	}
 	let h_ = _IDXGIObject_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_SetPrivateDataInterface"))
 	}
@@ -3724,7 +3724,7 @@ fn IDXGIFactory4_GetPrivateData(this_: IDXGIFactory4, Name: com.GUID, pDataSize:
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, Name)
 	let h_ = _IDXGIObject_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_GetPrivateData"))
 	}
@@ -3738,7 +3738,7 @@ fn IDXGIFactory4_GetParent[T](this_: IDXGIFactory4, riid: com.Kind[T]) -> T! {
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIObject_GetParent(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_GetParent"))
 	}
@@ -3751,7 +3751,7 @@ fn IDXGIFactory4_EnumAdapters(this_: IDXGIFactory4, Adapter: long) -> IDXGIAdapt
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory_EnumAdapters(this_.raw, Adapter, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_EnumAdapters"))
 	}
@@ -3762,7 +3762,7 @@ fn IDXGIFactory4_EnumAdapters(this_: IDXGIFactory4, Adapter: long) -> IDXGIAdapt
 extern fn _IDXGIFactory_MakeWindowAssociation(this_: ptr, a0: ptr, a1: u32) -> int = "d3d_IDXGIFactory_MakeWindowAssociation"
 fn IDXGIFactory4_MakeWindowAssociation(this_: IDXGIFactory4, WindowHandle: ptr, Flags: long) -> ! {
 	let h_ = _IDXGIFactory_MakeWindowAssociation(this_.raw, WindowHandle, Flags)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "IDXGIFactory4_MakeWindowAssociation"))
 	}
 	return
@@ -3772,7 +3772,7 @@ fn IDXGIFactory4_GetWindowAssociation(this_: IDXGIFactory4) -> ptr! {
 	let m_ = com.mark()
 	let a0_ = com.scratch(8)
 	let h_ = _IDXGIFactory_GetWindowAssociation(this_.raw, a0_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_GetWindowAssociation"))
 	}
@@ -3787,7 +3787,7 @@ fn IDXGIFactory4_CreateSwapChain(this_: IDXGIFactory4, pDevice: IUnknown, pDesc:
 	write_DXGI_SWAP_CHAIN_DESC(a1_, pDesc)
 	let a2_ = com.scratch(8)
 	let h_ = _IDXGIFactory_CreateSwapChain(this_.raw, pDevice.raw, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_CreateSwapChain"))
 	}
@@ -3800,7 +3800,7 @@ fn IDXGIFactory4_CreateSoftwareAdapter(this_: IDXGIFactory4, Module: ptr) -> IDX
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory_CreateSoftwareAdapter(this_.raw, Module, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_CreateSoftwareAdapter"))
 	}
@@ -3813,7 +3813,7 @@ fn IDXGIFactory4_EnumAdapters1(this_: IDXGIFactory4, Adapter: long) -> IDXGIAdap
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory1_EnumAdapters1(this_.raw, Adapter, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_EnumAdapters1"))
 	}
@@ -3847,7 +3847,7 @@ fn IDXGIFactory4_CreateSwapChainForHwnd(this_: IDXGIFactory4, pDevice: IUnknown,
 	}
 	let a5_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_CreateSwapChainForHwnd(this_.raw, pDevice.raw, hWnd, a2_, a3_, a4_, a5_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_CreateSwapChainForHwnd"))
 	}
@@ -3866,7 +3866,7 @@ fn IDXGIFactory4_CreateSwapChainForCoreWindow(this_: IDXGIFactory4, pDevice: IUn
 	}
 	let a4_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_CreateSwapChainForCoreWindow(this_.raw, pDevice.raw, pWindow.raw, a2_, a3_, a4_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_CreateSwapChainForCoreWindow"))
 	}
@@ -3879,7 +3879,7 @@ fn IDXGIFactory4_GetSharedResourceAdapterLuid(this_: IDXGIFactory4, hResource: p
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_GetSharedResourceAdapterLuid(this_.raw, hResource, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_GetSharedResourceAdapterLuid"))
 	}
@@ -3892,7 +3892,7 @@ fn IDXGIFactory4_RegisterStereoStatusWindow(this_: IDXGIFactory4, WindowHandle: 
 	let m_ = com.mark()
 	let a2_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_RegisterStereoStatusWindow(this_.raw, WindowHandle, wMsg, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_RegisterStereoStatusWindow"))
 	}
@@ -3905,7 +3905,7 @@ fn IDXGIFactory4_RegisterStereoStatusEvent(this_: IDXGIFactory4, hEvent: ptr) ->
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_RegisterStereoStatusEvent(this_.raw, hEvent, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_RegisterStereoStatusEvent"))
 	}
@@ -3922,7 +3922,7 @@ fn IDXGIFactory4_RegisterOcclusionStatusWindow(this_: IDXGIFactory4, WindowHandl
 	let m_ = com.mark()
 	let a2_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_RegisterOcclusionStatusWindow(this_.raw, WindowHandle, wMsg, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_RegisterOcclusionStatusWindow"))
 	}
@@ -3935,7 +3935,7 @@ fn IDXGIFactory4_RegisterOcclusionStatusEvent(this_: IDXGIFactory4, hEvent: ptr)
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_RegisterOcclusionStatusEvent(this_.raw, hEvent, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_RegisterOcclusionStatusEvent"))
 	}
@@ -3958,7 +3958,7 @@ fn IDXGIFactory4_CreateSwapChainForComposition(this_: IDXGIFactory4, pDevice: IU
 	}
 	let a3_ = com.scratch(8)
 	let h_ = _IDXGIFactory2_CreateSwapChainForComposition(this_.raw, pDevice.raw, a1_, a2_, a3_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_CreateSwapChainForComposition"))
 	}
@@ -3980,7 +3980,7 @@ fn IDXGIFactory4_EnumAdapterByLuid[T](this_: IDXGIFactory4, AdapterLuid: LUID, r
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _IDXGIFactory4_EnumAdapterByLuid(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_EnumAdapterByLuid"))
 	}
@@ -3995,7 +3995,7 @@ fn IDXGIFactory4_EnumWarpAdapter[T](this_: IDXGIFactory4, riid: com.Kind[T]) -> 
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIFactory4_EnumWarpAdapter(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIFactory4_EnumWarpAdapter"))
 	}
@@ -4041,7 +4041,7 @@ fn IDXGIAdapter_SetPrivateData(this_: IDXGIAdapter, Name: com.GUID, DataSize: lo
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, Name)
 	let h_ = _IDXGIObject_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_SetPrivateData"))
 	}
@@ -4057,7 +4057,7 @@ fn IDXGIAdapter_SetPrivateDataInterface(this_: IDXGIAdapter, Name: com.GUID, pUn
 		a1_ = v_.raw
 	}
 	let h_ = _IDXGIObject_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_SetPrivateDataInterface"))
 	}
@@ -4069,7 +4069,7 @@ fn IDXGIAdapter_GetPrivateData(this_: IDXGIAdapter, Name: com.GUID, pDataSize: p
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, Name)
 	let h_ = _IDXGIObject_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_GetPrivateData"))
 	}
@@ -4082,7 +4082,7 @@ fn IDXGIAdapter_GetParent[T](this_: IDXGIAdapter, riid: com.Kind[T]) -> T! {
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIObject_GetParent(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_GetParent"))
 	}
@@ -4095,7 +4095,7 @@ fn IDXGIAdapter_EnumOutputs(this_: IDXGIAdapter, Output: long) -> IDXGIOutput! {
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIAdapter_EnumOutputs(this_.raw, Output, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_EnumOutputs"))
 	}
@@ -4108,7 +4108,7 @@ fn IDXGIAdapter_GetDesc(this_: IDXGIAdapter) -> DXGI_ADAPTER_DESC! {
 	let m_ = com.mark()
 	let a0_ = com.scratch(304)
 	let h_ = _IDXGIAdapter_GetDesc(this_.raw, a0_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_GetDesc"))
 	}
@@ -4123,7 +4123,7 @@ fn IDXGIAdapter_CheckInterfaceSupport(this_: IDXGIAdapter, InterfaceName: com.GU
 	com.put_guid(a0_, 0, InterfaceName)
 	let a1_ = com.scratch(8)
 	let h_ = _IDXGIAdapter_CheckInterfaceSupport(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "IDXGIAdapter_CheckInterfaceSupport"))
 	}
@@ -4437,7 +4437,7 @@ fn ID3D12Device_GetPrivateData(this_: ID3D12Device, guid: com.GUID, pDataSize: p
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_GetPrivateData"))
 	}
@@ -4450,7 +4450,7 @@ fn ID3D12Device_SetPrivateData(this_: ID3D12Device, guid: com.GUID, DataSize: lo
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_SetPrivateData"))
 	}
@@ -4467,7 +4467,7 @@ fn ID3D12Device_SetPrivateDataInterface(this_: ID3D12Device, guid: com.GUID, pDa
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_SetPrivateDataInterface"))
 	}
@@ -4478,7 +4478,7 @@ extern fn _ID3D12Object_SetName(this_: ptr, a0: ptr) -> int = "d3d_ID3D12Object_
 fn ID3D12Device_SetName(this_: ID3D12Device, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_SetName"))
 	}
@@ -4499,7 +4499,7 @@ fn ID3D12Device_CreateCommandQueue[T](this_: ID3D12Device, pDesc: D3D12_COMMAND_
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateCommandQueue(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateCommandQueue"))
 	}
@@ -4514,7 +4514,7 @@ fn ID3D12Device_CreateCommandAllocator[T](this_: ID3D12Device, type_: int, riid:
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateCommandAllocator(this_.raw, type_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateCommandAllocator"))
 	}
@@ -4531,7 +4531,7 @@ fn ID3D12Device_CreateGraphicsPipelineState[T](this_: ID3D12Device, pDesc: D3D12
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateGraphicsPipelineState(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateGraphicsPipelineState"))
 	}
@@ -4548,7 +4548,7 @@ fn ID3D12Device_CreateComputePipelineState[T](this_: ID3D12Device, pDesc: D3D12_
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateComputePipelineState(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateComputePipelineState"))
 	}
@@ -4567,7 +4567,7 @@ fn ID3D12Device_CreateCommandList[T](this_: ID3D12Device, nodeMask: long, type_:
 	com.put_guid(a4_, 0, riid.iid)
 	let a5_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateCommandList(this_.raw, nodeMask, type_, pCommandAllocator.raw, a3_, a4_, a5_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateCommandList"))
 	}
@@ -4578,7 +4578,7 @@ fn ID3D12Device_CreateCommandList[T](this_: ID3D12Device, nodeMask: long, type_:
 extern fn _ID3D12Device_CheckFeatureSupport(this_: ptr, a0: int, a1: ptr, a2: u32) -> int = "d3d_ID3D12Device_CheckFeatureSupport"
 fn ID3D12Device_CheckFeatureSupport(this_: ID3D12Device, Feature: int, pFeatureSupportData: ptr, FeatureSupportDataSize: long) -> ! {
 	let h_ = _ID3D12Device_CheckFeatureSupport(this_.raw, Feature, pFeatureSupportData, FeatureSupportDataSize)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12Device_CheckFeatureSupport"))
 	}
 	return
@@ -4592,7 +4592,7 @@ fn ID3D12Device_CreateDescriptorHeap[T](this_: ID3D12Device, pDescriptorHeapDesc
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateDescriptorHeap(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateDescriptorHeap"))
 	}
@@ -4612,7 +4612,7 @@ fn ID3D12Device_CreateRootSignature[T](this_: ID3D12Device, nodeMask: long, pBlo
 	com.put_guid(a3_, 0, riid.iid)
 	let a4_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateRootSignature(this_.raw, nodeMask, pBlobWithRootSignature, blobLengthInBytes, a3_, a4_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateRootSignature"))
 	}
@@ -4718,13 +4718,13 @@ fn ID3D12Device_CreateSampler(this_: ID3D12Device, pDesc: D3D12_SAMPLER_DESC, De
 extern fn _ID3D12Device_CopyDescriptors(this_: ptr, a0: u32, a1: ptr, a2: ptr, a3: u32, a4: ptr, a5: ptr, a6: int) = "d3d_ID3D12Device_CopyDescriptors"
 fn ID3D12Device_CopyDescriptors(this_: ID3D12Device, pDestDescriptorRangeStarts: [D3D12_CPU_DESCRIPTOR_HANDLE], pDestDescriptorRangeSizes: ptr, pSrcDescriptorRangeStarts: [D3D12_CPU_DESCRIPTOR_HANDLE], pSrcDescriptorRangeSizes: ptr, DescriptorHeapsType: int) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(pDestDescriptorRangeStarts)) * 8 + 8)
+	let a1_ = com.scratch(long(len(pDestDescriptorRangeStarts))*8+8)
 	for i_ in 0..len(pDestDescriptorRangeStarts) {
-		write_D3D12_CPU_DESCRIPTOR_HANDLE(com.offset(a1_, long(i_) * 8), pDestDescriptorRangeStarts[i_])
+		write_D3D12_CPU_DESCRIPTOR_HANDLE(com.offset(a1_, long(i_)*8), pDestDescriptorRangeStarts[i_])
 	}
-	let a4_ = com.scratch(long(len(pSrcDescriptorRangeStarts)) * 8 + 8)
+	let a4_ = com.scratch(long(len(pSrcDescriptorRangeStarts))*8+8)
 	for i_ in 0..len(pSrcDescriptorRangeStarts) {
-		write_D3D12_CPU_DESCRIPTOR_HANDLE(com.offset(a4_, long(i_) * 8), pSrcDescriptorRangeStarts[i_])
+		write_D3D12_CPU_DESCRIPTOR_HANDLE(com.offset(a4_, long(i_)*8), pSrcDescriptorRangeStarts[i_])
 	}
 	_ID3D12Device_CopyDescriptors(this_.raw, long(len(pDestDescriptorRangeStarts)), a1_, pDestDescriptorRangeSizes, long(len(pSrcDescriptorRangeStarts)), a4_, pSrcDescriptorRangeSizes, DescriptorHeapsType)
 	com.reset(m_)
@@ -4742,9 +4742,9 @@ fn ID3D12Device_CopyDescriptorsSimple(this_: ID3D12Device, NumDescriptors: long,
 extern fn _ID3D12Device_GetResourceAllocationInfo(this_: ptr, a0: u32, a1: u32, a2: ptr, r_: ptr) = "d3d_ID3D12Device_GetResourceAllocationInfo"
 fn ID3D12Device_GetResourceAllocationInfo(this_: ID3D12Device, visibleMask: long, pResourceDescs: [D3D12_RESOURCE_DESC]) -> D3D12_RESOURCE_ALLOCATION_INFO {
 	let m_ = com.mark()
-	let a2_ = com.scratch(long(len(pResourceDescs)) * 56 + 8)
+	let a2_ = com.scratch(long(len(pResourceDescs))*56+8)
 	for i_ in 0..len(pResourceDescs) {
-		write_D3D12_RESOURCE_DESC(com.offset(a2_, long(i_) * 56), pResourceDescs[i_])
+		write_D3D12_RESOURCE_DESC(com.offset(a2_, long(i_)*56), pResourceDescs[i_])
 	}
 	let r_ = com.scratch(16)
 	_ID3D12Device_GetResourceAllocationInfo(this_.raw, visibleMask, long(len(pResourceDescs)), a2_, r_)
@@ -4777,7 +4777,7 @@ fn ID3D12Device_CreateCommittedResource[T](this_: ID3D12Device, pHeapProperties:
 	com.put_guid(a5_, 0, riidResource.iid)
 	let a6_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateCommittedResource(this_.raw, a0_, HeapFlags, a2_, InitialResourceState, a4_, a5_, a6_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateCommittedResource"))
 	}
@@ -4794,7 +4794,7 @@ fn ID3D12Device_CreateHeap[T](this_: ID3D12Device, pDesc: D3D12_HEAP_DESC, riid:
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateHeap(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateHeap"))
 	}
@@ -4816,7 +4816,7 @@ fn ID3D12Device_CreatePlacedResource[T](this_: ID3D12Device, pHeap: ID3D12Heap, 
 	com.put_guid(a5_, 0, riid.iid)
 	let a6_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreatePlacedResource(this_.raw, pHeap.raw, HeapOffset, a2_, InitialState, a4_, a5_, a6_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreatePlacedResource"))
 	}
@@ -4838,7 +4838,7 @@ fn ID3D12Device_CreateReservedResource[T](this_: ID3D12Device, pDesc: D3D12_RESO
 	com.put_guid(a3_, 0, riid.iid)
 	let a4_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateReservedResource(this_.raw, a0_, InitialState, a2_, a3_, a4_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateReservedResource"))
 	}
@@ -4856,7 +4856,7 @@ fn ID3D12Device_CreateSharedHandle(this_: ID3D12Device, pObject: ID3D12DeviceChi
 	}
 	let a4_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateSharedHandle(this_.raw, pObject.raw, a1_, Access, com.wide(Name), a4_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateSharedHandle"))
 	}
@@ -4871,7 +4871,7 @@ fn ID3D12Device_OpenSharedHandle[T](this_: ID3D12Device, NTHandle: ptr, riid: co
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_OpenSharedHandle(this_.raw, NTHandle, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_OpenSharedHandle"))
 	}
@@ -4884,7 +4884,7 @@ fn ID3D12Device_OpenSharedHandleByName(this_: ID3D12Device, Name: str, Access: l
 	let m_ = com.mark()
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_OpenSharedHandleByName(this_.raw, com.wide(Name), Access, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_OpenSharedHandleByName"))
 	}
@@ -4895,12 +4895,12 @@ fn ID3D12Device_OpenSharedHandleByName(this_: ID3D12Device, Name: str, Access: l
 extern fn _ID3D12Device_MakeResident(this_: ptr, a0: u32, a1: ptr) -> int = "d3d_ID3D12Device_MakeResident"
 fn ID3D12Device_MakeResident(this_: ID3D12Device, ppObjects: [ID3D12Pageable]) -> ! {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(ppObjects)) * 8 + 8)
+	let a1_ = com.scratch(long(len(ppObjects))*8+8)
 	for i_ in 0..len(ppObjects) {
-		com.put_ptr(a1_, long(i_) * 8, ppObjects[i_].raw)
+		com.put_ptr(a1_, long(i_)*8, ppObjects[i_].raw)
 	}
 	let h_ = _ID3D12Device_MakeResident(this_.raw, long(len(ppObjects)), a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_MakeResident"))
 	}
@@ -4910,12 +4910,12 @@ fn ID3D12Device_MakeResident(this_: ID3D12Device, ppObjects: [ID3D12Pageable]) -
 extern fn _ID3D12Device_Evict(this_: ptr, a0: u32, a1: ptr) -> int = "d3d_ID3D12Device_Evict"
 fn ID3D12Device_Evict(this_: ID3D12Device, ppObjects: [ID3D12Pageable]) -> ! {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(ppObjects)) * 8 + 8)
+	let a1_ = com.scratch(long(len(ppObjects))*8+8)
 	for i_ in 0..len(ppObjects) {
-		com.put_ptr(a1_, long(i_) * 8, ppObjects[i_].raw)
+		com.put_ptr(a1_, long(i_)*8, ppObjects[i_].raw)
 	}
 	let h_ = _ID3D12Device_Evict(this_.raw, long(len(ppObjects)), a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_Evict"))
 	}
@@ -4929,7 +4929,7 @@ fn ID3D12Device_CreateFence[T](this_: ID3D12Device, InitialValue: u64, Flags: in
 	com.put_guid(a2_, 0, riid.iid)
 	let a3_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateFence(this_.raw, InitialValue, Flags, a2_, a3_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateFence"))
 	}
@@ -4940,7 +4940,7 @@ fn ID3D12Device_CreateFence[T](this_: ID3D12Device, InitialValue: u64, Flags: in
 extern fn _ID3D12Device_GetDeviceRemovedReason(this_: ptr) -> int = "d3d_ID3D12Device_GetDeviceRemovedReason"
 fn ID3D12Device_GetDeviceRemovedReason(this_: ID3D12Device) -> ! {
 	let h_ = _ID3D12Device_GetDeviceRemovedReason(this_.raw)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12Device_GetDeviceRemovedReason"))
 	}
 	return
@@ -4965,7 +4965,7 @@ fn ID3D12Device_CreateQueryHeap[T](this_: ID3D12Device, pDesc: D3D12_QUERY_HEAP_
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateQueryHeap(this_.raw, a0_, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateQueryHeap"))
 	}
@@ -4976,7 +4976,7 @@ fn ID3D12Device_CreateQueryHeap[T](this_: ID3D12Device, pDesc: D3D12_QUERY_HEAP_
 extern fn _ID3D12Device_SetStablePowerState(this_: ptr, a0: int) -> int = "d3d_ID3D12Device_SetStablePowerState"
 fn ID3D12Device_SetStablePowerState(this_: ID3D12Device, Enable: int) -> ! {
 	let h_ = _ID3D12Device_SetStablePowerState(this_.raw, Enable)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12Device_SetStablePowerState"))
 	}
 	return
@@ -4994,7 +4994,7 @@ fn ID3D12Device_CreateCommandSignature[T](this_: ID3D12Device, pDesc: D3D12_COMM
 	com.put_guid(a2_, 0, riid.iid)
 	let a3_ = com.scratch(8)
 	let h_ = _ID3D12Device_CreateCommandSignature(this_.raw, a0_, a1_, a2_, a3_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Device_CreateCommandSignature"))
 	}
@@ -5094,7 +5094,7 @@ fn ID3D12RootSignature_GetPrivateData(this_: ID3D12RootSignature, guid: com.GUID
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12RootSignature_GetPrivateData"))
 	}
@@ -5106,7 +5106,7 @@ fn ID3D12RootSignature_SetPrivateData(this_: ID3D12RootSignature, guid: com.GUID
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12RootSignature_SetPrivateData"))
 	}
@@ -5122,7 +5122,7 @@ fn ID3D12RootSignature_SetPrivateDataInterface(this_: ID3D12RootSignature, guid:
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12RootSignature_SetPrivateDataInterface"))
 	}
@@ -5132,7 +5132,7 @@ fn ID3D12RootSignature_SetPrivateDataInterface(this_: ID3D12RootSignature, guid:
 fn ID3D12RootSignature_SetName(this_: ID3D12RootSignature, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12RootSignature_SetName"))
 	}
@@ -5146,7 +5146,7 @@ fn ID3D12RootSignature_GetDevice[T](this_: ID3D12RootSignature, riid: com.Kind[T
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12RootSignature_GetDevice"))
 	}
@@ -5234,7 +5234,7 @@ fn ID3D12CommandAllocator_GetPrivateData(this_: ID3D12CommandAllocator, guid: co
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandAllocator_GetPrivateData"))
 	}
@@ -5246,7 +5246,7 @@ fn ID3D12CommandAllocator_SetPrivateData(this_: ID3D12CommandAllocator, guid: co
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandAllocator_SetPrivateData"))
 	}
@@ -5262,7 +5262,7 @@ fn ID3D12CommandAllocator_SetPrivateDataInterface(this_: ID3D12CommandAllocator,
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandAllocator_SetPrivateDataInterface"))
 	}
@@ -5272,7 +5272,7 @@ fn ID3D12CommandAllocator_SetPrivateDataInterface(this_: ID3D12CommandAllocator,
 fn ID3D12CommandAllocator_SetName(this_: ID3D12CommandAllocator, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandAllocator_SetName"))
 	}
@@ -5285,7 +5285,7 @@ fn ID3D12CommandAllocator_GetDevice[T](this_: ID3D12CommandAllocator, riid: com.
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandAllocator_GetDevice"))
 	}
@@ -5296,7 +5296,7 @@ fn ID3D12CommandAllocator_GetDevice[T](this_: ID3D12CommandAllocator, riid: com.
 extern fn _ID3D12CommandAllocator_Reset(this_: ptr) -> int = "d3d_ID3D12CommandAllocator_Reset"
 fn ID3D12CommandAllocator_Reset(this_: ID3D12CommandAllocator) -> ! {
 	let h_ = _ID3D12CommandAllocator_Reset(this_.raw)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12CommandAllocator_Reset"))
 	}
 	return
@@ -5345,7 +5345,7 @@ fn ID3D12PipelineState_GetPrivateData(this_: ID3D12PipelineState, guid: com.GUID
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_GetPrivateData"))
 	}
@@ -5357,7 +5357,7 @@ fn ID3D12PipelineState_SetPrivateData(this_: ID3D12PipelineState, guid: com.GUID
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_SetPrivateData"))
 	}
@@ -5373,7 +5373,7 @@ fn ID3D12PipelineState_SetPrivateDataInterface(this_: ID3D12PipelineState, guid:
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_SetPrivateDataInterface"))
 	}
@@ -5383,7 +5383,7 @@ fn ID3D12PipelineState_SetPrivateDataInterface(this_: ID3D12PipelineState, guid:
 fn ID3D12PipelineState_SetName(this_: ID3D12PipelineState, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_SetName"))
 	}
@@ -5396,7 +5396,7 @@ fn ID3D12PipelineState_GetDevice[T](this_: ID3D12PipelineState, riid: com.Kind[T
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_GetDevice"))
 	}
@@ -5409,7 +5409,7 @@ fn ID3D12PipelineState_GetCachedBlob(this_: ID3D12PipelineState) -> ID3DBlob! {
 	let m_ = com.mark()
 	let a0_ = com.scratch(8)
 	let h_ = _ID3D12PipelineState_GetCachedBlob(this_.raw, a0_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12PipelineState_GetCachedBlob"))
 	}
@@ -5461,7 +5461,7 @@ fn ID3D12Resource_GetPrivateData(this_: ID3D12Resource, guid: com.GUID, pDataSiz
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_GetPrivateData"))
 	}
@@ -5473,7 +5473,7 @@ fn ID3D12Resource_SetPrivateData(this_: ID3D12Resource, guid: com.GUID, DataSize
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_SetPrivateData"))
 	}
@@ -5489,7 +5489,7 @@ fn ID3D12Resource_SetPrivateDataInterface(this_: ID3D12Resource, guid: com.GUID,
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_SetPrivateDataInterface"))
 	}
@@ -5499,7 +5499,7 @@ fn ID3D12Resource_SetPrivateDataInterface(this_: ID3D12Resource, guid: com.GUID,
 fn ID3D12Resource_SetName(this_: ID3D12Resource, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_SetName"))
 	}
@@ -5512,7 +5512,7 @@ fn ID3D12Resource_GetDevice[T](this_: ID3D12Resource, riid: com.Kind[T]) -> T! {
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_GetDevice"))
 	}
@@ -5530,7 +5530,7 @@ fn ID3D12Resource_Map(this_: ID3D12Resource, Subresource: long, pReadRange: D3D1
 	}
 	let a2_ = com.scratch(8)
 	let h_ = _ID3D12Resource_Map(this_.raw, Subresource, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_Map"))
 	}
@@ -5572,7 +5572,7 @@ fn ID3D12Resource_WriteToSubresource(this_: ID3D12Resource, DstSubresource: long
 		write_D3D12_BOX(a1_, v_)
 	}
 	let h_ = _ID3D12Resource_WriteToSubresource(this_.raw, DstSubresource, a1_, pSrcData, SrcRowPitch, SrcDepthPitch)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_WriteToSubresource"))
 	}
@@ -5588,7 +5588,7 @@ fn ID3D12Resource_ReadFromSubresource(this_: ID3D12Resource, pDstData: ptr, DstR
 		write_D3D12_BOX(a4_, v_)
 	}
 	let h_ = _ID3D12Resource_ReadFromSubresource(this_.raw, pDstData, DstRowPitch, DstDepthPitch, SrcSubresource, a4_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_ReadFromSubresource"))
 	}
@@ -5600,7 +5600,7 @@ fn ID3D12Resource_GetHeapProperties(this_: ID3D12Resource, pHeapProperties: ptr)
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12Resource_GetHeapProperties(this_.raw, pHeapProperties, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Resource_GetHeapProperties"))
 	}
@@ -5691,7 +5691,7 @@ fn ID3D12CommandQueue_GetPrivateData(this_: ID3D12CommandQueue, guid: com.GUID, 
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_GetPrivateData"))
 	}
@@ -5703,7 +5703,7 @@ fn ID3D12CommandQueue_SetPrivateData(this_: ID3D12CommandQueue, guid: com.GUID, 
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_SetPrivateData"))
 	}
@@ -5719,7 +5719,7 @@ fn ID3D12CommandQueue_SetPrivateDataInterface(this_: ID3D12CommandQueue, guid: c
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_SetPrivateDataInterface"))
 	}
@@ -5729,7 +5729,7 @@ fn ID3D12CommandQueue_SetPrivateDataInterface(this_: ID3D12CommandQueue, guid: c
 fn ID3D12CommandQueue_SetName(this_: ID3D12CommandQueue, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_SetName"))
 	}
@@ -5742,7 +5742,7 @@ fn ID3D12CommandQueue_GetDevice[T](this_: ID3D12CommandQueue, riid: com.Kind[T])
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_GetDevice"))
 	}
@@ -5753,17 +5753,17 @@ fn ID3D12CommandQueue_GetDevice[T](this_: ID3D12CommandQueue, riid: com.Kind[T])
 extern fn _ID3D12CommandQueue_UpdateTileMappings(this_: ptr, a0: ptr, a1: u32, a2: ptr, a3: ptr, a4: ptr, a5: u32, a6: ptr, a7: ptr, a8: ptr, a9: int) = "d3d_ID3D12CommandQueue_UpdateTileMappings"
 fn ID3D12CommandQueue_UpdateTileMappings(this_: ID3D12CommandQueue, pResource: ID3D12Resource, pResourceRegionStartCoordinates: [D3D12_TILED_RESOURCE_COORDINATE], pResourceRegionSizes: ptr, pHeap: ID3D12Heap?, pRangeFlags: [int], pHeapRangeStartOffsets: ptr, pRangeTileCounts: ptr, Flags: int) {
 	let m_ = com.mark()
-	let a2_ = com.scratch(long(len(pResourceRegionStartCoordinates)) * 16 + 8)
+	let a2_ = com.scratch(long(len(pResourceRegionStartCoordinates))*16+8)
 	for i_ in 0..len(pResourceRegionStartCoordinates) {
-		write_D3D12_TILED_RESOURCE_COORDINATE(com.offset(a2_, long(i_) * 16), pResourceRegionStartCoordinates[i_])
+		write_D3D12_TILED_RESOURCE_COORDINATE(com.offset(a2_, long(i_)*16), pResourceRegionStartCoordinates[i_])
 	}
 	var a4_ = com.null()
 	if let v_ = pHeap {
 		a4_ = v_.raw
 	}
-	let a6_ = com.scratch(long(len(pRangeFlags)) * 4 + 8)
+	let a6_ = com.scratch(long(len(pRangeFlags))*4+8)
 	for i_ in 0..len(pRangeFlags) {
-		com.put_i32(a6_, long(i_) * 4, pRangeFlags[i_])
+		com.put_i32(a6_, long(i_)*4, pRangeFlags[i_])
 	}
 	_ID3D12CommandQueue_UpdateTileMappings(this_.raw, pResource.raw, long(len(pResourceRegionStartCoordinates)), a2_, pResourceRegionSizes, a4_, long(len(pRangeFlags)), a6_, pHeapRangeStartOffsets, pRangeTileCounts, Flags)
 	com.reset(m_)
@@ -5783,9 +5783,9 @@ fn ID3D12CommandQueue_CopyTileMappings(this_: ID3D12CommandQueue, pDstResource: 
 extern fn _ID3D12CommandQueue_ExecuteCommandLists(this_: ptr, a0: u32, a1: ptr) = "d3d_ID3D12CommandQueue_ExecuteCommandLists"
 fn ID3D12CommandQueue_ExecuteCommandLists(this_: ID3D12CommandQueue, ppCommandLists: [ID3D12CommandList]) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(ppCommandLists)) * 8 + 8)
+	let a1_ = com.scratch(long(len(ppCommandLists))*8+8)
 	for i_ in 0..len(ppCommandLists) {
-		com.put_ptr(a1_, long(i_) * 8, ppCommandLists[i_].raw)
+		com.put_ptr(a1_, long(i_)*8, ppCommandLists[i_].raw)
 	}
 	_ID3D12CommandQueue_ExecuteCommandLists(this_.raw, long(len(ppCommandLists)), a1_)
 	com.reset(m_)
@@ -5805,7 +5805,7 @@ fn ID3D12CommandQueue_EndEvent(this_: ID3D12CommandQueue) {
 extern fn _ID3D12CommandQueue_Signal(this_: ptr, a0: ptr, a1: u64) -> int = "d3d_ID3D12CommandQueue_Signal"
 fn ID3D12CommandQueue_Signal(this_: ID3D12CommandQueue, pFence: ID3D12Fence, Value: u64) -> ! {
 	let h_ = _ID3D12CommandQueue_Signal(this_.raw, pFence.raw, Value)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12CommandQueue_Signal"))
 	}
 	return
@@ -5813,7 +5813,7 @@ fn ID3D12CommandQueue_Signal(this_: ID3D12CommandQueue, pFence: ID3D12Fence, Val
 extern fn _ID3D12CommandQueue_Wait(this_: ptr, a0: ptr, a1: u64) -> int = "d3d_ID3D12CommandQueue_Wait"
 fn ID3D12CommandQueue_Wait(this_: ID3D12CommandQueue, pFence: ID3D12Fence, Value: u64) -> ! {
 	let h_ = _ID3D12CommandQueue_Wait(this_.raw, pFence.raw, Value)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12CommandQueue_Wait"))
 	}
 	return
@@ -5823,7 +5823,7 @@ fn ID3D12CommandQueue_GetTimestampFrequency(this_: ID3D12CommandQueue) -> u64! {
 	let m_ = com.mark()
 	let a0_ = com.scratch(8)
 	let h_ = _ID3D12CommandQueue_GetTimestampFrequency(this_.raw, a0_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_GetTimestampFrequency"))
 	}
@@ -5836,7 +5836,7 @@ fn ID3D12CommandQueue_GetClockCalibration(this_: ID3D12CommandQueue, pGpuTimesta
 	let m_ = com.mark()
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12CommandQueue_GetClockCalibration(this_.raw, pGpuTimestamp, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12CommandQueue_GetClockCalibration"))
 	}
@@ -5933,7 +5933,7 @@ fn ID3D12Fence_GetPrivateData(this_: ID3D12Fence, guid: com.GUID, pDataSize: ptr
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Fence_GetPrivateData"))
 	}
@@ -5945,7 +5945,7 @@ fn ID3D12Fence_SetPrivateData(this_: ID3D12Fence, guid: com.GUID, DataSize: long
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Fence_SetPrivateData"))
 	}
@@ -5961,7 +5961,7 @@ fn ID3D12Fence_SetPrivateDataInterface(this_: ID3D12Fence, guid: com.GUID, pData
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Fence_SetPrivateDataInterface"))
 	}
@@ -5971,7 +5971,7 @@ fn ID3D12Fence_SetPrivateDataInterface(this_: ID3D12Fence, guid: com.GUID, pData
 fn ID3D12Fence_SetName(this_: ID3D12Fence, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Fence_SetName"))
 	}
@@ -5984,7 +5984,7 @@ fn ID3D12Fence_GetDevice[T](this_: ID3D12Fence, riid: com.Kind[T]) -> T! {
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12Fence_GetDevice"))
 	}
@@ -6000,7 +6000,7 @@ fn ID3D12Fence_GetCompletedValue(this_: ID3D12Fence) -> u64 {
 extern fn _ID3D12Fence_SetEventOnCompletion(this_: ptr, a0: u64, a1: ptr) -> int = "d3d_ID3D12Fence_SetEventOnCompletion"
 fn ID3D12Fence_SetEventOnCompletion(this_: ID3D12Fence, Value: u64, hEvent: ptr) -> ! {
 	let h_ = _ID3D12Fence_SetEventOnCompletion(this_.raw, Value, hEvent)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12Fence_SetEventOnCompletion"))
 	}
 	return
@@ -6008,7 +6008,7 @@ fn ID3D12Fence_SetEventOnCompletion(this_: ID3D12Fence, Value: u64, hEvent: ptr)
 extern fn _ID3D12Fence_Signal(this_: ptr, a0: u64) -> int = "d3d_ID3D12Fence_Signal"
 fn ID3D12Fence_Signal(this_: ID3D12Fence, Value: u64) -> ! {
 	let h_ = _ID3D12Fence_Signal(this_.raw, Value)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12Fence_Signal"))
 	}
 	return
@@ -6057,7 +6057,7 @@ fn ID3D12GraphicsCommandList_GetPrivateData(this_: ID3D12GraphicsCommandList, gu
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12GraphicsCommandList_GetPrivateData"))
 	}
@@ -6069,7 +6069,7 @@ fn ID3D12GraphicsCommandList_SetPrivateData(this_: ID3D12GraphicsCommandList, gu
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12GraphicsCommandList_SetPrivateData"))
 	}
@@ -6085,7 +6085,7 @@ fn ID3D12GraphicsCommandList_SetPrivateDataInterface(this_: ID3D12GraphicsComman
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12GraphicsCommandList_SetPrivateDataInterface"))
 	}
@@ -6095,7 +6095,7 @@ fn ID3D12GraphicsCommandList_SetPrivateDataInterface(this_: ID3D12GraphicsComman
 fn ID3D12GraphicsCommandList_SetName(this_: ID3D12GraphicsCommandList, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12GraphicsCommandList_SetName"))
 	}
@@ -6108,7 +6108,7 @@ fn ID3D12GraphicsCommandList_GetDevice[T](this_: ID3D12GraphicsCommandList, riid
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12GraphicsCommandList_GetDevice"))
 	}
@@ -6124,7 +6124,7 @@ fn ID3D12GraphicsCommandList_GetType(this_: ID3D12GraphicsCommandList) -> int {
 extern fn _ID3D12GraphicsCommandList_Close(this_: ptr) -> int = "d3d_ID3D12GraphicsCommandList_Close"
 fn ID3D12GraphicsCommandList_Close(this_: ID3D12GraphicsCommandList) -> ! {
 	let h_ = _ID3D12GraphicsCommandList_Close(this_.raw)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12GraphicsCommandList_Close"))
 	}
 	return
@@ -6136,7 +6136,7 @@ fn ID3D12GraphicsCommandList_Reset(this_: ID3D12GraphicsCommandList, pAllocator:
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12GraphicsCommandList_Reset(this_.raw, pAllocator.raw, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		fail(_error(h_, "ID3D12GraphicsCommandList_Reset"))
 	}
 	return
@@ -6205,9 +6205,9 @@ fn ID3D12GraphicsCommandList_IASetPrimitiveTopology(this_: ID3D12GraphicsCommand
 extern fn _ID3D12GraphicsCommandList_RSSetViewports(this_: ptr, a0: u32, a1: ptr) = "d3d_ID3D12GraphicsCommandList_RSSetViewports"
 fn ID3D12GraphicsCommandList_RSSetViewports(this_: ID3D12GraphicsCommandList, pViewports: [D3D12_VIEWPORT]) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(pViewports)) * 24 + 8)
+	let a1_ = com.scratch(long(len(pViewports))*24+8)
 	for i_ in 0..len(pViewports) {
-		write_D3D12_VIEWPORT(com.offset(a1_, long(i_) * 24), pViewports[i_])
+		write_D3D12_VIEWPORT(com.offset(a1_, long(i_)*24), pViewports[i_])
 	}
 	_ID3D12GraphicsCommandList_RSSetViewports(this_.raw, long(len(pViewports)), a1_)
 	com.reset(m_)
@@ -6215,9 +6215,9 @@ fn ID3D12GraphicsCommandList_RSSetViewports(this_: ID3D12GraphicsCommandList, pV
 extern fn _ID3D12GraphicsCommandList_RSSetScissorRects(this_: ptr, a0: u32, a1: ptr) = "d3d_ID3D12GraphicsCommandList_RSSetScissorRects"
 fn ID3D12GraphicsCommandList_RSSetScissorRects(this_: ID3D12GraphicsCommandList, pRects: [RECT]) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(pRects)) * 16 + 8)
+	let a1_ = com.scratch(long(len(pRects))*16+8)
 	for i_ in 0..len(pRects) {
-		write_RECT(com.offset(a1_, long(i_) * 16), pRects[i_])
+		write_RECT(com.offset(a1_, long(i_)*16), pRects[i_])
 	}
 	_ID3D12GraphicsCommandList_RSSetScissorRects(this_.raw, long(len(pRects)), a1_)
 	com.reset(m_)
@@ -6225,9 +6225,9 @@ fn ID3D12GraphicsCommandList_RSSetScissorRects(this_: ID3D12GraphicsCommandList,
 extern fn _ID3D12GraphicsCommandList_OMSetBlendFactor(this_: ptr, a0: ptr) = "d3d_ID3D12GraphicsCommandList_OMSetBlendFactor"
 fn ID3D12GraphicsCommandList_OMSetBlendFactor(this_: ID3D12GraphicsCommandList, BlendFactor: [f32]) {
 	let m_ = com.mark()
-	let a0_ = com.scratch(4 * 4 + 8)
+	let a0_ = com.scratch(4*4+8)
 	for i_ in 0..min(len(BlendFactor), 4) {
-		com.put_f32(a0_, long(i_) * 4, BlendFactor[i_])
+		com.put_f32(a0_, long(i_)*4, BlendFactor[i_])
 	}
 	_ID3D12GraphicsCommandList_OMSetBlendFactor(this_.raw, a0_)
 	com.reset(m_)
@@ -6243,9 +6243,9 @@ fn ID3D12GraphicsCommandList_SetPipelineState(this_: ID3D12GraphicsCommandList, 
 extern fn _ID3D12GraphicsCommandList_ResourceBarrier(this_: ptr, a0: u32, a1: ptr) = "d3d_ID3D12GraphicsCommandList_ResourceBarrier"
 fn ID3D12GraphicsCommandList_ResourceBarrier(this_: ID3D12GraphicsCommandList, pBarriers: [D3D12_RESOURCE_BARRIER]) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(pBarriers)) * 32 + 8)
+	let a1_ = com.scratch(long(len(pBarriers))*32+8)
 	for i_ in 0..len(pBarriers) {
-		write_D3D12_RESOURCE_BARRIER(com.offset(a1_, long(i_) * 32), pBarriers[i_])
+		write_D3D12_RESOURCE_BARRIER(com.offset(a1_, long(i_)*32), pBarriers[i_])
 	}
 	_ID3D12GraphicsCommandList_ResourceBarrier(this_.raw, long(len(pBarriers)), a1_)
 	com.reset(m_)
@@ -6257,9 +6257,9 @@ fn ID3D12GraphicsCommandList_ExecuteBundle(this_: ID3D12GraphicsCommandList, pCo
 extern fn _ID3D12GraphicsCommandList_SetDescriptorHeaps(this_: ptr, a0: u32, a1: ptr) = "d3d_ID3D12GraphicsCommandList_SetDescriptorHeaps"
 fn ID3D12GraphicsCommandList_SetDescriptorHeaps(this_: ID3D12GraphicsCommandList, ppDescriptorHeaps: [ID3D12DescriptorHeap]) {
 	let m_ = com.mark()
-	let a1_ = com.scratch(long(len(ppDescriptorHeaps)) * 8 + 8)
+	let a1_ = com.scratch(long(len(ppDescriptorHeaps))*8+8)
 	for i_ in 0..len(ppDescriptorHeaps) {
-		com.put_ptr(a1_, long(i_) * 8, ppDescriptorHeaps[i_].raw)
+		com.put_ptr(a1_, long(i_)*8, ppDescriptorHeaps[i_].raw)
 	}
 	_ID3D12GraphicsCommandList_SetDescriptorHeaps(this_.raw, long(len(ppDescriptorHeaps)), a1_)
 	com.reset(m_)
@@ -6350,9 +6350,9 @@ fn ID3D12GraphicsCommandList_IASetIndexBuffer(this_: ID3D12GraphicsCommandList, 
 extern fn _ID3D12GraphicsCommandList_IASetVertexBuffers(this_: ptr, a0: u32, a1: u32, a2: ptr) = "d3d_ID3D12GraphicsCommandList_IASetVertexBuffers"
 fn ID3D12GraphicsCommandList_IASetVertexBuffers(this_: ID3D12GraphicsCommandList, StartSlot: long, pViews: [D3D12_VERTEX_BUFFER_VIEW]) {
 	let m_ = com.mark()
-	let a2_ = com.scratch(long(len(pViews)) * 16 + 8)
+	let a2_ = com.scratch(long(len(pViews))*16+8)
 	for i_ in 0..len(pViews) {
-		write_D3D12_VERTEX_BUFFER_VIEW(com.offset(a2_, long(i_) * 16), pViews[i_])
+		write_D3D12_VERTEX_BUFFER_VIEW(com.offset(a2_, long(i_)*16), pViews[i_])
 	}
 	_ID3D12GraphicsCommandList_IASetVertexBuffers(this_.raw, StartSlot, long(len(pViews)), a2_)
 	com.reset(m_)
@@ -6360,9 +6360,9 @@ fn ID3D12GraphicsCommandList_IASetVertexBuffers(this_: ID3D12GraphicsCommandList
 extern fn _ID3D12GraphicsCommandList_SOSetTargets(this_: ptr, a0: u32, a1: u32, a2: ptr) = "d3d_ID3D12GraphicsCommandList_SOSetTargets"
 fn ID3D12GraphicsCommandList_SOSetTargets(this_: ID3D12GraphicsCommandList, StartSlot: long, pViews: [D3D12_STREAM_OUTPUT_BUFFER_VIEW]) {
 	let m_ = com.mark()
-	let a2_ = com.scratch(long(len(pViews)) * 24 + 8)
+	let a2_ = com.scratch(long(len(pViews))*24+8)
 	for i_ in 0..len(pViews) {
-		write_D3D12_STREAM_OUTPUT_BUFFER_VIEW(com.offset(a2_, long(i_) * 24), pViews[i_])
+		write_D3D12_STREAM_OUTPUT_BUFFER_VIEW(com.offset(a2_, long(i_)*24), pViews[i_])
 	}
 	_ID3D12GraphicsCommandList_SOSetTargets(this_.raw, StartSlot, long(len(pViews)), a2_)
 	com.reset(m_)
@@ -6388,9 +6388,9 @@ fn ID3D12GraphicsCommandList_ClearDepthStencilView(this_: ID3D12GraphicsCommandL
 	let m_ = com.mark()
 	let a0_ = com.scratch(8)
 	write_D3D12_CPU_DESCRIPTOR_HANDLE(a0_, DepthStencilView)
-	let a5_ = com.scratch(long(len(pRects)) * 16 + 8)
+	let a5_ = com.scratch(long(len(pRects))*16+8)
 	for i_ in 0..len(pRects) {
-		write_RECT(com.offset(a5_, long(i_) * 16), pRects[i_])
+		write_RECT(com.offset(a5_, long(i_)*16), pRects[i_])
 	}
 	_ID3D12GraphicsCommandList_ClearDepthStencilView(this_.raw, a0_, ClearFlags, Depth, Stencil, long(len(pRects)), a5_)
 	com.reset(m_)
@@ -6400,13 +6400,13 @@ fn ID3D12GraphicsCommandList_ClearRenderTargetView(this_: ID3D12GraphicsCommandL
 	let m_ = com.mark()
 	let a0_ = com.scratch(8)
 	write_D3D12_CPU_DESCRIPTOR_HANDLE(a0_, RenderTargetView)
-	let a1_ = com.scratch(4 * 4 + 8)
+	let a1_ = com.scratch(4*4+8)
 	for i_ in 0..min(len(ColorRGBA), 4) {
-		com.put_f32(a1_, long(i_) * 4, ColorRGBA[i_])
+		com.put_f32(a1_, long(i_)*4, ColorRGBA[i_])
 	}
-	let a3_ = com.scratch(long(len(pRects)) * 16 + 8)
+	let a3_ = com.scratch(long(len(pRects))*16+8)
 	for i_ in 0..len(pRects) {
-		write_RECT(com.offset(a3_, long(i_) * 16), pRects[i_])
+		write_RECT(com.offset(a3_, long(i_)*16), pRects[i_])
 	}
 	_ID3D12GraphicsCommandList_ClearRenderTargetView(this_.raw, a0_, a1_, long(len(pRects)), a3_)
 	com.reset(m_)
@@ -6418,13 +6418,13 @@ fn ID3D12GraphicsCommandList_ClearUnorderedAccessViewUint(this_: ID3D12GraphicsC
 	write_D3D12_GPU_DESCRIPTOR_HANDLE(a0_, ViewGPUHandleInCurrentHeap)
 	let a1_ = com.scratch(8)
 	write_D3D12_CPU_DESCRIPTOR_HANDLE(a1_, ViewCPUHandle)
-	let a3_ = com.scratch(4 * 4 + 8)
+	let a3_ = com.scratch(4*4+8)
 	for i_ in 0..min(len(Values), 4) {
-		com.put_u32(a3_, long(i_) * 4, Values[i_])
+		com.put_u32(a3_, long(i_)*4, Values[i_])
 	}
-	let a5_ = com.scratch(long(len(pRects)) * 16 + 8)
+	let a5_ = com.scratch(long(len(pRects))*16+8)
 	for i_ in 0..len(pRects) {
-		write_RECT(com.offset(a5_, long(i_) * 16), pRects[i_])
+		write_RECT(com.offset(a5_, long(i_)*16), pRects[i_])
 	}
 	_ID3D12GraphicsCommandList_ClearUnorderedAccessViewUint(this_.raw, a0_, a1_, pResource.raw, a3_, long(len(pRects)), a5_)
 	com.reset(m_)
@@ -6436,13 +6436,13 @@ fn ID3D12GraphicsCommandList_ClearUnorderedAccessViewFloat(this_: ID3D12Graphics
 	write_D3D12_GPU_DESCRIPTOR_HANDLE(a0_, ViewGPUHandleInCurrentHeap)
 	let a1_ = com.scratch(8)
 	write_D3D12_CPU_DESCRIPTOR_HANDLE(a1_, ViewCPUHandle)
-	let a3_ = com.scratch(4 * 4 + 8)
+	let a3_ = com.scratch(4*4+8)
 	for i_ in 0..min(len(Values), 4) {
-		com.put_f32(a3_, long(i_) * 4, Values[i_])
+		com.put_f32(a3_, long(i_)*4, Values[i_])
 	}
-	let a5_ = com.scratch(long(len(pRects)) * 16 + 8)
+	let a5_ = com.scratch(long(len(pRects))*16+8)
 	for i_ in 0..len(pRects) {
-		write_RECT(com.offset(a5_, long(i_) * 16), pRects[i_])
+		write_RECT(com.offset(a5_, long(i_)*16), pRects[i_])
 	}
 	_ID3D12GraphicsCommandList_ClearUnorderedAccessViewFloat(this_.raw, a0_, a1_, pResource.raw, a3_, long(len(pRects)), a5_)
 	com.reset(m_)
@@ -6542,7 +6542,7 @@ fn ID3D12DescriptorHeap_GetPrivateData(this_: ID3D12DescriptorHeap, guid: com.GU
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_GetPrivateData(this_.raw, a0_, pDataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12DescriptorHeap_GetPrivateData"))
 	}
@@ -6554,7 +6554,7 @@ fn ID3D12DescriptorHeap_SetPrivateData(this_: ID3D12DescriptorHeap, guid: com.GU
 	let a0_ = com.scratch(16)
 	com.put_guid(a0_, 0, guid)
 	let h_ = _ID3D12Object_SetPrivateData(this_.raw, a0_, DataSize, pData)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12DescriptorHeap_SetPrivateData"))
 	}
@@ -6570,7 +6570,7 @@ fn ID3D12DescriptorHeap_SetPrivateDataInterface(this_: ID3D12DescriptorHeap, gui
 		a1_ = v_.raw
 	}
 	let h_ = _ID3D12Object_SetPrivateDataInterface(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12DescriptorHeap_SetPrivateDataInterface"))
 	}
@@ -6580,7 +6580,7 @@ fn ID3D12DescriptorHeap_SetPrivateDataInterface(this_: ID3D12DescriptorHeap, gui
 fn ID3D12DescriptorHeap_SetName(this_: ID3D12DescriptorHeap, Name: str) -> ! {
 	let m_ = com.mark()
 	let h_ = _ID3D12Object_SetName(this_.raw, com.wide(Name))
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12DescriptorHeap_SetName"))
 	}
@@ -6593,7 +6593,7 @@ fn ID3D12DescriptorHeap_GetDevice[T](this_: ID3D12DescriptorHeap, riid: com.Kind
 	com.put_guid(a0_, 0, riid.iid)
 	let a1_ = com.scratch(8)
 	let h_ = _ID3D12DeviceChild_GetDevice(this_.raw, a0_, a1_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "ID3D12DescriptorHeap_GetDevice"))
 	}
@@ -6714,7 +6714,7 @@ fn CreateDXGIFactory2[T](Flags: long, riid: com.Kind[T]) -> T! {
 	com.put_guid(a1_, 0, riid.iid)
 	let a2_ = com.scratch(8)
 	let h_ = _CreateDXGIFactory2(Flags, a1_, a2_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "CreateDXGIFactory2"))
 	}
@@ -6734,7 +6734,7 @@ fn D3D12CreateDevice[T](pAdapter: IUnknown?, MinimumFeatureLevel: int, riid: com
 	com.put_guid(a2_, 0, riid.iid)
 	let a3_ = com.scratch(8)
 	let h_ = _D3D12CreateDevice(a0_, MinimumFeatureLevel, a2_, a3_)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "D3D12CreateDevice"))
 	}
@@ -6750,7 +6750,7 @@ fn D3D12SerializeRootSignature(pRootSignature: D3D12_ROOT_SIGNATURE_DESC, Versio
 	write_D3D12_ROOT_SIGNATURE_DESC(a0_, pRootSignature)
 	let a2_ = com.scratch(8)
 	let h_ = _D3D12SerializeRootSignature(a0_, Version, a2_, ppErrorBlob)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "D3D12SerializeRootSignature"))
 	}
@@ -6773,7 +6773,7 @@ fn D3DCompile(pSrcData: ptr, SrcDataSize: u64, pSourceName: str, pDefines: D3D_S
 	}
 	let a9_ = com.scratch(8)
 	let h_ = _D3DCompile(pSrcData, SrcDataSize, com.cstr(pSourceName), a3_, a4_, com.cstr(pEntrypoint), com.cstr(pTarget), Flags1, Flags2, a9_, ppErrorMsgs)
-	if h_ < 0 {
+	if h_<0 {
 		com.reset(m_)
 		fail(_error(h_, "D3DCompile"))
 	}

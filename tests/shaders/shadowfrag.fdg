@@ -7,25 +7,25 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) i: int) -> VOut {
-	let uv = vec2(float((i << 1) & 2), float(i & 2))
-	return VOut { pos: vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv: uv }
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return VOut { pos: vec4(uv.x*2.0-1.0, 1.0-uv.y*2.0, 0.0, 1.0), uv: uv }
 }
 
 @fragment
 fn fs(v: VOut, sm: depth2d, pcf: sampler_cmp) -> vec4 {
-	let r = v.uv.x * 0.8 + 0.1
+	let r = v.uv.x*0.8+0.1
 	return vec4(sample_compare(sm, pcf, v.uv, r), r, 0.0, 1.0)
 }
 
 fn main() {
 	let d: [float] = []
 	for i in 0..64 {
-		push(d, float((i * 53 + 7) % 89) / 89.0)
+		push(d, float((i*53+7)%89)/89.0)
 	}
 	let sm = depth2d(8, 8, d)
 	for y in 0..16 {
 		for x in 0..16 {
-			let uv = vec2((float(x) + 0.5) / 16.0, (float(y) + 0.5) / 16.0)
+			let uv = vec2((float(x)+0.5)/16.0, (float(y)+0.5)/16.0)
 			let c = fs(VOut { pos: vec4(0.0), uv: uv }, sm, sampler_cmp(true))
 			print($"{c.x}\n{c.y}\n{c.z}\n{c.w}")
 		}

@@ -18,7 +18,7 @@ fn draw(st: State, view: ptr) {
 	let pool = objc.pool()
 	let pass = apple.currentRenderPassDescriptor(view)
 	let drawable = apple.currentDrawable(view)
-	if !c.is_null(pass) && !c.is_null(drawable) {
+	if !c.is_null(pass)&&!c.is_null(drawable) {
 		let cb = apple.commandBuffer(st.g.queue)
 		gpu.encode_triangle(st.g, cb, pass)
 		apple.presentDrawable(cb, drawable)
@@ -26,7 +26,7 @@ fn draw(st: State, view: ptr) {
 	}
 	objc.drain(pool)
 	st.frames += 1
-	if st.limit > 0 && st.frames >= st.limit {
+	if st.limit>0&&st.frames>=st.limit {
 		print($"{st.frames} frames, squares[9] = {st.squares}")
 		apple.terminate(st.app, c.null())
 	}
@@ -37,7 +37,7 @@ fn main() {
 	let g = gpu.open("shaders.metal")?
 	let a = args()
 	var limit = 0
-	if len(a) == 2 && a[0] == "--frames" {
+	if len(a)==2&&a[0]=="--frames" {
 		limit = int(a[1])
 	}
 	let app = apple.NSApplication_sharedApplication()
@@ -53,7 +53,7 @@ fn main() {
 	let delegate = objc.new("FledgeDemoDelegate")
 
 	let rect = apple.CGRect { origin: apple.CGPoint { x: 200.0, y: 200.0 }, size: apple.CGSize { width: 640.0, height: 480.0 } }
-	let style = apple.NSWindowStyleMaskTitled | apple.NSWindowStyleMaskClosable | apple.NSWindowStyleMaskResizable
+	let style = apple.NSWindowStyleMaskTitled|apple.NSWindowStyleMaskClosable|apple.NSWindowStyleMaskResizable
 	let win = apple.initWithContentRect_styleMask_backing_defer(objc.send(objc.cls("NSWindow"), "alloc"), rect, style, apple.NSBackingStoreBuffered, false)
 	apple.setTitle(win, objc.nsstr("Fledge + Metal"))
 	let view = apple.initWithFrame_device(objc.send(objc.cls("MTKView"), "alloc"), rect, g.device)

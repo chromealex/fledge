@@ -65,7 +65,7 @@ fn compile(src: str, entry: str, target: str) -> d3d.ID3DBlob! {
 		let p = com.get_ptr(errs, 0)
 		if !com.is_null(p) {
 			let msg = d3d.ID3DBlob { raw: p }
-			fail(e + "\n" + com.text(d3d.ID3DBlob_GetBufferPointer(msg)))
+			fail(e+"\n"+com.text(d3d.ID3DBlob_GetBufferPointer(msg)))
 		}
 		fail(e)
 	}
@@ -174,8 +174,8 @@ fn draw(g: Gpu, src: str) -> [u8]! {
 	td.Flags = d3d.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
 	let tex = d3d.ID3D12Device_CreateCommittedResource(g.dev, hp, d3d.D3D12_HEAP_FLAG_NONE, td, d3d.D3D12_RESOURCE_STATE_RENDER_TARGET, none, d3d.ID3D12Resource_kind())?
 	com.own(s, tex.raw)
-	let pitch = W * 4 // a multiple of 256, as copies need
-	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(pitch * H), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
+	let pitch = W*4 // a multiple of 256, as copies need
+	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(pitch*H), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
 	com.own(s, rb.raw)
 
 	let hd = d3d.new_D3D12_DESCRIPTOR_HEAP_DESC()
@@ -215,7 +215,7 @@ fn draw(g: Gpu, src: str) -> [u8]! {
 	d3d.ID3D12GraphicsCommandList_CopyTextureRegion(l, dst, 0, 0, 0, srcloc, none)
 	submit(g, 1)?
 
-	let pixels = read_back(rb, pitch * H)
+	let pixels = read_back(rb, pitch*H)
 	com.release_all(s)
 	return pixels
 }
@@ -243,14 +243,14 @@ fn squares(g: Gpu, src: str) -> [f32]! {
 	pd.CS = bytecode(cs)
 	let pso = d3d.ID3D12Device_CreateComputePipelineState(g.dev, pd, d3d.ID3D12PipelineState_kind())?
 	let n = 256
-	let buf = buffer(g.dev, d3d.D3D12_HEAP_TYPE_DEFAULT, u64(n * 4), d3d.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, d3d.D3D12_RESOURCE_STATE_UNORDERED_ACCESS)?
-	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(n * 4), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
+	let buf = buffer(g.dev, d3d.D3D12_HEAP_TYPE_DEFAULT, u64(n*4), d3d.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, d3d.D3D12_RESOURCE_STATE_UNORDERED_ACCESS)?
+	let rb = buffer(g.dev, d3d.D3D12_HEAP_TYPE_READBACK, u64(n*4), d3d.D3D12_RESOURCE_FLAG_NONE, d3d.D3D12_RESOURCE_STATE_COPY_DEST)?
 
 	begin(g, pso)?
 	let l = g.list
 	d3d.ID3D12GraphicsCommandList_SetComputeRootSignature(l, rs)
 	d3d.ID3D12GraphicsCommandList_SetComputeRootUnorderedAccessView(l, 0, d3d.ID3D12Resource_GetGPUVirtualAddress(buf))
-	d3d.ID3D12GraphicsCommandList_Dispatch(l, n / 64, 1, 1)
+	d3d.ID3D12GraphicsCommandList_Dispatch(l, n/64, 1, 1)
 	d3d.ID3D12GraphicsCommandList_ResourceBarrier(l, [barrier(buf, d3d.D3D12_RESOURCE_STATE_UNORDERED_ACCESS, d3d.D3D12_RESOURCE_STATE_COPY_SOURCE)])
 	d3d.ID3D12GraphicsCommandList_CopyResource(l, rb, buf)
 	submit(g, 2)?
@@ -258,7 +258,7 @@ fn squares(g: Gpu, src: str) -> [f32]! {
 	let p2 = d3d.ID3D12Resource_Map(rb, 0, none)?
 	var out: [f32] = []
 	for i in 0..n {
-		push(out, com.get_f32(p2, long(i) * 4))
+		push(out, com.get_f32(p2, long(i)*4))
 	}
 	d3d.ID3D12Resource_Unmap(rb, 0, none)
 	d3d.ID3D12Resource_Release(rb)
@@ -270,13 +270,13 @@ fn squares(g: Gpu, src: str) -> [f32]! {
 }
 
 fn pixel(px: [u8], x: int, y: int) -> str {
-	let i = (y * W + x) * 4
+	let i = (y*W+x)*4
 	return $"{px[i]},{px[i + 1]},{px[i + 2]},{px[i + 3]}"
 }
 
 fn main() {
 	let a = args()
-	if len(a) < 1 {
+	if len(a)<1 {
 		print("usage: fledge run triangle.fdg shaders.hlsl")
 		exit(2)
 	}
@@ -289,7 +289,7 @@ fn main() {
 		exit(1)
 	}
 	print($"live references {com.live()}")
-	assert com.live() == 0
+	assert com.live()==0
 	print("ok")
 }
 
@@ -297,22 +297,22 @@ fn check(g: Gpu, src: str) {
 	if let px = draw(g, src) {
 		// the corner keeps the clear color; the middle is inside the triangle, a mix of its three colors
 		let corner = pixel(px, 0, 0)
-		let mid = pixel(px, W / 2, H / 2)
-		let top = pixel(px, W / 2, 12)
+		let mid = pixel(px, W/2, H/2)
+		let top = pixel(px, W/2, 12)
 		print($"corner {corner} middle {mid} top {top}")
-		assert corner == "0,0,0,255"
-		let m = (H / 2 * W + W / 2) * 4
-		assert px[m + 3] == 255 && px[m] + px[m + 1] + px[m + 2] > 200
+		assert corner=="0,0,0,255"
+		let m = (H/2*W+W/2)*4
+		assert px[m+3]==255&&px[m]+px[m+1]+px[m+2]>200
 		// near the top corner: mostly red
-		let t = (12 * W + W / 2) * 4
-		assert px[t] > 150 && px[t + 1] < 100
+		let t = (12*W+W/2)*4
+		assert px[t]>150&&px[t+1]<100
 	} else e {
 		print(e)
 		exit(1)
 	}
 	if let out = squares(g, src) {
 		print($"squares {out[3]} {out[255]}")
-		assert out[3] == 9.0 && out[255] == 65025.0
+		assert out[3]==9.0&&out[255]==65025.0
 	} else e {
 		print(e)
 		exit(1)
