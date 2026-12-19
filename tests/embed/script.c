@@ -115,6 +115,15 @@ static fledge_value call(const char *f, const fledge_value *args, int n, const c
     return v;
 }
 
+struct step { fledge_co *co; long long got; };
+static void *one_step(void *p) {
+    struct step *s = p;
+    fledge_value o;
+    char *err = 0;
+    if (fledge_co_resume(s->co, fledge_none(), &o, &err) == 0) s->got = o.i;
+    return 0;
+}
+
 int main(int argc, char **argv) {
     alarm(60); /* a limit that does not stop a call must fail the test, not hang it */
     if (argc < 3) return 2;
@@ -279,6 +288,19 @@ int main(int argc, char **argv) {
     }
     printf("rounds: %lld\n", ends);
     for (int i = 0; i < 8; i++) if (many[i]) fledge_co_free(many[i]);
+
+    /* the same with long texts, every other step on a thread of its own */
+    ends = 0;
+    for (int i = 0; i < 8; i++) { a[0] = fledge_int(100 * i); many[i] = fledge_co_new(prog, "texts", a, 1, &err); }
+    for (int round = 0; round < 4; round++)
+        for (int i = 0; i < 8; i++) {
+            struct step st = { many[i], 0 };
+            if ((round + i) % 2) { pthread_t t; pthread_create(&t, 0, one_step, &st); pthread_join(t, 0); }
+            else one_step(&st);
+            ends += st.got;
+        }
+    printf("texts: %lld\n", ends);
+    for (int i = 0; i < 8; i++) fledge_co_free(many[i]);
 
     /* limits, also in machine code: time, interrupt from another thread, memory */
     fledge_set_time(prog, 20000);

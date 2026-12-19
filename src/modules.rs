@@ -376,7 +376,7 @@ impl Files {
             // a file that is missing there is missing: the program's file of that path is none of the package
             return self.dep(owner, p).unwrap_or_else(|| if crate::stdlib::get(p).is_some() { p.to_string() } else { format!("@{id}/{p}") });
         }
-        if Path::new(&self.local(p)).is_file() {
+        if self.is_file(&self.local(p)) {
             return if crate::stdlib::get(p).is_some() { format!("./{p}") } else { p.to_string() };
         }
         self.dep(None, p).unwrap_or_else(|| p.to_string())
@@ -407,11 +407,15 @@ impl Files {
             None => std::fs::read_to_string(f),
         }
     }
+    /// A file on disk, or one whose text was given (the playground has no disk).
+    fn is_file(&self, shown: &str) -> bool {
+        self.changed.contains_key(shown) || Path::new(shown).is_file()
+    }
     fn exists(&self, path: &str) -> bool {
         if owner(path).is_some() {
             return Path::new(&self.local(path)).is_file();
         }
-        is_path(path) && (Path::new(&self.local(path)).is_file() || crate::stdlib::get(path).is_some())
+        is_path(path) && (self.is_file(&self.local(path)) || crate::stdlib::get(path).is_some())
     }
 
     fn add(&mut self, path: String, shown: String, text: String, mut h: Head) {
