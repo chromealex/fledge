@@ -334,29 +334,30 @@ Not measured again: the old 2-core Xeon table (left out here), source tokens of 
 
 ## Won by another Fledge mode (19 rows)
 
-The best value is Fledge's, but of another mode than the one compared above: the fast build, or no asm code.
+The best value is Fledge's, but of another mode than the one compared above: the fast build, one thread, or code
+written out by hand. The last column says whether the compared mode alone would be first too.
 
-| table | row | compared | best | best is |
-|---|---|---:|---:|---|
-| README.md: Fledge vs Zero 0.3.4: build time | fib(42) | 59 | 44 | Fledge fast |
-| README.md: Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | 43 | Fledge fast |
-| bench/flagship/README.md: logscope binary size | as built | 583 | 292 | Fledge fast |
-| bench/flagship/README.md: logscope binary size | stripped | 527 | 269 | Fledge fast |
-| bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 4.72 | 3.92 | Fledge, hand-written |
-| bench/modules/README.md: jobs: Compiled: size | binary, KB | 180 | 164 | fledge |
-| bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge |
-| bench/modules/README.md: websocket: Compiled: size | binary, KB | 251 | 220 | fledge |
-| bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge |
-| bench/modules/README.md: llm: Compiled: run time, seconds | 2,000 requests | 0.129 | 0.124 | fledge |
-| bench/modules/README.md: time: Compiled: run time, seconds | now | 0.36 | 0.345 | fledge |
-| bench/modules/README.md: zip: Compiled: run time, seconds | decompress | 0.034 | 0.0328 | fledge |
-| bench/modules/README.md: json: Compiled: size of the program, KB | parse | 108 | 72 | fledge |
-| bench/modules/README.md: json: Compiled: size of the program, KB | read | 129 | 89 | fledge |
-| bench/modules/README.md: json: Compiled: size of the program, KB | write | 148 | 90 | fledge |
-| bench/modules/README.md: config: Compiled: size of the program, KB | toml | 206 | 125 | fledge |
-| bench/modules/README.md: fs: Compiled: size of the program, KB | copy | 90 | 73 | fledge |
-| bench/modules/README.md: log: Compiled: run time, seconds | text | 0.458 | 0.439 | fledge |
-| bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread |
+| table | row | compared | best | best is | best of the others | compared mode first |
+|---|---|---:|---:|---|---|---|
+| README.md: Fledge vs Zero 0.3.4: build time | fib(42) | 59 | 44 | Fledge fast | 56 (C) | no |
+| README.md: Fledge vs Zero 0.3.4: build time | collatz, 5M | 56 | 43 | Fledge fast | 53 (C) | no |
+| bench/flagship/README.md: logscope binary size | as built | 583 | 292 | Fledge fast | 2239 (Rust) | yes |
+| bench/flagship/README.md: logscope binary size | stripped | 527 | 269 | Fledge fast | 1883 (Rust) | yes |
+| bench/generics/README.md: Build time of the benchmark, milliseconds | check only | 4.72 | 3.92 | Fledge, hand-written | 31.7 (C) | yes |
+| bench/modules/README.md: jobs: Compiled: size | binary, KB | 180 | 164 | fledge | 479 (rust) | yes |
+| bench/modules/README.md: websocket: Compiled: peak memory, MB | 20,000 round trips of 100 B | 2.4 | 2.3 | fledge | 2.6 (rust) | yes |
+| bench/modules/README.md: websocket: Compiled: size | binary, KB | 251 | 220 | fledge | 619 (rust) | yes |
+| bench/modules/README.md: mail: Compiled: run time, seconds | 2,000 messages | 0.292 | 0.257 | fledge | 0.261 (c) | no |
+| bench/modules/README.md: llm: Compiled: run time, seconds | 2,000 requests | 0.129 | 0.124 | fledge | 0.126 (c) | no |
+| bench/modules/README.md: time: Compiled: run time, seconds | now | 0.36 | 0.345 | fledge | 0.355 (c) | no |
+| bench/modules/README.md: zip: Compiled: run time, seconds | decompress | 0.034 | 0.0328 | fledge | 0.0359 (c) | yes |
+| bench/modules/README.md: json: Compiled: size of the program, KB | parse | 108 | 72 | fledge | 485 (rust) | yes |
+| bench/modules/README.md: json: Compiled: size of the program, KB | read | 129 | 89 | fledge | 545 (rust) | yes |
+| bench/modules/README.md: json: Compiled: size of the program, KB | write | 148 | 90 | fledge | 546 (rust) | yes |
+| bench/modules/README.md: config: Compiled: size of the program, KB | toml | 206 | 125 | fledge | 668 (rust) | yes |
+| bench/modules/README.md: fs: Compiled: size of the program, KB | copy | 90 | 73 | fledge | 488 (rust) | yes |
+| bench/modules/README.md: log: Compiled: run time, seconds | text | 0.458 | 0.439 | fledge | 3.57 (rust) | yes |
+| bench/threads/README.md: Peak memory, MB | psum | 1.9 | 1.2 | fledge --release, 1 thread | 1.5 (rust rayon, 1 thread) | no |
 
 ## Why some rows are not won
 
