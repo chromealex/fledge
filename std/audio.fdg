@@ -69,9 +69,15 @@ fn seconds(s: Sound) -> f64 {
 	return f64(frames(s))/f64(s.rate)
 }
 
+// Whether s is a sound that C code can take: every function that gives it one asserts this.
+fn _fits(s: Sound) -> bool {
+	return s.rate>=1&&s.channels>=1&&s.channels<=254
+}
+
 // adds src times gain into s, starting at `at` seconds; what passes the end of s is left out.
 // Mono goes into every channel; both should have the same rate.
 fn mix(s: Sound, src: Sound, at: f64, gain: f64) {
+	assert _fits(s)&&_fits(src)
 	let start = long(floor(at*f64(s.rate)+0.5))
 	_mix(s.samples, long(frames(s)), s.channels, src.samples, long(frames(src)), src.channels, start, gain)
 }
@@ -92,6 +98,7 @@ fn concat(a: Sound, b: Sound) -> Sound {
 
 // starts playing and returns at once; sounds that play at the same time are mixed
 fn play(s: Sound) -> ! {
+	assert _fits(s)
 	if !_play(s.samples, long(frames(s)), s.channels, s.rate) {
 		fail(_error())
 	}
@@ -129,6 +136,7 @@ fn read(path: str) -> Sound! {
 
 // a 16-bit WAV file
 fn write(path: str, s: Sound) -> ! {
+	assert _fits(s)
 	if !_write_wav(path, s.samples, long(frames(s)), s.channels, s.rate) {
 		fail(_error())
 	}

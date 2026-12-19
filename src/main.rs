@@ -305,7 +305,8 @@ fn main() {
             return;
         }
         if let Err(e) = fledge::pkg::cli(&cmd, &rest) {
-            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e));
+            let (code, e) = fledge::pkg::split_code(&e);
+            println!("{{\"ok\":false,\"errors\":[{{\"code\":\"{code}\",\"message\":{}}}]}}", esc(&e));
             exit(1);
         }
         return;
@@ -474,6 +475,8 @@ fn main() {
             // errors, and the warnings that have a fix
             let errs = files.front().err().unwrap_or_default();
             let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
+            // the files of fetched packages stay as their hash says
+            fixes.retain(|f| !files.all[files.at(f.s)].path.starts_with('@'));
             if fixes.is_empty() {
                 break;
             }
@@ -553,7 +556,10 @@ fn main() {
         "shader" => {
             let t = target.as_deref().unwrap_or_else(|| die("shader needs --target msl, wgsl, spirv, hlsl or glsl".into()));
             let t = fledge::shader::Target::parse(t).unwrap_or_else(|| die(format!("there is no target `{t}`; there are msl, wgsl, spirv, hlsl, glsl (GLSL ES 3.00 where it can, else 3.10), webgl2 (GLSL ES 3.00) and gles310")));
-            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| fail("FDG0000", e));
+            let code = fledge::shader::compile(&prog, t, entry.as_deref()).unwrap_or_else(|e| match e.strip_prefix("FDG0023: ") {
+                Some(m) => fail("FDG0023", m.to_string()),
+                None => fail("FDG0000", e),
+            });
             tick("shader", t0);
             match out {
                 Some(o) => {
@@ -896,7 +902,8 @@ fn headers(args: &[String]) {
         }
         if all {
             let files = read(f, &HashMap::new());
-            list.extend(files.all.iter().map(|f| (f.shown.clone(), files.src[f.base..f.end].to_string())));
+            // not the internal files of its modules and packages: name one to see it
+            list.extend(files.all.iter().filter(|x| files.visible(&files.all[0].path, &x.path)).map(|f| (f.shown.clone(), files.src[f.base..f.end].to_string())));
         } else {
             list.push((f.clone(), std::fs::read_to_string(f).unwrap_or_else(|e| die(format!("cannot read {f}: {e}")))));
         }
@@ -1070,9 +1077,24 @@ fn build_release(p: &ast::Prog, dir: &std::path::Path, out: &str, native: bool, 
     Ok(())
 }
 
-/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+/// The object files, all there and marked as just used, so that no build running beside this one removes them
+/// before they are linked (see prune). One that such a build took while the others were compiled is made again.
 #[allow(clippy::too_many_arguments)]
 fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, cross: Option<&cross::Target>) -> Result<Objects, String> {
+    let mut o = compile_objects(p, dir, native, keep, time, lib, asan, dbg, cross)?;
+    for _ in 0..3 {
+        // all of them, without stopping at the first that is gone
+        if o.objs.iter().filter(|x| !touch(x)).count() == 0 {
+            break;
+        }
+        o = compile_objects(p, dir, native, None, time, lib, asan, dbg, cross)?;
+    }
+    Ok(o)
+}
+
+/// `asan`: the whole program and the runtime in one unit, compiled with AddressSanitizer (`build --lib --asan`).
+#[allow(clippy::too_many_arguments)]
+fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str>, time: bool, lib: Option<(&fledge::export::Lib, &str)>, asan: bool, dbg: Option<(&fledge::debuginfo::Debug, bool)>, cross: Option<&cross::Target>) -> Result<Objects, String> {
     let t = Instant::now();
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut std_c = String::new();
@@ -1117,6 +1139,7 @@ fn objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Option<&str
         // nothing unwinds through Fledge code
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
+    flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
     if native {
         flags.push("-march=native".into());
     }
@@ -1490,7 +1513,8 @@ fn touch(p: &std::path::Path) -> bool {
 }
 
 /// Keeps the cache at most 2000 files, or more for a program of many units: removes those used least recently,
-/// never those of the build that just ended (`live` files), which are the newest.
+/// never those of the build that just ended (`live` files), which are the newest, nor any used in the last ten
+/// minutes: another build may have compiled them and not linked yet.
 fn prune(d: &std::path::Path, live: usize) {
     let keep = 1500.max(live + 500);
     let Ok(rd) = std::fs::read_dir(d) else { return };
@@ -1515,8 +1539,12 @@ fn prune(d: &std::path::Path, live: usize) {
         return;
     }
     files.sort();
-    for (_, p) in &files[..files.len() - keep] {
-        let _ = std::fs::remove_file(p);
+    let recent = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    for (_, p) in files[..files.len() - keep].iter().filter(|f| f.0 < recent) {
+        // another build may have taken it since the list was made
+        if p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < recent) {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 

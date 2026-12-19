@@ -1,0 +1,3 @@
+# Rev2 handoff 13 — compiler package integrity
+
+Stage 09 partial. Packages::find now hashes scanned package trees before registering them with compiler, removes invalid direct roots and omits invalid package IDs (including transitive packages). Offline lock_and_fetch requires matching valid lock and reuses it even when update requested. This intentionally changes offline resolution policy. CI explicitly runs rev2_package_safety_tests. No test execution confirmed. Remaining: TOCTOU between verification and compiler file reads, performance of hashing every compile, integration tests for corrupt transitive packages and offline update, strict lock parsing and atomic lock writes. All changes on rev2.

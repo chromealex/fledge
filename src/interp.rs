@@ -2603,7 +2603,7 @@ impl Program {
     fn machine(&self, room: usize) -> M {
         let sp = &room as *const usize as usize;
         if BOTTOM.get() == 0 {
-            BOTTOM.set(sp - room);
+            BOTTOM.set(sp.saturating_sub(room));
         }
         let stack = spare();
         M { stack, funcs: self.funcs.as_ptr(), codes: self.codes.as_ptr() as *const *const vm::CCode, sp, room, ..M::blank() }
@@ -2636,6 +2636,7 @@ impl Program {
     /// `gauge`: its limits, or none.
     pub fn call(&self, f: usize, args: &[V], room: usize, gauge: Option<&mut Gauge>) -> Result<V, String> {
         unsafe { tn_init_embedded() };
+        let previous_bottom = BOTTOM.replace(0);
         let mut m = self.machine(room);
         let g: *mut Gauge = match gauge {
             Some(g) => {
@@ -2650,6 +2651,7 @@ impl Program {
         CALL.set(Some((&mut m as *mut M, f, args.as_ptr(), args.len(), &mut out as *mut V)));
         let e = unsafe { tn_catch(one_call) };
         CALL.set(None);
+        BOTTOM.set(previous_bottom);
         let mut stack = std::mem::take(&mut m.stack);
         stack.clear();
         SPARE.set(stack);

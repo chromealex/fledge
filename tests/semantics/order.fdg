@@ -1,0 +1,121 @@
+// SPEC.md and spec/values.md: values are computed left to right, one at a time.
+struct P {
+	a: int
+	b: [int]
+}
+struct B {
+	x: f64
+	y: f64
+}
+enum E { One(int, int), Two }
+fn t(log: [str], s: str, v: int) -> int {
+	push(log, s)
+	return v
+}
+fn tb(log: [str], s: str, v: bool) -> bool {
+	push(log, s)
+	return v
+}
+fn arr(log: [str], s: str, v: [int]) -> [int] {
+	push(log, s)
+	return v
+}
+fn f3(a: int, b: int, c: int) -> int { return a*100+b*10+c }
+fn bump(a: [int]) -> int {
+	a[0] += 1
+	return a[0]
+}
+fn grow(a: [int]) -> int {
+	for i in 0..1000 { push(a, i) }
+	return 7
+}
+fn mk(m: {str: int}) -> int {
+	m["new"] = 5
+	return 1
+}
+fn show(log: [str]) {
+	print(join(log, " "))
+	while len(log)>0 { pop(log) }
+}
+fn main() {
+	let l: [str] = []
+	print(f3(t(l, "a", 1), t(l, "b", 2), t(l, "c", 3)))
+	show(l)
+	print(t(l, "a", 1)+t(l, "b", 2)*t(l, "c", 3))
+	show(l)
+	let xs = [10, 20, 30]
+	arr(l, "arr", xs)[t(l, "idx", 1)] = t(l, "val", 5)
+	show(l)
+	arr(l, "arr", xs)[t(l, "idx", 1)] += t(l, "val", 5)
+	show(l)
+	let p = P { b: [t(l, "fb", 1)], a: t(l, "fa", 2) }
+	print(p.a)
+	show(l)
+	let m = { "k"+str(t(l, "k1", 1)): t(l, "v1", 1), "k"+str(t(l, "k2", 2)): t(l, "v2", 2) }
+	print(len(m))
+	show(l)
+	let e = One(t(l, "e1", 1), t(l, "e2", 2))
+	match e {
+		One(a, b) => print(a+b)
+		Two => {}
+	}
+	show(l)
+	print(tb(l, "x", false)&&tb(l, "y", true)||tb(l, "z", true))
+	show(l)
+	print(t(l, "c1", 1)<t(l, "c2", 2))
+	show(l)
+	print(min(t(l, "m1", 1), t(l, "m2", 2)))
+	show(l)
+	let a = [1]
+	print(a[0]+bump(a))
+	print(bump(a)+a[0])
+	print(a[0]*10+bump(a)*a[0])
+	var v = 1
+	let z = [5, 6]
+	z[0] = z[1]+grow(z)
+	print(z[0])
+	print(len(z))
+	let w = [1, 2]
+	w[0] += grow(w)
+	print(w[0])
+	let q = [1, 2]
+	print(q[1]+grow(q)+q[1])
+	let mm = { "a": 1 }
+	mm["a"] = mm["a"]+mk(mm)
+	mm["zz"] = mk(mm)
+	print(join(keys(mm), ","))
+	let s = [1, 2, 3]
+	print(str(len(s))+str(pop(s))+str(len(s)))
+	let sl = [1, 2, 3, 4]
+	print(len(sl[t(l, "lo", 1)..t(l, "hi", 3)]))
+	show(l)
+	print($"{t(l, "s1", 1)} {t(l, "s2", 2)}")
+	show(l)
+	var acc: [int] = []
+	let it = [1, 2, 3]
+	for x in it {
+		if x==2 { push(it, 9) }
+		push(acc, x)
+	}
+	print(len(acc))
+	var n = 3
+	var c = 0
+	for i in 0..n {
+		n = 10
+		c += 1
+	}
+	print(c)
+	var r = [1, 2, 3]
+	c = 0
+	for x in r {
+		r = [7, 7, 7, 7, 7]
+		c += x
+	}
+	print(c)
+	let mp = { "a": 1, "b": 2, "c": 3 }
+	remove(mp, "a")
+	mp["a"] = 4
+	mp["b"] = 9
+	for k in keys(mp) { print(k) }
+	for i in 5..2 { print(i) }
+}

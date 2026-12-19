@@ -79,6 +79,7 @@ void fdg_audio_noise(float *out, int64_t n, int64_t seed) {
 // adds src times gain into dst from frame `at` on; mono goes into every channel of dst
 void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, int64_t sframes, int32_t sch, int64_t at, double gain) {
     float g = (float)gain;
+    if (at >= dframes || at <= -sframes) return; // nothing of src is in dst
     int64_t f0 = at < 0 ? -at : 0, f1 = sframes;
     if (at + f1 > dframes) f1 = dframes - at;
     if (dch == sch) {

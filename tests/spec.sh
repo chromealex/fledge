@@ -20,6 +20,7 @@ while IFS=$'\t' read -r f want where; do
     # an example of spec/codes.md gives its code: compile codes and warnings from check, runtime codes when run
     case $want in
         FDG0009) out=$("$fledge" run "$f" 2>&1) ;; # check does not look for C code
+        FDG0023) out=$("$fledge" shader "$f" --target wgsl 2>&1) ;; # the target decides, not check
         FDG0*|FDG2*) out=$("$fledge" check "$f" 2>&1) ;;
         *) if grep -q '^test ' "$f"; then out=$("$fledge" test "$f" 2>&1); else out=$(cd "$tmp" && "$fledge" run "$f" 2>&1); fi ;;
     esac

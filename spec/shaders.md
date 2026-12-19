@@ -46,6 +46,8 @@ test "the center is in the set" {
 | `texture2d_array`, `texture3d` | layers of 2D textures, and a 3D texture, to read |
 | `depth2d`, `depth2d_array`, `sampler_cmp` | depth textures and a comparison sampler, for shadows |
 | `long`, `u64` | 64-bit integers: i64 and u64 on the GPU, where the target has them (MSL, SPIR-V, HLSL); they wrap |
+| `f16`, `half2`, `half3`, `half4` | 16-bit floats and their vectors (below) |
+| `acceleration_structure`, `ray_query` | a scene of triangles and a query of a ray through it (EXPERIMENTAL, below) |
 | `dispatch_args`, `draw_args`, `draw_indexed_args` | structs of the arguments of indirect dispatches and draws |
 
 - Make a vector with `vec3(1.0, 2.0, 3.0)`, `vec3(0.0)` for all lanes, `vec4(v.xyz, 1.0)`; `ivec2(v)` converts.
@@ -56,8 +58,13 @@ test "the center is in the set" {
 - Vectors and matrices are values everywhere: `let b = a` copies. In GPU code structs are values too.
 - These types and functions work in every Fledge program, also without shaders, as the CPU vector math of a game.
   For now the scalar ones (`fract`, `saturate`, `u32(x)`, ...) only once the program uses a vector type.
-- There is no 16-bit float type yet: an f16 needs a CPU type of its own, since a float literal is an f64 there.
-  `rgba16float` images and `@format` cover f16 storage.
+- `f16` is a 16-bit float: `half` in MSL, `f16` in WGSL (`enable f16;`), Float16 with 16-bit storage in SPIR-V,
+  `half` with shader model 6.2 in HLSL (`dxc -enable-16bit-types`). On the CPU it is a `float` (f64) rounded to the
+  nearest f16 (ties to even) after each operation, as the GPU rounds. A float literal next to an f16 is one; `f16(x)`,
+  `float(h)`, `int(h)` convert; f16 and f32 do not mix without a conversion (FDG0006). In buffers, uniforms and
+  `[f16]` arrays they are stored as 16 bits.
+  GLSL ES has no f16: there an f16 is a highp float (not mediump, so results stay those of the other targets), and
+  an f16 in a uniform or storage buffer is FDG0023. `rgba16float` images and `@format` also store f16.
 
 ## Functions
 
@@ -164,6 +171,44 @@ fn fs(v: VOut, tex: texture2d, smp: sampler) -> vec4 {
 }
 ```
 
+## Ray queries (EXPERIMENTAL)
+
+Inline ray tracing in any shader: Metal (`metal::raytracing`, `intersection_query`), SPIR-V (SPV_KHR_ray_query)
+and HLSL (DXR 1.1 `RayQuery`, shader model 6.5). WGSL (WebGPU) and GLSL ES have none: FDG0023.
+An `acceleration_structure` parameter of an entry point is a resource (Metal: an instance acceleration structure
+at a buffer index; the others: binding i). `var q = ray_query(scene, origin, dir, tmin, tmax, flags, mask)` starts
+a query (flags as Vulkan's: 1 opaque, 2 not opaque, 4 accept the first hit, 16 and 32 cull back and front faces);
+`ray_proceed(q)` steps it and is true while a candidate waits; `ray_candidate(q)` and `ray_committed(q)` give a
+`ray_hit { kind, t, instance_custom_index, instance_index, geometry_index, primitive_index, barycentrics,
+front_face }` (kind 0 none, 1 triangle, 2 generated, 3 box); `ray_confirm(q)` commits the candidate and
+`ray_terminate(q)` ends the query. A ray_query is a local of one function. On the CPU
+`acceleration_structure(vertices: [vec3])` makes a scene of triangles of 3 vertices each, and a query walks them in
+order (a triangle is front-facing when its vertices go clockwise as seen from the origin with x right, y up and
+z forward: the left-handed view of Metal and DXR).
+
+## Mesh shaders (EXPERIMENTAL)
+
+`@mesh(x, y, z)` like `@compute`, for Metal (`[[mesh]]`), SPIR-V (SPV_EXT_mesh_shader, SPIR-V 1.4) and HLSL
+(shader model 6.5); WGSL and GLSL ES have none: FDG0023. It takes the compute builtins, resources, and two
+outputs: `@vertices(N) verts: [V]`, V a struct like the output of a vertex shader, and `@triangles(N) tris: [uvec3]`.
+It writes whole items, `verts[i] = v` and `tris[i] = uvec3(a, b, c)`, never reads them, and calls
+`mesh_counts(vertices, triangles)` once. The fragment shader takes V. On the CPU the outputs are plain arrays.
+There are no object (task, amplification) shaders yet.
+
+## How these three were checked
+
+| | MSL | SPIR-V | HLSL | WGSL |
+|---|---|---|---|---|
+| `f16` | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | naga, not run |
+| ray queries | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
+| mesh shaders | run on an Apple M3, equal to the CPU | spirv-val, not run | run on WARP, equal to the CPU | FDG0023 |
+
+HLSL is for DXC: shader model 6.0, or 6.2 with f16 and 6.5 with ray queries and mesh shaders; not for FXC (5.1 and older).
+Its language is HLSL 2018, where a bool vector may be the condition of `?:`, so `-HV 2018` is needed. The first lines of the
+text give the options for each entry point, `// main: dxc -HV 2018 -T cs_6_0 -E main`; one with the name of an HLSL
+intrinsic (`lit`) gets a `_`. The right side of `&&` and `||` still runs only when it decides. tests/shaders/dxc.sh compiles
+the HLSL with DXC on Windows.
+
 ## What GPU code cannot do
 
 Functions that run on the GPU are the entry points and all functions they call. They cannot use `str`, maps,
@@ -186,11 +231,14 @@ is a multiple of its largest alignment (16 for a struct inside another one).
 | `vec3` | 12 | 16 |
 | `vec4` | 16 | 16 |
 | `mat3`, `mat4` | 48, 64 | 16 |
+| `f16`, `half2` | 2, 4 | 2, 4 |
+| `half3`, `half4` | 6, 8 | 8 |
 | a struct | its size | 16 |
 
 `bool` and `mat2` cannot be in a buffer. The error's fix adds padding fields `_pad0: float`, ... where they are
 needed: `{ a: float, v: vec3 }` becomes `{ a: float, _pad0: float, _pad1: float, _pad2: float, v: vec3 }`.
-In MSL a vec3 field of such a struct is a `packed_float3`, so all targets agree.
+In MSL a vec3 field of such a struct is a `packed_float3` (a half3 a `packed_half3`), so all targets agree.
+A gap of 2 bytes gets `_padN: f16`.
 
 ## GLSL ES and WebGL2
 
@@ -208,7 +256,8 @@ integers (an error says so); WGSL has no 64-bit integers either.
 ## Errors
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
-would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location.
+would differ between targets. FDG0015 a wrong attribute, entry point, builtin or location. FDG0023 `fledge shader`
+for a target that lacks a feature the shaders use (ray queries, mesh shaders, 64-bit integers, f16 buffers).
 
 SPIR-V, HLSL and GLSL ES come from the WGSL through naga (the translator of wgpu), which also validates it.
 
