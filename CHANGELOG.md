@@ -98,6 +98,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
   smaller, and `read` gives the same pixels as before.
 - `audio`: square, saw and triangle tones are made 3 times as fast, with the same samples.
+- Breaking: `audio.mix` of a stereo sound into a mono one takes the average of left and right; it took the left one only.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools

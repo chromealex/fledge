@@ -75,7 +75,7 @@ fn _fits(s: Sound) -> bool {
 }
 
 // adds src times gain into s, starting at `at` seconds; what passes the end of s is left out.
-// Mono goes into every channel; both should have the same rate.
+// Mono goes into every channel at full volume, into mono goes the average of all; both should have the same rate.
 fn mix(s: Sound, src: Sound, at: f64, gain: f64) {
 	assert _fits(s)&&_fits(src)
 	let start = long(floor(at*f64(s.rate)+0.5))

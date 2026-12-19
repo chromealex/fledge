@@ -106,7 +106,9 @@ void fdg_audio_noise(float *out, int64_t n, int64_t seed) {
 }
 
 typedef float fdg_audio_f4 __attribute__((vector_size(16)));
-// adds src times gain into dst from frame `at` on; mono goes into every channel of dst
+// Adds src times gain into dst from frame `at` on. Mono goes into every channel of dst at full volume. Into mono goes the
+// average of all channels: with the gain in f64, where the sum cannot overflow, then rounded to f32 once. Otherwise
+// channel goes to channel: what src has too many is left out, what it has too few gets its last one.
 void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, int64_t sframes, int32_t sch, int64_t at, double gain) {
     float g = (float)gain;
     if (at >= dframes || at <= -sframes) return; // nothing of src is in dst
@@ -134,6 +136,14 @@ void fdg_audio_mix(float *dst, int64_t dframes, int32_t dch, const float *src, i
             float v = src[f] * g;
             d[0] += v;
             d[1] += v;
+        }
+        return;
+    }
+    if (dch == 1) {
+        for (int64_t f = f0; f < f1; f++) {
+            double sum = 0;
+            for (int c = 0; c < sch; c++) sum += src[f * sch + c];
+            dst[at + f] += (float)(sum * g / sch);
         }
         return;
     }
