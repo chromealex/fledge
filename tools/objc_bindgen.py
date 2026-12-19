@@ -178,23 +178,20 @@ class Gen:
 
 
 class Probe:
-    """Struct layouts and enum values, from the compiler itself."""
+    """Struct layouts and enum values, from the compiler itself. It only compiles, and they are read from the assembly:
+    a program for arm64 does not run on an Intel Mac, and one for Intel has other encodings (BOOL)."""
 
     def __init__(self, frameworks, structs, consts, sdk_flags):
         lines = ["#import <Foundation/Foundation.h>"] + [f"#import <{fw}/{fw}.h>" for fw in frameworks]
-        lines += ["#include <stdio.h>", "int main(void) {"]
         for s in structs:
-            lines.append(f'  printf("S %s %zu %s\\n", "{s}", sizeof({s}), @encode({s}));')
+            lines.append(f"const long long probe_S_{s} = sizeof({s}); const char probe_E_{s}[] = @encode({s});")
         for c in consts:
-            lines.append(f'  printf("C %s %lld\\n", "{c}", (long long){c});')
-        lines += ["  return 0;", "}"]
+            lines.append(f"const long long probe_C_{c} = (long long){c};")
         d = tempfile.mkdtemp()
-        src, exe = os.path.join(d, "probe.m"), os.path.join(d, "probe")
+        src, asm = os.path.join(d, "probe.m"), os.path.join(d, "probe.s")
         open(src, "w").write("\n".join(lines))
-        fws = sum((["-framework", fw] for fw in frameworks), [])
         for _ in range(5):
-            r = subprocess.run(["clang", "-w", "-ferror-limit=0", *sdk_flags, src, "-o", exe, "-framework", "Foundation",
-                                *fws], capture_output=True, text=True)
+            r = subprocess.run(["clang", "-w", "-ferror-limit=0", *sdk_flags, "-S", src, "-o", asm], capture_output=True, text=True)
             if r.returncode == 0:
                 break
             # drop the constants clang rejects (unavailable on this platform), and try again
@@ -205,14 +202,11 @@ class Probe:
             open(src, "w").write("\n".join(lines))
         else:
             sys.exit(f"probe failed: {r.stderr[:3000]}")
-        out = subprocess.run([exe], capture_output=True, text=True).stdout
-        self.structs, self.consts = {}, {}
-        for l in out.splitlines():
-            p = l.split(" ")
-            if p[0] == "S":
-                self.structs[p[1]] = (int(p[2]), p[3])
-            elif p[0] == "C":
-                self.consts[p[1]] = int(p[2])
+        out = open(asm).read()
+        val = {m[1]: int(m[2]) for m in re.finditer(r"^_probe_([SC]_\w+):.*\n\s*\.quad\s+(-?\d+)", out, re.M)}
+        enc = {m[1]: m[2] for m in re.finditer(r'^_probe_E_(\w+):.*\n\s*\.asciz\s+"([^"]*)"', out, re.M)}
+        self.structs = {s: (val["S_" + s], enc[s]) for s in structs if "S_" + s in val}
+        self.consts = {c: val["C_" + c] for c in consts if "C_" + c in val}
 
 
 def parse_enc(e, i=0):
