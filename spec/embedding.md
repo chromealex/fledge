@@ -70,6 +70,8 @@ Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. D
 A runtime error frees all memory of the call, as a return does.
 A bad memory access, in C code that Fledge calls or by a bug in Fledge, ends the host like any native crash: libfledge
 installs no handler for it, as that would collide with those of the host. For isolation, run Fledge in a process of its own.
+On Windows the system finds no way through the machine code of `fledge_context_jit`: there a crash handler must be a
+vectored one (`AddVectoredExceptionHandler`), not `SetUnhandledExceptionFilter` or `__try`.
 
 ## Limits (EXPERIMENTAL)
 
