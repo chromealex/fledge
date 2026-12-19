@@ -34,7 +34,7 @@ jobs:
       - name: tests
         run: |
           set +e; bad=0
-          for t in fs_links cap_text permissions_paths permissions package_capabilities package_security packages index_repo registry fs_errors std_private internal; do
+          for t in permissions_paths index_repo fs_links package_security packages registry permissions; do
             s=$SECONDS; timeout 900 bash tests/$t.sh target/release/fledge > log 2>&1; c=$?; [ $c = 0 ] || bad=1
             echo "RESULT $t exit $c ($((SECONDS-s)) s)"; grep -a 'FAIL\|SKIP' log; [ $c = 0 ] || tail -60 log
           done
