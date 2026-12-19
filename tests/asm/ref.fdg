@@ -333,6 +333,66 @@ fn png_filter(f: int, x: [u8], up: [u8], bpp: int) -> [u8] {
 	return out
 }
 
+// a row of pixels of bpp bytes before filter f, from its filtered bytes; up: the row above (PNG specification, 9.2)
+fn png_unfilter(f: int, x: [u8], up: [u8], bpp: int) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(x) {
+		var a = 0
+		var c = 0
+		let b = int(up[i])
+		if i>=bpp {
+			a = out[i-bpp]
+			c = up[i-bpp]
+		}
+		let p = a+b-c
+		var guess = 0
+		if f==1 {
+			guess = a
+		} else if f==2 {
+			guess = b
+		} else if f==3 {
+			guess = (a+b)/2
+		} else if f==4 {
+			if abs(p-a)<=abs(p-b)&&abs(p-a)<=abs(p-c) {
+				guess = a
+			} else if abs(p-b)<=abs(p-c) {
+				guess = b
+			} else {
+				guess = c
+			}
+		}
+		push(out, (x[i]+guess)&255)
+	}
+	return out
+}
+
+// RGB pixels as RGBA, all opaque
+fn opaque(rgb: [u8]) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(rgb) {
+		push(out, rgb[i])
+		if i%3==2 {
+			push(out, 255)
+		}
+	}
+	return out
+}
+
+// each sample of src times gain added to the samples of one frame of dst, from its frame `at` on
+fn mixed(dst: [f32], channels: int, src: [f32], at: int, gain: f32) -> [f32] {
+	let out: [f32] = []
+	for v in dst { push(out, v) }
+	for f in 0..len(src) {
+		if at+f>=0&&(at+f)*channels<len(dst) {
+			for c in 0..channels {
+				let add: f32 = src[f]*gain
+				out[(at+f)*channels+c] = out[(at+f)*channels+c]+add
+			}
+		}
+	}
+	return out
+}
+
 // the sum of the bytes read as signed, without sign
 fn png_cost(row: [u8]) -> long {
 	var s: long = 0

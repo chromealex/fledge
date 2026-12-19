@@ -23,6 +23,8 @@ extern fn sh_jpeg_block(chroma: int, b: [f32], q: [f32], dc: [int], out: [u8]) -
 extern fn sh_crc32(level: int, c: long, p: [u8], n: int, pp: int) -> long
 extern fn sh_adler32(a: long, p: [u8], n: int, pp: int) -> long
 extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, bpp: int, pp: int, out: [u8]) -> long
+extern fn sh_png_unfilter(f: int, x: [u8], up: [u8], w: int, bpp: int, pp: int, out: [u8]) -> long
+extern fn sh_mix(dst: [f32], frames: int, channels: int, src: [f32], n: int, at: int, gain: f32, pp: int, out: [f32]) -> long
 extern fn sh_stbw_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
 extern fn sh_idct(level: int, d: [i16], stride: int, out: [u8]) -> int
 extern fn sh_ycbcr(level: int, y: [u8], cb: [u8], cr: [u8], n: int, pp: int, out: [u8]) -> long
@@ -442,6 +444,63 @@ fn test_png(r: Rnd) {
 	}
 }
 
+// rows of PNG files as the reader undoes their filters, RGB and RGBA, the result always RGBA
+fn test_unfilter(r: Rnd) {
+	for w in lengths(r) {
+		for bpp in 3..5 {
+			if w>0 {
+				let x = bytes(r, w*bpp, below(r, 5))
+				let above = bytes(r, w*bpp, below(r, 5))
+				let up = match bpp==3 { true => ref.opaque(above), false => above }
+				let at = spot(r, w)
+				for f in 0..5 {
+					let plain = ref.png_unfilter(f, x, above, bpp)
+					let want = match bpp==3 { true => ref.opaque(plain), false => plain }
+					let got: [u8] = array(w*4, 0)
+					// one byte more than RGB pixels have, as in the reader
+					let given = copy(x)
+					push(given, 0xA7)
+					if sh_png_unfilter(f, given, up, w, bpp, at, got)!=0||!same(got, want, w*4) {
+						differ($"png filter {f} undone, {bpp} bytes a pixel, row above "+str(ref.hex(up)), 0, at, x, str(ref.hex(got)), str(ref.hex(want)))
+					}
+				}
+			}
+		}
+	}
+}
+
+fn samples(r: Rnd, n: int) -> [f32] {
+	let out: [f32] = []
+	for _ in 0..n {
+		push(out, float(below(r, 2000001)-1000000)/1000000.0)
+	}
+	return out
+}
+
+// one channel mixed into one and two, often past an end of dst
+fn test_mix(r: Rnd, rounds: int) {
+	for _ in 0..rounds {
+		let channels = 1+below(r, 2)
+		let frames = 1+below(r, 120)
+		let dst = samples(r, frames*channels)
+		let src = samples(r, 1+below(r, 120))
+		let at = below(r, frames+len(src)+4)-len(src)-2
+		let gain: f32 = float(below(r, 4001)-2000)/1000.0
+		let want = ref.mixed(dst, channels, src, at, gain)
+		let got: [f32] = array(frames*channels, 0.0)
+		// floats lie at a multiple of 4 bytes
+		let place = [0, 4, 8, 12, 16][below(r, 5)]
+		if sh_mix(dst, frames, channels, src, len(src), at, gain, place, got)!=0 {
+			differ("audio mix", 0, place, [], "not here", "a result")
+		}
+		for i in 0..len(want) {
+			if sh_f32_bits(got[i])!=sh_f32_bits(want[i]) {
+				differ($"audio mix, sample {i} of {frames} frames of {channels}, {len(src)} samples from frame {at} on, gain {gain}", 0, place, [], str(got[i]), str(want[i]))
+			}
+		}
+	}
+}
+
 fn test_stbw(r: Rnd) {
 	for n in lengths(r) {
 		for k in 0..3 {
@@ -695,6 +754,7 @@ fn round(r: Rnd, top: int) {
 	}
 	if sh_has(3)==1 {
 		test_png(r)
+		test_unfilter(r)
 	}
 	if sh_has(2)==1 {
 		test_jpeg(r, 3000)
@@ -704,6 +764,9 @@ fn round(r: Rnd, top: int) {
 	}
 	if sh_has(7)==1 {
 		test_inflate(r)
+	}
+	if sh_has(9)==1 {
+		test_mix(r, 2000)
 	}
 	if sh_has(6)==1 {
 		test_resize(r, 400)
@@ -716,8 +779,8 @@ fn main() {
 	let r = Rnd { s: u64(long(a[0]))*u64(2654435761)+u64(1) }
 	let end = time.now()+long(a[1])*1000
 	let top = sh_level()
-	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products"]
-	let here = filter(range(0, 9), i => sh_has(i)==1)
+	let what = ["sha256", "SHA instructions", "jpeg", "png", "stb vectors", "stb_image_write", "resize", "inflate", "carry-less products", "mix"]
+	let here = filter(range(0, 10), i => sh_has(i)==1)
 	print($"{sh_arch()}, level {top}; memmem, sets3, base64, hex, utf8, stb, "+join(map(here, i => what[i]), ", "))
 	var n = 1
 	round(r, top)

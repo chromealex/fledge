@@ -47,6 +47,10 @@ void sh_module_room_end(char *p, int64_t k) { (void)p; (void)k; abort(); }
 #include "part_image.c"
 #define HAS_RESIZE 1
 #endif
+#if __has_include("part_audio.c")
+#include "part_audio.c"
+#define HAS_MIX 1
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #if defined(__aarch64__)
@@ -108,6 +112,9 @@ int32_t sh_has(int32_t part) {
 #endif
 #ifdef HAS_PNG
     case 3: return 1;
+#endif
+#ifdef HAS_MIX
+    case 9: return 1;
 #endif
 #if defined(STBI_NEON) || defined(STBI_SSE2)
     case 4: return 1;
@@ -256,6 +263,33 @@ int64_t sh_png_filter(int32_t f, const uint8_t *x, const uint8_t *up, int32_t n,
     return give(r, o, n, pp, out, n);
 #else
     return 0;
+#endif
+}
+
+// filter f undone for a row of w pixels of bpp bytes (3 or 4), up and out RGBA. The reader may look at one byte after
+// the filtered ones, and has it.
+int64_t sh_png_unfilter(int32_t f, const uint8_t *x, const uint8_t *up, int32_t w, int32_t bpp, int32_t pp, uint8_t *out) {
+#ifdef HAS_PNG
+    size_t n = (size_t)w * 4;
+    uint8_t *o = place(2, 0, n, pp);
+    if (bpp == 3) shf_png_unfilter_to4(f, place(0, x, (size_t)w * 3 + 1, pp), o, place(1, up, n, pp), w, 3);
+    else shf_png_unfilter_to4(f, place(0, x, n, pp), o, place(1, up, n, pp), w, 4);
+    return give(0, o, n, pp, out, n);
+#else
+    return -1;
+#endif
+}
+
+// ---- std/audio.c: n samples of one channel, times gain, added to `frames` frames of dst from frame `at` on
+int64_t sh_mix(const float *dst, int32_t frames, int32_t channels, const float *src, int32_t n, int32_t at, float gain, int32_t pp, float *out) {
+#ifdef HAS_MIX
+    size_t size = (size_t)frames * channels * 4;
+    float *d = (float *)place(2, dst, size, pp);
+    shf_audio_mix(d, frames, channels, (const float *)place(0, src, (size_t)n * 4, pp), n, 1, at, gain);
+    memcpy(out, d, size);
+    return 0;
+#else
+    return -1;
 #endif
 }
 
