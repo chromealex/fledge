@@ -103,8 +103,18 @@ typedef struct {
     // run in request memory that is released after each request)
     int64_t **names;
     int64_t *count, *cap;
+    // the thread whose query holds the connection until its last row, else 0
+    uint64_t *holder;
     unsigned char busy[];
 } fdg_postgres_slots_t;
+
+static uint64_t pg_thread(void) {
+#ifdef _WIN32
+    return (uint64_t)GetCurrentThreadId();
+#else
+    return (uint64_t)(uintptr_t)pthread_self();
+#endif
+}
 
 void *fdg_postgres_slots(int64_t n) {
     fdg_postgres_slots_t *s = calloc(1, sizeof *s + (size_t)n);
@@ -113,7 +123,8 @@ void *fdg_postgres_slots(int64_t n) {
     s->names = calloc((size_t)n, sizeof *s->names);
     s->count = calloc((size_t)n, sizeof *s->count);
     s->cap = calloc((size_t)n, sizeof *s->cap);
-    if (!s->names || !s->count || !s->cap) { free(s->names); free(s->count); free(s->cap); free(s); return 0; }
+    s->holder = calloc((size_t)n, sizeof *s->holder);
+    if (!s->names || !s->count || !s->cap || !s->holder) { free(s->names); free(s->count); free(s->cap); free(s->holder); free(s); return 0; }
 #ifdef _WIN32
     InitializeSRWLock(&s->lock);
     InitializeConditionVariable(&s->cond);
@@ -123,7 +134,8 @@ void *fdg_postgres_slots(int64_t n) {
 #endif
     return s;
 }
-// a free connection's index (lowest first, so a single thread keeps using connection 0)
+// a free connection's index (lowest first, so a single thread keeps using connection 0); -1 when queries of this
+// thread hold all of them, since it would wait for itself
 int64_t fdg_postgres_take(void *p) {
     fdg_postgres_slots_t *s = p;
 #ifdef _WIN32
@@ -142,6 +154,16 @@ int64_t fdg_postgres_take(void *p) {
 #endif
                 return i;
             }
+        int64_t mine = 0;
+        while (mine < s->n && s->holder[mine] == pg_thread()) mine++;
+        if (mine == s->n) {
+#ifdef _WIN32
+            ReleaseSRWLockExclusive(&s->lock);
+#else
+            pthread_mutex_unlock(&s->lock);
+#endif
+            return -1;
+        }
 #ifdef _WIN32
         SleepConditionVariableSRW(&s->cond, &s->lock, INFINITE, 0);
 #else
@@ -170,16 +192,30 @@ void fdg_postgres_mark(void *p, int64_t i, int64_t h) {
 void fdg_postgres_forget(void *p, int64_t i) {
     ((fdg_postgres_slots_t *)p)->count[i] = 0;
 }
+void fdg_postgres_hold(void *p, int64_t i) {
+    fdg_postgres_slots_t *s = p;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&s->lock);
+    s->holder[i] = pg_thread();
+    ReleaseSRWLockExclusive(&s->lock);
+#else
+    pthread_mutex_lock(&s->lock);
+    s->holder[i] = pg_thread();
+    pthread_mutex_unlock(&s->lock);
+#endif
+}
 void fdg_postgres_give(void *p, int64_t i) {
     fdg_postgres_slots_t *s = p;
 #ifdef _WIN32
     AcquireSRWLockExclusive(&s->lock);
     s->busy[i] = 0;
+    s->holder[i] = 0;
     ReleaseSRWLockExclusive(&s->lock);
     WakeConditionVariable(&s->cond);
 #else
     pthread_mutex_lock(&s->lock);
     s->busy[i] = 0;
+    s->holder[i] = 0;
     pthread_mutex_unlock(&s->lock);
     pthread_cond_signal(&s->cond);
 #endif

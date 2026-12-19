@@ -78,9 +78,100 @@ fn t_errors(db: postgres.Db) -> ! {
 	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "closed") }
 }
 
+fn t_query_rows_one_by_one(db: postgres.Db) -> ! {
+	postgres.run(db, "drop table if exists many; create table many(id int primary key, name text)", [])?
+	postgres.run(db, "insert into many select i, 'n' || i from generate_series(1, 2000) as i", [])?
+	let q = postgres.query(db, "select id, name from many where id > $1 order by id", [postgres.Int(1000)])?
+	// another query meanwhile takes another connection of the pool
+	assert postgres.as_int(postgres.rows(db, "select count(*) from many", [])?[0][0])==2000
+	var n = 0
+	var sum: long = 0
+	while true {
+		if let r = postgres.next(q) {
+			assert postgres.as_text(r[1])=="n"+str(1001+n)
+			sum += postgres.as_int(r[0])
+			n += 1
+		} else {
+			break
+		}
+	}
+	assert q.err==""
+	assert n==1000
+	assert sum==1500500
+	// stopped early, the connection is free again
+	let a = postgres.query(db, "select id from many order by id", [])?
+	assert postgres.as_int((postgres.next(a)??[postgres.Null])[0])==1
+	postgres.stop(a)
+	if let _ = postgres.next(a) { assert false }
+	assert postgres.as_int(postgres.rows(db, "select count(*) from many", [])?[0][0])==2000
+	// an error after the first rows
+	let bad = postgres.query(db, "select 10/(5-id) from many order by id", [])?
+	var k = 0
+	while true {
+		if let _ = postgres.next(bad) { k += 1 } else { break }
+	}
+	assert contains(bad.err, "division by zero")
+	// in a transaction the query holds its connection until its rows are read
+	postgres.begin(db)?
+	let t = postgres.query(db, "select id from many", [])?
+	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "still has rows") }
+	if let _ = postgres.commit(db) { assert false } else e { assert contains(e, "still has rows") }
+	postgres.stop(t)
+	postgres.commit(db)?
+	// queries of one thread on all connections: another call is an error, not an endless wait
+	var open: [postgres.Rows] = []
+	for i in 0..8 { push(open, postgres.query(db, "select id from many", [])?) }
+	if let _ = postgres.run(db, "select 1", []) { assert false } else e { assert contains(e, "connections") }
+	if let _ = postgres.begin(db) { assert false } else e { assert contains(e, "connections") }
+	postgres.stop(open[3])
+	assert postgres.as_int(postgres.rows(db, "select count(*) from many", [])?[0][0])==2000
+	for q in open { postgres.stop(q) }
+	// a statement that the server refuses gives its connection back
+	for i in 0..10 {
+		if let _ = postgres.query(db, "select nope from many", []) { assert false } else e { assert contains(e, "nope") }
+	}
+	postgres.close(db)
+}
+
+test "query reads rows one by one" {
+	if let db = connect() {
+		t_query_rows_one_by_one(db)?
+	}
+}
+
 test "insert, select and the kinds of values" {
 	if let db = connect() {
 		t_insert_select_and_the_kinds_of_values(db)?
+	}
+}
+
+fn t_nan_and_infinity(db: postgres.Db) -> ! {
+	let sql = "select 'NaN'::float8, 'Infinity'::float8, '-Infinity'::float4, 'NaN'::numeric, array['NaN', '-Infinity']::float8[]"
+	let r = postgres.rows(db, sql, [])?[0]
+	let nan = postgres.as_float(r[0])
+	assert nan!=nan
+	let inf = postgres.as_float(r[1])
+	assert inf>1e308
+	assert postgres.as_float(r[2])==-inf
+	// numeric and arrays come as text
+	let num = postgres.as_float(r[3])
+	assert num!=num
+	assert postgres.as_text(r[4])=="{NaN,-Infinity}"
+	// and back as parameters, read one by one
+	let back = "select $1::float8, $2::float8, $3::float8, $1::float8='NaN', $2::float8='Infinity', $3::float8='-Infinity'"
+	let q = postgres.query(db, back, [postgres.Float(nan), postgres.Float(inf), postgres.Float(-inf)])?
+	let b = postgres.next(q)??[]
+	let x = postgres.as_float(b[0])
+	assert x!=x
+	assert postgres.as_float(b[1])==inf
+	assert postgres.as_float(b[2])==-inf
+	for k in 3..6 { assert postgres.as_int(b[k])==1 }
+	assert len(postgres.next(q)??[])==0
+}
+
+test "NaN and infinity" {
+	if let db = connect() {
+		t_nan_and_infinity(db)?
 	}
 }
 
