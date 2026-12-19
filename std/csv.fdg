@@ -176,11 +176,12 @@ fn parse(text: str) -> [[str]]! {
 }
 
 fn _quote(f: str) -> str {
+	var quoted = false
 	for c in f {
-		if c==','||c=='"'||c=='\n'||c=='\r' {
-			return "\""+replace(f, "\"", "\"\"")+"\""
-		}
+		if c=='"' { return "\""+replace(f, "\"", "\"\"")+"\"" }
+		if c==','||c=='\n'||c=='\r' { quoted = true }
 	}
+	if quoted { return "\""+f+"\"" }
 	return f
 }
 
