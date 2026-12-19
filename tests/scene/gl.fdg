@@ -1,5 +1,6 @@
 // The test scene in WebGL 2 and OpenGL ES 3.0: web_gl.fdg draws with this file as it is; for android.fdg
 // tests/scene.sh puts gles.fdg, which has the same functions over EGL, in the place of the module webgl.
+use js
 use scene
 use webgl
 
@@ -43,8 +44,8 @@ fn program(gl: ptr, vs: str, fs: str) -> ptr {
 	}
 	webgl.link_program(gl, p)
 	log += webgl.get_program_info_log(gl, p)
+	fail_if(!js.to_bool(webgl.get_program_parameter(gl, p, webgl.LINK_STATUS)), "program: "+log)
 	webgl.use_program(gl, p)
-	fail_if(webgl.get_error(gl)!=0, "program: "+log)
 	// the lines at the top of each text name the bindings; a texture goes to the unit of its binding
 	for line in split(vs+"\n"+fs, "\n") {
 		let w = split(line, " ")
@@ -57,6 +58,11 @@ fn program(gl: ptr, vs: str, fs: str) -> ptr {
 		}
 	}
 	return p
+}
+
+fn no_error(gl: ptr, what: str) {
+	let e = webgl.get_error(gl)
+	fail_if(e!=0, $"GL error {e} after {what}")
 }
 
 fn programs(gl: ptr, glsl: str) -> Programs {
@@ -155,6 +161,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	let depth = texture(gl, webgl.DEPTH_COMPONENT32F, scene.WIDTH, scene.HEIGHT, 1)
 	let out = texture(gl, webgl.RGBA8, scene.WIDTH, scene.HEIGHT, 1)
 	let solid = len(s.draws)-s.glass
+	no_error(gl, "making the buffers and textures")
 
 	// the shadow map
 	webgl.bind_buffer_base(gl, webgl.UNIFORM_BUFFER, 0, frame)
@@ -172,6 +179,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 			draw_object(gl, s, objects, i)
 		}
 	}
+	no_error(gl, "the shadow map")
 
 	// the scene
 	let to_hdr = framebuffer(gl, [hdr], [depth], "RGBA16F")
@@ -195,6 +203,7 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 		bind(gl, 2, textures[s.draws[i].texture], smp)
 		draw_object(gl, s, objects, i)
 	}
+	no_error(gl, "the scene")
 
 	// tone mapping
 	let to_out = framebuffer(gl, [out], none_, "RGBA8")
@@ -206,7 +215,6 @@ fn draw(gl: ptr, p: Programs, s: scene.Scene) -> [u8] {
 	webgl.draw_arrays(gl, webgl.TRIANGLES, 0, 3)
 	let px: [u8] = array(scene.WIDTH*scene.HEIGHT*4, 0)
 	webgl.read_pixels(gl, 0, 0, scene.WIDTH, scene.HEIGHT, webgl.RGBA, webgl.UNSIGNED_BYTE, px)
-	let e = webgl.get_error(gl)
-	fail_if(e!=0, $"GL error {e}")
+	no_error(gl, "tone mapping")
 	return px
 }

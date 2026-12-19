@@ -27,7 +27,7 @@ typedef void *p;
     X(void, glDepthFunc, (u)) X(void, glDepthMask, (unsigned char)) X(void, glDisable, (u))                            \
     X(void, glDrawArrays, (u, int, int)) X(void, glDrawElementsInstanced, (u, int, u, const void *, int))              \
     X(void, glEnable, (u)) X(void, glEnableVertexAttribArray, (u)) X(void, glFramebufferTexture2D, (u, u, u, u, int))  \
-    X(u, glGetError, (void)) X(const char *, glGetString, (u)) X(void, glGetProgramInfoLog, (u, int, int *, char *))   \
+    X(u, glGetError, (void)) X(const char *, glGetString, (u)) X(void, glGetProgramInfoLog, (u, int, int *, char *)) X(void, glGetProgramiv, (u, u, int *))   \
     X(void, glGetShaderInfoLog, (u, int, int *, char *)) X(u, glGetUniformBlockIndex, (u, const char *))               \
     X(int, glGetUniformLocation, (u, const char *)) X(void, glLinkProgram, (u))                                        \
     X(void, glReadPixels, (int, int, int, int, u, u, void *)) X(void, glSamplerParameteri, (u, u, int))                \
@@ -116,6 +116,8 @@ void fdg_es_enable_vertex_attrib_array(p gl, int i) { glEnableVertexAttribArray(
 void fdg_es_framebuffer_texture_2d(p gl, int t, int at, int kind, p x, int level) { glFramebufferTexture2D(t, at, kind, ID(x), level); }
 int fdg_es_get_error(p gl) { return glGetError(); }
 const char *fdg_es_get_program_info_log(p gl, p prog) { msg[0] = 0; glGetProgramInfoLog(ID(prog), sizeof msg, 0, msg); return msg; }
+p fdg_es_get_program_parameter(p gl, p prog, int name) { int v = 0; glGetProgramiv(ID(prog), name, &v); return OBJ((intptr_t)v); }
+bool fdg_es_to_bool(p v) { return v != 0; }
 const char *fdg_es_get_shader_info_log(p gl, p s) { msg[0] = 0; glGetShaderInfoLog(ID(s), sizeof msg, 0, msg); return msg; }
 int fdg_es_get_uniform_block_index(p gl, p prog, const char *name) { return glGetUniformBlockIndex(ID(prog), name); }
 p fdg_es_get_uniform_location(p gl, p prog, const char *name) { return OBJ((intptr_t)glGetUniformLocation(ID(prog), name)); }

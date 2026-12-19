@@ -20,6 +20,7 @@ const FRAMEBUFFER = 36160
 const FRAMEBUFFER_COMPLETE = 36053
 const LEQUAL = 515
 const LESS = 513
+const LINK_STATUS = 35714
 const LINEAR = 9729
 const LINEAR_MIPMAP_LINEAR = 9987
 const NEAREST = 9728
@@ -87,6 +88,9 @@ extern fn enable_vertex_attrib_array(gl: ptr, index: int) = "fdg_es_enable_verte
 extern fn framebuffer_texture_2d(gl: ptr, target: int, attachment: int, textarget: int, texture: ptr, level: int) = "fdg_es_framebuffer_texture_2d"
 extern fn get_error(gl: ptr) -> int = "fdg_es_get_error"
 extern fn get_program_info_log(gl: ptr, program: ptr) -> str = "fdg_es_get_program_info_log"
+// js.to_bool of what get_program_parameter gives
+extern fn to_bool(p: ptr) -> bool = "fdg_es_to_bool"
+extern fn get_program_parameter(gl: ptr, program: ptr, pname: int) -> ptr = "fdg_es_get_program_parameter"
 extern fn get_shader_info_log(gl: ptr, shader: ptr) -> str = "fdg_es_get_shader_info_log"
 extern fn get_uniform_block_index(gl: ptr, program: ptr, uniform_block_name: str) -> int = "fdg_es_get_uniform_block_index"
 extern fn get_uniform_location(gl: ptr, program: ptr, name: str) -> ptr = "fdg_es_get_uniform_location"

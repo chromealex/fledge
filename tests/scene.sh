@@ -107,8 +107,8 @@ webgl2() { web web_gl scene.glsl webgl2; }
 webgpu() { web web_gpu scene.wgsl wgsl; }
 
 gles() {
-	# gl.fdg with the functions of gles.fdg in place of the module webgl
-	sed -e 's/webgl\./gles./g' -e 's/^use webgl$/use gles/' "$here/scene/gl.fdg" >gl.fdg
+	# gl.fdg with the functions of gles.fdg in place of the modules webgl and js
+	sed -e 's/webgl\./gles./g; s/js\.to_bool/gles.to_bool/; /^use js$/d' -e 's/^use webgl$/use gles/' "$here/scene/gl.fdg" >gl.fdg
 	shader webgl2 scene.glsl
 	local libs=${FLEDGE_GLES_DIR:-$HOME/Library/Android/sdk/emulator/lib64/gles_angle} target
 	if [ -n "$FLEDGE_ADB" ]; then
