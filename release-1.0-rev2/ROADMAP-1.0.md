@@ -6,25 +6,25 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Integrate existing branches; full suite green on exact head.
 - Workstream: `merge-batch3`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: every branch and rev2 are in main (0ace8ef5); the whole suite passed on this Mac on 3590bfbd (91 shell tests; 16 parts skipped, each named); Linux x64 and Linux arm64 are green on c6d64403 (run 50497222649). Missing: one finished green run for macOS arm64 and Windows x64.
 
 ## 02. JIT crash fixes (P0)
 
-- [ ] Acceptance: Resolve parallel recursion SIGILL; retain regression tests.
+- [x] Acceptance: Resolve parallel recursion SIGILL; retain regression tests.
 - Workstream: `hardening`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: done. tests/stack.sh (endless recursion in `parallel` is FDG1009, up to 12 times in a row, also in the JIT and with a sanitizer), tests/net/check.py (handlers of servers); on this Mac on 3590bfbd, on Linux x64 and arm64 in run 50497222649.
 
 ## 03. Differential fuzzing (P0)
 
 - [ ] Acceptance: 24h clean campaign; four execution modes agree; HTTP/WebSocket fuzz; C UB checks.
 - Workstream: `hardening`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: a test for each finding (experiments/hardening/README.md, rows 1 to 25; rows 23 to 25 are about to land); tests/fuzz.sh fuzzes http and websocket for 10 s. Missing: the final campaign on the frozen commit (tools/difffuzz/final.py, 24 hours on 14 cores, with UBSan), and the 4 hours of http and websocket fuzzing that ACCEPTANCE.json asks for.
 
 ## 04. Memory safety (P0)
 
 - [ ] Acceptance: Sanitizers where supported; lifetime, FFI, closure and long-running leak tests.
 - Workstream: `memory-footprint`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/memory.sh with ASan, tests/ok/replaced.fdg, keep_lent.fdg and task_ends.fdg, tests/objc.sh, embed.sh and export.sh. Missing: the fuzz campaign on the repaired memory code; one ASan message in a larger objc test that is not explained; nested loops, and loops that free what calls stored; a leak test that runs for hours.
 
 ## 05. Concurrency safety (P0)
 
@@ -32,13 +32,13 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Document memory model; atomics, races, nested parallel, cancellation, errors; 1–128 threads.
 - Workstream: `ecs-concurrency`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/threads.sh with several thread counts, the CI job `thread sanitizer` (green in run 50497222649). Missing: the memory model in spec/concurrency.md; the check of data shared under a second name; one SQLite database for many threads, and the same rule for Postgres; the rule for C pointers; tasks, channels, mutexes and atomics are never freed; a run with 128 threads. Cancellation: moved to 1.1 by the owner.
 
 ## 06. Language semantics freeze (P0)
 
 - [ ] Acceptance: Stable/experimental classification; numeric edge cases, SIMD, aliasing and deterministic compilation.
 - Workstream: `spec-freeze`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/semantics.sh, tests/determinism.sh, the tables of spec/stability.md, contracts (tests/contracts.sh, tests/static_contracts.sh). Missing: the owner's decision on the status of each feature; value and reference semantics with aliasing in spec/values.md; tests for shared value structs and the sign of zero; the line of vector integer overflow; a list of the vector operations that are compared; invariants of structs from other files; semantics.sh twice more on Windows.
 
 ## 07. Native ABI (P0)
 
@@ -46,73 +46,73 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: ARM64/x64 calling conventions, layout, callbacks, ownership, versioning and C++/Rust/Swift/C#.
 - Workstream: `c-export`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: layout, callbacks and ownership (tests/export.sh; on Linux x64 and arm64 in run 50497222649). Missing: hosts in Rust, Swift and C# (tests/export_langs.sh) and the sentence on versions in spec/export.md, both on claude/release-gaps. A stable interface: moved to 1.1 by the owner.
 
 ## 08. Embedding and sandbox (P0)
 
-- [ ] Acceptance: Permissions, FFI bypass, VM isolation, host termination, hot reload; no mandatory caps/watchdogs.
+- [x] Acceptance: Permissions, FFI bypass, VM isolation, host termination, hot reload; no mandatory caps/watchdogs.
 - Workstream: `script-embedding / embed-limits`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: done. tests/embed.sh, embed_limits.sh (permissions, C code refused, separate programs, stopping from the host), embed_script.sh, hot.sh; spec/embedding.md says that no limit is set by default; on this Mac on 3590bfbd, on Linux x64 and arm64 in run 50497222649. On Windows only embed.sh runs. The profiler belongs to stage 21.
 
 ## 09. Package security (P0)
 
 - [ ] Acceptance: Lockfiles, offline, transitive conflicts, monorepo, integrity, path traversal and dependency confusion.
 - Workstream: `proposed: package-security`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/package_security.sh, packages.sh, registry.sh, index_repo.sh, fs_links.sh and package_capabilities.sh; on Linux in run 50497222649. Missing: a green Windows run of them; letter case and Unicode in names; flushing and locks of the package store; a threat model judged by someone other than its author.
 
 ## 10. Platform acceptance (P0)
 
 - [ ] Acceptance: Clean install and runtime on macOS/Linux arm64/x64, Windows x64; iOS/Android/Web cross-build and runtime.
 - Workstream: `mobile-web / ci-main`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: the installer, then run, test and a release build on clean runners of Linux x64, Linux arm64, macOS arm64 and Windows x64; the jobs for the Android emulator, the iOS simulator and WebAssembly (all in run 50492599130 of main). Missing: the clean install on Intel Macs, which only release.yml has; a green Windows job of the whole suite.
 
 ## 11. Full Metal (P0)
 
 - [ ] Acceptance: Intel and ARM, ownership and selector performance; real scene.
 - Workstream: `metal-full / objc-interop`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/objc.sh on arm64 and, on this Mac, on x86-64 under Rosetta (8ad18a55). Missing: a finished run on an Intel Mac; a leak when a callback grows an array or map of its surroundings; selector calls measured against Objective-C; the real scene (tests/scene.sh) in main.
 
 ## 12. Graphics acceptance (P0)
 
 - [ ] Acceptance: Vulkan, D3D12, WebGPU, WebGL2 and GLES applicable targets; real scenes.
 - Workstream: `vk-window / com-interop / js-interop / shaders-gles`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. tests/scene.sh draws one real scene on every target and compares it with a reference; it is on claude/real-scene and waits to land. Passed there: Vulkan, D3D12 and WebGPU in run 50493364716; GLES in run 50496725958; the last version for WebGL2 only on this Mac. Missing: the landing and a green run of main. All but Metal ran on software renderers.
 
 ## 13. AIVERSE shaders (P0)
 
 - [ ] Acceptance: all 1,040 blocks (1,028 on 19 Dec, see experiments/aiverse/README.md); f16, ray query and mesh.
 - Workstream: `shaders-aiverse`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: f16, ray queries and mesh shaders (9aad7251, tests/shaders.sh). 62 of 62 blocks drawn at random are ported and validated, 23 of them compared with their originals on Metal. Missing: arrays in structs, mip levels, gradients and depth output (waits to land), the proof script, texture tables. The criterion is now the one in RELEASE-1.0.md: all needed features but five places, proof by a random sample; 1,027 of 1,039 blocks use only features that exist.
 
 ## 14. Runtime performance (P1)
 
 - [ ] Acceptance: All speed tables, cold start, p99, allocator, scaling, energy and shader compile; honest exceptions.
 - Workstream: `final-tuning / win-*`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done as measurements: threads (bench/parallel, bench/threads), shader compile time (bench/shaders), latency of http (bench/modules). Missing: all tables on the release commit; tables for cold start, the allocator and energy; a reason for each lost row of bench/LOSSES.md (four have one).
 
 ## 15. Memory footprint (P1)
 
 - [ ] Acceptance: Peak memory tables, streaming, zero-copy, RSS floor; no weaker checks.
 - Workstream: `memory-footprint / win-*`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Missing: the tables of peak memory on the release commit; the RSS floor; tests/stream.sh and the documentation of streaming; zero-copy is only a proposal.
 
 ## 16. Binary size (P1)
 
 - [ ] Acceptance: Program/source size tables and runtime trimming; reproducible measurements.
 - Workstream: `win-core / win-*`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Missing: the trimmed runtime (claude/win-core-trial, waits to land: hello 54,216 to 34,088 bytes), the size tables after it, and the missing groups of bench/reproduce.sh (claude/release-gaps).
 
 ## 17. Compiler scalability (P1)
 
 - [ ] Acceptance: 100k/1M lines, incremental/parallel builds, cache invalidation, import graphs, generics and LSP latency.
 - Workstream: `compiler-scale`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: tests/scale.sh, tests/build_cache.sh; preliminary numbers in bench/scale (1M lines: check 1.7 s, build after one change 5.5 s, hover 1.9 s). Missing: the run on the release commit, the comparison with C, Rust and Go, a test of unusual import graphs.
 
 ## 18. AI-native tooling (P1)
 
 - [ ] Acceptance: context, query, api, impact, verify, fix preview, spec JSON, explain, MCP, AGENTS.md; inventory first.
 - Workstream: `proposed: ai-tooling`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: context, query, api, impact, verify, fix --preview, spec --json, explain, MCP, AGENTS.md (tests/agents.sh, explain.sh, spec.sh, devtools.sh; on Linux in run 50497222649). Missing: only the inventory, release-1.0-rev2/INVENTORY.md on claude/release-gaps.
 
 ## 19. AI benchmark (P1)
 
@@ -120,7 +120,7 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: Matched tasks/model/budget across Fledge, Rust, Go, Python, TS, C++, Zig; tokens, first-pass, repairs, time, hallucinations, cost, regressions.
 - Workstream: `proposed: ai-benchmark`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: moved to 1.x by the owner (19 Dec).
 
 ## 20. AIVERSE demo (P1)
 
@@ -128,31 +128,31 @@ Approved 18 December 2026. Companion: [release criteria](RELEASE-1.0.md). All 24
 
 - [ ] Acceptance: 1M entities, 10k scripts, jobs, SIMD, stable RSS, hot reload, C++, networking, serialization, graphics and debugger; no full port.
 - Workstream: `proposed: aiverse-acceptance`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: moved to 1.x by the owner (19 Dec).
 
 ## 21. Developer tools (P1)
 
 - [ ] Acceptance: LSP/DAP, init, doctor, fmt check, lint, test filter, coverage, profiling, JSON reports and completion; inventory first.
 - Workstream: `editor / debugger; proposed: devtools`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: init, doctor, lint, fmt --check, test filter, coverage, completion, LSP and DAP (tests/devtools.sh, lsp.sh, debug.sh, fmt.sh; on Linux in run 50497222649). Missing: the profiler (claude/dev-tools-profiler) and the inventory (claude/release-gaps).
 
 ## 22. Documentation and site (P1)
 
 - [ ] Acceptance: Searchable docs, playground, migration guides, FDG coverage, compatibility and changelog.
 - Workstream: `site / docs-from`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: 11 migration guides (tests/fix_from.sh), an entry for every code (tests/explain.sh), COMPATIBILITY.md (tests/spec.sh). Missing: the site with search and playground (claude/site-bench, waits to land) and a check of the published pages; the last reading of CHANGELOG.md.
 
 ## 23. Release engineering (P0)
 
 - [ ] Acceptance: Clean runner install, five desktop archives, SHA256, macOS signing/notarization, reproduce.sh.
 - Workstream: `release-extras / release-eng`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Done: release.yml builds five archives with SHA-256 and installs each on a clean runner. Missing: a green rehearsal on main (its four runs were on a branch, none green); a step that signs and notarizes the macOS programs, which needs the owner's Apple account; bench/reproduce.sh run whole.
 
 ## 24. Final acceptance (P0)
 
 - [ ] Acceptance: All criteria evidenced on exact release SHA; full tests, clean benchmarks, readiness report, explicit owner approval before tag/publish.
 - Workstream: `proposed: release-acceptance`
-- Evidence: pending (implementation, tests, commit, handoff).
+- State, 19 Dec: open. Closes last, on the release commit: the suite on every platform, the benchmarks on a quiet Mac, the readiness report, the owner's yes. tools/release_evidence.py and ACCEPTANCE.json are in main.
 
 ## Execution and dependencies
 
