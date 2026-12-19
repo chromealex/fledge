@@ -95,6 +95,9 @@ pub const CCS: &[&str] = if cfg!(windows) { &["gcc", "x86_64-w64-mingw32-gcc"] }
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
 /// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
 pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };
+/// gcc on Win64 aligns the stack to 16 bytes only (gcc bug 54412), but loads and stores 32-byte AVX values there with
+/// instructions that need 32: the assembler writes the unaligned ones (binutils 2.38). Also in build.rs.
+pub const UNALIGNED: &[&str] = if cfg!(windows) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };
 
 /// Run the first C compiler of `cmds` that is installed.
 pub fn cc(cmds: &[&str], args: &[String]) -> Result<(), String> {
