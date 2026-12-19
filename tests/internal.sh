@@ -240,7 +240,7 @@ case $out in *'// file shapes/internal'*) fail "outline --all shows internal fil
 "$fledge" outline shapes/internal/area.fdg | grep -q 'fn make' || fail "outline of an internal file that is named"
 
 # --- packages
-if command -v git > /dev/null && command -v curl > /dev/null && case $(uname -s) in MINGW* | MSYS*) false;; esac; then
+if command -v git > /dev/null && command -v curl > /dev/null; then
     export FLEDGE_HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/gitconfig" GIT_CONFIG_NOSYSTEM=1
     printf '[user]\n\temail = t@t\n\tname = t\n[init]\n\tdefaultBranch = main\n' > "$dir/gitconfig"
     mkdir -p "$dir/geom/internal" "$dir/geom/flat/internal" "$dir/app/internal"
@@ -270,7 +270,7 @@ if command -v git > /dev/null && command -v curl > /dev/null && case $(uname -s)
     cd "$dir/app" && cp internal/core.fdg internal/secret.fdg && rm -rf deps && "$fledge" update > /dev/null || fail "fledge update"
     "$fledge" check main.fdg | grep -q '"code":"FDG0005","message":"the package `geom` has no file internal/secret.fdg' || fail "a package reaches into the program: $("$fledge" check main.fdg)"
 else
-    echo "SKIP internal.sh: packages (no git or curl, or Windows)"
+    echo "SKIP internal.sh: packages (no git or no curl)"
 fi
 
 # --- hot reload: an edit that reaches into internal is refused, the program runs on
