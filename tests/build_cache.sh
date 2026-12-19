@@ -73,5 +73,43 @@ if ls "$FLEDGE_CACHE"/*.pch > /dev/null 2>&1; then
     want=14
 fi
 
+# Cleaning: with more than 2000 files old ones go, but none used in the last ten minutes: another build that runs at
+# the same time may still have to link it.
+(cd "$FLEDGE_CACHE" && touch new{1..1600}.o && touch -t 202001010000 old{1..700}.o)
+sed -i.bak 's/^use lib$/use lib \/\/ cleaned/' main.fdg
+build || fail "a build that cleans the cache"
+[ "$(ls "$FLEDGE_CACHE" | grep -c '^new')" = 1600 ] || fail "cleaning removed files that were just used"
+[ "$(ls "$FLEDGE_CACHE" | grep -c '^old')" -lt 700 ] || fail "cleaning removed no old files"
+
+# Many builds at the same time, each with units of its own and the shared ones: from an empty cache, from a full one,
+# and while every build cleans a cache in which all that they need is old.
+mkdir par
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    mkdir "par/$i"
+    cp lib.fdg "par/$i/"
+    { cat main.fdg; echo "fn own() -> int { return $i }"; } | sed 's/print(_helper() + lib.value())/print(_helper() + lib.value() + own() * 1000)/' > "par/$i/main.fdg"
+done
+at_once() { # $1: what for
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        # not all at the same step: one ends and cleans while others compile and link
+        (cd "par/$i" && rm -f prog && sleep "$((i / 5)).$((i * 2 % 10))" && "$fledge" build --release main.fdg -o prog > log.txt 2>&1 && ./prog > out.txt 2>&1) &
+    done
+    wait
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        [ "$(cat "par/$i/out.txt")" = $((i * 1000 + want)) ] || { fail "12 builds at once, $1: build $i: $(head -c 400 "par/$i/log.txt")"; return; }
+        rm -f "par/$i/out.txt"
+    done
+}
+export FLEDGE_CACHE="$dir/cache2"
+at_once "empty cache"
+at_once "full cache"
+for k in 1 2 3 4 5; do
+    # files of other builds that are newer than all these builds will use, as on a busy machine
+    (cd "$FLEDGE_CACHE" && touch old{1..2600}.o && find . -name '*.o' -exec touch -t 202001010000 {} + && touch -t 209901010000 busy{1..1600}.o)
+    at_once "cleaning, round $k"
+    [ "$(ls "$FLEDGE_CACHE" | grep -c '^old')" -lt 2600 ] || fail "12 builds at once cleaned nothing"
+done
+export FLEDGE_CACHE="$dir/cache"
+
 FLEDGE_CACHE=off build && [ "$(./prog)" = $want ] || fail "without a cache"
 exit $bad
