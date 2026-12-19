@@ -27,7 +27,7 @@ Experimental parts are outside the promise: they may change in any minor release
 with a `fledge fix` rewrite where one is possible. Using one is never an error; nothing marks it in your program.
 
 For the standard modules, the promise covers the public names that the `fledge spec` pages document. A public name
-that no page documents can be used, but may change or disappear in any release, patches included. Anything under an
+that no page documents, also a field of a struct, can be used, but may change or disappear in any release, patches included. Anything under an
 `internal/` folder is never covered.
 
 A stable enum of a module does not gain variants in 1.x, unless its page says it may (then a `match` needs `_`).

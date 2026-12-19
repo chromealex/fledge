@@ -35,6 +35,8 @@ sys.exit(bad)
 EOF
 
 # ---- compile time ----
+# a public field is documented, or tests/std_private/fields.txt says that it may change
+python3 "$here/std_private/fields.py" || bad=1
 # private NAME TEXT: `check` of the program on standard input has one error, FDG0029, with TEXT in it
 private() {
     cat > p.fdg
