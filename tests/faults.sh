@@ -303,6 +303,7 @@ int main(int argc, char **argv) {
 }
 #endif
 C
+"$fledge" build --lib shared lib.fdg -o lib_shared.so > log || fail "build --lib shared: $(head -c 400 log)"
 for mode in "" --release; do
     "$fledge" build $mode --lib static lib.fdg -o liblib.a > log || { fail "build $mode --lib: $(cat log)"; continue; }
     link=$(python3 -c 'import json, sys; print(*json.loads(sys.stdin.read().strip().splitlines()[-1])["link"])' < log | tr -d '\r')
