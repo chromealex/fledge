@@ -674,12 +674,17 @@ def compile_table():
     for debug in (False, True):
         for case, title in ("next", "a new program"), ("clean", "every cache empty"), ("rebuild", "after a change of one line"):
             ids = [l for l in COMPILE if not debug or l in DEBUG]
-            rows = {t: {names[l]: compile_column(progs[t], case, l, debug) for l in ids} for t in order}
+            rows = {t: {names[l]: compile_column(progs[t], case, l, debug) for l in ids} for t in order if case == "next" or "rebuild" in progs[t]}
+            if not rows:
+                continue  # bench/compile.py --chart does not measure it
             out.append(f"### {'Debug' if debug else 'Optimised'} build, {title}, seconds\n\n{LEGEND}\n\n" + table(rows, [names[l] for l in ids]))
     ids = list(CHECK)
     out.append(f"### Check only, seconds\n\n{LEGEND}\n\n" + table({t: {names[l]: compile_column(progs[t], "check", l, True) for l in ids} for t in order}, [names[l] for l in ids]))
-    out.append(f"The first build of all with an empty cache takes Fledge {first(False):.2g} s more for an optimised build and "
+    order = [t for t in order if compile_column(progs[t], "clean", "fledge", False)]
+    if order:
+        out.append(f"The first build of all with an empty cache takes Fledge {first(False):.2g} s more for an optimised build and "
                f"{first(True):.2g} s more for a debug build (the middle of the {len(order)} programs): it prepares its runtime once.\n")
+    order = [t for t in PROGRAMS + PARALLEL if t in progs]
     out.append("Measured: " + d["machine"] + ". " + "; ".join(f"{t} {progs[t]['date']}, load {progs[t]['load'][0]}-{progs[t]['load'][1]}, best of {progs[t]['runs']}"
                                                                      + "".join(f" ({l}: {a['date']}, load {a['load'][0]}-{a['load'][1]})" for l, a in progs[t].get("again", {}).items()) for t in order)
                + ". Builds of more than 2 s: best of 3. Fledge: " + ", ".join(sorted({progs[t].get("again", {}).get("fledge", progs[t])["fledge"] for t in order}))

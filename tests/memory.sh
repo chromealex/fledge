@@ -14,7 +14,7 @@ quick=0; short=0
 case "$2" in --quick) quick=1 ;; --short) quick=1; short=1 ;; esac
 # MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
-export tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+export tmp=$(mktemp -d); trap 'pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"' EXIT # `leaks` leaves programs, see tests/objc.sh
 fail() { echo "FAIL $*"; touch "$tmp/failed"; }
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
@@ -138,6 +138,13 @@ region "fledge: at a release, the record" "$pick/if (!m->cap) a = 0;/; $blind"
 # the table by which keep loops find long texts (tn_text_put)
 $cc -O1 $san -w -Isrc -Ivendor tests/memory_c/texts.c -o "$tmp/texts" $link -lm -pthread 2> "$tmp/texts.log" || fail "cc texts.c: $(head -c 300 "$tmp/texts.log")"
 out=$(ASAN_OPTIONS=detect_leaks=0 "$tmp/texts" 2>&1); [ "$out" = "texts table: passed" ] || fail "texts.c: $(head -c 400 <<< "$out")"
+
+# glibc declares some functions only when asked, which macOS does not show: where zig is (the landing), build it for Linux
+if [ "$(uname)" = Darwin ] && command -v zig > /dev/null; then
+    for c in tests/memory_c/*.c; do
+        zig cc -target x86_64-linux-gnu.2.34 -w -Isrc -Ivendor -c "$c" -o "$tmp/linux.o" 2> "$tmp/linux.log" || fail "$c for Linux: $(head -c 400 "$tmp/linux.log")"
+    done
+fi
 
 # that table stays small in a loop that runs for ever and gives long texts to other threads, which free them
 cat > "$tmp/endless.fdg" <<'F'

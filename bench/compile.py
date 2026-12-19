@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Compile time of every program of the summary charts (bench/summary.py), from source to a finished program.
 
-  job --bench bench/compile.py PROGRAM... [--runs 5]   measure and write into bench/compile.json; one program per job
+  job --bench bench/compile.py PROGRAM... [--runs 5]   measure and write into bench/compile.json, after each program
+    --chart   only what README.md shows: a new program, optimised and debug, and check; --rest: the other two cases
   bench/compile.py PROGRAM... --check                  build everything once and compare the outputs, writes nothing
   Then python3 bench/charts.py makes bench/compile.md and the charts. --only fledge: only this language (or rust,go),
   the numbers of the others stay. FLEDGE=PATH: another fledge than target/release/fledge; its commit is written down.
-  A build that takes more than 2 s is repeated 3 times, not 5. When other programs use more than 4 cores, nothing is
-  written and the exit code is 4: measure that program again.
+  A build that takes more than 2 s is repeated 3 times, not 5. Before each round it waits up to 2 minutes while other
+  programs use more than half a core. With more than 4 cores in use after that, the program is left out and tried once
+  more after the others; the exit code is 4 when it fails again. What else was running stands in compile.json ("busy").
 
 Commands and flags: those of the run time tables (bench/run.py, bench/langs.py, bench/parallel/bench.py), and for
 the debug builds the same without optimisation. Three cases, each the best of the runs, the languages taking turns:
@@ -59,6 +61,16 @@ def busy():
     rows = [l.split(None, 2) for l in r.split("PID")[-1].split("\n")[1:] if l.strip()]
     rows = [(name.strip(), float(cpu)) for pid, cpu, name in rows if float(cpu) > 50 and name.strip() != "top"]
     return ", ".join(f"{name} {cpu:.0f}%" for name, cpu in rows), sum(cpu for _, cpu in rows) / 100
+
+
+def quiet():
+    """busy(), after waiting for other programs to end"""
+    for _ in range(12):
+        b = busy()
+        if not b[0]:
+            break
+        time.sleep(7)
+    return b
 
 
 def edit(text, ext, n):
@@ -277,6 +289,7 @@ def main():
     args = sys.argv[1:]
     check = "--check" in args
     runs = int(args[args.index("--runs") + 1]) if "--runs" in args else 1 if check else 5
+    chart, rest = "--chart" in args, "--rest" in args
     only = args[args.index("--only") + 1].split(",") if "--only" in args else None
     PAR = parallel_bench()
     os.makedirs(WORK, exist_ok=True)
@@ -289,21 +302,25 @@ def main():
             if "ilcompiler" in p or "illink" in p or "app.runtime" in p:
                 subprocess.run(["cp", "-R", p, nuget], check=True)
     had = sorted(os.listdir(nuget))
-    for prog in [a for a in args if a in PROGRAMS + PARALLEL]:
+    todo = [a for a in args if a in PROGRAMS + PARALLEL]
+    tried, skipped = [], []
+    while todo:
+        prog = todo.pop(0)
         shutil.rmtree(os.path.join(WORK, prog), ignore_errors=True)  # of a run that was stopped
         others = []
         load, began = os.getloadavg()[0], time.time()
-        ts = tools(prog, only)
+        ts = [t for t in tools(prog, only) if not (rest and t.mode == "check")]
+        done = True
         for t in ts:
             t.warm()
         arg = PAR.own_args(prog, PAR.OWN[prog]["check"]) if prog in PARALLEL else []
         best, outs = {}, {}
         for r in range(runs):
-            others.append(busy())
+            others.append(busy() if check else quiet())
             if others[-1][1] > 4 and not check:
                 print(f"{prog}: other programs use {others[-1][1]:.1f} cores, so this is not written: {others[-1][0]}", flush=True)
-                shutil.rmtree(os.path.join(WORK, prog), ignore_errors=True)
-                sys.exit(4)
+                done = False
+                break
             now = [t for t in ts if r < 3 or max(v for (_, i), v in best.items() if i == t.id) <= 2]
             for case in ("clean", "rebuild", "next", "check"):  # rebuild needs what clean left
                 for t in now:
@@ -311,6 +328,8 @@ def main():
                         continue
                     if case == "next" and t.lang not in WARM:
                         continue  # no cache that programs share: the same as clean
+                    if chart and (case == "rebuild" or case == "clean" and t.lang in WARM) or rest and case == "next":
+                        continue
                     if case == "rebuild":
                         t.dir = os.path.join(t.base, "clean")
                         t.write(edit(t.text(), t.ext, r + 1))
@@ -327,11 +346,16 @@ def main():
                             sys.exit(f"{t.id}: the rebuilt program is not the changed one")
                         out = "\n".join(l for l in out.split("\n") if l != "edit 1")
                     outs[k] = out.strip()
+        if not done:
+            shutil.rmtree(os.path.join(WORK, prog), ignore_errors=True)
+            (skipped if prog in tried else todo).append(prog)
+            tried.append(prog)
+            continue
         if len(set(outs.values())) != 1:
             sys.exit(f"{prog}: outputs differ: { {k: v[:80] for k, v in outs.items()} }")
         cases = ("clean", "next", "rebuild", "check")
         for case in cases:
-            print(f"{prog} {case}: " + ", ".join(f"{t.id} {best[case, t.id]:.3g}" for t in ts if (case, t.id) in best), flush=True)
+            print(f"{prog} {case}: " + ", ".join(f"{i} {best[case, i]:.3g}" for i in dict.fromkeys(t.id for t in ts) if (case, i) in best), flush=True)
         print(f"{prog}: {time.time() - began:.0f} s in all, load {load:.0f}-{os.getloadavg()[0]:.0f}", flush=True)
         if not check:
             d = {}
@@ -345,6 +369,8 @@ def main():
                 how["fledge"] = subprocess.run([os.path.join(WORK, "fledge"), "--version"], capture_output=True, text=True).stdout.strip()
             if only:  # these languages were measured apart from the others
                 row.setdefault("again", {}).update({l: how for l in only})
+            elif rest:
+                row["rest"] = how
             else:
                 row.update(how)
                 row.pop("again", None)
@@ -358,6 +384,9 @@ def main():
         shutil.rmtree(os.path.join(WORK, prog), ignore_errors=True)
     if sorted(os.listdir(nuget)) != had:
         sys.exit("dotnet fetched packages during the run; they are there now, so measure again")
+    if skipped:
+        print("not measured, other programs were running: " + ", ".join(skipped))
+        sys.exit(4)
 
 
 if __name__ == "__main__":

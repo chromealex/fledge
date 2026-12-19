@@ -43,6 +43,7 @@
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
+#include <wchar.h>
 #include <shellapi.h>
 #undef far // macros of old Windows that clash with names in C code
 #undef near
@@ -59,6 +60,10 @@ struct rlimit { unsigned long long rlim_cur, rlim_max; };
 #define RLIM_INFINITY (~0ULL)
 static inline int getrlimit(int r, struct rlimit *l) { (void)r; (void)l; return -1; }
 #define sigjmp_buf jmp_buf
+#ifndef _REENTRANT // one thread: the libc of Rust (tools/play) has no locks for files
+#define flockfile(f) ((void)(f))
+#define funlockfile(f) ((void)(f))
+#endif
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
 #else
@@ -99,7 +104,99 @@ static inline __attribute__((always_inline, unused)) float tn_max_f32(float x, f
 // setjmp that does not unwind: longjmp then works across JIT code, which has no unwind tables, and from the
 // exception handler.
 #undef setjmp
+#if defined(__x86_64__)
+// Own code, since longjmp of the C library ends a process that has Control Flow Guard (.NET has) when the target is in
+// a library without its tables, as ours are: STATUS_STACK_BUFFER_OVERRUN. The same record as _JUMP_BUFFER; its first
+// field, unused without unwinding, holds the shadow stack pointer (0: the thread has none), and longjmp drops what is above it.
+#undef longjmp
+#ifdef __clang__
+#define TN_JMP_FN static __attribute__((naked, noinline, unused))
+#else
+#define TN_JMP_FN static __attribute__((naked, noinline, noipa, unused))
+#endif
+TN_JMP_FN __attribute__((returns_twice)) int tn_setjmp(jmp_buf b) {
+    __asm__("xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx; does nothing on a processor without shadow stacks
+            "movq %rdx, (%rcx)\n\t"
+            "movq %rbx, 8(%rcx)\n\t"
+            "leaq 8(%rsp), %rdx\n\t" // rsp after the return
+            "movq %rdx, 16(%rcx)\n\t"
+            "movq %rbp, 24(%rcx)\n\t"
+            "movq %rsi, 32(%rcx)\n\t"
+            "movq %rdi, 40(%rcx)\n\t"
+            "movq %r12, 48(%rcx)\n\t"
+            "movq %r13, 56(%rcx)\n\t"
+            "movq %r14, 64(%rcx)\n\t"
+            "movq %r15, 72(%rcx)\n\t"
+            "movq (%rsp), %rdx\n\t"
+            "movq %rdx, 80(%rcx)\n\t"
+            "stmxcsr 88(%rcx)\n\t"
+            "fnstcw 92(%rcx)\n\t"
+            "movups %xmm6, 96(%rcx)\n\t"
+            "movups %xmm7, 112(%rcx)\n\t"
+            "movups %xmm8, 128(%rcx)\n\t"
+            "movups %xmm9, 144(%rcx)\n\t"
+            "movups %xmm10, 160(%rcx)\n\t"
+            "movups %xmm11, 176(%rcx)\n\t"
+            "movups %xmm12, 192(%rcx)\n\t"
+            "movups %xmm13, 208(%rcx)\n\t"
+            "movups %xmm14, 224(%rcx)\n\t"
+            "movups %xmm15, 240(%rcx)\n\t"
+            "xorl %eax, %eax\n\t"
+            "ret");
+}
+TN_JMP_FN __attribute__((noreturn)) void tn_longjmp(jmp_buf b, int v) {
+    __asm__("movl %edx, %eax\n\t"
+            "movq (%rcx), %r8\n\t"
+            "testq %r8, %r8\n\t"
+            "jz 2f\n\t"
+            "xorl %edx, %edx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0x1e, 0xca\n\t" // rdsspq %rdx
+            "testq %rdx, %rdx\n\t"
+            "jz 2f\n\t"
+            "addq $8, %r8\n\t" // and the return address of tn_setjmp
+            "subq %rdx, %r8\n\t"
+            "jbe 2f\n\t"
+            "shrq $3, %r8\n"
+            "1:\n\t"
+            "movl $255, %edx\n\t" // incsspq takes at most 255 entries
+            "cmpq %rdx, %r8\n\t"
+            "cmovbq %r8, %rdx\n\t"
+            ".byte 0xf3, 0x48, 0x0f, 0xae, 0xea\n\t" // incsspq %rdx
+            "subq %rdx, %r8\n\t"
+            "jnz 1b\n"
+            "2:\n\t"
+            "movq 8(%rcx), %rbx\n\t"
+            "movq 24(%rcx), %rbp\n\t"
+            "movq 32(%rcx), %rsi\n\t"
+            "movq 40(%rcx), %rdi\n\t"
+            "movq 48(%rcx), %r12\n\t"
+            "movq 56(%rcx), %r13\n\t"
+            "movq 64(%rcx), %r14\n\t"
+            "movq 72(%rcx), %r15\n\t"
+            "ldmxcsr 88(%rcx)\n\t"
+            "fnclex\n\t"
+            "fldcw 92(%rcx)\n\t"
+            "movups 96(%rcx), %xmm6\n\t"
+            "movups 112(%rcx), %xmm7\n\t"
+            "movups 128(%rcx), %xmm8\n\t"
+            "movups 144(%rcx), %xmm9\n\t"
+            "movups 160(%rcx), %xmm10\n\t"
+            "movups 176(%rcx), %xmm11\n\t"
+            "movups 192(%rcx), %xmm12\n\t"
+            "movups 208(%rcx), %xmm13\n\t"
+            "movups 224(%rcx), %xmm14\n\t"
+            "movups 240(%rcx), %xmm15\n\t"
+            "movq 80(%rcx), %rdx\n\t"
+            "movq 16(%rcx), %rsp\n\t"
+            "jmpq *%rdx");
+}
+_Static_assert(sizeof(jmp_buf) >= 256, "tn_setjmp writes 256 bytes");
+#define setjmp(b) tn_setjmp(b)
+#define longjmp(b, v) tn_longjmp((b), (v))
+#else
 #define setjmp(b) _setjmp((b), NULL)
+#endif
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(b, mask) setjmp(b)
 #define siglongjmp longjmp
@@ -2406,13 +2503,23 @@ static char *tn_path(tn_str *p, const char *what, int64_t line) {
     return s;
 }
 #ifdef _WIN32
-// Paths are UTF-8 in Fledge; Windows takes them as UTF-16. Returns 0 with errno set when the path is not UTF-8.
-static wchar_t *tn_wide(const char *s) {
+// Paths are UTF-8 in Fledge; Windows takes them as UTF-16, and one of 248 characters or more only in full and after \\?\
+// Returns 0 with errno set when the path is not UTF-8. The caller frees it. Also for the C files of std.
+TN wchar_t *tn_wide(const char *s) {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, 0, 0);
     wchar_t *w = n > 0 ? malloc((size_t)n * sizeof *w) : 0;
-    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
-    else errno = n > 0 ? ENOMEM : EINVAL;
-    return w;
+    if (!w) { errno = n > 0 ? ENOMEM : EINVAL; return 0; }
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    DWORD k = GetFullPathNameW(w, 0, 0, 0);
+    if (k < 240 || !wcsncmp(w, L"\\\\?\\", 4)) return w; // room for a short name in the folder too
+    wchar_t *f = malloc(((size_t)k + 8) * sizeof *f), *p = f + 8;
+    DWORD got = f ? GetFullPathNameW(w, k, p, 0) : 0;
+    if (got == 0 || got >= k || !wcsncmp(p, L"\\\\.\\", 4) || !wcsncmp(p, L"\\\\?\\", 4)) { free(f); return w; }
+    free(w);
+    if (p[0] == '\\' && p[1] == '\\') { p -= 6; wmemcpy(p, L"\\\\?\\UNC", 7); } // \\server\share
+    else { p -= 4; wmemcpy(p, L"\\\\?\\", 4); }
+    wmemmove(f, p, wcslen(p) + 1);
+    return f;
 }
 // The errors of Linux: a directory is EISDIR, not EACCES; no file has a name that is not UTF-8.
 // /dev/null is NUL, so that programs that use it work on every system.
@@ -2430,10 +2537,15 @@ static int tn_open(const char *s, int flags, int mode) {
 static int tn_is_file(const char *s) {
     if (!strcmp(s, "/dev/null")) return 1;
     wchar_t *w = tn_wide(s);
-    struct _stat64 st;
-    int r = w ? _wstat64(w, &st) : -1;
+    DWORD a = w ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
+    if (a != INVALID_FILE_ATTRIBUTES && a & FILE_ATTRIBUTE_REPARSE_POINT) { // a link: what it leads to
+        HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+        BY_HANDLE_FILE_INFORMATION i;
+        a = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &i) ? i.dwFileAttributes : INVALID_FILE_ATTRIBUTES;
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
     free(w);
-    return r == 0 && !(st.st_mode & _S_IFDIR);
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 #else
 #define tn_open open
@@ -5529,9 +5641,10 @@ static void tn_group_run(tn_group *g) {
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
     int64_t n = hi - lo, threads = tn_cores();
-    // bits above the first: a slot array is also read under another name (src/conc.rs), so one thread runs it
-    int serial = keeps >> 1;
-    keeps &= 1;
+    // bit 0: a part keeps memory that it made; bit 1: it does in the interpreter, which has value structs on the heap;
+    // bits above: a slot array is also read under another name (src/conc.rs), so one thread runs it
+    int serial = keeps >> 2;
+    keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1;
     // the sums start at 0: tn_arr_new does not clear, and an empty range must give 0, not what the memory held
     int one = n <= 0 || serial || threads < 2 || n < 2 || (tn_in_part && !__atomic_load_n(&tn_q.idle, __ATOMIC_RELAXED) && !__atomic_load_n(&tn_graph_wait, __ATOMIC_RELAXED));
     if (one) {
@@ -5580,7 +5693,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     } else {
         tn_group g;
         memset(&g, 0, sizeof g);
-        g.lines = 1; g.keeps = keeps; g.each = each; g.parts = n; g.nest = tn_nest;
+        g.lines = 1; g.keeps = (tn_conc_hook ? keeps >> 1 : keeps) & 1; g.each = each; g.parts = n; g.nest = tn_nest;
         sigjmp_buf j, *volatile before = tn_guard;
         void *volatile sides = tn_sides_now();
         if (sigsetjmp(j, 0) == 0) {
@@ -7117,6 +7230,7 @@ static int tn_foreign(const void *p) {
     return 0;
 }
 
+#ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
 #ifdef _WIN32
@@ -7274,4 +7388,5 @@ TN void tn_co_free(tn_co *c) {
     free(c->texts.at);
     free(c);
 }
+#endif // __wasi__
 #endif

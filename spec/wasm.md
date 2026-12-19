@@ -39,10 +39,15 @@ exceptions that every browser runs.
 
 FDG0017 names what a program needs that wasm32 lacks: `spawn`, `link` of a library (a C file of `link` is
 compiled for wasm), and the modules `http`, `websocket`, `mail`, `llm` (sockets), `jobs`, `process` (processes,
-signals), `terminal`, `audio`, `window`, `image`, `zip`, `sqlite`, `postgres`, `crypto` (native libraries).
+signals), `terminal`, `audio`, `window`, `image`, `zip`, `sqlite`, `postgres`, `crypto`, `vk` (native libraries).
 All other modules work: `fs` (in given folders), `json`, `csv`, `regex`, `time`, `random`, `math`, `cli`,
 `log`, `config`, `encoding`, `unicode`, `url`, `html`, `collections`, `vector`, `c`.
 
 JavaScript from Fledge and Fledge from JavaScript (`link "x.js"`, `@export fn`, `use js`, `use webgl`, `use webgpu`): spec/interop.md (`fledge spec interop`).
 
 tests/wasm.sh runs the files of tests/ok with wasmtime and node and lists what it leaves out.
+
+## The playground
+
+The website's playground (/play, tools/play) is the interpreter of `fledge run --interpret`, built for wasm32-wasip1
+and run in a Web Worker: it has the limits above, no `extern fn` or `link`, no files and no standard input.

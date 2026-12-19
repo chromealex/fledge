@@ -1,8 +1,53 @@
-# Value structs
+# Values: what is shared, what is copied, in which order
 
-EXPERIMENTAL: `value struct` waits for the owner's decision; it may change in a 1.x release.
+Stable: shared or copied, order, loops. EXPERIMENTAL: `value struct` (below), which waits for the owner's decision.
 
-## `value struct`
+Tests: sharing.fdg, copies.fdg and order.fdg in tests/semantics, with the same output in every mode
+(tests/semantics.sh).
+
+## Shared or copied
+
+| Type | `let b = a`, an argument, a `return`, a store, a capture |
+|---|---|
+| numbers, `bool`, enums without values, vectors, `value struct` | a copy |
+| `str` | nobody can change one, so it makes no difference |
+| array, map, `struct`, enum with values | a second name for the same data: a change through one is seen through all |
+| function value | the same function with what it captured |
+| channel, task, mutex, atomic, ring, graph | the same object |
+| `ptr` | the same address |
+
+- A store into a variable (`xs = ys`, `s += "c"`) changes this name only, never the data that it named before.
+- `copy(x)`, a slice `a[i..j]`, `map`, `filter` and `keys` give a new array or map with the same items: the outer one
+  is new, items that are arrays, maps or structs are still shared. `array(3, [0])` has one inner array, three times.
+- `sort`, `sort_by` and `reverse` change the array itself. `sort_by` keeps the order of items with equal keys.
+- An inline function captures the value that a variable has when the function is made: `var k = 10`, `let f = t => t+k`,
+  `k = 20`, then `f(1)` is 11. Captured arrays, maps and structs are shared, as with any other name.
+- Two parameters may name the same data; the function then sees each change through both.
+- Values for other threads are copied in full, not only their outer part (spec/concurrency.md).
+
+## Order
+
+- Everything runs left to right, one step at a time: arguments, operands, items of `[...]`, fields of `P { ... }` in the
+  order written, keys and values of `{...}` pair by pair. Only `&&`, `||` and `??` may skip their right side.
+- An operand is read when its turn comes: with `a[0]` 1 and `bump(a)` adding 1 to it, `a[0]+bump(a)` is 1+2 and
+  `bump(a)+a[0]` is 2+2.
+- `a[i] = e`: first `a`, then `i`, then `e`, then the store. The place is fixed before `e` runs, so when `e` gives the
+  field `s.xs` a new array, `s.xs[0] = e` still writes into the old one. An array that `e` grows stays the same array.
+- `a[i] += e` reads `a[i]` before `e` runs: what `e` writes there is lost.
+- `m[k] = e` looks for the key after `e` ran.
+
+## Loops over data that changes
+
+- `for x in xs` looks at the length before each round: items that the body pushes are visited too, items it pops are not.
+  A new array for the variable (`xs = [...]`) changes nothing for the loop that runs.
+- `for i in a..b` computes `a` and `b` once. It does nothing when `b` is not greater than `a`.
+- `keys(m)` is an array of its own: the body may add and remove keys.
+- A map keeps its keys in the order they were added. A new value for a key keeps its place; a key that was removed and
+  added again goes to the end. `keys` and JSON use this order in every mode.
+
+## `value struct` (EXPERIMENTAL)
+
+It may change in a 1.x release.
 
 ```
 value struct Transform {
