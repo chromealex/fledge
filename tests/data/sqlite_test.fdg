@@ -75,5 +75,13 @@ test "a database in a file" {
 	sqlite.close(again)
 }
 
+test "after close" {
+	let db = sqlite.open(":memory:")?
+	sqlite.close(db)
+	sqlite.close(db)
+	assert sqlite.last_id(db)==0
+	if let _ = sqlite.rows(db, "select 1", []) { assert false } else e { assert contains(e, "is closed") }
+}
+
 fn main() {
 }

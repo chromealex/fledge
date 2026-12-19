@@ -902,7 +902,8 @@ fn headers(args: &[String]) {
         }
         if all {
             let files = read(f, &HashMap::new());
-            list.extend(files.all.iter().map(|f| (f.shown.clone(), files.src[f.base..f.end].to_string())));
+            // not the internal files of its modules and packages: name one to see it
+            list.extend(files.all.iter().filter(|x| files.visible(&files.all[0].path, &x.path)).map(|f| (f.shown.clone(), files.src[f.base..f.end].to_string())));
         } else {
             list.push((f.clone(), std::fs::read_to_string(f).unwrap_or_else(|e| die(format!("cannot read {f}: {e}")))));
         }
