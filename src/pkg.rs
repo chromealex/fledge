@@ -504,6 +504,11 @@ pub fn is_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') && !crate::lexer::KEYWORDS.contains(&s)
 }
 
+/// May this be an id in fledge.lock, which is also the name of a folder in deps/? A name, or one with a `-`.
+fn is_id(s: &str) -> bool {
+    is_name(&s.replace('-', "_"))
+}
+
 // ---------------------------------------------------------------- running git and curl
 
 pub fn home() -> PathBuf {
@@ -589,11 +594,13 @@ pub struct Ctx {
     fetched: HashSet<String>,
     index_files: HashMap<String, Option<J>>,
     pub warnings: Vec<String>,
+    /// `fledge vendor`: files come from the cache or their source, not from `deps`, which it writes
+    vendoring: bool,
 }
 
 impl Ctx {
     pub fn new(offline: bool) -> Ctx {
-        Ctx { offline: offline || std::env::var("FLEDGE_OFFLINE").is_ok_and(|v| v == "1"), fetched: HashSet::new(), index_files: HashMap::new(), warnings: vec![] }
+        Ctx { offline: offline || std::env::var("FLEDGE_OFFLINE").is_ok_and(|v| v == "1"), fetched: HashSet::new(), index_files: HashMap::new(), warnings: vec![], vendoring: false }
     }
 
     /// A bare mirror of the repository in the cache, brought up to date once per command (not when offline).
@@ -945,12 +952,12 @@ pub fn parse_lock(text: &str) -> R<Lock> {
         } else if name == "package" && *arr {
             let need = |k: &str| g(k).ok_or_else(|| format!("fledge.lock: a package has no `{k}`; run `fledge update`"));
             let id = need("id")?;
-            if !is_name(&id.replace('-', "_")) {
+            if !is_id(&id) {
                 return Err(format!("fledge.lock: bad id {id}"));
             }
             l.pkgs.push(Locked {
                 id,
-                name: need("name")?,
+                name: { let n = need("name")?; if !is_id(&n) { return Err(format!("fledge.lock: bad name {n}")); } n },
                 version: g("version").and_then(|v| V::parse(&v)),
                 source: need("source")?,
                 rev: g("rev"),
@@ -1088,6 +1095,9 @@ impl<'a> Resolver<'a> {
                 }
                 let s = |k: &str| ver.get(k).str().map(String::from);
                 let hash = s("hash").ok_or_else(|| format!("index entry {name} {v} has no hash"))?;
+                if !valid_hash(&hash) {
+                    return Err(format!("index entry {name} {v}: its hash {hash:?} is no SHA-256"));
+                }
                 let caps = ver.get("capabilities").arr().iter().filter_map(|c| c.str().map(String::from)).collect();
                 let rev = s("rev");
                 if let Some(g) = s("git") {
@@ -1104,6 +1114,10 @@ impl<'a> Resolver<'a> {
                 Node { name: name.clone(), version: Some(*v), rev, tag: s("tag"), dl, hash: Some(hash), yanked: ver.get("yanked") == &J::B(true), caps, deps }
             }
         };
+        // the name becomes the id in fledge.lock and a folder in deps/
+        if !is_id(&n.name) {
+            return Err(format!("{}: a package cannot be called {:?}; a name has lower-case letters, digits and _, and begins with a letter", src.key(), n.name));
+        }
         self.nodes.insert(key, n.clone());
         Ok(n)
     }
@@ -1234,6 +1248,27 @@ fn cache_dir(hash: &str) -> PathBuf {
     home().join("pkg").join(if valid_hash(hash) { &hash[7..39] } else { "bad" })
 }
 
+/// `write_files` for a folder that belongs to the tool (the cache, `deps`): other files in it, checked against the
+/// lock or not, make room. The old folder is moved aside first and deleted only once the new one stands, so there
+/// is never a mix of both; when the new one cannot be written, the old one comes back.
+fn replace_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
+    check_tree_paths(files.iter().map(|x| x.0.as_str()))?;
+    if std::fs::symlink_metadata(dir).is_err() || dir_files(dir).is_ok_and(|f| tree_hash(&f) == tree_hash(files)) {
+        return write_files(dir, files);
+    }
+    let parent = dir.parent().ok_or("package directory has no parent")?;
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let old = (0..).map(|n| parent.join(format!(".fledge-old-{name}-{}-{n}", std::process::id()))).find(|p| std::fs::symlink_metadata(p).is_err()).unwrap();
+    std::fs::rename(dir, &old).map_err(|e| format!("cannot replace {}: {e}", dir.display()))?;
+    let done = write_files(dir, files);
+    if done.is_err() && std::fs::symlink_metadata(dir).is_err() {
+        let _ = std::fs::rename(&old, dir);
+    }
+    // `old` may be a link: then only the link goes
+    let _ = std::fs::remove_file(&old).or_else(|_| std::fs::remove_dir_all(&old));
+    done
+}
+
 /// Files of a folder as a package has them: all files, without `.git` folders and the `deps` folder at the top.
 pub fn dir_files(root: &Path) -> R<Vec<(String, Vec<u8>)>> {
     if !std::fs::symlink_metadata(root).map_err(|e| e.to_string())?.file_type().is_dir() {
@@ -1333,9 +1368,12 @@ impl Ctx {
     /// Make sure the files of `p` are in the cache (or vendored in `deps`) and have the locked hash.
     /// Returns the folder and whether it had to be fetched.
     pub fn ensure(&mut self, p: &mut Locked, root: &Path) -> R<(PathBuf, bool)> {
-        if !p.hash.is_empty() && !valid_hash(&p.hash) { return Err("invalid package SHA-256".into()); }
+        if !is_id(&p.id) {
+            return Err(format!("{}: bad id {:?}", p.name, p.id));
+        }
+        if !p.hash.is_empty() && !valid_hash(&p.hash) { return Err(format!("{}: its hash {:?} is no SHA-256", p.name, p.hash)); }
         let vend = root.join("deps").join(&p.id);
-        if vend.is_dir() {
+        if vend.is_dir() && !self.vendoring {
             let h = tree_hash(&dir_files(&vend)?);
             if h != p.hash {
                 return Err(format!("deps/{}: the files have hash {h}, fledge.lock says {}; run `fledge vendor` again", p.id, p.hash));
@@ -1358,7 +1396,7 @@ impl Ctx {
             return Err(format!("hash mismatch for {} {}: the source has {h}, expected {}; the source changed or was tampered with", p.name, p.version.map(|v| v.to_string()).unwrap_or_default(), p.hash));
         }
         let dir = cache_dir(&p.hash);
-        write_files(&dir, &files)?;
+        replace_files(&dir, &files)?;
         std::fs::write(dir.join(".fledge-ok"), &p.hash).map_err(|e| e.to_string())?;
         Ok((dir, true))
     }
@@ -1385,9 +1423,11 @@ impl Packages {
         let root = start.ancestors().find(|d| d.join("fledge.toml").is_file())?.to_path_buf();
         let mut p = Packages { root_dir: root.clone(), ..Default::default() };
         let m = std::fs::read_to_string(root.join("fledge.toml")).ok().and_then(|t| parse_manifest(&t, "fledge.toml").ok());
-        let lock = std::fs::read_to_string(root.join("fledge.lock")).ok().and_then(|t| parse_lock(&t).ok());
+        let (lock, broken) = match old_lock(&root) {
+            Ok(l) => (l.unwrap_or_default(), None),
+            Err(e) => (Lock::default(), Some(e)),
+        };
         let Some(m) = m else { return Some(p) };
-        let lock = lock.unwrap_or_default();
         for d in &m.deps {
             match lock.root.iter().find(|r| r.0 == d.local) {
                 Some(r) if r.1 == d.spec() => {
@@ -1397,7 +1437,8 @@ impl Packages {
                     p.missing.insert(d.local.clone(), "fledge.toml changed since fledge.lock was written; run `fledge fetch`".into());
                 }
                 None => {
-                    p.missing.insert(d.local.clone(), "it is in fledge.toml but not in fledge.lock; run `fledge fetch`".into());
+                    let why = broken.clone().unwrap_or_else(|| "it is in fledge.toml but not in fledge.lock; run `fledge fetch`".into());
+                    p.missing.insert(d.local.clone(), why);
                 }
             }
         }
@@ -1469,13 +1510,20 @@ fn publish_lock(path: &Path, text: &str) -> R<()> {
     result.map_err(|e| format!("cannot publish {}: {e}", path.display()))
 }
 
-fn old_lock(root: &Path) -> Option<Lock> {
-    parse_lock(&std::fs::read_to_string(root.join("fledge.lock")).ok()?).ok()
+/// The lock file, if there is one. One that cannot be read is an error, not a missing one: resolving again would
+/// replace the hashes it pins.
+fn old_lock(root: &Path) -> R<Option<Lock>> {
+    let text = match std::fs::read_to_string(root.join("fledge.lock")) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot read fledge.lock: {e}")),
+    };
+    parse_lock(&text).map(Some).map_err(|e| format!("{e}; restore fledge.lock from version control, or delete it to resolve all packages again"))
 }
 
 /// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
 fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], reuse: bool) -> R<(Lock, Vec<String>)> {
-    let old = old_lock(&p.root);
+    let old = old_lock(&p.root)?;
     if ctx.offline && !old.as_ref().is_some_and(|l| deps.len() == l.root.len() && deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()))) {
         return Err("offline: a valid matching fledge.lock is required".into());
     }
@@ -1683,7 +1731,7 @@ fn update(ctx: &mut Ctx, args: &[String]) -> R<()> {
 
 fn fetch(ctx: &mut Ctx, locked: bool) -> R<()> {
     let p = project(false)?;
-    let old = old_lock(&p.root);
+    let old = old_lock(&p.root)?;
     if locked {
         let l = old.as_ref().ok_or("--locked: there is no fledge.lock")?;
         let fits = p.m.deps.len() == l.root.len() && p.m.deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()));
@@ -1698,6 +1746,7 @@ fn fetch(ctx: &mut Ctx, locked: bool) -> R<()> {
 
 fn vendor(ctx: &mut Ctx) -> R<()> {
     let p = project(false)?;
+    ctx.vendoring = true;
     let (lock, _) = lock_and_fetch(ctx, &p, &p.m.deps, true)?;
     for pk in &lock.pkgs {
         let src = cache_dir(&pk.hash);
@@ -1705,7 +1754,7 @@ fn vendor(ctx: &mut Ctx) -> R<()> {
         if tree_hash(&files) != pk.hash {
             return Err(format!("{}: the cache has other files than fledge.lock says; remove {} and fetch again", pk.name, src.display()));
         }
-        write_files(&p.root.join("deps").join(&pk.id), &files)?;
+        replace_files(&p.root.join("deps").join(&pk.id), &files)?;
     }
     ok(&[("vendored", strs(&lock.pkgs.iter().map(|x| format!("deps/{}", x.id)).collect::<Vec<_>>()))]);
     Ok(())
