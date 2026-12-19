@@ -164,7 +164,7 @@ fn shape(c: Check, file: str, v: json.Value) -> bool {
 		ok = false
 	}
 	let git = text(v, "git")
-	if !starts_with(git, "https://")&&!(c.local&&(starts_with(git, "/")||len(git)>2&&git[1]==':')) {
+	if !starts_with(git, "https://")&&!(c.local&&is_whole(git)) {
 		bad(c, file, ver+": git must be an https:// URL of a public repository")
 		ok = false
 	}
@@ -263,17 +263,25 @@ fn verify(c: Check, file: str, name: str, v: json.Value) {
 	}
 }
 
+// a path that does not depend on the current folder: /x, and C:/x on Windows
+fn is_whole(p: str) -> bool {
+	return starts_with(p, "/")||len(p)>2&&p[1]==':'
+}
+
 // a program that only has `use NAME`, with this index, compiles: no code uses a capability its package does not declare
 fn compiles(c: Check, file: str, ver: str, name: str) -> ! {
 	let dir = fs.temp_dir()?
 	let back = process.cwd()
 	var exe = fledge()
-	if contains(exe, "/")&&!starts_with(exe, "/") {
+	if contains(exe, "/")&&!is_whole(exe) {
 		exe = fs.join(back, exe)
 	}
 	var index = c.new_dir
-	if !starts_with(index, "/") {
+	if !is_whole(index) {
 		index = fs.join(back, index)
+	}
+	if !starts_with(index, "/") {
+		index = "/"+index // file:///C:/x
 	}
 	process.set_env("FLEDGE_INDEX", "file://"+index+"/")?
 	process.cd(dir)?

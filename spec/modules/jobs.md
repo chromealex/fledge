@@ -18,6 +18,8 @@ spec/concurrency.md.
   it finds goes into an `atomic` or a `mutex`, to files or a database; a task that changes captured arrays, maps or
   structs, or a global variable, is FDG0012.
 - A runtime error in a task is written to stderr as JSON with `"job"`; an `every` job runs again next time.
+  A bad memory access (FDG1033, from C code) ends the whole program, as nothing in memory is sure after it: run
+  programs with jobs under something that restarts them (systemd, launchd, a container).
 - The program ends when `main` returns, also with jobs waiting. End `main` with `jobs.wait()` or `http.serve`.
 
 ```
