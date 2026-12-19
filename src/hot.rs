@@ -106,7 +106,7 @@ fn names(p: &Prog) -> HashMap<Key, usize> {
 /// What function `i` does, as a number that is the same for two functions of one file with the same name and code,
 /// so that an inline function that did not change keeps its place. `at`: the running index of each matched function.
 fn same(p: &Prog, i: usize, at: &[Option<usize>], ids: &mut HashMap<String, usize>) -> usize {
-    const MADE: usize = 1 << 40; // above every index
+    const MADE: usize = 1 << (usize::BITS - 2); // above every index
     if let Some(k) = at[i] {
         return k;
     }

@@ -38,7 +38,7 @@ What may change in 1.x even when stable:
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
 | `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix` |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
-| `values` | experimental | which structs are kept as values; results never depend on it |
+| `values` | experimental | `value struct`, and which structs are kept as values (results never depend on it). What is shared or copied and the order of evaluation belong to the core and are stable |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `interop` | experimental | JavaScript from Fledge and back: `link "x.js"`, `@export fn` with `--target wasm32-browser` |
 | `mobile` | experimental | `--target` for iOS and Android, libraries for apps (`--lib`, `--jni`, the browser) |
