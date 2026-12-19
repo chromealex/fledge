@@ -23,6 +23,23 @@ No pointers, manual memory, headers, macros or classes; a bad index or int overf
 
 C functions: `fledge spec c`.
 
+## Moving a C++ program piece by piece
+
+Mark the functions C++ calls `@export fn`, build `fledge build --release --lib static FILE`, and include the
+header it writes (`fledge spec export`). `@c struct` keeps the field order of C, so existing structs pass as
+they are. One rule: a str, array or function value a call gives is freed when the call after the next one
+on that thread starts. Copy it, or call `X_keep()`:
+
+```c
+fl_str name = geo_name(id);   // kept in a member
+geo_step(dt);
+geo_step(dt);
+use(name);                    // wrong: freed when the second step began
+geo_keep();                   // right, after geo_name: stays until geo_thread_end()
+```
+
+Link tests with the debug library (`fledge build --lib`, no `--release`): it stops such a call with FDG1031.
+
 ## Habits that are wrong in Fledge
 
 | Habit | Fledge | fix |

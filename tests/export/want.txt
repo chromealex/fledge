@@ -1,0 +1,68 @@
+add: 42
+mul_long: 9000000000
+mix: 1.75 -1.75
+negate: 0 1
+sides: 0 6 3, next: 0
+vadd: 1.5 2.25 3.125
+scale_all: 2 4 10 / 6 8 10
+sum_f64: 7
+sum_f64 empty: 0
+fill: 10 11 12 13 14
+grown: len 8: -1 -2 12 13 14 0 1 2 / C: -1 11 14
+bytes_sum: 351
+count_true: 3
+shapes_sides: 15
+greet: hello, C! (9, zero after: 1)
+greet part: hello, world! (13, zero after: 1)
+greet empty: hello, ! (8, zero after: 1)
+words: 4: [one] [two] [] [three]
+join_all: a+b+cd (6, zero after: 1)
+evens: 0 2 4 6 8 (5)
+find_word b: 0 1
+find_word z: 1 -1 error none
+find_word no out: 0
+half_or: 5 7
+name_or: bob (3, zero after: 1)
+name_or none: nobody (6, zero after: 1)
+parse_pos 123: 0 123 error none
+parse_pos x1: 1 error not a number: x1 code -1
+parse_pos -5: 1 error negative: -5
+checked 21: 0 42
+checked -1: 1 error Negative code 1
+checked 5000: 1 error TooBig code 0
+must_even: 0 1
+must_even error: odd
+first_neg: 0 -2.5
+first_neg none: 1
+heavier: id 7 mass 3 pos 1 2 3 alive 1 shape 1
+total_mass: 5.5
+apply: 20 (calls 2)
+apply_str: [LOUD] (6, zero after: 1)
+each_vec 0: 2 2 2
+each_vec 1: 4 4 4
+reduce: 9
+nested: 27
+adder: 6 15
+tagger: t:x=1.5 (7, zero after: 1)
+mover: 1.5 2.25 3.125
+counter: 0 1 3
+ptr_echo: 1
+sizes: 1
+big_sum: 1499998500000
+fledge says hi
+item: 2 error none
+handler: {"code":"FDG1001","message":"index 7 is out of range for length 3","line":246}
+item 7: 0
+item 7 error: {"code":"FDG1001","message":"index 7 is out of range for length 3","line":246}
+handler: {"code":"FDG1001","message":"index -1 is out of range for length 3","line":253}
+checked_item: 101
+checked_item 9: 1 out
+add after errors: 2 error none
+handler: {"code":"FDG1017","message":"int overflow: the result does not fit in 32 bits; use long","line":24}
+overflow: 0
+handler: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","line":257}
+quit: {"code":"FDG1016","message":"exit(3) was called inside a library called from C","line":257}
+handler calls: 4
+loop: 3000000
+threads: 0 bad
+after thread_end: 3

@@ -66,6 +66,8 @@ pub struct Units {
     /// The first `head` bytes of every unit of the program (not the unit of standard module C) are the same and
     /// depend only on the runtime and the modules used: clang can read them once, as a precompiled header.
     pub head: usize,
+    /// for `--lib`: the C header
+    pub header: String,
 }
 
 /// The start of every unit, and the pieces of C that define the types and C names of the program. A unit of a
@@ -132,12 +134,14 @@ const DEF: char = '\u{1}';
 
 /// `std`: C code of the standard modules the program uses; it goes to a unit of its own.
 pub fn emit(p: &Prog, runtime: &str, std: &str, one: bool) -> Units {
-    emit_with(p, runtime, std, one, None, false)
+    emit_with(p, runtime, std, one, None, false, None)
 }
 
 /// The same, for a debug build when `dbg` is given.
 /// With `trace`, runtime errors list the calls that led to them.
-pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool) -> Units {
+/// `lib`: a library for C hosts (src/export.rs): no `main`, and a unit with the exported functions.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Option<&'a crate::debuginfo::Debug>, trace: bool, lib: Option<(&crate::export::Lib, &str)>) -> Units {
     let (facts, names, starts) = (Facts::new(p), names(p), starts(p));
     // one for each thread: functions and units are made on all cores for a large program
     let new_c = || C {
@@ -191,7 +195,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     .flatten()
     .collect();
     let groups = if one { vec![fs.clone()] } else { group(p, &fs, &sizes) };
-    let main = p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap();
+    let main = if lib.is_some() { usize::MAX } else { p.funcs.iter().position(|f| f.name == "main" && !f.is_test).unwrap() };
     let by_name: std::collections::HashMap<String, usize> = fs.iter().map(|i| (c.names[*i].clone(), *i)).collect();
     let mut home = vec![usize::MAX; p.funcs.len()];
     for (u, g) in groups.iter().enumerate() {
@@ -251,7 +255,23 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
         }
         (w + &c.top + &c.o, mine)
     });
-    let (texts, copies): (Vec<String>, Vec<HashSet<usize>>) = made.into_iter().unzip();
+    let (mut texts, mut copies): (Vec<String>, Vec<HashSet<usize>>) = made.into_iter().unzip();
+    let mut header = String::new();
+    if let Some((lib, stem)) = lib {
+        // the exported functions: a unit of their own, which uses the functions of the others
+        let ity = |t: &Ty| c.ty(t);
+        let (h, x) = crate::export::emit(p, &c.names, &ity, lib, stem);
+        header = h;
+        if one {
+            if !p.files.is_empty() {
+                let _ = writeln!(texts[0], "const char tn_prog_files[] = {{ {}0 }};", c_str(&p.files));
+            }
+            texts[0].push_str(&x);
+        } else {
+            texts.push(x);
+            copies.push(HashSet::new());
+        }
+    }
     // which units use each function
     let used: Vec<Vec<usize>> = crate::modules::parallel(texts.iter().collect(), many, |t| idents(t).filter_map(|x| by_name.get(x).copied()).collect());
     let mut shared = vec![false; p.funcs.len()];
@@ -284,7 +304,7 @@ pub fn emit_with<'a>(p: &'a Prog, runtime: &str, std: &str, one: bool, dbg: Opti
     if !std.is_empty() && !one {
         units.push(format!("#define TN_UNIT\n#define FDG_HOME\n{runtime}\n{std}"));
     }
-    Units { units, head: shared_head }
+    Units { units, head: shared_head, header }
 }
 
 /// Names of the functions in C: their own names where possible, so that a unit stays the same when
@@ -423,7 +443,7 @@ fn c_call(x: &Ext, line: usize) -> String {
 }
 
 /// The bytes of a string as C integers, each with a comma.
-fn c_str(s: &str) -> String {
+pub fn c_str(s: &str) -> String {
     let mut b = String::new();
     for c in s.bytes() {
         let _ = write!(b, "{},", c as i8);

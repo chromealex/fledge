@@ -24,7 +24,7 @@ Exit codes: 0 success, 1 errors or failed tests, 2 wrong usage or a command that
 More in `fledge spec tools`; what stays the same in 1.x: `fledge spec stability`.
 Editors: `fledge lsp` is a language server; VS Code extension and TextMate grammar in editors/, see spec/editors.md.
 Debugging: `fledge run --trace` lists the calls of a runtime error; `fledge build -g` is for lldb/gdb; `fledge dap` for editors. See spec/debugging.md.
-C programs run Fledge code with libfledge: spec/embedding.md.
+C programs run Fledge code with libfledge: spec/embedding.md; or call `@export fn`s of a library made by `fledge build --release --lib static|shared`: spec/export.md (experimental).
 Coming from another language: `fledge spec from-python`, also `from-js`, `from-rust`, `from-go`, `from-csharp`, `from-java` (Kotlin), `from-c` (C++), `from-lua`, `from-php`, `from-swift`, `from-ruby`.
 WebAssembly (experimental): `fledge build --target wasm32-wasi` or `wasm32-browser FILE`; see spec/wasm.md.
 

@@ -655,7 +655,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
             let fs = c.structs[i].1.clone();
             c.value_fields(&s.name, &fs, &s.fields.iter().map(|f| f.1).collect::<Vec<_>>());
         }
-        s.at = Layout::new(&s.tys, 0);
+        s.at = if s.c { Layout::c(&s.tys) } else { Layout::new(&s.tys, 0) };
     }
     let mut syms: HashMap<String, (Vec<&'static str>, Span)> = HashMap::new();
     // functions of impls and dispatch, and operators, are found by the types of their arguments, not by name

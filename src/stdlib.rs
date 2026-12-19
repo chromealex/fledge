@@ -73,6 +73,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     topic!("editors"),
     topic!("embedding"),
     topic!("errors"),
+    topic!("export"),
     topic!("functions"),
     topic!("generics"),
     topic!("globals"),

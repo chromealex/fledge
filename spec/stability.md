@@ -29,6 +29,7 @@ What may change in 1.x even when stable:
 | `shaders` | experimental | GPU functions, vector and matrix types, targets |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `embedding` | experimental | libfledge C API (include/fledge.h) |
+| `export` | experimental | `@export fn`, `@c struct`, `fledge build --lib`, debug libraries (FDG1031), `--prefix` |
 | `memory` | experimental | how regions free memory; only "no collector, no pauses" is promised |
 | `values` | experimental | which structs are kept as values; results never depend on it |
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |

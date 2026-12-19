@@ -70,3 +70,11 @@ One call runs at a time. Calls from other threads wait.
 Calls use at most 1 MB of the caller's stack; `fledge_set_stack` changes that. Deeper recursion stops with FDG1009.
 `exit` inside a call is a runtime error (FDG1016). `print` writes to standard output.
 A runtime error leaks memory that the frames it skips over held: a few bytes for each.
+
+## Compiled instead: a library with a header
+
+libfledge compiles and runs source text inside the host. To link compiled Fledge into a C or C++ program
+instead, mark functions `@export fn` and use `fledge build --release --lib static|shared` (spec/export.md).
+The rule hosts get wrong there: a str, array or function value a call gives is freed when the call after the
+next one starts. Copy it, or call `X_keep()`. Build with `fledge build --lib` (no `--release`) while testing:
+that debug library stops a call that is given an expired result (FDG1031).

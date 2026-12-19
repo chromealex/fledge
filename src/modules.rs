@@ -664,6 +664,11 @@ impl Files {
         crate::conc::lower(&mut prog);
         crate::values::decide(&mut prog);
         phase("values and threads", &mut t);
+        // `@export fn` needs the value structs: arrays of them are C arrays
+        let errs = crate::export::check(&prog);
+        if !errs.is_empty() {
+            return Err(errs);
+        }
         for f in &mut prog.funcs {
             if f.name == "main" && !f.is_test && self.at(f.sp.s) > 0 {
                 f.name = "other main".into();

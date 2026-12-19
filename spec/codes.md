@@ -411,6 +411,24 @@ fn main() {
 
 fledge fix: yes
 
+## FDG0019 cannot cross to C
+
+An `@export fn` whose types C cannot take or give (maps, nested arrays, generics), a C name used twice or one of the runtime, or a `@c struct` with a field C cannot lay out. See `fledge spec export`.
+
+```wrong
+@export fn count(m: {str: int}) -> int {
+	return len(m)
+}
+```
+
+```right
+@export fn count(keys: [str]) -> int {
+	return len(keys)
+}
+```
+
+fledge fix: no
+
 ## FDG0020 global read before it is set
 
 The globals are set in order before `main`; a value read one that is set later, also through a function it calls. Set that global first.
@@ -987,6 +1005,33 @@ fn f(n: int) -> int requires n>0 {
 fn main() {
 	print(f(1))
 }
+```
+
+fledge fix: no
+
+## FDG1031 a library result used after it expired
+
+A str, array or function value from a library call lives until the call after next on that thread. A debug library (`fledge build --lib`) stops a call that gets an older one. Copy it, or call `X_keep()`.
+
+```wrong
+@export fn id(s: str) -> str {
+	return s
+}
+// host.c
+fl_str s = id(fl_cstr("a"));
+id(s);
+id(s);
+```
+
+```right
+@export fn id(s: str) -> str {
+	return s
+}
+// host.c
+fl_str s = id(fl_cstr("a"));
+main_keep();
+id(s);
+id(s);
 ```
 
 fledge fix: no

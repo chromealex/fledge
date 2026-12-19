@@ -15,6 +15,9 @@ Prints `FAIL ...` lines and exits 1 if any check fails:
 - an entry is at most 120 tokens (o200k_base, via gpt-tokenizer in Node, if installed: npm install --no-save
   gpt-tokenizer, or NODE_PATH) and always at most 560 bytes.
 In an example, a line `// file: NAME.fdg` starts another file of the program; the first file is main.fdg.
+A line `// host.c` ends the Fledge code of a library (`@export fn`): the lines after it are the body of `main` of a
+C host, which includes <stdio.h> and main.h; the example is built with `fledge build --lib static` (a debug
+library, which writes runtime errors to stderr) and the host is compiled with cc and run.
 """
 import glob
 import json
@@ -78,10 +81,24 @@ def parse(code, text):
     return lines[0], blocks["wrong"], blocks["right"], fix[0] == "yes"
 
 
+def split_host(example):
+    """(Fledge code, lines of the C host or None)."""
+    lines = example.split("\n")
+    if "// host.c" not in lines:
+        return example, None
+    k = lines.index("// host.c")
+    return "\n".join(lines[:k]), "\n".join(lines[k + 1:]).rstrip("\n")
+
+
 def write(dirname, example):
     """Writes the files of an example; returns the path of the main file."""
     shutil.rmtree(dirname, ignore_errors=True)
     os.makedirs(dirname)
+    example, host = split_host(example)
+    if host is not None:
+        body = "".join("\t" + l + "\n" for l in host.split("\n"))
+        with open(os.path.join(dirname, "host.c"), "w", encoding="utf-8") as f:
+            f.write(f'#include <stdio.h>\n#include "main.h"\nint main(void) {{\n{body}\treturn 0;\n}}\n')
     name, files = "main.fdg", {}
     for line in example.split("\n"):
         m = re.match(r"// file: (\S+\.fdg)$", line)
@@ -115,8 +132,28 @@ def codes_of(out):
     return set(re.findall(r'"code":"(FDG\d{4})"', out))
 
 
+def host_run(cwd):
+    """Builds main.fdg as a debug library, and host.c with it, and runs that: (exit code, output)."""
+    rc, out = fledge("build", "--lib", "static", "main.fdg", "-o", "libmain.a", cwd=cwd)
+    if rc != 0:
+        return rc, out
+    link = json.loads(out.strip().splitlines()[-1])["link"]
+    cc = shutil.which("cc") or shutil.which("gcc") or "clang"
+    r = subprocess.run([cc, "-I.", "host.c", "libmain.a", *link, "-pthread", "-o", "host"], cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        return r.returncode, r.stdout + r.stderr
+    try:
+        r = subprocess.run([os.path.join(cwd, "host")], cwd=cwd, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return -1, "timed out"
+    return r.returncode, r.stdout + r.stderr
+
+
 def gives(code, main, cwd):
     """The codes of the example in main, run the way that shows `code`."""
+    if os.path.exists(os.path.join(cwd, "host.c")):
+        rc, out = host_run(cwd)
+        return codes_of(out), out
     src = open(main, encoding="utf-8").read()
     has_test = re.search(r"^test ", src, re.M)
     if code in BUILD:
@@ -131,6 +168,9 @@ def gives(code, main, cwd):
 
 def formatted(example, d):
     """The example as `fledge fmt` writes it."""
+    example, host = split_host(example)
+    if host is not None:
+        return formatted(example, d) + "\n// host.c\n" + host
     write(d, example)
     # glob gives d\main.fdg on Windows
     is_main = lambda f: os.path.basename(f) == "main.fdg"
@@ -181,6 +221,10 @@ def check_entry(code, text, tmp):
     else:
         has_test = re.search(r"^test ", right, re.M)
         has_main = re.search(r"^fn main\(", right, re.M)
+        if split_host(right)[1] is not None:
+            rc, out = host_run(d + "r")
+            if rc != 0 or codes_of(out):
+                fail(f"{code}: right example: the host: {out[:300]}")
         for cmd in (["test"] if has_test else []) + (["run"] if has_main else []):
             rc, out = fledge(cmd, main, cwd=d + "r")
             if rc != 0 or codes_of(out):
