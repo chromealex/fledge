@@ -1,7 +1,8 @@
 # Numbers
 
-Every rule here holds in every mode (`run`, `build`, `build --release`, `run --interpret`), with any number of
-threads and on every system; tests/semantics.sh compares them byte for byte. The exceptions are listed under
+Every rule here holds in every mode (`run`, `build`, `build --release`, `run --interpret`) and with any number of
+threads; tests/semantics.sh compares them byte for byte, on macOS arm64 so far. The same is meant to hold on every
+system; CI still has to show it for Linux, Windows and x86-64. The exceptions are listed under
 "What may differ".
 
 ## Integers
@@ -73,7 +74,11 @@ variables, parameters, results, fields, array items (an `[f32]` takes 4 bytes an
 
 - Functions of `math` other than `sqrt`, `floor`, `ceil`, `trunc` and `round` come from the C library of the system:
   the last bit may differ between systems (spec/modules/math.md).
-- The sign and the payload of a NaN. `print` and `str` write `nan` for all of them.
+- The sign and the payload of a NaN: which one an operation gives is not promised. A program does not see them:
+  comparisons, text (`nan`), JSON (`null`), sorting, `min`, `max` and conversions are the same for every NaN, and
+  `encoding` (`f64_bits`, `f64_le`, ...) and the binary form of `reflect` write every NaN as 7ff8000000000000 (f32:
+  7fc00000), also one that was read with another sign or payload. Only C code and shaders that get the memory of
+  floats can see the difference.
 - C files of a program (`link`) and C libraries: their C compiler decides. It may fuse `a * b + c` into one rounding;
   `#pragma STDC FP_CONTRACT OFF` in the file turns that off where exact bits matter.
 - Shaders on a GPU: the rules of its driver (spec/shaders.md). The same function on the CPU follows this page.

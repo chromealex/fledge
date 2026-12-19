@@ -103,6 +103,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   `run` and `build`: the runtime read the layout of the type past its end.
 - An f32 `const` rounds after each operation, as the same expression does at run time: `16777216.0+1.0+1.0` is
   16777216.0 in both.
+- `encoding.f64_bits`, `f32_bits`, `f64_le` and the like, and `reflect`, write every NaN with the same bytes; the sign
+  could differ between `run` and `build --release`.
 
 ### Upgrading from 0.5
 
