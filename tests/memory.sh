@@ -60,7 +60,7 @@ one() {
     [ "$(dirname "$f")" = "$tmp" ] || n=$(dirname "$f" | tr / _)_$n # bench/words and tests/ok/words.fdg run at the same time
     "$fledge" run "$f" >"$tmp/$n.want" 2>&1 || { fail "run $f: $(head -c 300 "$tmp/$n.want")"; return; }
     "$fledge" build --release "$f" -o "$tmp/$n" --emit-c "$tmp/$n.c" >"$tmp/$n.log" 2>&1 || { fail "build $f: $(head -c 300 "$tmp/$n.log")"; return; }
-    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" $libs -lm -pthread 2>"$tmp/$n.log" || { fail "cc $f: $(head -c 300 "$tmp/$n.log")"; return; }
+    $cc -O1 -g $san -fwrapv -fno-math-errno -ffp-contract=off -w "$tmp/$n.c" -o "$tmp/$n.asan" $link -lm -pthread 2>"$tmp/$n.log" || { fail "cc $f: $(head -c 300 "$tmp/$n.log")"; return; }
     ASAN_OPTIONS=$leak_opt:abort_on_error=0 UBSAN_OPTIONS=print_stacktrace=1 "$tmp/$n.asan" >"$tmp/$n.got" 2>"$tmp/$n.err" ||
         { fail "asan $f: exit $?, stderr: $(head -c 1500 "$tmp/$n.err")"; echo "  the end of its output: $(tail -c 600 "$tmp/$n.got")"; return; }
     cmp -s "$tmp/$n.want" "$tmp/$n.got" || fail "asan $f: output differs from run"
@@ -74,7 +74,7 @@ one() {
     fi
 }
 export -f one fail
-export fledge cc san leak_opt libs="${libs[*]}"
+export fledge cc san leak_opt link="${libs[*]}" # bash does not export arrays
 printf '%s\n' "${files[@]}" | xargs -P "${MEMORY_JOBS:-4}" -I{} bash -c 'one "$1"' _ {}
 
 # peak memory in MB of a program
