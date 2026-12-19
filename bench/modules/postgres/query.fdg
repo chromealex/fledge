@@ -8,15 +8,12 @@ fn main() {
 	var score = 0.0
 	for k in 0..4 {
 		let q = postgres.query(db, "select id, name, age, score from users", [])?
-		while true {
-			if let r = postgres.next(q) {
-				names += len(postgres.as_text(r[1]))
-				ages += postgres.as_int(r[2])
-				score += postgres.as_float(r[3])
-			} else {
-				break
-			}
+		for r in q {
+			names += len(postgres.as_text(r[1]))
+			ages += postgres.as_int(r[2])
+			score += postgres.as_float(r[3])
 		}
+		if postgres.err(q)!="" { fail(postgres.err(q)) }
 	}
 	print(ages)
 	print(names)

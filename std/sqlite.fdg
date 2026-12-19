@@ -35,6 +35,7 @@ extern fn _transient() -> ptr = "fdg_sqlite_transient"
 extern fn _dup(s: str, n: long) -> ptr = "fdg_sqlite_dup"
 extern fn _blank(p: ptr) -> bool = "fdg_sqlite_blank"
 extern fn _copy(to: [u8], from: ptr, n: long) = "fdg_sqlite_copy"
+extern fn _keep(to: [u8], cap: long, s: str) -> long = "fdg_sqlite_keep"
 extern fn _allow(path: str) = "fdg_sqlite_allow"
 extern fn _limited() -> bool = "fdg_sqlite_limited"
 extern fn sqlite3_limit(db: ptr, what: int, value: int) -> int
@@ -130,9 +131,22 @@ const FOREVER: long = 1000000000000
 
 // Takes the database for one call; "" or why that is not possible. leave comes after it.
 fn enter(db: Db, ms: long) -> str {
+	return refused(db, enter_code(db, ms))
+}
+
+const CLOSED = 2
+const LOCKED = 3
+
+fn refused(db: Db, code: int) -> str {
+	if code==CLOSED { return "sqlite: the database "+db.path+" is closed" }
+	if code==LOCKED { return "sqlite: the database "+db.path+" is locked: other work has had a transaction open for 5 seconds" }
+	return ""
+}
+
+// 0, or CLOSED or LOCKED
+fn enter_code(db: Db, ms: long) -> int {
 	let r = c_enter(db._d, db._gen, ms)
-	if r==2 { return "sqlite: the database "+db.path+" is closed" }
-	if r==3 { return "sqlite: the database "+db.path+" is locked: other work has had a transaction open for 5 seconds" }
+	if r==CLOSED||r==LOCKED { return r }
 	let h = db_handle(db._d)
 	if r!=0 { // a runtime error ended a call in the middle
 		var i = 0
@@ -143,7 +157,7 @@ fn enter(db: Db, ms: long) -> str {
 	}
 	if r==1&&sqlite3_get_autocommit(h)==0 { sqlite3_exec(h, "ROLLBACK", _null(), _null(), _null()) }
 	if row_other(db._d) { sqlite3_set_last_insert_rowid(h, db_row(db._d, sqlite3_last_insert_rowid(h))) }
-	return ""
+	return 0
 }
 
 fn leave(db: Db) {
@@ -300,14 +314,20 @@ fn bound(db: Db, sql: str, values: [Value]) -> ptr! {
 
 // The rows of a query, read one by one with next: a table of any size in little memory.
 struct Rows {
-	err: str
 	_db: Db
 	_sql: str
 	// the running statement (std/sqlite.c); gen tells a query that has ended
 	_r: ptr
 	_gen: long
 	_n: int
+	// what went wrong, for err: 0 nothing, CLOSED, LOCKED or 1, with SQLite's text in the first _len bytes of _text.
+	// next must store only numbers (spec/streams.md).
+	_bad: int
+	_text: [u8]
+	_len: long
 }
+
+const _TEXT = 256
 
 // Starts a query; its rows come from next. The statement is taken from the cache while the query runs.
 fn query(db: Db, sql: str, values: [Value]) -> Rows! {
@@ -327,15 +347,18 @@ fn query_now(db: Db, sql: str, values: [Value]) -> Rows! {
 		sqlite3_finalize(st)
 		fail("sqlite: out of memory in: "+sql)
 	}
-	return Rows { err: "", _db: db, _sql: sql, _r: r, _gen: rows_gen(r), _n: sqlite3_column_count(st) }
+	return Rows {
+		_db: db, _sql: sql, _r: r, _gen: rows_gen(r), _n: sqlite3_column_count(st),
+		_bad: 0, _text: array(_TEXT, 0), _len: 0
+	}
 }
 
-// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (q.err).
+// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
 	if _is_null(rows_st(q._r, q._gen, false)) { return none }
-	let e = enter(q._db, WAIT)
-	if e!="" {
-		q.err = e
+	let e = enter_code(q._db, WAIT)
+	if e!=0 {
+		q._bad = e
 		return none
 	}
 	let st = rows_st(q._r, q._gen, false) // another thread may have ended it meanwhile
@@ -349,10 +372,19 @@ fn next(q: Rows) -> [Value]? {
 		leave_row(q._db._d)
 		return row
 	}
-	if r!=_DONE { q.err = _err(q._db, q._sql) }
+	if r!=_DONE {
+		q._bad = 1
+		q._len = _keep(q._text, long(_TEXT), sqlite3_errmsg(db_handle(q._db._d)))
+	}
 	stop_now(q)
 	leave(q._db)
 	return none
+}
+
+// Why the rows ended too early, or "" when nothing went wrong so far; also after stop and close.
+fn err(q: Rows) -> str {
+	if q._bad!=1 { return refused(q._db, q._bad) }
+	return "sqlite: "+str(slice(q._text, 0, int(q._len)))+" in: "+q._sql
 }
 
 // Ends a query before its last row; the end of the rows does this too.

@@ -31,6 +31,7 @@ extern fn _params(n: long) -> ptr = "fdg_postgres_params"
 extern fn _param(a: ptr, i: long, s: str, n: long) = "fdg_postgres_param"
 extern fn _params_free(a: ptr, n: long) = "fdg_postgres_params_free"
 extern fn _one(sql: str) -> bool = "fdg_postgres_one"
+extern fn _keep(to: [u8], cap: long, s: str) -> long = "fdg_postgres_keep"
 extern fn _allow(info: str) = "fdg_postgres_allow"
 extern fn _slots(n: long) -> ptr = "fdg_postgres_slots"
 extern fn _take(s: ptr) -> long = "fdg_postgres_take"
@@ -245,12 +246,18 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 // The rows of a query, read one by one with next: the server sends them one at a time. The connection serves
 // nothing else until the last row or stop.
 struct Rows {
-	err: str
 	_db: Db
 	_sql: str
 	_i: int
 	_done: bool
+	// what went wrong, for err: 0 nothing, 1 the server's error, with its text in the first _len bytes of _text,
+	// 2 the pool was closed. next must store only numbers (spec/streams.md).
+	_bad: int
+	_text: [u8]
+	_len: long
 }
+
+const _TEXT = 1024
 
 fn query(db: Db, sql: str, values: [Value]) -> Rows! {
 	let i = _conn(db)?
@@ -260,7 +267,7 @@ fn query(db: Db, sql: str, values: [Value]) -> Rows! {
 		fail(e)
 	}
 	if i==db._tx { db._reading = true } else { _hold(db._slots, long(i)) }
-	return Rows { err: "", _db: db, _sql: sql, _i: i, _done: false }
+	return Rows { _db: db, _sql: sql, _i: i, _done: false, _bad: 0, _text: array(_TEXT, 0), _len: 0 }
 }
 
 fn _send(db: Db, i: int, sql: str, values: [Value]) -> ! {
@@ -279,9 +286,14 @@ fn _send(db: Db, i: int, sql: str, values: [Value]) -> ! {
 	PQsetSingleRowMode(c)
 }
 
-// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (q.err).
+// The next row of a query, its columns in the order of the SELECT; none at the end or after an error (err).
 fn next(q: Rows) -> [Value]? {
 	if q._done { return none }
+	if q._db._closed {
+		q._bad = 2
+		q._done = true
+		return none
+	}
 	let r = PQgetResult(q._db._conns[q._i])
 	if _is_null(r) {
 		_finish(q)
@@ -297,10 +309,22 @@ fn next(q: Rows) -> [Value]? {
 		PQclear(r)
 		return row
 	}
-	if st!=1&&st!=2 { q.err = "postgres: "+trim(PQresultErrorMessage(r))+" in: "+q._sql }
+	if st!=1&&st!=2 {
+		q._bad = 1
+		q._len = _keep(q._text, long(_TEXT), PQresultErrorMessage(r))
+	}
 	PQclear(r)
 	stop(q)
 	return none
+}
+
+// Why the rows ended too early, or "" when nothing went wrong so far; also after stop and close.
+fn err(q: Rows) -> str {
+	return match q._bad {
+		0 => ""
+		1 => "postgres: "+trim(str(slice(q._text, 0, int(q._len))))+" in: "+q._sql
+		_ => "postgres: the pool of "+q._db.url+" is closed"
+	}
 }
 
 // Ends a query before its last row (the rows left are read and dropped); the end of the rows does this too.

@@ -1,7 +1,7 @@
 # Streams: `for r in q`
 
 `for` also loops over a value that gives its items one by one: a struct whose own module has
-`fn next(q: Q) -> T?`. In the standard library: `sqlite.query`, `csv.open`, `csv.reader`, `fs.lines`, `regex.scan`.
+`fn next(q: Q) -> T?`. In the standard library: `sqlite.query`, `postgres.query`, `csv.open`, `csv.reader`, `fs.lines`, `regex.scan`.
 
 ```
 use fs
@@ -15,8 +15,8 @@ fn main() {
 ```
 
 **An error in the middle ends the loop like the normal end**: `next` gives none for both. So ask `err` after the
-loop, as above. `csv.err(r)` and `fs.err(l)` give "" when nothing went wrong, at any time: in the loop, after it,
-after a `break` and after `stop`. `sqlite` keeps the text in `q.err`.
+loop, as above. `csv.err(r)`, `fs.err(l)`, `sqlite.err(q)` and `postgres.err(q)` give "" when nothing went wrong, at any time: in the loop, after it,
+after a `break` and after `stop`.
 
 A module of your own needs no more than `next`; `stop` is optional:
 

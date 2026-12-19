@@ -1,6 +1,6 @@
 #!/bin/bash
 # `for r in q` over streams (spec/streams.md): a generic stream of another module in all modes, the messages for
-# values that are no streams, and that long loops over csv, fs.lines and regex run in constant memory in all
+# values that are no streams, and that long loops over sqlite, csv, fs.lines and regex run in constant memory in all
 # modes. SHOW=1 prints the numbers.
 # tests/ok/stream_loop.fdg has the rest. Usage: tests/stream.sh [path to fledge]
 cd "$(dirname "$0")/.." || exit 1
@@ -54,7 +54,7 @@ for m, flag in (("build", []), ("release", ["--release"])):
         sys.exit(f"SKIP memory of streams: {src} does not build (no sqlite3?)" if m == "build" else "FAIL build --release")
     modes[m] = [f"{tmp}/long-{m}"]
 bad = 0
-for kind in ("csv", "lines", "regex"): # sqlite.next still stores a text: its loops keep all rows
+for kind in ("sqlite", "csv", "lines", "regex"):
     outs = set()
     for m, cmd in modes.items():
         mb = []

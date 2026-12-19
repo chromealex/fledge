@@ -76,6 +76,20 @@ void fdg_postgres_params_free(char **a, int64_t n) {
     for (int64_t i = 0; i < n; i++) free(a[i]);
     free(a);
 }
+// Keeps the text s of an error in to, which the query made, so that `next` stores no new text (spec/streams.md):
+// its length; a longer text ends in "..."
+int64_t fdg_postgres_keep(uint8_t *to, int64_t cap, const char *s) {
+    int64_t n = (int64_t)strlen(s);
+    if (n > cap) {
+        n = cap - 3;
+        while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80) n--; // no half of a UTF-8 letter
+        memcpy(to + n, "...", 3);
+        memcpy(to, s, (size_t)n);
+        return n + 3;
+    }
+    memcpy(to, s, (size_t)n);
+    return n;
+}
 // whether nothing but spaces, semicolons and comments follows the first `;` of sql
 _Bool fdg_postgres_one(const char *p) {
     p = strchr(p, ';');

@@ -9,8 +9,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 
 ### Language
 
-- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `csv.open`,
-  `fs.lines`, `regex.scan` and your own (`fledge spec streams`).
+- `for r in q` loops over any struct whose module has `next(q) -> T?`: `sqlite.query`, `postgres.query`,
+  `csv.open`, `fs.lines`, `regex.scan` and your own (`fledge spec streams`). Each gives its rows in constant memory, and
+  `err(q)` tells an error in the middle from the end.
 - Breaking: the field `err` of a `csv.Reader` is now the function `csv.err(r)`, so that a loop over the rows frees
   each row; its text starts with `csv: `. `fledge fix` rewrites `r.err`. The line it
   names counts from the start of the file, also after the first MB.

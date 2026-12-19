@@ -126,7 +126,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
         PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow \
-        _slots _take _give _find _number _mark _forget _hold \
+        _slots _take _give _find _number _mark _forget _hold _keep \
         PQsendQuery PQsendQueryPrepared PQsetSingleRowMode PQgetResult", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),
@@ -143,7 +143,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         sqlite3_bind_null sqlite3_bind_int64 sqlite3_bind_double sqlite3_bind_text sqlite3_bind_blob \
         sqlite3_column_count sqlite3_column_type sqlite3_column_int64 sqlite3_column_double \
         sqlite3_column_text sqlite3_column_blob sqlite3_column_bytes sqlite3_column_name \
-        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient \
+        sqlite3_changes64 sqlite3_last_insert_rowid sqlite3_libversion free _null _is_null _transient _keep \
         _dup _blank _copy _allow _limited sqlite3_limit _cache_get _cache_put _cache_take _cache_pop \
         sqlite3_get_autocommit sqlite3_set_last_insert_rowid db_new db_gen db_free c_enter c_leave leave_row leave_insert cache_at changes row_other db_handle \
         db_cache db_row db_last rows_new rows_gen rows_st late", 0),

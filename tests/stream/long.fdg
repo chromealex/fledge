@@ -11,7 +11,9 @@ fn main() {
 	if a[0]=="sqlite" {
 		let db = sqlite.open(":memory:")?
 		let sql = "with recursive t(i) as (select 1 union all select i+1 from t where i < ?) select i, 'name ' || i from t"
-		for r in sqlite.query(db, sql, [sqlite.Int(long(n))])? { sum += sqlite.as_int(r[0])+len(sqlite.as_text(r[1])) }
+		let q = sqlite.query(db, sql, [sqlite.Int(long(n))])?
+		for r in q { sum += sqlite.as_int(r[0])+len(sqlite.as_text(r[1])) }
+		if sqlite.err(q)!="" { fail(sqlite.err(q)) }
 	} else if a[0]=="csv" {
 		let r = csv.open(a[2]+"/"+a[1]+".csv")?
 		for f in r { sum += int(f[0])+len(f[1]) }
