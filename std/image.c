@@ -3,6 +3,8 @@
 // std/lib/png.c, JPEG files written by std/lib/jpeg.c; resizing is here.
 #ifdef __ARM_NEON
 #include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -273,6 +275,20 @@ static void fdg_image_resize_row(const unsigned char *row, unsigned char *out, i
         }
         uint16x4_t h = vqrshrun_n_s32(s, 14);  // as fdg_image_clamp
         uint32_t o = vget_lane_u32(vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(h, h))), 0);
+        memcpy(out, &o, 4);
+#elif defined(__SSE2__)
+        __m128i s = _mm_setzero_si128(), zero = s;
+        for (; j < n; j += 2, p += 8) {  // two pixels at a time: r r g g b b a a times the two weights in turn
+            int last = j + 1 == n;
+            uint32_t a, b = 0;
+            memcpy(&a, p, 4);
+            if (!last) memcpy(&b, p + 4, 4);
+            __m128i v = _mm_unpacklo_epi8(_mm_unpacklo_epi8(_mm_cvtsi32_si128((int)a), _mm_cvtsi32_si128((int)b)), zero);
+            s = _mm_add_epi32(s, _mm_madd_epi16(v, _mm_set1_epi32((int)((uint32_t)(uint16_t)w[j] | (last ? 0 : (uint32_t)(uint16_t)w[j + 1] << 16)))));
+        }
+        s = _mm_srai_epi32(_mm_add_epi32(s, _mm_set1_epi32(8192)), 14);  // as fdg_image_clamp
+        s = _mm_packs_epi32(s, s);
+        uint32_t o = (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(s, s));
         memcpy(out, &o, 4);
 #else
         int32_t r = 0, g = 0, b = 0, a = 0;
