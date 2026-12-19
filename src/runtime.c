@@ -615,6 +615,7 @@ __attribute__((noreturn, noinline, cold)) static void tn_frozen_fault(void) {
 // overflow of the thread would end the process without any error.
 #ifdef _WIN32
 TN_VAR __thread int tn_over; // one for all C units of a release build
+// it fails when this frame is itself too close to the end of the stack: then the next place further out tries again
 static void tn_stack_again(void) { if (tn_over && _resetstkoflw()) tn_over = 0; }
 #else
 #define tn_stack_again() ((void)0)
