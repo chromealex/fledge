@@ -26,7 +26,7 @@ for d in /opt/homebrew/include /usr/local/include /usr/include; do
     [ -f "$d/vulkan/vulkan.h" ] && { inc="-I$d"; break; }
 done
 if [ -n "$inc" ]; then
-    python3 -I "$here/layout.py" "$here/../../std/vk.fdg" >"$dir/layout.c" 2>/dev/null
+    python3 -I "$here/layout.py" "$here/../../std/vk.fdg" >"$dir/layout.c" || fail "layout.py"
     cc $inc -fsyntax-only "$dir/layout.c" >"$dir/log" 2>&1 || fail "vk layouts differ from vulkan.h: $(grep error "$dir/log" | head -5)"
 else
     echo "SKIP vk layouts: no vulkan/vulkan.h"
@@ -39,7 +39,7 @@ if command -v spirv-val >/dev/null; then spirv-val "$dir/shaders.spv" || fail "s
 "$fledge" run "$here/triangle.fdg" "$dir/shaders.spv" >"$dir/run" 2>&1
 grep -qE "^vk ok$|^SKIP" "$dir/run" || fail "run triangle: $(head -c 800 "$dir/run")"
 if grep -q "^SKIP" "$dir/run"; then
-    echo "$(grep SKIP "$dir/run") (vk triangle)"
+    sed -n 's/^SKIP:* \(.*\)/SKIP vk triangle: \1/p' "$dir/run"
 else
     grep -q "^validation:" "$dir/run" && fail "validation messages: $(grep validation: "$dir/run" | head -3)"
     "$fledge" build --release "$here/triangle.fdg" -o "$dir/tri" >"$dir/log" 2>&1 || fail "build --release triangle: $(head -c 800 "$dir/log")"
@@ -60,7 +60,7 @@ if [ $xvfb = 2 ]; then
 else
     wrap "$fledge" run "$ex/swapchain.fdg" "$dir/win.spv" 120 >"$dir/win" 2>&1
     if grep -q "^SKIP" "$dir/win"; then
-        echo "$(grep SKIP "$dir/win") (vk window)"
+        sed -n 's/^SKIP:* \(.*\)/SKIP vk window: \1/p' "$dir/win"
     elif grep -q "^window ok$" "$dir/win"; then
         "$fledge" build --release "$ex/swapchain.fdg" -o "$dir/win-rel" >"$dir/log" 2>&1 || fail "build --release window: $(head -c 800 "$dir/log")"
         wrap "$dir/win-rel" "$dir/win.spv" 120 >"$dir/win-rel.out" 2>&1

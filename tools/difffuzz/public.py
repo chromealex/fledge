@@ -106,6 +106,7 @@ def mutate(r, port, root):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=float, default=1)
+    ap.add_argument("--active", action="store_true", help="--hours is active time (see clock.py), not wall-clock time")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--root", default=run.ROOT)
     ap.add_argument("--out", default=os.path.join(run.ROOT, "target/publicfuzz"))
@@ -123,7 +124,7 @@ def main():
     n = found = 0
     checked = set()
     try:
-        while time.time() - t0 < a.hours * 3600:
+        while clock.goes_on(a.hours, not a.active, t0):
             port = r.choice(ps)
             orig = port["src"] not in checked
             if orig:

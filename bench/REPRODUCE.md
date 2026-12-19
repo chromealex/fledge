@@ -1,12 +1,12 @@
 # Reproducing the benchmark tables
 
-`bench/reproduce.sh` measures every table of README.md and bench/*/README.md again on your machine, with the same
+`bench/reproduce.sh` measures the tables of bench/README.md and bench/*/README.md again on your machine, with the same
 harnesses, and redraws their marks and charts. It never changes the committed tables unless you pass `--write`.
 
 ```
 cargo build --release
 bench/reproduce.sh --quick                 # 1 run of two small tables (modules random and time): checks the setup
-bench/reproduce.sh --only core             # README.md: run time, memory, size, build time
+bench/reproduce.sh --only core             # bench/README.md: run time, memory, size, build time
 bench/reproduce.sh --only modules:json+csv # some module tables; --only modules is all of them
 bench/reproduce.sh                         # everything (hours); --write puts the results into the repository
 ```
@@ -20,6 +20,8 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    Lua 5.5.1 and LuaJIT 2.1 for interpreter tables. A different or missing compiler stops it (exit 3) unless you
    pass `--allow-mismatch`; a different interpreter is a warning, as it changes only its own column. Python is
    `python3.15` if there is one, else `python3`; `PYTHON=...` picks another.
+   On an ARM64 Mac every tool must be an ARM64 program: a harness stops when it finds an Intel one, often an old `ruby`.
+   Then put the right one first: `PATH=/opt/homebrew/opt/ruby/bin:$PATH`.
 2. **Machine.** CPU, cores (performance and efficiency), RAM, OS, power source, load average at the start, the
    Fledge version and commit go to the top of `SUMMARY.md`. A load above 16 is a warning: the committed tables
    were measured at the load their captions give (about 10 to 30; other agents were running).
@@ -28,20 +30,42 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 
    | group | command | repetitions | tables |
    |---|---|---|---|
-   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | README.md: run time, memory, size, build time |
-   | scripting | `bench/run.py 5 --scripting` | median of 5 | README.md: run from source |
+   | core | `bench/run.py 5 --min` | best of 5, build times median of 5 | bench/README.md: run time, memory, size, build time; on macOS also CPU energy |
+   | scripting | `bench/run.py 5 --scripting` | median of 5 | bench/README.md: run from source |
    | modules | `bench/modules/run.py NAME 5 --min`, one module at a time | best of 5 | bench/modules/README.md |
    | threads | `bench/run.py --threads 5` | median of 5 | bench/threads/README.md |
-   | flagship | `bench/flagship/bench.py 5`, then `tables.py` | best of 5 | bench/flagship/README.md, README.md |
+   | flagship | `bench/flagship/bench.py 5`, then `tables.py` | best of 5 | bench/flagship/README.md, bench/README.md |
    | shaders | `bench/shaders/bench.py 5` (macOS) | 5 | bench/shaders/README.md |
    | parallel | `bench/parallel/bench.py build / measure W --runs 3 / tables`, if present | 3 per thread count | bench/parallel/README.md |
    | generics, f32 | `bench/generics/run.py 5`, `bench/f32/run.py --runs 5` | 5 | their READMEs |
+   | real-shaders | `bench/shaders/real/bench.py 3`, then `readme.py` (macOS) | best of 3 | bench/shaders/real/README.md |
+   | embed | `bench/embed/run.py 5` | best of 5 | bench/embed/README.md |
+   | jobs | `bench/jobs/bench.py 5 --min` | best of 5 | bench/jobs/README.md |
+   | values | `bench/points/bench.py`, `bench/ecs/bench.py`, `5 --min` | best of 5 | bench/modules/README.md (points), `tables/ecs.md` |
+   | interfaces | `bench/interfaces/run.py 5` | median of 5 | `tables/interfaces.md` |
+   | scale | `bench/scale/run.py --fledge --others --runs 3` | best of 3 | `tables/scale.md`, for bench/scale/README.md |
+   | untuned | `bench/untuned/bench.py GROUP 5 --min`, one group at a time (`untuned:json+csv`) | best of 5 | `tables/untuned-*.md`, for bench/untuned/README.md; sets of files that were not fetched are named there |
+   | public | `bench/public/SUITE/bench.py measure 5`, then `tables` (`public:clbg+awfy`) | best of 5 | bench/public/*/README.md |
    | variance | `bench/reproduce.py variance` | 3 sessions of 10 | below |
+
+   The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules, for every
+   tool that is installed. Tables without a chart name (scale, untuned) are put into their README by hand.
+
+   Left out, also by `all`, and named in `SUMMARY.md`:
+
+   | what | why |
+   |---|---|
+   | bench/ai | needs a paid model service; only a design so far, without results |
+   | bench/public/multipl-e | new answers need a paid model service; the published ones are in the repository |
+   | AIVERSE (experiments/aiverse) | the engine is not public |
+   | bench/zero | needs the Zero compiler; with it: `python3 bench/zero/bench.py` |
+   | bench/rattle | needs x86-64 Linux and a separate download; it has no run times |
+   | bench/public/rosetta, bench/tokens.cjs | token counts, the same on every machine |
 
 4. **Tables and charts.** Each harness's tables go to `tables/GROUP.md` (logs to `logs/`), with marks
    (bench/marks.py) and charts (bench/charts.py, into `charts/`). Then bench/reproduce.py puts the new numbers into
    copies of the READMEs (`readme/`, with `readme.diff`): a table gets the numbers of the generated table with the
-   same chart name (README.md's names of bench/run.py's tables are mapped: `run-time` is `run-time-m3`, fib is
+   same chart name (bench/README.md's names of bench/run.py's tables are mapped: `run-time` is `run-time-m3`, fib is
    `fib(42)`, `fledge` is Fledge fast...). Cells it has no new number for keep the old one, such as the Zero
    column. The chart caption then names this machine and the date; the prose around a table is not changed, so
    correct its dates and loads by hand. Marks and charts are drawn again.
@@ -53,6 +77,12 @@ On a shared machine put each group into the bench queue on its own: `job --bench
 second, throughput). Values within the tolerance of each other tie and get the same mark: 3%, or more when
 bench/run.py measured more noise than that between the quartiles of the runs of that row. A row whose values
 are all within the tolerance has no marks. So a 🟢 that is 2% ahead of the next value is a tie, not a win.
+
+## Energy
+
+On macOS bench/run.py also prints the CPU energy of each program in joules. The kernel counts it for every process and
+gives it for your own without administrator rights (`proc_pid_rusage`, `ri_energy_nj`). It is the share of the processor
+cores that the process used: not the GPU, the screen or the power supply, so compare programs with each other, not with a meter.
 
 ## Variance
 

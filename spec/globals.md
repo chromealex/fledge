@@ -1,6 +1,6 @@
 # Globals: module-level state
 
-EXPERIMENTAL (claude/lang-infra; a language change for the owner to decide). For engines and tools that keep
+EXPERIMENTAL: may change in a 1.x release. For engines and tools that keep
 state between calls: entity tables, caches, counters, settings read once.
 
 ```text

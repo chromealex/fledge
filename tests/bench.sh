@@ -1,0 +1,70 @@
+#!/bin/bash
+# The summary of the benchmarks: bench/charts.py gives the committed files again, summary.json is sound, README.md holds only
+# the two summary charts, and the relative links of README.md and bench/*.md lead somewhere.
+cd "$(dirname "$0")/.." || exit 1
+command -v python3 > /dev/null || { echo "SKIP bench.sh: no python3"; exit 0; }
+tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
+git ls-files README.md 'bench/*.py' 'bench/*.json' 'bench/*.md' 'bench/charts/*' | grep -vE '^bench/(public|modules|zero)/' |
+    tar cf - -T - | tar xf - -C "$tmp"
+bad=0
+(cd "$tmp" && python3 bench/charts.py) || { echo "FAIL bench/charts.py"; exit 1; }
+for f in README.md bench/README.md bench/summary.json $(git ls-files 'bench/charts/*'); do
+    cmp -s "$f" "$tmp/$f" || { echo "FAIL $f is not what python3 bench/charts.py writes: run it and commit"; bad=1; }
+done
+for f in "$tmp"/bench/charts/summary-*; do
+    git ls-files --error-unmatch "bench/charts/${f##*/}" > /dev/null 2>&1 || { echo "FAIL bench/charts/${f##*/} is not committed"; bad=1; }
+done
+python3 - <<'PY' || bad=1
+import json, os, re, subprocess, sys
+bad = []
+d = json.load(open("bench/summary.json", encoding="utf-8"))
+if [g["id"] for g in d["groups"]] != ["compilers", "interpreters"]:
+    bad.append("summary.json: groups")
+for g in d["groups"]:
+    for name, m in g["metrics"].items():
+        where, langs, suites = f"summary.json, {g['id']} {name}", m.get("languages", g["languages"]), m.get("suites", g["suites"])
+        if [t for s in suites for t in s["tests"]] != m["tests"] or len(set(m["tests"])) != len(m["tests"]):
+            bad.append(f"{where}: the tests of the suites are not the tests of the metric")
+        if set(m["tests"]) - set(d["tests"]) or set(m["series"]) - {l["id"] for l in langs} or set(m["series"]) != set(m["average"]):
+            bad.append(f"{where}: a test or a language without description")
+        for lang, s in m["series"].items():
+            if len(s) != len(m["tests"]) or not all(v is None or v > 0 for v in s):
+                bad.append(f"{where}: {lang} needs one value above 0, or null, for each test")
+        if None in m["series"]["fledge"]:
+            bad.append(f"{where}: a test without Fledge's value")
+    if "gpu" not in g["metrics"] and not g.get("no_gpu"):
+        bad.append(f"summary.json, {g['id']}: no GPU values and no reason")
+for t, v in d["tests"].items():
+    if not os.path.exists(v["source"]):
+        bad.append(f"summary.json: {t}: no file {v['source']}")
+readme = open("README.md", encoding="utf-8").read()
+if re.search(r"^\|.*\|", readme, re.M):
+    bad.append("README.md: a table; benchmark tables belong into bench/")
+charts = set(re.findall(r"bench/charts/[\w.-]+", readme))
+want = {f"bench/charts/summary-{g['id']}-{m}{n}{t}.svg" for g in d["groups"] for m in g["metrics"] for n in ("", "-narrow") for t in ("", "-dark")}
+if charts != want:
+    bad.append(f"README.md: charts other than the summary: {sorted(charts ^ want)}")
+def anchor(h):
+    h = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", h.strip()).lower()
+    return re.sub(r"[^\w\- ]", "", h).replace(" ", "-")
+files = subprocess.run(["git", "ls-files", "README.md", "bench/*.md"], capture_output=True, text=True).stdout.split()
+for f in files:
+    if "/upstream/" in f or "/docs/" in f:
+        continue
+    text = re.sub(r"^```.*?^```", "", open(f, encoding="utf-8").read(), flags=re.S | re.M)
+    links = re.findall(r"\]\(([^)\s]+)\)", re.sub(r"`[^`\n]*`", "", text)) + re.findall(r'(?:src|srcset|href)="([^"]+)"', text)
+    for l in links:
+        if re.match(r"[a-z]+:", l):
+            continue
+        path, _, frag = l.partition("#")
+        to = os.path.normpath(os.path.join(os.path.dirname(f), path)) if path else f
+        if not os.path.exists(to):
+            bad.append(f"{f}: broken link {l}")
+        elif frag and to.endswith(".md") and frag not in {anchor(h) for h in re.findall(r"^#+ (.*)", open(to, encoding="utf-8").read(), re.M)}:
+            bad.append(f"{f}: no heading for {l}")
+for b in bad:
+    print("FAIL", b)
+sys.exit(bool(bad))
+PY
+[ $bad = 0 ] && echo "bench: ok"
+exit $bad

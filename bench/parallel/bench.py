@@ -553,21 +553,21 @@ def tables():
     # the tables are already marked with marks.mark_row (also the higher-is-better ones, which bench/marks.py run
     # over the file would not recognise); charts.py draws the bars
     subprocess.run([sys.executable, os.path.join(ROOT, "bench", "charts.py"), readme], check=True)
-    main_readme(res)
+    short_table(res)
     json.dump(summary, open(os.path.join(HERE, "results", "losses.json"), "w"), indent=1)
     for k, v in summary.items():
         print(k, len(v), "losses:\n  " + "\n  ".join(v))
 
 
-def main_readme(res):
-    """the short table in the README of the repository: compiled languages with the limit at 28 threads"""
+def short_table(res):
+    """the short table in bench/README.md: compiled languages with the limit at 28 threads"""
     cols = [c for c in COMPILED if c != "Fledge fast"]
     rows = []
     for w in WORKLOADS:
         v = res.get(w, {}).get("compiled", {})
         if v and w != "http":
             rows.append((w, {c: v[c]["s"].get("28") for c in cols if c in v and not v[c].get("differs")}))
-    path = os.path.join(ROOT, "README.md")
+    path = os.path.join(ROOT, "bench", "README.md")
     r = open(path).read()
     a, b = "<!-- parallel -->", "<!-- /parallel -->"
     if a in r:

@@ -48,6 +48,7 @@ crash_later: 2 101 FDG1001
 again: 1
 yield outside: 5
 many: 500500
+rounds: 18384
 time: FDG1025 time limit: the call may run 20000 microseconds
 interrupt: FDG1026 stopped by the host
 memory: FDG1023 memory limit: the call may hold 1048576 bytes

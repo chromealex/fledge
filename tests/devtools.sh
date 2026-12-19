@@ -123,7 +123,9 @@ try li; try lint --f; try spec generi; try explain FDG2101; try check lint.f; tr
 B
 out=$(bash try.bash | tr -d '\r')
 [ "$out" = $'lint lint.fdg lintlib.fdg lintload.fdg\n--fix\ngenerics\nFDG2101\nlint.fdg\n--coverage --coverage=text' ] || fail "bash completion: $out"
+command -v zsh >/dev/null || echo "SKIP zsh completion: no zsh"
 command -v zsh >/dev/null && { out=$(zsh -n c.zsh 2>&1) || fail "zsh: $out"; }
+command -v fish >/dev/null || echo "SKIP fish completion: no fish"
 command -v fish >/dev/null && { out=$(fish -n c.fish 2>&1) || fail "fish: $out"; }
 if command -v pwsh >/dev/null; then
     cat > try.ps1 <<'P'
@@ -134,6 +136,8 @@ foreach ($l in 'fledge lin', 'fledge lint --f', 'fledge spec generi') {
 P
     out=$(pwsh -NoProfile -File try.ps1 2>&1 | tr -d '\r')
     [ "$out" = $'lint lint.fdg lintlib.fdg lintload.fdg\n--fix\ngenerics' ] || fail "PowerShell completion: $out"
+else
+    echo "SKIP PowerShell completion: no pwsh"
 fi
 
 [ $bad = 0 ] && echo "devtools ok"

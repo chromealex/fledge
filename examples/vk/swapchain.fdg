@@ -687,7 +687,7 @@ fn main() {
 			return
 		}
 		// no device, driver, SDL2 or display: nothing to test here
-		if e=="no Vulkan device"||e=="ERROR_INCOMPATIBLE_DRIVER"||e=="ERROR_INITIALIZATION_FAILED"||contains(e, "SDL2")||starts_with(e, "no VK_") {
+		if e=="no Vulkan device"||e=="ERROR_INCOMPATIBLE_DRIVER"||e=="ERROR_INITIALIZATION_FAILED"||starts_with(e, "SDL2 was not found")||starts_with(e, "SDL2 cannot start video")||starts_with(e, "no VK_") {
 			print("SKIP: "+e)
 			return
 		}

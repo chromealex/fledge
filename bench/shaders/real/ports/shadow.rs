@@ -55,7 +55,8 @@ pub fn shadow(
     let coord = bias * light.light_space * pos.extend(1.0);
     let shade = filter_pcf(shadow_map, *smp, coord / coord.w);
     let n = normal.normalize();
-    let l = (light.light_pos.xyz() - pos).normalize();
+    // twice: the sample normalizes it in the vertex shader and again per pixel
+    let l = (light.light_pos.xyz() - pos).normalize().normalize();
     let diffuse = n.dot(l).max(AMBIENT) * color;
     *out = (diffuse * shade).extend(1.0);
 }
