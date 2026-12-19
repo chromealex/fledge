@@ -1,0 +1,91 @@
+// For tests/leak/leak.py: a server that runs for hours, with its own clients. Each round: two HTTP requests (one writes
+// to SQLite, one reads from it), a message over a WebSocket that stays open, and now and then a new WebSocket and a
+// request that fails. Logs the number of rounds every 1000 rounds. Argument: the file of the database.
+allow net, read, write
+
+use fs
+use http
+use json
+use log
+use sqlite
+use time
+use websocket
+
+struct Item {
+	id: int
+	name: str
+	tags: [str]
+}
+
+fn add(path: str, text: str) -> int! {
+	let it = json.read(Item, text)?
+	let db = sqlite.open(path)?
+	sqlite.run(db, "insert or replace into items(id, name, tags) values(?, ?, ?)", [sqlite.Int(it.id), sqlite.Text(it.name), sqlite.Text(join(it.tags, ","))])?
+	sqlite.close(db)
+	return it.id
+}
+
+fn list(path: str, from: int) -> str! {
+	let db = sqlite.open(path)?
+	var out: [Item] = []
+	for r in sqlite.rows(db, "select id, name, tags from items where id >= ? order by id limit 20", [sqlite.Int(from)])? {
+		push(out, Item { id: int(sqlite.as_int(r[0])), name: sqlite.as_text(r[1]), tags: split(sqlite.as_text(r[2]), ",") })
+	}
+	sqlite.close(db)
+	return json.write(out)
+}
+
+fn handle(r: http.Request, path: str) -> http.Response {
+	if r.path=="/add" {
+		if let id = add(path, r.body) { return http.json(200, str(id)) } else e { return http.text(400, e) }
+	}
+	if r.path=="/list" {
+		if let t = list(path, int(http.query(r, "from"))) { return http.json(200, t) } else e { return http.text(500, e) }
+	}
+	return http.text(404, "no page "+r.path)
+}
+
+fn talk(ws: websocket.Socket) {
+	while true {
+		if let m = websocket.receive(ws) {
+			if let _ = websocket.send(ws, upper(m)) {} else { return }
+		} else { return }
+	}
+}
+
+fn chat(url: str, text: str) -> ! {
+	let c = websocket.connect(url)?
+	websocket.send(c, text)?
+	assert websocket.receive(c)?==upper(text)
+	websocket.close(c)
+}
+
+fn main() {
+	let path = args()[0]
+	let db = sqlite.open(path)?
+	sqlite.run(db, "create table if not exists items(id integer primary key, name text, tags text)", [])?
+	sqlite.close(db)
+	let web = http.start(0, r => handle(r, path))?
+	let sock = websocket.start(0, talk)?
+	let base = "http://127.0.0.1:"+str(web.port)
+	let url = "ws://127.0.0.1:"+str(sock.port)+"/"
+	let open = websocket.connect(url)?
+	var round = 0
+	while true {
+		round += 1
+		let id = round%5000
+		let it = Item { id: id, name: "item "+str(round), tags: ["a"+str(id), "b", "c"+str(round)] }
+		assert http.post(base+"/add", json.write(it), "application/json")?.status==200
+		let got = json.read([Item], http.get(base+"/list?from="+str(id))?.body)?
+		assert got[0].name==it.name
+		websocket.send(open, "round "+str(round))?
+		assert websocket.receive(open)?=="ROUND "+str(round)
+		if round%20==0 {
+			chat(url, "hello "+str(round))?
+			assert http.post(base+"/add", "{\"id\":", "application/json")?.status==400
+			assert http.get(base+"/none")?.status==404
+		}
+		if round%1000==0 { log.info(str(round)) }
+		time.sleep(20)
+	}
+}

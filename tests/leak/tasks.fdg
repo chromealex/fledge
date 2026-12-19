@@ -1,0 +1,67 @@
+// For tests/leak/leak.py: tasks and channels for hours. Each round: workers that take texts from one channel and put
+// results into another, a mutex with a map, an atomic, a `parallel` loop, a task with an error, and a channel that
+// lives as long as the program. Logs the number of rounds every 1000 rounds.
+use log
+use time
+
+struct Work {
+	id: int
+	text: str
+}
+
+struct Stats {
+	done: {int: int}
+	last: [str]
+}
+
+fn worker(jobs: chan[Work], out: chan[Work], stats: mutex[Stats], count: atomic) {
+	for w in jobs {
+		atomic_add(count, 1)
+		lock stats as s {
+			s.done[w.id] = len(w.text)
+			push(s.last, w.text)
+			if len(s.last)>20 { s.last = [] }
+		}
+		send(out, Work { id: w.id, text: upper(w.text) })
+	}
+}
+
+fn echo(from: chan[str], to: chan[str]) {
+	for t in from { send(to, t+"!") }
+}
+
+fn half(n: int) -> int! {
+	if n%2==1 { fail("odd: "+str(n)) }
+	return n/2
+}
+
+fn main() {
+	let ask: chan[str] = channel(4)
+	let answer: chan[str] = channel(4)
+	spawn echo(ask, answer)
+	var round = 0
+	while true {
+		round += 1
+		let jobs: chan[Work] = channel(8)
+		let out: chan[Work] = channel(64)
+		let stats = mutex(Stats { done: {}, last: [] })
+		let count = atomic(0)
+		let team = map(range(0, 4), i => spawn worker(jobs, out, stats, count))
+		for i in 0..40 { send(jobs, Work { id: i, text: "job "+str(round)+" "+str(i) }) }
+		close(jobs)
+		for t in team { wait(t) }
+		close(out)
+		var total = 0
+		for w in out { total += w.id }
+		assert total==780&&atomic_get(count)==40
+		let xs = array(20000, 0)
+		parallel for i in 0..len(xs) { xs[i] = i*round%1000 }
+		assert len(xs)==20000
+		let t = spawn half(round)
+		if let h = wait(t) { assert h*2==round } else e { assert contains(e, "odd") }
+		send(ask, "round "+str(round))
+		assert (receive(answer)??"")=="round "+str(round)+"!"
+		if round%1000==0 { log.info(str(round)) }
+		time.sleep(5)
+	}
+}
