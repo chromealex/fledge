@@ -151,5 +151,5 @@ def stops():
 
 d = sys.argv[1]
 for name, (src, want) in (("table", table()), ("stops", stops())):
-    open(os.path.join(d, name + ".fdg"), "w").write(src)
-    open(os.path.join(d, name + ".want"), "w").write(want)
+    open(os.path.join(d, name + ".fdg"), "w", encoding="utf-8", newline="\n").write(src)
+    open(os.path.join(d, name + ".want"), "w", encoding="utf-8", newline="\n").write(want)
