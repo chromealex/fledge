@@ -3325,6 +3325,11 @@ impl<'a> Checker<'a> {
                 if let Some(t) = self.conc_call(n, args, callee, e.sp, hint) {
                     return t;
                 }
+                // `use math` and math.sqrt(x): the module leaves sqrt, floor, abs, min and max to the built-ins
+                if let Some(b) = n.strip_prefix("math.").filter(|b| matches!(*b, "max" | "min" | "abs" | "sqrt" | "floor")) {
+                    *n = b.to_string().into();
+                    return self.infer(e, hint);
+                }
                 if let Some(&(_, b, cnt)) = BUILTINS.iter().find(|b| b.0 == n) {
                     *callee = Callee::Builtin(b);
                     let other = match b {
@@ -4488,8 +4493,8 @@ impl<'a> Checker<'a> {
                 if matches!(b, B::Long | B::U64) {
                     widen(&mut a[0], &Ty::Long);
                 }
-                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Err) {
-                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number or str, found {}", self.name(&a[0].ty)));
+                if !a[0].ty.is_integer() && !matches!(a[0].ty, Ty::Float | Ty::F32 | Ty::Str | Ty::Bool | Ty::Err) {
+                    self.err("FDG0006", a[0].sp, format!("`{n}` takes a number, bool or str, found {}", self.name(&a[0].ty)));
                 }
                 match b {
                     B::Int => Ty::Int,
