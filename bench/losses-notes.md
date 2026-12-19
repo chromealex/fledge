@@ -28,3 +28,17 @@ other than the one in the source of all the other languages. Fledge ties with Ru
 
 **sieve, ASM ARM opt.** The asm splits the loop by hand and counts with vector code. Fledge is the fastest of the
 compiled languages.
+
+**words, C.** The C program does less than the other languages' versions, which the README notes: it writes the text
+into one buffer, while the others make a text for each of the 3 million words and join them. Fledge is the fastest of
+those that do. Unofficial numbers of 19 December (M3 Ultra, load 45, best of 15 interleaved runs):
+
+| variant | seconds |
+|---|---:|
+| C, the program of the table | 0.088 |
+| Fledge, the program of the table | 0.166 |
+| the same, with the text written directly, as in C | 0.126 |
+| the same two with `split` in a `for` that makes no array (claude/memory-footprint) | 0.149 and 0.109 |
+
+Written as in C the row would still be lost, so the program stays the same as in Rust and Go. What is left in that
+variant, measured inside the program: making the text 35 against 26 ms, counting 63 against 54, sorting 7.5 against 2.7.
