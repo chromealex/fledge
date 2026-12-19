@@ -73,4 +73,14 @@ for cmd in "$fledge run par.fdg" ./par_fast ./par_release; do
         [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "$cmd, parallel recursion: exit $code $(head -c 200 err)"; break; }
     done
 done
+# the handlers themselves have no undefined behaviour (the context that they get is less aligned than its type), and
+# jumping out with _longjmp also works when it is the one of ASan, which uses the stack
+if [ "$(uname)" = Darwin ]; then
+    "$fledge" build --release --emit-c par.c par.fdg -o par_release > /dev/null &&
+        clang -O1 -g -w -fwrapv -fsanitize=address,undefined -fno-sanitize-recover=all par.c -o par_san -lm -pthread || fail "build with sanitizers"
+    for k in 1 2 3; do
+        ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0:detect_stack_use_after_return=0 ./par_san > out 2> err; code=$?
+        [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "sanitizers, parallel recursion: exit $code $(head -c 300 err)"; break; }
+    done
+fi
 exit $bad

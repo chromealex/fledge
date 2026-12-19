@@ -10,6 +10,7 @@
 #if defined(_WIN32) && !defined(__USE_MINGW_ANSI_STDIO)
 #define __USE_MINGW_ANSI_STDIO 1 // printf as C99 says, not as msvcrt does
 #endif
+#include <stddef.h>
 #include <setjmp.h>
 #ifndef __wasi__
 #include <signal.h>
@@ -603,16 +604,22 @@ static void tn_segv(int s) {
 // handler the next overflow of the thread finds that stack in use, so it gets no handler, and the kernel kills the
 // program with SIGILL (seen in `parallel { }` and http handlers that recurse without end). So the handlers here always
 // return: to f(a, b), called with the stack that ends at sp.
+// The registers in the context u of a handler. The kernel aligns u to 8 bytes, its type asks for 16: no plain access.
+typedef __typeof__(((ucontext_t *)0)->uc_mcontext->__ss) tn_regs;
+static tn_regs *tn_regs_of(void *u) {
+    char *m;
+    memcpy(&m, (char *)u + offsetof(ucontext_t, uc_mcontext), sizeof m);
+    return (tn_regs *)(m + offsetof(__typeof__(*((ucontext_t *)0)->uc_mcontext), __ss));
+}
 static void tn_return_to(void *u, void (*f)(void), int64_t a, int64_t b, uintptr_t sp) {
+    tn_regs *r = tn_regs_of(u);
     sp &= ~(uintptr_t)15;
 #if defined(__aarch64__)
-    __typeof__(((ucontext_t *)u)->uc_mcontext->__ss) *r = &((ucontext_t *)u)->uc_mcontext->__ss;
     r->__x[0] = (uint64_t)a; r->__x[1] = (uint64_t)b;
     __darwin_arm_thread_state64_set_sp(*r, sp);
     __darwin_arm_thread_state64_set_lr_fptr(*r, f); // f does not return
     __darwin_arm_thread_state64_set_pc_fptr(*r, f);
 #else
-    __typeof__(((ucontext_t *)u)->uc_mcontext->__ss) *r = &((ucontext_t *)u)->uc_mcontext->__ss;
     r->__rdi = (uint64_t)a; r->__rsi = (uint64_t)b;
     r->__rsp = sp - 8; // as after a call; what is there is not used
     r->__rip = (uint64_t)f;
@@ -624,7 +631,19 @@ static void tn_segv_return(int s, siginfo_t *i, void *u) {
     if (!to) tn_segv(s);
     if (!tn_part) memcpy(tn_err, TN_R009, sizeof TN_R009);
     // _longjmp needs no stack; the one of the thread is full
-    tn_return_to(u, (void (*)(void))_longjmp, (int64_t)to, 1, (uintptr_t)to);
+    uintptr_t sp = (uintptr_t)to;
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+    // there it is a function of ASan, which does need some: the end of the stack, whose frames are dead
+#if defined(__aarch64__)
+    uintptr_t low = __darwin_arm_thread_state64_get_sp(*tn_regs_of(u)) + 65536;
+#else
+    uintptr_t low = tn_regs_of(u)->__rsp + 65536;
+#endif
+    if (low + 65536 < sp) sp = low;
+#endif
+#endif
+    tn_return_to(u, (void (*)(void))_longjmp, (int64_t)to, 1, sp);
 }
 static void tn_trap_panic(int64_t code, int64_t line) { tn_panic(code, line, 0, 0); }
 #endif
@@ -658,9 +677,9 @@ static int tn_trap_in(const char *tab, char *pc, void *u) {
             if (pc != f->start + x[0]) continue;
 #ifdef __APPLE__
 #ifdef __aarch64__
-            uintptr_t sp = __darwin_arm_thread_state64_get_sp(((ucontext_t *)u)->uc_mcontext->__ss);
+            uintptr_t sp = __darwin_arm_thread_state64_get_sp(*tn_regs_of(u));
 #else
-            uintptr_t sp = ((ucontext_t *)u)->uc_mcontext->__ss.__rsp;
+            uintptr_t sp = tn_regs_of(u)->__rsp;
 #endif
             // 128 bytes below sp may hold locals; no one needs them any more, but traces read the frames above
             tn_return_to(u, (void (*)(void))tn_trap_panic, x[1] >> 24, x[1] & 0xFFFFFF, sp - 128);
@@ -706,9 +725,9 @@ TN void tn_init(void) {
 #else
 static void tn_ill(int s, siginfo_t *i, void *u) {
 #if defined(__APPLE__) && defined(__aarch64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__pc;
+    char *pc = (char *)tn_regs_of(u)->__pc;
 #elif defined(__APPLE__) && defined(__x86_64__)
-    char *pc = (char *)((ucontext_t *)u)->uc_mcontext->__ss.__rip;
+    char *pc = (char *)tn_regs_of(u)->__rip;
 #elif defined(__x86_64__)
     char *pc = (char *)((ucontext_t *)u)->uc_mcontext.gregs[REG_RIP];
 #elif defined(__aarch64__)
