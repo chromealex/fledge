@@ -13,6 +13,11 @@
 #include <zlib.h>
 static unsigned char old = 0xA5;
 static void *fz_malloc(size_t n) { void *p = malloc(n); if (p) memset(p, old, n < 1 << 20 ? n : 1 << 20); return p; }
+#if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
+#include <sanitizer/asan_interface.h>
+#define FDG_JPEG_GUARD(p, n) __asan_poison_memory_region(p, n)
+#define FDG_JPEG_UNGUARD(p, n) __asan_unpoison_memory_region(p, n)
+#endif
 #define malloc(n) fz_malloc(n)
 #include IMAGE_SRC(stb.c)
 // the vendored writer has functions of these names too; the library compiles the two apart

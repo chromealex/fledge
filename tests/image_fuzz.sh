@@ -1,6 +1,8 @@
 #!/bin/bash
 # Fuzzes the PNG and JPEG readers of `image` (tests/fuzz/image_read.c) under ASan and UBSan.
 # Usage: tests/image_fuzz.sh [fledge, unused]; FUZZ_SECONDS=600 FUZZ_JOBS=4 for a long run (default 10 s, 1 job).
+# Damaged JPEG files may differ in a few pixels between ARM64, x86-64 and wasm32: stb's transform treats numbers out of
+# range differently in its versions for NEON, SSE2 and plain C. Whole files, and the numbers before the transform, are equal.
 # IMAGE_PLANT=1 also checks that the fuzzer finds out-of-bounds accesses put into copies of the readers.
 # IMAGE_CC=/path/to/clang (one with libFuzzer) IMAGE_CORPUS=DIR: coverage-guided, DIR keeps what it finds.
 here=$(realpath "$(dirname "$0")")

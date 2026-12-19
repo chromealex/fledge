@@ -29,6 +29,10 @@ Colours as one number are `0xRRGGBBAA` longs.
 `width` and `height` must fit `pixels`: after a change of one of them, others of these functions stop with FDG1008.
 Errors are texts such as `photo.png: Unable to open file`.
 
+A JPEG file that is cut off in its image data gives a picture: the part that could be read, the rest grey; a
+progressive one can be an error instead. A PNG file that is cut off is an error. Single frames of Motion JPEG, which have no Huffman tables, are read with the
+standard ones.
+
 ```
 use image
 

@@ -77,12 +77,20 @@ static void fdg_jpeg_grey(stbi__jpeg *z, int j, int from) {
 }
 /* The coded data of a scan, instead of stb's bits: a buffer of 64 bits that takes 8 bytes at a time, and tables that
    give a code and the number after it in one look. The next bit is the highest of `bits`; n of them count, and
-   those below are the coming ones too, or 0. After a marker or the end of the data come zeros, as in stb. */
+   those below are the coming ones too, or 0. After a marker or the end of the data come zeros, as in stb; the
+   blocks after that one are grey up to the next restart marker, as in libjpeg. */
 #define FDG_JPEG_LOOK 10
+// The fuzzer marks the part of the file buffer that holds no data, so that ASan sees a read of it.
+#ifndef FDG_JPEG_GUARD
+#define FDG_JPEG_GUARD(p, n)
+#define FDG_JPEG_UNGUARD(p, n)
+#endif
+#define FDG_JPEG_BUF (1 << 16)
 typedef uint32_t fdg_jpeg_look[1 << FDG_JPEG_LOOK];  // with its length in the type, so that UBSan checks an index
 typedef struct {
     uint64_t bits;
     int n, marker;
+    int pad;  // of the n bits, the last ones that are made up: the data has ended
     const stbi_uc *p, *end;
     stbi__context *s;
     stbi_uc *buf;  // of a file
@@ -109,14 +117,32 @@ static void fdg_jpeg_table(fdg_jpeg_look *t, const stbi__huffman *h, int ac) {
             else (*t)[c] = (uint32_t)len | FDG_JPEG_CODE | run << 8 | (uint32_t)size << 12;
     }
 }
+// std/lib/jpeg.c: the tables of JPEG's Annex K, for brightness (l) and colour (c)
+extern const stbi_uc fdg_j_dcl_n[16], fdg_j_dcc_n[16], fdg_j_dc_v[12], fdg_j_acl_n[16], fdg_j_acl_v[162], fdg_j_acc_n[16], fdg_j_acc_v[162];
+/* A Huffman table the file leaves out: frames of Motion JPEG do, and mean the tables of Annex K, as other readers
+   take them. Only tables 0 and 1 have one. 0 when there is none. */
+static int fdg_jpeg_standard(stbi__huffman *h, int table, int ac) {
+    if (h->maxcode[17]) return 1;  // set by stbi__build_huffman, so the file has this table
+    if (table > 1) return stbi__err("no huffman table", "Corrupt JPEG");
+    const stbi_uc *n = ac ? (table ? fdg_j_acc_n : fdg_j_acl_n) : table ? fdg_j_dcc_n : fdg_j_dcl_n;
+    const stbi_uc *v = ac ? (table ? fdg_j_acc_v : fdg_j_acl_v) : fdg_j_dc_v;
+    int count[16], all = 0;
+    for (int i = 0; i < 16; i++) all += count[i] = n[i];
+    memcpy(h->values, v, (size_t)all);  // 12 or 162
+    return stbi__build_huffman(h, count);
+}
 static void fdg_jpeg_fill_slow(fdg_jpeg_bits *b) {
     while (b->n <= 56) {
         int c = 0;
         for (int second = 0;; second = 1) {
-            if (b->marker != STBI__MARKER_none) { c = 0; break; }
+            if (b->marker != STBI__MARKER_none) { c = 0; b->pad += 8; break; }
             if (b->p == b->end) {
-                int got = b->buf && b->s->read_from_callbacks ? b->s->io.read(b->s->io_user_data, (char *)b->buf, 1 << 16) : 0;
-                if (got <= 0) { b->buf = 0; c = 0; break; }
+                if (!b->buf) { c = 0; b->pad += 8; break; }
+                FDG_JPEG_UNGUARD(b->buf, FDG_JPEG_BUF);
+                int got = b->s->read_from_callbacks ? b->s->io.read(b->s->io_user_data, (char *)b->buf, FDG_JPEG_BUF) : 0;
+                if (got < 0) got = 0;
+                FDG_JPEG_GUARD(b->buf + got, FDG_JPEG_BUF - got);
+                if (got == 0) { b->buf = 0; c = 0; b->pad += 8; break; }
                 b->p = b->buf; b->end = b->buf + got;
             }
             c = *b->p++;
@@ -218,7 +244,12 @@ static int fdg_jpeg_decode_row(stbi__jpeg *z, fdg_jpeg_bits *b, int j) {
             stbi_uc *base = z->img_comp[n].data + (size_t)z->img_comp[n].w2 * rows * (j % FDG_JPEG_RING);
             for (int y = 0; y < z->img_comp[n].v; ++y)
                 for (int x = 0; x < z->img_comp[n].h; ++x) {
-                    if (!fdg_jpeg_block(z, b, data, n)) return 0;
+                    if (b->n < b->pad) memset(data, 0, sizeof data);
+                    else if (!fdg_jpeg_block(z, b, data, n)) {
+                        if (!b->pad || b->n - b->pad >= 16) return 0;
+                        memset(data, 0, sizeof data);  // the data ended in this block, perhaps in the middle of a code
+                        b->n = -1;
+                    }
                     z->idct_block_kernel(base + (size_t)z->img_comp[n].w2 * y * 8 + (i * z->img_comp[n].h + x) * 8, z->img_comp[n].w2, data);
                 }
         }
@@ -229,7 +260,7 @@ static int fdg_jpeg_decode_row(stbi__jpeg *z, fdg_jpeg_bits *b, int j) {
                 return 2;
             }
             stbi__jpeg_reset(z);
-            b->bits = 0; b->n = 0; b->marker = STBI__MARKER_none;
+            b->bits = 0; b->n = 0; b->pad = 0; b->marker = STBI__MARKER_none;
         }
     }
     return 1;
@@ -267,12 +298,20 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     if (!stbi__process_scan_header(z)) { result = 0; goto done; }
     if (z->scan_n != nc) goto done;
     stbi__jpeg_reset(z);
-    b = (fdg_jpeg_bits *)stbi__malloc(sizeof *b + (s->read_from_callbacks ? 1 << 16 : 0));
+    b = (fdg_jpeg_bits *)stbi__malloc(sizeof *b + (s->read_from_callbacks ? FDG_JPEG_BUF : 0));
     if (!b) { result = stbi__err("outofmem", "Out of memory"); goto done; }
-    b->bits = 0; b->n = 0; b->marker = STBI__MARKER_none;
+    b->bits = 0; b->n = 0; b->pad = 0; b->marker = STBI__MARKER_none;
     b->p = s->img_buffer; b->end = s->img_buffer_end; b->s = s;
     b->buf = s->read_from_callbacks ? (stbi_uc *)(b + 1) : 0;
+    if (b->buf) {  // what stb has read ahead goes there too
+        size_t ahead = (size_t)(b->end - b->p);  // at most the 128 bytes of stb's buffer
+        memcpy(b->buf, b->p, ahead);
+        b->p = b->buf; b->end = b->buf + ahead;
+        FDG_JPEG_GUARD(b->buf + ahead, FDG_JPEG_BUF - ahead);
+    }
     for (int k = 0; k < nc; k++) {
+        if (!fdg_jpeg_standard(z->huff_dc + z->img_comp[k].hd, z->img_comp[k].hd, 0) ||
+            !fdg_jpeg_standard(z->huff_ac + z->img_comp[k].ha, z->img_comp[k].ha, 1)) { result = 0; goto done; }
         fdg_jpeg_table(&b->dc[z->img_comp[k].hd], z->huff_dc + z->img_comp[k].hd, 0);
         fdg_jpeg_table(&b->ac[z->img_comp[k].ha], z->huff_ac + z->img_comp[k].ha, 1);
     }
@@ -328,6 +367,7 @@ static int fdg_jpeg_stream(stbi__jpeg *z, unsigned char *out, int w, int h) {
     }
     result = 1;
 done:
+    if (b && s->read_from_callbacks) FDG_JPEG_UNGUARD((stbi_uc *)(b + 1), FDG_JPEG_BUF);
     STBI_FREE(b);
     stbi__cleanup_jpeg(z);
     return result;

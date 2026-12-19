@@ -39,6 +39,33 @@ test "PNG keeps every pixel; JPEG comes close" {
 	assert image.get(bmp, 5, 5)==0xFF0000FF
 }
 
+// jpg without its Huffman tables (segments FFC4), or with other numbers for the tables that the scan (FFDA) uses
+fn no_tables(jpg: [u8], scan_tables: int) -> [u8] {
+	var out: [u8] = [0xFF, 0xD8]
+	var i = 2
+	while int(jpg[i+1])!=0xDA {
+		let n = 2+int(jpg[i+2])*256+int(jpg[i+3])
+		if int(jpg[i+1])!=0xC4 {
+			for k in i..i+n { push(out, jpg[k]) }
+		}
+		i += n
+	}
+	let start = len(out)
+	for k in i..len(jpg) { push(out, jpg[k]) }
+	if scan_tables>=0 { out[start+6] = scan_tables }
+	return out
+}
+
+test "a frame of Motion JPEG has no Huffman tables" {
+	let a = made(0, 70, 41)
+	let jpg = image.encode(a, "jpg", 85)?
+	let frame = no_tables(jpg, -1)
+	assert len(frame)<len(jpg)-400
+	assert sum(image.decode(frame)?)==sum(image.decode(jpg)?)
+	// no standard table has the number 2
+	if let m = image.decode(no_tables(jpg, 0x22)) { assert m.width<0 } else e { assert e=="decode: Corrupt JPEG" }
+}
+
 // A picture of one kind: 0 smooth, 1 one colour, 2 a repeated tile, 3 text-like rows, 4 noise; alpha varies.
 fn made(kind: int, w: int, h: int) -> image.Image {
 	let img = image.new(w, h, 0xF0F0F0FF)
