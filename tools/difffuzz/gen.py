@@ -1386,10 +1386,28 @@ class Gen:
         o, n, i, g = self.name("old"), self.name("n"), self.name("i"), self.name("g")
         size = self.r.randint(1, 6)
         first = self.flush(lambda: self.expr(t, 1))
-        where = self.pick(["item", "item", "map", "var", "opt"])
-        ty = {"item": f"[{tn(t)}]", "map": f"{{int: {tn(t)}}}", "var": tn(t), "opt": f"{tn(t)}?"}[where]
-        init = {"item": f"array({size}, {first})", "map": "{}", "var": first, "opt": "none"}[where]
-        self.emit(f"var {o}: {ty} = {init}")
+        where = self.pick(["item", "item", "map", "var", "opt", "field", "deep", "global"])
+        if where == "global" and t[0] != "struct":
+            where = "var"  # the first value of a global must not use names of a function
+        ty = {"item": f"[{tn(t)}]", "map": f"{{int: {tn(t)}}}", "var": tn(t), "opt": f"{tn(t)}?"}.get(where)
+        init = {"item": f"array({size}, {first})", "map": "{}", "var": first, "opt": "none"}.get(where, first)
+        path = o  # what is stored into
+        if where in ("field", "deep"):
+            # a struct that a statement changes, so not a value struct; `deep`: a struct in it is replaced
+            h = f"H{o}"
+            self.extra += [f"struct {h} {{", f"\tkept: {tn(t)}", "\tnote: str", "}"]
+            self.emit(f"let {o} = {h} {{ kept: {init}, note: \"n\" }}")
+            path = f"{o}.kept"
+            if where == "deep":
+                self.extra += [f"struct D{o} {{", f"\tbox: {h}", "}"]
+                self.emit(f"let {o}d = D{o} {{ box: {o} }}")
+                path = f"{o}d.box.kept"
+        elif where == "global":
+            path = f"g_{o}"
+            self.extra.append(f"var {path}: {tn(t)} = {self.const_struct(t[1])}")
+            self.emit(f"{path} = {init}")
+        else:
+            self.emit(f"var {o}: {ty} = {init}")
         self.emit(f"var {n} = 0")
         self.lam += 1  # no hoisting: the value is made in the loop
         self.scopes.append([{"n": i, "t": INT, "mut": False}])
@@ -1400,7 +1418,10 @@ class Gen:
         self.emit(f"\tlet {g} = \"{'x' * self.r.choice([1, 20, 300])} \"+str({i})")
         self.emit(f"\t{n} += len({g})")
         at = {"item": f"[{i}%{size}]", "map": f"[{i}%3]"}.get(where, "")
-        self.emit(f"\t{o}{at} = {v}")
+        if where == "deep" and self.chance(0.5):
+            self.emit(f"\t{o}d.box = H{o} {{ kept: {v}, note: \"m\" }}")
+        else:
+            self.emit(f"\t{path}{at} = {v}")
         self.emit("}")
         c = self.name("c")
         self.emit(f"let {c} = map(range(0, {self.r.randint(1, 40)}), x => \"c\"+str(x*{n}))")
@@ -1435,8 +1456,12 @@ class Gen:
                 self.emit("\t" + l)
             self.emit("}")
         else:
-            for l in out(o):
+            for l in out(path):
                 self.emit(l)
+
+    def const_struct(self, s):
+        zero = {INT: "0", LONG: "long(0)", U64: "u64(0)", F64: "0.0", F32: "f32(0.0)", BOOL: "false", STR: '""'}
+        return f"{s} {{ {', '.join(f'{f}: {zero[t] if isinstance(t, str) else self.const_struct(t[1])}' for f, t in self.structs[s])} }}"
 
     def struct_new(self, s):
         return f"{s} {{ {', '.join(f'{f}: {self.expr(t, 2)}' for f, t in self.structs[s])} }}"
@@ -1773,6 +1798,7 @@ class Gen:
     # ---- program
     def make(self):
         self.scopes = [[]]
+        self.extra = []  # structs and globals that statements asked for
         nst = self.r.randint(1, 3)
         for k in range(nst):
             s = f"S{k}"
@@ -1850,7 +1876,7 @@ class Gen:
             types.append(f"enum {e} {{ " + ", ".join(v + (f"({', '.join(tn(t) for t in ts)})" if ts else "") for v, ts in vs) + " }")
         for e, vs in self.kinds.items():
             types.append(f"enum {e} {{ " + ", ".join(vs) + " }")
-        types += GENERICS
+        types += self.extra + GENERICS
         types += [f"const {n} = {v}" for n, _, v in self.consts]
         return "\n".join(head + types + body + rec + main) + "\n" + extra
 
