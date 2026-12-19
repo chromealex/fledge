@@ -112,8 +112,9 @@ pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
     &["-Wl,--gc-sections"]
 };
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
-/// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
-pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };
+/// Also Winsock, for http and websocket (the linker takes it only when a program uses them), and no time of the build
+/// in the .exe: the same source gives the same file (tests/determinism.sh).
+pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-Wl,--no-insert-timestamp", "-lws2_32"] } else { &[] };
 /// gcc on Win64 aligns the stack to 16 bytes only (gcc bug 54412), but loads and stores 32-byte AVX values there with
 /// instructions that need 32: the assembler writes the unaligned ones (binutils 2.38). Also in build.rs.
 pub const UNALIGNED: &[&str] = if cfg!(windows) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };

@@ -190,7 +190,10 @@ static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
 
 char *tn_mark(void);
 void tn_release(char *m);
+void tn_thread_new(void);
+void tn_thread_lost(void);
 void tn_thread_init(void);
+void tn_thread_end(void);
 const char *tn_guarded(void (*f)(void *), void *arg);
 void *tn_module_text(const char *s, int64_t n);
 void *tn_module_struct(int64_t n);
@@ -648,6 +651,7 @@ static void *w_connection(void *u) {
     w_handler h = ((w_conn *)u)->handler;
     w_serve_one(u);
     tn_fn_drop(h);
+    tn_thread_end();
     return 0;
 }
 static void *w_accepting(void *u) {
@@ -669,8 +673,10 @@ static void *w_accepting(void *u) {
         if (!c) { nc_close(fd); continue; }
         c->handler = s->handler; c->fd = fd; c->tls = s->tls;
         tn_fn_keep(c->handler); // open connections go on when the server stops
-        if (!nc_spawn(0, w_connection, c)) { tn_fn_drop(c->handler); free(c); nc_close(fd); }
+        tn_thread_new();
+        if (!nc_spawn(0, w_connection, c)) { tn_thread_lost(); tn_fn_drop(c->handler); free(c); nc_close(fd); }
     }
+    tn_thread_lost(); // it ran no Fledge code
     return 0;
 }
 static __thread char w_start_err[400];
@@ -710,7 +716,10 @@ static int64_t w_start(int32_t port, w_handler handler, const char *cert, const 
     pthread_mutex_lock(&w_lock);
     for (int64_t i = 1; i < W_SERVERS && !id; i++) if (!w_servers[i]) { w_servers[i] = s; id = i; }
     pthread_mutex_unlock(&w_lock);
+    // counted before it runs: `main` may wait for what a handler will send
+    tn_thread_new();
     if (!id || !nc_spawn(&s->t, w_accepting, s)) {
+        tn_thread_lost();
         if (id) { pthread_mutex_lock(&w_lock); w_servers[id] = 0; pthread_mutex_unlock(&w_lock); }
         nc_close(s->fd); nc_wake_close(s->wake); h_tls_context_free(s->tls); free(s);
         return 0;

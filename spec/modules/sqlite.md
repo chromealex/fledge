@@ -7,6 +7,9 @@
 | `sqlite.open(path)` | `sqlite.Db!`; makes the file if needed; `":memory:"` keeps it in memory |
 | `sqlite.run(db, sql, values)` | `long!`: rows changed. Without values, sql may be a script of several statements |
 | `sqlite.rows(db, sql, values)` | `[[sqlite.Value]]!`: each row's columns in the order of the SELECT |
+| `sqlite.query(db, sql, values)` | `sqlite.Rows!`: a query whose rows come one by one, for results of any size |
+| `sqlite.next(q)` | the next row, `[sqlite.Value]?`; none at the end or after an error (`q.err`) |
+| `sqlite.stop(q)` | ends a query before its last row |
 | `sqlite.columns(db, sql)` | `[str]!`: the column names of a SELECT |
 | `sqlite.begin(db)`, `sqlite.commit(db)`, `sqlite.rollback(db)` | `!`: a transaction |
 | `sqlite.last_id(db)` | the rowid of the last INSERT |
@@ -23,6 +26,8 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
   one transaction: one `begin` and `commit` around 100,000 inserts instead of 100,000 commits.
 - Errors carry SQLite's message and the SQL: `sqlite: UNIQUE constraint failed: users.name in: insert ...`.
 - Text with zero bytes in it should be stored as Blob.
+- `rows` keeps the whole result in memory; `query` and `next` keep one row: loop with
+  `while true { if let r = sqlite.next(q) { ... } else { break } }`.
 
 ```
 use sqlite
