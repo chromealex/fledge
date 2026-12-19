@@ -42,6 +42,8 @@ stops while a benchmark of the job slots runs); `tools/difffuzz/report.py OUT` p
 | 14 | lspfuzz | `fledge lsp` hover on a field of a struct that has none (while the file has errors) panicked in lsp.rs | no hover there | tests/fuzz/lsp/hover_no_field.jsonl |
 | 15 | run.py, then by hand | the rest of #11: the JIT still died with SIGILL in 3 to 30% of the runs of endless recursion in `parallel { }`, builds more rarely, and an `http.serve` program on macOS died at the second request whose handler recursed without end on the same thread. macOS counts a thread as on its signal stack until the handler returns, so after a jump out of the handler the next overflow has no stack for it. The fix of #11 relied on `longjmp` to reset that; it takes the new state from a word of the buffer that `setjmp` does not write | on macOS the handlers of stack overflows and of trap instructions always return, into `_longjmp` or `tn_panic`; a guard is set only after its buffer is filled | tests/stack.sh (JIT too, 12 runs each), tests/net/check.py |
 | 16 | replay of #15 under ASan and UBSan | the new handlers of #15 read the context of the signal through its type, which asks for 16-byte alignment while the kernel gives 8 (undefined behaviour; no wrong result seen). In ASan builds, where `_longjmp` is a function of ASan that uses the stack, they also overwrote live variables (SIGSEGV or no end) | runtime.c `tn_regs_of` (memcpy), and in ASan builds the stack pointer on the dead part of the stack | tests/stack.sh (sanitizer build of the parallel recursion, macOS) |
+| 17 | selfhost work by hand; missed by parsefuzz | `fledge check` panicked on a template of JavaScript with an unclosed `${` (nothing or a character of several bytes after it), and the fix for `` `a${x` `` lost the x | lexer.rs `template`: without a `}` the value is the rest of the text. parsefuzz now makes templates and cuts them; it finds the old bug within two minutes, and plant.py checks that | tests/front_fuzz.sh, tests/fuzz/front/template_open*.in |
+| 18 | run.py (functions given to timers) | `receive` in `main` right after the first `jobs.after` stopped with FDG1020 "deadlock", although the timer would have sent: the scheduler thread counts as one that can go on, but only once it runs. The same gap in `websocket.start` and `http.start` was found by reading | std/jobs.c, http.c, websocket.c: the call that starts the threads returns when they count; the thread that accepts sockets counts too | tests/net/ok/wait_for_timer.fdg (timers; no test shows the gap of the servers) |
 | - | coordinator | u32 items/fields wrapped at 32 bits in every mode once a program used vector types (found by spec-freeze; all modes agreed, so a differential fuzzer could not see it) | cherry-picked 2ca7296 from claude/spec-freeze; run.py got mode `meta` (the same program plus a file of GPU code: output must not change) and gen.py second files mixing a kernel, vectors and sized ints | tests/ok/values.fdg |
 
 Memory (coordinator, 18 Dec): the owner saw a release binary of run.py at ~99 GB and an ASan one at ~360 GB around
@@ -71,6 +73,46 @@ time, FDG1009 in one mode needs the same output up to there, programs with `para
 the same place may differ in how far the output got, an ASan run that ends where all other modes time out is no
 difference, old binaries are deleted, and a reduction ends after 15 minutes.
 
+## What the earlier campaigns could not see
+
+None of the hours below count towards the 24 clean hours of 1.0. They found bugs, but "no findings" in them says less
+than it seems:
+
+- **Crashes looked like deep recursion.** The handlers of Fledge programs report a bad memory access as FDG1009
+  "stack overflow", like real recursion. When every mode made the same bad access, all of them agreed and nothing was
+  reported or recorded. All campaigns up to camp10 had this hole, in the programs and in the decoders. Since then
+  `faults.c` (macOS) compares the address with the stack of the thread, and an access outside of it is a crash.
+- **Accesses that do not fault**, such as a read of freed memory that is still mapped, are seen only under ASan: in
+  release code and in the VM, for every 4th program. Code of the JIT, of `fledge build` and of the closure interpreter
+  has no such check.
+- **Data races** were seen only when they changed the output. Since camp10 every 4th program that has threads also
+  runs under ThreadSanitizer (release code).
+- **A worker that died** ended with exit code 0 and an empty log. It did not happen in camp6 to camp10: the statistics
+  of every worker grow to the end. Campaigns before camp6 left no statistics, so nobody can tell. Now it fails the run.
+- **No function values were handed to `spawn`, timers and servers.** That they shared captured data with a function that
+  had returned was found by hand. Now `gen.py` makes them; the compiler from before that fix fails 8 of 24 such programs.
+
+`plant.py` shows that the fuzzers find what they should: it builds a compiler with known bugs in it, one or more for
+each fuzzer, and fails when one is not found.
+
+## The final run
+
+It decides about 1.0: 24 active hours on each of 14 cores, on the frozen commit, with nothing new. Two more cores reduce
+and replay findings, so that the others go on. The expected length is 24 active hours per counting core, about 27 hours on
+the clock of a quiet Mac. No benchmark and no other agent
+runs meanwhile. Only time in which a fuzzer really ran counts (`clock.py`).
+
+In a clean worktree at the frozen commit:
+
+    python3 tools/difffuzz/plant.py                              # all planted bugs found, or stop here
+    python3 tools/difffuzz/final.py prepare --commit HASH        # builds, checks the commit and the disks
+    caffeinate -is python3 tools/difffuzz/final.py run           # goes on where it was after a stop
+    python3 tools/difffuzz/final.py status                       # at any time; says PASSED only with all hours
+
+10 cores run programs, and one each aliases in parallel code, decoders, front end and `fledge lsp`. A worker without
+progress for 20 minutes raises an alarm, and a run with an alarm, a finding or an error of the harness has not passed.
+A fix after the freeze makes a new commit, and the hours start again.
+
 ## Hours
 
 Core-hours up to camp5 and of the trials are wall-clock time, so too high by an unknown part. From camp6 on they are
@@ -91,9 +133,10 @@ lower bound. Earlier reports gave the wall clock: for camp9 80.0 h instead of 29
 | 2026-12-18 | lsp (trials) | 0.08 | 12 650 sessions, 231 000 requests | #8, #9 |
 | 2026-12-18 | programs (camp6, camp7, camp8) | 1.23 + 1.18 + 3.54 | 704 + 743 + 2 115 (862 with ASan) | #11 |
 | 2026-12-18 | front end (camp6, camp7, camp8) | 0.43 + 0.45 + 0.58 | 59 720 + 95 728 + 130 568 | #10 |
-| 2026-12-18 | decoders (camp7, camp8) | 36 600 + 1 548 900 | none |
-| 2026-12-18 | lsp (camp8) | 32 911 sessions | none |
+| 2026-12-18 | decoders (camp7, camp8) | 0.03 + 0.45 | 36 600 + 1 548 900 | none |
+| 2026-12-18 | lsp (camp8) | 0.40 | 32 911 sessions | none |
 | 2026-12-18/19 | programs (camp9, 20 h) | 18.40 | 25 478 (6 183 with ASan) | #12, #13, #15 |
 | 2026-12-18/19 | decoders (camp9) | 3.72 | 19 929 600 | none |
 | 2026-12-18/19 | front end (camp9) | 4.10 | 1 440 629 | none |
 | 2026-12-18/19 | lsp (camp9) | 3.37 | 688 371 sessions | #14 |
+| 2026-12-19 | programs, front end, decoders (camp10, stopped for the new harness) | 2.32 + 0.50 + 0.27 | 1 205 + 26 956 + 470 100 | none |

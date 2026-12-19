@@ -33,6 +33,12 @@ def active():
     return _active
 
 
+def goes_on(hours, wall, start, less=0.0):
+    """Whether a fuzzer that began at `start` (time.time()) still has time: `hours` of active time without `less`
+    seconds (flag --active, for runs whose hours are counted), or of wall-clock time (a campaign that must end)."""
+    return time.time() - start < hours * 3600 if wall else active() - less < hours * 3600
+
+
 def run(cmd, inp=None, timeout=10, env=None):
     """Like subprocess.run with captured output: (exit code or 'timeout', stdout, stderr); time when this process
     was stopped does not count."""
