@@ -183,6 +183,7 @@ class Gen:
         self.lam = 0  # >0 inside an inline function: nothing can be hoisted
         self.uses = set()
         self.ret = None
+        self.strict = False  # in a `checked` block: no sums of a `parallel for` there
         self.chan_ok = True
 
     # ---- small helpers
@@ -328,7 +329,11 @@ class Gen:
         if d >= 4 or self.chance(0.2 + 0.17 * d):
             return self.leaf(t)
         f = {INT: self.int_e, LONG: self.long_e, U64: self.u64_e, F64: self.f64_e, F32: self.f32_e, BOOL: self.bool_e, STR: self.str_e}[t]
-        return f(d + 1)
+        e = f(d + 1)
+        # spec/numbers.md: ints that wrap, longs that stop
+        if t in (INT, LONG, U64) and self.chance(0.05):
+            e = f"{self.pick(['unchecked', 'unchecked', 'checked'])}({e})"
+        return e
 
     def idx(self, n, d):
         """An index into something of length n, usually in range."""
@@ -947,6 +952,10 @@ class Gen:
             return self.keep_loop(depth)
         if c == 37 and self.modules:
             return self.module_stmt()
+        if c == 39:
+            return self.mode_block(depth)
+        if c == 40:
+            return self.wrapped_stmt()
         if c == 38:
             return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt])()
         return self.decl()
@@ -1336,13 +1345,88 @@ class Gen:
         self.emit(f"print(str({n} > {src(b)}) + \" \" + str({n} == {n}))")
         self.emit(f"print(long({n} % {conv}(1000000007)))" if t == "i128" else f"print(u64({n} % u128(u64(1000000007))))")
 
+    def mode_block(self, depth):
+        """Statements in `unchecked { }` or `checked { }`, also in one another."""
+        word = self.pick(["unchecked", "unchecked", "checked"])
+        outer, self.strict = self.strict, word == "checked"
+        self.emit(word + " {")
+        self.block(self.r.randint(1, 4), depth + 1)
+        self.emit("}")
+        self.strict = outer
+
+    def wrapped_stmt(self):
+        """A value that wrapped, or may have, where the range of an int decides about a check: as index, bound of a
+        slice or a loop, size, shift, divisor, small item and condition."""
+        if self.lam:
+            return self.print_stmt()
+        a, w, i, s = self.name("wa"), self.name("w"), self.name("i"), self.name("s")
+        k = self.r.randint(1, 9)
+        self.emit(f"let {a} = array({k}, {self.r.randint(0, 9)})")
+        x = self.flush(lambda: self.expr(INT, 2))
+        y = self.flush(lambda: self.expr(INT, 2))
+        big = self.pick(["2147483647", "2147483600", "65536", "-2147483647", "46341", "1", "3"])
+        e = self.pick([f"{x}+{big}", f"({x})*{big}", f"({x})*({y})+{big}", f"{big}-({x})", f"-(({x})-{big})",
+                       f"abs(({x})*{big})", f"int(long({x})*long({big}))", f"({x})*31+({y})", f"(({x})&7)+{big}"])
+        if self.chance(0.5):
+            self.emit(f"let {w} = unchecked({e})")
+        else:
+            self.emit(f"var {w} = {x}")
+            self.emit("unchecked {")
+            self.emit(f"\t{w} {self.pick(['+=', '*=', '-='])} {big}")
+            self.emit(f"\t{w}{self.pick(['++', '--'])}")
+            self.emit("}")
+        c = self.r.randint(0, 10)
+        low = self.pick(["&7", "&3", "%5", "|0", ">>28", ""]) if self.chance(0.8) else ""
+        if c == 0:
+            self.emit(f"if {w} < len({a}) && {w} > -3 {{")
+            self.emit(f"\tprint({a}[{w}])")
+            self.emit("}")
+        elif c == 1:
+            self.emit(f"{a}[{w}{low}] = 1" if self.chance(0.5) else f"print({a}[{w}{low}])")
+        elif c == 2:
+            self.emit(f"print(len({a}[min({w}{low}, {k})..]))")
+        elif c == 3:
+            self.emit(f"var {s} = 0")
+            self.emit(f"for {i} in 0..{k} {{")
+            self.emit(f"\tunchecked {{ {s} += {a}[{i}*({w}{low})] }}")
+            self.emit("}")
+            self.emit(f"print({s})")
+        elif c == 4:
+            self.emit(f"var {s} = 0")
+            self.emit(f"for {i} in {w}..unchecked({w}+{self.r.randint(0, 9)}) {{")
+            self.emit(f"\t{s} += {i}&3")
+            self.emit("}")
+            self.emit(f"print({s})")
+        elif c == 5:
+            self.emit(f"print(len(array(min({w}{low}, 99), 0)))")
+        elif c == 6:
+            self.emit(f"print($\"{{1<<{w}}} {{{w}>>{w}}} {{7/({w}|1)}} {{{w}%({w}|1)}}\")")
+        elif c == 7:
+            t = self.pick(["u8", "i8", "u16", "i16", "u32"])
+            self.emit(f"let {s}: [{t}] = [0, 0]")
+            self.emit(f"unchecked {{ {s}[0] = {w} }}")
+            self.emit(f"unchecked {{ {s}[0] += {self.pick(['1', '250', w])} }}")
+            self.emit(f"print({s}[0])")
+            self.emit(f"print({a}[{s}[0]{self.pick(['&7', '%5'])}])")
+        elif c == 8:
+            self.emit(f"print($\"{{{w} > 0}} {{unchecked({w}+1) > {w}}} {{abs({w}/2)}}\")")
+        elif c == 9:
+            # a check of the range, and after it the same value wrapped once more
+            self.emit(f"if {w} >= 0 && {w} < {k} {{")
+            self.emit(f"\tprint({a}[unchecked({w}+{self.pick(['2147483647', '1', '-1', '4'])})])")
+            self.emit("}")
+        else:
+            self.emit(f"print(\"abcdef\"[unchecked({w}{low}+1)])")
+        self.emit(f"print({w})")
+        self.declare(w, INT, False)
+
     def errenum_stmt(self):
         """T!E with an enum of the program."""
         if self.lam:
             return self.print_stmt()
         e = self.flush(lambda: self.expr(INT, 1))
         y, er = self.name("y"), self.name("e")
-        self.emit(f"if let {y} = checked({e}) {{")
+        self.emit(f"if let {y} = small({e}) {{")
         self.emit(f"\tprint({y})")
         self.emit(f"}} else {er} {{")
         self.emit(f"\tmatch {er} {{")
@@ -1595,7 +1679,7 @@ class Gen:
 
     def parallel_stmt(self):
         """parallel for with slots and a long sum: the body only reads outer data."""
-        if self.lam or self.loops:
+        if self.lam or self.loops or self.strict:
             return self.print_stmt()
         out, tot, i = self.name("out"), self.name("tot"), self.name("i")
         n = self.r.randint(0, 40)
@@ -2391,7 +2475,7 @@ class Gen:
 
 
 GENERICS = """enum Bad { TooBig(int), Negative }
-fn checked(x: int) -> int!Bad {
+fn small(x: int) -> int!Bad {
 	if x < 0 {
 		fail(Negative)
 	}
@@ -2403,7 +2487,7 @@ fn checked(x: int) -> int!Bad {
 fn checked_all(xs: [int]) -> int! {
 	var t = 0
 	for x in xs {
-		t += checked(x)?
+		t += small(x)?
 	}
 	return t
 }
