@@ -48,7 +48,7 @@ typedef fledge_value (*fledge_host_fn)(void *user, const fledge_value *args, int
 
 /* Add a host function for the programs compiled after this. header is its Fledge header, such as
  * "fn clamp(x: int, lo: int, hi: int) -> int"; it takes and gives int, long, f64, bool and str.
- * Gives 0, or 1 when the header is not one. */
+ * Gives 0, or 1 when the header is not one or f is NULL. */
 int32_t fledge_host(const char *header, fledge_host_fn f, void *user);
 
 /* Compile source. Gives the program, or NULL and the errors as JSON in *error (as `fledge check` prints
@@ -59,6 +59,12 @@ fledge_program *fledge_compile(const char *source, char **error);
  * 1 when there is no such function or the values do not fit it, 101 for a runtime error such as a failed
  * index or an unhandled error; then *error has the JSON, as `fledge run` prints it. */
 int32_t fledge_call(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
+
+/* EXPERIMENTAL: fledge_call for a function that gives a str: *result has a copy that belongs to the host, also after
+ * later calls and fledge_free. Free it with fledge_free_string(result.s, result.len). A struct or an array as the
+ * result is refused with 1; other results are as from fledge_call. */
+int32_t fledge_call_owned(fledge_program *p, const char *name, const fledge_value *args, int32_t n, fledge_value *result, char **error);
+void fledge_free_string(const char *s, int64_t len);
 
 /* EXPERIMENTAL: replace the functions of p with those of source, also while a call runs (from a host
  * function, or another thread): running calls finish with the old code, the next call of each function
