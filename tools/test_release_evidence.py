@@ -69,6 +69,19 @@ class Evidence(unittest.TestCase):
         self.refused("CI run 1: is of commit aaaa", B)
         self.refused("f1.json: is of commit aaaa", B)
 
+    def test_ci_all_jobs(self):
+        self.plan["job_lists"] = {"release": ["linux", "arm"]}
+        self.item("02")["jobs"] = "release"
+        self.refused("02.1: no run is named with all its jobs, there is no arm")
+        self.plan["job_lists"]["release"] = ["linux", "win"]
+        self.ev["items"]["02.1"][0]["jobs"] = ["linux", "win"]
+        self.refused("job win is failure")
+        self.plan["job_lists"]["release"] = ["linux"]
+        self.ev["items"]["02.1"][0]["jobs"] = ["linux"]
+        self.assertEqual(self.errors(), [])
+        self.item("02")["jobs"] = "other"
+        self.refused("jobs names a list")
+
     def test_ci(self):
         for p, want in (({"run": 2, "jobs": ["linux"]}, "is of commit bbbb"), ({"run": 1, "jobs": ["win"]}, "failure"), ({"run": 1, "jobs": ["mac"]}, "still running"), ({"run": 1, "jobs": ["nosuch"]}, "missing"), ({"run": 1, "jobs": ["two"]}, "two is failure, success"), ({"run": 1, "jobs": []}, "the jobs that count"), ({"run": "1", "jobs": ["linux"]}, "run number")):
             self.ev["items"]["02.1"] = [{"kind": "ci", **p}]

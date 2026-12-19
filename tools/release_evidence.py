@@ -30,7 +30,9 @@ EVIDENCE.json is made for one commit and is not kept in git (a file cannot name 
                                                   names the scripts for another system: {"win_align": "Windows"}.
                                                   One that failed first on the commit needs its reason here:
                                                   "reruns": {"net": "port 80 was taken by another program"}
-  {"kind": "ci", "run": 123, "jobs": ["linux-x86-64"]}   a GitHub Actions run; asked from GitHub with `gh`
+  {"kind": "ci", "run": 123, "jobs": ["linux-x86-64"]}   a GitHub Actions run; asked from GitHub with `gh`. An item with
+                                                  "jobs": "release" needs one run with all jobs that "job_lists" of
+                                                  the checklist has under that name
   {"kind": "fuzz", "record": "fuzz.json"}         {"commit", "log", "log_sha256", "seconds", "findings", "unresolved"};
                                                   seconds of several records add up; "needs_seconds" of the item
   {"kind": "file", "path": "spec/packages.md", "has": "## Threat model"}   a file of the commit with this text
@@ -140,6 +142,8 @@ def plan_errors(plan, road, read):
                 errs.append(f"{k}: needs a text and kinds of proof out of {', '.join(KINDS)}")
             if "fuzz" in (needs or []) and not (type(i.get("needs_seconds")) is int and i["needs_seconds"] > 0):
                 errs.append(f"{k}: a fuzz item says needs_seconds")
+            if "jobs" in i and ("ci" not in (needs or []) or not plan.get("job_lists", {}).get(i["jobs"])):
+                errs.append(f"{k}: jobs names a list in job_lists, for a ci proof")
             if i.get("after", "tag") != "tag" or ("after" in i and needs != ["ci"]):
                 errs.append(f"{k}: after says tag, and needs ci only")
             for key in ("deferred", "decision"):
@@ -316,7 +320,8 @@ def validate(plan, road, ev, commit, base, read, ci=gh_run, names=None, tag=None
             errs = out[i["id"]] = []
             if "deferred" in i or ("after" in i and not tag):
                 continue
-            kinds, secs, logs = set(), 0, set()
+            kinds, secs, logs, left = set(), 0, set(), None
+            jobs = plan["job_lists"][i["jobs"]] if "jobs" in i else []
             for p in given.get(i["id"]) or []:
                 try:
                     if "after" in i and isinstance(p, dict) and type(p.get("run")) is int:
@@ -327,11 +332,15 @@ def validate(plan, road, ev, commit, base, read, ci=gh_run, names=None, tag=None
                     if log and log in logs:
                         raise Bad("the same fuzz log counts once")
                     kinds.add(k)
+                    if k == "ci" and (left is None or left):
+                        left = [j for j in jobs if j not in p["jobs"]]
                     logs.add(log)
                     secs += n
                 except (Bad, OSError, UnicodeDecodeError) as e:
                     errs.append(str(e))
             errs += [f"no {k} proof" for k in i["needs"] if k not in kinds]
+            if left:
+                errs.append("no run is named with all its jobs, there is no " + ", ".join(left))
             if "fuzz" in kinds and secs < i.get("needs_seconds", 0):
                 errs.append(f"{secs / 3600:.1f} of {i['needs_seconds'] / 3600:.0f} hours of fuzzing")
     general += [f"{k}: there is no such item" for k in given if k not in out]

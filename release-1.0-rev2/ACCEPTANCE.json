@@ -2,6 +2,26 @@
  "elsewhere": {
   "win_align": "Windows"
  },
+ "job_lists": {
+  "release": [
+   "build aarch64-apple-darwin",
+   "build x86_64-apple-darwin",
+   "build x86_64-unknown-linux-gnu",
+   "build aarch64-unknown-linux-gnu",
+   "build x86_64-pc-windows-gnu",
+   "test x86_64-apple-darwin language",
+   "test x86_64-apple-darwin std",
+   "test x86_64-apple-darwin graphics",
+   "test x86_64-pc-windows-gnu language",
+   "test x86_64-pc-windows-gnu std",
+   "test x86_64-pc-windows-gnu graphics",
+   "install aarch64-apple-darwin",
+   "install x86_64-apple-darwin",
+   "install x86_64-unknown-linux-gnu",
+   "install aarch64-unknown-linux-gnu",
+   "install x86_64-pc-windows-gnu"
+  ]
+ },
  "stages": {
   "01": {
    "acceptance": "Integrate existing branches; full suite green on exact head.",
@@ -361,7 +381,8 @@
      "what": "Clean install, run, test and release build on Linux x64, Linux arm64, macOS arm64, macOS x64 and Windows x64",
      "needs": [
       "ci"
-     ]
+     ],
+     "jobs": "release"
     },
     {
      "id": "10.2",
@@ -796,7 +817,8 @@
      "what": "Five desktop archives with SHA-256, installed on clean runners",
      "needs": [
       "ci"
-     ]
+     ],
+     "jobs": "release"
     },
     {
      "id": "23.2",
@@ -841,11 +863,12 @@
     },
     {
      "id": "24.4",
-     "what": "The release run of the tag itself is green: build and install of all five targets, before anyone publishes",
+     "what": "The release run of the tag itself is green: build, tests and install of all five targets, before anyone publishes",
      "needs": [
       "ci"
      ],
-     "after": "tag"
+     "after": "tag",
+     "jobs": "release"
     }
    ]
   }
