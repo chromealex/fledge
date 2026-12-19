@@ -867,9 +867,13 @@ pub fn verify(o: &Verify) -> R {
     let mut g = Graph::default();
     for files in &mut programs(o.path)? {
         let main = norm(&files.all[0].shown);
-        let text = match files.front() {
-            Ok(_) => format!("{{\"ok\":true{}}}", crate::diag::warnings(files)),
-            Err(e) => {
+        let found = match files.front() {
+            Ok(prog) => files.certain(&prog),
+            Err(e) => e,
+        };
+        let text = match found {
+            e if e.is_empty() => format!("{{\"ok\":true{}}}", crate::diag::warnings(files)),
+            e => {
                 broken.insert(main.clone());
                 crate::diag::report(files, &e)
             }
@@ -994,7 +998,10 @@ pub fn fixes(read: &dyn Fn(&HashMap<String, String>) -> Files) -> (usize, HashMa
     for _ in 0..50 {
         let mut files = read(&changed);
         // errors, and the warnings that have a fix
-        let errs = files.front().err().unwrap_or_default();
+        let errs = match files.front() {
+            Ok(prog) => files.certain(&prog),
+            Err(e) => e,
+        };
         let mut fixes: Vec<_> = errs.into_iter().chain(files.warns.drain(..)).filter_map(|e| e.fix).collect();
         // the files of fetched packages stay as their hash says
         fixes.retain(|f| !files.all[files.at(f.s)].path.starts_with('@'));
@@ -1103,7 +1110,11 @@ pub fn fix(path: &str, write: bool, format: bool, set: &dyn Fn(&mut Files)) -> R
         }
     }
     let mut files = load(&changed);
-    let left = files.front().err().map(|e| parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null).get("errors").clone());
+    let left = match files.front() {
+        Ok(prog) => Some(files.certain(&prog)).filter(|e| !e.is_empty()),
+        Err(e) => Some(e),
+    };
+    let left = left.map(|e| parse(&crate::diag::report(&files, &e)).unwrap_or(J::Null).get("errors").clone());
     let mut v = vec![("ok", J::Bool(left.is_none())), ("fixed", num(n)), ("written", J::Bool(write)), ("edits", J::Arr(edits))];
     if let Some(e) = left {
         v.push(("errors", e));

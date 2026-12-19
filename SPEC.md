@@ -256,6 +256,8 @@ There are no methods, exceptions or macros. Operators of your structs and interf
 
 ## Errors
 
+An index or slice that is out of range in every run that gets to it is a compile error (FDG0030), as `f[3]` after `if len(f) != 3 { return }`; one that only may be is checked at run time (FDG1001, FDG1006).
+
 Codes: FDG0xxx compile errors, FDG1xxx runtime errors (stop the program or fail the current test), FDG2xxx warnings (in `"warnings"` of the JSON; the program still runs). Source files end in `.fdg`. Every code, with an example and the fix: `fledge spec codes`; one of them: `fledge explain FDG0005`.
 
 ## Limits of version 1.0
