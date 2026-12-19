@@ -14,7 +14,7 @@ elif work == "png-write":
     print("true" if out.tell() > 0 else "false")
 elif work == "jpeg-write":
     out = io.BytesIO()
-    img.convert("RGB").save(out, "JPEG", quality=90)
+    img.convert("RGB").save(out, "JPEG", quality=91, subsampling=0)
     print("true" if out.tell() > 0 else "false")
 else:
     print(f"{img.width}x{img.height}")

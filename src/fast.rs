@@ -451,8 +451,8 @@ impl Facts {
                     let fails = texts || x.params.iter().any(|t| t.small() && *t != Ty::F32);
                     // an objc.id result is recorded in the region of the call, which releases it (spec/modules/objc.md)
                     // a function value given to C or JavaScript may be called after the call returns (an event handler):
-                    // it and what it holds must stay, so callers keep what they made
-                    let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..)));
+                    // it and what it holds must stay, so callers keep what they made; servers and timers get a copy
+                    let keeps = x.params.iter().any(|t| matches!(t, Ty::Fn(..))) && !crate::conc::HANDS.contains(&x.sym.as_str());
                     Info { pure: false, fails, cost: None, makes: texts || x.ret == Ty::Obj, keeps, resizes: false, objc: x.ret == Ty::Obj }
                 }
                 None => l.block(&f.body),

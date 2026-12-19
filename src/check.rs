@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod shared;
 mod generic;
 mod sums;
 pub mod global;
@@ -804,6 +805,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    if c.errs.is_empty() {
+        c.errs.extend(shared::races(p));
     }
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
@@ -4880,7 +4884,6 @@ fn fit(v: i128, ty: &Ty) -> Result<i128, &'static str> {
         _ => Ok(v), // an i128 or the bits of a u128
     }
 }
-/// The value of a checked constant, computed exactly as at run time.
 /// Does the constant expression use a value whose check failed?
 fn uses_err(e: &Expr) -> bool {
     has_err(&e.ty)
@@ -4891,7 +4894,15 @@ fn uses_err(e: &Expr) -> bool {
         }
 }
 
+/// The value of a checked constant, computed exactly as at run time: an f32 is rounded after each operation. (f64 has
+/// more than twice the digits of f32, so rounding the f64 result gives the f32 result.)
 fn fold(e: &Expr) -> Result<EK, &'static str> {
+    Ok(match fold_wide(e)? {
+        EK::Float(v) if e.ty == Ty::F32 => EK::Float(v as f32 as f64),
+        k => k,
+    })
+}
+fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
     let (op, l, r) = match &e.k {
         EK::Widen(x) => return fold(x),
         EK::Inv(x) => {

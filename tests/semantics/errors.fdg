@@ -1,0 +1,133 @@
+// spec/numbers.md: which integer operations stop the program, and with what. Run with the name of a case.
+fn side(l: [int], v: int) -> int { push(l, v)
+	return v }
+fn t1(x: int) -> int { return x+1 }
+fn t2(x: int) -> int { return -x }
+fn t3(x: int) -> int { return abs(x) }
+fn t4(x: int, y: int) -> int { return x/y }
+fn t5(x: int, y: int) -> int { return x%y }
+fn t6(x: long, y: long) -> long { return x/y }
+fn t7(x: long, y: long) -> long { return x%y }
+fn t8(x: int) -> int { return x*x }
+fn t9(x: long) -> int { return int(x) }
+fn t10(x: int) -> int { let a: [u8] = [0]
+	a[0] = x
+	return a[0] }
+fn t11(x: int) -> int { let a: [u8] = [250]
+	a[0] += x
+	return a[0] }
+fn t12(x: int) -> int { var y = x
+	y <<= 1
+	return y }
+fn t13(x: u64, y: u64) -> u64 { return x/y }
+fn t14(x: i128, y: i128) -> i128 { return x/y }
+fn t15(x: i128, y: i128) -> i128 { return x%y }
+fn t16(x: int) -> int { let l: [int] = []
+	let a = [1, 2]
+	a[side(l, x)] = side(l, 7)
+	return len(l) }
+fn t17(x: int) -> int { var y = x
+	y++
+	return y }
+fn t18(x: long) -> u64 { return u64(x) }
+fn t19(x: u64) -> long { return long(x) }
+fn t20(x: u64) -> int { return int(x) }
+fn t21(a: [int]) -> long { return sum(a) }
+fn t22(x: int) -> str { return chr(x) }
+fn t23(a: [long]) -> long { return sum(a) }
+fn t24(x: int) -> int { let l: [int] = []
+	let r = side(l, 1)/x+side(l, 2)
+	return r }
+fn main() {
+	let k = args()[0]
+	if k=="1" {
+		print(t1(2147483647))
+	}
+	if k=="2" {
+		print(t2(-2147483647-1))
+	}
+	if k=="3" {
+		print(t3(-2147483647-1))
+	}
+	if k=="4" {
+		print(t4(-2147483647-1, -1))
+	}
+	if k=="4b" {
+		print(t4(1, 0))
+	}
+	if k=="5" {
+		print(t5(-2147483647-1, -1))
+	}
+	if k=="5b" {
+		print(t5(1, 0))
+	}
+	if k=="6" {
+		print(t6(-9223372036854775807-1, -1))
+	}
+	if k=="6b" {
+		print(t6(1, 0))
+	}
+	if k=="7" {
+		print(t7(-9223372036854775807-1, -1))
+	}
+	if k=="8" {
+		print(t8(65536))
+	}
+	if k=="9" {
+		print(t9(2147483648))
+	}
+	if k=="10" {
+		print(t10(256))
+	}
+	if k=="10b" {
+		print(t10(-1))
+	}
+	if k=="11" {
+		print(t11(6))
+	}
+	if k=="12" {
+		print(t12(1073741824))
+	}
+	if k=="13" {
+		print(t13(1, 0))
+	}
+	if k=="14" {
+		print(t14(i128(1)<<127, -1))
+	}
+	if k=="14b" {
+		print(t14(1, 0))
+	}
+	if k=="15" {
+		print(t15(i128(1)<<127, -1))
+	}
+	if k=="16" {
+		print(t16(5))
+	}
+	if k=="17" {
+		print(t17(2147483647))
+	}
+	if k=="18" {
+		print(t18(-1))
+	}
+	if k=="19" {
+		print(t19(18446744073709551615))
+	}
+	if k=="20" {
+		print(t20(18446744073709551615))
+	}
+	if k=="21" {
+		print(t21([2147483647, 2147483647]))
+	}
+	if k=="22" {
+		print(len(t22(256)))
+	}
+	if k=="22b" {
+		print(len(t22(-1)))
+	}
+	if k=="23" {
+		print(t23([9223372036854775807, 1]))
+	}
+	if k=="24" {
+		print(t24(0))
+	}
+}

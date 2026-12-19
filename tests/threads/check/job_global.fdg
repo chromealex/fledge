@@ -1,0 +1,12 @@
+// expect FDG0012 "uses the global `n`"
+var n = 0
+
+fn one() {
+	n += 1
+}
+
+fn main() {
+	let g = graph()
+	job(g, () => one())
+	run(g)
+}

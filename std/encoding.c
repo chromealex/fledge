@@ -377,5 +377,6 @@ _Bool fdg_encoding_is_utf8(const char *s, int64_t n) { return en_is_utf8((const 
 
 double fdg_encoding_f32_from(uint64_t b) { uint32_t u = (uint32_t)b; float f; memcpy(&f, &u, 4); return f; }
 double fdg_encoding_f64_from(uint64_t b) { double f; memcpy(&f, &b, 8); return f; }
-uint64_t fdg_encoding_f32_bits(double x) { float f = (float)x; uint32_t b; memcpy(&b, &f, 4); return b; }
-uint64_t fdg_encoding_f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return b; }
+// every NaN gives the same bits (spec/numbers.md)
+uint64_t fdg_encoding_f32_bits(double x) { float f = (float)x; uint32_t b; memcpy(&b, &f, 4); return x != x ? 0x7fc00000u : b; }
+uint64_t fdg_encoding_f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return x != x ? 0x7ff8000000000000ull : b; }

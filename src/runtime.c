@@ -4001,6 +4001,7 @@ TN int32_t tn_cap_take_llm(void) {
 //   `a S T` array of items of S bytes, `m K T` map (K as in tn_map_put), `r Z N (o t)*` struct of Z bytes with
 //   N fields to copy, `e V (Z N (o t)*)*` enum with V variants (Z 0: a variant without values, which is static),
 //   `q` an objc.id: the same object, owned by the region that the copy is in,
+//   `f` a function value: its own descriptor lies behind the address of its code (`describe` in src/conc.rs),
 //   `o Z O T` (only first) `T?` of Z bytes with the value at O.
 // Parts of `parallel` that keep what they make allocate in a loan arena of their worker, which the owner lists
 // in its own arena (tn_own_big with size TN_LOAN), so that a release there frees it like a big block.
@@ -4080,11 +4081,46 @@ static void tn_cb_unwind(void) {
     while (tn_cb_top && tn_cb_top->guard == tn_guard) { tn_cb_top->frees = 0; tn_cb_leave(0); }
 }
 
-typedef struct { int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
+// What the copy of a function value has copied so far, old to new address: data that it reaches in two ways is
+// copied once, and data that holds the function itself comes to an end. An open hash table.
+typedef struct { int64_t (*e)[2], n, cap; } tn_memo;
+static int64_t *tn_memo_at(const tn_memo *m, int64_t v) {
+    for (uint64_t i = ((uint64_t)v * 0x9E3779B97F4A7C15ull) >> 20;; i++) {
+        int64_t *x = m->e[i & (uint64_t)(m->cap - 1)];
+        if (!x[0] || x[0] == v) return x;
+    }
+}
+static int64_t tn_memo_get(const tn_memo *m, int64_t v) { return m->cap ? tn_memo_at(m, v)[1] : 0; }
+static void tn_memo_put(tn_memo *m, int64_t v, int64_t to) {
+    if (2 * m->n >= m->cap) {
+        tn_memo b = { 0, m->n, m->cap ? 2 * m->cap : 64 };
+        b.e = calloc((size_t)b.cap, sizeof *b.e);
+        if (!b.e) tn_panic(10, 0, 0, 0);
+        for (int64_t i = 0; i < m->cap; i++) if (m->e[i][0]) memcpy(tn_memo_at(&b, m->e[i][0]), m->e[i], sizeof *b.e);
+        free(m->e);
+        *m = b;
+    }
+    int64_t *x = tn_memo_at(m, v);
+    m->n += !x[0];
+    x[0] = v; x[1] = to;
+}
+typedef struct { tn_memo *memo; int n; int **ent; int *buf; int *ent0[8]; int buf0[48]; } tn_desc; // ent0, buf0: short ones need no malloc
 // set by the interpreter, which runs parallel code on machines of its own
 TN_VAR void (*tn_conc_hook)(void *cl, int64_t n, int64_t a, int64_t b, int64_t c);
+// The number at *p, before e, after spaces; *p moves past it. Not strtol: texts of the program have no zero byte at
+// their end, and what follows one in memory may be a digit.
+static int64_t tn_next_num(const char **p, const char *e) {
+    const char *q = *p;
+    while (q < e && *q == ' ') q++;
+    int neg = q < e && *q == '-';
+    int64_t v = 0;
+    for (q += neg; q < e && *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
+    *p = q;
+    return neg ? -v : v;
+}
 static void tn_desc_of(tn_desc *d, const tn_str *s) {
     int cnt = 1;
+    d->memo = 0;
     for (int i = 0; i < s->len; i++) cnt += s->d[i] == '|';
     d->ent = cnt <= 8 ? d->ent0 : malloc(sizeof(int *) * (size_t)cnt);
     d->buf = s->len + 2 <= 48 ? d->buf0 : malloc(sizeof(int) * (size_t)(s->len + 2));
@@ -4099,7 +4135,7 @@ static void tn_desc_of(tn_desc *d, const tn_str *s) {
         if (*p == '|') { d->ent[k++] = d->buf + j; p++; }
         else if (*p == ' ') p++;
         else if (*p >= 'a' && *p <= 'z') d->buf[j++] = *p++;
-        else { char *q; d->buf[j++] = (int)strtol(p, &q, 10); p = q > p ? q : p + 1; }
+        else { const char *q = p; d->buf[j++] = (int)tn_next_num(&q, e); p = q > p ? q : p + 1; }
     }
     d->n = k;
 }
@@ -4118,23 +4154,43 @@ static void tn_cp_item(const tn_desc *d, int t, char *to, const char *from) {
     v = tn_cp_val(d, t, v);
     memcpy(to, &v, 8);
 }
-static int64_t tn_cp_fields(const tn_desc *d, const int *y, int64_t v) {
+static int64_t tn_cp_fields_at(const tn_desc *d, const int *y, int64_t v, char *p) {
     int z = y[0], n = y[1];
-    char *p = tn_alloc(z);
     memcpy(p, (char *)v, (size_t)z);
     for (int k = 0; k < n; k++) tn_cp_item(d, y[3 + 2 * k], p + y[2 + 2 * k], (char *)v + y[2 + 2 * k]);
     return (int64_t)p;
 }
+static int64_t tn_cp_fields(const tn_desc *d, const int *y, int64_t v) {
+    char *p = tn_alloc(y[0]);
+    if (d->memo) tn_memo_put(d->memo, v, (int64_t)p);
+    return tn_cp_fields_at(d, y, v, p);
+}
+// A copy of the function value f and of what it captured, with `before` bytes in front of it.
+static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
+    tn_memo own = { 0, 0, 0 };
+    tn_desc d;
+    tn_desc_of(&d, *(tn_str **)((char *)f + 8));
+    d.memo = m ? m : &own;
+    char *p = (char *)tn_alloc(before + d.ent[0][1]) + before;
+    tn_memo_put(d.memo, f, (int64_t)p);
+    tn_cp_fields_at(&d, d.ent[0] + 1, f, p);
+    tn_desc_done(&d);
+    free(own.e);
+    return p;
+}
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
     const int *x = d->ent[t];
     if (tn_frozen((void *)v)) return v; // read only: shared as it is
+    if (d->memo) { int64_t was = tn_memo_get(d->memo, v); if (was) return was; }
     switch (x[0]) {
     case 's': { tn_str *s = (tn_str *)v; return (int64_t)tn_mk(s->d, s->len); }
     case 'b': { void *p = tn_alloc(16); memcpy(p, (void *)v, 16); return (int64_t)p; }
+    case 'f': return (int64_t)tn_cp_fn(v, 0, d->memo);
     case 'a': {
         tn_arr *a = (tn_arr *)v;
         int s = x[1], it = x[2];
         tn_arr *r = tn_arr_new(a->len, s, 0);
+        if (d->memo) tn_memo_put(d->memo, v, (int64_t)r);
         if (tn_plain(d, it)) { if (a->len) memcpy(r->p, a->p, (size_t)a->len * (size_t)s); }
         else for (int64_t i = 0; i < a->len; i++) tn_cp_item(d, it, (char *)r->p + i * s, (char *)a->p + i * s);
         return (int64_t)r;
@@ -4143,6 +4199,7 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
         tn_map *m = (tn_map *)v;
         int k = x[1], it = x[2];
         tn_map *r = tn_map_new(m->len);
+        if (d->memo) tn_memo_put(d->memo, v, (int64_t)r);
         for (int64_t i = 0; i < m->n; i++) {
             if (m->dead && m->dead[i]) continue;
             int64_t key = m->e[i].key, val = tn_plain(d, it) ? m->e[i].val : tn_cp_val(d, it, m->e[i].val);
@@ -4160,6 +4217,29 @@ static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v) {
     }
     default: return v;
     }
+}
+
+// Function values for C code that calls them on threads of its own (http, jobs, websocket): a copy in memory of
+// its own, which is freed when its last user has dropped it.
+typedef struct { tn_arena a; int64_t users, pad; } tn_given;
+static void *tn_hand(void *f) {
+    tn_arena own, mem;
+    tn_arena_get(&own);
+    tn_arena_small(&mem);
+    tn_arena_set(&mem);
+    char *p = tn_cp_fn((int64_t)f, (int)sizeof(tn_given), 0);
+    tn_given *g = (tn_given *)p - 1;
+    tn_arena_get(&g->a);
+    g->users = 1;
+    tn_arena_set(&own);
+    return p;
+}
+TN void tn_fn_keep(void *f) { __atomic_add_fetch(&((tn_given *)f - 1)->users, 1, __ATOMIC_RELAXED); }
+TN void tn_fn_drop(void *f) {
+    tn_given *g = (tn_given *)f - 1;
+    if (__atomic_sub_fetch(&g->users, 1, __ATOMIC_ACQ_REL)) return;
+    tn_arena a = g->a; // g lies in it
+    tn_arena_free(&a);
 }
 
 // Errors of other threads: the JSON as it was raised there, with a note at the end of its message.
@@ -4696,7 +4776,7 @@ static void tn_par_lines(tn_arr *lines, int keeps, const tn_str *at) {
     // the line of the source of line `bad` of the block
     const char *s = at->d, *e = at->d + at->len;
     long long ln = 0;
-    for (int64_t k = 0; k <= bad && s < e; k++) { char *q; ln = strtoll(s, &q, 10); s = q; }
+    for (int64_t k = 0; k <= bad && s < e; k++) ln = tn_next_num(&s, e);
     char note[96];
     snprintf(note, sizeof note, " (in line %lld, the first line of `parallel` that failed)", tn_line_of(ln));
     tn_reraise(err, note);
@@ -5644,6 +5724,7 @@ static void tn_graph_run(tn_graph *g, int64_t line) {
 TN int64_t tn_conc(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
     switch (op) {
     case 0: return (int64_t)tn_par_for(a, b, (void *)c, d & 255, (int)(d >> 8));
+    case 37: return (int64_t)tn_hand((void *)a); // a function value for C code that calls it on other threads
     case 36: { // the same array data under two names?
         tn_arr *x = (tn_arr *)a, *y = (tn_arr *)b;
         return x == y || (x && y && x->p && x->p == y->p);
