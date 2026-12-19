@@ -43,6 +43,9 @@ The slowdown of trees and text comes from one function: with `tn_charge_alloc` m
 rev2 runs trees in 0.0287 s (main 0.0286) and text in 0.0853 s (main 0.0847; best of 13). merge-rev2 takes the checks out
 of every allocation and every bytecode instruction.
 
+The slowdown of regex comes from rev2's regex files: rev2 without the charge but with main's std/regex runs ignorecase in
+0.0425 s (main 0.0438, with rev2's files 0.0518) and ips in 0.1165 s (0.1174, 0.1235). That of terminal style is not explained.
+
 Worth taking from rev2 apart from speed: the overflow guards of the capture buffer in std/regex.c (35a5c8b) and of the
 image sizes (c50332cc), and the ownership record made before the allocation that may fail (36cca8dc, 6a0d8ce0).
 
