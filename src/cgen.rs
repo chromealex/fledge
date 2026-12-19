@@ -724,7 +724,7 @@ impl<'a> C<'a> {
             here.sort();
             for (k, n) in here {
                 let Ty::Arr(t) = &f.locals[k] else { unreachable!() };
-                let _ = writeln!(self.o, "{} s{k}[{n}]; tn_arr a{k};", self.item_ty(t));
+                let _ = writeln!(self.o, "{} stk{k}[{n}]; tn_arr arr{k};", self.item_ty(t));
             }
             self.locals = &f.locals;
             self.grow.clear();
@@ -1144,20 +1144,20 @@ impl<'a> C<'a> {
                 match &e.k {
                     EK::Array(v) => {
                         let v: Vec<String> = v.iter().map(|x| self.value(x, t, None)).collect();
-                        v.iter().enumerate().for_each(|(k, x)| self.line(format!("s{id}[{k}] = {x};")));
+                        v.iter().enumerate().for_each(|(k, x)| self.line(format!("stk{id}[{k}] = {x};")));
                     }
                     EK::Call(_, _, a, Callee::Builtin(B::Range)) => {
                         let from = self.expr(&a[0]);
-                        self.line(format!("for (int k = 0; k < {n}; k++) s{id}[k] = {from} + k;"));
+                        self.line(format!("for (int k = 0; k < {n}; k++) stk{id}[k] = {from} + k;"));
                     }
                     EK::Call(_, _, a, _) => {
                         let v = self.value(&a[1], t, None);
                         let v = self.tmp(t, v);
-                        self.line(format!("for (int k = 0; k < {n}; k++) s{id}[k] = {v};"));
+                        self.line(format!("for (int k = 0; k < {n}; k++) stk{id}[k] = {v};"));
                     }
                     _ => unreachable!(),
                 }
-                self.line(format!("memset(&a{id}, 0, sizeof a{id}); a{id}.len = a{id}.cap = {n}; a{id}.p = (void *)s{id}; v{id} = &a{id};"));
+                self.line(format!("memset(&arr{id}, 0, sizeof arr{id}); arr{id}.len = arr{id}.cap = {n}; arr{id}.p = (void *)stk{id}; v{id} = &arr{id};"));
             }
             SK::Let(_, _, _, _, _, e, id) => {
                 let v = self.expr(e);
