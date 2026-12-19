@@ -16,6 +16,7 @@ For each mistake and language:
   errors applied as rustfix would apply it: only MachineApplicable ones, or also MaybeIncorrect ones.
 Writes bench/flagship/repair.json and prints a summary.
 """
+import atexit, signal
 import json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +31,9 @@ sys.path.insert(0, HERE)
 from mutations import M
 
 TMP = tempfile.mkdtemp(prefix="flagship-repair-")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+for s in signal.SIGTERM, signal.SIGHUP:
+    signal.signal(s, lambda n, _: sys.exit(128 + n))  # so that the folder goes also after a kill
 FDIR = os.path.join(TMP, "fdg")
 RDIR = os.path.join(TMP, "rs")
 FSRC = os.path.join(FDIR, "logscope.fdg")
@@ -292,7 +296,6 @@ def main():
             print(json.dumps(res, indent=1))
     if not only:
         json.dump(results, open(os.path.join(HERE, "repair.json"), "w"), indent=1)
-    shutil.rmtree(TMP, ignore_errors=True)
 
 
 main()

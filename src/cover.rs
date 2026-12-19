@@ -171,7 +171,7 @@ impl Cover {
         let mut out = String::new();
         for (k, lines) in self.lines(files) {
             let f = &files.all[k];
-            let path = std::fs::canonicalize(&f.shown).map_or(f.shown.clone(), |p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+            let path = std::fs::canonicalize(&f.shown).map_or(f.shown.clone(), crate::modules::plain_path);
             out += &format!("TN:\nSF:{path}\n");
             let mine: Vec<_> = self.funcs.iter().filter(|g| files.at(g.1.s) == k).collect();
             let runs = |g: &Option<usize>| g.map_or(0, |i| self.counts[i].load(Ordering::SeqCst));

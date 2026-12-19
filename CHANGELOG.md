@@ -83,6 +83,14 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `fledge fmt`: one tab per block level; `--check` lists unformatted files.
 - `fledge fix --migrate-float` rewrites code written for the old 64-bit `float`.
 - `fledge shader`: GPU code (MSL, WGSL, SPIR-V, HLSL) from `@vertex`, `@fragment` and `@compute` functions.
+- Changed: `fledge check` refuses some shaders that it used to pass, because the GPU ran them wrongly or not at all (FDG0013):
+  - In functions of other files, which `check` did not follow: recursion; types and built-ins that a GPU lacks, as `str`,
+    `print` and `len`; `dpdx` and the like outside fragment shaders. There `long` was 32 bits wide, now 64.
+  - `sample`, which now takes the mip level from the neighbouring pixels in a fragment shader, where only some pixels
+    get to it, or in a function that other stages call too: use `sample_level`.
+- Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
+- Functions, constants, structs and entry points of shaders may have the same name in several files.
+- Experimental: tables of textures in shaders, `[texture2d; N]` (Metal, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
@@ -96,6 +104,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
   from Windows metadata.
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
+- A bad memory access, as C code can make, is FDG1033 with its address, no longer a "stack overflow" (FDG1009). It ends
+  the whole program at once, also a server, jobs and `fledge test`: run servers under something that restarts them.
 
 ### Speed, memory and size
 
@@ -159,6 +169,8 @@ Measurements are in README.md and bench/*/README.md.
   A change that the copy would hide is FDG0012: the function changes captured data or a global variable, or the data
   of a handler or timer changes after it was given away. Use a `mutex` or an `atomic`. A module-level `let` that nothing in
   the program changes may be read.
+- A value with a `ptr` in it stays on its thread everywhere: parallel code and function values for `spawn`, servers and
+  timers refuse it too (FDG0012). One task owns the C object, the others ask it through a channel (`fledge spec c`).
 - An `http.Stream`, a `websocket.Socket` and the file of `log` may be used and closed by several tasks at once.
 - One `sqlite.Db` serves all threads: transactions of tasks and handlers never mix, one left open is rolled back, and
   `sqlite.last_id` is that of the task. A `Db` may go through channels and into tasks.

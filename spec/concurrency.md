@@ -19,10 +19,15 @@ changes captured data and goes to another thread. Until then, do not write such 
   map or struct from outside, except the slot of its own item (`out[i] = ...`) and a sum (`total += ...`).
 - **The only data shared on purpose** are channels, atomic counters and values in a `mutex`, and each has
   safe operations only; also frozen values, which nothing can change, and rings and atomic arrays (below).
+- **C objects stay on their thread.** A value with a `ptr` in it cannot go to another thread in any of these ways,
+  and a line of `parallel { }` cannot give one back (FDG0012), nor can a function value that captured it be called on
+  another thread or leave the parallel code that made it: nothing knows whether the C library allows that, or who still uses the object. One task owns the object and
+  the others send it requests through a channel; `fledge spec c` has the example. `sqlite.Db` and `postgres.Db` are made
+  for threads and may be shared. A mark for other such C libraries may come in 1.1.
 
 So code within this rule has no data races, and `parallel` gives the same results as the same code without it.
-There are no global variables, and inline functions copy what they capture (spec/functions.md), which is what
-makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
+Global variables belong to the main thread (spec/globals.md), and inline functions copy what they capture
+(spec/functions.md), which is what makes this cheap to check. `parallel`, `spawn` and `lock` are contextual words; the new built-ins (`wait`, `send`, `receive`, `close`, ...) can be
 replaced by functions of yours, as other built-ins can.
 
 ## parallel for: the same work on many items
@@ -52,6 +57,14 @@ fn main() {
   `int` or `f64` total, write slots and `sum` them after the loop.
 - Calls are fine, also of your functions, as long as they do not change data from outside: a function that
   pushes to or assigns into a parameter may only get values made in the body.
+- What a part makes and stores through the loop's own item (`e.name = "unit "+str(i)`), also in a nested loop, stays
+  until the region that the loop is in ends (spec/memory.md), also after another value has replaced it. So a loop of
+  frames that does this grows, with 200 new texts a frame by 10 to 25 KB a frame. Memory stays flat when the parts
+  write slots and a plain loop stores them: `parallel for i in 0..n { names[i] = ... }`, then `for i in 0..n {
+  es[i].name = names[i] }`, with `names` made in each frame. That is for compiled code (`run`, `build`, `build
+  --release`): with `--interpret` such loops grow too, also a plain loop that stores new texts in older items, by 6 to
+  18 KB a frame. Numbers, and value structs in compiled code, take nothing. Store through the loop's variable itself,
+  not through another value that holds the item.
 - No `break` or `return`; `continue` ends one item.
 - A runtime error in an item stops the loop; the error of the first failing item (in order) is reported,
   the same as without `parallel`. `print` writes whole lines; their order may differ from run to run.
@@ -509,6 +522,8 @@ listed in the request's memory and freed with it (spec/memory.md).
 - A runtime error in a handler (index out of range, failed assert, int overflow, endless recursion) ends only
   that call. The server answers 500, writes the error as JSON to stderr with the request line, and goes on.
   The same for a job: the error is written, and an `every` job runs again at its next time.
+- A bad memory access (FDG1033, from C code) ends the whole program at once, with exit code 101: other answers could be
+  wrong after it. Run servers and programs with jobs under something that restarts them (systemd, launchd, a container).
 - `exit(code)` in a handler ends the whole program.
 - Calls over the network can fail and return `T!` (spec/errors.md): `let r = http.get(url)?`.
 - `parallel` inside a handler or a job uses the shared pool; the handler thread works on its own loop while it waits.

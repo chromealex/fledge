@@ -13,7 +13,7 @@ PyPy, PHP, Ruby, Lua (interpreters table). Nothing here is submitted to the site
 - Licence: 3-Clause BSD (Revised BSD) for the site and every program; see `LICENSE` here, a copy of the repository's
   `LICENSE.md`. Contributors are named in each program's header.
 - `khash.h` for the C k-nucleotide program (the site's `Include/`, not in the archive):
-  https://github.com/attractivechaos/klib, MIT licence. Fetched to `upstream/include/`, not committed.
+  https://github.com/attractivechaos/klib, MIT licence (in the file). A copy is in `include/`.
 - `upstream/` (not in git) holds the clone and the unpacked archive: `git clone --depth 1 --filter=blob:limit=2m`
   of the repository above, then `unzip public/download/benchmarksgame-sourcecode.zip`.
 

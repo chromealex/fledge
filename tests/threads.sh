@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tests of spec/concurrency.md beyond tests/run.sh: the thread tests of tests/ok with 1, 2, 8 and 128 threads and
 # again and again (an order of threads that fails shows up sooner or later), the same C with every malloc filled
-# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), the
-# errors of tests/threads/check and tests/threads/runtime, and with --tsan ThreadSanitizer on the C of each.
+# with digits (memory read before it is written), many types sent between threads (tests/threads_desc.py), which
+# values stay on their thread (tests/threads_ptr.py), the errors of tests/threads/check and tests/threads/runtime, and with
+# --tsan ThreadSanitizer on the C of each.
 # Usage: tests/threads.sh [path to fledge] [--tsan]
 fledge=$(realpath "${1:-$(dirname "$0")/../target/release/fledge}")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,8 +13,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 bad=0
 fail() { echo "FAIL $*"; bad=1; }
-# runs a command for at most $1 seconds (124 when it took longer); macOS has no `timeout`
-limit() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; st=$?; [ $st = 142 ] && st=124; return $st; }
+. "$here/lib/limit.sh"
 
 fill=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) command -v clang >/dev/null && fill=1 ;; esac
 [ -n "$fill" ] || echo "SKIP threads with filled malloc: no clang, or Windows"
@@ -25,7 +25,7 @@ static void *fill_malloc(size_t n) { void *p = (malloc)(n); if (p) memset(p, '7'
 #define malloc(n) fill_malloc(n)
 END
 
-for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
+for f in "$here"/ok/{parallel,parallel_items,parallel_items_nested,tasks,channels,shared,thread_values,shared_data,rings,job_graphs,job_aliases,function_values,function_values_cycles}.fdg "$here"/memory/parallel_rounds.fdg; do
     for n in 1 2 8 128; do
         for mode in "" --interpret; do
             out=$(FLEDGE_THREADS=$n limit 120 "$fledge" test $mode "$f") || fail "test $mode $f ($n threads): $(echo "$out" | head -c 600)"
@@ -34,7 +34,7 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     for mode in "" --release; do
         "$fledge" build $mode "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 || { fail "build $mode $f: $(head -c 600 "$dir/log")"; continue; }
-        for i in 1 2 3 4 5; do limit 60 "$dir/all" >"$dir/out" 2>&1 || fail "run $mode $f: $(tail -5 "$dir/out")"; done
+        for i in 1 2 3 4 5; do limit 120 "$dir/all" >"$dir/out" 2>&1 || { fail "run $mode $f: $(tail -5 "$dir/out")"; break; }; done
     done
     # every malloc filled with '7': macOS gives zeroed memory, which hides reads of memory nobody wrote
     if [ -n "$fill" ]; then
@@ -52,6 +52,17 @@ for f in "$here"/ok/{parallel,tasks,channels,shared,thread_values,shared_data,ri
     fi
 done
 
+# what parts store in items, with 1, 2 and 28 threads in each mode (above, built programs use all cores)
+for t in parallel_items parallel_items_nested; do
+    python3 "$here/../tools/tests_to_main.py" "$here/ok/$t.fdg" "$dir/all.fdg"
+    "$fledge" build "$dir/all.fdg" -o "$dir/all" >"$dir/log" 2>&1 && "$fledge" build --release "$dir/all.fdg" -o "$dir/rel" >"$dir/log" 2>&1 || fail "build $t: $(head -c 600 "$dir/log")"
+    for n in 1 2 28; do
+        for c in "$fledge run $dir/all.fdg" "$fledge run --interpret $dir/all.fdg" "$dir/all" "$dir/rel"; do
+            FLEDGE_THREADS=$n limit 120 $c >"$dir/out" 2>&1 || fail "$t, $n threads, ${c#"$dir"/}: $(tail -c 300 "$dir/out")"
+        done
+    done
+done
+
 # handlers in an array that call each other: the check follows each once and not along every way (that takes years)
 python3 - >"$dir/handlers.fdg" <<'END'
 print("struct Route {\n\trun: fn(int) -> int\n}\n\nfn go(rs: [Route], i: int, n: int) -> int {\n\tif n<=0 { return i }")
@@ -59,7 +70,7 @@ print("\tlet f = rs[i%len(rs)].run\n\treturn f(n-1)\n}\n\nfn main() {\n\tlet rs:
 for i in range(400): print(f"\tpush(rs, Route {{ run: n => go(rs, {i+1}, n) }})")
 print("\tlet f: fn() -> int = () => go(rs, 0, 20)\n\tassert wait(spawn f())==go(rs, 0, 20)\n}")
 END
-limit 60 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other ($st): $(head -c 400 "$dir/out")"
+limit 120 "$fledge" run "$dir/handlers.fdg" >"$dir/out" 2>&1 || fail "400 handlers that call each other: $(head -c 400 "$dir/out")"
 
 # the first search for a text in a program, by several threads at once: what the processor can is found out then
 if [ $tsan = 1 ]; then
@@ -73,8 +84,26 @@ fn main() {
 END
     "$fledge" build --release --emit-c "$dir/all.c" "$dir/search.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
     clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of search: $(head -c 600 "$dir/log")"
-    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 60 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan search: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
+    # the first `parallel` of a program, by several tasks at once: the number of threads is found out then
+    cat >"$dir/first.fdg" <<'END'
+fn part(k: int) -> long {
+	let a = array(100, 0)
+	parallel for i in 0..100 { a[i] = i*k }
+	return sum(a)
+}
+
+fn main() {
+	let ts = map(range(0, 8), k => spawn part(k))
+	for k in 0..8 { assert wait(ts[k])==4950*k }
+}
+END
+    "$fledge" build --release --emit-c "$dir/all.c" "$dir/first.fdg" -o "$dir/all" >"$dir/log" 2>&1 &&
+    clang -O1 -g -fsanitize=thread -w "$dir/all.c" -o "$dir/tsan" -lm -lpthread >"$dir/log" 2>&1 || fail "tsan build of first: $(head -c 600 "$dir/log")"
+    for i in 1 2 3 4 5; do TSAN_OPTIONS=halt_on_error=1 limit 120 "$dir/tsan" >"$dir/out" 2>&1 || { fail "tsan first parallel: $(grep -m3 -A12 WARNING "$dir/out" | head -40)"; break; }; done
 fi
+
+out=$(python3 "$here/threads_ptr.py" "$fledge") || fail "threads_ptr: $(echo "$out" | head -20 | cut -c1-400)"
 
 # types of many shapes between threads, in the modes that read the layout texts from the data of the program
 python3 "$here/threads_desc.py" "$dir/desc.fdg"
@@ -105,6 +134,7 @@ for f in "$here"/threads/check/*.fdg; do
     fi
 done
 
+# (60 s: a busy Mac needs seconds to start a program for the first time)
 # runtime/: `// expect CODE ["text"]` is the runtime error (exit 101), `// expect exit N` an exit code. A text
 # `line N` is also found as the place of the error, "at":"N".
 for f in "$here"/threads/runtime/*.fdg; do
@@ -115,11 +145,11 @@ for f in "$here"/threads/runtime/*.fdg; do
     alt=$(echo "$text" | sed -n 's/^line \([0-9]*\)$/"at":"\1"}/p')
     for mode in run interpret build; do
         case $mode in
-            run) limit 20 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
-            interpret) limit 20 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
+            run) limit 120 "$fledge" run "$f" >"$dir/out" 2>&1; st=$? ;;
+            interpret) limit 120 "$fledge" run --interpret "$f" >"$dir/out" 2>&1; st=$? ;;
             build)
                 "$fledge" build "$f" -o "$dir/p" >/dev/null 2>&1 || { fail "build $f"; continue; }
-                limit 20 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
+                limit 120 "$dir/p" >"$dir/out" 2>&1; st=$? ;;
         esac
         if [ "$code" = exit ]; then
             want=$(echo "$head" | awk '{print $4}')

@@ -30,7 +30,9 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 
 ## Results
 
-Everything at the suite's sizes; runs over 30 s are measured once.
+Everything at the suite's sizes; runs over 30 s are measured once, from the next measurement on runs over 3 s three times.
+In Python, mandel.b takes 31 minutes, so it is not measured again with the others: its number, 1856 s, is one run of 18 December
+2026, 16:51, commit b1cbebe5 (CPython 3.10, load 23). bench/final.sh measures the other languages once on mandel.b.
 
 <!-- results -->
 
@@ -60,6 +62,8 @@ Everything at the suite's sizes; runs over 30 s are measured once.
 
 ### interpreters: run time, seconds
 
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
+
 <!-- chart: public-kostya-interp-time unit=" s" title="kostya/benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
 ![kostya/benchmarks, interpreters: run time, seconds](../../charts/public-kostya-interp-time.svg)
 
@@ -70,6 +74,8 @@ Everything at the suite's sizes; runs over 30 s are measured once.
 | primes 5M, prefix 32338 | 0.445 | 🟢 **0.0955** | 0.505 | 0.269 | 🔴 4.89 | 0.756 | 2.2 |
 
 ### interpreters: peak memory, MB
+
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
 <!-- chart: public-kostya-interp-memory unit=" MB" title="kostya/benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 21-57, best of 5, measured under load" -->
 ![kostya/benchmarks, interpreters: peak memory, MB](../../charts/public-kostya-interp-memory.svg)

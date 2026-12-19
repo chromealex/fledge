@@ -1,0 +1,63 @@
+// What may be done with C pointers when there are threads: one task owns the object and the others ask it, and
+// parallel code may use the plain fields beside a ptr, and pointers that it made itself.
+link "c"
+
+extern fn malloc(n: long) -> ptr
+extern fn free(p: ptr)
+extern fn memset(p: ptr, c: int, n: long) -> ptr
+
+struct Buffer {
+	p: ptr
+	n: long
+}
+
+struct Job {
+	byte: int
+	answer: chan[int]
+}
+
+// the only code that touches the buffer
+fn owner(jobs: chan[Job]) -> int {
+	let b = Buffer { p: malloc(64), n: 64 }
+	var done = 0
+	while true {
+		if let j = receive(jobs) {
+			memset(b.p, j.byte, b.n)
+			done++
+			send(j.answer, j.byte*2)
+		} else {
+			free(b.p)
+			return done
+		}
+	}
+	return done
+}
+
+fn ask(jobs: chan[Job], k: int) -> int {
+	let answer: chan[int] = channel(1)
+	send(jobs, Job { byte: k, answer })
+	return receive(answer)??-1
+}
+
+fn main() {
+	let jobs: chan[Job] = channel(16)
+	let o = spawn owner(jobs)
+	var tasks: [task[int]] = []
+	for k in 0..4 { push(tasks, spawn ask(jobs, k)) }
+	for t in tasks { print(wait(t)) }
+	close(jobs)
+	print(wait(o))
+
+	let b = Buffer { p: malloc(64), n: 64 }
+	let all = [b]
+	let sizes: [long] = array(4, 0)
+	parallel for i in 0..4 {
+		let own = malloc(8)
+		sizes[i] = b.n+all[0].n+long(i)
+		free(own)
+	}
+	let f: fn() -> long = () => b.n
+	print(wait(spawn f()))
+	free(b.p)
+	print(sizes[3])
+}

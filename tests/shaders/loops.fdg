@@ -1,0 +1,100 @@
+// break and continue in loops inside loops, ranges that start below 0, bool and ivec2 to ivec4 as parameters and fields,
+// ~, and buffers of vec2, uvec2 and uvec4: what real shaders use and no other sample here does.
+struct Found {
+	at: ivec3
+	ok: bool
+	steps: int
+}
+
+struct Pick {
+	cells: [uvec4; 3]
+	mask: uvec4
+}
+
+fn pick(flag: bool, a: ivec2, b: ivec2) -> ivec2 {
+	if !flag {
+		return b
+	}
+	return a
+}
+fn around(c: ivec4) -> int {
+	var sum = 0
+	for y in -1..2 {
+		for x in -2..3 {
+			if x==0&&y==0 {
+				continue
+			}
+			let k = (c.x+x)*(c.y+y)+c.z
+			if k>c.w {
+				break
+			}
+			sum += k
+		}
+	}
+	return sum
+}
+fn search(start: ivec3, limit: int) -> Found {
+	var f = Found { at: start, ok: false, steps: 0 }
+	while f.steps<limit {
+		f.steps += 1
+		f.at = f.at*3+ivec3(1, -2, 5)
+		if f.at.x%2!=0 {
+			f.at.x -= 1
+			continue
+		}
+		if f.at.x+f.at.y+f.at.z>40 {
+			f.ok = true
+			break
+		}
+	}
+	return f
+}
+
+@compute(8)
+fn loops(@builtin(global_invocation_id) id: uvec3, spans: [vec2], pairs: [uvec2], quads: [uvec4], u: Pick, out: [int]) {
+	let i = int(id.x)
+	let s = spans[i]
+	let p = pairs[i]
+	let q = quads[i]+u.cells[i%3]
+	let f = search(ivec3(i, int(p.x), -i), 4+i%3)
+	let a = pick(s.x<s.y, ivec2(p), -ivec2(p))
+	out[i*8] = around(ivec4(a, i, 30))
+	out[i*8+1] = f.at.x+f.at.y*10+f.at.z*100
+	out[i*8+2] = select(f.steps, -f.steps, f.ok)
+	out[i*8+3] = int(~q.x&u.mask.x)
+	out[i*8+4] = int(q.y|q.z)
+	out[i*8+5] = int(q.w%7)+int(floor(s.y-s.x))
+	quads[i] = uvec4(q.w, q.zyx)
+	pairs[i] = p.yx
+	var last = 0
+	for k in 0..8 {
+		if u32(k)>p.x {
+			break
+		}
+		if k%2==1 {
+			continue
+		}
+		last = k
+	}
+	out[i*8+6] = last
+	out[i*8+7] = int(quads[i].y+pairs[i].x)
+}
+
+fn main() {
+	var spans = array(8, vec2(0.0))
+	var pairs = array(8, uvec2(0))
+	var quads = array(8, uvec4(0))
+	for i in 0..8 {
+		spans[i] = vec2(float(i%3), float(i*5%7)*0.5)
+		pairs[i] = uvec2(u32(i*3%8), u32(i+1))
+		quads[i] = uvec4(u32(i), u32(i*7), u32(i*i), u32(100-i))
+	}
+	let u = Pick { cells: [uvec4(1, 2, 3, 4), uvec4(5, 6, 7, 8), uvec4(9, 10, 11, 12)], mask: uvec4(255, 0, 0, 0) }
+	let out = array(64, 0)
+	for x in 0..8 {
+		loops(uvec3(u32(x), 0, 0), spans, pairs, quads, u, out)
+	}
+	for v in out {
+		print(v)
+	}
+}

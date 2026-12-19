@@ -130,7 +130,7 @@ def charts_in(path):
             rows.append((label, {c: n for c, n in zip(cols, map(number, t[1:])) if n is not None}))
         os.makedirs(os.path.join(HERE, "charts"), exist_ok=True)
         open(os.path.join(HERE, "charts", name + ".svg"), "w", encoding="utf-8", newline="\n").write(svg(title, rows, cols, unit, caption, higher))
-        rel = os.path.relpath(os.path.join(HERE, "charts", name + ".svg"), os.path.dirname(os.path.abspath(path)))
+        rel = os.path.relpath(os.path.join(HERE, "charts", name + ".svg"), os.path.dirname(os.path.abspath(path))).replace(os.sep, "/")
         out += [f"![{title}]({rel})", ""] + [l for l in lines[i + 1:j] if not (l.startswith("![") and f"charts/{name}.svg" in l)]
         i = j
     text = "\n".join(out)

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+pub(crate) use conc::all_part_stores;
 mod shared;
 mod generic;
 mod sums;
@@ -799,16 +800,7 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let e = global::order(p);
         c.errs.extend(e);
     }
-    // what parallel code changes, once all functions have types
-    if c.errs.is_empty() {
-        c.errs.extend(conc::races(p));
-    }
-    crate::modules::phase("races", &mut t);
-    // what each job may change, for the runtime that orders jobs (src/conc.rs)
-    if c.errs.is_empty() {
-        conc::jobs(p);
-    }
-    // the enums of all `T?` and `T!E`
+    // the enums of all `T?` and `T!E`; the checks below look into their values
     for i in mine..c.wraps.len() {
         let w = c.wraps[i].clone().unwrap();
         let (names, tys): ([&str; 2], [Vec<Ty>; 2]) = match &w.err {
@@ -818,6 +810,15 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    // what parallel code changes, once all functions have types
+    if c.errs.is_empty() {
+        c.errs.extend(conc::races(p));
+    }
+    crate::modules::phase("races", &mut t);
+    // what each job may change, for the runtime that orders jobs (src/conc.rs)
+    if c.errs.is_empty() {
+        conc::jobs(p);
     }
     if c.errs.is_empty() {
         c.errs.extend(shared::races(p));
@@ -975,7 +976,11 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        let made = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(kind, &ty)).cloned());
+        let func = derive::func(kind, &self.key(&ty));
+        let made = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+        if !has_err(&ty) {
+            self.needs.push(Need { kind, ty: ty.clone(), func, sp });
+        }
         match kind {
             Kind::Write => args.push(Expr { k: EK::Int(if f == "write" { -1 } else { 0 }), sp, ty: Ty::Err, paren: false, height: 0, rg: ANY }),
             Kind::Encode => {}
@@ -987,9 +992,6 @@ impl<'a> Checker<'a> {
             if !one && kind != Kind::Any {
                 let t = if kind == Kind::Decode { Ty::Arr(Box::new(Ty::U8)) } else { Ty::Str };
                 self.want(&mut args[0], &t, &format!("argument 2 of `{n}`"));
-            }
-            if !has_err(&ty) {
-                self.needs.push(Need { kind, ty: ty.clone(), sp });
             }
             if kind == Kind::Write {
                 return Some(Ty::Str);
@@ -1010,6 +1012,25 @@ impl<'a> Checker<'a> {
         }
         Some(ret)
     }
+    /// A name for a type that is the same each time the program is checked: of an instance of a generic struct and
+    /// of a `T?` or `T!E` not the number, which depends on what else the program has, but what it is made of.
+    /// Declared structs, enums and generics keep their numbers, also two of one name in two files.
+    fn key(&self, t: &Ty) -> String {
+        match t {
+            Ty::Arr(t) => format!("A{}", self.key(t)),
+            Ty::Map(k, v) => format!("M{}_{}", self.key(k), self.key(v)),
+            Ty::Struct(i) => match self.sinst.iter().find(|x| x.idx == *i) {
+                Some(x) => format!("G{}_{}", x.t, x.args.iter().map(|t| self.key(t)).collect::<Vec<_>>().join("_")),
+                None => derive::mangle(t),
+            },
+            Ty::Enum(i, _) => match self.wraps.get(*i) {
+                Some(Some(Wrap { val, err: None })) => format!("O{}", self.key(val)),
+                Some(Some(Wrap { val, err: Some(e) })) => format!("R{}_{}", self.key(val), self.key(e)),
+                _ => derive::mangle(t),
+            },
+            t => derive::mangle(t),
+        }
+    }
     /// `snap(name, x)` becomes `snap(name, text, file)`: the text of x, which derive.rs writes for types other than
     /// str, and the snapshot file next to the source, with `=` before it for a str as it is and `~` for a text
     /// in Fledge's form, which the runtime lays out in lines.
@@ -1026,22 +1047,20 @@ impl<'a> Checker<'a> {
         let kind = if t == Ty::Str {
             '='
         } else {
-            let found = self.files.derived.and_then(|d| self.funcs.of(d, &derive::func(Kind::Snap, &t)).cloned());
-            match found {
-                Some((i, _, _)) => {
-                    let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
-                    let xsp = x.sp;
-                    args[1] = made(EK::Call(derive::func(Kind::Snap, &t), xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
-                }
-                None => self.needs.push(Need { kind: Kind::Snap, ty: t.clone(), sp }),
+            let func = derive::func(Kind::Snap, &self.key(&t));
+            let found = self.files.derived.and_then(|d| self.funcs.of(d, &func).cloned());
+            self.needs.push(Need { kind: Kind::Snap, ty: t, func: func.clone(), sp });
+            if let Some((i, _, _)) = found {
+                let x = std::mem::replace(&mut args[1], made(EK::Bool(false), sp, Ty::Bool));
+                let xsp = x.sp;
+                args[1] = made(EK::Call(func, xsp, vec![x], Callee::User(i)), xsp, Ty::Str);
             }
             '~'
         };
         let file = &self.files.all[self.files.at(sp.s)];
         let path = std::path::Path::new(&file.shown);
         let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), |d| d.to_string_lossy().into_owned());
-        let dir = dir.strip_prefix(r"\\?\").map(String::from).unwrap_or(dir);
+        let dir = std::fs::canonicalize(dir).map_or_else(|_| dir.to_string_lossy().into_owned(), crate::modules::plain_path);
         let stem = path.file_stem().map_or("main".into(), |s| s.to_string_lossy().into_owned());
         let at = format!("{kind}{dir}/__snapshots__/{stem}.snap");
         args.push(made(EK::Str(at), sp, Ty::Str));

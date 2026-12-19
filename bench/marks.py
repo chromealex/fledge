@@ -58,7 +58,7 @@ def mark_file(path):
             lines[i] = "| " + " | ".join([parts[0].strip(), *mark_row(parts[1:], higher)]) + " |"
         else:
             in_table = False
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
 
 if __name__ == "__main__":
     for p in sys.argv[1:]:

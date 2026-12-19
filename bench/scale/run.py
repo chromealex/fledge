@@ -270,6 +270,7 @@ if __name__ == "__main__":
         head = ["program", "check", "run (JIT)", "build", "build --release (cold)", "release, nothing changed", "release, one change", "check after the change"]
         if "--lsp" in flags:
             head += ["lsp: open", "lsp: change", "lsp: hover"]
+        print("<!-- chart: scale-fledge -->")  # for bench/reproduce.py merge
         row(head)
         row(["---"] + ["---:"] * (len(head) - 1))
         for s in sizes:

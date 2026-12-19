@@ -8,7 +8,8 @@ fn count(@builtin(global_invocation_id) id: uvec3, @builtin(local_invocation_ind
 		atomic_set(local[li], 0)
 	}
 	barrier()
-	atomic_add(local[int(xs[i]%8)], 1)
+	// an index may be a u32
+	atomic_add(local[xs[i]%u32(8)], 1)
 	atomic_max(st[0], int(xs[i]))
 	atomic_min(st[1], int(xs[i]))
 	atomic_or(st[2], 1<<(i%31))
@@ -26,7 +27,7 @@ fn count(@builtin(global_invocation_id) id: uvec3, @builtin(local_invocation_ind
 		let old = atomic_get(st[9])
 		done = atomic_cas(st[9], old, (old+int(xs[i]))%1000)
 	}
-	let u = atomic_add(bins[8], u32(3))
+	let u = atomic_add(bins[id.x/u32(256)+u32(8)], u32(3))
 	if u>u32(3000000000) {
 		st[10] = 1
 	}

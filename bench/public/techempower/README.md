@@ -12,7 +12,8 @@ database, the server and the load generator together, with one concurrency level
 
 - https://github.com/TechEmpower/FrameworkBenchmarks, commit `57d92fbec6f8fd7431bc77326dd0484e60c96e20`
   (2026-03-23), sparse checkout in `upstream/` (not in git): the test rules (`toolset/test_types`), wrk scripts
-  (`toolset/wrk`), database setup (`toolset/databases/postgres`) and the entries below.
+  (`toolset/wrk`), database setup (`toolset/databases/postgres`) and the entries below. The two files that a run needs, `pipeline.lua` and
+  `create-postgres.sql`, are copied unchanged to `suite/`.
 - Licence: BSD-3-Clause, Copyright (c) 2021 TechEmpower, Inc. (`LICENSE`); each entry is under its authors'
   terms (axum and may-minihttp: their crates under MIT/Apache-2.0).
 
