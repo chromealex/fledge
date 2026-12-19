@@ -189,7 +189,9 @@ jobs:
           bad=0
           for f in src/runtime.c std/*.c std/lib/*.c; do
             case $f in */objc.c | */com.c) continue ;; esac # macOS, Windows
-            gcc-11 -Ivendor -fsyntax-only -Werror=implicit-function-declaration $f || bad=1
+            for cc in gcc-11 clang-14; do
+              $cc -Ivendor -fsyntax-only -Werror=implicit-function-declaration $f || { echo "FAIL $cc $f"; bad=1; }
+            done
           done
           exit $bad
       - name: build with clang 14
