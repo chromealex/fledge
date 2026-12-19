@@ -73,6 +73,15 @@ for cmd in "$fledge run par.fdg" ./par_fast ./par_release; do
         [ $code = 101 ] && grep -q '"code":"FDG1009"' err || { fail "$cmd, parallel recursion: exit $code $(head -c 200 err)"; break; }
     done
 done
+# the same for writes into frozen values, which also come as a signal: caught again and again, mixed with overflows
+{
+    echo 'fn forever(n: int) -> int { return forever(n + 1) + forever(n + 2) }'
+    for k in 1 2 3 4; do
+        printf 'test "frozen %s" {\n    let xs = freeze(range(0, 10000))\n    xs[5] = 1\n}\ntest "deep %s" {\n    assert forever(0) == 1\n}\n' $k $k
+    done
+} > frozen.fdg
+"$fledge" test frozen.fdg > out 2>&1
+[ "$(grep -o FDG1029 out | wc -l | tr -d ' ') $(grep -o FDG1009 out | wc -l | tr -d ' ')" = "4 4" ] || fail "frozen values and overflows: $(head -c 600 out)"
 # the handlers themselves have no undefined behaviour (the context that they get is less aligned than its type), and
 # jumping out with _longjmp also works when it is the one of ASan, which uses the stack
 if [ "$(uname)" = Darwin ]; then
