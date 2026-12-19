@@ -1,0 +1,297 @@
+// Callbacks of Objective-C that grow arrays, maps and texts of the program (src/runtime.c, tn_loose_add): from its
+// loops, inside another callback, on another thread, from a method that gives an object. Run by tests/objc.sh.
+use objc
+
+extern fn msg_tick(o: objc.id, s: ptr, i: long) = "objc_msgSend"
+extern fn msg_ptr(o: objc.id, s: ptr) -> ptr = "objc_msgSend"
+extern fn msg_with(o: objc.id, s: ptr, b: objc.id) -> ptr = "objc_msgSend"
+extern fn tick_block(f: fn(objc.id, long)) -> ptr = "fdg_objc_block"
+
+struct Data {
+	nums: [int]
+	seen: {int: int}
+}
+fn empty() -> Data {
+	return Data { nums: [], seen: {} }
+}
+fn fill(a: [int], n: int) {
+	for i in 0..n {
+		push(a, i)
+	}
+}
+fn fill_map(m: {int: int}, n: int) {
+	for i in 0..n {
+		m[i] = i
+	}
+}
+// whether a is n items of fill(a, 2500), called again and again
+fn sound(a: [int], n: int) -> bool {
+	if len(a)!=n {
+		return false
+	}
+	for i in 0..n {
+		if a[i]!=i%2500 {
+			return false
+		}
+	}
+	return true
+}
+fn work(n: int) -> long {
+	var k = long(0)
+	for i in 0..n {
+		let a = array(3000, i)
+		k += a[i%3000]
+	}
+	return k
+}
+fn object(name: str, f: fn(objc.id, long)) -> objc.id! {
+	let k = objc.subclass("NSObject", name, [])?
+	objc.method(k, "tick:", "v@:q", objc.take(tick_block(f)))
+	objc.register(k)
+	return objc.new(name)
+}
+
+// each round makes texts and is freed; nums is older than the rounds
+fn frees_rounds(o: objc.id, d: Data) -> long {
+	var t = long(0)
+	for i in 0..200 {
+		let s = $"round {i} of a loop that frees what it made"
+		msg_tick(o, objc.sel("tick:"), i)
+		let u = $"{s}, after the call"
+		t += len(u)
+	}
+	return t+len(d.nums)
+}
+test "a loop that frees its rounds keeps what a callback grew" {
+	let d = empty()
+	let f: fn(objc.id, long) = (o, i) => fill(d.nums, 2500)
+	let o = object("FledgeRounds", f)?
+	assert frees_rounds(o, d)>500000
+	assert work(1000)>0
+	assert sound(d.nums, 500000)
+}
+fn keeps_rounds(o: objc.id, d: Data, names: [str]) {
+	for r in 0..20 {
+		names[r%4] = $"round {r}"
+		d.nums = []
+		frees_rounds(o, d)
+		assert len(d.nums)==500000
+	}
+}
+test "the same inside a loop that replaces the array" {
+	let d = empty()
+	let names = ["", "", "", ""]
+	let f: fn(objc.id, long) = (o, i) => fill(d.nums, 2500)
+	keeps_rounds(object("FledgeKeeps", f)?, d, names)
+	assert work(1000)>0
+	assert sound(d.nums, 500000)&&names[3]=="round 19"
+}
+
+// the header of a new array or map may get the address of one that a callback grew
+fn reuse(o: objc.id, d: Data) -> long {
+	var t = long(0)
+	for r in 0..2000 {
+		d.nums = []
+		if r%3==0 {
+			msg_tick(o, objc.sel("tick:"), 0)
+		} else {
+			push(d.nums, r)
+		}
+		t += len(d.nums)
+		d.seen = {}
+		if r%3==1 {
+			msg_tick(o, objc.sel("tick:"), 1)
+		} else {
+			d.seen[r] = r
+		}
+		t += len(d.seen)
+	}
+	return t
+}
+test "small data in the place of large data that a callback grew" {
+	let d = empty()
+	let f: fn(objc.id, long) = (o, i) => either(d, i)
+	let o = object("FledgeReuse", f)?
+	let all = long(667)*2500+1333+long(667)*5000+1333
+	for r in 0..3 {
+		assert reuse(o, d)==all
+		assert work(100)>0
+	}
+}
+fn either(d: Data, i: long) {
+	if i==0 {
+		fill(d.nums, 2500)
+	} else {
+		fill_map(d.seen, 5000)
+	}
+}
+
+test "a callback inside a callback grows data of both levels" {
+	let d = empty()
+	let e = empty()
+	let f: fn(objc.id, long) = (o, i) => fill(d.nums, 2500)
+	let inner = object("FledgeInner", f)?
+	let g: fn(objc.id, long) = (o, i) => outer(inner, e)
+	let o = object("FledgeOuter", g)?
+	for r in 0..100 {
+		d.nums = []
+		msg_tick(o, objc.sel("tick:"), r)
+		assert sound(d.nums, 5000)
+	}
+	assert work(1000)>0
+	assert sound(e.nums, 250000)&&len(e.seen)==5000
+}
+fn outer(inner: objc.id, e: Data) {
+	let mine: [int] = []
+	msg_tick(inner, objc.sel("tick:"), 0)
+	fill(e.nums, 2500)
+	fill(mine, 2500)
+	fill_map(e.seen, 5000)
+	msg_tick(inner, objc.sel("tick:"), 1)
+	assert sound(mine, 2500)
+}
+
+// the queue runs the block on a thread of its own
+fn elsewhere(q: objc.id, b: objc.id) {
+	objc.send1(q, "addOperation:", objc.take(msg_with(objc.cls("NSBlockOperation"), objc.sel("blockOperationWithBlock:"), b)))
+}
+fn both(d: Data) {
+	fill(d.nums, 2500)
+	fill_map(d.seen, 5000)
+}
+test "a callback on another thread grows an array and a map" {
+	let d = empty()
+	let f: fn() = () => both(d)
+	let b = objc.block(f)
+	let q = objc.new("NSOperationQueue")
+	for r in 0..100 {
+		d.nums = []
+		d.seen = {}
+		elsewhere(q, b)
+		objc.send(q, "waitUntilAllOperationsAreFinished")
+		assert sound(d.nums, 2500)&&len(d.seen)==5000&&d.seen[4999]==4999
+	}
+}
+fn replaces(e: Data) {
+	for r in 0..3000 {
+		e.nums = []
+		fill(e.nums, 2500)
+	}
+}
+test "a callback on another thread grows data while this thread replaces other data" {
+	let d = empty()
+	let e = empty()
+	let f: fn() = () => both(d)
+	let b = objc.block(f)
+	let q = objc.new("NSOperationQueue")
+	msg_tick(q, objc.sel("setMaxConcurrentOperationCount:"), 1)
+	for r in 0..50 {
+		elsewhere(q, b)
+	}
+	replaces(e)
+	objc.send(q, "waitUntilAllOperationsAreFinished")
+	assert work(1000)>0
+	assert sound(d.nums, 125000)&&sound(e.nums, 2500)
+}
+
+// methods that give an object back: what they make is freed when they return to Objective-C
+fn give_after(a: [int]) -> objc.id {
+	fill(a, 2500)
+	return objc.new("NSObject")
+}
+fn give_field(d: Data) -> objc.id {
+	for i in 0..2500 {
+		push(d.nums, i)
+	}
+	return objc.new("NSObject")
+}
+fn give_direct(a: [int]) -> objc.id {
+	for i in 0..2500 {
+		push(a, i)
+	}
+	return objc.new("NSObject")
+}
+fn many(o: objc.id, s: str) -> int {
+	var n = 0
+	for i in 0..200 {
+		let x = objc.take(msg_ptr(o, objc.sel(s)))
+		if !objc.is_nil(x) {
+			n += 1
+		}
+	}
+	return n
+}
+test "methods that give an object and grow captured data" {
+	let a: [int] = []
+	let b: [int] = []
+	let d = empty()
+	let k = objc.subclass("NSObject", "FledgeGives", [])?
+	let f: fn(objc.id) -> objc.id = o => give_direct(a)
+	let g: fn(objc.id) -> objc.id = o => give_after(b)
+	let h: fn(objc.id) -> objc.id = o => give_field(d)
+	objc.method(k, "direct", "@@:", objc.block1_id(f))
+	objc.method(k, "call", "@@:", objc.block1_id(g))
+	objc.method(k, "field", "@@:", objc.block1_id(h))
+	objc.register(k)
+	let o = objc.new("FledgeGives")
+	assert many(o, "direct")+many(o, "call")+many(o, "field")==600
+	assert work(1000)>0
+	assert sound(a, 500000)&&sound(b, 500000)&&sound(d.nums, 500000)
+}
+
+struct Texts {
+	rows: [str]
+	seen: {str: str}
+	text: str
+}
+fn add(d: Texts, i: int) {
+	push(d.rows, $"row {i}")
+	d.seen[$"key {i}"] = $"value {i}"
+	if i%10==0 {
+		d.text += $"{i}, a piece of a text that ends up longer than 64 KB, so that it lies outside the chunks of the region;"
+	}
+}
+fn add_many(d: Texts, from: int, n: int) {
+	for i in from..from+n {
+		add(d, i)
+	}
+}
+fn check(d: Texts, n: int) {
+	assert len(d.rows)==n&&len(d.seen)==n
+	for i in 0..n {
+		assert d.rows[i]==$"row {i}"
+		assert d.seen[$"key {i}"]==$"value {i}"
+	}
+	assert len(d.text)>65536&&ends_with(d.text, "the chunks of the region;")
+}
+test "a method grows texts, an array of texts and a map, called from the program's loop" {
+	let d = Texts { rows: [], seen: {}, text: "" }
+	let f: fn(objc.id, long) = (o, i) => add(d, int(i))
+	let o = object("FledgeTicker", f)?
+	for i in 0..10000 {
+		msg_tick(o, objc.sel("tick:"), i)
+	}
+	assert work(1000)>0
+	check(d, 10000)
+}
+fn run_from(o: objc.id, from: int, n: int) {
+	for i in from..from+n {
+		msg_tick(o, objc.sel("tick:"), i)
+	}
+}
+fn made() -> Texts {
+	return Texts { rows: ["row 0"], seen: {"key 0": "value 0"}, text: "" }
+}
+test "a stored block grows data whose maker has returned" {
+	let d = made()
+	let f: fn(objc.id, long) = (o, i) => add_many(d, int(i)*10+1, 10)
+	let o = object("FledgeLater", f)?
+	for part in 0..10 {
+		run_from(o, part*100, 100)
+		assert work(100)>0
+	}
+	check(d, 10001)
+}
+
+fn main() {
+}
