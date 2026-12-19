@@ -68,9 +68,12 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - The arena of a thread is one thread-local struct (fewer lookups of thread-local variables on macOS).
 - `link "z"` and other libraries in usual places no longer run pkg-config before `fledge run`: 70 ms less start-up.
 - `image`: PNG reading inflates with the system's zlib (2x faster), JPEG decoding uses stb's NEON code on ARM64
-  (1.3x faster), and PNG files are written by Fledge's own encoder: 5 times as fast as before.
-  **PNG files are about 10% larger than before** (29.8 MB instead of 27.8 MB for a 4000 x 3000 photo), as with
-  the default of Rust's `image` crate, which makes the same trade.
+  (1.3x faster). PNG and JPEG files are decoded straight into the pixels of the image, without a second copy, and
+  JPEG files are written about 2 times as fast.
+- `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
+  repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
+  and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
+  (bench/modules/README.md).
 
 ### Tools
 
