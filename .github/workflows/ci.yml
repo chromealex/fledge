@@ -3,41 +3,75 @@
 # cache that takes about 3 minutes, and waiting for a common build would take longer. Intel Macs run the parts language
 # and std: their GPU is a virtual one, which draws nothing in the Metal tests.
 #
-# GitHub has few macOS machines, so the macOS and iOS jobs always run on main, and on a branch only when asked:
-# with [macos] in the message of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`.
+# GitHub has few macOS machines, so a branch gets the macOS and iOS jobs only when asked: with [macos] in the message
+# of the last commit of a push, or `gh workflow run ci.yml --ref BRANCH`, where -f systems=linux (windows, macos) takes
+# the jobs of one system. main always has them all. tools/ci_jobs.py decides, and the job `jobs of this run` says it.
 name: ci
 on:
   push:
     branches: [main, rev2, "claude/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      systems:
+        description: "the jobs of which system (on main always all)"
+        type: choice
+        options: [all, linux, windows, macos]
+        default: all
 concurrency:
-  # a run on main that someone asked for (proof for a release) has a group of its own, so that no push takes its place
-  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_id || '' }}
-  # a run on main always finishes: of the pushes meanwhile GitHub keeps only the newest waiting
+  # a branch: a push takes the place of the run before it, and a run for one system stands beside it. main: no run waits for another as a whole, as one job that
+  # waits for a Mac would hold back Linux and Windows too; there each job has a group (see `group` below)
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && github.run_id || inputs.systems != 'all' && inputs.systems || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  plan:
+    name: jobs of this run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # The end of the name of each job's concurrency group. Pushes to main share it: a job that has started always
+      # finishes, and of the pushes meanwhile GitHub keeps only the newest waiting. A run on main that someone asked
+      # for (proof for a release) has groups of its own, so that no push takes its place.
+      group: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'main' || github.run_id }}
+      test: ${{ steps.plan.outputs.test }}
+      test-macos: ${{ steps.plan.outputs.test-macos }}
+      install: ${{ steps.plan.outputs.install }}
+      install-macos: ${{ steps.plan.outputs.install-macos }}
+      mobile: ${{ steps.plan.outputs.mobile }}
+      oldest-macos: ${{ steps.plan.outputs.oldest-macos }}
+      oldest-linux: ${{ steps.plan.outputs.oldest-linux }}
+      tsan: ${{ steps.plan.outputs.tsan }}
+      objc-macos-x86-64: ${{ steps.plan.outputs.objc-macos-x86-64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env: &asked
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          SYSTEMS: ${{ inputs.systems }}
+        run: python3 tools/ci_jobs.py | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: ${{ matrix.name }}
-    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","macos-x86-64":"macos-15-intel","macos-x86-64-std":"macos-15-intel"}')[matrix.name] || 'windows-latest' }}
+    needs: plan
+    if: needs.plan.outputs.test != '[]'
+    concurrency:
+      group: test-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm"}')[matrix.name] || 'windows-latest' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        name: [linux-x86-64, linux-arm64, macos-arm64, macos-x86-64, macos-x86-64-std, windows-x64, windows-x64-std, windows-x64-graphics]
-        mac: ["${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}"]
-        exclude:
-          - { name: macos-arm64, mac: "false" }
-          - { name: macos-x86-64, mac: "false" }
-          - { name: macos-x86-64-std, mac: "false" }
-    env:
+        name: ${{ fromJSON(needs.plan.outputs.test) }}
+    env: &test-env
       # the part of tests/parts that the job runs; none: all of them
       PART: ${{ fromJSON('{"macos-x86-64":"language","macos-x86-64-std":"std","windows-x64":"language","windows-x64-std":"std","windows-x64-graphics":"graphics"}')[matrix.name] }}
       TEST_LIMIT: 600 # seconds for one test script
-    defaults:
+    defaults: &test-defaults
       run:
         shell: bash # Git Bash on Windows
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         if: runner.os != 'Windows'
@@ -108,9 +142,30 @@ jobs:
           for s in $(cat "$RUNNER_TEMP/failed"); do echo "=== $s"; t=; timeout --version > /dev/null 2>&1 && t="timeout -k 10 240"; $t bash -x $s target/release/fledge > log 2>&1; grep -B40 -A12 FAIL log | head -400; done
           true
 
+  # The same on macOS. A job of its own, so that `install` on the other systems does not wait for a Mac
+  test-macos:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.test-macos != '[]'
+    concurrency:
+      group: test-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: ${{ matrix.name == 'macos-arm64' && 'macos-latest' || 'macos-15-intel' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.test-macos) }}
+    env: *test-env
+    defaults: *test-defaults
+    steps: *test-steps
+
   # The oldest C compilers and glibc that README.md names. release.yml builds on this Ubuntu too
   oldest-linux:
     name: oldest Linux
+    needs: plan
+    if: needs.plan.outputs.oldest-linux != '[]'
+    concurrency:
+      group: oldest-linux-${{ needs.plan.outputs.group }}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
@@ -142,7 +197,10 @@ jobs:
   # says SKIP when the runner has no GPU.
   objc-macos-x86-64:
     name: objc macos-x86-64
-    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
+    needs: plan
+    if: needs.plan.outputs.objc-macos-x86-64 != '[]'
+    concurrency:
+      group: objc-macos-x86-64-${{ needs.plan.outputs.group }}
     runs-on: macos-15-intel # macos-13, the older Intel image, is retired
     timeout-minutes: 20
     steps:
@@ -165,6 +223,10 @@ jobs:
   # ThreadSanitizer on the C of the thread tests (tests/threads.sh --tsan): no data race may be reported
   tsan:
     name: thread sanitizer
+    needs: plan
+    if: needs.plan.outputs.tsan != '[]'
+    concurrency:
+      group: tsan-${{ needs.plan.outputs.group }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -182,20 +244,18 @@ jobs:
   # packed, then a hello-world project with run, test, build and build --release (tools/install_check.sh).
   install:
     name: install ${{ matrix.name }}
-    needs: test
-    if: ${{ !cancelled() }}
-    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-latest","windows-x64":"windows-latest"}')[matrix.name] }}
+    needs: [plan, test]
+    if: ${{ !cancelled() && needs.test.result != 'cancelled' && needs.plan.outputs.install != '[]' }}
+    concurrency:
+      group: install-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-latest","linux-arm64":"ubuntu-24.04-arm","windows-x64":"windows-latest"}')[matrix.name] }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        name: [linux-x86-64, linux-arm64, macos-arm64, windows-x64]
-        exclude:
-          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'macos-arm64' }}
-    defaults:
-      run:
-        shell: bash
-    steps:
+        name: ${{ fromJSON(needs.plan.outputs.install) }}
+    defaults: *test-defaults
+    steps: &install-steps
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -206,20 +266,36 @@ jobs:
           for a in dist/fledge-*.tar.gz dist/fledge-*.zip; do [ -f "$a" ] && break; done
           bash tools/install_check.sh "$a"
 
+  install-macos:
+    name: install ${{ matrix.name }}
+    needs: [plan, test-macos]
+    if: ${{ !cancelled() && needs.test-macos.result != 'cancelled' && needs.plan.outputs.install-macos != '[]' }}
+    concurrency:
+      group: install-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(needs.plan.outputs.install-macos) }}
+    defaults: *test-defaults
+    steps: *install-steps
+
   # The oldest macOS that GitHub offers, on both processors: how `fledge` is linked and starts (build.rs,
   # src/lazy_imports.S), and what depends on it: signals, spawned programs, sockets, dlopen. No signing besides the linker's. Only when asked
   # (see the top), also on main, as macOS machines are few: before a release, and after a change of those two files.
   oldest-macos:
     name: oldest macOS ${{ matrix.name }}
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]') }}
-    runs-on: ${{ matrix.os }}
+    needs: plan
+    if: needs.plan.outputs.oldest-macos != '[]'
+    concurrency:
+      group: oldest-macos-${{ matrix.name }}-${{ needs.plan.outputs.group }}
+    runs-on: ${{ matrix.name == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: arm64, os: macos-15 }
-          - { name: x86-64, os: macos-15-intel }
+        name: ${{ fromJSON(needs.plan.outputs.oldest-macos) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -252,14 +328,16 @@ jobs:
   # runner can: an iOS simulator on macOS, an Android emulator (x86_64, KVM) on Linux, wasm in wasmtime and node.
   mobile:
     name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.mobile != '[]'
+    concurrency:
+      group: mobile-${{ matrix.name }}-${{ needs.plan.outputs.group }}
     runs-on: ${{ matrix.name == 'ios-simulator' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        name: [ios-simulator, android-emulator, wasm]
-        exclude:
-          - name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')) && 'none' || 'ios-simulator' }}
+        name: ${{ fromJSON(needs.plan.outputs.mobile) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -308,3 +386,16 @@ jobs:
       - name: wasm tests
         if: matrix.name == 'wasm'
         run: bash tests/wasm.sh && bash tests/mobile_lib.sh
+
+  # main has every job: one that was skipped, or that GitHub never made, is an error here. A red job is red itself, and
+  # one whose place a newer push took makes the run `cancelled`.
+  complete:
+    name: no job left out
+    needs: [plan, test, test-macos, oldest-linux, objc-macos-x86-64, tsan, install, install-macos, oldest-macos, mobile]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env: *asked
+        run: GH_TOKEN=${{ github.token }} python3 tools/ci_jobs.py --complete
