@@ -173,6 +173,10 @@ def measure(suite, runs=5, tasks=None):
         for col, cmd in cmds[t].items():
             kind = suite.COLUMNS[col].kind
             key, size = ("interp", "interp") if kind == "interp" else ("compiled", "full")
+            old = res.get(t, {}).get(key, {}).get(col)
+            if old and (t, col) in getattr(suite, "KEEP", ()):
+                r[key][col] = old
+                continue
             best, n = None, 0
             for _ in range(runs):
                 x = timed(suite.OUT, cmd, suite.TASKS[t][size], suite.TASKS[t].get("stdin"))

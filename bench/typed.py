@@ -5,11 +5,13 @@ Usage: bench/typed.py [--since COMMIT]
 Prints file:line and the numbers of each such sentence, in two lists: the ones a table of the same page (or a data file
 beside it) has, and the ones to check by hand. With --since it compares with the pages of that commit first: a number that
 a table there had and the page's tables do not have any more is out of date; they are printed first and the exit code is 1.
+With --versions also every line that names another version of a tool than the one found here; they count as out of date.
 Blocks between <!-- NAME --> and <!-- /NAME --> are written by scripts and left out, and so are tables, code and charts.
 """
 import glob, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = {"node": r"Node(?:\.js)?", "python": "C?Python", "ruby": "Ruby", "bun": "Bun", "php": "PHP", "lua": "Lua", "luajit": "LuaJIT", "rustc": "rustc"}
 UNIT = r"(?:x\b|×|times\b|ms\b|s\b|seconds\b|µs\b|ns\b|MB\b|GB\b|KB\b|%|tokens\b)"
 VALUE = re.compile(rf"(?<![\w.`/-])(\d[\d,]*(?:\.\d+)?)(?:(?:[-–]| to | and |, )(\d[\d,]*(?:\.\d+)?))?\s?({UNIT})")
 CELL = re.compile(r"\d[\d,]*(?:\.\d+)?")
@@ -67,7 +69,17 @@ def main():
             lines.setdefault((id(k), i), []).append(f"{n} {u}")
             if len(lines[id(k), i]) == 1:
                 k.append((f"{p}:{i}", lines[id(k), i]))
-    for title, rows in ("out of date: a table had it and has it no more", stale), ("in a table of the page", backed), ("to check by hand", hand):
+    if "--versions" in sys.argv:
+        import reproduce
+        found = {k: reproduce.version(c, p) for tools in (reproduce.COMPILERS, reproduce.INTERPRETERS) for k, (c, p, _) in tools.items()}
+        for p in [*pages, "bench/REPRODUCE.md"]:
+            for i, l in split(open(os.path.join(ROOT, p), encoding="utf-8").read())[0]:
+                if "commit" in l or "numpy" in l or "Pillow" in l:
+                    continue  # an old number with its origin; the Python that has these packages
+                bad = [f"{m[0]} (now {found[k]})" for k, name in TOOL.items() if found.get(k) for m in re.finditer(rf"\b{name} (\d+(?:\.\d+)*)", l) if not reproduce.same(found[k], m[1])]
+                if bad:
+                    stale.append((f"{p}:{i}", bad))
+    for title, rows in ("out of date: a table had it and has it no more, or another version was used", stale), ("in a table of the page", backed), ("to check by hand", hand):
         if rows:
             print(f"{title} ({len(rows)} lines)")
             for where, ns in rows:

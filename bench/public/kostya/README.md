@@ -31,8 +31,8 @@ unbuffered). Outputs are compared before timing; primes is compared without comm
 ## Results
 
 Everything at the suite's sizes; runs over 30 s are measured once, from the next measurement on runs over 3 s three times.
-mandel.b takes 45 minutes, most of it in Python, Ruby and Fledge's interpreter, so bench/final.sh leaves it out: its
-numbers are the ones of 18 December 2026, 16:51, commit b1cbebe5, load 23. `bench.py measure 1 bf-mandel` measures it again.
+In Python, mandel.b takes 31 minutes, so it is not measured again with the others: its number, 1856 s, is one run of 18 December
+2026, 16:51, commit b1cbebe5 (CPython 3.10, load 23). bench/final.sh measures the other languages once on mandel.b.
 
 <!-- results -->
 
