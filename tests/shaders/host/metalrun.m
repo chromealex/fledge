@@ -398,6 +398,7 @@ int main(int argc, char **argv) {
                     }
                     [e setFragmentBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                     if (mesh) [e setMeshBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
+                    else [e setVertexBuffer:bufs[i] offset:0 atIndex:place(bufs, i)];
                 }
                 for (NSUInteger i = 0; i < texs.count; i++) [e setFragmentTexture:texs[i] atIndex:place(texs, i)];
                 for (NSUInteger i = 0; i < smps.count; i++) [e setFragmentSamplerState:smps[i] atIndex:place(smps, i)];

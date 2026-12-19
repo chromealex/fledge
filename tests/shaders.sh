@@ -89,6 +89,11 @@ for f in "$here"/*.fdg; do
     fi
 done
 
+# Fledge shaders together with hand-written MSL
+if [ $metal = 1 ] && [ -z "${FLEDGE_TEST_NO_GPU:-}" ]; then
+    bash "$here/handmsl/run.sh" "$fledge" "$dir/metalrun" "$dir" || fail "handmsl"
+fi
+
 # The ports of real shaders (bench/shaders/real): they check, are formatted, and give valid code for every target;
 # on macOS with numpy, glslang, naga and SPIRV-Cross each runs on Metal at a small size and agrees with its original.
 real="$here/../../bench/shaders/real"

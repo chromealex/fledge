@@ -304,6 +304,23 @@ as in the other targets (gl_Position is flipped and remapped), so row 0 of a fra
 image and derivatives have the same sign everywhere. GLSL ES cannot load from a depth texture, nor have 64-bit
 integers (an error says so); WGSL has no 64-bit integers either.
 
+## Together with hand-written MSL
+
+A program may keep some shaders in Metal's language beside those of Fledge, such as one that encodes draws on the GPU
+(tests/shaders/handmsl shows both ways below, and runs them):
+
+- Compile each text to a library of its own. A pipeline may take its vertex function from one and its fragment function from
+  the other; they can also use the same buffers one after the other. Fledge code cannot call an MSL function, nor contain MSL.
+- Names: an entry point, a struct and its fields keep their names; one that MSL reserves gets a `_` (`kernel_`). In a
+  single library the two texts must not define the same name twice.
+- Indices: in the order of the parameters, counted from 0 for buffers (also uniforms), textures and samplers apart,
+  and anew for each entry point. `@builtin` and `@location` parameters and `@workgroup` arrays take none of these.
+- Structs in buffers: "Buffer layout" above, with the fields in the same order. A `vec3` field is a `packed_float3`, but an item
+  of a `[vec3]` a `float3` (16 bytes); the others are `float2`, `float4`, `int`, `uint`, `long`, `float4x4` and so on.
+- From the vertex to the fragment shader: `@location(n)` is `[[user(locnN)]]`, with the number for N (`[[user(locn0)]]`), and
+  `@builtin(position)` is `[[position]]`.
+- The workgroup size is not in the MSL code but in the comment above a kernel, `// workgroup size 64 1 1`: the host passes it.
+
 ## Errors
 
 FDG0013 code that cannot run on the GPU, in a function that runs there. FDG0014 a struct of a buffer whose layout
