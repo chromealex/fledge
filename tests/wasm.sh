@@ -65,7 +65,7 @@ for f in tests/ok/*.fdg; do
 done
 
 # a runtime error: the same JSON and exit code 101
-printf 'fn main() {\n\tlet a = [1, 2]\n\tlet i = len(a) + 3\n\tprint(a[i])\n}\n' >"$tmp/err.fdg"
+printf 'fn main() {\n\tlet a = [1, 2]\n\tlet i = len(a) + 3 - len(args())\n\tprint(a[i])\n}\n' >"$tmp/err.fdg"
 "$fledge" build --target wasm32-wasi "$tmp/err.fdg" -o "$tmp/err.wasm" >/dev/null || fail "build err.fdg"
 wasmtime run "$tmp/err.wasm" >"$tmp/out" 2>&1
 code=$?
