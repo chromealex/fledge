@@ -31,6 +31,7 @@ for c in std/lib/*.c; do
     libs+=("$tmp/lib_$(basename "$c" .c).o")
 done
 [ "$(uname)" = Linux ] && libs+=(-ldl)
+libs+=(-lz) # for use zip
 
 files=()
 # is a file of tests/ok in the short set?
