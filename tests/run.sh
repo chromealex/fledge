@@ -2,7 +2,7 @@
 # Runs every test: files in tests/ok through all modes (also the interpreter), then the shell tests.
 # Usage: tests/run.sh [path to fledge]   (FAILED_LIST=FILE: the shell tests that fail are listed there)
 # PART=NAME: only that part of tests/parts. --check-parts: only whether every script stands in exactly one part.
-# TEST_LIMIT=SECONDS: a script or command that takes longer is stopped and fails by name (needs `timeout`; 900 at first).
+# TEST_LIMIT=SECONDS: a script or command that takes longer is stopped and fails by name (900 at first).
 # The time of each script is printed, and before it its name, so that the last name in a log that ends is the one that hangs.
 # At the end it lists what this machine could not test: every line `SKIP what: why` of the shell tests, also of those
 # that pass. A test that leaves something out must print such a line.
@@ -28,8 +28,14 @@ scripts=$(sed -n "s/^${PART:-[a-z]*}://p" tests/parts | tr -s ' ' '\n' | grep . 
 [ -n "$scripts" ] || { echo "FAIL there is no part $PART in tests/parts"; exit 1; }
 fledge=${1:-target/release/fledge}
 secs=${TEST_LIMIT:-900}
-# macOS has no `timeout`. Windows has another program of that name, found after the one of Git Bash
-limit() { if timeout --version >/dev/null 2>&1; then timeout -k 10 "$secs" "$@"; else "$@"; fi; }
+# Stops a command after $secs seconds, with all it started: code 124. macOS has no `timeout`; Windows has another
+# program of that name, found after the one of Git Bash.
+if timeout --version >/dev/null 2>&1; then limit() { timeout -k 10 "$secs" "$@"; }
+else limit() {
+    perl -e 'my $s = shift; my $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV; exit 127 }
+        $SIG{ALRM} = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; waitpid $p, 0; exit 124 }; alarm $s; waitpid $p, 0;
+        exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$secs" "$@"
+}; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 bad=0
 : > "$tmp/skips"
