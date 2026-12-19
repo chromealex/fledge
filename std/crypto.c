@@ -136,13 +136,13 @@ __attribute__((target("sha,sse4.1,ssse3"))) static void cr_sha256_x86(uint32_t s
 }
 #endif
 
+int tn_once(int *state); // src/runtime.c
+void tn_once_end(int *state, int ok);
 // 0 portable, 1 ARM SHA2, 2 x86 SHA-NI; decided once
-static int cr_level = -1;
-
 static int cr_sha_level(void) {
-	int l = cr_level;
-	if (l >= 0) return l;
-	l = 0;
+	static int once, level;
+	if (!tn_once(&once)) return level;
+	int l = 0;
 #if defined(CR_ARM) && (defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO))
 	l = 1;
 #elif defined(CR_ARM) && defined(__linux__)
@@ -152,7 +152,8 @@ static int cr_sha_level(void) {
 	if (__get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 19)) && (c & (1u << 9)) && __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 29))) l = 2;
 #endif
 	if (!cr_simd()) l = 0;
-	cr_level = l;
+	level = l;
+	tn_once_end(&once, 1);
 	return l;
 }
 
