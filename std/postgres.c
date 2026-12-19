@@ -4,6 +4,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 // capabilities (spec/permissions.md): the checks stop the program when something is not allowed
 void tn_cap_net(const char *host, int32_t port, int32_t listen);
@@ -81,4 +86,101 @@ _Bool fdg_postgres_one(const char *p) {
         if (p[0] == '/' && p[1] == '*') { const char *e = strstr(p + 2, "*/"); if (!e) return 1; p = e + 2; continue; }
         return *p == 0;
     }
+}
+
+// Which connections of a pool are in use. Threads (http handlers, tasks) share a Db: each call takes a free
+// connection here, waiting while all are busy, and gives it back, so no two threads use one connection at once.
+typedef struct {
+#ifdef _WIN32
+    SRWLOCK lock;
+    CONDITION_VARIABLE cond;
+#else
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+#endif
+    int64_t n;
+    // per connection, the hashes of the statements prepared on it (kept here, in malloc'd memory, since calls
+    // run in request memory that is released after each request)
+    int64_t **names;
+    int64_t *count, *cap;
+    unsigned char busy[];
+} fdg_postgres_slots_t;
+
+void *fdg_postgres_slots(int64_t n) {
+    fdg_postgres_slots_t *s = calloc(1, sizeof *s + (size_t)n);
+    if (!s) return 0;
+    s->n = n;
+    s->names = calloc((size_t)n, sizeof *s->names);
+    s->count = calloc((size_t)n, sizeof *s->count);
+    s->cap = calloc((size_t)n, sizeof *s->cap);
+    if (!s->names || !s->count || !s->cap) { free(s->names); free(s->count); free(s->cap); free(s); return 0; }
+#ifdef _WIN32
+    InitializeSRWLock(&s->lock);
+    InitializeConditionVariable(&s->cond);
+#else
+    pthread_mutex_init(&s->lock, 0);
+    pthread_cond_init(&s->cond, 0);
+#endif
+    return s;
+}
+// a free connection's index (lowest first, so a single thread keeps using connection 0)
+int64_t fdg_postgres_take(void *p) {
+    fdg_postgres_slots_t *s = p;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&s->lock);
+#else
+    pthread_mutex_lock(&s->lock);
+#endif
+    for (;;) {
+        for (int64_t i = 0; i < s->n; i++)
+            if (!s->busy[i]) {
+                s->busy[i] = 1;
+#ifdef _WIN32
+                ReleaseSRWLockExclusive(&s->lock);
+#else
+                pthread_mutex_unlock(&s->lock);
+#endif
+                return i;
+            }
+#ifdef _WIN32
+        SleepConditionVariableSRW(&s->cond, &s->lock, INFINITE, 0);
+#else
+        pthread_cond_wait(&s->cond, &s->lock);
+#endif
+    }
+}
+// whether connection i (taken by the caller) has prepared the statement of hash h; mark adds it; forget clears all
+_Bool fdg_postgres_prepared(void *p, int64_t i, int64_t h) {
+    fdg_postgres_slots_t *s = p;
+    for (int64_t k = 0; k < s->count[i]; k++)
+        if (s->names[i][k] == h) return 1;
+    return 0;
+}
+void fdg_postgres_mark(void *p, int64_t i, int64_t h) {
+    fdg_postgres_slots_t *s = p;
+    if (s->count[i] == s->cap[i]) {
+        int64_t c = s->cap[i] ? 2 * s->cap[i] : 16;
+        int64_t *a = realloc(s->names[i], (size_t)c * sizeof *a);
+        if (!a) return;  // not remembered: the next call prepares again and fails with the server's message
+        s->names[i] = a;
+        s->cap[i] = c;
+    }
+    s->names[i][s->count[i]++] = h;
+}
+void fdg_postgres_forget(void *p, int64_t i) {
+    ((fdg_postgres_slots_t *)p)->count[i] = 0;
+}
+void fdg_postgres_give(void *p, int64_t i) {
+    fdg_postgres_slots_t *s = p;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&s->lock);
+    s->busy[i] = 0;
+    ReleaseSRWLockExclusive(&s->lock);
+    WakeConditionVariable(&s->cond);
+#else
+    pthread_mutex_lock(&s->lock);
+    s->busy[i] = 0;
+    pthread_mutex_unlock(&s->lock);
+    pthread_cond_signal(&s->cond);
+#endif
 }

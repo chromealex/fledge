@@ -297,16 +297,16 @@ fn moved16(b: [u8], to: int, from: int) -> [u8] {
 	return out
 }
 
-// PNG filter f of a row of pixels of 4 bytes, up: the row above (PNG specification, 9.2)
-fn png_filter(f: int, x: [u8], up: [u8]) -> [u8] {
+// PNG filter f of a row of pixels of bpp bytes, up: the row above (PNG specification, 9.2)
+fn png_filter(f: int, x: [u8], up: [u8], bpp: int) -> [u8] {
 	let out: [u8] = []
 	for i in 0..len(x) {
 		var a = 0
 		var c = 0
 		let b = up[i]
-		if i>=4 {
-			a = x[i-4]
-			c = up[i-4]
+		if i>=bpp {
+			a = x[i-bpp]
+			c = up[i-bpp]
 		}
 		var guess = 0
 		if f==1 {

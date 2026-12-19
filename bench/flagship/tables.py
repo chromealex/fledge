@@ -6,32 +6,48 @@ import json, os, statistics
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+PORTS = ["C#", "C# AOT", "Java", "Kotlin", "Go", "Swift", "Zig"]
+
+
+def row(name, vals, fmt):
+    print(f"| {name} | " + " | ".join(fmt(v) if v is not None else "–" for v in vals) + " |")
+
+
 def perf():
     r = json.load(open(os.path.join(HERE, "results.json")))
     run = r["run"]
-    print("Run time (s, best of %d) and peak memory (MB, median), load %.0f–%.0f:\n" % (r["runs"], *run["load"]))
-    print("| | Fledge release | Fledge fast | Rust |\n|---|---:|---:|---:|")
     t, m = run["time_s"], run["memory_mb"]
-    print(f"| all cores, s | {t['Fledge release']:.3g} | {t['Fledge fast']:.3g} | {t['Rust']:.3g} |")
-    print(f"| 1 thread, s | {t['Fledge release, 1 thread']:.3g} | – | {t['Rust, 1 thread']:.3g} |")
-    print(f"| peak memory, MB | {m['Fledge release']:.0f} | {m['Fledge fast']:.0f} | {m['Rust']:.0f} |")
+    ports = [c for c in PORTS if c in t]
+    cols = ["Fledge release", "Fledge fast", "Rust", *ports]
+    head = "| | " + " | ".join(cols) + " |\n|---|" + "---:|" * len(cols)
+    print("Run time (s, best of %d) and peak memory (MB, median), load %.0f–%.0f:\n" % (r["runs"], *run["load"]))
+    print(head)
+    g = lambda d, c: d.get(c)
+    row("all cores, s", [g(t, c) for c in cols], lambda v: f"{v:.3g}")
+    row("1 thread, s", [None if c == "Fledge fast" else g(t, "Fledge release, 1 thread" if c == "Fledge release" else c + ", 1 thread") for c in cols], lambda v: f"{v:.3g}")
+    row("peak memory, MB", [g(m, c) for c in cols], lambda v: f"{v:.0f}")
+    row("peak memory, 1 thread, MB", [None if c == "Fledge fast" else g(m, "Fledge release, 1 thread" if c == "Fledge release" else c + ", 1 thread") for c in cols], lambda v: f"{v:.0f}")
     print("\n| | Fledge run (JIT) | Fledge interp |\n|---|---:|---:|")
     print(f"| all cores, s | {t['Fledge run (JIT)']:.3g} | {t['Fledge interp']:.3g} |")
     print(f"| peak memory, MB | {m['Fledge run (JIT)']:.0f} | {m['Fledge interp']:.0f} |")
-    b = r["build"]["build_s"]
-    print("\nBuild time (s, best of %d), load %.0f–%.0f:\n" % (r["runs"], *r["build"]["load"]))
-    print("| | Fledge | Rust |\n|---|---:|---:|")
-    for k, v in b.items():
-        print(f"| {k} | {v['Fledge']:.3g} | {v['Rust']:.3g} |")
+    if "build" in r:
+        b = r["build"]["build_s"]
+        bcols = ["Fledge", "Rust", *[c for c in PORTS if any(c in v for v in b.values())]]
+        print("\nBuild time (s, best of %d), load %.0f–%.0f:\n" % (r["runs"], *r["build"]["load"]))
+        print("| | " + " | ".join(bcols) + " |\n|---|" + "---:|" * len(bcols))
+        for k, v in b.items():
+            row(k, [v.get(c) for c in bcols], lambda x: f"{x:.3g}")
     s = r["size"]
-    print("\nBinary size (KB):\n\n| | Fledge release | Fledge fast | Rust |\n|---|---:|---:|---:|")
+    scols = [c for c in cols if c in s]
+    print("\nBinary size (KB):\n\n| | " + " | ".join(scols) + " |\n|---|" + "---:|" * len(scols))
     for k in ("as built", "stripped"):
-        print(f"| {k} | {s['Fledge release'][k] / 1024:.0f} | {s['Fledge fast'][k] / 1024:.0f} | {s['Rust'][k] / 1024:.0f} |")
+        row(k, [s[c].get(k) for c in scols], lambda x: f"{x / 1024:.0f}")
     src = r["source"]
-    print("\nSource:\n\n| | Fledge | Rust |\n|---|---:|---:|")
-    print(f"| lines | {src['Fledge']['lines_raw']} | {src['Rust']['lines_raw']} |")
-    print(f"| lines without comments and blank lines | {src['Fledge']['lines']} | {src['Rust']['lines']} |")
-    print(f"| tokens (o200k_base) | {src['Fledge']['tokens']} | {src['Rust']['tokens']} |")
+    lcols = [c for c in ["Fledge", "Rust", "C#", "Java", "Kotlin", "Go", "Swift", "Zig"] if c in src]
+    print("\nSource:\n\n| | " + " | ".join(lcols) + " |\n|---|" + "---:|" * len(lcols))
+    row("lines", [src[c]["lines_raw"] for c in lcols], str)
+    row("lines without comments and blank lines", [src[c]["lines"] for c in lcols], str)
+    row("tokens (o200k_base)", [src[c]["tokens"] for c in lcols], str)
 
 
 FIXERS = {"fdg": ["fledge fix"], "rs": ["cargo fix", "clippy --fix", "machine-applicable", "any suggestion"]}

@@ -96,7 +96,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         crypto_secretbox_xchacha20poly1305_easy crypto_secretbox_xchacha20poly1305_open_easy", 0),
     ("csv", "_open", READ),
     ("csv", "_oserror _read _piece _null _is_null", 0),
-    ("encoding", "_base64 _hex _from_base64 _from_hex _take _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
+    ("encoding", "_base64 _hex _from_base64 _from_hex _bad _put _cget _is_utf8 _f32_bits _f64_bits _f32_from \
         _f64_from", 0),
     ("fs", "_list _walk_all _stat _kind _is_link", READ),
     ("fs", "_mkdir _unlink _rmdir _rename _write _temp", WRITE),
@@ -125,7 +125,8 @@ const C_TABLE: &[(&str, &str, u8)] = &[
     ("postgres", "PQconnectdb PQreset", NET),
     ("postgres", "PQstatus PQfinish PQerrorMessage PQexec PQprepare PQexecPrepared PQresultStatus \
         PQresultErrorMessage PQclear PQntuples PQnfields PQfname PQftype PQgetvalue PQgetisnull \
-        PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow", 0),
+        PQcmdTuples PQlibVersion _null _is_null _params _param _params_free _one _allow \
+        _slots _take _give _prepared _mark _forget", 0),
     ("process", "_cd", READ),
     ("process", "_run", PROCESS),
     ("process", "_has_env _env _set_env _unset_env", ENV),
@@ -146,7 +147,7 @@ const C_TABLE: &[(&str, &str, u8)] = &[
         _cache_free", 0),
     ("terminal", "_isatty _color_on _size _raw _strip _progress write set_color key", 0),
     ("time", "now monotonic sleep make duration _offset _split _format _parse", 0),
-    ("unicode", "_len _width _change _part _starts _codes is_letter is_digit is_space", 0),
+    ("unicode", "_len _width _change _starts _codes is_letter is_digit is_space", 0),
     ("vk", "*", FFI),
     ("webgl", "*", FFI),
     ("webgpu", "*", FFI),

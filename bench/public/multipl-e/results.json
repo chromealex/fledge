@@ -1,0 +1,3090 @@
+{
+ "fdg": {
+  "HumanEval_0_has_close_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_1_separate_paren_groups": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_2_truncate_number": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_3_below_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 38
+  },
+  "HumanEval_4_mean_absolute_deviation": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_5_intersperse": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_6_parse_nested_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 112
+  },
+  "HumanEval_7_filter_by_substring": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_8_sum_product": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_9_rolling_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_10_make_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 135
+  },
+  "HumanEval_11_string_xor": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_12_longest": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_13_greatest_common_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_14_all_prefixes": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_15_string_sequence": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_16_count_distinct_characters": {
+   "pass": true,
+   "log": "",
+   "tokens": 32
+  },
+  "HumanEval_17_parse_music": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_18_how_many_times": {
+   "pass": true,
+   "log": "",
+   "tokens": 75
+  },
+  "HumanEval_19_sort_numbers": {
+   "pass": true,
+   "log": "",
+   "tokens": 108
+  },
+  "HumanEval_20_find_closest_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_21_rescale_to_unit": {
+   "pass": true,
+   "log": "",
+   "tokens": 29
+  },
+  "HumanEval_23_strlen": {
+   "pass": true,
+   "log": "",
+   "tokens": 4
+  },
+  "HumanEval_24_largest_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_25_factorize": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_26_remove_duplicates": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_27_flip_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_28_concatenate": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_29_filter_by_prefix": {
+   "pass": true,
+   "log": "",
+   "tokens": 12
+  },
+  "HumanEval_30_get_positive": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_31_is_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_33_sort_third": {
+   "pass": true,
+   "log": "",
+   "tokens": 88
+  },
+  "HumanEval_34_unique": {
+   "pass": true,
+   "log": "",
+   "tokens": 56
+  },
+  "HumanEval_35_max_element": {
+   "pass": true,
+   "log": "",
+   "tokens": 31
+  },
+  "HumanEval_36_fizz_buzz": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_37_sort_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 88
+  },
+  "HumanEval_39_prime_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 130
+  },
+  "HumanEval_40_triples_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_41_car_race_collision": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_42_incr_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_43_pairs_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_44_change_base": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_45_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 16
+  },
+  "HumanEval_46_fib4": {
+   "pass": true,
+   "log": "",
+   "tokens": 114
+  },
+  "HumanEval_47_median": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_48_is_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_49_modp": {
+   "pass": true,
+   "log": "",
+   "tokens": 75
+  },
+  "HumanEval_51_remove_vowels": {
+   "pass": true,
+   "log": "",
+   "tokens": 38
+  },
+  "HumanEval_52_below_threshold": {
+   "pass": true,
+   "log": "",
+   "tokens": 23
+  },
+  "HumanEval_53_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_54_same_chars": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_55_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_56_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_57_monotonic": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_58_common": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_59_largest_prime_factor": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_60_sum_to_n": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_61_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_62_derivative": {
+   "pass": true,
+   "log": "",
+   "tokens": 34
+  },
+  "HumanEval_63_fibfib": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_64_vowels_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_65_circular_shift": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_66_digitSum": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_67_fruit_distribution": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_68_pluck": {
+   "pass": true,
+   "log": "",
+   "tokens": 94
+  },
+  "HumanEval_69_search": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_70_strange_sort_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_71_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 94
+  },
+  "HumanEval_72_will_it_fly": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_73_smallest_change": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_74_total_match": {
+   "pass": true,
+   "log": "",
+   "tokens": 56
+  },
+  "HumanEval_75_is_multiply_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 91
+  },
+  "HumanEval_76_is_simple_power": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_77_iscube": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_78_hex_key": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_79_decimal_to_binary": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_80_is_happy": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_81_numerical_letter_grade": {
+   "pass": true,
+   "log": "",
+   "tokens": 255
+  },
+  "HumanEval_82_prime_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_83_starts_one_ends": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_84_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 85
+  },
+  "HumanEval_85_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 52
+  },
+  "HumanEval_86_anti_shuffle": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_87_get_row": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_88_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_89_encrypt": {
+   "pass": true,
+   "log": "",
+   "tokens": 101
+  },
+  "HumanEval_90_next_smallest": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_91_is_bored": {
+   "pass": true,
+   "log": "",
+   "tokens": 190
+  },
+  "HumanEval_93_encode": {
+   "pass": true,
+   "log": "",
+   "tokens": 101
+  },
+  "HumanEval_94_skjkasdkd": {
+   "pass": true,
+   "log": "",
+   "tokens": 146
+  },
+  "HumanEval_95_check_dict_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 149
+  },
+  "HumanEval_96_count_up_to": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_97_multiply": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_98_count_upper": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_99_closest_integer": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_100_make_a_pile": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_101_words_string": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_102_choose_num": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_104_unique_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 82
+  },
+  "HumanEval_105_by_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 83
+  },
+  "HumanEval_106_f": {
+   "pass": true,
+   "log": "",
+   "tokens": 110
+  },
+  "HumanEval_107_even_odd_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 147
+  },
+  "HumanEval_108_count_nums": {
+   "pass": true,
+   "log": "",
+   "tokens": 108
+  },
+  "HumanEval_109_move_one_ball": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_110_exchange": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_111_histogram": {
+   "pass": true,
+   "log": "",
+   "tokens": 127
+  },
+  "HumanEval_113_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 104
+  },
+  "HumanEval_114_minSubArraySum": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_115_max_fill": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_116_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 180
+  },
+  "HumanEval_117_select_words": {
+   "pass": true,
+   "log": "",
+   "tokens": 105
+  },
+  "HumanEval_118_get_closest_vowel": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_119_match_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 115
+  },
+  "HumanEval_120_maximum": {
+   "pass": true,
+   "log": "",
+   "tokens": 25
+  },
+  "HumanEval_121_solution": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_122_add_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_123_get_odd_collatz": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_124_valid_date": {
+   "pass": true,
+   "log": "",
+   "tokens": 179
+  },
+  "HumanEval_126_is_sorted": {
+   "pass": true,
+   "log": "",
+   "tokens": 85
+  },
+  "HumanEval_127_intersection": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_128_prod_signs": {
+   "pass": true,
+   "log": "",
+   "tokens": 80
+  },
+  "HumanEval_129_minPath": {
+   "pass": true,
+   "log": "",
+   "tokens": 223
+  },
+  "HumanEval_130_tri": {
+   "pass": true,
+   "log": "",
+   "tokens": 117
+  },
+  "HumanEval_131_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 80
+  },
+  "HumanEval_132_is_nested": {
+   "pass": true,
+   "log": "",
+   "tokens": 124
+  },
+  "HumanEval_133_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 56
+  },
+  "HumanEval_134_check_if_last_char_is_a_letter": {
+   "pass": true,
+   "log": "",
+   "tokens": 83
+  },
+  "HumanEval_135_can_arrange": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_136_largest_smallest_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 129
+  },
+  "HumanEval_138_is_equal_to_sum_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_139_special_factorial": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_140_fix_spaces": {
+   "pass": true,
+   "log": "",
+   "tokens": 122
+  },
+  "HumanEval_141_file_name_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 175
+  },
+  "HumanEval_142_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 82
+  },
+  "HumanEval_143_words_in_sentence": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_144_simplify": {
+   "pass": true,
+   "log": "",
+   "tokens": 52
+  },
+  "HumanEval_145_order_by_points": {
+   "pass": true,
+   "log": "",
+   "tokens": 209
+  },
+  "HumanEval_146_specialFilter": {
+   "pass": true,
+   "log": "",
+   "tokens": 82
+  },
+  "HumanEval_147_get_max_triples": {
+   "pass": true,
+   "log": "",
+   "tokens": 188
+  },
+  "HumanEval_149_sorted_list_sum": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_150_x_or_y": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_151_double_the_difference": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_152_compare": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_153_Strongest_Extension": {
+   "pass": true,
+   "log": "",
+   "tokens": 121
+  },
+  "HumanEval_154_cycpattern_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_155_even_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_156_int_to_mini_roman": {
+   "pass": true,
+   "log": "",
+   "tokens": 134
+  },
+  "HumanEval_157_right_angle_triangle": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_158_find_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 89
+  },
+  "HumanEval_159_eat": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_160_do_algebra": {
+   "pass": true,
+   "log": "",
+   "tokens": 457
+  },
+  "HumanEval_161_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 140
+  },
+  "HumanEval_162_string_to_md5": {
+   "pass": true,
+   "log": "",
+   "tokens": 1426
+  },
+  "HumanEval_163_generate_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  }
+ },
+ "py": {
+  "HumanEval_0_has_close_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_1_separate_paren_groups": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_2_truncate_number": {
+   "pass": true,
+   "log": "",
+   "tokens": 9
+  },
+  "HumanEval_3_below_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 32
+  },
+  "HumanEval_4_mean_absolute_deviation": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_5_intersperse": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_6_parse_nested_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 72
+  },
+  "HumanEval_7_filter_by_substring": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_8_sum_product": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_9_rolling_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 38
+  },
+  "HumanEval_10_make_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_11_string_xor": {
+   "pass": true,
+   "log": "",
+   "tokens": 25
+  },
+  "HumanEval_12_longest": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_13_greatest_common_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_14_all_prefixes": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_15_string_sequence": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_16_count_distinct_characters": {
+   "pass": true,
+   "log": "",
+   "tokens": 7
+  },
+  "HumanEval_17_parse_music": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_18_how_many_times": {
+   "pass": true,
+   "log": "",
+   "tokens": 56
+  },
+  "HumanEval_19_sort_numbers": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_20_find_closest_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  },
+  "HumanEval_21_rescale_to_unit": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_23_strlen": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_24_largest_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 34
+  },
+  "HumanEval_25_factorize": {
+   "pass": true,
+   "log": "",
+   "tokens": 60
+  },
+  "HumanEval_26_remove_duplicates": {
+   "pass": true,
+   "log": "",
+   "tokens": 28
+  },
+  "HumanEval_27_flip_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_28_concatenate": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_29_filter_by_prefix": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_30_get_positive": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_31_is_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_33_sort_third": {
+   "pass": true,
+   "log": "",
+   "tokens": 28
+  },
+  "HumanEval_34_unique": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_35_max_element": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_36_fizz_buzz": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_37_sort_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 23
+  },
+  "HumanEval_39_prime_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 106
+  },
+  "HumanEval_40_triples_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_41_car_race_collision": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_42_incr_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 12
+  },
+  "HumanEval_43_pairs_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_44_change_base": {
+   "pass": true,
+   "log": "",
+   "tokens": 44
+  },
+  "HumanEval_45_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_46_fib4": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_47_median": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_48_is_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 8
+  },
+  "HumanEval_49_modp": {
+   "pass": true,
+   "log": "",
+   "tokens": 10
+  },
+  "HumanEval_51_remove_vowels": {
+   "pass": true,
+   "log": "",
+   "tokens": 19
+  },
+  "HumanEval_52_below_threshold": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_53_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_54_same_chars": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_55_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_56_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_57_monotonic": {
+   "pass": true,
+   "log": "",
+   "tokens": 16
+  },
+  "HumanEval_58_common": {
+   "pass": true,
+   "log": "",
+   "tokens": 12
+  },
+  "HumanEval_59_largest_prime_factor": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_60_sum_to_n": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_61_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_62_derivative": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_63_fibfib": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_64_vowels_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_65_circular_shift": {
+   "pass": true,
+   "log": "",
+   "tokens": 57
+  },
+  "HumanEval_66_digitSum": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_67_fruit_distribution": {
+   "pass": true,
+   "log": "",
+   "tokens": 31
+  },
+  "HumanEval_68_pluck": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_69_search": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_70_strange_sort_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_71_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_72_will_it_fly": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_73_smallest_change": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_74_total_match": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_75_is_multiply_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 83
+  },
+  "HumanEval_76_is_simple_power": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_77_iscube": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_78_hex_key": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_79_decimal_to_binary": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_80_is_happy": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  },
+  "HumanEval_81_numerical_letter_grade": {
+   "pass": true,
+   "log": "",
+   "tokens": 211
+  },
+  "HumanEval_82_prime_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_83_starts_one_ends": {
+   "pass": true,
+   "log": "",
+   "tokens": 26
+  },
+  "HumanEval_84_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 16
+  },
+  "HumanEval_85_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_86_anti_shuffle": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_87_get_row": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_88_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 31
+  },
+  "HumanEval_89_encrypt": {
+   "pass": true,
+   "log": "",
+   "tokens": 96
+  },
+  "HumanEval_90_next_smallest": {
+   "pass": true,
+   "log": "",
+   "tokens": 26
+  },
+  "HumanEval_91_is_bored": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_93_encode": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_94_skjkasdkd": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_95_check_dict_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_96_count_up_to": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_97_multiply": {
+   "pass": true,
+   "log": "",
+   "tokens": 19
+  },
+  "HumanEval_98_count_upper": {
+   "pass": true,
+   "log": "",
+   "tokens": 28
+  },
+  "HumanEval_99_closest_integer": {
+   "pass": true,
+   "log": "",
+   "tokens": 72
+  },
+  "HumanEval_100_make_a_pile": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_101_words_string": {
+   "pass": true,
+   "log": "",
+   "tokens": 9
+  },
+  "HumanEval_102_choose_num": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_104_unique_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 25
+  },
+  "HumanEval_105_by_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 66
+  },
+  "HumanEval_106_f": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_107_even_odd_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_108_count_nums": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_109_move_one_ball": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_110_exchange": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_111_histogram": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_113_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_114_minSubArraySum": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_115_max_fill": {
+   "pass": true,
+   "log": "",
+   "tokens": 36
+  },
+  "HumanEval_116_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 19
+  },
+  "HumanEval_117_select_words": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_118_get_closest_vowel": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_119_match_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_120_maximum": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_121_solution": {
+   "pass": true,
+   "log": "",
+   "tokens": 29
+  },
+  "HumanEval_122_add_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 21
+  },
+  "HumanEval_123_get_odd_collatz": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_124_valid_date": {
+   "pass": true,
+   "log": "",
+   "tokens": 188
+  },
+  "HumanEval_126_is_sorted": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_127_intersection": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_128_prod_signs": {
+   "pass": true,
+   "log": "",
+   "tokens": 60
+  },
+  "HumanEval_129_minPath": {
+   "pass": true,
+   "log": "",
+   "tokens": 133
+  },
+  "HumanEval_130_tri": {
+   "pass": true,
+   "log": "",
+   "tokens": 89
+  },
+  "HumanEval_131_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_132_is_nested": {
+   "pass": true,
+   "log": "",
+   "tokens": 95
+  },
+  "HumanEval_133_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 20
+  },
+  "HumanEval_134_check_if_last_char_is_a_letter": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_135_can_arrange": {
+   "pass": true,
+   "log": "",
+   "tokens": 38
+  },
+  "HumanEval_136_largest_smallest_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_138_is_equal_to_sum_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_139_special_factorial": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_140_fix_spaces": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_141_file_name_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 126
+  },
+  "HumanEval_142_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 63
+  },
+  "HumanEval_143_words_in_sentence": {
+   "pass": true,
+   "log": "",
+   "tokens": 72
+  },
+  "HumanEval_144_simplify": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_145_order_by_points": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_146_specialFilter": {
+   "pass": true,
+   "log": "",
+   "tokens": 61
+  },
+  "HumanEval_147_get_max_triples": {
+   "pass": true,
+   "log": "",
+   "tokens": 105
+  },
+  "HumanEval_149_sorted_list_sum": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_150_x_or_y": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_151_double_the_difference": {
+   "pass": false,
+   "log": "Traceback (most recent call last):\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 36, in <module>\n    test_check()\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 34, in test_check\n    check(double_the_difference)\n  File \"/var/folders/p0/dg_xrmxx7gbgksbv9drd33bh0000gn/T/tmpcpkgtd8c/p.py\", line 26, in check\n    assert candidate([5.0, 4.0]) == 25\nAssertionError\n",
+   "tokens": 55
+  },
+  "HumanEval_152_compare": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_153_Strongest_Extension": {
+   "pass": true,
+   "log": "",
+   "tokens": 87
+  },
+  "HumanEval_154_cycpattern_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 38
+  },
+  "HumanEval_155_even_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_156_int_to_mini_roman": {
+   "pass": true,
+   "log": "",
+   "tokens": 114
+  },
+  "HumanEval_157_right_angle_triangle": {
+   "pass": true,
+   "log": "",
+   "tokens": 29
+  },
+  "HumanEval_158_find_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_159_eat": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_160_do_algebra": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_161_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_162_string_to_md5": {
+   "pass": true,
+   "log": "",
+   "tokens": 26
+  },
+  "HumanEval_163_generate_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  }
+ },
+ "rs": {
+  "HumanEval_0_has_close_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_1_separate_paren_groups": {
+   "pass": true,
+   "log": "",
+   "tokens": 99
+  },
+  "HumanEval_2_truncate_number": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_3_below_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_4_mean_absolute_deviation": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_5_intersperse": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_6_parse_nested_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 99
+  },
+  "HumanEval_7_filter_by_substring": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_8_sum_product": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_9_rolling_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 60
+  },
+  "HumanEval_10_make_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 109
+  },
+  "HumanEval_11_string_xor": {
+   "pass": true,
+   "log": "",
+   "tokens": 34
+  },
+  "HumanEval_12_longest": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_13_greatest_common_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_14_all_prefixes": {
+   "pass": true,
+   "log": "",
+   "tokens": 36
+  },
+  "HumanEval_15_string_sequence": {
+   "pass": true,
+   "log": "",
+   "tokens": 24
+  },
+  "HumanEval_16_count_distinct_characters": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_17_parse_music": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_18_how_many_times": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_19_sort_numbers": {
+   "pass": true,
+   "log": "",
+   "tokens": 101
+  },
+  "HumanEval_20_find_closest_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 117
+  },
+  "HumanEval_21_rescale_to_unit": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_23_strlen": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_24_largest_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 44
+  },
+  "HumanEval_25_factorize": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_26_remove_duplicates": {
+   "pass": true,
+   "log": "",
+   "tokens": 57
+  },
+  "HumanEval_27_flip_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_28_concatenate": {
+   "pass": true,
+   "log": "",
+   "tokens": 4
+  },
+  "HumanEval_29_filter_by_prefix": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_30_get_positive": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_31_is_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_33_sort_third": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_34_unique": {
+   "pass": true,
+   "log": "",
+   "tokens": 21
+  },
+  "HumanEval_35_max_element": {
+   "pass": true,
+   "log": "",
+   "tokens": 9
+  },
+  "HumanEval_36_fizz_buzz": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_37_sort_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 100
+  },
+  "HumanEval_39_prime_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 147
+  },
+  "HumanEval_40_triples_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 72
+  },
+  "HumanEval_41_car_race_collision": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_42_incr_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 16
+  },
+  "HumanEval_43_pairs_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_44_change_base": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_45_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 20
+  },
+  "HumanEval_46_fib4": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_47_median": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_48_is_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_49_modp": {
+   "pass": true,
+   "log": "",
+   "tokens": 36
+  },
+  "HumanEval_51_remove_vowels": {
+   "pass": true,
+   "log": "",
+   "tokens": 22
+  },
+  "HumanEval_52_below_threshold": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_53_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_54_same_chars": {
+   "pass": true,
+   "log": "",
+   "tokens": 45
+  },
+  "HumanEval_55_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_56_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 68
+  },
+  "HumanEval_57_monotonic": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_58_common": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_59_largest_prime_factor": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_60_sum_to_n": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_61_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_62_derivative": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_63_fibfib": {
+   "pass": true,
+   "log": "",
+   "tokens": 101
+  },
+  "HumanEval_64_vowels_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_65_circular_shift": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_66_digitSum": {
+   "pass": true,
+   "log": "",
+   "tokens": 26
+  },
+  "HumanEval_67_fruit_distribution": {
+   "pass": true,
+   "log": "",
+   "tokens": 32
+  },
+  "HumanEval_68_pluck": {
+   "pass": true,
+   "log": "",
+   "tokens": 106
+  },
+  "HumanEval_69_search": {
+   "pass": true,
+   "log": "",
+   "tokens": 89
+  },
+  "HumanEval_70_strange_sort_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 96
+  },
+  "HumanEval_71_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 115
+  },
+  "HumanEval_72_will_it_fly": {
+   "pass": true,
+   "log": "",
+   "tokens": 32
+  },
+  "HumanEval_73_smallest_change": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_74_total_match": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_75_is_multiply_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 95
+  },
+  "HumanEval_76_is_simple_power": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_77_iscube": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_78_hex_key": {
+   "pass": true,
+   "log": "",
+   "tokens": 24
+  },
+  "HumanEval_79_decimal_to_binary": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_80_is_happy": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_81_numerical_letter_grade": {
+   "pass": true,
+   "log": "",
+   "tokens": 225
+  },
+  "HumanEval_82_prime_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_83_starts_one_ends": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_84_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_85_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_86_anti_shuffle": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_87_get_row": {
+   "pass": true,
+   "log": "",
+   "tokens": 68
+  },
+  "HumanEval_88_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_89_encrypt": {
+   "pass": true,
+   "log": "",
+   "tokens": 97
+  },
+  "HumanEval_90_next_smallest": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_91_is_bored": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_93_encode": {
+   "pass": true,
+   "log": "",
+   "tokens": 102
+  },
+  "HumanEval_94_skjkasdkd": {
+   "pass": true,
+   "log": "",
+   "tokens": 137
+  },
+  "HumanEval_95_check_dict_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 115
+  },
+  "HumanEval_96_count_up_to": {
+   "pass": true,
+   "log": "",
+   "tokens": 88
+  },
+  "HumanEval_97_multiply": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_98_count_upper": {
+   "pass": true,
+   "log": "",
+   "tokens": 44
+  },
+  "HumanEval_99_closest_integer": {
+   "pass": true,
+   "log": "",
+   "tokens": 22
+  },
+  "HumanEval_100_make_a_pile": {
+   "pass": true,
+   "log": "",
+   "tokens": 19
+  },
+  "HumanEval_101_words_string": {
+   "pass": true,
+   "log": "",
+   "tokens": 20
+  },
+  "HumanEval_102_choose_num": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_104_unique_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_105_by_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 95
+  },
+  "HumanEval_106_f": {
+   "pass": true,
+   "log": "",
+   "tokens": 85
+  },
+  "HumanEval_107_even_odd_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 92
+  },
+  "HumanEval_108_count_nums": {
+   "pass": true,
+   "log": "",
+   "tokens": 113
+  },
+  "HumanEval_109_move_one_ball": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  },
+  "HumanEval_110_exchange": {
+   "pass": true,
+   "log": "",
+   "tokens": 72
+  },
+  "HumanEval_111_histogram": {
+   "pass": true,
+   "log": "",
+   "tokens": 81
+  },
+  "HumanEval_113_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 83
+  },
+  "HumanEval_114_minSubArraySum": {
+   "pass": true,
+   "log": "",
+   "tokens": 60
+  },
+  "HumanEval_115_max_fill": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_116_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_117_select_words": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  },
+  "HumanEval_118_get_closest_vowel": {
+   "pass": true,
+   "log": "",
+   "tokens": 121
+  },
+  "HumanEval_119_match_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 139
+  },
+  "HumanEval_120_maximum": {
+   "pass": true,
+   "log": "",
+   "tokens": 32
+  },
+  "HumanEval_121_solution": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_122_add_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_123_get_odd_collatz": {
+   "pass": true,
+   "log": "",
+   "tokens": 96
+  },
+  "HumanEval_124_valid_date": {
+   "pass": true,
+   "log": "",
+   "tokens": 244
+  },
+  "HumanEval_126_is_sorted": {
+   "pass": true,
+   "log": "",
+   "tokens": 75
+  },
+  "HumanEval_127_intersection": {
+   "pass": true,
+   "log": "",
+   "tokens": 103
+  },
+  "HumanEval_128_prod_signs": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_129_minPath": {
+   "pass": true,
+   "log": "",
+   "tokens": 172
+  },
+  "HumanEval_130_tri": {
+   "pass": true,
+   "log": "",
+   "tokens": 117
+  },
+  "HumanEval_131_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_132_is_nested": {
+   "pass": true,
+   "log": "",
+   "tokens": 147
+  },
+  "HumanEval_133_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_134_check_if_last_char_is_a_letter": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_135_can_arrange": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_136_largest_smallest_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_138_is_equal_to_sum_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_139_special_factorial": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_140_fix_spaces": {
+   "pass": true,
+   "log": "",
+   "tokens": 148
+  },
+  "HumanEval_141_file_name_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 140
+  },
+  "HumanEval_142_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_143_words_in_sentence": {
+   "pass": true,
+   "log": "",
+   "tokens": 105
+  },
+  "HumanEval_144_simplify": {
+   "pass": true,
+   "log": "",
+   "tokens": 93
+  },
+  "HumanEval_145_order_by_points": {
+   "pass": true,
+   "log": "",
+   "tokens": 118
+  },
+  "HumanEval_146_specialFilter": {
+   "pass": true,
+   "log": "",
+   "tokens": 103
+  },
+  "HumanEval_147_get_max_triples": {
+   "pass": true,
+   "log": "",
+   "tokens": 130
+  },
+  "HumanEval_149_sorted_list_sum": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_150_x_or_y": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_151_double_the_difference": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  },
+  "HumanEval_152_compare": {
+   "pass": true,
+   "log": "",
+   "tokens": 25
+  },
+  "HumanEval_153_Strongest_Extension": {
+   "pass": true,
+   "log": "",
+   "tokens": 153
+  },
+  "HumanEval_154_cycpattern_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_155_even_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 77
+  },
+  "HumanEval_156_int_to_mini_roman": {
+   "pass": true,
+   "log": "",
+   "tokens": 145
+  },
+  "HumanEval_157_right_angle_triangle": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_158_find_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 105
+  },
+  "HumanEval_159_eat": {
+   "pass": true,
+   "log": "",
+   "tokens": 33
+  },
+  "HumanEval_160_do_algebra": {
+   "pass": true,
+   "log": "",
+   "tokens": 321
+  },
+  "HumanEval_161_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 95
+  },
+  "HumanEval_162_string_to_md5": {
+   "pass": true,
+   "log": "",
+   "tokens": 828
+  },
+  "HumanEval_163_generate_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  }
+ },
+ "ts": {
+  "HumanEval_0_has_close_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_1_separate_paren_groups": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_2_truncate_number": {
+   "pass": true,
+   "log": "",
+   "tokens": 9
+  },
+  "HumanEval_3_below_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_4_mean_absolute_deviation": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_5_intersperse": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_6_parse_nested_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 82
+  },
+  "HumanEval_7_filter_by_substring": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_8_sum_product": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_9_rolling_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_10_make_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_11_string_xor": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_12_longest": {
+   "pass": true,
+   "log": "",
+   "tokens": 44
+  },
+  "HumanEval_13_greatest_common_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_14_all_prefixes": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_15_string_sequence": {
+   "pass": true,
+   "log": "",
+   "tokens": 34
+  },
+  "HumanEval_16_count_distinct_characters": {
+   "pass": true,
+   "log": "",
+   "tokens": 14
+  },
+  "HumanEval_17_parse_music": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_18_how_many_times": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_19_sort_numbers": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  },
+  "HumanEval_20_find_closest_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 121
+  },
+  "HumanEval_21_rescale_to_unit": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_23_strlen": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_24_largest_divisor": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_25_factorize": {
+   "pass": true,
+   "log": "",
+   "tokens": 68
+  },
+  "HumanEval_26_remove_duplicates": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_27_flip_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_28_concatenate": {
+   "pass": true,
+   "log": "",
+   "tokens": 5
+  },
+  "HumanEval_29_filter_by_prefix": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_30_get_positive": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_31_is_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_33_sort_third": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_34_unique": {
+   "pass": true,
+   "log": "",
+   "tokens": 19
+  },
+  "HumanEval_35_max_element": {
+   "pass": true,
+   "log": "",
+   "tokens": 7
+  },
+  "HumanEval_36_fizz_buzz": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_37_sort_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_39_prime_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 127
+  },
+  "HumanEval_40_triples_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_41_car_race_collision": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_42_incr_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 13
+  },
+  "HumanEval_43_pairs_sum_to_zero": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_44_change_base": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_45_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_46_fib4": {
+   "pass": true,
+   "log": "",
+   "tokens": 104
+  },
+  "HumanEval_47_median": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_48_is_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 11
+  },
+  "HumanEval_49_modp": {
+   "pass": true,
+   "log": "",
+   "tokens": 39
+  },
+  "HumanEval_51_remove_vowels": {
+   "pass": true,
+   "log": "",
+   "tokens": 22
+  },
+  "HumanEval_52_below_threshold": {
+   "pass": true,
+   "log": "",
+   "tokens": 12
+  },
+  "HumanEval_53_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 6
+  },
+  "HumanEval_54_same_chars": {
+   "pass": true,
+   "log": "",
+   "tokens": 52
+  },
+  "HumanEval_55_fib": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_56_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 54
+  },
+  "HumanEval_57_monotonic": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_58_common": {
+   "pass": true,
+   "log": "",
+   "tokens": 40
+  },
+  "HumanEval_59_largest_prime_factor": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_60_sum_to_n": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_61_correct_bracketing": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_62_derivative": {
+   "pass": true,
+   "log": "",
+   "tokens": 18
+  },
+  "HumanEval_63_fibfib": {
+   "pass": true,
+   "log": "",
+   "tokens": 88
+  },
+  "HumanEval_64_vowels_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 67
+  },
+  "HumanEval_65_circular_shift": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_66_digitSum": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_67_fruit_distribution": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_68_pluck": {
+   "pass": true,
+   "log": "",
+   "tokens": 100
+  },
+  "HumanEval_69_search": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_70_strange_sort_list": {
+   "pass": true,
+   "log": "",
+   "tokens": 85
+  },
+  "HumanEval_71_triangle_area": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_72_will_it_fly": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  },
+  "HumanEval_73_smallest_change": {
+   "pass": true,
+   "log": "",
+   "tokens": 49
+  },
+  "HumanEval_74_total_match": {
+   "pass": true,
+   "log": "",
+   "tokens": 58
+  },
+  "HumanEval_75_is_multiply_prime": {
+   "pass": true,
+   "log": "",
+   "tokens": 161
+  },
+  "HumanEval_76_is_simple_power": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  },
+  "HumanEval_77_iscube": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_78_hex_key": {
+   "pass": true,
+   "log": "",
+   "tokens": 30
+  },
+  "HumanEval_79_decimal_to_binary": {
+   "pass": true,
+   "log": "",
+   "tokens": 16
+  },
+  "HumanEval_80_is_happy": {
+   "pass": true,
+   "log": "",
+   "tokens": 79
+  },
+  "HumanEval_81_numerical_letter_grade": {
+   "pass": true,
+   "log": "",
+   "tokens": 192
+  },
+  "HumanEval_82_prime_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_83_starts_one_ends": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_84_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 29
+  },
+  "HumanEval_85_add": {
+   "pass": true,
+   "log": "",
+   "tokens": 51
+  },
+  "HumanEval_86_anti_shuffle": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_87_get_row": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_88_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  },
+  "HumanEval_89_encrypt": {
+   "pass": true,
+   "log": "",
+   "tokens": 103
+  },
+  "HumanEval_90_next_smallest": {
+   "pass": true,
+   "log": "",
+   "tokens": 35
+  },
+  "HumanEval_91_is_bored": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_93_encode": {
+   "pass": true,
+   "log": "",
+   "tokens": 71
+  },
+  "HumanEval_94_skjkasdkd": {
+   "pass": true,
+   "log": "",
+   "tokens": 117
+  },
+  "HumanEval_95_check_dict_case": {
+   "pass": true,
+   "log": "",
+   "tokens": 87
+  },
+  "HumanEval_96_count_up_to": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_97_multiply": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_98_count_upper": {
+   "pass": true,
+   "log": "",
+   "tokens": 42
+  },
+  "HumanEval_99_closest_integer": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_100_make_a_pile": {
+   "pass": true,
+   "log": "",
+   "tokens": 36
+  },
+  "HumanEval_101_words_string": {
+   "pass": true,
+   "log": "",
+   "tokens": 22
+  },
+  "HumanEval_102_choose_num": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_104_unique_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_105_by_length": {
+   "pass": true,
+   "log": "",
+   "tokens": 75
+  },
+  "HumanEval_106_f": {
+   "pass": true,
+   "log": "",
+   "tokens": 95
+  },
+  "HumanEval_107_even_odd_palindrome": {
+   "pass": true,
+   "log": "",
+   "tokens": 76
+  },
+  "HumanEval_108_count_nums": {
+   "pass": true,
+   "log": "",
+   "tokens": 87
+  },
+  "HumanEval_109_move_one_ball": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_110_exchange": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_111_histogram": {
+   "pass": true,
+   "log": "",
+   "tokens": 126
+  },
+  "HumanEval_113_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 69
+  },
+  "HumanEval_114_minSubArraySum": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_115_max_fill": {
+   "pass": true,
+   "log": "",
+   "tokens": 50
+  },
+  "HumanEval_116_sort_array": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_117_select_words": {
+   "pass": true,
+   "log": "",
+   "tokens": 85
+  },
+  "HumanEval_118_get_closest_vowel": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_119_match_parens": {
+   "pass": true,
+   "log": "",
+   "tokens": 94
+  },
+  "HumanEval_120_maximum": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_121_solution": {
+   "pass": true,
+   "log": "",
+   "tokens": 47
+  },
+  "HumanEval_122_add_elements": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_123_get_odd_collatz": {
+   "pass": true,
+   "log": "",
+   "tokens": 84
+  },
+  "HumanEval_124_valid_date": {
+   "pass": true,
+   "log": "",
+   "tokens": 172
+  },
+  "HumanEval_126_is_sorted": {
+   "pass": true,
+   "log": "",
+   "tokens": 86
+  },
+  "HumanEval_127_intersection": {
+   "pass": true,
+   "log": "",
+   "tokens": 87
+  },
+  "HumanEval_128_prod_signs": {
+   "pass": true,
+   "log": "",
+   "tokens": 74
+  },
+  "HumanEval_129_minPath": {
+   "pass": true,
+   "log": "",
+   "tokens": 203
+  },
+  "HumanEval_130_tri": {
+   "pass": true,
+   "log": "",
+   "tokens": 96
+  },
+  "HumanEval_131_digits": {
+   "pass": true,
+   "log": "",
+   "tokens": 64
+  },
+  "HumanEval_132_is_nested": {
+   "pass": true,
+   "log": "",
+   "tokens": 106
+  },
+  "HumanEval_133_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 37
+  },
+  "HumanEval_134_check_if_last_char_is_a_letter": {
+   "pass": true,
+   "log": "",
+   "tokens": 59
+  },
+  "HumanEval_135_can_arrange": {
+   "pass": true,
+   "log": "",
+   "tokens": 43
+  },
+  "HumanEval_136_largest_smallest_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 80
+  },
+  "HumanEval_138_is_equal_to_sum_even": {
+   "pass": true,
+   "log": "",
+   "tokens": 15
+  },
+  "HumanEval_139_special_factorial": {
+   "pass": true,
+   "log": "",
+   "tokens": 41
+  },
+  "HumanEval_140_fix_spaces": {
+   "pass": true,
+   "log": "",
+   "tokens": 28
+  },
+  "HumanEval_141_file_name_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 121
+  },
+  "HumanEval_142_sum_squares": {
+   "pass": true,
+   "log": "",
+   "tokens": 82
+  },
+  "HumanEval_143_words_in_sentence": {
+   "pass": true,
+   "log": "",
+   "tokens": 78
+  },
+  "HumanEval_144_simplify": {
+   "pass": true,
+   "log": "",
+   "tokens": 65
+  },
+  "HumanEval_145_order_by_points": {
+   "pass": true,
+   "log": "",
+   "tokens": 131
+  },
+  "HumanEval_146_specialFilter": {
+   "pass": true,
+   "log": "",
+   "tokens": 66
+  },
+  "HumanEval_147_get_max_triples": {
+   "pass": true,
+   "log": "",
+   "tokens": 112
+  },
+  "HumanEval_149_sorted_list_sum": {
+   "pass": true,
+   "log": "",
+   "tokens": 62
+  },
+  "HumanEval_150_x_or_y": {
+   "pass": true,
+   "log": "",
+   "tokens": 48
+  },
+  "HumanEval_151_double_the_difference": {
+   "pass": true,
+   "log": "",
+   "tokens": 46
+  },
+  "HumanEval_152_compare": {
+   "pass": true,
+   "log": "",
+   "tokens": 17
+  },
+  "HumanEval_153_Strongest_Extension": {
+   "pass": true,
+   "log": "",
+   "tokens": 135
+  },
+  "HumanEval_154_cycpattern_check": {
+   "pass": true,
+   "log": "",
+   "tokens": 61
+  },
+  "HumanEval_155_even_odd_count": {
+   "pass": true,
+   "log": "",
+   "tokens": 55
+  },
+  "HumanEval_156_int_to_mini_roman": {
+   "pass": true,
+   "log": "",
+   "tokens": 143
+  },
+  "HumanEval_157_right_angle_triangle": {
+   "pass": true,
+   "log": "",
+   "tokens": 53
+  },
+  "HumanEval_158_find_max": {
+   "pass": true,
+   "log": "",
+   "tokens": 73
+  },
+  "HumanEval_159_eat": {
+   "pass": true,
+   "log": "",
+   "tokens": 27
+  },
+  "HumanEval_160_do_algebra": {
+   "pass": true,
+   "log": "",
+   "tokens": 226
+  },
+  "HumanEval_161_solve": {
+   "pass": true,
+   "log": "",
+   "tokens": 94
+  },
+  "HumanEval_162_string_to_md5": {
+   "pass": true,
+   "log": "",
+   "tokens": 995
+  },
+  "HumanEval_163_generate_integers": {
+   "pass": true,
+   "log": "",
+   "tokens": 70
+  }
+ }
+}

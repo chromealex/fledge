@@ -76,6 +76,32 @@ test "PNG keeps every pixel of pictures of all kinds and sizes" {
 	}
 }
 
+fn same(a: image.Image, b: image.Image) -> bool {
+	for i in 0..len(b.pixels) {
+		if a.pixels[i]!=b.pixels[i] {
+			return false
+		}
+	}
+	return a.width==b.width&&a.height==b.height&&len(a.pixels)==len(b.pixels)
+}
+
+test "PNG leaves out the alpha of opaque pictures only" {
+	for size in [[1, 1], [2, 3], [37, 5], [300, 200]] {
+		let img = image.new(size[0], size[1], 0xFF)
+		for i in 0..size[0]*size[1] {
+			image.set(img, i%size[0], i/size[0], long(i%251)<<24|long(i*7%256)<<16|long(i/3%256)<<8|0xFF)
+		}
+		let opaque = image.encode(img, "png", 90)?
+		assert opaque[25]==2 // the color type: RGB
+		assert same(image.decode(opaque)?, img)
+		// one pixel that is not opaque, the last one
+		image.set(img, size[0]-1, size[1]-1, 0x112233FE)
+		let file = image.encode(img, "png", 90)?
+		assert file[25]==6 // RGBA
+		assert same(image.decode(file)?, img)
+	}
+}
+
 test "PNG files of repeated patterns are small" {
 	assert len(image.encode(made(1, 300, 200), "png", 0)?)<1000
 	assert len(image.encode(made(2, 300, 200), "png", 0)?)<3000

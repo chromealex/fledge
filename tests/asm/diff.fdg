@@ -22,7 +22,7 @@ extern fn sh_f32_bits(x: f32) -> long
 extern fn sh_jpeg_block(chroma: int, b: [f32], q: [f32], dc: [int], out: [u8]) -> long
 extern fn sh_crc32(level: int, c: long, p: [u8], n: int, pp: int) -> long
 extern fn sh_adler32(a: long, p: [u8], n: int, pp: int) -> long
-extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
+extern fn sh_png_filter(f: int, x: [u8], up: [u8], n: int, bpp: int, pp: int, out: [u8]) -> long
 extern fn sh_stbw_filter(f: int, x: [u8], up: [u8], n: int, pp: int, out: [u8]) -> long
 extern fn sh_idct(level: int, d: [i16], stride: int, out: [u8]) -> int
 extern fn sh_ycbcr(level: int, y: [u8], cb: [u8], cr: [u8], n: int, pp: int, out: [u8]) -> long
@@ -427,12 +427,14 @@ fn test_png(r: Rnd) {
 			}
 			if n<6000 {
 				let up = bytes(r, n, [0, 1, 4][below(r, 3)])
-				for f in 0..5 {
-					let row = ref.png_filter(f, p, up)
-					let out: [u8] = array(n+8, 0)
-					let cost = sh_png_filter(f, p, up, n, at, out)
-					if cost!=ref.png_cost(row)||!same(out, row, n) {
-						differ($"png filter {f}, row above "+str(ref.hex(up)), 0, at, p, str(cost), str(ref.png_cost(row)))
+				for bpp in 3..5 {
+					for f in 0..5 {
+						let row = ref.png_filter(f, p, up, bpp)
+						let out: [u8] = array(n+8, 0)
+						let cost = sh_png_filter(f, p, up, n, bpp, at, out)
+						if cost!=ref.png_cost(row)||!same(out, row, n) {
+							differ($"png filter {f} of {bpp} bytes a pixel, row above "+str(ref.hex(up)), 0, at, p, str(cost), str(ref.png_cost(row)))
+						}
 					}
 				}
 			}
@@ -450,7 +452,7 @@ fn test_stbw(r: Rnd) {
 			let up = bytes(r, n, below(r, 5))
 			let at = spot(r, k)
 			for f in 1..5 {
-				let row = ref.png_filter(f, p, up)[4..]
+				let row = ref.png_filter(f, p, up, 4)[4..]
 				let out: [u8] = array(n, 0)
 				let cost = sh_stbw_filter(f, p, up, n, at, out)
 				if cost!=ref.png_cost(row)||!same(out, row, n-4) {

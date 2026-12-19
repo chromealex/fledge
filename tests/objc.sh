@@ -52,6 +52,8 @@ if "$fledge" shader "$here/../examples/metal/shaders.fdg" --target msl -o "$dir/
         if [ -n "$FLEDGE_OBJC_WINDOW" ]; then
             (cd "$dir" && "$fledge" run "$here/../examples/metal/triangle.fdg" --frames 60) > "$dir/out" 2>&1
             grep -q '^60 frames, squares\[9\] = 81' "$dir/out" || fail "window: $(cat "$dir/out")"
+        else
+            echo "SKIP metal window: FLEDGE_OBJC_WINDOW is not set"
         fi
     else
         echo "SKIP metal: no Metal device"

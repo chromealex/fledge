@@ -23,5 +23,5 @@
 <rect x="170" y="240" width="261.8" height="13" rx="2" fill="#c9b458"/><text x="436.8" y="251">12</text>
 <rect x="170" y="256" width="240.0" height="13" rx="2" fill="#7d86b8"/><text x="415.0" y="267" font-weight="600">11</text>
 <rect x="170" y="272" width="305.5" height="13" rx="2" fill="#7fa36b"/><text x="480.5" y="283">14</text>
-<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 14; best of 5 runs</text>
+<text class="m" x="700" y="346" text-anchor="end" font-size="10">Apple M3 Ultra, macOS 15.6, 2026-12-18, load 11; best of 5 runs</text>
 </svg>

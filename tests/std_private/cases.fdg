@@ -81,7 +81,7 @@ fn tables(k: int) -> ! {
 	if k==34 { csv_again()? } // done
 	if k==35 { csv_at(0, 1000) } // error
 	if k==36 { csv_at(-5, 3) } // error
-	if k==37 { print(len(encoding._decoded(5000000, "", "x")?)) } // done
+	if k==37 { print(len(encoding._decoded("", "", "x")?)) } // done
 }
 
 fn csv_again() -> ! {

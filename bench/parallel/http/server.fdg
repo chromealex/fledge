@@ -1,0 +1,10 @@
+// The http workload in Fledge: std http, GET / -> Hello, World! Usage: server PORT (threads: FLEDGE_HTTP_THREADS)
+use http
+
+fn handle(r: http.Request) -> http.Response {
+	return http.text(200, "Hello, World!")
+}
+
+fn main() {
+	http.serve(int(args()[0]), handle)?
+}

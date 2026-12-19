@@ -59,4 +59,17 @@ for f in tests/data/*_test.fdg; do
         fi
     done
 done
+# http handler threads sharing a postgres Db (compiled modes only: the interpreter cannot give a handler to C)
+if [ -f "$url_file" ]; then
+    out=$("$fledge" run tests/data/postgres_threads.fdg "$url_file" 2>&1)
+    [ "$out" = true ] || fail "run tests/data/postgres_threads.fdg: $out"
+    for mode in "" --release; do
+        if "$fledge" build $mode tests/data/postgres_threads.fdg -o "$tmp/threads" >"$tmp/log" 2>&1; then
+            out=$("$tmp/threads" "$url_file" 2>&1)
+            [ "$out" = true ] || fail "build $mode tests/data/postgres_threads.fdg: $out"
+        else
+            fail "build $mode tests/data/postgres_threads.fdg: $(head -c 600 "$tmp/log")"
+        fi
+    done
+fi
 exit $bad
