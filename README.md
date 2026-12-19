@@ -82,8 +82,8 @@ Parts marked *experimental* may still change in 1.x. `fledge spec stability` lis
 
 - **Hot reload** (*experimental*). `fledge watch --hot` puts changed functions into the running program. Other changes, for example to
   a struct or a parameter list, start it again ([spec/hot.md](spec/hot.md)).
-- **Threads** (*experimental*). `parallel for`, `spawn` and channels. Fledge code in which two threads change the same data is refused at
-  compile time; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
+- **Threads** (*experimental*). `parallel for`, `spawn` and channels. The compiler refuses many programs in which two threads
+  change the same data. That check is not complete yet, its completion is planned for 1.0; C code that you call is not checked ([spec/concurrency.md](spec/concurrency.md)).
 - **Packages** (*experimental*). Git repositories with locked versions. A package declares what its code does outside itself (files,
   network, C code), and code that does more does not compile. C code is not limited, and there is no hosted index yet
   ([spec/packages.md](spec/packages.md)).

@@ -7,7 +7,7 @@ const rpc = require("vscode-jsonrpc/node");
 
 const [fledge, dir] = process.argv.slice(2);
 const file = path.join(dir, "p.fdg");
-const text = "fn twice(n: int) -> int {\n\treturn n * 2\n}\n\nfn main() {\n\tprint(twise(2))\n}\n";
+const text = "fn twice(n: int) -> int {\n\treturn n*2\n}\n\nfn main() {\n\tprint(twise(2))\n}\n";
 fs.writeFileSync(file, text);
 const uri = "file://" + file;
 

@@ -1,13 +1,13 @@
 #!/bin/bash
 # Keeps the fuzzers of tools/difffuzz running on at most 4 cores, at low priority:
 #   3 workers of the differential program fuzzer (run.py), and one core that takes turns between the front-end
-#   fuzzer (parsefuzz.py), the decoder fuzzer (decfuzz.py), the fuzzer of `fledge lsp` (lspfuzz.py) and, once
-#   bench/public/tests.txt exists, the fuzzer of the public benchmark ports (public.py), half an hour each.
+#   fuzzer (parsefuzz.py), the decoder fuzzer (decfuzz.py), the fuzzer of `fledge lsp` (lspfuzz.py), edits of
+#   running programs (hotfuzz.py) and, once bench/public/tests.txt exists, the fuzzer of the public benchmark ports (public.py), half an hour each.
 # Usage: tools/difffuzz/campaign.sh [HOURS=8] [OUT=target/fuzz-campaign]
 # HOURS are active hours: time in which a benchmark stopped the fuzzers is added at the end.
 # Then: tools/difffuzz/report.py OUT   (hours, programs and findings per target)
 # Findings: OUT/diff/findings/*/ (small.fdg is the reduced program), OUT/front/findings, OUT/dec/findings,
-# OUT/lsp/findings, OUT/public/findings.
+# OUT/lsp/findings, OUT/hot/findings, OUT/public/findings.
 cd "$(dirname "$0")/../.." || exit 1
 hours=${1:-8}
 out=${2:-target/fuzz-campaign}
@@ -76,9 +76,11 @@ f = '$out/pauses.jsonl'
 print(int(sum(json.loads(l)['seconds'] for l in open(f) if json.loads(l)['began'] > $began) if os.path.exists(f) else 0))"; }
 while left=$((end + $(paused) - $(date +%s))); [ "$left" -gt 0 ]; do
     h=$(python3 -c "print(min(0.5, $left / 3600))")
-    kinds=3; [ -f bench/public/tests.txt ] && kinds=4
-    if [ $((turn % kinds)) = 3 ]; then
+    kinds=4; [ -f bench/public/tests.txt ] && kinds=5
+    if [ $((turn % kinds)) = 4 ]; then
         nice -n 10 python3 tools/difffuzz/public.py --active --hours "$h" --seed "$(date +%s)" --out "$out/public" --fledge "$f" >> "$out/public.log" 2>&1 & wait $! || alarm "public failed with exit code $?: see public.log"
+    elif [ $((turn % kinds)) = 3 ]; then
+        nice -n 10 python3 tools/difffuzz/hotfuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/hot" --fledge "$f" >> "$out/hot.log" 2>&1 & wait $! || alarm "hot failed with exit code $?: see hot.log"
     elif [ $((turn % kinds)) = 2 ]; then
         nice -n 10 python3 tools/difffuzz/lspfuzz.py --active --hours "$h" --seed "$(date +%s)" --out "$out/lsp" --fledge "$f" >> "$out/lsp.log" 2>&1 & wait $! || alarm "lsp failed with exit code $?: see lsp.log"
     elif [ $((turn % kinds)) = 0 ]; then
