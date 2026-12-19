@@ -255,6 +255,8 @@ fledge does not check what it includes; an author whose account is taken over (h
 who made it; there are no signatures yet); bugs in git, curl or a C compiler; another program of your user that
 changes the cache between check and compile; names that no rule finds similar. Look at `new_capabilities` of `fledge add` and `update`, and at the code.
 
+tests/package_security.sh tries each of these with local repositories and a local index.
+
 ## Not yet
 
 Pre-release versions, several majors of one package side by side, private registries with credentials for
