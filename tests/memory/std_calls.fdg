@@ -1,0 +1,32 @@
+// Calls of std modules with large results that the round drops: each result is freed with its round, and nothing
+// stays in the C side of the module. The bound of tests/memory.sh is far below all results together (150 MB each).
+use process
+use zip
+
+fn noise(n: int) -> str {
+	let a: [u8] = array(n, 0)
+	var x = 12345
+	for i in 0..n {
+		x = (x*1103+12345)%65536
+		a[i] = 33+x/256%90
+	}
+	return str(a)
+}
+
+fn main() {
+	let text = noise(200000)
+	var packed: long = 0
+	for i in 0..1000 {
+		if let z = zip.compress(text) {
+			packed += len(z)
+		}
+	}
+	print(packed)
+	var copied: long = 0
+	for i in 0..750 {
+		if let r = process.pipe("/bin/cat", [], text) {
+			copied += len(r.out)
+		}
+	}
+	print(copied)
+}
