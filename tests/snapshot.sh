@@ -175,7 +175,7 @@ sed 's/snap("items", items(3.5))/snap("items", items(4.5))/' p.fdg > q.fdg
 cp __snapshots__/p.snap __snapshots__/q.snap
 for m in "" --interpret; do
     out=$("$fledge" test $m q.fdg) && fail "test $m of a changed value passes"
-    has '"code":"FDG1022","message":"snapshot `items` differs from __snapshots__/q.snap; if the new value is right: fledge test --update","line":42,"diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]' "$out" "diff $m"
+    has '"code":"FDG1022","message":"snapshot `items` differs from __snapshots__/q.snap; if the new value is right: fledge test --update","at":"42","diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]' "$out" "diff $m"
     has '"passed":1,"failed":1' "$out" "counts $m"
 done
 cmp -s __snapshots__/p.snap __snapshots__/q.snap || fail "a failed snapshot changed the file"
@@ -190,7 +190,7 @@ sed 's/snap("int", 42)/snap("int 2", 42)/' p.fdg > r.fdg
 cp __snapshots__/p.snap __snapshots__/r.snap
 for how in "CI=true" "CI=1" "FLEDGE_SNAP=ci"; do
     out=$(env $how "$fledge" test r.fdg) && fail "$how: a missing snapshot passes"
-    has 'snapshot `int 2` is missing in __snapshots__/r.snap, and CI mode writes none: run fledge test --update and commit the file","line":38,"diff":["+42"]' "$out" "$how"
+    has 'snapshot `int 2` is missing in __snapshots__/r.snap, and CI mode writes none: run fledge test --update and commit the file","at":"38","diff":["+42"]' "$out" "$how"
 done
 out=$("$fledge" test --ci r.fdg) && fail "--ci: a missing snapshot passes"
 has 'is missing in' "$out" "--ci"
@@ -208,7 +208,7 @@ for run in "$fledge run p.fdg" "$fledge run --interpret p.fdg" ./fast ./rel; do
     [ "$out" = ok ] || fail "$run: $out"
     out=$($run 4.5 2>&1) && fail "$run: a changed value passes"
     has '{"ok":false,"runtime_error":{"code":"FDG1022","message":"snapshot `items` differs' "$out" "$run 4.5"
-    has '"line":71,"diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]}}' "$out" "$run 4.5"
+    has '"at":"71","diff":["@@ 11","-\t\tprice: 3.5,","+\t\tprice: 4.5,"]}}' "$out" "$run 4.5"
     # a new snapshot is written, outside CI; in CI it stops the program
     name="new $k"
     out=$(FLEDGE_SNAP=ci $run 3.5 "$name" 2>&1) && fail "$run: a missing snapshot passes in CI"

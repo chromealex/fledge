@@ -5,7 +5,7 @@ fn main() {
 	var names: [str] = []
 	while true {
 		let k = terminal.key(1000)
-		if k == "eof" || k == "" {
+		if k=="eof"||k=="" {
 			break
 		}
 		push(names, k)

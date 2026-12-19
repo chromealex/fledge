@@ -1,0 +1,17 @@
+{
+  "name": "hello",
+  "description": "A sample entry: how packages/hello.json would look. Not a real package.",
+  "repository": "https://github.com/example/fledge-hello",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "git": "https://github.com/example/fledge-hello.git",
+      "tag": "v1.0.0",
+      "rev": "0123456789abcdef0123456789abcdef01234567",
+      "hash": "sha256-0000000000000000000000000000000000000000000000000000000000000000",
+      "deps": {},
+      "capabilities": [],
+      "yanked": false
+    }
+  ]
+}

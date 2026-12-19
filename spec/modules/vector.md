@@ -23,7 +23,7 @@ use vector
 
 fn main() {
 	let turn = vector.rotation(vector.quat_axis_angle(vec3(0.0, 1.0, 0.0), 0.5))
-	let mvp = vector.perspective(1.0, 1.5, 0.1, 100.0) * turn
+	let mvp = vector.perspective(1.0, 1.5, 0.1, 100.0)*turn
 	let p = vector.transform_point(mvp, vec3(1.0, 1.0, -5.0))
 	print(p.x)
 }

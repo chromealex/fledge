@@ -4,10 +4,10 @@ extern fn each(f: fn(int), n: int)
 extern fn fold(f: fn(f64, f64) -> f64, xs: [f64], n: long) -> f64
 
 fn add3(x: long) -> long {
-	return x + 3
+	return x+3
 }
 fn show(i: int) {
-	print("item " + str(i))
+	print("item "+str(i))
 }
 fn bigger(a: f64, b: f64) -> f64 {
 	return max(a, b)
@@ -18,6 +18,6 @@ fn main() {
 	let xs = [1.5, 7.25, 3.0]
 	print(fold(bigger, xs, long(len(xs))))
 	let k: long = 100
-	print(apply_twice(x => x * 2 + k, 1))
-	each(i => print("seen " + str(i * int(k))), 2)
+	print(apply_twice(x => x*2+k, 1))
+	each(i => print("seen "+str(i*int(k))), 2)
 }

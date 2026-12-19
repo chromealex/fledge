@@ -36,6 +36,12 @@ What may change in 1.x even when stable:
 | `editors` | experimental | `fledge lsp`, the VS Code extension and the TextMate grammar |
 | `wasm` | experimental | `--target wasm32-wasi` and `wasm32-browser`, the JS glue |
 | `hot` | experimental | `fledge watch --hot`, `run --hot` and `fledge_reload`: what can be replaced while a program runs |
+| `packages` | experimental | `fledge add`, `remove`, `update`, `fetch`, `vendor`, `hash`, `publish`, `yank`, `search`; fledge.toml and fledge.lock |
+| `permissions` | experimental | `allow` lines, `--allow`, `fledge_allow`, capability names; FDG0018 and FDG1027 |
+| `globals` | experimental | module-level `var` and `let`, set before `main` and each test |
+| `conditional` | experimental | `target.os`, `target.arch`, `feature("x")`, top-level `if`, `--feature` |
+| `contracts` | experimental | `requires`, `ensures`, `invariant`, `--no-contracts`, `--contracts=all`; FDG1028 |
+| `debugging` | experimental | `build -g`, `--trace`, `fledge dap`, lldb formatters |
 
 ## Standard modules
 
@@ -51,17 +57,19 @@ What may change in 1.x even when stable:
 | `encoding` | stable | |
 | `fs` | stable | |
 | `html` | stable | |
-| `http` | stable | not on Windows yet |
+| `http` | stable | |
 | `image` | stable | |
 | `jobs` | stable | |
 | `json` | stable | |
-| `llm` | experimental | follows provider APIs; not on Windows yet |
+| `llm` | experimental | follows provider APIs |
 | `log` | stable | |
-| `mail` | experimental | sending only; not on Windows yet |
+| `mail` | experimental | sending only |
 | `math` | stable | |
 | `postgres` | experimental | |
 | `process` | stable | `process.shell` needs `/bin/sh` |
+| `prop` | experimental | property tests: `prop.any(T)`, shrinking, `fledge test --seed`, `--cases`; `gen_` names are internal |
 | `random` | stable | the sequence of a seed may change |
+| `reflect` | experimental | type ids, field lists, binary encode and decode (claude/lang-infra) |
 | `regex` | stable | |
 | `sqlite` | stable | |
 | `terminal` | stable | |
@@ -69,6 +77,7 @@ What may change in 1.x even when stable:
 | `unicode` | stable | |
 | `url` | stable | |
 | `vector` | experimental | shares its types with shaders |
-| `websocket` | experimental | not on Windows yet |
+| `vk` | experimental | Vulkan 1.0-1.3 bindings generated from vk.xml (tools/vkgen.py) |
+| `websocket` | experimental | |
 | `window` | experimental | |
 | `zip` | stable | |

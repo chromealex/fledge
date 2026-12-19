@@ -5,43 +5,43 @@ use image
 fn checksum(w: window.Window) -> long {
 	var s: long = 0
 	for b in w.pixels {
-		s = (s * 31 + b) & 0xFFFFFFFFFF
+		s = (s*31+b)&0xFFFFFFFFFF
 	}
 	return s
 }
 
 fn at(w: window.Window, x: int, y: int) -> int {
-	let i = (y * w.width + x) * 4
-	return w.pixels[i] << 16 | w.pixels[i + 1] << 8 | w.pixels[i + 2]
+	let i = (y*w.width+x)*4
+	return w.pixels[i]<<16|w.pixels[i+1]<<8|w.pixels[i+2]
 }
 
 test "drawing changes the pixels it should" {
 	let w = window.offscreen(40, 30)?
-	assert w.width == 40 && len(w.pixels) == 40 * 30 * 4
-	assert at(w, 0, 0) == 0 && w.pixels[3] == 255
+	assert w.width==40&&len(w.pixels)==40*30*4
+	assert at(w, 0, 0)==0&&w.pixels[3]==255
 	window.clear(w, window.rgb(1, 2, 3))
-	assert at(w, 39, 29) == 0x010203
+	assert at(w, 39, 29)==0x010203
 	window.rect(w, 35, 25, 100, 100, 0xFF0000)
-	assert at(w, 34, 24) == 0x010203 && at(w, 35, 25) == 0xFF0000 && at(w, 39, 29) == 0xFF0000
+	assert at(w, 34, 24)==0x010203&&at(w, 35, 25)==0xFF0000&&at(w, 39, 29)==0xFF0000
 	window.rect(w, -5, -5, 6, 6, 0x00FF00)
-	assert at(w, 0, 0) == 0x00FF00 && at(w, 1, 1) == 0x010203
+	assert at(w, 0, 0)==0x00FF00&&at(w, 1, 1)==0x010203
 	window.line(w, 0, 10, 39, 10, 0x0000FF)
-	assert at(w, 0, 10) == 0x0000FF && at(w, 39, 10) == 0x0000FF && at(w, 20, 11) == 0x010203
+	assert at(w, 0, 10)==0x0000FF&&at(w, 39, 10)==0x0000FF&&at(w, 20, 11)==0x010203
 	window.line(w, 5, 5, 5, 5, 0xFFFFFF)
-	assert at(w, 5, 5) == 0xFFFFFF
+	assert at(w, 5, 5)==0xFFFFFF
 	window.circle(w, 20, 20, 3, 0xABCDEF)
-	assert at(w, 20, 17) == 0xABCDEF && at(w, 23, 20) == 0xABCDEF && at(w, 23, 23) == 0x010203
+	assert at(w, 20, 17)==0xABCDEF&&at(w, 23, 20)==0xABCDEF&&at(w, 23, 23)==0x010203
 	window.pixel(w, 100, 100, 0)
 	window.pixel(w, 2, 2, 0x123456)
-	assert at(w, 2, 2) == 0x123456
+	assert at(w, 2, 2)==0x123456
 }
 
 test "text is 6 pixels a letter" {
 	let w = window.offscreen(64, 16)?
-	assert window.text(w, 0, 0, "Hi", 1, 0xFFFFFF) == 12
-	assert window.text(w, 0, 8, "abc", 2, 0xFFFFFF) == 36
-	assert at(w, 0, 0) == 0xFFFFFF && at(w, 5, 0) == 0
-	assert checksum(w) == 376271744346
+	assert window.text(w, 0, 0, "Hi", 1, 0xFFFFFF)==12
+	assert window.text(w, 0, 8, "abc", 2, 0xFFFFFF)==36
+	assert at(w, 0, 0)==0xFFFFFF&&at(w, 5, 0)==0
+	assert checksum(w)==376271744346
 }
 
 test "the same drawing gives the same checksum" {
@@ -52,35 +52,35 @@ test "the same drawing gives the same checksum" {
 	window.circle(w, 40, 30, 8, 0x8888FF)
 	window.text(w, 2, 36, "OK", 1, 0xFFFFFF)
 	window.image(w, image.new(4, 4, 0xFFFFFF80), 60, 44)
-	assert at(w, 61, 45) == 0x9098A0
+	assert at(w, 61, 45)==0x9098A0
 	let p = window.picture(w)
-	assert p.width == 64 && image.get(p, 61, 45) == 0x9098A0FF
-	assert checksum(w) == 17948695613
+	assert p.width==64&&image.get(p, 61, 45)==0x9098A0FF
+	assert checksum(w)==17948695613
 }
 
 test "input offscreen: keys, mouse, and frames" {
 	let w = window.offscreen(10, 10)?
 	assert !window.down(w, "space")
 	window.send_key(w, "space", true)
-	assert window.down(w, "space") && window.pressed(w, "space")
+	assert window.down(w, "space")&&window.pressed(w, "space")
 	assert window.frame(w)
-	assert window.down(w, "space") && !window.pressed(w, "space")
+	assert window.down(w, "space")&&!window.pressed(w, "space")
 	window.send_key(w, "space", false)
 	assert !window.down(w, "space")
 	window.send_key(w, "right shift", true)
-	assert window.down(w, "shift") && !window.down(w, "ctrl")
+	assert window.down(w, "shift")&&!window.down(w, "ctrl")
 	assert !window.down(w, "no such key")
 	window.send_mouse(w, 3, 4, 1, true)
-	assert window.mouse_x(w) == 3 && window.mouse_y(w) == 4
-	assert window.mouse_down(w, 1) && window.clicked(w, 1) && !window.mouse_down(w, 3)
+	assert window.mouse_x(w)==3&&window.mouse_y(w)==4
+	assert window.mouse_down(w, 1)&&window.clicked(w, 1)&&!window.mouse_down(w, 3)
 	assert window.frame(w)
-	assert window.mouse_down(w, 1) && !window.clicked(w, 1) && window.wheel(w) == 0
+	assert window.mouse_down(w, 1)&&!window.clicked(w, 1)&&window.wheel(w)==0
 	window.close(w)
 	assert !window.frame(w)
 }
 
 test "a window of no size fails" {
-	assert (window.offscreen(0, 5) ?? window.offscreen(1, 1)?).width == 1
+	assert (window.offscreen(0, 5)??window.offscreen(1, 1)?).width==1
 }
 
 fn main() {

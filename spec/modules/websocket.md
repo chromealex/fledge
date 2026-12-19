@@ -29,14 +29,14 @@ use websocket
 fn echo(ws: websocket.Socket) {
 	while websocket.is_open(ws) {
 		if let m = websocket.receive(ws) {
-			if let _ = websocket.send(ws, "echo: " + m) {} else { return }
+			if let _ = websocket.send(ws, "echo: "+m) {} else { return }
 		}
 	}
 }
 
 fn main() {
 	let s = websocket.start(0, echo)?
-	let c = websocket.connect("ws://127.0.0.1:" + str(s.port) + "/")?
+	let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
 	websocket.send(c, "hi")?
 	print(websocket.receive(c)?)     // echo: hi
 	websocket.close(c)

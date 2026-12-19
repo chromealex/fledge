@@ -63,11 +63,32 @@ spread: the middle half of all 30 runs, relative to their median; max-min: the w
 the spread of the 3 session medians.
 
 <!-- variance -->
-(not measured yet)
+3 sessions of 10 interleaved runs each, 2026-12-18, load 10.8 at the end. Seconds.
+
+| row | median | min | max | quartile spread | max-min | between sessions |
+|---|---:|---:|---:|---:|---:|---:|
+| fib, Fledge release | 0.388 | 0.38 | 0.571 | 2.1% | 49.3% | 0.5% |
+| fib, C | 0.695 | 0.691 | 0.87 | 0.5% | 25.8% | 0.4% |
+| fib, Rust | 0.735 | 0.732 | 0.967 | 0.8% | 32.0% | 0.2% |
+| matmul, Fledge release | 0.0775 | 0.0766 | 0.298 | 0.4% | 285.8% | 0.1% |
+| matmul, C | 0.0766 | 0.0759 | 0.331 | 0.5% | 332.8% | 0.3% |
+| matmul, Rust | 0.0777 | 0.0772 | 0.241 | 0.6% | 210.8% | 0.1% |
+| words, Fledge release | 0.158 | 0.157 | 0.38 | 0.5% | 141.4% | 0.3% |
+| words, C | 0.0839 | 0.0835 | 0.267 | 0.5% | 218.2% | 0.2% |
+| words, Rust | 0.258 | 0.243 | 0.493 | 14.4% | 97.1% | 6.4% |
+| trees, Fledge release | 0.0289 | 0.0283 | 0.239 | 1.2% | 729.6% | 0.4% |
+| trees, C | 0.341 | 0.337 | 0.511 | 0.7% | 50.9% | 0.4% |
+| trees, Rust | 0.186 | 0.18 | 0.352 | 1.1% | 92.5% | 0.7% |
+
+Largest quartile or session spread: 14.4%; median over the rows: 0.6%.
 <!-- /variance -->
 
-What follows for your numbers: a difference of under about 3% between two columns is noise on a quiet machine
-(the marks treat it as a tie). Comparing your table with the committed one, expect each value within about
-±10%: runs here had other agents working at load 10 to 30, and single runs (max-min) spread more than the medians
-and best-of-5 values the tables report. Different processors, compilers or OS versions move whole columns; then
-compare the ratios inside a row, not the seconds.
+How to read it:
+
+- Medians repeat well: between sessions they moved by 0.7% or less in 11 of 12 rows. The 3% tolerance covers that.
+- words in Rust is the exception: 14.4% between the quartiles, 6.4% between sessions. For such a row a difference of
+  10% says nothing; bench/run.py widens the tolerance of a row by its own quartile spread for this reason.
+- Single runs do not repeat: the slowest of 30 took 0.16 to 0.25 s longer than the median in every row (the cause was
+  not looked into), 8 times the median for trees in Fledge. Never compare tables made with `--runs 1` or `--quick`.
+- These are three sessions right after each other on one day. Other days, loads, processors, compilers and OS
+  versions can move whole columns by more; then compare the ratios inside a row, not the seconds.

@@ -32,8 +32,8 @@ fn main() {
     var total: long = 0
     parallel for i in 0..len(xs) {
         let v = sqrt(f64(xs[i]))
-        out[i] = v * 2.0          // own slot: allowed
-        total += long(xs[i] % 7)  // sum: allowed
+        out[i] = v*2.0            // own slot: allowed
+        total += long(xs[i]%7)    // sum: allowed
     }
     print(total)
 }
@@ -62,12 +62,12 @@ struct Tree {
 }
 
 fn build(depth: int) -> Tree {
-    if depth == 0 {
+    if depth==0 {
         return Tree { kids: [] }
     }
     parallel {
-        let left = build(depth - 1)
-        let right = build(depth - 1)
+        let left = build(depth-1)
+        let right = build(depth-1)
     }
     return Tree { kids: [left, right] }
 }
@@ -290,10 +290,10 @@ goes into a `mutex` or channel given to the server, or into a file or database (
 use http
 
 fn handle(r: http.Request) -> http.Response {
-	if r.path == "/" {
+	if r.path=="/" {
 		return http.text(200, "hello")
 	}
-	return http.text(404, "no page " + r.path)
+	return http.text(404, "no page "+r.path)
 }
 
 fn main() {
@@ -308,9 +308,9 @@ all threads of the server at once; arrays and maps among them are shared, so a h
 ### Threads of the HTTP server
 
 - `http.serve(port, handler)` starts one thread per core (performance cores on Apple chips; `FLEDGE_HTTP_THREADS`
-  sets the number). Each thread has its own event loop (kqueue on macOS, epoll on Linux), takes new connections
-  from the shared listening socket, reads requests and calls the handler itself. No request moves between
-  threads, so there is no queue and no lock on the way of a request.
+  sets the number). Each thread has its own event loop (kqueue on macOS, epoll on Linux, WSAPoll on Windows),
+  takes new connections from the shared listening socket, reads requests and calls the handler itself. No request
+  moves between threads, so there is no queue and no lock on the way of a request.
 - HTTP/1.1 with keep-alive and pipelining, `Content-Length` and chunked request bodies, `Expect: 100-continue`.
   Limits: 64 KB of headers (431), 64 MB of body (413), 10 s for the headers, 30 s for the body, 60 s idle on a kept connection (then closed).
 - A handler that waits (a call of `http.get`, a database, `time.sleep`) holds up the other connections of its

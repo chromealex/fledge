@@ -262,12 +262,12 @@ impl Checker<'_> {
 
 /// A statement or an expression, for `visit`.
 #[derive(Clone, Copy)]
-enum Node<'a> {
+pub(super) enum Node<'a> {
     S(&'a Stmt),
     E(&'a Expr),
 }
 /// Every statement and expression of `b`, the outer ones first, also in arms of matches and in parallel code.
-fn visit<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
+pub(super) fn visit<'a>(b: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
     b.iter().for_each(|s| visit_stmt(s, f));
 }
 fn visit_stmt<'a>(s: &'a Stmt, f: &mut dyn FnMut(Node<'a>)) {
@@ -317,7 +317,7 @@ fn visit_match<'a>(m: &'a Match, f: &mut dyn FnMut(Node<'a>)) {
         }
     }
 }
-fn visit_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
+pub(super) fn visit_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     f(Node::E(e));
     match &e.k {
         EK::Widen(x) | EK::Neg(x) | EK::Not(x) | EK::Inv(x) | EK::Field(x, ..) | EK::Fun(_, x) | EK::Cap(x, _) | EK::Generic(_, x) => visit_expr(x, f),

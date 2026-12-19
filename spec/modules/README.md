@@ -23,6 +23,7 @@ Names a page does not list are internal. How a module is made: std/README.md.
 | `random` | random numbers, choice, shuffle; the same sequence for the same seed | `random.int(a, b)`, `random.pick(items)`, `random.shuffle(items)`, `random.seed(n)` |
 | `fs` | folders, paths, copying, file details | `fs.list(dir)`, `fs.join(a, b)`, `fs.make_dir(path)`, `fs.remove(path)`, `fs.walk(dir)` |
 | `process` | running programs, environment | `process.run(command, args)`, `process.shell(line)`, `process.env(name)` |
+| `prop` | property tests (EXPERIMENTAL) | `prop.any([int])`, `prop.int(a, b)`, `prop.cases(n)` |
 | `log` | messages with level and time, text or JSON lines | `log.info(text)`, `log.with(level, text, fields)` |
 | `cli` | options and help for command-line programs | `cli.options(name, about)`, `cli.flag(...)`, `cli.parse(o)` |
 
@@ -92,6 +93,9 @@ libNAME.dll, libNAME-1.dll or NAME1.dll from PATH; builds link `-lNAME` (MSYS2: 
 
 Vendored in `vendor/`, built into Fledge, nothing to install: stb_image 2.30 and stb_image_write 1.16 (`image`),
 miniaudio 0.11.25 (`audio`; it loads CoreAudio, or ALSA or PulseAudio on Linux, when a device opens).
+
+Windows: libcurl is `libcurl-x64.dll` (curl.se/windows) or `libcurl-4.dll` (MSYS2, Git for Windows) on PATH;
+OpenSSL 3 is `libssl-3-x64.dll` and `libcrypto-3-x64.dll` on PATH. Both are also found in the folder of Git for Windows.
 
 tests/data.sh skips the tests of a module whose library is missing, and starts a PostgreSQL server of its own
 (initdb into a temporary folder, no root) when `initdb` and `pg_ctl` are installed.

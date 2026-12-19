@@ -21,15 +21,15 @@ fn rooms() -> {str: int} {
 }
 
 fn length(e: Event) -> int {
-	return e.finish - e.start
+	return e.finish-e.start
 }
 
 fn overlaps(a: Event, b: Event) -> bool {
-	return a.room == b.room && a.day == b.day && a.start < b.finish && b.start < a.finish
+	return a.room==b.room&&a.day==b.day&&a.start<b.finish&&b.start<a.finish
 }
 
 fn pad2(n: int) -> str {
-	if n < 10 { return "0" + str(n) }
+	if n<10 { return "0"+str(n) }
 	return str(n)
 }
 
@@ -40,8 +40,8 @@ fn show(e: Event) -> str {
 fn make_event(s: Scheduler, title: str, room: str, day: Day, start: int, finish: int, people: int) -> Event! {
 	let rs = rooms()
 	if !has(rs, room) { fail($"no room {room}") }
-	if finish <= start { fail($"{title}: ends before it starts") }
-	if people > rs[room] { fail($"{title}: {people} people do not fit in {room}") }
+	if finish<=start { fail($"{title}: ends before it starts") }
+	if people>rs[room] { fail($"{title}: {people} people do not fit in {room}") }
 	let ev = Event { title: title, room: room, day: day, start: start, finish: finish, people: people }
 	for e in s.events {
 		if overlaps(e, ev) { fail($"{title} clashes with {e.title}") }
@@ -58,14 +58,14 @@ fn book(s: Scheduler, title: str, room: str, day: Day, start: int, finish: int, 
 }
 
 fn agenda(s: Scheduler, day: Day) -> [str] {
-	let todays = filter(s.events, e => e.day == day)
+	let todays = filter(s.events, e => e.day==day)
 	let names: [str] = unique(map(todays, e => e.room))
 	sort(names)
 	var lines: [str] = []
 	for room in names {
-		let evs = filter(todays, e => e.room == room)
+		let evs = filter(todays, e => e.room==room)
 		sort_by(evs, e => e.start)
-		push(lines, $"  {room}: " + join(map(evs, e => show(e)), ", "))
+		push(lines, $"  {room}: "+join(map(evs, e => show(e)), ", "))
 	}
 	return lines
 }
@@ -73,7 +73,7 @@ fn agenda(s: Scheduler, day: Day) -> [str] {
 fn usage(s: Scheduler) -> {str: int} {
 	let totals: {str: int} = {}
 	for e in s.events {
-		totals[e.room] = get(totals, e.room, 0) + length(e)
+		totals[e.room] = get(totals, e.room, 0)+length(e)
 	}
 	return totals
 }
@@ -92,7 +92,7 @@ fn main() {
 	book(s, "all hands", "blue", Tue, 15, 16, 20)
 
 	for day in [Mon, Tue] {
-		print(lower(str(day)) + ":")
+		print(lower(str(day))+":")
 		for line in agenda(s, day) {
 			print(line)
 		}
@@ -112,14 +112,14 @@ fn main() {
 	for room in rnames {
 		let h = u[room]
 		push(parts, $"{room}={h}")
-		if h > best_h || (h == best_h && room > best) {
+		if h>best_h||(h==best_h&&room>best) {
 			best = room
 			best_h = h
 		}
 	}
-	print("hours: " + join(parts, " "))
+	print("hours: "+join(parts, " "))
 	print($"busiest room: {best} ({best_h}h)")
 	let people = sum(s.events, e => e.people)
-	let big = count(s.events, e => e.people >= 10)
+	let big = count(s.events, e => e.people>=10)
 	print($"{len(s.events)} events, {people} seats, {big} big")
 }

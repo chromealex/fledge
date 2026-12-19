@@ -27,4 +27,4 @@ Static types, `{ }` blocks, no classes, exceptions, tuples, default or keyword a
 | `for i, w in enumerate(words) { }` | `for i in 0..len(words) { let w = words[i] }` | yes |
 | `for i in range(n) { }`, `s.strip()`, `", ".join(words)`, `return None` | `for i in 0..n { }`, `trim(s)`, `join(words, ", ")`, `return none` | yes |
 | `let q = [v * 2 for v in xs if v > 1]` | `let q = map(filter(xs, v => v > 1), v => v * 2)` | no |
-| `let q = not ok`, `let q = "a" in m`, `n++` | `let q = !ok`, `let q = has(m, "a")`, `n += 1` | no |
+| `let q = not ok`, `let q = "a" in m` | `let q = !ok`, `let q = has(m, "a")` | no |

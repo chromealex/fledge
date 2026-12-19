@@ -21,12 +21,12 @@ fn main() {
 	for i in 1..11 {
 		counter_add(k, long(i))
 	}
-	print(str(counter_total(k)) + " in " + str(counter_count(k)))
+	print(str(counter_total(k))+" in "+str(counter_count(k)))
 	counter_free(k)
 	print(mean([1.0, 2.0, 4.5], 3))
 	let xs: [f32] = [1.5, 2.0]
 	scale_f32(xs, len(xs), 2.0)
-	print(xs[0] + xs[1])
+	print(xs[0]+xs[1])
 	print(neg16(-32767))
 	print(big32())
 	print(minus_one())
@@ -38,7 +38,7 @@ fn main() {
 	let names = ["a", "b", "c"]
 	var all = ""
 	for i in 0..1000 {
-		all = greet(names[i % 3])
+		all = greet(names[i%3])
 	}
 	print(all)
 	print(neg16(40000))

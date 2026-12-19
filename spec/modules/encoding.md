@@ -35,13 +35,13 @@ Many numbers: `put_le` into one `array(n, 0)` of type `[u8]`, then `str(buf)`; t
 use encoding
 
 fn header(width: int, height: int) -> str {
-	return "IMG1" + encoding.u32_le(long(width)) + encoding.u32_le(long(height))
+	return "IMG1"+encoding.u32_le(long(width))+encoding.u32_le(long(height))
 }
 
 test "round trip" {
 	let h = header(640, 480)
-	assert encoding.from_u32_le(h, 8) == 480
-	assert encoding.hex("hi") == "6869"
-	assert encoding.base64("hi") == "aGk="
+	assert encoding.from_u32_le(h, 8)==480
+	assert encoding.hex("hi")=="6869"
+	assert encoding.base64("hi")=="aGk="
 }
 ```

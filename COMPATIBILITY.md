@@ -49,27 +49,27 @@ Earlier rewrites of this kind are explicit flags, such as `fledge fix --migrate-
 
 ## Editions
 
-An edition is a set of language rules that a project picks, as in Rust. 1.0 is edition 2026, and every 1.x compiler
-keeps compiling edition 2026 the same way. 1.0 reads no project file: every program is edition 2026.
+An edition is a set of language rules that a project picks, as in Rust. This is the plan for breaking syntax without
+2.0; 1.0 has one edition, 2026, and no code for choosing: every program is edition 2026, and an `edition` key in
+`fledge.toml` is ignored. Do not write one yet. Every 1.x compiler keeps compiling edition 2026 the same way.
 
-A later edition is chosen per project with `edition = "20xx"` in `fledge.toml` next to the main file:
+The first edition after it comes in a minor release, together with the key and the migration:
 
 ```toml
+[package]
 edition = "2028"
 ```
 
-A new edition may make a contextual word a keyword, turn a deprecated form into an error, or change a default. It
-never changes what an older edition's program means, and files of different editions build into one program.
-`fledge fix --edition 20xx FILE` rewrites the program and sets the field; what it cannot rewrite it reports as
-errors with places. Editions come in minor releases. The file and `fix --edition` arrive with the first edition
-after 2026; until then there is nothing to choose.
+- Without the key a project stays on 2026. Each package has its own edition; they build into one program.
+- A new edition may make a contextual word a keyword, turn a deprecated form into an error, or change a default.
+- `fledge fix` will rewrite a program for the new edition and report as errors with places what it cannot rewrite.
 
 ## Binary interface of `@export` libraries
 
-The C interface of `fledge build --lib` (spec/export.md) and libfledge (include/fledge.h) is experimental in 1.0.
+The C interface of `@export` libraries (`fledge build --lib`) and libfledge (include/fledge.h) is experimental in 1.0.
 
-- Promised: a library and the header made by the same build work together, and two Fledge libraries, from the
-  same or different Fledge versions, link into one program (only exported names are global; each carries its runtime).
+- Promised: a library and the header made by the same build work together, and two Fledge libraries
+  link into one program (only exported names are global).
 - Not promised: that a host built against the header of one Fledge version works with a library from another
   version, even a patch release. After upgrading Fledge, rebuild the library and recompile the host with its
   new header. The layout of `fl_*` types, the order of struct fields and the names of the error functions may change.

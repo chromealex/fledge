@@ -33,13 +33,13 @@ fn pipe(command: str, args: [str], input: str) -> Output! {
 	var all = ""
 	for a in args {
 		if contains(a, chr(0)) {
-			fail("process: an argument of " + command + " has a zero byte")
+			fail("process: an argument of "+command+" has a zero byte")
 		}
-		all += a + chr(0)
+		all += a+chr(0)
 	}
 	let code = _run(command, all, len(args), input, long(len(input)))
-	if code < 0 {
-		fail("process: cannot run " + command + ": " + _why())
+	if code<0 {
+		fail("process: cannot run "+command+": "+_why())
 	}
 	return Output { code: code, out: _out(), err: _err() }
 }
@@ -51,7 +51,7 @@ fn shell(line: str) -> Output! {
 
 // The value of an environment variable, or none if it is not set.
 fn env(name: str) -> str? {
-	if _has_env(name) == 0 {
+	if _has_env(name)==0 {
 		return none
 	}
 	return _env(name)
@@ -59,8 +59,8 @@ fn env(name: str) -> str? {
 
 // Sets an environment variable for this process and the programs it runs.
 fn set_env(name: str, value: str) -> ! {
-	if name == "" || contains(name, "=") || _set_env(name, value) != 0 {
-		fail("process: cannot set the environment variable `" + name + "`")
+	if name==""||contains(name, "=")||_set_env(name, value)!=0 {
+		fail("process: cannot set the environment variable `"+name+"`")
 	}
 }
 
@@ -70,7 +70,7 @@ fn unset_env(name: str) {
 
 // Changes the current folder.
 fn cd(dir: str) -> ! {
-	if _cd(dir) != 0 {
-		fail("process: cannot change to " + dir + ": " + _why())
+	if _cd(dir)!=0 {
+		fail("process: cannot change to "+dir+": "+_why())
 	}
 }

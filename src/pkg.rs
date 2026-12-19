@@ -1,0 +1,1773 @@
+//! EXPERIMENTAL: packages. `fledge add/remove/update/fetch/vendor/hash/publish/yank/search`, the lock file, the
+//! cache under ~/.fledge, and what the compiler needs to find the files of a package (`Packages`).
+//! Design: spec/packages.md. Sources are git repositories (the system `git`); an index is a folder of JSON files
+//! served by git, raw HTTPS or a registry (the system `curl`). Nothing of a package runs when it is fetched.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub type R<T> = Result<T, String>;
+
+/// The index used when neither FLEDGE_INDEX nor `[registry] index` in fledge.toml names one.
+pub const DEFAULT_INDEX: &str = "https://raw.githubusercontent.com/chromealex/fledge-index/main/";
+
+// ---------------------------------------------------------------- hashes and encodings
+
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut m = data.to_vec();
+    m.push(0x80);
+    while m.len() % 64 != 56 {
+        m.push(0);
+    }
+    m.extend(((data.len() as u64) * 8).to_be_bytes());
+    for c in m.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes(c[i * 4..i * 4 + 4].try_into().unwrap());
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let [a, b, c, d, e, f, g, hh] = v;
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let t1 = hh.wrapping_add(s1).wrapping_add((e & f) ^ (!e & g)).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let t2 = s0.wrapping_add((a & b) ^ (a & c) ^ (b & c));
+            v = [t1.wrapping_add(t2), a, b, c, d.wrapping_add(t1), e, f, g];
+        }
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(v[i]);
+        }
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 {
+        out[i * 4..i * 4 + 4].copy_from_slice(&h[i].to_be_bytes());
+    }
+    out
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn base64(d: &[u8]) -> String {
+    let mut s = String::new();
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { B64[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
+pub fn from_base64(s: &str) -> R<Vec<u8>> {
+    let mut out = vec![];
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in s.bytes().filter(|c| *c != b'=') {
+        let v = B64.iter().position(|x| *x == c).ok_or("bad base64")? as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// The content hash of a package: SHA-256 of the lines `HEX  PATH\n` (the SHA-256 of each file, two spaces, its
+/// path), sorted by path. The same text as `sha256sum` prints for the sorted files.
+pub fn tree_hash(files: &[(String, Vec<u8>)]) -> String {
+    let mut lines: Vec<(&str, String)> = files.iter().map(|(p, d)| (p.as_str(), hex(&sha256(d)))).collect();
+    lines.sort();
+    let text: String = lines.iter().map(|(p, h)| format!("{h}  {p}\n")).collect();
+    format!("sha256-{}", hex(&sha256(text.as_bytes())))
+}
+
+fn check_path(p: &str) -> R<()> {
+    let bad = p.is_empty() || p.starts_with('/') || p.contains('\\') || p.contains('\n') || p.contains('\0') || p.split('/').any(|c| c.is_empty() || c == "." || c == "..");
+    if bad {
+        return Err(format!("unsafe file name in package: {p:?}"));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- JSON
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum J {
+    Null,
+    B(bool),
+    N(f64),
+    S(String),
+    A(Vec<J>),
+    O(Vec<(String, J)>),
+}
+
+impl J {
+    pub fn get(&self, k: &str) -> &J {
+        match self {
+            J::O(m) => m.iter().find(|x| x.0 == k).map_or(&J::Null, |x| &x.1),
+            _ => &J::Null,
+        }
+    }
+    pub fn str(&self) -> Option<&str> {
+        if let J::S(s) = self { Some(s) } else { None }
+    }
+    pub fn arr(&self) -> &[J] {
+        if let J::A(a) = self { a } else { &[] }
+    }
+    pub fn obj(&self) -> &[(String, J)] {
+        if let J::O(o) = self { o } else { &[] }
+    }
+    pub fn write(&self) -> String {
+        match self {
+            J::Null => "null".into(),
+            J::B(b) => b.to_string(),
+            J::N(n) => n.to_string(),
+            J::S(s) => jstr(s),
+            J::A(a) => format!("[{}]", a.iter().map(|x| x.write()).collect::<Vec<_>>().join(",")),
+            J::O(o) => format!("{{{}}}", o.iter().map(|(k, v)| format!("{}:{}", jstr(k), v.write())).collect::<Vec<_>>().join(",")),
+        }
+    }
+    pub fn parse(s: &str) -> R<J> {
+        let b = s.as_bytes();
+        let mut i = 0;
+        let v = jvalue(b, &mut i, 0)?;
+        jws(b, &mut i);
+        if i != b.len() {
+            return Err(format!("json: extra text at byte {i}"));
+        }
+        Ok(v)
+    }
+}
+
+pub fn jstr(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn jws(b: &[u8], i: &mut usize) {
+    while *i < b.len() && b[*i].is_ascii_whitespace() {
+        *i += 1;
+    }
+}
+
+fn jvalue(b: &[u8], i: &mut usize, depth: usize) -> R<J> {
+    if depth > 64 {
+        return Err("json: nested too deep".into());
+    }
+    jws(b, i);
+    let err = |i: usize| format!("json: unexpected text at byte {i}");
+    match b.get(*i) {
+        Some(b'{') => {
+            *i += 1;
+            let mut o = vec![];
+            jws(b, i);
+            if b.get(*i) == Some(&b'}') {
+                *i += 1;
+                return Ok(J::O(o));
+            }
+            loop {
+                jws(b, i);
+                let J::S(k) = jvalue(b, i, depth + 1)? else { return Err(err(*i)) };
+                jws(b, i);
+                if b.get(*i) != Some(&b':') {
+                    return Err(err(*i));
+                }
+                *i += 1;
+                o.push((k, jvalue(b, i, depth + 1)?));
+                jws(b, i);
+                match b.get(*i) {
+                    Some(b',') => *i += 1,
+                    Some(b'}') => {
+                        *i += 1;
+                        return Ok(J::O(o));
+                    }
+                    _ => return Err(err(*i)),
+                }
+            }
+        }
+        Some(b'[') => {
+            *i += 1;
+            let mut a = vec![];
+            jws(b, i);
+            if b.get(*i) == Some(&b']') {
+                *i += 1;
+                return Ok(J::A(a));
+            }
+            loop {
+                a.push(jvalue(b, i, depth + 1)?);
+                jws(b, i);
+                match b.get(*i) {
+                    Some(b',') => *i += 1,
+                    Some(b']') => {
+                        *i += 1;
+                        return Ok(J::A(a));
+                    }
+                    _ => return Err(err(*i)),
+                }
+            }
+        }
+        Some(b'"') => {
+            *i += 1;
+            let mut s = Vec::new();
+            loop {
+                match b.get(*i) {
+                    None => return Err("json: unterminated string".into()),
+                    Some(b'"') => {
+                        *i += 1;
+                        return String::from_utf8(s).map(J::S).map_err(|_| "json: string is not UTF-8".into());
+                    }
+                    Some(b'\\') => {
+                        let c = *b.get(*i + 1).ok_or("json: unterminated string")?;
+                        *i += 2;
+                        match c {
+                            b'n' => s.push(b'\n'),
+                            b't' => s.push(b'\t'),
+                            b'r' => s.push(b'\r'),
+                            b'b' => s.push(8),
+                            b'f' => s.push(12),
+                            b'u' => {
+                                let h = std::str::from_utf8(b.get(*i..*i + 4).ok_or("json: bad \\u")?).map_err(|_| "json: bad \\u")?;
+                                let mut n = u32::from_str_radix(h, 16).map_err(|_| "json: bad \\u")?;
+                                *i += 4;
+                                if (0xd800..0xdc00).contains(&n) && b.get(*i) == Some(&b'\\') && b.get(*i + 1) == Some(&b'u') {
+                                    let lo = std::str::from_utf8(b.get(*i + 2..*i + 6).ok_or("json: bad \\u")?).ok().and_then(|h| u32::from_str_radix(h, 16).ok()).ok_or("json: bad \\u")?;
+                                    *i += 6;
+                                    n = 0x10000 + ((n - 0xd800) << 10) + (lo.wrapping_sub(0xdc00) & 0x3ff);
+                                }
+                                let ch = char::from_u32(n).unwrap_or('\u{fffd}');
+                                s.extend(ch.to_string().as_bytes());
+                            }
+                            c => s.push(c),
+                        }
+                    }
+                    Some(c) => {
+                        s.push(*c);
+                        *i += 1;
+                    }
+                }
+            }
+        }
+        Some(b't') if b[*i..].starts_with(b"true") => {
+            *i += 4;
+            Ok(J::B(true))
+        }
+        Some(b'f') if b[*i..].starts_with(b"false") => {
+            *i += 5;
+            Ok(J::B(false))
+        }
+        Some(b'n') if b[*i..].starts_with(b"null") => {
+            *i += 4;
+            Ok(J::Null)
+        }
+        Some(c) if c.is_ascii_digit() || *c == b'-' => {
+            let s = *i;
+            while *i < b.len() && (b[*i].is_ascii_digit() || matches!(b[*i], b'-' | b'+' | b'.' | b'e' | b'E')) {
+                *i += 1;
+            }
+            std::str::from_utf8(&b[s..*i]).unwrap().parse().map(J::N).map_err(|_| err(s))
+        }
+        _ => Err(err(*i)),
+    }
+}
+
+// ---------------------------------------------------------------- the small TOML of fledge.toml and fledge.lock
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Val {
+    S(String),
+    T(Vec<(String, String)>),
+}
+
+/// Sections in order: name, `[[name]]`, keys with values. Keys before any section are in the section "".
+#[derive(Default, Debug)]
+pub struct Toml {
+    pub sections: Vec<(String, bool, Vec<(String, Val)>)>,
+}
+
+impl Toml {
+    pub fn parse(text: &str, file: &str) -> R<Toml> {
+        let mut t = Toml { sections: vec![(String::new(), false, vec![])] };
+        for (n, line) in text.lines().enumerate() {
+            let err = |m: &str| format!("{file}:{}: {m}", n + 1);
+            let l = line.trim();
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            if let Some(name) = l.strip_prefix("[[").and_then(|r| r.split_once("]]")).map(|x| x.0) {
+                t.sections.push((name.trim().to_string(), true, vec![]));
+                continue;
+            }
+            if let Some(name) = l.strip_prefix('[').and_then(|r| r.split_once(']')).map(|x| x.0) {
+                t.sections.push((name.trim().to_string(), false, vec![]));
+                continue;
+            }
+            let b = l.as_bytes();
+            let mut i = 0;
+            let key = tkey(b, &mut i).ok_or_else(|| err("expected `key = value`"))?;
+            tws(b, &mut i);
+            if b.get(i) != Some(&b'=') {
+                return Err(err("expected `=` after the key"));
+            }
+            i += 1;
+            tws(b, &mut i);
+            let v = if b.get(i) == Some(&b'{') {
+                i += 1;
+                let mut items = vec![];
+                loop {
+                    tws(b, &mut i);
+                    if b.get(i) == Some(&b'}') {
+                        i += 1;
+                        break;
+                    }
+                    let k = tkey(b, &mut i).ok_or_else(|| err("expected a key in `{ }`"))?;
+                    tws(b, &mut i);
+                    if b.get(i) != Some(&b'=') {
+                        return Err(err("expected `=` in `{ }`"));
+                    }
+                    i += 1;
+                    tws(b, &mut i);
+                    items.push((k, tscalar(b, &mut i).ok_or_else(|| err("expected a value"))?));
+                    tws(b, &mut i);
+                    match b.get(i) {
+                        Some(b',') => i += 1,
+                        Some(b'}') => {}
+                        _ => return Err(err("expected `,` or `}`")),
+                    }
+                }
+                Val::T(items)
+            } else {
+                Val::S(tscalar(b, &mut i).ok_or_else(|| err("expected a value: \"text\", a number or { key = \"text\" }"))?)
+            };
+            tws(b, &mut i);
+            if i < b.len() && b[i] != b'#' {
+                return Err(err("unexpected text after the value"));
+            }
+            t.sections.last_mut().unwrap().2.push((key, v));
+        }
+        Ok(t)
+    }
+    pub fn section(&self, name: &str) -> Option<&Vec<(String, Val)>> {
+        self.sections.iter().find(|s| s.0 == name && !s.1).map(|s| &s.2)
+    }
+    pub fn get(&self, sec: &str, key: &str) -> Option<&str> {
+        self.section(sec)?.iter().find(|x| x.0 == key).and_then(|x| if let Val::S(s) = &x.1 { Some(s.as_str()) } else { None })
+    }
+}
+
+fn tws(b: &[u8], i: &mut usize) {
+    while *i < b.len() && (b[*i] == b' ' || b[*i] == b'\t') {
+        *i += 1;
+    }
+}
+fn tkey(b: &[u8], i: &mut usize) -> Option<String> {
+    if b.get(*i) == Some(&b'"') {
+        return tscalar(b, i);
+    }
+    let s = *i;
+    while *i < b.len() && (b[*i].is_ascii_alphanumeric() || b[*i] == b'_' || b[*i] == b'-' || b[*i] == b'.') {
+        *i += 1;
+    }
+    (*i > s).then(|| String::from_utf8_lossy(&b[s..*i]).into_owned())
+}
+fn tscalar(b: &[u8], i: &mut usize) -> Option<String> {
+    if b.get(*i) == Some(&b'"') {
+        *i += 1;
+        let mut s = Vec::new();
+        while let Some(&c) = b.get(*i) {
+            *i += 1;
+            match c {
+                b'"' => return String::from_utf8(s).ok(),
+                b'\\' => {
+                    let e = *b.get(*i)?;
+                    *i += 1;
+                    s.push(match e {
+                        b'n' => b'\n',
+                        b't' => b'\t',
+                        e => e,
+                    });
+                }
+                c => s.push(c),
+            }
+        }
+        return None;
+    }
+    let s = *i;
+    while *i < b.len() && (b[*i].is_ascii_alphanumeric() || matches!(b[*i], b'.' | b'-' | b'+' | b'_')) {
+        *i += 1;
+    }
+    (*i > s).then(|| String::from_utf8_lossy(&b[s..*i]).into_owned())
+}
+fn tq(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+// ---------------------------------------------------------------- versions
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct V(pub u64, pub u64, pub u64);
+
+impl V {
+    /// `1.2.3` or `v1.2.3`; pre-releases and build metadata are not versions here.
+    pub fn parse(s: &str) -> Option<V> {
+        let s = s.strip_prefix('v').unwrap_or(s);
+        let p: Vec<&str> = s.split('.').collect();
+        let n = |x: &str| if !x.is_empty() && x.len() <= 18 && x.bytes().all(|c| c.is_ascii_digit()) && (x == "0" || !x.starts_with('0')) { x.parse().ok() } else { None };
+        match p[..] {
+            [a, b, c] => Some(V(n(a)?, n(b)?, n(c)?)),
+            _ => None,
+        }
+    }
+    /// Versions with the same key can replace each other: same major, or same minor below 1.0.
+    pub fn compat(self) -> (u64, u64) {
+        if self.0 > 0 { (self.0, 0) } else { (0, self.1) }
+    }
+}
+impl std::fmt::Display for V {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+pub fn is_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') && !crate::lexer::KEYWORDS.contains(&s)
+}
+
+// ---------------------------------------------------------------- running git and curl
+
+pub fn home() -> PathBuf {
+    if let Some(h) = std::env::var_os("FLEDGE_HOME") {
+        return PathBuf::from(h);
+    }
+    let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+    PathBuf::from(h).join(".fledge")
+}
+
+fn short(s: &str) -> String {
+    hex(&sha256(s.as_bytes()))[..16].to_string()
+}
+
+fn git(dir: Option<&Path>, args: &[&str]) -> R<Vec<u8>> {
+    let mut c = Command::new("git");
+    if let Some(d) = dir {
+        c.arg("-C").arg(d);
+    }
+    // no prompts, no hooks or helpers from the environment that could change what is read
+    c.args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "core.fsmonitor=false"]);
+    c.args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "true").env("SSH_ASKPASS", "true").stdin(Stdio::null());
+    let o = c.output().map_err(|e| format!("cannot run git: {e}; packages need git in PATH"))?;
+    if !o.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    Ok(o.stdout)
+}
+
+fn gits(dir: Option<&Path>, args: &[&str]) -> R<String> {
+    Ok(String::from_utf8_lossy(&git(dir, args)?).trim().to_string())
+}
+
+/// A git URL we accept: https, http, ssh, git@host:path, file:// or a local path. Never `ext::` or an option.
+pub fn check_url(u: &str) -> R<()> {
+    let ok = !u.starts_with('-') && !u.contains("::") && !u.chars().any(|c| c.is_control() || c == ' ')
+        && (u.starts_with("https://") || u.starts_with("http://") || u.starts_with("ssh://") || u.starts_with("file://") || u.starts_with("git@") || u.starts_with('/') || u.starts_with("./") || u.starts_with("../")
+            || u.len() > 2 && u.as_bytes()[0].is_ascii_alphabetic() && u[1..].starts_with(":/") && cfg!(windows));
+    if ok { Ok(()) } else { Err(format!("`{u}` is not a git URL fledge takes: https://, ssh://, git@host:path, file:// or a path")) }
+}
+
+/// `curl` for the index and a registry. Returns the status (0 for file://) and the body; `None` for a missing file.
+fn curl(method: &str, url: &str, body: Option<&[u8]>, token: Option<&str>) -> R<Option<(u32, Vec<u8>)>> {
+    let tmp = std::env::temp_dir().join(format!("fledge-curl-{}-{}", std::process::id(), short(&format!("{url}{:?}", std::time::SystemTime::now()))));
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let out = tmp.join("out");
+    // the token and the body go through files and stdin, never the command line
+    let mut cfg = format!("silent\nshow-error\nlocation\nmax-time = 60\nproto = \"=https,http,file\"\nrequest = {}\nurl = {}\noutput = {}\nwrite-out = \"%{{http_code}}\"\n", tq(method), tq(url), tq(&out.to_string_lossy()));
+    if let Some(t) = token {
+        cfg += &format!("header = {}\n", tq(&format!("Authorization: Bearer {t}")));
+    }
+    if let Some(b) = body {
+        let f = tmp.join("body");
+        std::fs::write(&f, b).map_err(|e| e.to_string())?;
+        cfg += &format!("header = \"Content-Type: application/json\"\ndata-binary = {}\n", tq(&format!("@{}", f.to_string_lossy())));
+    }
+    let run = || -> R<Option<(u32, Vec<u8>)>> {
+        let mut c = Command::new("curl").args(["-K", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run curl: {e}; the index needs curl in PATH"))?;
+        c.stdin.take().unwrap().write_all(cfg.as_bytes()).map_err(|e| e.to_string())?;
+        let o = c.wait_with_output().map_err(|e| e.to_string())?;
+        let code: u32 = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0);
+        if !o.status.success() {
+            // 37: file:// that does not exist
+            if o.status.code() == Some(37) {
+                return Ok(None);
+            }
+            return Err(format!("{method} {url}: {}", String::from_utf8_lossy(&o.stderr).trim()));
+        }
+        if code == 404 || code == 410 {
+            return Ok(None);
+        }
+        Ok(Some((code, std::fs::read(&out).unwrap_or_default())))
+    };
+    let r = run();
+    let _ = std::fs::remove_dir_all(&tmp);
+    r
+}
+
+// ---------------------------------------------------------------- sources: git mirrors, indexes
+
+pub struct Ctx {
+    pub offline: bool,
+    fetched: HashSet<String>,
+    index_files: HashMap<String, Option<J>>,
+    pub warnings: Vec<String>,
+}
+
+impl Ctx {
+    pub fn new(offline: bool) -> Ctx {
+        Ctx { offline: offline || std::env::var("FLEDGE_OFFLINE").is_ok_and(|v| v == "1"), fetched: HashSet::new(), index_files: HashMap::new(), warnings: vec![] }
+    }
+
+    /// A bare mirror of the repository in the cache, brought up to date once per command (not when offline).
+    pub fn mirror(&mut self, url: &str) -> R<PathBuf> {
+        check_url(url)?;
+        let dir = home().join("git").join(short(url));
+        if self.fetched.contains(url) {
+            return Ok(dir);
+        }
+        if dir.join("HEAD").is_file() {
+            if !self.offline {
+                git(Some(&dir), &["fetch", "--quiet", "--prune", "--force", "--tags", "origin", "+refs/heads/*:refs/heads/*"])?;
+            }
+        } else {
+            if self.offline {
+                return Err(format!("{url} is not in the cache and fledge is offline"));
+            }
+            std::fs::create_dir_all(dir.parent().unwrap()).map_err(|e| e.to_string())?;
+            let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&tmp);
+            let t = tmp.to_string_lossy().into_owned();
+            git(None, &["clone", "--quiet", "--bare", "--no-tags", "--", url, &t])?;
+            git(Some(&tmp), &["fetch", "--quiet", "--tags", "origin", "+refs/heads/*:refs/heads/*"])?;
+            std::fs::rename(&tmp, &dir).or_else(|e| if dir.join("HEAD").is_file() { Ok(()) } else { Err(e.to_string()) })?;
+        }
+        self.fetched.insert(url.to_string());
+        Ok(dir)
+    }
+
+    /// The tags of a repository that are versions, newest last.
+    pub fn tags(&mut self, url: &str) -> R<Vec<(V, String)>> {
+        let m = self.mirror(url)?;
+        let out = gits(Some(&m), &["for-each-ref", "--format=%(refname:strip=2)", "refs/tags"])?;
+        let mut v: Vec<(V, String)> = out.lines().filter_map(|t| V::parse(t).map(|v| (v, t.to_string()))).collect();
+        // `v1.0.0` before `1.0.0` when both exist
+        v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.starts_with('v').cmp(&a.1.starts_with('v'))));
+        v.dedup_by_key(|x| x.0);
+        Ok(v)
+    }
+
+    pub fn rev(&mut self, url: &str, r: &str) -> R<String> {
+        let m = self.mirror(url)?;
+        if r.starts_with('-') {
+            return Err(format!("bad revision {r}"));
+        }
+        for cand in [format!("refs/tags/{r}^{{commit}}"), format!("{r}^{{commit}}")] {
+            if let Ok(x) = gits(Some(&m), &["rev-parse", "--verify", "--quiet", &cand]) {
+                return Ok(x);
+            }
+        }
+        Err(format!("{url} has no tag, branch or commit `{r}`"))
+    }
+
+    /// The text of fledge.toml of a package at a commit, if it has one.
+    pub fn manifest_at(&mut self, url: &str, rev: &str) -> R<Option<String>> {
+        let m = self.mirror(url)?;
+        Ok(git(Some(&m), &["show", &format!("{rev}:fledge.toml")]).ok().map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// All files of a commit, as the repository stores them. Links and submodules are refused.
+    pub fn files_at(&mut self, url: &str, rev: &str) -> R<Vec<(String, Vec<u8>)>> {
+        let m = self.mirror(url)?;
+        let list = git(Some(&m), &["ls-tree", "-r", "-z", "--full-tree", rev])?;
+        let mut items = vec![];
+        for e in list.split(|c| *c == 0).filter(|e| !e.is_empty()) {
+            let e = String::from_utf8(e.to_vec()).map_err(|_| "a file name in the package is not UTF-8")?;
+            let (meta, path) = e.split_once('\t').ok_or("unexpected git ls-tree output")?;
+            let f: Vec<&str> = meta.split(' ').collect();
+            match f[..] {
+                [mode, "blob", oid] if mode != "120000" => {
+                    check_path(path)?;
+                    items.push((path.to_string(), oid.to_string()));
+                }
+                ["120000", ..] => return Err(format!("{path} is a symbolic link; packages may not hold links")),
+                _ => return Err(format!("{path} is a submodule; packages may not hold submodules")),
+            }
+        }
+        let mut c = Command::new("git").arg("-C").arg(&m).args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        let input: String = items.iter().map(|x| format!("{}\n", x.1)).collect();
+        let mut stdin = c.stdin.take().unwrap();
+        let w = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+        let o = c.wait_with_output().map_err(|e| e.to_string())?;
+        let _ = w.join();
+        let (b, mut at, mut files) = (&o.stdout, 0, vec![]);
+        for (path, _) in items {
+            let nl = at + b[at..].iter().position(|c| *c == b'\n').ok_or("git cat-file ended early")?;
+            let head = String::from_utf8_lossy(&b[at..nl]).into_owned();
+            let size: usize = head.rsplit(' ').next().and_then(|s| s.parse().ok()).ok_or("unexpected git cat-file output")?;
+            files.push((path, b[nl + 1..nl + 1 + size].to_vec()));
+            at = nl + 1 + size + 1;
+        }
+        Ok(files)
+    }
+
+    /// The JSON of `packages/NAME.json` (or another file) of an index; None if there is none.
+    /// `git+URL` indexes are read from a mirror; others by URL (https, http, file) and kept for offline use.
+    pub fn index_file(&mut self, base: &str, file: &str) -> R<Option<J>> {
+        let key = format!("{base}\n{file}");
+        if let Some(j) = self.index_files.get(&key) {
+            return Ok(j.clone());
+        }
+        let keep = home().join("index").join(short(base)).join(file);
+        let text = if let Some(url) = base.strip_prefix("git+") {
+            let m = self.mirror(url)?;
+            git(Some(&m), &["show", &format!("HEAD:{file}")]).ok()
+        } else if self.offline {
+            std::fs::read(&keep).ok()
+        } else {
+            match curl("GET", &format!("{base}{file}"), None, None) {
+                Ok(Some((c, b))) if c == 0 || (200..300).contains(&c) => {
+                    let _ = std::fs::create_dir_all(keep.parent().unwrap());
+                    let _ = std::fs::write(&keep, &b);
+                    Some(b)
+                }
+                Ok(Some((c, _))) => return Err(format!("{base}{file}: HTTP {c}")),
+                Ok(None) => None,
+                Err(e) => std::fs::read(&keep).map_err(|_| e)?.into(),
+            }
+        };
+        let j = match text {
+            Some(t) => Some(J::parse(&String::from_utf8_lossy(&t)).map_err(|e| format!("{base}{file}: {e}"))?),
+            None => None,
+        };
+        self.index_files.insert(key, j.clone());
+        Ok(j)
+    }
+
+    pub fn index_entry(&mut self, base: &str, name: &str) -> R<J> {
+        if !is_name(name) {
+            return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+        }
+        match self.index_file(base, &format!("packages/{name}.json"))? {
+            Some(j) if j.get("name").str() == Some(name) => Ok(j),
+            Some(_) => Err(format!("the index entry of {name} names another package")),
+            None => Err(format!("there is no package `{name}` in the index {base}")),
+        }
+    }
+}
+
+/// `base` with a `/` at the end; `git+` and paths become what the client reads.
+pub fn index_base(b: &str) -> String {
+    let mut b = b.to_string();
+    if b.starts_with('/') {
+        b = format!("file://{b}");
+    }
+    if !b.ends_with('/') && !b.starts_with("git+") {
+        b.push('/');
+    }
+    b
+}
+
+// ---------------------------------------------------------------- manifests
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Want {
+    Min(V),
+    /// a tag, branch or commit, as written; the lock has the commit
+    Ref(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Src {
+    Git(String),
+    /// a package of the index (the index of the project that uses it)
+    Index(String),
+}
+
+impl Src {
+    pub fn key(&self) -> String {
+        match self {
+            Src::Git(u) => format!("git+{u}"),
+            Src::Index(n) => format!("index:{n}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Dep {
+    /// the name in `use`
+    pub local: String,
+    pub src: Src,
+    pub want: Want,
+}
+
+impl Dep {
+    pub fn spec(&self) -> String {
+        format!("{}@{}", self.src.key(), match &self.want { Want::Min(v) => v.to_string(), Want::Ref(r) => format!("ref:{r}") })
+    }
+}
+
+pub struct Manifest {
+    pub name: Option<String>,
+    pub version: Option<V>,
+    pub deps: Vec<Dep>,
+    pub index: Option<String>,
+    pub caps: Vec<String>,
+}
+
+pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
+    let t = Toml::parse(text, file)?;
+    let name = t.get("package", "name").map(String::from);
+    let version = match t.get("package", "version") {
+        Some(v) => Some(V::parse(v).ok_or_else(|| format!("{file}: version `{v}` is not MAJOR.MINOR.PATCH"))?),
+        None => None,
+    };
+    let caps = t.get("package", "capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+    let mut deps = vec![];
+    for (k, v) in t.section("dependencies").into_iter().flatten() {
+        if !is_name(k) {
+            return Err(format!("{file}: `{k}` cannot be the name of a dependency: lower-case letters, digits and _"));
+        }
+        let d = match v {
+            Val::S(ver) => Dep { local: k.clone(), src: Src::Index(k.clone()), want: Want::Min(V::parse(ver).ok_or_else(|| format!("{file}: {k} = \"{ver}\": a version is MAJOR.MINOR.PATCH"))?) },
+            Val::T(items) => {
+                let g = |n: &str| items.iter().find(|x| x.0 == n).map(|x| x.1.clone());
+                for (n, _) in items {
+                    if !["git", "version", "tag", "rev", "package"].contains(&n.as_str()) {
+                        return Err(format!("{file}: {k}: unknown key `{n}`; there are git, version, tag, rev, package"));
+                    }
+                }
+                let src = match g("git") {
+                    Some(u) => {
+                        check_url(&u)?;
+                        Src::Git(u)
+                    }
+                    None => Src::Index(g("package").unwrap_or(k.clone())),
+                };
+                let want = match (g("version"), g("tag").or(g("rev"))) {
+                    (Some(v), None) => Want::Min(V::parse(&v).ok_or_else(|| format!("{file}: {k}: version `{v}` is not MAJOR.MINOR.PATCH"))?),
+                    (None, Some(r)) if matches!(src, Src::Git(_)) => Want::Ref(r),
+                    _ => return Err(format!("{file}: {k}: give one of version, tag or rev (tag and rev only with git)")),
+                };
+                Dep { local: k.clone(), src, want }
+            }
+        };
+        deps.push(d);
+    }
+    Ok(Manifest { name, version, deps, index: t.get("registry", "index").map(String::from), caps })
+}
+
+fn dep_line(d: &Dep) -> String {
+    match (&d.src, &d.want) {
+        (Src::Index(n), Want::Min(v)) if *n == d.local => format!("{} = \"{v}\"", d.local),
+        (Src::Index(n), Want::Min(v)) => format!("{} = {{ package = {}, version = \"{v}\" }}", d.local, tq(n)),
+        (Src::Git(u), Want::Min(v)) => format!("{} = {{ git = {}, version = \"{v}\" }}", d.local, tq(u)),
+        (Src::Git(u), Want::Ref(r)) => format!("{} = {{ git = {}, {} = {} }}", d.local, tq(u), if r.len() == 40 && r.bytes().all(|c| c.is_ascii_hexdigit()) { "rev" } else { "tag" }, tq(r)),
+        (Src::Index(_), Want::Ref(_)) => unreachable!(),
+    }
+}
+
+/// fledge.toml with the line of `local` replaced, added (None: removed). Other lines stay as they are.
+fn edit_manifest(text: &str, local: &str, line: Option<&str>) -> String {
+    let mut out: Vec<String> = vec![];
+    let (mut sec, mut done, mut has) = (String::new(), false, false);
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            if sec == "dependencies" && !done {
+                if let Some(x) = line {
+                    while out.last().is_some_and(|l| l.trim().is_empty()) {
+                        out.pop();
+                    }
+                    out.push(x.to_string());
+                    out.push(String::new());
+                }
+                done = true;
+            }
+            sec = t.trim_matches(|c| c == '[' || c == ']').trim().to_string();
+            has |= sec == "dependencies";
+        }
+        let key = t.split(|c: char| c == '=' || c.is_whitespace()).next().unwrap_or("");
+        if sec == "dependencies" && key == local && !done {
+            if let Some(x) = line {
+                out.push(x.to_string());
+            }
+            done = true;
+            continue;
+        }
+        out.push(l.to_string());
+    }
+    if !done {
+        if let Some(x) = line {
+            if !has {
+                while out.last().is_some_and(|l| l.trim().is_empty()) {
+                    out.pop();
+                }
+                out.push(String::new());
+                out.push("[dependencies]".into());
+            }
+            out.push(x.to_string());
+        }
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+// ---------------------------------------------------------------- the lock file
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Locked {
+    pub id: String,
+    pub name: String,
+    pub version: Option<V>,
+    /// `git+URL` or `index+BASE`
+    pub source: String,
+    pub rev: Option<String>,
+    pub tag: Option<String>,
+    pub dl: Option<String>,
+    pub hash: String,
+    pub caps: Vec<String>,
+    /// name in `use` -> id
+    pub deps: Vec<(String, String)>,
+}
+
+#[derive(Default, Debug)]
+pub struct Lock {
+    /// the dependencies of fledge.toml: local name -> (spec, id)
+    pub root: Vec<(String, String, String)>,
+    pub pkgs: Vec<Locked>,
+}
+
+pub fn parse_lock(text: &str) -> R<Lock> {
+    let t = Toml::parse(text, "fledge.lock")?;
+    let mut l = Lock::default();
+    for (name, arr, items) in &t.sections {
+        let g = |k: &str| items.iter().find(|x| x.0 == k).and_then(|x| if let Val::S(s) = &x.1 { Some(s.clone()) } else { None });
+        let tbl = |k: &str| items.iter().find(|x| x.0 == k).map(|x| if let Val::T(t) = &x.1 { t.clone() } else { vec![] }).unwrap_or_default();
+        if name == "root" && !arr {
+            for (k, v) in items {
+                if let Val::T(t) = v {
+                    let get = |n: &str| t.iter().find(|x| x.0 == n).map(|x| x.1.clone()).unwrap_or_default();
+                    l.root.push((k.clone(), get("spec"), get("id")));
+                }
+            }
+        } else if name == "package" && *arr {
+            let need = |k: &str| g(k).ok_or_else(|| format!("fledge.lock: a package has no `{k}`; run `fledge update`"));
+            let id = need("id")?;
+            if !is_name(&id.replace('-', "_")) {
+                return Err(format!("fledge.lock: bad id {id}"));
+            }
+            l.pkgs.push(Locked {
+                id,
+                name: need("name")?,
+                version: g("version").and_then(|v| V::parse(&v)),
+                source: need("source")?,
+                rev: g("rev"),
+                tag: g("tag"),
+                dl: g("dl"),
+                hash: need("hash")?,
+                caps: g("capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default(),
+                deps: tbl("deps"),
+            });
+        }
+    }
+    Ok(l)
+}
+
+pub fn write_lock(l: &Lock) -> String {
+    let mut s = String::from("# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand\nversion = \"1\"\n\n[root]\n");
+    for (k, spec, id) in &l.root {
+        s += &format!("{k} = {{ spec = {}, id = {} }}\n", tq(spec), tq(id));
+    }
+    for p in &l.pkgs {
+        s += &format!("\n[[package]]\nid = {}\nname = {}\n", tq(&p.id), tq(&p.name));
+        if let Some(v) = p.version {
+            s += &format!("version = \"{v}\"\n");
+        }
+        s += &format!("source = {}\n", tq(&p.source));
+        for (k, v) in [("tag", &p.tag), ("rev", &p.rev), ("dl", &p.dl)] {
+            if let Some(v) = v {
+                s += &format!("{k} = {}\n", tq(v));
+            }
+        }
+        s += &format!("hash = {}\n", tq(&p.hash));
+        if !p.caps.is_empty() {
+            s += &format!("capabilities = {}\n", tq(&p.caps.join(", ")));
+        }
+        if !p.deps.is_empty() {
+            s += &format!("deps = {{ {} }}\n", p.deps.iter().map(|(k, v)| format!("{k} = {}", tq(v))).collect::<Vec<_>>().join(", "));
+        }
+    }
+    s
+}
+
+// ---------------------------------------------------------------- resolution: minimal version selection
+
+/// What one version of a package is and needs.
+#[derive(Clone, Debug)]
+struct Node {
+    name: String,
+    version: Option<V>,
+    rev: Option<String>,
+    tag: Option<String>,
+    dl: Option<String>,
+    /// known before download for index packages
+    hash: Option<String>,
+    yanked: bool,
+    caps: Vec<String>,
+    deps: Vec<Dep>,
+}
+
+fn url_name(u: &str) -> String {
+    let l = u.trim_end_matches('/').rsplit(['/', ':']).next().unwrap_or("pkg");
+    let l = l.strip_suffix(".git").unwrap_or(l).to_lowercase().replace('-', "_");
+    if is_name(&l) { l } else { "pkg".into() }
+}
+
+pub struct Resolver<'a> {
+    pub ctx: &'a mut Ctx,
+    pub index: String,
+    nodes: HashMap<(Src, String), Node>,
+}
+
+impl<'a> Resolver<'a> {
+    pub fn new(ctx: &'a mut Ctx, index: String) -> Self {
+        Resolver { ctx, index, nodes: HashMap::new() }
+    }
+
+    fn want_key(w: &Want) -> String {
+        match w {
+            Want::Min(v) => v.to_string(),
+            Want::Ref(r) => format!("ref:{r}"),
+        }
+    }
+
+    fn node(&mut self, src: &Src, want: &Want) -> R<Node> {
+        let key = (src.clone(), Self::want_key(want));
+        if let Some(n) = self.nodes.get(&key) {
+            return Ok(n.clone());
+        }
+        let n = match src {
+            Src::Git(url) => {
+                let (version, tag, rev) = match want {
+                    Want::Min(v) => {
+                        let tags = self.ctx.tags(url)?;
+                        let t = tags.iter().find(|t| t.0 == *v).ok_or_else(|| format!("{url} has no tag for version {v} (tags: {})", tags.iter().map(|t| t.1.as_str()).collect::<Vec<_>>().join(", ")))?;
+                        (Some(*v), Some(t.1.clone()), self.ctx.rev(url, &t.1)?)
+                    }
+                    Want::Ref(r) => {
+                        let rev = self.ctx.rev(url, r)?;
+                        let is_tag = gits(Some(&self.ctx.mirror(url)?), &["rev-parse", "--verify", "--quiet", &format!("refs/tags/{r}")]).is_ok();
+                        (if is_tag { V::parse(r) } else { None }, is_tag.then(|| r.clone()), rev)
+                    }
+                };
+                let m = match self.ctx.manifest_at(url, &rev)? {
+                    Some(t) => Some(parse_manifest(&t, &format!("{url}@{rev}:fledge.toml"))?),
+                    None => None,
+                };
+                let name = m.as_ref().and_then(|m| m.name.clone()).unwrap_or_else(|| url_name(url));
+                let (deps, caps) = m.map(|m| (m.deps, m.caps)).unwrap_or_default();
+                Node { name, version, rev: Some(rev), tag, dl: None, hash: None, yanked: false, caps, deps }
+            }
+            Src::Index(name) => {
+                let Want::Min(v) = want else { return Err(format!("{name}: index packages take a version")) };
+                let e = self.ctx.index_entry(&self.index, name)?;
+                let ver = e.get("versions").arr().iter().find(|x| x.get("version").str().and_then(V::parse) == Some(*v)).ok_or_else(|| format!("the index has no version {v} of {name}"))?.clone();
+                let mut deps = vec![];
+                for (k, d) in ver.get("deps").obj() {
+                    let dv = d.str().and_then(V::parse).ok_or_else(|| format!("index entry {name} {v}: dependency {k} has no version"))?;
+                    if !is_name(k) {
+                        return Err(format!("index entry {name} {v}: bad dependency name {k}"));
+                    }
+                    deps.push(Dep { local: k.clone(), src: Src::Index(k.clone()), want: Want::Min(dv) });
+                }
+                let s = |k: &str| ver.get(k).str().map(String::from);
+                let hash = s("hash").ok_or_else(|| format!("index entry {name} {v} has no hash"))?;
+                let caps = ver.get("capabilities").arr().iter().filter_map(|c| c.str().map(String::from)).collect();
+                let rev = s("rev");
+                if let Some(g) = s("git") {
+                    check_url(&g)?;
+                    if !rev.as_deref().is_some_and(|r| r.len() == 40 && r.bytes().all(|c| c.is_ascii_hexdigit())) {
+                        return Err(format!("index entry {name} {v}: `rev` must be the full commit hash"));
+                    }
+                }
+                let dl = match (s("git"), s("dl")) {
+                    (Some(g), _) => Some(format!("git+{g}")),
+                    (None, Some(d)) => Some(if d.contains("://") { d } else { format!("{}{}", self.index, d.trim_start_matches('/')) }),
+                    _ => return Err(format!("index entry {name} {v} has neither git nor dl")),
+                };
+                Node { name: name.clone(), version: Some(*v), rev, tag: s("tag"), dl, hash: Some(hash), yanked: ver.get("yanked") == &J::B(true), caps, deps }
+            }
+        };
+        self.nodes.insert(key, n.clone());
+        Ok(n)
+    }
+
+    /// The newest version that `src` has, in the same compatibility range as `near` if given; never a yanked one.
+    pub fn latest(&mut self, src: &Src, near: Option<V>) -> R<Option<V>> {
+        let all: Vec<V> = match src {
+            Src::Git(u) => self.ctx.tags(u)?.into_iter().map(|t| t.0).collect(),
+            Src::Index(n) => {
+                let e = self.ctx.index_entry(&self.index, n)?;
+                e.get("versions").arr().iter().filter(|x| x.get("yanked") != &J::B(true)).filter_map(|x| x.get("version").str().and_then(V::parse)).collect()
+            }
+        };
+        Ok(all.into_iter().filter(|v| near.is_none_or(|n| v.compat() == n.compat() && *v >= n)).max())
+    }
+
+    /// Minimal version selection: every version any reachable requirement names is visited; each package gets the
+    /// highest minimum asked for. A tag or commit asked by fledge.toml of the project wins over all others.
+    pub fn resolve(&mut self, root: &[Dep], old: Option<&Lock>) -> R<Lock> {
+        let mut reqs: BTreeMap<Src, Vec<(Want, String, bool)>> = BTreeMap::new();
+        let mut seen: HashSet<(Src, String)> = HashSet::new();
+        let mut work: Vec<(Dep, String, bool)> = root.iter().map(|d| (d.clone(), "fledge.toml".to_string(), true)).collect();
+        while let Some((d, from, top)) = work.pop() {
+            reqs.entry(d.src.clone()).or_default().push((d.want.clone(), from, top));
+            if !seen.insert((d.src.clone(), Self::want_key(&d.want))) {
+                continue;
+            }
+            let n = self.node(&d.src, &d.want)?;
+            let here = format!("{} {}", n.name, n.version.map_or_else(|| n.rev.clone().unwrap_or_default(), |v| v.to_string()));
+            for x in n.deps.clone() {
+                // index packages of a git package come from the index of this project
+                work.push((x, here.clone(), false));
+            }
+        }
+        let mut pick: BTreeMap<Src, Want> = BTreeMap::new();
+        for (src, rs) in &reqs {
+            let refs: Vec<&(Want, String, bool)> = rs.iter().filter(|r| matches!(r.0, Want::Ref(_))).collect();
+            let w = if let Some(r) = refs.iter().find(|r| r.2).or(refs.first()) {
+                if !r.2 {
+                    let mut rev = |w: &Want| -> R<String> { if let (Src::Git(u), Want::Ref(x)) = (src, w) { self.ctx.rev(u, x) } else { Ok(String::new()) } };
+                    let mine = rev(&r.0)?;
+                    for o in &refs {
+                        if rev(&o.0)? != mine {
+                            return Err(format!("{} is asked at different commits by {} and {}; pin one in fledge.toml", src.key(), r.1, o.1));
+                        }
+                    }
+                }
+                r.0.clone()
+            } else {
+                let mins: Vec<(V, &String)> = rs.iter().filter_map(|r| if let Want::Min(v) = r.0 { Some((v, &r.1)) } else { None }).collect();
+                let top = mins.iter().max_by_key(|x| x.0).unwrap();
+                if let Some(o) = mins.iter().find(|x| x.0.compat() != top.0.compat()) {
+                    return Err(format!("{} is needed as {} by {} and as {} by {}; these versions are not compatible", src.key(), top.0, top.1, o.0, o.1));
+                }
+                Want::Min(top.0)
+            };
+            pick.insert(src.clone(), w);
+        }
+        // what is reachable from the project with the picked versions
+        let mut lock = Lock::default();
+        let mut ids: HashMap<Src, String> = HashMap::new();
+        let mut used = HashSet::new();
+        let mut order: Vec<Src> = root.iter().map(|d| d.src.clone()).collect();
+        let mut i = 0;
+        while i < order.len() {
+            let src = order[i].clone();
+            i += 1;
+            if ids.contains_key(&src) {
+                continue;
+            }
+            let n = self.node(&src, &pick[&src])?;
+            // a stable id: the same as in the old lock if the package is the same
+            let id = old.and_then(|o| o.pkgs.iter().find(|p| p.source == source_of(&src, &self.index)).map(|p| p.id.clone())).filter(|x| !used.contains(x)).unwrap_or_else(|| {
+                let mut id = n.name.clone();
+                let mut k = 2;
+                while used.contains(&id) {
+                    id = format!("{}-{k}", n.name);
+                    k += 1;
+                }
+                id
+            });
+            used.insert(id.clone());
+            ids.insert(src.clone(), id);
+            order.extend(n.deps.iter().map(|d| d.src.clone()));
+        }
+        for src in order.iter().collect::<Vec<_>>().into_iter().fold(vec![], |mut v: Vec<Src>, s| {
+            if !v.contains(s) {
+                v.push(s.clone());
+            }
+            v
+        }) {
+            let n = self.node(&src, &pick[&src])?;
+            if n.yanked {
+                self.ctx.warnings.push(format!("{} {} is yanked", n.name, n.version.unwrap()));
+            }
+            lock.pkgs.push(Locked {
+                id: ids[&src].clone(),
+                name: n.name.clone(),
+                version: n.version,
+                source: source_of(&src, &self.index),
+                rev: n.rev.clone(),
+                tag: n.tag.clone(),
+                dl: n.dl.clone(),
+                hash: n.hash.clone().unwrap_or_default(),
+                caps: n.caps.clone(),
+                deps: n.deps.iter().map(|d| (d.local.clone(), ids[&d.src].clone())).collect(),
+            });
+        }
+        lock.root = root.iter().map(|d| (d.local.clone(), d.spec(), ids[&d.src].clone())).collect();
+        Ok(lock)
+    }
+}
+
+fn source_of(src: &Src, index: &str) -> String {
+    match src {
+        Src::Git(u) => format!("git+{u}"),
+        Src::Index(_) => format!("index+{index}"),
+    }
+}
+
+// ---------------------------------------------------------------- the files of locked packages
+
+pub fn cache_dir(hash: &str) -> PathBuf {
+    home().join("pkg").join(hash.trim_start_matches("sha256-").get(..32).unwrap_or("bad"))
+}
+
+/// Files of a folder as a package has them: all files, without `.git` folders and the `deps` folder at the top.
+pub fn dir_files(root: &Path) -> R<Vec<(String, Vec<u8>)>> {
+    let mut out = vec![];
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((d, rel)) = stack.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| format!("cannot list {}: {e}", d.display()))? {
+            let e = e.map_err(|e| e.to_string())?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            let p = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let t = e.file_type().map_err(|e| e.to_string())?;
+            if name == ".git" || (rel.is_empty() && (name == "deps" || name == ".fledge-ok")) {
+                continue;
+            }
+            if t.is_symlink() {
+                return Err(format!("{p} is a symbolic link; packages may not hold links"));
+            }
+            if t.is_dir() {
+                stack.push((e.path(), p));
+            } else if t.is_file() {
+                check_path(&p)?;
+                out.push((p, std::fs::read(e.path()).map_err(|e| e.to_string())?));
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> R<()> {
+    let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    for (p, d) in files {
+        check_path(p)?;
+        let f = tmp.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&f, d).map_err(|e| format!("cannot write {}: {e}", f.display()))?;
+    }
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::rename(&tmp, dir).map_err(|e| format!("cannot write {}: {e}", dir.display()))
+}
+
+impl Ctx {
+    /// Get the files of a locked package from its source.
+    fn download(&mut self, p: &Locked) -> R<Vec<(String, Vec<u8>)>> {
+        let git = p.source.strip_prefix("git+").or(p.dl.as_deref().and_then(|d| d.strip_prefix("git+")));
+        if let (Some(url), Some(rev)) = (git, &p.rev) {
+            return self.files_at(url, rev);
+        }
+        if let Some(dl) = &p.dl {
+            if self.offline {
+                return Err(format!("{} is not in the cache and fledge is offline", p.name));
+            }
+            let (c, body) = curl("GET", dl, None, None)?.ok_or_else(|| format!("{dl}: not found"))?;
+            if c != 0 && !(200..300).contains(&c) {
+                return Err(format!("{dl}: HTTP {c}"));
+            }
+            let j = J::parse(&String::from_utf8_lossy(&body)).map_err(|e| format!("{dl}: {e}"))?;
+            let mut files = vec![];
+            for (k, v) in j.get("files").obj() {
+                check_path(k)?;
+                files.push((k.clone(), from_base64(v.str().unwrap_or_default())?));
+            }
+            return Ok(files);
+        }
+        Err(format!("{}: the lock names no way to get it; run `fledge update`", p.name))
+    }
+
+    /// Make sure the files of `p` are in the cache (or vendored in `deps`) and have the locked hash.
+    /// Returns the folder and whether it had to be fetched.
+    pub fn ensure(&mut self, p: &mut Locked, root: &Path) -> R<(PathBuf, bool)> {
+        let vend = root.join("deps").join(&p.id);
+        if vend.is_dir() {
+            let h = tree_hash(&dir_files(&vend)?);
+            if h != p.hash {
+                return Err(format!("deps/{}: the files have hash {h}, fledge.lock says {}; run `fledge vendor` again", p.id, p.hash));
+            }
+            return Ok((vend, false));
+        }
+        let dir = cache_dir(&p.hash);
+        if dir.join(".fledge-ok").is_file() && !p.hash.is_empty() {
+            // checked each time: a changed file in the cache is fetched again
+            if dir_files(&dir).is_ok_and(|f| tree_hash(&f) == p.hash) {
+                return Ok((dir, false));
+            }
+            self.warnings.push(format!("{}: the cache had other files; fetched again", dir.display()));
+        }
+        let files = self.download(p)?;
+        let h = tree_hash(&files);
+        if p.hash.is_empty() {
+            p.hash = h.clone();
+        } else if h != p.hash {
+            return Err(format!("hash mismatch for {} {}: the source has {h}, expected {}; the source changed or was tampered with", p.name, p.version.map(|v| v.to_string()).unwrap_or_default(), p.hash));
+        }
+        let dir = cache_dir(&p.hash);
+        write_files(&dir, &files)?;
+        std::fs::write(dir.join(".fledge-ok"), &p.hash).map_err(|e| e.to_string())?;
+        Ok((dir, true))
+    }
+}
+
+// ---------------------------------------------------------------- what the compiler needs
+
+/// The packages of a program, from fledge.lock. Nothing is fetched here: no network while compiling.
+#[derive(Default, Debug)]
+pub struct Packages {
+    pub root_dir: PathBuf,
+    /// names in `use` of the project -> id
+    pub root: HashMap<String, String>,
+    /// id -> (folder, package name, its names in `use` -> id)
+    pub pkgs: HashMap<String, (PathBuf, String, HashMap<String, String>)>,
+    /// dependencies of fledge.toml that the lock lacks or that are not fetched, with the reason
+    pub missing: HashMap<String, String>,
+}
+
+impl Packages {
+    /// For a main file in `folder`: the nearest fledge.toml above it, if any.
+    pub fn find(folder: &Path) -> Option<Packages> {
+        let start = std::fs::canonicalize(if folder.as_os_str().is_empty() { Path::new(".") } else { folder }).ok()?;
+        let root = start.ancestors().find(|d| d.join("fledge.toml").is_file())?.to_path_buf();
+        let mut p = Packages { root_dir: root.clone(), ..Default::default() };
+        let m = std::fs::read_to_string(root.join("fledge.toml")).ok().and_then(|t| parse_manifest(&t, "fledge.toml").ok());
+        let lock = std::fs::read_to_string(root.join("fledge.lock")).ok().and_then(|t| parse_lock(&t).ok());
+        let Some(m) = m else { return Some(p) };
+        let lock = lock.unwrap_or_default();
+        for d in &m.deps {
+            match lock.root.iter().find(|r| r.0 == d.local) {
+                Some(r) if r.1 == d.spec() => {
+                    p.root.insert(d.local.clone(), r.2.clone());
+                }
+                Some(_) => {
+                    p.missing.insert(d.local.clone(), "fledge.toml changed since fledge.lock was written; run `fledge fetch`".into());
+                }
+                None => {
+                    p.missing.insert(d.local.clone(), "it is in fledge.toml but not in fledge.lock; run `fledge fetch`".into());
+                }
+            }
+        }
+        for l in &lock.pkgs {
+            let vend = root.join("deps").join(&l.id);
+            let dir = if vend.is_dir() { vend } else { cache_dir(&l.hash) };
+            if !dir.is_dir() {
+                for (k, _, id) in &lock.root {
+                    if *id == l.id {
+                        p.root.remove(k);
+                        p.missing.insert(k.clone(), format!("{} is not in the cache; run `fledge fetch`", l.name));
+                    }
+                }
+            }
+            p.pkgs.insert(l.id.clone(), (dir, l.name.clone(), l.deps.iter().cloned().collect()));
+        }
+        Some(p)
+    }
+}
+
+// ---------------------------------------------------------------- commands
+
+struct Project {
+    root: PathBuf,
+    text: String,
+    m: Manifest,
+    index: String,
+}
+
+fn project(create: bool) -> R<Project> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let root = match cwd.ancestors().find(|d| d.join("fledge.toml").is_file()) {
+        Some(r) => r.to_path_buf(),
+        None if create => {
+            let name = url_name(&cwd.to_string_lossy());
+            let t = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n");
+            std::fs::write(cwd.join("fledge.toml"), t).map_err(|e| e.to_string())?;
+            cwd
+        }
+        None => return Err("there is no fledge.toml here or in a folder above; `fledge add` makes one".into()),
+    };
+    let text = std::fs::read_to_string(root.join("fledge.toml")).map_err(|e| e.to_string())?;
+    let m = parse_manifest(&text, "fledge.toml")?;
+    let index = index_base(&std::env::var("FLEDGE_INDEX").ok().or(m.index.clone()).unwrap_or(DEFAULT_INDEX.to_string()));
+    Ok(Project { root, text, m, index })
+}
+
+fn old_lock(root: &Path) -> Option<Lock> {
+    parse_lock(&std::fs::read_to_string(root.join("fledge.lock")).ok()?).ok()
+}
+
+/// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
+fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], reuse: bool) -> R<(Lock, Vec<String>)> {
+    let old = old_lock(&p.root);
+    let fits = |l: &Lock| deps.len() == l.root.len() && deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()));
+    let mut lock = match old {
+        Some(l) if reuse && fits(&l) => l,
+        _ => {
+            let mut r = Resolver::new(ctx, p.index.clone());
+            let mut new = r.resolve(deps, old.as_ref())?;
+            // a package that was locked before keeps its hash: a commit or version that now has other files fails
+            if let Some(o) = &old {
+                for n in &mut new.pkgs {
+                    if let Some(op) = o.pkgs.iter().find(|x| x.source == n.source && x.rev == n.rev && x.version == n.version && x.dl == n.dl) {
+                        if n.hash.is_empty() {
+                            n.hash = op.hash.clone();
+                        } else if n.hash != op.hash {
+                            return Err(format!("{} {}: the index now says {}, fledge.lock says {}", n.name, n.version.map(|v| v.to_string()).unwrap_or_default(), n.hash, op.hash));
+                        }
+                    }
+                }
+            }
+            new
+        }
+    };
+    let mut fetched = vec![];
+    for i in 0..lock.pkgs.len() {
+        let mut pk = lock.pkgs[i].clone();
+        let (_, got) = ctx.ensure(&mut pk, &p.root)?;
+        if got {
+            fetched.push(format!("{} {}", pk.name, pk.version.map_or_else(|| pk.rev.clone().unwrap_or_default(), |v| v.to_string())));
+        }
+        lock.pkgs[i] = pk;
+    }
+    std::fs::write(p.root.join("fledge.lock"), write_lock(&lock)).map_err(|e| e.to_string())?;
+    Ok((lock, fetched))
+}
+
+fn ok(fields: &[(&str, J)]) {
+    let mut o = vec![("ok".to_string(), J::B(true))];
+    o.extend(fields.iter().map(|(k, v)| (k.to_string(), v.clone())));
+    println!("{}", J::O(o).write());
+}
+fn strs(v: &[String]) -> J {
+    J::A(v.iter().map(|s| J::S(s.clone())).collect())
+}
+
+/// `URL@REF` or `NAME@VERSION`: the `@` that is not part of `git@host`.
+fn split_at_ref(a: &str) -> (&str, Option<&str>) {
+    match a.rfind('@') {
+        Some(i) if !a[i + 1..].contains('/') && !a[i + 1..].contains(':') && i > 0 => (&a[..i], Some(&a[i + 1..])),
+        _ => (a, None),
+    }
+}
+
+pub const COMMANDS: &[&str] = &["add", "remove", "update", "fetch", "vendor", "hash", "publish", "yank", "search"];
+
+pub const HELP: &str = "Packages (EXPERIMENTAL, spec/packages.md):
+
+  fledge add GIT-URL[@TAG|@REV] [--as NAME]   add a git package to fledge.toml, lock and fetch it
+  fledge add NAME[@VERSION] [--as NAME]       the same for a package of the index
+  fledge remove NAME                          remove it from fledge.toml and fledge.lock
+  fledge update [NAME]                        raise versions to the newest compatible ones
+  fledge fetch [--locked] [--offline]         get what fledge.lock names into ~/.fledge, check hashes
+  fledge vendor                               copy all packages into deps/ for offline builds
+  fledge hash [DIR | GIT-URL@REF]             content hash of a package, and its index entry
+  fledge publish [--dry-run]                  upload to a registry (FLEDGE_TOKEN), or print the index entry
+  fledge yank NAME@VERSION [--undo]           mark a version as not to be picked (registry)
+  fledge search TEXT                          packages of the index";
+
+pub fn cli(cmd: &str, args: &[String]) -> R<()> {
+    let mut args: Vec<String> = args.to_vec();
+    let mut flag = |n: &str| args.iter().position(|a| a == n).map(|i| args.remove(i)).is_some();
+    let (offline, locked, undo, dry) = (flag("--offline"), flag("--locked"), flag("--undo"), flag("--dry-run"));
+    let alias = args.iter().position(|a| a == "--as").map(|i| {
+        args.remove(i);
+        if i < args.len() { args.remove(i) } else { String::new() }
+    });
+    let mut ctx = Ctx::new(offline);
+    let r = match cmd {
+        "add" => add(&mut ctx, &args, alias),
+        "remove" => remove(&mut ctx, &args),
+        "update" => update(&mut ctx, &args),
+        "fetch" => fetch(&mut ctx, locked),
+        "vendor" => vendor(&mut ctx),
+        "hash" => hash_cmd(&mut ctx, &args),
+        "publish" => publish(&mut ctx, dry),
+        "yank" => yank(&mut ctx, &args, undo),
+        "search" => search(&mut ctx, &args),
+        _ => Err(HELP.into()),
+    };
+    for w in &ctx.warnings {
+        eprintln!("warning: {w}");
+    }
+    r
+}
+
+fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
+    let [a] = args else { return Err("usage: fledge add GIT-URL[@TAG|@REV] [--as NAME], or fledge add NAME[@VERSION]".into()) };
+    let p = project(true)?;
+    let (what, at) = split_at_ref(a);
+    let is_git = check_url(what).is_ok();
+    let mut r = Resolver::new(ctx, p.index.clone());
+    let (src, want, name) = if is_git {
+        let src = Src::Git(what.to_string());
+        let want = match at {
+            Some(x) => match V::parse(x).filter(|v| r.ctx.tags(what).is_ok_and(|t| t.iter().any(|t| t.0 == *v && t.1 == x))) {
+                Some(v) => Want::Min(v),
+                None => Want::Ref(x.to_string()),
+            },
+            None => match r.latest(&src, None)? {
+                Some(v) => Want::Min(v),
+                None => Want::Ref(r.ctx.rev(what, "HEAD")?),
+            },
+        };
+        let n = r.node(&src, &want)?;
+        (src, want, n.name)
+    } else {
+        if !is_name(what) {
+            return Err(format!("`{what}` is neither a git URL nor a package name"));
+        }
+        let src = Src::Index(what.to_string());
+        let v = match at {
+            Some(x) => V::parse(x).ok_or_else(|| format!("`{x}` is not a version: MAJOR.MINOR.PATCH"))?,
+            None => r.latest(&src, None)?.ok_or_else(|| format!("{what} has no version that is not yanked"))?,
+        };
+        (src, Want::Min(v), what.to_string())
+    };
+    let local = alias.unwrap_or(name);
+    if !is_name(&local) {
+        return Err(format!("`{local}` cannot be a name in `use`; give one with --as NAME"));
+    }
+    if crate::stdlib::get(&local).is_some() {
+        return Err(format!("`{local}` is the name of a standard module; give the package another name: --as NAME"));
+    }
+    let dep = Dep { local: local.clone(), src, want };
+    let mut deps: Vec<Dep> = p.m.deps.iter().filter(|d| d.local != local).cloned().collect();
+    deps.push(dep.clone());
+    let (lock, fetched) = lock_and_fetch(ctx, &p, &deps, true)?;
+    std::fs::write(p.root.join("fledge.toml"), edit_manifest(&p.text, &local, Some(&dep_line(&dep)))).map_err(|e| e.to_string())?;
+    let id = &lock.root.iter().find(|r| r.0 == local).unwrap().2;
+    let pk = lock.pkgs.iter().find(|x| x.id == *id).unwrap();
+    let mut f = vec![("added", J::S(local.clone())), ("version", pk.version.map_or(J::Null, |v| J::S(v.to_string()))), ("hash", J::S(pk.hash.clone())), ("fetched", strs(&fetched))];
+    if !pk.caps.is_empty() {
+        f.push(("capabilities", strs(&pk.caps)));
+    }
+    ok(&f);
+    Ok(())
+}
+
+fn remove(ctx: &mut Ctx, args: &[String]) -> R<()> {
+    let [name] = args else { return Err("usage: fledge remove NAME".into()) };
+    let p = project(false)?;
+    if !p.m.deps.iter().any(|d| d.local == *name) {
+        return Err(format!("fledge.toml has no dependency `{name}`"));
+    }
+    let deps: Vec<Dep> = p.m.deps.iter().filter(|d| d.local != *name).cloned().collect();
+    // the rest keep their locked versions: resolve again only from what fledge.toml asks
+    ctx.offline = true;
+    let res = lock_and_fetch(ctx, &p, &deps, false);
+    let res = match res {
+        Err(_) => {
+            ctx.offline = false;
+            lock_and_fetch(ctx, &p, &deps, false)
+        }
+        r => r,
+    };
+    let (lock, _) = res?;
+    std::fs::write(p.root.join("fledge.toml"), edit_manifest(&p.text, name, None)).map_err(|e| e.to_string())?;
+    // vendored packages that nothing needs any more
+    for e in std::fs::read_dir(p.root.join("deps")).into_iter().flatten().flatten() {
+        let id = e.file_name().to_string_lossy().into_owned();
+        if !lock.pkgs.iter().any(|x| x.id == id) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    ok(&[("removed", J::S(name.clone()))]);
+    Ok(())
+}
+
+fn update(ctx: &mut Ctx, args: &[String]) -> R<()> {
+    let p = project(false)?;
+    let mut deps = p.m.deps.clone();
+    let mut text = p.text.clone();
+    let mut changed = vec![];
+    let mut r = Resolver::new(ctx, p.index.clone());
+    for d in deps.iter_mut().filter(|d| args.is_empty() || args.contains(&d.local)) {
+        if let Want::Min(v) = d.want {
+            if let Some(n) = r.latest(&d.src, Some(v))? {
+                if n > v {
+                    d.want = Want::Min(n);
+                    text = edit_manifest(&text, &d.local, Some(&dep_line(d)));
+                    changed.push(format!("{} {v} -> {n}", d.local));
+                }
+            }
+        }
+    }
+    if let Some(a) = args.iter().find(|a| !p.m.deps.iter().any(|d| d.local == **a)) {
+        return Err(format!("fledge.toml has no dependency `{a}`"));
+    }
+    let (_, fetched) = lock_and_fetch(ctx, &p, &deps, false)?;
+    std::fs::write(p.root.join("fledge.toml"), text).map_err(|e| e.to_string())?;
+    ok(&[("updated", strs(&changed)), ("fetched", strs(&fetched))]);
+    Ok(())
+}
+
+fn fetch(ctx: &mut Ctx, locked: bool) -> R<()> {
+    let p = project(false)?;
+    let old = old_lock(&p.root);
+    if locked {
+        let l = old.as_ref().ok_or("--locked: there is no fledge.lock")?;
+        let fits = p.m.deps.len() == l.root.len() && p.m.deps.iter().all(|d| l.root.iter().any(|r| r.0 == d.local && r.1 == d.spec()));
+        if !fits {
+            return Err("--locked: fledge.toml does not match fledge.lock; run `fledge fetch` without --locked".into());
+        }
+    }
+    let (lock, fetched) = lock_and_fetch(ctx, &p, &p.m.deps, true)?;
+    ok(&[("packages", J::N(lock.pkgs.len() as f64)), ("fetched", strs(&fetched))]);
+    Ok(())
+}
+
+fn vendor(ctx: &mut Ctx) -> R<()> {
+    let p = project(false)?;
+    let (lock, _) = lock_and_fetch(ctx, &p, &p.m.deps, true)?;
+    for pk in &lock.pkgs {
+        let src = cache_dir(&pk.hash);
+        let files = dir_files(&src)?;
+        if tree_hash(&files) != pk.hash {
+            return Err(format!("{}: the cache has other files than fledge.lock says; remove {} and fetch again", pk.name, src.display()));
+        }
+        write_files(&p.root.join("deps").join(&pk.id), &files)?;
+    }
+    ok(&[("vendored", strs(&lock.pkgs.iter().map(|x| format!("deps/{}", x.id)).collect::<Vec<_>>()))]);
+    Ok(())
+}
+
+/// The index entry of one version, as JSON (the shape of spec/packages.md).
+fn entry(name: &str, m: &Manifest, hash: &str, git: Option<(&str, &str, &str)>) -> R<J> {
+    let v = m.version.ok_or("fledge.toml has no [package] version")?;
+    let mut deps = vec![];
+    for d in &m.deps {
+        match (&d.src, &d.want) {
+            (Src::Index(n), Want::Min(dv)) if n == &d.local => deps.push((d.local.clone(), J::S(dv.to_string()))),
+            _ => return Err(format!("dependency {}: a package in the index may depend only on index packages by version (`{} = \"1.0.0\"`)", d.local, d.local)),
+        }
+    }
+    let mut o = vec![("version".to_string(), J::S(v.to_string()))];
+    if let Some((g, t, r)) = git {
+        o.push(("git".into(), J::S(g.into())));
+        o.push(("tag".into(), J::S(t.into())));
+        o.push(("rev".into(), J::S(r.into())));
+    }
+    o.push(("hash".into(), J::S(hash.into())));
+    o.push(("deps".into(), J::O(deps)));
+    if !m.caps.is_empty() {
+        o.push(("capabilities".into(), strs(&m.caps)));
+    }
+    o.push(("yanked".into(), J::B(false)));
+    let _ = name;
+    Ok(J::O(o))
+}
+
+fn hash_cmd(ctx: &mut Ctx, args: &[String]) -> R<()> {
+    let a = args.first().map(String::as_str).unwrap_or(".");
+    let (what, at) = split_at_ref(a);
+    if check_url(what).is_ok() && (at.is_some() || !Path::new(what).is_dir()) {
+        let r = at.unwrap_or("HEAD");
+        let rev = ctx.rev(what, r)?;
+        let files = ctx.files_at(what, &rev)?;
+        let h = tree_hash(&files);
+        let m = match ctx.manifest_at(what, &rev)? {
+            Some(t) => Some(parse_manifest(&t, "fledge.toml")?),
+            None => None,
+        };
+        let mut f = vec![("hash", J::S(h.clone())), ("rev", J::S(rev.clone())), ("files", J::N(files.len() as f64))];
+        if let Some(m) = &m {
+            f.push(("name", m.name.clone().map_or(J::Null, J::S)));
+            if let Ok(e) = entry(m.name.as_deref().unwrap_or(""), m, &h, Some((what, r, &rev))) {
+                f.push(("entry", e));
+            }
+        }
+        ok(&f);
+        return Ok(());
+    }
+    let files = dir_files(Path::new(what))?;
+    ok(&[("hash", J::S(tree_hash(&files))), ("files", J::N(files.len() as f64))]);
+    Ok(())
+}
+
+fn config(ctx: &mut Ctx, index: &str) -> R<J> {
+    Ok(ctx.index_file(index, "config.json")?.unwrap_or(J::O(vec![])))
+}
+
+fn api(ctx: &mut Ctx, index: &str) -> R<Option<String>> {
+    Ok(config(ctx, index)?.get("api").str().map(|a| if a.contains("://") { a.trim_end_matches('/').to_string() } else { format!("{}{}", index, a.trim_matches('/')) }))
+}
+
+fn call_api(method: &str, url: &str, body: &J) -> R<J> {
+    let token = std::env::var("FLEDGE_TOKEN").map_err(|_| "set FLEDGE_TOKEN to your registry token")?;
+    let (c, b) = curl(method, url, Some(body.write().as_bytes()), Some(&token))?.ok_or_else(|| format!("{url}: not found"))?;
+    let j = J::parse(&String::from_utf8_lossy(&b)).unwrap_or(J::Null);
+    if !(200..300).contains(&c) {
+        return Err(format!("registry: HTTP {c}: {}", j.get("error").str().unwrap_or(&String::from_utf8_lossy(&b))));
+    }
+    Ok(j)
+}
+
+fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
+    let p = project(false)?;
+    let name = p.m.name.clone().ok_or("fledge.toml has no [package] name")?;
+    if !is_name(&name) {
+        return Err(format!("`{name}` is not a package name: lower-case letters, digits and _, starting with a letter"));
+    }
+    if !p.root.join(format!("{name}.fdg")).is_file() {
+        return Err(format!("a package needs {name}.fdg at its top: `use {name}` loads it"));
+    }
+    let files = dir_files(&p.root)?;
+    let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock").collect();
+    let h = tree_hash(&files);
+    let api = if dry { None } else { api(ctx, &p.index)? };
+    let Some(api) = api else {
+        // a git index: publishing is a pull request with this entry; the package must be a tagged commit
+        let git = gits(Some(&p.root), &["remote", "get-url", "origin"]).ok();
+        let tag = gits(Some(&p.root), &["describe", "--exact-match", "--tags", "HEAD"]).ok();
+        let rev = gits(Some(&p.root), &["rev-parse", "HEAD"]).ok();
+        let gr = match (&git, &tag, &rev) {
+            (Some(g), Some(t), Some(r)) => Some((g.as_str(), t.as_str(), r.as_str())),
+            _ => None,
+        };
+        let e = entry(&name, &p.m, &h, gr)?;
+        let mut f = vec![("name", J::S(name.clone())), ("entry", e)];
+        if gr.is_none() {
+            f.push(("note", J::S("tag this commit and push it to a public git repository; the entry then has git, tag and rev".into())));
+        }
+        f.push(("next", J::S(format!("add the entry to packages/{name}.json of the index in a pull request; the index checks it"))));
+        ok(&f);
+        return Ok(());
+    };
+    let body = J::O(vec![
+        ("name".into(), J::S(name.clone())),
+        ("entry".into(), entry(&name, &p.m, &h, None)?),
+        ("files".into(), J::O(files.iter().map(|(k, v)| (k.clone(), J::S(base64(v)))).collect())),
+    ]);
+    let r = call_api("POST", &format!("{api}/publish"), &body)?;
+    ok(&[("published", J::S(format!("{name} {}", p.m.version.unwrap()))), ("hash", J::S(h)), ("registry", r)]);
+    Ok(())
+}
+
+fn yank(ctx: &mut Ctx, args: &[String], undo: bool) -> R<()> {
+    let [a] = args else { return Err("usage: fledge yank NAME@VERSION [--undo]".into()) };
+    let (n, v) = split_at_ref(a);
+    let v = v.and_then(V::parse).ok_or("usage: fledge yank NAME@VERSION [--undo]")?;
+    let index = project(false).map(|p| p.index).unwrap_or_else(|_| index_base(&std::env::var("FLEDGE_INDEX").unwrap_or(DEFAULT_INDEX.into())));
+    let Some(api) = api(ctx, &index)? else {
+        return Err(format!("this index has no registry API; yanking is a pull request that sets \"yanked\": true for {v} in packages/{n}.json"));
+    };
+    let body = J::O(vec![("name".into(), J::S(n.into())), ("version".into(), J::S(v.to_string())), ("yanked".into(), J::B(!undo))]);
+    call_api("POST", &format!("{api}/yank"), &body)?;
+    ok(&[("yanked", J::B(!undo)), ("package", J::S(format!("{n} {v}")))]);
+    Ok(())
+}
+
+fn search(ctx: &mut Ctx, args: &[String]) -> R<()> {
+    let q = args.join(" ").to_lowercase();
+    let index = project(false).map(|p| p.index).unwrap_or_else(|_| index_base(&std::env::var("FLEDGE_INDEX").unwrap_or(DEFAULT_INDEX.into())));
+    let cfg = config(ctx, &index)?;
+    // search.json: [{name, description, version}], made by the index (its site) or served by a registry
+    let list = match cfg.get("search").str() {
+        Some(s) => {
+            let url = if s.contains("://") { s.to_string() } else { format!("{index}{}", s.trim_start_matches('/')) };
+            let (_, b) = curl("GET", &url, None, None)?.ok_or_else(|| format!("{url}: not found"))?;
+            J::parse(&String::from_utf8_lossy(&b))?
+        }
+        None => ctx.index_file(&index, "search.json")?.ok_or("this index offers no search.json")?,
+    };
+    let hits: Vec<J> = list.arr().iter().filter(|e| q.is_empty() || e.get("name").str().is_some_and(|n| n.contains(&q)) || e.get("description").str().is_some_and(|d| d.to_lowercase().contains(&q))).cloned().collect();
+    ok(&[("packages", J::A(hits))]);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sha() {
+        assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(hex(&sha256(&[b'a'; 1000])), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    }
+    #[test]
+    fn b64() {
+        for s in ["", "h", "hi", "hi!", "hello world"] {
+            assert_eq!(from_base64(&base64(s.as_bytes())).unwrap(), s.as_bytes());
+        }
+        assert_eq!(base64(b"hi"), "aGk=");
+    }
+    #[test]
+    fn json() {
+        let j = J::parse(r#"{"a":[1,"x\né",true,null],"b":{}}"#).unwrap();
+        assert_eq!(j.get("a").arr()[1].str(), Some("x\né"));
+        assert_eq!(J::parse(&j.write()).unwrap(), j);
+    }
+    #[test]
+    fn manifest() {
+        let m = parse_manifest("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\ngeom = \"1.2.0\" # c\nv = { git = \"https://x/v.git\", tag = \"t1\" }\n", "f").unwrap();
+        assert_eq!(m.deps.len(), 2);
+        assert_eq!(m.deps[0].want, Want::Min(V(1, 2, 0)));
+        assert_eq!(m.deps[1].want, Want::Ref("t1".into()));
+        let t = edit_manifest("[package]\nname = \"a\"\n\n[dependencies]\nx = \"1.0.0\"\n\n[registry]\nindex = \"y\"\n", "z", Some("z = \"2.0.0\""));
+        assert!(t.contains("x = \"1.0.0\"\nz = \"2.0.0\"\n\n[registry]"));
+        assert!(!edit_manifest(&t, "x", None).contains("\nx ="));
+    }
+    #[test]
+    fn versions() {
+        assert_eq!(V::parse("v1.2.3"), Some(V(1, 2, 3)));
+        assert_eq!(V::parse("1.2"), None);
+        assert_eq!(V::parse("01.2.3"), None);
+        assert_ne!(V(0, 1, 0).compat(), V(0, 2, 0).compat());
+        assert_eq!(V(1, 1, 0).compat(), V(1, 9, 0).compat());
+        assert_eq!(split_at_ref("git@github.com:a/b.git"), ("git@github.com:a/b.git", None));
+        assert_eq!(split_at_ref("git@github.com:a/b.git@v1.0.0"), ("git@github.com:a/b.git", Some("v1.0.0")));
+        assert_eq!(split_at_ref("/tmp/x@abc"), ("/tmp/x", Some("abc")));
+    }
+}

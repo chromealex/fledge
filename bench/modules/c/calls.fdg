@@ -8,7 +8,7 @@ fn main() {
 	let a = args()
 	let n = long(a[1])
 	var s: long = 0
-	if a[0] == "add" {
+	if a[0]=="add" {
 		for i in 0..n {
 			s = add(s, i)
 		}

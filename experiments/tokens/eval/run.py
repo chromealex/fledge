@@ -116,6 +116,13 @@ def _sh(args, cwd):
     return p.returncode, p.stdout
 
 
+def _map_at(v, m):
+    """"240:8-30" / "240:8-241:3" / "240" (spec/tools.md) with its lines mapped by m."""
+    import re
+    ml = lambda l: str(m[int(l) - 1]) if 0 < int(l) <= len(m) else l
+    return re.sub(r"(^|-)(\d+)(?=:|$)", lambda g: g[1] + ml(g[2]), v)
+
+
 def _map_lines(obj, maps, file=None):
     """Error line numbers of the braces files back to the agent's indent files."""
     if isinstance(obj, list):
@@ -125,10 +132,13 @@ def _map_lines(obj, maps, file=None):
     file = obj.get("file", file)
     out = {}
     for k, v in obj.items():
-        if k in ("line", "end_line") and isinstance(v, int) and file in maps:
+        if k == "at" and isinstance(v, str) and file in maps:
+            out[k] = _map_at(v, maps[file])
+        elif k == "more_lines" and isinstance(v, list) and file in maps:
             m = maps[file]
-            v = m[v - 1] if 0 < v <= len(m) else v
-        out[k] = _map_lines(v, maps, file) if k != "line" and k != "end_line" else v
+            out[k] = [m[x - 1] if 0 < x <= len(m) else x for x in v]
+        else:
+            out[k] = _map_lines(v, maps, file)
     return out
 
 

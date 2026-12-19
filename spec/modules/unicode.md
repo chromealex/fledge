@@ -32,12 +32,12 @@ fn pad(s: str, cols: int) -> str {
 }
 
 test "count and case" {
-	assert unicode.len("日本") == 2 && unicode.width("日本") == 4
-	assert unicode.lower("ΟΔΟΣ") == "οδος"
-	assert join(unicode.chars("añ"), "|") == "a|ñ"
+	assert unicode.len("日本")==2&&unicode.width("日本")==4
+	assert unicode.lower("ΟΔΟΣ")=="οδος"
+	assert join(unicode.chars("añ"), "|")=="a|ñ"
 }
 
 fn main() {
-	print(pad("名前", 10) + "|")
+	print(pad("名前", 10)+"|")
 }
 ```

@@ -2,33 +2,127 @@
 // TLS is OpenSSL, through the h_tls_* functions of std/http.c (std/websocket.fdg uses http, so both are there).
 // The server gives each connection a thread of its own, which runs the handler of the program for the whole life
 // of the connection, so that it can wait in receive. See spec/concurrency.md.
-#ifdef _WIN32
-// Windows: not ported yet (sockets and threads); every call fails with this message.
+// ---- sockets, threads and libraries on POSIX and on Windows (Winsock 2, WSAPoll) ----
+// The same block is in std/http.c and std/websocket.c, which release builds paste into one file: hence the guard.
+#ifndef FDG_NET_COMPAT
+#define FDG_NET_COMPAT
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-void *tn_module_text(const char *s, int64_t n);
-void *tn_module_struct(int64_t n);
-static const char w_no[] = "the websocket module is not available on Windows yet";
-// struct _Msg { data: str, error: str } and struct _Conn { _id: long, error: str }
-static void *w_pair(void *a, const char *error) {
-    void *m = tn_module_struct(16), *e = tn_module_text(error, (int64_t)strlen(error));
-    memcpy(m, &a, 8);
-    memcpy((char *)m + 8, &e, 8);
-    return m;
+#include <time.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <sys/types.h>
+#ifndef pthread_mutex_lock // as in src/runtime.c, which defines them when it comes before
+#define pthread_mutex_t SRWLOCK
+#define PTHREAD_MUTEX_INITIALIZER SRWLOCK_INIT
+#define pthread_mutex_lock AcquireSRWLockExclusive
+#define pthread_mutex_unlock ReleaseSRWLockExclusive
+#endif
+#ifndef pthread_mutex_init
+#define pthread_mutex_init(m, a) InitializeSRWLock(m)
+#define pthread_mutex_destroy(m) ((void)(m))
+#endif
+#ifndef pthread_once
+#define pthread_once_t INIT_ONCE
+#define PTHREAD_ONCE_INIT INIT_ONCE_STATIC_INIT
+static BOOL CALLBACK nc_once_run(PINIT_ONCE o, PVOID f, PVOID *c) { (void)o; (void)c; ((void (*)(void))(uintptr_t)f)(); return TRUE; }
+#define pthread_once(o, f) InitOnceExecuteOnce((o), nc_once_run, (PVOID)(uintptr_t)(f), NULL)
+#endif
+#ifndef SHUT_WR
+#define SHUT_WR SD_SEND
+#endif
+#define nc_poll(p, n, ms) WSAPoll((p), (ULONG)(n), (ms))
+#define NC_REUSE SO_EXCLUSIVEADDRUSE // SO_REUSEADDR on Windows would let two servers take one port
+typedef HANDLE nc_thread;
+// Winsock needs WSAStartup before the first socket; it counts calls, so a second one does no harm
+static __attribute__((unused)) void nc_startup(void) {
+    static volatile LONG done;
+    if (!done) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); done = 1; }
 }
-void *fdg_websocket_receive(int64_t id) { (void)id; return w_pair(tn_module_text("", 0), "closed"); }
-const char *fdg_websocket_send(int64_t id, const unsigned char *p, int32_t n, _Bool binary) { (void)id; (void)p; (void)n; (void)binary; return w_no; }
-void fdg_websocket_close(int64_t id) { (void)id; }
-_Bool fdg_websocket_is_open(int64_t id) { (void)id; return 0; }
-int64_t fdg_websocket_start(int32_t port, void *handler) { (void)port; (void)handler; return 0; }
-const char *fdg_websocket_start_error(void) { return w_no; }
-int32_t fdg_websocket_port(int64_t id) { (void)id; return 0; }
-void fdg_websocket_stop(int64_t id) { (void)id; }
-const char *fdg_websocket_serve(int32_t port, void *handler) { (void)port; (void)handler; return w_no; }
-void *fdg_websocket_connect(const char *url, int32_t timeout_ms) { (void)url; (void)timeout_ms; return w_pair(0, w_no); }
+static __attribute__((unused)) int64_t nc_ms(void) { return (int64_t)GetTickCount64(); }
+static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) {
+    FILETIME f;
+    GetSystemTimeAsFileTime(&f); // 100 ns since 1601
+    uint64_t t = ((uint64_t)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000ULL;
+    *sec = (int64_t)(t / 10000000); *nsec = (int64_t)(t % 10000000) * 100;
+}
+static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_s(g, &t); }
+static __attribute__((unused)) int nc_pid(void) { return (int)GetCurrentProcessId(); }
+// Sockets are kept in an int, as on POSIX: Windows gives handles that fit in 32 bits, and INVALID_SOCKET becomes -1.
+static __attribute__((unused)) void nc_close(int fd) { closesocket((SOCKET)(intptr_t)fd); }
+static __attribute__((unused)) int nc_nonblock(int fd) { u_long one = 1; return ioctlsocket((SOCKET)(intptr_t)fd, FIONBIO, &one) == 0; }
+// errno for the last Winsock error, so that the code after it is the same as on POSIX
+static __attribute__((unused)) void nc_errno(void) {
+    int e = WSAGetLastError();
+    errno = e == WSAEWOULDBLOCK ? EAGAIN : e == WSAEINTR ? EINTR : e == WSAECONNRESET ? ECONNRESET : EIO;
+}
+static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) {
+    int k = recv((SOCKET)(intptr_t)fd, (char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
+    if (k < 0) nc_errno();
+    return k;
+}
+static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
+    int k = send((SOCKET)(intptr_t)fd, (const char *)p, n > INT_MAX ? INT_MAX : (int)n, 0);
+    if (k < 0) nc_errno();
+    return k;
+}
+// SO_RCVTIMEO or SO_SNDTIMEO in ms; 0: none
+static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { DWORD d = (DWORD)ms; setsockopt((SOCKET)(intptr_t)fd, SOL_SOCKET, opt, (const char *)&d, sizeof d); }
+// the text of the last socket error
+static __attribute__((unused)) const char *nc_error(void) {
+    static __thread char b[200];
+    int e = WSAGetLastError();
+    if (!FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, 0, (DWORD)e, 0, b, sizeof b, 0)) snprintf(b, sizeof b, "socket error %d", e);
+    for (size_t n = strlen(b); n && (b[n - 1] == '\n' || b[n - 1] == '\r' || b[n - 1] == '.'); n--) b[n - 1] = 0;
+    return b;
+}
+// A wake-up for threads that wait in poll or select: w[0] can be read for good once nc_wake was called. Windows
+// has no pipe that WSAPoll takes, so it is a UDP socket on 127.0.0.1 that sends to itself.
+static __attribute__((unused)) int nc_wake_open(int w[2]) {
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    if (s == INVALID_SOCKET) return 0;
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) { closesocket(s); return 0; }
+    w[0] = (int)s; w[1] = -1;
+    return 1;
+}
+static __attribute__((unused)) void nc_wake(int w[2]) {
+    struct sockaddr_in a;
+    int al = sizeof a;
+    if (getsockname((SOCKET)(intptr_t)w[0], (struct sockaddr *)&a, &al) == 0) sendto((SOCKET)(intptr_t)w[0], "x", 1, 0, (struct sockaddr *)&a, al);
+}
+static __attribute__((unused)) void nc_wake_close(int w[2]) { if (w[0] >= 0) nc_close(w[0]); w[0] = w[1] = -1; }
+// a library: a name on the search path, or a full path, whose own libraries are then looked for next to it
+static __attribute__((unused)) void *nc_dlopen(const char *name) { return (void *)LoadLibraryExA(name, 0, strchr(name, '\\') ? LOAD_WITH_ALTERED_SEARCH_PATH : 0); }
+static __attribute__((unused)) void *nc_dlsym(void *l, const char *name) { return (void *)(uintptr_t)GetProcAddress((HMODULE)l, name); }
+static __attribute__((unused)) int nc_cpus(void) { return (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); }
+static __attribute__((unused)) void nc_block_signals(void) {} // Ctrl-C comes on a thread of its own on Windows
+typedef struct { void *(*f)(void *); void *a; } nc_start;
+static __attribute__((unused)) DWORD WINAPI nc_run(void *u) { nc_start s = *(nc_start *)u; free(u); s.f(s.a); return 0; }
+static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), void *a) {
+    nc_start *s = malloc(sizeof *s);
+    if (!s) return 0;
+    s->f = f; s->a = a;
+    HANDLE h = CreateThread(0, (size_t)8 << 20, nc_run, s, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
+    if (!h) { free(s); return 0; }
+    if (t) *t = h; else CloseHandle(h);
+    return 1;
+}
+static __attribute__((unused)) void nc_join(nc_thread t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
 #else
 #include <arpa/inet.h>
-#include <errno.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -36,16 +130,63 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) { (void)url; (v
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/uio.h>
-#include <time.h>
 #include <unistd.h>
+#define nc_poll poll
+#define NC_REUSE SO_REUSEADDR
+typedef pthread_t nc_thread;
+static __attribute__((unused)) void nc_startup(void) {}
+static __attribute__((unused)) int64_t nc_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static __attribute__((unused)) void nc_wall(int64_t *sec, int64_t *nsec) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *sec = t.tv_sec; *nsec = t.tv_nsec; }
+static __attribute__((unused)) void nc_gmtime(time_t t, struct tm *g) { gmtime_r(&t, g); }
+static __attribute__((unused)) int nc_pid(void) { return (int)getpid(); }
+static __attribute__((unused)) void nc_close(int fd) { close(fd); }
+static __attribute__((unused)) int nc_nonblock(int fd) { int f = fcntl(fd, F_GETFL, 0); return f >= 0 && fcntl(fd, F_SETFL, f | O_NONBLOCK) == 0; }
+static __attribute__((unused)) ssize_t nc_recv(int fd, void *p, size_t n) { return recv(fd, p, n, 0); }
+static __attribute__((unused)) ssize_t nc_send(int fd, const void *p, size_t n) {
+#ifdef MSG_NOSIGNAL
+    return send(fd, p, n, MSG_NOSIGNAL);
+#else
+    return send(fd, p, n, 0);
+#endif
+}
+static __attribute__((unused)) void nc_timeout(int fd, int opt, int ms) { struct timeval t = { ms / 1000, (ms % 1000) * 1000 }; setsockopt(fd, SOL_SOCKET, opt, &t, sizeof t); }
+static __attribute__((unused)) const char *nc_error(void) { return strerror(errno); }
+static __attribute__((unused)) int nc_wake_open(int w[2]) { return pipe(w) == 0; }
+static __attribute__((unused)) void nc_wake(int w[2]) { if (write(w[1], "x", 1) < 0) {} }
+static __attribute__((unused)) void nc_wake_close(int w[2]) { if (w[0] >= 0) { close(w[0]); close(w[1]); } w[0] = w[1] = -1; }
+static __attribute__((unused)) void *nc_dlopen(const char *name) { return dlopen(name, RTLD_NOW | RTLD_LOCAL); }
+static __attribute__((unused)) void *nc_dlsym(void *l, const char *name) { return dlsym(l, name); }
+static __attribute__((unused)) int nc_cpus(void) { return (int)sysconf(_SC_NPROCESSORS_ONLN); }
+// signals such as Ctrl-C go to the main thread
+static __attribute__((unused)) void nc_block_signals(void) {
+    sigset_t all;
+    sigfillset(&all);
+    sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
+    pthread_sigmask(SIG_BLOCK, &all, 0);
+}
+// Starts f(a) on a thread with 8 MB of stack, like the main thread, for deep recursion in handlers. t: 0 for a
+// thread that is not joined. 0 when it cannot start.
+static __attribute__((unused)) int nc_spawn(nc_thread *t, void *(*f)(void *), void *a) {
+    pthread_attr_t at;
+    pthread_t tmp;
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, (size_t)8 << 20);
+    if (!t) pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    int ok = pthread_create(t ? t : &tmp, &at, f, a) == 0;
+    pthread_attr_destroy(&at);
+    return ok;
+}
+static __attribute__((unused)) void nc_join(nc_thread t) { pthread_join(t, 0); }
+#endif
+#endif // FDG_NET_COMPAT
 
 char *tn_mark(void);
 void tn_release(char *m);
@@ -59,6 +200,8 @@ void *tn_module_struct(int64_t n);
 // std/http.c
 const char *h_tls_error(void);
 void *h_tls_context(int server, const char *cert, const char *key, char *err, size_t errn);
+// capabilities (spec/permissions.md): the checks stop the program when something is not allowed
+void tn_cap_net(const char *host, int32_t port, int32_t listen);
 void h_tls_context_free(void *c);
 void *h_tls_new(void *ctx, int fd, const char *host);
 int h_tls_read(void *s, void *p, size_t n);
@@ -114,6 +257,11 @@ static void w_accept_key(const char *key, char out[32]) {
 static void w_random(unsigned char *p, size_t n) {
 #ifdef __APPLE__
     arc4random_buf(p, n);
+#elif defined(_WIN32)
+    typedef BOOLEAN(WINAPI * w_gen)(PVOID, ULONG); // RtlGenRandom
+    static w_gen gen;
+    if (!gen) { HMODULE a = LoadLibraryA("advapi32.dll"); if (a) gen = (w_gen)(void (*)(void))GetProcAddress(a, "SystemFunction036"); }
+    if (!gen || !gen(p, (ULONG)n)) for (size_t i = 0; i < n; i++) p[i] = (unsigned char)rand();
 #else
     int fd = open("/dev/urandom", O_RDONLY);
     ssize_t k = fd >= 0 ? read(fd, p, n) : -1;
@@ -130,11 +278,7 @@ typedef struct {
     void *ssl;
     pthread_mutex_t lock;
 } w_io;
-static int64_t w_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
+static int64_t w_ms(void) { return nc_ms(); }
 // Waits until io can go on after TLS asked for it (-2 read, -3 write). 0 when the time (ms, -1 none) is up.
 static int w_wait(w_io *io, int want, int64_t deadline) {
     int ms = 1000; // also wakes now and then, in case the other thread took what this one waits for
@@ -143,15 +287,17 @@ static int w_wait(w_io *io, int want, int64_t deadline) {
         if (left <= 0) return 0;
         if (left < ms) ms = (int)left;
     }
-    struct pollfd p = { io->fd, (short)(want == -2 ? POLLIN : POLLOUT), 0 };
-    poll(&p, 1, ms);
+    struct pollfd p = { 0 };
+    p.fd = io->fd;
+    p.events = (short)(want == -2 ? POLLIN : POLLOUT);
+    nc_poll(&p, 1, ms);
     return 1;
 }
 // Reads up to n bytes: how many; 0 when the connection ended; -1 on an error or when timeout_ms (-1: none) passed.
 static ssize_t w_recv(w_io *io, void *b, size_t n, int timeout_ms) {
     if (!io->ssl) {
         for (;;) {
-            ssize_t k = recv(io->fd, b, n, 0);
+            ssize_t k = nc_recv(io->fd, b, n);
             if (k < 0 && errno == EINTR) continue;
             return k;
         }
@@ -174,11 +320,7 @@ static int w_write_all(w_io *io, const unsigned char *p, size_t n) {
             pthread_mutex_unlock(&io->lock);
             if (k == -2 || k == -3) { w_wait(io, (int)k, w_ms() + 30000); continue; }
         } else {
-#ifdef MSG_NOSIGNAL
-            k = send(io->fd, p, n, MSG_NOSIGNAL);
-#else
-            k = send(io->fd, p, n, 0);
-#endif
+            k = nc_send(io->fd, p, n);
             if (k < 0 && errno == EINTR) continue;
         }
         if (k <= 0) return 0;
@@ -188,13 +330,13 @@ static int w_write_all(w_io *io, const unsigned char *p, size_t n) {
 }
 static void w_io_close(w_io *io, int polite) {
     if (io->ssl) { pthread_mutex_lock(&io->lock); h_tls_free(io->ssl, polite); io->ssl = 0; pthread_mutex_unlock(&io->lock); }
-    close(io->fd);
+    nc_close(io->fd);
     pthread_mutex_destroy(&io->lock);
 }
 static void w_io_init(w_io *io, int fd, void *ssl) {
     io->fd = fd; io->ssl = ssl;
     pthread_mutex_init(&io->lock, 0);
-    if (ssl) { int f = fcntl(fd, F_GETFL, 0); fcntl(fd, F_SETFL, f | O_NONBLOCK); }
+    if (ssl) nc_nonblock(fd);
 }
 
 typedef struct {
@@ -297,8 +439,14 @@ static int w_frame(w_sock *s, int op, const unsigned char *p, size_t n) {
             ok = w_write_all(&s->io, one, k + n);
         } else ok = w_write_all(&s->io, h, k) && w_write_all(&s->io, p, n);
     } else {
+#ifdef _WIN32
+        WSABUF v[2] = { { (ULONG)k, (char *)h }, { (ULONG)n, (char *)p } };
+        DWORD sent = 0;
+        ssize_t w = WSASend((SOCKET)(intptr_t)s->io.fd, v, 2, &sent, 0, 0, 0) == 0 ? (ssize_t)sent : -1;
+#else
         struct iovec v[2] = { { h, k }, { (void *)p, n } };
         ssize_t w = writev(s->io.fd, v, 2);
+#endif
         if (w < 0) ok = 0;
         else if ((size_t)w < k) ok = w_write_all(&s->io, h + w, k - (size_t)w) && w_write_all(&s->io, p, n);
         else if ((size_t)w < k + n) ok = w_write_all(&s->io, p + (w - (ssize_t)k), k + n - (size_t)w);
@@ -383,8 +531,7 @@ void fdg_websocket_close(int64_t id) {
     if (s && !s->closed) { w_frame(s, 8, (const unsigned char *)"\x03\xe8", 2); s->closed = 1; }
     if (s && s->client) {
         // wait a moment for the server's close, so that it does not see a reset
-        struct timeval t = { 1, 0 };
-        setsockopt(s->io.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+        nc_timeout(s->io.fd, SO_RCVTIMEO, 1000);
         if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
         char b[256];
         int64_t end = w_ms() + 1000;
@@ -429,7 +576,7 @@ static int w_header(const char *h, size_t n, const char *name, char *out, size_t
 
 // ---- server ----
 typedef void *w_handler; // a Fledge function value fn(Socket): the code is the first word, and takes the closure
-typedef struct { int fd, port, stop, wake[2]; w_handler handler; pthread_t t; void *tls; } w_server;
+typedef struct { int fd, port, stop, wake[2]; w_handler handler; nc_thread t; void *tls; } w_server;
 #define W_SERVERS 64
 static w_server *w_servers[W_SERVERS];
 typedef struct { w_handler handler; int fd; void *tls; } w_conn;
@@ -440,12 +587,7 @@ static void w_call_handler(void *u) {
     memcpy(sock, &c->id, 8);
     ((void (*)(void *, void *)) * (void **)c->handler)(c->handler, sock);
 }
-static void w_block_signals(void) {
-    sigset_t all;
-    sigfillset(&all);
-    sigdelset(&all, SIGSEGV); sigdelset(&all, SIGBUS); sigdelset(&all, SIGILL); sigdelset(&all, SIGFPE);
-    pthread_sigmask(SIG_BLOCK, &all, 0);
-}
+static void w_block_signals(void) { nc_block_signals(); }
 static void *w_connection(void *u) {
     w_conn c = *(w_conn *)u;
     free(u);
@@ -453,9 +595,9 @@ static void *w_connection(void *u) {
     w_block_signals();
     w_io io;
     void *ssl = c.tls ? h_tls_new(c.tls, c.fd, 0) : 0;
-    if (c.tls && !ssl) { close(c.fd); return 0; }
+    if (c.tls && !ssl) { nc_close(c.fd); return 0; }
     w_io_init(&io, c.fd, ssl);
-    if (!ssl) { struct timeval t = { 10, 0 }; setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t); }
+    if (!ssl) nc_timeout(c.fd, SO_RCVTIMEO, 10000);
     char head[8192], key[128], up[64], ver[16];
     size_t got = 0, n = w_head(&io, head, sizeof head, &got, 10000); // the TLS handshake and the head: 10 s
     int ok = n && strncmp(head, "GET ", 4) == 0 && w_header(head, n, "sec-websocket-key", key, sizeof key) &&
@@ -472,7 +614,7 @@ static void *w_connection(void *u) {
         w_io_close(&io, 1);
         return 0;
     }
-    if (!ssl) { struct timeval none = { 0, 0 }; setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none); }
+    if (!ssl) nc_timeout(c.fd, SO_RCVTIMEO, 0);
     char acc[32], resp[256];
     w_accept_key(key, acc);
     int rn = snprintf(resp, sizeof resp, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", acc);
@@ -491,8 +633,7 @@ static void *w_connection(void *u) {
     tn_release(mark);
     if (!s->closed) { w_frame(s, 8, (const unsigned char *)(err ? "\x03\xf3" : "\x03\xe8"), 2); s->closed = 1; } // 1011 or 1000
     if (!s->io.ssl) shutdown(s->io.fd, SHUT_WR);
-    struct timeval t = { 1, 0 };
-    setsockopt(s->io.fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+    nc_timeout(s->io.fd, SO_RCVTIMEO, 1000);
     char b[256];
     int64_t end = w_ms() + 1000;
     while (w_ms() < end && w_recv(&s->io, b, sizeof b, 1000) > 0) {}
@@ -502,37 +643,30 @@ static void *w_connection(void *u) {
 static void *w_accepting(void *u) {
     w_server *s = u;
     w_block_signals();
-    pthread_attr_t at;
-    pthread_attr_init(&at);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&at, (size_t)8 << 20);
     while (!s->stop) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(s->fd, &r);
-        FD_SET(s->wake[0], &r);
-        int mx = s->fd > s->wake[0] ? s->fd : s->wake[0];
-        if (select(mx + 1, &r, 0, 0, 0) <= 0 || s->stop) continue;
-        int fd = accept(s->fd, 0, 0);
+        struct pollfd p[2] = { { 0 }, { 0 } };
+        p[0].fd = s->fd; p[0].events = POLLIN;
+        p[1].fd = s->wake[0]; p[1].events = POLLIN;
+        if (nc_poll(p, 2, -1) <= 0 || s->stop || !(p[0].revents & POLLIN)) continue;
+        int fd = (int)accept(s->fd, 0, 0);
         if (fd < 0) continue;
         int one = 1;
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
         w_conn *c = malloc(sizeof *c);
-        pthread_t t;
-        if (!c) { close(fd); continue; }
+        if (!c) { nc_close(fd); continue; }
         c->handler = s->handler; c->fd = fd; c->tls = s->tls;
-        if (pthread_create(&t, &at, w_connection, c) != 0) { free(c); close(fd); }
+        if (!nc_spawn(0, w_connection, c)) { free(c); nc_close(fd); }
     }
-    pthread_attr_destroy(&at);
     return 0;
 }
 static __thread char w_start_err[400];
 const char *fdg_websocket_start_error(void) { return w_start_err; }
 // Starts a server on port (0: a free one); TLS when cert is not "". Its number, or 0 and w_start_err.
 int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, const char *key) {
+    tn_cap_net("*", port, 1);
     snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d", port);
     if (port < 0 || port > 65535) return 0;
     w_server *s = calloc(1, sizeof *s);
@@ -546,14 +680,16 @@ int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, c
             return 0;
         }
     }
-    s->fd = socket(AF_INET, SOCK_STREAM, 0);
+    nc_startup();
+    s->fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+    s->wake[0] = s->wake[1] = -1;
     int one = 1;
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port), .sin_addr.s_addr = htonl(INADDR_ANY) };
     socklen_t al = sizeof a;
-    if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
-        listen(s->fd, 1024) != 0 || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || pipe(s->wake) != 0) {
-        snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d: %s", port, strerror(errno));
-        if (s->fd >= 0) close(s->fd);
+    if (s->fd < 0 || setsockopt(s->fd, SOL_SOCKET, NC_REUSE, (const char *)&one, sizeof one) != 0 || bind(s->fd, (struct sockaddr *)&a, sizeof a) != 0 ||
+        listen(s->fd, 1024) != 0 || getsockname(s->fd, (struct sockaddr *)&a, &al) != 0 || !nc_wake_open(s->wake)) {
+        snprintf(w_start_err, sizeof w_start_err, "cannot serve on port %d: %s", port, nc_error());
+        if (s->fd >= 0) nc_close(s->fd);
         h_tls_context_free(s->tls);
         free(s);
         return 0;
@@ -563,9 +699,9 @@ int64_t fdg_websocket_start(int32_t port, w_handler handler, const char *cert, c
     pthread_mutex_lock(&w_lock);
     for (int64_t i = 1; i < W_SERVERS && !id; i++) if (!w_servers[i]) { w_servers[i] = s; id = i; }
     pthread_mutex_unlock(&w_lock);
-    if (!id || pthread_create(&s->t, 0, w_accepting, s) != 0) {
+    if (!id || !nc_spawn(&s->t, w_accepting, s)) {
         if (id) { pthread_mutex_lock(&w_lock); w_servers[id] = 0; pthread_mutex_unlock(&w_lock); }
-        close(s->fd); close(s->wake[0]); close(s->wake[1]); h_tls_context_free(s->tls); free(s);
+        nc_close(s->fd); nc_wake_close(s->wake); h_tls_context_free(s->tls); free(s);
         return 0;
     }
     w_start_err[0] = 0;
@@ -585,9 +721,9 @@ void fdg_websocket_stop(int64_t id) {
     pthread_mutex_unlock(&w_lock);
     if (!s) return;
     s->stop = 1;
-    if (write(s->wake[1], "x", 1) < 0) {}
-    pthread_join(s->t, 0);
-    close(s->fd); close(s->wake[0]); close(s->wake[1]);
+    nc_wake(s->wake);
+    nc_join(s->t);
+    nc_close(s->fd); nc_wake_close(s->wake);
     // the context stays: connections that are still open use it
     free(s);
 }
@@ -599,7 +735,7 @@ const char *fdg_websocket_serve(int32_t port, w_handler handler, const char *cer
     w_server *s = w_servers[id];
     pthread_mutex_unlock(&w_lock);
     fflush(stdout);
-    pthread_join(s->t, 0);
+    nc_join(s->t);
     return "";
 }
 
@@ -634,36 +770,39 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
         memcpy(port, p, pn); port[pn] = 0;
         p += pn;
     }
+    tn_cap_net(host, atoi(port), 0);
     if (*p) {
         if (strlen(p) + 2 >= sizeof path) return w_conn_result(0, "the URL is too long");
         snprintf(path, sizeof path, "%s%s", *p == '?' ? "/" : "", p);
     }
     for (const char *q = path; *q; q++) if (*q == '\r' || *q == '\n' || *q == ' ') return w_conn_result(0, "bad characters in the URL");
+    nc_startup();
     struct addrinfo hints = { .ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM }, *ai = 0;
     int g = getaddrinfo(host, port, &hints, &ai);
     if (g != 0) return w_conn_result(0, gai_strerror(g));
     int fd = -1;
-    struct timeval t = { (timeout_ms > 0 ? timeout_ms : 30000) / 1000, ((timeout_ms > 0 ? timeout_ms : 30000) % 1000) * 1000 };
+    int t = timeout_ms > 0 ? timeout_ms : 30000;
+    char why[200] = "";
     for (struct addrinfo *a = ai; a && fd < 0; a = a->ai_next) {
-        fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        fd = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
-        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { close(fd); fd = -1; }
+        nc_timeout(fd, SO_SNDTIMEO, t);
+        if (connect(fd, a->ai_addr, a->ai_addrlen) != 0) { snprintf(why, sizeof why, "%s", nc_error()); nc_close(fd); fd = -1; }
     }
     freeaddrinfo(ai);
-    if (fd < 0) { char e[200]; snprintf(e, sizeof e, "cannot connect to %s:%s: %s", host, port, strerror(errno)); return w_conn_result(0, e); }
+    if (fd < 0) { char e[300]; snprintf(e, sizeof e, "cannot connect to %s:%s: %s", host, port, *why ? why : nc_error()); return w_conn_result(0, e); }
     int one = 1;
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
 #ifdef SO_NOSIGPIPE
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+    nc_timeout(fd, SO_RCVTIMEO, t);
     w_io io;
     void *ssl = 0;
     if (tls) {
         pthread_once(&w_tls_once, w_client_ctx);
-        if (!w_tls_client) { close(fd); return w_conn_result(0, w_tls_client_err); }
-        if (!(ssl = h_tls_new(w_tls_client, fd, host))) { close(fd); return w_conn_result(0, "cannot start TLS"); }
+        if (!w_tls_client) { nc_close(fd); return w_conn_result(0, w_tls_client_err); }
+        if (!(ssl = h_tls_new(w_tls_client, fd, host))) { nc_close(fd); return w_conn_result(0, "cannot start TLS"); }
     }
     w_io_init(&io, fd, ssl);
     int tmo = timeout_ms > 0 ? timeout_ms : 30000;
@@ -688,8 +827,7 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
         w_io_close(&io, 1);
         return w_conn_result(0, e);
     }
-    struct timeval none = { 0, 0 };
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, sizeof none); // receive waits as long as it takes
+    nc_timeout(fd, SO_RCVTIMEO, 0); // receive waits as long as it takes
     int64_t id = w_add(&io, 1);
     if (!id) { w_io_close(&io, 1); return w_conn_result(0, "too many sockets"); }
     w_sock *s = w_get(id);
@@ -699,4 +837,3 @@ void *fdg_websocket_connect(const char *url, int32_t timeout_ms) {
     }
     return w_conn_result(id, "");
 }
-#endif // _WIN32
