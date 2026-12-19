@@ -1218,8 +1218,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         if cc.to_string_lossy().contains("clang") || String::from_utf8_lossy(&version).contains("clang") {
             flags.push("-fno-eliminate-unused-debug-types".into());
         }
-    } else {
-        // nothing unwinds through Fledge code
+    } else if !(cfg!(windows) && lib.is_some()) {
+        // Nothing unwinds through Fledge code. But in a library for Windows the system must find its way from a fault to
+        // the crash handler of the host (SetUnhandledExceptionFilter, __try), and needs the tables for that
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
     flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
