@@ -37,8 +37,9 @@ extern fn _take(s: ptr) -> long = "fdg_postgres_take"
 // as _take, but the connection stays with a query until its last row
 extern fn _hold(s: ptr, i: long) = "fdg_postgres_hold"
 extern fn _give(s: ptr, i: long) = "fdg_postgres_give"
-extern fn _prepared(s: ptr, i: long, h: long) -> bool = "fdg_postgres_prepared"
-extern fn _mark(s: ptr, i: long, h: long) = "fdg_postgres_mark"
+extern fn _find(s: ptr, i: long, sql: str) -> long = "fdg_postgres_find"
+extern fn _number(s: ptr, i: long) -> long = "fdg_postgres_number"
+extern fn _mark(s: ptr, i: long, number: long, sql: str) = "fdg_postgres_mark"
 extern fn _forget(s: ptr, i: long) = "fdg_postgres_forget"
 
 // A value of a column or a `$1` parameter.
@@ -46,7 +47,7 @@ enum Value { Null, Int(long), Float(f64), Text(str), Blob(str) }
 
 // A pool of connections to one server. Threads may share a Db (an http handler's captured db): each call takes
 // a free connection, waiting while all are in use (spec/modules/postgres.md). Statements are prepared once per
-// connection and SQL text; their names come from the hash of the text, so nothing made during a call is kept.
+// connection and SQL text; std/postgres.c keeps the texts and the number that names each statement.
 struct Db {
 	url: str
 	_conns: [ptr]
@@ -171,15 +172,15 @@ fn _exec_on(db: Db, i: int, sql: str, values: [Value]) -> ptr! {
 
 // The name of sql prepared on connection i
 fn _prepare(db: Db, i: int, sql: str) -> str! {
-	let h = hash(sql)
-	let name = "fdg"+str(h)
-	if !_prepared(db._slots, long(i), h) {
-		let r = PQprepare(db._conns[i], name, sql, 0, _null())
+	var number = _find(db._slots, long(i), sql)
+	if number==0 {
+		number = _number(db._slots, long(i))
+		let r = PQprepare(db._conns[i], "fdg"+str(number), sql, 0, _null())
 		_check(r, sql)?
 		PQclear(r)
-		_mark(db._slots, long(i), h)
+		_mark(db._slots, long(i), number, sql)
 	}
-	return name
+	return "fdg"+str(number)
 }
 
 fn _values(values: [Value]) -> ptr {
@@ -241,7 +242,8 @@ fn rows(db: Db, sql: str, values: [Value]) -> [[Value]]! {
 	return out
 }
 
-// The rows of a query, read one by one with next: the server sends them one at a time. The connection serves nothing else until the last row or stop.
+// The rows of a query, read one by one with next: the server sends them one at a time. The connection serves
+// nothing else until the last row or stop.
 struct Rows {
 	err: str
 	_db: Db

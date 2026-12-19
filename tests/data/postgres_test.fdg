@@ -133,6 +133,20 @@ fn t_query_rows_one_by_one(db: postgres.Db) -> ! {
 	postgres.close(db)
 }
 
+fn t_many(db: postgres.Db) -> ! {
+	for _ in 0..2 {
+		for i in 0..60 {
+			let sql = "select "+str(i)+" + $1::int"
+			assert postgres.as_int(postgres.rows(db, sql, [postgres.Int(long(i))])?[0][0])==long(2*i)
+			// one that the server refuses takes no other's place
+			if i%20==0 {
+				if let _ = postgres.run(db, "select nothing_"+str(i), []) { assert false } else e { assert contains(e, "nothing_") }
+			}
+		}
+	}
+	postgres.close(db)
+}
+
 test "query reads rows one by one" {
 	if let db = connect() {
 		t_query_rows_one_by_one(db)?
@@ -178,6 +192,12 @@ test "NaN and infinity" {
 test "transactions roll back" {
 	if let db = connect() {
 		t_transactions_roll_back(db)?
+	}
+}
+
+test "many statements on one connection" {
+	if let db = connect() {
+		t_many(db)?
 	}
 }
 
