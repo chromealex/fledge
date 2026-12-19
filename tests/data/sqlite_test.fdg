@@ -96,7 +96,7 @@ test "query reads rows one by one" {
 	}
 	assert n==143
 	assert ages==429
-	assert q.err==""
+	assert sqlite.err(q)==""
 	if let _ = sqlite.next(q) { assert false }
 	// the same SQL while a query of it runs, and after it ends early
 	let a = sqlite.query(db, "select id from users order by id", [])?
@@ -111,9 +111,41 @@ test "query reads rows one by one" {
 	// an error while reading
 	let bad = sqlite.query(db, "select abs(?)", [sqlite.Int(-9223372036854775807-1)])?
 	if let _ = sqlite.next(bad) { assert false }
-	assert contains(bad.err, "integer overflow")
+	assert contains(sqlite.err(bad), "integer overflow")
+	assert sqlite.err(bad)=="sqlite: integer overflow in: select abs(?)"
+	sqlite.stop(bad)
+	assert contains(sqlite.err(bad), "integer overflow")
+	// in the middle of the rows; the text stays after other queries and after close
+	let third = sqlite.query(db, "select abs(case id when 3 then -9223372036854775807-1 else id end) from users order by id", [])?
+	var got = 0
+	for _ in third {
+		assert sqlite.err(third)==""
+		got += 1
+	}
+	assert got==2
+	assert contains(sqlite.err(third), "integer overflow")
+	for _ in sqlite.query(db, "select 1", [])? { }
+	assert contains(sqlite.err(third), "integer overflow")
+	// a long message of a trigger ends in "...", and never in half a letter
+	sqlite.run(db, "create table t(x); create trigger no before insert on t begin select raise(abort, '"+join(array(200, "é"), "")+"'); end", [])?
+	let long_text = sqlite.query(db, "insert into t values(1) returning x", [])?
+	for _ in long_text { assert false }
+	assert sqlite.err(long_text)=="sqlite: "+join(array(126, "é"), "")+"... in: insert into t values(1) returning x"
+	// left early: no error
+	let early = sqlite.query(db, "select id from users", [])?
+	for _ in early { break }
+	assert sqlite.err(early)==""
+	sqlite.stop(early)
+	assert sqlite.err(early)==""
 	if let _ = sqlite.query(db, "select nope from users", []) { assert false } else e { assert contains(e, "no such column: nope") }
+	let cut = sqlite.query(db, "select id from users", [])?
+	let _ = sqlite.next(cut)
 	sqlite.close(db)
+	assert sqlite.err(cut)==""
+	assert sqlite.next(cut)==none
+	assert contains(sqlite.err(cut), "is closed")
+	assert contains(sqlite.err(third), "integer overflow")
+	sqlite.stop(cut)
 }
 
 test "a database in a file" {

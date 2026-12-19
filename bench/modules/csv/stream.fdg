@@ -5,13 +5,10 @@ fn main() {
 	let head = csv.next(r)
 	var rows = 0
 	var qty: long = 0
-	while true {
-		if let f = csv.next(r) {
-			rows += 1
-			qty += int(f[4])
-		} else {
-			break
-		}
+	for f in r {
+		rows += 1
+		qty += int(f[4])
 	}
+	if csv.err(r)!="" { fail(csv.err(r)) }
 	print(str(rows)+" "+str(qty))
 }

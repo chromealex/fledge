@@ -1,4 +1,6 @@
 use csv
+use fs
+use random
 
 fn cells(rows: [[str]]) -> str {
 	var lines: [str] = []
@@ -51,7 +53,7 @@ test "reader goes row by row" {
 	assert join(csv.row(r), "|")=="a|b"
 	assert join(csv.row(r), "|")=="1|2"
 	assert len(csv.row(r))==0
-	assert r.err==""
+	assert csv.err(r)==""
 }
 
 test "open reads a file row by row, also rows across pieces of 1 MB" {
@@ -62,7 +64,7 @@ test "open reads a file row by row, also rows across pieces of 1 MB" {
 	push(parts, "last,end")
 	let text = join(parts, "")
 	assert len(text)>1_100_000
-	let path = "/tmp/fledge_csv_test_open.csv"
+	let path = fs.temp_file()? // of its own: several runs of this test may go at once
 	write_file(path, text)
 	let r = csv.open(path)?
 	let head = csv.next(r)??[]
@@ -83,9 +85,97 @@ test "open reads a file row by row, also rows across pieces of 1 MB" {
 	}
 	assert rows==60001
 	assert join(last, "|")=="last|end"
-	assert r.err==""
+	assert csv.err(r)==""
 	let all = csv.parse(text)?
 	assert len(all)==60002
+	fs.remove(path)?
+}
+
+// The rows and the error of a file with this text; the error is also there after stop.
+fn read_bad(text: str) -> str! {
+	let path = fs.temp_file()?
+	write_file(path, text)
+	let r = csv.open(path)?
+	var rows = 0
+	for row in r {
+		assert csv.err(r)==""
+		rows += len(row)
+	}
+	let e = csv.err(r)
+	assert csv.next(r)==none
+	csv.stop(r)
+	csv.stop(r)
+	assert csv.err(r)==e
+	fs.remove(path)?
+	return str(rows)+" "+e
+}
+
+test "err tells an error from the end" {
+	assert read_bad("a,b\n1,2\n")?=="4 "
+	assert read_bad("")?=="0 "
+	assert read_bad("a\n\"b,c\nd")?=="1 csv: quote opened in line 2 is not closed"
+	assert read_bad("a\n\"b\"\"\n\"\"\nc")?=="1 csv: quote opened in line 2 is not closed"
+	assert read_bad("a\n\"b\"c")?=="1 csv: text after a closing quote in line 2"
+	assert read_bad("a\n"+chr(0)+"b")?=="0 csv: zero byte in the file"
+	let r = csv.reader("a\n\"b\"c")
+	for row in r { assert row[0]=="a" }
+	assert csv.err(r)=="csv: text after a closing quote in line 2"
+	if let _ = csv.parse("a\n\"b\"\"\n\"\"\nc") { assert false } else e { assert e=="csv: quote opened in line 2 is not closed" }
+	assert csv.parse("\"\"\"\",\"a\"\"b\"\"\",\"\"")?[0][0]=="\""
+	assert join(csv.parse("\"a\"\"b\"\"\",\"\"")?[0], "|")=="a\"b\"|"
+	// left early: no error
+	let path = fs.temp_file()?
+	write_file(path, "a\nb\n\"c")
+	let q = csv.open(path)?
+	for _ in q { break }
+	assert csv.err(q)==""
+	csv.stop(q)
+	assert csv.err(q)==""
+	fs.remove(path)?
+}
+
+// All rows of a reader and its error, as one text; the file and the text must give the same.
+fn all_of(r: csv.Reader) -> str {
+	var rows: [str] = []
+	for row in r {
+		push(rows, join(row, "|"))
+	}
+	return str(len(rows))+":"+join(rows, "/")+":"+csv.err(r)
+}
+
+fn same(text: str) -> bool! {
+	let path = fs.temp_file()?
+	write_file(path, text)
+	let r = all_of(csv.open(path)?)
+	fs.remove(path)?
+	return r==all_of(csv.reader(text))
+}
+
+test "the line of an error counts from the start of the file, after several pieces of 1 MB" {
+	let good = join(array(524288, "a,b"), "\n")+"\n"
+	for tail in ["\"x\"y,b\n", "\n\r\n\"x\"y", "\"x\ny", "c\n\"\"\"\n\"\"x\n\"y\n"] {
+		assert same(good+tail)?
+		if let _ = csv.parse(good+tail) { assert false } else e { assert contains(all_of(csv.reader(good+tail)), e) }
+	}
+	assert read_bad(good+"\"x\"y,b\n")?=="1048576 csv: text after a closing quote in line 524289"
+	assert read_bad(good+"\n\r\n\"x\ny")?=="1048576 csv: quote opened in line 524291 is not closed"
+}
+
+test "a file gives the same rows as its text" {
+	random.seed(1)
+	let bits = ["\"", "\"\"", ",", "\n", "\r\n", "\r", "a", "bc ", "\"d,\n\"", "é"]
+	for _ in 0..1500 {
+		var t: [str] = []
+		for _ in 0..random.int(0, 14) {
+			push(t, bits[random.int(0, 9)])
+		}
+		assert same(join(t, ""))?
+	}
+	// a quote, a doubled quote and CRLF on both sides of the end of the first piece
+	let tail = "x,\"a\"\"b\",\"c\r\nd\"\r\n\r\n\"\"\"\"\r\ne,\r\n"
+	for k in 0..len(tail)+1 {
+		assert same(join(array(1048576/64-1, slice(join(array(8, "1234567,"), ""), 0, 63)+"\n"), "")+join(array(63-k, "z"), "")+"\n"+tail)?
+	}
 }
 
 test "open of a missing file is an error" {

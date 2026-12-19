@@ -15,6 +15,13 @@ extern fn _write(path: str, text: str, n: long, append: int) -> int = "fdg_fs_wr
 extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
 extern fn _copy(from: str, to: str) -> int = "fdg_fs_copy"
 extern fn _temp(folder: int) -> int = "fdg_fs_temp"
+extern fn _last_errno() -> int = "fdg_fs_errno"
+extern fn _system(e: int) -> str = "fdg_fs_system"
+extern fn _lines(path: str) -> ptr = "fdg_fs_lines"
+extern fn _lines_close(l: ptr) = "fdg_fs_lines_close"
+extern fn _next_line(l: ptr) -> long = "fdg_fs_next_line"
+extern fn _line() -> str = "fdg_fs_line"
+extern fn _null(p: ptr) -> bool = "fdg_fs_null"
 
 struct Info {
 	size: long
@@ -188,4 +195,50 @@ fn temp_dir() -> str! {
 		fail(_why("make a temporary folder in", "the temporary folder"))
 	}
 	return _text()
+}
+
+// The lines of a file, read one by one with next: a file of any size in little memory.
+struct Lines {
+	path: str
+	// for err: -2 a read error, with its errno; -3 a zero byte. next must store only numbers (spec/streams.md).
+	_bad: int
+	_errno: int
+	_l: ptr
+	_open: bool
+}
+
+fn lines(path: str) -> Lines! {
+	let l = _lines(path)
+	if _null(l) { fail(_why("read", path)) }
+	return Lines { path: path, _bad: 0, _errno: 0, _l: l, _open: true }
+}
+
+// The next line without its "\n" (or "\r\n"); none at the end or after an error: ask fs.err(l).
+fn next(l: Lines) -> str? {
+	if !l._open { return none }
+	let n = _next_line(l._l)
+	if n>=0 { return _line() }
+	if n<-1 {
+		l._bad = int(n)
+		l._errno = _last_errno()
+	}
+	stop(l)
+	return none
+}
+
+// Why the lines ended too early, or "" when nothing went wrong so far; also after stop.
+fn err(l: Lines) -> str {
+	return match l._bad {
+		0 => ""
+		-2 => "fs: cannot read "+l.path+": "+_system(l._errno)
+		_ => "fs: zero byte in a line of "+l.path
+	}
+}
+
+// Closes the file before its last line; the end of the lines does this too.
+fn stop(l: Lines) {
+	if l._open {
+		_lines_close(l._l)
+		l._open = false
+	}
 }

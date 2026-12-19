@@ -76,6 +76,20 @@ void fdg_postgres_params_free(char **a, int64_t n) {
     for (int64_t i = 0; i < n; i++) free(a[i]);
     free(a);
 }
+// Keeps the text s of an error in to, which the query made, so that `next` stores no new text (spec/streams.md):
+// its length; a longer text ends in "..."
+int64_t fdg_postgres_keep(uint8_t *to, int64_t cap, const char *s) {
+    int64_t n = (int64_t)strlen(s);
+    if (n > cap) {
+        n = cap - 3;
+        while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80) n--; // no half of a UTF-8 letter
+        memcpy(to + n, "...", 3);
+        memcpy(to, s, (size_t)n);
+        return n + 3;
+    }
+    memcpy(to, s, (size_t)n);
+    return n;
+}
 // whether nothing but spaces, semicolons and comments follows the first `;` of sql
 _Bool fdg_postgres_one(const char *p) {
     p = strchr(p, ';');
@@ -90,6 +104,7 @@ _Bool fdg_postgres_one(const char *p) {
 
 // Which connections of a pool are in use. Threads (http handlers, tasks) share a Db: each call takes a free
 // connection here, waiting while all are busy, and gives it back, so no two threads use one connection at once.
+typedef struct { uint64_t hash; int64_t number; char *sql; } pg_statement;
 typedef struct {
 #ifdef _WIN32
     SRWLOCK lock;
@@ -99,12 +114,22 @@ typedef struct {
     pthread_cond_t cond;
 #endif
     int64_t n;
-    // per connection, the hashes of the statements prepared on it (kept here, in malloc'd memory, since calls
-    // run in request memory that is released after each request)
-    int64_t **names;
-    int64_t *count, *cap;
+    // per connection, the statements prepared on it (kept here, in malloc'd memory, since calls run in request
+    // memory that is released after each request), and the number of the last one
+    pg_statement **names;
+    int64_t *count, *cap, *last;
+    // the thread whose query holds the connection until its last row, else 0
+    uint64_t *holder;
     unsigned char busy[];
 } fdg_postgres_slots_t;
+
+static uint64_t pg_thread(void) {
+#ifdef _WIN32
+    return (uint64_t)GetCurrentThreadId();
+#else
+    return (uint64_t)(uintptr_t)pthread_self();
+#endif
+}
 
 void *fdg_postgres_slots(int64_t n) {
     fdg_postgres_slots_t *s = calloc(1, sizeof *s + (size_t)n);
@@ -113,7 +138,12 @@ void *fdg_postgres_slots(int64_t n) {
     s->names = calloc((size_t)n, sizeof *s->names);
     s->count = calloc((size_t)n, sizeof *s->count);
     s->cap = calloc((size_t)n, sizeof *s->cap);
-    if (!s->names || !s->count || !s->cap) { free(s->names); free(s->count); free(s->cap); free(s); return 0; }
+    s->last = calloc((size_t)n, sizeof *s->last);
+    s->holder = calloc((size_t)n, sizeof *s->holder);
+    if (!s->names || !s->count || !s->cap || !s->last || !s->holder) {
+        free(s->names); free(s->count); free(s->cap); free(s->last); free(s->holder); free(s);
+        return 0;
+    }
 #ifdef _WIN32
     InitializeSRWLock(&s->lock);
     InitializeConditionVariable(&s->cond);
@@ -123,7 +153,8 @@ void *fdg_postgres_slots(int64_t n) {
 #endif
     return s;
 }
-// a free connection's index (lowest first, so a single thread keeps using connection 0)
+// a free connection's index (lowest first, so a single thread keeps using connection 0); -1 when queries of this
+// thread hold all of them, since it would wait for itself
 int64_t fdg_postgres_take(void *p) {
     fdg_postgres_slots_t *s = p;
 #ifdef _WIN32
@@ -142,6 +173,16 @@ int64_t fdg_postgres_take(void *p) {
 #endif
                 return i;
             }
+        int64_t mine = 0;
+        while (mine < s->n && s->holder[mine] == pg_thread()) mine++;
+        if (mine == s->n) {
+#ifdef _WIN32
+            ReleaseSRWLockExclusive(&s->lock);
+#else
+            pthread_mutex_unlock(&s->lock);
+#endif
+            return -1;
+        }
 #ifdef _WIN32
         SleepConditionVariableSRW(&s->cond, &s->lock, INFINITE, 0);
 #else
@@ -149,37 +190,71 @@ int64_t fdg_postgres_take(void *p) {
 #endif
     }
 }
-// whether connection i (taken by the caller) has prepared the statement of hash h; mark adds it; forget clears all
-_Bool fdg_postgres_prepared(void *p, int64_t i, int64_t h) {
+// The hash only makes the search fast: two texts with one hash are two statements. tests/postgres_names.sh
+// builds this file with a PG_HASH that is the same for all texts.
+#ifndef PG_HASH
+#define PG_HASH(s) pg_hash(s)
+#endif
+static inline uint64_t pg_hash(const char *s) {
+    uint64_t h = 14695981039346656037u;
+    for (; *s; s++) h = (h ^ (unsigned char)*s) * 1099511628211u;
+    return h;
+}
+// Statements of connection i, which the caller has taken. Each has a number, never used twice on a connection,
+// and its name on the server is made of that: find gives the number of sql, or 0 when it is not prepared yet;
+// number gives a new one; mark keeps it for sql; forget drops all of them.
+int64_t fdg_postgres_find(void *p, int64_t i, const char *sql) {
     fdg_postgres_slots_t *s = p;
+    uint64_t h = PG_HASH(sql);
     for (int64_t k = 0; k < s->count[i]; k++)
-        if (s->names[i][k] == h) return 1;
+        if (s->names[i][k].hash == h && !strcmp(s->names[i][k].sql, sql)) return s->names[i][k].number;
     return 0;
 }
-void fdg_postgres_mark(void *p, int64_t i, int64_t h) {
+int64_t fdg_postgres_number(void *p, int64_t i) { return ++((fdg_postgres_slots_t *)p)->last[i]; }
+void fdg_postgres_mark(void *p, int64_t i, int64_t number, const char *sql) {
     fdg_postgres_slots_t *s = p;
     if (s->count[i] == s->cap[i]) {
         int64_t c = s->cap[i] ? 2 * s->cap[i] : 16;
-        int64_t *a = realloc(s->names[i], (size_t)c * sizeof *a);
-        if (!a) return;  // not remembered: the next call prepares again and fails with the server's message
+        pg_statement *a = realloc(s->names[i], (size_t)c * sizeof *a);
+        if (!a) return; // not remembered: the next call prepares it again under a new number
         s->names[i] = a;
         s->cap[i] = c;
     }
-    s->names[i][s->count[i]++] = h;
+    size_t n = strlen(sql) + 1;
+    char *t = malloc(n);
+    if (!t) return;
+    memcpy(t, sql, n);
+    s->names[i][s->count[i]++] = (pg_statement){PG_HASH(sql), number, t};
 }
 void fdg_postgres_forget(void *p, int64_t i) {
-    ((fdg_postgres_slots_t *)p)->count[i] = 0;
+    fdg_postgres_slots_t *s = p;
+    for (int64_t k = 0; k < s->count[i]; k++) free(s->names[i][k].sql);
+    s->count[i] = 0;
+}
+void fdg_postgres_hold(void *p, int64_t i) {
+    fdg_postgres_slots_t *s = p;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&s->lock);
+    s->holder[i] = pg_thread();
+    ReleaseSRWLockExclusive(&s->lock);
+#else
+    pthread_mutex_lock(&s->lock);
+    s->holder[i] = pg_thread();
+    pthread_mutex_unlock(&s->lock);
+#endif
 }
 void fdg_postgres_give(void *p, int64_t i) {
     fdg_postgres_slots_t *s = p;
 #ifdef _WIN32
     AcquireSRWLockExclusive(&s->lock);
     s->busy[i] = 0;
+    s->holder[i] = 0;
     ReleaseSRWLockExclusive(&s->lock);
     WakeConditionVariable(&s->cond);
 #else
     pthread_mutex_lock(&s->lock);
     s->busy[i] = 0;
+    s->holder[i] = 0;
     pthread_mutex_unlock(&s->lock);
     pthread_cond_signal(&s->cond);
 #endif
