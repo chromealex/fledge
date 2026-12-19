@@ -87,6 +87,8 @@ inputs in `tests/public.sh`.
 
 ### interpreters: run time, seconds
 
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
+
 <!-- chart: public-hanabi-interp-time unit=" s" title="hanabi1224 Programming-Language-Benchmarks, interpreters: run time, seconds" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 23-89, best of 5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, interpreters: run time, seconds](../../charts/public-hanabi-interp-time.svg)
 
@@ -98,6 +100,8 @@ inputs in `tests/public.sh`.
 | coro-prime-sieve 1000 | 🔴 35.9 | 30.6 | 0.202 | 🟢 **0.0737** | 0.541 | – | 0.316 | – | – |
 
 ### interpreters: peak memory, MB
+
+**The Ruby column is not right, its times are too slow.** It was measured on 18 December 2026 with an x86-64 Ruby 3.4.2, which this Mac translates with Rosetta; all other languages ran as ARM64 programs. It will be measured again before 1.0.
 
 <!-- chart: public-hanabi-interp-memory unit=" MB" title="hanabi1224 Programming-Language-Benchmarks, interpreters: peak memory, MB" caption="M3 Ultra, macOS 15.6, 2026-12-18, load 23-89, best of 5, measured under load" -->
 ![hanabi1224 Programming-Language-Benchmarks, interpreters: peak memory, MB](../../charts/public-hanabi-interp-memory.svg)

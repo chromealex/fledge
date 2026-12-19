@@ -5,6 +5,17 @@ import os, platform, shutil, subprocess, sys
 SEEN = set()
 
 
+LANGUAGES = {"ruby", "python3", "pypy3", "php", "node", "bun", "lua", "luajit"}
+
+
+def check_all(cmd):
+    """the same for a command that starts the language through a shell"""
+    check(cmd)
+    for w in cmd:
+        if w in LANGUAGES:
+            check([w])
+
+
 def check(cmd):
     """cmd: the command of a program to measure, as a list"""
     if platform.system() != "Darwin" or platform.machine() != "arm64":
