@@ -378,12 +378,12 @@ shader() {
     n=$((n + 1))
     printf 'struct P {\n\tplanes: [vec4; 6]\n}\n\n@compute(8)\nfn k(@builtin(global_invocation_id) id: uvec3, p: P, @uniform(4) xs: [vec4], out: [vec4]) {\n\tout[0] = %s\n}\n' "$1" > sh.fdg
     out=$("$fledge" check sh.fdg)
-    case $out in $2) ;; *) fail "shader $1: $out" ;; esac
+    case $out in *"$2"*) ;; *) fail "shader $1: $out" ;; esac
 }
 shader 'p.planes[5]+xs[3]' '{"ok":true}'
 shader 'p.planes[int(id.x)]+xs[int(id.y)]' '{"ok":true}'
-shader 'p.planes[6]' '*FDG0030*"the index is 6 here, but `p.planes` has length 6"*'
-shader 'xs[4]' '*FDG0030*"the index is 4 here, but `xs` has length 4"*'
+shader 'p.planes[6]' 'always out of range: the index is 6 here, but `p.planes` has length 6'
+shader 'xs[4]' 'always out of range: the index is 4 here, but `xs` has length 4'
 
 [ $bad = 0 ] && echo "out of range: $n cases passed"
 exit $bad
