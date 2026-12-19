@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1984,6 +1984,67 @@ class Gen:
         self.emit("\tprint(\"SELFCHECK failed\")")
         self.emit("}")
 
+    def codec_stmt(self):
+        """Instances of generic structs, enums with values (also recursive) and `T?` through json and reflect: written,
+        read back and written again, alone and inside each other's calls. Some instances are only used."""
+        r, p = self.r, self.name("C").upper()
+        self.uses |= {"json", "reflect"}
+        box, en = p + "Box", p + "En"
+        basic = {"int": lambda d: str(r.randint(-9, 99)), "str": lambda d: r.choice(['"a b"', '""', '"q\\"\\\\é"']), "bool": lambda d: r.choice(["true", "false"]),
+                 "f64": lambda d: r.choice(["0.5", "-2.0", "1e300"]), "long": lambda d: str(r.randint(0, 1 << 60))}
+        fields = [("v", "T")] + r.sample([("r", "int"), ("xs", "[T]"), ("o", "T?"), ("m", "{str: T}"), ("s", "str")], r.randint(0, 3))
+        r.shuffle(fields)
+        variants = [(f"{p}V{k}", [r.choice([*basic, "[int]", en, f"[{en}]", "int?", f"{box}[int]"]) for _ in range(r.randint(1, 2))]) for k in range(r.randint(1, 3))]
+        none = r.random() < 0.6 or any(en in t for _, ts in variants for t in ts)
+        if none:  # a variant without values ends the recursion; it stands anywhere, also last
+            variants.insert(r.randint(0, len(variants)), (p + "No", []))
+        self.extra.append(f"struct {box}[T] {{\n" + "".join(f"\t{f}: {t}\n" for f, t in fields) + "}\n")
+        self.extra.append(f"enum {en} {{\n" + "".join(f"\t{v}" + (f"({', '.join(ts)})" if ts else "") + "\n" for v, ts in variants) + "}\n")
+
+        def value(t, d):
+            if t in basic:
+                return basic[t](d)
+            if t.endswith("?"):
+                return "none" if r.random() < 0.4 else value(t[:-1], d + 1)
+            if t == en:
+                v, ts = r.choice([x for x in variants if d < 3 or not x[1]] or variants)
+                return f"{en}.{v}" + (f"({', '.join(value(x, d + 1) for x in ts)})" if ts else "")
+            if t.startswith(box):
+                inner = t[len(box) + 1:-1]
+                return f"{box} {{ " + ", ".join(f"{f}: {value(x.replace('T', inner), d + 1)}" for f, x in fields) + " }"
+            if t.startswith("{"):
+                return "{" + ", ".join(f'"{k}": {value(t[6:-1], d + 1)}' for k in "ab"[:r.randint(1, 2)]) + "}"
+            return "[" + ", ".join(value(t[1:-1], d + 1) for _ in range(r.randint(1, 2))) + "]"
+
+        types = r.sample([f"{box}[{t}]" for t in (*basic, "[int]", en)] + [f"{box}[{box}[int]]", en, f"[{en}]", f"[{box}[str]]", f"{{str: {en}}}"], r.randint(2, 5))
+        for t in types:
+            x, b = self.name("cx"), self.name("cb")
+            v = value(t, 0)
+            used = t.startswith(box) and r.random() < 0.3
+            if box in t and not used:  # json.read and reflect.decode take no `Box[int]` as the type: in a struct
+                self.extra.append(f"struct {p}In{x} {{\n\tx: {t}\n}}\n")
+                t, v = f"{p}In{x}", f"{p}In{x} {{ x: {v} }}"
+            self.emit(f"let {x}: {t} = {v}")
+            if used:
+                self.emit(f"print({x}.v)" if t[len(box) + 1:-1] in basic else f"print(len([{x}]))")
+                continue
+            how = r.sample(["json", "reflect", "both", "twice"], r.randint(1, 3))
+            self.emit(f"print(json.write({x}))")
+            if "json" in how:
+                self.emit(f"if let {b} = json.read({t}, json.write({x})) {{")
+                self.emit(f'\tif json.write({b}) != json.write({x}) {{ print("SELFCHECK failed: json") }}')
+                self.emit("} else { print(\"SELFCHECK failed: json.read\") }")
+            if "reflect" in how:
+                self.emit(f"if let {b} = reflect.decode({t}, reflect.encode({x})) {{")
+                self.emit(f'\tif json.write({b}) != json.write({x}) {{ print("SELFCHECK failed: reflect") }}')
+                self.emit("} else { print(\"SELFCHECK failed: reflect.decode\") }")
+            if "both" in how:
+                self.emit(f"print(json.write(reflect.decode({t}, reflect.encode({x}))??{x}))")
+            if "twice" in how:
+                self.emit(f"print(len(reflect.encode(json.read({t}, json.write({x}))??{x})))")
+            if r.random() < 0.3:
+                self.emit(f"print(reflect.name({t})+join(reflect.fields({t}), \" \"))" if t == en else f"print(reflect.id({t}) != 0)")
+
     def keep_stmt(self):
         """Things made before a loop get something new in each round, in every way in which the language can reach a
         store: directly, in a function given by name or as a closure, in the functions that take functions, in a job,
@@ -2267,12 +2328,7 @@ class Gen:
         self.extra += [f"fn {h}(k: int) -> int {{"] + ["\t" + l for l in run] + ["}"]
         self.host(h, ri(1, 3), 1)
 
-    def replace_stmt(self):
-        """Rounds that replace values in older data, small and large ones, and go on with the old value: read it, change
-        it, grow it, keep it outside of the loop, return it. Each value tells whether it is whole."""
-        if self.lam or self.loops:
-            return self.print_stmt()
-        h, ri, pick = self.name("rep"), self.r.randint, self.pick
+    def rep_base(self):
         if "struct RepSub {" not in self.extra:
             self.extra += ["struct RepSub {", "\tn: int", "\tname: str", "\ttags: [str]", "}",
                            "struct RepAll {", "\ta: RepSub", "\tb: RepSub", "\to: RepSub?", "\titems: [RepSub]", "\tmore: [RepSub]", "\tnames: [str]", "\tat: {str: RepSub}", "\tt: {int: str}", "}",
@@ -2285,6 +2341,63 @@ class Gen:
                            "fn rep_ats(m: {str: RepSub}) -> int {", "\tvar n = 0", "\tfor k in keys(m) { if k != rep_text(m[k].n) { n++ } else { n += rep_bad(m[k]) } }", "\treturn n", "}",
                            "fn rep_look(w: RepAll) -> int {", "\tvar n = rep_bad(w.a)+rep_bad(w.b)+rep_bads(w.items)+rep_bads(w.more)+rep_texts(w.names)+rep_map(w.t)+rep_ats(w.at)", "\tif let x = w.o { n += rep_bad(x) }", "\treturn n", "}",
                            "fn rep_all() -> RepAll {", "\treturn RepAll { a: rep_sub(1), b: rep_sub(2), o: none, items: [rep_sub(3), rep_sub(4), rep_sub(5)], more: [rep_sub(6)], names: [rep_text(1), rep_text(2)], at: {}, t: {} }", "}"]
+
+    def inner_stmt(self):
+        """An inner loop replaces values in data older than both loops, while something of the outer round still holds
+        the old ones: a variable, a struct, an array, a map, an enum, the array that `for` walks, a binding of `match`
+        or `if let`, a text. Read after the inner loop, when nothing may have been freed."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        self.rep_base()
+        if "enum RepHold {" not in self.extra:
+            self.extra += ["enum RepHold {", "\tNone", "\tOne(RepSub)", "\tMany([RepSub])", "}", "struct RepBox {", "\tx: RepSub", "\tl: [RepSub]", "\ts: str", "}",
+                           "fn rep_hold(e: RepHold) -> int {", "\tmatch e {", "\t\tNone => { return 0 }", "\t\tOne(x) => { return rep_bad(x) }", "\t\tMany(l) => { return rep_bads(l) }", "\t}", "}"]
+        h, ri, pick = self.name("inner"), self.r.randint, self.pick
+        lit = lambda n: f"RepSub {{ n: {n}, name: rep_text({n}), tags: [rep_text({n}+1)] }}"
+        many, steps, rounds = pick([1, 3, 20, 130, 700]), ri(2, 12), ri(2, 12)
+        # what the inner loop replaces
+        puts = {"a": [f"w.a = {lit('r+j')}"], "items": ["w.items = []", f"for i in 0..{many} {{ push(w.items, {lit('i+r+j')}) }}"], "item": [f"w.items[j%len(w.items)] = {lit('r+j+7')}"],
+                "names": ["w.names = []", f"for i in 0..{many} {{ push(w.names, rep_text(i+j)) }}"], "name": ["w.names[j%len(w.names)] = rep_text(r+j+8)"],
+                "t": ["w.t = {}", f"for i in 0..{many} {{ w.t[i+j] = rep_text(i+j) }}"], "at": ["w.at = {}", f"for i in 0..{many} {{ w.at[rep_text(i+j)] = {lit('i+j')} }}"], "o": [f"w.o = {lit('r+j+9')}"]}
+        what = self.r.sample(list(puts), ri(1, 4))
+        inner = [l for k in what for l in puts[k]]
+        if self.chance(0.5):
+            inner.insert(0, "let junk = map(range(0, 9), i => rep_text(i*j))")
+        if self.chance(0.4):  # the old value of the step, too
+            inner = ["let y = w.items"] + inner + ["bad += rep_bads(y)"]
+        if self.chance(0.2):
+            inner.append(f"if j == {ri(0, steps - 1)} {{ {pick(['break', 'continue'])} }}")
+        # what the outer round holds meanwhile: (before the inner loop, after it), or lines around the loop
+        hold = [(["let q = w.a"], ["bad += rep_bad(q)"]), (["let q = w.items"], ["bad += rep_bads(q)"]), (["let q = w.names"], ["bad += rep_texts(q)"]), (["let q = w.t"], ["bad += rep_map(q)"]),
+                (["let q = w.at"], ["bad += rep_ats(q)"]), (["let q = w.items[0]"], ["bad += rep_bad(q)"]), (["let q = w.names[0]"], ["bad += rep_texts([q])"]), (["let q = str(w.names[0])"], ["bad += rep_texts([q])"]),
+                (["let q = w.a.name"], ["bad += rep_texts([q])"]), (["let q = w.a.tags"], ["bad += rep_texts(q)"]), (["let q = [w.a, w.items[0]]"], ["bad += rep_bads(q)"]),
+                (["let q = RepBox { x: w.a, l: w.items, s: w.names[0] }"], ["bad += rep_bad(q.x)+rep_bads(q.l)+rep_texts([q.s])"]), (['let q = { "k": w.a, "l": w.items[0] }'], ['bad += rep_bad(q["k"])+rep_bad(q["l"])']),
+                (["let q = RepHold.One(w.a)"], ["bad += rep_hold(q)"]), (["let q = RepHold.Many(w.items)"], ["bad += rep_hold(q)"]), (["let q = w.o"], ["if let x = q { bad += rep_bad(x) }"]),
+                (["let q = filter(w.items, x => x.n >= 0)"], ["bad += rep_bads(q)"]), (["let q = keys(w.at)"], ["bad += rep_texts(q)"]), (["let q: fn() -> RepSub = () => w.a"], ["bad += rep_bad(q())"]),
+                (["let a = w.a", "let q: fn() -> RepSub = () => a"], ["bad += rep_bad(q())"]), (["var q = w.a", "if r%2 == 0 { q = w.items[0] }"], ["bad += rep_bad(q)"]), ([], [])]
+        loop = [f"for j in 0..{steps} {{"] + ["\t" + l for l in inner] + ["}"]
+        if self.chance(0.65):
+            before, after = pick(hold)
+            body = before + loop + after
+        else:
+            tab = ["\t" + l for l in loop]
+            body = pick([["for q in w.items {"] + tab + ["\tbad += rep_bad(q)", "\tif len(w.items) > 50 { break }", "}"], ["for q in w.names {"] + tab + ["\tbad += rep_texts([q])", "\tif len(w.names) > 50 { break }", "}"],
+                         ["if let q = w.o {"] + tab + ["\tbad += rep_bad(q)", "}"], ["for k in keys(w.at) {"] + tab + ["\tbad += rep_texts([k])", "\tbreak", "}"],
+                         ["let e = RepHold.One(w.a)", "match e {", "\tOne(q) => {"] + ["\t" + l for l in tab] + ["\t\tbad += rep_bad(q)", "\t}", "\t_ => {}", "}"]])
+        if self.chance(0.3):
+            body.append(f"w.b = {lit('r+3')}")
+        if self.chance(0.2):  # one more loop around
+            body = ["for z in 0..3 {"] + ["\t" + l for l in body] + ["}"]
+        self.extra += [f"fn {h}(k: int) -> int {{", "\tlet w = rep_all()", "\tvar bad = k-k", f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body] + ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
+        self.host(h, ri(1, 3), 0)
+
+    def replace_stmt(self):
+        """Rounds that replace values in older data, small and large ones, and go on with the old value: read it, change
+        it, grow it, keep it outside of the loop, return it. Each value tells whether it is whole."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, ri, pick = self.name("rep"), self.r.randint, self.pick
+        self.rep_base()
         lit = lambda n: f"RepSub {{ n: {n}, name: rep_text({n}), tags: [rep_text({n}+1)] }}"
         many = lambda: pick([2, 3, 20, 130, 700])
         fill = {"items": lambda v, n, k: f"for i in 0..{n} {{ push({v}, {lit(f'i+r+{k}')}) }}", "names": lambda v, n, k: f"for i in 0..{n} {{ push({v}, rep_text(i+r+{k})) }}",
@@ -2320,6 +2433,90 @@ class Gen:
             body += ([f"let held = w.{f}"] if hold else []) + [f"for j in 0..{ri(2, 6)} {{"] + ["\t" + l for l in inner] + (["\tif j == 2 { break }"] if self.chance(0.3) else []) + ["}"]
             late += [f"bad += {test[f]}(held)"] if hold else []
         self.extra += [f"fn {h}(k: int) -> int {{", "\tlet w = rep_all()", "\tvar bad = k-k"] + ["\t" + l for l in before] + [f"\tfor r in 0..{rounds} {{"] + ["\t\t" + l for l in body + late] + ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
+        self.host(h, ri(1, 3), 0)
+
+    def move_stmt(self):
+        """Values that a call makes go into older data: at once or through a local, which the round uses and changes before
+        and after the store and after the place got another value; stored twice or only in an `if`, with parts of them
+        in other places; from functions that return a parameter, a part of it or one array twice, and from `map` and
+        `array` with items that share data. Each value tells whether it is whole."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        self.rep_base()
+        if "struct RepPair {" not in self.extra:
+            self.extra += ["struct RepPair {", "\tx: [RepSub]", "\ty: [RepSub]", "}", "fn rep_same(l: [RepSub]) -> [RepSub] { return l }", "fn rep_one(l: [RepSub], i: int) -> RepSub { return l[i%len(l)] }",
+                           "fn rep_either(l: [RepSub], i: int) -> [RepSub] {", "\tif i%2 == 0 { return l }", "\treturn [rep_sub(i), l[0]]", "}",
+                           "fn rep_make(n: int, k: int) -> [RepSub] {", "\tlet l: [RepSub] = []", "\tfor i in 0..n { push(l, rep_sub(i+k)) }", "\treturn l", "}",
+                           "fn rep_pair(l: [RepSub]) -> RepPair { return RepPair { x: l, y: l } }", "fn rep_new_pair(n: int) -> RepPair {", "\tlet l = rep_make(n, n)", "\treturn RepPair { x: l, y: l }", "}",
+                           "fn rep_lines(l: [str]) -> [str] { return l }", "fn rep_names(n: int, k: int) -> [str] { return map(range(0, n), i => rep_text(i+k)) }",
+                           "fn rep_put(w: RepAll, l: [RepSub]) { w.items = l }", "fn rep_dict(k: int) -> {int: str} { return {k: rep_text(k), k+1: rep_text(k+1)} }"]
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        h = self.name("move")
+        many = lambda: pick([1, 2, 3, 20, 130, 700])
+        made, count, body, late, before = [], 0, [], [], []
+
+        def maker(f):
+            n, k = many(), ri(0, 9)
+            subs = [f"map(range(0, {n}), i => rep_sub(i+r+{k}))", "copy(w.items)", "copy(w.more)", "w.items[0..]", "w.items[0..1]", "slice(w.items, 0, len(w.items))", "filter(w.items, x => x.n%3 != 7)",
+                    f"array({n}, rep_sub(r+{k}))", f"array({n}, w.a)", f"map(range(0, {n}), i => w.a)", f"map(w.items, x => x)", f"map(w.items, x => RepSub {{ n: x.n, name: x.name, tags: x.tags }})",
+                    f"rep_make({n}, r+{k})", "rep_same(w.items)", "rep_same(w.more)", f"rep_same(rep_make({n}, r))", "rep_either(w.items, r)", f"rep_either(rep_make({n}, r), r)", "rep_pair(w.items).x", f"rep_new_pair({n}).y",
+                    f"[rep_sub(r+{k}), w.a]", "[rep_one(w.items, r), rep_one(w.items, r+1)]", f"rep_same([rep_sub(r), rep_sub(r+{k})])"]
+            subs += [f"rep_same({o})" for o, g in made if g == "items"] + [f"map({o}, x => x)" for o, g in made if g == "items"]
+            lines = [f"array({n}, rep_text(r+{k}))", f"map(range(0, {n}), i => rep_text(i+r))", f"map(range(0, {n}), i => w.names[0])", "copy(w.names)", "w.names[0..1]", "filter(w.names, x => len(x) > 3)", "map(w.items, x => x.name)",
+                     f"rep_names({n}, r+{k})", "rep_lines(w.names)", "rep_lines([rep_text(r), w.a.name])", 'map(split(join(w.names, ";"), ";"), x => x)', "rep_lines(copy(w.a.tags))", "copy(w.a.tags)"]
+            dicts = [f"{{r: rep_text(r), r+{k + 1}: rep_text(r+{k + 1})}}", "copy(w.t)", f"rep_dict(r+{k})"]
+            ats = ["{rep_text(r): rep_sub(r)}", "copy(w.at)", "{w.a.name: w.a}"]
+            return pick({"items": subs, "names": lines, "t": dicts, "at": ats, "a": [f"rep_sub(r+{k})", "rep_one(w.items, r)", f"rep_one(rep_make({n}, r), r)", "RepSub { n: w.b.n, name: w.b.name, tags: copy(w.b.tags) }"]}[f])
+
+        def change(x, f):
+            return {"items": pick([f"push({x}, rep_sub(r+1))", f"{x}[0] = rep_sub(r+2)", f"{x}[0].tags = [rep_text({x}[0].n+1)]", f"for i in 0..{many()} {{ push({x}, rep_sub(i)) }}", f"pop({x})\npush({x}, w.a)", f"push({x}, {x}[0])", f"reverse({x})"]),
+                    "names": pick([f"push({x}, rep_text(r+1))", f"{x}[0] = rep_text(r+2)", f"for i in 0..{many()} {{ push({x}, rep_text(i)) }}", f"sort({x})"]),
+                    "t": pick([f"{x}[r+5] = rep_text(r+5)", f"for i in 0..{many()} {{ {x}[i] = rep_text(i) }}", f"remove({x}, r)"]), "at": f"{x}[rep_text(r+6)] = rep_sub(r+6)",
+                    "a": pick([f"push({x}.tags, rep_text(r))", f"{x}.tags = copy({x}.tags)", f"{x}.name = rep_text({x}.n)"])}[f].split("\n")
+
+        test = {"items": "rep_bads", "names": "rep_texts", "t": "rep_map", "at": "rep_ats", "a": "rep_bad"}
+        for _ in range(ri(1, 3)):
+            f = pick(["items", "items", "items", "names", "names", "t", "at", "a"])
+            if chance(0.25):
+                body.append(f"w.{f} = {maker(f)}")
+                continue
+            count += 1
+            x = f"b{count}"
+            if chance(0.12):
+                before.append(f"var {x} = w.{f}")
+                body.append(f"{x} = {maker(f)}")
+            else:
+                body.append(f"let {x} = {maker(f)}")
+            if chance(0.35):
+                body += change(x, f)
+            place = {"items": ["w.items", "w.items", "w.more"], "a": ["w.a", "w.b", "w.items[r%len(w.items)]", "w.o"]}.get(f, [f"w.{f}"])
+            stores = [f"{q} = {x}" for q in self.r.sample(place, min(len(place), pick([1, 1, 2])))]
+            if f == "items" and chance(0.2):
+                stores[0] = f"rep_put(w, {x})"
+            if chance(0.25):
+                stores[-1] = f"if r%{ri(2, 3)} == 0 {{ {stores[-1]} }}"
+            body += stores
+            part = {"items": [f"w.a = {x}[0]", f"w.items[0] = {x}[len({x})-1]", f"w.names[0] = {x}[0].name", f"w.names = copy({x}[0].tags)", f"w.more = {x}[0..1]", f"w.o = {x}[0]", f"w.at[{x}[0].name] = {x}[0]"],
+                    "names": [f"w.names[0] = {x}[len({x})-1]", f"w.more = [RepSub {{ n: r, name: rep_text(r), tags: [rep_text(r+1), {x}[0]] }}]"], "a": [f"w.names = copy({x}.tags)", f"w.items = [{x}, {x}]"], "t": [], "at": []}[f]
+            if part and chance(0.4):
+                body.append(pick(part))
+            if chance(0.4):
+                body += change(x, f)
+            if chance(0.5):  # the place gets another value while the local goes on
+                body.append(f"w.{f} = {maker(f)}")
+                if chance(0.4):
+                    body += change(x, f)
+            if chance(0.75):
+                (late if chance(0.6) else body).append(f"bad += {test[f]}({x})")
+            if f in ("items", "names"):
+                made.append((x, f))
+        for f in ("items", "names", "more"):  # no place may be empty in the next round
+            late.append(f"if len(w.{f}) == 0 || len(w.{f}) > 5000 {{ w.{f} = [{'rep_text(r)' if f == 'names' else 'rep_sub(r)'}] }}")
+        late.insert(0, "let junk = map(range(0, 9), i => rep_text(i*r))") if chance(0.5) else None
+        if chance(0.2):
+            late.append(f"if r == {ri(1, 12)} {{ {pick(['break', 'return bad+rep_look(w)'])} }}")
+        self.extra += [f"fn {h}(k: int) -> int {{", "\tlet w = rep_all()", "\tvar bad = k-k"] + ["\t" + l for l in before] + [f"\tfor r in 0..{pick([2, 5, 20, 40])} {{"] + ["\t\t" + l for l in body + late]
+        self.extra += ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
         self.host(h, ri(1, 3), 0)
 
     def module_stmt(self):

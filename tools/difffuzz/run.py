@@ -217,6 +217,11 @@ class Runner:
         if tsan:
             o = self.asan(p, "thread")
             if o is not None:
+                # at `_exit` ThreadSanitizer writes out the buffer of stdout, which the handler of a stack overflow has
+                # already written by hand: the end of the output comes twice
+                ref = res.get("jit")
+                if ref and len(o) == len(ref) == 4 and o[2] == ref[2] == "FDG1009" and o[1].startswith(ref[1]) and ref[1].endswith(o[1][len(ref[1]):]):
+                    o = (o[0], ref[1], *o[2:])
                 res["tsan"] = o
         if re.search(r"\bparallel\b", src):
             # whether a line of `parallel { }` after the one that fails still ran (and printed) is a matter of
