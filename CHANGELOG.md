@@ -76,7 +76,8 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - `image`: PNG files are written by Fledge's own encoder. Short trials on the picture decide whether it looks for
   repeated parts. Photos are written 4 to 10 times as fast as with zlib at level 2, text and user interfaces 2 times,
   and a noisy picture with stripes 2 times. Files were at most 1.15 times as large in our tests, often smaller
-  (bench/modules/README.md).
+  (bench/modules/README.md). Pictures without transparency are written as RGB, without alpha: photos are about 14%
+  smaller, and `read` gives the same pixels as before.
 - `image.read` and `audio.read` read from pipes too (`/dev/stdin`, a named pipe), with the same results as from a file.
 
 ### Tools
