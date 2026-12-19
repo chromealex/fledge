@@ -18,7 +18,7 @@ fn main() {
 	} else if a[0]=="png-write" {
 		print(len(image.encode(img, "png", 0)?)>0)
 	} else if a[0]=="jpeg-write" {
-		print(len(image.encode(img, "jpg", 90)?)>0)
+		print(len(image.encode(img, "jpg", 91)?)>0)
 	} else {
 		print(str(img.width)+"x"+str(img.height))
 	}

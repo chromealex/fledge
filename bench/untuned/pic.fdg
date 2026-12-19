@@ -1,0 +1,35 @@
+// pic read FILE N: reads a PNG or JPEG into RGBA N times, prints its size. pic png FILE N and pic jpeg FILE N: writes it
+// to memory N times (JPEG: quality 91), prints the bytes. pic save-png FILE OUT, pic save-jpeg FILE OUT: to a file.
+// rgb and save-rgb: PNG of an opaque picture, where the other languages get RGB data. Fledge has RGBA only.
+use image
+
+fn main() {
+	let a = args()
+	let img = image.read(a[1])?
+	if starts_with(a[0], "save-") {
+		// image.write takes no quality
+		let kind = match a[0] {
+			"save-jpeg" => "jpg"
+			_ => "png"
+		}
+		write_file(a[2], str(image.encode(img, kind, 91)?))
+		return
+	}
+	var out = str(img.width)+"x"+str(img.height)
+	let n = int(a[2])
+	if a[0]=="read" {
+		for _ in 1..n {
+			let again = image.read(a[1])?
+			out = str(again.width)+"x"+str(again.height)
+		}
+	} else {
+		let kind = match a[0] {
+			"jpeg" => "jpg"
+			_ => "png"
+		}
+		for _ in 0..n {
+			out = str(len(image.encode(img, kind, 91)?))
+		}
+	}
+	print(out)
+}

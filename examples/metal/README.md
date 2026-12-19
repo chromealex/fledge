@@ -21,16 +21,17 @@ Regenerate the bindings (Xcode or the Command Line Tools):
 
 ```
 python3 ../../tools/objc_bindgen.py $(cat bindgen.args) -o apple.fdg
+fledge fmt apple.fdg
 ```
 
 `tests/objc.sh` does all of this on macOS. The page of the runtime part: `fledge spec objc`.
 
 ## Limits
 
-- arm64 only (Apple silicon, iOS): the generator lowers structs by value with the arm64 calling convention.
-- Objects are `ptr`; ownership is manual (no ARC): +1 results need `objc.release`, the rest live until the pool
-  is drained.
+- macOS on arm64 and x86-64 (tested under Rosetta); iOS is not tested.
+- Objects are released by the regions that took them, so the files have no retain, release or pool. What a
+  callback stores stays until the program ends: make objects that live long before `run(app)`.
 - `fledge run --interpret` cannot make blocks or classes (it cannot give function values to C).
-- Messages that return a struct and take more than two integer arguments, or float arguments, are left out (listed
-  at the end of the generated file).
+- Methods that the generator cannot express (variadic ones, unions) are left out and listed at the end of the
+  generated file.
 - A function value given to a block or a method must outlive it: a named function, or one made in `main`.

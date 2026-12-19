@@ -516,6 +516,30 @@ fn main() {
 
 fledge fix: no
 
+## FDG0024 a contract always fails
+
+A `requires`, `ensures` or `invariant` is certainly false at a call that `main` certainly reaches (spec/contracts.md). Pass a value that the clause allows, or correct the clause.
+
+```wrong
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
+fn main() {
+	print(root(-4))
+}
+```
+
+```right
+fn root(n: int) -> int requires n>=0 {
+	return n
+}
+fn main() {
+	print(root(4))
+}
+```
+
+fledge fix: no
+
 ## FDG0025 package command failed
 
 The package, version or index could not be had, or versions do not fit together; the message names who asks for what.
@@ -560,6 +584,25 @@ geom = { git = "http://a.example/geom", version = "1.0.0" }
 ```right
 [dependencies]
 geom = { git = "../geom", version = "1.0.0" }
+```
+
+fledge fix: no
+
+## FDG0028 capability not declared
+
+A package uses files, the network, C and so on (names: `fledge spec permissions`) without saying so. Its author adds the name to `capabilities` of its fledge.toml.
+
+```wrong
+[package]
+name = "geom"
+version = "1.0.0"
+```
+
+```right
+[package]
+name = "geom"
+version = "1.0.0"
+capabilities = "read"
 ```
 
 fledge fix: no
@@ -1191,7 +1234,7 @@ fn f(n: int) -> int requires n>0 {
 	return n
 }
 fn main() {
-	print(f(0))
+	print(f(len(args())))
 }
 ```
 
@@ -1434,3 +1477,220 @@ fn main() {
 ```
 
 fledge fix: yes
+
+## FDG2101 unused variable
+
+Only from `fledge lint`. A variable is never read: often the wrong name was used below. Remove it, or write `let _ = f()` to say that the value does not matter. The fix keeps calls.
+
+```wrong
+fn main() {
+	let half = 4/2
+	let name = "tea"
+	print(half)
+}
+```
+
+```right
+fn main() {
+	let half = 4/2
+	print(half)
+}
+```
+
+fledge fix: yes
+
+## FDG2102 unused module
+
+Only from `fledge lint`. Nothing in the file uses this `use` line. Not reported when loading the module may do something.
+
+```wrong
+use time
+fn main() {
+	print(1)
+}
+```
+
+```right
+fn main() {
+	print(1)
+}
+```
+
+fledge fix: yes
+
+## FDG2103 a var that never changes
+
+Only from `fledge lint`. A number, bool or str declared with `var` is never assigned again. Use `let`, or assign it where you meant to.
+
+```wrong
+fn main() {
+	var n = 4
+	print(n)
+}
+```
+
+```right
+fn main() {
+	let n = 4
+	print(n)
+}
+```
+
+fledge fix: yes
+
+## FDG2104 result not used
+
+Only from `fledge lint`. The built-in returns a new value and changes nothing, and the statement drops that value.
+
+```wrong
+fn main() {
+	var s = " a "
+	s += "b "
+	trim(s)
+	print(s)
+}
+```
+
+```right
+fn main() {
+	var s = " a "
+	s += "b "
+	s = trim(s)
+	print(s)
+}
+```
+
+fledge fix: no
+
+## FDG2105 both sides the same
+
+Only from `fledge lint`. A condition compares a value with itself, or a variable is assigned to itself: one side should be another name.
+
+```wrong
+fn same(a: int, b: int) -> bool {
+	if a==a {
+		return true
+	}
+	return b==0
+}
+fn main() {
+	print(same(1, 2))
+}
+```
+
+```right
+fn same(a: int, b: int) -> bool {
+	if a==b {
+		return true
+	}
+	return b==0
+}
+fn main() {
+	print(same(1, 2))
+}
+```
+
+fledge fix: no
+
+## FDG2106 condition always true or false
+
+Only from `fledge lint`. The values the two sides can have decide the comparison before it runs.
+
+```wrong
+fn main() {
+	let names = args()
+	if len(names)<0 {
+		print("none")
+	}
+}
+```
+
+```right
+fn main() {
+	let names = args()
+	if len(names)==0 {
+		print("none")
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2107 condition tested twice
+
+Only from `fledge lint`. An `else if` repeats a condition from above it, so its branch never runs.
+
+```wrong
+fn main() {
+	let n = len(args())
+	if n==1 {
+		print("one")
+	} else if n==1 {
+		print("two")
+	}
+}
+```
+
+```right
+fn main() {
+	let n = len(args())
+	if n==1 {
+		print("one")
+	} else if n==2 {
+		print("two")
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2108 loop without end
+
+Only from `fledge lint`. The condition uses only local variables that the loop never changes, and nothing leaves the loop. `while true` is fine.
+
+```wrong
+fn main() {
+	let n = len(args())
+	let i = 0
+	while i<n {
+		print(i)
+	}
+}
+```
+
+```right
+fn main() {
+	let n = len(args())
+	var i = 0
+	while i<n {
+		print(i)
+		i++
+	}
+}
+```
+
+fledge fix: no
+
+## FDG2109 function never called
+
+Only from `fledge lint`. No file of the program names this function. Only for a main file that has `fn main`.
+
+```wrong
+fn twice(n: int) -> int {
+	return n*2
+}
+fn main() {
+	print(4)
+}
+```
+
+```right
+fn twice(n: int) -> int {
+	return n*2
+}
+fn main() {
+	print(twice(2))
+}
+```
+
+fledge fix: no

@@ -9,7 +9,7 @@ if ($work === "resize") {
     echo imagesx($s), "x", imagesy($s), " ", imagesx($m), "x", imagesy($m), "\n";
 } elseif ($work === "png-write" || $work === "jpeg-write") {
     ob_start();
-    $work === "png-write" ? imagepng($img) : imagejpeg($img, null, 90);
+    $work === "png-write" ? imagepng($img) : imagejpeg($img, null, 91);
     echo strlen(ob_get_clean()) > 0 ? "true" : "false", "\n";
 } else {
     echo $w, "x", $h, "\n";

@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 mod conc;
+mod shared;
 mod generic;
 mod sums;
 pub mod global;
@@ -373,6 +374,7 @@ pub const TYPE_NAMES: &[(&str, Ty)] = &[
     ("bool", Ty::Bool),
     ("str", Ty::Str),
     ("ptr", Ty::Ptr),
+    ("objc.id", Ty::Obj),
     ("i8", Ty::I8),
     ("i16", Ty::I16),
     ("u8", Ty::U8),
@@ -803,6 +805,9 @@ pub fn check(files: &Files, p: &mut Prog, uses: Option<&mut Vec<(Span, usize, St
         let sp = Span::default();
         let variants = names.iter().zip(tys).map(|(n, tys)| Variant { name: n.to_string(), sp, args: vec![], at: Layout::new(&tys, 4), vat: Layout::default(), tys }).collect();
         p.enums.push(Enum { name: c.enums[i].0.clone(), sp, variants, names: names.join(" "), value: false, vat: Layout::default() });
+    }
+    if c.errs.is_empty() {
+        c.errs.extend(shared::races(p));
     }
     if let Some(u) = uses {
         u.extend(c.used.unwrap());
@@ -1309,7 +1314,7 @@ impl<'a> Checker<'a> {
     }
     fn name(&self, t: &Ty) -> String {
         match t {
-            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr => {
+            Ty::Int | Ty::Long | Ty::U64 | Ty::I128 | Ty::U128 | Ty::I8 | Ty::I16 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::F32 | Ty::Float | Ty::Bool | Ty::Str | Ty::Ptr | Ty::Obj => {
                 type_name(t).into()
             }
             Ty::Void => "nothing".into(),
@@ -1513,7 +1518,7 @@ impl<'a> Checker<'a> {
 
     fn c_type(&mut self, t: &TyEx, ret: bool, at: Span) -> Ty {
         let ty = self.stored(t);
-        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Bool) || t.small();
+        let plain = |t: &Ty| matches!(t, Ty::Int | Ty::Long | Ty::U64 | Ty::Float | Ty::F32 | Ty::Ptr | Ty::Obj | Ty::Bool) || t.small();
         // the C code of a standard module knows the runtime: a struct is the address of its fields
         let std = self.files.all[self.at].std;
         let ok = match &ty {
@@ -1522,6 +1527,8 @@ impl<'a> Checker<'a> {
             Ty::Struct(_) => std || crate::interp::EMBEDDED.load(std::sync::atomic::Ordering::Relaxed),
             // a function value: C gets its address and calls it as spec/functions.md says
             Ty::Fn(..) => !ret,
+            // an object that a region owns comes only from the objc module, which records it (spec/modules/objc.md)
+            Ty::Obj => !ret || std,
             Ty::Arr(x) => !ret && (plain(x) || **x == Ty::Err),
             t => plain(t) || *t == Ty::Str,
         };
@@ -1534,7 +1541,7 @@ impl<'a> Checker<'a> {
                 TyEx::Name(_, sp) | TyEx::Map(_, sp, _) | TyEx::Opt(_, sp) | TyEx::Res(_, _, sp) => *sp,
                 _ => at,
             };
-            let what = if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
+            let what = if ret && ty == Ty::Obj { "an `extern fn` returns ptr; objc.own(p) or objc.take(p) makes it an objc.id that is released for you, so" } else if ret { "an `extern fn` returns a number, bool, str or ptr" } else { "C takes numbers, bool, str, ptr, function values, and arrays of numbers or ptr" };
             self.err("FDG0006", sp, format!("{what}, not {}", self.name(&ty)));
             return Ty::Err;
         }
@@ -1560,7 +1567,7 @@ impl<'a> Checker<'a> {
         }
         // objc_msgSend and its kin have no signature of their own: each call casts them to the types of the
         // method (spec/modules/objc.md); fdg_objc_block takes any function value
-        let any = x.sym.starts_with("objc_msgSend") || x.sym == "fdg_objc_block";
+        let any = x.sym.starts_with("objc_msgSend") || x.sym.starts_with("fdg_objc_msg_") || x.sym == "fdg_objc_block";
         match seen.get(&x.sym) {
             Some((old, _)) if *old != sig && !any => {
                 let m = format!("C function `{}` is declared elsewhere with other types; C has one signature per function", x.sym);
@@ -3784,7 +3791,7 @@ impl<'a> Checker<'a> {
                 ok &= self.need(&p.ty.clone(), "eq", "a value in a string", p.sp);
                 continue;
             }
-            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr) {
+            if matches!(p.ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Fn(..) | Ty::Ptr | Ty::Obj) {
                 let mut m = format!("only int, f64, bool, str and enums without values go into a string, found {}", self.name(&p.ty));
                 if p.ty == Ty::Arr(Box::new(Ty::Str)) {
                     m += "; join(items, \", \") makes one str";
@@ -4361,7 +4368,7 @@ impl<'a> Checker<'a> {
                     return if b == B::Print { Ty::Void } else { Ty::Str };
                 }
                 let bytes = b == B::Str && matches!(&a[0].ty, Ty::Arr(t) if **t == Ty::U8);
-                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Fn(..)) {
+                if !bytes && matches!(a[0].ty, Ty::Arr(_) | Ty::Map(..) | Ty::Struct(_) | Ty::Enum(_, 0) | Ty::Void | Ty::Ptr | Ty::Obj | Ty::Fn(..)) {
                     let also = if b == B::Str { " (or [u8], for its bytes)" } else { "" };
                     let hint = if a[0].ty == Ty::Ptr { "; `c.text(p)` reads a C text, `c.is_null(p)` checks for null".to_string() } else { self.advice(&a[0].ty).to_string() };
                     let m = format!("`{n}` takes int, f64, bool or str{also}, found {}{hint}", self.name(&a[0].ty));
@@ -4877,7 +4884,6 @@ fn fit(v: i128, ty: &Ty) -> Result<i128, &'static str> {
         _ => Ok(v), // an i128 or the bits of a u128
     }
 }
-/// The value of a checked constant, computed exactly as at run time.
 /// Does the constant expression use a value whose check failed?
 fn uses_err(e: &Expr) -> bool {
     has_err(&e.ty)
@@ -4888,7 +4894,15 @@ fn uses_err(e: &Expr) -> bool {
         }
 }
 
+/// The value of a checked constant, computed exactly as at run time: an f32 is rounded after each operation. (f64 has
+/// more than twice the digits of f32, so rounding the f64 result gives the f32 result.)
 fn fold(e: &Expr) -> Result<EK, &'static str> {
+    Ok(match fold_wide(e)? {
+        EK::Float(v) if e.ty == Ty::F32 => EK::Float(v as f32 as f64),
+        k => k,
+    })
+}
+fn fold_wide(e: &Expr) -> Result<EK, &'static str> {
     let (op, l, r) = match &e.k {
         EK::Widen(x) => return fold(x),
         EK::Inv(x) => {

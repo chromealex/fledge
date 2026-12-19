@@ -1,0 +1,13 @@
+// expect FDG0012 "with a copy of its own"
+fn hit(a: [int]) -> int {
+	a[0] += 1
+	return a[0]
+}
+
+fn main() {
+	let xs = [0]
+	let f: fn() -> int = () => hit(xs)
+	let t = spawn f()
+	wait(t)
+	print(xs[0])
+}

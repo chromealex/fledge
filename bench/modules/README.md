@@ -768,53 +768,53 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 ### Compiled: run time, seconds
 
-<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-time unit=" s" title="math: run time, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: run time, compiled](../charts/math-time.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 🔴 0.0906 | 🔴 0.0921 | 🟢 **0.0815** | 0.0855 |
-| trig | 🔴 0.133 | 🔴 0.133 | 🟢 **0.0852** | 0.0883 |
+| explog | 🔴 0.0892 | 🔴 0.0917 | 🟢 **0.0814** | 0.0856 |
+| trig | 0.0939 | 🔴 0.133 | 🟢 **0.0851** | 0.0879 |
 
 ### Compiled: peak memory, MB
 
-<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-memory unit=" MB" title="math: peak memory, compiled" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: peak memory, compiled](../charts/math-memory.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
-| explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
-| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.4 | 🟢 **1.2** |
+| explog | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
+| trig | 🟢 **1.2** | 🟢 **1.2** | 🔴 1.3 | 🟢 **1.2** |
 
 ### Compiled: size of the program, KB
 
-<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-size unit=" KB" title="math: program size" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: program size](../charts/math-size.svg)
 
 | | fledge --release | fledge | rust | c |
 |---|---:|---:|---:|---:|
 | explog | 51 | 52 | 🔴 425 | 🟢 **33** |
-| trig | 51 | 51 | 🔴 425 | 🟢 **33** |
+| trig | 51 | 52 | 🔴 425 | 🟢 **33** |
 
 ### Interpreters: run time, seconds (fledge run includes compiling to machine code)
 
-<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-interp-time unit=" s" title="math: run time, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: run time, interpreters](../charts/math-interp-time.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 1.51 | 0.0944 | 🔴 2.13 | 0.557 | 0.328 | 0.102 | 0.829 | 🟢 **0.0678** | 1.34 |
-| trig | 1.38 | 0.137 | 🔴 1.93 | 0.473 | 0.249 | 0.131 | 0.709 | 🟢 **0.0938** | 1.21 |
+| explog | 1.45 | 0.0959 | 🔴 2.13 | 0.554 | 0.324 | 0.101 | 0.832 | 🟢 **0.0698** | 1.33 |
+| trig | 1.35 | 0.136 | 🔴 1.9 | 0.469 | 0.24 | 0.13 | 0.715 | 🟢 **0.0944** | 1.21 |
 
 ### Interpreters: peak memory, MB
 
-<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.2; best of 5 runs" -->
+<!-- chart: math-interp-memory unit=" MB" title="math: peak memory, interpreters" caption="Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 12.7; best of 5 runs" -->
 ![math: peak memory, interpreters](../charts/math-interp-memory.svg)
 
 | | fledge interp | fledge run | python | php | node | bun | lua | luajit | ruby |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| explog | 5.3 | 9.8 | 10.4 | 22.2 | 🔴 37.7 | 24.9 | 🟢 **1.5** | 1.6 | 13.8 |
-| trig | 5.2 | 10.2 | 10.4 | 22.3 | 🔴 38.0 | 24.3 | 🟢 **1.4** | 1.6 | 13.8 |
+| explog | 5.0 | 9.7 | 10.4 | 22.0 | 🔴 36.7 | 24.9 | 🟢 **1.4** | 1.6 | 13.9 |
+| trig | 4.9 | 8.8 | 10.4 | 22.0 | 🔴 36.9 | 24.3 | 🟢 **1.4** | 1.6 | 13.1 |
 
 ### Size of the source: lines / tokens
 
@@ -825,7 +825,7 @@ Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 17.6; median of 3 runs. 5 millio
 
 ## random
 
-Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 million random.int(1, 100) (ints) and random.f64() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: xoshiro256**; Rust: rand 0.9 SmallRng; the others their own generator. They print means, so the sequences need not agree.
+Apple M3 Ultra, Darwin 24.6.0, 2026-12-18, load 18.0; median of 3 runs. 50 million random.int(1, 100) (ints) and random.f64() (floats); five shuffles of 10 million ints and a million picks (shuffle). Fledge and C: the same algorithm written out, xoshiro256** for ints and shuffle, xoshiro256+ for floats, as its authors advise for doubles; Rust: the standard small generator of rand 0.9 (SmallRng, xoshiro256++); the others their own generator. They print means, so the sequences need not agree.
 
 ### Compiled: run time, seconds
 
@@ -1193,9 +1193,31 @@ comes; Rust is the image crate. Interpreters: Python with Pillow 12.3, PHP with 
 image library of their own and are left out. The interpreter rows show that the work is in the libraries:
 Fledge's interpreter calls the same C code.
 
-The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 26.5 MB, 5 times as slowly), Pillow 24.8 MB, the
-image crate (fast mode) 31.9 MB, plain stb 36 MB. Reading JPEG is slower than with Rust's decoder: stb decodes
-more slowly, and Fledge copies the pixels once more into its array. C has no `resize`: stb_image_resize2 is not vendored.
+`jpeg-write` uses quality 91 from now on, where all of them keep the colour at full resolution (4:4:4). The numbers
+below are from before that, at quality 90: Fledge, stb and Pillow halved the colour resolution there (4:2:0) and so had
+less to do than Rust and GD, which did not. The jpeg-write rows do not compare equal work until they are measured again.
+
+The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 27.8 MB), Pillow 24.8 MB, the image crate (fast mode)
+31.9 MB, plain stb 36 MB. C has no `resize`: stb_image_resize2 is not vendored.
+
+Fledge's PNG encoder by kind of picture. Sizes are multiples of stb's writer with zlib at level 2, which Fledge used
+before; "plain stb" is stb's writer with its own deflate, Pillow is as it comes. Times are CPU time of the encoder
+alone in ms, best of 7, Apple M3 Ultra, 2026-12-19, other programs running. "Runs only" is the encoder without its
+search for repeated parts. These are the pictures it was tuned on. Every file was decoded with Python's zlib and gave
+the same pixels.
+
+| Picture | size: Fledge | runs only | plain stb | Pillow | ms: Fledge | runs only | zlib 2 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 Kodak photos, 768 x 512 | 0.97-1.14 | 0.97-1.14 | 1.26-1.34 | 0.90-0.98 | 2.5-4.5 | 2.3-2.4 | 20-24 |
+| 7 desktop pictures of macOS | 0.71-0.90 | 0.71-0.90 | 1.24-1.37 | 0.87-0.95 | 23-56 | 23-57 | 130-539 |
+| this benchmark's picture, read from the JPEG | 1.07 | 1.07 | 1.36 | 0.94 | 78 | 74 | 713 |
+| the same before JPEG: stripes and noise | 1.15 | 1.32 | 1.38 | 0.85 | 261 | 76 | 528 |
+| photo with sensor noise, made, 1600 x 1200 | 0.98 | 1.26 | 1.41 | 0.97 | 44 | 11 | 83 |
+| page of text, 1600 x 2200 | 1.00 | 2.27 | 1.12 | 0.80 | 13 | 15 | 29 |
+| user interface, 2880 x 1800, dark and light | 0.90-0.91 | 1.24-1.30 | 1.17-1.19 | 0.77 | 22-23 | 20 | 48-49 |
+| sprites with soft edges, 1600 x 1200 | 0.92 | 1.62 | 0.99 | 0.76 | 17 | 8.8 | 34 |
+| smooth gradients | 0.83-0.97 | 1.71-2.73 | 1.01-1.26 | 0.65-0.75 | 5.8-11 | 6.4-10 | 14-19 |
+| one small tile repeated | 0.82-0.92 | 22-51 | 1.33-1.44 | 0.93-1.00 | 5.8-8.9 | 10-25 | 15-29 |
 
 Two tables per measure: compiled (Fledge `build --release` and `build`, C, Rust) and interpreters (bench/modules/interpreters.py: `fledge run --interpret`, `fledge run` (JIT) for reference, Python 3.10 (Pillow), PHP 8.6, Node.js 22, Bun, Lua 5.5, LuaJIT 2.1, Ruby 4.0). Apple M3 Ultra, macOS 15.6, rustc 1.99.1, Apple clang 17, 2026-12-18, load 18-20 (other agents); best of 5 runs (`bench.py 5 --min`), re-measured after all merges.
 

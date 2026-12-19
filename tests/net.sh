@@ -20,6 +20,10 @@ win=; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) win=1 ;; esac
 # Windows: a folder that native programs and Git Bash name the same way (C:/...), so that no path is translated
 [ -n "$win" ] && dir=$(cygpath -m "$dir")
 for f in "${files[@]}"; do
+    if grep -q '^use sqlite' "$f" && "$fledge" test "$f" 2>&1 | grep -q 'FDG0009\|was not found'; then
+        echo "SKIP $f: no libsqlite3"
+        continue
+    fi
     "$fledge" test "$f" > "$dir/log" 2>/dev/null || { echo "FAIL test $f: $(cat "$dir/log")"; bad=1; }
     python3 "$here/../tools/tests_to_main.py" "$f" "$dir/all.fdg"
     "$fledge" run "$dir/all.fdg" > "$dir/run" 2>/dev/null || { echo "FAIL run $f"; bad=1; }
@@ -42,6 +46,9 @@ for mode in run debug release; do
     grep -q '"code":"FDG1009"' "$dir/err" || { echo "FAIL $mode: no FDG1009 for /deep"; bad=1; }
     kill $pid; wait $pid 2>/dev/null; pid=
 done
+# the threads of servers: `main` may wait for a handler, and a thread that ends gives its memory back
+for f in wait threads; do "$fledge" build --release "$here/net/$f.fdg" -o "$dir/$f" > "$dir/log" || { echo "FAIL build $f: $(cat "$dir/log")"; bad=1; }; done
+python3 "$here/net/threads.py" "$dir/wait" "$dir/threads" || { echo "FAIL threads of servers"; bad=1; }
 # websocket server against Node's WebSocket client, when Node 22 or newer is there
 if command -v node > /dev/null && node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)'; then
     p=$(port)

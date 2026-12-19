@@ -8,14 +8,17 @@ pub mod caps;
 pub mod cfg;
 pub mod cgen;
 pub mod check;
+pub mod complete;
 #[cfg(not(target_family = "wasm"))]
 pub mod clif;
 pub mod conc;
 pub mod contracts;
+pub mod cover;
 pub mod derive;
 pub mod debuginfo;
 pub mod dap;
 pub mod diag;
+pub mod doctor;
 #[cfg(not(target_family = "wasm"))]
 pub mod embed;
 #[cfg(not(target_family = "wasm"))]
@@ -28,6 +31,7 @@ pub mod fast;
 pub mod fmt;
 pub mod foreign;
 pub mod hot;
+pub mod init;
 pub mod iface;
 pub mod inline;
 #[cfg(not(target_family = "wasm"))]
@@ -35,7 +39,9 @@ pub mod jit;
 pub mod interp;
 pub mod lexer;
 pub mod lift;
+pub mod lint;
 pub mod lsp;
+pub mod mcp;
 pub mod modules;
 pub mod names;
 pub mod native;
@@ -44,6 +50,8 @@ pub mod own;
 pub mod parser;
 pub mod pkg;
 pub mod prop;
+pub mod query;
+pub mod refute;
 pub mod shader;
 pub mod stdlib;
 pub mod values;
@@ -115,8 +123,9 @@ pub const GC_SECTIONS: &[&str] = if cfg!(target_os = "macos") {
     &["-Wl,--gc-sections"]
 };
 /// Windows gives the main thread 1-2 MB of stack; Linux and macOS 8 MB. The same depth of recursion everywhere.
-/// Also Winsock, for http and websocket (the linker takes it only when a program uses them).
-pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-lws2_32"] } else { &[] };
+/// Also Winsock, for http and websocket (the linker takes it only when a program uses them), and no time of the build
+/// in the .exe: the same source gives the same file (tests/determinism.sh).
+pub const STACK: &[&str] = if cfg!(windows) { &["-Wl,--stack,8388608", "-Wl,--no-insert-timestamp", "-lws2_32"] } else { &[] };
 /// gcc on Win64 aligns the stack to 16 bytes only (gcc bug 54412), but loads and stores 32-byte AVX values there with
 /// instructions that need 32: the assembler writes the unaligned ones (binutils 2.38). Also in build.rs.
 pub const UNALIGNED: &[&str] = if cfg!(windows) { &["-Wa,-muse-unaligned-vector-move"] } else { &[] };

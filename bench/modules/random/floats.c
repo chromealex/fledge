@@ -1,5 +1,5 @@
 // 50 million floats from 0 to 1; prints a hundred times their mean.
-// The generator is xoshiro256**, as in Fledge.
+// The generator is xoshiro256+, as in Fledge for f64.
 #include <stdint.h>
 #include <stdio.h>
 
@@ -8,7 +8,7 @@ static uint64_t s[4];
 static uint64_t rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
 
 static uint64_t next(void) {
-    uint64_t r = rotl(s[1] * 5, 7) * 9, t = s[1] << 17;
+    uint64_t r = s[0] + s[3], t = s[1] << 17;
     s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3];
     s[2] ^= t; s[3] = rotl(s[3], 45);
     return r;

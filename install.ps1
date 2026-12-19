@@ -70,7 +70,7 @@ try {
         Remove-Item -Force $old -ErrorAction SilentlyContinue
     }
     Copy-Item $exe.FullName $dest
-    foreach ($f in 'LICENSE', 'README.md', 'CHANGELOG.md') {
+    foreach ($f in 'LICENSE', 'THIRD-PARTY-NOTICES', 'README.md', 'CHANGELOG.md') {
         $p = Join-Path $exe.DirectoryName $f
         if (Test-Path $p) { Copy-Item $p $doc }
     }

@@ -1,6 +1,6 @@
 // C side of the standard module `image` (std/image.fdg). Pixels are RGBA, 4 bytes each, rows top to bottom.
-// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c), PNG files are written by
-// std/lib/png.c; resizing is here.
+// Decoding and encoding come from the vendored stb libraries (std/lib/stb.c); PNG files are read and written by
+// std/lib/png.c, JPEG files written by std/lib/jpeg.c; resizing is here.
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -17,7 +17,8 @@ void stbi_image_free(void *p);
 typedef void fdg_image_out(void *context, void *data, int size);
 // std/lib/png.c
 unsigned char *fdg_png_encode(const unsigned char *px, int w, int h, int64_t *len);
-int stbi_write_jpg_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data, int quality);
+// std/lib/jpeg.c
+unsigned char *fdg_jpeg_encode(const unsigned char *px, int w, int h, int quality, int64_t *len);
 int stbi_write_bmp_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 int stbi_write_tga_to_func(fdg_image_out *f, void *c, int w, int h, int comp, const void *data);
 
@@ -34,8 +35,24 @@ static void fdg_image_fail(const char *what, const char *why) {
 const char *fdg_image_error(void) { return fdg_image_err; }
 _Bool fdg_image_null(const void *p) { return p == 0; }
 
-// A decoded image or an encoded file, held by Fledge as a ptr until it is copied out.
-typedef struct { int32_t w, h; int64_t len, cap; unsigned char *p; int stb; } fdg_image_buf;
+// std/lib/png.c and std/lib/stb.c: PNG and JPEG straight into the pixels of the Fledge array
+int fdg_png_head_file(FILE *f, int *w, int *h, int *ctype);
+int fdg_png_head_memory(const unsigned char *m, size_t n, int *w, int *h, int *ctype);
+int fdg_png_body_file(FILE *f, int w, int h, int ct, unsigned char *out, const char **why);
+int fdg_png_body_memory(const unsigned char *m, size_t n, int w, int h, int ct, unsigned char *out, const char **why);
+int fdg_jpeg_into_file(FILE *f, unsigned char *out, int w, int h);
+int fdg_jpeg_into_memory(const unsigned char *data, int len, unsigned char *out, int w, int h);
+int stbi_info_from_file(FILE *f, int *x, int *y, int *comp);
+int stbi_info_from_memory(const unsigned char *buffer, int len, int *x, int *y, int *comp);
+unsigned char *stbi_load_from_file(FILE *f, int *x, int *y, int *comp, int req_comp);
+
+/* A decoded image or an encoded file, held by Fledge as a ptr until it is copied out. Pictures are decoded in
+   two steps: the first reads the size, Fledge makes the array, the second decodes into it (fdg_image_buf_take).
+   kind 0: the bytes are in p (stb set: from stb); 1: a PNG and 2: a JPEG still to decode, from f or from mem. */
+typedef struct {
+    int32_t w, h; int64_t len, cap; unsigned char *p; int stb;
+    int kind, ct; FILE *f; const unsigned char *mem; int64_t n; char what[128];
+} fdg_image_buf;
 
 static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char *what) {
     if (!px) { fdg_image_fail(what, stbi_failure_reason()); return 0; }
@@ -45,26 +62,76 @@ static fdg_image_buf *fdg_image_wrap(unsigned char *px, int w, int h, const char
     fdg_image_err[0] = 0;
     return b;
 }
+// a PNG or JPEG to decode later, when its size is known and fits
+static fdg_image_buf *fdg_image_later(int kind, int w, int h, int ct, FILE *f, const unsigned char *mem, int64_t n, const char *what) {
+    if ((int64_t)w * h * 4 > 2147483647) { if (f) fclose(f); fdg_image_fail(what, "image too large"); return 0; }
+    fdg_image_buf *b = calloc(1, sizeof *b);
+    b->w = w; b->h = h; b->len = (int64_t)w * h * 4; b->kind = kind; b->ct = ct; b->f = f; b->mem = mem; b->n = n;
+    snprintf(b->what, sizeof b->what, "%s", what);
+    fdg_image_err[0] = 0;
+    return b;
+}
 void *fdg_image_load(const char *path) {
     tn_cap_path(path, 0);
+    FILE *f = fopen(path, "rb");
+    if (!f) { fdg_image_fail(path, "Unable to open file"); return 0; }
+    unsigned char sig[3] = { 0 };
+    size_t got = fread(sig, 1, 3, f);
     int w = 0, h = 0, c;
-    unsigned char *px = stbi_load(path, &w, &h, &c, 4); // before reading w and h: C may evaluate arguments in any order
+    if (got == 3 && sig[0] == 137 && sig[1] == 'P' && sig[2] == 'N') {
+        rewind(f);
+        if (fdg_png_head_file(f, &w, &h, &c)) return fdg_image_later(1, w, h, c, f, 0, 0, path);
+    } else if (got == 3 && sig[0] == 0xFF && sig[1] == 0xD8) {
+        rewind(f);
+        if (stbi_info_from_file(f, &w, &h, &c)) return fdg_image_later(2, w, h, 0, f, 0, 0, path);
+    }
+    rewind(f);
+    unsigned char *px = stbi_load_from_file(f, &w, &h, &c, 4); // before reading w and h: C may evaluate arguments in any order
+    fclose(f);
     return fdg_image_wrap(px, w, h, path);
 }
+// data stays alive until fdg_image_buf_take: Fledge holds it in decode()
 void *fdg_image_decode(const unsigned char *data, int64_t n) {
     int w = 0, h = 0, c;
     if (n > 2147483647) { fdg_image_fail("decode", "data too large"); return 0; }
+    if (n >= 3 && data[0] == 137 && data[1] == 'P' && data[2] == 'N' && fdg_png_head_memory(data, (size_t)n, &w, &h, &c))
+        return fdg_image_later(1, w, h, c, 0, data, n, "decode");
+    if (n >= 3 && data[0] == 0xFF && data[1] == 0xD8 && stbi_info_from_memory(data, (int)n, &w, &h, &c))
+        return fdg_image_later(2, w, h, 0, 0, data, n, "decode");
     unsigned char *px = stbi_load_from_memory(data, (int)n, &w, &h, &c, 4);
     return fdg_image_wrap(px, w, h, "decode");
 }
 int32_t fdg_image_buf_w(fdg_image_buf *b) { return b->w; }
 int32_t fdg_image_buf_h(fdg_image_buf *b) { return b->h; }
 int64_t fdg_image_buf_len(fdg_image_buf *b) { return b->len; }
-// copies the bytes into `to` (made by Fledge with buf_len items) and frees the buffer
-void fdg_image_buf_take(fdg_image_buf *b, unsigned char *to) {
-    if (b->len) memcpy(to, b->p, (size_t)b->len);
-    if (b->stb) stbi_image_free(b->p); else free(b->p);
+// decodes or copies the bytes into `to` (made by Fledge with buf_len items) and frees the buffer; false on a
+// broken file, with the reason in fdg_image_error
+_Bool fdg_image_buf_take(fdg_image_buf *b, unsigned char *to) {
+    _Bool ok = 1;
+    if (b->kind == 1) {
+        const char *why = "";
+        ok = b->f ? fdg_png_body_file(b->f, b->w, b->h, b->ct, to, &why) : fdg_png_body_memory(b->mem, (size_t)b->n, b->w, b->h, b->ct, to, &why);
+        if (!ok) fdg_image_fail(b->what, why);
+    } else if (b->kind == 2) {
+        int r = b->f ? fdg_jpeg_into_file(b->f, to, b->w, b->h) : fdg_jpeg_into_memory(b->mem, (int)b->n, to, b->w, b->h);
+        if (r < 0) {
+            // a progressive or CMYK file: stb's whole decoder, then a copy
+            int w = 0, h = 0, c;
+            unsigned char *px = 0;
+            if (b->f) { rewind(b->f); px = stbi_load_from_file(b->f, &w, &h, &c, 4); }
+            else px = stbi_load_from_memory(b->mem, (int)b->n, &w, &h, &c, 4);
+            r = px && w == b->w && h == b->h;
+            if (r) memcpy(to, px, (size_t)b->len);
+            if (px) stbi_image_free(px);
+        }
+        ok = r == 1;
+        if (!ok) fdg_image_fail(b->what, stbi_failure_reason());
+    } else if (b->len) memcpy(to, b->p, (size_t)b->len);
+    if (b->f) fclose(b->f);
+    if (b->p) { if (b->stb) stbi_image_free(b->p); else free(b->p); }
     free(b);
+    if (ok) fdg_image_err[0] = 0;
+    return ok;
 }
 
 static void fdg_image_append(void *ctx, void *data, int size) {
@@ -86,7 +153,7 @@ void *fdg_image_encode(const unsigned char *px, int32_t w, int32_t h, int32_t fo
     int ok = 0;
     if (w > 0 && h > 0 && w <= INT32_MAX / 4) {
         if (format == 1) { b->p = fdg_png_encode(px, w, h, &b->len); b->cap = b->len; ok = b->p != 0; }
-        else if (format == 2) ok = stbi_write_jpg_to_func(fdg_image_append, b, w, h, 4, px, quality);
+        else if (format == 2) { b->p = fdg_jpeg_encode(px, w, h, quality, &b->len); b->cap = b->len; ok = b->p != 0; }
         else if (format == 3) ok = stbi_write_bmp_to_func(fdg_image_append, b, w, h, 4, px);
         else if (format == 4) ok = stbi_write_tga_to_func(fdg_image_append, b, w, h, 4, px);
     }

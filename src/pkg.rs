@@ -24,8 +24,8 @@ fn refused(m: impl std::fmt::Display) -> String {
 }
 /// The code of an error and its message. Errors without one are those of a command that could not do its work.
 pub fn split_code(e: &str) -> (&'static str, String) {
-    let first = ["FDG0026", "FDG0027"].into_iter().filter_map(|c| Some((e.find(&format!("{c}: "))?, c))).min();
-    let m = e.replace("FDG0026: ", "").replace("FDG0027: ", "");
+    let first = ["FDG0026", "FDG0027", "FDG0028"].into_iter().filter_map(|c| Some((e.find(&format!("{c}: "))?, c))).min();
+    let m = e.replace("FDG0026: ", "").replace("FDG0027: ", "").replace("FDG0028: ", "");
     (first.map_or("FDG0025", |x| x.1), m)
 }
 
@@ -143,6 +143,24 @@ fn check_path(p: &str) -> R<()> {
         return Err(refused(format!("a file name in the package is too long or too deep (over {MAX_PATH} bytes or {MAX_DEPTH} folders): {}...", p.chars().take(60).collect::<String>())));
     }
     Ok(())
+}
+
+/// The path in the package that `name` in the file `here` of it means; `None` when it leads out of the package or is no
+/// name a file of a package can have: an absolute path, a drive, a share, a device, a stream. Only the text decides.
+pub fn inside(here: &str, name: &str) -> Option<String> {
+    let mut at: Vec<&str> = here.split('/').collect();
+    at.pop();
+    for part in name.split('/') {
+        match part {
+            "." => {}
+            ".." => {
+                at.pop()?;
+            }
+            _ => at.push(part),
+        }
+    }
+    let p = at.join("/");
+    check_path(&p).ok().map(|_| p)
 }
 
 /// Reject case-folded file/directory collisions before materializing a tree.
@@ -537,7 +555,7 @@ pub fn is_name(s: &str) -> bool {
 }
 
 /// Names that Windows keeps for devices, also with an ending: no file or folder can have them there.
-fn is_device(stem: &str) -> bool {
+pub fn is_device(stem: &str) -> bool {
     let s = stem.to_ascii_uppercase();
     matches!(s.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || ["COM", "LPT"].iter().any(|p| s.strip_prefix(*p).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")))
@@ -577,7 +595,7 @@ fn short(s: &str) -> String {
 
 /// `git` with nothing from outside that could make it work on another repository, run a program or ask: of the
 /// environment only what says how to connect and which settings files are read.
-fn git_cmd() -> Command {
+fn git_cmd() -> R<Command> {
     const KEEP: &[&str] = &["GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_CERT", "GIT_SSL_KEY", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"];
     let mut c = Command::new("git");
     for (k, _) in std::env::vars_os() {
@@ -587,12 +605,37 @@ fn git_cmd() -> Command {
             c.env_remove(k);
         }
     }
-    c.args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never"]);
+    c.arg("-c").arg(format!("core.hooksPath={}", no_hooks()?.to_string_lossy().replace('\\', "/")));
+    c.args(["-c", "core.fsmonitor=false", "-c", "protocol.allow=never"]);
     for p in ["https", "http", "ssh", "file"] {
         c.arg("-c").arg(format!("protocol.{p}.allow=always"));
     }
     c.env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "true").env("SSH_ASKPASS", "true").env("GIT_NO_REPLACE_OBJECTS", "1").stdin(Stdio::null());
-    c
+    Ok(c)
+}
+
+/// The folder where git looks for hooks: an empty one that fledge makes and only the user may write to. A path that
+/// is not there would do only as long as nobody else can make it.
+fn no_hooks() -> R<PathBuf> {
+    let d = std::path::absolute(home().join("no-hooks")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(d.parent().unwrap_or(&d)).map_err(|e| format!("cannot make {}: {e}", d.display()))?;
+    #[allow(unused_mut)]
+    let mut b = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    match b.create(&d) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(format!("cannot make {}: {e}", d.display())),
+        _ => {}
+    }
+    let m = std::fs::symlink_metadata(&d).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    let open = std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o022 != 0;
+    #[cfg(not(unix))]
+    let open = false;
+    if !m.file_type().is_dir() || open || std::fs::read_dir(&d).map_err(|e| e.to_string())?.next().is_some() {
+        return Err(refused(format!("{} must be an empty folder that only you can write to; remove it and fledge makes it again", d.display())));
+    }
+    Ok(d)
 }
 
 fn git_run(mut c: Command, args: &[&str]) -> R<Vec<u8>> {
@@ -605,19 +648,19 @@ fn git_run(mut c: Command, args: &[&str]) -> R<Vec<u8>> {
 
 /// git in the project of the user: only to read what `publish` needs.
 fn project_git(dir: &Path, args: &[&str]) -> R<String> {
-    let mut c = git_cmd();
+    let mut c = git_cmd()?;
     c.arg("-C").arg(dir);
     Ok(String::from_utf8_lossy(&git_run(c, args)?).trim().to_string())
 }
 
 /// git for a mirror in the cache, named outright: it never looks for a repository elsewhere.
-fn mirror_cmd(m: &Path) -> Command {
-    let mut c = git_cmd();
+fn mirror_cmd(m: &Path) -> R<Command> {
+    let mut c = git_cmd()?;
     c.arg("--git-dir").arg(m);
-    c
+    Ok(c)
 }
 fn git(m: &Path, args: &[&str]) -> R<Vec<u8>> {
-    git_run(mirror_cmd(m), args)
+    git_run(mirror_cmd(m)?, args)
 }
 fn gits(m: &Path, args: &[&str]) -> R<String> {
     Ok(String::from_utf8_lossy(&git(m, args)?).trim().to_string())
@@ -656,6 +699,11 @@ fn place(u: &str) -> R<Place> {
     let odd = u.is_empty() || u.len() > 2000 || u.starts_with('-') || u.contains("::") || u.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\' | '<' | '>' | '`' | '|' | '^' | '{' | '}'));
     if odd {
         return Err(refused(format!("{:?} is not an address fledge takes", u.chars().take(80).collect::<String>())));
+    }
+    // //host/share is another machine on Windows, and %5C or %2F would hide one
+    let low = u.to_ascii_lowercase();
+    if low.starts_with("//") || low.starts_with("file:////") || low.starts_with("file:") && (low.contains("%5c") || low.contains("%2f")) {
+        return Err(refused(format!("`{u}` names no folder of this machine: write /DIR or file:///DIR")));
     }
     let drive = cfg!(windows) && u.len() > 2 && u.as_bytes()[0].is_ascii_alphabetic() && u[1..].starts_with(":/");
     if u.starts_with("file:///") || u.starts_with('/') || u.starts_with("./") || u.starts_with("../") || drive {
@@ -815,7 +863,7 @@ impl Ctx {
             let tmp = dir.with_extension(format!("tmp{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&tmp);
             let t = tmp.to_string_lossy().into_owned();
-            git_run(git_cmd(), &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
+            git_run(git_cmd()?, &["clone", "--quiet", "--bare", "--no-local", "--no-tags", "--template=", "--no-recurse-submodules", "--", url, &t])?;
             git_fetch(&tmp, url)?;
             std::fs::rename(&tmp, &dir).or_else(|e| if dir.join("HEAD").is_file() { Ok(()) } else { Err(e.to_string()) })?;
         }
@@ -886,7 +934,7 @@ impl Ctx {
             }
         }
         check_tree_paths(items.iter().map(|x| x.0.as_str()))?;
-        let mut c = mirror_cmd(&m).args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+        let mut c = mirror_cmd(&m)?.args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
         let input: String = items.iter().map(|x| format!("{}\n", x.1)).collect();
         let mut stdin = c.stdin.take().unwrap();
         let w = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -1035,6 +1083,24 @@ pub struct Manifest {
     pub caps: Vec<String>,
 }
 
+/// The `capabilities` of a package: names of caps.rs, without values (`net`, not `net:HOST`: nothing would check it).
+fn cap_names(list: &[String], from: &str) -> R<Vec<String>> {
+    for c in list {
+        if !crate::caps::NAMES.iter().any(|n| n.0 == c) {
+            let all: Vec<&str> = crate::caps::NAMES.iter().map(|n| n.0).collect();
+            return Err(refused(format!("{from}: capabilities: {c:?} is no capability name; there are {}", all.join(", "))));
+        }
+    }
+    let mut v = list.to_vec();
+    v.sort();
+    v.dedup();
+    Ok(v)
+}
+/// What these names give, as bits of caps.rs.
+fn cap_bits(list: &[String]) -> u8 {
+    crate::caps::NAMES.iter().filter(|n| list.iter().any(|c| c == n.0)).fold(0, |a, n| a | n.1)
+}
+
 pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
     let t = Toml::parse(text, file)?;
     let name = t.get("package", "name").map(String::from);
@@ -1042,7 +1108,8 @@ pub fn parse_manifest(text: &str, file: &str) -> R<Manifest> {
         Some(v) => Some(V::parse(v).ok_or_else(|| format!("{file}: version `{v}` is not MAJOR.MINOR.PATCH"))?),
         None => None,
     };
-    let caps = t.get("package", "capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+    let caps: Vec<String> = t.get("package", "capabilities").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+    let caps = cap_names(&caps, file)?;
     let mut deps = vec![];
     for (k, v) in t.section("dependencies").into_iter().flatten() {
         if !is_name(k) {
@@ -1395,7 +1462,8 @@ impl<'a> Resolver<'a> {
                 if !valid_hash(&hash) {
                     return Err(refused(format!("index entry {name} {v}: its hash {hash:?} is no SHA-256")));
                 }
-                let caps = ver.get("capabilities").arr().iter().filter_map(|c| c.str().map(String::from)).collect();
+                let caps: Vec<String> = ver.get("capabilities").arr().iter().map(|c| c.str().unwrap_or("?").to_string()).collect();
+                let caps = cap_names(&caps, &format!("index entry {name} {v}"))?;
                 let rev = s("rev");
                 let from = index_place(&self.index)?;
                 if let Some(g) = s("git") {
@@ -1757,6 +1825,8 @@ pub struct Packages {
     pub root: HashMap<String, String>,
     /// id -> (folder, package name, its names in `use` -> id)
     pub pkgs: HashMap<String, (PathBuf, String, HashMap<String, String>)>,
+    /// id -> what its fledge.toml declares in `capabilities`, as written there and as bits of caps.rs
+    pub caps: HashMap<String, (Vec<String>, u8)>,
     /// dependencies of fledge.toml that the lock lacks or that are not fetched, with the reason
     pub missing: HashMap<String, String>,
 }
@@ -1806,6 +1876,9 @@ impl Packages {
                 }
             }
             if verified {
+                // what cannot be read declares nothing
+                let caps = own_caps(&dir).unwrap_or_default();
+                p.caps.insert(l.id.clone(), (caps.clone(), cap_bits(&caps)));
                 p.pkgs.insert(l.id.clone(), (dir, l.name.clone(), l.deps.iter().cloned().collect()));
             }
         }
@@ -1949,6 +2022,20 @@ fn new_caps(new: &Lock, old: Option<&Lock>) -> Vec<String> {
 }
 
 /// Resolve, fetch everything, check hashes, write fledge.lock. Returns the lock and the fetched names.
+/// The capabilities that the fledge.toml of a package in `dir` declares; without one, none.
+fn own_caps(dir: &Path) -> R<Vec<String>> {
+    match std::fs::read_to_string(dir.join("fledge.toml")) {
+        Ok(t) => Ok(parse_manifest(&t, &dir.join("fledge.toml").to_string_lossy())?.caps),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(format!("{}: {e}", dir.join("fledge.toml").display())),
+    }
+}
+/// What all packages may do and who brings it: `net: http2, mailer`.
+fn tree_caps(l: &Lock) -> Vec<String> {
+    let of = |c: &str| l.pkgs.iter().filter(|p| p.caps.iter().any(|x| x == c)).map(|p| p.id.as_str()).collect::<Vec<_>>().join(", ");
+    crate::caps::NAMES.iter().map(|n| (n.0, of(n.0))).filter(|x| !x.1.is_empty()).map(|(c, who)| format!("{c}: {who}")).collect()
+}
+
 fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock, Vec<String>)> {
     let old = old_lock(&p.root)?;
     if ctx.offline && !old.as_ref().is_some_and(|l| fits(l, deps)) {
@@ -1977,7 +2064,13 @@ fn lock_and_fetch(ctx: &mut Ctx, p: &Project, deps: &[Dep], how: How) -> R<(Lock
     let mut fetched = vec![];
     for i in 0..lock.pkgs.len() {
         let mut pk = lock.pkgs[i].clone();
-        let (_, got) = ctx.ensure(&mut pk, &p.root)?;
+        let (dir, got) = ctx.ensure(&mut pk, &p.root)?;
+        // the package itself says what it does; an index or a lock that says something else hides it
+        let says = own_caps(&dir)?;
+        if cap_bits(&says) != cap_bits(&pk.caps) {
+            let list = |c: &[String]| if c.is_empty() { "none".to_string() } else { c.join(", ") };
+            return Err(refused(format!("{}: its fledge.toml declares the capabilities {}, the index or fledge.lock says {}", pk.name, list(&says), list(&pk.caps))));
+        }
         if got {
             fetched.push(format!("{} {}", pk.name, pk.version.map_or_else(|| pk.rev.clone().unwrap_or_default(), |v| v.to_string())));
         }
@@ -2118,6 +2211,7 @@ fn add(ctx: &mut Ctx, args: &[String], alias: Option<String>) -> R<()> {
     let caps = new_caps(&lock, had.as_ref());
     if !caps.is_empty() {
         f.push(("new_capabilities", strs(&caps)));
+        f.push(("all_capabilities", strs(&tree_caps(&lock))));
     }
     ok(&f);
     Ok(())
@@ -2181,6 +2275,7 @@ fn update(ctx: &mut Ctx, args: &[String]) -> R<()> {
     let caps = new_caps(&lock, had.as_ref());
     if !caps.is_empty() {
         f.push(("new_capabilities", strs(&caps)));
+        f.push(("all_capabilities", strs(&tree_caps(&lock))));
     }
     ok(&f);
     Ok(())
@@ -2296,6 +2391,27 @@ fn call_api(method: &str, url: &str, body: &J) -> R<J> {
     Ok(j)
 }
 
+/// The package compiles, and all its files use only what `capabilities` declares: else it would not compile for those
+/// who use it. Another file that does not compile (an example with packages of its own) is only a warning.
+fn own_uses(ctx: &mut Ctx, p: &Project, name: &str, files: &[(String, Vec<u8>)]) -> R<()> {
+    for (f, _) in files.iter().filter(|f| f.0.ends_with(".fdg")) {
+        let path = p.root.join(f).to_string_lossy().into_owned();
+        let mut src = crate::modules::Files::read(&path, HashMap::new())?;
+        let errs = match src.front() {
+            Ok(prog) => crate::caps::undeclared_own(&src, &prog, name, &p.m.caps, cap_bits(&p.m.caps)),
+            Err(e) => e,
+        };
+        if let Some(e) = errs.first() {
+            let m = format!("{}: {f}:{}: {}", e.code, e.span.line, e.msg);
+            if e.code == "FDG0028" || *f == format!("{name}.fdg") {
+                return Err(m);
+            }
+            ctx.warnings.push(format!("not checked, it does not compile: {m}"));
+        }
+    }
+    Ok(())
+}
+
 fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     let p = project(false)?;
     let name = p.m.name.clone().ok_or("fledge.toml has no [package] name")?;
@@ -2309,6 +2425,7 @@ fn publish(ctx: &mut Ctx, dry: bool) -> R<()> {
     // in a git repository only what git has: no ignored files, which may hold secrets
     let tracked: Option<HashSet<String>> = project_git(&p.root, &["ls-files", "-z"]).ok().map(|t| t.split('\0').map(String::from).collect());
     let files: Vec<_> = files.into_iter().filter(|f| f.0 != "fledge.lock" && tracked.as_ref().is_none_or(|t| t.contains(&f.0))).collect();
+    own_uses(ctx, &p, &name, &files)?;
     let h = tree_hash(&files);
     let api = if dry { None } else { api(ctx, &p.index)? };
     let Some(api) = api else {
@@ -2469,5 +2586,34 @@ mod rev2_package_safety_tests {
         for p in ["src/main.fdg", "docs/read me.md", "assets/é.png"] {
             assert!(check_path(p).is_ok(), "{p:?}");
         }
+    }
+
+    #[test]
+    fn links_stay_in_the_package() {
+        assert_eq!(inside("geom.fdg", "c/in.c").as_deref(), Some("c/in.c"));
+        assert_eq!(inside("a/b/x.fdg", "../c/./in.c").as_deref(), Some("a/c/in.c"));
+        assert_eq!(inside("a/x.fdg", "../in.js").as_deref(), Some("in.js"));
+        for n in [
+            "../in.c", "a/../../in.c", "/etc/x.c", "//host/share/x.c", "///x.c", r"\\host\share\x.c", r"\\?\C:\x.c", r"\\.\C:\x.c", "//?/C:/x.c", "//./C:/x.c",
+            r"/\host/x.c", r"\/host/x.c", "C:/x.c", r"C:\x.c", "C:x.c", r"c\in.c", r"a/..\..\x.c", "nul.c", "c/CON.js", "COM1.x.c", "lpt\u{b9}.c", "aux .c", "in.c:s.c", "in.c::$DATA.c",
+            "c./x.c", "c /x.c", "a//x.c", ".git/x.c", "", ".", "..",
+        ] {
+            assert_eq!(inside("x.fdg", n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn addresses_of_shares_are_refused() {
+        for u in [
+            "//host/share/x", "file:////host/share/x", "FILE:////host/x", r"\\host\share", r"/\host/share", r"\/host/share", r"file:///\host/x", "file:///%5Chost/x", "file:///%5c%5chost/x",
+            "file:///%2Fhost/x", "file://host/share/x", r"\\?\C:\x", r"\\.\C:\x", "//?/C:/x", "//./pipe/x", "C:x", r"C:\x",
+        ] {
+            assert!(place(u).is_err(), "{u}");
+        }
+        for u in ["/src/x", "./x", "../x", "file:///src/x"] {
+            assert!(matches!(place(u), Ok(Place::Local)), "{u}");
+        }
+        assert!(index_base("//host/index").is_err());
+        assert!(index_base("/index").is_ok());
     }
 }
