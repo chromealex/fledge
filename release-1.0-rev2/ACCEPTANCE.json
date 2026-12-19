@@ -815,6 +815,13 @@
      "needs": [
       "file"
      ]
+    },
+    {
+     "id": "24.4",
+     "what": "The website is not marked as a preview: PREVIEW = False in tools/site.py",
+     "needs": [
+      "file"
+     ]
     }
    ]
   }

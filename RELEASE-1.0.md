@@ -90,6 +90,14 @@
 Tagging v1.0.0 and publishing the GitHub release need the owner's approval; everything up to that is prepared on
 branches and merged into the integration branch.
 
+### The website stops being a preview (release day, before the tag)
+
+1. Set `PREVIEW = False` in tools/site.py, as the last commit before the tag: it removes the preview notice from every
+   page and the words that the installers have nothing to download. release.yml refuses the tag v1.0.0 without it, and
+   item 24.4 of release-1.0-rev2/ACCEPTANCE.json asks for it.
+2. Publish the release soon after. Each push to main deploys the website, so from this commit until the draft is
+   published it shows installers that do not work yet.
+
 ### macOS signing and notarization (release day, on the owner's Mac)
 
 CI (release.yml) builds every archive **unsigned** and makes a draft release. The two macOS archives are then

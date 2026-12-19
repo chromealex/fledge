@@ -25,6 +25,15 @@ if [ -z "$wasm" ]; then
 fi
 python3 tools/site.py "$tmp/www" ${wasm:+--wasm "$wasm"} >"$tmp/log" 2>&1 || { fail "tools/site.py: $(tail -5 "$tmp/log")"; exit 1; }
 python3 tests/site/check.py "$tmp/www" . || fail "links or search index"
+# release.yml refuses the tag of a final version while the site is marked as a preview
+mkdir -p "$tmp/tag/tools"
+sed -n '/- name: the website is ready for the release$/,/^          fi$/p' .github/workflows/release.yml | sed '1,2d' >"$tmp/tag/step"
+for c in "v1.0.0 True 1" "v1.0.0 False 0" "v1.0.0-rc.1 True 0"; do
+	read -r tag preview want <<<"$c"
+	echo "PREVIEW = $preview" >"$tmp/tag/tools/site.py"
+	(cd "$tmp/tag" && GITHUB_REF_TYPE=tag GITHUB_REF_NAME=$tag bash -e step >out 2>&1); st=$?
+	[ -s "$tmp/tag/step" ] && [ $st = "$want" ] || fail "release.yml with tag $tag and PREVIEW = $preview: exit $st, want $want"
+done
 [ -n "$wasm" ] || exit $bad
 command -v node >/dev/null || { echo "SKIP play: no node"; exit $bad; }
 echo "fledge-play.wasm: $(wc -c <"$wasm" | tr -d ' ') bytes"

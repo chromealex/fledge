@@ -42,6 +42,9 @@ def read(path):
         return f.read()
 
 
+# The line under the heading of each experimental page of spec/
+MARKER = "Experimental in 1.0: may change in a 1.x release (`fledge spec stability`)."
+
 # Standard modules that the playground and wasm32 builds lack
 NO_WASM = re.findall(r'^    \("(\w+)"', read("src/stdlib.rs").split("pub const WASM_MISSING")[1].split("];")[0], re.M)
 # These are not in that list: they reach the JavaScript, Objective-C or Windows around a program, and the playground
@@ -222,6 +225,8 @@ class Site:
         self.pages = {}  # url from the root -> True, for the link check of tests/site.sh
         self.modules = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec/modules")) if f.endswith(".md") and f != "README.md")
         self.topics = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec")) if f.endswith(".md") and f != "codes.md")
+        # what is experimental in 1.x: only the tables of spec/stability.md say it
+        self.experimental = set(re.findall(r"^\| `(\w+)` \| experimental \|", read("spec/stability.md"), re.M))
         self.froms = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "spec/from")) if f.endswith(".md"))
         self.codes = self.split_codes(read("spec/codes.md"))
         there = os.path.join(ROOT, "bench/README.md")
@@ -248,6 +253,15 @@ class Site:
         if m and m.group(1) in self.topics:
             return f"docs/{m.group(1)}.html"
         return None
+
+    def label(self, here):
+        """The label of an experimental part, linked to the list of what is stable."""
+        return f'<p class="exp-line"><a class="exp" href="{"../" * here.count("/")}docs/stability.html">Experimental in 1.0</a></p>'
+
+    def spec_text(self, path):
+        """A page of spec/ without its own marks of an experimental part: the label says it."""
+        text = re.sub(r"^(# .*?) \(EXPERIMENTAL\)$", r"\1", read(path), count=1, flags=re.M)
+        return re.sub(r"\A(# .*\n\n)" + re.escape(MARKER) + r"\n\n?", r"\1", text)
 
     def linker(self, here, src_dir):
         """Maps a link in a Markdown file in folder `src_dir` to a URL relative to page `here`."""
@@ -333,7 +347,9 @@ class Site:
 
     def doc_side(self, here):
         up = "../" * here.count("/")
-        a = lambda u, t: f'<li><a href="{up}{u}"{" aria-current=page" if u == here else ""}>{esc(t)}</a></li>'
+        # the label of each entry is for the mouse: for the keyboard the same link is on the page itself
+        exp = lambda t: f'<a class="exp" href="{up}docs/stability.html" tabindex="-1" title="Experimental in 1.0">experimental</a>' if t in self.experimental else ""
+        a = lambda u, t: f'<li><a href="{up}{u}"{" aria-current=page" if u == here else ""}>{esc(t)}</a>{exp(t)}</li>'
         s = "<h2>Language</h2><ul>" + a("docs/spec.html", "Reference (SPEC.md)") + "".join(a(f"docs/{t}.html", t) for t in self.topics) + "</ul>"
         s += "<h2>Standard modules</h2><ul>" + a("docs/modules/index.html", "Overview") + "".join(a(f"docs/modules/{m}.html", m) for m in self.modules) + "</ul>"
         s += "<h2>Errors</h2><ul>" + a("docs/codes/index.html", "Error codes") + "</ul>"
@@ -341,9 +357,11 @@ class Site:
         return s
 
     def md_page(self, url, src, title=None, kind="topic", extra="", before=""):
-        text = read(src)
+        text = self.spec_text(src)
         md = Md(self.linker(url, os.path.dirname(src)))
         body = md.render(text)
+        if kind in ("topic", "module") and os.path.basename(src)[:-3] in self.experimental:
+            before = self.label(url) + before
         t = title or (md.heads[0][2] if md.heads else src)
         t = re.sub(r"`", "", t)
         edit = f'<p class="src">Source: <a href="{SRC}{src}">{src}</a></p>'
@@ -430,9 +448,11 @@ class Site:
         self.add("Error codes", "docs/codes/index.html", "errors", "FDG0xxx compile errors FDG1xxx runtime errors FDG2xxx warnings fledge explain")
         # the start page of the docs
         sec = lambda t, lis: f"<section><h2>{t}</h2><ul class=cards>{lis}</ul></section>"
-        first = lambda path: re.sub(r"^#.*\n+", "", read(path)).strip().split("\n\n")[0].replace("\n", " ")
-        li = lambda u, t, d: f'<li><a href="{u}"><strong>{esc(t)}</strong><span>{self.plain(d)}</span></a></li>'
+        first = lambda path: re.sub(r"^#.*\n+", "", self.spec_text(path)).strip().split("\n\n")[0].replace("\n", " ")
+        exp = lambda t: ' <em class="exp">Experimental in 1.0</em>' if t in self.experimental else ""
+        li = lambda u, t, d: f'<li><a href="{u}"><strong>{esc(t)}{exp(t)}</strong><span>{self.plain(d)}</span></a></li>'
         body = "<h1>Documentation</h1><p>The language reference, the topics and the standard modules of Fledge, generated from the repository: <code>fledge spec NAME</code> prints the same pages. Press <kbd>/</kbd> to search.</p>"
+        body += '<p class="note"><a href="stability.html"><strong>What is stable in 1.0</strong></a>: programs that use only stable parts work on every 1.x release. Parts with the label <a class="exp" href="stability.html">Experimental in 1.0</a> may still change in 1.x.</p>'
         body += sec("Language", li("spec.html", "Language reference", "The whole language on one page: SPEC.md, what `fledge spec` prints.") + "".join(li(f"{t}.html", t, first(f"spec/{t}.md")) for t in self.topics))
         body += sec("Standard modules", li("modules/index.html", "Overview", "What each module is for, and which are stable.") + "".join(li(f"modules/{m}.html", m, first(f"spec/modules/{m}.md")) for m in self.modules))
         body += sec("Errors", li("codes/index.html", "Error codes", f"All {len(self.codes)} codes: what each means, a wrong and a right example. `fledge explain CODE`."))

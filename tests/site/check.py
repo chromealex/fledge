@@ -60,6 +60,27 @@ for rel in pages:
     if preview and 'class="preview"' not in text:
         bad.append(f"{rel}: not marked as a preview")
 
+# the label "Experimental in 1.0": on a page, in the navigation and on the start page exactly when spec/stability.md
+# says experimental; the start page of the docs links to that list
+state = dict(re.findall(r"^\| `(\w+)` \| (stable|experimental) \|", open(os.path.join(root, "spec/stability.md"), encoding="utf-8").read(), re.M))
+start = open(os.path.join(site, "docs/index.html"), encoding="utf-8").read()
+if not re.search(r'<main.*href="stability\.html"', start, re.S):
+    bad.append("docs/index.html: no link to stability.html")
+for rel in pages:
+    m = re.fullmatch(r"docs/(modules/)?(\w+)\.html", rel)
+    if not m or m.group(2) not in state:
+        continue
+    name, link = m.group(2), f"{m.group(1) or ''}{m.group(2)}.html"
+    text = open(os.path.join(site, rel), encoding="utf-8").read()
+    nav = re.search(rf'<li><a href="[^"]*docs/{re.escape(link)}"[^>]*>[^<]*</a>(.*?)</li>', start)
+    card = re.search(rf'<li><a href="{re.escape(link)}"><strong>(.*?)</strong>', start)
+    want = state[name] == "experimental"
+    for where, has in (("page", 'class="exp-line"' in text), ("navigation", nav and "exp" in nav.group(1)), ("start page", card and "Experimental in 1.0" in card.group(1))):
+        if bool(has) != want:
+            bad.append(f"{rel}: {where} {'without' if want else 'with'} the label, but spec/stability.md says {state[name]}")
+    if "(EXPERIMENTAL)</h1>" in text or "Experimental in 1.0: may change" in text:
+        bad.append(f"{rel}: the mark of the Markdown page is shown beside the label")
+
 # /bench shows every value of bench/summary.json, and nothing else
 summary = os.path.join(root, "bench/summary.json")
 if os.path.isfile(summary):
