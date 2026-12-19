@@ -81,5 +81,67 @@ test "names that leave the folder and missing archives are errors" {
 	if let _ = zip.list("/tmp/fledge-zip-junk.zip") { assert false }
 }
 
+test "limits" {
+	let zeros: [u8] = array(10000000, 0)
+	let bomb = zip.compress(str(zeros))?
+	assert len(bomb)<20000
+	assert len(zip.decompress_max(bomb, 10000000)?)==10000000
+	for max in [0, 1, 9999999] {
+		if let _ = zip.decompress_max(bomb, max) { assert false } else e { assert e=="zip: decompress: the output is over the limit" }
+	}
+	assert zip.decompress_max(zip.compress("")?, 0)?==""
+	assert (zip.decompress_max(bomb, -1)??"bad")=="bad"
+
+	let path = "/tmp/fledge-zip-limit.zip"
+	let out = "/tmp/fledge-zip-limit"
+	zip.write(path, [zip.File { name: "a", data: "12345" }, zip.File { name: "b", data: "123456" }])?
+	assert zip.read_max(path, "b", 6)?=="123456"
+	if let _ = zip.read_max(path, "b", 5) { assert false } else e { assert e=="zip: b: the output is over the limit" }
+	assert len(zip.read_all_max(path, 11)?)==2
+	if let _ = zip.read_all_max(path, 10) { assert false } else e { assert e=="zip: b: the output is over the limit" }
+	assert zip.extract_max(path, out, 11)?==2
+	if let _ = zip.extract_max(path, out, 10) { assert false } else e { assert ends_with(e, "over the limit; files written before it: 1") }
+}
+
+test "a damaged file in an archive is an error" {
+	let path = "/tmp/fledge-zip-damaged.zip"
+	var text = ""
+	for i in 0..2000 { text += str(i*i%9973)+" " }
+	zip.write(path, [zip.File { name: "a.txt", data: text }])?
+	assert zip.read(path, "a.txt")?==text
+	let data = read_file(path)
+	let one: [u8] = [data[2000]^1]
+	write_file(path, data[..2000]+str(one)+data[2001..])
+	assert (zip.read(path, "a.txt")??"bad")=="bad"
+}
+
+// an archive with the file a = "hello" that says it has another size: 8 bytes in hex, lowest first
+fn sized(size: str) -> str {
+	let parts = ["504b03042d00000000000000210086a61036ffffffffffffffff010014006101001000",
+		"68656c6c6f504b01022d002d00000000000000210086a61036ffffffffffffffff0100140000000000000000000000000000006101001000",
+		"504b0506000000000100010043000000380000000000"]
+	let s = join(parts, size+"0500000000000000")
+	let b: [u8] = array(len(s)/2, 0)
+	for i in 0..len(b) {
+		for c in [s[2*i], s[2*i+1]] {
+			if c<='9' { b[i] = b[i]*16+c-'0' } else { b[i] = b[i]*16+c-'a'+10 }
+		}
+	}
+	return str(b)
+}
+
+test "sizes an archive cannot have are errors" {
+	let path = "/tmp/fledge-zip-sized.zip"
+	write_file(path, sized("0500000000000000"))
+	assert zip.read(path, "a")?=="hello"
+	for size in ["000000c000000000", "0500000000000080", "ffffffffffffffff"] {
+		write_file(path, sized(size))
+		assert (zip.read(path, "a")??"bad")=="bad"
+		assert (zip.read_max(path, "a", 100)??"bad")=="bad"
+		if let _ = zip.read_all(path) { assert false }
+		if let _ = zip.extract(path, "/tmp/fledge-zip-sized") { assert false }
+	}
+}
+
 fn main() {
 }

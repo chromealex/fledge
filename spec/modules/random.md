@@ -12,9 +12,11 @@ Random numbers, choice and shuffle: `use random`. Not for passwords or keys: use
 | `random.seed(n)` | starts the sequence again from the long n |
 
 - Without `random.seed` the program starts from a seed the system gives, so every run differs.
-- After `random.seed(n)` every call gives the same values on every machine and in every build mode.
+- After `random.seed(n)` the values are the same in every build mode and on every platform of one Fledge
+  version. Another minor version may give other values; a patch release does not change them.
   Use it in tests: `random.seed(1)`.
-- The generator is xoshiro256\*\* (seeded through splitmix64); `random.int` has no bias.
+- The generator is xoshiro256 (seeded through splitmix64). `bits`, `int`, `pick` and `shuffle` use its `**` form,
+  `f64` the upper 53 bits of its `+` form, as its authors advise. `random.int` has no bias.
 - `random.int(a, b)` with a > b stops the program (FDG1008); so does `random.pick` of an empty array (FDG1001).
 - One sequence serves the whole program.
 

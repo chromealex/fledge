@@ -1,0 +1,23 @@
+fn big[T: ord](a: T, b: T) -> T {
+	if a>b {
+		return a
+	}
+	return b
+}
+
+fn unused_generic[T](a: T) -> T {
+	return a
+}
+
+fn kind(n: int) -> str {
+	return match n {
+		0 => "zero"
+		1|2 => "few"
+		_ => "many"
+	}
+}
+
+test "lib big" {
+	assert big(1, 2)==2
+	assert big("b", "a")=="b"
+}

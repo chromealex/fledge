@@ -26,6 +26,12 @@ std/lib/jpeg.c fdg_j_dct dct
 std/lib/jpeg.c fdg_j_t4 jpeg_block
 std/lib/jpeg.c fdg_j_block jpeg_block
 std/lib/png.c fdg_png_crc crc32
+std/image.c fdg_image_resize_row resize_row
+std/inflate.c fi_crc_bytes crc32
+std/inflate.c fi_crc_fold crc32
+std/inflate.c fi_adler adler32
+std/inflate.c fi_copy_near matched
+std/inflate.c fi_move16 moved16
 vendor/stb/stb_image.h stbi__idct_simd idct
 vendor/stb/stb_image.h stbi__YCbCr_to_RGB_simd ycbcr
 vendor/stb/stb_image.h stbi__resample_row_hv_2_simd upsample

@@ -5,8 +5,8 @@ $load = fn() => imagecreatefromstring(file_get_contents($path));
 $img = $load();
 function write($img, $kind) {
     ob_start();
-    if ($kind === "png") {
-        imagesavealpha($img, true);
+    if ($kind !== "jpeg") {
+        imagesavealpha($img, $kind === "png"); // false: RGB
         imagepng($img);
     } else {
         imagejpeg($img, null, 91);
