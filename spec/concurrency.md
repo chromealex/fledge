@@ -382,7 +382,9 @@ The built-ins are one `B::Conc` whose first argument is the operation (`ast::op`
   A name made from a place (`let y = p.items`, `for x in p.items`) counts as that place.
 - In a parallel body every name from outside is read-only, deeply (FDG0011 at the first write, with the name
   and its line). Allowed: `out[i] = v` for the loop variable of a range when `out` is fresh (made in this
-  function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to), and
+  function by `array`, `[]`, `map`, `copy`, ... and before the loop only indexed, measured or pushed to; a function value made before the loop that uses `out`
+  makes it not fresh, `let f: fn(int) -> int = i => out[i]`, but for one given directly to `map`, `filter`, `any`,
+  `all`, `count` or `find`; when a loop around this one does not make `out`, what stands after it counts too), and
   `total += e` for an outside `long` or `u64` (all sums of a loop have one type). In the body, slot arrays and
   sums are not read otherwise, but for `out[i]` itself. `break`, `return` and `?` are FDG0012.
 - EXPERIMENTAL: `out[i] = v` also into an array that is not fresh (a parameter, a capture of a
