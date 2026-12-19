@@ -7,6 +7,7 @@ also in a small version that a fresh process handles once. All languages read th
 ```
 python3 bench/untuned/bench.py gz-pack 5 --min          # gz-unpack, png-read, png-write, jpeg-read, jpeg-write,
 python3 bench/untuned/bench.py json 5 --only=nested     # json, csv, regex
+python3 bench/untuned/bench.py png-level 5              # PNG size and write time side by side, other levels too
 python3 bench/untuned/bench.py size                     # sizes of gzip, PNG and JPEG, each read back and compared
 ```
 
