@@ -81,14 +81,26 @@ fn grows() -> int {
 	return len(a)+int(sum(a))
 }
 
-// each level has its own
+// each level has its own; on the stack they would take 15 MB here, more than it has, so in a recursive function they
+// stay off it
 fn depth(n: int) -> int {
-	let a = [n, n+1]
+	let a = array(250, 0)
+	let b = array(250, 1)
+	let c = array(250, 2)
+	let e = array(250, 3)
+	for k in 0..250 {
+		let to = (k*7+n)%250
+		a[to] += n+k
+		b[to] += n-k
+		c[to] += k
+		e[to] += n
+	}
 	if n==0 {
 		return 0
 	}
 	let d = depth(n-1)
-	return d+a[1]-a[0]
+	let i = (n*11)%250
+	return d+a[i]+b[i]-2*e[i]+c[i]-c[i]+6
 }
 
 fn swap() -> int {
@@ -110,7 +122,7 @@ test "small arrays" {
 	let k = kept()
 	assert(k[0][1]+k[1][1]*10+k[2][0]*100==210)
 	assert(grows()==9)
-	assert(depth(20_000)==20_000)
+	assert(depth(4000)==4000)
 	assert(swap()==31)
 }
 
