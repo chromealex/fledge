@@ -1,0 +1,28 @@
+// Compressed answers, which need the C library zip to make; so they are not in http_test.fdg, which runs everywhere.
+use http
+use zip
+
+// n numbers that do not compress well
+fn numbers(n: int) -> str {
+	var x: long = 1
+	let parts: [str] = []
+	for i in 0..n {
+		x = x*48271%2147483647
+		push(parts, str(x))
+	}
+	return join(parts, " ")
+}
+
+fn handle(r: http.Request) -> http.Response {
+	let h = {"content-encoding": "gzip"}
+	return http.Response { status: 200, headers: h, body: zip.compress(numbers(int(http.query(r, "n"))))??"" }
+}
+
+test "Content-Length is not the length of a compressed body; small and large" {
+	let s = http.start(0, handle)?
+	for n in [10, 100000] { assert http.get("http://127.0.0.1:"+str(s.port)+"/?n="+str(n))?.body==numbers(n) }
+	http.stop(s)
+}
+
+fn main() {
+}
