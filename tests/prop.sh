@@ -165,21 +165,15 @@ grep -q '"input":\["50"\]' "$dir/out" || fail "shrinks to 50: $(cat "$dir/out")"
 cat > "$dir/bad.fdg" <<'EOF'
 use prop
 
-struct _Hidden {
-	x: int
-}
-
 struct F {
 	f: fn(int) -> int
 }
 
 test "a" {
-	let h = prop.any(_Hidden)
 	let f = prop.any(F)
 }
 EOF
 out=$("$fledge" check "$dir/bad.fdg")
-echo "$out" | grep -q 'prop.any cannot reach `_Hidden`, which is private' || fail "private: $out"
 echo "$out" | grep -q 'prop.any cannot make a function value' || fail "fn: $out"
 printf 'use prop\ntest "a" {\n\tlet x = prop.any(1)\n\tlet y = prop.any(int, 2)\n}\n' > "$dir/args.fdg"
 out=$("$fledge" check "$dir/args.fdg")

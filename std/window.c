@@ -28,16 +28,19 @@ static inline uint32_t fdg_window_word(int32_t color) {
     memcpy(&v, q, 4);
     return v;
 }
+// n pixels of colour v from p on
+static inline void fdg_window_span(unsigned char *p, size_t n, uint32_t v) {
+    uint64_t two = (uint64_t)v << 32 | v, b[4] = { two, two, two, two };
+    for (; n >= 8; n -= 8, p += 32) memcpy(p, b, 32);
+    for (; n; n--, p += 4) memcpy(p, &v, 4);
+}
 void fdg_window_rect(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t rw, int32_t rh, int32_t color) {
     int64_t x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = (int64_t)x + rw, y1 = (int64_t)y + rh;
     if (x1 > w) x1 = w;
     if (y1 > h) y1 = h;
-    if (x0 >= x1 || y0 >= y1) return;
+    if (x0 >= x1) return;
     uint32_t v = fdg_window_word(color);
-    uint32_t *row = malloc(sizeof(uint32_t) * (size_t)(x1 - x0));
-    for (int64_t i = 0; i < x1 - x0; i++) row[i] = v;
-    for (int64_t r = y0; r < y1; r++) memcpy(px + ((size_t)r * w + x0) * 4, row, (size_t)(x1 - x0) * 4);
-    free(row);
+    for (int64_t r = y0; r < y1; r++) fdg_window_span(px + ((size_t)r * w + x0) * 4, (size_t)(x1 - x0), v);
 }
 void fdg_window_clear(unsigned char *px, int32_t w, int32_t h, int32_t color) { fdg_window_rect(px, w, h, 0, 0, w, h, color); }
 void fdg_window_pixel(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t color) {
@@ -46,6 +49,19 @@ void fdg_window_pixel(unsigned char *px, int32_t w, int32_t h, int32_t x, int32_
 void fdg_window_line(unsigned char *px, int32_t w, int32_t h, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t color) {
     int64_t dx = llabs((int64_t)x1 - x0), dy = -llabs((int64_t)y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy;
     int64_t x = x0, y = y0;
+    if (x0 >= 0 && y0 >= 0 && x0 < w && y0 < h && x1 >= 0 && y1 >= 0 && x1 < w && y1 < h) {  // all inside: no checks
+        unsigned char *p = px + ((size_t)y0 * w + x0) * 4;
+        int64_t row = sy * w * 4, n = dx > -dy ? dx : -dy;  // each step moves along the longer side
+        uint32_t v = fdg_window_word(color);
+        memcpy(p, &v, 4);
+        for (; n > 0; n--) {
+            int64_t e2 = 2 * e, a = -(int64_t)(e2 >= dy), b = -(int64_t)(e2 <= dx);
+            e += (dy & a) + (dx & b);
+            p += (sx * 4 & a) + (row & b);
+            memcpy(p, &v, 4);
+        }
+        return;
+    }
     for (;;) {
         if (x >= 0 && y >= 0 && x < w && y < h) fdg_window_put(px + ((size_t)y * w + x) * 4, (uint32_t)color);
         if (x == x1 && y == y1) break;
@@ -56,12 +72,14 @@ void fdg_window_line(unsigned char *px, int32_t w, int32_t h, int32_t x0, int32_
 }
 void fdg_window_circle(unsigned char *px, int32_t w, int32_t h, int32_t cx, int32_t cy, int32_t r, int32_t color) {
     if (r < 0) return;
-    for (int64_t dy = -r; dy <= r; dy++) {
-        int64_t y = cy + dy;
-        if (y < 0 || y >= h) continue;
-        int64_t dx = 0;
-        while ((dx + 1) * (dx + 1) + dy * dy <= (int64_t)r * r) dx++;
-        fdg_window_rect(px, w, h, (int32_t)(cx - dx), (int32_t)y, (int32_t)(2 * dx + 1), 1, color);
+    uint32_t v = fdg_window_word(color);
+    int64_t dx = 0, rr = (int64_t)r * r;
+    for (int64_t dy = -(int64_t)r; dy <= 0; dy++) {  // the rows above and below the middle alike; dx only grows
+        while ((dx + 1) * (dx + 1) + dy * dy <= rr) dx++;
+        int64_t x0 = cx - dx < 0 ? 0 : cx - dx, x1 = cx + dx + 1 > w ? w : cx + dx + 1, up = cy + dy, down = cy - dy;
+        if (x0 >= x1) continue;
+        if (up >= 0 && up < h) fdg_window_span(px + ((size_t)up * w + x0) * 4, (size_t)(x1 - x0), v);
+        if (dy && down >= 0 && down < h) fdg_window_span(px + ((size_t)down * w + x0) * 4, (size_t)(x1 - x0), v);
     }
 }
 static const unsigned char fdg_window_font[95][7] = {
@@ -331,7 +349,8 @@ _Bool fdg_window_button(fdg_window_t *x, int32_t b, int32_t what) {
     return b >= 1 && b <= 31 && ((what ? x->clicked : x->buttons) >> b & 1);
 }
 
-// Shows the pixels, reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
+int64_t fdg_window_bytes(fdg_window_t *x) { return (int64_t)x->w * x->h * 4; }
+// Shows the pixels (fdg_window_bytes of them), reads input, and waits for the next frame (vsync, or 1/60 s). False once the window is closed.
 _Bool fdg_window_frame(fdg_window_t *x, const unsigned char *px) {
     memset(x->pressed, 0, sizeof x->pressed);
     x->clicked = 0;

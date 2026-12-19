@@ -32,51 +32,69 @@ fn raw(on: bool) -> bool {
 	return _raw(on)
 }
 
+// the escape character (byte 27), here as it is in the text, and what starts and ends a style
+const _CSI = "["
+const _END = "[0m"
+
 fn _wrap(s: str, code: str) -> str {
 	if !_color_on() {
 		return s
 	}
-	return chr(27)+"["+code+"m"+s+chr(27)+"[0m"
-}
-
-fn _code(name: str) -> int {
-	return match name {
-		"black" => 0
-		"red" => 1
-		"green" => 2
-		"yellow" => 3
-		"blue" => 4
-		"magenta" => 5
-		"cyan" => 6
-		"white" => 7
-		"gray" => 60
-		"bright red" => 61
-		"bright green" => 62
-		"bright yellow" => 63
-		"bright blue" => 64
-		"bright magenta" => 65
-		"bright cyan" => 66
-		"bright white" => 67
-		_ => -1
-	}
+	return _CSI+code+"m"+s+_END
 }
 
 // s in a colour: black, red, green, yellow, blue, magenta, cyan, white, gray, "bright red" ... "bright white"
 fn color(s: str, name: str) -> str {
-	let c = _code(name)
-	if c<0 {
+	let code = match name {
+		"black" => "30"
+		"red" => "31"
+		"green" => "32"
+		"yellow" => "33"
+		"blue" => "34"
+		"magenta" => "35"
+		"cyan" => "36"
+		"white" => "37"
+		"gray" => "90"
+		"bright red" => "91"
+		"bright green" => "92"
+		"bright yellow" => "93"
+		"bright blue" => "94"
+		"bright magenta" => "95"
+		"bright cyan" => "96"
+		"bright white" => "97"
+		_ => ""
+	}
+	if code=="" {
 		return s
 	}
-	return _wrap(s, str(30+c))
+	return _wrap(s, code)
 }
 
 // s on a background colour, names as for color
 fn background(s: str, name: str) -> str {
-	let c = _code(name)
-	if c<0 {
+	let code = match name {
+		"black" => "40"
+		"red" => "41"
+		"green" => "42"
+		"yellow" => "43"
+		"blue" => "44"
+		"magenta" => "45"
+		"cyan" => "46"
+		"white" => "47"
+		"gray" => "100"
+		"bright red" => "101"
+		"bright green" => "102"
+		"bright yellow" => "103"
+		"bright blue" => "104"
+		"bright magenta" => "105"
+		"bright cyan" => "106"
+		"bright white" => "107"
+		_ => ""
+	}
+	if code=="" {
 		return s
 	}
-	return _wrap(s, str(40+c))
+	return _wrap(s, code)
 }
 
 // s in any colour, 0 to 255 each
@@ -98,7 +116,7 @@ fn underline(s: str) -> str {
 
 // s without escape codes, for measuring
 fn strip(s: str) -> str {
-	if find(s, chr(27)+"[")<0 {
+	if find(s, _CSI)<0 {
 		return s
 	}
 	if find(s, "\0")<0 {
