@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -1909,6 +1909,80 @@ class Gen:
             self.emit("\tprint(\"SELFCHECK failed\")")
             self.emit("}")
         self.emit(f"print({h}n)")
+
+    def choice_stmt(self):
+        """A container that is sometimes older than all rounds of a loop and sometimes made in this one, chosen in the
+        loop and filled in an inner one until it grows; in a function that is called often, with memory made in between.
+        What the old one holds at the end is known here."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        h, ri = self.name("choice"), self.r.randint
+        kind = self.pick(["map", "array", "struct", "text"])
+        if "struct ChoiceBox {" not in self.extra:
+            self.extra += ["struct ChoiceBox {", "\tm: {str: str}", "\ta: [str]", "}",
+                           "fn choice_text(i: int) -> str {", "\treturn \"text number \"+str(i)+\" that is long enough\"", "}",
+                           "fn choice_sum(m: {str: str}, a: [str], s: str) -> int {", "\tvar n = len(s)",
+                           "\tfor k in keys(m) { n += int(k[12])*3+len(m[k])+int(m[k][12])*7 }",
+                           "\tfor i in 0..len(a) { n = (n*31+int(a[i][12])+len(a[i]))%1000003 }", "\treturn n", "}"]
+        typ, empty, total = {"map": ("{str: str}", "{}", "choice_sum({x}, [], \"\")"), "array": ("[str]", "[]", "choice_sum({{}}, {x}, \"\")"),
+                             "struct": ("ChoiceBox", "ChoiceBox { m: {}, a: [] }", "choice_sum({x}.m, {x}.a, \"\")"),
+                             "text": ("str", "\"\"", "choice_sum({{}}, [], {x})")}[kind]
+        rounds, inner, calls = ri(2, 8), ri(1, 3), ri(3, 20)
+        most = self.pick([5, 40, 300, 1500, 3000])
+        most = max(3, min(most, 120000 // (rounds * inner * calls)))
+        keys, m, at = max(1, most * ri(5, 10) // 10), ri(2, 5), ri(0, 1)
+        swap = ri(0, rounds - 1) if self.chance(0.3) else -1  # in this round the new one takes the place of the old
+        back = kind == "text"  # texts are values: what was added has to be stored
+        way = ri(0, 2)
+        if way == 0:
+            choose = [f"var p = match (r+k)%{m} {{ {at} => old, _ => young }}"]
+        elif way == 1:
+            choose = ["var p = young", f"if (r+k)%{m} == {at} {{ p = old }}"]
+        else:
+            self.extra += [f"fn {h}pick(a: {typ}, b: {typ}, first: bool) -> {typ} {{", "\tif first { return a }", "\treturn b", "}"]
+            choose = [f"var p = {h}pick(old, young, (r+k)%{m} == {at})"]
+        fill = {"map": [f"p[choice_text(i%{keys})] = choice_text(i+r)"], "array": ["push(p, choice_text(i+r))"],
+                "struct": [f"p.m[choice_text(i%{keys})] = choice_text(i+r)", "push(p.a, choice_text(i+r))"], "text": ["p += str(i%10)"]}[kind]
+        self.extra += [f"fn {h}(n0: int) -> int {{", f"\tvar old: {typ} = {empty}", "\tvar n = n0", f"\tfor r in 0..{rounds} {{", f"\t\tvar young: {typ} = {empty}",
+                       f"\t\tfor k in 0..{inner} {{", *["\t\t\t" + c for c in choose], f"\t\t\tfor i in 0..{most} {{",
+                       *(["\t\t\t\tlet junk = choice_text(i+1)"] if self.chance(0.7) else []), *["\t\t\t\t" + f for f in fill], "\t\t\t}",
+                       *([f"\t\t\tif (r+k)%{m} == {at} {{ old = p }} else {{ young = p }}"] if back else []), "\t\t}",
+                       f"\t\tn = (n+{total.format(x='young')})%1000003", *([f"\t\tif r == {swap} {{ old = young }}"] if swap >= 0 else []), "\t}",
+                       f"\treturn (n+{total.format(x='old')})%1000003", "}"]
+        # the same in Python
+        text = lambda i: f"text number {i} that is long enough"
+        def summed(x):
+            mp, arr, s = x
+            n = len(s[0]) + sum(ord(k[12]) * 3 + len(v) + ord(v[12]) * 7 for k, v in mp.items())
+            for v in arr:
+                n = (n * 31 + ord(v[12]) + len(v)) % 1000003
+            return n
+        new = lambda: ({}, [], [""])
+        old, n = new(), 0
+        for r in range(rounds):
+            young = new()
+            for k in range(inner):
+                mp, arr, s = old if (r + k) % m == at else young
+                for i in range(most):
+                    if kind in ("map", "struct"):
+                        mp[text(i % keys)] = text(i + r)
+                    if kind in ("array", "struct"):
+                        arr.append(text(i + r))
+                    if kind == "text":
+                        s[0] += str(i % 10)
+            n = (n + summed(young)) % 1000003
+            if r == swap:
+                old = young
+        n = (n + summed(old)) % 1000003
+        self.emit(f"var {h}t = 0")
+        self.emit(f"for i in 0..{calls} {{")
+        self.emit("\tlet waste = choice_text(i)")
+        self.emit(f"\t{h}t = ({h}t+{h}(i))%1000003+len(waste)-len(waste)")
+        self.emit("}")
+        self.emit(f"print({h}t)")
+        self.emit(f"if {h}t != {(n * calls + calls * (calls - 1) // 2) % 1000003} {{")
+        self.emit("\tprint(\"SELFCHECK failed\")")
+        self.emit("}")
 
     def module_stmt(self):
         c = self.r.randint(0, 11)
