@@ -290,6 +290,9 @@ impl Target {
 /// point (GLSL has one per text; without it, the texts of all follow each other).
 /// An error of FDG0023 starts with `FDG0023: `.
 pub fn compile(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, String> {
+    crate::deep::deep(|| compile_all(p, t, entry))
+}
+fn compile_all(p: &Prog, t: Target, entry: Option<&str>) -> Result<Vec<u8>, String> {
     match t {
         Target::Glsl(v) => {
             // the WGSL for GLSL ES: an f16 is a float there

@@ -46,7 +46,7 @@ fledge fix: yes
 
 ## FDG0002 syntax error
 
-The code does not parse: a block without `{`, an unclosed bracket, a global `let`, a `const` that is not made of literals. The message says what was expected.
+The code does not parse: a block without `{`, an unclosed bracket, a global `let`, a `const` that is not made of literals. The message says what was expected. Code may go 200 brackets or blocks deep, a chain such as `a+a+...` or `else if` up to 10,000 links.
 
 ```wrong
 fn main() {

@@ -2575,6 +2575,9 @@ impl Program {
     }
     /// A program that may not do what `deny` lists, with room for `room` functions.
     pub fn sandboxed(p: &Prog, tests: bool, room: usize, deny: &Deny) -> Program {
+        crate::deep::deep(|| Program::made(p, tests, room, deny))
+    }
+    fn made(p: &Prog, tests: bool, room: usize, deny: &Deny) -> Program {
         let prog = Program {
             funcs: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
             codes: (0..room.max(p.funcs.len())).map(|_| AtomicPtr::new(std::ptr::null_mut())).collect(),
@@ -2609,7 +2612,7 @@ impl Program {
     /// Not at the same time as another `install` or `set_native`.
     pub unsafe fn install(&self, p: &Prog, which: &[usize], deny: &Deny) {
         let mut c = C { p, facts: Facts::heap(p), lits: HashMap::new(), tags: HashMap::new(), own: HashMap::new(), top: std::ptr::null(), leaves: 0, deny };
-        let made: Vec<(usize, Fun)> = which.iter().map(|&i| (i, c.compiled(i))).collect();
+        let made: Vec<(usize, Fun)> = crate::deep::deep(|| which.iter().map(|&i| (i, c.compiled(i))).collect());
         for (i, f) in made {
             self.put(i, f);
         }

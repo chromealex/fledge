@@ -150,6 +150,9 @@ const MIN_PARALLEL: usize = 16;
 /// in `outside` are declared but not defined: the caller defines them (host functions of an embedded program,
 /// embed_jit.rs). `poll`: see `Env::poll`.
 pub fn compile<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
+    crate::deep::deep(|| compile_all(m, p, tests, hot, outside, poll))
+}
+fn compile_all<M: Module>(m: &mut M, p: &Prog, tests: bool, hot: Option<usize>, outside: &[usize], poll: (usize, usize)) -> Compiled {
     let mut rt = HashMap::new();
     let win = m.isa().default_call_conv() == cranelift::codegen::isa::CallConv::WindowsFastcall;
     for (n, ps, r) in RUNTIME {
@@ -405,7 +408,7 @@ fn generate<'a>(p: &'a Prog, env: &Env) -> Vec<(usize, Code<'a>)> {
     let threads = if todo.len() < MIN_PARALLEL { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
     let mut codes = std::thread::scope(|s| {
         // This thread works too. The stack is as large as the usual main one: nested expressions need it.
-        let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
+        let spawn = |_| std::thread::Builder::new().stack_size(crate::deep::stack()).spawn_scoped(s, work).ok();
         let others: Vec<_> = (1..threads).filter_map(spawn).collect();
         let mut codes = work();
         for t in others {

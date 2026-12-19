@@ -301,14 +301,21 @@ fn scan(line: &str, mut i: usize, mut at: At, open: &mut Vec<(usize, u8)>, n: us
 }
 
 /// The end of a string whose text starts at `i`, after its closing quote; None if it goes past the line.
-fn string(b: &[u8], mut i: usize, dollar: bool, verbatim: bool) -> Option<usize> {
+fn string(b: &[u8], i: usize, dollar: bool, verbatim: bool) -> Option<usize> {
+    string_in(b, i, dollar, verbatim, 0)
+}
+/// `depth`: how many strings this one is inside of; the lexer refuses more than `STRINGS`.
+fn string_in(b: &[u8], mut i: usize, dollar: bool, verbatim: bool, depth: usize) -> Option<usize> {
+    if depth > crate::lexer::STRINGS {
+        return None;
+    }
     while i < b.len() {
         match b[i] {
             b'"' if verbatim && b.get(i + 1) == Some(&b'"') => i += 2,
             b'"' => return Some(i + 1),
             b'\\' if !verbatim => i += 2,
             b'{' | b'}' if dollar && b.get(i + 1) == Some(&b[i]) => i += 2,
-            b'{' if dollar => i = value(b, i)?,
+            b'{' if dollar => i = value(b, i, depth)?,
             _ => i += 1,
         }
     }
@@ -316,7 +323,7 @@ fn string(b: &[u8], mut i: usize, dollar: bool, verbatim: bool) -> Option<usize>
 }
 
 /// After the `}` that closes the value at `i` in a $-string, skipping strings inside.
-fn value(b: &[u8], i: usize) -> Option<usize> {
+fn value(b: &[u8], i: usize, inside: usize) -> Option<usize> {
     let (mut k, mut depth) = (i + 1, 1);
     while k < b.len() {
         match b[k] {
@@ -334,7 +341,7 @@ fn value(b: &[u8], i: usize) -> Option<usize> {
                 }
                 if b.get(q) == Some(&b'"') {
                     let (d, v) = (b[k..q].contains(&b'$'), b[k..q].contains(&b'@'));
-                    k = string(b, q + 1, d, v)?;
+                    k = string_in(b, q + 1, d, v, inside + 1)?;
                     continue;
                 }
             }

@@ -47,8 +47,15 @@ pub const PUNCT: &[&str] = &[
     ".", ";", "~", "@",
 ];
 
+/// How deep $"..." strings may be inside the values of others.
+pub const STRINGS: usize = 50;
+
 /// Reads `src` from the offset `i` on, which is in this line.
-pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Diag> {
+pub fn lex_from(src: &str, i: usize, line: usize) -> Result<Vec<Tok>, Diag> {
+    lex_in(src, i, line, 0)
+}
+/// `depth`: how many $"..." strings this is the value of, one inside the other.
+fn lex_in(src: &str, mut i: usize, mut line: usize, depth: usize) -> Result<Vec<Tok>, Diag> {
     let b = src.as_bytes();
     let mut nl = true;
     let mut out = Vec::with_capacity((b.len() - i) / 4 + 1);
@@ -195,6 +202,9 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             return Err(Diag::new("FDG0001", Span { s: i, e: i + 1, line }, m).fix(i, i + 1, "{{"));
                         };
                         let inner = &src[i + 1..z];
+                        if depth >= STRINGS {
+                            return Err(Diag::new("FDG0002", Span { s: i, e: i + 1, line }, "strings are nested too deeply; give the inner one a name first"));
+                        }
                         out.push(Tok { t: T::Fmt(std::mem::take(&mut v), inner.to_string(), s), sp: Span { s: from, e: i, line }, nl });
                         nl = false;
                         // `{}` and `{:?}` of other languages stay empty; the parser reports them
@@ -203,7 +213,7 @@ pub fn lex_from(src: &str, mut i: usize, mut line: usize) -> Result<Vec<Tok>, Di
                             return Err(braces(i, z, inner, line));
                         }
                         if !inner.trim().is_empty() && !inner.trim_start().starts_with(':') {
-                            let mut t = lex_from(&src[..z], i + 1, line).map_err(|d| if d.code == "FDG0006" { d } else { braces(i, z, inner, line) })?;
+                            let mut t = lex_in(&src[..z], i + 1, line, depth + 1).map_err(|d| if matches!(d.code, "FDG0002" | "FDG0006") { d } else { braces(i, z, inner, line) })?;
                             t.pop(); // the end
                             t.iter_mut().for_each(|t| t.nl = false);
                             out.extend(t);

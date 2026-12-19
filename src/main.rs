@@ -315,7 +315,7 @@ fn main() {
         let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
         exit(match cmd {
             "init" => fledge::init::cli(&rest),
-            "lint" => fledge::lint::cli(&rest),
+            "lint" => fledge::deep::large(|| fledge::lint::cli(&rest)),
             "doctor" => fledge::doctor::cli(&rest, &fledge::doctor::Host { cache: fledge::doctor::cache_path(), wasi: wasm::sdk() }),
             _ => fledge::complete::cli(&rest, &[HELP, fledge::pkg::HELP], &stdlib::FROM.iter().map(|f| f.0[0]).collect::<Vec<_>>()),
         });
@@ -323,10 +323,10 @@ fn main() {
     // questions about a program (src/query.rs)
     if let Some(cmd) = args.first().and_then(|a| a.to_str()).filter(|c| fledge::query::COMMANDS.contains(c)) {
         let rest: Vec<String> = args[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        exit(if cmd == "mcp" { fledge::mcp::serve(&rest) } else { fledge::query::cli(cmd, &rest) });
+        exit(fledge::deep::large(|| if cmd == "mcp" { fledge::mcp::serve(&rest) } else { fledge::query::cli(cmd, &rest) }));
     }
     if args.len() == 1 && args[0] == "lsp" {
-        exit(fledge::lsp::serve());
+        exit(fledge::deep::large(fledge::lsp::serve));
     }
     if args.len() == 1 && args[0] == "dap" {
         exit(fledge::dap::serve());
@@ -510,7 +510,7 @@ fn main() {
             let set = |f: &mut Files| f.caps.cli = ALLOW.get().cloned().flatten();
             exit(fledge::query::finish(fledge::query::fix(file, false, false, &set), usize::MAX));
         }
-        let (n, changed) = fledge::query::fixes(&|changed| read(file, changed));
+        let (n, changed) = fledge::deep::large(|| fledge::query::fixes(&|changed| read(file, changed)));
         for (f, src) in &changed {
             std::fs::write(f, src).unwrap_or_else(|e| die(format!("cannot write {f}: {e}")));
         }
@@ -596,7 +596,7 @@ fn main() {
             if list_only {
                 return list_tests(&files, &prog);
             }
-            let cover = (cover || lcov.is_some()).then(|| fledge::cover::Cover::new(&files, &mut prog));
+            let cover = (cover || lcov.is_some()).then(|| fledge::deep::deep(|| fledge::cover::Cover::new(&files, &mut prog)));
             // each test: its number in prog.funcs, and what it gives: an error or null
             let report = |run: &mut dyn FnMut(usize) -> *const std::ffi::c_char| {
                 let (mut pass, mut fail, mut items) = (0, 0, vec![]);
@@ -1210,6 +1210,9 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
         flags.extend(["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"].map(String::from));
     }
     flags.extend(fledge::UNALIGNED.iter().map(|a| a.to_string()));
+    if fledge::deep::seen() && String::from_utf8_lossy(&version).contains("clang") {
+        flags.push(fledge::deep::BRACKETS.into());
+    }
     if native {
         flags.push("-march=native".into());
     }
@@ -1302,12 +1305,12 @@ fn compile_objects(p: &ast::Prog, dir: &std::path::Path, native: bool, keep: Opt
                 let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
                 let with_pch = pch.as_ref().filter(|_| texts[i].starts_with(head));
                 let r = std::fs::write(&src, with_pch.map_or(&texts[i][..], |_| &texts[i][head.len()..])).map_err(|e| e.to_string()).and_then(|_| {
-                    let mut o = std::process::Command::new(&cc).args(&flags).args(with_pch.map(|p| ["-include-pch".as_ref(), p.as_os_str()]).into_iter().flatten()).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                    let mut o = fledge::deep::cc(&cc).args(&flags).args(with_pch.map(|p| ["-include-pch".as_ref(), p.as_os_str()]).into_iter().flatten()).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
                     if !o.status.success() && with_pch.is_some() {
                         // a header of the system changed since the precompiled header was made, or it was pruned
                         let _ = std::fs::remove_file(with_pch.unwrap());
                         std::fs::write(&src, &texts[i]).map_err(|e| e.to_string())?;
-                        o = std::process::Command::new(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
+                        o = fledge::deep::cc(&cc).args(&flags).arg(&src).arg("-o").arg(&tmp).output().map_err(|e| e.to_string())?;
                     }
                     if !o.status.success() {
                         return Err(format!("{} failed: {}", cc.display(), String::from_utf8_lossy(&o.stderr)));

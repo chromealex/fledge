@@ -111,9 +111,9 @@ pub fn build(p: &ast::Prog, dir: &Path, out: &str, kind: Kind, keep: Option<&str
     }
     let t = std::time::Instant::now();
     let sdk = sdk()?;
-    let mut cmd = std::process::Command::new(sdk.join("bin/clang"));
+    let mut cmd = fledge::deep::cc(sdk.join("bin/clang"));
     cmd.arg("--target=wasm32-wasip1").arg(format!("--sysroot={}", sdk.join("share/wasi-sysroot").display()));
-    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w"]);
+    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w"]).args(fledge::deep::seen().then_some(fledge::deep::BRACKETS));
     // setjmp/longjmp (runtime errors, `parallel`) as wasm exceptions: the standard ones for WASI engines,
     // the older ones that all browsers have for the browser
     cmd.args(["-mllvm", "-wasm-enable-sjlj", "-mllvm"]).arg(format!("-wasm-use-legacy-eh={}", kind == Kind::Browser));

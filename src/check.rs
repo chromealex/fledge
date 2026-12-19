@@ -409,7 +409,8 @@ fn is_literal(e: &Expr) -> bool {
     match &e.k {
         EK::Int(_) | EK::Huge(_) => true,
         EK::Neg(x) | EK::Inv(x) => is_literal(x),
-        EK::Bin(op, l, r) => !op.is_cmp() && is_literal(l) && is_literal(r),
+        // the right side first: `a+a+...` is tall on the left, and this is asked at each level
+        EK::Bin(op, l, r) => !op.is_cmp() && is_literal(r) && is_literal(l),
         _ => false,
     }
 }

@@ -15,6 +15,8 @@ pub struct Parser {
     /// struct literals are not allowed directly in if/while/for headers
     no_struct: bool,
     nest: usize,
+    /// how many `else if` this one is behind
+    chain: usize,
     pub errs: Vec<Diag>,
     /// each `A::b`: the name A and the place of `::`
     paths: Vec<(String, Span)>,
@@ -127,7 +129,7 @@ pub fn show_params(ps: &[TParam]) -> String {
 
 /// Later steps walk an expression recursively; a deeper one could overflow the stack.
 fn tall(e: &Expr) -> R<()> {
-    if e.height > 3000 {
+    if !crate::deep::fits(e.height) {
         return Err(Diag::new("FDG0002", e.sp, "this expression is too long; split it with a variable"));
     }
     Ok(())
@@ -143,7 +145,7 @@ impl Parser {
                 }
             }
         }
-        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, errs: vec![], paths: vec![], coll: None, ifaces }
+        Parser { t, i: 0, attrs: vec![], done_attrs: vec![], depth: 0, no_struct: false, nest: 0, chain: 0, errs: vec![], paths: vec![], coll: None, ifaces }
     }
     fn cur(&self) -> &Tok {
         &self.t[self.i]
@@ -226,6 +228,7 @@ impl Parser {
                 self.depth = 0;
                 self.no_struct = false;
                 self.nest = 0;
+                self.chain = 0;
                 if self.i == start {
                     self.bump();
                 }
@@ -466,7 +469,10 @@ impl Parser {
         self.branch(p, take)?;
         if self.eat("else") {
             if self.at("if") {
-                return self.top_if(p, done || take);
+                self.deeper()?;
+                self.top_if(p, done || take)?;
+                self.nest -= 1;
+                return Ok(());
             }
             self.branch(p, !done && !take)?;
         }
@@ -992,6 +998,12 @@ impl Parser {
         Ok(None)
     }
     fn base_ty(&mut self) -> R<TyEx> {
+        self.deeper()?;
+        let t = self.plain_ty()?;
+        self.nest -= 1;
+        Ok(t)
+    }
+    fn plain_ty(&mut self) -> R<TyEx> {
         if self.eat("{") {
             let sp = self.cur().sp;
             let k = self.ty()?;
@@ -1012,15 +1024,12 @@ impl Parser {
                 self.errs.push(Diag::new("FDG0003", close, msg).fix(end, end, "]"));
                 return Ok(TyEx::Arr(Box::new(t)));
             }
-            self.deeper()?;
             let t = self.ty()?;
-            self.nest -= 1;
             self.expect("]", "after the element type")?;
             return Ok(TyEx::Arr(Box::new(t)));
         }
         if self.eat("fn") {
             // fn(int, str) -> bool
-            self.deeper()?;
             self.expect("(", "after `fn` in a function type, as in fn(int) -> int")?;
             let mut ps = vec![];
             while !self.at(")") {
@@ -1031,15 +1040,12 @@ impl Parser {
             }
             self.expect(")", "after the parameter types")?;
             let r = if self.eat("->") { Some(Box::new(self.ty()?)) } else { None };
-            self.nest -= 1;
             return Ok(TyEx::Fn(ps, r));
         }
         let (n, s) = self.ident("a type")?;
         if matches!(n.as_str(), "Box" | "Rc" | "Arc") && self.at("<") {
             let open = s.to(self.bump().sp);
-            self.deeper()?;
             let t = self.ty()?;
-            self.nest -= 1;
             let close = self.expect(">", "after the type")?;
             for sp in [open, close] {
                 self.errs.push(Diag::new("FDG0003", sp, format!("no `{n}` is needed: structs and enums are already references")).fix(sp.s, sp.e, ""));
@@ -1048,7 +1054,6 @@ impl Parser {
         }
         if matches!(n.as_str(), "Option" | "Optional" | "Maybe" | "Result") && self.at("<") {
             self.bump();
-            self.deeper()?;
             let unit = |p: &mut Self| p.at("(") && p.t[p.i + 1].t == T::P(")") && { p.bump(); p.bump(); true };
             let val = if unit(self) { None } else { Some(Box::new(self.ty()?)) };
             let mut err = None;
@@ -1059,7 +1064,6 @@ impl Parser {
                     err = Some(Box::new(e));
                 }
             }
-            self.nest -= 1;
             let close = self.expect(">", "after the type")?;
             let sp = s.to(close);
             let t = match val {
@@ -1172,6 +1176,17 @@ impl Parser {
         Ok(TyEx::Name(n, s))
     }
 
+    /// The `if` after an `else`. A chain of them is no nesting for who reads it, so it may be longer; Files::parse
+    /// gives a file with many of them a large stack.
+    fn else_if(&mut self) -> R<Stmt> {
+        self.chain += 1;
+        if !crate::deep::fits(self.chain) {
+            return Err(Diag::new("FDG0002", self.cur().sp, "too many `else if` in a row; use `match`, or a map from the value to a function"));
+        }
+        let s = self.stmt()?;
+        self.chain -= 1;
+        Ok(s)
+    }
     fn deeper(&mut self) -> R<()> {
         self.nest += 1;
         if self.nest > 200 {
@@ -1282,10 +1297,7 @@ impl Parser {
                 let a = self.block()?;
                 let b = if self.eat("else") {
                     if self.at("if") {
-                        self.deeper()?;
-                        let s = self.stmt()?;
-                        self.nest -= 1;
-                        vec![s]
+                        vec![self.else_if()?]
                     } else {
                         self.block()?
                     }
@@ -1434,9 +1446,7 @@ impl Parser {
         if self.eat("else") {
             other.1 = self.prev();
             if self.at("if") {
-                self.deeper()?;
-                other.2 = vec![self.stmt()?];
-                self.nest -= 1;
+                other.2 = vec![self.else_if()?];
             } else {
                 if matches!(self.cur().t, T::Id(_)) {
                     let e = self.ident("a name for the error")?;
@@ -1859,6 +1869,7 @@ impl Parser {
                 }
                 let sp = e.sp.to(s);
                 e = ex(EK::Field(Box::new(e), n, s, 0), sp);
+                tall(&e)?;
             } else if matches!(&self.cur().t, T::Id(a) if a == "as") && !self.cur().nl && matches!(&self.t.get(self.i + 1).map(|t| &t.t), Some(T::Id(t)) if AS_TYPES.contains(&t.as_str())) {
                 // Rust's and Swift's `x as f64`: a conversion is a call, f64(x)
                 let a = self.bump().sp;

@@ -197,6 +197,7 @@ const FLAGS: &[&str] = &["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off
 pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut flags: Vec<String> = tool.flags.clone();
     flags.extend(FLAGS.iter().map(|s| s.to_string()));
+    flags.extend(fledge::deep::seen().then(|| fledge::deep::BRACKETS.to_string()));
     flags.extend(extra.iter().cloned());
     let version = std::process::Command::new(&tool.cc).arg("--version").output().map_err(|e| format!("{}: {e}", tool.cc.display()))?.stdout;
     let mut id = tool.cc.to_string_lossy().into_owned().into_bytes();
@@ -227,7 +228,7 @@ pub fn objects(units: &[String], runtime: &str, tool: &Tool, dir: &Path, extra: 
                 let src = dir.join(format!("{tag}-u{i}.c"));
                 let tmp = objs[i].with_extension(format!("{}.{i}.tmp", std::process::id()));
                 let r = std::fs::write(&src, texts[i]).map_err(|e| e.to_string()).and_then(|_| {
-                    run(std::process::Command::new(&tool.cc).args(&flags).arg("-c").arg(&src).arg("-o").arg(&tmp))?;
+                    run(fledge::deep::cc(&tool.cc).args(&flags).arg("-c").arg(&src).arg("-o").arg(&tmp))?;
                     std::fs::rename(&tmp, &objs[i]).map_err(|e| e.to_string())
                 });
                 if let Err(e) = r {
@@ -474,9 +475,9 @@ pub fn web_lib(p: &ast::Prog, stem: &str, dir: &Path, out: Option<&str>, keep: O
     let src = dir.join("lib.c");
     std::fs::write(&src, &c).map_err(|e| e.to_string())?;
     let sdk = crate::wasm::sdk()?;
-    let mut cmd = std::process::Command::new(sdk.join("bin/clang"));
+    let mut cmd = fledge::deep::cc(sdk.join("bin/clang"));
     cmd.arg("--target=wasm32-wasip1").arg(format!("--sysroot={}", sdk.join("share/wasi-sysroot").display()));
-    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-mexec-model=reactor"]);
+    cmd.args(["-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-w", "-mexec-model=reactor"]).args(fledge::deep::seen().then_some(fledge::deep::BRACKETS));
     // runtime errors through setjmp/longjmp: the wasm exceptions every browser has, as wasm32-browser programs
     cmd.args(["-mllvm", "-wasm-enable-sjlj", "-mllvm", "-wasm-use-legacy-eh=true"]);
     cmd.args(["-Wl,-z,stack-size=1048576", "-Wl,--stack-first", "-Wl,--strip-all", "-Wl,--export=malloc", "-Wl,--export=free"]);

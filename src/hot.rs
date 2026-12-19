@@ -130,7 +130,10 @@ fn same(p: &Prog, i: usize, at: &[Option<usize>], ids: &mut HashMap<String, usiz
 /// How to go from the running program `old` to `new`, or why not: the reason as JSON, and whether a restart helps at
 /// once; else there is no room left, and the program goes on with the code it has. `room`: how many functions the
 /// running program has room for. `strict`: the running code is machine code, which relies on more facts.
-pub fn plan(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
+pub fn plan(old: &Prog, new: Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
+    crate::deep::deep(|| plan_all(old, new, room, strict))
+}
+fn plan_all(old: &Prog, mut new: Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
     let why = |what, name: &str, text: &str| (why(what, name, text), true);
     for (i, s) in old.structs.iter().enumerate() {
         match new.structs.get(i) {
@@ -249,6 +252,18 @@ pub fn stamp(file: &str) -> Vec<(String, Option<std::time::SystemTime>, u64)> {
         .collect()
 }
 
+/// What `look` gives twice in a row, from `now` on: the state of files that nobody writes any more. Without it one
+/// edit could be seen as two, the first with half of the file.
+fn settled<T: PartialEq>(mut now: T, mut look: impl FnMut() -> T) -> T {
+    loop {
+        let again = look();
+        if again == now {
+            return now;
+        }
+        now = again;
+    }
+}
+
 /// What a reload of the program in `file` gives: Ok(plan), or the JSON to log and whether to restart.
 pub fn reload(file: &str, cur: &Prog, room: usize, strict: bool) -> Result<Plan, (String, bool)> {
     let mut files = crate::modules::Files::read(file, HashMap::new()).map_err(|e| (format!("{{\"hot\":\"rejected\",\"errors\":[{{\"code\":\"FDG0000\",\"message\":{}}}]}}", esc(&e)), false))?;
@@ -275,6 +290,11 @@ pub fn watch(file: &str, mut cur: Prog, room: usize, strict: bool, stop: std::sy
         if now == before {
             continue;
         }
+        // a file may be half written
+        let now = settled(now, || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            stamp(file)
+        });
         before = now;
         let t = std::time::Instant::now();
         let plan = reload(file, &cur, room, strict);
@@ -298,5 +318,20 @@ pub fn watch(file: &str, mut cur: Prog, room: usize, strict: bool, stop: std::sy
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn waits_until_nothing_changes() {
+        let seen = |v: &[i32]| {
+            let mut left = v.iter().copied();
+            let last = super::settled(0, || left.next().unwrap());
+            (last, left.count())
+        };
+        assert_eq!(seen(&[0, 7]), (0, 1));
+        assert_eq!(seen(&[1, 2, 2, 3]), (2, 1));
+        assert_eq!(seen(&[5, 0, 0]), (0, 0));
     }
 }

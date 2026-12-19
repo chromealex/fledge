@@ -14,6 +14,7 @@ pub mod contracts;
 pub mod cover;
 pub mod derive;
 pub mod debuginfo;
+pub mod deep;
 pub mod dap;
 pub mod diag;
 pub mod doctor;

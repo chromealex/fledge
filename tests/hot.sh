@@ -51,7 +51,7 @@ until_() {
         [ -n "$t" ] && eval "$1" && return 0
         sleep 0.1
     done
-    fail "$mode: waited for $1 (rounds ${r:-none}, total ${t:-none}): $(cat err)"
+    fail "$mode: waited for $1 (rounds ${r:-none}, total ${t:-none}): $(tr '\n' ' ' < err)"
     return 1
 }
 logged() { # waits up to 10 s for line $2 of the log to contain $1
@@ -59,29 +59,29 @@ logged() { # waits up to 10 s for line $2 of the log to contain $1
         sed -n "${2}p" err | grep -qF "$1" && return 0
         sleep 0.1
     done
-    fail "$mode: no $1 in line $2 of the log: $(cat err)"
+    fail "$mode: no $1 in line $2 of the log: $(tr '\n' ' ' < err)"
 }
 for mode in jit interpret; do
     flag=; [ $mode = interpret ] && flag=--interpret
     rm -f stop state out err
     # two files with functions of one name: each stays itself
-    printf 'fn step(t: long) -> long {\n\treturn t\n}\n' > same.fdg
-    printf 'fn step(t: long) -> long {\n\treturn t + 1\n}\n' > lib.fdg
-    printf 'use time\nuse lib\nuse same\n\nstruct S {\n\ta: int\n}\n\nfn main() {\n\tvar total: long = 0\n\tvar rounds = 0\n\tlet s = S { a: 0 }\n\twhile !file_exists("stop") {\n\t\ttotal = same.step(lib.step(total))\n\t\trounds += 1\n\t\ts.a += 1\n\t\twrite_file("state", $"{rounds} {total}")\n\t\ttime.sleep(5)\n\t}\n\tprint($"done {s.a}")\n}\n' > w.fdg
+    printf 'fn step(t: long) -> long {\n\treturn t\n}\n' > new && mv new same.fdg
+    printf 'fn step(t: long) -> long {\n\treturn t + 1\n}\n' > new && mv new lib.fdg
+    printf 'use time\nuse lib\nuse same\n\nstruct S {\n\ta: int\n}\n\nfn main() {\n\tvar total: long = 0\n\tvar rounds = 0\n\tlet s = S { a: 0 }\n\twhile !file_exists("stop") {\n\t\ttotal = same.step(lib.step(total))\n\t\trounds += 1\n\t\ts.a += 1\n\t\twrite_file("state", $"{rounds} {total}")\n\t\ttime.sleep(5)\n\t}\n\tprint($"done {s.a}")\n}\n' > new && mv new w.fdg
     "$fledge" watch --hot $flag w.fdg > out 2> err &
     watcher=$!
     until_ '[ "$r" -ge 3 ]' || continue
     # the loop goes on with the new step and the total it had
-    printf 'fn step(t: long) -> long {\n\treturn t + 1000\n}\n' > lib.fdg
+    printf 'fn step(t: long) -> long {\n\treturn t + 1000\n}\n' > new && mv new lib.fdg
     logged '{"hot":"reloaded","changed":["step"],"added":[],"removed":[]' 1
     until_ '[ $((t / 1000)) -ge 2 ]' && [ $((t % 1000)) -lt 3 ] && fail "$mode: state lost at the reload: rounds $r, total $t"
     # an edit with an error is rejected; the program runs on
-    printf 'fn step(t: long) -> long {\n\treturn t +\n}\n' > lib.fdg
+    printf 'fn step(t: long) -> long {\n\treturn t +\n}\n' > new && mv new lib.fdg
     logged '{"hot":"rejected","file":"w.fdg","errors":[{"code":"FDG0002"' 2
     r0=$r
     until_ "[ \$r -gt $((r0 + 3)) ]"
     # a new function, and a step that calls it
-    printf 'fn step(t: long) -> long {\n\treturn t + more()\n}\n\nfn more() -> long {\n\treturn 1000000\n}\n' > lib.fdg
+    printf 'fn step(t: long) -> long {\n\treturn t + more()\n}\n\nfn more() -> long {\n\treturn 1000000\n}\n' > new && mv new lib.fdg
     logged '{"hot":"reloaded","changed":["step"],"added":["more"],"removed":[]' 3
     until_ '[ $((t / 1000000)) -ge 2 ]' && [ $((t % 1000000)) -lt 1000 ] && fail "$mode: state lost at the second reload: total $t"
     # a struct with another field: the program starts again
@@ -99,9 +99,9 @@ for mode in jit interpret; do
     # generic functions and structs with the same names in two files: an edit of one reaches all its copies,
     # also the one that the running loop itself calls, whose name has a space
     rm -f state out err stop
-    printf 'struct P {\n\tx: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k + 1\n}\n' > same.fdg
-    printf 'struct P {\n\ty: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k * 10\n}\n' > lib.fdg
-    printf 'use time\nuse lib\nuse same\n\nfn round() -> int {\n\tlet fs: [fn(int) -> int] = [x => x + 100, x => x + 200]\n\tlet a = fs[0]\n\tlet b = fs[1]\n\treturn lib.pick(same.P { x: 1 }, 1) * lib.pick(lib.P { y: 1 }, 1) + same.pick(lib.P { y: 1 }, 1) + a(0) * b(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\tlet m: {str: int} = {}\n\t\twrite_file("state", $"{rounds} {round() + lib.pick(m, 1) * 1000000}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+    printf 'struct P {\n\tx: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k + 1\n}\n' > new && mv new same.fdg
+    printf 'struct P {\n\ty: int\n}\n\nfn pick[T](v: T, k: int) -> int {\n\treturn k * 10\n}\n' > new && mv new lib.fdg
+    printf 'use time\nuse lib\nuse same\n\nfn round() -> int {\n\tlet fs: [fn(int) -> int] = [x => x + 100, x => x + 200]\n\tlet a = fs[0]\n\tlet b = fs[1]\n\treturn lib.pick(same.P { x: 1 }, 1) * lib.pick(lib.P { y: 1 }, 1) + same.pick(lib.P { y: 1 }, 1) + a(0) * b(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\tlet m: {str: int} = {}\n\t\twrite_file("state", $"{rounds} {round() + lib.pick(m, 1) * 1000000}")\n\t\ttime.sleep(5)\n\t}\n}\n' > new && mv new w.fdg
     "$fledge" watch --hot $flag w.fdg > out 2> err &
     watcher=$!
     if until_ '[ "$t" = 10020102 ]'; then
@@ -111,7 +111,7 @@ for mode in jit interpret; do
         until_ '[ "$t" = 30020903 ]'
         sed 's/x + 100/x + 300/' w.fdg > l2 && mv l2 w.fdg
         until_ '[ "$t" = 30060903 ]'
-        grep -q '"hot":"reloaded"' err && ! grep -q 'restart\|rejected' err || fail "$mode: same names: $(cat err)"
+        grep -q '"hot":"reloaded"' err && ! grep -q 'restart\|rejected' err || fail "$mode: same names: $(tr '\n' ' ' < err)"
     fi
     touch stop
     logged '"exit":0' 4
@@ -122,7 +122,7 @@ for mode in jit interpret; do
     for room in 2,256 4096,2; do
         [ $mode = interpret ] && [ $room = 4096,2 ] && continue # reloads are limited for machine code only
         rm -f state out err stop
-        printf 'use time\n\nfn step() -> int {\n\tlet f: fn(int) -> int = x => x + 0\n\treturn f(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {step()}")\n\t\ttime.sleep(5)\n\t}\n}\n' > w.fdg
+        printf 'use time\n\nfn step() -> int {\n\tlet f: fn(int) -> int = x => x + 0\n\treturn f(0)\n}\n\nfn main() {\n\tvar rounds = 0\n\twhile !file_exists("stop") {\n\t\trounds += 1\n\t\twrite_file("state", $"{rounds} {step()}")\n\t\ttime.sleep(5)\n\t}\n}\n' > new && mv new w.fdg
         FLEDGE_HOT_ROOM=$room "$fledge" watch --hot $flag w.fdg > out 2> err &
         watcher=$!
         until_ '[ "$t" = 0 ]'

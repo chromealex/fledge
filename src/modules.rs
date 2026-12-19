@@ -137,7 +137,7 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
     };
     let mut all = std::thread::scope(|s| {
         // as in clif.rs: this thread works too, and nested expressions need a large stack
-        let spawn = |_| std::thread::Builder::new().stack_size(8 << 20).spawn_scoped(s, work).ok();
+        let spawn = |_| std::thread::Builder::new().stack_size(crate::deep::stack()).spawn_scoped(s, work).ok();
         let others: Vec<_> = (1..threads).filter_map(spawn).collect();
         let mut all = work();
         for t in others {
@@ -147,6 +147,28 @@ pub fn parallel_with<S, X: Send, Y: Send>(items: Vec<X>, many: bool, state: impl
     });
     all.sort_unstable_by_key(|x| x.0);
     all.into_iter().map(|x| x.1).collect()
+}
+
+/// How deep the parser may go for these tokens: open brackets, `else if` in a row (here: in the function), signs in a
+/// row, functions in functions on one line.
+fn nesting(t: &[Tok]) -> usize {
+    let (mut open, mut most, mut chain, mut signs, mut arrows) = (0usize, 0, 0, 0, 0);
+    for (k, x) in t.iter().enumerate() {
+        signs = if matches!(x.t, T::P("-" | "!" | "~")) { signs + 1 } else { 0 };
+        arrows = if x.nl { 0 } else { arrows + (x.t == T::P("=>")) as usize };
+        match x.t {
+            T::P("(" | "[" | "{") => {
+                open += 1;
+                most = most.max(open);
+            }
+            T::P(")" | "]" | "}") => open = open.saturating_sub(1),
+            T::Kw("if") if k > 0 && t[k - 1].t == T::Kw("else") => chain += 1,
+            T::Kw("fn") => chain = 0,
+            _ => {}
+        }
+        most = most.max(chain).max(signs).max(arrows);
+    }
+    most
 }
 
 fn is_name(s: &str) -> bool {
@@ -658,7 +680,7 @@ impl Files {
         if self.contracts == 0 {
             return None;
         }
-        crate::refute::refute(prog, &|s| !self.all[self.at(s.s)].std)
+        crate::deep::deep(|| crate::refute::refute(prog, &|s| !self.all[self.at(s.s)].std))
     }
     /// Number of the file that has this place.
     pub fn at(&self, offset: usize) -> usize {
@@ -690,9 +712,10 @@ impl Files {
         // threads as other languages write them; these lines give no other errors
         let mut habits = crate::conc::habits(&t, &self.src);
         habits.extend(crate::foreign::habits(&t, &self.src));
+        crate::deep::fits(nesting(&t));
         let mut p = Parser::new(t);
         p.coll = f.uses.iter().find(|u| u.path == "collections").map(|u| u.name.clone());
-        let prog = p.program();
+        let prog = crate::deep::deep(|| p.program());
         // a `use` below the top has its own message
         p.errs.retain(|e| !f.errs.iter().any(|d| d.span.s == e.span.s));
         let ok = p.errs.iter().all(|e| e.code == "FDG0003");
@@ -705,7 +728,7 @@ impl Files {
     /// Parse and check everything, and prepare the program for the CPU backends.
     pub fn front(&mut self) -> Result<Prog, Vec<Diag>> {
         let prog = self.check_all()?;
-        self.prepare(prog)
+        crate::deep::deep(|| self.prepare(prog))
     }
     /// Parse and check everything: what `fledge check` and the shader backends need, without the passes of the
     /// CPU backends.
@@ -713,7 +736,7 @@ impl Files {
         let mut prog = self.check_all()?;
         // the errors of `@export` and `@c` (src/export.rs) depend on which structs are values
         if !self.gpu && prog.attrs.iter().any(|a| a.name == "export" || a.name == "c") {
-            return self.prepare(prog);
+            return crate::deep::deep(|| self.prepare(prog));
         }
         self.other_mains(&mut prog);
         Ok(prog)
@@ -752,7 +775,11 @@ impl Files {
         }
     }
     fn check_all(&mut self) -> Result<Prog, Vec<Diag>> {
-        let (p, errs, needs) = self.join(None);
+        let first = self.join(None);
+        crate::deep::deep(|| self.check_rest(first))
+    }
+    #[allow(clippy::type_complexity)]
+    fn check_rest(&mut self, (p, errs, needs): (Prog, Vec<Diag>, Vec<crate::derive::Need>)) -> Result<Prog, Vec<Diag>> {
         let (mut prog, mut errs, mut needs) = if !errs.is_empty() && self.forgotten() { self.join(None) } else { (p, errs, needs) };
         // `json.read(T, text)` has the type T! only once the made file names it, so errors may come from that;
         // check again with the made file. Its readers can show that more are needed: `json.write(json.read(..)?)`.
@@ -926,6 +953,11 @@ impl Files {
         let mut t = std::time::Instant::now();
         let parts = parallel(self.all.iter().collect(), !one && self.src.len() > 100_000, |f| self.parse(f));
         phase("parse", &mut t);
+        crate::deep::deep(|| self.joined(parts, uses, t))
+    }
+    #[allow(clippy::type_complexity)]
+    fn joined(&self, parts: Vec<(Prog, Vec<Diag>, bool)>, uses: Option<&mut Vec<(Span, usize, String)>>, mut t: std::time::Instant) -> (Prog, Vec<Diag>, Vec<crate::derive::Need>) {
+        let one = self.all.len() == 1;
         let std = self.all.iter().filter(|f| f.std).map(|f| (f.path.clone(), f.base, f.end)).collect();
         let mut prog = Prog { files: self.table(), std, ..Prog::default() };
         let (mut errs, mut good, mut needs) = (vec![], vec![], vec![]);
