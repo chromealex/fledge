@@ -1193,7 +1193,7 @@ comes; Rust is the image crate. Interpreters: Python with Pillow 12.3, PHP with 
 image library of their own and are left out. The interpreter rows show that the work is in the libraries:
 Fledge's interpreter calls the same C code.
 
-The PNG files differ: Fledge 29.8 MB (zlib at level 2 gives 26.5 MB, 5 times as slowly), Pillow 24.8 MB, the
+The PNG files differ: Fledge 29.8 MB (before its own encoder, with zlib: 27.8 MB, 5 times as slowly), Pillow 24.8 MB, the
 image crate (fast mode) 31.9 MB, plain stb 36 MB. Reading JPEG is slower than with Rust's decoder: stb decodes
 more slowly, and Fledge copies the pixels once more into its array. C has no `resize`: stb_image_resize2 is not vendored.
 

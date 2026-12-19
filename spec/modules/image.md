@@ -2,7 +2,7 @@
 
 Read, write, scale, cut and combine pictures. Decoding and encoding come from stb_image (vendored); PNG files are
 written by Fledge's own encoder, which favours speed as Rust's `image` does: 5 times as fast as with zlib, the files
-of photos about 10% larger (more for drawings with repeated patterns).
+about 7% larger for a noisy picture and about 30% for one with repeated patterns.
 
 ```
 struct Image { width: int, height: int, pixels: [u8] }

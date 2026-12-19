@@ -93,8 +93,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Calls of C functions with `str` parameters copy each text once (`fledge run`: 23 -> 9 ns a call); `link` of a
   library in a usual place no longer runs pkg-config (70 ms less start-up).
 - image: PNG is read with the system's zlib (2x faster), JPEG decoding uses NEON on ARM64 (1.3x faster), and PNG is
-  written by Fledge's own encoder, 5 times as fast as before. **PNG files are about 10% larger** (29.8 MB instead
-  of 27.8 MB for a 4000 x 3000 photo), the same trade as the default of Rust's `image` crate.
+  written by Fledge's own encoder, 5 times as fast as before. **PNG files are larger**: by 7% for a
+  4000 x 3000 picture with noise (29.8 MB instead of 27.8), by 32% for one with repeated patterns (29.3 instead of
+  22.2), the same kind of trade as the default of Rust's `image` crate.
 - Many smaller gains in the fast backend, the runtime (strings, sorting, hashing) and the interpreter.
 
 ### Platforms
