@@ -110,5 +110,7 @@ Every stage requires implementation, tests, commit and handoff documenting archi
 - [ ] Compile-time contract checks for simple cases: a certain violation is a compile error, a proven check is removed, everything else stays checked at run time (claude/static-contracts).
 - [ ] Own gzip/deflate decompressor: fuzzed against zlib, measured on ARM (claude/inflate).
 - [ ] Privacy through `internal/` folders; a leading `_` has no meaning (claude/merge-rev2).
+- [ ] A package that uses a capability it does not declare is a compile error (claude/package-security).
+- [ ] Every execution mode gives the same floating-point bits, the C runtime included (claude/asm-reference, claude/semantics).
 - [ ] PNG writing picks stronger compression for patterned images, if it costs little time (claude/win-media).
 - Moved to 1.1 (the owner, 19 Dec): cancelling running tasks in threads.
