@@ -5,12 +5,13 @@ the variance of a few rows.
   reproduce.py versions [--allow-mismatch]      tools found against those the committed tables used; exit 3 if a
                                                 compiler differs (or is missing) and --allow-mismatch is not given
   reproduce.py machine                          CPU, cores, RAM, OS, load, fledge version and commit, as Markdown
+  reproduce.py langs-missing                    the columns of bench/langs.py whose tools are not installed
   reproduce.py merge TREE TABLE.md...           puts the numbers of generated tables into TREE/README.md,
-                                                TREE/bench/*/README.md where a table has the same chart (renamed rows
+                                                TREE/bench/*/README.md and bench/*/*/README.md where a table has the same chart (renamed rows
                                                 and columns of README.md are mapped); prints what it changed
   reproduce.py variance OUT.md [--sessions 3] [--runs 10]   times a few rows again and again, writes the spread
 """
-import os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
+import glob, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
@@ -110,7 +111,9 @@ def machine():
 CHART = re.compile(r"<!-- chart: ([\w-]+)")
 IMAGE = re.compile(r"^!\[.*\]\(bench/charts/([\w-]+)\.svg\)")
 # README.md shows bench/run.py's tables under other chart, row and column names
-README_CHART = {"run-time": "run-time-m3", "memory": "memory-m3", "size": "size-m3", "compile-time": "build-time-m3"}
+README_CHART = {"run-time": "run-time-m3", "memory": "memory-m3", "size": "size-m3", "compile-time": "build-time-m3",
+                "langs-run-time": "langs-run-time-m3", "langs-memory": "langs-memory-m3", "langs-size": "langs-size-m3",
+                "langs-build-time": "langs-build-time-m3"}
 COLUMN = {"fledge": ["fledge", "fledge fast"], "fledge --release": ["fledge release"],
           "fledge --release, 1 thread": ["fledge release, 1 thread"]}
 ROW = {"matmul": "matrix multiply", "nbody": "n-body"}
@@ -184,8 +187,7 @@ def merge(tree, files):
                 gen[chart] = (cols, {r: cells(lines[at])[1:] for r, at in rows.items()})
     caption = machine_caption()
     docs = [os.path.join(tree, "README.md")] + sorted(
-        os.path.join(tree, "bench", d, "README.md") for d in os.listdir(os.path.join(tree, "bench"))
-        if os.path.exists(os.path.join(tree, "bench", d, "README.md")))
+        glob.glob(os.path.join(tree, "bench", "*", "README.md")) + glob.glob(os.path.join(tree, "bench", "*", "*", "README.md")))
     used = set()
     for doc in docs:
         lines = open(doc, encoding="utf-8").read().split("\n")
@@ -287,6 +289,10 @@ if __name__ == "__main__":
         sys.exit(versions("--allow-mismatch" in a))
     if a[0] == "machine":
         machine()
+    elif a[0] == "langs-missing":
+        sys.path.insert(0, HERE)
+        import langs
+        print(", ".join(c for c in langs.COLS if c not in langs.available()))
     elif a[0] == "merge":
         merge(a[1], a[2:])
     elif a[0] == "variance":

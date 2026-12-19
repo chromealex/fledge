@@ -1,6 +1,6 @@
 # Reproducing the benchmark tables
 
-`bench/reproduce.sh` measures every table of README.md and bench/*/README.md again on your machine, with the same
+`bench/reproduce.sh` measures the tables of README.md and bench/*/README.md again on your machine, with the same
 harnesses, and redraws their marks and charts. It never changes the committed tables unless you pass `--write`.
 
 ```
@@ -36,7 +36,29 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    | shaders | `bench/shaders/bench.py 5` (macOS) | 5 | bench/shaders/README.md |
    | parallel | `bench/parallel/bench.py build / measure W --runs 3 / tables`, if present | 3 per thread count | bench/parallel/README.md |
    | generics, f32 | `bench/generics/run.py 5`, `bench/f32/run.py --runs 5` | 5 | their READMEs |
+   | real-shaders | `bench/shaders/real/bench.py 3`, then `readme.py` (macOS) | best of 3 | bench/shaders/real/README.md, README.md |
+   | embed | `bench/embed/run.py 5` | best of 5 | bench/embed/README.md |
+   | jobs | `bench/jobs/bench.py 5 --min` | best of 5 | bench/jobs/README.md |
+   | values | `bench/points/bench.py`, `bench/ecs/bench.py`, `5 --min` | best of 5 | `tables/points.md`, `tables/ecs.md` |
+   | interfaces | `bench/interfaces/run.py 5` | median of 5 | `tables/interfaces.md` |
+   | scale | `bench/scale/run.py --fledge --others --runs 3` | best of 3 | `tables/scale.md`, for bench/scale/README.md |
+   | untuned | `bench/untuned/bench.py GROUP 5 --min`, one group at a time (`untuned:json+csv`) | best of 5 | `tables/untuned-*.md`, for bench/untuned/README.md; sets of files that were not fetched are named there |
+   | public | `bench/public/SUITE/bench.py measure 5`, then `tables` (`public:clbg+awfy`) | best of 5 | bench/public/*/README.md |
    | variance | `bench/reproduce.py variance` | 3 sessions of 10 | below |
+
+   The columns of C#, Java, Kotlin, Go, Swift and Zig (bench/langs.py) come with core, flagship and modules, for every
+   tool that is installed. Tables without a chart name (scale, untuned) are put into their README by hand.
+
+   Left out, also by `all`, and named in `SUMMARY.md`:
+
+   | what | why |
+   |---|---|
+   | bench/ai | needs a paid model service; only a design so far, without results |
+   | bench/public/multipl-e | new answers need a paid model service; the published ones are in the repository |
+   | AIVERSE (experiments/aiverse) | the engine is not public |
+   | bench/zero | needs the Zero compiler; with it: `python3 bench/zero/bench.py` |
+   | bench/rattle | needs x86-64 Linux and a separate download; it has no run times |
+   | bench/public/rosetta, bench/tokens.cjs | token counts, the same on every machine |
 
 4. **Tables and charts.** Each harness's tables go to `tables/GROUP.md` (logs to `logs/`), with marks
    (bench/marks.py) and charts (bench/charts.py, into `charts/`). Then bench/reproduce.py puts the new numbers into
