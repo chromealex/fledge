@@ -20,7 +20,97 @@ pub fn first_spawn(p: &Prog) -> Option<&str> {
     }).map(|f| f.name.as_str())
 }
 
+/// C functions of the standard modules that call a function value later, on threads of their own.
+pub const HANDS: &[&str] = &["fdg_http_serve", "fdg_http_start", "fdg_jobs_add", "fdg_websocket_serve", "fdg_websocket_start"];
+
+/// Function values that go to other threads are copied, as arguments are. Only a closure itself can say what it
+/// holds, so in a program that gives one away, each closure gets a descriptor of its values behind the address of
+/// its code (tn_cp_val in src/runtime.c, `f`), and the calls of HANDS get a copy.
+fn describe(p: &mut Prog) {
+    let hands = |p: &Prog, e: &Expr| match &e.k {
+        EK::Call(_, _, _, Callee::User(f)) => p.funcs.get(*f).and_then(|f| f.ext.as_ref()).is_some_and(|x| HANDS.contains(&x.sym.as_str())),
+        EK::Call(_, _, a, Callee::Builtin(B::Conc)) => matches!(a[0].k, EK::Int(op::SPAWN)) && matches!(a[1].k, EK::CallFn(..)),
+        _ => false,
+    };
+    let mut any = false;
+    // all functions of the program, which a host may call too, and those of the standard modules that they reach
+    let mut seen: Vec<bool> = p.funcs.iter().map(|f| f.ext.is_none() && p.std_at(f.sp).is_none()).collect();
+    let mut todo: Vec<usize> = (0..seen.len()).filter(|i| seen[*i]).collect();
+    while let (Some(i), false) = (todo.pop(), any) {
+        let mut next = vec![];
+        each_expr(&p.funcs[i].body, &mut |e| {
+            any |= hands(p, e);
+            if let EK::Call(_, _, _, Callee::User(f)) | EK::Func(f) | EK::Closure(f, _) = &e.k {
+                next.push(*f);
+            }
+        });
+        for f in next {
+            if p.funcs.get(f).is_some_and(|f| f.ext.is_none()) && !seen[f] {
+                seen[f] = true;
+                todo.push(f);
+            }
+        }
+    }
+    if !any {
+        return;
+    }
+    // the descriptors, from the layouts as they are now; all values move by 8 bytes
+    let mut texts: HashMap<usize, String> = HashMap::new();
+    for f in &p.funcs {
+        each_expr(&f.body, &mut |e| {
+            let EK::Closure(g, caps) = &e.k else { return };
+            if texts.contains_key(g) {
+                return;
+            }
+            let env = &p.funcs[*g].env;
+            let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
+            let off: Vec<i32> = env.off.iter().map(|o| o + 8).collect();
+            let size = if caps.is_empty() { 16 } else { env.size + 8 };
+            let t = Desc::all(p, true, |d| {
+                d.own = true;
+                d.ents.push(String::new());
+                let f = d.env(size, &tys, &off);
+                d.ents[0] = format!("r {f}");
+                d.ents.join("|")
+            });
+            texts.insert(*g, t);
+        });
+    }
+    for g in texts.keys() {
+        let f = &mut p.funcs[*g];
+        f.env.off.iter_mut().for_each(|o| *o += 8);
+        f.env.off.insert(0, 8);
+        f.env.order.iter_mut().for_each(|o| *o += 1);
+        f.env.order.insert(0, 0);
+        f.env.size = if f.env.off.len() == 1 { 16 } else { f.env.size + 8 };
+        f.env.align = f.env.align.max(8);
+        each_expr_mut(&mut f.body, &mut |e| {
+            if let EK::Cap(_, o) = &mut e.k {
+                *o += 8;
+            }
+        });
+    }
+    let give: Vec<bool> = p.funcs.iter().map(|f| f.ext.as_ref().is_some_and(|x| HANDS.contains(&x.sym.as_str()))).collect();
+    for f in &mut p.funcs {
+        each_expr_mut(&mut f.body, &mut |e| {
+            let sp = e.sp;
+            match &mut e.k {
+                EK::Closure(g, caps) => caps.insert(0, text(texts[g].clone(), sp)),
+                EK::Call(_, _, a, Callee::User(g)) if give.get(*g) == Some(&true) => {
+                    for x in a.iter_mut().filter(|x| matches!(x.ty, Ty::Fn(..))) {
+                        let (ty, sp) = (x.ty.clone(), x.sp);
+                        let was = std::mem::replace(x, ex(EK::Known, sp, Ty::Void));
+                        *x = conc(op::HAND, vec![was], sp, ty);
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
+}
+
 pub fn lower(p: &mut Prog) {
+    describe(p);
     // which functions have anything to lower, and whether there is a `spawn`; on all cores for a large program
     let found = crate::modules::parallel(p.funcs.iter().collect(), p.funcs.len() >= 1000, |f| {
         let (mut spawns, mut any) = (false, false);
@@ -148,14 +238,21 @@ fn csize(p: &Prog, t: &Ty) -> i64 {
 struct Desc<'a> {
     p: &'a Prog,
     heap: bool,
+    /// function values are copied too; else they are shared, as in the jobs of a graph
+    fns: bool,
+    /// for what a function value captured: a database is one for all threads
+    own: bool,
     ents: Vec<String>,
     seen: Vec<(Ty, usize)>,
 }
 impl<'a> Desc<'a> {
     /// the descriptor that `make` writes, for compiled code and for the interpreter
     fn both(p: &'a Prog, make: impl Fn(&mut Desc<'a>) -> String) -> String {
-        let c = make(&mut Desc { p, heap: false, ents: vec![], seen: vec![] });
-        let h = make(&mut Desc { p, heap: true, ents: vec![], seen: vec![] });
+        Desc::all(p, true, make)
+    }
+    fn all(p: &'a Prog, fns: bool, make: impl Fn(&mut Desc<'a>) -> String) -> String {
+        let c = make(&mut Desc { p, heap: false, fns, own: false, ents: vec![], seen: vec![] });
+        let h = make(&mut Desc { p, heap: true, fns, own: false, ents: vec![], seen: vec![] });
         if c == h { c } else { format!("{c}#{h}") }
     }
     fn of(p: &Prog, t: &Ty) -> String {
@@ -190,6 +287,7 @@ impl<'a> Desc<'a> {
                 };
                 format!("m {} {v}", crate::cgen::key_str(k))
             }
+            Ty::Struct(s) if self.own && self.p.is_database(&self.p.structs[*s]) => "h".into(),
             Ty::Struct(s) => {
                 let st = &self.p.structs[*s];
                 let l = if self.heap { &st.at } else { &st.vat };
@@ -201,6 +299,7 @@ impl<'a> Desc<'a> {
                 let all: Vec<String> = vs.iter().map(|(z, tys, off)| if tys.is_empty() { "0 0".into() } else { self.fields(*z, tys, off) }).collect();
                 format!("e {} {}", vs.len(), all.join(" "))
             }
+            Ty::Fn(..) if self.fns => "f".into(),
             Ty::Handle(..) | Ty::Ptr | Ty::Fn(..) => "h".into(),
             _ => format!("n {}", t.size()),
         };
@@ -447,7 +546,7 @@ impl Low<'_> {
             _ => (Layout::new(&[], 8), vec![]),
         };
         let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
-        let desc = Desc::both(self.p, |d| {
+        let desc = Desc::all(self.p, false, |d| {
             d.ents.push(String::new());
             let f = d.env(env.size, &tys, &env.off);
             d.ents[0] = format!("r {f}");
@@ -510,7 +609,7 @@ impl Low<'_> {
         let body = if r == Ty::Void { body } else { ex(EK::Call("push".into(), sp, vec![var(1, &out, sp), body], Callee::Builtin(B::Push)), sp, Ty::Void) };
         // what the runtime copies for the task: the closure with the values in it
         let tys: Vec<Ty> = caps.iter().map(|c| c.ty.clone()).collect();
-        let env_desc = Desc::both(self.p, |d| {
+        let env_desc = Desc::all(self.p, true, |d| {
             d.ents.push(String::new());
             let f = d.env(env.size, &tys, &env.off);
             d.ents[0] = format!("r {f}");

@@ -1,0 +1,110 @@
+// tests/std_private.sh runs each case: the comment says whether it must be an error, or the last line it prints.
+use audio
+use csv
+use encoding
+use image
+use window
+
+fn img(w: int, h: int) -> image.Image {
+	let i = image.new(4, 4, 0x11223344)
+	i.width = w
+	i.height = h
+	return i
+}
+
+fn snd(channels: int, rate: int) -> audio.Sound {
+	let s = audio.silence(0.01)
+	s.channels = channels
+	s.rate = rate
+	return s
+}
+
+fn win(w: int, h: int, pixels: int) -> window.Window! {
+	let x = window.offscreen(8, 8)?
+	x.width = w
+	x.height = h
+	x.pixels = array(pixels, 0)
+	return x
+}
+
+fn low() -> int {
+	return -2147483647-1
+}
+
+fn pictures(k: int) -> ! {
+	let big = img(400, 400)
+	let ok = image.new(4, 4, 0xFF)
+	if k==1 { print(len(image.encode(big, "png", 90)?)) } // error
+	if k==2 { print(len(image.encode(big, "bmp", 90)?)) } // error
+	if k==3 { image.write("x.png", big)? } // error
+	if k==4 { print(len(image.resize(big, 3, 3).pixels)) } // error
+	if k==5 { print(len(image.crop(big, 100, 100, 50, 50).pixels)) } // error
+	if k==6 { image.paste(image.new(400, 400, 1), big, 0, 0) } // error
+	if k==7 { image.paste(big, image.new(400, 400, 0xFF), 0, 0) } // error
+	if k==8 { print(len(image.resize(ok, -2, -2).pixels)) } // error
+	if k==9 { print(len(image.crop(img(-5, -5), 0, 0, 5, 5).pixels)) } // error
+	if k==10 { print(len(image.resize(ok, 70000, 70000).pixels)) } // error
+	if k==11 { image.paste(ok, ok, low(), low()) } // done
+	if k==12 { image.paste(ok, ok, 2147483647, 2147483647) } // done
+	if k==13 { print(len(image.crop(ok, -1, -1, 3, 3).pixels)) } // done
+	if k==14 { print(len(image.encode(image.resize(img(2, 2), 8, 8), "png", 90)?)>0) } // done
+}
+
+fn windows(k: int) -> ! {
+	if k==15 { window.clear(win(900, 8, 256)?, 5) } // error
+	if k==16 { window.rect(win(8, 9000, 256)?, 0, 0, 8, 9000, 3) } // error
+	if k==17 { window.line(win(8, 8, 2)?, 0, 0, 7, 7, 3) } // error
+	if k==18 { window.circle(win(8, 8, 0)?, 3, 3, 3, 1) } // error
+	if k==19 { window.pixel(win(8, 8, 0)?, 3, 3, 3) } // error
+	if k==20 { window.text(win(900, 8, 256)?, 100, 0, "hey", 3, 1) } // error
+	if k==21 { window.image(win(900, 8, 256)?, image.new(900, 8, 0xFF), 0, 0) } // error
+	if k==22 { print(window.frame(win(2, 2, 16)?)) } // error
+	if k==23 { print(window.frame(win(2, 2, 256)?)) } // done
+	if k==24 { image.write("x.png", window.picture(win(900, 8, 256)?))? } // error
+}
+
+fn sounds(k: int) -> ! {
+	let ok = snd(1, 44100)
+	if k==25 { audio.write("x.wav", snd(0, 44100))? } // error
+	if k==26 { audio.write("x.wav", snd(-3, 44100))? } // error
+	if k==27 { audio.write("x.wav", snd(5000, 44100))? } // error
+	if k==28 { audio.write("x.wav", snd(2, -1))? } // error
+	if k==29 { audio.mix(ok, ok, -1e300, 1.0) } // done
+	if k==30 { audio.mix(ok, ok, 1e300, 1.0) } // done
+	if k==31 { audio.mix(ok, snd(0, 44100), 0.0, 1.0) } // error
+	if k==32 { audio.mix(snd(-1, 44100), snd(-1, 44100), 0.0, 1.0) } // error
+	if k==33 { audio.mix(ok, snd(2, 44100), -0.001, 1.0) } // done
+}
+
+fn tables(k: int) -> ! {
+	if k==34 { csv_again()? } // done
+	if k==35 { csv_at(0, 1000) } // error
+	if k==36 { csv_at(-5, 3) } // error
+	if k==37 { print(len(encoding._decoded(5000000, "", "x")?)) } // done
+}
+
+fn csv_again() -> ! {
+	write_file("x.csv", "a,b\n1,2\n")
+	let r = csv.open("x.csv")?
+	while csv.next(r)!=none {}
+	for _ in 0..3 {
+		r._more = true
+		assert csv.next(r)==none
+	}
+}
+
+fn csv_at(i: int, n: int) {
+	let r = csv.reader("a,b")
+	r.i = i
+	r.n = n
+	csv.next(r)
+}
+
+fn main() {
+	let k = int(args()[0])
+	pictures(k)?
+	windows(k)?
+	sounds(k)?
+	tables(k)?
+	print("done")
+}

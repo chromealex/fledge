@@ -1,0 +1,40 @@
+// a database that a server and the main program use in turn: one for all threads, see spec/concurrency.md
+use http
+use sqlite
+
+struct App {
+	db: sqlite.Db
+	name: str
+}
+
+fn add(a: App, path: str) -> http.Response {
+	if let _ = sqlite.run(a.db, "INSERT INTO seen VALUES (?)", [sqlite.Text(path)]) {} else e {
+		return http.text(500, e)
+	}
+	return http.text(200, a.name)
+}
+
+fn count(db: sqlite.Db) -> int! {
+	return len(sqlite.rows(db, "SELECT path FROM seen", [])?)
+}
+
+fn started(db: sqlite.Db) -> http.Server! {
+	let app = App { db: db, name: "app" }
+	return http.start(0, r => add(app, r.path))?
+}
+
+test "a database in a handler" {
+	let db = sqlite.open(":memory:")?
+	sqlite.run(db, "CREATE TABLE seen (path TEXT)", [])?
+	let s = started(db)?
+	for i in 1..30 {
+		let r = http.get("http://127.0.0.1:"+str(s.port)+"/"+str(i))?
+		assert r.body=="app"
+		assert count(db)?==i
+	}
+	http.stop(s)
+	sqlite.close(db)
+}
+
+fn main() {
+}

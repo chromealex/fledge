@@ -357,8 +357,10 @@ int64_t fdg_encoding_from_hex(const char *s, int64_t n) {
     if (k >= 0) o[k] = 0;
     return k;
 }
-/* The first n bytes of the buffer into the items of a [u8], which Fledge then turns into a str. */
-void fdg_encoding_take(uint8_t *out, int64_t n) { if (n > 0) memcpy(out, en_buf, (size_t)n); }
+/* The first n bytes of the buffer, at most all, into the items of a [u8], which Fledge then turns into a str. */
+void fdg_encoding_take(uint8_t *out, int64_t n) {
+    if (n > 0 && en_cap) memcpy(out, en_buf, (size_t)n < en_cap ? (size_t)n : en_cap);
+}
 
 /* Numbers as bytes, size 1 to 8, lowest byte first or (big) last; Fledge has checked the place. */
 void fdg_encoding_put(uint8_t *b, int64_t at, uint64_t x, int32_t size, int32_t big) {
@@ -375,5 +377,6 @@ _Bool fdg_encoding_is_utf8(const char *s, int64_t n) { return en_is_utf8((const 
 
 double fdg_encoding_f32_from(uint64_t b) { uint32_t u = (uint32_t)b; float f; memcpy(&f, &u, 4); return f; }
 double fdg_encoding_f64_from(uint64_t b) { double f; memcpy(&f, &b, 8); return f; }
-uint64_t fdg_encoding_f32_bits(double x) { float f = (float)x; uint32_t b; memcpy(&b, &f, 4); return b; }
-uint64_t fdg_encoding_f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return b; }
+// every NaN gives the same bits (spec/numbers.md)
+uint64_t fdg_encoding_f32_bits(double x) { float f = (float)x; uint32_t b; memcpy(&b, &f, 4); return x != x ? 0x7fc00000u : b; }
+uint64_t fdg_encoding_f64_bits(double x) { uint64_t b; memcpy(&b, &x, 8); return x != x ? 0x7ff8000000000000ull : b; }
