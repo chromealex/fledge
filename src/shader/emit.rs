@@ -1009,7 +1009,7 @@ impl E<'_> {
         if m {
             for n in en.params.iter().filter_map(|x| if let PKind::Table(n) = x.kind { Some(n) } else { None }) {
                 if self.table_types.insert(n) {
-                    let _ = writeln!(self.out, "struct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
+                    let _ = writeln!(self.out, "// needs MTLDevice.argumentBuffersSupport tier 2: on tier 1 a table reads 0\nstruct fledge_textures_{n} {{\n    array<texture2d<float>, {n}> t;\n}};\n");
                 }
             }
         }

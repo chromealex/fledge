@@ -113,4 +113,60 @@ fn compute_squares(g: Gpu, n: int, scale: int) -> [f32] {
 	_copy_f32(out, apple.contents(buf), long(n*4))
 	return out
 }
+
+// the MTLResourceID of a texture: a struct of one 64-bit number
+extern fn _resource_id(o: objc.id, s: ptr) -> long = "objc_msgSend"
+extern fn _copy_ids(to: ptr, from: [long], n: long) -> ptr = "memcpy"
+extern fn _copy_px(to: ptr, from: [f32], n: long) -> ptr = "memcpy"
+
+// An argument buffer for a shader parameter `[texture2d; N]`: the ids of the N textures. It fails on a GPU with argument
+// buffers of tier 1, where such a shader would read 0 without any error. Call useResource for each texture in every pass.
+fn texture_table(dev: objc.id, textures: [objc.id]) -> objc.id! {
+	if apple.argumentBuffersSupport(dev)<apple.MTLArgumentBuffersTier2 {
+		fail("the GPU `"+objc.text(apple.name(dev))+"` has no tables of textures ([texture2d; N]): it has argument buffers of tier 1, and they need tier 2")
+	}
+	let buf = apple.newBufferWithLength_options(dev, long(len(textures)*8), apple.MTLResourceStorageModeShared)
+	var ids: [long] = []
+	for t in textures {
+		push(ids, _resource_id(t, objc.sel("gpuResourceID")))
+	}
+	_copy_ids(apple.contents(buf), ids, long(len(ids)*8))
+	return buf
+}
+
+// The numbers 1 to 4, each read by the kernel `pick` from a 1 x 1 texture of a table.
+fn pick_from_table(g: Gpu) -> [f32]! {
+	var textures: [objc.id] = []
+	let px = c.alloc(4)
+	for i in 0..4 {
+		let td = apple.MTLTextureDescriptor_texture2DDescriptorWithPixelFormat_width_height_mipmapped(apple.MTLPixelFormatR32Float, 1, 1, false)
+		let tex = apple.newTextureWithDescriptor(g.device, td)
+		_copy_px(px, [f32(i+1)], 4)
+		apple.replaceRegion_mipmapLevel_withBytes_bytesPerRow(tex, apple.MTLRegion { origin: apple.MTLOrigin { x: 0, y: 0, z: 0 }, size: apple.MTLSize { width: 1, height: 1, depth: 1 } }, 0, px, 4)
+		push(textures, tex)
+	}
+	c.free(px)
+	let table = texture_table(g.device, textures)?
+	let pipe = apple.newComputePipelineStateWithFunction_error(g.device, apple.newFunctionWithName(g.library, objc.nsstr("pick")), c.null())
+	if objc.is_nil(pipe) {
+		fail("no pipeline for the kernel `pick`")
+	}
+	let buf = apple.newBufferWithLength_options(g.device, 16, apple.MTLResourceStorageModeShared)
+	let cb = apple.commandBuffer(g.queue)
+	let enc = apple.computeCommandEncoder(cb)
+	apple.setComputePipelineState(enc, pipe)
+	for t in textures {
+		apple.useResource_usage(enc, t, apple.MTLResourceUsageRead)
+	}
+	apple.setBuffer_offset_atIndex(enc, table, 0, 0)
+	apple.setBuffer_offset_atIndex(enc, buf, 0, 1)
+	apple.dispatchThreads_threadsPerThreadgroup(enc, apple.MTLSize { width: 4, height: 1, depth: 1 }, apple.MTLSize { width: 4, height: 1, depth: 1 })
+	apple.endEncoding(enc)
+	apple.commit(cb)
+	apple.waitUntilCompleted(cb)
+	let out: [f32] = array(4, f32(0.0))
+	_copy_f32(out, apple.contents(buf), 16)
+	return out
+}
+
 extern fn _copy_f32(to: [f32], from: ptr, n: long) -> ptr = "memcpy"

@@ -93,7 +93,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
     get to it, or in a function that other stages call too: use `sample_level`.
 - Fixed: an `f16` from a vertex to a fragment shader was not interpolated on Metal.
 - Functions, constants, structs and entry points of shaders may have the same name in several files.
-- Experimental: tables of textures in shaders, `[texture2d; N]` (Metal, SPIR-V, HLSL).
+- Experimental: tables of textures in shaders, `[texture2d; N]` (Metal with argument buffers of tier 2, SPIR-V, HLSL).
 - `fledge build --release --emit-c FILE` keeps the generated C; `--native` targets this processor only.
 - libfledge: embed the compiler in a C program (include/fledge.h, spec/embedding.md).
 - `fledge FILE` runs a file, so `#!/usr/bin/env fledge` scripts work.
