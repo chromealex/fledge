@@ -3394,6 +3394,7 @@ static void tn_region_fault(const char *when) {
     fprintf(stderr, "fledge: %s, the record of a large buffer is not in the region of its array or map\n", when);
     abort();
 }
+static int tn_outside_cb(const void *p);
 // r was just noted; with tn_use the chunks of later arenas are in s->chunk of a side arena
 static void tn_record_check(const tn_bigrec *r) {
     if (!r->owner || r->size < 0) return;
@@ -3403,6 +3404,7 @@ static void tn_record_check(const tn_bigrec *r) {
         if (tn_home(p, &none) != tn_home(r, &none)) tn_region_fault("after growth");
         return;
     }
+    if (tn_outside_cb(p)) return; // the arena of a callback is never freed, so the record there outlives the array
     for (tn_side *sd = tn_sides; sd; sd = sd->up)
         for (tn_chunk *c = sd->chunk; c; c = c->before)
             if (p > (char *)c && p < c->end) tn_region_fault("after growth");
@@ -6384,11 +6386,16 @@ static void tn_lib_swap(void) {
     tn_lib_by_gen = a.gen; tn_lib_by = a.by; tn_loans = a.loans;
 }
 #ifdef TN_ASAN
+// is p in an arena that a callback of Objective-C set aside?
+static int tn_outside_cb(const void *p) {
+    int in = 0;
+    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, p);
+    return in;
+}
 // for tn_old_check: is x in an arena of this thread that is set aside, or in one of a callback (those are never freed)?
 static int tn_elsewhere(const void *x) {
     tn_arena a = { tn_lib_other.cur, tn_lib_other.end, tn_lib_other.chunk, tn_lib_other.bigs, tn_lib_other.loans };
-    int in = tn_arena_has(&a, x);
-    for (tn_cb *c = tn_cb_top; c && !in; c = c->next) in = tn_arena_has(&c->before, x);
+    int in = tn_arena_has(&a, x) || tn_outside_cb(x);
     pthread_mutex_lock(&tn_cb_mu);
     for (tn_cb *c = tn_cb_spare; c && !in; c = c->next) in = tn_arena_has(&c->own, x);
     pthread_mutex_unlock(&tn_cb_mu);
