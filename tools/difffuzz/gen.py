@@ -6,7 +6,7 @@
 Programs are deterministic: no clocks, no unseeded random, no output of threads in an order that can change.
 Expressions may hit runtime errors (overflow, division by zero, index): all modes must stop the same way.
 """
-import re, random
+import os, re, random
 import sys
 
 INT, LONG, U64, F64, F32, BOOL, STR = "int", "long", "u64", "f64", "f32", "bool", "str"
@@ -948,7 +948,7 @@ class Gen:
         if c == 37 and self.modules:
             return self.module_stmt()
         if c == 38:
-            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt])()
+            return self.pick([self.bytes_stmt, self.big_loop, self.channel_stmt, self.par_block, self.wide_stmt, self.errenum_stmt, self.short_stmt, self.round_stmt, self.round_stmt, self.handoff_stmt, self.handoff_stmt, self.lend_stmt, self.lend_stmt, self.table_stmt, self.shared_stmt, self.choice_stmt, self.keep_stmt, self.keep_stmt, self.grow_stmt, self.grow_stmt, self.parts_stmt, self.mixed_stmt, self.replace_stmt, self.replace_stmt, self.inner_stmt, self.move_stmt, self.move_stmt, self.texts_stmt, self.texts_stmt, self.nest_stmt, self.nest_stmt, self.many_stmt, self.many_stmt, self.edges_stmt, self.limits_stmt, self.fill_stmt, self.fill_stmt, self.hold_stmt, self.hold_stmt])()
         return self.decl()
 
     def decl(self, t=None):
@@ -2177,6 +2177,8 @@ class Gen:
         """Prints the sum of fn h(i: int) -> int, called in some place of the language whose memory ends as a whole:
         a task, a part of `parallel`, a job, an http handler, a timer, or just here. want: what each call gives."""
         where = self.pick(["call", "spawn", "spawn", "for", "lines", "graph", "handler", "timer"])
+        if os.environ.get("GEN_NO_C"):  # what the interpreter cannot run; the rest of the program stays the same
+            where = {"handler": "spawn", "timer": "for"}.get(where, where)
         self.emit(f"var {h}t = 0")
         if where == "call":
             self.emit(f"for i in 0..{calls} {{ {h}t += {h}(i) }}")
@@ -2519,6 +2521,257 @@ class Gen:
         self.extra += ["\t}", "\tlet waste = map(range(0, 500), i => rep_text(i))", "\treturn bad+rep_look(w)+rep_texts(waste)", "}"]
         self.host(h, ri(1, 3), 0)
 
+    def hold_stmt(self):
+        """A round makes a list, then other new values that hold it (array, struct, enum, and a third one that holds
+        these), and stores several of them into older data in any order. Python keeps the same references, so it knows the
+        end. A quarter of the programs fills the list in hundreds of parts of `parallel for` and leaves much garbage."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "struct HoldRec {" not in self.extra:
+            self.extra += ['fn hold_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }',
+                           "fn hold_big(i: int, n: int) -> [str] { return map(range(0, n), j => hold_text(i+j)) }",
+                           "fn hold_same(b: [str]) -> [str] { return b }",
+                           "struct HoldRec {", "\tn: int", "\ta: [str]", "}", "enum HoldEnum {", "\tNothing", "\tOne([str])", "}",
+                           "struct HoldBox {", "\tr: HoldRec", "\tall: [[str]]", "}",
+                           "fn hold_wrap(b: [str]) -> [[str]] { return [b] }",
+                           "fn hold_sum(b: [str]) -> long {", "\tvar t: long = 0", "\tfor j in 0..len(b) {", '\t\tlet p = split(b[j], " ")',
+                           "\t\tif len(p) != 7 || b[j] != hold_text(int(p[2])) { return long(-1000000000) }", "\t\tt += long(int(p[2]))*(j%97+1)", "\t}", "\treturn t", "}",
+                           "fn hold_sums(b: [[str]]) -> long {", "\tvar t: long = 0", "\tfor j in 0..len(b) { t += hold_sum(b[j])*(j+1) }", "\treturn t", "}",
+                           "fn hold_enum(e: HoldEnum) -> long {", "\treturn match e {", "\t\tNothing => long(0)", "\t\tOne(a) => hold_sum(a)", "\t}", "}"]
+        h, many, rounds = self.name("hold"), chance(0.25), pick([3, 10, 20, 40])
+        n = pick([300, 800, 2000]) if many else pick([1, 2, 5, 30, 60])
+        a, c = pick([1, 10, 100]), ri(1, 900)
+        e, ev = f"k*{a}+{c}", lambda k: k*a+c
+        older = ["let r1: [[str]] = array(3, [])", "let r2: [[[str]]] = array(5, [])", "let r3 = map(range(0, 4), i => HoldRec { n: i, a: [] })",
+                 "let r4: [HoldEnum] = array(3, Nothing)", "let r5: [[[[str]]]] = array(4, [])", "let r6: {int: [str]} = {}", "for i in 0..3 { r6[i] = [] }",
+                 "let r7 = map(range(0, 2), i => HoldBox { r: HoldRec { n: i, a: [] }, all: [] })"]
+        M = {"r1": [[] for _ in range(3)], "r2": [[] for _ in range(5)], "r3": [[] for _ in range(4)], "r4": [[] for _ in range(3)],
+             "r5": [[] for _ in range(4)], "r6": [[] for _ in range(3)], "r7": [([], []) for _ in range(2)]}
+        made = "slots" if many else pick(["literal", "call", "pop", "map", "slots"])
+        q = []
+        if made == "pop":
+            older += ["let q: [[str]] = []", f"for i in 0..{rounds} {{ push(q, hold_big(i*7+{c}, {n})) }}"]
+            q = [[i*7+c+j for j in range(n)] for i in range(rounds)]
+        lit = ri(1, 3)
+        body = {"literal": ["let b = ["+", ".join(f"hold_text({e}+{i})" for i in range(lit))+"]"], "call": [f"let b = hold_big({e}, {n})"], "pop": ["let b = pop(q)"],
+                "map": [f"let b = map(range(0, {n}), j => hold_text({e}+j))"],
+                "slots": [f'let b = array({n}, "")', f"parallel for j in 0..{n} {{ b[j] = hold_text({e}+j) }}"]}[made]
+        grow = chance(0.2)
+        if grow:
+            body.append(f"push(b, hold_text({e}))")
+        # new values: name -> (kind, what Python knows of it, from b)
+        vals = {"b": ("list", lambda b: b)}
+        for i in range(ri(1, 3)):
+            x = f"o{i}"
+            src = pick([v for v in vals if vals[v][0] == "list"])
+            f = vals[src][1]
+            kind = pick(["lists", "lists", "two", "call", "rec", "enum", "deep", "box", "list", "same"])
+            if kind in ("lists", "call"):
+                body.append(f"let {x} = "+(f"[{src}]" if kind == "lists" else f"hold_wrap({src})"))
+                vals[x] = ("lists", lambda b, f=f: [f(b)])
+            elif kind == "two":
+                body.append(f"let {x} = [{src}, {src}]")
+                vals[x] = ("lists", lambda b, f=f: [f(b), f(b)])
+            elif kind == "rec":
+                body.append(f"let {x} = HoldRec {{ n: k, a: {src} }}")
+                vals[x] = ("rec", f)
+            elif kind == "enum":
+                body.append(f"let {x} = One({src})")
+                vals[x] = ("enum", f)
+            elif kind == "deep":  # a third new value holds the one in between
+                body += [f"let {x}i = [{src}]", f"let {x} = [{x}i]"]
+                vals[x] = ("deep", lambda b, f=f: [[f(b)]])
+            elif kind == "box":
+                body += [f"let {x}i = HoldRec {{ n: k, a: {src} }}", f"let {x} = HoldBox {{ r: {x}i, all: [{src}] }}"]
+                vals[x] = ("box", lambda b, f=f: (f(b), [f(b)]))
+            elif kind == "same":
+                body.append(f"let {x} = hold_same({src})")
+                vals[x] = ("list", f)
+            else:  # the list, taken out of a holder again
+                body += [f"let {x}i = [{src}]", f"let {x} = {x}i[0]"]
+                vals[x] = ("list", f)
+        stores = []
+        for v in vals:
+            for _ in range(pick([1, 1, 2]) if v != "b" else pick([0, 1, 1, 1, 2])):
+                kind, f = vals[v]
+                at, also = ri(0, 4), pick([0, 0, 0, 2, 3])
+                r = {"list": pick(["r1", "r1", "r6"]), "lists": "r2", "rec": pick(["r3", "r3", "r1"]), "enum": "r4", "deep": "r5", "box": pick(["r7", "r7", "r3", "r2"])}[kind]
+                val, g = v, f
+                if kind == "rec" and r == "r1":
+                    val = v+".a"
+                if kind == "box" and r == "r3":
+                    val, g = v+".r", lambda b, f=f: f(b)[0]
+                if kind == "box" and r == "r2":
+                    val, g = v+".all", lambda b, f=f: f(b)[1]
+                m = len(M[r])
+                line = f"{r}[(k+{at})%{m}] = {val}"
+                stores.append((f"if k%{also} == 1 {{ {line} }}" if also else line, r, at, m, also, g))
+        self.r.shuffle(stores)
+        waste = f"let junk = hold_big(k*7, {max(40, n)})"
+        for i, s in enumerate(stores):
+            body.append(s[0])
+            if many and chance(0.5):
+                body.append(waste.replace("junk", f"junk{i}"))
+        body += [waste, "s += len(junk)"]
+        for k in range(rounds):
+            b = q.pop() if made == "pop" else [ev(k)+j for j in range(lit if made == "literal" else n)]
+            if grow:
+                b.append(ev(k))
+            for _, r, at, m, also, g in stores:
+                if not also or k%also == 1:
+                    M[r][(k+at)%m] = g(b)
+        one = lambda b: sum(v*(j%97+1) for j, v in enumerate(b))
+        more = lambda l: sum(one(b)*(j+1) for j, b in enumerate(l))
+        want = sum((i+1)*one(b) for r in ("r1", "r3", "r4", "r6") for i, b in enumerate(M[r]))
+        want += sum((i+1)*more(l) for i, l in enumerate(M["r2"])) + sum((i+1)*sum(more(x) for x in l) for i, l in enumerate(M["r5"]))
+        want += sum((i+1)*(one(x)+more(l)) for i, (x, l) in enumerate(M["r7"]))
+        self.extra += [f"fn {h}(i: int) -> int {{"]+["\t"+l for l in older]+["\tvar s = 0", f"\tfor k in 0..{rounds} {{"]+["\t\t"+l for l in body]+["\t}",
+                       "\tlet last = hold_big(i, 300)", "\tvar t: long = 0",
+                       "\tfor j in 0..3 { t += (hold_sum(r1[j])+hold_enum(r4[j])+hold_sum(r6[j]))*(j+1) }", "\tfor j in 0..5 { t += hold_sums(r2[j])*(j+1) }",
+                       "\tfor j in 0..4 {", "\t\tt += hold_sum(r3[j].a)*(j+1)", "\t\tfor x in r5[j] { t += hold_sums(x)*(j+1) }", "\t}",
+                       "\tfor j in 0..2 { t += (hold_sum(r7[j].r.a)+hold_sums(r7[j].all))*(j+1) }",
+                       f"\treturn match t == ((long({want >> 30})<<30) | long({want & ((1 << 30)-1)})) && len(last) == 300 && s == {rounds*max(40, n)} {{ true => 0, false => 1 }}", "}"]
+        self.host(h, ri(1, 3), 0)
+
+    def fill_stmt(self):
+        """A round makes a container with a name, fills it in ways that are no plain store of the loop (slots of `parallel
+        for`, values of `parallel { }`, insert, push, a called function, an inner loop), and stores it into older data. Python
+        follows every round and knows what must stand where at the end, so other texts in reused memory count as wrong."""
+        if self.lam or self.loops:
+            return self.print_stmt()
+        ri, pick, chance = self.r.randint, self.pick, self.chance
+        if "struct FillRec {" not in self.extra:
+            self.extra += ["struct FillRec {", "\tn: int", "\tname: str", "\ttags: [str]", "}",
+                           'fn fill_text(i: int) -> str { return "text number "+str(i)+" that is long enough" }',
+                           "fn fill_str(i: int) -> str { return fill_text(i) }",
+                           "fn fill_rec(i: int) -> FillRec { return FillRec { n: i, name: fill_text(i), tags: [fill_text(i+1)] } }",
+                           "fn fill_list(i: int) -> [str] { return [fill_text(i), fill_text(i+1)] }",
+                           "fn fill_id_str(s: str) -> int {", "\tif s == \"\" { return 0 }", "\tlet p = split(s, \" \")", "\tif len(p) != 7 { return -1000000 }", "\tlet i = int(p[2])",
+                           "\treturn match s == fill_text(i) { true => i, false => -1000000 }", "}",
+                           "fn fill_id_rec(x: FillRec) -> int { return match x.name == fill_text(x.n) && len(x.tags) == 1 && x.tags[0] == fill_text(x.n+1) { true => x.n, false => -1000000 } }",
+                           "fn fill_id_list(x: [str]) -> int {", "\tif len(x) == 0 { return 0 }", "\tlet i = fill_id_str(x[0])", "\treturn match len(x) == 2 && fill_id_str(x[1]) == i+1 { true => i, false => -1000000 }", "}"]
+        k = pick(["str", "str", "rec", "list"])
+        ty = {"str": "str", "rec": "FillRec", "list": "[str]"}[k]
+        if f"struct FillBox_{k} {{" not in self.extra:
+            self.extra += [f"struct FillBox_{k} {{", f"\tv: [{ty}]", f"\trows: [[{ty}]]", "}",
+                           f"fn fill_new_{k}(n: int, e: int) -> [{ty}] {{ return map(range(0, n), i => fill_{k}(i+e)) }}",
+                           f"fn fill_put_{k}(b: [{ty}], j: int, e: int) {{ b[j] = fill_{k}(e) }}", f"fn fill_push_{k}(b: [{ty}], e: int) {{ push(b, fill_{k}(e)) }}",
+                           f"fn fill_ins_{k}(b: [{ty}], e: int) {{ insert(b, 0, fill_{k}(e)) }}",
+                           f"fn fill_all_{k}(b: [{ty}], e: int) {{", f"\tfor j in 0..len(b) {{ b[j] = fill_{k}(j+e) }}", "}",
+                           f"fn fill_sum_{k}(b: [{ty}]) -> long {{", "\tvar t: long = 0", f"\tfor j in 0..len(b) {{ t += long(fill_id_{k}(b[j]))*(j%97+1) }}", "\treturn t", "}"]
+        empty = {"str": '""', "rec": "fill_rec(0)", "list": "[]"}[k]
+        h = self.name("fill")
+        outer, rounds, slots = pick([1, 1, 1, 2, 3]), pick([2, 5, 12, 20]), ri(1, 5)
+        total = outer*rounds
+        # an id in a round: the text, and its value for r
+        def ident():
+            a, c = pick([1, 10, 100]), ri(1, 900)
+            return f"r*{a}+{c}", lambda r: r*a+c
+        n = pick([1, 2, 3, 8, 40, 300])
+        e, ev = ident()
+        item = lambda t: f"fill_{k}({t})"
+        # each step: lines, and what it does to the list in Python
+        how = pick(["array", "array", "array", "literal", "call", "map"])
+        if how == "array":
+            start, model = f"array({n}, {empty})", lambda r: [0]*n
+        elif how == "literal":
+            m = ri(1, 3)
+            start, model = "["+", ".join(item(f"{e}+{i}") for i in range(m))+"]", lambda r: [ev(r)+i for i in range(m)]
+        elif how == "call":
+            start, model = f"fill_new_{k}({n}, {e})", lambda r: [ev(r)+i for i in range(n)]
+        else:
+            start, model = f"map(range(0, {n}), i => {item('i+'+e)})", lambda r: [ev(r)+i for i in range(n)]
+
+        new = [True]  # `parallel for` writes only into an array that nothing touched before
+
+        def step(x, deep=True):
+            e, ev = ident()
+            c = pick(["par", "par", "lines", "insert", "insert", "push", "fn", "fnpush", "fnins", "fnall", "nest", "nest", "pop"])
+            if c == "par" and not (new[0] and deep):
+                c = "insert"
+            new[0] = False
+            at = ri(0, 7)
+            def put(l, i, v): l[i%len(l)] = v
+            if c == "par":
+                if chance(0.3):
+                    q = ri(2, 4)
+                    return [f"parallel for j in 0..len({x}) {{", f"\tif j%{q} == 0 {{ {x}[j] = {item('j+'+e)} }}", "}"], lambda l, r: l.__setitem__(slice(None), [ev(r)+i if i%q == 0 else v for i, v in enumerate(l)])
+                return [f"parallel for j in 0..len({x}) {{ {x}[j] = {item('j+'+e)} }}"], lambda l, r: l.__setitem__(slice(None), [ev(r)+i for i in range(len(l))])
+            if c == "lines":
+                p = self.name("p")
+                return ["parallel {", f"\tlet {p}a = {item(e)}", f"\tlet {p}b = {item(e+'+1')}", "}", f"{x}[{at}%len({x})] = {p}a", f"push({x}, {p}b)"], lambda l, r: (put(l, at, ev(r)), l.append(ev(r)+1))
+            if c == "insert":
+                return [f"insert({x}, {at}%len({x}), {item(e)})"], lambda l, r: l.insert(at%len(l), ev(r))
+            if c == "push":
+                return [f"push({x}, {item(e)})"], lambda l, r: l.append(ev(r))
+            if c == "fn":
+                return [f"fill_put_{k}({x}, {at}%len({x}), {e})"], lambda l, r: put(l, at, ev(r))
+            if c == "fnpush":
+                return [f"fill_push_{k}({x}, {e})"], lambda l, r: l.append(ev(r))
+            if c == "fnins":
+                return [f"fill_ins_{k}({x}, {e})"], lambda l, r: l.insert(0, ev(r))
+            if c == "fnall":
+                return [f"fill_all_{k}({x}, {e})"], lambda l, r: l.__setitem__(slice(None), [ev(r)+i for i in range(len(l))])
+            if c == "pop":
+                return [f"if len({x}) > 1 {{ pop({x}) }}"], lambda l, r: l.pop() if len(l) > 1 else None
+            if not deep:
+                return step(x, False)
+            times = ri(1, 5)
+            if chance(0.5):  # an inner loop whose values depend on its own variable
+                v = self.name("q")
+                w = pick(["insert", "push", "slot"])
+                line = {"insert": f"insert({x}, 0, {item(e+'+'+v)})", "push": f"push({x}, {item(e+'+'+v)})", "slot": f"{x}[{v}%len({x})] = {item(e+'+'+v)}"}[w]
+                def do(l, r):
+                    for q in range(times):
+                        l.insert(0, ev(r)+q) if w == "insert" else l.append(ev(r)+q) if w == "push" else put(l, q, ev(r)+q)
+                return [f"for {v} in 0..{times} {{"]+([f"\tlet waste = map(range(0, 9), i => fill_text(i+{v}))"] if chance(0.5) else [])+["\t"+line, "}"], do
+            lines, f = step(x, False)
+            return [f"for _ in 0..{times} {{"]+["\t"+l for l in lines]+["}"], lambda l, r: [f(l, r) for _ in range(times)]
+
+        x = "b"
+        body, steps = [f"let b: [{ty}] = {start}"], []
+        for _ in range(ri(1, 3)):
+            lines, f = step(x)
+            if chance(0.2) and not lines[0].startswith("parallel for"):
+                q = ri(2, 3)
+                lines, f = [f"if r%{q} == 0 {{"]+["\t"+l for l in lines]+["}"], (lambda f, q: lambda l, r: f(l, r) if r%q == 0 else None)(f, q)
+            body += lines
+            steps.append(f)
+        junk = "let junk = map(range(0, 20), i => fill_text(i*7+r))"
+        if chance(0.5):
+            body.insert(ri(0, 1), junk)
+        place = pick(["rows", "rows", "box", "field", "map"])
+        before = {"rows": [f"let a: [[{ty}]] = array({slots}, [])"], "box": [f"let w = FillBox_{k} {{ v: [], rows: array({slots}, []) }}"],
+                  "field": [f"let w = FillBox_{k} {{ v: [], rows: [] }}"], "map": [f"let a: {{int: [{ty}]}} = {{}}", f"for i in 0..{slots} {{ a[i] = [] }}"]}[place]
+        target = {"rows": f"a[r%{slots}]", "box": f"w.rows[r%{slots}]", "field": "w.v", "map": f"a[r%{slots}]"}[place]
+        if place == "field":
+            slots = 1
+        cond = pick([0, 0, 0, 2, 3])
+        body.append(f"if r%{cond} == 1 {{ {target} = b }}" if cond else f"{target} = b")
+        new[0] = False
+        late = step(x) if chance(0.25) else None  # the round goes on with it after the store
+        if late:
+            body += late[0]
+        if junk not in body or chance(0.3):
+            body.append(junk.replace("junk", "more"))
+        model_rows = [[] for _ in range(slots)]
+        for r in range(total):
+            l = model(r)
+            for f in steps:
+                f(l, r)
+            if not cond or r%cond == 1:
+                model_rows[r%slots] = l
+            if late:
+                late[1](l, r)
+        want = sum((s+1)*sum(v*(j%97+1) for j, v in enumerate(l)) for s, l in enumerate(model_rows))
+        loop = [f"for o in 0..{outer} {{", f"\tfor i in 0..{rounds} {{", f"\t\tlet r = o*{rounds}+i"]+["\t\t"+l for l in body]+["\t}", "}"] if outer > 1 else [f"for r in 0..{rounds} {{"]+["\t"+l for l in body]+["}"]
+        read = {"rows": "a[s]", "box": "w.rows[s]", "field": "w.v", "map": "a[s]"}[place]
+        big = " | ".join(f"(long({want >> (30*i) & ((1 << 30)-1)})<<{30*i})" for i in range(3) if want >> (30*i)) or "long(0)"
+        self.extra += [f"fn {h}(k: int) -> int {{"]+["\t"+l for l in before+loop]+["\tlet waste = map(range(0, 300), i => fill_text(i+k))", "\tvar t: long = 0", f"\tfor s in 0..{slots} {{ t += fill_sum_{k}({read})*(s+1) }}",
+                       f"\treturn match t == ({big}) && len(waste) == 300 {{ true => 0, false => 1 }}", "}"]
+        self.host(h, ri(1, 3), 0)
+
     def texts_stmt(self):
         """Texts of the lengths at which the runtime changes how it keeps them, made in a round (read from a file, built
         with +=, joined, cut, replaced) and kept by something older than the loop, which goes on afterwards. Every byte
@@ -2703,12 +2956,22 @@ class Gen:
                 return (f"abs({a})", fit(abs(x))) if chance(0.5) else (f"(-{a})", fit(-x))
             if c == 9:
                 f = pick([u for u in BITS if u != t])
-                a, x = expr(f, d - 1, mode, vs)
+                # ints in `long(a*b)` are computed as longs, and so on; in a call of its own the argument has only its own type
+                inner = pick(["unchecked", "checked"])
+                a, x = expr(f, d - 1, inner, vs)
+                a = f"{inner}({a})"
                 if mode != "unchecked" and not fits(x, t) and (mode == "checked" or t == "int" or (t == "long" and BITS[f] == 128)):
                     raise Stop()
                 return f"{t}({a})", wrap(x, t)
             m = pick(["unchecked", "unchecked", "checked"])
+            if c == 10 and t in ("long", "i128"):  # what the call gives is an int, and only then becomes wider
+                b, y = expr(t, d - 1, mode, vs)
+                a, x = expr("int", d - 1, m, [v for v in vs if v[1] == "int"])
+                op = pick("+-")
+                return f"({b}{op}{m}({a}))", fit(y + x if op == "+" else y - x)
             a, x = expr(t, d - 1, m, vs)
+            if chance(0.3):  # more brackets, outside or inside
+                return pick([(f"({m}({a}))", x), (f"{m}(({a}))", x)])
             return f"{m}({a})", x
         def good(t, d, mode, vs):
             for _ in range(30):
@@ -2746,6 +3009,10 @@ class Gen:
                 body.append(f"let {n}: {t} = " + (f"{m}({x})" if m and t == "int" else f"{t}({m}({x}))" if m else x))
             body.append(test(n, v, t))
             vs.append((n, t, v))
+        for q in range(ri(0, 2)):
+            t, m = pick(["long", "i128"]), pick(["unchecked", "checked"])
+            x, v = good("int", ri(1, 3), m, [u for u in vs if u[1] == "int"])
+            body += [f"let l{q}: {t} = {m}({x})", test(f"l{q}", v, t)]
         ints = [(n, v) for n, t, v in vs if t == "int"]
         size = pick([1, 7, 16, 64, 100])
         body.append(f"let a = map(range(0, {size}), i => i*3+1)")
@@ -2753,7 +3020,7 @@ class Gen:
         for q in range(ri(2, 5)):  # what the wrapped values are used for
             n, v = pick(ints)
             st, n2, v2 = pick([1, 3, 1 << 30, (1 << 31) - 1, -1, -(1 << 30), 0x9E3779B]), *pick(ints)
-            k = ri(0, 10)
+            k = ri(0, 14)
             if k <= 2:  # walks over the end of int
                 rounds, j, t, hits = pick([5, 40, 300]), v, 0, 0
                 for r in range(rounds):
@@ -2796,6 +3063,29 @@ class Gen:
             elif k == 9:
                 sh = wrap(v * 5 + 1, "int")
                 body += [test(f"(1 << unchecked({n}*5+1))", wrap(1 << (sh & 31), "int"), "int"), test(f"(-8 >> unchecked({n}*5+1))", -8 >> (sh & 31), "int")]
+            elif k in (11, 12):  # an index or slice without a test before it: right only because it wraps, or one step too far
+                lo, cnt = pick([0, 5, (1 << 31) - 9, (1 << 31) - 70, -(1 << 31), -3]), ri(1, min(size, 8))
+                at = ri(0, size - cnt)
+                off = wrap(at - lo, "int")
+                over = fatal is None and chance(0.3)
+                if over:
+                    off = wrap(size - cnt + 1 - lo, "int") if chance(0.5) else wrap(-1 - lo, "int")
+                o, how = f"o{q}", ri(0, 3)
+                lines = [f"var t{q}: long = 0"]
+                if how == 0:
+                    lines += [f"for i in {lit(lo, 'int')}..{lit(min(lo + cnt, (1 << 31) - 1), 'int')} {{ t{q} += a[unchecked(i+{o})] }}"]
+                elif how == 1:
+                    lines += ["unchecked {", f"\tfor i in {lit(lo, 'int')}..{lit(min(lo + cnt, (1 << 31) - 1), 'int')} {{ t{q} += a[i+{o}] }}", "}"]
+                elif how == 2:
+                    lines += [f"var k{q} = {lit(lo, 'int')}", "var m = 0", f"unchecked {{ k{q} += {o} }}", f"while m < {cnt} {{", f"\tt{q} += a[k{q}]", f"\tunchecked {{ k{q}++ }}", "\tm++", "}"]
+                else:
+                    lines += [f"let s{q} = unchecked({lit(lo, 'int')}+{o})", f"t{q} = sum(a[s{q}..unchecked(s{q}+{cnt})])"]
+                n_ = min(cnt, (1 << 31) - 1 - lo) if how < 2 else cnt
+                if over:
+                    fatal = f"let {o} = {lit(off, 'int')}+len(args())\n\t" + "\n\t".join(l for x in lines for l in x.split("\n")) + f"\n\tprint(t{q})"
+                else:
+                    self.extra.append(f"fn {h}o{q}() -> int {{ return {lit(off, 'int')} }}") if f"fn {h}o{q}() -> int {{ return {lit(off, 'int')} }}" not in self.extra else None
+                    body += [f"let {o} = {h}o{q}()"] + [l.replace("var m = 0", f"var m{q} = 0").replace("while m <", f"while m{q} <").replace("\tm++", f"\tm{q}++") for l in lines] + [test(f"t{q}", sum((at + r) * 3 + 1 for r in range(n_)), "long")]
             elif fatal is None and chance(0.5):  # the last line: the program ends with an error, the same in every mode
                 w = f"unchecked({n}*{n2}+{st})"
                 fatal = pick([f"print(a[{w}])", f"print(len(a[{w}..]))", f"print(len(a[0..{w}]))", f"print(sum(array({w}%1000, 1)))", f"print({n}/({w}&1))", f"a[{w}] = 1", f"print(checked({n}*{n2}*{n}))", f"var z = {n}\n\tunchecked {{ z *= {n2} }}\n\tprint(a[z]+a[z-1])",
@@ -2807,8 +3097,8 @@ class Gen:
         self.host(h, ri(1, 3), 0)
         if fatal:
             used = [(n, t, v) for n, t, v in vs if t == "int" and re.search(rf"\b{n}\b", fatal)]
-            self.extra += [f"fn {h}last(a: [int], {', '.join(f'{n}: {t}' for n, t, v in used)}) {{", "\t" + fatal, "}"]
-            self.emit(f"{h}last(range(0, {size}), {', '.join(lit(v, t) for n, t, v in used)})")
+            self.extra += [f"fn {h}last(" + ", ".join(["a: [int]"] + [f"{n}: {t}" for n, t, v in used]) + ") {", "\t" + fatal, "}"]
+            self.emit(f"{h}last(" + ", ".join([f"range(0, {size})"] + [lit(v, t) for n, t, v in used]) + ")")
 
     def limits_stmt(self):
         """The other limits of the runtime: sorts around the lengths where the method changes (200, 500, 20000), texts

@@ -152,3 +152,18 @@ lower bound. Earlier reports gave the wall clock: for camp9 80.0 h instead of 29
 | 2026-12-18/19 | lsp (camp9) | 3.37 | 688 371 sessions | #14 |
 | 2026-12-19 | programs, front end, decoders (camp10, stopped for the new harness) | 2.32 + 0.50 + 0.27 | 1 205 + 26 956 + 470 100 | none |
 | 2026-12-19 | trial of `final.py prepare` (about half an hour) | not counted | - | unknown: its folder was deleted with a build folder before anybody read it. Not a clean run. Since then findings lie outside of `target` |
+| 2026-12-19 | programs (camp11a, camp11, camp12) | 0.45 + 1.86 + 5.09 | 117 + 548 + 1 518 (522 with ASan) | a race in the number of threads, 2724b6e222 (repaired in dfdc00f0), and timeouts |
+| 2026-12-19 | front end, decoders (camp11a, camp11, camp12) | 1.15 + 0.89 | 115 580 + 1 732 200 | a panic of `check` (8a3830199e) and exit code 6 (26 inputs), none of them on main any more |
+| 2026-12-19 | lsp, public ports (camp12) | 0.50 + 0.10 | 14 288 sessions + 39 | none |
+| 2026-12-19 | edits of running programs (camp12) | 0.50 | 4 679 | 11 times "no reload", see below |
+
+Unexplained: in 11 programs of `hotfuzz.py` the new version was never loaded within the time of the run, on a machine
+with a load of 100. The harness then started such a program up to three times more and still counted it. Replayed with 100
+others, three times each, on the same compiler and on the one that compares what the files say: no reload was lost. It may
+have been the loss that this compiler no longer has (a file saved while the program is compiled), but nothing proves it.
+`hotfuzz.py` no longer tries again, so the next one shows. Replay: `hotfuzz.py --fledge PATH --seed N --count K+1`, where
+the finding is called N*1000+K (findings/*/hot/findings); the last program of the run is the one.
+
+No fault of Fledge: a process of 64 GB on 19 December was a program of the fuzzer. A changed number turned `deep(1000+r, 3)`
+into `deep(1000+r, 255)`, and that calls itself twice. `run.py` now changes depths by at most one and lets no change make a
+program more than 32 times larger; `reduce.py` never takes away the line that ends a loop.
