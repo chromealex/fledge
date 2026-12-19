@@ -353,8 +353,7 @@ fledge fix: no
 
 ## FDG0016 generic type argument
 
-A type argument lacks the constraint the generic code needs, or cannot be inferred. Add the constraint, or give the type: `f[int](x)`.
-Also for interfaces (EXPERIMENTAL, `fledge spec interfaces`): a type used as an interface it does not implement, or an `impl` that lacks a function of the interface or has one of another signature.
+A type argument lacks the constraint the generic code needs, or cannot be inferred (give it: `f[int](x)`), or an interface has no fitting `impl`.
 
 ```wrong
 fn big[T](a: T, b: T) -> bool {
@@ -1009,9 +1008,9 @@ fn main() {
 
 fledge fix: no
 
-## FDG1031 a library result used after it expired
+## FDG1031 expired library result
 
-A str, array or function value from a library call lives until the call after next on that thread. A debug library (`fledge build --lib`) stops a call that gets an older one. Copy it, or call `X_keep()`.
+A str, array or function value a library gave expires two calls later. Copy or `X_keep()` it.
 
 ```wrong
 @export fn id(s: str) -> str {
@@ -1041,25 +1040,25 @@ fledge fix: no
 A function of `fledge bind` bindings is not in its DLL on this Windows; the first call stops. Check `com.has(dll, name)`.
 
 ```wrong
-use gfx
+use dwm
 fn main() {
-	gfx.D3D12GetInterface()
+	dwm.DwmFlush()
 }
-// file: gfx.fdg
-fn D3D12GetInterface() {
+// file: dwm.fdg
+fn DwmFlush() {
 }
 ```
 
 ```right
 use com
-use gfx
+use dwm
 fn main() {
-	if com.has("d3d12.dll", "D3D12GetInterface") {
-		gfx.D3D12GetInterface()
+	if com.has("dwmapi.dll", "DwmFlush") {
+		dwm.DwmFlush()
 	}
 }
-// file: gfx.fdg
-fn D3D12GetInterface() {
+// file: dwm.fdg
+fn DwmFlush() {
 }
 ```
 
@@ -1135,17 +1134,16 @@ fledge fix: yes
 
 ## FDG2004 change to a lost copy
 
-A `var` copy of a value struct is changed and nothing reads it afterwards, so the original is unchanged. Change the original in place.
+A copy of a value struct is changed and not read afterwards; the original stays. Change the original.
 
 ```wrong
 value struct P {
 	x: int
 }
 fn main() {
-	let ps = [P { x: 1 }]
-	var p = ps[0]
+	let a = [P { x: 1 }]
+	var p = a[0]
 	p.x = 2
-	print(ps[0].x)
 }
 ```
 
@@ -1154,9 +1152,8 @@ value struct P {
 	x: int
 }
 fn main() {
-	let ps = [P { x: 1 }]
-	ps[0].x = 2
-	print(ps[0].x)
+	let a = [P { x: 1 }]
+	a[0].x = 2
 }
 ```
 
@@ -1164,7 +1161,7 @@ fledge fix: no
 
 ## FDG2005 int sum passes 32 bits
 
-A loop with literal bounds adds to an `int` (32 bits) past 2147483647, which stops the program with FDG1017. Make the variable `long`.
+A loop adds past 2147483647 (FDG1017). Use `long`.
 
 ```wrong
 fn main() {
