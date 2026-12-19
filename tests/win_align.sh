@@ -23,7 +23,10 @@ __attribute__((target("avx2"))) void f(const char *a, char *b) {
 C
 gcc -O0 -c "$dir/c.c" -o "$dir/c.o" && code "$dir/c.o" && [ -n "$(aligned)" ] || fail "the control has none: the search is wrong"
 
-lib=$(find "$(dirname "$fledge")/build" -name libfledgert.a -exec ls -t {} + | head -1) # the newest: a cache may keep older ones
+lib=$(find "$(dirname "$fledge")/build" -name libfledgert.a 2> /dev/null -exec ls -t {} + | head -1) # the newest: a cache may keep older ones
+if [ -z "$lib" ] && [ -f "$(dirname "$fledge")/libfledge.a" ]; then # no build folder: the runtime as it lies in the library for C hosts
+    (cd "$dir" && ar x "$(dirname "$fledge")/libfledge.a" $(ar t "$(dirname "$fledge")/libfledge.a" | grep -E -- '-(runtime|regex|json|encoding|crypto|image|inflate|jpeg)\.o$') && ar rc rt.a ./*-*.o) && lib=$dir/rt.a
+fi
 if [ -n "$lib" ] && code "$lib"; then
     [ -z "$(aligned)" ] || fail "$lib: $(aligned | wc -l) aligned moves, first: $(aligned | head -1)"
 else

@@ -84,6 +84,8 @@ for a in "${archives[@]}"; do
     [ -f "$a" ] || [ -n "$dry" ] || { echo "sign_macos: no archive $a" >&2; exit 1; }
     file=$(basename "$a")
     case $file in
+        fledge-embed-*) echo "== $file: a static library, nothing to sign: who links it signs the program"
+            dirs+=("$(cd "$(dirname "$a")" && pwd)"); continue ;;
         fledge-*-apple-darwin.tar.gz) ;;
         *) echo "sign_macos: $file is not a macOS archive of tools/dist.sh (fledge-TARGET-apple-darwin.tar.gz)" >&2; exit 1 ;;
     esac

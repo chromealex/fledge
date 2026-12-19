@@ -201,7 +201,8 @@ jobs:
         run: |
           a=$(uname -m)-unknown-linux-gnu
           bash tools/dist.sh target/dist/fledge dist $a
-          bash tools/oldest_linux.sh dist/fledge-$a.tar.gz
+          bash tools/dist.sh --embed target/dist/libfledge.a dist $a
+          bash tools/oldest_linux.sh dist/fledge-$a.tar.gz dist/fledge-embed-$a.tar.gz
       - name: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tests/run.sh target/dist/fledge
