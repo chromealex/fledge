@@ -47,6 +47,7 @@ test "shapes at the edges are cut off, and leave the rest alone" {
 				assert (at(w, x, y)==0xFFFFFF)==(dx*dx+dy*dy<=c[2]*c[2])
 			}
 		}
+		window.close(w)
 	}
 	// a line that starts or ends outside draws what is inside, like one on a larger window
 	let small = window.offscreen(20, 16)?
@@ -60,6 +61,8 @@ test "shapes at the edges are cut off, and leave the rest alone" {
 			assert at(small, x, y)==at(large, x+20, y+16)
 		}
 	}
+	window.close(small)
+	window.close(large)
 }
 
 test "text is 6 pixels a letter" {
