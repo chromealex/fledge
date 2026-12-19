@@ -23,7 +23,10 @@ static void *keep(void *p) {
 static void arena_free(void) { for (size_t i = 0; i < arena_n; i++) free(arena[i]); arena_n = 0; }
 char *tn_mark(void) { return 0; }
 void tn_release(char *m) { (void)m; }
+void tn_thread_new(void) {}
+void tn_thread_lost(void) {}
 void tn_thread_init(void) {}
+void tn_thread_end(void) {}
 const char *tn_guarded(void (*f)(void *), void *arg) { f(arg); return 0; }
 // capabilities (spec/permissions.md): everything is allowed here
 int32_t tn_caps_limited(void) { return 0; }

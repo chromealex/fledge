@@ -1,0 +1,33 @@
+// tests/net/threads.py: threads.fdg http|websocket N: N threads or more that end, each after it ran a handler
+use http
+use websocket
+
+fn echo(ws: websocket.Socket) {
+	for i in 0..2 {
+		if let m = websocket.receive(ws) {
+			let words: [str] = []
+			for k in 0..100 { push(words, m+str(k)) }
+			if let _ = websocket.send(ws, words[99]) {} else e { return }
+		} else e { return }
+	}
+}
+
+fn main() {
+	let n = int(args()[1])
+	if args()[0]=="http" {
+		for i in 0..n {
+			let s = http.start(0, r => http.text(200, r.path))?
+			assert http.get("http://127.0.0.1:"+str(s.port)+"/a")?.body=="/a"
+			http.stop(s)
+		}
+	} else {
+		let s = websocket.start(0, echo)?
+		for i in 0..n {
+			let c = websocket.connect("ws://127.0.0.1:"+str(s.port)+"/")?
+			websocket.send(c, "a")?
+			assert websocket.receive(c)?=="a99"
+			websocket.close(c)
+		}
+		websocket.stop(s)
+	}
+}
