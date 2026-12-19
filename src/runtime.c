@@ -654,7 +654,12 @@ static void tn_add_trace(void) {
 
 // the error in tn_err, whose place is final (it may come from another thread, see tn_conc)
 static void tn_cb_unwind(void);
+// The copies for other threads that run now, newest first (tn_copy). An error in one leaves the arena it fills.
+struct tn_copy;
+TN_VAR __thread struct tn_copy *tn_copies;
+static void tn_copies_end(int frees);
 __attribute__((noreturn, noinline, cold)) static void tn_raise_placed(void) {
+    if (tn_copies) tn_copies_end(1);
     tn_cb_unwind();
     if (tn_guard) siglongjmp(*tn_guard, 1);
     if (tn_catching) siglongjmp(tn_jmp, 1);
@@ -878,6 +883,7 @@ static void tn_overflow(void) {
     tn_over = 1;
 #endif
     TN_IN_PART();
+    if (tn_copies) tn_copies_end(0);
     if (tn_guard) { memcpy(tn_err, TN_R009, sizeof TN_R009); tn_cb_unwind(); siglongjmp(*tn_guard, 1); }
     if (tn_catching) { memcpy(tn_err, TN_R009, sizeof TN_R009); siglongjmp(tn_jmp, 1); }
     // stdio is not safe here, so write what the program has printed so far by hand
@@ -933,6 +939,7 @@ static void tn_segv_return(int s, siginfo_t *i, void *u) {
     if (!tn_is_overflow((uintptr_t)i->si_addr, tn_sp_of(u))) tn_bad((uintptr_t)i->si_addr, 1);
     jmp_buf *to = tn_part ? tn_part : tn_guard ? (jmp_buf *)tn_guard : tn_catching ? (jmp_buf *)&tn_jmp : 0;
     if (!to) tn_overflow();
+    if (tn_copies) tn_copies_end(0);
     if (!tn_part) memcpy(tn_err, TN_R009, sizeof TN_R009);
     // _longjmp needs no stack; the one of the thread is full
     uintptr_t sp = (uintptr_t)to;
@@ -4728,6 +4735,15 @@ static void tn_arena_free(tn_arena *a) {
     for (tn_chunk *c = a->chunk, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     memset(a, 0, sizeof *a);
 }
+// What copies left that a stack overflow ended: their memory, and blocks of malloc, each with the address of the next.
+// The next copy of the thread frees it, or the end of the thread.
+TN_VAR __thread tn_arena tn_left;
+TN_VAR __thread void *tn_left_blocks;
+static void tn_left_free(void) {
+    tn_arena_free(&tn_left);
+    for (void *p = tn_left_blocks, *n; p; p = n) { n = *(void **)p; free(p); }
+    tn_left_blocks = 0;
+}
 // Frees what a thread that ends still holds for later: its arena, the chunks and lists kept for the next loop, and the
 // copies of large texts for C.
 static __attribute__((unused)) void tn_thread_memory(void) {
@@ -4735,6 +4751,7 @@ static __attribute__((unused)) void tn_thread_memory(void) {
     tn_arena_get(&a);
     tn_arena_free(&a);
     tn_arena_set(&a);
+    tn_left_free();
     for (tn_chunk *c = tn_spare, *b; c; c = b) { b = c->before; tn_chunk_free(c); }
     tn_spare = 0;
     for (tn_frees *f = tn_fspare, *n; f; f = n) {
@@ -4820,8 +4837,9 @@ static void tn_memo_put(tn_memo *m, int64_t v, int64_t to) {
         b.e = calloc((size_t)b.cap, sizeof *b.e);
         if (!b.e) tn_panic(10, 0, 0, 0);
         for (int64_t i = 0; i < m->cap; i++) if (m->e[i][0]) memcpy(tn_memo_at(&b, m->e[i][0]), m->e[i], sizeof *b.e);
-        free(m->e);
-        *m = b;
+        void *old = m->e;
+        *m = b; // first: a stack overflow in free must not find the old one here
+        free(old);
     }
     int64_t *x = tn_memo_at(m, v);
     m->n += !x[0];
@@ -4866,6 +4884,46 @@ static void tn_desc_done(tn_desc *d) {
     if (d->ent != d->ent0) free(d->ent);
     if (d->buf != d->buf0) free(d->buf);
 }
+// What a copy holds, for an error in it (the value is too deep, no memory): the arena of the thread while the copy fills
+// another one, an arena to free, the descriptor, its memo, a block of malloc. All but `up` may be null.
+typedef struct tn_copy { const tn_arena *own; tn_arena *from; tn_desc *d; tn_memo *memo; void *block; struct tn_copy *up; } tn_copy;
+#define TN_COPY(...) tn_copy copy_ = { __VA_ARGS__, .up = tn_copies }; if (__builtin_expect(tn_left.chunk != 0 || tn_left_blocks, 0)) tn_left_free(); tn_copies = &copy_
+#define TN_COPIED() (tn_copies = copy_.up)
+static void tn_leave_arena(tn_arena *a) {
+    tn_chunk **c = &a->chunk;
+    while (*c) c = &(*c)->before;
+    *c = tn_left.chunk;
+    tn_bigrec **r = &a->bigs;
+    while (*r) r = &(*r)->next;
+    *r = tn_left.bigs;
+    tn_left.chunk = a->chunk; tn_left.bigs = a->bigs;
+}
+static void tn_leave_block(void *p) { if (p) { *(void **)p = tn_left_blocks; tn_left_blocks = p; } }
+// Before the jump to what catches the error, while the frames of the copies are there. Not `frees`: in the handler of a
+// stack overflow, where free may hang.
+static void tn_copies_end(int frees) {
+    for (tn_copy *c = tn_copies; c; c = c->up) {
+        if (c->own) {
+            tn_arena a;
+            tn_arena_get(&a);
+            tn_arena_set(c->own);
+            if (frees) tn_arena_free(&a); else tn_leave_arena(&a);
+        }
+        if (!frees) {
+            if (c->from) { tn_leave_arena(c->from); tn_leave_block(c->from); }
+            if (c->d && c->d->ent != c->d->ent0) tn_leave_block(c->d->ent);
+            if (c->d && c->d->buf != c->d->buf0) tn_leave_block(c->d->buf);
+            if (c->memo) tn_leave_block(c->memo->e);
+            tn_leave_block(c->block);
+            continue;
+        }
+        if (c->from) { tn_arena_free(c->from); free(c->from); }
+        if (c->d) tn_desc_done(c->d);
+        if (c->memo) free(c->memo->e);
+        free(c->block);
+    }
+    tn_copies = 0;
+}
 static int tn_plain(const tn_desc *d, int t) { return d->ent[t][0] == 'n' || d->ent[t][0] == 'h'; }
 static int tn_desc_size(const tn_desc *d, int t) { return d->ent[t][0] == 'n' ? d->ent[t][1] : 8; }
 static int64_t tn_cp_val(const tn_desc *d, int t, int64_t v);
@@ -4894,9 +4952,11 @@ static char *tn_cp_fn(int64_t f, int before, tn_memo *m) {
     tn_desc d;
     tn_desc_of(&d, *(tn_str **)((char *)f + 8));
     d.memo = m ? m : &own;
+    TN_COPY(.d = &d, .memo = m ? 0 : &own);
     char *p = (char *)tn_alloc(before + d.ent[0][1]) + before;
     tn_memo_put(d.memo, f, (int64_t)p);
     tn_cp_fields_at(&d, d.ent[0] + 1, f, p);
+    TN_COPIED();
     tn_desc_done(&d);
     free(own.e);
     return p;
@@ -4950,7 +5010,9 @@ static void *tn_hand(void *f) {
     tn_arena_get(&own);
     tn_arena_small(&mem);
     tn_arena_set(&mem);
+    TN_COPY(.own = &own);
     char *p = tn_cp_fn((int64_t)f, (int)sizeof(tn_given), 0);
+    TN_COPIED();
     tn_given *g = (tn_given *)p - 1;
     tn_arena_give(&g->a, 0);
     g->users = 1;
@@ -5048,7 +5110,8 @@ static void tn_dl_found(tn_waiter *self) {
     if (!victim) return; // a task ended and nobody can be told
     int other = !self || victim->mu != self->mu;
     if (other) pthread_mutex_lock(victim->mu);
-    victim->dead = victim->woken = 1;
+    victim->dead = 1;
+    __atomic_store_n(&victim->woken, 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
     pthread_cond_signal(&victim->cv);
     if (other) pthread_mutex_unlock(victim->mu);
@@ -5082,7 +5145,7 @@ static void tn_wake(tn_waiter **l, int all) {
     while (*l) {
         tn_waiter *w = *l;
         *l = w->next;
-        w->woken = 1;
+        __atomic_store_n(&w->woken, 1, __ATOMIC_RELAXED); // tn_tasks_over looks at it
         __atomic_add_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         pthread_cond_signal(&w->cv);
         if (!all) break;
@@ -5443,7 +5506,9 @@ static void tn_group_run(tn_group *g) {
         tn_loans = l;
     }
     free(g->loans);
-    if (g->err) tn_reraise(g->err, 0);
+    if (!g->err) return;
+    if (g->accs) { free(g->accs[0].p); free(g->accs); } // the sums of tn_par_for: what catches the error goes on
+    tn_reraise(g->err, 0);
 }
 // parallel for: items lo to hi-1, nred sums; gives the sums as an array, or null
 static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int keeps) {
@@ -5472,7 +5537,7 @@ static tn_arr *tn_par_for(int64_t lo, int64_t hi, void *cl, int64_t nred, int ke
         if (!sums || !g.accs) tn_panic(10, 0, 0, 0);
         for (int64_t p = 0; p < g.parts; p++) { g.accs[p].len = g.accs[p].cap = (int32_t)nred; g.accs[p].p = sums + p * nred; }
     }
-    tn_group_run(&g); // what it raises leaves sums behind: an error ends the program or the test
+    tn_group_run(&g); // frees the sums when it raises
     tn_arr *r = 0;
     if (nred) {
         r = tn_arr_new(nred, 8, 0);
@@ -5534,6 +5599,32 @@ TN_VAR pthread_mutex_t tn_tk_mu TN_INIT(PTHREAD_MUTEX_INITIALIZER); // of all ta
 TN_VAR pthread_cond_t tn_tk_cv TN_INIT(PTHREAD_COND_INITIALIZER);
 TN_VAR tn_task *tn_tasks, *tn_pending;
 TN_VAR int tn_tk_idle;
+// Keeps the result of t, in `out`, in an arena of its own. Gives 0 or the error, as tn_run_guarded; the current arena is
+// then the one before.
+static char *tn_task_keeps(tn_task *t, tn_desc *d, const tn_arr *out) {
+    sigjmp_buf j, *volatile before = tn_guard;
+    tn_arena task, r;
+    tn_arena_get(&task);
+    if (sigsetjmp(j, 0)) {
+        tn_guard = before;
+        tn_stack_again();
+        char *e = strdup(tn_err);
+        if (!e) tn_panic(10, 0, 0, 0);
+        return e;
+    }
+    tn_guard = &j;
+    tn_arena_small(&r);
+    tn_arena_set(&r);
+    TN_COPY(.own = &task);
+    tn_arr *x = tn_arr_new(1, tn_desc_size(d, 0), 0);
+    tn_cp_item(d, 0, x->p, out->p);
+    TN_COPIED();
+    tn_guard = before;
+    t->res = x;
+    tn_arena_get(&t->ra);
+    tn_arena_set(&task);
+    return 0;
+}
 static void tn_task_body(tn_task *t) {
     tn_arena own, task;
     tn_arena_get(&own);
@@ -5545,16 +5636,8 @@ static void tn_task_body(tn_task *t) {
     if (has) tn_desc_of(&d, t->res_desc);
     tn_arr *out = has ? tn_arr_new(0, tn_desc_size(&d, 0), 0) : 0;
     char *err = tn_run_guarded(t->cl, 1, (int64_t)out, 0, 0);
+    if (!err && has && out->len) err = tn_task_keeps(t, &d, out);
     tn_arena_get(&task);
-    if (!err && has && out->len) {
-        tn_arena r;
-        tn_arena_small(&r);
-        tn_arena_set(&r);
-        tn_arr *x = tn_arr_new(1, tn_desc_size(&d, 0), 0);
-        tn_cp_item(&d, 0, x->p, out->p);
-        t->res = x;
-        tn_arena_get(&t->ra);
-    }
     if (has) tn_desc_done(&d);
     tn_arena_set(&own);
     tn_arena_free(&task);
@@ -5600,7 +5683,9 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     tn_arena_get(&own);
     memset(&t->a, 0, sizeof t->a);
     tn_arena_set(&t->a);
+    TN_COPY(.own = &own, .d = &d, .block = t);
     t->cl = (void *)tn_cp_val(&d, 0, (int64_t)cl);
+    TN_COPIED();
     tn_arena_give(&t->a, 0);
     tn_arena_set(&own);
     tn_desc_done(&d);
@@ -5621,6 +5706,7 @@ static tn_task *tn_spawn(void *cl, const tn_str *env, tn_str *res, int64_t line)
     if (!ok) {
         __atomic_sub_fetch(&tn_awake, 1, __ATOMIC_SEQ_CST);
         tn_arena_free(&t->a);
+        free(t);
         tn_conc_fail("FDG1021", "the system gives no more threads for spawn", line);
     }
     return t;
@@ -5644,7 +5730,9 @@ static tn_arr *tn_wait(tn_task *t, const tn_str *desc, int64_t line) {
     if (!desc->len || !t->res) return 0;
     tn_desc d;
     tn_desc_of(&d, desc);
+    TN_COPY(.d = &d);
     tn_arr *r = (tn_arr *)tn_cp_val(&d, 0, (int64_t)t->res);
+    TN_COPIED();
     tn_desc_done(&d);
     return r;
 }
@@ -5666,6 +5754,24 @@ static void tn_join_all(int64_t line) {
     }
     pthread_mutex_unlock(&tn_tk_mu);
     if (bad) tn_task_error(bad);
+}
+
+// After an error that ended a test or the initial values of a library: waits until its tasks are over, so that what
+// they read can be set again or freed. Nothing is reported; the error comes first. A task that sleeps is over when all
+// that are left sleep: nobody can wake them. 0 when a task still runs after 10 seconds.
+TN int tn_tasks_over(void) {
+    for (int64_t until = tn_now() + 10000000000LL;; sched_yield()) {
+        int runs = 0, asleep = 0;
+        pthread_mutex_lock(&tn_tk_mu);
+        for (tn_task *t = tn_tasks; t; t = t->all) runs += !t->state;
+        pthread_mutex_lock(&tn_dl_mu);
+        for (tn_waiter *w = tn_sleepers; w; w = w->all) asleep += w->role == 1 && !__atomic_load_n(&w->woken, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&tn_dl_mu);
+        int over = runs <= asleep;
+        if (over) for (tn_task *t = tn_tasks; t; t = t->all) t->told = 1;
+        pthread_mutex_unlock(&tn_tk_mu);
+        if (over || tn_now() > until) return over;
+    }
 }
 
 // Lets other threads take mu for a moment: a channel that is full or empty often is not for long, and sleeping
@@ -5715,22 +5821,26 @@ static tn_arr *tn_take_data(tn_arr *a, int size) {
     return h;
 }
 // a copy of the item at p; with `move`, an array of plain items that the sender does not use any more gives its data
-static tn_slot tn_slot_of(const tn_desc *d, const void *p, int move) {
+static tn_slot tn_slot_of(tn_desc *d, const void *p, int move) {
     tn_slot s;
     memset(&s, 0, sizeof s);
     if (tn_plain(d, 0) && !tn_boxed(d, 0)) { memcpy(s.v, p, (size_t)tn_desc_size(d, 0)); return s; }
     if (!tn_boxed(d, 0) && tn_frozen(*(void *const *)p)) { memcpy(s.v, p, 8); return s; } // shared as it is
     tn_arena own, a;
+    s.a = malloc(sizeof(tn_arena)); // first: without memory there is no arena that is lost
+    if (!s.a) tn_panic(10, 0, 0, 0);
     tn_arena_get(&own);
+    TN_COPY(.d = d, .block = s.a);
     tn_arena_small(&a);
     tn_arena_set(&a);
+    copy_.own = &own;
     if (tn_boxed(d, 0)) {
         char *b = tn_alloc(tn_desc_size(d, 0));
         memcpy(b, p, (size_t)tn_desc_size(d, 0));
         s.v[0] = (int64_t)b;
     } else if (move && tn_movable(d, 0, *(tn_arr *const *)p)) s.v[0] = (int64_t)tn_take_data(*(tn_arr *const *)p, d->ent[0][1]);
     else tn_cp_item(d, 0, (char *)s.v, p);
-    s.a = malloc(sizeof(tn_arena));
+    TN_COPIED();
     tn_arena_give(s.a, 0);
     tn_arena_set(&own);
     return s;
@@ -5757,7 +5867,7 @@ static void tn_send(tn_chan *c, tn_arr *x, const tn_str *desc, int64_t line, int
     pthread_mutex_unlock(&c->mu);
 }
 // the next value, copied to `to` as type t of d; 0 when c is closed and empty
-static int tn_receive(tn_chan *c, const tn_desc *d, int t, char *to, int64_t line) {
+static int tn_receive(tn_chan *c, tn_desc *d, int t, char *to, int64_t line) {
     pthread_mutex_lock(&c->mu);
     for (int k = 0; k < 200 && !c->n && !c->closed; k++) tn_spin(&c->mu);
     while (!c->n && !c->closed) {
@@ -5771,7 +5881,7 @@ static int tn_receive(tn_chan *c, const tn_desc *d, int t, char *to, int64_t lin
     pthread_mutex_unlock(&c->mu);
     if (tn_boxed(d, t)) memcpy(to, (char *)s.v[0], (size_t)tn_desc_size(d, t));
     else if (s.a && tn_movable(d, t, (tn_arr *)s.v[0])) { tn_arr *h = tn_take_data((tn_arr *)s.v[0], d->ent[t][1]); memcpy(to, &h, 8); } // no second copy
-    else if (s.a) tn_cp_item(d, t, to, (char *)s.v);
+    else if (s.a) { TN_COPY(.from = s.a, .d = d); tn_cp_item(d, t, to, (char *)s.v); TN_COPIED(); }
     else memcpy(to, s.v, (size_t)tn_desc_size(d, t));
     tn_slot_drop(&s);
     return 1;
@@ -5816,7 +5926,7 @@ static tn_arr *tn_lock(tn_mx *m, const tn_str *desc, int64_t line) {
     tn_desc_of(&d, desc);
     tn_arr *r = tn_arr_new(1, tn_desc_size(&d, 0), 0);
     if (tn_boxed(&d, 0)) memcpy(r->p, (char *)m->v[0], (size_t)tn_desc_size(&d, 0));
-    else if (m->a) tn_cp_item(&d, 0, r->p, (char *)m->v);
+    else if (m->a) { TN_COPY(.d = &d); tn_cp_item(&d, 0, r->p, (char *)m->v); TN_COPIED(); }
     else memcpy(r->p, m->v, (size_t)tn_desc_size(&d, 0));
     tn_desc_done(&d);
     return r;
@@ -6705,6 +6815,7 @@ TN_VAR void (*tn_lib_handler)(void *, const char *);
 TN_VAR void *tn_lib_handler_ctx;
 TN_VAR const char *tn_lib_files;
 TN_VAR const char *tn_lib_caps;        // the program's `allow` lines (spec/permissions.md), or null
+TN_VAR void (*tn_lib_globals)(void);  // sets the `let` globals of the library (src/export.rs), or null
 TN void tn_lib_init(void) {
     int z = 0;
     if (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) == 2) return;
@@ -6715,6 +6826,41 @@ TN void tn_lib_init(void) {
         __atomic_store_n(&tn_mt, 1, __ATOMIC_RELAXED); // host threads may print at the same time
         __atomic_store_n(&tn_lib_state, 2, __ATOMIC_RELEASE);
     } else while (__atomic_load_n(&tn_lib_state, __ATOMIC_ACQUIRE) != 2) sched_yield();
+}
+// The `let` globals of a library, which it only reads (check/global.rs, constant), are set by the first call that
+// needs them, inside its error guard: an error in an initial value is that call's error, and the next call tries
+// again. Their values go into chunks of their own, which no arena of a thread lists, so they stay until the
+// process ends. An initial value that reaches the library again through C would wait for itself: an error.
+TN_VAR int tn_lib_gstate; // 0 not set, 1 being set, 2 set
+TN_VAR __thread int tn_lib_gmine;
+#define TN_LIB_LOOP "{\"code\":\"FDG1020\",\"message\":\"deadlock: the initial value of a global of the library calls the library again\"}"
+static void tn_lib_gset(void *x) { (void)x; tn_lib_globals(); }
+TN void tn_lib_globals_ready(void) {
+    if (!tn_lib_globals || __atomic_load_n(&tn_lib_gstate, __ATOMIC_ACQUIRE) == 2) return;
+    if (tn_lib_gmine) { memcpy(tn_err, TN_LIB_LOOP, sizeof TN_LIB_LOOP); tn_raise(); }
+    for (;;) {
+        int z = 0;
+        if (__atomic_compare_exchange_n(&tn_lib_gstate, &z, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) break;
+        if (z == 2) return;
+        sched_yield(); // another thread sets them; if it fails, this one tries
+    }
+    tn_arena own, mine = {0};
+    tn_arena_get(&own);
+    tn_arena_set(&mine);
+    int held = tn_held_n;
+    tn_lib_gmine = 1;
+    const char *err = tn_guarded(tn_lib_gset, 0);
+    tn_lib_gmine = 0;
+    tn_arena_get(&mine);
+    tn_arena_set(&own);
+    if (err) {
+        // tasks of an initial value may still read the globals set before it, and the next call sets them again
+        tn_unlock_to(held);
+        if (tn_tasks_over()) tn_arena_free(&mine);
+        __atomic_store_n(&tn_lib_gstate, 0, __ATOMIC_RELEASE);
+        tn_raise_placed();
+    }
+    __atomic_store_n(&tn_lib_gstate, 2, __ATOMIC_RELEASE);
 }
 // A call from the host, or (top = 0) of a function value that C got: that one frees nothing, as the function value
 // itself is memory of an earlier call.

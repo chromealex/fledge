@@ -1,0 +1,25 @@
+// `let` globals that the library only reads, such as lookup tables: set once, at the first call, and read from every
+// thread of the host.
+fn quarter() -> [int] {
+	var t: [int] = []
+	for i in 0..1025 {
+		push(t, (i*i)%977)
+	}
+	return t
+}
+
+let TABLE = quarter()
+let NAMES = ["low", "high"]
+let LIMIT = 512
+
+@export fn look(i: int) -> int {
+	return TABLE[i%len(TABLE)]
+}
+
+@export fn name_len(i: int) -> int {
+	let k = match i>=LIMIT {
+		true => 1
+		false => 0
+	}
+	return len(NAMES[k])
+}

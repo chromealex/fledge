@@ -132,18 +132,11 @@ pub fn check(p: &Prog) -> Vec<Diag> {
             errs.push(e(format!("the result cannot cross to C: {m}")));
         }
     }
-    // C has one set of names for the types of all files
-    let (mut ss, mut es) = (vec![false; p.structs.len()], vec![false; p.enums.len()]);
-    for (f, _) in exports(p) {
-        let f = &p.funcs[f];
-        f.locals[..f.nparams].iter().chain([&f.ret_ty]).for_each(|t| crate::values::reach(p, t, &mut ss, &mut es));
-    }
-    let ss = p.structs.iter().zip(ss).filter(|s| s.1).map(|s| (&s.0.name, s.0.sp));
-    let es = p.enums.iter().zip(es).filter(|e| e.1 && !e.0.name.contains(['?', '!'])).map(|e| (&e.0.name, e.0.sp));
-    let mut seen = std::collections::HashSet::new();
-    for (n, sp) in ss.chain(es).map(|t| (plain_name(t.0), t.1)) {
-        if !seen.insert(n.clone()) {
-            errs.push(Diag::new("FDG0019", sp, format!("exported functions use two types named `{n}`, of two files; C has one name for both: rename one of them")));
+    // a library (exported functions and no `main`) keeps only globals that it reads (main.rs, no_globals)
+    if !seen.is_empty() && !p.funcs.iter().any(|f| f.name == "main") {
+        for (g, _) in crate::check::global::constant(p).iter().enumerate().filter(|x| !x.1) {
+            let n = &p.globals[g].name;
+            errs.push(Diag::new("FDG0019", p.globals[g].sp, format!("a library may have `let` globals that it only reads, such as tables, which are set at its first call; `{n}` is a `var`, is changed, is given to a function or holds shared data: keep such state in a struct that the host passes to each call")));
         }
     }
     errs
@@ -279,15 +272,17 @@ struct Gen<'a> {
     tp: String,
     /// a debug library: check the pointers C gives (tn_lib_chk)
     debug: bool,
+    /// C names of the structs and enums that the exported functions reach (`c_names`)
+    cn: (HashMap<usize, String>, HashMap<usize, String>),
 }
 
 impl Gen<'_> {
     /// The C name of a struct or enum.
     fn sname(&self, i: usize) -> String {
-        format!("{}{}", self.tp, plain_name(&self.p.structs[i].name))
+        format!("{}{}", self.tp, self.cn.0.get(&i).cloned().unwrap_or_else(|| plain_name(&self.p.structs[i].name)))
     }
     fn ename(&self, i: usize) -> String {
-        format!("{}{}", self.tp, plain_name(&self.p.enums[i].name))
+        format!("{}{}", self.tp, self.cn.1.get(&i).cloned().unwrap_or_else(|| plain_name(&self.p.enums[i].name)))
     }
     /// Statements that check a C value `v` of `k` in a debug library: a pointer into memory that has expired is
     /// FDG1031 (tn_lib_chk). `what` says where the value is, for the message.
@@ -502,7 +497,7 @@ impl Gen<'_> {
         if *r != K::Void {
             let _ = writeln!(o, "\tvolatile {crt} r;\n\tmemset((void *)&r, 0, sizeof r);");
         }
-        o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        o.push_str("\ttn_lib_enter(&fr, 0);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if self.debug {
             let _ = writeln!(o, "\t\ttn_lib_chk(ctx, \"the ctx of a function value that C called\");");
             for (i, k) in ps.iter().enumerate() {
@@ -537,10 +532,76 @@ fn par_cty(g: &mut Gen, x: &Par) -> String {
     }
 }
 
+/// The structs and enums that the exported functions reach through their parameters and results.
+fn reached(p: &Prog) -> (Vec<usize>, Vec<usize>) {
+    fn walk(p: &Prog, t: &Ty, o: &mut (Vec<usize>, Vec<usize>)) {
+        match t {
+            Ty::Arr(x) => walk(p, x, o),
+            Ty::Map(k, v) => {
+                walk(p, k, o);
+                walk(p, v, o);
+            }
+            Ty::Fn(ps, r) => {
+                ps.iter().for_each(|x| walk(p, x, o));
+                walk(p, r, o);
+            }
+            Ty::Struct(i) if !o.0.contains(i) => {
+                o.0.push(*i);
+                p.structs[*i].tys.iter().for_each(|x| walk(p, x, o));
+            }
+            Ty::Enum(i, _) if !o.1.contains(i) => {
+                o.1.push(*i);
+                p.enums[*i].variants.iter().flat_map(|v| &v.tys).for_each(|x| walk(p, x, o));
+            }
+            _ => {}
+        }
+    }
+    let mut o = (vec![], vec![]);
+    for (fi, _) in exports(p) {
+        let f = &p.funcs[fi];
+        (0..f.nparams).for_each(|k| walk(p, &f.locals[k], &mut o));
+        walk(p, &f.ret_ty, &mut o);
+    }
+    o
+}
+
+/// C names of the structs and enums of the header: the Fledge name, or, when two of them have the same one (`a.Vec3`
+/// and `b.Vec3`), the name of the file in front: `a_Vec3`, `b_Vec3`.
+fn c_names(p: &Prog) -> (HashMap<usize, String>, HashMap<usize, String>) {
+    let (ss, es) = reached(p);
+    // each file: its first line (the lines of all files are counted together) and its name without .fdg
+    let files: Vec<(usize, String)> = p
+        .files
+        .lines()
+        .filter_map(|l| {
+            let (n, path) = l.split_once(' ')?;
+            let path = path.trim_matches('"');
+            let stem = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            Some((n.parse().ok()?, plain_name(stem.strip_suffix(".fdg").unwrap_or(stem))))
+        })
+        .collect();
+    let file = |sp: Span| files.iter().rev().find(|f| f.0 <= sp.line).map(|f| f.1.clone());
+    let all: Vec<(bool, usize, String, Option<String>)> = ss
+        .iter()
+        .map(|i| (true, *i, plain_name(&p.structs[*i].name), file(p.structs[*i].sp)))
+        .chain(es.iter().map(|i| (false, *i, plain_name(&p.enums[*i].name), file(p.enums[*i].sp))))
+        .collect();
+    let mut out = (HashMap::new(), HashMap::new());
+    for (st, i, n, f) in &all {
+        let dup = all.iter().any(|(st2, i2, n2, _)| (st2, i2) != (st, i) && n2 == n);
+        let name = match f {
+            Some(m) if dup => format!("{m}_{n}"),
+            _ => n.clone(),
+        };
+        if *st { out.0.insert(*i, name) } else { out.1.insert(*i, name) };
+    }
+    out
+}
+
 /// The header, and the C of the wrappers that goes into a unit of its own. `names`: C names of the functions
 /// (cgen), `ity`: C types of the values inside (cgen).
 pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, stem: &str) -> (String, String) {
-    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug };
+    let mut g = Gen { p, ity, types: vec![], seen: Default::default(), structs: vec![], enums: vec![], fns: vec![], code: String::new(), names: vec![], tp: lib.names.clone(), debug: lib.debug, cn: c_names(p) };
     let pre = &lib.prefix;
     let api = if lib.windows && lib.shared { "__declspec(dllexport)" } else if lib.windows { "" } else { "__attribute__((visibility(\"default\")))" };
     let mut decls = String::new();
@@ -600,7 +661,7 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
         if lib.debug {
             let _ = writeln!(w, "\ttn_lib_fn = \"{cname}\";");
         }
-        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n");
+        w.push_str("\ttn_lib_enter(&fr, 1);\n\tif (!sigsetjmp(fr.j, 0)) {\n\t\ttn_lib_globals_ready();\n");
         if lib.debug {
             for (k, x) in pars.iter().enumerate() {
                 let what = format!("{cname}: parameter `{}`", f.params[k].0);
@@ -762,6 +823,14 @@ pub fn emit(p: &Prog, names: &[String], ity: &dyn Fn(&Ty) -> String, lib: &Lib, 
     let _ = writeln!(c, "{api} void {pre}on_error(void (*h)(void *, const char *), void *ctx) {{ tn_lib_on_error(h, ctx); }}");
     if lib.debug {
         let _ = writeln!(c, "__attribute__((constructor)) static void fl_check(void) {{ tn_lib_check = 1; tn_lib_prefix = \"{pre}\"; }}");
+    }
+    // the `let` globals that the library only reads (main.rs, no_globals): set once by the first call (tn_lib_globals_ready), file by file as
+    // before `main` (check/global.rs, order)
+    let mut inits: Vec<usize> = (0..p.funcs.len()).filter(|i| p.funcs[*i].name.starts_with("0init")).collect();
+    inits.sort_by_key(|i| std::cmp::Reverse(p.funcs[*i].name[5..].parse::<usize>().unwrap_or(0)));
+    if !inits.is_empty() {
+        let calls: String = inits.iter().map(|i| format!(" {}();", names[*i])).collect();
+        let _ = writeln!(c, "static void fl_globals(void) {{{calls} }}\n__attribute__((constructor)) static void fl_globals_set(void) {{ tn_lib_globals = fl_globals; }}");
     }
     if !p.files.is_empty() {
         c.push_str("extern const char tn_prog_files[];\n__attribute__((constructor)) static void fl_files(void) { tn_lib_files = tn_prog_files; }\n");
