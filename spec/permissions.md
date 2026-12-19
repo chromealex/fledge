@@ -28,7 +28,7 @@ A program without `allow` lines may do everything, as before. A program with the
 | `net:*:PORT`, `net:*` | serve on that port (http, websocket), or on any port and connect anywhere |
 | `process` | run other programs (`process.run`, `pipe`, `shell`); they are not limited, so it is as much as everything |
 | `env`, `env:NAME`, `env:PREFIX_*` | read and set environment variables |
-| `ffi` | `extern fn`, `link`, `use c`, `use com`, `use objc` and `use vk` in the program's own files; C code is not limited, so it is as much as everything |
+| `ffi` | `extern fn`, `link`, `use c`, `use com`, `use objc`, `use vk`, `use js`, `use webgl` and `use webgpu` in the program's own files; C code is not limited, so it is as much as everything |
 | `llm` | the llm module may reach its provider (any base_url), without `net` |
 | `device` | open a window, play and record sound |
 

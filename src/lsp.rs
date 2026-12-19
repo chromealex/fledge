@@ -479,7 +479,7 @@ impl Analysis {
                 let s = &self.prog.structs[*st];
                 let field = s.fields.get(*i)?; // none: the program has errors and names a field that is not there
                 let t = if p.ty == Ty::Void { s.tys.get(*i).cloned().unwrap_or_default() } else { p.ty.clone() };
-                code(format!("{}.{}: {}", s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_'), field.0, self.name(&t)))
+                code(format!("{}.{}: {}", crate::ast::own_name(&s.name), field.0, self.name(&t)))
             }
             What::Builtin(b) => code(format!("{b}(...) -> {}", self.name(&p.ty))) + "\n\nbuilt-in function",
             What::Call(_) | What::Variant(..) | What::Item(..) => {
@@ -583,6 +583,19 @@ impl Analysis {
         J::Arr(out)
     }
     /// Names for completion at `off` of the main file, `before` being the text of the line up to there.
+    /// A function of a standard module, with its name at `sp`, that programs cannot use.
+    fn own_to_std(&self, sp: Span) -> bool {
+        let home = &self.files.all[self.files.at(sp.s)];
+        home.std
+            && self.prog.funcs.iter().find(|f| f.sp == sp).is_some_and(|f| {
+                let types: Vec<Ty> = f.locals.iter().take(f.nparams).cloned().chain([f.ret_ty.clone()]).collect();
+                crate::caps::own_function(&home.path, &f.name, f.ext.is_some(), &types, &|i| self.wrapped(i))
+            })
+    }
+    /// What an enum made for a `T?` or `T!` holds.
+    fn wrapped(&self, en: usize) -> Vec<Ty> {
+        self.prog.enums.get(en).filter(|e| e.name.is_empty()).map_or(vec![], |e| e.variants.iter().flat_map(|v| v.tys.clone()).collect())
+    }
     fn complete(&self, off: usize, before: &str, out: &mut Vec<J>) {
         let item = |label: &str, kind: usize, detail: String| obj(vec![("label", s(label)), ("kind", n(kind)), ("detail", s(detail))]);
         let line_of = |sp: Span| {
@@ -606,7 +619,7 @@ impl Analysis {
                 if let Some(k) = u.file {
                     for (sp, kind) in self.items().into_iter().filter(|i| self.files.at(i.0.s) == k) {
                         let name = &self.files.src[sp.s..sp.e];
-                        if !name.starts_with('_') {
+                        if !self.own_to_std(sp) {
                             out.push(item(name, kind_of(kind), line_of(sp)));
                         }
                     }
@@ -623,10 +636,10 @@ impl Analysis {
             let decl = self.pts.iter().filter(|p| matches!(p.what, What::Decl(..)) && &self.files.src[p.sp.s..p.sp.e] == x && p.sp.s <= base + off).max_by_key(|p| p.sp.s);
             if let Some(Ty::Struct(i)) = decl.map(|p| &p.ty) {
                 let st = &self.prog.structs[*i];
-                for (k, f) in st.fields.iter().enumerate() {
-                    if !f.0.starts_with('_') || self.files.at(st.sp.s) == 0 {
-                        out.push(item(&f.0, 5, self.name(&st.tys.get(k).cloned().unwrap_or_default())));
-                    }
+                let home = &self.files.all[self.files.at(st.sp.s)];
+                let own = |k: usize| home.std && st.tys.get(k).is_some_and(|t| crate::caps::own_field(&home.path, &st.name, t, &|i| self.wrapped(i)));
+                for (k, f) in st.fields.iter().enumerate().filter(|f| !own(f.0)) {
+                    out.push(item(&f.0, 5, self.name(&st.tys.get(k).cloned().unwrap_or_default())));
                 }
             }
             return;
@@ -700,7 +713,7 @@ pub fn ty_name(p: &Prog, t: &Ty) -> String {
         Ty::Void => "nothing".into(),
         Ty::Arr(t) => format!("[{}]", name(t)),
         Ty::Map(k, v) => format!("{{{}: {}}}", name(k), name(v)),
-        Ty::Struct(i) => p.structs.get(*i).map_or("?".into(), |s| s.name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_').to_string()),
+        Ty::Struct(i) => p.structs.get(*i).map_or("?".into(), |s| crate::ast::own_name(&s.name).to_string()),
         Ty::Enum(i, _) => match p.enums.get(*i) {
             Some(e) if e.name.is_empty() && e.names == "some none" => format!("{}?", e.variants[0].tys.first().map_or("?".into(), name)),
             Some(e) if e.name.is_empty() => {

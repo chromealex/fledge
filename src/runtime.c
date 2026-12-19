@@ -1005,9 +1005,10 @@ TN_COLD static void *tn_alloc_slow(int64_t n) {
         else tn_lim_used += left;
     }
     if (n > 1 << 16) {
+        tn_bigrec *record = tn_own_big(0, -n);
         void *p = (size_t)n < TN_BIG ? malloc((size_t)n) : tn_big((size_t)n);
         if (!p) tn_panic(10, 0, 0, 0);
-        tn_own_big(p, -n);
+        record->owner = p;
         return p;
     }
     tn_chunk *c = tn_loaning ? 0 : tn_spare; // the spare chunks of this thread may be large ones
@@ -1381,16 +1382,19 @@ TN char *tn_cstr(tn_str *s) {
     if (s->len >= TN_CSTR_BIG && tn_cstr_next < TN_CSTR_SLOTS) {
         unsigned k = tn_cstr_next++;
         if (tn_cstr_ring[k].cap < (size_t)s->len + 1) {
+            size_t cap = (size_t)s->len + 1;
+            char *next = malloc(cap);
+            if (!next) tn_panic(10, 0, 0, 0);
             free(tn_cstr_ring[k].p);
-            tn_cstr_ring[k].cap = (size_t)s->len + 1;
-            tn_cstr_ring[k].p = malloc(tn_cstr_ring[k].cap);
-            if (!tn_cstr_ring[k].p) tn_panic(10, 0, 0, 0);
+            tn_cstr_ring[k].p = next;
+            tn_cstr_ring[k].cap = cap;
         }
         p = tn_cstr_ring[k].p;
     } else {
         p = tn_alloc((int64_t)s->len + 1);
     }
-    memcpy(p, s->d, (size_t)s->len);
+    if (s->len == 1) p[0] = s->d[0];
+    else if (s->len != 0) memcpy(p, s->d, (size_t)s->len);
     p[s->len] = 0;
     return p;
 }
@@ -1422,7 +1426,11 @@ TN char *tn_cstr_at(tn_str *s, char *b, int64_t k) {
     if (TN_LIKELY(s->len < 64)) { tn_cp(b, s->d, s->len); b[s->len] = 0; return b; }
     return tn_cstr_big(s, k);
 }
-TN tn_str *tn_from_cstr(const char *p) { return tn_mk(p ? p : "", p ? (int64_t)strlen(p) : 0); }
+TN tn_str *tn_from_cstr(const char *p) {
+    if (!p || !p[0]) return (tn_str *)&tn_bytes[256];
+    if (!p[1]) return (tn_str *)&tn_bytes[(uint8_t)p[0]];
+    return tn_mk(p, (int64_t)strlen(p));
+}
 // str(b) of a [u8]: a text of those bytes
 TN tn_str *tn_str_bytes(tn_arr *a) { return tn_mk(a->p ? (const char *)a->p : "", a->len); }
 
@@ -1620,8 +1628,10 @@ TN tn_arr *tn_arr_new(int64_t n, int64_t size, int64_t line) {
     int64_t b = n * size, in = b <= TN_SMALL ? b : 0; // a small array is one block
     tn_arr *a = tn_alloc((int64_t)sizeof(tn_arr) + in);
     a->len = a->cap = (int32_t)n;
-    a->p = in ? a + 1 : n ? tn_data((size_t)b, line) : 0;
-    if (b > TN_SMALL) tn_own_big(a, size);
+    a->p = in ? a + 1 : 0;
+    if (b <= TN_SMALL) return a;
+    tn_own_big(a, size); // first: when there is no memory for the items, nothing is lost
+    a->p = tn_data((size_t)b, line);
     return a;
 }
 TN tn_arr *tn_arr_new_in(tn_side *s, int64_t n, int64_t size, int64_t line) {
@@ -1653,9 +1663,10 @@ TN_INLINE tn_arr *tn_arr_fill(int64_t n, const void *x, int64_t size, int64_t li
     tn_arr *a = tn_alloc(sizeof(tn_arr)); a->len = a->cap = (int32_t)n;
     size_t all = (size_t)(n * size);
     tn_lim_take((int64_t)all);
+    a->p = 0;
+    tn_own_big(a, size);
     a->p = all < TN_BIG ? calloc(1, all) : tn_big(all); // the same source as in tn_data
     if (!a->p) tn_panic(10, line, 0, 0);
-    tn_own_big(a, size);
     return a;
 }
 // whether c + i is an index for all i from a to b-1
@@ -1689,6 +1700,8 @@ TN_VAR __thread int tn_lib_nforeign;
 static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t size, tn_side *rs) {
     int32_t old = a->cap, cap = old > INT32_MAX / 2 ? INT32_MAX : old ? old * 2 : 4;
     if (old == INT32_MAX) tn_panic(10, 0, 0, 0);
+    // cap and size are less than 2^31: the product fits in 64 bits, not always in the 32 bits of wasm32
+    if (sizeof(size_t) < 8 && (uint64_t)cap * (uint64_t)size > SIZE_MAX) tn_panic(10, 0, 0, 0);
     if (old && TN_FOREIGN(a->p)) { // items in C memory (spec/export.md, or of the host of embed.rs): copy them
         void *q = tn_data_rs((size_t)cap * (size_t)size, 0, rs);
         memcpy(q, a->p, (size_t)old * (size_t)size);
@@ -1696,9 +1709,11 @@ static inline __attribute__((always_inline)) void tn_grow_rs(tn_arr *a, int64_t 
         if ((int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
         return;
     }
+    tn_bigrec *record = 0;
+    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) record = tn_own_big_rs(0, size, rs);
     a->p = old ? tn_resize_rs(a->p, (size_t)old * (size_t)size, (size_t)cap * (size_t)size, rs) : tn_data_rs((size_t)cap * (size_t)size, 0, rs);
     a->cap = cap;
-    if ((int64_t)old * size <= TN_SMALL && (int64_t)cap * size > TN_SMALL) tn_own_big_rs(a, size, rs);
+    if (record) record->owner = a;
 }
 __attribute__((noinline)) TN void tn_grow(tn_arr *a, int64_t size) { tn_grow_rs(a, size, 0); }
 
@@ -3047,12 +3062,13 @@ typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; } tn_arena;
 static void tn_arena_free(tn_arena *a);
 #define TN_LOAN INT64_MIN // size of the record of a whole arena, see tn_conc
 static void tn_drop(tn_bigrec *r) {
+    if (!r->owner) return; // reserved record, allocation did not complete
     if (r->size == TN_LOAN) { tn_arena_free(r->owner); free(r->owner); return; }
     if (!r->size) { tn_map_free(r->owner); return; }
     if (r->size < 0) { tn_tmp_free(r->owner, (size_t)-r->size); return; }
     tn_arr *a = r->owner;
     size_t n = (size_t)a->cap * (size_t)r->size;
-    if (n > TN_SMALL) tn_tmp_free(a->p, n);
+    if (a->p && n > TN_SMALL) tn_tmp_free(a->p, n);
 }
 // s in these functions: 1 when keys are strings, 2 when they are u64
 TN tn_map *tn_map_new(int64_t n) {
@@ -5343,13 +5359,15 @@ static void tn_graph_order(tn_graph *g) {
 }
 static void tn_ready_push(tn_graph *g, int k) {
     tn_g_lock(g);
-    g->ready[g->rtail++] = k;
+    g->ready[g->rtail] = k;
+    __atomic_store_n(&g->rtail, g->rtail + 1, __ATOMIC_RELEASE); // tn_ready_pop looks at both ends without the lock first
     tn_g_unlock(g);
 }
 static int tn_ready_pop(tn_graph *g) {
     if (__atomic_load_n(&g->rtail, __ATOMIC_ACQUIRE) == __atomic_load_n(&g->rhead, __ATOMIC_ACQUIRE)) return -1;
     tn_g_lock(g);
-    int k = g->rhead < g->rtail ? g->ready[g->rhead++] : -1;
+    int k = -1;
+    if (g->rhead < g->rtail) { k = g->ready[g->rhead]; __atomic_store_n(&g->rhead, g->rhead + 1, __ATOMIC_RELEASE); }
     tn_g_unlock(g);
     return k;
 }
