@@ -38,7 +38,7 @@ On a shared machine put each group into the bench queue on its own: `job --bench
    | shaders | `bench/shaders/bench.py 5` (macOS) | 5 | bench/shaders/README.md |
    | parallel | `bench/parallel/bench.py build / measure W --runs 3 / tables`, if present | 3 per thread count | bench/parallel/README.md |
    | generics, f32 | `bench/generics/run.py 5`, `bench/f32/run.py --runs 5` | 5 | their READMEs |
-   | real-shaders | `bench/shaders/real/bench.py 3`, then `readme.py` (macOS) | best of 3 | bench/shaders/real/README.md, README.md |
+   | real-shaders | `bench/shaders/real/bench.py 3`, then `readme.py` (macOS) | best of 3 | bench/shaders/real/README.md |
    | embed | `bench/embed/run.py 5` | best of 5 | bench/embed/README.md |
    | jobs | `bench/jobs/bench.py 5 --min` | best of 5 | bench/jobs/README.md |
    | values | `bench/points/bench.py`, `bench/ecs/bench.py`, `5 --min` | best of 5 | bench/modules/README.md (points), `tables/ecs.md` |
