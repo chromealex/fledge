@@ -1550,29 +1550,25 @@ fledge fix: no
 
 ## FDG2105 both sides the same
 
-Only from `fledge lint`. A condition compares a value with itself, or a variable is assigned to itself: one side should be another name.
+Only from `fledge lint`. A value is compared with itself or assigned to itself: one side should be another name.
 
 ```wrong
-fn same(a: int, b: int) -> bool {
-	if a==a {
-		return true
-	}
-	return b==0
-}
 fn main() {
-	print(same(1, 2))
+	let n = len(args())
+	let m = 2
+	if n==n {
+		print(m)
+	}
 }
 ```
 
 ```right
-fn same(a: int, b: int) -> bool {
-	if a==b {
-		return true
-	}
-	return b==0
-}
 fn main() {
-	print(same(1, 2))
+	let n = len(args())
+	let m = 2
+	if n==m {
+		print(m)
+	}
 }
 ```
 
@@ -1604,7 +1600,7 @@ fledge fix: no
 
 ## FDG2107 condition tested twice
 
-Only from `fledge lint`. An `else if` repeats a condition from above it, so its branch never runs.
+Only from `fledge lint`. An `else if` repeats an earlier condition, so its branch never runs.
 
 ```wrong
 fn main() {
