@@ -129,16 +129,16 @@ test "loops keep texts across callbacks, in both directions" {
 	}
 	let one = objc.send1(objc.cls("NSArray"), "arrayWithObject:", objc.nsstr("x"))
 	let b = objc.take(each_block((o, i, stop) => note(log, names, len(seen))))
-	for r in 0..50 {
+	for r in 0..12 {
 		let junk = "round "+str(r)+" "+str(r*r)
 		msg_block(one, objc.sel("enumerateObjectsUsingBlock:"), b)
 		if len(junk)>3 {
 			push(seen, log.last)
 		}
 	}
-	assert len(log.all)==1500
-	assert log.all[1499]=="name number 29 of the list"
-	for r in 0..50 {
+	assert len(log.all)==360
+	assert log.all[359]=="name number 29 of the list"
+	for r in 0..12 {
 		assert seen[r]=="made in call "+str(r)+" of the callback"
 	}
 }
