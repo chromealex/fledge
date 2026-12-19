@@ -80,6 +80,37 @@ fn f() -> str {
 	return process.env("HOME")??""
 }
 E
+# the same without the `use` line, which standard modules don't need: the check looks at what the code calls
+try "a standard function without use" read "fs.list" <<'E'
+fn f() -> int {
+	return len(fs.list(".")??[])
+}
+E
+try "network without use" net "http.get" <<'E'
+fn f() -> int {
+	if let r = http.get("https://example.invalid/") {
+		return r.status
+	}
+	return 0
+}
+E
+try "another program without use" process "process.run" <<'E'
+fn f() -> int {
+	if let o = process.run("ls", []) {
+		return o.code
+	}
+	return 0
+}
+E
+try "environment without use, as a value" env "process.env" <<'E'
+fn g(get: fn(str) -> str?) -> str {
+	return get("HOME")??""
+}
+
+fn f() -> str {
+	return g(process.env)
+}
+E
 try "an extern fn" ffi "extern fn" <<'E'
 extern fn getpid() -> i32
 

@@ -185,9 +185,9 @@ let kind = match c {       // a value only after `=` or `return`; each arm is an
 |---|---|
 | `print(x)` | writes a number, bool or str and a line break |
 | `str(x)` | text of a number, bool or str; of a `[u8]`, a str of those bytes |
-| `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range) or decimal str to int |
+| `int(x)` | long or u64 (FDG1017 if too large), f64 (rounds towards zero, limited to the int range), bool (1 or 0) or decimal str to int |
 | `long(x)`, `u64(x)` | the same; between each other they keep the bits: `u64(-1)` is the largest u64 |
-| `f64(x)`, `f32(x)` | any number or decimal str to f64 or f32 |
+| `f64(x)`, `f32(x)` | any number, bool or decimal str to f64 or f32 |
 | `is_int(s)`, `is_long(s)`, `is_f64(s)` | whether `int(s)`, `long(s)`, `f64(s)` accept it; outer whitespace is fine |
 | `len(x)` | items in an array, keys in a map, or bytes in a str; an int |
 | `push(a, x)` | adds to the end |

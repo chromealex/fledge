@@ -1,0 +1,81 @@
+struct R {
+	y: str
+	x: int
+}
+
+enum K {
+	Deep([K])
+	Two(str)
+	One
+}
+
+interface Named {
+	fn name(s: Self) -> str
+	fn size(s: Self) -> int {
+		return 1
+	}
+}
+
+impl Named for R {
+	fn name(r: R) -> str {
+		return "b-R"+str(r.x)
+	}
+}
+
+impl Named for K {
+	fn name(k: K) -> str {
+		return match k {
+			One => "b-One"
+			Two(n) => "b-Two"+str(n)
+			Deep(ks) => "b-Deep"+str(len(ks))
+		}
+	}
+	fn size(k: K) -> int {
+		return 2
+	}
+}
+
+fn +(p: R, q: R) -> R {
+	return made(p.x-q.x)
+}
+
+fn ==(p: R, q: R) -> bool {
+	return p.x==q.x
+}
+
+fn <(p: R, q: R) -> bool {
+	return p.x<q.x
+}
+
+fn [](r: R, i: int) -> int {
+	return r.x+i
+}
+
+fn made(x: int) -> R {
+	return R { y: "t", x: x }
+}
+
+fn tell[T: Named](n: T) -> str {
+	return name(n)+str(size(n))
+}
+
+struct Box[T] {
+	r: R
+	v: T
+}
+
+fn box[T](v: T) -> Box[T] {
+	return Box { r: made(3), v: v }
+}
+
+fn good[T](x: T) -> T! {
+	return x
+}
+
+fn bad[T](x: T) -> T! {
+	fail("b")
+}
+
+fn coded[T](x: T) -> T!K {
+	fail(K.One)
+}

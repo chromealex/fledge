@@ -10,6 +10,7 @@ Like Swift without classes, protocols or methods, but structs, arrays and maps a
 | `guard let v = o else { return nil }` | `let v = lookup(s)?` |
 | `throws`, `try`, `do`/`catch` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |
 | `map`, `filter`, `reduce` | `map(xs, v => v * 2)`, `filter(xs, v => v > 1)`, `sum(xs)` |
+| `Array(repeating: Array(repeating: 0, count: 4), count: n)` | `map(range(0, n), i => array(4, 0))` |
 | `sorted` | `sort_by(ps, q => q.x)` (in place) |
 | struct with methods, class, protocol | `struct P { x: f64, y: f64 }`, `fn norm(p: P) -> f64 { return p.x }` |
 | `struct` by value, `[P]` of structs | `value struct V { x: f64, y: f64 }`: copied where stored; change items in place, `ps[0].x += 1.0` (spec/values.md) |

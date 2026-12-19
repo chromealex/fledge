@@ -8,6 +8,7 @@ Static types, `{ }` blocks, no classes, exceptions, tuples, default or keyword a
 | `None`, `Optional[int]` | `return none`, `int?`; `lookup(s) ?? 0` |
 | `raise`, `try`/`except` | `fn f() -> int! { fail("bad") }`; `parse(s)?` or `if let v = parse(s) { } else e { }` |
 | `f"{n} items"` | `$"{n} items"` (plain `"{n}"` keeps braces) |
+| `[[0] * 4 for _ in range(n)]`, `[P() for _ in range(n)]` | `map(range(0, n), i => array(4, 0))`, `map(range(0, n), i => Point { x: 0.0, y: 0.0 })` |
 | `def f(a: int) -> int:` | `fn f(a: int) -> int { return a }` |
 | `for k, v in d.items():` | `for k in keys(m) { print(m[k]) }` |
 | `sorted(ps, key=lambda p: p.x)` | `sort_by(ps, q => q.x)` (in place) |

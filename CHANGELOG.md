@@ -32,6 +32,9 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Value structs and value enums: small structs, `T?`, `T!E` and enums of numbers are passed and stored without boxes.
 - Built-in `vec2`..`vec4` and `mat2`..`mat4` with operators, the same on the CPU and in shaders.
 - Programs of several files with `use`; a program file that hides a standard module warns (FDG2001).
+- A standard module works without its `use` line: `math.sin(x)`. A name of the file's own, and a file of the program,
+  come first. `math.sqrt`, `floor`, `abs`, `min` and `max` call the built-ins.
+- `int(b)`, `long(b)`, `u64(b)`, `f64(b)` and `f32(b)` of a bool are 1 or 0.
 - Shorter code: `x++` and `x--`, grouped names `a, b: long`, field shorthand `P { x, y }`; `fledge fmt` writes
   binary operators without blanks (`x=a+b*2`).
 - An index or slice that is out of range in every run that gets to it is a compile error (FDG0030): `f[3]` after
@@ -102,6 +105,7 @@ The first stable release. Everything below is new since 0.5; earlier versions ar
 - Experimental: `@export fn` and `fledge build --lib` make a C library and its header from a program (`fledge spec export`);
   `fledge lint`; `fledge watch --hot`, which replaces functions while the program runs; `fledge bind`, Win32 and COM bindings
   from Windows metadata.
+  Exported types of one name from several files get the name of their file in front (`a_Vec3`).
 - Debugging (experimental): `fledge build -g` for lldb and gdb with formatters for Fledge values, `--trace` lists
   the calls that led to a runtime error, `fledge dap` and a VS Code debugger (spec/debugging.md).
 - A bad memory access, as C code can make, is FDG1033 with its address, no longer a "stack overflow" (FDG1009). It ends
@@ -185,6 +189,10 @@ Measurements are in README.md and bench/*/README.md.
 - Threads that end (of each `websocket` connection, of an `http` server that stops, of tasks) give back all their
   memory; a `websocket` server grew by about 17 KB per connection.
 - Windows: the same source gives the same `.exe`, without the time of the build.
+- json and reflect read enums whose first or every variant holds a value, also recursive ones, inside `T?`, arrays, maps and
+  structs; a type whose every value holds another one, without end, is an error that says so. `json.read(Box[int], text)`
+  takes an instance of a generic struct, and `fn f() -> Box[int]!` can be written.
+- A `match` on an interface value may name every type and have its `_`.
 
 ### Upgrading from 0.5
 
