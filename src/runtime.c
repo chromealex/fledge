@@ -240,10 +240,10 @@ TN __attribute__((noinline)) int tn_simd_init(void) {
 #endif
 #endif
     }
-    tn_simd_level = l;
+    __atomic_store_n(&tn_simd_level, l, __ATOMIC_RELAXED); // several threads may get here at once, all with the same l
     return l;
 }
-static inline int tn_simd(void) { int l = tn_simd_level; return l >= 0 ? l : tn_simd_init(); }
+static inline int tn_simd(void) { int l = __atomic_load_n(&tn_simd_level, __ATOMIC_RELAXED); return l >= 0 ? l : tn_simd_init(); }
 /* For module C compiled apart from the runtime (the library of `fledge run` and `fledge build`). */
 TN int tn_simd_get(void) { return tn_simd(); }
 
