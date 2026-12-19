@@ -490,27 +490,19 @@ fledge fix: no
 
 ## FDG0023 shader feature the target lacks
 
-`fledge shader` for a target without the feature: ray queries and mesh shaders in WGSL and GLSL ES, 64-bit integers there, f16 in a GLSL ES buffer. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
+WGSL and GLSL ES have no ray queries, mesh shaders or 64-bit integers, GLSL ES buffers no f16. Use `--target msl`, `spirv` or `hlsl`, or a smaller type.
 
 ```wrong
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
-	let x: long = 5
-	out[0] = float(x)
-}
-
-fn main() {
+fn k(out: [long]) {
+	out[0] = 5
 }
 ```
 
 ```right
 @compute(64)
-fn k(@builtin(global_invocation_id) id: uvec3, out: [float]) {
-	let x = 5
-	out[0] = float(x)
-}
-
-fn main() {
+fn k(out: [int]) {
+	out[0] = 5
 }
 ```
 
@@ -609,9 +601,7 @@ fledge fix: no
 
 ## FDG0029 internal code
 
-`use` of a file in an `internal` folder from outside the module or package that holds the folder (spec/packages.md). Use what it offers, or move the code out of `internal`.
-
-Also for what a standard module keeps for itself: its undocumented C functions, and functions and fields with a C pointer (`ptr`). `fledge spec NAME` shows its functions.
+`use` of a file in an `internal` folder from outside its module or package (spec/packages.md), or of what a standard module keeps for itself: undocumented C functions, and functions and fields with a `ptr`. `fledge spec NAME` shows its functions.
 
 ```wrong
 use shapes/internal/round
@@ -622,12 +612,8 @@ fn main() {
 ```
 
 ```right
-fn half(x: f64) -> f64 {
-	return x/2.0
-}
-
 fn main() {
-	print(half(3.0))
+	print(3.0/2.0)
 }
 ```
 
