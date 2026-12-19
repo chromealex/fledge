@@ -14,7 +14,7 @@ quick=0; short=0
 case "$2" in --quick) quick=1 ;; --short) quick=1; short=1 ;; esac
 # MinGW gcc has no AddressSanitizer, and clang's on Windows is for MSVC programs: Linux and macOS check this
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) echo "SKIP tests/memory.sh: no ASan for MinGW programs"; exit 0 ;; esac
-export tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+export tmp=$(mktemp -d); trap 'pkill -KILL -f "^$tmp/" 2> /dev/null; rm -rf "$tmp"' EXIT # `leaks` leaves programs, see tests/objc.sh
 fail() { echo "FAIL $*"; touch "$tmp/failed"; }
 cc=${CC:-clang}
 command -v "$cc" >/dev/null || cc=gcc
