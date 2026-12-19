@@ -17,9 +17,10 @@ static void put(void *ctx, void *data, int n) {
 int main(int argc, char **argv) {
     int w, h, c;
     const char *mode = argv[1];
-    unsigned char *px = stbi_load(argv[2], &w, &h, &c, 4);
+    int ch = strstr(mode, "rgb") ? 3 : 4;
+    unsigned char *px = stbi_load(argv[2], &w, &h, &c, ch);
     if (!px) return 1;
-    if (!strcmp(mode, "save-png")) return !stbi_write_png(argv[3], w, h, 4, px, w * 4);
+    if (!strcmp(mode, "save-png") || ch == 3 && !strcmp(mode, "save-rgb")) return !stbi_write_png(argv[3], w, h, ch, px, w * ch);
     if (!strcmp(mode, "save-jpeg")) return !stbi_write_jpg(argv[3], w, h, 4, px, 91);
     int n = atoi(argv[3]);
     if (!strcmp(mode, "read")) {
@@ -31,7 +32,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < n; i++) {
         free(b.p);
         b = (buf){0};
-        if (!strcmp(mode, "png")) stbi_write_png_to_func(put, &b, w, h, 4, px, w * 4);
+        if (strcmp(mode, "jpeg")) stbi_write_png_to_func(put, &b, w, h, ch, px, w * ch);
         else stbi_write_jpg_to_func(put, &b, w, h, 4, px, 91);
     }
     printf("%zu\n", b.len);
